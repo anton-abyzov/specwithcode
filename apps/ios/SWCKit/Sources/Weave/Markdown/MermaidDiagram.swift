@@ -263,9 +263,10 @@ public final class MermaidRenderer: NSObject, WKNavigationDelegate {
     guard key.source.count <= MermaidConfig.maxSource else { return .failure("This diagram is too long to draw here.") }
     for round in 0..<2 {
       guard await ensureLoaded(), let webView else {
-        transient.insert(key)
         // A page that failed to start once may start next time.
         loadFailed = false
+        if round == 0 { continue }
+        transient.insert(key)
         return .failure("The diagram renderer couldn't start.")
       }
       switch await evaluate(key, on: webView) {
@@ -297,6 +298,7 @@ public final class MermaidRenderer: NSObject, WKNavigationDelegate {
   /// Settles once, from whichever comes first: the page's answer or the timeout.
   private final class Once {
     var done = false
+    var deadline: Task<Void, Never>?
   }
 
   /// One layout, with the source passed as an argument (never spliced into
@@ -309,6 +311,7 @@ public final class MermaidRenderer: NSObject, WKNavigationDelegate {
       let finish: @MainActor (Attempt) -> Void = { [weak self] attempt in
         guard !once.done else { return }
         once.done = true
+        once.deadline?.cancel()
         self?.finish = nil
         continuation.resume(returning: attempt)
       }
@@ -328,8 +331,8 @@ public final class MermaidRenderer: NSObject, WKNavigationDelegate {
       ) { result in
         finish(Self.attempt(result))
       }
-      Task { @MainActor in
-        try? await Task.sleep(for: Self.renderTimeout)
+      once.deadline = Task { @MainActor in
+        guard (try? await Task.sleep(for: Self.renderTimeout)) != nil else { return }
         finish(.timedOut)
       }
     }
@@ -341,11 +344,14 @@ public final class MermaidRenderer: NSObject, WKNavigationDelegate {
     return .done(outcome(result))
   }
 
-  /// WebKit's errors for a page whose process ended or whose view went away.
+  /// Whether a failed layout says the page is gone rather than the diagram is
+  /// wrong. Only a script exception (Mermaid's own error) or an unusable
+  /// result speaks about the diagram; any other failure is the page's.
   static func isPageLoss(_ error: Error) -> Bool {
     let error = error as NSError
-    return error.domain == WKError.errorDomain
-      && (error.code == WKError.webContentProcessTerminated.rawValue || error.code == WKError.webViewInvalidated.rawValue)
+    guard error.domain == WKError.errorDomain else { return true }
+    return error.code != WKError.javaScriptExceptionOccurred.rawValue
+      && error.code != WKError.javaScriptResultTypeIsUnsupported.rawValue
   }
 
   /// The page's answer as a diagram, or Mermaid's error.
@@ -388,9 +394,18 @@ public final class MermaidRenderer: NSObject, WKNavigationDelegate {
     if isLoaded { return true }
     if loadFailed { return false }
     if webView == nil { start() }
-    guard webView != nil else { return false }
+    guard let page = webView else { return false }
+    // A page that never finishes loading gives way, so the queue moves on.
+    Task { @MainActor [weak self] in
+      try? await Task.sleep(for: Self.loadTimeout)
+      guard let self, self.webView === page, !self.isLoaded else { return }
+      self.recycle()
+    }
     return await withCheckedContinuation { loaded.append($0) }
   }
+
+  /// The longest the renderer's page may take to load.
+  static let loadTimeout: Duration = .seconds(10)
 
   private func start() {
     guard let url = Bundle.module.url(forResource: "mermaid.min", withExtension: "js")
@@ -660,12 +675,10 @@ public struct MermaidDiagramView: View {
     let wide = available > 0 && size.width > available + 0.5
     Group {
       if available <= 0 {
-        // Before the width is known: fitted, never wider than drawn.
-        MermaidSVGView(svg: diagram.svg, zoomable: false)
-          .aspectRatio(diagram.size.width / max(diagram.size.height, 1), contentMode: .fit)
-          .frame(maxWidth: diagram.size.width, maxHeight: min(diagram.size.height, Self.maxHeight))
+        // Until the reply's width is known: the space, no drawing to rebuild.
+        Color.clear
           .frame(maxWidth: .infinity)
-          .padding(.horizontal, WeaveSpacing.s3)
+          .frame(height: size.height)
       } else if wide {
         // Too wide to read at this width: a readable size, scrolled sideways.
         ScrollView(.horizontal) {

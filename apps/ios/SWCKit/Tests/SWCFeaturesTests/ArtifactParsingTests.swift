@@ -89,7 +89,8 @@ struct ArtifactParsingTests {
     #expect(abs(MermaidDiagramView.scale(for: CGSize(width: 400, height: 100), available: 340) - 0.85) < 0.001)
     #expect(abs(MermaidDiagramView.scale(for: CGSize(width: 550, height: 450), available: 300) - 300.0 / 550) < 0.001)
     // Would shrink below half (a gantt chart): held at a readable scale and scrolled.
-    #expect(MermaidDiagramView.scale(for: CGSize(width: 640, height: 200), available: 300) == MermaidDiagramView.minScale)
+    #expect(MermaidDiagramView.scale(for: CGSize(width: 640, height: 200), available: 300) == 0.7)
+    #expect(MermaidDiagramView.fitFloor == 0.5)
     // Tall: the height limit wins either way.
     #expect(abs(MermaidDiagramView.scale(for: CGSize(width: 300, height: 2080), available: 340) - 0.25) < 0.001)
     #expect(abs(MermaidDiagramView.scale(for: CGSize(width: 3000, height: 2080), available: 340) - 0.25) < 0.001)
