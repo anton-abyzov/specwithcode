@@ -17,8 +17,8 @@ export const mcpSignInFr: PhraseCatalog = {
   "Each AI tool signs in to a web-address server on its own. Check asks Claude Code and Codex on {machine}; each sign-in stays in that tool.":
     "Chaque outil d’IA se connecte seul à un serveur à adresse web. La vérification interroge Claude Code et Codex sur {machine} ; chaque connexion reste dans cet outil.",
   "No sign-in needed": "Aucune connexion requise",
-  "Not checked. Copilot CLI asks you to sign in the first time it uses this server.":
-    "Non vérifié. Copilot CLI vous demande de vous connecter la première fois qu’il utilise ce serveur.",
+  "Not checked. Sign in to this server from Copilot CLI itself.":
+    "Non vérifié. Connectez-vous à ce serveur depuis Copilot CLI.",
   "Not checked. Sign in from the tool: {command}":
     "Non vérifié. Connectez-vous depuis l’outil : {command}",
   "Open link": "Ouvrir le lien",

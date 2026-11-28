@@ -9,7 +9,7 @@
  * authorize link and hands a checked redirect address to the tool. The
  * transcript and the pasted address never leave it.
  *
- * Output seen on M5, November 28, 2026 (Claude Code 2.1.331, Codex 0.156.1):
+ * Output seen on macOS, November 28, 2026 (Claude Code 2.1.331, Codex 0.156.1):
  * Claude prints the link twice inside an OSC 8 terminal hyperlink, then
  * "Or paste the redirect URL here:"; Codex prints it once, then
  * "Callback URL (input hidden):".
@@ -126,16 +126,21 @@ const PASTE_REFUSED =
 
 export interface McpSignInFlowDeps {
   /** Starts the tool's login in a PTY; rejects when it cannot start. */
-  readonly spawn: (tool: McpSignInTool, args: ReadonlyArray<string>) => Promise<PtyProcess>;
+  readonly spawn: (
+    tool: McpSignInTool,
+    args: ReadonlyArray<string>,
+    cwd: string,
+  ) => Promise<PtyProcess>;
   /** The tool's own report for this server, read after the login ends. */
-  readonly check: (tool: McpSignInTool, name: string) => Promise<McpSignInState>;
+  readonly check: (tool: McpSignInTool, name: string, cwd: string) => Promise<McpSignInState>;
   readonly timeoutMs?: number;
   readonly now?: () => number;
   readonly newFlowId?: () => string;
 }
 
 export interface McpSignInFlow {
-  readonly start: (tool: McpSignInTool, name: string) => McpSignInFlowState;
+  /** `cwd` is where the tool runs, so Claude Code finds a project's own entry. */
+  readonly start: (tool: McpSignInTool, name: string, cwd: string) => McpSignInFlowState;
   readonly status: () => McpSignInFlowState;
   readonly submit: (flowId: string, pasted: string) => McpSignInFlowState;
   readonly cancel: (flowId?: string) => McpSignInFlowState;
@@ -177,10 +182,16 @@ export function makeMcpSignInFlow(deps: McpSignInFlowDeps): McpSignInFlow {
     }
   };
 
-  const verify = (flowId: string, tool: McpSignInTool, name: string, transcript: string) => {
+  const verify = (
+    flowId: string,
+    tool: McpSignInTool,
+    name: string,
+    cwd: string,
+    transcript: string,
+  ) => {
     set(flowId, { phase: "verifying" });
     void deps
-      .check(tool, name)
+      .check(tool, name, cwd)
       .catch((): McpSignInState => "unknown")
       .then((after) =>
         set(
@@ -196,10 +207,10 @@ export function makeMcpSignInFlow(deps: McpSignInFlowDeps): McpSignInFlow {
       );
   };
 
-  const run = async (flowId: string, tool: McpSignInTool, name: string) => {
+  const run = async (flowId: string, tool: McpSignInTool, name: string, cwd: string) => {
     let spawned: PtyProcess;
     try {
-      spawned = await deps.spawn(tool, mcpLoginArgs(name));
+      spawned = await deps.spawn(tool, mcpLoginArgs(name), cwd);
     } catch (cause) {
       const missing = /ENOENT|not found/iu.test(
         String((cause as { cause?: unknown } | null)?.cause ?? cause),
@@ -237,7 +248,7 @@ export function makeMcpSignInFlow(deps: McpSignInFlowDeps): McpSignInFlow {
       pty = undefined;
       if (!isActive(flowId)) return;
       // Claude Code exits 0 when interrupted too, so the tool's own report decides.
-      if (exitCode === 0 || state.link !== null) return verify(flowId, tool, name, transcript);
+      if (exitCode === 0 || state.link !== null) return verify(flowId, tool, name, cwd, transcript);
       set(flowId, {
         phase: "failed",
         failure: "failed",
@@ -259,7 +270,7 @@ export function makeMcpSignInFlow(deps: McpSignInFlowDeps): McpSignInFlow {
   };
 
   return {
-    start: (tool, name) => {
+    start: (tool, name, cwd) => {
       if (ACTIVE.has(state.phase)) {
         if (state.tool === tool && state.name === name) return state;
         throw new McpSignInRefused(
@@ -287,7 +298,7 @@ export function makeMcpSignInFlow(deps: McpSignInFlowDeps): McpSignInFlow {
       }, timeoutMs);
       timer.unref?.();
       stop = () => clearTimeout(timer);
-      void run(flowId, tool, name).catch(() =>
+      void run(flowId, tool, name, cwd).catch(() =>
         set(flowId, {
           phase: "failed",
           failure: "unavailable",

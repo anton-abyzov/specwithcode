@@ -117,8 +117,8 @@ function setup(after: McpSignInState = "signed-in", timeoutMs = 60_000) {
   const pty = new FakePty();
   const spawned: Array<string> = [];
   const flow = makeMcpSignInFlow({
-    spawn: async (tool, args) => {
-      spawned.push(`${tool} ${args.join(" ")}`);
+    spawn: async (tool, args, cwd) => {
+      spawned.push(`${tool} ${args.join(" ")} in ${cwd}`);
       return pty;
     },
     check: async () => after,
@@ -132,9 +132,12 @@ function setup(after: McpSignInState = "signed-in", timeoutMs = 60_000) {
 describe("makeMcpSignInFlow", () => {
   it("runs the tool's login, shows the link, hands over the pasted address and verifies", async () => {
     const { pty, flow, spawned } = setup();
-    expect(flow.start("claude", "fresh")).toMatchObject({ phase: "starting", tool: "claude" });
+    expect(flow.start("claude", "fresh", "/work")).toMatchObject({
+      phase: "starting",
+      tool: "claude",
+    });
     await flush();
-    expect(spawned).toEqual([`claude ${mcpLoginArgs("fresh").join(" ")}`]);
+    expect(spawned).toEqual([`claude ${mcpLoginArgs("fresh").join(" ")} in /work`]);
     pty.emit(CLAUDE_OUTPUT);
     expect(flow.status()).toMatchObject({ phase: "waiting", link: new URL(LINK).href });
 
@@ -152,7 +155,7 @@ describe("makeMcpSignInFlow", () => {
 
   it("says when Claude Code asks again after an address it cannot use", async () => {
     const { pty, flow } = setup();
-    flow.start("claude", "fresh");
+    flow.start("claude", "fresh", "/work");
     await flush();
     pty.emit(CLAUDE_OUTPUT);
     flow.submit("f1", "http://localhost:1/callback?code=c&state=wrong");
@@ -166,7 +169,7 @@ describe("makeMcpSignInFlow", () => {
 
   it("fails when the tool still reports no sign-in after the login ends", async () => {
     const { pty, flow } = setup("needs-sign-in");
-    flow.start("codex", "fresh");
+    flow.start("codex", "fresh", "/work");
     await flush();
     pty.emit(CODEX_OUTPUT);
     pty.end(1);
@@ -177,14 +180,14 @@ describe("makeMcpSignInFlow", () => {
 
   it("returns the running flow for the same server and refuses another", async () => {
     const { flow } = setup();
-    flow.start("codex", "fresh");
-    expect(flow.start("codex", "fresh").flowId).toBe("f1");
-    expect(() => flow.start("claude", "other")).toThrow(/already running/);
+    flow.start("codex", "fresh", "/work");
+    expect(flow.start("codex", "fresh", "/work").flowId).toBe("f1");
+    expect(() => flow.start("claude", "other", "/work")).toThrow(/already running/);
   });
 
   it("cancels only its own flow and stops the login", async () => {
     const { pty, flow } = setup();
-    flow.start("codex", "fresh");
+    flow.start("codex", "fresh", "/work");
     await flush();
     pty.emit(CODEX_OUTPUT);
     expect(flow.cancel("other").phase).toBe("waiting");
@@ -197,7 +200,7 @@ describe("makeMcpSignInFlow", () => {
     vi.useFakeTimers();
     try {
       const { pty, flow } = setup("signed-in", 5_000);
-      flow.start("codex", "fresh");
+      flow.start("codex", "fresh", "/work");
       await vi.advanceTimersByTimeAsync(0);
       pty.emit(CODEX_OUTPUT);
       await vi.advanceTimersByTimeAsync(5_001);
@@ -216,7 +219,7 @@ describe("makeMcpSignInFlow", () => {
       check: async () => "unknown",
       newFlowId: () => "f2",
     });
-    flow.start("codex", "fresh");
+    flow.start("codex", "fresh", "/work");
     await flush();
     expect(flow.status()).toMatchObject({ phase: "failed", failure: "not-installed" });
   });

@@ -17,8 +17,8 @@ export const mcpSignInRu: PhraseCatalog = {
   "Each AI tool signs in to a web-address server on its own. Check asks Claude Code and Codex on {machine}; each sign-in stays in that tool.":
     "Каждый ИИ-инструмент входит на сервер с веб-адресом сам. Проверка опрашивает Claude Code и Codex на {machine}; каждый вход остаётся в своём инструменте.",
   "No sign-in needed": "Вход не нужен",
-  "Not checked. Copilot CLI asks you to sign in the first time it uses this server.":
-    "Не проверено. Copilot CLI попросит войти при первом использовании этого сервера.",
+  "Not checked. Sign in to this server from Copilot CLI itself.":
+    "Не проверено. Войдите на этот сервер в самом Copilot CLI.",
   "Not checked. Sign in from the tool: {command}":
     "Не проверено. Войдите из самого инструмента: {command}",
   "Open link": "Открыть ссылку",

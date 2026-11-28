@@ -4,7 +4,7 @@
  * so in `codex mcp list --json` (`auth_status`), Claude Code in
  * `claude mcp get <name>` ("Status: ! Needs authentication"). Wording these
  * tools may change is read by shape, and anything unrecognised is "unknown",
- * never "signed-in". Checked on M5, November 28, 2026: Codex 0.156.1 reports
+ * never "signed-in". Checked on macOS, November 28, 2026: Codex 0.156.1 reports
  * `o_auth` only when it holds a sign-in and `not_logged_in` for a new server;
  * Claude Code 2.1.331 contacts only the named server.
  *

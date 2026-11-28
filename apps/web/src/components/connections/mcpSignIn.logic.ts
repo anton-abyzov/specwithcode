@@ -92,7 +92,7 @@ const ELSEWHERE: Partial<
   opencode: { kind: "command", text: "opencode mcp auth {name}" },
   copilot: {
     kind: "note",
-    text: "Not checked. Copilot CLI asks you to sign in the first time it uses this server.",
+    text: "Not checked. Sign in to this server from Copilot CLI itself.",
   },
 };
 

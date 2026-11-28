@@ -216,7 +216,7 @@ function Tip({ content, children }: { content: ReactNode; children: ReactNode })
   );
 }
 
-/** Configuration evidence only: no cell claims native authentication, trust, or admission. */
+/** Configuration evidence: a mark never claims trust or admission. Sign-in shows only in `signInCell`, as each tool reported it. */
 export function ConnectionMatrix({
   snapshot,
   project = false,

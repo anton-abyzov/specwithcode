@@ -16,8 +16,8 @@ export const mcpSignInJa: PhraseCatalog = {
   "Each AI tool signs in to a web-address server on its own. Check asks Claude Code and Codex on {machine}; each sign-in stays in that tool.":
     "各 AI ツールは Web アドレスのサーバーにそれぞれサインインします。確認では {machine} の Claude Code と Codex に問い合わせます。各サインインはそのツールに保存されます。",
   "No sign-in needed": "サインイン不要",
-  "Not checked. Copilot CLI asks you to sign in the first time it uses this server.":
-    "未確認。Copilot CLI はこのサーバーを初めて使うときにサインインを求めます。",
+  "Not checked. Sign in to this server from Copilot CLI itself.":
+    "未確認です。Copilot CLI 自体でこのサーバーにサインインしてください。",
   "Not checked. Sign in from the tool: {command}":
     "未確認。ツールからサインインしてください: {command}",
   "Open link": "リンクを開く",

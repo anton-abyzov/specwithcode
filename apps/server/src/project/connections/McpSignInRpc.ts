@@ -2,10 +2,13 @@
 /**
  * `mcpSignIn.*` (1557): Claude Code's and Codex's own sign-in to a remote MCP
  * server on this machine. The check asks each tool; the sign-in runs the tool's
- * login. One sign-in per server process, shared by every window. Each tool
- * runs with this server's own environment, the one the Integrations matrix
- * reads the tools' config files with, so the status describes the entries the
- * matrix shows.
+ * login. One sign-in per server process, shared by every window.
+ *
+ * Each tool runs with this server's own environment: the one the Integrations
+ * matrix reads the tools' config files with, and the one the default Codex and
+ * Claude Code instances run with. A provider instance with its own home folder
+ * keeps its own MCP entries and sign-ins, which neither the matrix nor this
+ * check shows.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
@@ -14,6 +17,7 @@ import {
   McpSignInError,
   WS_METHODS,
   WsMcpSignInRpcGroup,
+  type McpSignInEntry,
   type McpSignInTool,
   type ProjectId,
 } from "@specweave-studio/contracts";
@@ -21,7 +25,9 @@ import { HostProcessEnvironment, HostProcessPlatform } from "@specweave-studio/s
 import { resolveSpawnCommand } from "@specweave-studio/shared/shell";
 import { teamRulesConnectionRefusal } from "@specweave-studio/shared/teamRules";
 import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
 import { RpcInstrumentation } from "../../observability/RpcInstrumentation.ts";
@@ -35,13 +41,24 @@ import { checkMcpSignIn, type McpToolRun } from "./McpSignInStatus.ts";
 const RUN_TIMEOUT_MS = 30_000;
 const OUTPUT_LIMIT = 1_048_576;
 
-/** The tools' own variables; colour and update notices only get in the way of reading them. */
-const toolEnvironment = (env: NodeJS.ProcessEnv, platform: NodeJS.Platform): NodeJS.ProcessEnv => {
-  const next: NodeJS.ProcessEnv = { ...env, NO_COLOR: "1" };
-  // Nothing opens a browser on this machine: the person opens the link where they are.
-  next.BROWSER = platform === "win32" ? "cmd /c rem" : "true";
-  return next;
-};
+/** What the handlers need from this machine: asking the tools, and the one sign-in flow. */
+export class McpSignInTools extends Context.Service<
+  McpSignInTools,
+  {
+    readonly check: (
+      servers: ReadonlyArray<{ readonly tool: McpSignInTool; readonly name: string }>,
+      cwd: string,
+    ) => Promise<McpSignInEntry[]>;
+    readonly flow: McpSignInFlow;
+  }
+>()("specweave-studio/project/connections/McpSignInRpc/McpSignInTools") {}
+
+/** Colour off; nothing opens a browser here: the person opens the link where they are. */
+const toolEnvironment = (env: NodeJS.ProcessEnv, platform: NodeJS.Platform): NodeJS.ProcessEnv => ({
+  ...env,
+  NO_COLOR: "1",
+  BROWSER: platform === "win32" ? "cmd /c rem" : "true",
+});
 
 function execTool(
   command: string,
@@ -68,24 +85,17 @@ function execTool(
   });
 }
 
-let shared: McpSignInFlow | undefined;
-/** The folder the running sign-in uses, so Claude Code finds a project's own entry. */
-let sharedCwd: string = NodeOS.homedir();
+let sharedFlow: McpSignInFlow | undefined;
 
-const failure = (reason: string) => new McpSignInError({ reason });
-
-export const layerRpcHandlers = WsMcpSignInRpcGroup.middleware(RpcInstrumentation).toLayer(
+/** The tools as this machine runs them, with the provider settings' command paths. */
+export const layerTools = Layer.effect(
+  McpSignInTools,
   Effect.gen(function* () {
     const pty = yield* PtyAdapter.PtyAdapter;
     const settings = yield* ServerSettings.ServerSettingsService;
-    const projects = yield* ProjectStore.ProjectStoreV2;
-    const env = yield* HostProcessEnvironment;
-    const platform = yield* HostProcessPlatform;
-    const toolEnv = () => toolEnvironment(env, platform);
-    const context = yield* Effect.context<never>();
-    const runEffect = Effect.runPromiseWith(context);
-
-    const binary = (tool: McpSignInTool) =>
+    const env = toolEnvironment(yield* HostProcessEnvironment, yield* HostProcessPlatform);
+    const runEffect = Effect.runPromiseWith(yield* Effect.context<never>());
+    const resolve = (tool: McpSignInTool, args: ReadonlyArray<string>) =>
       settings.getSettings.pipe(
         Effect.map((current) =>
           tool === "codex"
@@ -93,15 +103,55 @@ export const layerRpcHandlers = WsMcpSignInRpcGroup.middleware(RpcInstrumentatio
             : current.providers.claudeAgent.binaryPath || "claude",
         ),
         Effect.orElseSucceed(() => tool),
+        Effect.flatMap((command) => resolveSpawnCommand(command, args, { env })),
       );
-    const resolve = (tool: McpSignInTool, args: ReadonlyArray<string>) =>
-      Effect.flatMap(binary(tool), (command) =>
-        resolveSpawnCommand(command, args, { env: toolEnv() }),
+    const check = (
+      servers: ReadonlyArray<{ readonly tool: McpSignInTool; readonly name: string }>,
+      cwd: string,
+    ) =>
+      checkMcpSignIn(
+        {
+          run: (tool, args) =>
+            runEffect(resolve(tool, args)).then((spawn) =>
+              execTool(spawn.command, spawn.args, spawn.shell, cwd, env),
+            ),
+        },
+        servers,
       );
-    const run = (cwd: string) => (tool: McpSignInTool, args: ReadonlyArray<string>) =>
-      runEffect(resolve(tool, args)).then((spawn) =>
-        execTool(spawn.command, spawn.args, spawn.shell, cwd, toolEnv()),
-      );
+    const flow = (sharedFlow ??= makeMcpSignInFlow({
+      spawn: async (tool, args, cwd) => {
+        const spawn = await runEffect(resolve(tool, args));
+        return runEffect(
+          pty.spawn({
+            shell: spawn.command,
+            args: [...spawn.args],
+            cwd,
+            // Wide enough that the authorize link is never wrapped.
+            cols: 400,
+            rows: 40,
+            env: { ...env, TERM: env.TERM || "xterm-256color" },
+          }),
+        );
+      },
+      check: async (tool, name, cwd) => {
+        const [entry] = await check([{ tool, name }], cwd);
+        return entry?.state ?? "unknown";
+      },
+    }));
+    return McpSignInTools.of({ check, flow });
+  }),
+);
+
+const failure = (reason: string) => new McpSignInError({ reason });
+const refusal = (cause: unknown) =>
+  failure(
+    cause instanceof McpSignInRefused ? cause.message : "This machine could not run the sign-in.",
+  );
+
+export const layerHandlers = WsMcpSignInRpcGroup.middleware(RpcInstrumentation).toLayer(
+  Effect.gen(function* () {
+    const tools = yield* McpSignInTools;
+    const projects = yield* ProjectStore.ProjectStoreV2;
     const folder = (projectId: ProjectId | undefined) =>
       projectId === undefined
         ? Effect.succeed(NodeOS.homedir())
@@ -111,63 +161,32 @@ export const layerRpcHandlers = WsMcpSignInRpcGroup.middleware(RpcInstrumentatio
             ),
             Effect.orElseSucceed(() => NodeOS.homedir()),
           );
-
-    const flow = (shared ??= makeMcpSignInFlow({
-      spawn: async (tool, args) => {
-        const spawn = await runEffect(resolve(tool, args));
-        const base = toolEnv();
-        return runEffect(
-          pty.spawn({
-            shell: spawn.command,
-            args: [...spawn.args],
-            cwd: sharedCwd,
-            // Wide enough that the authorize link is never wrapped.
-            cols: 400,
-            rows: 40,
-            env: { ...base, TERM: base.TERM || "xterm-256color" },
-          }),
-        );
-      },
-      check: async (tool, name) => {
-        const [entry] = await checkMcpSignIn({ run: run(sharedCwd) }, [{ tool, name }]);
-        return entry?.state ?? "unknown";
-      },
-    }));
-
-    const refusedName = (name: string) =>
-      currentTeamRules.pipe(
-        Effect.map((rules) => teamRulesConnectionRefusal(rules, [name])?.message ?? null),
-      );
-    const refusal = (cause: unknown) =>
-      failure(
-        cause instanceof McpSignInRefused
-          ? cause.message
-          : "This machine could not run the sign-in.",
-      );
-
     return {
       [WS_METHODS.mcpSignInCheck]: (input) =>
         Effect.gen(function* () {
           const cwd = yield* folder(input.projectId);
-          const entries = yield* Effect.promise(() =>
-            checkMcpSignIn({ run: run(cwd) }, input.servers),
-          );
+          const entries = yield* Effect.promise(() => tools.check(input.servers, cwd));
           return { checkedAt: yield* Clock.currentTimeMillis, entries };
         }),
       [WS_METHODS.mcpSignInStart]: (input) =>
         Effect.gen(function* () {
-          const refused = yield* refusedName(input.name);
-          if (refused !== null) return yield* failure(refused);
-          sharedCwd = yield* folder(input.projectId);
+          const refused = teamRulesConnectionRefusal(yield* currentTeamRules, [input.name]);
+          if (refused !== null) return yield* failure(refused.message);
+          const cwd = yield* folder(input.projectId);
           return yield* Effect.try({
-            try: () => flow.start(input.tool, input.name),
+            try: () => tools.flow.start(input.tool, input.name, cwd),
             catch: refusal,
           });
         }),
-      [WS_METHODS.mcpSignInStatus]: () => Effect.sync(() => flow.status()),
+      [WS_METHODS.mcpSignInStatus]: () => Effect.sync(() => tools.flow.status()),
       [WS_METHODS.mcpSignInSubmit]: (input) =>
-        Effect.try({ try: () => flow.submit(input.flowId, input.redirectUrl), catch: refusal }),
-      [WS_METHODS.mcpSignInCancel]: (input) => Effect.sync(() => flow.cancel(input.flowId)),
+        Effect.try({
+          try: () => tools.flow.submit(input.flowId, input.redirectUrl),
+          catch: refusal,
+        }),
+      [WS_METHODS.mcpSignInCancel]: (input) => Effect.sync(() => tools.flow.cancel(input.flowId)),
     };
   }),
 );
+
+export const layerRpcHandlers = layerHandlers.pipe(Layer.provide(layerTools));
