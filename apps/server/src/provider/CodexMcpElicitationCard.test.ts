@@ -276,6 +276,35 @@ describe("planCodexMcpElicitation", () => {
     } as const;
     expect(toMcpElicitationResponse(outside, "accept")).toEqual({ action: "decline" });
     expect(planCodexMcpElicitation(outside, person).type).toBe("card");
+    // A valid default is no answer either when the choices are not yes/no.
+    const sized = {
+      ...outside,
+      requestedSchema: {
+        type: "object",
+        properties: { size: { type: "string", enum: ["small", "large"], default: "small" } },
+        required: ["size"],
+      },
+    } as const;
+    expect(planCodexMcpElicitation(sized, person).type).toBe("card");
+  });
+
+  it("answers Approve with the yes, never with a default no (1520 review)", () => {
+    const now = {
+      ...base,
+      mode: "form",
+      message: "Allow?",
+      requestedSchema: {
+        type: "object",
+        properties: {
+          decision: { type: "string", enum: ["allow_now", "deny"], default: "deny" },
+        },
+        required: ["decision"],
+      },
+    } as const;
+    expect(toMcpElicitationResponse(now, "accept")).toEqual({
+      action: "accept",
+      content: { decision: "allow_now" },
+    });
   });
 
   it("never accepts blind a form whose fields the yes/no reader can't parse (1520 review)", () => {

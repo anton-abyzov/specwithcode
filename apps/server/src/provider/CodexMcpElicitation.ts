@@ -88,8 +88,14 @@ const CONFIRM_WORDS = new Set(["once", "accept", "approve", "allow", "yes", "con
  */
 function isConfirmChoice(value: string): boolean {
   const words = choiceWords(value);
-  return words.length > 0 && words.every((word) => CONFIRM_WORDS.has(word));
+  return (
+    words.some((word) => CONFIRM_WORDS.has(word)) &&
+    words.every((word) => CONFIRM_WORDS.has(word) || ONE_TIME_WORDS.has(word))
+  );
 }
+
+// Words that leave a yes a one-time yes (`allow_now`, `allow_this_time`).
+const ONE_TIME_WORDS = new Set(["now", "only", "this", "time", "just"]);
 
 const DENY_WORDS = new Set([
   "deny",
@@ -299,8 +305,9 @@ export function toMcpElicitationResponse(
     } else if (
       field.default !== undefined &&
       field.default !== null &&
-      // A default outside the field's own choices is not an answer (1520 review).
-      (listed.length === 0 || listed.some((option) => option.value === field.default))
+      // A field with choices is answered from its yes, never from its default:
+      // the default may be a no, or not a yes/no at all (1520 review, D-05).
+      listed.length === 0
     ) {
       content[key] = field.default;
     }
