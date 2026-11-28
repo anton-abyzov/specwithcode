@@ -24,6 +24,7 @@ import {
   type ProjectThreadArtifacts,
 } from "./projectArtifacts";
 import { projectWorkspace } from "./projectWorkspace";
+import { useProjectArtifactApps } from "./useInstalledArtifactApps";
 
 /** Prefix of the per-thread artifact list snapshots `readOriginSnapshot` reads. */
 const THREAD_SNAPSHOT_PREFIX = "studio:artifact-shelf:v2:";
@@ -81,6 +82,8 @@ export interface ProjectArtifacts {
   readonly artifacts: ReadonlyArray<ProjectArtifact>;
   readonly library: ProjectLibrarySnapshot | null;
   readonly loaded: boolean;
+  /** Why the project's files could not be read, when they could not. */
+  readonly error: string | null;
   readonly setPinned: (id: string, on: boolean) => void;
   readonly refresh: () => void;
 }
@@ -146,6 +149,7 @@ export function useProjectArtifacts(input: {
     return map;
   }, [threads]);
 
+  const apps = useProjectArtifactApps(threads);
   const artifacts = useMemo(
     () =>
       collectProjectArtifacts({
@@ -155,8 +159,9 @@ export function useProjectArtifacts(input: {
         threadArtifacts,
         threadOf: (threadId) => threadsById.get(threadId) ?? null,
         pinned,
+        apps,
       }),
-    [library, workspaceRoot, designs, threadArtifacts, threadsById, pinned],
+    [library, workspaceRoot, designs, threadArtifacts, threadsById, pinned, apps],
   );
 
   return {
@@ -164,6 +169,7 @@ export function useProjectArtifacts(input: {
     library,
     // Disconnected, there is nothing to wait for: show what this device has.
     loaded: !input.enabled || library !== null || query.error !== null || !query.isPending,
+    error: query.error,
     setPinned,
     refresh: query.refresh,
   };

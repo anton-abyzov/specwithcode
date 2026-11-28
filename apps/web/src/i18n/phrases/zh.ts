@@ -11,6 +11,7 @@ import { installedPagesZh } from "./installedPages/zh";
 import { guidedTourZh } from "./guidedTour/zh";
 import { helperChatsZh } from "./helperChats/zh";
 import { skillInstallScopeZh } from "./skillInstallScope/zh";
+import { deviceStepsZh } from "./deviceSteps/zh";
 import { previewUnreachableZh } from "./previewUnreachable/zh";
 import { guidedAddZh } from "./guidedAdd/zh";
 
@@ -18,6 +19,7 @@ import { guidedAddZh } from "./guidedAdd/zh";
 export const zh: PhraseCatalog = {
   ...syncZh,
   ...skillInstallScopeZh,
+  ...deviceStepsZh,
   ...previewUnreachableZh,
   ...guidedAddZh,
   ...handoffZh,

@@ -60,6 +60,7 @@ import * as ConnectAdmin from "./admin/ConnectAdmin.ts";
 import * as ConnectAdminActions from "./admin/ConnectAdminActions.ts";
 import * as ConnectAdminQueries from "./admin/ConnectAdminQueries.ts";
 import * as AgentActivityPublisher from "./agentActivity/AgentActivityPublisher.ts";
+import * as RelayNotices from "./agentActivity/RelayNotices.ts";
 import * as ApnsClient from "./agentActivity/ApnsClient.ts";
 import * as ApnsProviderTokens from "./agentActivity/ApnsProviderTokens.ts";
 import * as ApnsDeliveryQueue from "./agentActivity/ApnsDeliveryQueue.ts";
@@ -314,6 +315,7 @@ export const layer = Api.make(
       Layer.provideMerge(
         Layer.mergeAll(
           EnvironmentPublishSignatures.layer,
+          RelayNotices.layer,
           ManagedEndpointReaper.layer,
           HeldHooks.layer,
           AccountDeletion.layerAccountRecords,

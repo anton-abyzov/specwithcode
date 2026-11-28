@@ -188,7 +188,9 @@ describe("parseProjectWorkspaceSearch", () => {
     expect(parseProjectWorkspaceSearch({ thread: "x".repeat(513) })).toEqual({});
   });
   it("keeps a known pane tab and drops an unknown one", () => {
-    expect(parseProjectWorkspaceSearch({ pane: "designs" })).toEqual({ pane: "designs" });
+    expect(parseProjectWorkspaceSearch({ pane: "artifacts" })).toEqual({ pane: "artifacts" });
+    // A link made for the retired Designs tab opens Artifacts.
+    expect(parseProjectWorkspaceSearch({ pane: "designs" })).toEqual({ pane: "artifacts" });
     expect(parseProjectWorkspaceSearch({ pane: "library", thread: "t1" })).toEqual({
       pane: "library",
       thread: "t1",
@@ -797,7 +799,7 @@ describe("projectKeyMoveSearch", () => {
     expect(projectKeyMoveSearch({})).toEqual({});
   });
   it("drops the one-shot pane parameter", () => {
-    expect(projectKeyMoveSearch({ pane: "designs", increment: "0040-search" })).toEqual({
+    expect(projectKeyMoveSearch({ pane: "artifacts", increment: "0040-search" })).toEqual({
       increment: "0040-search",
     });
   });

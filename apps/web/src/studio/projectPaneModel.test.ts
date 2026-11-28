@@ -9,6 +9,7 @@ import {
   libraryKindLabel,
   libraryMatchesType,
   openPullRequestCount,
+  projectPaneTabOf,
   pullRequestGroup,
 } from "./projectPaneModel";
 
@@ -185,5 +186,14 @@ describe("project pull requests", () => {
     expect(pullRequestGroup("draft")).toBe("Open");
     expect(pullRequestGroup("merged")).toBe("Merged");
     expect(pullRequestGroup("closed")).toBe("Closed");
+  });
+});
+
+describe("project pane tabs", () => {
+  it("reads the retired Designs tab as Artifacts", () => {
+    expect(projectPaneTabOf("designs")).toBe("artifacts");
+    expect(projectPaneTabOf("artifacts")).toBe("artifacts");
+    expect(projectPaneTabOf("board")).toBe("board");
+    expect(projectPaneTabOf("nope")).toBeNull();
   });
 });

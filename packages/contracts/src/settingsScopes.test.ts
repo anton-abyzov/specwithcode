@@ -4,8 +4,10 @@ import {
   AuthOrchestrationOperateScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
+  AuthTerminalOperateScope,
 } from "./auth.ts";
 import { ProjectId } from "./baseSchemas.ts";
+import { clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
 import { requiredScopesForServerSettingsPatch } from "./settings.ts";
 
 const script = {
@@ -75,5 +77,25 @@ describe("requiredScopesForServerSettingsPatch: skill install default", () => {
         projectSettingsOverrideChanges: { [projectId]: { set: { skillInstallScope: "user" } } },
       }),
     ).toEqual([AuthSettingsWriteScope]);
+  });
+});
+
+// The device helpers run tools from the chosen SDK folder, so choosing it operates the machine.
+describe("the Android SDK folder", () => {
+  it("needs the terminal right through a settings patch", () => {
+    expect(requiredScopesForServerSettingsPatch({ androidSdkPath: "/sdk" })).toEqual([
+      AuthSettingsWriteScope,
+      AuthTerminalOperateScope,
+    ]);
+  });
+
+  it("needs the terminal right through device setup, and only when the folder is sent", () => {
+    expect(clientRpcRequiredScopes("device.configure", { androidSdkPath: "/sdk" })).toEqual([
+      AuthSettingsWriteScope,
+      AuthTerminalOperateScope,
+    ]);
+    expect(clientRpcRequiredScopes("device.configure", { enabled: true })).not.toContain(
+      AuthTerminalOperateScope,
+    );
   });
 });

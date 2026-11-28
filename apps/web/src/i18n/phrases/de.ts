@@ -11,6 +11,7 @@ import { installedPagesDe } from "./installedPages/de";
 import { guidedTourDe } from "./guidedTour/de";
 import { helperChatsDe } from "./helperChats/de";
 import { skillInstallScopeDe } from "./skillInstallScope/de";
+import { deviceStepsDe } from "./deviceSteps/de";
 import { previewUnreachableDe } from "./previewUnreachable/de";
 import { guidedAddDe } from "./guidedAdd/de";
 
@@ -18,6 +19,7 @@ import { guidedAddDe } from "./guidedAdd/de";
 export const de: PhraseCatalog = {
   ...syncDe,
   ...skillInstallScopeDe,
+  ...deviceStepsDe,
   ...previewUnreachableDe,
   ...guidedAddDe,
   ...handoffDe,
