@@ -842,6 +842,7 @@ import {
   ThreadAnswerContexts,
   usePersonOnlyAnswerMachine,
 } from "./chat/CardAnswerNote";
+import { personOnlyAnswerRefusal } from "./chat/cardAnswerLine";
 import {
   machineColorProps,
   MachineSendTargetContext,
@@ -14386,6 +14387,17 @@ export default function ChatView(props: ChatViewProps) {
         return false;
       const pendingInput = pendingUserInputs.find((input) => input.requestId === requestId);
       if (!pendingInput || pendingInput.responseCapability === "not_resumable") return false;
+      // The card's machine refuses this accept over a fleet-paired tailnet route (1550 AC-06).
+      const personOnlyRefusal = personOnlyAnswerRefusal({
+        tx,
+        blockedOn: personOnlyAnswerMachine,
+        requestId,
+        answers,
+      });
+      if (personOnlyRefusal !== null) {
+        setAnswerProblem({ threadId: activeThreadId, requestId, text: personOnlyRefusal });
+        return false;
+      }
       const responseKey = JSON.stringify([environmentId, activeThreadId, requestId]);
       if (userInputResponsesInFlight.current.has(responseKey)) return false;
       const attachmentsByQuestionId = new Map<
@@ -14500,6 +14512,8 @@ export default function ChatView(props: ChatViewProps) {
       clearThreadAnswerProblem,
       userInputResponsesInFlight,
       setRespondingUserInputRequestIds,
+      personOnlyAnswerMachine,
+      tx,
     ],
   );
 

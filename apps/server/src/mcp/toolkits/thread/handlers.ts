@@ -69,7 +69,14 @@ function queueEntry(
 }
 const dispatch = Effect.fn("mcp.dispatchThreadCommand")(function* (
   threadId: ThreadId | undefined,
-  command: (common: { commandId: CommandId; threadId: ThreadId }) => OrchestrationV2Command,
+  // Card answers carry a server-derived answeredBy (1550) and go through their own handler.
+  command: (common: {
+    commandId: CommandId;
+    threadId: ThreadId;
+  }) => Exclude<
+    OrchestrationV2Command,
+    { readonly type: "runtime-request.respond" | "thread.user-input.dismiss" }
+  >,
 ) {
   const { threads, projection } = yield* readThread(threadId);
   const result = yield* threads

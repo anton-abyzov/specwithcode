@@ -1,6 +1,7 @@
 import { teamRulesClampMode, teamRulesClampToCarried } from "@specweave-studio/shared/teamRules";
 import { teamRulesForFolder } from "../teamRules/TeamRules.ts";
 import {
+  type CardAnswerProvenance,
   CommandId,
   isProjectCoordinatorThreadId,
   isProviderNativeSubagentThread,
@@ -21,6 +22,7 @@ import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { refuseFullAccessUnlessPerson } from "./CardAnswerIntake.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 
@@ -60,7 +62,14 @@ export class ThreadMoveError extends Schema.TaggedError<ThreadMoveError>()("Thre
 export class ThreadMoveService extends Context.Service<
   ThreadMoveService,
   {
-    readonly move: (command: ThreadMoveCommand) => Effect.Effect<ThreadMoveResult, ThreadMoveError>;
+    /**
+     * `movedBy` is who asked (1550 AC-10), read only when the target project's
+     * default would raise the thread to Full access: only a person may.
+     */
+    readonly move: (
+      command: ThreadMoveCommand,
+      movedBy: Effect.Effect<CardAnswerProvenance>,
+    ) => Effect.Effect<ThreadMoveResult, ThreadMoveError>;
   }
 >()("specweave-studio/orchestration-v2/ThreadMoveService") {}
 
@@ -71,7 +80,10 @@ const make = Effect.gen(function* () {
   const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
 
-  const move = Effect.fn("ThreadMoveService.move")(function* (command: ThreadMoveCommand) {
+  const move = Effect.fn("ThreadMoveService.move")(function* (
+    command: ThreadMoveCommand,
+    movedBy: Effect.Effect<CardAnswerProvenance>,
+  ) {
     const refuse = (message: string) =>
       Effect.fail(new ThreadMoveError({ commandId: command.commandId, message }));
     const failed = (message: string) => (cause: unknown) =>
@@ -144,6 +156,13 @@ const make = Effect.gen(function* () {
       ),
       source.origin?.carried,
     );
+    // Full access accepts waiting approvals as the app, so code may not move a thread into it.
+    if (targetRuntimeMode === "full-access" && source.runtimeMode !== "full-access") {
+      yield* refuseFullAccessUnlessPerson(
+        movedBy,
+        (message) => new ThreadMoveError({ commandId: command.commandId, message }),
+      );
+    }
 
     if (yield* folders.isScratch(source.projectId)) {
       const adopted = yield* threads

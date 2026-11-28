@@ -257,7 +257,8 @@ const written = (event: unknown) =>
     JSON.stringify(Schema.encodeUnknownSync(OrchestrationV2DomainEventJson)(event)),
   ) as Record<string, unknown>;
 
-const decode10 = Schema.decodeUnknownSync(CardEventJson10);
+// Rebuilding the 1.0 shape from the 1.1 members erases their service types; it needs none.
+const decode10 = Schema.decodeUnknownSync(CardEventJson10 as unknown as Schema.Codec<unknown>);
 const decode11 = Schema.decodeUnknownSync(OrchestrationV2DomainEventJson);
 
 describe("a 1.0 reader and events that carry answeredBy", () => {
@@ -378,7 +379,8 @@ describe("a client command", () => {
     ["a secret answer", SecretRequestAnswerInput, { answer: { type: "save", secret: "value-1" } }],
     ["an access answer", AccessRequestAnswerInput, { answer: { type: "allow", scope: "thread" } }],
   ] as const)("loses an answeredBy it sends on %s", (_, schema, fields) => {
-    const decoded = Schema.decodeUnknownSync(schema as Schema.Top)({
+    // A union of two answer schemas; each needs no services.
+    const decoded = Schema.decodeUnknownSync(schema as unknown as Schema.Codec<unknown>)({
       threadId: "thread-1",
       turnItemId: "item:1",
       ...fields,

@@ -13,16 +13,33 @@
 import {
   AdversarialReviewError,
   type CardAnswerProvenance,
+  ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2Command,
   OrchestrationV2DispatchCommandError,
   type OrchestrationV2ServerCommand,
   OrchestrationV2ThreadLaunchError,
   type OrchestrationV2ThreadLaunchInput,
+  ProjectEnvironmentError,
+  ProjectFolderCheckError,
+  ProjectId,
   ProjectMutationError,
   type ProjectMutation,
+  ProjectPlanError,
+  ProjectThreadsDeleteError,
+  ProjectWorkspaceError,
+  type RuntimeMode,
+  ScheduledTaskError,
+  type ServerSettings,
+  type ServerSettingsPatch,
   type StartAdversarialReviewInput,
+  WS_METHODS,
+  type WsRpcGroup,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import type * as Rpc from "effect/rpc/Rpc";
+import type * as RpcGroup from "effect/rpc/RpcGroup";
+import * as RpcMiddleware from "effect/rpc/RpcMiddleware";
 
 import { type AnswerSession, classifyAnswerSession } from "../auth/answerProvenance.ts";
 import { approvedNameFrom } from "../auth/personDevice.ts";
@@ -40,20 +57,33 @@ export const RESERVED_COMMAND_ID_MESSAGE = "This command id is reserved.";
 export const isReservedCommandId = (commandId: string): boolean =>
   commandId.startsWith(RESERVED_COMMAND_ID_PREFIX);
 
+/**
+ * The one reserved-id check every WebSocket input shares: fails with the error
+ * `refusal` builds, which is the RPC's own error type, so the client reads the
+ * refusal like any other failure of that call. A missing id passes.
+ */
+export const refuseReservedId = <E>(
+  commandId: string | undefined,
+  refusal: (message: string) => E,
+): Effect.Effect<void, E> =>
+  commandId !== undefined && isReservedCommandId(commandId)
+    ? Effect.fail(refusal(RESERVED_COMMAND_ID_MESSAGE))
+    : Effect.void;
+
 /** Refuses a client command whose id the server reserves for its own commands. */
 export const refuseReservedCommandId = (
   command: Pick<OrchestrationV2Command, "commandId" | "type">,
 ): Effect.Effect<void, OrchestrationV2DispatchCommandError> =>
-  isReservedCommandId(command.commandId)
-    ? Effect.fail(
-        new OrchestrationV2DispatchCommandError({
-          commandId: command.commandId,
-          commandType: command.type,
-          message: RESERVED_COMMAND_ID_MESSAGE,
-          detail: RESERVED_COMMAND_ID_MESSAGE,
-        }),
-      )
-    : Effect.void;
+  refuseReservedId(
+    command.commandId,
+    (message) =>
+      new OrchestrationV2DispatchCommandError({
+        commandId: command.commandId,
+        commandType: command.type,
+        message,
+        detail: message,
+      }),
+  );
 
 /** Routes only another machine's credential takes; their provenance names that machine. */
 const OTHER_MACHINE_ROUTES: ReadonlySet<string> = new Set([
@@ -83,25 +113,79 @@ export const refuseFullAccessFromCode = (
 ): Effect.Effect<void, OrchestrationV2DispatchCommandError> =>
   command.type !== "thread.runtime-mode.set" || command.runtimeMode !== "full-access"
     ? Effect.void
-    : answeredBy.pipe(
-        Effect.flatMap((provenance) => {
-          if (provenance.presence === "person") return Effect.void;
-          // Name this machine; another machine's credential carries that machine's name.
-          const message = fullAccessPersonOnlyMessage(
-            provenance.route !== undefined && OTHER_MACHINE_ROUTES.has(provenance.route)
-              ? undefined
-              : provenance.machineLabel,
-          );
-          return Effect.fail(
-            new OrchestrationV2DispatchCommandError({
-              commandId: command.commandId,
-              commandType: command.type,
-              message,
-              detail: message,
-            }),
-          );
-        }),
+    : refuseFullAccessUnlessPerson(
+        answeredBy,
+        (message) =>
+          new OrchestrationV2DispatchCommandError({
+            commandId: command.commandId,
+            commandType: command.type,
+            message,
+            detail: message,
+          }),
       );
+
+/**
+ * The one Full access check (AC-10): every route that raises a thread to Full
+ * access calls it once it knows the raise happens. It reads who asked only
+ * then, and fails with the route's own error unless a person (or the app
+ * itself, in process) asked.
+ */
+export const refuseFullAccessUnlessPerson = <E>(
+  raisedBy: Effect.Effect<CardAnswerProvenance>,
+  refusal: (message: string) => E,
+): Effect.Effect<void, E> =>
+  raisedBy.pipe(
+    Effect.flatMap((provenance) =>
+      // The app's own in-process callers pass `system`; no session classifies as it.
+      provenance.presence === "person" || provenance.presence === "system"
+        ? Effect.void
+        : Effect.fail(
+            refusal(
+              // Name this machine; another machine's credential carries that machine's name.
+              fullAccessPersonOnlyMessage(
+                provenance.route !== undefined && OTHER_MACHINE_ROUTES.has(provenance.route)
+                  ? undefined
+                  : provenance.machineLabel,
+              ),
+            ),
+          ),
+    ),
+  );
+
+/**
+ * Whether a settings write raises any project's default mode to Full access
+ * (AC-10), judged against the settings it would replace:
+ *
+ * - a new machine default of Full access raises every project without an
+ *   override of its own;
+ * - a project save that names the mode (set, clear, a whole entry carrying it,
+ *   or `null`) also sets every chat in that project to the project's mode
+ *   (`ProjectRuntimeAccess`), so it counts whenever the result is Full access,
+ *   even if the project already was: it raises chats someone lowered;
+ * - a whole entry without the mode drops the project to the machine default,
+ *   which raises it only if that default is Full access and it was not.
+ */
+export const settingsPatchRaisesFullAccess = (
+  current: Pick<ServerSettings, "defaultRuntimeMode" | "projectSettingsOverrides">,
+  patch: ServerSettingsPatch,
+): boolean => {
+  const globalAfter: RuntimeMode = patch.defaultRuntimeMode ?? current.defaultRuntimeMode;
+  if (globalAfter === "full-access" && current.defaultRuntimeMode !== "full-access") return true;
+  const before = (projectId: string): RuntimeMode =>
+    current.projectSettingsOverrides[ProjectId.make(projectId)]?.defaultRuntimeMode ??
+    current.defaultRuntimeMode;
+  const entries = Object.entries(patch.projectSettingsOverrides ?? {}).some(([projectId, entry]) =>
+    entry === null || entry.defaultRuntimeMode !== undefined
+      ? (entry?.defaultRuntimeMode ?? globalAfter) === "full-access"
+      : globalAfter === "full-access" && before(projectId) !== "full-access",
+  );
+  const changes = Object.values(patch.projectSettingsOverrideChanges ?? {}).some((change) =>
+    change.set?.defaultRuntimeMode !== undefined
+      ? change.set.defaultRuntimeMode === "full-access"
+      : (change.clear ?? []).includes("defaultRuntimeMode") && globalAfter === "full-access",
+  );
+  return entries || changes;
+};
 
 /**
  * `orchestration.launchThread` with a reserved id: the launch builds its
@@ -110,41 +194,129 @@ export const refuseFullAccessFromCode = (
 export const refuseReservedLaunchCommandId = (
   input: Pick<OrchestrationV2ThreadLaunchInput, "commandId" | "projectId">,
 ): Effect.Effect<void, OrchestrationV2ThreadLaunchError> =>
-  isReservedCommandId(input.commandId)
-    ? Effect.fail(
-        new OrchestrationV2ThreadLaunchError({
-          commandId: input.commandId,
-          projectId: input.projectId,
-          message: RESERVED_COMMAND_ID_MESSAGE,
-        }),
-      )
-    : Effect.void;
+  refuseReservedId(
+    input.commandId,
+    (message) =>
+      new OrchestrationV2ThreadLaunchError({
+        commandId: input.commandId,
+        projectId: input.projectId,
+        message,
+      }),
+  );
 
 /** `projects.mutate` with a reserved id: project events record their actor by it too. */
 export const refuseReservedProjectCommandId = (
   mutation: Pick<ProjectMutation, "commandId">,
 ): Effect.Effect<void, ProjectMutationError> =>
-  isReservedCommandId(mutation.commandId)
-    ? Effect.fail(
-        new ProjectMutationError({
-          commandId: mutation.commandId,
-          message: RESERVED_COMMAND_ID_MESSAGE,
-        }),
-      )
-    : Effect.void;
+  refuseReservedId(
+    mutation.commandId,
+    (message) => new ProjectMutationError({ commandId: mutation.commandId, message }),
+  );
 
 /** `orchestration.startAdversarialReview` with a reserved id, refused the same way. */
 export const refuseReservedReviewCommandId = (
   input: Pick<StartAdversarialReviewInput, "commandId" | "threadId">,
 ): Effect.Effect<void, AdversarialReviewError> =>
-  isReservedCommandId(input.commandId)
-    ? Effect.fail(
-        new AdversarialReviewError({
-          threadId: input.threadId,
-          message: RESERVED_COMMAND_ID_MESSAGE,
+  refuseReservedId(
+    input.commandId,
+    (message) => new AdversarialReviewError({ threadId: input.threadId, message }),
+  );
+
+type WsRpc = RpcGroup.Rpcs<typeof WsRpcGroup>;
+type WsRpcMethod = WsRpc["_tag"];
+type WsRpcOf<Tag extends WsRpcMethod> = Rpc.ExtractTag<WsRpc, Tag>;
+
+/** A reserved-id check for one RPC, failing with that RPC's own error type. */
+type ReservedIdRefusal<Tag extends WsRpcMethod> = (
+  payload: Rpc.Payload<WsRpcOf<Tag>>,
+) => Effect.Effect<void, Rpc.Error<WsRpcOf<Tag>>>;
+
+/**
+ * Every WebSocket input that takes a client `commandId` (AC-05). The event
+ * store reads an event's actor from its command id's `server:` prefix, so a
+ * client may never send one. A test walks `WsRpcGroup` and fails when an RPC
+ * whose payload carries a `commandId` is missing here.
+ */
+export const RESERVED_COMMAND_ID_REFUSALS: {
+  readonly [Tag in WsRpcMethod]?: ReservedIdRefusal<Tag>;
+} = {
+  [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: refuseReservedCommandId,
+  [ORCHESTRATION_V2_WS_METHODS.launchThread]: refuseReservedLaunchCommandId,
+  [ORCHESTRATION_V2_WS_METHODS.startAdversarialReview]: refuseReservedReviewCommandId,
+  [WS_METHODS.projectsMutate]: refuseReservedProjectCommandId,
+  [WS_METHODS.scheduledTasksUpsert]: (input) =>
+    refuseReservedId(
+      input.commandId,
+      (message) =>
+        new ScheduledTaskError({
+          message,
+          ...(input.id === undefined ? {} : { taskId: input.id }),
         }),
-      )
-    : Effect.void;
+    ),
+  [WS_METHODS.scheduledTasksRunNow]: (input) =>
+    refuseReservedId(
+      input.commandId,
+      (message) => new ScheduledTaskError({ message, taskId: input.id }),
+    ),
+  [WS_METHODS.projectsEnvironmentImport]: (input) =>
+    refuseReservedId(
+      input.commandId,
+      (detail) =>
+        new ProjectEnvironmentError({ projectId: input.projectId, code: "invalid", detail }),
+    ),
+  [WS_METHODS.projectsEnvironmentPrepare]: (input) =>
+    refuseReservedId(
+      input.commandId,
+      (detail) =>
+        new ProjectEnvironmentError({ projectId: input.projectId, code: "invalid", detail }),
+    ),
+  // The plan error carries a code only; "forbidden" reads "This actor cannot perform this plan operation."
+  [WS_METHODS.projectsPlanVerify]: (input) =>
+    refuseReservedId(
+      input.commandId,
+      () => new ProjectPlanError({ projectId: input.projectId, code: "forbidden" }),
+    ),
+  [WS_METHODS.projectsCoordinatorStart]: (input) =>
+    refuseReservedId(
+      input.commandId,
+      (detail) =>
+        new ProjectWorkspaceError({ projectId: input.projectId, code: "invalid", detail }),
+    ),
+  [WS_METHODS.projectsCoordinatorSend]: (input) =>
+    refuseReservedId(
+      input.commandId,
+      (detail) =>
+        new ProjectWorkspaceError({ projectId: input.projectId, code: "invalid", detail }),
+    ),
+  [WS_METHODS.projectsFolderStop]: (input) =>
+    refuseReservedId(input.commandId, (message) => new ProjectFolderCheckError({ message })),
+  [WS_METHODS.projectsThreadsDelete]: (input) =>
+    refuseReservedId(input.commandId, (message) => new ProjectThreadsDeleteError({ message })),
+};
+
+/** Refuses a reserved client `commandId` on every RPC in `RESERVED_COMMAND_ID_REFUSALS`. */
+export class ReservedCommandIds extends RpcMiddleware.Service<ReservedCommandIds>()(
+  "studio/server/ReservedCommandIds",
+) {}
+
+export const reservedCommandIds: RpcMiddleware.RpcMiddleware<never, never, never> = (
+  effect,
+  { rpc, payload },
+) => {
+  const refuse = RESERVED_COMMAND_ID_REFUSALS[rpc._tag as WsRpcMethod] as
+    | ((payload: unknown) => Effect.Effect<void, unknown>)
+    | undefined;
+  if (refuse === undefined) return effect;
+  // The refusal is typed against this RPC's own error schema in the table; the
+  // middleware signature only knows the opaque success marker.
+  // @effect-diagnostics-next-line unsafeEffectTypeAssertion:off anyUnknownInErrorContext:off
+  return Effect.andThen(refuse(payload), effect) as Effect.Effect<
+    RpcMiddleware.SuccessValue,
+    never
+  >;
+};
+
+export const reservedCommandIdsLayer = Layer.succeed(ReservedCommandIds)(reservedCommandIds);
 
 type AnswerCommandType = "runtime-request.respond" | "thread.user-input.dismiss";
 

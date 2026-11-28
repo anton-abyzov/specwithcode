@@ -4,6 +4,7 @@ import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import { assert, it } from "@effect/vitest";
 import {
+  type CardAnswerProvenance,
   CommandId,
   DEFAULT_PROJECT_WORKSPACE_SETTINGS,
   MessageId,
@@ -141,6 +142,8 @@ const layerTest = ThreadMove.layer.pipe(
       ServerSettings.layerTest({
         projectSettingsOverrides: {
           [targetProjectId]: { defaultRuntimeMode: "approval-required" },
+          // The other project runs in Full access.
+          [otherProjectId]: { defaultRuntimeMode: "full-access" },
         },
       }),
       Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
@@ -151,7 +154,14 @@ const layerTest = ThreadMove.layer.pipe(
   ),
 );
 
-const createThread = (threadId: ThreadId, projectId = sourceProjectId) =>
+/** The person in this machine's own app. */
+const byYou = Effect.succeed<CardAnswerProvenance>({ presence: "person", route: "own-app" });
+
+const createThread = (
+  threadId: ThreadId,
+  projectId = sourceProjectId,
+  runtimeMode: "approval-required" | "full-access" = "full-access",
+) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     yield* orchestrator.dispatch({
@@ -161,7 +171,7 @@ const createThread = (threadId: ThreadId, projectId = sourceProjectId) =>
       projectId,
       title: "Audit EasyChamp",
       modelSelection,
-      runtimeMode: "full-access",
+      runtimeMode,
       interactionMode: "default",
       branch: null,
       worktreePath: null,
@@ -217,7 +227,7 @@ it.effect("restarts a cancelled thread empty in the target project and archives 
       threadId: source,
     });
 
-    const result = yield* moves.move(moveCommand(source, target));
+    const result = yield* moves.move(moveCommand(source, target), byYou);
     assert.equal(result.started, false);
 
     const moved = yield* orchestrator.getThreadProjection(target);
@@ -275,6 +285,7 @@ it.effect("stops a working thread, discards its queue and starts the request in 
       moveCommand(source, target, {
         start: { messageId: MessageId.make("message:move-start"), text: "Audit EasyChamp" },
       }),
+      byYou,
     );
     assert.equal(result.started, true);
 
@@ -308,8 +319,8 @@ it.effect("a repeated move replays instead of creating a second thread", () =>
     const source = ThreadId.make("thread:move-retry");
     const target = ThreadId.make("thread:move-retry-target");
     yield* createThread(source);
-    yield* moves.move(moveCommand(source, target));
-    yield* moves.move(moveCommand(source, target));
+    yield* moves.move(moveCommand(source, target), byYou);
+    yield* moves.move(moveCommand(source, target), byYou);
     const moved = yield* orchestrator.getThreadProjection(target);
     assert.equal(moved.thread.movedFrom?.threadId, source);
 
@@ -318,6 +329,7 @@ it.effect("a repeated move replays instead of creating a second thread", () =>
         moveCommand(source, ThreadId.make("thread:move-retry-other"), {
           commandId: CommandId.make("move:again"),
         }),
+        byYou,
       ),
     );
     assert.isTrue(Exit.isFailure(elsewhere));
@@ -344,7 +356,7 @@ it.effect("moves an archived thread without unarchiving it, and keeps it from wa
       threadId: source,
     });
 
-    yield* moves.move(moveCommand(source, target));
+    yield* moves.move(moveCommand(source, target), byYou);
     const original = yield* orchestrator.getThreadProjection(source);
     assert.notEqual(original.thread.archivedAt, null);
     assert.equal(original.thread.movedTo?.threadId, target);
@@ -385,9 +397,9 @@ it.effect("a retry into a different project is refused instead of mislinking", (
     const source = ThreadId.make("thread:move-retarget");
     const target = ThreadId.make("thread:move-retarget-target");
     yield* createThread(source);
-    yield* moves.move(moveCommand(source, target, { targetProjectId: otherProjectId }));
+    yield* moves.move(moveCommand(source, target, { targetProjectId: otherProjectId }), byYou);
 
-    const retry = yield* Effect.exit(moves.move(moveCommand(source, target)));
+    const retry = yield* Effect.exit(moves.move(moveCommand(source, target), byYou));
     assert.isTrue(Exit.isFailure(retry));
     assert.include(String(retry), "already started into another project");
     const original = yield* orchestrator.getThreadProjection(source);
@@ -409,6 +421,7 @@ it.effect("gives a No-project chat to the project as it is, still working", () =
       moveCommand(chat, ThreadId.make("thread:move-scratch-unused"), {
         start: { messageId: MessageId.make("message:scratch-start"), text: "ignored" },
       }),
+      byYou,
     );
     assert.equal(result.targetThreadId, chat);
     assert.equal(result.started, false);
@@ -433,7 +446,7 @@ it.effect("gives a No-project chat to the project as it is, still working", () =
 
     // From now on it is an ordinary thread of that project.
     const repeat = yield* Effect.exit(
-      moves.move(moveCommand(chat, ThreadId.make("thread:move-scratch-unused"))),
+      moves.move(moveCommand(chat, ThreadId.make("thread:move-scratch-unused")), byYou),
     );
     assert.include(String(repeat), "already in that project");
     const later = yield* Effect.exit(send(chat, "more", "queue_after_active"));
@@ -479,7 +492,7 @@ it.effect("refuses coordinators, agents, the same project and unavailable projec
     const target = ThreadId.make("thread:move-refused-target");
 
     const refused = (command: ThreadMove.ThreadMoveCommand) =>
-      moves.move(command).pipe(
+      moves.move(command, byYou).pipe(
         Effect.flip,
         Effect.map((error) => error.message),
       );
@@ -519,7 +532,7 @@ it.effect("keeps the personal assistant's topics in it and moves nothing into it
     yield* createThread(topic, assistantProjectId);
     yield* createThread(plain);
     const refused = (command: ThreadMove.ThreadMoveCommand) =>
-      moves.move(command).pipe(
+      moves.move(command, byYou).pipe(
         Effect.flip,
         Effect.map((error) => error.message),
       );
@@ -538,5 +551,63 @@ it.effect("keeps the personal assistant's topics in it and moves nothing into it
     const kept = yield* orchestrator.getThreadProjection(topic);
     assert.equal(kept.thread.archivedAt, null);
     assert.equal(kept.thread.projectId, assistantProjectId);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("only a person moves a thread into a project that runs in Full access", () =>
+  Effect.gen(function* () {
+    const moves = yield* ThreadMove.ThreadMoveService;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const byCode = Effect.succeed<CardAnswerProvenance>({
+      presence: "code",
+      route: "fleet-window",
+      machineLabel: "Machine A",
+    });
+    const chat = ThreadId.make("thread:move-full-chat");
+    const plain = ThreadId.make("thread:move-full-plain");
+    const plainTarget = ThreadId.make("thread:move-full-plain-target");
+    yield* createThread(chat, scratchProjectId, "approval-required");
+    yield* createThread(plain, sourceProjectId, "approval-required");
+    const intoFull = { targetProjectId: otherProjectId };
+
+    // Code is refused on both paths: the same chat adopted, and a fresh thread.
+    for (const [threadId, target, projectId] of [
+      [chat, ThreadId.make("thread:move-full-chat-unused"), scratchProjectId],
+      [plain, plainTarget, sourceProjectId],
+    ] as const) {
+      const refused = yield* moves
+        .move(moveCommand(threadId, target, intoFull), byCode)
+        .pipe(Effect.flip);
+      assert.include(refused.message, "Only you can turn on Full access here");
+      assert.equal(yield* orchestrator.getThreadShell(target), null);
+      const after = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(after.thread.projectId, projectId);
+      assert.equal(after.thread.runtimeMode, "approval-required");
+      assert.equal(after.thread.archivedAt, null);
+    }
+
+    // Lowering stays open to code: a Full access thread moves into an approvals project.
+    const lowered = ThreadId.make("thread:move-full-lowered");
+    yield* createThread(lowered);
+    const down = yield* moves.move(
+      moveCommand(lowered, ThreadId.make("thread:move-full-lowered-target")),
+      byCode,
+    );
+    assert.equal(
+      (yield* orchestrator.getThreadProjection(down.targetThreadId)).thread.runtimeMode,
+      "approval-required",
+    );
+
+    // The person moves both.
+    yield* moves.move(
+      moveCommand(chat, ThreadId.make("thread:move-full-chat-unused"), intoFull),
+      byYou,
+    );
+    assert.equal((yield* orchestrator.getThreadProjection(chat)).thread.runtimeMode, "full-access");
+    const moved = yield* moves.move(moveCommand(plain, plainTarget, intoFull), byYou);
+    assert.equal(
+      (yield* orchestrator.getThreadProjection(moved.targetThreadId)).thread.runtimeMode,
+      "full-access",
+    );
   }).pipe(Effect.provide(layerTest)),
 );

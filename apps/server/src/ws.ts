@@ -648,7 +648,10 @@ const PROVIDER_STATUS_DEBOUNCE_MS = 200;
 
 // Middleware added later wraps middleware added earlier, so instrumentation wraps the deadline,
 // which wraps authorization, and a call answered at its deadline is still recorded.
-const ServerWsRpcGroup = WsRpcGroup.middleware(RpcDeadline).middleware(RpcInstrumentation);
+const ServerWsRpcGroup = WsRpcGroup.middleware(RpcDeadline)
+  .middleware(RpcInstrumentation)
+  // A client command id may never start with `server:` (1550 AC-05).
+  .middleware(CardAnswerIntake.ReservedCommandIds);
 // Handlers register per group; composer drafts, native connection edits, scheduled tasks and
 // the PR check-failure log have their own layers. The group-wide `toLayer` typing grows with
 // the square of the group, so new methods past this size join as single handlers instead of
@@ -2075,7 +2078,6 @@ const layerWsRpc = (
               ? { "orchestration_v2.source_thread_id": command.sourceThreadId }
               : {}),
           }).pipe(
-            Effect.andThen(CardAnswerIntake.refuseReservedCommandId(command)),
             Effect.andThen(CardAnswerIntake.refuseFullAccessFromCode(command, answeredBy)),
             Effect.andThen(
               startup
@@ -2084,7 +2086,7 @@ const layerWsRpc = (
                   (command.type === "prepared-run.retry"
                     ? threadLaunch.retryPreparation(command)
                     : command.type === "thread.move-to-project"
-                      ? threadMove.move({ ...command, createdBy: "user" }).pipe(
+                      ? threadMove.move({ ...command, createdBy: "user" }, answeredBy).pipe(
                           Effect.map(({ sequence }): Orchestrator.OrchestratorV2DispatchResult => ({
                             sequence,
                             storedEvents: [],
@@ -2232,7 +2234,6 @@ const layerWsRpc = (
             "orchestration_v2.command_id": input.commandId,
             "orchestration_v2.project_id": input.projectId,
           }).pipe(
-            Effect.andThen(CardAnswerIntake.refuseReservedLaunchCommandId(input)),
             Effect.andThen(
               startup
                 .enqueueCommand(
@@ -2326,7 +2327,6 @@ const layerWsRpc = (
           ),
         [ORCHESTRATION_V2_WS_METHODS.startAdversarialReview]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
-            Effect.andThen(CardAnswerIntake.refuseReservedReviewCommandId(input)),
             Effect.andThen(
               startup.enqueueCommand(
                 adversarialReview.start({
@@ -2708,7 +2708,7 @@ const layerWsRpc = (
               : undefined;
             const nextPatch = { ...patch, ...(deviceHosts ? { deviceHosts } : {}) };
             const settings = yield* projectRuntimeAccess
-              .updateSettings(nextPatch, providerInstanceMutation)
+              .updateSettings(nextPatch, answeredBy, providerInstanceMutation)
               .pipe(
                 Effect.provideService(
                   ServerSettings.TeamRulesActor,
@@ -3041,18 +3041,15 @@ const layerWsRpc = (
             ),
           ),
         [WS_METHODS.projectsMutate]: (mutation) =>
-          Effect.andThen(
-            CardAnswerIntake.refuseReservedProjectCommandId(mutation),
-            startup.enqueueCommand(mutateProject(mutation)).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new ProjectMutationError({
-                    commandId: mutation.commandId,
-                    message: ProjectService.projectMutationErrorMessage(cause),
-                    ...ProjectService.projectMutationErrorEntry(cause),
-                    cause,
-                  }),
-              ),
+          startup.enqueueCommand(mutateProject(mutation)).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProjectMutationError({
+                  commandId: mutation.commandId,
+                  message: ProjectService.projectMutationErrorMessage(cause),
+                  ...ProjectService.projectMutationErrorEntry(cause),
+                  cause,
+                }),
             ),
           ),
         [WS_METHODS.shellOpenInEditor]: (input) => externalLauncher.launchEditor(input),
@@ -3706,6 +3703,7 @@ const inferredWebSocketLayer = Layer.unwrap(
                 RpcAuthorization.layer(session.scopes, session.principal, session.deviceKey),
                 rpcDeadlineLayer,
                 rpcInstrumentationLayer,
+                CardAnswerIntake.reservedCommandIdsLayer,
               ),
             ),
             Effect.forkScoped,

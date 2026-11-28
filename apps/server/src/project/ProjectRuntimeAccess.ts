@@ -7,6 +7,7 @@ import {
 import { teamRulesForFolder } from "../teamRules/TeamRules.ts";
 import * as NodeCrypto from "node:crypto";
 import {
+  type CardAnswerProvenance,
   CommandId,
   ProjectId,
   ServerSettingsError,
@@ -19,6 +20,10 @@ import * as Layer from "effect/Layer";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import {
+  refuseFullAccessUnlessPerson,
+  settingsPatchRaisesFullAccess,
+} from "../orchestration-v2/CardAnswerIntake.ts";
 
 type SettingsService = ServerSettings.ServerSettingsService["Service"];
 export class ProjectRuntimeAccess extends Context.Service<
@@ -26,6 +31,11 @@ export class ProjectRuntimeAccess extends Context.Service<
   {
     readonly updateSettings: (
       patch: ServerSettingsPatch,
+      /**
+       * Who asked (1550 AC-10), read only when the write would raise a
+       * project's default to Full access: only a person may.
+       */
+      raisedBy: Effect.Effect<CardAnswerProvenance>,
       mutation?: Parameters<SettingsService["updateProviderInstance"]>[0],
     ) => ReturnType<SettingsService["updateSettings"]>;
   }
@@ -43,9 +53,21 @@ export const make = Effect.gen(function* () {
     ),
   );
   return ProjectRuntimeAccess.of({
-    updateSettings: (patch, mutation) =>
+    updateSettings: (patch, raisedBy, mutation) =>
       orchestrator.withProjectPermissionUpdate(
         Effect.gen(function* () {
+          // Full access accepts waiting approvals as the app, so code may not raise it (1550).
+          if (settingsPatchRaisesFullAccess(yield* settings.getSettings, patch)) {
+            yield* refuseFullAccessUnlessPerson(
+              raisedBy,
+              (refusal) =>
+                new ServerSettingsError({
+                  settingsPath: "project chat permissions",
+                  operation: "write-file",
+                  refusal,
+                }),
+            );
+          }
           // A save names a mode even when it is the one already stored, so it is
           // judged here too: the settings check only sees what changed.
           const modes = [

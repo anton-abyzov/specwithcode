@@ -8,10 +8,13 @@
  * path `ws.ts` sends it on:
  *
  * - respond: decoded by the public dispatch schema (which drops a forged
- *   `answeredBy`), `refuseReservedCommandId`, `ThreadMessageIntake.dispatchCommand`
+ *   `answeredBy`), `refuseReservedCommandId` (the dispatch entry of the
+ *   reserved-id middleware `ws.ts` installs), `ThreadMessageIntake.dispatchCommand`
  *   and the real orchestrator with its card gate;
  * - project-action: `ProjectActionRequests.answer` with the derived provenance;
- * - secret and access: `SecretRequests.answer` and `AccessRequests.answer`.
+ * - secret and access: `SecretRequests.answer` and `AccessRequests.answer`;
+ * - Full access (AC-10): `thread.runtime-mode.set` intake, `ProjectRuntimeAccess`
+ *   and `ThreadMoveService` with the session's provenance.
  *
  * Nothing here opens a WebSocket: the `ws.ts` hook lines that join these
  * pieces are covered by reading, not by this file (see the report's limits).
@@ -61,6 +64,8 @@ import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import * as Persistence from "../persistence/Sqlite.ts";
 import * as ProjectActionRequests from "../project/ProjectActionRequests.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as ProjectRuntimeAccess from "../project/ProjectRuntimeAccess.ts";
 import { ProjectFolderService } from "../project/ProjectFolderChange.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { fixtureProjectDatabase, projectFixture } from "../project/ProjectWorkspace.testkit.ts";
@@ -89,11 +94,14 @@ import {
 } from "./CardAnswerProvenance.sessions.testkit.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ProjectStore from "./ProjectStore.ts";
 import type { ProviderAdapterV2Shape } from "./ProviderAdapter.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
+import * as ThreadMoveService from "./ThreadMoveService.ts";
 
 // Mint the sessions once, before any test, so no single test pays for it.
 beforeAll(() => derivedSessions(), 120_000);
@@ -245,7 +253,9 @@ const adapter = {
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("No provider process needed for card answers"),
 } as ProviderAdapterV2Shape;
-const layerDatabase = fixtureProjectDatabase([projectId]);
+/** A project whose default is Full access (AC-10). */
+const fullAccessProjectId = ProjectId.make("project:card-provenance-full");
+const layerDatabase = fixtureProjectDatabase([projectId, fullAccessProjectId]);
 const layerOrchestrator = Layer.mergeAll(
   layerDatabase,
   ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
@@ -682,6 +692,120 @@ describe("raising a thread to Full access over the socket", () => {
     );
     assert.include(fullAccessPersonOnlyMessage(undefined), "from this machine's own app");
   });
+});
+
+// The other two ways to raise a thread (AC-10): a project's default saved as Full
+// access, and a move into a project whose default is Full access. Both run the
+// real services on the real orchestrator, with a tool approval waiting.
+describe("raising Full access by a settings save or a move", () => {
+  const layerRaise = Layer.mergeAll(
+    ProjectRuntimeAccess.layer,
+    ThreadMoveService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          ThreadManagementService.layer,
+          // The card's project has no folder of its own, so the chat moves as it is.
+          Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+            namedProjectsRoot: "/projects",
+            isScratch: (id) => Effect.succeed(id === projectId),
+          }),
+          Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+            launch: () => Effect.die("an adopted chat launches nothing"),
+          }),
+          Layer.mock(ProjectService.ProjectService)({
+            getById: (id) =>
+              Effect.succeed(
+                Option.some(projectFixture(id, { title: "Full", workspaceRoot: "/p/full" })),
+              ),
+          }),
+        ),
+      ),
+    ),
+  ).pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        ServerSettings.layerTest({
+          projectSettingsOverrides: {
+            [fullAccessProjectId]: { defaultRuntimeMode: "full-access" },
+          },
+        }),
+        ProjectStore.layer.pipe(Layer.provide(layerDatabase)),
+      ),
+    ),
+    Layer.provideMerge(layerOrchestrator),
+  );
+  const projectMode = (runtimeMode: "full-access" | "approval-required") => ({
+    projectSettingsOverrideChanges: { [projectId]: { set: { defaultRuntimeMode: runtimeMode } } },
+  });
+  /** Each route, as `ws.ts` calls it with the session's provenance. */
+  const raise = (
+    route: "settings" | "move",
+    opened: { readonly threadId: ThreadId },
+    answeredBy: CardAnswerProvenance,
+  ) =>
+    Effect.gen(function* () {
+      if (route === "settings") {
+        const access = yield* ProjectRuntimeAccess.ProjectRuntimeAccess;
+        return yield* access.updateSettings(projectMode("full-access"), Effect.succeed(answeredBy));
+      }
+      const moves = yield* ThreadMoveService.ThreadMoveService;
+      return yield* moves.move(
+        {
+          type: "thread.move-to-project",
+          commandId: CommandId.make(`move:${opened.threadId}`),
+          threadId: opened.threadId,
+          targetProjectId: fullAccessProjectId,
+          targetThreadId: ThreadId.make(`${opened.threadId}:moved`),
+          createdBy: "user",
+          creationSource: "web",
+        },
+        Effect.succeed(answeredBy),
+      );
+    });
+  const modeOf = (opened: {
+    readonly threadId: ThreadId;
+    readonly orchestrator: Orchestrator.OrchestratorV2["Service"];
+  }) =>
+    opened.orchestrator
+      .getThreadShell(opened.threadId)
+      .pipe(Effect.map((shell) => shell?.runtimeMode));
+
+  for (const route of ["settings", "move"] as const) {
+    it.effect.each(CODE_SESSIONS)(
+      `%s is refused by the ${route} route, the approval still waiting`,
+      (session) =>
+        Effect.gen(function* () {
+          const opened = yield* openCard(PERSON_ONLY_CARDS["tool approval"]);
+          const answeredBy = yield* answeredByOf(session);
+          const refused = yield* outcome(raise(route, opened, answeredBy));
+          assert.match(refused, /^Only you can turn on Full access here, from /);
+          assert.notInclude(refused, MACHINE_A_LABEL);
+          assert.equal(yield* modeOf(opened), "approval-required");
+          assert.equal((yield* opened.request)?.status, "pending");
+          if (route === "settings") {
+            // Lowering stays open to every session.
+            const access = yield* ProjectRuntimeAccess.ProjectRuntimeAccess;
+            assert.equal(
+              yield* outcome(
+                access.updateSettings(projectMode("approval-required"), Effect.succeed(answeredBy)),
+              ),
+              "accepted",
+            );
+          }
+        }).pipe(Effect.provide(layerRaise)),
+    );
+
+    it.effect.each(PERSON_SESSIONS)(`%s raises the thread by the ${route} route`, (session) =>
+      Effect.gen(function* () {
+        const opened = yield* openCard(PERSON_ONLY_CARDS["tool approval"]);
+        assert.equal(
+          yield* outcome(raise(route, opened, yield* answeredByOf(session))),
+          "accepted",
+        );
+        assert.equal(yield* modeOf(opened), "full-access");
+      }).pipe(Effect.provide(layerRaise)),
+    );
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -1186,12 +1310,14 @@ const withCardServices = <A, E>(
             Layer.provide(Layer.mergeAll(layerStore, layerThread, NodeCrypto.layer)),
           ),
           AccessRequests.layer.pipe(Layer.provide(layerThread)),
-        ),
-      ),
-      Effect.provide(layerMachineB),
-      Effect.provide(
-        ServerConfig.layerTest(process.cwd(), { prefix: "studio-card-provenance-cards-" }).pipe(
-          Layer.provideMerge(NodeServices.layer),
+        ).pipe(
+          // The refusal names this machine as the answer runs, so the body keeps it too.
+          Layer.provideMerge(layerMachineB),
+          Layer.provide(
+            ServerConfig.layerTest(process.cwd(), { prefix: "studio-card-provenance-cards-" }).pipe(
+              Layer.provideMerge(NodeServices.layer),
+            ),
+          ),
         ),
       ),
     );

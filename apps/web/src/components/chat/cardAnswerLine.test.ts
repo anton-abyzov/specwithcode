@@ -1,4 +1,8 @@
-import { EnvironmentId, type CardAnswerProvenance } from "@specweave-studio/contracts";
+import {
+  EnvironmentId,
+  GMAIL_SEND_DECLINE,
+  type CardAnswerProvenance,
+} from "@specweave-studio/contracts";
 import {
   BearerConnectionProfile,
   BearerConnectionTarget,
@@ -17,6 +21,7 @@ import {
   isAcceptDecision,
   isFleetTailnetRoute,
   personOnlyAcceptBlocked,
+  personOnlyAnswerRefusal,
   personOnlyTailnetNote,
   resolvedApprovalAnswer,
 } from "./cardAnswerLine";
@@ -255,5 +260,35 @@ describe("card answer helpers", () => {
       resolvedApprovalAnswer({ type: "approval_request", status: "completed" } as never),
     ).toBeNull();
     expect(resolvedApprovalAnswer(undefined)).toBeNull();
+  });
+});
+
+describe("personOnlyAnswerRefusal (1550 AC-06): the composer's typed answer", () => {
+  const NOTE = "Answer this over SpecWithCode Connect or in Desk's own app.";
+  const refusal = (
+    requestId: string,
+    answers: Record<string, unknown>,
+    blockedOn: string | null = "Desk",
+  ) => personOnlyAnswerRefusal({ tx: englishPhrase, blockedOn, requestId, answers });
+
+  it("shows the note instead of sending a typed reply to a Gmail-send card", () => {
+    // Any reply but the decline sends the mail, so a typed one is an accept.
+    expect(refusal("gmail-send:draft-1", { q: "Yes, send it" })).toBe(NOTE);
+    expect(refusal("update-reopen:gmail-send:draft-1", { q: "ok" })).toBe(NOTE);
+    expect(refusal("gmail-send:draft-1", { q: ["Send"] })).toBe(NOTE);
+  });
+
+  it("shows the note instead of sending a typed approval to a project-action card", () => {
+    expect(refusal("project-action:add-folder:1", { q: "Approve, go ahead" })).toBe(NOTE);
+  });
+
+  it("still sends the card's decline", () => {
+    expect(refusal("gmail-send:draft-1", { q: GMAIL_SEND_DECLINE })).toBeNull();
+    expect(refusal("project-action:add-folder:1", { q: "Decline" })).toBeNull();
+  });
+
+  it("sends anything off a blocked route, and every other question", () => {
+    expect(refusal("gmail-send:draft-1", { q: "Yes, send it" }, null)).toBeNull();
+    expect(refusal("ask-user:1", { q: "Postgres" })).toBeNull();
   });
 });

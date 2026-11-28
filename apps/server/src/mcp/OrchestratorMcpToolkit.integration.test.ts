@@ -1959,6 +1959,7 @@ describe("orchestrator MCP toolkit", () => {
               commandId: CommandId.make("command:test:ask-user-dismiss"),
               threadId: parentThreadId,
               requestId: askResult.requestId as never,
+              answeredBy: { presence: "person", route: "own-app" },
             });
             const afterDismiss = yield* invoke("ask_user", {
               questions: [{ question: "Clear caches?", options: [] }],

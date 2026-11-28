@@ -2515,6 +2515,8 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
     environmentVariable: Schema.optional(Schema.String),
     /** Set when Team rules refused the write; its message is what the person reads. */
     teamRulesRefusal: Schema.optional(TeamRulesRefusal),
+    /** Set when this machine refused the write for who sent it (1550); what the person reads. */
+    refusal: Schema.optional(Schema.String),
     // Validation failures (e.g. a create colliding with an existing
     // instance) originate without an upstream defect.
     cause: Schema.optional(Schema.Defect()),
@@ -2522,6 +2524,7 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
 ) {
   override get message(): string {
     if (this.teamRulesRefusal !== undefined) return this.teamRulesRefusal.message;
+    if (this.refusal !== undefined) return this.refusal;
     const provider =
       this.providerInstanceId === undefined ? "" : ` for provider ${this.providerInstanceId}`;
     const variable =

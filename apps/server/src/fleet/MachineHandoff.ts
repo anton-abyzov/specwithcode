@@ -103,6 +103,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectWorkspaceService from "../project/ProjectWorkspaceService.ts";
 import { LinkedMemorySync } from "../project/LinkedMemorySync.ts";
 import * as ProjectCoordinatorService from "../project/ProjectCoordinatorService.ts";
+import { systemAnswerProvenance } from "../auth/answerProvenance.ts";
 import * as ProjectRuntimeAccess from "../project/ProjectRuntimeAccess.ts";
 import * as HandoffGit from "./handoffGit.ts";
 import { validManifest } from "./handoffGitTypes.ts";
@@ -1578,7 +1579,9 @@ const make = Effect.gen(function* () {
             yield* guarded(
               carriedMode === undefined
                 ? serverSettings.updateSettings(patch)
-                : runtimeAccess.updateSettings(patch),
+                : // In-process: the mode the project already ran in on the sending
+                  // machine, clamped by this machine's rules (1550 AC-10 covers sessions).
+                  runtimeAccess.updateSettings(patch, Effect.succeed(systemAnswerProvenance())),
               "storage_failed",
             );
             const settingsNow = Option.isSome(isolated) ? isolated.value.workspaceSettings : null;

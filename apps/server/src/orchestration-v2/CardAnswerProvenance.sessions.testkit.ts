@@ -27,6 +27,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -198,6 +199,11 @@ const connectUpgrade = (key: TestDpopKey, token: string) =>
 
 const desktop = { deviceType: "desktop", os: "macOS", browser: "Chrome" } as const;
 
+/** The body of a `/api/auth/pairing-token` request. */
+const encodePairingTokenBody = Schema.encodeSync(
+  Schema.fromJsonString(Schema.Struct({ scopes: Schema.Array(Schema.String) })),
+);
+
 const deriveSessions = Effect.gen(function* () {
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
   const trust = yield* ConnectDeviceTrust.ConnectDeviceTrust;
@@ -357,7 +363,7 @@ const deriveSessions = Effect.gen(function* () {
         "content-type": "application/json",
         authorization: `Bearer ${managementKey.token}`,
       },
-      body: JSON.stringify({ scopes: AuthStandardClientScopes }),
+      body: encodePairingTokenBody({ scopes: AuthStandardClientScopes }),
     });
     const result = (await response.json()) as { readonly credential?: string };
     if (result.credential === undefined) throw new Error(`pairing-token: ${response.status}`);
@@ -431,10 +437,8 @@ let derived: Promise<DerivedSessions> | undefined;
  */
 export const derivedSessions = (): Promise<DerivedSessions> => {
   derived ??= Effect.runPromise(
-    deriveSessions.pipe(Effect.provide(layerRoutes), Effect.scoped) as Effect.Effect<
-      DerivedSessions,
-      unknown
-    >,
+    // A failed setup fails every test in the file with its cause.
+    deriveSessions.pipe(Effect.provide(layerRoutes), Effect.scoped, Effect.orDie),
   );
   return derived;
 };

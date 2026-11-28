@@ -1298,6 +1298,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         commandId: CommandId.make("runtime-dismiss-question-command"),
         threadId: dismissed.threadId,
         requestId: dismissed.requestId,
+        answeredBy: { presence: "person", route: "own-app" },
       });
       const dismissedProjection = yield* orchestrator.getThreadProjection(dismissed.threadId);
       assert.equal(dismissedProjection.runtimeRequests[0]?.status, "resolved");

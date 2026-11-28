@@ -1,7 +1,9 @@
-import type {
-  CardAnswerPresence,
-  CardAnswerProvenance,
-  OrchestrationV2TurnItem,
+import {
+  type CardAnswerPresence,
+  type CardAnswerProvenance,
+  isPersonOnlyQuestionCard,
+  isPersonOnlyQuestionDecline,
+  type OrchestrationV2TurnItem,
 } from "@specweave-studio/contracts";
 import {
   connectionRouteId,
@@ -210,4 +212,27 @@ export function isAcceptDecision(decision: string): boolean {
 /** What a person-only card says before the press on a fleet-paired tailnet window (AC-06). */
 export function personOnlyTailnetNote(tx: TranslatePhrase, machine: string): string {
   return tx("Answer this over SpecWithCode Connect or in {machine}'s own app.", { machine });
+}
+
+/**
+ * What the composer says instead of sending an answer to a project-action or
+ * Gmail-send card that this window cannot accept (AC-06), or null to send it.
+ * Every way an answer leaves the composer passes here: a typed reply, the
+ * answer box and a picked option. As the machine's gate judges it, any value
+ * but the card's decline accepts the card, so a typed reply on a Gmail-send
+ * card is a send; a decline always goes through.
+ */
+export function personOnlyAnswerRefusal(input: {
+  readonly tx: TranslatePhrase;
+  /** The card's machine when this window cannot accept there, else null. */
+  readonly blockedOn: string | null;
+  readonly requestId: string;
+  readonly answers: Readonly<Record<string, unknown>>;
+}): string | null {
+  if (input.blockedOn === null || !isPersonOnlyQuestionCard(input.requestId)) return null;
+  const values = Object.values(input.answers).flatMap((value) =>
+    Array.isArray(value) ? value : [value],
+  );
+  const accepts = values.some((value) => !isPersonOnlyQuestionDecline(input.requestId, value));
+  return accepts ? personOnlyTailnetNote(input.tx, input.blockedOn) : null;
 }

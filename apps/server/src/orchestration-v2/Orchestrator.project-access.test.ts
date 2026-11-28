@@ -5,6 +5,7 @@ import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import { fixtureProjectDatabase } from "../project/ProjectWorkspace.testkit.ts";
 import { assert, it } from "@effect/vitest";
 import {
+  type CardAnswerProvenance,
   CommandId,
   EventId,
   MessageId,
@@ -498,9 +499,11 @@ it.effect(
       const access = yield* ProjectRuntimeAccess.make.pipe(
         Effect.provide(Layer.mock(ProjectStore.ProjectStoreV2)({ list: () => Effect.succeed([]) })),
       );
-      yield* access.updateSettings({
-        projectSettingsOverrides: { [projectId]: { defaultRuntimeMode: "full-access" } },
-      });
+      // The person in this machine's own app raises it (1550 AC-10).
+      yield* access.updateSettings(
+        { projectSettingsOverrides: { [projectId]: { defaultRuntimeMode: "full-access" } } },
+        Effect.succeed<CardAnswerProvenance>({ presence: "person", route: "own-app" }),
+      );
       for (const id of ["active-access", "archived-access"]) {
         assert.equal(
           (yield* orchestrator.getThreadProjection(ThreadId.make(id))).thread.runtimeMode,
