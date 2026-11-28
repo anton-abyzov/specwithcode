@@ -11,11 +11,13 @@ import { installedPagesFr } from "./installedPages/fr";
 import { guidedTourFr } from "./guidedTour/fr";
 import { helperChatsFr } from "./helperChats/fr";
 import { skillInstallScopeFr } from "./skillInstallScope/fr";
+import { previewUnreachableFr } from "./previewUnreachable/fr";
 
 /** French Settings titles and labels. "fil" for thread, as in the message catalog. */
 export const fr: PhraseCatalog = {
   ...syncFr,
   ...skillInstallScopeFr,
+  ...previewUnreachableFr,
   ...handoffFr,
   ...iphoneFr,
   ...machineLabelsFr,

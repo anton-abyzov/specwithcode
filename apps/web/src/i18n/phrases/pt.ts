@@ -11,11 +11,13 @@ import { installedPagesPt } from "./installedPages/pt";
 import { guidedTourPt } from "./guidedTour/pt";
 import { helperChatsPt } from "./helperChats/pt";
 import { skillInstallScopePt } from "./skillInstallScope/pt";
+import { previewUnreachablePt } from "./previewUnreachable/pt";
 
 /** Brazilian Portuguese Settings titles and labels, "você", as in the message catalog. */
 export const pt: PhraseCatalog = {
   ...syncPt,
   ...skillInstallScopePt,
+  ...previewUnreachablePt,
   ...handoffPt,
   ...iphonePt,
   ...machineLabelsPt,
