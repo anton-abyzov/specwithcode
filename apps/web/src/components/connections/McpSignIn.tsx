@@ -327,7 +327,7 @@ export function useMcpSignIn({
         {offersSignIn(entry.state) ? (
           <Button
             size="xs"
-            variant="ghost"
+            variant="outline"
             disabled={busy || running}
             aria-label={`${tx("Sign in")}: ${name}, ${TOOL_NAME[tool]}`}
             onClick={() => void begin(tool, name)}
@@ -494,7 +494,7 @@ function SignInCard({
             {tx("Cancel")}
           </Button>
         ) : flow.phase === "verifying" ? null : (
-          <Button size="xs" variant="ghost" onClick={onClose}>
+          <Button size="xs" variant="outline" onClick={onClose}>
             {tx("Close")}
           </Button>
         )}
