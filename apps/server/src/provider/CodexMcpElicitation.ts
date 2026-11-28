@@ -326,13 +326,16 @@ export function followsOnlyReadMcpElicitationRules(schema: unknown): boolean {
   if (typeof properties !== "object" || properties === null) return false;
   return Object.values(properties).every((field) => {
     if (!onlyKeys(field, FIELD_KEYS)) return false;
-    const { oneOf, items, additionalProperties } = field as Record<string, unknown>;
-    if (additionalProperties !== undefined) return false;
+    const { enum: choices, oneOf, items } = field as Record<string, unknown>;
+    // One list of choices: the readers would each take a different one.
+    if (choices !== undefined && oneOf !== undefined) return false;
     if (!optionsFollowed(oneOf)) return false;
     if (items === undefined) return true;
     if (!onlyKeys(items, ITEM_KEYS)) return false;
-    const { anyOf, oneOf: itemOneOf } = items as Record<string, unknown>;
-    return optionsFollowed(anyOf) && optionsFollowed(itemOneOf);
+    const item = items as Record<string, unknown>;
+    if (["enum", "anyOf", "oneOf"].filter((key) => item[key] !== undefined).length > 1)
+      return false;
+    return optionsFollowed(item["anyOf"]) && optionsFollowed(item["oneOf"]);
   });
 }
 
@@ -340,8 +343,8 @@ export function isYesNoMcpElicitationForm(
   payload: EffectCodexSchema.McpServerElicitationRequestParams,
 ): boolean {
   if (payload.mode === "url") return false;
-  if (!hasRequestedFields(payload)) return true;
   if (!followsOnlyReadMcpElicitationRules(payload.requestedSchema)) return false;
+  if (!hasRequestedFields(payload)) return true;
   const form = mcpElicitationFormFields(payload);
   if (form === undefined) return false;
   const raw = (payload.requestedSchema as { readonly properties?: Record<string, unknown> })

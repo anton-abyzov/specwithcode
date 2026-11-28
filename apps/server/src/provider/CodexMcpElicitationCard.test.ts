@@ -362,6 +362,18 @@ describe("planCodexMcpElicitation", () => {
         person,
       ),
     ).toMatchObject(unfollowed);
+    // Two lists of choices for one field: each reader would take another.
+    expect(
+      planCodexMcpElicitation(
+        form(
+          {
+            decision: { type: "string", enum: ["allow_once", "deny"], oneOf: [{ const: "deny" }] },
+          },
+          ["decision"],
+        ),
+        person,
+      ),
+    ).toMatchObject(unfollowed);
     // Annotations constrain nothing: the form is still shown.
     expect(
       planCodexMcpElicitation(

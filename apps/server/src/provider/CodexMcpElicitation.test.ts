@@ -229,6 +229,19 @@ describe("studio-code tool approvals", () => {
     });
   });
 
+  it("leaves a tool approval whose fields hide in a rule the card does not follow (1520 review)", () => {
+    NodeAssert.equal(
+      studioMcpToolApprovalAutoResponse({
+        ...delegateTask,
+        requestedSchema: {
+          type: "object",
+          allOf: [{ properties: { team: { type: "string" } }, required: ["team"] }],
+        },
+      } as unknown as EffectCodexSchema.McpServerElicitationRequestParams),
+      undefined,
+    );
+  });
+
   it("leaves a tool approval that asks for more than yes or no to the person (1520 D-05)", () => {
     NodeAssert.equal(
       studioMcpToolApprovalAutoResponse({
