@@ -60,6 +60,12 @@ export interface ScreenViewerDeps {
   readonly open: () => Promise<ScreenViewerSocket | null>;
   /** This device's approved key; null when it has none. */
   readonly deviceKey: () => Promise<ScreenViewerDeviceKey | null>;
+  /**
+   * Tells the machine which of the owner's machines this window is on, so it
+   * can name the device from its own records. Best effort and bounded by the
+   * one who gives it; the view opens the same whether or not it worked.
+   */
+  readonly announce?: () => Promise<unknown>;
   /** The machine keys this device saved, by environment. They are public keys. */
   readonly pins: {
     readonly read: (environmentId: string) => string | undefined;
@@ -124,6 +130,10 @@ export class ScreenViewerSession {
       this.key = await this.deps.deviceKey().catch(() => null);
       if (this.key === null) return this.apply({ t: "no_device_key" });
       this.pin = this.deps.pins.read(this.deps.environmentId);
+      // Before the socket: the machine names this device when the view opens.
+      await this.deps.announce?.().catch(() => undefined);
+      // Closed while that was out: no socket is opened for a view that is gone.
+      if (this.quiet) return;
       const socket = await this.deps.open().catch(() => null);
       if (this.disposed) return socket?.close();
       if (socket === null)

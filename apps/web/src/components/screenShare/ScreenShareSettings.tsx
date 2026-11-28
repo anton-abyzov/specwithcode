@@ -20,6 +20,7 @@ import { SettingsSection } from "../settings/settingsLayout";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
+import { DeviceName, deviceNameText } from "../devices/DeviceName";
 
 const SECTION_TITLE = "Screen sharing";
 const SESSIONS_SHOWN = 8;
@@ -209,7 +210,7 @@ export function ScreenShareSettingsView({
                     ? "{device} is controlling this screen, viewing since {when}."
                     : "{device} is viewing this screen, since {when}.",
                   {
-                    device: state.active.label,
+                    device: deviceNameText(state.active.label, state.active.machine),
                     when: formatRelativeTimeLabel(state.active.startedAt),
                   },
                 )}
@@ -245,7 +246,7 @@ export function ScreenShareSettingsView({
                 >
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-2 text-sm">
-                      <span className="truncate">{grant.label}</span>
+                      <DeviceName label={grant.label} machine={grant.machine} />
                       <ShortId id={grant.shortId} />
                     </p>
                     {view ? (
@@ -296,7 +297,7 @@ export function ScreenShareSettingsView({
                     className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm"
                     data-screen-share-session={entry.outcome}
                   >
-                    <span className="min-w-0 truncate">{entry.label}</span>
+                    <DeviceName label={entry.label} machine={entry.machine} />
                     <ShortId id={entry.shortId} />
                     <span
                       className={

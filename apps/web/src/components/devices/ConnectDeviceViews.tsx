@@ -33,6 +33,7 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { SettingsSection } from "../settings/settingsLayout";
+import { DeviceName } from "./DeviceName";
 import { CopyCodeButton, DeviceApprovalCode, OwnDeviceIdLine } from "./inlineApprovalCode";
 
 /** Resolves to an error to show, or null when the code was accepted. */
@@ -654,7 +655,7 @@ export function ConnectDevicesList({
           <MonitorSmartphoneIcon className="size-4 shrink-0 text-muted-foreground" />
           <div className="min-w-0 flex-1">
             <p className="flex items-center gap-2 text-sm">
-              <span className="truncate">{connectDeviceName(device, tx)}</span>
+              <DeviceName label={connectDeviceName(device, tx)} machine={device.machine} />
               <ShortId device={device} />
             </p>
             {connectDeviceDetails(device, tx, locale) ? (

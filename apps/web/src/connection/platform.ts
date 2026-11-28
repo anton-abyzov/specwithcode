@@ -58,7 +58,7 @@ import { noteMachineRemoved } from "../studio/knownMachines";
 import { isHostedStaticApp } from "../hostedPairing";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { currentOwnMachineName } from "./ownMachineName";
+import { currentOwnMachineName, ownMachineNameSettled } from "./ownMachineName";
 import { acknowledgeRpcRequest, trackRpcRequestSent } from "../rpc/requestLatencyState";
 import {
   desktopLocalConnectionId,
@@ -362,6 +362,10 @@ const layerCapabilities = Layer.effectContext(
       get metadata() {
         return clientMetadata();
       },
+      // Only the app has a machine name to wait for; a tab's metadata is whole at once.
+      ...(window.desktopBridge === undefined
+        ? {}
+        : { ready: Effect.promise(() => ownMachineNameSettled()) }),
     });
     const cloudSession = ClientCapabilities.CloudSession.of({
       identity: Effect.sync(() =>
