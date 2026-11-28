@@ -39,6 +39,7 @@ import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { isProjectActionRequestId } from "../../../project/projectActionRequestId.ts";
+import { mcpCallerProvenance } from "../../../orchestration-v2/CardAnswerGate.ts";
 import { isGmailSendRequestId } from "../google/sendApproval.ts";
 import {
   assertAccountInGrant,
@@ -427,7 +428,8 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           message: "Only the user can answer an approval card. Wait for their answer.",
         });
       const { threads, projection } = yield* readQuestion(input);
-      const caller = (yield* McpInvocationContext.McpInvocationContext).thread;
+      const invocation = yield* McpInvocationContext.McpInvocationContext;
+      const caller = invocation.thread;
       const result = yield* threads
         .dispatch({
           type: "runtime-request.respond",
@@ -436,6 +438,8 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           requestId: input.requestId,
           answers: input.answers,
           ...(caller?.threadId === undefined ? {} : { answeredByThreadId: caller.threadId }),
+          // An agent's answer is code with its thread; the gate leaves it user_input only (1550).
+          answeredBy: mcpCallerProvenance(caller?.threadId, invocation.client),
         })
         .pipe(Effect.mapError(dispatchFailure));
       return { sequence: result.sequence };

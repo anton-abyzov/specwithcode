@@ -1,5 +1,7 @@
 import { reopensClosedCard, userInputRuntimeRequest } from "./userInputRuntimeRequest.ts";
 import * as ClaudeForms from "./ClaudeFormResponses.ts";
+import * as CardAnswerGate from "./CardAnswerGate.ts";
+import { systemAnswerProvenance } from "../auth/answerProvenance.ts";
 import * as InactiveThreadArchiveGuard from "./InactiveThreadArchiveGuard.ts";
 import {
   hasCurrentLifecycleAcceptance,
@@ -1282,6 +1284,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const projectionStore = yield* ProjectionStoreV2;
   const effectOutbox = yield* EffectOutbox.EffectOutboxV2;
   const steersInFlight = yield* SteersInFlight.SteersInFlight;
+  // Names this machine when the card gate refuses an accept (1550 AC-03).
+  const cardAnswerRefusalText = yield* CardAnswerGate.makeCardAnswerRefusalText;
   const nextTurnItemOrdinal = (
     projection: Pick<OrchestrationV2ThreadProjection, "thread"> &
       Partial<Pick<OrchestrationV2ThreadProjection, "turnItems">>,
@@ -3642,6 +3646,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             threadId: command.threadId,
             requestId: request.id,
             decision: "cancel",
+            answeredBy: systemAnswerProvenance(),
           },
           events,
           effects,
@@ -8808,6 +8813,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             reason: command.reason,
             ...(command.placeholder === undefined ? {} : { placeholder: command.placeholder }),
             secretStatus: command.secretStatus,
+            ...(pending || command.answeredBy === undefined
+              ? {}
+              : { answeredBy: command.answeredBy }),
           };
       yield* emit(
         events,
@@ -8901,6 +8909,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             subjects: command.subjects,
             accessStatus: command.accessStatus,
             ...(command.accessScope === undefined ? {} : { accessScope: command.accessScope }),
+            ...(pending || command.answeredBy === undefined
+              ? {}
+              : { answeredBy: command.answeredBy }),
           };
       yield* emit(
         events,
@@ -9007,7 +9018,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   });
 
   const dispatchRuntimeRequestRespond = (
-    command: Extract<OrchestrationV2Command, { readonly type: "runtime-request.respond" }>,
+    command: Extract<OrchestrationV2ServerCommand, { readonly type: "runtime-request.respond" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
   ) =>
@@ -9025,13 +9036,36 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Runtime request ${command.requestId} was not found.`,
         });
       }
+      // Who answered, as this machine derived it. None counts as code at the
+      // gate (1550 D-08) but is never recorded: such a card shows no line (AC-09).
+      const answeredBy = CardAnswerGate.provenanceOf(command);
+      const recorded = command.answeredBy === undefined ? {} : { answeredBy: command.answeredBy };
       // An MCP server's form in a Claude thread takes the person's checked answers only (1481).
-      const form = ClaudeForms.checkFormResponse({ ...context, request: runtimeRequest }, command);
+      const form = ClaudeForms.checkFormResponse(
+        { ...context, request: runtimeRequest },
+        { ...command, answeredBy },
+      );
       if (form?.refusal !== undefined) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: form.refusal,
+          cause: form.needsPerson === true ? yield* cardAnswerRefusalText : form.refusal,
+        });
+      }
+      // Every other card: who may accept it (1550 AC-03). The card stays open.
+      if (
+        form === undefined &&
+        runtimeRequest.status === "pending" &&
+        !CardAnswerGate.cardAnswerAllowed(
+          { request: runtimeRequest, item: context.item },
+          command,
+          answeredBy,
+        )
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: yield* cardAnswerRefusalText,
         });
       }
       const storedAnswers = form === undefined ? command.answers : form.storedAnswers;
@@ -9069,6 +9103,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         resolvedAt: now,
         ...(command.decision === undefined ? {} : { decision: command.decision }),
         ...(storedAnswers === undefined ? {} : { answers: storedAnswers }),
+        ...recorded,
       };
       const emitEvent = emit(events, command);
       const requestNode = context.node;
@@ -9127,6 +9162,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           occurredAt: now,
           payload: {
             ...approvalTurnItem,
+            ...(approvalTurnItem.type === "approval_request" ? recorded : {}),
             ...(approvalTurnItem.type === "user_input_request" && command.answers !== undefined
               ? {
                   questionAnswer: {
@@ -9147,6 +9183,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                       ? {}
                       : { answeredByThreadId: command.answeredByThreadId }),
                     ...(command.answeredInChat === true ? { answeredInChat: true } : {}),
+                    ...recorded,
                   },
                 }
               : {}),
@@ -9279,7 +9316,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
 
   const dispatchThreadUserInputDismiss = (
-    command: Extract<OrchestrationV2Command, { readonly type: "thread.user-input.dismiss" }>,
+    command: Extract<OrchestrationV2ServerCommand, { readonly type: "thread.user-input.dismiss" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
   ) =>
@@ -9310,6 +9347,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           threadId: command.threadId,
           requestId: command.requestId,
           decision: "cancel",
+          // Whoever dismissed it: the caller's own provenance (1550 AC-01).
+          answeredBy: command.answeredBy,
         },
         events,
         effects,

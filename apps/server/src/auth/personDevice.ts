@@ -156,6 +156,20 @@ const hasScope = (scopes: OwnAppSession["scopes"], scope: string) =>
     : (scopes as ReadonlySet<string>).has(scope);
 
 /**
+ * What `isOwnApp` asks of the session itself, before the request: the app's
+ * subject, no coordinator principal, `access:write`, not a bot, and acting for
+ * no device. Callers that judged the request elsewhere (a card answer on an
+ * open WebSocket, 1550) pair it with their own `arrivedFromThisMachine`.
+ */
+export const isOwnAppSession = (session: OwnAppSession): boolean =>
+  session.subject === DESKTOP_OWNER_SUBJECT &&
+  session.principal?.kind !== "coordinator" &&
+  hasScope(session.scopes, AuthAccessWriteScope) &&
+  session.clientDeviceType !== "bot" &&
+  session.boundDevice === undefined &&
+  session.deviceKey === undefined;
+
+/**
  * This machine's own app, on a request that came straight from this machine.
  * The startup link and dev tokens are owners for device approval but are not
  * the app, so they are refused here.
@@ -164,14 +178,7 @@ export const isOwnApp = (
   session: OwnAppSession,
   request: HttpServerRequest.HttpServerRequest,
   addresses?: ReadonlyArray<string>,
-): boolean =>
-  session.subject === DESKTOP_OWNER_SUBJECT &&
-  session.principal?.kind !== "coordinator" &&
-  hasScope(session.scopes, AuthAccessWriteScope) &&
-  session.clientDeviceType !== "bot" &&
-  session.boundDevice === undefined &&
-  session.deviceKey === undefined &&
-  arrivedFromThisMachine(request, addresses);
+): boolean => isOwnAppSession(session) && arrivedFromThisMachine(request, addresses);
 
 /** The longest proof worth checking. The owner proof is 43 characters. */
 const MAX_OWN_APP_PROOF_LENGTH = 512;

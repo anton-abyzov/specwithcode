@@ -1136,6 +1136,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
           threadId,
           requestId,
           answers: { color: " " },
+          answeredBy: { presence: "person", route: "own-app" },
         })
         .pipe(Effect.result);
       assert.equal(invalid._tag, "Failure");
@@ -1149,6 +1150,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         threadId,
         requestId,
         answers: { color: "  Blue  " },
+        // The person in this machine's own app; kept on the card (1550).
+        answeredBy: { presence: "person" as const, route: "own-app" as const },
       };
       const accepted = yield* orchestrator.dispatch(command);
       const repeated = yield* orchestrator.dispatch(command);
@@ -1166,6 +1169,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
           answers: command.answers,
           attachmentsByQuestionId: {},
           questionTextById: { color: "Which color?" },
+          answeredBy: command.answeredBy,
         });
       }
       assert.equal(answered.messages.length, 1);

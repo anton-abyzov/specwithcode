@@ -1,4 +1,5 @@
 import { launchTierModel } from "./launchTier.ts";
+import { mcpCallerProvenance } from "../orchestration-v2/CardAnswerGate.ts";
 import {
   type ReviewDelegationDecision,
   reviewDelegationBrief,
@@ -4713,6 +4714,7 @@ const make = Effect.gen(function* () {
               }),
               threadId: input.threadId,
               requestId,
+              answeredBy: mcpCallerProvenance(parent?.thread.id, scope.client),
             })
             .pipe(
               Effect.as(true),

@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  type CardAnswerProvenance,
   CommandId,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadShell,
@@ -173,7 +174,14 @@ const layerFor = (world: World, settings: Parameters<typeof ServerSettings.layer
     Layer.provide(NodeServices.layer),
   );
 
-const answer = (requestId: RuntimeRequestId, choice: string) =>
+/** The person in this machine's own app, unless a test says otherwise (1550). */
+const person: CardAnswerProvenance = { presence: "person", route: "own-app" };
+
+const answer = (
+  requestId: RuntimeRequestId,
+  choice: string,
+  answeredBy: CardAnswerProvenance = person,
+) =>
   ProjectActionRequests.ProjectActionRequests.pipe(
     Effect.flatMap((requests) =>
       requests.answer({
@@ -182,6 +190,7 @@ const answer = (requestId: RuntimeRequestId, choice: string) =>
         threadId,
         requestId,
         answers: { approval: choice },
+        answeredBy,
       }),
     ),
   );
@@ -354,6 +363,60 @@ it.effect("a declined request changes nothing and is recorded", () => {
     expect(world.updates).toEqual([]);
     expect(lastAnswer(world)).toBe("Decline. Nothing changed.");
     expect((yield* auditRow(requestId))?.status).toBe("declined");
+  }).pipe(Effect.provide(layerFor(world)));
+});
+
+it.effect("only the person approves: another machine's APPROVE applies and records nothing", () => {
+  const world = newWorld();
+  return Effect.gen(function* () {
+    const { requestId } = yield* request({
+      projectId: otherProjectId,
+      action: "archive",
+      reason: "Finished.",
+    });
+    const dispatchedBefore = world.dispatched.length;
+    for (const answeredBy of [
+      { presence: "code", route: "fleet-window", machineId: "environment:a" },
+      { presence: "code", route: "worker-grant", threadId: "thread:agent" },
+      { presence: "system", route: "server" },
+    ] satisfies ReadonlyArray<CardAnswerProvenance>) {
+      const refused = yield* Effect.flip(answer(requestId, "Approve", answeredBy));
+      expect(String((refused as { readonly cause?: unknown }).cause)).toBe(
+        "Only you can answer this card, from this machine's own app or a device you approved there.",
+      );
+    }
+    expect(world.updates).toEqual([]);
+    expect(world.dispatched).toHaveLength(dispatchedBefore);
+    expect((yield* auditRow(requestId))?.status).toBe("pending");
+    // A decline is open to every route, and its resolution carries the caller's provenance.
+    const fleet: CardAnswerProvenance = { presence: "code", route: "fleet-window" };
+    yield* answer(requestId, "Decline", fleet);
+    expect(lastAnswer(world)).toBe("Decline. Nothing changed.");
+    const resolved = world.dispatched.findLast(
+      (command) => command.type === "runtime-request.respond",
+    );
+    expect(resolved?.type === "runtime-request.respond" ? resolved.answeredBy : undefined).toEqual(
+      fleet,
+    );
+    expect((yield* auditRow(requestId))?.status).toBe("declined");
+  }).pipe(Effect.provide(layerFor(world)));
+});
+
+it.effect("the person's approval resolves the card with the person's provenance", () => {
+  const world = newWorld();
+  return Effect.gen(function* () {
+    const { requestId } = yield* request({
+      projectId: otherProjectId,
+      action: "archive",
+      reason: "Finished.",
+    });
+    yield* answer(requestId, "Approve");
+    const resolved = world.dispatched.findLast(
+      (command) => command.type === "runtime-request.respond",
+    );
+    expect(resolved?.type === "runtime-request.respond" ? resolved.answeredBy : undefined).toEqual(
+      person,
+    );
   }).pipe(Effect.provide(layerFor(world)));
 });
 

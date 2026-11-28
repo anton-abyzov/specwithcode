@@ -2,9 +2,10 @@
  * The rules for answering an MCP server's form in a Claude thread (1481),
  * applied where every answer passes: the orchestrator's `runtime-request.respond`.
  *
- * - Only the person answers one: an agent (`answeredByThreadId`) is refused, and
- *   an accept without the card's own answers (Full access, any automatic
- *   responder) is refused, even for a form without fields.
+ * - Only the person accepts one: the card gate (`CardAnswerGate.ts`, 1550)
+ *   refuses an accept from anything this machine did not classify as the
+ *   person, an agent included, and an accept without the card's own answers
+ *   is refused, even for a form without fields. Decline and Cancel stay open.
  * - Answers are checked against the form's bounded schema before the request
  *   resolves; a bad answer leaves the card open with the reason.
  * - Raw answers stay out of durable records: the resolved request and the
@@ -16,6 +17,7 @@
  *   carries nothing on; any other accept is refused.
  */
 import {
+  type CardAnswerProvenance,
   MCP_ELICITATION_URL_DONE_ANSWER,
   type OrchestrationV2McpElicitation,
   type OrchestrationV2RuntimeRequest,
@@ -23,7 +25,6 @@ import {
   type ProviderApprovalDecision,
   type ProviderUserInputAnswers,
   type RuntimeRequestId,
-  type ThreadId,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import {
@@ -31,16 +32,15 @@ import {
   validateMcpElicitationContent,
 } from "@specweave-studio/shared/mcpElicitationForm";
 
+import { cardAnswerAllowed, cardAnswerRefusal } from "./CardAnswerGate.ts";
+
 /** What a redacted answer reads as in the thread's records. */
 export const REDACTED_FORM_ANSWER = "[redacted]";
 
-export const FORM_AGENT_REFUSAL = "Only the user can answer this form. Wait for their answer.";
 export const FORM_NEEDS_CARD = "Submit this form from its card in the thread.";
 export const FORM_ALREADY_ANSWERED = "This form was already answered.";
 export const FORM_CLOSED = "This form was closed.";
 export const FORM_OPENING = "This form is still opening. Try again in a moment.";
-export const LINK_AGENT_REFUSAL =
-  "Only the user can answer this link request. Wait for their answer.";
 export const LINK_NEEDS_CARD = "Answer this link request from its card in the thread.";
 export const LINK_ALREADY_ANSWERED = "This link request was already answered.";
 export const LINK_CLOSED = "This link request was closed.";
@@ -277,11 +277,18 @@ function isLinkDoneAnswer(answers: ProviderUserInputAnswers | undefined): boolea
 export interface ClaudeFormResponseCheck {
   /** Set when the answer is refused; the card stays open. */
   readonly refusal?: string;
+  /**
+   * The card gate refused it: only the person may accept. The caller names
+   * this machine in the refusal it reports (1550 AC-03).
+   */
+  readonly needsPerson?: true;
   /** What the request records: a redacted summary, or nothing. */
   readonly storedAnswers?: ProviderUserInputAnswers;
   /** The validated content for the adapter, handed off in process. */
   readonly handOff?: ProviderUserInputAnswers;
 }
+
+const PERSON_ONLY: ClaudeFormResponseCheck = { refusal: cardAnswerRefusal(), needsPerson: true };
 
 /**
  * The rules above for one `runtime-request.respond` to a request in `status`;
@@ -296,14 +303,16 @@ export function checkFormResponse(
   command: {
     readonly decision?: ProviderApprovalDecision | undefined;
     readonly answers?: ProviderUserInputAnswers | undefined;
-    readonly answeredByThreadId?: ThreadId | undefined;
+    /** Who answered, as this machine derived it; missing counts as code. */
+    readonly answeredBy?: CardAnswerProvenance | undefined;
   },
 ): ClaudeFormResponseCheck | undefined {
   const { request, item } = context;
+  const refusedByGate = !cardAnswerAllowed({ request, item }, command, command.answeredBy);
   if (claudeLinkOf(item) !== undefined && isClaudeFormRequest(request)) {
     if (request.status === "resolved") return { refusal: LINK_ALREADY_ANSWERED };
     if (request.status !== "pending" || closing.has(request.id)) return { refusal: LINK_CLOSED };
-    if (command.answeredByThreadId !== undefined) return { refusal: LINK_AGENT_REFUSAL };
+    if (refusedByGate) return PERSON_ONLY;
     if (command.decision === "decline" || command.decision === "cancel") return {};
     // Nothing is recorded or handed on: the server gets a bare accept. Only a
     // plain accept: "always" means nothing for a link, and no decision would
@@ -326,7 +335,7 @@ export function checkFormResponse(
   const status = request.status;
   if (status === "resolved") return { refusal: FORM_ALREADY_ANSWERED };
   if (status !== "pending" || closing.has(request.id)) return { refusal: FORM_CLOSED };
-  if (command.answeredByThreadId !== undefined) return { refusal: FORM_AGENT_REFUSAL };
+  if (refusedByGate) return PERSON_ONLY;
   if (command.decision === "decline" || command.decision === "cancel") return {};
   if (command.answers === undefined) return { refusal: FORM_NEEDS_CARD };
   const parsed = parseMcpElicitationSchema(form.requestedSchema);

@@ -177,6 +177,7 @@ it.effect("a reply in chat reaches the agent with its images and stays a plain m
     yield* orchestrator.dispatch({
       type: "runtime-request.respond",
       commandId: CommandId.make("respond:chat-reply"),
+      answeredBy: { presence: "person", route: "own-app" },
       threadId,
       requestId,
       answers: { q1: `Use this layout\n\n${pathLine}` },
@@ -222,6 +223,7 @@ it.effect("an image-only reply and a picked option keep each question's context"
     yield* orchestrator.dispatch({
       type: "runtime-request.respond",
       commandId: CommandId.make("respond:two-questions"),
+      answeredBy: { presence: "person", route: "own-app" },
       threadId,
       requestId,
       answers: { q1: pathLine, q2: ["Settings", "Profile"] },
@@ -263,6 +265,7 @@ it.effect("an answer sent from the card stores only the person's words", () =>
     yield* orchestrator.dispatch({
       type: "runtime-request.respond",
       commandId: CommandId.make("respond:card-answer"),
+      answeredBy: { presence: "person", route: "own-app" },
       threadId,
       requestId,
       answers: { q1: "Tall" },
@@ -295,6 +298,7 @@ it.effect("a resent answer is delivered once", () =>
     const respond = {
       type: "runtime-request.respond" as const,
       commandId: CommandId.make("respond:resend"),
+      answeredBy: { presence: "person", route: "own-app" } as const,
       threadId,
       requestId,
       answers: { q1: `Use this layout\n\n${pathLine}` },
@@ -325,6 +329,7 @@ it.effect("an answer refused before its card was ready goes through when resent"
       type: "runtime-request.respond" as const,
       // The id a client derives from the request and the answer, the same on every send.
       commandId: CommandId.make("respond:late"),
+      answeredBy: { presence: "person", route: "own-app" } as const,
       threadId,
       requestId: RuntimeRequestId.make("ask-user:late"),
       answers: { q1: "Tall" },

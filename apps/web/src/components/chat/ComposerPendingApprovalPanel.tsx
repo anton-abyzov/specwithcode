@@ -7,6 +7,7 @@ import { ComposerBanner } from "./ComposerBanner";
 import { OnActionMachine, type ActionMachine } from "../../studio/actionMachine";
 import { McpElicitationForm, type McpElicitationFormProps } from "./McpElicitationForm";
 import { McpElicitationUrlCard } from "./McpElicitationUrlCard";
+import { PersonOnlyTailnetNote, usePersonOnlyAcceptBlock } from "./CardAnswerNote";
 
 /**
  * An MCP server's form the person can still answer: drawn as the form, with
@@ -49,6 +50,8 @@ export const ComposerPendingApprovalPanel = memo(function ComposerPendingApprova
   isResponding = false,
 }: ComposerPendingApprovalPanelProps) {
   const tx = useTx();
+  // Over a fleet-paired tailnet route the machine refuses an accept (1550 AC-06).
+  const acceptBlockedOn = usePersonOnlyAcceptBlock();
   if (onRespond !== undefined && approval.elicitation && isMcpElicitationUrlApproval(approval)) {
     return (
       <McpElicitationUrlCard
@@ -182,6 +185,9 @@ export const ComposerPendingApprovalPanel = memo(function ComposerPendingApprova
         </ComposerBanner.Scroll>
       ) : null}
       {approval.requestKind === "file-change" && !hasFileDetails ? previewUnavailable : null}
+      {acceptBlockedOn !== null && !notResumable ? (
+        <PersonOnlyTailnetNote machine={acceptBlockedOn} />
+      ) : null}
     </span>
   );
 });

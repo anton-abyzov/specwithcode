@@ -809,6 +809,7 @@ it.layer(layerTest)("update continuation through real projections", (it) => {
       yield* orchestrator.dispatch({
         type: "runtime-request.respond",
         commandId: CommandId.make("reopen-repeat:answer"),
+        answeredBy: { presence: "person", route: "own-app" },
         threadId,
         requestId: RuntimeRequestId.make(card),
         answers: { q1: "Postgres" },

@@ -12,6 +12,7 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
+  type CardAnswerProvenance,
   type OrchestrationV2Command,
   type OrchestrationV2McpElicitation,
 } from "@specweave-studio/contracts";
@@ -25,7 +26,6 @@ import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import {
   beginClosingClaudeForm,
   claudeFormCommitOutcome,
-  FORM_AGENT_REFUSAL,
   FORM_ALREADY_ANSWERED,
   FORM_CLOSED,
   FORM_NEEDS_CARD,
@@ -33,7 +33,6 @@ import {
   forgetUncommittedFormAnswer,
   handOffClaudeFormAnswers,
   isClaudeFormAnswered,
-  LINK_AGENT_REFUSAL,
   LINK_ALREADY_ANSWERED,
   LINK_CLOSED,
   LINK_NEEDS_CARD,
@@ -41,6 +40,7 @@ import {
   REDACTED_FORM_ANSWER,
   takeClaudeFormAnswers,
 } from "./ClaudeFormResponses.ts";
+import { cardAnswerRefusal, mcpCallerProvenance } from "./CardAnswerGate.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import type { ProviderAdapterV2Shape } from "./ProviderAdapter.ts";
@@ -48,7 +48,18 @@ import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 
 // The rules for answering an MCP server's form in a Claude thread (1481), at
-// the one place every answer passes: runtime-request.respond.
+// the one place every answer passes: runtime-request.respond. Who may accept
+// comes from the answer's derived provenance (1550), never `answeredByThreadId`.
+const person: CardAnswerProvenance = { presence: "person", route: "own-app" };
+const system: CardAnswerProvenance = { presence: "system", route: "server" };
+const agent = mcpCallerProvenance("thread:some-agent");
+const fleetWindow: CardAnswerProvenance = {
+  presence: "code",
+  route: "fleet-window",
+  machineId: "environment:a",
+};
+// No ServerEnvironment in this layer, so the refusal names "this machine".
+const PERSON_ONLY = cardAnswerRefusal();
 const instanceId = ProviderInstanceId.make("codex");
 const projectId = ProjectId.make("project:claude-forms");
 const adapter = {
@@ -209,22 +220,27 @@ const card = (
           ...(elicitation === undefined ? {} : { elicitation }),
         },
       });
+    /** An answer; the person in this machine's own app unless `answeredBy` says otherwise. */
     const respond = (
       tag: string,
       fields: Omit<
         Extract<OrchestrationV2Command, { type: "runtime-request.respond" }>,
         "type" | "commandId" | "threadId" | "requestId"
-      >,
+      > & { readonly answeredBy?: CardAnswerProvenance },
     ) =>
       orchestrator.dispatch({
         type: "runtime-request.respond",
         commandId: CommandId.make(`respond:${name}:${tag}`),
         threadId,
         requestId,
+        answeredBy: person,
         ...fields,
       });
     const status = projections.getRuntimeRequest(threadId, requestId);
-    return { respond, status, requestId };
+    const turnItem = projections
+      .getRuntimeResponseContext(threadId, requestId)
+      .pipe(Effect.map((context) => context.item));
+    return { respond, status, requestId, turnItem };
   });
 
 /** "succeeded", or the reason the dispatch was refused. */
@@ -237,22 +253,48 @@ const refusal = <A, E>(effect: Effect.Effect<A, E>) =>
     }),
   );
 
-it.effect("refuses an agent's answer and an accept without the card's answers", () =>
+it.effect(
+  "refuses an accept from anything but the person, and one without the card's answers",
+  () =>
+    Effect.gen(function* () {
+      const { respond, status } = yield* card("refusals", confirmForm);
+      for (const [tag, answeredBy] of [
+        ["agent", agent],
+        ["fleet-window", fleetWindow],
+        // Full access and any automatic responder.
+        ["system", system],
+      ] as const)
+        assert.include(
+          yield* refusal(
+            respond(tag, { decision: "accept", answers: { confirm: "octo/repo" }, answeredBy }),
+          ),
+          PERSON_ONLY,
+        );
+      // answeredByThreadId no longer decides: leaving it out does not make code the person.
+      assert.include(
+        yield* refusal(
+          respond("code-unmarked", {
+            decision: "accept",
+            answers: { confirm: "octo/repo" },
+            answeredBy: { presence: "code", route: "local-cli" },
+          }),
+        ),
+        PERSON_ONLY,
+      );
+      assert.include(yield* refusal(respond("auto", { decision: "accept" })), FORM_NEEDS_CARD);
+      assert.equal((yield* status)?.status, "pending");
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("lets an agent or another machine decline a form (1550 AC-03)", () =>
   Effect.gen(function* () {
-    const { respond, status } = yield* card("refusals", confirmForm);
-    assert.include(
-      yield* refusal(
-        respond("agent", {
-          decision: "accept",
-          answers: { confirm: "octo/repo" },
-          answeredByThreadId: ThreadId.make("thread:some-agent"),
-        }),
-      ),
-      FORM_AGENT_REFUSAL,
-    );
-    // What Full access and any automatic responder send.
-    assert.include(yield* refusal(respond("auto", { decision: "accept" })), FORM_NEEDS_CARD);
-    assert.equal((yield* status)?.status, "pending");
+    const declined = yield* card("agent-decline", confirmForm);
+    yield* declined.respond("agent", { decision: "decline", answeredBy: agent });
+    assert.equal((yield* declined.status)?.status, "resolved");
+    assert.deepEqual((yield* declined.status)?.answeredBy, agent);
+    const cancelled = yield* card("fleet-cancel", confirmForm);
+    yield* cancelled.respond("fleet", { decision: "cancel", answeredBy: fleetWindow });
+    assert.equal((yield* cancelled.status)?.status, "resolved");
   }).pipe(Effect.provide(layerTest)),
 );
 
@@ -269,7 +311,7 @@ it.effect("checks the answers against the form and keeps the card open when they
 
 it.effect("records only which fields were answered and hands the answers to the adapter", () =>
   Effect.gen(function* () {
-    const { respond, status, requestId } = yield* card("accepted", confirmForm);
+    const { respond, status, requestId, turnItem } = yield* card("accepted", confirmForm);
     yield* respond("person", {
       decision: "accept",
       answers: { confirm: "octo/repo", stray: "dropped" },
@@ -277,6 +319,10 @@ it.effect("records only which fields were answered and hands the answers to the 
     const resolved = yield* status;
     assert.equal(resolved?.status, "resolved");
     assert.deepEqual(resolved?.answers, { confirm: REDACTED_FORM_ANSWER });
+    // Who answered is kept on the request and the card, read back from the projection.
+    assert.deepEqual(resolved?.answeredBy, person);
+    const item = yield* turnItem;
+    assert.deepEqual(item?.type === "approval_request" ? item.answeredBy : undefined, person);
     assert.deepEqual(takeClaudeFormAnswers(requestId), { confirm: "octo/repo" });
     // The adapter can tell the answer is recorded, not still committing (1493).
     assert.equal(claudeFormCommitOutcome(requestId), "committed");
@@ -312,26 +358,21 @@ const signInLink: OrchestrationV2McpElicitation = {
 it.effect("takes only the person's I'm done on a link card (1498)", () =>
   Effect.gen(function* () {
     const { respond, status } = yield* card("link-refusals", signInLink);
-    assert.include(
-      yield* refusal(
-        respond("agent", {
-          decision: "accept",
-          answers: { ...MCP_ELICITATION_URL_DONE_ANSWER },
-          answeredByThreadId: ThreadId.make("thread:some-agent"),
-        }),
-      ),
-      LINK_AGENT_REFUSAL,
-    );
-    assert.include(
-      yield* refusal(
-        respond("agent-decline", {
-          decision: "decline",
-          answeredByThreadId: ThreadId.make("thread:some-agent"),
-        }),
-      ),
-      LINK_AGENT_REFUSAL,
-    );
-    // What Full access and any automatic responder send.
+    for (const [tag, answeredBy] of [
+      ["agent", agent],
+      ["fleet-window", fleetWindow],
+      ["system", system],
+    ] as const)
+      assert.include(
+        yield* refusal(
+          respond(tag, {
+            decision: "accept",
+            answers: { ...MCP_ELICITATION_URL_DONE_ANSWER },
+            answeredBy,
+          }),
+        ),
+        PERSON_ONLY,
+      );
     assert.include(yield* refusal(respond("auto", { decision: "accept" })), LINK_NEEDS_CARD);
     assert.include(
       yield* refusal(
@@ -389,6 +430,15 @@ it.effect("records a link card's I'm done with no answers and refuses a second p
 
 it.effect("lets the person decline or cancel a link card, and refuses one closing", () =>
   Effect.gen(function* () {
+    // Decline stays open to every route, an agent's included (1550 AC-03;
+    // before 1550 an agent's decline was refused).
+    const agentDeclined = yield* card("link-agent-decline", signInLink);
+    yield* agentDeclined.respond("agent", {
+      decision: "decline",
+      answeredByThreadId: ThreadId.make("thread:some-agent"),
+      answeredBy: agent,
+    });
+    assert.equal((yield* agentDeclined.status)?.status, "resolved");
     const declined = yield* card("link-decline", signInLink);
     yield* declined.respond("person", { decision: "decline" });
     assert.equal((yield* declined.status)?.status, "resolved");
@@ -411,11 +461,51 @@ it.effect("lets the person decline or cancel a link card, and refuses one closin
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("leaves a Codex elicitation without a form as it was", () =>
+it.effect(
+  "lets Full access accept a Codex confirm-only elicitation, and no code (0936 AC-03)",
+  () =>
+    Effect.gen(function* () {
+      const { respond, status, turnItem } = yield* card("codex", undefined);
+      for (const [tag, answeredBy] of [
+        ["agent", agent],
+        ["fleet-window", fleetWindow],
+      ] as const)
+        assert.include(
+          yield* refusal(respond(tag, { decision: "accept", answeredBy })),
+          PERSON_ONLY,
+        );
+      assert.equal((yield* status)?.status, "pending");
+      yield* respond("full-access", { decision: "accept", answeredBy: system });
+      const resolved = yield* status;
+      assert.equal(resolved?.status, "resolved");
+      assert.deepEqual(resolved?.answeredBy, system);
+      const item = yield* turnItem;
+      assert.deepEqual(item?.type === "approval_request" ? item.answeredBy : undefined, system);
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("counts an answer without provenance as code, and records none (D-08, AC-09)", () =>
   Effect.gen(function* () {
-    const { respond, status } = yield* card("codex", undefined);
-    yield* respond("full-access", { decision: "accept" });
-    assert.equal((yield* status)?.status, "resolved");
+    const { respond, status, turnItem } = yield* card("codex-unprovenanced", undefined);
+    const bare = { answeredBy: undefined } as never;
+    assert.include(
+      yield* refusal(respond("accept", { decision: "accept", ...(bare as object) })),
+      PERSON_ONLY,
+    );
+    yield* respond("decline", { decision: "decline", ...(bare as object) });
+    const closed = yield* status;
+    assert.equal(closed?.status, "resolved");
+    assert.isUndefined(closed?.answeredBy);
+    const item = yield* turnItem;
+    assert.isUndefined(item?.type === "approval_request" ? item.answeredBy : "not a card");
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("lets the person accept a Codex confirm-only elicitation", () =>
+  Effect.gen(function* () {
+    const { respond, status } = yield* card("codex-person", undefined);
+    yield* respond("person", { decision: "accept" });
+    assert.deepEqual((yield* status)?.answeredBy, person);
   }).pipe(Effect.provide(layerTest)),
 );
 
@@ -435,6 +525,7 @@ it.effect("treats a Claude form's request as a form before its card lands", () =
           decision: "accept",
           answers: { confirm: "octo/repo" },
           answeredByThreadId: ThreadId.make("thread:some-agent"),
+          answeredBy: agent,
         }),
       ),
       FORM_OPENING,

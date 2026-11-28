@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
+import { personOnlyCardMessage } from "./cardAnswerProvenance.ts";
 
 /**
  * What an access request asks for. Apps and devices are asked for today;
@@ -86,6 +87,8 @@ const ACCESS_REQUEST_FAILURE_MESSAGES = {
   record_failed: "Saved the access, but could not update the request.",
   system_settings_only:
     "Only System Settings can allow this. Turn it on there; the card closes by itself once it is on.",
+  /** Shown through `personOnlyCardMessage`, which names the machine. */
+  person_only: "Only you can answer this card.",
 } as const;
 
 export const AccessRequestFailureReason = Schema.Literals(
@@ -101,10 +104,14 @@ export class AccessRequestError extends Schema.TaggedError<AccessRequestError>()
   {
     reason: AccessRequestFailureReason,
     cause: Schema.optionalKey(Schema.Defect()),
+    /** For `person_only`: the machine that holds the card, as its owner knows it. */
+    machineLabel: Schema.optionalKey(Schema.String),
   },
 ) {
   override get message(): string {
-    return ACCESS_REQUEST_FAILURE_MESSAGES[this.reason];
+    return this.reason === "person_only"
+      ? personOnlyCardMessage(this.machineLabel)
+      : ACCESS_REQUEST_FAILURE_MESSAGES[this.reason];
   }
 }
 

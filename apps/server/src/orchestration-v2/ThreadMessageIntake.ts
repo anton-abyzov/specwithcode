@@ -1,6 +1,10 @@
 import { remapComposerContextAttachments } from "@specweave-studio/shared/composerContextReferences";
 import { appendUserInputAttachmentPaths } from "../provider/userInputAttachments.ts";
-import type { ChatAttachment, OrchestrationV2Command } from "@specweave-studio/contracts";
+import type {
+  CardAnswerProvenance,
+  ChatAttachment,
+  OrchestrationV2Command,
+} from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
@@ -8,6 +12,7 @@ import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 
 import * as AttachmentClaims from "./AttachmentClaims.ts";
+import { withAnswerProvenance } from "./CardAnswerIntake.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 
@@ -51,10 +56,22 @@ const releaseUnusedClaims = Effect.fn("ThreadMessageIntake.releaseUnusedClaims")
   );
 });
 
+/**
+ * A client command, after the WebSocket intake. `answeredBy` says who the
+ * connection's session is (1550); it is read only for a card answer (respond
+ * or dismiss), and written over whatever the command carried.
+ */
 export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(function* (
-  command: OrchestrationV2Command,
+  clientCommand: OrchestrationV2Command,
+  answeredBy: Effect.Effect<CardAnswerProvenance>,
 ) {
   const threads = yield* ThreadManagement.ThreadManagementService;
+  if (clientCommand.type === "thread.user-input.dismiss")
+    return yield* threads.dispatch(withAnswerProvenance(clientCommand, yield* answeredBy));
+  const command =
+    clientCommand.type === "runtime-request.respond"
+      ? withAnswerProvenance(clientCommand, yield* answeredBy)
+      : clientCommand;
   if (command.type === "runtime-request.respond" && command.attachmentsByQuestionId) {
     const config = yield* ServerConfig.ServerConfig;
     const incomingByQuestionId = command.attachmentsByQuestionId;

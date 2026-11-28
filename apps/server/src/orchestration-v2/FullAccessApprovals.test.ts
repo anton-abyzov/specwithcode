@@ -273,6 +273,8 @@ describe("FullAccessApprovals", () => {
         threadId: workerId,
         requestId: "runtime-request:exec-1",
         decision: "accept",
+        // In process only: Full access answers as the app itself (1550 AC-04).
+        answeredBy: { presence: "system", route: "server" },
       } as never);
       assert.match(command!.commandId, /^server:full-access-accept:runtime-request:exec-1:/);
     }),

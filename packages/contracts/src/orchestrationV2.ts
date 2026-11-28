@@ -70,6 +70,7 @@ import {
   TrimmedNonEmptyString,
   TurnItemId,
 } from "./baseSchemas.ts";
+import { CardAnswerProvenance } from "./cardAnswerProvenance.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
 import { OrchestrationV2McpElicitation } from "./mcpElicitation.ts";
 import {
@@ -1330,6 +1331,12 @@ export const OrchestrationV2RuntimeRequest = Schema.Struct({
   resolvedAt: Schema.NullOr(Schema.DateTimeUtc),
   decision: Schema.optional(ProviderApprovalDecision),
   answers: Schema.optional(ProviderUserInputAnswers),
+  /**
+   * Who answered, as this machine derived it when the card closed (1550): a
+   * snapshot, never a session reference, and never the answer itself. Absent
+   * on cards a provider or an update closed and on cards from before it.
+   */
+  answeredBy: Schema.optional(CardAnswerProvenance),
 });
 export type OrchestrationV2RuntimeRequest = typeof OrchestrationV2RuntimeRequest.Type;
 
@@ -1835,6 +1842,8 @@ const OrchestrationV2SecretRequestFields = {
   reason: Schema.String,
   placeholder: Schema.optional(Schema.String),
   secretStatus: OrchestrationV2SecretRequestStatus,
+  /** Who answered, as the machine that holds the card derived it (1550); never client-set. */
+  answeredBy: Schema.optional(CardAnswerProvenance),
 } as const;
 
 export const OrchestrationV2AccessRequestStatus = Schema.Literals([
@@ -1857,6 +1866,8 @@ const OrchestrationV2AccessRequestFields = {
   subjects: Schema.Array(AccessRequestSubject).check(Schema.isMinLength(1)),
   accessStatus: OrchestrationV2AccessRequestStatus,
   accessScope: Schema.optional(AccessRequestScope),
+  /** Who answered, as the machine that holds the card derived it (1550); never client-set. */
+  answeredBy: Schema.optional(CardAnswerProvenance),
 } as const;
 
 export const OrchestrationV2TurnItem = Schema.Union([
@@ -1962,6 +1973,8 @@ export const OrchestrationV2TurnItem = Schema.Union([
     options: Schema.optional(Schema.Array(ProviderApprovalOption)),
     /** The form an MCP server asked the person to fill in (1481). */
     elicitation: Schema.optional(OrchestrationV2McpElicitation),
+    /** Who answered, as the machine that holds the card derived it (1550); never client-set. */
+    answeredBy: Schema.optional(CardAnswerProvenance),
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
@@ -2867,6 +2880,8 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     options: Schema.optional(Schema.Array(ProviderApprovalOption)),
     /** The form an MCP server asked the person to fill in (1481). */
     elicitation: Schema.optional(OrchestrationV2McpElicitation),
+    /** Who answered, as the machine that holds the card derived it (1550); never client-set. */
+    answeredBy: Schema.optional(CardAnswerProvenance),
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
@@ -3931,6 +3946,8 @@ const OrchestrationV2InternalCommand = Schema.Union([
     reason: Schema.String,
     placeholder: Schema.optional(Schema.String),
     secretStatus: OrchestrationV2SecretRequestStatus,
+    /** Who answered (1550); absent on records that are not an answer. */
+    answeredBy: Schema.optional(CardAnswerProvenance),
   }),
   /**
    * Records or updates an access request card. Internal so no client can mark
@@ -3948,6 +3965,8 @@ const OrchestrationV2InternalCommand = Schema.Union([
     subjects: Schema.Array(AccessRequestSubject).check(Schema.isMinLength(1)),
     accessStatus: OrchestrationV2AccessRequestStatus,
     accessScope: Schema.optional(AccessRequestScope),
+    /** Who answered (1550); absent on records that are not an answer. */
+    answeredBy: Schema.optional(CardAnswerProvenance),
   }),
   /**
    * Records a question an agent asked the user through `ask_user`. The answer
@@ -3972,8 +3991,28 @@ export type OrchestrationV2InternalCommand = typeof OrchestrationV2InternalComma
 export type OrchestrationV2ServerCommand =
   | Exclude<
       OrchestrationV2Command,
-      { readonly type: "thread.metadata.update" | "thread.create" | "thread.auto-settle" }
+      {
+        readonly type:
+          | "thread.metadata.update"
+          | "thread.create"
+          | "thread.auto-settle"
+          | "runtime-request.respond"
+          | "thread.user-input.dismiss";
+      }
     >
+  | (Extract<
+      OrchestrationV2Command,
+      { readonly type: "runtime-request.respond" | "thread.user-input.dismiss" }
+    > & {
+      /**
+       * Server only (1550): who answered, derived on this machine from its own
+       * session row or passed in-process by the app's own responders. Absent
+       * from the public command schema and stripped at transport decoding, so
+       * no client can set or raise it. Required, so every responder says who
+       * it is.
+       */
+      readonly answeredBy: CardAnswerProvenance;
+    })
   | (Extract<OrchestrationV2Command, { readonly type: "thread.auto-settle" }> & {
       /** Server only: retry a recorded receipt independently of the PR merge setting. */
       readonly fromDeliveryReceipt?: true;

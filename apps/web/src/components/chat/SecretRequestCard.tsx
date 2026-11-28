@@ -19,6 +19,11 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import {
+  CardAnswerLineText,
+  PersonOnlyTailnetNote,
+  usePersonOnlyAcceptBlockFor,
+} from "./CardAnswerNote";
 import { MaskedFieldGlyph } from "./MaskedFieldGlyph";
 import { WorkLogRow } from "./WorkLog";
 
@@ -50,6 +55,17 @@ export function SecretRequestCard(props: {
             {item.label} · {display.label}
           </>
         }
+        trailing={
+          // Who answered it (1550 AC-09); a card closed by the app or a provider shows none.
+          display.kind === "answered" ? (
+            <CardAnswerLineText
+              answeredBy={item.answeredBy}
+              accepted={display.outcome === "saved"}
+              environmentId={props.environmentId}
+              className="ms-auto min-w-0 truncate"
+            />
+          ) : null
+        }
       />
     );
   }
@@ -74,6 +90,8 @@ function PendingSecretRequestForm(props: {
   const [secret, setSecret] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Over a fleet-paired tailnet route the machine refuses Save (1550 AC-06).
+  const acceptBlockedOn = usePersonOnlyAcceptBlockFor(props.environmentId);
   // Enter then a click can both run before a re-render; this guard is synchronous.
   const inFlight = useRef(false);
 
@@ -101,6 +119,7 @@ function PendingSecretRequestForm(props: {
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (acceptBlockedOn !== null) return;
     void send({ type: "save", secret });
   };
 
@@ -153,10 +172,14 @@ function PendingSecretRequestForm(props: {
             onChange={(event) => setSecret(event.currentTarget.value)}
           />
         </div>
-        <Button type="submit" disabled={submitting || secret.trim().length === 0}>
+        <Button
+          type="submit"
+          disabled={submitting || secret.trim().length === 0 || acceptBlockedOn !== null}
+        >
           {tx("Save securely")}
         </Button>
       </div>
+      {acceptBlockedOn !== null ? <PersonOnlyTailnetNote machine={acceptBlockedOn} /> : null}
       {error !== null ? (
         <p id={errorId} role="alert" className="text-xs text-destructive-foreground">
           {error}

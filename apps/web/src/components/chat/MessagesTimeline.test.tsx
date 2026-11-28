@@ -3973,3 +3973,64 @@ describe("empty assistant output", () => {
     },
   );
 });
+
+describe("resolved approval rows (1550 AC-09)", () => {
+  const runId = RunId.make("run-approval");
+  // Verbose opens the finished turn, so the approval row itself renders.
+  const approvalRow = async (answeredBy?: { readonly presence: "person" | "code" | "system" }) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, timelineDetail: "verbose" });
+    let renderer: ReactTestRenderer | undefined;
+    try {
+      await act(() => {
+        renderer = create(
+          <MessagesTimeline
+            {...buildProps()}
+            timelineEntries={[
+              buildUserTimelineEntry("Run it."),
+              {
+                id: "entry-approval",
+                kind: "work",
+                createdAt: MESSAGE_CREATED_AT,
+                entry: {
+                  id: "work-approval",
+                  createdAt: MESSAGE_CREATED_AT,
+                  runId,
+                  label: "Approval requested",
+                  tone: "tool",
+                  itemType: "approval_request",
+                  requestKind: "command",
+                  detail: "rm -rf build",
+                  structuredPayload: {
+                    type: "approval_request",
+                    status: "completed",
+                    requestKind: "command",
+                    ...(answeredBy === undefined ? {} : { answeredBy }),
+                  } as never,
+                },
+              },
+            ]}
+          />,
+        );
+      });
+      return JSON.stringify(renderer!.toJSON());
+    } finally {
+      await act(() => renderer?.unmount());
+      __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    }
+  };
+
+  it("says who answered", async () => {
+    const markup = await approvalRow({ presence: "system" });
+    expect(markup).toContain("rm -rf build");
+    expect(markup).toContain("Accepted automatically (Full access)");
+  });
+
+  it("shows no line when the card records no one", async () => {
+    const markup = await approvalRow();
+    expect(markup).toContain("rm -rf build");
+    expect(markup).not.toContain("data-card-answer-line");
+  });
+});

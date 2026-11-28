@@ -48,7 +48,9 @@ import * as Schedule from "effect/Schedule";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
+import { systemAnswerProvenance } from "../auth/answerProvenance.ts";
 import { forkParked } from "../serverActivation.ts";
+import { isConfirmOnlyElicitation } from "./CardAnswerGate.ts";
 import { randomUuidV4 } from "./RandomUuid.ts";
 import { SWEEP_SHELL_SNAPSHOT_MAX_AGE_MS } from "./ShellSnapshotCache.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -74,25 +76,13 @@ export function isFullAccessPrompt(
   );
 }
 
-type ApprovalItem = Extract<OrchestrationV2TurnItem, { readonly type: "approval_request" }>;
-
 /**
- * An MCP elicitation the person could only say yes or no to. The Codex adapter
- * declines up front a form whose required fields have no default, and shows
- * the rest as approvals whose Approve submits the form's own defaults. So a
- * Codex elicitation approval that offers Approve asks for nothing but a yes;
- * one without Approve asks for fields and is left for the person. A Claude
- * form (one that carries `elicitation`) always needs the person, even with no
- * fields (1481).
+ * An MCP elicitation the person could only say yes or no to; the card gate
+ * owns the rule, since it also decides who may accept one (1550).
  */
-export function isConfirmOnlyElicitation(item: ApprovalItem | undefined): boolean {
-  return (
-    item !== undefined &&
-    item.requestKind === "mcp-elicitation" &&
-    item.elicitation === undefined &&
-    (item.options ?? []).some((option) => option.decision === "accept")
-  );
-}
+export { isConfirmOnlyElicitation };
+
+type ApprovalItem = Extract<OrchestrationV2TurnItem, { readonly type: "approval_request" }>;
 
 /**
  * The mode a thread's prompts run under. A provider's own subagent asks under
@@ -225,6 +215,8 @@ export const makeWith = (overrides: Partial<FullAccessApprovalsOptions> = {}) =>
             threadId,
             requestId: request.id,
             decision: "accept",
+            // In process only: no RPC can set it (1550 AC-04).
+            answeredBy: systemAnswerProvenance(),
           }),
         );
         if (Exit.isSuccess(exit)) {

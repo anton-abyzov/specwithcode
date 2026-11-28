@@ -107,6 +107,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 
 import * as FolderWork from "../fleet/folderTransfer/folderWork.ts";
+import { systemAnswerProvenance } from "../auth/answerProvenance.ts";
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -857,6 +858,7 @@ export const makePartsWithTimings = (
               commandId: CommandId.make(`service-update:${nonce}:dismiss:${request.requestId}`),
               threadId: request.threadId,
               requestId: request.requestId,
+              answeredBy: systemAnswerProvenance(),
             })
             .pipe(logged("dismiss-failed", { requestId: request.requestId }));
         }
@@ -1438,6 +1440,7 @@ export const makePartsWithTimings = (
               commandId: CommandId.make(`service-update:${nonce}:dismiss:${request.requestId}`),
               threadId: request.threadId,
               requestId: request.requestId,
+              answeredBy: systemAnswerProvenance(),
             })
             .pipe(logged("stale-dismiss-failed", { requestId: request.requestId }));
         }

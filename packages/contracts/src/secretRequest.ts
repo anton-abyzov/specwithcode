@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
+import { personOnlyCardMessage } from "./cardAnswerProvenance.ts";
 
 /**
  * The user's answer to an agent's request for a secret. A saved value is kept
@@ -29,6 +30,8 @@ const SECRET_REQUEST_FAILURE_MESSAGES = {
     "That secretRef was already used or does not exist. Ask the user again with request_secret.",
   ref_expired: "That secretRef expired. Ask the user again with request_secret.",
   consume_failed: "Could not use that secretRef. Try again.",
+  /** Shown through `personOnlyCardMessage`, which names the machine. */
+  person_only: "Only you can answer this card.",
 } as const;
 
 export const SecretRequestFailureReason = Schema.Literals(
@@ -44,9 +47,13 @@ export class SecretRequestError extends Schema.TaggedError<SecretRequestError>()
   {
     reason: SecretRequestFailureReason,
     cause: Schema.optionalKey(Schema.Defect()),
+    /** For `person_only`: the machine that holds the card, as its owner knows it. */
+    machineLabel: Schema.optionalKey(Schema.String),
   },
 ) {
   override get message(): string {
-    return SECRET_REQUEST_FAILURE_MESSAGES[this.reason];
+    return this.reason === "person_only"
+      ? personOnlyCardMessage(this.machineLabel)
+      : SECRET_REQUEST_FAILURE_MESSAGES[this.reason];
   }
 }

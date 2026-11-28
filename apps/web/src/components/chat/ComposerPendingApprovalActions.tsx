@@ -11,6 +11,8 @@ import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { FullAccessGlyph } from "./AccessGlyph";
 import { DEFAULT_APPROVAL_OPTIONS, orderApprovalOptions } from "./approvalOptions";
+import { isAcceptDecision } from "./cardAnswerLine";
+import { usePersonOnlyAcceptBlock } from "./CardAnswerNote";
 
 interface ComposerPendingApprovalActionsProps {
   requestId: RuntimeRequestId;
@@ -46,8 +48,12 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
   const { cancel, decisions } = orderApprovalOptions(options);
   // A request whose provider is gone takes no answer, from any button.
   const locked = disabled || isResponding || !canRespond;
+  // Over a fleet-paired tailnet route the machine refuses an accept, so only
+  // decline and cancel stay live (1550 AC-06); the panel says where to answer.
+  const acceptBlocked = usePersonOnlyAcceptBlock() !== null;
 
   const renderOption = (option: ProviderApprovalOption): ReactElement => {
+    const optionLocked = locked || (acceptBlocked && isAcceptDecision(option.decision));
     const button = (
       <Button
         key={option.decision}
@@ -55,11 +61,11 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
         variant={option.decision === "accept" ? "default" : "outline"}
         className={BUTTON_CLASS}
         data-approval-decision={option.decision}
-        disabled={locked}
+        disabled={optionLocked}
         title={option.warning ? undefined : option.label}
         aria-description={option.warning}
         onClick={() => {
-          if (!locked) void onRespondToApproval(requestId, option.decision);
+          if (!optionLocked) void onRespondToApproval(requestId, option.decision);
         }}
       >
         {option.warning ? (

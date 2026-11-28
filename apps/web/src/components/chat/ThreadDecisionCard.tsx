@@ -5,6 +5,7 @@ import { useMemo, type ReactNode } from "react";
 import { useThreadShell } from "../../state/entities";
 import { questionAskerLabel, type AnsweredQuestion } from "../../studio/coordinatorQuestionAnswers";
 import { useProjectMessageRouting } from "../../studio/projectMessageRouting";
+import { useCardAnswerLine } from "./CardAnswerNote";
 import { DecisionCard } from "./DecisionCard";
 
 /** A decision in a thread's timeline, naming the agent that asked: the coordinator or the thread. */
@@ -20,10 +21,12 @@ export function ThreadDecisionCard(props: {
   );
   const shell = useThreadShell(ref);
   const routing = useProjectMessageRouting();
+  const answerLine = useCardAnswerLine(item.questionAnswer.answeredBy, true, environmentId);
   return (
     <DecisionCard
       item={item}
       renderText={props.renderText}
+      answerLine={answerLine}
       askedBy={questionAskerLabel({
         threadId: item.threadId,
         title: shell?.title,

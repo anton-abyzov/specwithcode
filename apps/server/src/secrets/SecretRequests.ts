@@ -9,7 +9,9 @@
  * @module SecretRequests
  */
 import {
+  type CardAnswerProvenance,
   CommandId,
+  isPersonAnswer,
   SecretRef,
   SecretRequestError,
   type ProjectId,
@@ -30,6 +32,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { thisMachineLabel } from "../environment/thisMachineLabel.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 
@@ -68,8 +71,15 @@ export class SecretRequests extends Context.Service<
     /**
      * Answers a pending request in a thread. Saving stores the value under a
      * new ref that the requesting tool reads from the request's status.
+     *
+     * `answeredBy` is who answered, derived on this machine from the caller's
+     * own session (1550). Only a person may Save; anyone may decline. Missing
+     * provenance counts as code, so it can decline but never save.
      */
-    readonly answer: (input: SecretRequestAnswerInput) => Effect.Effect<void, SecretRequestError>;
+    readonly answer: (
+      input: SecretRequestAnswerInput,
+      answeredBy: CardAnswerProvenance | undefined,
+    ) => Effect.Effect<void, SecretRequestError>;
     /** The ref minted when this request was saved, for the tool that asked. */
     readonly savedRef: (input: {
       readonly threadId: ThreadId;
@@ -95,12 +105,23 @@ const make = Effect.gen(function* () {
     yield* store.getOrCreateRandom("secret-request-salt", 32).pipe(Effect.orDie),
   ).toString("hex");
 
-  const answer: SecretRequests["Service"]["answer"] = (input) =>
+  const answer: SecretRequests["Service"]["answer"] = (input, answeredBy) =>
     Effect.gen(function* () {
       yield* Effect.annotateCurrentSpan({
         "orchestration_v2.thread_id": input.threadId,
         "secret_request.answer": input.answer.type,
+        "secret_request.answered_by": answeredBy?.presence ?? "missing",
       });
+      // Checked before anything is read or stored: a refused Save keeps no value.
+      if (input.answer.type === "save" && !isPersonAnswer(answeredBy)) {
+        const machineLabel = yield* thisMachineLabel.pipe(
+          Effect.catchCause(() => Effect.succeed(undefined)),
+        );
+        return yield* new SecretRequestError({
+          reason: "person_only",
+          ...(machineLabel === undefined ? {} : { machineLabel }),
+        });
+      }
       const records = yield* threadManagement
         .getThreadRecords(input.threadId, ["runs", "turnItems"], {
           turnItemTypes: ["secret_request"],
@@ -155,6 +176,8 @@ const make = Effect.gen(function* () {
           reason: item.reason,
           ...(item.placeholder === undefined ? {} : { placeholder: item.placeholder }),
           secretStatus,
+          // Missing provenance is code for the check above, but the card shows no line for it.
+          ...(answeredBy === undefined ? {} : { answeredBy }),
         })
         .pipe(
           Effect.mapError((cause) => new SecretRequestError({ reason: "record_failed", cause })),

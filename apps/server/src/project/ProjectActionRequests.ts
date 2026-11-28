@@ -13,7 +13,7 @@ import {
   DEFAULT_PROJECT_ENVIRONMENT,
   ModelSelection,
   NodeId,
-  type OrchestrationV2Command,
+  type OrchestrationV2ServerCommand,
   type OrchestrationV2UserInputQuestion,
   type Project,
   type ProjectFolderCheck,
@@ -35,7 +35,8 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import type * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as CardAnswerGate from "../orchestration-v2/CardAnswerGate.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { randomUuidV4 } from "../orchestration-v2/RandomUuid.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import {
@@ -163,7 +164,11 @@ const Params = Schema.fromJsonString(
 const decodeParams = Schema.decodeUnknownSync(Params);
 const encodeParams = Schema.encodeSync(Params);
 
-type RespondCommand = Extract<OrchestrationV2Command, { readonly type: "runtime-request.respond" }>;
+/** A card answer as intake passes it: with who answered, derived on this machine (1550). */
+type RespondCommand = Extract<
+  OrchestrationV2ServerCommand,
+  { readonly type: "runtime-request.respond" }
+>;
 
 export class ProjectActionRequests extends Context.Service<
   ProjectActionRequests,
@@ -258,6 +263,8 @@ export const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const folders = yield* ProjectFolderService;
   const threads = yield* ThreadManagement.ThreadManagementService;
+  // Names this machine when the card gate refuses an approval (1550 AC-03).
+  const refusalText = yield* CardAnswerGate.makeCardAnswerRefusalText;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
@@ -777,8 +784,23 @@ export const make = Effect.gen(function* () {
     // Unknown, already decided or another thread's card: the orchestrator reports it as usual.
     if (row === undefined || row.status !== "pending" || row.threadId !== command.threadId)
       return yield* threads.dispatch(command);
+    // Only the person approves, judged before anything is applied or recorded (1550 AC-03).
+    const answeredBy = CardAnswerGate.provenanceOf(command);
+    if (
+      !CardAnswerGate.cardAnswerAllowed(
+        { request: { id: command.requestId, kind: "user_input" } },
+        command,
+        answeredBy,
+      )
+    )
+      return yield* new Orchestrator.OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: yield* refusalText,
+      });
     const choice = command.answers?.[QUESTION_ID];
     const approved = choice === APPROVE;
+    // The resolution carries the caller's own provenance.
     const resolve = (text: string) =>
       threads.dispatch({
         type: "runtime-request.respond",
@@ -786,6 +808,7 @@ export const make = Effect.gen(function* () {
         threadId: command.threadId,
         requestId: command.requestId,
         answers: { [QUESTION_ID]: text },
+        answeredBy,
       });
     if (!approved) {
       const text = `${DECLINE}. Nothing changed.`;

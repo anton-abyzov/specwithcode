@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   type AccessRequestSubject,
+  type CardAnswerProvenance,
   accessGrantKey,
   type OrchestrationV2ServerCommand,
   ThreadId,
@@ -11,15 +12,27 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as AccessRequests from "./AccessRequests.ts";
 
 const threadId = ThreadId.make("thread-access");
 const otherThreadId = ThreadId.make("thread-other");
 const turnItemId = TurnItemId.make("turn-item:access-request:1");
+/** This machine's own app: the person (1550). */
+const person: CardAnswerProvenance = { presence: "person", route: "own-app" };
+/** A window another machine paired here over the fleet: code. */
+const fleetWindow: CardAnswerProvenance = {
+  presence: "code",
+  route: "fleet-window",
+  machineId: "environment-a",
+  machineLabel: "Machine A",
+};
+const fullAccess: CardAnswerProvenance = { presence: "system", route: "server" };
 
 const notes: AccessRequestSubject = {
   kind: "app",
@@ -132,11 +145,14 @@ it.effect("allow for the thread grants it to this thread only and records allowe
     withService(
       ({ service, dispatched }) =>
         Effect.gen(function* () {
-          yield* service.answer({
-            threadId,
-            turnItemId,
-            answer: { type: "allow", scope: "thread" },
-          });
+          yield* service.answer(
+            {
+              threadId,
+              turnItemId,
+              answer: { type: "allow", scope: "thread" },
+            },
+            person,
+          );
           assert.isTrue(yield* service.isAllowed(threadId, notes.key));
           assert.isTrue(yield* service.isAllowed(threadId, iphone.key));
           assert.isFalse(yield* service.isAllowed(otherThreadId, notes.key));
@@ -164,17 +180,23 @@ it.effect("allow on this machine grants every thread, newest first in the list",
     Effect.gen(function* () {
       yield* withService(
         ({ service }) =>
-          service.answer({ threadId, turnItemId, answer: { type: "allow", scope: "machine" } }),
+          service.answer(
+            { threadId, turnItemId, answer: { type: "allow", scope: "machine" } },
+            person,
+          ),
         { subjects: [notes] },
       );
       yield* withService(
         ({ service }) =>
           Effect.gen(function* () {
-            yield* service.answer({
-              threadId,
-              turnItemId,
-              answer: { type: "allow", scope: "machine" },
-            });
+            yield* service.answer(
+              {
+                threadId,
+                turnItemId,
+                answer: { type: "allow", scope: "machine" },
+              },
+              person,
+            );
             assert.isTrue(yield* service.isAllowed(otherThreadId, notes.key));
             assert.isTrue(yield* service.isAllowed(otherThreadId, iphone.key));
             assert.isTrue(yield* service.hasAnyGrant(otherThreadId, "device"));
@@ -199,7 +221,7 @@ it.effect("deny records denied and grants nothing", () =>
   withStateDir(
     withService(({ service, dispatched }) =>
       Effect.gen(function* () {
-        yield* service.answer({ threadId, turnItemId, answer: { type: "deny" } });
+        yield* service.answer({ threadId, turnItemId, answer: { type: "deny" } }, person);
         assert.isFalse(yield* service.isAllowed(threadId, notes.key));
         assert.isFalse(yield* service.hasAnyGrant(threadId, "app"));
         const records = recorded(dispatched);
@@ -230,12 +252,12 @@ it.effect("a permission card cannot be allowed from the card, only declined", ()
       ({ service, dispatched }) =>
         Effect.gen(function* () {
           const error = yield* service
-            .answer({ threadId, turnItemId, answer: { type: "allow", scope: "machine" } })
+            .answer({ threadId, turnItemId, answer: { type: "allow", scope: "machine" } }, person)
             .pipe(Effect.flip);
           assert.equal(error.reason, "system_settings_only");
           assert.equal(dispatched.length, 0);
           assert.isFalse(yield* service.isAllowed(threadId, fullDiskAccess.key));
-          yield* service.answer({ threadId, turnItemId, answer: { type: "deny" } });
+          yield* service.answer({ threadId, turnItemId, answer: { type: "deny" } }, person);
           assert.include(recorded(dispatched)[0] as object, { accessStatus: "denied" });
         }),
       { subjects: [fullDiskAccess] },
@@ -248,11 +270,14 @@ it.effect("a sign-in card records allowed and leaves no grant behind (1488)", ()
     withService(
       ({ service, dispatched }) =>
         Effect.gen(function* () {
-          yield* service.answer({
-            threadId,
-            turnItemId,
-            answer: { type: "allow", scope: "machine" },
-          });
+          yield* service.answer(
+            {
+              threadId,
+              turnItemId,
+              answer: { type: "allow", scope: "machine" },
+            },
+            person,
+          );
           assert.include(recorded(dispatched)[0] as object, { accessStatus: "allowed" });
           assert.isFalse(yield* service.isAllowed(threadId, "sign-in:sign-in-abc"));
           assert.isFalse(yield* service.hasAnyGrant(threadId, "sign-in"));
@@ -278,7 +303,7 @@ it.effect("refuses a card that is gone", () =>
       ({ service, dispatched }) =>
         Effect.gen(function* () {
           const error = yield* service
-            .answer({ threadId, turnItemId, answer: { type: "allow", scope: "thread" } })
+            .answer({ threadId, turnItemId, answer: { type: "allow", scope: "thread" } }, person)
             .pipe(Effect.flip);
           assert.equal(error.reason, "not_found");
           assert.equal(dispatched.length, 0);
@@ -295,7 +320,7 @@ it.effect("refuses a card that was already answered", () =>
       ({ service, dispatched }) =>
         Effect.gen(function* () {
           const error = yield* service
-            .answer({ threadId, turnItemId, answer: { type: "allow", scope: "thread" } })
+            .answer({ threadId, turnItemId, answer: { type: "allow", scope: "thread" } }, person)
             .pipe(Effect.flip);
           assert.equal(error.reason, "already_answered");
           assert.equal(dispatched.length, 0);
@@ -312,7 +337,7 @@ it.effect("refuses an answer once the run that asked has ended", () =>
       ({ service, dispatched }) =>
         Effect.gen(function* () {
           const error = yield* service
-            .answer({ threadId, turnItemId, answer: { type: "allow", scope: "machine" } })
+            .answer({ threadId, turnItemId, answer: { type: "allow", scope: "machine" } }, person)
             .pipe(Effect.flip);
           assert.equal(error.reason, "agent_stopped");
           assert.equal(dispatched.length, 0);
@@ -329,17 +354,20 @@ it.effect("takes the grant back when the card cannot be recorded, so Allow can b
       ({ service, dispatched }) =>
         Effect.gen(function* () {
           const failed = yield* service
-            .answer({ threadId, turnItemId, answer: { type: "allow", scope: "machine" } })
+            .answer({ threadId, turnItemId, answer: { type: "allow", scope: "machine" } }, person)
             .pipe(Effect.flip);
           assert.equal(failed.reason, "record_failed");
           assert.isFalse(yield* service.isAllowed(threadId, notes.key));
           assert.deepEqual((yield* service.listMachineGrants).grants, []);
           // The card still says pending; a second Allow goes through.
-          yield* service.answer({
-            threadId,
-            turnItemId,
-            answer: { type: "allow", scope: "machine" },
-          });
+          yield* service.answer(
+            {
+              threadId,
+              turnItemId,
+              answer: { type: "allow", scope: "machine" },
+            },
+            person,
+          );
           assert.isTrue(yield* service.isAllowed(threadId, notes.key));
           assert.equal(recorded(dispatched).length, 1);
         }),
@@ -354,7 +382,7 @@ it.effect("an Allow that loses to the card closing takes its grant back", () =>
       ({ service }) =>
         Effect.gen(function* () {
           const error = yield* service
-            .answer({ threadId, turnItemId, answer: { type: "allow", scope: "thread" } })
+            .answer({ threadId, turnItemId, answer: { type: "allow", scope: "thread" } }, person)
             .pipe(Effect.flip);
           assert.equal(error.reason, "agent_stopped");
           assert.isFalse(yield* service.isAllowed(threadId, notes.key));
@@ -369,11 +397,14 @@ it.effect("revoking a machine grant removes it from every thread", () =>
     withService(
       ({ service }) =>
         Effect.gen(function* () {
-          yield* service.answer({
-            threadId,
-            turnItemId,
-            answer: { type: "allow", scope: "machine" },
-          });
+          yield* service.answer(
+            {
+              threadId,
+              turnItemId,
+              answer: { type: "allow", scope: "machine" },
+            },
+            person,
+          );
           const after = yield* service.revokeMachineGrant(notes.key);
           assert.deepEqual(
             after.grants.map((grant) => grant.key),
@@ -392,12 +423,18 @@ it.effect("grants survive a restart, read back from access-grants.json", () =>
     Effect.gen(function* () {
       yield* withService(
         ({ service }) =>
-          service.answer({ threadId, turnItemId, answer: { type: "allow", scope: "machine" } }),
+          service.answer(
+            { threadId, turnItemId, answer: { type: "allow", scope: "machine" } },
+            person,
+          ),
         { subjects: [iphone] },
       );
       yield* withService(
         ({ service }) =>
-          service.answer({ threadId, turnItemId, answer: { type: "allow", scope: "thread" } }),
+          service.answer(
+            { threadId, turnItemId, answer: { type: "allow", scope: "thread" } },
+            person,
+          ),
         { subjects: [notes] },
       );
       const fs = yield* FileSystem.FileSystem;
@@ -452,10 +489,16 @@ it.effect("two Allows on one card at once: one grants, the other finds it answer
           const results = yield* Effect.all(
             [
               service
-                .answer({ threadId, turnItemId, answer: { type: "allow", scope: "machine" } })
+                .answer(
+                  { threadId, turnItemId, answer: { type: "allow", scope: "machine" } },
+                  person,
+                )
                 .pipe(Effect.result),
               service
-                .answer({ threadId, turnItemId, answer: { type: "allow", scope: "thread" } })
+                .answer(
+                  { threadId, turnItemId, answer: { type: "allow", scope: "thread" } },
+                  person,
+                )
                 .pipe(Effect.result),
             ],
             { concurrency: "unbounded" },
@@ -526,11 +569,14 @@ it.effect("drops thread grants older than 30 days on load and on write; machine 
             );
             // A month later, a new grant's write drops the iPhone grant too.
             yield* TestClock.adjust("31 days");
-            yield* service.answer({
-              threadId,
-              turnItemId,
-              answer: { type: "allow", scope: "thread" },
-            });
+            yield* service.answer(
+              {
+                threadId,
+                turnItemId,
+                answer: { type: "allow", scope: "thread" },
+              },
+              person,
+            );
             assert.isTrue(yield* service.isAllowed(threadId, notes.key));
             assert.isFalse(yield* service.isAllowed(threadId, iphone.key));
             assert.isTrue(yield* service.isAllowed(threadId, finder));
@@ -555,7 +601,10 @@ it.effect("a revoke keeps a machine grant written while it waited", () =>
     Effect.gen(function* () {
       yield* withService(
         ({ service }) =>
-          service.answer({ threadId, turnItemId, answer: { type: "allow", scope: "machine" } }),
+          service.answer(
+            { threadId, turnItemId, answer: { type: "allow", scope: "machine" } },
+            person,
+          ),
         { subjects: [notes] },
       );
       yield* withService(
@@ -565,11 +614,14 @@ it.effect("a revoke keeps a machine grant written while it waited", () =>
             const revoke = service.revokeMachineGrant(notes.key);
             const [, revoked] = yield* Effect.all(
               [
-                service.answer({
-                  threadId,
-                  turnItemId,
-                  answer: { type: "allow", scope: "machine" },
-                }),
+                service.answer(
+                  {
+                    threadId,
+                    turnItemId,
+                    answer: { type: "allow", scope: "machine" },
+                  },
+                  person,
+                ),
                 revoke,
               ],
               { concurrency: 1 },
@@ -603,11 +655,14 @@ it.effect("a thread grant stops counting 30 days on, while the server runs", () 
       yield* withService(
         ({ service }) =>
           Effect.gen(function* () {
-            yield* service.answer({
-              threadId,
-              turnItemId,
-              answer: { type: "allow", scope: "thread" },
-            });
+            yield* service.answer(
+              {
+                threadId,
+                turnItemId,
+                answer: { type: "allow", scope: "thread" },
+              },
+              person,
+            );
             yield* TestClock.adjust("29 days");
             assert.isTrue(yield* service.isAllowed(threadId, notes.key));
             assert.isTrue(yield* service.hasAnyGrant(threadId, "device"));
@@ -618,6 +673,197 @@ it.effect("a thread grant stops counting 30 days on, while the server runs", () 
             assert.isFalse(yield* service.hasAnyGrant(threadId, "app"));
           }),
         { subjects: [notes, iphone] },
+      );
+    }),
+  ),
+);
+
+const grantsFileOf = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const config = yield* ServerConfig.ServerConfig;
+  return path.join(config.stateDir, AccessRequests.ACCESS_GRANTS_FILE);
+});
+
+it.effect(
+  "only a person can allow: code, Full access and missing provenance grant nothing (1550)",
+  () =>
+    withStateDir(
+      withService(
+        ({ service, dispatched }) =>
+          Effect.gen(function* () {
+            for (const answeredBy of [fleetWindow, fullAccess, undefined]) {
+              for (const scope of ["thread", "machine"] as const) {
+                const refused = yield* service
+                  .answer({ threadId, turnItemId, answer: { type: "allow", scope } }, answeredBy)
+                  .pipe(Effect.flip);
+                assert.equal(refused.reason, "person_only");
+                // It names the machine that holds the card, never the caller's machine.
+                assert.equal(
+                  refused.message,
+                  "Only you can answer this card, from this machine's own app or a device you approved there.",
+                );
+              }
+            }
+            assert.equal(dispatched.length, 0);
+            assert.isFalse(yield* service.isAllowed(threadId, notes.key));
+            assert.deepEqual((yield* service.listMachineGrants).grants, []);
+            const fs = yield* FileSystem.FileSystem;
+            assert.isFalse(yield* fs.exists(yield* grantsFileOf));
+            // The card stays open: the person can still allow it.
+            yield* service.answer(
+              { threadId, turnItemId, answer: { type: "allow", scope: "thread" } },
+              person,
+            );
+            assert.isTrue(yield* service.isAllowed(threadId, notes.key));
+          }),
+        { subjects: [notes] },
+      ),
+    ),
+);
+
+it.effect("a refused Allow names this machine as its owner knows it", () =>
+  withStateDir(
+    withService(({ service }) =>
+      Effect.gen(function* () {
+        const refused = yield* service
+          .answer(
+            { threadId, turnItemId, answer: { type: "allow", scope: "machine" } },
+            fleetWindow,
+          )
+          .pipe(
+            Effect.flip,
+            Effect.provide(
+              Layer.mock(ServerEnvironment.ServerEnvironment)({
+                getDescriptor: Effect.succeed({
+                  environmentId: "environment-b",
+                  label: "Machine B",
+                } as never),
+              }),
+            ),
+          );
+        assert.equal(refused.machineLabel, "Machine B");
+        assert.equal(
+          refused.message,
+          "Only you can answer this card, from Machine B's own app or a device you approved there.",
+        );
+      }),
+    ),
+  ),
+);
+
+it.effect("a refused Allow on a permission card says only you can answer it", () =>
+  withStateDir(
+    withService(
+      ({ service }) =>
+        Effect.gen(function* () {
+          const refused = yield* service
+            .answer(
+              { threadId, turnItemId, answer: { type: "allow", scope: "machine" } },
+              fleetWindow,
+            )
+            .pipe(Effect.flip);
+          assert.equal(refused.reason, "person_only");
+        }),
+      { subjects: [fullDiskAccess] },
+    ),
+  ),
+);
+
+it.effect("anyone can deny, and the record says who denied", () =>
+  withStateDir(
+    Effect.gen(function* () {
+      yield* withService(({ service, dispatched }) =>
+        Effect.gen(function* () {
+          yield* service.answer({ threadId, turnItemId, answer: { type: "deny" } }, fleetWindow);
+          const records = recorded(dispatched);
+          assert.include(records[0] as object, { accessStatus: "denied" });
+          assert.deepEqual((records[0] as { answeredBy?: unknown }).answeredBy, fleetWindow);
+          assert.isFalse(yield* service.isAllowed(threadId, notes.key));
+        }),
+      );
+      // Missing provenance may deny too; the record then carries no answeredBy,
+      // so the card shows no line rather than "Answered by code".
+      yield* withService(({ service, dispatched }) =>
+        Effect.gen(function* () {
+          yield* service.answer({ threadId, turnItemId, answer: { type: "deny" } }, undefined);
+          const records = recorded(dispatched);
+          assert.include(records[0] as object, { accessStatus: "denied" });
+          assert.notProperty(records[0] as object, "answeredBy");
+        }),
+      );
+    }),
+  ),
+);
+
+it.effect("a person's Allow records who allowed on the card and on each new grant", () =>
+  withStateDir(
+    Effect.gen(function* () {
+      yield* withService(
+        ({ service, dispatched }) =>
+          Effect.gen(function* () {
+            yield* service.answer(
+              { threadId, turnItemId, answer: { type: "allow", scope: "machine" } },
+              person,
+            );
+            assert.deepEqual(
+              (recorded(dispatched)[0] as { answeredBy?: unknown }).answeredBy,
+              person,
+            );
+            // The list shows the grant only; who allowed it stays in the file.
+            assert.deepEqual((yield* service.listMachineGrants).grants.map(Object.keys), [
+              ["kind", "key", "label", "grantedAt"],
+            ]);
+          }),
+        { subjects: [notes] },
+      );
+      const fs = yield* FileSystem.FileSystem;
+      const onDisk = JSON.parse(yield* fs.readFileString(yield* grantsFileOf));
+      assert.deepEqual(onDisk.machine[0].answeredBy, person);
+      // A restarted service reads the field back and keeps the grant.
+      yield* withService(({ service }) =>
+        Effect.gen(function* () {
+          assert.isTrue(yield* service.isAllowed(otherThreadId, notes.key));
+        }),
+      );
+    }),
+  ),
+);
+
+it.effect("a grants file carrying answeredBy still decodes with the schema from before 1550", () =>
+  withStateDir(
+    Effect.gen(function* () {
+      yield* withService(
+        ({ service }) =>
+          service.answer(
+            { threadId, turnItemId, answer: { type: "allow", scope: "machine" } },
+            person,
+          ),
+        { subjects: [notes] },
+      );
+      // The file schema as a server from before this change reads it: rolling
+      // back must not see an unreadable file and drop every machine grant.
+      const PreviousStoredGrant = Schema.Struct({
+        kind: Schema.Literals(["app", "device", "machine", "folder", "permission", "sign-in"]),
+        key: Schema.String,
+        label: Schema.String,
+        grantedAt: Schema.String,
+      });
+      const PreviousGrantsFile = Schema.fromJsonString(
+        Schema.Struct({
+          version: Schema.Literal(1),
+          machine: Schema.Array(PreviousStoredGrant),
+          threads: Schema.Record(Schema.String, Schema.Array(PreviousStoredGrant)),
+        }),
+      );
+      const fs = yield* FileSystem.FileSystem;
+      const decoded = Schema.decodeUnknownOption(PreviousGrantsFile)(
+        yield* fs.readFileString(yield* grantsFileOf),
+      );
+      assert.equal(decoded._tag, "Some");
+      assert.deepEqual(
+        decoded._tag === "Some" ? decoded.value.machine.map((grant) => grant.key) : [],
+        [notes.key],
       );
     }),
   ),

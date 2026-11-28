@@ -29,6 +29,8 @@ const ORIGIN = "http://localhost:8319";
 const SESSIONS: Record<string, ReadonlyArray<AuthEnvironmentScope>> = {
   "Bearer owner": AuthAdministrativeScopes,
   "Bearer reader": [AuthOrchestrationReadScope],
+  // Another machine's credential holding owner scopes (a management key's session).
+  "Bearer coordinator": AuthAdministrativeScopes,
 };
 
 async function api(options: { readonly desktopOnly?: boolean } = {}) {
@@ -48,6 +50,14 @@ async function api(options: { readonly desktopOnly?: boolean } = {}) {
                 subject: "administrative-bootstrap",
                 method: "bearer-access-token" as const,
                 scopes,
+                ...(request.headers.authorization === "Bearer coordinator"
+                  ? {
+                      principal: {
+                        kind: "coordinator" as const,
+                        environmentId: "environment-hub" as never,
+                      },
+                    }
+                  : {}),
               })
             : Effect.fail(new Auth.ServerAuthMissingCredentialError({}));
         },
@@ -250,6 +260,25 @@ describe("device sign-in HTTP", () => {
           await app.call("poll", { requestId: started.requestId, pollToken: started.pollToken })
         ).json(),
       ).toEqual({ status: "pending" });
+    } finally {
+      await app.dispose();
+    }
+  });
+
+  it("refuses another machine's credential, so its sign-in never counts as the owner's (1550)", async () => {
+    const app = await api();
+    try {
+      const started = (await (await app.call("start", {})).json()) as { code: string };
+      expect(
+        (
+          await app.call(
+            "approve",
+            { code: started.code, confirm: true },
+            { authorization: "Bearer coordinator", origin: ORIGIN },
+          )
+        ).status,
+      ).toBe(403);
+      expect(app.issued).toEqual([]);
     } finally {
       await app.dispose();
     }

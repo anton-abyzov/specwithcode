@@ -19,6 +19,7 @@ import * as BrowserExtension from "./browserExtension/BrowserExtension.ts";
 import * as PullRequestCheckFailureLogRpc from "./pullRequest/PullRequestCheckFailureLogRpc.ts";
 import {
   AdversarialReviewError,
+  type CardAnswerProvenance,
   OrchestrationDispatchCommandError,
 } from "@specweave-studio/contracts";
 import * as Crypto from "effect/Crypto";
@@ -152,6 +153,8 @@ import * as AdversarialReviewService from "./review/AdversarialReviewService.ts"
 import * as ThreadMoveService from "./orchestration-v2/ThreadMoveService.ts";
 import * as ThreadWorkspaceRestore from "./orchestration-v2/ThreadWorkspaceRestore.ts";
 import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts";
+import * as CardAnswerIntake from "./orchestration-v2/CardAnswerIntake.ts";
+import { arrivedFromThisMachine } from "./auth/deviceApprover.ts";
 import * as IdAllocator from "./orchestration-v2/IdAllocator.ts";
 import * as ScheduledTaskRpc from "./scheduledTasks/ScheduledTaskRpc.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
@@ -1335,6 +1338,8 @@ const layerWsRpc = (
   previewAutomationBroker: PreviewAutomationBroker.PreviewAutomationBroker["Service"],
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
   designLayers: ProjectWorkspaceRpc.DesignWsHandlers["Service"],
+  /** Who this connection's session is when it answers a card (1550), classified per answer. */
+  answeredBy: Effect.Effect<CardAnswerProvenance>,
 ) =>
   ServerWsCoreRpcGroup.toLayer(
     Effect.gen(function* () {
@@ -2070,6 +2075,8 @@ const layerWsRpc = (
               ? { "orchestration_v2.source_thread_id": command.sourceThreadId }
               : {}),
           }).pipe(
+            Effect.andThen(CardAnswerIntake.refuseReservedCommandId(command)),
+            Effect.andThen(CardAnswerIntake.refuseFullAccessFromCode(command, answeredBy)),
             Effect.andThen(
               startup
                 .enqueueCommand(
@@ -2099,13 +2106,20 @@ const layerWsRpc = (
                         // the change outside the project's admission lock, then resolves it.
                         command.type === "runtime-request.respond" &&
                           ProjectActionRequests.isProjectActionRequestId(command.requestId)
-                        ? projectActions.answer(command)
+                        ? answeredBy.pipe(
+                            Effect.flatMap((provenance) =>
+                              projectActions.answer(
+                                CardAnswerIntake.withAnswerProvenance(command, provenance),
+                              ),
+                            ),
+                          )
                         : ThreadMessageIntake.dispatchCommand(
                             ThreadManagementService.withCreationProvenance(command, {
                               createdBy: "user",
                               creationSource:
                                 "creationSource" in command ? command.creationSource : "web",
                             }),
+                            answeredBy,
                           )
                   ).pipe(Effect.provide(intakeContext)),
                 )
@@ -2218,6 +2232,7 @@ const layerWsRpc = (
             "orchestration_v2.command_id": input.commandId,
             "orchestration_v2.project_id": input.projectId,
           }).pipe(
+            Effect.andThen(CardAnswerIntake.refuseReservedLaunchCommandId(input)),
             Effect.andThen(
               startup
                 .enqueueCommand(
@@ -2311,6 +2326,7 @@ const layerWsRpc = (
           ),
         [ORCHESTRATION_V2_WS_METHODS.startAdversarialReview]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+            Effect.andThen(CardAnswerIntake.refuseReservedReviewCommandId(input)),
             Effect.andThen(
               startup.enqueueCommand(
                 adversarialReview.start({
@@ -2349,11 +2365,13 @@ const layerWsRpc = (
           ),
         [WS_METHODS.secretsAnswerRequest]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
-            Effect.andThen(secretRequests.answer(input)),
+            Effect.andThen(answeredBy),
+            Effect.flatMap((provenance) => secretRequests.answer(input, provenance)),
           ),
         [WS_METHODS.accessAnswerRequest]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
-            Effect.andThen(accessRequests.answer(input)),
+            Effect.andThen(answeredBy),
+            Effect.flatMap((provenance) => accessRequests.answer(input, provenance)),
           ),
         [WS_METHODS.accessListGrants]: (_input) => accessRequests.listMachineGrants,
         [WS_METHODS.accessRevokeGrant]: (input) => accessRequests.revokeMachineGrant(input.key),
@@ -3023,15 +3041,18 @@ const layerWsRpc = (
             ),
           ),
         [WS_METHODS.projectsMutate]: (mutation) =>
-          startup.enqueueCommand(mutateProject(mutation)).pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProjectMutationError({
-                  commandId: mutation.commandId,
-                  message: ProjectService.projectMutationErrorMessage(cause),
-                  ...ProjectService.projectMutationErrorEntry(cause),
-                  cause,
-                }),
+          Effect.andThen(
+            CardAnswerIntake.refuseReservedProjectCommandId(mutation),
+            startup.enqueueCommand(mutateProject(mutation)).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ProjectMutationError({
+                    commandId: mutation.commandId,
+                    message: ProjectService.projectMutationErrorMessage(cause),
+                    ...ProjectService.projectMutationErrorEntry(cause),
+                    cause,
+                  }),
+              ),
             ),
           ),
         [WS_METHODS.shellOpenInEditor]: (input) => externalLauncher.launchEditor(input),
@@ -3588,6 +3609,8 @@ export interface RpcWebSocketClient {
   readonly session: EnvironmentAuth.AuthenticatedSession;
   readonly clientOrigin: OrchestrationClientOrigin;
   readonly clientAnalyticsProps: ReturnType<typeof readClientAnalyticsProps>;
+  /** Whether the upgrade came straight from this machine, as `isOwnApp` judges it (1550). */
+  readonly arrivedFromThisMachine: boolean;
 }
 
 /**
@@ -3645,7 +3668,12 @@ export const serveRpcWebSocket = <E, R>(
     const clientAnalyticsProps = readClientAnalyticsProps(request);
     yield* sessions.recordClientConnection(session.sessionId, clientOrigin);
     yield* analytics.record("client.connected", clientAnalyticsProps);
-    const httpEffect = yield* makeHttpEffect({ session, clientOrigin, clientAnalyticsProps });
+    const httpEffect = yield* makeHttpEffect({
+      session,
+      clientOrigin,
+      clientAnalyticsProps,
+      arrivedFromThisMachine: arrivedFromThisMachine(request),
+    });
     return yield* Effect.acquireUseRelease(
       sessions.markConnected(session.sessionId),
       // A revoked or expired session must not keep the socket it opened.
@@ -3664,10 +3692,11 @@ const inferredWebSocketLayer = Layer.unwrap(
     const browserExtension = yield* BrowserExtension.BrowserExtension;
     const designLayers = yield* ProjectWorkspaceRpc.DesignWsHandlers;
     const skillsActionsHandlers = yield* ProjectSkillsActionsRpc.makeSkillsActionsRpcHandlers;
+    const answerProvenanceOf = yield* CardAnswerIntake.makeAnswerProvenanceResolver;
     return HttpRouter.add(
       "GET",
       "/ws",
-      serveRpcWebSocket(({ session, clientOrigin, clientAnalyticsProps }) =>
+      serveRpcWebSocket(({ session, clientOrigin, clientAnalyticsProps, ...client }) =>
         Effect.gen(function* () {
           const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
           yield* RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
@@ -3692,6 +3721,7 @@ const inferredWebSocketLayer = Layer.unwrap(
               previewAutomationBroker,
               serverBrowser,
               designLayers,
+              answerProvenanceOf(session, client.arrivedFromThisMachine),
             ).pipe(
               Layer.merge(ComposerDrafts.layerRpcHandlers),
               Layer.merge(StatusMonitor.layerRpcHandlers),

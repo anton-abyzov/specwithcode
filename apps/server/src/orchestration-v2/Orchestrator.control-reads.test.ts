@@ -223,12 +223,14 @@ it.effect(
                 threadId,
                 requestId,
                 decision: "accept",
+                answeredBy: { presence: "person", route: "own-app" },
               }
             : {
                 type: "thread.user-input.dismiss",
                 commandId: CommandId.make(`respond:${mode}`),
                 threadId,
                 requestId,
+                answeredBy: { presence: "person", route: "own-app" },
               },
         );
         assert.equal(
