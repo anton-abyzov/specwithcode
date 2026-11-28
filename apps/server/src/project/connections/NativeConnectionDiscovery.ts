@@ -828,7 +828,8 @@ const make = Effect.gen(function* () {
       let folder = path;
       for (;;) {
         const parent = NodePath.dirname(folder);
-        if (parent === folder) return path;
+        // Not even the root resolves, as on a drive that is gone: nothing can be promised.
+        if (parent === folder) return yield* failure("unavailable");
         rest.unshift(NodePath.basename(folder));
         folder = parent;
         const real = yield* Effect.result(fs.realPath(folder));

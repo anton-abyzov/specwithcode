@@ -353,8 +353,34 @@ it("reviews only the machine that failed again, and keeps the other machine's re
   const before = calls().length;
   await act(() => button("Review").props.onClick());
   expect(calls().slice(before)).toEqual(["studio:add:preview"]);
+  // Back returns to the results, never to a draft that Laptop already saved.
+  await act(() => button("Back").props.onClick());
+  expect(rendered("add-result-machine")).toHaveLength(2);
+  expect(button("Undo: Laptop")).toBeDefined();
+  await act(() => button("Review").props.onClick());
+  expect(calls().slice(before)).toEqual(["studio:add:preview", "studio:add:preview"]);
+  state.machines = state.machines.map((item) =>
+    item.environmentId === "studio" ? { ...item, connected: false } : item,
+  );
+  await act(() => renderer.update(flow()));
   await act(() => button("Save on Studio").props.onClick());
-  expect(calls().slice(before)).toEqual(["studio:add:preview", "studio:add"]);
+  // Offline at the second save: still failed, still offered another review.
+  expect(rendered("add-result-machine").map((n) => n.props["data-state"])).toEqual([
+    "added",
+    "failed",
+  ]);
+  state.machines = state.machines.map((item) =>
+    item.environmentId === "studio" ? { ...item, connected: true } : item,
+  );
+  await act(() => renderer.update(flow()));
+  await act(() => button("Review").props.onClick());
+  await act(() => button("Save on Studio").props.onClick());
+  expect(calls().slice(before)).toEqual([
+    "studio:add:preview",
+    "studio:add:preview",
+    "studio:add:preview",
+    "studio:add",
+  ]);
   expect(rendered("add-result-machine").map((n) => n.props["data-state"])).toEqual([
     "added",
     "added",

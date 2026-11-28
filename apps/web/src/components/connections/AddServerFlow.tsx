@@ -306,7 +306,14 @@ export function AddServerFlow({
     // and their Undo.
     const again = new Map(rows.map((row) => [row.environmentId, row]));
     setResults([
-      ...results.map((row) => again.get(row.environmentId) ?? row),
+      ...results.map((row) => {
+        const next = again.get(row.environmentId);
+        if (next === undefined) return row;
+        // A failed machine that could not be reached this time stays failed, so it can be tried again.
+        return next.state === "skipped" && row.state === "failed"
+          ? { ...row, reason: next.reason ?? row.reason }
+          : next;
+      }),
       ...rows.filter((row) => !results.some((old) => old.environmentId === row.environmentId)),
     ]);
     setStep("done");
@@ -333,7 +340,10 @@ export function AddServerFlow({
   }
 
   const probes =
-    step === "summary" || step === "review"
+    // Also while a refused save waits for another review: that needs the machines' latest facts.
+    step === "summary" ||
+    step === "review" ||
+    (step === "done" && results.some((row) => row.state === "failed"))
       ? others.map((item) => (
           <OtherMachineProbe
             key={item.environmentId}
@@ -616,7 +626,9 @@ export function AddServerFlow({
           })()}
           pending={pendingId === "save"}
           onSave={() => void save()}
-          onBack={() => setStep("summary")}
+          // A review after a refused save goes back to its results: the draft that some
+          // machines already saved is not edited again, or their Undo would not match it.
+          onBack={() => setStep(results.length > 0 ? "done" : "summary")}
         />
       ) : null}
 

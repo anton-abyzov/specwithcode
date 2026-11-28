@@ -166,7 +166,7 @@ const isUrl = (text: string) => {
 };
 /** A script given by a path with folders but no root, such as `scripts/server.js` or `C:scripts\\server.js`. */
 const RELATIVE_FILE =
-  /^(?!@)(?:[A-Za-z]:[\w.-]+(?:[\\/][\w.-]+)*|[\w.-]+(?:[\\/][\w.-]+)+)\.(?:m?js|cjs|ts|py|sh|rb|jar|exe)$/i;
+  /^(?!@)(?:[A-Za-z]:[\w .-]+(?:[\\/][\w .-]+)*|[\w.-]+(?:[\\/][\w.-]+)+)\.(?:m?js|cjs|ts|py|sh|rb|jar|exe)$/i;
 /** Programs whose arguments name a script on this machine; `docker run image/app.py` names an image. */
 const RUNS_A_FILE =
   /^(node|deno|bun|tsx|ts-node|python[\d.]*|py|uv|ruby|bash|sh|zsh|java)(\.exe)?$/i;
