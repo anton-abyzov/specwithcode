@@ -187,7 +187,7 @@ function ControlReadiness({
         ) : null}
         {reset.kind === "failed" ? (
           <p
-            className="mt-1 text-xs text-destructive"
+            className="mt-1 text-xs text-destructive-foreground"
             role="alert"
             data-screen-share-control-reset="failed"
           >
