@@ -24,6 +24,7 @@ import {
   trackStartEffort,
   withTrackEffort,
 } from "@specweave-studio/shared/modelTracks";
+import { isOpenModelRoute } from "@specweave-studio/shared/openModelPresets";
 import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
 import {
   classifyTask,
@@ -134,7 +135,7 @@ export const routeWorkerTask = Effect.fn("project.routeWorkerTask")(function* (i
   const refuseHeldBaseline = () =>
     new OrchestratorMcpFailure({
       code: "model_unavailable",
-      message: `No model on this project's tracks can run now, and ${input.baseline.model} here is billed per use, so it is never started automatically. Name a model, or sign in to a plan in Settings > Models.`,
+      message: `No model on this project's tracks can run now, and ${input.baseline.model} here is ${baselineProvider !== undefined && isOpenModelRoute(baselineProvider) ? "an open-model route" : "billed per use"}, so it is never started automatically. Name a model, or sign in to a plan in Settings > Models.`,
     });
   const lanesSet =
     rule.modelLanes.complex.length > 0 ||

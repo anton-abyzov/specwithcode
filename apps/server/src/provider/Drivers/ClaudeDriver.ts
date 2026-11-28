@@ -71,6 +71,12 @@ import {
   mergeNativeSubscriptionEnvironment,
 } from "../ProviderInstanceEnvironment.ts";
 import {
+  discoverOpenModelIds,
+  openModelRouteOf,
+  readSettingsKeyOverride,
+  stampOpenModelSnapshot,
+} from "../openModelRoute.ts";
+import {
   enrichProviderSnapshotWithVersionAdvisory,
   makeCachedProviderMaintenanceResolution,
   makePackageManagedProviderMaintenanceResolver,
@@ -190,14 +196,41 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
         accentColor,
         continuationGroupKey,
       });
+      // An open-model preset instance (its marker row) lists the vendor's or
+      // the local runtime's models and is billed to the person's key or machine.
+      const openModelRoute = openModelRouteOf(environment);
+      const openModelDiscovery: {
+        ids: ReadonlyArray<string> | undefined;
+        keyOverride: string | undefined;
+      } = { ids: undefined, keyOverride: undefined };
+      const userSettingsPath = path.join(configDir, "settings.json");
+      const discoverOpenModels =
+        openModelRoute === undefined || !enabled
+          ? Effect.void
+          : Effect.all([
+              discoverOpenModelIds(openModelRoute),
+              fileSystem.readFileString(userSettingsPath).pipe(
+                Effect.orElseSucceed(() => null),
+                Effect.map(readSettingsKeyOverride),
+              ),
+            ]).pipe(
+              Effect.map(([ids, keyOverride]) => {
+                openModelDiscovery.ids = ids;
+                openModelDiscovery.keyOverride = keyOverride;
+              }),
+            );
       // Known from the instance's own environment, not from a probe: the
       // usage-limit rule spends this key only where a person put one.
-      const apiKeyBilling = isDirectAnthropicApiKeyEnvironment(processEnv);
+      const apiKeyBilling =
+        openModelRoute === undefined && isDirectAnthropicApiKeyEnvironment(processEnv);
       const stampIdentity: typeof withIdentity = (snapshot) => {
         const stamped = withIdentity(snapshot);
-        return apiKeyBilling
-          ? { ...stamped, auth: { ...stamped.auth, apiKeyBilling: true } }
-          : stamped;
+        return stampOpenModelSnapshot(
+          apiKeyBilling ? { ...stamped, auth: { ...stamped.auth, apiKeyBilling: true } } : stamped,
+          openModelRoute,
+          openModelDiscovery.ids,
+          openModelDiscovery.keyOverride,
+        );
       };
 
       const scopedLimitNames = yield* makeClaudeScopedLimitNames;
@@ -306,6 +339,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
                 catalogState.current(),
               ),
             ),
+            Effect.tap(() => discoverOpenModels),
             Effect.map(stampIdentity),
           ),
         ),

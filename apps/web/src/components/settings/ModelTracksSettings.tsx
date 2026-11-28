@@ -116,6 +116,8 @@ export const TRACK_ENTRY_REFUSALS: Record<TrackEntryRefusal, string> = {
   "free-in-hard-track": "Free models only close Daily. Hard work and reviews wait for a reset.",
   "free-not-last":
     "A free model stays last on Daily, so it is only used when nothing else has room.",
+  "open-model-review":
+    "Reviews never run on an open-model route. Add it to Daily or Complex, or pick it for one thread.",
   "per-token":
     "That source is billed per use, so a track never starts work on it. Pick it for one thread instead.",
   "unknown-billing":

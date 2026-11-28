@@ -27,6 +27,7 @@ import {
   withTrackEffort,
 } from "./modelTracks.ts";
 import { type ModelFamily, modelFamily } from "./fallbackOptions.ts";
+import { isOpenModelRoute } from "./openModelPresets.ts";
 import { describeModel, isSameModel, sameModelOn } from "./modelIdentity.ts";
 import { fallbackSelectionKey, tierModelFor } from "./modelTiers.ts";
 import {
@@ -84,11 +85,13 @@ export function defaultReviewerChain(input: {
   /** The saved Sources order (`defaultModelProviders`): which source of a model is tried first. */
   readonly sourceOrder?: ReadonlyArray<ProviderInstanceId> | undefined;
 }): ReadonlyArray<ModelSelection> {
-  const preferred = input.tier === "regular"
-    ? defaultTrackSelections("review", input.providers, input.sourceOrder)
-    : [];
+  const preferred =
+    input.tier === "regular"
+      ? defaultTrackSelections("review", input.providers, input.sourceOrder)
+      : [];
+  // Review never runs an open-model route (D-08), even one serving a tier model's id.
   const picks = input.providers
-    .filter((provider) => provider.enabled)
+    .filter((provider) => provider.enabled && !isOpenModelRoute(provider))
     .flatMap((provider) => {
       const model = tierModelFor(provider, input.tier, input.tiers);
       return model === undefined ? [] : [{ instanceId: provider.instanceId, model }];
@@ -113,12 +116,14 @@ export function namedReviewSourceKeys(
   reviewers: ReadonlyArray<ModelSelection>,
   providers: ReadonlyArray<ServerProvider>,
 ): ReadonlySet<string> {
-  return new Set(reviewers.flatMap((entry) => {
-    const fitted = fitSavedTrackEntry("review", entry, providers);
-    return fitted.instanceId === entry.instanceId
-      ? [fallbackSelectionKey(entry), fallbackSelectionKey(fitted)]
-      : [fallbackSelectionKey(entry)];
-  }));
+  return new Set(
+    reviewers.flatMap((entry) => {
+      const fitted = fitSavedTrackEntry("review", entry, providers);
+      return fitted.instanceId === entry.instanceId
+        ? [fallbackSelectionKey(entry), fallbackSelectionKey(fitted)]
+        : [fallbackSelectionKey(entry)];
+    }),
+  );
 }
 
 /** One step of the reviewer order: a model, then the same model on other providers. */
@@ -172,11 +177,11 @@ export function reviewerOrderGroups(input: {
   };
   const groups: ReviewerOrderGroup[] = [];
   for (const { entry, family } of base) {
+    const source = input.providers.find((provider) => provider.instanceId === entry.instanceId);
+    // Review never runs an open-model route, even one saved as a reviewer (D-08).
+    if (source !== undefined && isOpenModelRoute(source)) continue;
     if (!claim(entry)) continue;
-    const names = describeModel(
-      input.providers.find((provider) => provider.instanceId === entry.instanceId),
-      entry.model,
-    );
+    const names = describeModel(source, entry.model);
     const alternates: ModelSelection[] = [];
     // The same ranking the Models page shows: the saved Sources order, then the maker's harness.
     for (const { provider, slug } of providersForModel({
@@ -187,6 +192,8 @@ export function reviewerOrderGroups(input: {
       family,
     })) {
       if (provider.instanceId === entry.instanceId) continue;
+      // Nor as a same-model alternate (D-08).
+      if (isOpenModelRoute(provider)) continue;
       // The entry's effort goes with it, matched to the levels that source offers.
       const alternate = trackAlternate(
         entry,

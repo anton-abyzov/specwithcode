@@ -1,4 +1,10 @@
 import type { ProviderInstanceEnvironment } from "@specweave-studio/contracts";
+import {
+  OPEN_MODEL_BLANKED_CREDENTIALS,
+  OPEN_MODEL_PRESET_ENV,
+  openModelPresetById,
+  openModelPresetOfEnvironment,
+} from "@specweave-studio/shared/openModelPresets";
 import { setWindowsPath } from "@specweave-studio/shared/shell";
 
 import { expandHomePath } from "../pathExpansion.ts";
@@ -235,6 +241,113 @@ export function mergeProviderInstanceEnvironment(
   return next;
 }
 
+/** Claude Code's model slots a local runtime fills with the model a turn launches on. */
+const OPEN_MODEL_SLOT_VARIABLES = [
+  "ANTHROPIC_DEFAULT_OPUS_MODEL",
+  "ANTHROPIC_DEFAULT_SONNET_MODEL",
+  "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+  "CLAUDE_CODE_SUBAGENT_MODEL",
+] as const;
+
+/**
+ * Credentials an open-model instance must never pass on from the host: its
+ * own bearer row, the Anthropic key, the claude.ai token and the cloud switches.
+ */
+const OPEN_MODEL_HOST_CREDENTIALS = [
+  "ANTHROPIC_AUTH_TOKEN",
+  ...OPEN_MODEL_BLANKED_CREDENTIALS,
+  // Request settings meant for the host's own gateway, such as its auth header.
+  "ANTHROPIC_CUSTOM_HEADERS",
+  "CLAUDE_CODE_CLIENT_CERT",
+  "CLAUDE_CODE_CLIENT_KEY",
+  "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE",
+];
+
+/**
+ * A Claude instance made from an open-model preset (its marker row, D-05)
+ * sends turns to a vendor or local endpoint. Every credential its own rows do
+ * not set is blanked, so a host `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`
+ * or cloud switch never reaches that endpoint, and Claude Code's subprocess
+ * scrub keeps the preset's key out of Bash, hooks and stdio MCP servers.
+ * Model slots the rows leave unset are blanked too, so a host value naming a
+ * Claude model never reaches the endpoint (`withOpenModelSlots` fills them).
+ * Instances without the marker are returned untouched.
+ */
+function withOpenModelHardening(
+  next: NodeJS.ProcessEnv,
+  environment: ProviderInstanceEnvironment | undefined,
+  provider: "codex" | "claudeAgent" | undefined,
+): NodeJS.ProcessEnv {
+  const preset = openModelPresetOfEnvironment(environment);
+  // Only the instance's own row marks a route; a marker inherited from the
+  // host must not turn a subscription or hand-built instance into one.
+  if (preset === undefined) delete next[OPEN_MODEL_PRESET_ENV];
+  if (provider !== "claudeAgent" || preset === undefined) return next;
+  const own = new Set(environment?.map((variable) => variable.name));
+  // In place: a spread copy would freeze PATH (see `followBasePath`).
+  for (const name of [...OPEN_MODEL_HOST_CREDENTIALS, ...OPEN_MODEL_SLOT_VARIABLES])
+    if (!own.has(name)) next[name] = "";
+  // A deleted or blank address row falls back to the preset's own address,
+  // never the host's base URL or api.anthropic.com: the key goes to its vendor.
+  if (!own.has("ANTHROPIC_BASE_URL") || !next.ANTHROPIC_BASE_URL?.trim())
+    next.ANTHROPIC_BASE_URL = preset.baseUrl;
+  // A keyed route whose secret is missing must still send a bearer of its own:
+  // an empty one would let Claude Code fall back to the claude.ai login and
+  // send that token to the vendor. The vendor answers this one with 401.
+  if (
+    preset.kind === "key" &&
+    !next.ANTHROPIC_AUTH_TOKEN?.trim() &&
+    !next.ANTHROPIC_API_KEY?.trim()
+  )
+    next.ANTHROPIC_AUTH_TOKEN = OPEN_MODEL_MISSING_KEY;
+  next.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB = "1";
+  return next;
+}
+
+/**
+ * The `env` block a preset launch passes as Claude Code flag settings. Claude
+ * Code applies a user `settings.json` env block over the launch environment,
+ * so a host `ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY` or gateway header there
+ * would redirect the vendor key or reach the vendor (probed on Claude Code
+ * 2.1.331). Flag settings outrank user settings. Only the address and the
+ * blanked names go here: a secret value never goes into an argument, and the
+ * model slots are filled later in the launch. Undefined for a launch that is
+ * no preset route.
+ */
+export function openModelSettingsEnvironment(
+  launch: NodeJS.ProcessEnv,
+): Record<string, string> | undefined {
+  const preset = openModelPresetById(launch[OPEN_MODEL_PRESET_ENV]);
+  if (preset === undefined) return undefined;
+  const pinned: Record<string, string> = {
+    ANTHROPIC_BASE_URL: launch.ANTHROPIC_BASE_URL?.trim() || preset.baseUrl,
+    CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
+  };
+  for (const name of OPEN_MODEL_HOST_CREDENTIALS) if (!launch[name]?.trim()) pinned[name] = "";
+  return pinned;
+}
+
+/** The bearer a keyed route sends when its key is missing from the secret store. */
+export const OPEN_MODEL_MISSING_KEY = "specwithcode-missing-key";
+
+/**
+ * A local preset instance lists the runtime's models rather than fixed ones,
+ * so its launch environment may name no model for Claude Code's background
+ * and subagent slots, which would then ask the runtime for a Claude model it
+ * does not have. Each slot the instance leaves unset runs the launching
+ * model. Keyed presets, hand-built instances and every other launch are
+ * returned as they are.
+ */
+export function withOpenModelSlots(
+  environment: NodeJS.ProcessEnv,
+  apiModelId: string,
+): NodeJS.ProcessEnv {
+  if (openModelPresetById(environment[OPEN_MODEL_PRESET_ENV])?.kind !== "local") return environment;
+  const unset = OPEN_MODEL_SLOT_VARIABLES.filter((name) => !environment[name]?.trim());
+  if (unset.length === 0 || apiModelId.trim().length === 0) return environment;
+  return { ...environment, ...Object.fromEntries(unset.map((name) => [name, apiModelId])) };
+}
+
 /** Empty overrides prevent extendEnv:true from restoring parent API credentials. */
 export function mergeNativeSubscriptionEnvironment(
   environment: ProviderInstanceEnvironment | undefined,
@@ -242,13 +355,22 @@ export function mergeNativeSubscriptionEnvironment(
   provider?: "codex" | "claudeAgent",
   platform: NodeJS.Platform = process.platform,
 ): NodeJS.ProcessEnv {
-  if (hasExplicitProviderApiEnvironment(environment, provider))
-    return mergeProviderInstanceEnvironment(environment, baseEnv, platform);
+  // A preset instance stays a route even with its key and address rows emptied.
+  if (
+    hasExplicitProviderApiEnvironment(environment, provider) ||
+    (provider === "claudeAgent" && openModelPresetOfEnvironment(environment) !== undefined)
+  )
+    return withOpenModelHardening(
+      mergeProviderInstanceEnvironment(environment, baseEnv, platform),
+      environment,
+      provider,
+    );
   const next = { ...mergeProviderInstanceEnvironment(environment, baseEnv, platform) };
   // This second copy would freeze PATH as the first would have (see `followBasePath`).
   const isPath = pathNameTest(platform);
   if (!environment?.some((variable) => isPath(variable.name)))
     followBasePath(next, baseEnv, isPath, platform);
   for (const key of NATIVE_AUTH_ENVIRONMENT_KEYS) next[key] = "";
+  delete next[OPEN_MODEL_PRESET_ENV];
   return next;
 }
