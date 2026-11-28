@@ -1182,8 +1182,13 @@ const make = Effect.gen(function* () {
     if (Option.isNone(current) || current.value.kind !== "mac-bundle") return Option.none<string>();
     yield* restoreInterruptedLauncher(current.value, app.installId);
     const ownedNow = yield* launcherPathOwned(current.value, current.value.path, app.installId);
-    // A launcher written before pages had icons of their own gets one now, once.
-    const needsIcon = !(yield* iconFiles.marked(app.installId));
+    // A launcher written before pages had icons of their own gets one now, once; one
+    // whose icon was changed in Finder (a custom icon inside the bundle) keeps it.
+    let needsIcon = !(yield* iconFiles.marked(app.installId));
+    if (needsIcon && ownedNow && (yield* exists(rules.join(current.value.path, "Icon\r")))) {
+      yield* iconFiles.mark(app.installId, "kept");
+      needsIcon = false;
+    }
     if (ownedNow && sameShim(current.value.shim, wanted) && !needsIcon) {
       // Already current, so any copy under the upgrade name is stale: one left by an
       // upgrade that stopped after its record was saved goes now, before an uninstall
@@ -1367,9 +1372,11 @@ const make = Effect.gen(function* () {
       for (const path of [updated.path, updated.desktopPath]) {
         if (path === null || !(yield* launcherPathOwned(updated, path, app.installId))) continue;
         if (!(yield* host.writeShortcutLink(path, updated.options))) {
+          // Not marked, so the next start tries again.
           yield* logWarning("installed page shortcut did not take its icon", {
             installId: app.installId,
           });
+          return;
         }
       }
     } else if (Option.isSome(icon.iconPath) && updated.kind === "linux-entry") {

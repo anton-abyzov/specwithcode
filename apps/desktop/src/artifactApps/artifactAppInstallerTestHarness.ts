@@ -41,6 +41,8 @@ export interface HostCalls {
   readonly openedApps: Array<string>;
   readonly cdHashReads: Array<string>;
   readonly bundlesNoted: Array<string>;
+  /** Windows refuses every shortcut write while set. */
+  shortcutsFail: boolean;
   /** Bundles whose executable was changed after signing: they no longer verify. */
   readonly tampered: Set<string>;
 }
@@ -55,6 +57,7 @@ export const newCalls = (): HostCalls => ({
   openedApps: [],
   cdHashReads: [],
   bundlesNoted: [],
+  shortcutsFail: false,
   tampered: new Set(),
 });
 
@@ -190,6 +193,7 @@ export const hostLayer = (input: {
         }),
       writeShortcutLink: (path, options) =>
         Effect.sync(() => {
+          if (input.calls.shortcutsFail) return false;
           input.calls.shortcuts.push({ path, options });
           return true;
         }),

@@ -25,6 +25,7 @@ import {
   artifactAppIconHue,
   artifactAppIconIdentity,
   artifactAppIconLetter,
+  artifactAppIconShape,
   encodeIcns,
   encodeIco,
   readArtifactAppDeclaredIcon,
@@ -41,7 +42,8 @@ const MARKER_VERSION = 1;
 const PAGE_MAX_BYTES = 32 * 1024 * 1024;
 const PAGE_HEAD_BYTES = 2 * 1024 * 1024;
 
-export type ArtifactAppIconSource = "page" | "letter" | "none";
+/** "kept": the launcher's icon was changed by hand and stays. */
+export type ArtifactAppIconSource = "page" | "letter" | "none" | "kept";
 
 export interface ArtifactAppIconPage {
   readonly installId: string;
@@ -80,7 +82,7 @@ export class ArtifactAppIconFiles extends Context.Service<
   }
 >()("@specweave-studio/desktop/artifactApps/ArtifactAppIconFiles") {}
 
-const make = Effect.fnUntraced(function* (stateDir: string) {
+const make = Effect.fnUntraced(function* (stateDir: string, systemRelease: string) {
   const host = yield* ArtifactAppInstallerHost;
   const pages = yield* ArtifactAppPowersHost;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -123,7 +125,7 @@ const make = Effect.fnUntraced(function* (stateDir: string) {
     page: ArtifactAppIconPage,
   ) {
     if (!isArtifactAppInstallId(page.installId)) return NO_ICON;
-    const shape = host.platform === "darwin" ? "squircle" : "rounded";
+    const shape = artifactAppIconShape(host.platform, systemRelease);
     const sizes = ARTIFACT_APP_ICON_SIZES[shape];
     const declared = yield* declaredIcon(page);
     const draw = (image: string | null) =>
@@ -202,4 +204,6 @@ const make = Effect.fnUntraced(function* (stateDir: string) {
   });
 });
 
-export const layer = (stateDir: string) => Layer.effect(ArtifactAppIconFiles, make(stateDir));
+/** `systemRelease` is the kernel release (`os.release()`), which picks the macOS icon shape. */
+export const layer = (stateDir: string, systemRelease: string) =>
+  Layer.effect(ArtifactAppIconFiles, make(stateDir, systemRelease));

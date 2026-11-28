@@ -53,10 +53,29 @@ export const ARTIFACT_APP_LINUX_ICON_SIZE = 512;
 /** Every size the drawing script is asked for, per shape. */
 export const ARTIFACT_APP_ICON_SIZES = {
   squircle: [...new Set(ARTIFACT_APP_ICNS_ENTRIES.map((entry) => entry.size))],
+  full: [...new Set(ARTIFACT_APP_ICNS_ENTRIES.map((entry) => entry.size))],
   rounded: [...new Set<number>([...ARTIFACT_APP_ICO_SIZES, ARTIFACT_APP_LINUX_ICON_SIZE])],
 } as const;
 
 export type ArtifactAppIconShape = keyof typeof ARTIFACT_APP_ICON_SIZES;
+
+/** Darwin 25 is macOS 26, the first to mask every app icon to its own shape. */
+const DARWIN_MASKS_ICONS = 25;
+
+/**
+ * The icon shape for this system. macOS 26 and later mask an app icon
+ * themselves and put one that does not fill the canvas inside a grey frame, so
+ * they get a full square; older macOS shows the icon as drawn, so it gets the
+ * squircle on the icon grid. `release` is the kernel release (`os.release()`).
+ */
+export function artifactAppIconShape(
+  platform: NodeJS.Platform,
+  release: string,
+): ArtifactAppIconShape {
+  if (platform !== "darwin") return "rounded";
+  const major = Number.parseInt(release, 10);
+  return Number.isFinite(major) && major >= DARWIN_MASKS_ICONS ? "full" : "squircle";
+}
 
 /**
  * The hue (0 to 359) of a page's icon, from what identifies the page, so the
@@ -136,7 +155,14 @@ function decodeBase64(text: string): Uint8Array | null {
  * size) declares nothing, and the page gets a drawn icon.
  */
 export function readArtifactAppDeclaredIcon(html: string): Uint8Array | null {
-  const start = html.slice(0, DECLARED_ICON_SCAN_CHARS);
+  // Comments and the text of raw-text elements are not elements, so a link in them never counts.
+  const start = html
+    .slice(0, DECLARED_ICON_SCAN_CHARS)
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, "")
+    .replace(
+      /<(script|style|template|noscript|textarea|title|xmp|iframe|noembed|noframes)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,
+      "",
+    );
   const headEnd = start.search(/<\/head\s*>|<body\b/i);
   const head = headEnd === -1 ? start : start.slice(0, headEnd);
   for (const match of head.matchAll(LINK_TAG)) {
@@ -178,8 +204,9 @@ export interface ArtifactAppIconDrawing {
  *
  * The art is drawn once at 1024 pixels and scaled down. A "squircle" sits on
  * the macOS icon grid: an 824-pixel superellipse centred on the canvas, with a
- * soft shadow. A "rounded" icon fills the canvas as a rounded square, as Windows
- * and Linux icons do.
+ * soft shadow. A "full" icon is an opaque square the system masks itself. A
+ * "rounded" icon fills the canvas as a rounded square, as Windows and Linux
+ * icons do.
  */
 export function artifactAppIconScript(drawing: ArtifactAppIconDrawing): string {
   return `(${DRAW_ICON_SOURCE})(${JSON.stringify(drawing)})`;
@@ -195,7 +222,7 @@ const DRAW_ICON_SOURCE = String.raw`async function (input) {
   const context = canvas.getContext("2d");
   if (context === null) throw new Error("no 2d context");
   const squircle = input.shape === "squircle";
-  const inset = squircle ? 100 : 24;
+  const inset = squircle ? 100 : input.shape === "full" ? 0 : 24;
   const side = full - inset * 2;
   const outline = new Path2D();
   if (squircle) {
@@ -220,6 +247,8 @@ const DRAW_ICON_SOURCE = String.raw`async function (input) {
     context.fillStyle = "#000";
     context.fill(outline);
     context.restore();
+  } else if (input.shape === "full") {
+    outline.rect(0, 0, full, full);
   } else {
     outline.roundRect(inset, inset, side, side, side * 0.2);
   }

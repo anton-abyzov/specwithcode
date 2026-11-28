@@ -280,7 +280,7 @@ const layerArtifactAppShimRecords = Layer.unwrap(
 const layerArtifactAppIconFiles = Layer.unwrap(
   Effect.gen(function* () {
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
-    return ArtifactAppIconFiles.layer(environment.stateDir).pipe(
+    return ArtifactAppIconFiles.layer(environment.stateDir, NodeOS.release()).pipe(
       Layer.provide(ArtifactAppPowersHost.layerElectron),
     );
   }),

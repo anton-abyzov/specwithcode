@@ -10,7 +10,15 @@ import {
   htmlRenderFrameHeight,
   type HtmlRenderReference,
 } from "@specweave-studio/shared/htmlRender";
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { isElectron } from "~/env";
 import { useTx } from "~/i18n";
@@ -167,17 +175,17 @@ function InstalledPageWindow({ app }: { readonly app: DesktopArtifactApp }) {
   const [permissions, setPermissions] = useState<DesktopArtifactAppPermissions | null>(null);
   const showsPage = state === "ready" && page !== null;
   const shownAttachmentId = showsPage ? page.attachmentId : null;
-  // A newer version than the one this window showed last time says so for a moment.
+  // A newer version than the one this window showed last time says so for a moment,
+  // counted from when its frame opens, not from when the thread names it.
   const [updated, setUpdated] = useState(false);
-  useEffect(() => {
-    if (shownAttachmentId === null) return;
-    if (
-      noteArtifactAppVersionShown(artifactAppVersionStorage(), app.installId, shownAttachmentId)
-    ) {
-      // oxlint-disable-next-line react/set-state-in-effect -- the answer comes from storage this effect writes.
-      setUpdated(true);
-    }
-  }, [app.installId, shownAttachmentId]);
+  const onShown = useCallback(
+    (attachmentId: string) => {
+      if (noteArtifactAppVersionShown(artifactAppVersionStorage(), app.installId, attachmentId)) {
+        setUpdated(true);
+      }
+    },
+    [app.installId],
+  );
   useEffect(() => {
     if (!updated) return;
     const timer = window.setTimeout(() => setUpdated(false), ARTIFACT_APP_UPDATED_NOTICE_MS);
@@ -203,6 +211,7 @@ function InstalledPageWindow({ app }: { readonly app: DesktopArtifactApp }) {
           name={app.name}
           unreachable={unreachable || waitedTooLong}
           onPermissions={setPermissions}
+          onShown={onShown}
         />
       ) : (
         <ArtifactAppMessage state={state} />
@@ -223,6 +232,8 @@ function InstalledPage(props: {
   /** The machine is down or never answered, so a page not yet loaded cannot load. */
   readonly unreachable: boolean;
   readonly onPermissions: (permissions: DesktopArtifactAppPermissions | null) => void;
+  /** The version's frame has opened in the window. */
+  readonly onShown: (attachmentId: string) => void;
 }) {
   const tx = useTx();
   const { attachmentId, title } = props.page;
@@ -249,7 +260,12 @@ function InstalledPage(props: {
       void callArtifactAppPermissions({ action: "close" });
     };
   }, [attachmentId, onPermissions, src]);
-  if (src !== null && opened) {
+  const { onShown } = props;
+  const shown = src !== null && opened;
+  useEffect(() => {
+    if (shown) onShown(attachmentId);
+  }, [attachmentId, onShown, shown]);
+  if (shown) {
     return <InstalledPageDocument src={src} page={props.page} name={props.name} />;
   }
   // A cached page whose machine is away cannot mint its URL; say so rather than load forever.

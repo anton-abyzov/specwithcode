@@ -39,6 +39,8 @@ interface Setup {
   /** The page file's contents; none means the page is not on this machine. */
   readonly page?: string;
   readonly pageEnvironment?: string;
+  /** The kernel release; macOS 26 is Darwin 25. */
+  readonly release?: string;
   /** Drawings that fail: "image" fails only a declared image, "all" every drawing. */
   readonly failing?: "image" | "all";
 }
@@ -69,7 +71,7 @@ const withService = <A, E>(
       );
     }
     const drawings: Array<ArtifactAppIconDrawing> = [];
-    const layer = ArtifactAppIconFiles.layer(stateDir).pipe(
+    const layer = ArtifactAppIconFiles.layer(stateDir, setup.release ?? "24.6.0").pipe(
       Layer.provide(
         Layer.mergeAll(
           Layer.mock(ArtifactAppInstallerHost)({
@@ -138,6 +140,15 @@ describe("ArtifactAppIconFiles", () => {
             input.path.join(input.stateDir, ARTIFACT_APP_ICONS_FOLDER),
           ),
         );
+      }),
+    ),
+  );
+
+  it.effect("draws a full square the system masks on macOS 26 and later", () =>
+    withService({ platform: "darwin", release: "25.1.0" }, (input) =>
+      Effect.gen(function* () {
+        yield* input.service.prepare(page);
+        assert.equal(input.drawings[0]?.shape, "full");
       }),
     ),
   );

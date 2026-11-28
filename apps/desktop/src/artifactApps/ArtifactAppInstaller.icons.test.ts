@@ -267,6 +267,77 @@ describe("ArtifactAppInstaller page icons", () => {
     ),
   );
 
+  it.effect("tries an older Windows shortcut again at the next start when Windows refused it", () =>
+    withHome(({ home, recordsPath, fileSystem }) =>
+      Effect.gen(function* () {
+        const iconPath = "C:\\Users\\alice\\AppData\\Roaming\\SpecWithCode\\icons\\page.ico";
+        const onDisk = new Set<string>();
+        const h = yield* harness(
+          {
+            platform: "win32",
+            icon: ownIcon(iconPath),
+            iconsUnmarked: true,
+            fileSystem: windowsDisk(fileSystem, onDisk),
+          },
+          home,
+          recordsPath,
+        );
+        const result = yield* h.installer.install(input);
+        if (result.status !== "installed") return assert.fail(result.status);
+        for (const shortcut of h.calls.shortcuts) onDisk.add(shortcut.path);
+        h.icons.marks.splice(0);
+        h.calls.shortcutsFail = true;
+        yield* h.installer.upgradeLaunchers;
+        assert.deepEqual(h.icons.marks, []);
+        h.calls.shortcutsFail = false;
+        const written = h.calls.shortcuts.length;
+        yield* h.installer.upgradeLaunchers;
+        assert.isAbove(h.calls.shortcuts.length, written);
+        assert.deepEqual(h.icons.marks, [{ installId: result.app.installId, source: "letter" }]);
+      }),
+    ),
+  );
+
+  it.effect("keeps an icon changed in Finder on an older macOS launcher", () =>
+    withHome(({ home, recordsPath, fileSystem, path }) =>
+      Effect.gen(function* () {
+        const mac = yield* macSetup(fileSystem, path, home);
+        const before = yield* harness(
+          { platform: "darwin", appShim: mac.appShim, icns: mac.icns, fileSystem },
+          home,
+          recordsPath,
+        );
+        const result = yield* before.installer.install(input);
+        if (result.status !== "installed") return assert.fail(result.status);
+        const bundle = path.join(
+          home,
+          "Applications",
+          "SpecWithCode Apps",
+          "Morning dashboard.app",
+        );
+        // What Finder writes when someone pastes an icon in Get Info.
+        yield* fileSystem.writeFileString(path.join(bundle, "Icon\r"), "");
+        const after = yield* harness(
+          {
+            platform: "darwin",
+            appShim: mac.appShim,
+            icns: mac.icns,
+            fileSystem,
+            icon: ownIcon(),
+            iconsUnmarked: true,
+          },
+          home,
+          recordsPath,
+        );
+        yield* after.installer.upgradeLaunchers;
+        assert.equal(after.calls.codesigned.length, 0);
+        assert.deepEqual(after.icons.prepared, []);
+        assert.deepEqual(after.icons.marks, [{ installId: result.app.installId, source: "kept" }]);
+        assert.deepEqual(yield* fileSystem.readFile(mac.bundleIcon), STOCK);
+      }),
+    ),
+  );
+
   it.effect("rewrites an older Linux entry's Icon line and keeps it this install's", () =>
     withHome(({ home, recordsPath, fileSystem }) =>
       Effect.gen(function* () {

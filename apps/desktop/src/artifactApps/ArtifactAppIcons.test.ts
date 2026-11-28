@@ -9,6 +9,7 @@ import {
   artifactAppIconIdentity,
   artifactAppIconLetter,
   artifactAppIconScript,
+  artifactAppIconShape,
   encodeIcns,
   encodeIco,
   pngDimensions,
@@ -34,6 +35,17 @@ const page = (head: string, body = "<p>hi</p>") =>
   `<!doctype html><html><head><title>Timer</title>${head}</head><body>${body}</body></html>`;
 const declared = (href: string, extra = "data-artifact-icon") =>
   `<link rel="apple-touch-icon" ${extra} href="${href}">`;
+
+describe("artifactAppIconShape", () => {
+  it("fills the canvas where macOS masks icons itself and keeps the grid before", () => {
+    expect(artifactAppIconShape("darwin", "25.0.0")).toBe("full");
+    expect(artifactAppIconShape("darwin", "27.2.0")).toBe("full");
+    expect(artifactAppIconShape("darwin", "24.6.0")).toBe("squircle");
+    expect(artifactAppIconShape("darwin", "")).toBe("squircle");
+    expect(artifactAppIconShape("win32", "10.0.26100")).toBe("rounded");
+    expect(artifactAppIconShape("linux", "6.8.0")).toBe("rounded");
+  });
+});
 
 describe("artifactAppIconHue", () => {
   it("gives the same page the same hue and different pages different ones", () => {
@@ -105,6 +117,22 @@ describe("readArtifactAppDeclaredIcon", () => {
     ["broken base64", declared("data:image/png;base64,@@@")],
   ])("ignores %s", (_label, link) => {
     expect(readArtifactAppDeclaredIcon(page(link))).toBeNull();
+  });
+
+  it.each([
+    ["a comment", (link: string) => `<!-- ${link} -->`],
+    ["an unclosed comment", (link: string) => `<!-- ${link}`],
+    ["a script", (link: string) => `<script>const s = '${link}';</script>`],
+    ["a template", (link: string) => `<template>${link}</template>`],
+    ["the title", (link: string) => `<title>${link}</title>`],
+  ])("ignores a link inside %s", (_label, wrap) => {
+    expect(readArtifactAppDeclaredIcon(page(wrap(declared(dataUrl(icon)))))).toBeNull();
+  });
+
+  it("takes the real link after a commented-out one", () => {
+    const other = fakePng(64, 64);
+    const html = page(`<!-- ${declared(dataUrl(other))} -->${declared(dataUrl(icon))}`);
+    expect(readArtifactAppDeclaredIcon(html)).toEqual(icon);
   });
 
   it("ignores a link in the body", () => {
