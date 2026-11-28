@@ -35,6 +35,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ConnectDeviceTrust from "../fleet/ConnectDeviceTrust.ts";
+import { layerNamingRecords } from "../fleet/linkedMachineNames.testkit.ts";
 import * as DeviceBoundTransfers from "../fleet/deviceBoundTransfers.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ConnectDevicesHttp from "./connectDevicesHttp.ts";
@@ -735,7 +736,7 @@ const layerDeviceControl = () =>
   HttpRouter.serve(
     HttpApiBuilder.layer(DeviceControlApi).pipe(
       Layer.provide(AuthHttp.layer),
-      Layer.provide(ConnectDevicesHttp.layer),
+      Layer.provide(ConnectDevicesHttp.layer.pipe(Layer.provide(layerNamingRecords()))),
       Layer.provide(DeviceSignInHttp.layer),
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
     ),

@@ -50,6 +50,17 @@ export interface PersonDevice {
   /** What the device calls itself in this sign-in, when that differs from the list. */
   readonly claimedLabel?: string;
   readonly shortId: string;
+  /**
+   * The environment id of the owner's machine this device was linked to on the
+   * approved list. How that machine is named is this machine's own business.
+   */
+  readonly linkedMachine?: string;
+}
+
+/** What the approved list holds for a key: its name, and the machine it was linked to. */
+export interface ApprovedDevice {
+  readonly name: string;
+  readonly machine?: string | undefined;
 }
 
 /** Why a session is not a person's device, for logs and tests; never shown to the caller. */
@@ -88,18 +99,20 @@ export const personDeviceCandidate = (
 
 /**
  * The approved device a session belongs to, or the reason it is not one.
- * `approvedName` answers the name stored for a key on the approved list, or
- * null when the key is not on it.
+ * `approvedName` answers what the approved list stores for a key (its name,
+ * or the name with the machine it was linked to), or null when the key is not
+ * on it.
  */
 export const personDeviceOf = (
   session: PersonDeviceSession,
-  approvedName: (key: string) => Effect.Effect<string | null>,
+  approvedName: (key: string) => Effect.Effect<ApprovedDevice | string | null>,
 ): Effect.Effect<{ readonly device: PersonDevice } | { readonly refusal: PersonDeviceRefusal }> =>
   Effect.gen(function* () {
     const candidate = personDeviceCandidate(session);
     if ("refusal" in candidate) return candidate;
-    const name = yield* approvedName(candidate.device.key);
-    if (name === null) return { refusal: "not_approved" };
+    const approved = yield* approvedName(candidate.device.key);
+    if (approved === null) return { refusal: "not_approved" };
+    const { name, machine } = typeof approved === "string" ? { name: approved } : approved;
     const { label: claimed, ...device } = candidate.device;
     // A blank stored name would leave the prompt with nothing a person can read.
     const label = name.trim().length > 0 ? name : `Device ${device.shortId}`;
@@ -108,6 +121,7 @@ export const personDeviceOf = (
         ...device,
         label,
         ...(claimed === label ? {} : { claimedLabel: claimed }),
+        ...(machine === undefined ? {} : { linkedMachine: machine }),
       },
     };
   });
@@ -115,13 +129,15 @@ export const personDeviceOf = (
 /** `approvedName` from the approved list: a damaged or unreadable list approves no one. */
 export const approvedNameFrom =
   (trust: Pick<ConnectDeviceTrust.ConnectDeviceTrustShape, "snapshot">) =>
-  (key: string): Effect.Effect<string | null> =>
+  (key: string): Effect.Effect<ApprovedDevice | null> =>
     trust.snapshot.pipe(
-      Effect.map((snapshot) =>
-        snapshot.health === "ok"
-          ? (snapshot.devices.find((device) => device.key === key)?.label ?? null)
-          : null,
-      ),
+      Effect.map((snapshot) => {
+        const device =
+          snapshot.health === "ok"
+            ? snapshot.devices.find((entry) => entry.key === key)
+            : undefined;
+        return device === undefined ? null : { name: device.label, machine: device.machine };
+      }),
       Effect.orElseSucceed(() => null),
     );
 

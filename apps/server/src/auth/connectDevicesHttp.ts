@@ -7,11 +7,13 @@ import {
   EnvironmentHttpInternalServerError,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as HttpEffect from "effect/http/HttpEffect";
 import { HttpServerResponse } from "effect/http";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as ConnectDeviceTrust from "../fleet/ConnectDeviceTrust.ts";
+import { linkedMachineOf, makeLinkedMachineResolver } from "../fleet/linkedMachineNames.ts";
 import { deviceApprover, type DeviceApprover } from "./deviceApprover.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 
@@ -59,6 +61,7 @@ export const layer = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
     const trust = yield* ConnectDeviceTrust.ConnectDeviceTrust;
+    const machines = yield* makeLinkedMachineResolver;
 
     const approver = Effect.gen(function* () {
       yield* noStore;
@@ -115,8 +118,20 @@ export const layer = HttpApiBuilder.group(
           const { session, approver: caller } = yield* approver;
           if (caller === null && !canReadList(session)) return yield* refused;
           const snapshot = yield* trust.snapshot.pipe(Effect.mapError(storageFailure));
+          // A device linked to one of the owner's machines is named as this machine
+          // names that machine. The file's own link stays on this machine.
+          const records = snapshot.devices.some((device) => device.machine !== undefined)
+            ? yield* machines.records.pipe(Effect.option)
+            : Option.none();
           return {
             ...snapshot,
+            devices: snapshot.devices.map(({ machine: linked, ...device }) => {
+              const machine =
+                linked === undefined || Option.isNone(records)
+                  ? null
+                  : linkedMachineOf(records.value, linked);
+              return machine === null ? device : { ...device, machine };
+            }),
             notices: caller === null ? [] : ConnectDeviceTrust.noticesFor(snapshot, caller.key),
             canApprove: caller !== null && snapshot.health === "ok",
             canRepair: caller?.kind === "owner",
@@ -135,9 +150,10 @@ export const layer = HttpApiBuilder.group(
               approvedBy: caller.kind,
             });
           // The answer names the device as the list does, short ID included (1406).
-          return outcome.status === "approved"
-            ? { ...outcome, device: ConnectDeviceTrust.listedDevice(outcome.device) }
-            : outcome;
+          if (outcome.status !== "approved") return outcome;
+          // A device approved a moment ago is linked to no machine yet.
+          const { machine: _linked, ...device } = ConnectDeviceTrust.listedDevice(outcome.device);
+          return { ...outcome, device };
         }),
       )
       .handle("deny", ({ payload }) =>

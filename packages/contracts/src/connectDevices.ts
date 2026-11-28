@@ -19,10 +19,34 @@ const exact = <S extends Schema.Struct<Schema.Struct.Fields>>(
 export const ConnectDeviceKind = Schema.Literals(["connect", "phone"]);
 export type ConnectDeviceKind = typeof ConnectDeviceKind.Type;
 
+/**
+ * One of the owner's machines a device was linked to, named from the records
+ * of the machine that lists it (its nickname or fleet label). Display only.
+ */
+export const ConnectDeviceMachine = Schema.Struct({
+  environmentId: Schema.String,
+  name: Schema.String,
+  /** The fleet label, when the name is a nickname that differs from it. */
+  detail: Schema.optionalKey(Schema.String),
+  /** A machine colour id; one a build does not know is shown without colour. */
+  color: Schema.optionalKey(Schema.String),
+});
+export type ConnectDeviceMachine = typeof ConnectDeviceMachine.Type;
+
+/**
+ * Where an app window asks its own machine to vouch for it, and where it
+ * hands that vouch to another machine. Both answer `{ linked }` or `{ vouch }`
+ * and never an authentication error for a refused vouch.
+ */
+export const CONNECT_WINDOW_VOUCH_PATH = "/api/auth/connect-devices/window-vouch";
+export const CONNECT_MACHINE_LINK_PATH = "/api/auth/connect-devices/machine-link";
+
 export const ConnectDevice = Schema.Struct({
   key: Schema.String,
   kind: ConnectDeviceKind,
   label: Schema.String,
+  /** The machine this device is a window of, when this machine's records say so. */
+  machine: Schema.optionalKey(ConnectDeviceMachine),
   /**
    * Four characters from the device's key, made by the machine, so devices with
    * the same name read differently (1406). A hint: never what approves or removes.

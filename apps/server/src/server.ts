@@ -184,6 +184,7 @@ import * as FolderTransferRoute from "./fleet/folderTransferRoute.ts";
 import * as FleetTargets from "./fleet/FleetTargets.ts";
 import * as MachineDefaultName from "./fleet/MachineDefaultName.ts";
 import * as MachineNicknameSync from "./fleet/MachineNicknameSync.ts";
+import * as WindowVouchHttp from "./fleet/windowVouchHttp.ts";
 import * as GitHubCredentialRoute from "./sourceControl/gitHubCredentialRoute.ts";
 import * as GitHubSpawnEnvironmentSync from "./sourceControl/gitHubSpawnEnvironmentSync.ts";
 import * as RelayDeliveryProof from "./scheduledTasks/RelayDeliveryProof.ts";
@@ -1193,6 +1194,7 @@ const layerMakeRoutes = Layer.mergeAll(
     AwaySleepRoute.routesLayer,
     CoordinatorSuspendRoute.layer,
     MachineNicknameSync.routeLayer,
+    WindowVouchHttp.routeLayer,
     GitHubCredentialRoute.routeLayer,
     GoogleOAuthRoute.layer,
     DeviceHubProxy.layer,

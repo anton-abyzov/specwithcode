@@ -3,12 +3,16 @@
  * prompt and the banner. Plain strings in, a static page out. The pages run no
  * script of their own; their one preload wires the buttons and the clock.
  *
- * Every name on them came from another device, so everything is escaped.
+ * Every name on them came from another device or another machine's records,
+ * so everything is escaped. A colour reaches a page only as one of this app's
+ * own hex values, never as text from outside.
  */
 import type { ScreenShareBannerView, ScreenSharePromptView } from "./screenShareSession.logic.ts";
+import { machineColorHex, type NamedViewer } from "./screenShareViewerName.logic.ts";
 
 export const SCREEN_SHARE_PROMPT_SIZE = { width: 460, height: 268 } as const;
-export const SCREEN_SHARE_BANNER_SIZE = { width: 520, height: 44 } as const;
+/** Wide enough for a machine's name with its fleet label and ID; a longer line ends in an ellipsis. */
+export const SCREEN_SHARE_BANNER_SIZE = { width: 620, height: 44 } as const;
 
 export const escapeHtml = (value: string): string =>
   value.replace(/[&<>"'`]/g, (character) => `&#${character.charCodeAt(0)};`);
@@ -19,6 +23,40 @@ export const displayName = (value: string): string => {
   const single = cleaned.replace(/\s+/g, " ").trim();
   return single.length > 60 ? `${single.slice(0, 59)}…` : single || "Unnamed device";
 };
+
+/**
+ * Who the device is, as HTML for a heading or the banner: a small square of
+ * the machine's colour, then "M5 (Office Mac, ID Q4MX)" for a device linked to
+ * one of the owner's machines, or "Name (ID Q4MX)" as it was approved.
+ */
+export const viewerHtml = (viewer: NamedViewer): string => {
+  const id = `ID ${escapeHtml(viewer.shortId)}`;
+  const machine = viewer.machine;
+  if (machine === undefined) return `${escapeHtml(displayName(viewer.label))} (${id})`;
+  const hex = machineColorHex(machine.color);
+  const dot = hex === undefined ? "" : `<span class="dot" style="background:${hex}"></span>`;
+  const detail = machine.detail === undefined ? "" : `${escapeHtml(displayName(machine.detail))}, `;
+  return `${dot}${escapeHtml(displayName(machine.name))} (${detail}${id})`;
+};
+
+/**
+ * What the device calls itself, when that is worth a line: never when it is
+ * the name or the detail already shown.
+ */
+const claimedHtml = (view: ScreenSharePromptView): string => {
+  const claimed = view.claimedLabel === undefined ? undefined : displayName(view.claimedLabel);
+  if (claimed === undefined) return "";
+  const machine = view.machine;
+  if (machine === undefined)
+    return `<p class="soft">It now calls itself "${escapeHtml(claimed)}". The name above is the one you approved.</p>`;
+  const shown = [machine.name, machine.detail ?? ""].map(displayName);
+  return shown.includes(claimed)
+    ? ""
+    : `<p class="soft">It calls itself "${escapeHtml(claimed)}". The name above is this Mac's own name for that machine.</p>`;
+};
+
+const DOT_STYLE = `.dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 7px; vertical-align: 1px; box-shadow: 0 0 0 1px rgba(255,255,255,.55); }
+`;
 
 /** "482913" as "482 913". */
 export const formatCode = (code: string): string =>
@@ -43,18 +81,14 @@ const page = (title: string, style: string, body: string, data: Record<string, s
     .join(" ")}>${body}</body></html>`;
 
 export const promptHtml = (view: ScreenSharePromptView): string => {
-  const name = escapeHtml(displayName(view.label));
-  const id = escapeHtml(view.shortId);
-  const claimed =
-    view.claimedLabel === undefined
-      ? ""
-      : `<p class="soft">It now calls itself "${escapeHtml(displayName(view.claimedLabel))}". The name above is the one you approved.</p>`;
+  const who = viewerHtml(view);
+  const claimed = claimedHtml(view);
   const code =
     view.code === undefined
       ? ""
       : `<p class="soft">${view.stage === "code" ? "Type this code on that device:" : "First time from this device. After you allow, type this code on it:"}</p>
 <p id="code" aria-label="Code ${escapeHtml(view.code.split("").join(" "))}">${escapeHtml(formatCode(view.code))}</p>`;
-  if (view.kind === "control") return controlPromptHtml(view, name, id, claimed);
+  if (view.kind === "control") return controlPromptHtml(view, who, claimed);
   const actions =
     view.stage === "ask"
       ? `<div id="actions"><button id="deny">Deny</button><span class="gap"></span><button id="once">Allow once</button><button id="always" class="primary">Always allow this device</button></div>
@@ -73,9 +107,9 @@ p { margin: 0; }
 #actions { display: flex; gap: 8px; margin-top: auto; }
 .gap { flex: 1; }
 .primary { background: var(--accent); color: #fff; }
-`,
+${DOT_STYLE}`,
     `<main id="panel" role="alertdialog" aria-labelledby="title">
-<h1 id="title">${name} (ID ${id}) wants to view this Mac's screen</h1>
+<h1 id="title">${who} wants to view this Mac's screen</h1>
 <p class="soft">View only. A banner stays on screen while it is viewing, with Stop.</p>
 ${claimed}${code}${actions}
 </main>`,
@@ -92,20 +126,15 @@ p { margin: 0; }
 #actions { display: flex; gap: 8px; margin-top: auto; }
 .gap { flex: 1; }
 .primary { background: var(--accent); color: #fff; }
-`;
+${DOT_STYLE}`;
 
 /** 1519: a device that views this screen asks to control it. Deny, or allow for good with authentication. */
-const controlPromptHtml = (
-  view: ScreenSharePromptView,
-  name: string,
-  id: string,
-  claimed: string,
-): string =>
+const controlPromptHtml = (view: ScreenSharePromptView, who: string, claimed: string): string =>
   page(
     "Screen control request",
     PROMPT_STYLE,
     `<main id="panel" role="alertdialog" aria-labelledby="title">
-<h1 id="title">${name} (ID ${id}) wants to control this Mac</h1>
+<h1 id="title">${who} wants to control this Mac</h1>
 <p class="soft">It could click, scroll and press keys here, now and later, with nobody at this Mac. No typing in browsers, password fields or system prompts. A banner stays on screen while it controls, with Stop.</p>
 ${claimed}<div id="actions"><button id="deny">Deny</button><span class="gap"></span><button id="always" class="primary">Always allow control</button></div>
 <p class="soft small">Allowing asks for Touch ID or your password. <span id="left"></span></p>
@@ -122,9 +151,9 @@ export const bannerHtml = (view: ScreenShareBannerView): string =>
 #elapsed { font-variant-numeric: tabular-nums; }
 .gap { flex: 1; }
 #stop { background: #fff; color: #1a1a1a; font-weight: 600; padding: 4px 14px; -webkit-app-region: no-drag; }
-`,
+${DOT_STYLE}`,
     `<main id="bar" role="status">
-<span id="who">${escapeHtml(displayName(view.label))} (ID ${escapeHtml(view.shortId)}) is ${view.controlling === true ? "controlling" : "viewing"} this screen</span>
+<span id="who">${viewerHtml(view)} is ${view.controlling === true ? "controlling" : "viewing"} this screen</span>
 <span id="elapsed">00:00</span><span class="gap"></span><button id="stop">Stop</button>
 </main>`,
     { window: "banner", started: String(view.startedAt) },

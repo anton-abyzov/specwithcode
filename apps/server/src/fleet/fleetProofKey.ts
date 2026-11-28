@@ -36,6 +36,15 @@ export interface FleetProofKey {
     readonly url: string;
     readonly accessToken?: string;
   }) => Promise<string>;
+  /**
+   * A compact ES256 JWS over `payload`, with this key's public half in the
+   * header. `typ` names what the statement is; a DPoP `typ` is refused, so a
+   * statement can never be spent as a proof.
+   */
+  readonly signStatement: (input: {
+    readonly typ: string;
+    readonly payload: Readonly<Record<string, string | number>>;
+  }) => string;
 }
 
 export class FleetProofKeyError extends Error {
@@ -91,8 +100,19 @@ function keyFrom(stored: StoredKey): FleetProofKey {
   }
   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const header = encode({ typ: "dpop+jwt", alg: "ES256", jwk: publicJwk });
+  const sign = (signed: string) =>
+    NodeCrypto.sign("sha256", Buffer.from(signed), {
+      key: privateKey,
+      dsaEncoding: "ieee-p1363",
+    }).toString("base64url");
   return {
     thumbprint: computeDpopJwkThumbprint(publicJwk),
+    signStatement: ({ typ, payload }) => {
+      if (!/^[a-z0-9][a-z0-9.+-]{2,80}$/.test(typ) || typ.includes("dpop"))
+        throw new FleetProofKeyError();
+      const signed = `${encode({ typ, alg: "ES256", jwk: publicJwk })}.${encode(payload)}`;
+      return `${signed}.${sign(signed)}`;
+    },
     proof: async (input) => {
       const htu = normalizeDpopHtu(input.url);
       if (htu === null) throw new FleetProofKeyError();
@@ -104,11 +124,7 @@ function keyFrom(stored: StoredKey): FleetProofKey {
         iat: Math.floor(Date.now() / 1000),
         ...(input.accessToken ? { ath: computeDpopAccessTokenHash(input.accessToken) } : {}),
       });
-      const signature = NodeCrypto.sign("sha256", Buffer.from(`${header}.${payload}`), {
-        key: privateKey,
-        dsaEncoding: "ieee-p1363",
-      }).toString("base64url");
-      return `${header}.${payload}.${signature}`;
+      return `${header}.${payload}.${sign(`${header}.${payload}`)}`;
     },
   };
 }

@@ -309,6 +309,21 @@ export type ScreenShareEndReason = typeof ScreenShareEndReason.Type;
 export const SCREEN_SHARE_CLOSE_REFUSED = 4460;
 export const SCREEN_SHARE_CLOSE_ENDED = 4461;
 
+/**
+ * One of the owner's machines, as the viewed machine's own records name it:
+ * its nickname or fleet label, never the viewer's word. Present only once the
+ * device was linked to that machine. Display only: it approves nothing.
+ */
+export const ScreenShareViewerMachine = Schema.Struct({
+  environmentId: Schema.String,
+  name: Schema.String,
+  /** The fleet label, when the name is a nickname that differs from it. */
+  detail: Schema.optionalKey(Schema.String),
+  /** A machine colour id; one a build does not know is shown without colour. */
+  color: Schema.optionalKey(Schema.String),
+});
+export type ScreenShareViewerMachine = typeof ScreenShareViewerMachine.Type;
+
 export const ScreenShareViewerDevice = Schema.Struct({
   /** RFC 7638 thumbprint of the device's proof key, as the server read it from the session. */
   thumbprint: Schema.String,
@@ -318,6 +333,8 @@ export const ScreenShareViewerDevice = Schema.Struct({
   claimedLabel: Schema.optionalKey(Schema.String),
   shortId: Schema.String,
   kind: Schema.Literals(["connect", "phone"]),
+  /** The machine this device is a window of, when this machine's records say so. */
+  machine: Schema.optionalKey(ScreenShareViewerMachine),
 });
 export type ScreenShareViewerDevice = typeof ScreenShareViewerDevice.Type;
 
@@ -543,6 +560,8 @@ export const ScreenShareGrant = Schema.Struct({
   shortId: Schema.String,
   grantedAt: Schema.String,
   lastUsedAt: Schema.String,
+  /** The machine the device was linked to when it last opened. An older app ignores it. */
+  machine: Schema.optionalKey(ScreenShareViewerMachine),
 });
 export type ScreenShareGrant = typeof ScreenShareGrant.Type;
 
@@ -559,6 +578,8 @@ export const ScreenShareAuditEntry = Schema.Struct({
   at: Schema.String,
   label: Schema.String,
   shortId: Schema.String,
+  /** The machine the device was linked to in this session. An older app ignores it. */
+  machine: Schema.optionalKey(ScreenShareViewerMachine),
   mode: Schema.Literal("view"),
   outcome: ScreenShareAuditOutcome,
   startedAt: Schema.optionalKey(Schema.String),
@@ -606,6 +627,7 @@ export const ScreenShareLocalState = Schema.Struct({
     Schema.Struct({
       label: Schema.String,
       shortId: Schema.String,
+      machine: Schema.optionalKey(ScreenShareViewerMachine),
       startedAt: Schema.String,
       /** 1519: the device controls the screen right now. */
       controlling: Schema.optionalKey(Schema.Boolean),

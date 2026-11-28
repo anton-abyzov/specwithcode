@@ -4,20 +4,34 @@
  */
 import { SCREEN_SHARE_VIEW_PATH, type EnvironmentId } from "@specweave-studio/contracts";
 import {
+  CONNECT_MACHINE_LINK_PATH,
+  CONNECT_WINDOW_VOUCH_PATH,
+} from "@specweave-studio/contracts/connectDevices";
+import { ManagedRelay } from "@specweave-studio/client-runtime/relay";
+import {
   type DeviceHubAccess,
   resolveDeviceHubAccess,
   withDeviceHubQuery,
 } from "@specweave-studio/client-runtime/state/deviceHubAccess";
+import { executeAtomQuery } from "@specweave-studio/client-runtime/state/runtime";
+import {
+  environmentEndpointUrl,
+  executeAuthenticatedEnvironmentHttpRequest,
+  RemoteEnvironmentAuthorization,
+} from "@specweave-studio/client-runtime/studio";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import { HttpClient, HttpClientRequest } from "effect/http";
 import { Atom, AtomRegistry } from "effect/reactivity";
 
 import { readStoredBrowserDpopKey, signBytesWithDeviceKey } from "../../cloud/dpop";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { environmentSession } from "../../state/session";
+import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
+import { environmentSession, readPreparedConnection } from "../../state/session";
 import type { ScreenViewerDeps, ScreenViewerSocket } from "./screenShareClient";
 import { screenShareMachineKeyStorageKey } from "./screenViewer.logic";
+import { announceViewerMachine, VIEWER_VOUCH_TIMEOUT_MS, vouchOf } from "./viewerVouch.logic";
 
 // A ticket is for one connection: every view asks for a new one.
 const screenShareAccessAtom = Atom.family((environmentId: EnvironmentId) =>
@@ -98,8 +112,81 @@ export const browserMachineKeyPins: ScreenViewerDeps["pins"] & {
   },
 };
 
+/**
+ * One JSON request to a machine over this window's session there. The answer's
+ * body when it was 200, else null: an older machine has no such path, and
+ * nothing here may read as a failed sign-in (that would renew the credential
+ * and hold back the view's own requests).
+ */
+const postToMachine = async (
+  environmentId: EnvironmentId,
+  path: string,
+  body: unknown,
+): Promise<unknown> => {
+  const prepared = readPreparedConnection(environmentId);
+  if (prepared === null) return null;
+  let requestUrl = "";
+  const result = await executeAtomQuery(
+    appAtomRegistry,
+    connectionAtomRuntime.atom(
+      Effect.gen(function* () {
+        return yield* executeAuthenticatedEnvironmentHttpRequest({
+          prepared,
+          signer: yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner),
+          remoteAuthorization: yield* Effect.serviceOption(RemoteEnvironmentAuthorization),
+          group: "connectDevices",
+          method: "POST",
+          url: (base) => (requestUrl = environmentEndpointUrl(base, path)),
+          timeoutMs: VIEWER_VOUCH_TIMEOUT_MS,
+          request: ({ headers }) =>
+            Effect.gen(function* () {
+              const client = yield* HttpClient.HttpClient;
+              const response = yield* client.execute(
+                HttpClientRequest.post(requestUrl).pipe(
+                  HttpClientRequest.setHeaders({ ...headers }),
+                  HttpClientRequest.bodyJsonUnsafe(body),
+                ),
+              );
+              return response.status === 200 ? yield* response.json : null;
+            }).pipe(Effect.orElseSucceed((): unknown => null)),
+        });
+      }),
+    ),
+    { reportFailure: false, reportDefect: false },
+  );
+  return result._tag === "Failure" ? null : result.value;
+};
+
+/**
+ * Only the desktop app has a machine of its own to vouch for it, and only for
+ * a view of another machine. A browser tab or a phone announces nothing.
+ */
+const announceFrom = (environmentId: EnvironmentId): ScreenViewerDeps["announce"] => {
+  if (typeof window === "undefined" || window.desktopBridge === undefined) return undefined;
+  return () => {
+    const own = appAtomRegistry.get(primaryEnvironmentIdAtom);
+    if (own === null || own === environmentId) return Promise.resolve("skipped");
+    return announceViewerMachine(environmentId, {
+      windowKey: async () =>
+        (await Effect.runPromise(readStoredBrowserDpopKey()))?.thumbprint ?? null,
+      sign: async (input) => vouchOf(await postToMachine(own, CONNECT_WINDOW_VOUCH_PATH, input)),
+      deliver: (vouch) => postToMachine(environmentId, CONNECT_MACHINE_LINK_PATH, { vouch }),
+    });
+  };
+};
+
 /** What a view needs from this browser: the way to the machine, this device's key, the saved keys, the clock. */
 export const browserScreenViewerDeps = (
+  environmentId: EnvironmentId,
+): Pick<
+  ScreenViewerDeps,
+  "environmentId" | "open" | "deviceKey" | "announce" | "pins" | "now" | "every"
+> => {
+  const announce = announceFrom(environmentId);
+  return { ...(announce === undefined ? {} : { announce }), ...viewerDeps(environmentId) };
+};
+
+const viewerDeps = (
   environmentId: EnvironmentId,
 ): Pick<ScreenViewerDeps, "environmentId" | "open" | "deviceKey" | "pins" | "now" | "every"> => ({
   environmentId,

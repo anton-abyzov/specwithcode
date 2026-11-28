@@ -21,6 +21,8 @@ import {
   type ScreenShareViewerDevice,
 } from "@specweave-studio/contracts";
 
+import { parseViewerMachine } from "./screenShareViewerName.logic.ts";
+
 /** A WebSocket, as little of one as the link needs. */
 export interface HostSocket {
   readonly send: (data: string | Uint8Array) => void;
@@ -52,16 +54,30 @@ export const HOST_RETRY_MS = [2_000, 4_000, 8_000, 15_000, 30_000] as const;
 /** After the server refused the proof, or another program took the link. */
 export const HOST_REFUSED_RETRY_MS = 60_000;
 
-const isDevice = (value: unknown): value is ScreenShareViewerDevice => {
-  if (typeof value !== "object" || value === null) return false;
+/**
+ * The device in an `open`, or null when it does not read. Only the fields this
+ * app knows are kept; a machine that does not read is dropped, not the device.
+ */
+const deviceOf = (value: unknown): ScreenShareViewerDevice | null => {
+  if (typeof value !== "object" || value === null) return null;
   const device = value as Record<string, unknown>;
-  return (
-    typeof device.thumbprint === "string" &&
-    typeof device.label === "string" &&
-    typeof device.shortId === "string" &&
-    (device.kind === "connect" || device.kind === "phone") &&
-    (device.claimedLabel === undefined || typeof device.claimedLabel === "string")
-  );
+  if (
+    typeof device.thumbprint !== "string" ||
+    typeof device.label !== "string" ||
+    typeof device.shortId !== "string" ||
+    (device.kind !== "connect" && device.kind !== "phone") ||
+    (device.claimedLabel !== undefined && typeof device.claimedLabel !== "string")
+  )
+    return null;
+  const machine = parseViewerMachine(device.machine);
+  return {
+    thumbprint: device.thumbprint,
+    label: device.label,
+    ...(device.claimedLabel === undefined ? {} : { claimedLabel: device.claimedLabel }),
+    shortId: device.shortId,
+    kind: device.kind,
+    ...(machine === undefined ? {} : { machine }),
+  };
 };
 
 export class ScreenShareHost {
@@ -230,11 +246,8 @@ export class ScreenShareHost {
     if (!this.attached || typeof message.sid !== "string" || !isScreenShareSessionId(message.sid))
       return;
     if (message.t === "closed") return sessions.closed(message.sid);
-    if (
-      message.t === "open" &&
-      typeof message.environmentId === "string" &&
-      isDevice(message.device)
-    )
-      sessions.opened(message.sid, message.environmentId, message.device);
+    if (message.t !== "open" || typeof message.environmentId !== "string") return;
+    const device = deviceOf(message.device);
+    if (device !== null) sessions.opened(message.sid, message.environmentId, device);
   }
 }

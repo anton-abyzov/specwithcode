@@ -362,3 +362,76 @@ describe("ScreenViewerSession", () => {
     expect(r.state.closed).toBe(true);
   });
 });
+
+describe("telling the machine which of the owner's machines this window is on", () => {
+  /** A view that records the order in which it asked for things. */
+  async function started(announce: (() => Promise<unknown>) | undefined, deviceKey = true) {
+    const device = await makeDeviceKey();
+    const order: Array<string> = [];
+    const models: Array<ScreenViewerModel> = [];
+    const socket: ScreenViewerSocket = {
+      send: () => undefined,
+      close: () => void order.push("close"),
+      onText: null,
+      onBinary: null,
+      onClose: null,
+    };
+    const session = new ScreenViewerSession({
+      environmentId: ENV,
+      open: () => {
+        order.push("open");
+        return Promise.resolve(socket);
+      },
+      deviceKey: () => Promise.resolve(deviceKey ? device : null),
+      ...(announce === undefined
+        ? {}
+        : {
+            announce: () => {
+              order.push("announce");
+              return announce();
+            },
+          }),
+      pins: { read: () => undefined, write: () => undefined },
+      now: () => 0,
+      every: () => () => undefined,
+      onModel: (model) => void models.push(model),
+      draw: () => Promise.resolve(),
+      clear: () => undefined,
+    });
+    session.start();
+    return { session, order, models, socket };
+  }
+
+  it("happens once, before the socket opens, and the view opens whatever came of it", async () => {
+    const told = await started(() => Promise.resolve("delivered"));
+    await told.session.idle();
+    expect(told.order).toEqual(["announce", "open"]);
+
+    const failed = await started(() => Promise.reject(new Error("no such endpoint")));
+    await failed.session.idle();
+    expect(failed.order).toEqual(["announce", "open"]);
+    expect(failed.socket.onText).not.toBeNull();
+
+    // A view with nothing to say (a browser, an older build) opens as before.
+    const plain = await started(undefined);
+    await plain.session.idle();
+    expect(plain.order).toEqual(["open"]);
+  });
+
+  it("is not tried by a device with no key, and opens nothing once the view was closed meanwhile", async () => {
+    const keyless = await started(() => Promise.resolve(), false);
+    await keyless.session.idle();
+    expect(keyless.order).toEqual([]);
+
+    let release: () => void = () => undefined;
+    const closing = await started(() => new Promise<void>((resolve) => void (release = resolve)));
+    // Let the view reach the announcement, then close it while that is still out.
+    for (let turn = 0; turn < 5 && closing.order.length === 0; turn += 1)
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(closing.order).toEqual(["announce"]);
+    closing.session.dispose();
+    release();
+    await closing.session.idle();
+    expect(closing.order).toEqual(["announce"]);
+  });
+});
