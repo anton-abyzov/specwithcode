@@ -41,7 +41,7 @@ describe("findTextRanges", () => {
 describe("reportFileName", () => {
   it("names the download after the report title", () => {
     expect(reportFileName("Map interrupted-run recovery on startup")).toBe(
-      "map-interrupted-run-recovery-on-startup.md",
+      "map-interrupted-run-recovery-startup.md",
     );
     expect(reportFileName("…")).toBe("report.md");
   });

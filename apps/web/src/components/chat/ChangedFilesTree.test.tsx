@@ -167,14 +167,39 @@ describe("ChangedFilesTree", () => {
         />,
       );
 
+      // A compacted directory renders its last folder in its own span.
+      const text = markup.replace(/<[^>]*>/g, "");
       for (const label of visibleLabels) {
-        expect(markup).toContain(label);
+        expect(text).toContain(label);
       }
       for (const label of hiddenLabels) {
-        expect(markup).not.toContain(label);
+        expect(text).not.toContain(label);
       }
     },
   );
+
+  it("lets a compacted directory's leading folders shrink before its last one (1555)", () => {
+    const markup = renderToStaticMarkup(
+      <ChangedFilesTree
+        runId={RunId.make("turn-1")}
+        files={[
+          {
+            path: ".specweave/increments/1555-short-names/spec.md",
+            kind: "modified",
+            additions: 76,
+            deletions: 57,
+          },
+        ]}
+        allDirectoriesExpanded={false}
+        resolvedTheme="light"
+        onOpenTurnDiff={() => {}}
+      />,
+    );
+    expect(markup).toContain(
+      '<span class="min-w-0 shrink-[100] truncate">.specweave/increments/</span>',
+    );
+    expect(markup).toContain('<span class="min-w-0 truncate">1555-short-names</span>');
+  });
 
   it.each([
     {

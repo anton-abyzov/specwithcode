@@ -78,6 +78,27 @@ describe("ThreadMetaRow", () => {
     ).toContain('data-thread-meta="machine"');
   });
 
+  it("sizes the folder chip for a 40-character folder and middle-truncates a longer one (1555)", () => {
+    const render = (name: string) =>
+      renderToStaticMarkup(
+        <ThreadMetaRow
+          origin={null}
+          folder={{ label: name, path: `/w/${name}` }}
+          run={null}
+          pullRequests={[]}
+          onOpenPullRequest={() => {}}
+        />,
+      );
+    // jsdom cannot measure, so this checks the width class and the split, not pixels:
+    // 40 mono characters at text-xs are about 288 px, inside sm:max-w-80 (320 px).
+    expect(render("card-answer-provenance-plan")).toContain("sm:max-w-80");
+    const long = "1550-card-answers-record-where-they-came-from-and-person-only";
+    const html = render(long);
+    // The tail keeps the end of the name; only the head may be cut with an ellipsis.
+    expect(html).toContain(`<span class="shrink-0">${long.slice(-10)}</span>`);
+    expect(html).toContain(`<span class="min-w-0 truncate">${long.slice(0, -10)}</span>`);
+  });
+
   it("paints opaque chips so timeline rows never show through", () => {
     const html = renderToStaticMarkup(
       <ThreadMetaRow

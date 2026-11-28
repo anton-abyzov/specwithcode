@@ -708,6 +708,10 @@
       "types": "./src/attentionAsk.ts",
       "import": "./src/attentionAsk.ts"
     },
+    "./shortName": {
+      "types": "./src/shortName.ts",
+      "import": "./src/shortName.ts"
+    },
     "./threadReport": {
       "types": "./src/threadReport.ts",
       "import": "./src/threadReport.ts"

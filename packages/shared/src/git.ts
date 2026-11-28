@@ -9,6 +9,7 @@ import type {
 } from "@specweave-studio/contracts";
 import * as Arr from "effect/Array";
 import * as Result from "effect/Result";
+import { shortName } from "./shortName.ts";
 import { detectSourceControlProviderFromRemoteUrl } from "./sourceControl.ts";
 
 export const WORKTREE_BRANCH_PREFIX = "specweave-studio";
@@ -46,10 +47,28 @@ export function sanitizeBranchFragment(raw: string): string {
   return branchFragment.length > 0 ? branchFragment : "update";
 }
 
+/** A semantic prefix the model may put first: one short word such as `feat` or `fix`. */
+const SEMANTIC_PREFIX = /^[a-z]{1,12}$/;
+
+/**
+ * The descriptive part of a generated branch follows the short-name rule (5
+ * words, 40 characters, hyphens only); a one-word semantic prefix (`feat/`)
+ * and the configured static prefix sit outside it. Any other slashes and
+ * underscores count as word breaks, so no part of the name escapes the cap.
+ */
+function capGeneratedBranch(branch: string): string {
+  const segments = branch.split("/");
+  const prefix = segments.length > 1 && SEMANTIC_PREFIX.test(segments[0]!) ? segments[0]! : null;
+  const rest = (prefix === null ? segments : segments.slice(1)).join("-");
+  const descriptive = shortName(rest, { from: "name" });
+  if (descriptive.length === 0) return branch;
+  return prefix === null ? descriptive : `${prefix}/${descriptive}`;
+}
+
 /** Custom naming preserves the model's complete ref; Git validates it on rename. */
 export function formatGeneratedBranchName(raw: string, naming?: BranchNamingOptions): string {
   if (naming?.mode === "custom") return raw.trim();
-  const branch = sanitizeBranchFragment(raw);
+  const branch = capGeneratedBranch(sanitizeBranchFragment(raw));
   if (naming?.mode !== "static") return branch;
   const prefix = naming.prefix
     .split("/")
