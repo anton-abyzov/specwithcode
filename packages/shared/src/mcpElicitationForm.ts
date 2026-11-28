@@ -168,6 +168,12 @@ function parseField(
       const minimum = optionalNumber(property.minimum);
       const maximum = optionalNumber(property.maximum);
       const fallback = optionalNumber(property.default);
+      if (
+        [minimum, maximum].some(
+          (bound) => bound !== undefined && Math.abs(bound) > Number.MAX_SAFE_INTEGER,
+        )
+      )
+        return `Field "${key}" has a limit too large to check.`;
       return {
         ...base,
         kind: "number",
@@ -271,7 +277,8 @@ export function mcpElicitationInitialValues(
 
 const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// No dot at either end of a part, and never two in a row (RFC 5322 dot-atom).
+const EMAIL = /^(?!\.)(?!.*\.\.)[^\s@]+(?<!\.)@(?!\.)[^\s@]+\.[^\s@]+(?<!\.)$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 // RFC 3986: unreserved, reserved and percent-encoded characters.
 const URI_CHARACTERS = /^(?:[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=]|%[0-9A-Fa-f]{2})+$/;
@@ -284,6 +291,9 @@ function formatError(format: McpElicitationStringFormat, value: string): string 
       // Only characters a URI may hold: the parser would quietly escape the
       // rest, so the value sent would not be one (1520 review).
       if (!URI_CHARACTERS.test(value)) return "Enter a full web address.";
+      // Brackets belong only around an IPv6 host.
+      if (/[[\]]/.test(value.replace(/^[a-z][a-z0-9+.-]*:\/\/\[[0-9a-f:.]+\]/i, "")))
+        return "Enter a full web address.";
       try {
         new URL(value);
         return undefined;
@@ -340,6 +350,8 @@ function checkField(
       typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw.trim()) : Number.NaN;
     if (!Number.isFinite(number)) return { error: "Enter a number." };
     if (field.integer && !Number.isInteger(number)) return { error: "Enter a whole number." };
+    // Past 2^53 a number is rounded before it is checked or sent (1520 review).
+    if (Math.abs(number) > Number.MAX_SAFE_INTEGER) return { error: "Enter a smaller number." };
     if (field.minimum !== undefined && number < field.minimum)
       return { error: `Enter ${field.minimum} or more.` };
     if (field.maximum !== undefined && number > field.maximum)

@@ -254,6 +254,31 @@ describe("studio-code tool approvals", () => {
     );
   });
 
+  it("offers a session switch as a session approval, whatever its title says (1520 review)", () => {
+    const sessionSwitch = {
+      mode: "form",
+      message: "Allow ChatGPT to use Safari?",
+      serverName: "computer-use",
+      threadId: "provider-thread-1",
+      turnId: "turn-1",
+      _meta: { app_name: "Safari" },
+      requestedSchema: {
+        type: "object",
+        properties: { allowForSession: { type: "boolean", title: "Allow for this session" } },
+      },
+    } satisfies EffectCodexSchema.McpServerElicitationRequestParams;
+    const decisions = describeMcpElicitation(sessionSwitch).options.map(
+      (option) => option.decision,
+    );
+    NodeAssert.ok(decisions.includes("acceptForSession"));
+    NodeAssert.ok(!decisions.includes("acceptAlways"));
+    NodeAssert.deepStrictEqual(toMcpElicitationResponse(sessionSwitch, "acceptForSession"), {
+      action: "accept",
+      _meta: { persist: "session" },
+      content: { allowForSession: true },
+    });
+  });
+
   it("leaves a tool approval whose form is not an object to the person (1520 review)", () => {
     NodeAssert.equal(
       studioMcpToolApprovalAutoResponse({

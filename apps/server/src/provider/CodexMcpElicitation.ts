@@ -197,6 +197,11 @@ function isMcpElicitationPersistenceField(key: string): boolean {
   );
 }
 
+/** How long a how-long switch allows: its key's duration, `persist` meaning always. */
+function persistenceSwitchDecision(key: string): McpElicitationPersistenceDecision {
+  return mcpElicitationPersistenceDecision(key) ?? "acceptAlways";
+}
+
 /** Returns the app and approval choices advertised by an MCP elicitation. */
 export function describeMcpElicitation(
   payload: EffectCodexSchema.McpServerElicitationRequestParams,
@@ -231,7 +236,14 @@ export function describeMcpElicitation(
       if (decision) persistenceOptions.set(decision, option.label ?? "");
     }
     if (field.type === "boolean" && isMcpElicitationPersistenceField(key)) {
-      persistenceOptions.set("acceptAlways", field.title ?? "");
+      // The switch's own key says how long it allows; a title that says
+      // otherwise is not shown on the button (1520 review).
+      const decision = persistenceSwitchDecision(key);
+      const titled = field.title ? mcpElicitationPersistenceDecision(field.title) : null;
+      persistenceOptions.set(
+        decision,
+        titled === null || titled === decision ? (field.title ?? "") : "",
+      );
     }
   }
 
@@ -495,7 +507,7 @@ export function toMcpElicitationResponse(
     if (chosenOption) {
       content[key] = chosenOption.value;
     } else if (field.type === "boolean" && isMcpElicitationPersistenceField(key)) {
-      content[key] = decision === "acceptAlways";
+      content[key] = decision === persistenceSwitchDecision(key);
     } else if (
       field.default !== undefined &&
       field.default !== null &&
