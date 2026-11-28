@@ -128,6 +128,19 @@ import {
   toMcpElicitationResponse,
 } from "../../provider/CodexMcpElicitation.ts";
 import {
+  type CodexCardAnswer,
+  codexCardAnswer,
+  codexCardNativeRequestId,
+  planCodexMcpElicitation,
+  showCodexMcpCard,
+} from "../../provider/CodexMcpElicitationCard.ts";
+import {
+  ELICITATION_CARD_OPTIONS,
+  isUnattendedClaudeTurn,
+} from "../../provider/ClaudeMcpElicitation.ts";
+import { isClaudeTurnWithoutPerson } from "../../provider/ClaudeMcpUrlElicitation.ts";
+import { randomUuidV4 } from "../RandomUuid.ts";
+import {
   materializeCodexShadowHome,
   resolveCodexHomeLayout,
 } from "../../provider/Drivers/CodexHomeLayout.ts";
@@ -1408,6 +1421,12 @@ type PendingCodexRuntimeRequest =
       readonly type: "user_input";
       readonly requestId: RuntimeRequestId;
       readonly answers: Deferred.Deferred<ProviderUserInputAnswers, never>;
+    }
+  | {
+      /** An MCP form or link card (1520): the person's raw answers come with the decision. */
+      readonly type: "mcp-card";
+      readonly requestId: RuntimeRequestId;
+      readonly answer: Deferred.Deferred<CodexCardAnswer, never>;
     };
 
 type CodexWebSearchItem = {
@@ -5779,27 +5798,53 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
           }).pipe(Effect.orDie),
         );
 
+        // A notice in the turn, for an elicitation answered without the person (1520).
+        const elicitationNotice = (
+          context: ActiveCodexTurnContext,
+          nativeItemId: string,
+          message: string,
+        ) =>
+          Effect.gen(function* () {
+            const { owner } = approvalOwnerCodexTurn(context);
+            const now = yield* DateTime.now;
+            yield* emitProviderEvent({
+              type: "turn_item.updated",
+              driver: CODEX_PROVIDER,
+              turnItem: {
+                id: idAllocator.derive.turnItemFromProviderItem({
+                  driver: CODEX_PROVIDER,
+                  nativeItemId,
+                }),
+                threadId: owner.projectionThreadId,
+                runId: owner.projectionRunId,
+                nodeId: owner.rootNodeId,
+                providerThreadId: owner.providerThread.id,
+                providerTurnId: owner.providerTurnId,
+                nativeItemRef: codexNativeItemRef(nativeItemId),
+                parentItemId: null,
+                ordinal: yield* resolveItemOrdinal(owner, nativeItemId),
+                type: "system_notice",
+                status: "completed",
+                title: message,
+                message,
+                startedAt: now,
+                completedAt: now,
+                updatedAt: now,
+              },
+            });
+          });
+
         yield* client.handleServerRequest("mcpServer/elicitation/request", (payload) =>
           Effect.gen(function* () {
-            // Unsupported elicitation shapes cannot express an approval, so
-            // decline instead of presenting a request the user cannot answer.
-            if (toMcpElicitationResponse(payload, "accept").action !== "accept") {
-              yield* Effect.logWarning("Declined an unsupported MCP elicitation.", {
-                serverName: payload.serverName,
-                mode: payload.mode,
-              });
-              return {
-                action: "decline",
-              } satisfies CodexSchema.McpServerElicitationRequestResponse;
-            }
             const context =
               payload.turnId === undefined || payload.turnId === null
                 ? undefined
                 : yield* awaitActiveTurn(payload.turnId);
             if (context === undefined) {
+              // No turn holds a notice; the log is the only record.
               yield* Effect.logWarning(
                 "Declined an MCP elicitation without an active Codex turn context.",
-                { serverName: payload.serverName },
+                { serverName: payload.serverName, mode: payload.mode },
               );
               return {
                 action: "decline",
@@ -5807,6 +5852,60 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
             }
             const studioToolResponse = studioMcpToolApprovalAutoResponse(payload);
             if (studioToolResponse !== undefined) return studioToolResponse;
+
+            // Forms with a required field and no default, and links, use the
+            // shipped cards; what cannot be shown is answered with a notice (1520).
+            const { owner } = approvalOwnerCodexTurn(context);
+            const plan = planCodexMcpElicitation(payload, {
+              withoutPerson: isClaudeTurnWithoutPerson(owner.input),
+            });
+            if (plan.type !== "approval") {
+              const nativeRequestId = codexCardNativeRequestId(
+                payload.serverName,
+                yield* randomUuidV4,
+              );
+              if (plan.type === "answer") {
+                yield* Effect.logWarning("Answered an MCP elicitation without the person.", {
+                  serverName: payload.serverName,
+                  mode: payload.mode,
+                  action: plan.response.action,
+                });
+                yield* elicitationNotice(context, `${nativeRequestId}:notice`, plan.notice);
+                return plan.response;
+              }
+              return yield* showCodexMcpCard(
+                {
+                  build: buildApprovalRequestArtifacts({
+                    context,
+                    nativeItemId: nativeRequestId,
+                    nativeRequestId,
+                    requestKind: "mcp-elicitation",
+                    prompt: payload.message,
+                    appName: describeMcpElicitation(payload).appName,
+                    options: ELICITATION_CARD_OPTIONS,
+                  }),
+                  emit: emitProviderEvent,
+                  notice: (nativeItemId, message) =>
+                    elicitationNotice(context, nativeItemId, message),
+                  track: (requestId, answer) =>
+                    Ref.update(pendingRuntimeRequests, (current) =>
+                      new Map(current).set(String(requestId), {
+                        type: "mcp-card",
+                        requestId,
+                        answer,
+                      }),
+                    ),
+                  untrack: (requestId) =>
+                    Ref.update(pendingRuntimeRequests, (current) => {
+                      const updated = new Map(current);
+                      updated.delete(String(requestId));
+                      return updated;
+                    }),
+                },
+                plan,
+                { nativeRequestId, unattended: isUnattendedClaudeTurn(owner.input) },
+              );
+            }
 
             const nativeRequestId =
               payload.mode === "url"
@@ -8201,6 +8300,10 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
                   });
                 }
                 yield* Deferred.succeed(pending.answers, requestInput.answers);
+                return;
+              }
+              if (pending.type === "mcp-card") {
+                yield* Deferred.succeed(pending.answer, codexCardAnswer(requestInput));
                 return;
               }
               if (requestInput.decision === undefined) {

@@ -1,0 +1,378 @@
+import { RuntimeRequestId } from "@specweave-studio/contracts";
+import type * as EffectCodexSchema from "@specweave-studio/effect-codex-app-server/schema";
+import { describe, expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+
+import {
+  dropClaudeFormAnswers,
+  handOffClaudeFormAnswers,
+  isClaudeFormRequest,
+  REDACTED_FORM_ANSWER,
+} from "../orchestration-v2/ClaudeFormResponses.ts";
+import type * as ProviderAdapter from "../orchestration-v2/ProviderAdapter.ts";
+import {
+  ELICITATION_CARD_OPTIONS,
+  invalidAnswerNotice,
+  secretFieldNotice,
+  unattendedTimeoutNotice,
+  undeliveredAnswerNotice,
+  unreadableFormNotice,
+} from "./ClaudeMcpElicitation.ts";
+import { urlRefusedNotice, urlUnattendedNotice } from "./ClaudeMcpUrlElicitation.ts";
+import {
+  type CodexCardAnswer,
+  type CodexCardArtifacts,
+  codexCardAnswer,
+  codexCardNativeRequestId,
+  type CodexElicitationPlan,
+  planCodexMcpElicitation,
+  showCodexMcpCard,
+} from "./CodexMcpElicitationCard.ts";
+
+type Elicitation = EffectCodexSchema.McpServerElicitationRequestParams;
+
+const base = { serverName: "linear", threadId: "codex-thread-1", turnId: "turn-1" } as const;
+
+/** A form whose required field has no default: the generic approval cannot answer it. */
+const teamForm = {
+  ...base,
+  mode: "form",
+  message: "Which team should own the issue?",
+  requestedSchema: {
+    type: "object",
+    properties: {
+      team: { type: "string", title: "Team" },
+      urgent: { type: "boolean", title: "Urgent", default: false },
+    },
+    required: ["team"],
+  },
+} satisfies Elicitation;
+
+const link = (url: string) =>
+  ({
+    ...base,
+    mode: "url",
+    elicitationId: "elicitation-1",
+    message: "Sign in to Linear",
+    url,
+  }) satisfies Elicitation;
+
+const person = { withoutPerson: false };
+
+const cardOf = (plan: CodexElicitationPlan) => {
+  if (plan.type !== "card") throw new Error(`expected a card, got ${plan.type}`);
+  return plan;
+};
+
+describe("planCodexMcpElicitation", () => {
+  it("keeps a yes/no form on the generic approval (0936 AC-03)", () => {
+    const yesNo = {
+      ...base,
+      mode: "form",
+      message: "Allow Linear?",
+      requestedSchema: {
+        type: "object",
+        properties: { approve: { type: "string", enum: ["accept", "decline"] } },
+        required: ["approve"],
+      },
+    } satisfies Elicitation;
+    expect(planCodexMcpElicitation(yesNo, person)).toEqual({ type: "approval" });
+    expect(
+      planCodexMcpElicitation(
+        {
+          ...base,
+          mode: "form",
+          message: "Go on?",
+          requestedSchema: { type: "object", properties: {} },
+        },
+        person,
+      ),
+    ).toEqual({ type: "approval" });
+  });
+
+  it("shows a form with a required field and no default on the form card", () => {
+    const plan = cardOf(planCodexMcpElicitation(teamForm, person));
+    expect(plan.elicitation).toEqual({
+      serverName: "linear",
+      mode: "form",
+      message: "Which team should own the issue?",
+      requestedSchema: teamForm.requestedSchema,
+    });
+    // Submit sends the checked content; Decline and Cancel send their own action.
+    expect(plan.resultFor({ decision: "accept", answers: { team: "Core" } })).toEqual({
+      action: "accept",
+      content: { team: "Core" },
+    });
+    expect(plan.resultFor({ decision: "decline" })).toEqual({ action: "decline" });
+    expect(plan.resultFor({ decision: "cancel" })).toEqual({ action: "cancel" });
+    // A missing required answer or a lost hand-off never reaches the server.
+    expect(plan.resultFor({ decision: "accept", answers: {} })).toBeNull();
+    expect(
+      plan.resultFor({ decision: "accept", answers: { team: REDACTED_FORM_ANSWER }, lost: true }),
+    ).toBeNull();
+  });
+
+  it("uses the form card for OpenAI's form modes too", () => {
+    for (const mode of ["openai/form", "openaiForm"] as const) {
+      const plan = cardOf(planCodexMcpElicitation({ ...teamForm, mode }, person));
+      expect(plan.elicitation.mode).toBe("form");
+    }
+  });
+
+  it("cancels a form the card cannot show, and declines one asking for a secret, with notices", () => {
+    expect(
+      planCodexMcpElicitation(
+        {
+          ...base,
+          mode: "openai/form",
+          message: "Pick",
+          requestedSchema: {
+            type: "object",
+            properties: { at: { type: "object" } },
+            required: ["at"],
+          },
+        },
+        person,
+      ),
+    ).toEqual({
+      type: "answer",
+      response: { action: "cancel" },
+      notice: unreadableFormNotice("linear"),
+    });
+    expect(
+      planCodexMcpElicitation(
+        {
+          ...base,
+          mode: "form",
+          message: "Sign in",
+          requestedSchema: {
+            type: "object",
+            properties: { password: { type: "string", title: "Password" } },
+            required: ["password"],
+          },
+        },
+        person,
+      ),
+    ).toEqual({
+      type: "answer",
+      response: { action: "decline" },
+      notice: secretFieldNotice("linear", "Password"),
+    });
+  });
+
+  it("shows a checked link on the link card, exactly as sent", () => {
+    const url = "https://linear.app/oauth/authorize?client_id=abc&state=x%20y";
+    const plan = cardOf(planCodexMcpElicitation(link(url), person));
+    expect(plan.elicitation).toEqual({
+      serverName: "linear",
+      mode: "url",
+      message: "Sign in to Linear",
+      url,
+    });
+    expect(plan.resultFor({ decision: "accept" })).toEqual({ action: "accept" });
+    expect(plan.resultFor({ decision: "decline" })).toEqual({ action: "decline" });
+    expect(plan.resultFor({ decision: "cancel" })).toEqual({ action: "cancel" });
+  });
+
+  it("declines a refused link, and any link in a turn without a person, with notices", () => {
+    expect(planCodexMcpElicitation(link("javascript:alert(1)"), person)).toEqual({
+      type: "answer",
+      response: { action: "decline" },
+      notice: urlRefusedNotice("linear", "scheme"),
+    });
+    expect(planCodexMcpElicitation(link("https://linear.app/a"), { withoutPerson: true })).toEqual({
+      type: "answer",
+      response: { action: "decline" },
+      notice: urlUnattendedNotice("linear"),
+    });
+  });
+});
+
+describe("codexCardNativeRequestId", () => {
+  it("marks a Codex card's request for the person-only rules, and a yes/no approval not", () => {
+    const request = (nativeId: string) =>
+      ({
+        kind: "mcp-elicitation",
+        nativeRequestRef: { driver: "codex", nativeId, strength: "strong" },
+      }) as never;
+    expect(isClaudeFormRequest(request(codexCardNativeRequestId("linear", "u-1")))).toBe(true);
+    expect(isClaudeFormRequest(request("mcp-elicitation:linear"))).toBe(false);
+  });
+});
+
+describe("showCodexMcpCard", () => {
+  let next = 0;
+  const harness = (options: { readonly unattended?: boolean } = {}) =>
+    Effect.gen(function* () {
+      const requestId = RuntimeRequestId.make(`codex-card-${++next}`);
+      const nativeRequestId = codexCardNativeRequestId("linear", `u-${next}`);
+      const events: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
+      const notices: Array<[string, string]> = [];
+      const tracked = yield* Deferred.make<Deferred.Deferred<CodexCardAnswer>>();
+      const timer = yield* Deferred.make<void>();
+      const grace = yield* Deferred.make<void>();
+      let untracked = false;
+      const artifacts = {
+        node: { id: `node-${next}`, status: "waiting", completedAt: null },
+        request: { id: requestId, status: "pending", resolvedAt: null },
+        turnItem: {
+          type: "approval_request",
+          requestId,
+          requestKind: "mcp-elicitation",
+          status: "waiting",
+          // What the builder was given; the card replaces it.
+          options: [{ decision: "accept", label: "Approve" }],
+        },
+      } as unknown as CodexCardArtifacts;
+      const run = (plan: CodexElicitationPlan) =>
+        showCodexMcpCard(
+          {
+            build: Effect.succeed(artifacts),
+            emit: (event) => Effect.sync(() => void events.push(event)),
+            notice: (id, message) => Effect.sync(() => void notices.push([id, message])),
+            track: (id, answer) =>
+              id === requestId
+                ? Deferred.succeed(tracked, answer).pipe(Effect.asVoid)
+                : Effect.die("id"),
+            untrack: () => Effect.sync(() => (untracked = true)),
+            unattendedTimer: Deferred.await(timer),
+            answerInFlightGrace: Deferred.await(grace),
+          },
+          cardOf(plan),
+          { nativeRequestId, unattended: options.unattended ?? false },
+        ).pipe(Effect.forkChild);
+      return {
+        requestId,
+        nativeRequestId,
+        events,
+        notices,
+        run,
+        answer: (value: CodexCardAnswer) =>
+          Deferred.await(tracked).pipe(Effect.flatMap((answer) => Deferred.succeed(answer, value))),
+        tracked: Deferred.await(tracked),
+        fireTimer: Deferred.succeed(timer, undefined),
+        endGrace: Deferred.succeed(grace, undefined),
+        untracked: () => untracked,
+      };
+    });
+
+  it.effect("shows the card with only Decline and Cancel and sends the person's Submit", () =>
+    Effect.gen(function* () {
+      const card = yield* harness();
+      const fiber = yield* card.run(planCodexMcpElicitation(teamForm, person));
+      yield* card.answer({ decision: "accept", answers: { team: "Core" } });
+      expect(yield* Fiber.join(fiber)).toEqual({
+        action: "accept",
+        content: { team: "Core" },
+      });
+      const item = card.events.find((event) => event.type === "turn_item.updated");
+      expect(item?.type === "turn_item.updated" && item.turnItem).toMatchObject({
+        type: "approval_request",
+        options: ELICITATION_CARD_OPTIONS,
+        elicitation: { mode: "form", serverName: "linear" },
+      });
+      expect(card.untracked()).toBe(true);
+      expect(card.notices).toEqual([]);
+    }),
+  );
+
+  it.effect("cancels an answer that does not fit, with a notice", () =>
+    Effect.gen(function* () {
+      const card = yield* harness();
+      const fiber = yield* card.run(planCodexMcpElicitation(teamForm, person));
+      yield* card.answer({
+        decision: "accept",
+        answers: { team: REDACTED_FORM_ANSWER },
+        lost: true,
+      });
+      expect(yield* Fiber.join(fiber)).toEqual({ action: "cancel" });
+      expect(card.notices).toEqual([
+        [`${card.nativeRequestId}:invalid`, invalidAnswerNotice("linear")],
+      ]);
+    }),
+  );
+
+  it.effect("sends a link card's I'm done as a bare accept", () =>
+    Effect.gen(function* () {
+      const card = yield* harness();
+      const fiber = yield* card.run(planCodexMcpElicitation(link("https://linear.app/a"), person));
+      yield* card.answer({ decision: "accept" });
+      expect(yield* Fiber.join(fiber)).toEqual({ action: "accept" });
+    }),
+  );
+
+  it.effect("closes an unattended card nobody answered in time, with a notice", () =>
+    Effect.gen(function* () {
+      const card = yield* harness({ unattended: true });
+      const fiber = yield* card.run(planCodexMcpElicitation(teamForm, person));
+      yield* card.tracked;
+      yield* card.fireTimer;
+      expect(yield* Fiber.join(fiber)).toEqual({ action: "cancel" });
+      const request = card.events
+        .filter((event) => event.type === "runtime_request.updated")
+        .at(-1);
+      expect(request?.type === "runtime_request.updated" && request.runtimeRequest.status).toBe(
+        "cancelled",
+      );
+      expect(card.notices).toEqual([
+        [`${card.nativeRequestId}:timeout`, unattendedTimeoutNotice("linear")],
+      ]);
+      // A late answer is refused: the card is closing.
+      expect(handOffClaudeFormAnswers(card.requestId, {})).toBe(false);
+    }),
+  );
+
+  it.effect("waits for an answer already recorded when the timer fires", () =>
+    Effect.gen(function* () {
+      const card = yield* harness({ unattended: true });
+      const fiber = yield* card.run(planCodexMcpElicitation(teamForm, person));
+      yield* card.tracked;
+      // The app recorded the person's Decline; its delivery is still on the way.
+      expect(handOffClaudeFormAnswers(card.requestId, {})).toBe(true);
+      yield* card.fireTimer;
+      yield* card.answer({ decision: "decline" });
+      expect(yield* Fiber.join(fiber)).toEqual({ action: "decline" });
+      expect(card.notices).toEqual([]);
+    }),
+  );
+
+  it.effect("cancels with a notice when a recorded answer never arrives", () =>
+    Effect.gen(function* () {
+      const card = yield* harness({ unattended: true });
+      const fiber = yield* card.run(planCodexMcpElicitation(teamForm, person));
+      yield* card.tracked;
+      expect(handOffClaudeFormAnswers(card.requestId, {})).toBe(true);
+      yield* card.fireTimer;
+      yield* card.endGrace;
+      expect(yield* Fiber.join(fiber)).toEqual({ action: "cancel" });
+      expect(card.notices).toEqual([
+        [`${card.nativeRequestId}:undelivered`, undeliveredAnswerNotice("linear")],
+      ]);
+      // The card keeps what the record says; it is not closed as cancelled.
+      expect(
+        card.events.some(
+          (event) =>
+            event.type === "runtime_request.updated" && event.runtimeRequest.status === "cancelled",
+        ),
+      ).toBe(false);
+    }),
+  );
+});
+
+describe("codexCardAnswer", () => {
+  it("takes the person's raw answers from the hand-off, once", () => {
+    const requestId = RuntimeRequestId.make("codex-card-answer");
+    expect(handOffClaudeFormAnswers(requestId, { handOff: { team: "Core" } })).toBe(true);
+    expect(
+      codexCardAnswer({ requestId, decision: "accept", answers: { team: REDACTED_FORM_ANSWER } }),
+    ).toEqual({ decision: "accept", answers: { team: "Core" } });
+    // Without the hand-off only the redacted summary is left: it is marked lost.
+    expect(
+      codexCardAnswer({ requestId, decision: "accept", answers: { team: REDACTED_FORM_ANSWER } }),
+    ).toEqual({ decision: "accept", answers: { team: REDACTED_FORM_ANSWER }, lost: true });
+    expect(codexCardAnswer({ requestId, decision: "decline" })).toEqual({ decision: "decline" });
+    dropClaudeFormAnswers(requestId);
+  });
+});
