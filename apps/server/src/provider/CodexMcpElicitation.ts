@@ -63,19 +63,20 @@ type McpElicitationPersistenceDecision = Extract<
   "acceptForSession" | "acceptAlways"
 >;
 
+const ALWAYS_WORDS = new Set(["always", "permanent", "permanently", "forever", "persistent"]);
+
+/**
+ * How long a choice allows for, read word by word: `allow_for_session` is the
+ * session, `allow_always` always. A choice with a deny word (`deny_for_session`)
+ * allows nothing (1520 review).
+ */
 function mcpElicitationPersistenceDecision(
   value: string,
 ): McpElicitationPersistenceDecision | null {
-  const normalized = value.toLowerCase();
-  if (normalized.includes("session")) return "acceptForSession";
-  if (
-    normalized.includes("always") ||
-    normalized.includes("permanent") ||
-    normalized.includes("forever") ||
-    normalized.includes("persistent")
-  ) {
-    return "acceptAlways";
-  }
+  const words = choiceWords(value);
+  if (words.some((word) => DENY_WORDS.has(word))) return null;
+  if (words.includes("session")) return "acceptForSession";
+  if (words.some((word) => ALWAYS_WORDS.has(word))) return "acceptAlways";
   return null;
 }
 
@@ -165,15 +166,20 @@ function mcpElicitationFieldOptions(field: typeof McpElicitationFormField.Type) 
   }));
 }
 
-function isMcpElicitationPersistenceField(
-  key: string,
-  field: typeof McpElicitationFormField.Type,
-): boolean {
+const PERSISTENCE_KEY_WORDS = new Set(["persist", "remember", "approval", "approve", "allow"]);
+
+/**
+ * A yes/no switch for how long to allow, named so by its key alone: every
+ * word of the key is a duration or approval word (`always`, `persist`,
+ * `allowForSession`). `recordSession` is a question for the person, and a
+ * title never makes a field one (1520 review).
+ */
+function isMcpElicitationPersistenceField(key: string): boolean {
+  const words = choiceWords(key);
   return (
-    mcpElicitationPersistenceDecision(key) !== null ||
-    key.toLowerCase() === "persist" ||
-    mcpElicitationPersistenceDecision(field.title ?? "") !== null ||
-    mcpElicitationPersistenceDecision(field.description ?? "") !== null
+    words.length > 0 &&
+    words.every((word) => DURATION_WORDS.has(word) || PERSISTENCE_KEY_WORDS.has(word)) &&
+    (words.includes("persist") || mcpElicitationPersistenceDecision(key) !== null)
   );
 }
 
@@ -210,7 +216,7 @@ export function describeMcpElicitation(
       const decision = mcpElicitationPersistenceDecision(option.value);
       if (decision) persistenceOptions.set(decision, option.label ?? "");
     }
-    if (field.type === "boolean" && isMcpElicitationPersistenceField(key, field)) {
+    if (field.type === "boolean" && isMcpElicitationPersistenceField(key)) {
       persistenceOptions.set("acceptAlways", field.title ?? "");
     }
   }
@@ -280,7 +286,7 @@ export function toMcpElicitationResponse(
     );
     if (chosenOption) {
       content[key] = chosenOption.value;
-    } else if (field.type === "boolean" && isMcpElicitationPersistenceField(key, field)) {
+    } else if (field.type === "boolean" && isMcpElicitationPersistenceField(key)) {
       content[key] = decision === "acceptAlways";
     } else if (field.default !== undefined && field.default !== null) {
       content[key] = field.default;

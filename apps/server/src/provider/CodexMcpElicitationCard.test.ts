@@ -211,6 +211,41 @@ describe("planCodexMcpElicitation", () => {
     });
   });
 
+  it("never answers a required switch or a deny choice by guessing from its name (1520 review)", () => {
+    const recording = {
+      ...base,
+      mode: "form",
+      message: "Record it?",
+      requestedSchema: {
+        type: "object",
+        properties: { recordSession: { type: "boolean", title: "Record this session" } },
+        required: ["recordSession"],
+      },
+    } as const;
+    expect(toMcpElicitationResponse(recording, "accept")).toEqual({ action: "decline" });
+    expect(planCodexMcpElicitation(recording, person).type).toBe("card");
+    const scoped = {
+      ...base,
+      mode: "form",
+      message: "Allow?",
+      requestedSchema: {
+        type: "object",
+        properties: {
+          decision: {
+            type: "string",
+            enum: ["allow_once", "deny_for_session", "allow_for_session"],
+          },
+        },
+        required: ["decision"],
+      },
+    } as const;
+    expect(toMcpElicitationResponse(scoped, "acceptForSession")).toEqual({
+      action: "accept",
+      _meta: { persist: "session" },
+      content: { decision: "allow_for_session" },
+    });
+  });
+
   it("never accepts blind a form whose fields the yes/no reader can't parse (1520 review)", () => {
     const form = {
       ...base,
@@ -567,6 +602,23 @@ describe("showCodexMcpCard", () => {
         // A later Submit is refused: the card is closing.
         expect(handOffClaudeFormAnswers(card.requestId, {})).toBe(false);
       }),
+  );
+
+  it.effect("sends an answer that arrives after its commit lands late (1520 review)", () =>
+    Effect.gen(function* () {
+      const card = yield* harness({ unattended: true });
+      const fiber = yield* card.run(planCodexMcpElicitation(teamForm, person));
+      yield* card.tracked;
+      expect(handOffClaudeFormAnswers(card.requestId, {})).toBe(true);
+      yield* card.fireTimer;
+      yield* card.endGrace;
+      for (let turn = 0; turn < 20; turn++) yield* Effect.yieldNow;
+      // Past the grace, while the call waits on the commit, the answer arrives.
+      yield* card.answer({ decision: "accept", answers: { team: "Core" } });
+      markClaudeFormAnswerCommitted({ type: "runtime-request.respond", requestId: card.requestId });
+      expect(yield* Fiber.join(fiber)).toEqual({ action: "accept", content: { team: "Core" } });
+      expect(card.notices).toEqual([]);
+    }),
   );
 
   it.effect(

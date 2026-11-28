@@ -360,12 +360,28 @@ export function showCodexMcpCard<E>(
         Effect.raceFirst(grace, commitFailed).pipe(Effect.as(TIMED_OUT)),
       );
       if (!("timedOut" in late)) return yield* answered(late);
+      // A commit still running may yet deliver the answer: keep listening for
+      // it while waiting for the commit's outcome (1520 review).
+      const stillCommitting = claudeFormCommitOutcome(request.id) === "pending";
+      const settled = yield* Effect.raceFirst(
+        Deferred.await(answer),
+        Effect.raceFirst(
+          commitOutcome(request.id),
+          outcomeLimit.pipe(Effect.as("pending" as const)),
+        ).pipe(Effect.map((outcome) => ({ outcome }))),
+      );
+      if (!("outcome" in settled)) return yield* answered(settled);
+      const { outcome } = settled;
+      if (stillCommitting && outcome === "committed") {
+        // It committed during this wait; its delivery follows at once.
+        const delivered = yield* Effect.raceFirst(
+          Deferred.await(answer),
+          grace.pipe(Effect.as(TIMED_OUT)),
+        );
+        if (!("timedOut" in delivered)) return yield* answered(delivered);
+      }
       // The answer never arrived. A failed commit recorded nothing: close the
       // card so no later answer goes through; a recorded one stays.
-      const outcome = yield* Effect.raceFirst(
-        commitOutcome(request.id),
-        outcomeLimit.pipe(Effect.as("pending" as const)),
-      );
       if (outcome === "failed" && beginClosingClaudeForm(request.id)) yield* closeCard;
       // Codex is told cancel; unless the answer is on record, no later Submit
       // may resolve the card, and the turn-end sweep closes it (1520 review).
