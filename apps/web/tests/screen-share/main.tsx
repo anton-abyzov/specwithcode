@@ -130,7 +130,14 @@ function Section({ id, title, children }: { id: string; title: string; children:
 }
 
 /** The settings block over a stand-in for the app's main process. */
-function Settings({ initial }: { initial: ScreenShareLocalState }) {
+function Settings({
+  initial,
+  reset = "works",
+}: {
+  initial: ScreenShareLocalState;
+  /** "fails": Reset is refused. "fixes": after Reset the Mac answers that control can work. */
+  reset?: "works" | "fails" | "fixes";
+}) {
   const [state, setState] = useState(initial);
   return (
     <ScreenShareSettingsView
@@ -150,7 +157,9 @@ function Settings({ initial }: { initial: ScreenShareLocalState }) {
       }}
       onOpenAccessibility={() => calls.push("open-accessibility")}
       onResetAccessibility={async () => {
-        calls.push("reset-accessibility");
+        calls.push(`reset-accessibility:${reset}`);
+        if (reset === "fails") throw new Error("tccutil exited with 1");
+        if (reset === "fixes") setState((current) => ({ ...current, controlBlocked: null }));
       }}
     />
   );
@@ -299,6 +308,12 @@ createRoot(document.getElementById("root")!).render(
       </Section>
       <Section id="control-blocked-here" title="This machine, not allowed in macOS">
         <Settings initial={NO_ACCESSIBILITY} />
+      </Section>
+      <Section id="control-reset-fails" title="This machine, Reset refused">
+        <Settings initial={NO_ACCESSIBILITY} reset="fails" />
+      </Section>
+      <Section id="control-reset-fixes" title="This machine, Reset then allowed">
+        <Settings initial={NO_ACCESSIBILITY} reset="fixes" />
       </Section>
       <Section id="elsewhere" title="A browser tab or another machine's page">
         <ScreenShareSettingsView

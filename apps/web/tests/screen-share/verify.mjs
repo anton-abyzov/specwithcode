@@ -202,7 +202,27 @@ try {
       NodeAssert.ok((await page.evaluate(() => window.__calls)).includes("open-accessibility"));
       await here.getByRole("button", { name: "Reset and ask again" }).click();
       await here.locator('[data-screen-share-control-reset="done"]').waitFor();
-      NodeAssert.ok((await page.evaluate(() => window.__calls)).includes("reset-accessibility"));
+      NodeAssert.ok(
+        (await page.evaluate(() => window.__calls)).includes("reset-accessibility:works"),
+      );
+      // A refused reset says why and gives the steps by hand.
+      const refused = at("control-reset-fails").locator("[data-screen-share-control-ready]");
+      await refused.getByRole("button", { name: "Reset and ask again" }).click();
+      NodeAssert.match(
+        await refused.locator('[data-screen-share-control-reset="failed"]').innerText(),
+        /Could not reset: tccutil exited with 1\. In the list, remove SpecWithCode/,
+      );
+      // Once the Mac says control can work, no note about the reset is left behind.
+      const fixed = at("control-reset-fixes").locator("[data-screen-share-control-ready]");
+      await fixed.getByRole("button", { name: "Reset and ask again" }).click();
+      await at("control-reset-fixes")
+        .locator('[data-screen-share-control-ready="ready"]')
+        .waitFor();
+      NodeAssert.equal(
+        await at("control-reset-fixes").locator("[data-screen-share-control-reset]").count(),
+        0,
+      );
+      NodeAssert.match(await at("control-reset-fixes").innerText(), /Allowed/);
       NodeAssert.equal(
         await at("settings").locator("[data-screen-share-control-ready]").count(),
         0,
@@ -241,7 +261,7 @@ try {
           (call) =>
             !call.startsWith("forget") &&
             call !== "open-accessibility" &&
-            call !== "reset-accessibility",
+            !call.startsWith("reset-accessibility"),
         ),
         ["remove:thumb-laptop", "enabled:false"],
       );

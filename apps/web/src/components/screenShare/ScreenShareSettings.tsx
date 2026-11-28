@@ -171,9 +171,13 @@ function ControlReadiness({
         </p>
         {blocked === "accessibility" ? (
           <p className="mt-1 text-xs text-muted-foreground" data-screen-share-control-stale="">
-            {tx(
-              "Already on there? macOS is keeping that switch for an older copy of SpecWithCode, so it reads as on while this copy is still refused. Click Reset and ask again, or in the list select SpecWithCode, remove it with the minus button, then add it again with the plus button.",
-            )}
+            {resetNow === undefined
+              ? tx(
+                  "Already on there? macOS is keeping that switch for an older copy of SpecWithCode, so it reads as on while this copy is still refused. In the list, select SpecWithCode, remove it with the minus button, then add it again with the plus button.",
+                )
+              : tx(
+                  "Already on there? macOS is keeping that switch for an older copy of SpecWithCode, so it reads as on while this copy is still refused. Click Reset and ask again, or in the list select SpecWithCode, remove it with the minus button, then add it again with the plus button.",
+                )}
           </p>
         ) : null}
         {reset.kind === "done" && blocked === "accessibility" ? (
@@ -307,6 +311,8 @@ export function ScreenShareSettingsView({
 
         {state.controlBlocked === undefined ? null : (
           <ControlReadiness
+            // A new answer from the Mac starts the row afresh: no reset note outlives what it was about.
+            key={state.controlBlocked ?? "ready"}
             blocked={state.controlBlocked}
             list={state.controlList}
             onOpenAccessibility={onOpenAccessibility}
