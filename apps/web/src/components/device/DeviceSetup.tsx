@@ -18,7 +18,9 @@ import { Switch } from "~/components/ui/switch";
 import { deviceEnvironment } from "~/state/device";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
+import { useEnvironment, usePrimaryEnvironmentId } from "~/state/environments";
 import { cn } from "~/lib/utils";
+import { DeviceSetupSteps } from "./DeviceSetupSteps";
 import { useTx } from "~/i18n";
 
 const platformName = (platform: DevicePlatform) => (platform === "ios" ? "iOS" : "Android");
@@ -137,8 +139,10 @@ export function DeviceSetup(props: {
   const canConfigure = useEnvironmentScope(props.environmentId, AuthSettingsWriteScope);
   const configure = useAtomCommand(deviceEnvironment.configure);
   const list = useAtomCommand(deviceEnvironment.list, { reportFailure: false });
-  const [pending, setPending] = useState<"hub" | "check" | "agent" | "complete" | null>(null);
+  const [pending, setPending] = useState<"hub" | "agent" | "complete" | null>(null);
   const [step, setStep] = useState(0);
+  const hereEnvironmentId = usePrimaryEnvironmentId();
+  const machine = useEnvironment(props.environmentId)?.label ?? "";
   const enabled = props.state.hostStatus !== "disabled";
   const { ready, busy } = deviceHubReadiness(props.state);
   const localPlatformsUnavailable = props.state.hosts.some(
@@ -207,16 +211,16 @@ export function DeviceSetup(props: {
         {step === 1 || (step === 0 && enabled && localPlatformsUnavailable) ? (
           <section className={cn("space-y-3 text-sm", step === 0 && "mt-4")}>
             <h3 className="font-medium">Check simulator support</h3>
-            <DevicePlatformSetup
+            <DeviceSetupSteps
+              environmentId={props.environmentId}
               state={props.state}
-              checking={pending === "check"}
+              machine={machine}
+              here={props.environmentId === hereEnvironmentId}
               disabled={!enabled || busy || pending !== null}
-              onCheck={() => {
-                setPending("check");
-                void list({ environmentId: props.environmentId, input: {} }).finally(() =>
-                  setPending(null),
-                );
-              }}
+            />
+            <DeviceHostDiagnostics
+              hosts={props.state.hosts.filter((host) => host.kind === "local")}
+              hostStatuses={props.state.hostStatuses}
             />
           </section>
         ) : null}
@@ -235,6 +239,14 @@ export function DeviceSetup(props: {
                 }
               />
             </div>
+            {!enabled ? (
+              <p className="text-xs text-muted-foreground">{tx("Turn on Device hub first")}</p>
+            ) : !props.state.hosts.some((host) => host.agentDeviceInstalled) &&
+              !props.state.agentAccessEnabled ? (
+              <p className="text-xs text-muted-foreground">
+                {tx("Turning this on installs its tools")}
+              </p>
+            ) : null}
             <AgentDeviceSetupStatus state={props.state} pending={pending === "agent"} />
             <p className="text-xs text-muted-foreground">
               Leave this off to keep manual device controls without giving agents access.
@@ -304,28 +316,6 @@ export function DeviceHubSetupStatus({
               : "Updating device hub…"
         : "Device hub is ready."}
     </p>
-  );
-}
-
-function DevicePlatformSetup(props: {
-  readonly state: DeviceServiceState;
-  readonly checking: boolean;
-  readonly disabled: boolean;
-  readonly onCheck: () => void;
-}) {
-  return (
-    <div className="space-y-3">
-      <PlatformStatus platform="iOS" status={platformSetupStatus(props.state, "ios")} />
-      <PlatformStatus platform="Android" status={platformSetupStatus(props.state, "android")} />
-      <DeviceHostDiagnostics hosts={props.state.hosts} hostStatuses={props.state.hostStatuses} />
-      <p className="text-xs text-muted-foreground">
-        You can use either platform. Fixing a missing platform does not block the other one.
-      </p>
-      <Button size="compact" variant="outline" disabled={props.disabled} onClick={props.onCheck}>
-        {props.checking ? <Spinner size="xs" /> : null}
-        {props.checking ? "Checking…" : "Check again"}
-      </Button>
-    </div>
   );
 }
 

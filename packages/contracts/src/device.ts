@@ -120,6 +120,27 @@ export const DevicePlatformAvailability = Schema.Struct({
 });
 export type DevicePlatformAvailability = typeof DevicePlatformAvailability.Type;
 
+/**
+ * Places the server can open on its own machine during device setup. The
+ * client names one; it never sends a web address or a path.
+ */
+export const DEVICE_SETUP_TARGETS = [
+  "xcode_app_store",
+  "xcode",
+  "android_studio",
+  "android_studio_download",
+] as const;
+export type DeviceSetupTarget = (typeof DEVICE_SETUP_TARGETS)[number];
+
+export const isDeviceSetupTarget = (value: unknown): value is DeviceSetupTarget =>
+  typeof value === "string" && (DEVICE_SETUP_TARGETS as ReadonlyArray<string>).includes(value);
+
+/** The page a person can open themselves when the machine cannot open a target. */
+export const DEVICE_SETUP_TARGET_LINKS: Partial<Record<DeviceSetupTarget, string>> = {
+  xcode_app_store: "https://apps.apple.com/app/xcode/id497799835",
+  android_studio_download: "https://developer.android.com/studio",
+};
+
 export const DeviceToolVersion = Schema.Struct({
   requiredVersion: Schema.String,
   installedVersions: Schema.Array(Schema.String),
@@ -195,6 +216,14 @@ export const DeviceServiceState = Schema.Struct({
   ),
   onboardingCompleted: Schema.Boolean,
   agentAccessEnabled: Schema.Boolean,
+  /**
+   * The setup targets this machine can open right now, from
+   * `DEVICE_SETUP_TARGETS`. Absent on a machine that predates setup steps;
+   * empty on one with no desktop to open a window on.
+   */
+  setupTargets: Schema.optional(Schema.Array(Schema.String)),
+  /** The Android SDK folder chosen for this machine; absent or empty when none was chosen. */
+  androidSdkPath: Schema.optional(Schema.String),
   /** Origin-relative path the client prefixes to hub routes. */
   hubBasePath: Schema.String,
   revision: Schema.Int,
@@ -215,8 +244,23 @@ export const DeviceConfigureInput = Schema.Struct({
   enabled: Schema.optional(Schema.Boolean),
   agentAccessEnabled: Schema.optional(Schema.Boolean),
   onboardingCompleted: Schema.optional(Schema.Boolean),
+  /** The Android SDK folder for this machine, an absolute path; empty clears it. */
+  androidSdkPath: Schema.optional(Schema.String.check(Schema.isMaxLength(1024))),
 });
 export type DeviceConfigureInput = typeof DeviceConfigureInput.Type;
+
+export const DeviceOpenSetupTargetInput = Schema.Struct({
+  /** One of `DEVICE_SETUP_TARGETS`; anything else is refused. */
+  target: Schema.String.check(Schema.isMaxLength(64)),
+});
+export type DeviceOpenSetupTargetInput = typeof DeviceOpenSetupTargetInput.Type;
+
+export const DeviceOpenSetupTargetResult = Schema.Struct({
+  opened: Schema.Boolean,
+  /** Why nothing was opened: the name is not on the list, or this machine cannot open it. */
+  refused: Schema.optional(Schema.Literals(["unknown_target", "cannot_open", "failed"])),
+});
+export type DeviceOpenSetupTargetResult = typeof DeviceOpenSetupTargetResult.Type;
 
 export const DeviceOpenInput = Schema.Struct({
   threadId: ThreadId,

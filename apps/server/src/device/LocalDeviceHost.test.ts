@@ -292,6 +292,31 @@ const diagnose = (
   );
 
 describe("Android SDK availability", () => {
+  it.effect("uses the folder chosen in SpecWithCode before the shell's variables", () =>
+    Effect.gen(function* () {
+      const chosen = "/Volumes/tools/android-sdk";
+      const files = [`${chosen}/platform-tools/adb`, "/env/sdk/platform-tools/adb"];
+      const read = (folder: string) =>
+        LocalDeviceHost.__testing.androidSdk.pipe(
+          Effect.provideService(LocalDeviceHost.AndroidSdkFolder, Effect.succeed(folder)),
+          Effect.provideService(HostProcessEnvironment, {
+            HOME: "/home/me",
+            ANDROID_HOME: "/env/sdk",
+          }),
+          Effect.provideService(HostProcessPlatform, "darwin"),
+          Effect.provideService(
+            FileSystem.FileSystem,
+            FileSystem.makeNoop({ exists: (file) => Effect.succeed(files.includes(file)) }),
+          ),
+          Effect.provide(NodePath.layerPosix),
+        );
+      expect(yield* read(chosen)).toMatchObject({ root: chosen, adb: true });
+      expect(yield* read("  ")).toMatchObject({ root: "/env/sdk", adb: true });
+      // A chosen folder without the tools is reported as it is, never swapped for another one.
+      expect(yield* read("/empty")).toMatchObject({ root: "/empty", adb: false });
+    }),
+  );
+
   it.effect("uses the standard Windows SDK without probing PATH", () =>
     Effect.gen(function* () {
       const root = "C:\\Users\\test\\AppData\\Local\\Android\\Sdk";

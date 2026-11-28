@@ -11,6 +11,8 @@
  * every connected client the way `preview_open` does.
  */
 import {
+  type DeviceOpenSetupTargetInput,
+  type DeviceOpenSetupTargetResult,
   type DeviceActionInput,
   DeviceBootError,
   type DeviceCloseInput,
@@ -69,6 +71,12 @@ import * as DeviceHost from "./DeviceHost.ts";
 import * as SshDeviceHost from "./SshDeviceHost.ts";
 import * as Exit from "effect/Exit";
 import * as LocalDeviceHost from "./LocalDeviceHost.ts";
+import { openableSetupTargets, openSetupTarget } from "./deviceSetupTargets.ts";
+import { HostProcessEnvironment, HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
+import * as Option from "effect/Option";
+
+/** A POSIX or Windows absolute path; the folder itself is checked by the Android check. */
+const isAbsoluteFolder = (value: string) => /^(\/|[A-Za-z]:[\\/])/.test(value);
 
 /** Origin-relative prefix the hub is proxied under. See DeviceHubProxy. */
 export const DEVICE_HUB_ROUTE_PREFIX = "/api/device-hub";
@@ -134,6 +142,10 @@ export class DeviceService extends Context.Service<
     readonly list: Effect.Effect<DeviceServiceState, DeviceError>;
     readonly updateTool: (tool: "hub" | "agent") => Effect.Effect<DeviceServiceState, DeviceError>;
     readonly inspect: Effect.Effect<DeviceServiceState>;
+    /** Opens one named place on this machine; anything off the list is refused. */
+    readonly openSetupTarget: (
+      input: DeviceOpenSetupTargetInput,
+    ) => Effect.Effect<DeviceOpenSetupTargetResult>;
     readonly retryHost: (hostId: DeviceHostId) => Effect.Effect<DeviceServiceState, DeviceError>;
     readonly open: (input: DeviceOpenInput) => Effect.Effect<DeviceSession, DeviceError>;
     readonly close: (input: DeviceCloseInput) => Effect.Effect<void, DeviceError>;
@@ -198,6 +210,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       agentAccessEnabled: value.enableAgentDeviceAccess,
       onboardingCompleted: value.deviceOnboardingCompleted,
       maxBootedDevices: value.maxBootedDevices,
+      androidSdkPath: value.androidSdkPath ?? "",
     })),
     Effect.mapError(
       (cause) =>
@@ -205,6 +218,11 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     ),
   );
   const initialSettings = yield* readDeviceSettings;
+  const hostPlatform = yield* HostProcessPlatform;
+  const hostEnvironment = yield* HostProcessEnvironment;
+  const setupOpener = Option.getOrUndefined(
+    yield* Effect.serviceOption(ProcessRunner.ProcessRunner),
+  );
 
   const statePubSub = yield* PubSub.unbounded<DeviceServiceState>();
   const initialHosts = yield* Effect.forEach(hosts.values(), (host) => host.summary);
@@ -221,6 +239,8 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       sessions: [],
       onboardingCompleted: initialSettings.onboardingCompleted,
       agentAccessEnabled: initialSettings.agentAccessEnabled,
+      setupTargets: setupOpener ? openableSetupTargets(hostPlatform, hostEnvironment) : [],
+      ...(initialSettings.androidSdkPath ? { androidSdkPath: initialSettings.androidSdkPath } : {}),
       hubBasePath: DEVICE_HUB_ROUTE_PREFIX,
       revision: 0,
     },
@@ -500,6 +520,15 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       const currentSettings = yield* readDeviceSettings;
       const nextEnabled = input.enabled ?? currentSettings.enabled;
       const nextAgentAccess = input.agentAccessEnabled ?? currentSettings.agentAccessEnabled;
+      const nextSdkPath = input.androidSdkPath?.trim();
+      if (nextSdkPath !== undefined && nextSdkPath !== "" && !isAbsoluteFolder(nextSdkPath))
+        return yield* new DeviceOperationError({
+          operation: "configure",
+          reason: "invalid_payload",
+          cause: new Error("The Android SDK folder must be an absolute path."),
+        });
+      const sdkPathChanged =
+        nextSdkPath !== undefined && nextSdkPath !== currentSettings.androidSdkPath;
       yield* lifecycleLock.withPermit(
         Effect.gen(function* () {
           yield* settings
@@ -511,6 +540,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
               ...(input.onboardingCompleted === undefined
                 ? {}
                 : { deviceOnboardingCompleted: input.onboardingCompleted }),
+              ...(sdkPathChanged ? { androidSdkPath: nextSdkPath } : {}),
             })
             .pipe(
               Effect.mapError(
@@ -524,6 +554,10 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
             );
           if (!nextEnabled) {
             yield* Effect.forEach(hosts.values(), (host) => host.stop, { discard: true });
+          } else if (sdkPathChanged) {
+            // The local helpers read the SDK folder when they start, so they start again.
+            const local = hosts.get(LOCAL_DEVICE_HOST_ID);
+            if (local) yield* local.stop;
           } else if (input.agentAccessEnabled === false) {
             yield* Effect.forEach(hosts.values(), (host) => host.stopAgent, { discard: true });
           }
@@ -537,6 +571,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
             bootingDevices: nextEnabled ? state.bootingDevices : [],
             agentAccessEnabled: nextAgentAccess,
             onboardingCompleted: input.onboardingCompleted ?? state.onboardingCompleted,
+            ...(sdkPathChanged ? { androidSdkPath: nextSdkPath } : {}),
           }));
         }),
       );
@@ -827,6 +862,14 @@ process.exitCode = result.error ? 1 : (result.status ?? 1);`,
         ),
       retryHost,
       inspect,
+      openSetupTarget: (input) =>
+        setupOpener
+          ? openSetupTarget(input.target).pipe(
+              Effect.provideService(ProcessRunner.ProcessRunner, setupOpener),
+              Effect.provideService(HostProcessPlatform, hostPlatform),
+              Effect.provideService(HostProcessEnvironment, hostEnvironment),
+            )
+          : Effect.succeed({ opened: false, refused: "cannot_open" as const }),
       agentCli: Effect.fail(
         new DeviceHostUnavailableError({
           hostId: LOCAL_DEVICE_HOST_ID,
@@ -1084,7 +1127,21 @@ export const make = Effect.gen(function* () {
   };
 });
 
-export const layer = Layer.effect(DeviceService, make).pipe(Layer.provide(LocalDeviceHost.layer));
+/** The local host reads the chosen Android SDK folder from this machine's settings. */
+const androidSdkFolderLayer = Layer.effect(
+  LocalDeviceHost.AndroidSdkFolder,
+  Effect.gen(function* () {
+    const settings = yield* ServerSettings.ServerSettingsService;
+    return settings.getSettings.pipe(
+      Effect.map((value) => value.androidSdkPath),
+      Effect.orElseSucceed(() => ""),
+    );
+  }),
+);
+
+export const layer = Layer.effect(DeviceService, make).pipe(
+  Layer.provide(LocalDeviceHost.layer.pipe(Layer.provide(androidSdkFolderLayer))),
+);
 
 /** State stream for WS subscribers: current snapshot first, then every change. */
 export const stateStream = (service: DeviceService["Service"]): Stream.Stream<DeviceServiceState> =>

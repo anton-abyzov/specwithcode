@@ -245,6 +245,7 @@ const fixture = Effect.fn("fixture")(function* (
               patch.enableAgentDeviceAccess ?? current.enableAgentDeviceAccess,
             deviceOnboardingCompleted:
               patch.deviceOnboardingCompleted ?? current.deviceOnboardingCompleted,
+            androidSdkPath: patch.androidSdkPath ?? current.androidSdkPath,
           })),
         streamChanges: Stream.empty,
         subscribeChanges: Effect.succeed(Stream.empty),
@@ -330,6 +331,46 @@ describe("device setup consent", () => {
         });
         expect(requests).toEqual([]);
       }).pipe(Effect.scoped),
+  );
+
+  it.effect("saves the chosen Android SDK folder and restarts the local helpers", () =>
+    Effect.gen(function* () {
+      const { service, starts, settings } = yield* fixture();
+      yield* service.configure({ enabled: true });
+      expect(starts).toEqual(["start"]);
+      const chosen = yield* service.configure({ androidSdkPath: " /opt/android-sdk " });
+      expect(chosen.androidSdkPath).toBe("/opt/android-sdk");
+      expect((yield* Ref.get(settings)).androidSdkPath).toBe("/opt/android-sdk");
+      expect(starts).toEqual(["start", "stop", "start"]);
+      // The same folder again changes nothing and restarts nothing.
+      yield* service.configure({ androidSdkPath: "/opt/android-sdk" });
+      expect(starts.filter((step) => step === "stop")).toEqual(["stop"]);
+      const cleared = yield* service.configure({ androidSdkPath: "" });
+      expect(cleared.androidSdkPath).toBe("");
+      expect((yield* Ref.get(settings)).androidSdkPath).toBe("");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("refuses an Android SDK folder that is not an absolute path", () =>
+    Effect.gen(function* () {
+      const { service, settings } = yield* fixture();
+      for (const folder of ["android-sdk", "~/Library/Android/sdk", "$(touch /tmp/x)"]) {
+        const result = yield* service.configure({ androidSdkPath: folder }).pipe(Effect.result);
+        expect(result._tag).toBe("Failure");
+      }
+      expect((yield* Ref.get(settings)).androidSdkPath).toBe("");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("opens nothing without a process runner, and never an unlisted target", () =>
+    Effect.gen(function* () {
+      const { service } = yield* fixture();
+      expect((yield* service.state).setupTargets).toEqual([]);
+      expect(yield* service.openSetupTarget({ target: "xcode" })).toEqual({
+        opened: false,
+        refused: "cannot_open",
+      });
+    }).pipe(Effect.scoped),
   );
 
   it.effect("listing and provider startup do not start helpers before consent", () =>

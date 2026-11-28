@@ -27,6 +27,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.projectsThreadsDelete]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsFolderStop]: AuthOrchestrationOperateScope,
   [WS_METHODS.nativeConnectionsRead]: AuthFilesystemReadScope,
+  // Starts Xcode, Android Studio or the browser on that machine.
+  [WS_METHODS.deviceOpenSetupTarget]: AuthTerminalOperateScope,
   [WS_METHODS.browserBridgeStatus]: AuthFilesystemReadScope,
   // Both start Claude Code's browser server, a local process.
   [WS_METHODS.browserBridgeTest]: AuthTerminalOperateScope,

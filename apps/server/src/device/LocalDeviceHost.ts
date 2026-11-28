@@ -33,6 +33,7 @@ import {
 } from "@specweave-studio/shared/nodeRuntime";
 import * as NetService from "@specweave-studio/shared/Net";
 import { isCommandAvailable } from "@specweave-studio/shared/shell";
+import * as Context from "effect/Context";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -337,15 +338,28 @@ const platformReason = Effect.fn("LocalDeviceHost.platformReason")(function* (
   return availability.available ? null : (availability.reason ?? null);
 });
 
-/** Resolve the SDK once for both diagnostics and the environment passed to helpers. */
+/**
+ * Reads the Android SDK folder a person chose for this machine in device
+ * setup; empty when none was chosen. The device service provides the reader
+ * from its settings, so a new choice is seen by the next check.
+ */
+export const AndroidSdkFolder = Context.Reference<Effect.Effect<string>>(
+  "specweave-studio/device/LocalDeviceHost/AndroidSdkFolder",
+  { defaultValue: () => Effect.succeed("") },
+);
+
+/** Resolve the SDK for both diagnostics and the environment passed to helpers. */
 const androidSdk = Effect.gen(function* () {
+  const chosen = (yield* yield* AndroidSdkFolder).trim();
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const environment = yield* HostProcessEnvironment;
   const platform = yield* HostProcessPlatform;
   const windows = platform === "win32";
   const home = environment.HOME ?? environment.USERPROFILE ?? "";
-  const explicit = environment.ANDROID_HOME?.trim() || environment.ANDROID_SDK_ROOT?.trim();
+  // The folder chosen in SpecWithCode wins over the shell's variables, which this app never edits.
+  const explicit =
+    chosen || environment.ANDROID_HOME?.trim() || environment.ANDROID_SDK_ROOT?.trim();
   const exists = (file: string) => fs.exists(file).pipe(Effect.orElseSucceed(() => false));
   const adbBinary = windows ? "adb.exe" : "adb";
   const avdmanagerBinary = windows ? "avdmanager.bat" : "avdmanager";
@@ -484,8 +498,22 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
   const hostPlatform = yield* HostProcessPlatform;
   const updateHold = yield* ServiceUpdateHold.optional;
   const hostScope = yield* Effect.scope;
-  const sdk = yield* androidSdk;
-  const hostEnvironment = deviceHostEnvironment(environment, sdk.root, hostPlatform, path);
+  const chosenSdkFolder = yield* AndroidSdkFolder;
+  let sdk = yield* androidSdk;
+  let hostEnvironment = deviceHostEnvironment(environment, sdk.root, hostPlatform, path);
+  /** Reads the SDK again, so helpers started after a folder was chosen run with it. */
+  const resolveSdk = androidSdk.pipe(
+    Effect.provideService(FileSystem.FileSystem, fs),
+    Effect.provideService(Path.Path, path),
+    Effect.provideService(AndroidSdkFolder, chosenSdkFolder),
+    Effect.tap((next) =>
+      Effect.sync(() => {
+        if (next.root === sdk.root) return;
+        sdk = next;
+        hostEnvironment = deviceHostEnvironment(environment, next.root, hostPlatform, path);
+      }),
+    ),
+  );
   const startLock = yield* Semaphore.make(1);
   const runningRef = yield* Ref.make<RunningHost | null>(null);
   const restartDelayRef = yield* Ref.make(0);
@@ -517,6 +545,7 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
     const availability = yield* platformCheck(platform, iosSetup, force).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, path),
+      Effect.provideService(AndroidSdkFolder, chosenSdkFolder),
     );
     return { platform, ...availability };
   });
@@ -975,6 +1004,8 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
       if (alive) return running;
       yield* Ref.set(runningRef, null);
     }
+    // A hub that starts now runs with the SDK folder chosen since the last start.
+    yield* resolveSdk;
     const nodePath = yield* resolveNodeExecutable("Local device support", hostEnvironment).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, path),
