@@ -9,7 +9,7 @@ import {
   checkMcpElicitationUrl,
   type McpElicitationUrlWarning,
 } from "@specweave-studio/shared/mcpElicitationUrl";
-import { memo, useMemo, useState } from "react";
+import { Fragment, memo, useMemo, useState } from "react";
 
 import { useTx } from "../../i18n";
 import { renderRich } from "../../i18n/rich";
@@ -53,6 +53,17 @@ const openInBrowser = (url: string) => ensureLocalApi().shell.openExternal(url);
  * opens only when the person presses Open link, in the system browser, exactly
  * as the server sent it; "I'm done, continue" tells the server to go on.
  */
+
+/** A host's labels, each in its own isolate, joined by the dots between them. */
+function hostLabels(host: string) {
+  return host.split(".").map((label, index) => (
+    <Fragment key={index}>
+      {index > 0 ? "." : null}
+      {label === "" ? null : <bdi>{label}</bdi>}
+    </Fragment>
+  ));
+}
+
 export const McpElicitationUrlCard = memo(function McpElicitationUrlCard({
   requestId,
   elicitation,
@@ -112,13 +123,15 @@ export const McpElicitationUrlCard = memo(function McpElicitationUrlCard({
         </span>
       ) : (
         <div className="flex min-w-0 flex-col gap-1 rounded-md bg-foreground/[0.04] px-2.5 py-1.5 dark:bg-foreground/[0.06]">
-          <span className="text-xs text-foreground wrap-anywhere" data-url-host="">
-            <span className="text-muted-foreground">{hostPrefix}</span>
+          {/* Left to right, one isolate per label: a right-to-left host keeps the
+              browser's label order instead of reading back to front (1498). */}
+          <span dir="ltr" className="text-xs text-foreground wrap-anywhere" data-url-host="">
+            <span className="text-muted-foreground">{hostLabels(hostPrefix)}</span>
             <mark
               className="rounded-sm bg-warning/15 px-0.5 font-semibold text-foreground"
               data-url-registrable-domain=""
             >
-              {link.registrableDomain}
+              {hostLabels(link.registrableDomain)}
             </mark>
           </span>
           <code

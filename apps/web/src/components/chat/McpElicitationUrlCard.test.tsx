@@ -138,6 +138,22 @@ describe("McpElicitationUrlCard", () => {
     expect(openLink).toHaveBeenCalledWith("https://xn--80ak6aa92e.com/login");
   });
 
+  it("keeps a right-to-left host in the browser's label order (1498 review round 5)", () => {
+    const { container } = mount({ url: "https://فرع.مثال.اختبار/" });
+    const shown = container.querySelector<HTMLElement>("[data-url-host]");
+    expect(shown?.getAttribute("dir")).toBe("ltr");
+    // One isolate per label, in the order the browser resolves them.
+    expect([...(shown?.querySelectorAll("bdi") ?? [])].map((label) => label.textContent)).toEqual([
+      "فرع",
+      "مثال",
+      "اختبار",
+    ]);
+    expect(shown?.textContent).toBe("فرع.مثال.اختبار");
+    expect(container.querySelector("[data-url-registrable-domain]")?.textContent).toBe(
+      "مثال.اختبار",
+    );
+  });
+
   it("offers only Decline and Cancel for a link it can't show", () => {
     for (const url of [undefined, "javascript:alert(1)", "https://a@evil.example"]) {
       const openLink = vi.fn(async () => undefined);

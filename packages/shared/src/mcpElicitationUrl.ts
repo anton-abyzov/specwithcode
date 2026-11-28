@@ -9,7 +9,9 @@
  *   link must spell out `http://` or `https://`: a browser resolves
  *   `https:host/path` against the page it is on, not to `host` (1498 review).
  * - Whitespace, control characters and backslashes are refused: the parser
- *   drops or rewrites them, so the link would not go where it reads.
+ *   drops or rewrites them, so the link would not go where it reads. So are
+ *   bidirectional controls and invisible characters, in the link or in a host
+ *   label decoded from Punycode: they reorder or hide what the card shows.
  * - A link with user info (`user@host` or `user:pass@host`) is refused: it
  *   hides where it goes behind a name that looks like a host.
  * - A host in Punycode (`xn--`), a host that mixes scripts, and a link that is
@@ -129,15 +131,20 @@ const MULTI_LABEL_SUFFIXES = new Set([
   "appspot.com",
 ]);
 
+/**
+ * Characters that reorder the link as the card shows it (bidirectional
+ * controls) or hide part of it (zero-width characters, the soft hyphen, the
+ * line and paragraph separators, the byte order mark).
+ */
+const HIDDEN_OR_REORDERING = /[\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/;
+
 /** Checks a link from an MCP server; see the module notes for the rules. */
 export function checkMcpElicitationUrl(raw: unknown): McpElicitationUrlCheck {
   if (typeof raw !== "string" || raw.length === 0) return { ok: false, reason: "unparseable" };
   if (raw.length > MCP_ELICITATION_URL_MAX_LENGTH) return { ok: false, reason: "too-long" };
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u0020\u007f\\]/.test(raw)) return { ok: false, reason: "unparseable" };
-  // Bidirectional controls can reorder the link as the card shows it.
-  if (/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(raw))
-    return { ok: false, reason: "unparseable" };
+  if (HIDDEN_OR_REORDERING.test(raw)) return { ok: false, reason: "unparseable" };
   let parsed: URL;
   try {
     parsed = new URL(raw);
@@ -165,6 +172,8 @@ export function checkMcpElicitationUrl(raw: unknown): McpElicitationUrlCheck {
       label.startsWith("xn--") ? (decodePunycodeLabel(label.slice(4)) ?? label) : label,
     )
     .join(".");
+  // A Punycode label can decode to the same characters (1498 review round 5).
+  if (HIDDEN_OR_REORDERING.test(displayHost)) return { ok: false, reason: "unparseable" };
   const warnings: Array<McpElicitationUrlWarning> = [];
   if (host.split(".").some((label) => label.startsWith("xn--"))) warnings.push("punycode");
   if (mixesScripts(displayHost)) warnings.push("mixed-script");

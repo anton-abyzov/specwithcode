@@ -109,6 +109,16 @@ describe("checkMcpElicitationUrl", () => {
       "https://example.com/\u202egnp.exe",
       "https://example.com/a\u2066b\u2069",
       "https://example.com/\u200f",
+      // Invisible characters hide part of the shown link (round 5).
+      "https://example.test/a\u2028b",
+      "https://example.test/a\u2029b",
+      "https://example.test/a\u200db",
+      "https://example.test/a\u200bb",
+      "https://example.test/a\u2060b",
+      "https://example.test/a\ufeffb",
+      "https://example.test/a\u00adb",
+      // Punycode that decodes to a zero-width joiner.
+      "https://xn--11b2ezcw70k.example/",
     ])
       expect(checkMcpElicitationUrl(raw)).toEqual({ ok: false, reason: "unparseable" });
     expect(link("HTTPS://Example.com/a").host).toBe("example.com");
