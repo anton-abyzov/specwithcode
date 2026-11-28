@@ -101,12 +101,30 @@ const DENY_WORDS = new Set([
   "refuse",
 ]);
 
-/** A choice that only says yes, no, or for how long (`always`, `session`). */
+const DURATION_WORDS = new Set([
+  "always",
+  "session",
+  "permanent",
+  "permanently",
+  "forever",
+  "persistent",
+  "for",
+  "this",
+  "the",
+]);
+
+/**
+ * A choice that only says yes, no, or for how long (`allow_always`,
+ * `accept_for_session`): every word of it is one of those, so
+ * `cancel_and_archive` and `schedule_session` are not (1520 review).
+ */
 function isDecisionChoice(value: string): boolean {
+  const words = choiceWords(value);
   return (
-    isConfirmChoice(value) ||
-    mcpElicitationPersistenceDecision(value) !== null ||
-    choiceWords(value).some((word) => DENY_WORDS.has(word))
+    words.length > 0 &&
+    words.every(
+      (word) => CONFIRM_WORDS.has(word) || DENY_WORDS.has(word) || DURATION_WORDS.has(word),
+    )
   );
 }
 
@@ -123,6 +141,18 @@ function mcpElicitationFormFields(payload: EffectCodexSchema.McpServerElicitatio
     return undefined;
   }
   return payload.requestedSchema;
+}
+
+/** The request's schema names a field or a required key. */
+function hasRequestedFields(payload: EffectCodexSchema.McpServerElicitationRequestParams): boolean {
+  if (payload.mode === "url") return false;
+  const schema: unknown = payload.requestedSchema;
+  if (typeof schema !== "object" || schema === null) return false;
+  const { properties, required } = schema as Record<string, unknown>;
+  return (
+    (typeof properties === "object" && properties !== null && Object.keys(properties).length > 0) ||
+    (Array.isArray(required) && required.length > 0)
+  );
 }
 
 function mcpElicitationFieldOptions(field: typeof McpElicitationFormField.Type) {
@@ -233,6 +263,9 @@ export function toMcpElicitationResponse(
         ? "always"
         : undefined;
   const form = mcpElicitationFormFields(payload);
+  // A form with fields this reader can't parse is never accepted blind: the
+  // card, which reads more, asks the person (1520 review).
+  if (form === undefined && hasRequestedFields(payload)) return { action: "decline" };
   const content: Record<string, Schema.Json> = {};
 
   for (const [key, field] of Object.entries(form?.properties ?? {})) {

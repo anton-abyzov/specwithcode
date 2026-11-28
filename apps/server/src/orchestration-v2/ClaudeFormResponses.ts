@@ -112,6 +112,15 @@ export function beginClosingClaudeForm(requestId: RuntimeRequestId): boolean {
 }
 
 /**
+ * Closes a form to every later answer, recorded one or not: the adapter has
+ * already told the server it was cancelled while that answer's commit was
+ * still running, so nothing may resolve the card after it (1520 review).
+ */
+export function closeClaudeFormToLateAnswers(requestId: RuntimeRequestId): void {
+  markClosing(requestId);
+}
+
+/**
  * Whether the answer handed off for this form committed, failed (or was never
  * handed off), or is still committing. A call whose answer never arrived
  * waits for "pending" to settle before it ends, so it closes the card itself

@@ -168,6 +168,67 @@ describe("planCodexMcpElicitation", () => {
     ).toBe("card");
   });
 
+  it("never reads a choice with other words in it as yes, no or how long (1520 review)", () => {
+    const disposition = {
+      ...base,
+      mode: "form",
+      message: "What next?",
+      requestedSchema: {
+        type: "object",
+        properties: {
+          disposition: {
+            type: "string",
+            enum: ["confirm", "cancel_and_archive", "schedule_session"],
+          },
+        },
+        required: ["disposition"],
+      },
+    } as const;
+    expect(planCodexMcpElicitation(disposition, person).type).toBe("card");
+    expect(toMcpElicitationResponse(disposition, "accept")).toEqual({ action: "decline" });
+    // A real yes/no/how-long set is still answered on the generic approval.
+    expect(
+      toMcpElicitationResponse(
+        {
+          ...disposition,
+          requestedSchema: {
+            type: "object",
+            properties: {
+              decision: {
+                type: "string",
+                enum: ["allow_once", "allow_for_session", "allow_always", "deny"],
+              },
+            },
+            required: ["decision"],
+          },
+        },
+        "acceptForSession",
+      ),
+    ).toEqual({
+      action: "accept",
+      _meta: { persist: "session" },
+      content: { decision: "allow_for_session" },
+    });
+  });
+
+  it("never accepts blind a form whose fields the yes/no reader can't parse (1520 review)", () => {
+    const form = {
+      ...base,
+      mode: "openaiForm",
+      message: "Which team?",
+      requestedSchema: {
+        type: "object",
+        properties: {
+          team: { type: "string" },
+          size: { type: "string", enum: ["small"], enumNames: [null] },
+        },
+        required: ["team"],
+      },
+    } as unknown as Elicitation;
+    expect(toMcpElicitationResponse(form, "accept")).toEqual({ action: "decline" });
+    expect(planCodexMcpElicitation(form, person).type).toBe("card");
+  });
+
   it("reads a confirmation whose optional field has null keys (1520 review)", () => {
     expect(
       planCodexMcpElicitation(
@@ -381,6 +442,7 @@ describe("showCodexMcpCard", () => {
         fireTimer: Deferred.succeed(timer, undefined),
         endGrace: Deferred.succeed(grace, undefined),
         endTurn: Deferred.succeed(turnEnded, undefined),
+        endOutcomeLimit: Deferred.succeed(outcomeLimit, undefined),
         untracked: () => untracked,
         cancelled: () => card_cancelled(events),
       };
@@ -503,6 +565,30 @@ describe("showCodexMcpCard", () => {
           [`${card.nativeRequestId}:undelivered`, undeliveredAnswerNotice("linear")],
         ]);
         // A later Submit is refused: the card is closing.
+        expect(handOffClaudeFormAnswers(card.requestId, {})).toBe(false);
+      }),
+  );
+
+  it.effect(
+    "refuses a later Submit when Codex was told cancel while a commit still ran (1520 review)",
+    () =>
+      Effect.gen(function* () {
+        const card = yield* harness({ unattended: true });
+        const fiber = yield* card.run(planCodexMcpElicitation(teamForm, person));
+        yield* card.tracked;
+        // Recorded, but its commit never settles within the limits.
+        expect(handOffClaudeFormAnswers(card.requestId, {})).toBe(true);
+        yield* card.fireTimer;
+        yield* card.endGrace;
+        for (let turn = 0; turn < 20; turn++) yield* Effect.yieldNow;
+        yield* card.endOutcomeLimit;
+        expect(yield* Fiber.join(fiber)).toEqual({ action: "cancel" });
+        expect(card.notices).toEqual([
+          [`${card.nativeRequestId}:undelivered`, undeliveredAnswerNotice("linear")],
+        ]);
+        // The commit may still land, so the card is left to the record and
+        // the turn-end sweep; no second answer can resolve it.
+        expect(card.cancelled()).toBe(false);
         expect(handOffClaudeFormAnswers(card.requestId, {})).toBe(false);
       }),
   );

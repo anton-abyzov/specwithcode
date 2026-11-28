@@ -50,6 +50,7 @@ import * as Effect from "effect/Effect";
 
 import {
   beginClosingClaudeForm,
+  closeClaudeFormToLateAnswers,
   claudeFormCommitOutcome,
   type ClaudeFormCommitOutcome,
   CODEX_CARD_NATIVE_PREFIX,
@@ -366,6 +367,9 @@ export function showCodexMcpCard<E>(
         outcomeLimit.pipe(Effect.as("pending" as const)),
       );
       if (outcome === "failed" && beginClosingClaudeForm(request.id)) yield* closeCard;
+      // Codex is told cancel; unless the answer is on record, no later Submit
+      // may resolve the card, and the turn-end sweep closes it (1520 review).
+      else if (outcome !== "committed") closeClaudeFormToLateAnswers(request.id);
       yield* deps.notice(`${nativeRequestId}:undelivered`, undeliveredAnswerNotice(serverName));
       return CANCEL;
     }).pipe(
