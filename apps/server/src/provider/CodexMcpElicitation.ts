@@ -330,6 +330,12 @@ const optionsFollowed = (value: unknown): boolean =>
     value.every((option) => onlyKeys(option, OPTION_KEYS)) &&
     distinct(value.map((option) => (option as Record<string, unknown>)["const"])));
 
+const stringChoices = (value: unknown): boolean =>
+  value === undefined || (Array.isArray(value) && value.every((v) => typeof v === "string"));
+
+const MODERN_DIALECT =
+  /^https?:\/\/json-schema\.org\/(?:draft-0[67]\/|draft\/20(?:19-09|20-12)\/)schema#?$/;
+
 const choicesFollowed = (value: unknown): boolean =>
   value === undefined || (Array.isArray(value) && distinct(value));
 
@@ -341,10 +347,21 @@ const choicesFollowed = (value: unknown): boolean =>
 export function followsOnlyReadMcpElicitationRules(schema: unknown): boolean {
   if (schema === undefined || schema === null) return true;
   if (!onlyKeys(schema, ROOT_KEYS)) return false;
-  const { properties, required } = schema as {
+  const {
+    properties,
+    required,
+    type: rootType,
+    $schema: dialect,
+  } = schema as {
     readonly properties?: unknown;
     readonly required?: unknown;
+    readonly type?: unknown;
+    readonly $schema?: unknown;
   };
+  // An object form, in a dialect where `const` is a rule (draft 6 and later).
+  if (rootType !== undefined && rootType !== "object") return false;
+  if (dialect !== undefined && !(typeof dialect === "string" && MODERN_DIALECT.test(dialect)))
+    return false;
   if (properties !== undefined && (typeof properties !== "object" || properties === null))
     return false;
   // A required key with no field is one the card could never fill.
@@ -362,7 +379,11 @@ export function followsOnlyReadMcpElicitationRules(schema: unknown): boolean {
   if (properties === undefined) return true;
   return Object.values(properties).every((field) => {
     if (!onlyKeys(field, FIELD_KEYS)) return false;
-    const { enum: choices, oneOf, items } = field as Record<string, unknown>;
+    const { enum: choices, oneOf, items, type } = field as Record<string, unknown>;
+    // Choices are read on text fields only, and as text (1520 review).
+    if ((choices !== undefined || oneOf !== undefined) && type !== undefined && type !== "string")
+      return false;
+    if (!stringChoices(choices)) return false;
     // One list of choices: the readers would each take a different one.
     if (choices !== undefined && oneOf !== undefined) return false;
     // A choice is read as a choice only: a length, range or format beside it
@@ -376,6 +397,8 @@ export function followsOnlyReadMcpElicitationRules(schema: unknown): boolean {
     if (items === undefined) return true;
     if (!onlyKeys(items, ITEM_KEYS)) return false;
     const item = items as Record<string, unknown>;
+    if (item["type"] !== undefined && item["type"] !== "string") return false;
+    if (!stringChoices(item["enum"])) return false;
     if (["enum", "anyOf", "oneOf"].filter((key) => item[key] !== undefined).length > 1)
       return false;
     return (

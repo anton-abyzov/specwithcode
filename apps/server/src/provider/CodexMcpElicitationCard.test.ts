@@ -471,6 +471,50 @@ describe("planCodexMcpElicitation", () => {
         },
       ],
       [
+        "number choices",
+        {
+          type: "object",
+          properties: { count: { type: "integer", enum: [1, 2] } },
+          required: ["count"],
+        },
+      ],
+      [
+        "yes/no words on an integer field",
+        {
+          type: "object",
+          properties: { decision: { type: "integer", enum: ["allow_once", "deny"] } },
+          required: ["decision"],
+        },
+      ],
+      [
+        "boolean held to true",
+        {
+          type: "object",
+          properties: { ok: { type: "boolean", enum: [true] } },
+          required: ["ok"],
+        },
+      ],
+      [
+        "text choices for integer items",
+        {
+          type: "object",
+          properties: {
+            sizes: { type: "array", items: { type: "integer", enum: ["small", "xl"] } },
+          },
+          required: ["sizes"],
+        },
+      ],
+      [
+        "draft 4, where const is no rule",
+        {
+          $schema: "http://json-schema.org/draft-04/schema#",
+          type: "object",
+          properties: { size: { type: "string", oneOf: [{ const: "s" }, { const: "xl" }] } },
+          required: ["size"],
+        },
+      ],
+      ["root that is not an object", { type: "array", properties: {} }],
+      [
         "required key with no field",
         { type: "object", properties: { note: { type: "string" } }, required: ["team"] },
       ],

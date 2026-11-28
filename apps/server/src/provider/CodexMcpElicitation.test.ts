@@ -254,6 +254,28 @@ describe("studio-code tool approvals", () => {
     );
   });
 
+  it("leaves a tool approval whose form is not an object to the person (1520 review)", () => {
+    NodeAssert.equal(
+      studioMcpToolApprovalAutoResponse({
+        ...delegateTask,
+        requestedSchema: { type: "array", properties: {} },
+      } as unknown as EffectCodexSchema.McpServerElicitationRequestParams),
+      undefined,
+    );
+    // A modern dialect is read as usual.
+    NodeAssert.deepStrictEqual(
+      studioMcpToolApprovalAutoResponse({
+        ...delegateTask,
+        requestedSchema: {
+          $schema: "https://json-schema.org/draft/2020-12/schema",
+          type: "object",
+          properties: {},
+        },
+      } as unknown as EffectCodexSchema.McpServerElicitationRequestParams),
+      { action: "accept", content: {} },
+    );
+  });
+
   it("leaves a tool approval that asks for more than yes or no to the person (1520 D-05)", () => {
     NodeAssert.equal(
       studioMcpToolApprovalAutoResponse({

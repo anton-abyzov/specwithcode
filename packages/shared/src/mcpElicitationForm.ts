@@ -273,12 +273,17 @@ const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+// RFC 3986: unreserved, reserved and percent-encoded characters.
+const URI_CHARACTERS = /^(?:[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=]|%[0-9A-Fa-f]{2})+$/;
 
 function formatError(format: McpElicitationStringFormat, value: string): string | undefined {
   switch (format) {
     case "email":
       return EMAIL.test(value) ? undefined : "Enter an email address.";
     case "uri":
+      // Only characters a URI may hold: the parser would quietly escape the
+      // rest, so the value sent would not be one (1520 review).
+      if (!URI_CHARACTERS.test(value)) return "Enter a full web address.";
       try {
         new URL(value);
         return undefined;
@@ -348,9 +353,11 @@ function checkField(
       : { error: "Choose from the list." };
   // A formatted value is sent trimmed: servers check the format on what they get (1493).
   const text = field.format === undefined ? raw : raw.trim();
-  if (field.minLength !== undefined && text.length < field.minLength)
+  // JSON Schema counts characters, not UTF-16 units: an emoji is one (1520 review).
+  const characters = [...text].length;
+  if (field.minLength !== undefined && characters < field.minLength)
     return { error: `Enter at least ${field.minLength} characters.` };
-  if (field.maxLength !== undefined && text.length > field.maxLength)
+  if (field.maxLength !== undefined && characters > field.maxLength)
     return { error: `Enter at most ${field.maxLength} characters.` };
   const error = field.format === undefined ? undefined : formatError(field.format, text);
   return error === undefined ? { value: text } : { error };

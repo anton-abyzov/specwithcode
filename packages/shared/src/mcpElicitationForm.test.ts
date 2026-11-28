@@ -209,6 +209,28 @@ describe("validateMcpElicitationContent", () => {
     expect(result.ok).toBe(true);
   });
 
+  it("counts characters, not UTF-16 units, and never takes a link the parser would rewrite (1520 review)", () => {
+    const [short, long] = fieldsOf({
+      type: "object",
+      properties: {
+        short: { type: "string", maxLength: 1 },
+        long: { type: "string", minLength: 2 },
+      },
+    });
+    expect(validateMcpElicitationContent([short!], { short: "😀" }).ok).toBe(true);
+    expect(validateMcpElicitationContent([long!], { long: "😀" }).ok).toBe(false);
+    const [site] = fieldsOf({
+      type: "object",
+      properties: { site: { type: "string", format: "uri" } },
+    });
+    expect(validateMcpElicitationContent([site!], { site: "https://example.com/a b" }).ok).toBe(
+      false,
+    );
+    expect(validateMcpElicitationContent([site!], { site: "https://example.com/a%20b" }).ok).toBe(
+      true,
+    );
+  });
+
   it("knows leap days", () => {
     const [day] = fieldsOf({
       type: "object",
