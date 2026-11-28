@@ -225,7 +225,13 @@ export function ConnectionMatrix({
   computerUseNote,
   manage = true,
   initialDensity = "compact",
+  signInBar,
+  signInCell,
 }: {
+  /** Above the table: each tool's sign-in check for web-address servers (1557). */
+  signInBar?: ReactNode;
+  /** Under a cell's mark: that tool's sign-in state for the server. */
+  signInCell?: (name: string, tool: NativeTool) => ReactNode;
   /** The machine supports the full edit set; an older one only enables and copies. */
   manage?: boolean;
   snapshot: NativeConnectionsSnapshot;
@@ -911,6 +917,7 @@ export function ConnectionMatrix({
               ))}
             </div>
           </div>
+          {signInBar}
           {shownRows.length === 0 ? (
             <div role="status" className="connection-empty">
               {renderRich(tx("No connections match these filters.{button}"), {
@@ -1035,6 +1042,7 @@ export function ConnectionMatrix({
                                         column.label,
                                         `${uid}-${group.id}-${rowIndex}-${columnIndex}`,
                                       )}
+                                      {signInCell?.(name, column.id)}
                                     </td>
                                   ))}
                                 </tr>

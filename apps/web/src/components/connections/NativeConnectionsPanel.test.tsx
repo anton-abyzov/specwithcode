@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { EnvironmentId, ProjectId } from "@specweave-studio/contracts";
 import { NativeConnectionsPanel } from "./NativeConnectionsPanel";
 import { ConnectionsLibrarySettings } from "../settings/ConnectionsLibrarySettings";
+// The sign-in check has its own tests (McpSignIn.test.tsx); here it adds nothing.
+vi.mock("./McpSignIn", () => ({ useMcpSignIn: () => ({ bar: null, cell: () => null }) }));
 vi.mock("../../studio/machineNickname", () => ({
   useMachineNickname: (_id: string, label?: string | null) => label ?? "",
   useMachineNicknames: () => (id: string, label?: string | null) => label ?? id,
@@ -50,7 +52,8 @@ vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.app
 vi.mock("../../state/session", () => ({
   useEnvironmentScope: (_id: string, scope: string) =>
     state.permitted &&
-    (scope === "filesystem:read" || (scope === "filesystem:write" ? state.mayWrite : state.mayOperate)),
+    (scope === "filesystem:read" ||
+      (scope === "filesystem:write" ? state.mayWrite : state.mayOperate)),
 }));
 vi.mock("../../state/environments", () => ({
   useEnvironment: () => ({
@@ -408,7 +411,10 @@ it("turns a server off in two tools with one review and an Undo per tool", async
 });
 it("keeps the failure reason and the successful tool's Undo after a partial save", async () => {
   const file = { tool: "SpecWithCode", path: "parked.json", lines: ["Turn off linear"] };
-  const preview = { _tag: "Success", value: { ...snapshot, change: { preview: true, files: [file] } } };
+  const preview = {
+    _tag: "Success",
+    value: { ...snapshot, change: { preview: true, files: [file] } },
+  };
   state.apply
     .mockResolvedValueOnce(preview)
     .mockResolvedValueOnce(preview)

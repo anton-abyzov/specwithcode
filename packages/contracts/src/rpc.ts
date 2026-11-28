@@ -28,6 +28,7 @@ import { provisionRpcs } from "./provision.ts";
 import { machineToolsRpcs } from "./machineTools.ts";
 import { projectCredentialsRpcs } from "./projectCredentials.ts";
 import { GITHUB_SIGN_IN_RPC_METHODS, gitHubSignInRpcs } from "./gitHubSignIn.ts";
+import { MCP_SIGN_IN_RPC_METHODS, mcpSignInRpcs } from "./mcpSignIn.ts";
 import { GITHUB_CREDENTIAL_RPC_METHODS, gitHubCredentialRpcs } from "./gitHubCredentialCopy.ts";
 import { BROWSER_BRIDGE_RPC_METHODS, browserBridgeRpcs } from "./browserBridge.ts";
 import { BROWSER_EXTENSION_RPC_METHODS, browserExtensionRpcs } from "./browserExtension.ts";
@@ -456,6 +457,7 @@ export const WS_METHODS = {
   ...PROJECT_WORKSPACE_RPC_METHODS,
   ...MACHINE_HANDOFF_RPC_METHODS,
   ...GITHUB_SIGN_IN_RPC_METHODS,
+  ...MCP_SIGN_IN_RPC_METHODS,
   ...GITHUB_CREDENTIAL_RPC_METHODS,
   ...PROJECT_LINK_RPC_METHODS,
   ...PERSONAL_LINK_RPC_METHODS,
@@ -2562,6 +2564,11 @@ export const WsGitHubSignInRpcGroup = RpcGroup.make(
   ...gitHubCredentialRpcs,
 ).middleware(RpcScopeAuthorization);
 
+/** Each AI tool's own sign-in to a remote MCP server (1557); its own group for the same depth reason. */
+export const WsMcpSignInRpcGroup = RpcGroup.make(...mcpSignInRpcs).middleware(
+  RpcScopeAuthorization,
+);
+
 /** Which machines may read the owner's personal data; its own group for the same depth reason. */
 export const WsPersonalDataRpcGroup = RpcGroup.make(
   WsPersonalDataStatusRpc,
@@ -2614,6 +2621,7 @@ export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsMachineToolsRpcGroup)
   .merge(WsProjectCredentialsRpcGroup)
   .merge(WsGitHubSignInRpcGroup)
+  .merge(WsMcpSignInRpcGroup)
   .merge(WsDesignRpcGroup)
   .merge(WsDesignSystemImportRpcGroup)
   .merge(WsPersonalDataRpcGroup)

@@ -105,6 +105,7 @@ export * from "./projectCredentials.ts";
 export * from "./projectSync.ts";
 export * from "./documentSession.ts";
 export * from "./gitHubSignIn.ts";
+export * from "./mcpSignIn.ts";
 export * from "./gitHubCredentialCopy.ts";
 export * from "./rpc.ts";
 export * from "./worktreeSetup.ts";

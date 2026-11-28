@@ -428,6 +428,7 @@ export const make = Effect.gen(function* () {
       projectAgentBrowserProfile: true,
       machineProvision: true,
       gitHubSignIn: true,
+      mcpSignIn: true,
       gitHubCredentialCopy: true,
     },
   };

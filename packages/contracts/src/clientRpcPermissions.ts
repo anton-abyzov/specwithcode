@@ -257,6 +257,13 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.gitHubSignInStart]: AuthSettingsWriteScope,
   [WS_METHODS.gitHubSignInStatus]: AuthSettingsWriteScope,
   [WS_METHODS.gitHubSignInCancel]: AuthSettingsWriteScope,
+  // An AI tool's MCP sign-in (1557) stores a credential in that tool's store, like gh sign-in;
+  // the check contacts each server, so it takes the same scope.
+  [WS_METHODS.mcpSignInCheck]: AuthSettingsWriteScope,
+  [WS_METHODS.mcpSignInStart]: AuthSettingsWriteScope,
+  [WS_METHODS.mcpSignInStatus]: AuthSettingsWriteScope,
+  [WS_METHODS.mcpSignInSubmit]: AuthSettingsWriteScope,
+  [WS_METHODS.mcpSignInCancel]: AuthSettingsWriteScope,
   // Copying a sign-in reads this machine's token and stores it on another; both ends need it.
   [WS_METHODS.gitHubCredentialState]: AuthSettingsWriteScope,
   [WS_METHODS.gitHubCredentialRemoveCopied]: AuthSettingsWriteScope,

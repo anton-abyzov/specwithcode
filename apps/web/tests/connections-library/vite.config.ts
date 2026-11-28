@@ -13,6 +13,7 @@ const stubs = new Set(
     "state/query",
     "state/device",
     "studio/projectWorkspace",
+    "studio/mcpSignIn",
     "state/use-atom-command",
     "components/settings/SettingsScopeContext",
     "components/settings/settingsLayout",

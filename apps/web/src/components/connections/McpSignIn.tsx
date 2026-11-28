@@ -1,0 +1,504 @@
+import { squashAtomCommandFailure } from "@specweave-studio/client-runtime/state/runtime";
+import {
+  AuthSettingsWriteScope,
+  type EnvironmentId,
+  type McpSignInCheckResult,
+  type McpSignInFlowState,
+  type McpSignInTool,
+  type NativeConnectionsSnapshot,
+  type NativeTool,
+  type ProjectId,
+} from "@specweave-studio/contracts";
+import { CopyIcon, ExternalLinkIcon, TriangleAlertIcon } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+
+import { useTx } from "../../i18n";
+import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
+import { ensureLocalApi } from "../../localApi";
+import { useEnvironmentScope } from "../../state/session";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { mcpSignIn, useMcpSignInSupported } from "../../studio/mcpSignIn";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import {
+  checkTargets,
+  elsewhere,
+  entriesByKey,
+  entryKey,
+  isSignInTool,
+  linkParts,
+  lookalikeHost,
+  offersSignIn,
+  remoteServers,
+  stateLabel,
+  stateTip,
+} from "./mcpSignIn.logic";
+
+const POLL_MS = 1_500;
+const ACTIVE = new Set<McpSignInFlowState["phase"]>(["starting", "waiting", "verifying"]);
+const TOOL_NAME: Record<McpSignInTool, string> = { codex: "Codex", claude: "Claude Code" };
+
+const reason = (value: unknown, fallback: string) => {
+  const cause = squashAtomCommandFailure(value as never);
+  return cause instanceof Error && cause.message ? cause.message : fallback;
+};
+
+/** A hover and focus tooltip around a cell's sign-in words. */
+function Tip({ content, children }: { content: ReactNode; children: ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span className="cursor-default" />}>{children}</TooltipTrigger>
+      <TooltipPopup>{content}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+const TONE: Record<string, string> = {
+  "signed-in": "text-success-foreground",
+  "no-sign-in": "text-success-foreground",
+  "uses-key": "text-success-foreground",
+  "needs-sign-in": "text-warning-foreground",
+  failed: "text-warning-foreground",
+};
+const cellClass = (state: string) =>
+  `mt-0.5 flex flex-wrap items-center gap-1 text-xs ${TONE[state] ?? "text-muted-foreground"}`;
+
+export interface McpSignInView {
+  /** Above the matrix: Check sign-in, or why it is not offered. Null without web-address servers. */
+  readonly bar: ReactNode;
+  /** Inside a cell, under its mark. */
+  readonly cell: (name: string, tool: NativeTool) => ReactNode;
+}
+
+/**
+ * Each AI tool's own sign-in to the web-address MCP servers in the matrix (1557).
+ * The machine being set up asks Claude Code and Codex and runs their login; this
+ * window shows the authorize link and passes back the address the browser shows.
+ * Tokens stay in each tool's store on that machine.
+ */
+export function useMcpSignIn({
+  environmentId,
+  environmentLabel,
+  snapshot,
+  projectId,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly environmentLabel: string;
+  readonly snapshot: NativeConnectionsSnapshot | undefined;
+  readonly projectId?: ProjectId | undefined;
+}): McpSignInView {
+  const tx = useTx();
+  const supported = useMcpSignInSupported(environmentId);
+  const allowed = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const enabled = supported && allowed;
+  const options = { reportFailure: false } as const;
+  const check = useAtomCommand(mcpSignIn.check, options);
+  const start = useAtomCommand(mcpSignIn.start, options);
+  const status = useAtomCommand(mcpSignIn.status, options);
+  const submit = useAtomCommand(mcpSignIn.submit, options);
+  const cancel = useAtomCommand(mcpSignIn.cancel, options);
+  const servers = useMemo(() => remoteServers(snapshot), [snapshot]);
+  const targets = useMemo(() => checkTargets(servers), [servers]);
+  const [result, setResult] = useState<McpSignInCheckResult | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [flow, setFlow] = useState<McpSignInFlowState | null>(null);
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const [pasted, setPasted] = useState("");
+  const [pasteError, setPasteError] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const verified = useRef<string | null>(null);
+  const byKey = useMemo(() => entriesByKey(result?.entries ?? []), [result]);
+  const hasRemote = servers.size > 0;
+
+  const runCheck = useCallback(async () => {
+    if (targets.length === 0) return;
+    setChecking(true);
+    setError(null);
+    try {
+      const done = await check({
+        environmentId,
+        input: { servers: targets, ...(projectId ? { projectId } : {}) },
+      });
+      if (done._tag === "Success") setResult(done.value);
+      else setError(reason(done, `${environmentLabel} could not check sign-in.`));
+    } finally {
+      setChecking(false);
+    }
+  }, [check, environmentId, environmentLabel, projectId, targets]);
+
+  // Pick up a sign-in already running there, from another window or before a reconnect.
+  useEffect(() => {
+    if (!enabled || !hasRemote) return;
+    let live = true;
+    void status({ environmentId, input: {} }).then((read) => {
+      if (live && read._tag === "Success" && ACTIVE.has(read.value.phase)) setFlow(read.value);
+    });
+    return () => {
+      live = false;
+    };
+  }, [enabled, environmentId, hasRemote, status]);
+
+  const phase = flow?.phase ?? "idle";
+  useEffect(() => {
+    if (!ACTIVE.has(phase)) return;
+    let live = true;
+    const timer = setInterval(() => {
+      void status({ environmentId, input: {} }).then((read) => {
+        if (!live || read._tag !== "Success") return;
+        setFlow(read.value);
+        // A finished sign-in refreshes the cells, once.
+        const done = read.value;
+        if (done.phase === "succeeded" && done.flowId && verified.current !== done.flowId) {
+          verified.current = done.flowId;
+          void runCheck();
+        }
+      });
+    }, POLL_MS);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [environmentId, phase, runCheck, status]);
+
+  const begin = async (tool: McpSignInTool, name: string) => {
+    setBusy(true);
+    setError(null);
+    setPasted("");
+    setPasteError(null);
+    try {
+      const done = await start({
+        environmentId,
+        input: { tool, name, ...(projectId ? { projectId } : {}) },
+      });
+      if (done._tag === "Success") setFlow(done.value);
+      else setError(reason(done, `${environmentLabel} could not start the sign-in.`));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const send = async () => {
+    if (!flow?.flowId) return;
+    setBusy(true);
+    setPasteError(null);
+    try {
+      const done = await submit({
+        environmentId,
+        input: { flowId: flow.flowId, redirectUrl: pasted },
+      });
+      if (done._tag === "Success") {
+        setFlow(done.value);
+        setPasted("");
+      } else setPasteError(reason(done, "The address was not sent."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const stop = async () => {
+    setBusy(true);
+    try {
+      const done = await cancel({
+        environmentId,
+        input: flow?.flowId ? { flowId: flow.flowId } : {},
+      });
+      if (done._tag === "Success") setFlow(done.value);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const copy = (text: string, what: string) =>
+    void writeTextToClipboard(text, what)
+      .then(() => setCopied(text))
+      .catch(() => setError(tx("Could not copy. Select the text and copy it.")));
+  const openLink = (link: string) =>
+    ensureLocalApi()
+      .shell.openExternal(link)
+      .catch(() => setError(tx("Could not open the link. Copy it into your browser.")));
+
+  const card =
+    flow && flow.tool && flow.name && dismissed !== flow.flowId ? (
+      <SignInCard
+        flow={flow}
+        tool={flow.tool}
+        name={flow.name}
+        environmentLabel={environmentLabel}
+        busy={busy}
+        pasted={pasted}
+        pasteError={pasteError}
+        copied={copied}
+        onPaste={setPasted}
+        onSend={() => void send()}
+        onCancel={() => void stop()}
+        onClose={() => setDismissed(flow.flowId)}
+        onOpen={openLink}
+        onCopy={copy}
+      />
+    ) : null;
+
+  const bar = !hasRemote ? null : (
+    <div className="grid min-w-0 gap-2 text-xs" data-slot="mcp-sign-in-bar">
+      {!supported ? (
+        <p className="text-muted-foreground">
+          {tx("Update SpecWithCode on {machine} to check sign-in from here.", {
+            machine: environmentLabel,
+          })}
+        </p>
+      ) : !allowed ? (
+        <p className="text-muted-foreground">
+          {tx("Checking sign-in needs permission to change settings on {machine}.", {
+            machine: environmentLabel,
+          })}
+        </p>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={checking || targets.length === 0}
+              onClick={() => void runCheck()}
+            >
+              {checking ? tx("Checking sign-in…") : tx("Check sign-in")}
+            </Button>
+            {result ? (
+              <span className="text-muted-foreground" role="status">
+                {tx("Checked at {time}", {
+                  time: new Date(result.checkedAt).toLocaleTimeString([], {
+                    hour: "numeric",
+                    minute: "2-digit",
+                  }),
+                })}
+              </span>
+            ) : null}
+          </div>
+          <p className="text-muted-foreground">
+            {tx(
+              "Each AI tool signs in to a web-address server on its own. Check asks Claude Code and Codex on {machine}; each sign-in stays in that tool.",
+              { machine: environmentLabel },
+            )}
+          </p>
+        </>
+      )}
+      {error ? (
+        <p role="alert" className="text-destructive-foreground">
+          {error}
+        </p>
+      ) : null}
+      {card}
+    </div>
+  );
+
+  const cell = (name: string, tool: NativeTool): ReactNode => {
+    if (!servers.get(tool)?.has(name)) return null;
+    if (!isSignInTool(tool)) {
+      const hint = elsewhere(tool, name);
+      if (!hint) return null;
+      const text =
+        hint.kind === "command"
+          ? tx("Not checked. Sign in from the tool: {command}", { command: hint.text })
+          : tx(hint.text);
+      return (
+        <span className={cellClass("not-checked")} data-state="not-checked">
+          <Tip content={text}>{tx("Not checked")}</Tip>
+          {hint.kind === "command" ? (
+            <button
+              type="button"
+              className="inline-flex cursor-pointer rounded p-0.5 hover:bg-accent hover:text-foreground"
+              aria-label={`${tx("Copy command")}: ${hint.text}`}
+              onClick={() => copy(hint.text, "Sign-in command")}
+            >
+              <CopyIcon aria-hidden className="size-3" />
+            </button>
+          ) : null}
+        </span>
+      );
+    }
+    if (!enabled) return null;
+    const entry = byKey.get(entryKey(tool, name));
+    if (!entry) return null;
+    const running = ACTIVE.has(phase);
+    return (
+      <span className={cellClass(entry.state)} data-state={entry.state}>
+        <Tip content={entry.detail ?? tx(stateTip[entry.state])}>
+          {tx(stateLabel(tool, entry.state))}
+        </Tip>
+        {offersSignIn(entry.state) ? (
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={busy || running}
+            aria-label={`${tx("Sign in")}: ${name}, ${TOOL_NAME[tool]}`}
+            onClick={() => void begin(tool, name)}
+          >
+            {tx("Sign in")}
+          </Button>
+        ) : null}
+      </span>
+    );
+  };
+
+  return { bar, cell };
+}
+
+function SignInCard({
+  flow,
+  tool,
+  name,
+  environmentLabel,
+  busy,
+  pasted,
+  pasteError,
+  copied,
+  onPaste,
+  onSend,
+  onCancel,
+  onClose,
+  onOpen,
+  onCopy,
+}: {
+  readonly flow: McpSignInFlowState;
+  readonly tool: McpSignInTool;
+  readonly name: string;
+  readonly environmentLabel: string;
+  readonly busy: boolean;
+  readonly pasted: string;
+  readonly pasteError: string | null;
+  readonly copied: string | null;
+  readonly onPaste: (text: string) => void;
+  readonly onSend: () => void;
+  readonly onCancel: () => void;
+  readonly onClose: () => void;
+  readonly onOpen: (link: string) => void;
+  readonly onCopy: (text: string, what: string) => void;
+}) {
+  const tx = useTx();
+  const values = { tool: TOOL_NAME[tool], name, machine: environmentLabel };
+  const parts = flow.link ? linkParts(flow.link) : null;
+  return (
+    <section
+      aria-label={tx("{tool} sign-in to {name}", values)}
+      className="grid min-w-0 gap-2 rounded-md border border-border bg-muted/30 p-3"
+      data-slot="mcp-sign-in-card"
+      data-phase={flow.phase}
+      aria-live="polite"
+    >
+      <p className="font-medium">{tx("{tool} sign-in to {name}", values)}</p>
+      {flow.phase === "starting" ? (
+        <p className="text-muted-foreground">
+          {tx("Starting {tool}'s sign-in on {machine}…", values)}
+        </p>
+      ) : null}
+      {flow.phase === "waiting" && flow.link ? (
+        <>
+          <p className="text-muted-foreground">
+            {tx(
+              "Open this page and approve. The sign-in is saved in {tool} on {machine} only.",
+              values,
+            )}
+          </p>
+          <code className="block max-h-24 overflow-auto break-all rounded bg-background p-2 font-mono text-2xs">
+            {parts ? (
+              <>
+                {parts.before}
+                <strong className="text-foreground">{parts.host}</strong>
+                {parts.after}
+              </>
+            ) : (
+              flow.link
+            )}
+          </code>
+          {parts && lookalikeHost(parts.host) ? (
+            <p role="alert" className="flex items-center gap-1 text-warning-foreground">
+              <TriangleAlertIcon aria-hidden className="size-3.5" />
+              {tx("This address may imitate another site. Check {host} before you sign in.", {
+                host: parts.host,
+              })}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="xs" variant="outline" onClick={() => onOpen(flow.link ?? "")}>
+              <ExternalLinkIcon />
+              {tx("Open link")}
+            </Button>
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => onCopy(flow.link ?? "", "Sign-in link")}
+            >
+              <CopyIcon />
+              {tx("Copy link")}
+            </Button>
+            {copied === flow.link ? (
+              <span role="status" className="text-muted-foreground">
+                {tx("Copied")}
+              </span>
+            ) : null}
+          </div>
+          <p className="text-muted-foreground">
+            {tx(
+              "After approving, the page returns to {machine}. If it does not load there, copy its address from the address bar and paste it here.",
+              values,
+            )}
+          </p>
+          <form
+            className="flex min-w-0 flex-wrap items-center gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              onSend();
+            }}
+          >
+            <Input
+              className="min-w-0 flex-1"
+              size="sm"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="http://localhost:…/callback?code=…"
+              aria-label={tx("Address the browser showed after approving")}
+              value={pasted}
+              onChange={(event) => onPaste(event.currentTarget.value)}
+            />
+            <Button size="xs" type="submit" disabled={busy || pasted.trim() === ""}>
+              {tx("Send")}
+            </Button>
+          </form>
+          {pasteError ? (
+            <p role="alert" className="text-destructive-foreground">
+              {pasteError}
+            </p>
+          ) : flow.message ? (
+            <p role="status" className="text-warning-foreground">
+              {flow.message}
+            </p>
+          ) : null}
+        </>
+      ) : null}
+      {flow.phase === "verifying" ? (
+        <p className="text-muted-foreground">{tx("Checking the sign-in on {machine}…", values)}</p>
+      ) : null}
+      {flow.phase === "succeeded" ? (
+        <p role="status" className="text-success-foreground">
+          {tx("{tool} on {machine} is signed in to {name}.", values)}
+        </p>
+      ) : null}
+      {(flow.phase === "failed" || flow.phase === "cancelled") && flow.message ? (
+        <p role={flow.phase === "failed" ? "alert" : "status"} className="text-muted-foreground">
+          {flow.message}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        {flow.phase === "starting" || flow.phase === "waiting" ? (
+          <Button size="xs" variant="outline" disabled={busy} onClick={onCancel}>
+            {tx("Cancel")}
+          </Button>
+        ) : flow.phase === "verifying" ? null : (
+          <Button size="xs" variant="ghost" onClick={onClose}>
+            {tx("Close")}
+          </Button>
+        )}
+      </div>
+    </section>
+  );
+}

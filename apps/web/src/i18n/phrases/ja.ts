@@ -11,11 +11,13 @@ import { installedPagesJa } from "./installedPages/ja";
 import { guidedTourJa } from "./guidedTour/ja";
 import { helperChatsJa } from "./helperChats/ja";
 import { skillInstallScopeJa } from "./skillInstallScope/ja";
+import { mcpSignInJa } from "./mcpSignIn/ja";
 
 /** Japanese Settings titles and labels. "スレッド" for thread, as in the message catalog. */
 export const ja: PhraseCatalog = {
   ...syncJa,
   ...skillInstallScopeJa,
+  ...mcpSignInJa,
   ...handoffJa,
   ...iphoneJa,
   ...machineLabelsJa,
