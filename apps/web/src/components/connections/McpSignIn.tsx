@@ -136,6 +136,7 @@ export function useMcpSignIn({
   // otherwise so a sign-in started in another window shows here too, and slow
   // again once the machine stops answering.
   const phase = flow?.phase ?? "idle";
+  const heldFlowId = flow?.flowId ?? null;
   useEffect(() => {
     if (!enabled || !hasRemote) return;
     let live = true;
@@ -152,7 +153,7 @@ export function useMcpSignIn({
         if (!live) return;
         if (read._tag !== "Success") {
           misses += 1;
-          if (active && misses === MAX_MISSES)
+          if (misses === MAX_MISSES)
             setError(
               tx("{machine} stopped answering. Check sign-in again when it is back.", {
                 machine: environmentLabel,
@@ -163,13 +164,25 @@ export function useMcpSignIn({
         if (misses >= MAX_MISSES) setError(null);
         misses = 0;
         const next = read.value;
-        setFlow((current) =>
-          ACTIVE.has(next.phase) || (current !== null && current.flowId === next.flowId)
-            ? next
-            : current,
-        );
-        // A finished sign-in refreshes the cells, once.
-        if (next.phase === "succeeded" && next.flowId && verified.current !== next.flowId) {
+        const held = heldFlowId !== null && next.flowId === heldFlowId;
+        if (ACTIVE.has(next.phase) || held) setFlow(next);
+        else if (active)
+          // The machine no longer has this sign-in, as after its server restarted.
+          setFlow((current) =>
+            current === null
+              ? current
+              : {
+                  ...current,
+                  phase: "failed",
+                  failure: "unavailable",
+                  message: tx("The sign-in stopped on {machine}. Start again.", {
+                    machine: environmentLabel,
+                  }),
+                },
+          );
+        // The sign-in this window showed refreshes the cells, once. A finished one
+        // from before this window opened does not: the check runs only on request.
+        if (held && next.phase === "succeeded" && verified.current !== next.flowId) {
           verified.current = next.flowId;
           void runCheck();
         }
@@ -181,7 +194,17 @@ export function useMcpSignIn({
       live = false;
       clearTimeout(timer);
     };
-  }, [enabled, environmentId, environmentLabel, hasRemote, phase, runCheck, status, tx]);
+  }, [
+    enabled,
+    environmentId,
+    environmentLabel,
+    hasRemote,
+    heldFlowId,
+    phase,
+    runCheck,
+    status,
+    tx,
+  ]);
 
   const begin = async (tool: McpSignInTool, name: string) => {
     setBusy(true);

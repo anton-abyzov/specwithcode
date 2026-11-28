@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   replies: {} as Record<string, Array<unknown>>,
   opened: [] as string[],
   copied: [] as string[],
+  server: undefined as unknown,
 }));
 vi.mock("../../state/session", () => ({ useEnvironmentScope: () => state.allowed }));
 vi.mock("../../studio/mcpSignIn", () => ({
@@ -35,7 +36,10 @@ vi.mock("../../state/use-atom-command", () => ({
         state.calls.push({ command, request });
         const next = state.replies[command]?.shift();
         if (next instanceof Error) return { _tag: "Failure", error: next };
-        return { _tag: "Success", value: next ?? flow({ phase: "idle", flowId: null }) };
+        // Like the machine: status repeats the last sign-in it knows of.
+        const value = next ?? (command === "status" ? state.server : undefined);
+        if (command !== "check" && value) state.server = value;
+        return { _tag: "Success", value: value ?? flow({ phase: "idle", flowId: null }) };
       };
       commands.set(command, run);
     }
@@ -155,6 +159,7 @@ beforeEach(() => {
     replies: {},
     opened: [],
     copied: [],
+    server: undefined,
   });
   commands.clear();
   container = document.createElement("div");
@@ -316,6 +321,34 @@ it("alternates the tools so a long list in one never crowds out the other", () =
     { tool: "codex", name: "x0" },
     { tool: "claude", name: "c1" },
   ]);
+});
+
+it("never checks on its own for a sign-in that finished before this window opened", async () => {
+  state.server = flow({ phase: "succeeded", link: LINK });
+  await mount();
+  await act(async () => vi.advanceTimersByTime(10_000));
+  await settle();
+  expect(state.calls.some((c) => c.command === "check")).toBe(false);
+  expect(container.querySelector("strong")).toBeNull();
+});
+
+it("says so when the machine no longer has the sign-in this window shows", async () => {
+  await mount();
+  state.replies.start = [flow({ phase: "waiting", link: LINK })];
+  state.server = flow({ phase: "waiting", link: LINK });
+  state.replies.check = [
+    { checkedAt: 0, entries: [{ tool: "codex", name: "hf", state: "needs-sign-in" }] },
+  ];
+  await act(async () => button("Check sign-in").click());
+  await settle();
+  await act(async () => button("Sign in").click());
+  await settle();
+  expect(container.querySelector("strong")?.textContent).toBe("auth.example");
+  state.replies.status = [flow({ phase: "idle", flowId: null })];
+  state.server = undefined;
+  await poll();
+  expect(container.textContent).toContain("The sign-in stopped on m1. Start again.");
+  expect(container.querySelector("strong")).toBeNull();
 });
 
 it("shows why the check is not offered on an older machine or without the grant", async () => {

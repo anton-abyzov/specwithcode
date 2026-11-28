@@ -2,6 +2,7 @@ import type { PhraseCatalog } from "../../phrases";
 
 /** Each AI tool's own sign-in to a web-address MCP server (1557). */
 export const mcpSignInZh: PhraseCatalog = {
+  "The sign-in stopped on {machine}. Start again.": "{machine} 上的登录已停止。请重新开始。",
   "{machine} stopped answering. Check sign-in again when it is back.":
     "{machine} 已停止响应。恢复后请再次检查登录。",
   "Address the browser showed after approving": "批准后浏览器显示的地址",
