@@ -114,4 +114,12 @@ export const guidedAddZh: PhraseCatalog = {
   "{machine}: {message}": "{machine}: {message}",
   "Sign-in": "登录",
   "a server": "服务器",
+  "The path {path} is relative, so each tool would look for it in a different folder. Use the full path.":
+    "路径 {path} 是相对路径，每个工具会在不同的文件夹里查找它。请使用完整路径。",
+  "This block turns the server off. Remove “{key}” to add it.":
+    "这个配置块关闭了该服务器。删除“{key}”即可添加。",
+  "This command has a quote that is never closed. Paste the whole command.":
+    "这条命令里有一个没有闭合的引号。请粘贴完整的命令。",
+  "This command runs another command inside it, which a settings file cannot hold. Paste the plain command that starts the server.":
+    "这条命令在内部运行了另一条命令，设置文件无法保存这种写法。请粘贴启动服务器的简单命令。",
 };

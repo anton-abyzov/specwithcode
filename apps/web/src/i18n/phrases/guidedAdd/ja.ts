@@ -122,4 +122,12 @@ export const guidedAddJa: PhraseCatalog = {
   "{machine}: {message}": "{machine}: {message}",
   "Sign-in": "サインイン",
   "a server": "サーバー",
+  "The path {path} is relative, so each tool would look for it in a different folder. Use the full path.":
+    "パス {path} は相対パスのため、ツールごとに別のフォルダーで探すことになります。フルパスを使ってください。",
+  "This block turns the server off. Remove “{key}” to add it.":
+    "このブロックはサーバーをオフにしています。追加するには「{key}」を削除してください。",
+  "This command has a quote that is never closed. Paste the whole command.":
+    "このコマンドには閉じられていない引用符があります。コマンド全体を貼り付けてください。",
+  "This command runs another command inside it, which a settings file cannot hold. Paste the plain command that starts the server.":
+    "このコマンドは内部で別のコマンドを実行しており、設定ファイルには保存できません。サーバーを起動する単純なコマンドを貼り付けてください。",
 };

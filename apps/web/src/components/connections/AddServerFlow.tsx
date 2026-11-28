@@ -125,13 +125,13 @@ export function AddServerFlow({
       return {
         ok: false as const,
         code,
-        message: cause instanceof Error ? cause.message : "The machine did not confirm the change.",
+        message: cause instanceof Error ? cause.message : null,
       };
     } catch {
       return {
         ok: false as const,
         code: undefined,
-        message: "The machine did not confirm the change.",
+        message: null,
       };
     }
   }
@@ -180,7 +180,11 @@ export function AddServerFlow({
     // A pasted address the catalog knows gets the catalog's name and sign-in words.
     const known =
       parsed.server.kind === "http" && parsed.server.server.headers === undefined
-        ? SERVER_CATALOG.find((entry) => entry.url === parsed.server.server.url && !entry.token)
+        ? SERVER_CATALOG.find(
+            (entry) =>
+              !entry.token &&
+              entry.url.replace(/\/+$/, "") === parsed.server.server.url?.replace(/\/+$/, ""),
+          )
         : undefined;
     start(known ? draftFromCatalog(known) : draftFromPaste(parsed.server));
   }
@@ -237,9 +241,10 @@ export function AddServerFlow({
             ? null
             : applyRefusal(
                 answer.ok ? undefined : answer.code,
-                answer.ok ? "The machine did not show the change." : answer.message,
+                answer.ok ? null : answer.message,
                 target.label,
                 draft.name,
+                answer.ok ? "show" : "confirm",
               ),
       });
     }
@@ -254,14 +259,19 @@ export function AddServerFlow({
     const rows: ResultRow[] = [];
     for (const row of review) {
       const rowTools = row.input?.tools ?? [];
-      if (row.input === null || row.change === null) {
+      // A machine that went offline or lost its rights since the review is skipped, never called.
+      const gone =
+        row.environmentId === environmentId
+          ? null
+          : machineDisabled(facts.get(row.environmentId), row.machine);
+      if (row.input === null || row.change === null || gone !== null) {
         rows.push({
           environmentId: row.environmentId,
           machine: row.machine,
           tools: rowTools,
           state: "skipped",
           changeId: null,
-          reason: row.refusal,
+          reason: row.refusal ?? gone,
         });
         continue;
       }
@@ -289,12 +299,16 @@ export function AddServerFlow({
     setPendingId(`undo:${target}`);
     const answer = await call(target, { action: "undo", changeId: row.changeId });
     setPendingId(null);
-    if (answer.ok)
-      setResults(
-        results.map((item) =>
-          item.environmentId === target ? { ...item, state: "undone" } : item,
-        ),
-      );
+    // A refused undo stays "Added", with the machine's reason beside it.
+    setResults(
+      results.map((item) =>
+        item.environmentId !== target
+          ? item
+          : answer.ok
+            ? { ...item, state: "undone", reason: null }
+            : { ...item, reason: applyRefusal(answer.code, answer.message, row.machine, "") },
+      ),
+    );
     if (target === environmentId) onChanged();
   }
 

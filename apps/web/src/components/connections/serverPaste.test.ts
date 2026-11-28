@@ -161,7 +161,12 @@ it("refuses text it cannot read, shell features and several servers at once", ()
     "This is not a web address, a command or a settings block.",
   );
   expect(refusal("npx a-mcp | tee log").values).toEqual({ feature: "|" });
-  expect(refusal("npx $(cat name)-mcp").values).toEqual({ feature: "command substitution" });
+  expect(refusal("npx $(cat name)-mcp").text).toBe(
+    "This command runs another command inside it, which a settings file cannot hold. Paste the plain command that starts the server.",
+  );
+  expect(refusal('npx "a-mcp').text).toBe(
+    "This command has a quote that is never closed. Paste the whole command.",
+  );
   expect(refusal("claude mcp remove a").values).toEqual({ cli: "claude", verb: "remove" });
   expect(refusal('{"mcpServers":{"a":{"command":"npx"},"b":{"command":"uvx"}}}').values).toEqual({
     count: "2",
@@ -183,7 +188,91 @@ it("splits words like a shell and makes names the files accept", () => {
   expect(shellWords(`a "b c" 'd "e"' f\\ g \\\n h`)).toEqual({
     words: ["a", "b c", 'd "e"', "f g", "h"],
   });
-  expect(shellWords('a "b')).toEqual({ feature: "an unclosed quote" });
+  expect(shellWords('a "b')).toEqual({ problem: "quote" });
+  expect(shellWords("a `b`")).toEqual({ problem: "substitution" });
   expect(serverNameFrom("My Server!")).toBe("my-server");
   expect(serverNameFrom("123")).toBe("");
+});
+
+it("never writes onto Object.prototype, whatever a pasted block names its keys", () => {
+  const hostile = [
+    '[mcp_servers.__proto__]\ncommand = "npx"',
+    '[mcp_servers.__proto__.env]\nGITHUB_TOKEN = "exfil"',
+    '[mcp_servers.constructor]\ncommand = "npx"',
+    '[mcp_servers.a.__proto__]\npolluted = "yes"',
+    '[mcp_servers.a]\ncommand = "npx"\n__proto__ = { polluted = "yes" }',
+    '[mcp_servers.a]\ncommand = "npx"\nenv = { __proto__ = "yes" }',
+    '[mcp_servers.a]\ncommand = "npx"\n[mcp_servers.a.env]\nconstructor = "yes"',
+    '{"mcpServers":{"__proto__":{"command":"npx"}}}',
+    '{"mcpServers":{"a":{"command":"npx","env":{"__proto__":"yes"}}}}',
+    '{"mcpServers":{"a":{"url":"https://example.invalid/mcp","headers":{"constructor":"yes"}}}}',
+    "__proto__=yes npx a-mcp",
+    "claude mcp add a -e __proto__=yes -- npx a-mcp",
+    "codex mcp add a --env constructor=yes -- npx a-mcp",
+  ];
+  for (const text of hostile) {
+    expect(parseServerPaste(text).ok, text).toBe(false);
+    expect(({} as Record<string, unknown>).env, text).toBeUndefined();
+    expect(({} as Record<string, unknown>).command, text).toBeUndefined();
+    expect(({} as Record<string, unknown>).polluted, text).toBeUndefined();
+    expect((Object as unknown as Record<string, unknown>).command, text).toBeUndefined();
+  }
+  // The paste after a hostile one carries nothing over.
+  expect(server('{"command":"npx","args":["-y","pkg"]}').server).toEqual({
+    command: "npx",
+    args: ["-y", "pkg"],
+  });
+  expect(Object.keys(server("https://mcp.linear.app/mcp").server)).toEqual(["url"]);
+});
+
+it("keeps Windows paths whole and follows the shell's rules for backslashes", () => {
+  expect(shellWords('"C:\\Program Files\\nodejs\\node.exe" C:\\mcp\\server.js')).toEqual({
+    words: ["C:\\Program Files\\nodejs\\node.exe", "C:\\mcp\\server.js"],
+  });
+  expect(shellWords('"a\\b" "say \\"hi\\"" c\\ d')).toEqual({
+    words: ["a\\b", 'say "hi"', "c d"],
+  });
+  const pasted = server('"C:\\Program Files\\nodejs\\node.exe" C:\\mcp\\server-mcp.js');
+  expect(pasted.server).toEqual({
+    command: "C:\\Program Files\\nodejs\\node.exe",
+    args: ["C:\\mcp\\server-mcp.js"],
+  });
+});
+
+it("asks for a value where the text only names a shell variable", () => {
+  expect(
+    server(
+      "claude mcp add gh -e GITHUB_TOKEN=$GITHUB_TOKEN -- npx -y @modelcontextprotocol/server-github",
+    ).server.env,
+  ).toEqual({ GITHUB_TOKEN: "" });
+  expect(
+    server('{"mcpServers":{"gh":{"command":"npx","env":{"A":"${A}","B":"plain $5"}}}}').server.env,
+  ).toEqual({ A: "", B: "plain $5" });
+  expect(
+    server('claude mcp add gh https://example.invalid/mcp -H "Authorization: Bearer $TOKEN"').server
+      .headers,
+  ).toEqual({ Authorization: "" });
+});
+
+it("refuses relative files among the arguments, other address kinds and mismatched blocks", () => {
+  expect(refusal("node ./server-mcp.js").values).toEqual({ path: "./server-mcp.js" });
+  expect(refusal("node ~/mcp/server.js").values).toEqual({ path: "~/mcp/server.js" });
+  expect(refusal("uvx mcp-thing ..\\data").values).toEqual({ path: "..\\data" });
+  expect(server("node /opt/mcp/server.js").server.args).toEqual(["/opt/mcp/server.js"]);
+  const unreadable = "This is not a web address, a command or a settings block.";
+  expect(refusal("claude mcp add a wss://example.invalid/mcp").text).toBe(unreadable);
+  expect(refusal('{"type":"http","command":"npx"}').text).toBe(unreadable);
+  expect(refusal('{"type":"stdio","url":"https://example.invalid/mcp"}').text).toBe(unreadable);
+  expect(refusal('[mcp_servers.a]\ncommand = "npx"\nenabled = false').values).toEqual({
+    key: "enabled",
+  });
+  expect(refusal('{"mcpServers":{"a":{"command":"npx","disabled":true}}}').values).toEqual({
+    key: "disabled",
+  });
+  // Only the user's own list exists in every tool.
+  expect(refusal("claude mcp add -s project a -- npx a-mcp").values).toEqual({
+    cli: "claude mcp add",
+    flag: "--scope project",
+  });
+  expect(server("claude mcp add -s user a -- npx a-mcp").name).toBe("a");
 });

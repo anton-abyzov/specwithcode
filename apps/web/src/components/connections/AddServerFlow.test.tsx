@@ -2,7 +2,12 @@ import type { ReactNode } from "react";
 import { act } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import { EnvironmentId } from "@specweave-studio/contracts";
+import {
+  AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
+  AuthTerminalOperateScope,
+  EnvironmentId,
+} from "@specweave-studio/contracts";
 
 import { AddServerFlow } from "./AddServerFlow";
 
@@ -25,6 +30,7 @@ const state = vi.hoisted(() => ({
     connected: boolean;
     canChange: boolean;
     snapshot: unknown;
+    denied?: string[];
   }>,
   apply: vi.fn(),
   queried: [] as string[],
@@ -41,7 +47,9 @@ vi.mock("../../studio/projectWorkspace", () => ({
 }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.apply }));
 vi.mock("../../state/session", () => ({
-  useEnvironmentScope: (id: string) => machine(id)?.canChange ?? true,
+  // Each right is answered by itself, so dropping any one check from the flow fails a test.
+  useEnvironmentScope: (id: string, scope: string) =>
+    (machine(id)?.canChange ?? true) && !(machine(id)?.denied ?? []).includes(scope),
 }));
 vi.mock("../../state/environments", () => ({
   useEnvironment: (id: string) => ({
@@ -110,18 +118,19 @@ vi.mock("@specweave-studio/client-runtime/state/runtime", () => ({
   squashAtomCommandFailure: (result: { cause: { error: unknown } }) => result.cause.error,
 }));
 
+const flow = (existing: ReadonlyArray<string> = []) => (
+  <AddServerFlow
+    environmentId={laptop}
+    machine="Laptop"
+    snapshot={base}
+    existing={existing}
+    onChanged={onChanged}
+    onByHand={onByHand}
+  />
+);
 const render = (existing: ReadonlyArray<string> = []) =>
   act(() => {
-    renderer = create(
-      <AddServerFlow
-        environmentId={laptop}
-        machine="Laptop"
-        snapshot={base}
-        existing={existing}
-        onChanged={onChanged}
-        onByHand={onByHand}
-      />,
-    );
+    renderer = create(flow(existing));
   });
 const text = () => JSON.stringify(renderer.toJSON());
 type Node = ReactTestRenderer["root"];
@@ -206,6 +215,72 @@ it("adds a pasted address on two machines, each with its own files, result and U
   expect(calls().some((call) => /^(old|guest|away):/.test(call))).toBe(false);
   // The offline and no-write machines were not even read.
   expect(state.queried.toSorted()).toEqual(["old", "studio", "taken"]);
+});
+
+it("needs all three rights on another machine: read, write and terminal", async () => {
+  for (const scope of [
+    AuthFilesystemReadScope,
+    AuthFilesystemWriteScope,
+    AuthTerminalOperateScope,
+  ]) {
+    state.queried = [];
+    state.machines = state.machines.map((item) =>
+      item.environmentId === "studio" ? { ...item, denied: [scope] } : item,
+    );
+    await render();
+    await paste("https://mcp.higgsfield.ai/mcp");
+    expect(box("Studio").props.disabled, scope).toBe(true);
+    expect(text(), scope).toContain("This sign-in cannot change files on Studio");
+    expect(state.queried, scope).not.toContain("studio");
+    await act(() => renderer.unmount());
+  }
+  expect(state.apply).not.toHaveBeenCalled();
+});
+
+it("keeps a refused undo as Added and shows the machine's reason", async () => {
+  await render();
+  await paste("https://mcp.higgsfield.ai/mcp");
+  await act(() => button("Review").props.onClick());
+  await act(() => button("Save on Laptop").props.onClick());
+  state.apply.mockResolvedValueOnce({
+    _tag: "Failure",
+    cause: {
+      _tag: "Fail",
+      error: Object.assign(new Error("The backup is gone."), { code: "undo_unavailable" }),
+    },
+  });
+  await act(() => button("Undo: Laptop").props.onClick());
+  const row = rendered("add-result-machine")[0]!;
+  expect(row.props["data-state"]).toBe("added");
+  expect(words(row)).toContain("Laptop: The backup is gone.");
+  expect(button("Undo: Laptop")).toBeDefined();
+});
+
+it("skips a machine that went offline between the review and Save, without calling it", async () => {
+  await render();
+  await paste("https://mcp.higgsfield.ai/mcp");
+  await act(() => box("Studio").props.onCheckedChange(true));
+  await act(() => button("Review").props.onClick());
+  state.machines = state.machines.map((item) =>
+    item.environmentId === "studio" ? { ...item, connected: false } : item,
+  );
+  // The probe reports the change on the next render.
+  await act(() => renderer.update(flow()));
+  await act(() => button("Save on Laptop and Studio").props.onClick());
+  expect(calls().filter((call) => call.startsWith("studio:"))).toEqual(["studio:add:preview"]);
+  expect(rendered("add-result-machine").map((n) => n.props["data-state"])).toEqual([
+    "added",
+    "skipped",
+  ]);
+  expect(words(rendered("add-result-machine")[1]!)).toContain("Studio is offline");
+});
+
+it("matches a pasted catalog address with a trailing slash", async () => {
+  await render();
+  await paste("https://mcp.higgsfield.ai/mcp/");
+  // The catalog's own line shows only for a draft made from the catalog entry.
+  const { SERVER_CATALOG } = await import("./serverCatalog");
+  expect(text()).toContain(SERVER_CATALOG.find((entry) => entry.id === "higgsfield")!.line);
 });
 
 it("shows a refused machine in the review and skips it on Save", async () => {

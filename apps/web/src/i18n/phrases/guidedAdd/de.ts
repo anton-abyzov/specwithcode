@@ -123,4 +123,12 @@ export const guidedAddDe: PhraseCatalog = {
   "{machine}: {message}": "{machine}: {message}",
   "Sign-in": "Anmeldung",
   "a server": "einen Server",
+  "The path {path} is relative, so each tool would look for it in a different folder. Use the full path.":
+    "Der Pfad {path} ist relativ, daher würde jedes Tool ihn in einem anderen Ordner suchen. Verwende den vollständigen Pfad.",
+  "This block turns the server off. Remove “{key}” to add it.":
+    "Dieser Block schaltet den Server aus. Entferne „{key}“, um ihn hinzuzufügen.",
+  "This command has a quote that is never closed. Paste the whole command.":
+    "In diesem Befehl wird ein Anführungszeichen nie geschlossen. Füge den ganzen Befehl ein.",
+  "This command runs another command inside it, which a settings file cannot hold. Paste the plain command that starts the server.":
+    "Dieser Befehl führt in sich einen weiteren Befehl aus, was eine Einstellungsdatei nicht speichern kann. Füge den einfachen Befehl ein, der den Server startet.",
 };

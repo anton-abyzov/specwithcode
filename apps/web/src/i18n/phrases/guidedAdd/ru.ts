@@ -122,4 +122,12 @@ export const guidedAddRu: PhraseCatalog = {
   "{machine}: {message}": "{machine}: {message}",
   "Sign-in": "Вход",
   "a server": "сервер",
+  "The path {path} is relative, so each tool would look for it in a different folder. Use the full path.":
+    "Путь {path} относительный, поэтому каждый инструмент искал бы его в своей папке. Укажите полный путь.",
+  "This block turns the server off. Remove “{key}” to add it.":
+    "Этот блок выключает сервер. Уберите «{key}», чтобы добавить его.",
+  "This command has a quote that is never closed. Paste the whole command.":
+    "В этой команде есть незакрытая кавычка. Вставьте команду целиком.",
+  "This command runs another command inside it, which a settings file cannot hold. Paste the plain command that starts the server.":
+    "Эта команда запускает внутри себя другую команду, а файл настроек так не умеет. Вставьте простую команду, которая запускает сервер.",
 };

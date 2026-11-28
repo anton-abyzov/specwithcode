@@ -139,17 +139,29 @@ export function machineAdd(
   };
 }
 
-/** Why a machine's preview or save was refused, in words that say what to do. */
+/**
+ * Why a machine's preview, save or undo was refused, in words that say what
+ * to do. `message` is what the machine said; without one, `silent` names the
+ * step it did not answer.
+ */
 export function applyRefusal(
   code: string | undefined,
-  message: string,
+  message: string | null,
   machine: string,
   name: string,
+  silent: "confirm" | "show" = "confirm",
 ): Phrase {
   if (code === "exists")
     return {
       text: "A tool on {machine} already has a server named {name}. {machine} will be skipped. Rename this one or remove that one to include it.",
       values: { machine, name },
+    };
+  if (message === null)
+    return {
+      text:
+        silent === "show"
+          ? "The machine did not show the change."
+          : "The machine did not confirm the change.",
     };
   return { text: "{machine}: {message}", values: { machine, message } };
 }

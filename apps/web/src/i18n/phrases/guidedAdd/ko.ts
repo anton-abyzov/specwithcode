@@ -121,4 +121,12 @@ export const guidedAddKo: PhraseCatalog = {
   "{machine}: {message}": "{machine}: {message}",
   "Sign-in": "로그인",
   "a server": "서버",
+  "The path {path} is relative, so each tool would look for it in a different folder. Use the full path.":
+    "경로 {path}는 상대 경로라서 도구마다 다른 폴더에서 찾게 됩니다. 전체 경로를 사용하세요.",
+  "This block turns the server off. Remove “{key}” to add it.":
+    "이 블록은 서버를 끕니다. 추가하려면 “{key}”를 제거하세요.",
+  "This command has a quote that is never closed. Paste the whole command.":
+    "이 명령에는 닫히지 않은 따옴표가 있습니다. 명령 전체를 붙여 넣으세요.",
+  "This command runs another command inside it, which a settings file cannot hold. Paste the plain command that starts the server.":
+    "이 명령은 안에서 다른 명령을 실행하는데, 설정 파일에는 그것을 담을 수 없습니다. 서버를 시작하는 단순한 명령을 붙여 넣으세요.",
 };

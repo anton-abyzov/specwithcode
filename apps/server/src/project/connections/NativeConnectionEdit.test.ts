@@ -12,6 +12,7 @@ import {
   setJsonServer,
   toolDeclaration,
   toolEntry,
+  toolServers,
 } from "./NativeConnectionEdit.ts";
 
 const CODEX = `# mine
@@ -99,6 +100,41 @@ describe("per-tool declaration edits", () => {
     });
     expect(toolEntry("claude-desktop", http)).toBeNull();
     expect(toolDeclaration("gemini", { url: "https://x.test/sse" })).toBeNull();
+  });
+  it("adds, reads back and removes an Antigravity server without touching the file's other keys", () => {
+    const before = `${JSON.stringify(
+      {
+        theme: "dark",
+        mcpServers: { existing: { command: "npx", args: ["-y", "kept-mcp"] } },
+        nested: { keep: [1, 2] },
+      },
+      null,
+      2,
+    )}\n`;
+    const entry = toolEntry("antigravity", {
+      transport: "http",
+      url: "https://x.test/mcp",
+      headers: { A: "b" },
+    })!;
+    const added = setJsonServer("antigravity", before, "higgsfield", entry)!;
+    expect(JSON.parse(added)).toEqual({
+      theme: "dark",
+      mcpServers: {
+        existing: { command: "npx", args: ["-y", "kept-mcp"] },
+        higgsfield: { serverUrl: "https://x.test/mcp", headers: { A: "b" } },
+      },
+      nested: { keep: [1, 2] },
+    });
+    expect(toolDeclaration("antigravity", toolServers("antigravity", added)!.higgsfield)).toEqual(
+      toolDeclaration("antigravity", entry),
+    );
+    // A second add under the same name is refused; removing restores the file as it was.
+    expect(setJsonServer("antigravity", added, "higgsfield", entry)).toBeNull();
+    expect(setJsonServer("antigravity", added, "higgsfield", undefined)).toBe(before);
+    // A file that does not exist yet gets only the server.
+    expect(JSON.parse(setJsonServer("antigravity", null, "higgsfield", entry)!)).toEqual({
+      mcpServers: { higgsfield: { serverUrl: "https://x.test/mcp", headers: { A: "b" } } },
+    });
   });
   it("writes exactly the kinds the client offers each tool", () => {
     const launches = {

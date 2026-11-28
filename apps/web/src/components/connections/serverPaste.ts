@@ -24,6 +24,23 @@ export type PasteResult =
   | { readonly ok: false; readonly reason: Phrase };
 
 type ObjectValue = Record<string, unknown>;
+/**
+ * A table with no prototype. Pasted text names its own keys, so a key such as
+ * `__proto__` must land in the table and never on `Object.prototype`.
+ */
+const blank = <T = unknown>(): Record<string, T> => Object.create(null) as Record<string, T>;
+/** Keys that reach an object's prototype; no server, table or setting is called this. */
+const UNSAFE_KEY = /^(__proto__|constructor|prototype)$/;
+/** A value that only names a shell variable (`$TOKEN`, `Bearer ${TOKEN}`): nothing a file can hold. */
+const VARIABLE_ONLY = /^(Bearer\s+)?\$(\{\w+\}|\w+)$/i;
+/** Variables are left empty, so the summary asks for the real value. */
+const withoutVariables = (record: Readonly<Record<string, string>>): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(record).map(([key, value]) => [
+      key,
+      VARIABLE_ONLY.test(value.trim()) ? "" : value,
+    ]),
+  );
 const isObject = (v: unknown): v is ObjectValue =>
   v !== null && typeof v === "object" && !Array.isArray(v);
 const isStrings = (v: unknown): v is string[] =>
@@ -78,10 +95,17 @@ function nameFromCommand(command: string, args: ReadonlyArray<string>): string {
   return serverNameFrom(bare);
 }
 
+export type ShellSplit =
+  | { readonly words: string[] }
+  /** A shell operator the line uses, such as `|`. */
+  | { readonly feature: string }
+  | { readonly problem: "substitution" | "quote" };
+
+/** Characters a backslash escapes outside quotes; before anything else it is kept, as in `C:\tools`. */
+const ESCAPED_BARE = /[\s"'\\|;&<>$`()*?#~]/;
+
 /** Splits a command line the way a shell would, or names the shell feature it will not run. */
-export function shellWords(
-  text: string,
-): { readonly words: string[] } | { readonly feature: string } {
+export function shellWords(text: string): ShellSplit {
   const words: string[] = [];
   let word: string | null = null;
   let quote: '"' | "'" | null = null;
@@ -94,12 +118,15 @@ export function shellWords(
       continue;
     }
     if (char === "\\" && index + 1 < line.length) {
-      index += 1;
-      word = (word ?? "") + line[index]!;
+      const next = line[index + 1]!;
+      // Inside double quotes a backslash only escapes ", \, $ and `; elsewhere it stays.
+      const escapes = quote === '"' ? /["\\$`]/.test(next) : ESCAPED_BARE.test(next);
+      if (escapes) index += 1;
+      word = (word ?? "") + (escapes ? next : char);
       continue;
     }
     if (char === "`" || (char === "$" && line[index + 1] === "("))
-      return { feature: "command substitution" };
+      return { problem: "substitution" };
     if (quote === '"') {
       if (char === '"') quote = null;
       else word = (word ?? "") + char;
@@ -119,7 +146,7 @@ export function shellWords(
     }
     word = (word ?? "") + char;
   }
-  if (quote !== null) return { feature: "an unclosed quote" };
+  if (quote !== null) return { problem: "quote" };
   if (word !== null) words.push(word);
   return { words };
 }
@@ -138,13 +165,17 @@ function httpServer(
   name: string,
 ): PasteResult {
   if (!isUrl(url)) return refuse(UNREADABLE);
+  if (Object.keys(headers).some((key) => UNSAFE_KEY.test(key))) return refuse(UNREADABLE);
   if (/\/sse\/?(\?.*)?$/i.test(url)) return refuse(SSE);
   return {
     ok: true,
     server: {
       name: name || nameFromUrl(url),
       kind: "http",
-      server: { url, ...(Object.keys(headers).length ? { headers: { ...headers } } : {}) },
+      server: {
+        url,
+        ...(Object.keys(headers).length ? { headers: withoutVariables(headers) } : {}),
+      },
     },
   };
 }
@@ -155,10 +186,20 @@ function stdioServer(
   env: Readonly<Record<string, string>>,
   name: string,
 ): PasteResult {
+  if (Object.keys(env).some((key) => UNSAFE_KEY.test(key))) return refuse(UNREADABLE);
+  // Another kind of address (ws://, wss://) is not a program at all.
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(command)) return refuse(UNREADABLE);
   if (!portableCommand(command))
     return refuse(
       "The program path {command} is relative, so it would not be the same file for every tool. Use the full path.",
       { command },
+    );
+  // A relative file among the arguments is looked up from each tool's own folder.
+  const relative = args.find((arg) => /^(\.{1,2}[\\/]|~)/.test(arg));
+  if (relative !== undefined)
+    return refuse(
+      "The path {path} is relative, so each tool would look for it in a different folder. Use the full path.",
+      { path: relative },
     );
   return {
     ok: true,
@@ -168,7 +209,7 @@ function stdioServer(
       server: {
         command,
         ...(args.length ? { args: [...args] } : {}),
-        ...(Object.keys(env).length ? { env: { ...env } } : {}),
+        ...(Object.keys(env).length ? { env: withoutVariables(env) } : {}),
       },
     },
   };
@@ -183,8 +224,8 @@ const unknownFlag = (flag: string, cli: string) =>
 /** `claude mcp add [options] <name> <commandOrUrl> [args...]` */
 function claudeAdd(words: ReadonlyArray<string>): PasteResult {
   const positional: string[] = [];
-  const env: Record<string, string> = {};
-  const headers: Record<string, string> = {};
+  const env = blank<string>();
+  const headers = blank<string>();
   let transport: string | null = null;
   let index = 0;
   for (; index < words.length; index += 1) {
@@ -201,8 +242,11 @@ function claudeAdd(words: ReadonlyArray<string>): PasteResult {
     const [flag, inline] = word.startsWith("--") ? splitInline(word) : [word, undefined];
     const value = () => inline ?? words[(index += 1)];
     if (flag === "-t" || flag === "--transport") transport = value() ?? null;
-    else if (flag === "-s" || flag === "--scope") value();
-    else if (flag === "-e" || flag === "--env") {
+    else if (flag === "-s" || flag === "--scope") {
+      // Only the user's own list exists in every tool; a project or local scope would be lost.
+      const scope = value();
+      if (scope !== "user") return unknownFlag(`--scope ${scope ?? ""}`.trim(), "claude mcp add");
+    } else if (flag === "-e" || flag === "--env") {
       // The option takes several values, so every KEY=value that follows belongs to it.
       const first = ENV_PAIR.exec(value() ?? "");
       if (!first) return refuse(UNREADABLE);
@@ -235,7 +279,7 @@ const splitInline = (word: string): [string, string | undefined] => {
 
 /** `codex mcp add <name> (--url <URL> | -- <command>...)` */
 function codexAdd(words: ReadonlyArray<string>): PasteResult {
-  const env: Record<string, string> = {};
+  const env = blank<string>();
   let name: string | undefined;
   let url: string | undefined;
   let command: ReadonlyArray<string> = [];
@@ -272,6 +316,12 @@ const LAUNCHERS =
 
 function commandLine(text: string): PasteResult {
   const split = shellWords(text);
+  if ("problem" in split)
+    return refuse(
+      split.problem === "quote"
+        ? "This command has a quote that is never closed. Paste the whole command."
+        : "This command runs another command inside it, which a settings file cannot hold. Paste the plain command that starts the server.",
+    );
   if ("feature" in split)
     return refuse(
       "This command uses {feature}, which a settings file cannot hold. Paste the plain command that starts the server.",
@@ -286,7 +336,7 @@ function commandLine(text: string): PasteResult {
       });
     return words[0] === "claude" ? claudeAdd(words.slice(3)) : codexAdd(words.slice(3));
   }
-  const env: Record<string, string> = {};
+  const env = blank<string>();
   let start = 0;
   for (; start < words.length; start += 1) {
     const pair = ENV_PAIR.exec(words[start]!);
@@ -324,8 +374,9 @@ const looksLikeEntry = (v: unknown): boolean =>
 const stringRecord = (v: unknown): Record<string, string> | null => {
   if (v === undefined) return {};
   if (!isObject(v)) return null;
-  const record: Record<string, string> = {};
+  const record = blank<string>();
   for (const [key, value] of Object.entries(v)) {
+    if (UNSAFE_KEY.test(key)) return null;
     if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean")
       return null;
     record[key] = String(value);
@@ -340,6 +391,8 @@ function entryServer(name: string, entry: ObjectValue): PasteResult {
     // An entry that only says it is on carries nothing a tool would lose.
     if ((key === "enabled" && entry[key] === true) || (key === "disabled" && entry[key] === false))
       continue;
+    if (key === "enabled" || key === "disabled")
+      return refuse("This block turns the server off. Remove “{key}” to add it.", { key });
     return refuse(
       "The setting “{key}” only works in the tool this block was written for, so SpecWithCode cannot add it to the others. Remove it, or use “Enter details by hand”.",
       { key },
@@ -357,6 +410,10 @@ function entryServer(name: string, entry: ObjectValue): PasteResult {
   const url = entry.url ?? entry.httpUrl ?? entry.serverUrl;
   const command = entry.command;
   if ((url === undefined) === (command === undefined)) return refuse(UNREADABLE);
+  // A block that names one kind and describes the other is not guessed at.
+  const named =
+    type === undefined ? null : ["stdio", "local"].includes(String(type)) ? "stdio" : "http";
+  if (named !== null && named !== (url !== undefined ? "http" : "stdio")) return refuse(UNREADABLE);
   if (url !== undefined) {
     const headers = stringRecord(entry.headers ?? entry.http_headers);
     if (typeof url !== "string" || headers === null) return refuse(UNREADABLE);
@@ -385,6 +442,7 @@ function blockServer(data: unknown): PasteResult {
   );
   if (!isObject(table)) return refuse(UNREADABLE);
   const names = Object.keys(table);
+  if (names.some((name) => UNSAFE_KEY.test(name))) return refuse(UNREADABLE);
   if (names.length !== 1)
     return refuse("This block has {count} servers. Paste one at a time.", {
       count: String(names.length),
@@ -418,11 +476,13 @@ function tomlValue(text: string): unknown {
     return items.map(tomlValue);
   }
   if (source.startsWith("{")) {
-    const record: ObjectValue = {};
+    const record = blank();
     for (const item of splitTop(source.slice(1, source.lastIndexOf("}")))) {
       const pair = /^\s*("[^"]+"|'[^']+'|[A-Za-z0-9_-]+)\s*=\s*(.*)$/s.exec(item);
       if (!pair) throw new Error("pair");
-      record[pair[1]!.replace(/^["']|["']$/g, "")] = tomlValue(pair[2]!);
+      const key = pair[1]!.replace(/^["']|["']$/g, "");
+      if (UNSAFE_KEY.test(key)) throw new Error("key");
+      record[key] = tomlValue(pair[2]!);
     }
     return record;
   }
@@ -490,7 +550,7 @@ const stripComment = (line: string) => {
 };
 
 function tomlBlock(text: string): PasteResult {
-  const servers: Record<string, ObjectValue> = {};
+  const servers = blank<ObjectValue>();
   let target: ObjectValue | null = null;
   const lines = text.split(/\r?\n/);
   try {
@@ -503,11 +563,12 @@ function tomlBlock(text: string): PasteResult {
         );
       if (header) {
         const name = header[1]!.replace(/^["']|["']$/g, "");
-        const server = (servers[name] ??= {});
+        if (UNSAFE_KEY.test(name) || UNSAFE_KEY.test(header[2] ?? "")) return refuse(UNREADABLE);
+        const server = Object.hasOwn(servers, name) ? servers[name]! : (servers[name] = blank());
         if (header[2] === undefined) target = server;
         else {
-          const existing = server[header[2]];
-          const table: ObjectValue = isObject(existing) ? existing : {};
+          const existing = Object.hasOwn(server, header[2]) ? server[header[2]] : undefined;
+          const table: ObjectValue = isObject(existing) ? existing : blank();
           server[header[2]] = table;
           target = table;
         }
@@ -519,7 +580,9 @@ function tomlBlock(text: string): PasteResult {
         line += ` ${stripComment(lines[(index += 1)]!).trim()}`;
       const pair = /^("[^"]+"|'[^']+'|[A-Za-z0-9_-]+)\s*=\s*(.*)$/s.exec(line);
       if (!pair) return refuse(UNREADABLE);
-      (target as ObjectValue)[pair[1]!.replace(/^["']|["']$/g, "")] = tomlValue(pair[2]!);
+      const key = pair[1]!.replace(/^["']|["']$/g, "");
+      if (UNSAFE_KEY.test(key)) return refuse(UNREADABLE);
+      (target as ObjectValue)[key] = tomlValue(pair[2]!);
     }
   } catch {
     return refuse(UNREADABLE);
