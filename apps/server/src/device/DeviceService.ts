@@ -244,8 +244,10 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
           const names = yield* hostFiles.readDirectory(folder);
           for (const name of names.filter((entry) => ANDROID_SDK_FOLDERS.includes(entry))) {
             // A file that only has an SDK folder's name does not make an SDK.
-            const info = yield* hostFiles.stat(`${folder.replace(/[\\/]+$/, "")}/${name}`);
-            if (info.type === "Directory") return true;
+            const info = yield* Effect.result(
+              hostFiles.stat(`${folder.replace(/[\\/]+$/, "")}/${name}`),
+            );
+            if (info._tag === "Success" && info.success.type === "Directory") return true;
           }
           return false;
         }).pipe(Effect.orElseSucceed(() => false));
@@ -556,9 +558,11 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
   /** Stops the local helpers for a pending SDK folder when nothing uses them. Needs the lifecycle lock. */
   const restartForSdkFolder = Effect.gen(function* () {
     if (!(yield* Ref.get(sdkRestartPending)) || (yield* localInUse)) return false;
-    yield* Ref.set(sdkRestartPending, false);
     const local = hosts.get(LOCAL_DEVICE_HOST_ID);
-    if (local) yield* local.stop;
+    // The request stays pending until the stop is done, so an interrupted one is tried again.
+    yield* Effect.uninterruptible(
+      (local ? local.stop : Effect.void).pipe(Effect.andThen(Ref.set(sdkRestartPending, false))),
+    );
     return true;
   });
   /** After a device closes or an open ends: apply a waiting SDK folder if the helpers are now idle. */
@@ -566,10 +570,15 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     .withPermit(
       Effect.gen(function* () {
         if (!(yield* restartForSdkFolder)) return;
+        // The stopped helpers are no longer ready, and their device list is the old one.
         yield* publish((state) => ({
           ...state,
           hostStatus: "idle",
           hostStatusDetail: undefined,
+          hostStatuses: Object.fromEntries(
+            Object.entries(state.hostStatuses).filter(([id]) => id !== LOCAL_DEVICE_HOST_ID),
+          ),
+          devices: state.devices.filter((device) => device.hostId !== LOCAL_DEVICE_HOST_ID),
           androidSdkPending: false,
         }));
       }),
@@ -853,14 +862,17 @@ process.exitCode = result.error ? 1 : (result.status ?? 1);`,
         ...current,
         sessions: current.sessions.filter((session) => !closing.includes(session)),
       }));
-      if (input.shutdown) {
-        yield* Effect.forEach(
-          closing,
-          (session) => shutdownDevice(session.hostId, session.deviceId, session.platform),
-          { discard: true },
-        );
-      }
-      yield* settleSdkFolder;
+      // The session is gone either way, so a waiting SDK folder is applied even when the
+      // power-off fails or is cancelled.
+      yield* (
+        input.shutdown
+          ? Effect.forEach(
+              closing,
+              (session) => shutdownDevice(session.hostId, session.deviceId, session.platform),
+              { discard: true },
+            )
+          : Effect.void
+      ).pipe(Effect.ensuring(settleSdkFolder));
     },
   );
 
