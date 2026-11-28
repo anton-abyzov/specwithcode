@@ -253,6 +253,8 @@ describe("validateMcpElicitationContent", () => {
     expect(ok(email, "a+tag@sub.example.com")).toBe(true);
     expect(ok(site, "https://user@name@example.com/")).toBe(false);
     expect(ok(email, "a@-example.com")).toBe(false);
+    expect(ok(email, `${"a".repeat(65)}@example.com`)).toBe(false);
+    expect(ok(email, `${"a".repeat(64)}@example.com`)).toBe(true);
     expect(ok(email, "a@example-.com")).toBe(false);
     expect(ok(count, "1e-400")).toBe(false);
     expect(ok(count, "1.0000000000000001")).toBe(false);

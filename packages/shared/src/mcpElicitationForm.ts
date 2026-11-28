@@ -291,8 +291,13 @@ function significantDigits(text: string): number {
 
 function formatError(format: McpElicitationStringFormat, value: string): string | undefined {
   switch (format) {
-    case "email":
-      return EMAIL.test(value) ? undefined : "Enter an email address.";
+    case "email": {
+      // SMTP limits: 64 characters before the `@`, 254 in all (RFC 5321).
+      const local = value.slice(0, value.lastIndexOf("@"));
+      return EMAIL.test(value) && local.length <= 64 && value.length <= 254
+        ? undefined
+        : "Enter an email address.";
+    }
     case "uri":
       // Only characters a URI may hold: the parser would quietly escape the
       // rest, so the value sent would not be one (1520 review).
