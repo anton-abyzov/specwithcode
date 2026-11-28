@@ -20,6 +20,9 @@
  *   end of its turn.
  * - In a thread nobody watches (a worker, a routine) a form card is cancelled
  *   after 5 minutes with a notice, unless the app already recorded an answer.
+ * - The end of the turn that asked (its result, a Stop, an error) closes its
+ *   open cards, a native subagent's included, so no call waits on a card the
+ *   thread no longer shows.
  *
  * @module CodexMcpElicitationCard
  */
@@ -33,6 +36,7 @@ import type {
   RuntimeRequestId,
 } from "@specweave-studio/contracts";
 import { ProviderDriverKind } from "@specweave-studio/contracts";
+import type * as CodexClient from "@specweave-studio/effect-codex-app-server/client";
 import type * as EffectCodexSchema from "@specweave-studio/effect-codex-app-server/schema";
 import {
   findMcpElicitationSecretField,
@@ -46,8 +50,11 @@ import * as Effect from "effect/Effect";
 
 import {
   beginClosingClaudeForm,
+  claudeFormCommitOutcome,
+  type ClaudeFormCommitOutcome,
   CODEX_CARD_NATIVE_PREFIX,
   dropClaudeFormAnswers,
+  onClaudeFormCommitOutcome,
   REDACTED_FORM_ANSWER,
   takeClaudeFormAnswers,
 } from "../orchestration-v2/ClaudeFormResponses.ts";
@@ -115,7 +122,6 @@ export function planCodexMcpElicitation(
   payload: CodexElicitation,
   options: { readonly withoutPerson: boolean },
 ): CodexElicitationPlan {
-  if (toMcpElicitationResponse(payload, "accept").action === "accept") return { type: "approval" };
   const { serverName, message } = payload;
   if (payload.mode === "url") {
     const checked = checkMcpElicitationUrl(payload.url);
@@ -134,9 +140,12 @@ export function planCodexMcpElicitation(
     };
   }
   const requestedSchema: unknown = payload.requestedSchema;
+  // Read first: the approval's own reading skips a form it cannot read and
+  // would accept it empty (1520 review).
   const form = parseMcpElicitationSchema(requestedSchema);
   if (!form.ok)
     return { type: "answer", response: CANCEL, notice: unreadableFormNotice(serverName) };
+  if (toMcpElicitationResponse(payload, "accept").action === "accept") return { type: "approval" };
   const secret = findMcpElicitationSecretField(form.fields);
   if (secret !== undefined)
     return {
@@ -207,15 +216,37 @@ export interface CodexMcpCardDeps<E> {
     answer: Deferred.Deferred<CodexCardAnswer>,
   ) => Effect.Effect<void>;
   readonly untrack: (requestId: RuntimeRequestId) => Effect.Effect<void>;
+  /** Completes when the turn that asked ends (its result, a Stop or an error). */
+  readonly turnEnded: Effect.Effect<void>;
   /** Waits out the unattended timeout; tests pass their own. */
   readonly unattendedTimer?: Effect.Effect<void>;
   /** Waits for an answer the app recorded but has not delivered yet; tests pass their own. */
   readonly answerInFlightGrace?: Effect.Effect<void>;
+  /** Bounds the wait for a commit still running after the grace; tests pass their own. */
+  readonly commitOutcomeLimit?: Effect.Effect<void>;
 }
 
 const TIMED_OUT = { timedOut: true } as const;
 
-/** A card, open until the person answers, or in an unattended thread until the timer. */
+/** Where the answer the app recorded stands, once it is no longer "pending" (1493). */
+const commitOutcome = (requestId: RuntimeRequestId) =>
+  Effect.callback<ClaudeFormCommitOutcome>((resume) => {
+    const now = claudeFormCommitOutcome(requestId);
+    if (now !== "pending") {
+      resume(Effect.succeed(now));
+      return Effect.void;
+    }
+    const stop = onClaudeFormCommitOutcome(requestId, (outcome) => resume(Effect.succeed(outcome)));
+    return Effect.sync(stop);
+  });
+
+/**
+ * A card, open until the person answers, the turn that asked ends, or in an
+ * unattended thread the timer runs out. Exactly one settles it (1493): without
+ * a recorded answer the card is marked closing, so a late answer is refused,
+ * and closed; with one, the call waits a little for it and otherwise leaves
+ * the card as the record says, unless that commit failed.
+ */
 export function showCodexMcpCard<E>(
   deps: CodexMcpCardDeps<E>,
   plan: Extract<CodexElicitationPlan, { readonly type: "card" }>,
@@ -227,6 +258,8 @@ export function showCodexMcpCard<E>(
     deps.unattendedTimer ?? Effect.sleep(Duration.millis(UNATTENDED_MCP_ELICITATION_TIMEOUT_MS));
   const grace =
     deps.answerInFlightGrace ?? Effect.sleep(Duration.millis(ANSWER_IN_FLIGHT_GRACE_MS));
+  const outcomeLimit =
+    deps.commitOutcomeLimit ?? Effect.sleep(Duration.millis(ANSWER_IN_FLIGHT_GRACE_MS));
   return Effect.gen(function* () {
     const built = yield* deps.build;
     // Submit lives on the card and Approve nowhere, whatever the builder gave.
@@ -240,6 +273,31 @@ export function showCodexMcpCard<E>(
         : built.turnItem;
     const { node, request } = built;
     const answer = yield* Deferred.make<CodexCardAnswer>();
+    const closeCard = Effect.gen(function* () {
+      const now = yield* DateTime.now;
+      yield* deps.emit({
+        type: "runtime_request.updated",
+        driver: DRIVER,
+        runtimeRequest: { ...request, status: "cancelled", resolvedAt: now, decision: "cancel" },
+      });
+      yield* deps.emit({
+        type: "node.updated",
+        driver: DRIVER,
+        node: { ...node, status: "cancelled", completedAt: now },
+      });
+      yield* deps.emit({
+        type: "turn_item.updated",
+        driver: DRIVER,
+        turnItem: { ...turnItem, status: "cancelled", completedAt: now, updatedAt: now },
+      });
+    });
+    const answered = (settled: CodexCardAnswer) =>
+      Effect.gen(function* () {
+        const response = plan.resultFor(settled);
+        if (response !== null) return response;
+        yield* deps.notice(`${nativeRequestId}:invalid`, invalidAnswerNotice(serverName));
+        return CANCEL;
+      });
     yield* deps.track(request.id, answer);
     return yield* Effect.gen(function* () {
       yield* deps.emit({ type: "node.updated", driver: DRIVER, node });
@@ -250,51 +308,39 @@ export function showCodexMcpCard<E>(
       });
       yield* deps.emit({ type: "turn_item.updated", driver: DRIVER, turnItem });
 
-      const first = options.unattended
-        ? yield* Effect.raceFirst(Deferred.await(answer), timer.pipe(Effect.as(TIMED_OUT)))
-        : yield* Deferred.await(answer);
-      let settled: CodexCardAnswer;
-      if ("timedOut" in first) {
-        // Nothing recorded: the card closes, and a late answer is refused (1493).
-        if (beginClosingClaudeForm(request.id)) {
-          const now = yield* DateTime.now;
-          yield* deps.emit({
-            type: "runtime_request.updated",
-            driver: DRIVER,
-            runtimeRequest: {
-              ...request,
-              status: "cancelled",
-              resolvedAt: now,
-              decision: "cancel",
-            },
-          });
-          yield* deps.emit({
-            type: "node.updated",
-            driver: DRIVER,
-            node: { ...node, status: "cancelled", completedAt: now },
-          });
-          yield* deps.emit({
-            type: "turn_item.updated",
-            driver: DRIVER,
-            turnItem: { ...turnItem, status: "cancelled", completedAt: now, updatedAt: now },
-          });
+      const first = yield* Effect.raceFirst(
+        Deferred.await(answer),
+        Effect.raceFirst(
+          deps.turnEnded.pipe(Effect.as({ by: "turn-end" } as const)),
+          options.unattended ? timer.pipe(Effect.as({ by: "timeout" } as const)) : Effect.never,
+        ),
+      );
+      if (!("by" in first)) return yield* answered(first);
+      // Nothing recorded: the card closes, and a late answer is refused (1493).
+      if (beginClosingClaudeForm(request.id)) {
+        yield* closeCard;
+        if (first.by === "timeout")
           yield* deps.notice(`${nativeRequestId}:timeout`, unattendedTimeoutNotice(serverName));
-          return CANCEL;
-        }
-        // The app recorded an answer that is still on its way: wait a little for it.
-        const late = yield* Effect.raceFirst(
-          Deferred.await(answer),
-          grace.pipe(Effect.as(TIMED_OUT)),
-        );
-        if ("timedOut" in late) {
-          yield* deps.notice(`${nativeRequestId}:undelivered`, undeliveredAnswerNotice(serverName));
-          return CANCEL;
-        }
-        settled = late;
-      } else settled = first;
-      const response = plan.resultFor(settled);
-      if (response !== null) return response;
-      yield* deps.notice(`${nativeRequestId}:invalid`, invalidAnswerNotice(serverName));
+        return CANCEL;
+      }
+      // The app recorded an answer that is still on its way: wait a little for
+      // it, but not past a commit that failed.
+      const commitFailed = commitOutcome(request.id).pipe(
+        Effect.flatMap((outcome) => (outcome === "failed" ? Effect.void : Effect.never)),
+      );
+      const late = yield* Effect.raceFirst(
+        Deferred.await(answer),
+        Effect.raceFirst(grace, commitFailed).pipe(Effect.as(TIMED_OUT)),
+      );
+      if (!("timedOut" in late)) return yield* answered(late);
+      // The answer never arrived. A failed commit recorded nothing: close the
+      // card so no later answer goes through; a recorded one stays.
+      const outcome = yield* Effect.raceFirst(
+        commitOutcome(request.id),
+        outcomeLimit.pipe(Effect.as("pending" as const)),
+      );
+      if (outcome === "failed" && beginClosingClaudeForm(request.id)) yield* closeCard;
+      yield* deps.notice(`${nativeRequestId}:undelivered`, undeliveredAnswerNotice(serverName));
       return CANCEL;
     }).pipe(
       Effect.ensuring(
@@ -304,4 +350,44 @@ export function showCodexMcpCard<E>(
       ),
     );
   });
+}
+
+type CodexProtocolLogEvent = Parameters<
+  NonNullable<CodexClient.CodexAppServerClientOptions["logger"]>
+>[0];
+
+const ELICITATION_IDS_KEPT = 200;
+
+/**
+ * Notes each decoded `mcpServer/elicitation/request`, and in the response to
+ * one replaces each answer with `[REDACTED]`, keeping which fields were answered.
+ */
+export function redactElicitationAnswer(
+  event: CodexProtocolLogEvent,
+  elicitationIds: Set<string>,
+): CodexProtocolLogEvent {
+  const payload: unknown = event.payload;
+  if (event.stage !== "decoded" || typeof payload !== "object" || payload === null) return event;
+  const message = payload as Record<string, unknown>;
+  const id = message["id"];
+  if (typeof id !== "string" && typeof id !== "number") return event;
+  const key = String(id);
+  if (event.direction === "incoming") {
+    if (message["method"] === "mcpServer/elicitation/request") {
+      elicitationIds.add(key);
+      if (elicitationIds.size > ELICITATION_IDS_KEPT)
+        elicitationIds.delete(elicitationIds.values().next().value as string);
+    }
+    return event;
+  }
+  if (!elicitationIds.has(key)) return event;
+  elicitationIds.delete(key);
+  const result = message["result"];
+  if (typeof result !== "object" || result === null || !("content" in result)) return event;
+  const content: unknown = (result as Record<string, unknown>)["content"];
+  const redacted =
+    typeof content === "object" && content !== null && !Array.isArray(content)
+      ? Object.fromEntries(Object.keys(content).map((field) => [field, "[REDACTED]"]))
+      : "[REDACTED]";
+  return { ...event, payload: { ...message, result: { ...result, content: redacted } } };
 }

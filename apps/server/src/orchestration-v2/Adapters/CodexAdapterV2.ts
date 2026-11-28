@@ -132,6 +132,7 @@ import {
   codexCardAnswer,
   codexCardNativeRequestId,
   planCodexMcpElicitation,
+  redactElicitationAnswer,
   showCodexMcpCard,
 } from "../../provider/CodexMcpElicitationCard.ts";
 import {
@@ -1427,6 +1428,9 @@ type PendingCodexRuntimeRequest =
       readonly type: "mcp-card";
       readonly requestId: RuntimeRequestId;
       readonly answer: Deferred.Deferred<CodexCardAnswer, never>;
+      /** The native turn that asked; its end closes the card. */
+      readonly nativeTurnId: string;
+      readonly turnEnded: Deferred.Deferred<void, never>;
     };
 
 type CodexWebSearchItem = {
@@ -1675,6 +1679,9 @@ export function makeCodexAppServerProtocolLogger(input: {
     return undefined;
   }
 
+  // MCP elicitations asked over this connection: the person's answers to them
+  // stay out of the log (1520 review), as they stay out of the thread's records.
+  const elicitationIds = new Set<string>();
   return (event) => {
     if (!shouldPersistProviderEvent("native", event)) return Effect.void;
     return nativeEventLogger
@@ -1684,7 +1691,9 @@ export function makeCodexAppServerProtocolLogger(input: {
           protocol: "codex.app-server",
           kind: "protocol",
           providerSessionId: input.providerSessionId,
-          event: redactCodexProtocolValue(boundProviderEventForLogging(event)),
+          event: redactCodexProtocolValue(
+            boundProviderEventForLogging(redactElicitationAnswer(event, elicitationIds)),
+          ),
         },
         input.threadId,
       )
@@ -5873,6 +5882,8 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
                 yield* elicitationNotice(context, `${nativeRequestId}:notice`, plan.notice);
                 return plan.response;
               }
+              const turnEnded = yield* Deferred.make<void>();
+              const askingTurnId = context.nativeTurnId;
               return yield* showCodexMcpCard(
                 {
                   build: buildApprovalRequestArtifacts({
@@ -5893,8 +5904,11 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
                         type: "mcp-card",
                         requestId,
                         answer,
+                        nativeTurnId: askingTurnId,
+                        turnEnded,
                       }),
                     ),
+                  turnEnded: Deferred.await(turnEnded),
                   untrack: (requestId) =>
                     Ref.update(pendingRuntimeRequests, (current) => {
                       const updated = new Map(current);
@@ -6688,6 +6702,10 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
               nativeTurnHolds.delete(payload.turn.id);
               for (const release of holds) release();
             }
+            // The turn's open MCP cards close with it, a subagent's too (1520).
+            for (const pending of (yield* Ref.get(pendingRuntimeRequests)).values())
+              if (pending.type === "mcp-card" && pending.nativeTurnId === payload.turn.id)
+                yield* Deferred.succeed(pending.turnEnded, undefined);
             const context = (yield* Ref.get(activeTurns)).get(payload.turn.id);
             if (context === undefined) {
               return;

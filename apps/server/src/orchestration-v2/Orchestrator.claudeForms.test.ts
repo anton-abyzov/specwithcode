@@ -525,6 +525,15 @@ it.effect("treats a Codex card's request as a form before its card lands (1520)"
       raisedBy: "codex-card",
     });
     assert.include(yield* refusal(respond("early-accept", { decision: "accept" })), FORM_OPENING);
+    assert.include(
+      yield* refusal(
+        respond("early-agent-cancel", {
+          decision: "cancel",
+          answeredByThreadId: ThreadId.make("thread:some-agent"),
+        }),
+      ),
+      FORM_AGENT_REFUSAL,
+    );
     assert.equal((yield* status)?.status, "pending");
     yield* respond("early-cancel", { decision: "cancel" });
     assert.equal((yield* status)?.status, "resolved");
@@ -549,7 +558,17 @@ it.effect("treats a Claude form's request as a form before its card lands", () =
           answeredByThreadId: ThreadId.make("thread:some-agent"),
         }),
       ),
-      FORM_OPENING,
+      FORM_AGENT_REFUSAL,
+    );
+    // Not even an agent's Decline (1520 review).
+    assert.include(
+      yield* refusal(
+        respond("early-agent-decline", {
+          decision: "decline",
+          answeredByThreadId: ThreadId.make("thread:some-agent"),
+        }),
+      ),
+      FORM_AGENT_REFUSAL,
     );
     assert.equal((yield* status)?.status, "pending");
     // Decline still closes it, and nothing the person typed is kept.

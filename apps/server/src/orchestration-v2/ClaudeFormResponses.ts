@@ -334,6 +334,8 @@ export function checkFormResponse(
     if (!isClaudeFormRequest(request)) return undefined;
     if (request.status !== "pending")
       return { refusal: request.status === "resolved" ? FORM_ALREADY_ANSWERED : FORM_CLOSED };
+    // An agent never answers one, not even with a Decline (1520 review).
+    if (command.answeredByThreadId !== undefined) return { refusal: FORM_AGENT_REFUSAL };
     return command.decision === "decline" || command.decision === "cancel"
       ? {}
       : { refusal: FORM_OPENING };

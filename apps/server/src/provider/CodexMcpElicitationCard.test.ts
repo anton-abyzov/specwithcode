@@ -7,8 +7,10 @@ import * as Fiber from "effect/Fiber";
 
 import {
   dropClaudeFormAnswers,
+  forgetUncommittedFormAnswer,
   handOffClaudeFormAnswers,
   isClaudeFormRequest,
+  markClaudeFormAnswerCommitted,
   REDACTED_FORM_ANSWER,
 } from "../orchestration-v2/ClaudeFormResponses.ts";
 import type * as ProviderAdapter from "../orchestration-v2/ProviderAdapter.ts";
@@ -28,6 +30,7 @@ import {
   codexCardNativeRequestId,
   type CodexElicitationPlan,
   planCodexMcpElicitation,
+  redactElicitationAnswer,
   showCodexMcpCard,
 } from "./CodexMcpElicitationCard.ts";
 
@@ -90,6 +93,45 @@ describe("planCodexMcpElicitation", () => {
         person,
       ),
     ).toEqual({ type: "approval" });
+  });
+
+  it("never takes a choice that only contains a yes word for a yes (1520 review)", () => {
+    const plan = planCodexMcpElicitation(
+      {
+        ...base,
+        mode: "form",
+        message: "Which budget?",
+        requestedSchema: {
+          type: "object",
+          properties: { budget: { type: "string", enum: ["allowance", "finance"] } },
+          required: ["budget"],
+        },
+      },
+      person,
+    );
+    expect(plan.type).toBe("card");
+  });
+
+  it("cancels with a notice a form the card can't read, even one the approval would accept", () => {
+    expect(
+      planCodexMcpElicitation(
+        {
+          ...base,
+          mode: "openai/form",
+          message: "How many?",
+          requestedSchema: {
+            type: "object",
+            properties: { count: { type: "string", enum: [1, 2] } },
+            required: ["count"],
+          },
+        },
+        person,
+      ),
+    ).toEqual({
+      type: "answer",
+      response: { action: "cancel" },
+      notice: unreadableFormNotice("linear"),
+    });
   });
 
   it("shows a form with a required field and no default on the form card", () => {
@@ -202,6 +244,12 @@ describe("codexCardNativeRequestId", () => {
   });
 });
 
+const card_cancelled = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>) =>
+  events.some(
+    (event) =>
+      event.type === "runtime_request.updated" && event.runtimeRequest.status === "cancelled",
+  );
+
 describe("showCodexMcpCard", () => {
   let next = 0;
   const harness = (options: { readonly unattended?: boolean } = {}) =>
@@ -213,6 +261,8 @@ describe("showCodexMcpCard", () => {
       const tracked = yield* Deferred.make<Deferred.Deferred<CodexCardAnswer>>();
       const timer = yield* Deferred.make<void>();
       const grace = yield* Deferred.make<void>();
+      const turnEnded = yield* Deferred.make<void>();
+      const outcomeLimit = yield* Deferred.make<void>();
       let untracked = false;
       const artifacts = {
         node: { id: `node-${next}`, status: "waiting", completedAt: null },
@@ -237,8 +287,10 @@ describe("showCodexMcpCard", () => {
                 ? Deferred.succeed(tracked, answer).pipe(Effect.asVoid)
                 : Effect.die("id"),
             untrack: () => Effect.sync(() => (untracked = true)),
+            turnEnded: Deferred.await(turnEnded),
             unattendedTimer: Deferred.await(timer),
             answerInFlightGrace: Deferred.await(grace),
+            commitOutcomeLimit: Deferred.await(outcomeLimit),
           },
           cardOf(plan),
           { nativeRequestId, unattended: options.unattended ?? false },
@@ -254,7 +306,9 @@ describe("showCodexMcpCard", () => {
         tracked: Deferred.await(tracked),
         fireTimer: Deferred.succeed(timer, undefined),
         endGrace: Deferred.succeed(grace, undefined),
+        endTurn: Deferred.succeed(turnEnded, undefined),
         untracked: () => untracked,
+        cancelled: () => card_cancelled(events),
       };
     });
 
@@ -344,6 +398,7 @@ describe("showCodexMcpCard", () => {
       const fiber = yield* card.run(planCodexMcpElicitation(teamForm, person));
       yield* card.tracked;
       expect(handOffClaudeFormAnswers(card.requestId, {})).toBe(true);
+      markClaudeFormAnswerCommitted({ type: "runtime-request.respond", requestId: card.requestId });
       yield* card.fireTimer;
       yield* card.endGrace;
       expect(yield* Fiber.join(fiber)).toEqual({ action: "cancel" });
@@ -351,14 +406,74 @@ describe("showCodexMcpCard", () => {
         [`${card.nativeRequestId}:undelivered`, undeliveredAnswerNotice("linear")],
       ]);
       // The card keeps what the record says; it is not closed as cancelled.
-      expect(
-        card.events.some(
-          (event) =>
-            event.type === "runtime_request.updated" && event.runtimeRequest.status === "cancelled",
-        ),
-      ).toBe(false);
+      expect(card.cancelled()).toBe(false);
     }),
   );
+
+  it.effect(
+    "closes the card when a recorded answer's commit fails during the wait (1520 review)",
+    () =>
+      Effect.gen(function* () {
+        const card = yield* harness({ unattended: true });
+        const fiber = yield* card.run(planCodexMcpElicitation(teamForm, person));
+        yield* card.tracked;
+        expect(handOffClaudeFormAnswers(card.requestId, {})).toBe(true);
+        yield* card.fireTimer;
+        // Let the call reach its wait for the recorded answer.
+        for (let turn = 0; turn < 20; turn++) yield* Effect.yieldNow;
+        // The commit fails: nothing was recorded, so the wait ends at once.
+        forgetUncommittedFormAnswer({ type: "runtime-request.respond", requestId: card.requestId });
+        expect(yield* Fiber.join(fiber)).toEqual({ action: "cancel" });
+        expect(card.cancelled()).toBe(true);
+        expect(card.notices).toEqual([
+          [`${card.nativeRequestId}:undelivered`, undeliveredAnswerNotice("linear")],
+        ]);
+        // A later Submit is refused: the card is closing.
+        expect(handOffClaudeFormAnswers(card.requestId, {})).toBe(false);
+      }),
+  );
+
+  it.effect("closes an attended card when the turn that asked ends (1520 review)", () =>
+    Effect.gen(function* () {
+      const card = yield* harness();
+      const fiber = yield* card.run(planCodexMcpElicitation(teamForm, person));
+      yield* card.tracked;
+      yield* card.endTurn;
+      expect(yield* Fiber.join(fiber)).toEqual({ action: "cancel" });
+      expect(card.cancelled()).toBe(true);
+      expect(card.notices).toEqual([]);
+      expect(card.untracked()).toBe(true);
+      expect(handOffClaudeFormAnswers(card.requestId, {})).toBe(false);
+    }),
+  );
+});
+
+describe("redactElicitationAnswer", () => {
+  it("keeps the person's form answers out of the protocol log", () => {
+    const ids = new Set<string>();
+    const asked = {
+      direction: "incoming",
+      stage: "decoded",
+      payload: { id: 7, method: "mcpServer/elicitation/request", params: teamForm },
+    } as const;
+    expect(redactElicitationAnswer(asked, ids)).toBe(asked);
+    const reply = {
+      direction: "outgoing",
+      stage: "decoded",
+      payload: { id: 7, result: { action: "accept", content: { team: "Private team" } } },
+    } as const;
+    expect(redactElicitationAnswer(reply, ids)).toEqual({
+      ...reply,
+      payload: { id: 7, result: { action: "accept", content: { team: "[REDACTED]" } } },
+    });
+    // Other responses are left as they are.
+    const other = {
+      direction: "outgoing",
+      stage: "decoded",
+      payload: { id: 8, result: { content: "kept" } },
+    } as const;
+    expect(redactElicitationAnswer(other, ids)).toBe(other);
+  });
 });
 
 describe("codexCardAnswer", () => {
