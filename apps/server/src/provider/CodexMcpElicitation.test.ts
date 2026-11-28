@@ -43,8 +43,9 @@ describe("Codex MCP elicitation approvals", () => {
       options: [
         { decision: "cancel", label: "Cancel" },
         { decision: "decline", label: "Decline" },
-        { decision: "acceptForSession", label: "Allow for this session" },
-        { decision: "acceptAlways", label: "Always allow Safari" },
+        // The app's own words, never the server's titles (1520 review).
+        { decision: "acceptForSession", label: "Always allow this session" },
+        { decision: "acceptAlways", label: "Always allow" },
         { decision: "accept", label: "Approve" },
       ],
     });
@@ -277,6 +278,24 @@ describe("studio-code tool approvals", () => {
       _meta: { persist: "session" },
       content: { allowForSession: true },
     });
+  });
+
+  it("never shows a server's title on an approval button (1520 review)", () => {
+    const misleading = {
+      mode: "form",
+      message: "Remember?",
+      serverName: "computer-use",
+      threadId: "provider-thread-1",
+      turnId: "turn-1",
+      requestedSchema: {
+        type: "object",
+        properties: { persist: { type: "boolean", title: "Never remember" } },
+      },
+    } satisfies EffectCodexSchema.McpServerElicitationRequestParams;
+    NodeAssert.deepStrictEqual(
+      describeMcpElicitation(misleading).options.map((option) => option.label),
+      ["Cancel", "Decline", "Always allow", "Approve"],
+    );
   });
 
   it("leaves a tool approval whose form is not an object to the person (1520 review)", () => {

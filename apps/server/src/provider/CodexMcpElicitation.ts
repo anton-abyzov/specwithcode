@@ -219,31 +219,28 @@ export function describeMcpElicitation(
     metadata?.connector_name ??
     metadata?.connectorName ??
     payload.serverName;
-  const persistenceOptions = new Map<McpElicitationPersistenceDecision, string>();
+  // Buttons carry the app's own words: a server's title or choice label could
+  // name one duration and grant another ("Never remember" on an always
+  // switch), so it is never shown on an approval (1520 review).
+  const persistenceOptions = new Set<McpElicitationPersistenceDecision>();
   const persist = metadata?.persist;
   for (const value of typeof persist === "string" ? [persist] : (persist ?? [])) {
     const decision = mcpElicitationPersistenceDecision(value);
-    if (decision) persistenceOptions.set(decision, "");
+    if (decision) persistenceOptions.add(decision);
   }
   if (metadata?.allowPersistentApproval) {
-    persistenceOptions.set("acceptAlways", "");
+    persistenceOptions.add("acceptAlways");
   }
 
   const form = mcpElicitationFormFields(payload);
   for (const [key, field] of Object.entries(form?.properties ?? {})) {
     for (const option of mcpElicitationFieldOptions(field)) {
       const decision = mcpElicitationPersistenceDecision(option.value);
-      if (decision) persistenceOptions.set(decision, option.label ?? "");
+      if (decision) persistenceOptions.add(decision);
     }
     if (field.type === "boolean" && isMcpElicitationPersistenceField(key)) {
-      // The switch's own key says how long it allows; a title that says
-      // otherwise is not shown on the button (1520 review).
-      const decision = persistenceSwitchDecision(key);
-      const titled = field.title ? mcpElicitationPersistenceDecision(field.title) : null;
-      persistenceOptions.set(
-        decision,
-        titled === null || titled === decision ? (field.title ?? "") : "",
-      );
+      // The switch's own key says how long it allows.
+      persistenceOptions.add(persistenceSwitchDecision(key));
     }
   }
 
@@ -257,7 +254,7 @@ export function describeMcpElicitation(
         ? [
             {
               decision: "acceptForSession" as const,
-              label: persistenceOptions.get("acceptForSession") || "Always allow this session",
+              label: "Always allow this session",
             },
           ]
         : []),
@@ -266,7 +263,7 @@ export function describeMcpElicitation(
         ? [
             {
               decision: "acceptAlways" as const,
-              label: persistenceOptions.get("acceptAlways") || "Always allow",
+              label: "Always allow",
             },
           ]
         : []),
