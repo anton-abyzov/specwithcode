@@ -526,6 +526,52 @@ describe("the Artifacts tab's types", () => {
     expect(isRecentArtifact(board, now + RECENT_ARTIFACT_MS)).toBe(false);
   });
 
+  it("counts Numbers, OpenDocument and macro workbooks as sheets too", () => {
+    const sheets = collectProjectArtifacts(
+      input({
+        library: library({
+          outputs: [
+            out(".specweave/reports/plan.numbers"),
+            out(".specweave/reports/plan.ods"),
+            out(".specweave/reports/macro.xlsm"),
+            out(".specweave/reports/table.tsv"),
+          ],
+        }),
+      }),
+    );
+    expect(sheets.map(artifactFilterOf)).toEqual(["sheets", "sheets", "sheets", "sheets"]);
+  });
+
+  it("lists a spreadsheet a thread wrote, and still leaves its other data files out", () => {
+    const made = collectProjectArtifacts(
+      input({
+        threadArtifacts: [
+          {
+            thread: thread("t-sheet", "Budget thread"),
+            entries: [
+              {
+                id: "file:b",
+                kind: "file",
+                name: "budget.xlsx",
+                path: `${ROOT}/out/budget.xlsx`,
+                at: 2,
+              },
+              {
+                id: "file:d",
+                kind: "file",
+                name: "dump.json",
+                path: `${ROOT}/out/dump.json`,
+                at: 1,
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(made.map((artifact) => artifact.title)).toEqual(["budget.xlsx"]);
+    expect(artifactFilterOf(made[0]!)).toBe("sheets");
+  });
+
   it("finds a type by its label", () => {
     expect(
       searchArtifacts(all(), "sheets")

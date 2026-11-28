@@ -193,6 +193,7 @@ export function ProjectArtifactsLibrary(props: {
               onOpen={() => open(artifact, visible)}
               onPin={(on) => props.onPin(artifact.id, on)}
               onOpenThread={props.onOpenThread}
+              extraItems={props.extraItems?.(artifact)}
               windowed
             />
           ))}

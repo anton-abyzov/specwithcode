@@ -82,6 +82,8 @@ export interface ProjectArtifacts {
   readonly artifacts: ReadonlyArray<ProjectArtifact>;
   readonly library: ProjectLibrarySnapshot | null;
   readonly loaded: boolean;
+  /** Why the project's files could not be read, when they could not. */
+  readonly error: string | null;
   readonly setPinned: (id: string, on: boolean) => void;
   readonly refresh: () => void;
 }
@@ -167,6 +169,7 @@ export function useProjectArtifacts(input: {
     library,
     // Disconnected, there is nothing to wait for: show what this device has.
     loaded: !input.enabled || library !== null || query.error !== null || !query.isPending,
+    error: query.error,
     setPinned,
     refresh: query.refresh,
   };

@@ -553,10 +553,16 @@ export function useArtifactOpener(environmentId: EnvironmentId, workspaceRoot: s
  * Opens an installed page app. Asking the shell to install the same page
  * (machine, thread, title) again opens the existing app with no dialog.
  */
+const openingApps = new Set<string>();
+
 function openInstalledApp(app: ProjectArtifactApp): void {
   const install =
     typeof window === "undefined" ? undefined : window.desktopBridge?.installArtifactApp;
-  if (!install) return;
+  // A second click while the shell is still opening it (or asking to reinstall) does nothing.
+  if (!install || openingApps.has(app.installId)) return;
+  openingApps.add(app.installId);
+  const failed = (description: string) =>
+    toastManager.add({ type: "error", title: `Could not open ${app.name}`, description });
   void install({
     environmentId: app.environmentId,
     threadId: app.threadId,
@@ -564,14 +570,10 @@ function openInstalledApp(app: ProjectArtifactApp): void {
     title: app.title,
   })
     .then((result) => {
-      if (result.status !== "failed") return;
-      toastManager.add({
-        type: "error",
-        title: `Could not open ${app.name}`,
-        description: result.message,
-      });
+      if (result.status === "failed") failed(result.message);
     })
-    .catch(() => undefined);
+    .catch((error: unknown) => failed(error instanceof Error ? error.message : String(error)))
+    .finally(() => openingApps.delete(app.installId));
 }
 
 export function canOpenArtifact(artifact: ProjectArtifact): boolean {
@@ -837,6 +839,8 @@ export function ArtifactCard(props: {
   readonly onPin: (on: boolean) => void;
   readonly onOpenThread?: ((threadId: ThreadId, environmentId: EnvironmentId) => void) | undefined;
   readonly onShowInLibrary?: (() => void) | undefined;
+  /** Menu items only some artifacts have, such as a design's Copy to Playground. */
+  readonly extraItems?: ReactNode;
   /** Hundreds of cards: one far from the view keeps its size and name, and nothing else. */
   readonly windowed?: boolean | undefined;
 }) {
@@ -915,6 +919,7 @@ export function ArtifactCard(props: {
             onPin={props.onPin}
             onOpenThread={props.onOpenThread}
             onShowInLibrary={props.onShowInLibrary}
+            extraItems={props.extraItems}
           />
         </span>
       ) : null}

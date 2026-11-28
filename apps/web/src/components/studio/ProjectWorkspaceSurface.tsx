@@ -2396,6 +2396,7 @@ export function ProjectWorkspaceSurface({
                     project.environmentId === primaryEnvironmentId ? project : undefined
                   }
                   onOpenThread={openThread}
+                  designs={designs}
                 />
               ) : paneTab === "library" ? (
                 <LibraryPane

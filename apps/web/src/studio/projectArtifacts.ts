@@ -372,7 +372,8 @@ export function collectProjectArtifacts(input: ProjectArtifactsInput): ProjectAr
           inWorktree && !byId.has(fileId(path)) ? `file:${thread.threadId}:${path}` : fileId(path);
         const kind = entry.kind === "native" ? "page" : artifactKindOfFile(path);
         // A source file a thread read or edited is work in progress, not something it made.
-        if (!THREAD_MADE_KINDS.has(kind)) continue;
+        // A spreadsheet a thread wrote counts, though other data files do not.
+        if (!THREAD_MADE_KINDS.has(kind) && !isSpreadsheetPath(path)) continue;
         add({
           ...BLANK,
           id,
@@ -529,13 +530,18 @@ const FILTER_OF: Record<ProjectArtifactKind, Exclude<ArtifactTypeFilter, "all">>
 /** Spreadsheets made elsewhere (Excel, Numbers, CSV) sit with the app's own sheets. */
 const SPREADSHEET_EXTENSIONS = new Set(["xlsx", "xlsm", "xls", "ods", "numbers", "csv", "tsv"]);
 
+/** Whether a file is a spreadsheet made elsewhere, whichever Library type its extension has. */
+export function isSpreadsheetPath(path: string): boolean {
+  return SPREADSHEET_EXTENSIONS.has(libraryFileExtension(path));
+}
+
 /** The one type filter an artifact belongs to. */
 export function artifactFilterOf(artifact: ProjectArtifact): Exclude<ArtifactTypeFilter, "all"> {
   if (artifact.app) return "apps";
   if (
-    artifact.kind === "data" &&
+    (artifact.kind === "data" || artifact.kind === "document") &&
     artifact.path &&
-    SPREADSHEET_EXTENSIONS.has(libraryFileExtension(artifact.path))
+    isSpreadsheetPath(artifact.path)
   ) {
     return "sheets";
   }

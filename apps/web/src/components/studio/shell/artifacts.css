@@ -60,3 +60,15 @@
   margin: 0 3px;
   background: var(--border);
 }
+
+/* The header button drops its word where the Overview toggle drops its own. */
+@container sws-topbar (max-width: 480px) {
+  .sws-top-actions .sws-artifacts-button > span:not(.sws-count) {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .sws-top-actions .sws-artifacts-button > span:not(.sws-count) {
+    display: none;
+  }
+}

@@ -15,6 +15,8 @@ import { ShapesIcon } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 
 import { useLocalStorage } from "../../../hooks/useLocalStorage";
+import { problemKey } from "../../design/gallery/boardOwner";
+import type { ProjectDesigns } from "../../design/useProjectDesigns";
 import { usePrimaryEnvironmentId } from "../../../state/environments";
 import { useEnvironmentScope } from "../../../state/session";
 import type { ArtifactTypeFilter, ProjectArtifact } from "../../../studio/projectArtifacts";
@@ -42,7 +44,7 @@ export function ProjectArtifactsButton(props: {
     <Tip label="Whiteboards, slides, sheets, docs, forms, apps and designs">
       <button
         type="button"
-        className="project-control sws-top-button"
+        className="project-control sws-top-button sws-artifacts-button"
         aria-pressed={props.pressed}
         aria-label={`Artifacts, ${props.count}`}
         onClick={props.onClick}
@@ -68,6 +70,8 @@ export function ArtifactsPane(props: {
   /** The project, when its Design studio works on this machine: New offers Design and Slides. */
   readonly designProject?: DesignEntryProject | undefined;
   readonly onOpenThread?: ((threadId: ThreadId, environmentId: EnvironmentId) => void) | undefined;
+  /** The design list's own read, for its errors and the owners it could not read. */
+  readonly designs?: Pick<ProjectDesigns, "problems" | "error" | "count"> | undefined;
 }): ReactNode {
   const workspaceRoot = props.artifacts.library?.workspaceRoot ?? props.workspaceRoot;
   const opener = useArtifactOpener(props.environmentId, workspaceRoot);
@@ -117,6 +121,33 @@ export function ArtifactsPane(props: {
         role="tabpanel"
         aria-labelledby="sws-pane-tab-artifacts"
       >
+        {props.artifacts.error ? (
+          <p className="project-notice" role="alert">
+            {props.artifacts.error}{" "}
+            <button type="button" className="sws-link-button" onClick={props.artifacts.refresh}>
+              Reload
+            </button>
+          </p>
+        ) : null}
+        {props.designs && props.designs.error !== null && props.designs.count === 0 ? (
+          <p className="project-notice" role="alert">
+            {props.designs.error}
+          </p>
+        ) : null}
+        {props.designs && props.designs.problems.length > 0 ? (
+          <ul className="flex flex-col gap-0.5 px-1 pb-2" role="status">
+            {props.designs.problems.map((problem) => (
+              <li key={problemKey(problem)} className="text-xs text-muted-foreground">
+                {problem.ownerLabel}: {problem.detail}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {props.artifacts.library?.hubProblem ? (
+          <p className="project-notice" role="status">
+            {props.artifacts.library.hubProblem}
+          </p>
+        ) : null}
         <ProjectArtifactsLibrary
           environmentId={props.environmentId}
           workspaceRoot={workspaceRoot}
