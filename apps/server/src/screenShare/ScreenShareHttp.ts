@@ -58,6 +58,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ConnectDeviceTrust from "../fleet/ConnectDeviceTrust.ts";
+import { makeLinkedMachineResolver, type LinkedMachine } from "../fleet/linkedMachineNames.ts";
 import { ScreenShareRelay, type ScreenSharePeer } from "./ScreenShareRelay.ts";
 
 const forbidden = HttpServerResponse.text("Forbidden", { status: 403 });
@@ -145,9 +146,11 @@ interface Services {
   readonly environment: ServerEnvironment.ServerEnvironment["Service"];
   readonly secrets: ServerSecretStore.ServerSecretStore["Service"];
   readonly launchSecret: string | undefined;
+  /** How this machine's own records name a machine a device was linked to; null when they do not. */
+  readonly machineOf: (environmentId: string) => Effect.Effect<LinkedMachine | null>;
 }
 
-const makeHandler = ({ relay, trust, environment, secrets, launchSecret }: Services) => {
+const makeHandler = ({ relay, trust, environment, secrets, launchSecret, machineOf }: Services) => {
   /**
    * Viewer sockets that have not yet answered with their device's key, oldest
    * first. They hold nothing but a place here; one too many drops the oldest,
@@ -218,6 +221,10 @@ const makeHandler = ({ relay, trust, environment, secrets, launchSecret }: Servi
       return forbidden;
     }
     const environmentId = yield* environment.getEnvironmentId;
+    // Named from this machine's records, read now: a rename shows on the next view,
+    // and a machine no longer listed leaves the device named as it was approved.
+    const linked = device !== null && "device" in device ? device.device.linkedMachine : undefined;
+    const machine = linked === undefined ? null : yield* machineOf(linked);
 
     return yield* Effect.scoped(
       Effect.gen(function* () {
@@ -352,6 +359,7 @@ const makeHandler = ({ relay, trust, environment, secrets, launchSecret }: Servi
                   ...(claimedLabel === undefined ? {} : { claimedLabel }),
                   shortId: viewer.shortId,
                   kind: viewer.kind,
+                  ...(machine === null ? {} : { machine }),
                 },
                 environmentId,
               );
@@ -416,6 +424,7 @@ export const routeLayer = HttpRouter.use((router) =>
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     const config = yield* ServerConfig.ServerConfig;
     const relay = new ScreenShareRelay<OwnAppStanding>();
+    const machines = yield* makeLinkedMachineResolver;
     yield* router.add(
       "GET",
       `${SCREEN_SHARE_ROUTE_PREFIX}/*`,
@@ -425,6 +434,7 @@ export const routeLayer = HttpRouter.use((router) =>
         environment,
         secrets,
         launchSecret: config.desktopBootstrapSecret,
+        machineOf: machines.resolve,
       }),
     );
   }),

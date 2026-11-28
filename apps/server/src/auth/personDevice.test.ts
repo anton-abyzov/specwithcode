@@ -78,9 +78,18 @@ describe("personDeviceOf", () => {
       const listed = { key: KEY, label: "Work laptop" };
       const fromList = (snapshot: Effect.Effect<unknown, string>) =>
         approvedNameFrom({ snapshot } as unknown as Parameters<typeof approvedNameFrom>[0]);
-      expect(yield* fromList(Effect.succeed({ health: "ok", devices: [listed] }))(KEY)).toBe(
-        "Work laptop",
-      );
+      expect(yield* fromList(Effect.succeed({ health: "ok", devices: [listed] }))(KEY)).toEqual({
+        name: "Work laptop",
+      });
+      // The machine the device was linked to comes from the list with its name.
+      const linked = { ...listed, machine: "env-office" };
+      expect(yield* fromList(Effect.succeed({ health: "ok", devices: [linked] }))(KEY)).toEqual({
+        name: "Work laptop",
+        machine: "env-office",
+      });
+      expect(
+        yield* fromList(Effect.succeed({ health: "damaged", devices: [linked] }))(KEY),
+      ).toBeNull();
       expect(
         yield* fromList(Effect.succeed({ health: "damaged", devices: [listed] }))(KEY),
       ).toBeNull();
@@ -91,6 +100,26 @@ describe("personDeviceOf", () => {
       expect(blank).toMatchObject({ device: { claimedLabel: "Work laptop" } });
       expect("device" in blank ? blank.device.label : "").toMatch(/^Device [0-9A-Z]{4,}$/);
     }),
+  );
+
+  it.effect(
+    "says which machine an approved device was linked to, and nothing the device says",
+    () =>
+      Effect.gen(function* () {
+        const linked = yield* personDeviceOf({ ...connect, clientLabel: "env-other" }, () =>
+          Effect.succeed({ name: "Work laptop", machine: "env-office" }),
+        );
+        expect(linked).toMatchObject({
+          device: { label: "Work laptop", linkedMachine: "env-office", claimedLabel: "env-other" },
+        });
+        // No link on the list: no machine, whatever the device calls itself.
+        for (const entry of [{ name: "Work laptop" }, "Work laptop"] as const) {
+          const plain = yield* personDeviceOf({ ...connect, clientLabel: "env-office" }, () =>
+            Effect.succeed(entry),
+          );
+          expect("device" in plain && "linkedMachine" in plain.device).toBe(false);
+        }
+      }),
   );
 
   it.effect("admits a phone link that proved an approved key", () =>

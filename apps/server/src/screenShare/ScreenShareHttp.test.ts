@@ -17,6 +17,8 @@ import {
   AuthOrchestrationReadScope,
   encodeScreenShareHostFrame,
   decodeScreenShareHostFrame,
+  EnvironmentId,
+  MACHINE_COLOR_IDS,
   SCREEN_SHARE_CLOSE_ENDED,
   SCREEN_SHARE_CLOSE_REFUSED,
   SCREEN_SHARE_HOST_HELLO_MS,
@@ -57,6 +59,7 @@ import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ConnectDeviceTrust from "../fleet/ConnectDeviceTrust.ts";
+import * as FleetTargets from "../fleet/FleetTargets.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { routeLayer } from "./ScreenShareHttp.ts";
 
@@ -79,6 +82,9 @@ const makeDevice = Effect.promise(async () => {
     );
   return { jwk, thumbprint: computeDpopJwkThumbprint(jwk), sign };
 });
+
+/** Another of the owner's machines, as this machine's fleet list holds it. */
+const OFFICE = "env-office-machine";
 
 const startServer = (thumbprint: string) =>
   Effect.gen(function* () {
@@ -105,8 +111,27 @@ const startServer = (thumbprint: string) =>
         });
       }),
     );
+    // This machine's own fleet list: one other machine of the owner's.
+    const fleet = Layer.succeed(
+      FleetTargets.FleetTargets,
+      FleetTargets.FleetTargets.of({
+        load: Effect.succeed({
+          version: 1,
+          machines: [
+            {
+              id: "office",
+              label: "Office Mac",
+              environmentId: EnvironmentId.make(OFFICE),
+              url: "https://office.example.ts.net",
+              scopes: [AuthOrchestrationReadScope],
+            },
+          ],
+        }),
+        fetch: () => Promise.reject(new Error("The screen sharing routes call no other machine.")),
+      }),
+    );
     const context = yield* Layer.build(
-      HttpRouter.serve(routeLayer.pipe(Layer.provide(environment)), {
+      HttpRouter.serve(routeLayer.pipe(Layer.provide(environment), Layer.provide(fleet)), {
         disableListenLog: true,
         disableLogger: true,
       }).pipe(
@@ -153,6 +178,8 @@ const startServer = (thumbprint: string) =>
       http: `http://127.0.0.1:${port}`,
       ws: `ws://127.0.0.1:${port}`,
       environmentId: String(environmentId),
+      /** Notes on the approved list which machine the device is a window of. */
+      linkTo: (machine: string) => trust.linkMachine(`jkt:${thumbprint}`, machine),
       /** This machine's own app, as its session reads. */
       appTicket: ticketFor({
         subject: DESKTOP_OWNER_SUBJECT,
@@ -489,6 +516,41 @@ describe("the viewer socket", () => {
         assert.strictEqual(named.claimedLabel, "Renamed laptop");
         assert.strictEqual(named.thumbprint, device.thumbprint);
         assert.strictEqual(named.kind, "connect");
+        // Not linked to a machine: it is named as it was approved, and no more.
+        assert.isFalse("machine" in named);
+      }),
+    ),
+  );
+
+  it.live("names a device linked to one of the owner's machines from this machine's records", () =>
+    live(
+      Effect.gen(function* () {
+        const device = yield* makeDevice;
+        const server = yield* startServer(device.thumbprint);
+        const host = yield* attachedHost(server);
+        const openedAs = Effect.gen(function* () {
+          const { viewer } = yield* openedViewer(server, device);
+          const told = yield* host.text("open");
+          viewer.socket.close();
+          yield* host.text("closed");
+          return told.device as Record<string, unknown>;
+        });
+
+        assert.isTrue(yield* server.linkTo(OFFICE));
+        const named = yield* openedAs;
+        const machine = named.machine as Record<string, unknown>;
+        // The fleet list's name for that machine. The approved name and what the
+        // sign-in calls itself ride along unchanged.
+        assert.strictEqual(machine.environmentId, OFFICE);
+        assert.strictEqual(machine.name, "Office Mac");
+        assert.isFalse("detail" in machine);
+        assert.include(MACHINE_COLOR_IDS as ReadonlyArray<string>, machine.color);
+        assert.strictEqual(named.label, "Work laptop");
+        assert.strictEqual(named.claimedLabel, "Renamed laptop");
+
+        // Linked to a machine this machine's records do not name: no machine name.
+        assert.isTrue(yield* server.linkTo("env-nobody-listed"));
+        assert.isFalse("machine" in (yield* openedAs));
       }),
     ),
   );

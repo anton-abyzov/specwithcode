@@ -1008,3 +1008,97 @@ it.effect("a list written before Later loads unchanged, and an unwired store ref
     );
   }),
 );
+
+it.effect("linking a device to a machine changes its name's source and nothing else", () =>
+  withMachine(
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const trust = yield* ConnectDeviceTrust.ConnectDeviceTrust;
+      const code = refusedCode(yield* trust.check(connect("mac-key", "SpecWithCode Desktop")));
+      yield* trust.approve({ code, approvedBy: "this machine", approverKey: null });
+      const before = (yield* trust.snapshot).devices[0]!;
+      expect(before).not.toHaveProperty("machine");
+      const binding = yield* trust.bindingFor("jkt:mac-key");
+
+      // A key that is not approved here is linked to nothing.
+      expect(yield* trust.linkMachine("jkt:someone-else", "env-office")).toBe(false);
+      expect(yield* trust.linkMachine("jkt:mac-key", "env-office")).toBe(true);
+      const after = (yield* trust.snapshot).devices[0]!;
+      expect(after).toEqual({ ...before, machine: "env-office" });
+      // What the device was given still stands: the approval is the same one.
+      expect(yield* trust.bindingFor("jkt:mac-key")).toEqual(binding);
+      expect(yield* trust.check(connect("mac-key", "SpecWithCode Desktop"))).toEqual({
+        _tag: "allowed",
+      });
+
+      // Said again on every view: nothing is written the second time.
+      const file = yield* storePath;
+      const written = yield* fileSystem.readFileString(file);
+      expect(yield* trust.linkMachine("jkt:mac-key", "env-office")).toBe(true);
+      expect(yield* fileSystem.readFileString(file)).toBe(written);
+      // The link survives a restart, and the machine it names can change.
+      const restarted = yield* ConnectDeviceTrust.make;
+      expect((yield* restarted.snapshot).devices[0]).toMatchObject({ machine: "env-office" });
+      expect(yield* restarted.linkMachine("jkt:mac-key", "env-studio")).toBe(true);
+      expect((yield* restarted.snapshot).devices[0]).toMatchObject({ machine: "env-studio" });
+    }),
+  ),
+);
+
+it.effect("a list without links, or with a field this version does not know, loads as it is", () =>
+  Effect.gen(function* () {
+    // Unwired, nothing is linked.
+    const unwired = yield* ConnectDeviceTrust.ConnectDeviceTrust;
+    expect(yield* unwired.linkMachine("jkt:any", "env-office")).toBe(false);
+    yield* withMachine(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        yield* ConnectDeviceTrust.ConnectDeviceTrust;
+        const file = yield* storePath;
+        const device = {
+          key: `jkt:${KEY_TSKR}`,
+          kind: "connect",
+          label: "A Mac",
+          deviceType: "desktop",
+          named: false,
+          firstSeenAt: "2026-11-17T23:39:59.000Z",
+          approvedAt: "2026-11-17T23:42:28.000Z",
+          approvedBy: "this machine",
+          keptByUpdate: false,
+          approvalId: "approval-1",
+        };
+        const list = (entry: Record<string, unknown>) =>
+          JSON.stringify({
+            version: 1,
+            initializedAt: "2026-11-17T23:42:28.000Z",
+            reviewedAt: null,
+            devices: [entry],
+            pending: [],
+            denied: [],
+            notices: [],
+          });
+        // Written before links: read as it was, with no machine.
+        yield* fileSystem.writeFileString(file, list(device));
+        const older = yield* ConnectDeviceTrust.make;
+        expect((yield* older.snapshot).health).toBe("ok");
+        expect((yield* older.snapshot).devices[0]).not.toHaveProperty("machine");
+
+        // A field a reader does not know does not damage the list. An app from
+        // before links reads `machine` the same way: the device stays approved.
+        const newer = list({ ...device, machine: "env-office", addedLater: { any: "thing" } });
+        yield* fileSystem.writeFileString(file, newer);
+        const reader = yield* ConnectDeviceTrust.make;
+        const snapshot = yield* reader.snapshot;
+        expect(snapshot.health).toBe("ok");
+        expect(snapshot.devices[0]).toMatchObject({ label: "A Mac", machine: "env-office" });
+        expect(yield* reader.check(connect(KEY_TSKR, "A Mac"))).toEqual({ _tag: "allowed" });
+        expect(yield* fileSystem.readFileString(file)).toBe(newer);
+
+        // A link that is not text is a damaged list, which approves no one.
+        yield* fileSystem.writeFileString(file, list({ ...device, machine: { name: "M5" } }));
+        const damaged = yield* ConnectDeviceTrust.make;
+        expect((yield* damaged.snapshot).health).toBe("damaged");
+      }),
+    );
+  }),
+);

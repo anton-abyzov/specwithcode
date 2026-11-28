@@ -203,6 +203,12 @@ const DeviceRecord = Schema.Struct({
   keptByUpdate: Schema.Boolean,
   /** Names this approval: what the device minted dies with it, even if approved again. */
   approvalId: Schema.optionalKey(Schema.String),
+  /**
+   * The environment id of the owner's machine this device is a window of, once
+   * that machine vouched for it (`windowVouch.ts`). Only says how the device
+   * is named; an older app reads the list without it and drops it on a write.
+   */
+  machine: Schema.optionalKey(Schema.String),
 });
 export type DeviceRecord = typeof DeviceRecord.Type;
 
@@ -482,6 +488,12 @@ export interface ConnectDeviceTrustShape {
    * how many were. Changes no access.
    */
   readonly later: (requests: ReadonlyArray<string>) => Effect.Effect<number, DeviceTrustError>;
+  /**
+   * Notes which of the owner's machines an approved device is a window of.
+   * Changes how the device is named and nothing else: not its approval, its
+   * bindings or its sessions. False when the key is not approved here.
+   */
+  readonly linkMachine: (key: string, environmentId: string) => Effect.Effect<boolean>;
   /** Forgets one device; the caller ends its sessions. Answers the removed record. */
   readonly remove: (key: string) => Effect.Effect<DeviceRecord | null, DeviceTrustError>;
   readonly confirmReview: Effect.Effect<void, DeviceTrustError>;
@@ -509,6 +521,7 @@ const unwired: ConnectDeviceTrustShape = {
   snapshot: Effect.fail(new DeviceTrustError({ reason: "unwired" })),
   approve: () => Effect.fail(new DeviceTrustError({ reason: "unwired" })),
   deny: () => Effect.fail(new DeviceTrustError({ reason: "unwired" })),
+  linkMachine: () => Effect.succeed(false),
   remove: () => Effect.fail(new DeviceTrustError({ reason: "unwired" })),
   later: () => Effect.fail(new DeviceTrustError({ reason: "unwired" })),
   confirmReview: Effect.fail(new DeviceTrustError({ reason: "unwired" })),
@@ -1110,6 +1123,23 @@ export const makeWith = (options: MakeOptions = {}) =>
         ] as const;
       });
 
+    const linkMachine: ConnectDeviceTrustShape["linkMachine"] = (key, environmentId) =>
+      modify((file): readonly [boolean, StoreFile | undefined] => {
+        const match = file.devices.find((entry) => entry.key === key);
+        if (match === undefined) return [false, undefined];
+        // Written only when it changes: the same window says so on every view.
+        if (match.machine === environmentId) return [true, undefined];
+        return [
+          true,
+          {
+            ...file,
+            devices: file.devices.map((entry) =>
+              entry.key === key ? { ...entry, machine: environmentId } : entry,
+            ),
+          },
+        ];
+      }).pipe(Effect.orElseSucceed(() => false));
+
     const remove: ConnectDeviceTrustShape["remove"] = (key) =>
       modify((file, now) => {
         const match = file.devices.find((entry) => entry.key === key);
@@ -1203,6 +1233,7 @@ export const makeWith = (options: MakeOptions = {}) =>
       snapshot,
       approve,
       deny,
+      linkMachine,
       remove,
       later,
       confirmReview,
