@@ -46,6 +46,33 @@ public nonisolated enum FixtureArtifacts {
         ASC-->>Dev: Processing done
       ```
       """, streaming: false),
+      .user(text: "And the schedule?"),
+      .assistant(markdown: """
+      The release schedule, then where the checks ran.
+
+      ```mermaid
+      gantt
+        title Release plan
+        dateFormat YYYY-MM-DD
+        section Build
+        Plan :a1, 2026-11-01, 5d
+        Build :a2, after a1, 12d
+        section Ship
+        Review :b1, after a2, 4d
+        Ship :b2, after b1, 2d
+      ```
+
+      Checks by platform:
+
+      ```mermaid
+      pie title Checks by platform
+        "iOS" : 40
+        "macOS" : 25
+        "Linux" : 15
+        "Windows" : 12
+        "Web" : 8
+      ```
+      """, streaming: false),
       .user(text: "Send me the report and the files."),
       .assistant(markdown: """
       Saved the review and the files it refers to:

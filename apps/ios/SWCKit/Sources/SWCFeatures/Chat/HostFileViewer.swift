@@ -62,8 +62,10 @@ struct HostFileViewer: View {
           .font(.weave(.headline))
           .foregroundStyle(Color.weave.ink)
           .lineLimit(1)
+          .minimumScaleFactor(0.85)
           .truncationMode(.middle)
-        Text(file.path)
+        // The folder, not the name again: the name is the line above.
+        Text(Self.folder(of: file.path))
           .font(.weave(.caption))
           .foregroundStyle(Color.weave.muted)
           .lineLimit(1)
@@ -93,6 +95,12 @@ struct HostFileViewer: View {
     .padding(.vertical, WeaveSpacing.s2)
   }
 
+  /// The folder a path is in, or the path itself when it has none.
+  static func folder(of path: String) -> String {
+    guard let slash = path.lastIndex(of: "/"), slash != path.startIndex else { return path }
+    return String(path[..<slash])
+  }
+
   @ViewBuilder private var content: some View {
     switch state {
     case .loading:
@@ -113,6 +121,8 @@ struct HostFileViewer: View {
       .accessibilityIdentifier("hostFile.error")
     case let .web(url):
       HostFileWebView(url: url) { state = .failed($0) }
+        // The page runs to the bottom edge; it scrolls under the home bar.
+        .ignoresSafeArea(.container, edges: .bottom)
         .accessibilityIdentifier("hostFile.content")
     case let .markdown(text):
       ScrollView {
@@ -259,6 +269,8 @@ private struct HostFileWebView: UIViewRepresentable {
     view.allowsBackForwardNavigationGestures = false
     view.isOpaque = false
     view.backgroundColor = .clear
+    // The viewer runs the page to the bottom edge; it scrolls under the home bar.
+    view.scrollView.contentInsetAdjustmentBehavior = .never
     if url.isFileURL {
       view.loadFileURL(url, allowingReadAccessTo: url)
     } else {

@@ -162,6 +162,18 @@ struct MarkdownDocumentTests {
     for value in ["general-discussion", "1498-iphone-rendering", "https://example.com/t/1"] {
       #expect(MarkdownDocument.shaped([MarkdownProperty(label: "Thread", value: .text(value))]) == [MarkdownProperty(label: "Thread", value: .text(value))])
     }
+    // A thread continued on another machine carries a `handoff:` ID.
+    let handoff = "handoff:9f2c41d07ab3"
+    let continued = MarkdownDocument.shaped([
+      MarkdownProperty(label: "Thread", value: .text(handoff)),
+      MarkdownProperty(label: "Thread title", value: .text("Ship build 57")),
+    ])
+    #expect(continued == [MarkdownProperty(label: "Thread", value: .text("[Ship build 57](studio://thread/handoff%3A9f2c41d07ab3)"))])
+    if case let .text(link) = continued[0].value, let url = URL(string: String(link.drop(while: { $0 != "(" }).dropFirst().dropLast())) {
+      #expect(MarkdownThreadLink.route(url)?.threadIds.contains(handoff) == true)
+    } else {
+      Issue.record("no link")
+    }
     // A link whose title has no spaces is still a link, not an identifier in mono.
     #expect(!MarkdownPropertiesView.isIdentifier("[ReviewPR877clipboardfix](studio://thread/thread%3Aabc)"))
     #expect(MarkdownPropertiesView.isIdentifier("afa860030f4789c75f5319252ee4aac1d4f2357a"))

@@ -185,7 +185,10 @@ public nonisolated struct MarkdownDocument: Hashable, Sendable {
   static func isThreadId(_ text: String) -> Bool {
     let trimmed = text.trimmingCharacters(in: .whitespaces)
     guard trimmed.count >= 6, trimmed.rangeOfCharacter(from: CharacterSet(charactersIn: " \t[]()<>`*/")) == nil else { return false }
-    return trimmed.hasPrefix("thread:") || trimmed.range(of: #"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"#, options: .regularExpression) != nil
+    if let colon = trimmed.firstIndex(of: ":"), ["thread", "handoff"].contains(trimmed[..<colon].lowercased()) {
+      return trimmed.index(after: colon) < trimmed.endIndex
+    }
+    return trimmed.range(of: #"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"#, options: .regularExpression) != nil
   }
 
   /// `[title](studio://thread/<id>)` with the ID encoded the way the desktop's

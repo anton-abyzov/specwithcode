@@ -34,6 +34,7 @@ import {
 } from "~/viewerOverlayStore";
 import {
   moveFocusedFileToPanel,
+  openFileInFront,
   useFileReaderPlacement,
   useFocusedFileHost,
   useFocusedFileStore,
@@ -578,6 +579,23 @@ function ViewerOverlayDialog(props: {
                   artifacts={artifacts}
                   currentKey={currentKey}
                   onOpen={(key) => {
+                    const artifact = artifacts.find((entry) => entry.key === key);
+                    // While a report or document opened elsewhere holds the
+                    // overlay, a viewer of the strip's own would take it and
+                    // close the report; the file opens in its place instead,
+                    // with Back to it.
+                    if (pickedIndex < 0 && artifact && "meta" in artifact) {
+                      if (key === currentKey) closeLinked();
+                      else
+                        openFileInFront({
+                          environmentId: threadRef.environmentId,
+                          threadRef,
+                          cwd: cwd ?? "",
+                          path: artifact.meta.filePath,
+                          line: artifact.meta.line,
+                        });
+                      return;
+                    }
                     // The picked artifact replaces whatever a link opened in front.
                     useViewerOverlayStore.setState({ linked: null, linkedFrom: null });
                     setPicked(key);
