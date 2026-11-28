@@ -44,6 +44,8 @@ The preset sets `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, which keeps the key out of
 
 The route keeps its own address. If you delete or blank its base URL, it falls back to the preset's address. An `env` block in your `~/.claude/settings.json` cannot point it elsewhere either: the app passes the address and the blanked credentials to Claude Code as launch settings, which outrank your user settings. A gateway header (`ANTHROPIC_CUSTOM_HEADERS`) or client certificate set on the host is not sent to the vendor.
 
+The key itself is never passed that way, since launch settings are a process argument. So if that `env` block sets `ANTHROPIC_AUTH_TOKEN`, which would replace the route's key, the route shows an error that names it, and you remove it there to use the route.
+
 ## How tracks treat it
 
 Nothing in the app picks an open-model route on its own. Provider fallback, Auto task routing, the any-ready worker pick, the coordinator and worker defaults, learned preferences and same-model alternates, including a review's reviewer order, all skip it. It runs only on a thread you switch to it, or on a track where you put it.

@@ -21,6 +21,7 @@ import {
   openModelRouteBilling,
   openModelRouteOf,
   presetOf,
+  readSettingsKeyOverride,
   stampOpenModelSnapshot,
 } from "./openModelRoute.ts";
 
@@ -208,6 +209,31 @@ describe("stampOpenModelSnapshot", () => {
     expect(stampOpenModelSnapshot(signedOut, routeFor("kimi").route).auth.status).toBe(
       "unauthenticated",
     );
+  });
+
+  it("reads as an error when the user's Claude settings would replace the key (1513)", () => {
+    // Claude Code applies a user settings.json env block over the launch environment.
+    const name = readSettingsKeyOverride(
+      JSON.stringify({ env: { ANTHROPIC_AUTH_TOKEN: "test-other-gateway-token" } }),
+    );
+    expect(name).toBe("ANTHROPIC_AUTH_TOKEN");
+    const stamped = stampOpenModelSnapshot(
+      claudeSnapshot(),
+      routeFor("deepseek").route,
+      undefined,
+      name,
+    );
+    expect(stamped.status).toBe("error");
+    expect(stamped.message).toContain("settings.json sets ANTHROPIC_AUTH_TOKEN");
+    expect(JSON.stringify(stamped)).not.toContain("test-other-gateway-token");
+    for (const text of [
+      null,
+      "not json",
+      "{}",
+      '{"env":{"ANTHROPIC_AUTH_TOKEN":" "}}',
+      '{"env":{"OTHER":"x"}}',
+    ])
+      expect(readSettingsKeyOverride(text)).toBeUndefined();
   });
 
   it("returns a snapshot without a route untouched", () => {

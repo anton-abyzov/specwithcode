@@ -96,6 +96,40 @@ export const discoverOpenModelIds = (
     ? fetchLocalModelIds(normalizeLocalServerUrl(route.baseUrl), fetchImpl)
     : Effect.succeed(undefined);
 
+const OPEN_MODEL_KEY_OVERRIDE_NAME = "ANTHROPIC_AUTH_TOKEN";
+
+/**
+ * The key name a user `settings.json` env block sets that would replace a
+ * route's own key: Claude Code applies that block over the launch
+ * environment, and the key cannot be pinned in flag settings without putting
+ * it in a process argument. Undefined when the file is missing, unreadable
+ * or sets no such name.
+ */
+export const readSettingsKeyOverride = (
+  settingsText: string | null,
+): typeof OPEN_MODEL_KEY_OVERRIDE_NAME | undefined => {
+  if (settingsText === null) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(settingsText);
+    const env =
+      parsed !== null && typeof parsed === "object" && "env" in parsed ? parsed.env : undefined;
+    const value =
+      env !== null && typeof env === "object" && OPEN_MODEL_KEY_OVERRIDE_NAME in env
+        ? (env as Record<string, unknown>)[OPEN_MODEL_KEY_OVERRIDE_NAME]
+        : undefined;
+    return typeof value === "string" && value.trim().length > 0
+      ? OPEN_MODEL_KEY_OVERRIDE_NAME
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/** What a route says when the user's Claude settings would replace its key. */
+export function settingsKeyOverrideMessage(name: string): string {
+  return `Your Claude Code settings.json sets ${name} in its env block, which would replace this route's key. Remove it there to use this route.`;
+}
+
 /** D-09: what a local instance says when its runtime lists no models. */
 export function noOpenModelsMessage(baseUrl: string): string {
   return `No models found at ${baseUrl}`;
@@ -115,13 +149,16 @@ export function noOpenModelsMessage(baseUrl: string): string {
  *   since the turns never reach Anthropic.
  *
  * `discovered` is undefined until a local runtime has been asked; an empty
- * answer adds the "No models found" message. Without a route the snapshot is
- * returned as it is.
+ * answer adds the "No models found" message. `keyOverride` names a key a user
+ * settings env block would put in place of the route's own: the route then
+ * reads as an error, so nothing sends that key to the vendor. Without a route
+ * the snapshot is returned as it is.
  */
 export function stampOpenModelSnapshot(
   snapshot: ServerProvider,
   route: OpenModelRoute | undefined,
   discovered?: ReadonlyArray<string>,
+  keyOverride?: string,
 ): ServerProvider {
   if (route === undefined) return snapshot;
   const custom = snapshot.models.filter((model) => model.isCustom);
@@ -161,5 +198,8 @@ export function stampOpenModelSnapshot(
     },
     models,
     ...(noModels ? { message: noOpenModelsMessage(route.baseUrl) } : {}),
+    ...(keyOverride === undefined
+      ? {}
+      : { status: "error" as const, message: settingsKeyOverrideMessage(keyOverride) }),
   };
 }
