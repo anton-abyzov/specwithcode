@@ -269,37 +269,88 @@ export function describeMcpElicitation(
  * optional free field with no default that is left empty. Any other field,
  * required or not, goes to the form card (1520 D-05).
  */
-const NESTED_SCHEMA_KEYS = [
-  "items",
-  "anyOf",
-  "allOf",
-  "not",
-  "if",
-  "then",
-  "else",
-  "const",
+// The schema keys the form card's parser follows, plus annotations that
+// constrain nothing. A key outside them is a rule nobody would enforce.
+const ANNOTATION_KEYS = ["$comment", "examples", "deprecated", "readOnly", "writeOnly"];
+const ROOT_KEYS = new Set([
+  "type",
   "properties",
-  "$ref",
-];
+  "required",
+  "title",
+  "description",
+  "$schema",
+  "additionalProperties",
+  ...ANNOTATION_KEYS,
+]);
+const FIELD_KEYS = new Set([
+  "type",
+  "title",
+  "description",
+  "default",
+  "enum",
+  "enumNames",
+  "oneOf",
+  "items",
+  "format",
+  "minLength",
+  "maxLength",
+  "minimum",
+  "maximum",
+  "minItems",
+  "maxItems",
+  ...ANNOTATION_KEYS,
+]);
+const ITEM_KEYS = new Set(["type", "enum", "enumNames", "anyOf", "oneOf", ...ANNOTATION_KEYS]);
+const OPTION_KEYS = new Set(["const", "title", ...ANNOTATION_KEYS]);
+
+const onlyKeys = (value: unknown, allowed: ReadonlySet<string>): boolean =>
+  typeof value === "object" &&
+  value !== null &&
+  !Array.isArray(value) &&
+  Object.keys(value).every((key) => allowed.has(key));
+
+const optionsFollowed = (value: unknown): boolean =>
+  value === undefined ||
+  (Array.isArray(value) && value.every((option) => onlyKeys(option, OPTION_KEYS)));
+
+/**
+ * The request's schema uses only rules the form card follows: no `allOf`,
+ * `pattern`, `$ref` or other constraint at the root, on a field or on its
+ * items, so what the card checks is all the server asked (1520 review).
+ */
+export function followsOnlyReadMcpElicitationRules(schema: unknown): boolean {
+  if (schema === undefined || schema === null) return true;
+  if (!onlyKeys(schema, ROOT_KEYS)) return false;
+  const { properties } = schema as { readonly properties?: unknown };
+  if (properties === undefined) return true;
+  if (typeof properties !== "object" || properties === null) return false;
+  return Object.values(properties).every((field) => {
+    if (!onlyKeys(field, FIELD_KEYS)) return false;
+    const { oneOf, items, additionalProperties } = field as Record<string, unknown>;
+    if (additionalProperties !== undefined) return false;
+    if (!optionsFollowed(oneOf)) return false;
+    if (items === undefined) return true;
+    if (!onlyKeys(items, ITEM_KEYS)) return false;
+    const { anyOf, oneOf: itemOneOf } = items as Record<string, unknown>;
+    return optionsFollowed(anyOf) && optionsFollowed(itemOneOf);
+  });
+}
 
 export function isYesNoMcpElicitationForm(
   payload: EffectCodexSchema.McpServerElicitationRequestParams,
 ): boolean {
   if (payload.mode === "url") return false;
   if (!hasRequestedFields(payload)) return true;
+  if (!followsOnlyReadMcpElicitationRules(payload.requestedSchema)) return false;
   const form = mcpElicitationFormFields(payload);
   if (form === undefined) return false;
   const raw = (payload.requestedSchema as { readonly properties?: Record<string, unknown> })
     .properties;
   const required = new Set(form.required ?? []);
   return Object.entries(form.properties ?? {}).every(([key, field]) => {
-    // Constraints this reader does not follow ask the person.
+    // A list field without yes/no choices asks the person.
     const property = raw?.[key];
-    const nested =
-      typeof property === "object" &&
-      property !== null &&
-      NESTED_SCHEMA_KEYS.some((name) => name in property);
-    if (nested) return false;
+    if (typeof property === "object" && property !== null && "items" in property) return false;
     const listed = mcpElicitationFieldOptions(field);
     if (listed.length > 0) return listed.every((option) => isDecisionChoice(option.value));
     if (field.type === "boolean" && isMcpElicitationPersistenceField(key)) return true;

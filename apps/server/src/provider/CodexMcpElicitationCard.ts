@@ -76,7 +76,11 @@ import {
   urlRefusedNotice,
   urlUnattendedNotice,
 } from "./ClaudeMcpUrlElicitation.ts";
-import { isYesNoMcpElicitationForm, toMcpElicitationResponse } from "./CodexMcpElicitation.ts";
+import {
+  followsOnlyReadMcpElicitationRules,
+  isYesNoMcpElicitationForm,
+  toMcpElicitationResponse,
+} from "./CodexMcpElicitation.ts";
 
 type CodexElicitation = EffectCodexSchema.McpServerElicitationRequestParams;
 type CodexElicitationResponse = EffectCodexSchema.McpServerElicitationRequestResponse;
@@ -144,7 +148,9 @@ export function planCodexMcpElicitation(
   // Read first: the approval's own reading skips a form it cannot read and
   // would accept it empty (1520 review).
   const form = parseMcpElicitationSchema(requestedSchema);
-  if (!form.ok)
+  // A rule the card would not enforce (`allOf`, `pattern`, `$ref`) means the
+  // card can't show this form faithfully (1520 review).
+  if (!form.ok || !followsOnlyReadMcpElicitationRules(requestedSchema))
     return { type: "answer", response: CANCEL, notice: unreadableFormNotice(serverName) };
   if (
     isYesNoMcpElicitationForm(payload) &&

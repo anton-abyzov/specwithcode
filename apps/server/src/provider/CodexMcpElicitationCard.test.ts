@@ -326,7 +326,9 @@ describe("planCodexMcpElicitation", () => {
     expect(planCodexMcpElicitation(form({ notify: { type: "boolean" } }), person).type).toBe(
       "card",
     );
-    // A yes/no choice with a nested constraint the reader does not follow.
+    // A rule the card would not enforce, on a field or at the root, means the
+    // form can't be shown: it is cancelled with a notice, never answered.
+    const unfollowed = { type: "answer", response: { action: "cancel" } };
     expect(
       planCodexMcpElicitation(
         form(
@@ -335,6 +337,35 @@ describe("planCodexMcpElicitation", () => {
           },
           ["decision"],
         ),
+        person,
+      ),
+    ).toMatchObject(unfollowed);
+    expect(
+      planCodexMcpElicitation(
+        {
+          ...base,
+          mode: "openaiForm",
+          message: "Allow?",
+          requestedSchema: {
+            type: "object",
+            properties: { decision: { type: "string", enum: ["allow_once", "deny"] } },
+            required: ["decision"],
+            allOf: [{ properties: { decision: { enum: ["deny"] } } }],
+          },
+        } as unknown as Elicitation,
+        person,
+      ),
+    ).toMatchObject(unfollowed);
+    expect(
+      planCodexMcpElicitation(
+        form({ code: { type: "string", pattern: "^[0-9]+$" } }, ["code"]),
+        person,
+      ),
+    ).toMatchObject(unfollowed);
+    // Annotations constrain nothing: the form is still shown.
+    expect(
+      planCodexMcpElicitation(
+        form({ team: { type: "string", $comment: "internal", examples: ["Core"] } }, ["team"]),
         person,
       ).type,
     ).toBe("card");
