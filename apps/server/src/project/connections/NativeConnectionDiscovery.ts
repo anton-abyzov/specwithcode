@@ -992,14 +992,12 @@ const make = Effect.gen(function* () {
       }));
       // What a review showed: the real files, their text then and the text to write. A save that
       // carries it is refused when any of the three differs, so nothing unreviewed is written.
-      const review = NodeCrypto.createHash("sha256")
-        .update(
-          JSON.stringify(
-            planned.files.map((f) => [records.get(f.path)?.path ?? f.path, f.before, f.after]),
-          ),
-        )
-        .digest("hex")
-        .slice(0, 40);
+      const reviewHash = NodeCrypto.createHash("sha256");
+      for (const file of planned.files)
+        // Each part goes in with its length, so no two lists of parts hash alike.
+        for (const part of [records.get(file.path)?.path ?? file.path, file.before, file.after])
+          reviewHash.update(part === null ? "-;" : `${part.length}:${part};`);
+      const review = reviewHash.digest("hex").slice(0, 40);
       if (input.preview)
         return { ...(yield* read()), change: { preview: true, files: summary, review } };
       if (input.review !== undefined && input.review !== review) return yield* failure("changed");
