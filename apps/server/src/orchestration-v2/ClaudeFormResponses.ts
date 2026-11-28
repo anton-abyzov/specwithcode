@@ -14,6 +14,11 @@
  * - A link card (URL mode, 1498) follows the same rules. Its accept is the
  *   person's "I'm done, continue", which sends the card's own done answer and
  *   carries nothing on; any other accept is refused.
+ * - Codex threads use the same cards for a form with a required field that has
+ *   no default and for every link (1520). Their requests carry
+ *   {@link CODEX_CARD_NATIVE_PREFIX}, so the same rules, the turn-end sweep and
+ *   the cancel guard apply. Codex yes/no approvals keep `mcp-elicitation:` and
+ *   stay outside them.
  */
 import {
   MCP_ELICITATION_URL_DONE_ANSWER,
@@ -47,6 +52,8 @@ export const LINK_CLOSED = "This link request was closed.";
 
 /** The prefix of the native id the Claude adapter gives an MCP form's request. */
 export const CLAUDE_FORM_NATIVE_PREFIX = "mcp-elicitation:";
+/** The prefix of the native id the Codex adapter gives a form or link card's request (1520). */
+export const CODEX_CARD_NATIVE_PREFIX = "mcp-elicitation-card:";
 
 const handedOff = new Map<string, ProviderUserInputAnswers>();
 // Forms whose answer the app has recorded and is delivering to the adapter.
@@ -102,6 +109,15 @@ export function beginClosingClaudeForm(requestId: RuntimeRequestId): boolean {
   if (answered.has(requestId)) return false;
   markClosing(requestId);
   return true;
+}
+
+/**
+ * Closes a form to every later answer, recorded one or not: the adapter has
+ * already told the server it was cancelled while that answer's commit was
+ * still running, so nothing may resolve the card after it (1520 review).
+ */
+export function closeClaudeFormToLateAnswers(requestId: RuntimeRequestId): void {
+  markClosing(requestId);
 }
 
 /**
@@ -209,13 +225,21 @@ export function redactClaudeFormAnswers(
   return Object.fromEntries(Object.keys(answers).map((key) => [key, REDACTED_FORM_ANSWER]));
 }
 
-/** A request the Claude adapter raised for an MCP server's form. */
+/**
+ * A request for an MCP server's form or link card: any the Claude adapter
+ * raised, or a Codex card (1520). A Codex yes/no approval is not one.
+ */
 export function isClaudeFormRequest(request: OrchestrationV2RuntimeRequest): boolean {
-  return (
-    request.kind === "mcp-elicitation" &&
-    request.nativeRequestRef?.driver === "claudeAgent" &&
-    (request.nativeRequestRef.nativeId ?? "").startsWith(CLAUDE_FORM_NATIVE_PREFIX)
-  );
+  if (request.kind !== "mcp-elicitation") return false;
+  const nativeId = request.nativeRequestRef?.nativeId ?? "";
+  switch (request.nativeRequestRef?.driver) {
+    case "claudeAgent":
+      return nativeId.startsWith(CLAUDE_FORM_NATIVE_PREFIX);
+    case "codex":
+      return nativeId.startsWith(CODEX_CARD_NATIVE_PREFIX);
+    default:
+      return false;
+  }
 }
 
 /**
@@ -242,7 +266,7 @@ export function isDismissedTurnEndCard(
   );
 }
 
-/** The form a Claude MCP card shows; Codex elicitations carry none. */
+/** The form an MCP card shows; Codex yes/no approvals carry none. */
 export function claudeFormOf(
   item: OrchestrationV2TurnItem | undefined,
 ): OrchestrationV2McpElicitation | undefined {
@@ -253,7 +277,7 @@ export function claudeFormOf(
     : undefined;
 }
 
-/** The link a Claude MCP card asks the person to open (URL mode, 1498). */
+/** The link an MCP card asks the person to open (URL mode, 1498). */
 export function claudeLinkOf(
   item: OrchestrationV2TurnItem | undefined,
 ): OrchestrationV2McpElicitation | undefined {
@@ -319,6 +343,8 @@ export function checkFormResponse(
     if (!isClaudeFormRequest(request)) return undefined;
     if (request.status !== "pending")
       return { refusal: request.status === "resolved" ? FORM_ALREADY_ANSWERED : FORM_CLOSED };
+    // An agent never answers one, not even with a Decline (1520 review).
+    if (command.answeredByThreadId !== undefined) return { refusal: FORM_AGENT_REFUSAL };
     return command.decision === "decline" || command.decision === "cancel"
       ? {}
       : { refusal: FORM_OPENING };

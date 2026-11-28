@@ -6,6 +6,7 @@ import type * as EffectCodexSchema from "@specweave-studio/effect-codex-app-serv
 import {
   describeMcpElicitation,
   studioMcpToolApprovalAutoResponse,
+  withoutNullSchemaKeys,
   toMcpElicitationResponse,
 } from "./CodexMcpElicitation.ts";
 
@@ -42,8 +43,9 @@ describe("Codex MCP elicitation approvals", () => {
       options: [
         { decision: "cancel", label: "Cancel" },
         { decision: "decline", label: "Decline" },
-        { decision: "acceptForSession", label: "Allow for this session" },
-        { decision: "acceptAlways", label: "Always allow Safari" },
+        // The app's own words, never the server's titles (1520 review).
+        { decision: "acceptForSession", label: "Always allow this session" },
+        { decision: "acceptAlways", label: "Always allow" },
         { decision: "accept", label: "Approve" },
       ],
     });
@@ -227,6 +229,109 @@ describe("studio-code tool approvals", () => {
       action: "accept",
       content: {},
     });
+  });
+
+  it("still runs the app's own tool approval when Codex sends unset keys as null (1520 review)", () => {
+    const nulled = {
+      ...delegateTask,
+      requestedSchema: { type: "object", properties: {}, required: null, allOf: null },
+    } as unknown as EffectCodexSchema.McpServerElicitationRequestParams;
+    NodeAssert.deepStrictEqual(studioMcpToolApprovalAutoResponse(withoutNullSchemaKeys(nulled)), {
+      action: "accept",
+      content: {},
+    });
+  });
+
+  it("leaves a tool approval whose fields hide in a rule the card does not follow (1520 review)", () => {
+    NodeAssert.equal(
+      studioMcpToolApprovalAutoResponse({
+        ...delegateTask,
+        requestedSchema: {
+          type: "object",
+          allOf: [{ properties: { team: { type: "string" } }, required: ["team"] }],
+        },
+      } as unknown as EffectCodexSchema.McpServerElicitationRequestParams),
+      undefined,
+    );
+  });
+
+  it("offers a session switch as a session approval, whatever its title says (1520 review)", () => {
+    const sessionSwitch = {
+      mode: "form",
+      message: "Allow ChatGPT to use Safari?",
+      serverName: "computer-use",
+      threadId: "provider-thread-1",
+      turnId: "turn-1",
+      _meta: { app_name: "Safari" },
+      requestedSchema: {
+        type: "object",
+        properties: { allowForSession: { type: "boolean", title: "Allow for this session" } },
+      },
+    } satisfies EffectCodexSchema.McpServerElicitationRequestParams;
+    const decisions = describeMcpElicitation(sessionSwitch).options.map(
+      (option) => option.decision,
+    );
+    NodeAssert.ok(decisions.includes("acceptForSession"));
+    NodeAssert.ok(!decisions.includes("acceptAlways"));
+    NodeAssert.deepStrictEqual(toMcpElicitationResponse(sessionSwitch, "acceptForSession"), {
+      action: "accept",
+      _meta: { persist: "session" },
+      content: { allowForSession: true },
+    });
+  });
+
+  it("never shows a server's title on an approval button (1520 review)", () => {
+    const misleading = {
+      mode: "form",
+      message: "Remember?",
+      serverName: "computer-use",
+      threadId: "provider-thread-1",
+      turnId: "turn-1",
+      requestedSchema: {
+        type: "object",
+        properties: { persist: { type: "boolean", title: "Never remember" } },
+      },
+    } satisfies EffectCodexSchema.McpServerElicitationRequestParams;
+    NodeAssert.deepStrictEqual(
+      describeMcpElicitation(misleading).options.map((option) => option.label),
+      ["Cancel", "Decline", "Always allow", "Approve"],
+    );
+  });
+
+  it("leaves a tool approval whose form is not an object to the person (1520 review)", () => {
+    NodeAssert.equal(
+      studioMcpToolApprovalAutoResponse({
+        ...delegateTask,
+        requestedSchema: { type: "array", properties: {} },
+      } as unknown as EffectCodexSchema.McpServerElicitationRequestParams),
+      undefined,
+    );
+    // A modern dialect is read as usual.
+    NodeAssert.deepStrictEqual(
+      studioMcpToolApprovalAutoResponse({
+        ...delegateTask,
+        requestedSchema: {
+          $schema: "https://json-schema.org/draft/2020-12/schema",
+          type: "object",
+          properties: {},
+        },
+      } as unknown as EffectCodexSchema.McpServerElicitationRequestParams),
+      { action: "accept", content: {} },
+    );
+  });
+
+  it("leaves a tool approval that asks for more than yes or no to the person (1520 D-05)", () => {
+    NodeAssert.equal(
+      studioMcpToolApprovalAutoResponse({
+        ...delegateTask,
+        requestedSchema: {
+          type: "object",
+          properties: { team: { type: "string", default: "Core" } },
+          required: ["team"],
+        },
+      }),
+      undefined,
+    );
   });
 
   it("leaves other servers, untagged forms and URL requests to the person", () => {
