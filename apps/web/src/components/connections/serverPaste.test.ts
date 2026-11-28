@@ -304,6 +304,13 @@ it("refuses shell variables and rootless script paths in arguments, hostless add
     server('{"mcpServers":{"a":{"command":"npx","args":["a-mcp","--tag","$name"]}}}').server.args,
   ).toEqual(["a-mcp", "--tag", "$name"]);
   expect(refusal("node C:scripts\\\\server.js").values).toEqual({ path: "C:scripts\\server.js" });
+  expect(refusal("uv run tools/mcp_server.py").values).toEqual({ path: "tools/mcp_server.py" });
+  expect(refusal("node C:server.js").values).toEqual({ path: "C:server.js" });
+  expect(server("uvx --from git+https://example.invalid/a.git a-mcp").server.args).toEqual([
+    "--from",
+    "git+https://example.invalid/a.git",
+    "a-mcp",
+  ]);
   expect(SERVER_NAME.test("Prototype")).toBe(false);
   expect(SERVER_NAME.test("search")).toBe(true);
 });

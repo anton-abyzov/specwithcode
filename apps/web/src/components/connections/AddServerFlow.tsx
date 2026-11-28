@@ -197,7 +197,8 @@ export function AddServerFlow({
   /** Machines that are ticked and may still be asked. */
   const reachable = ticked.filter((id) => machineDisabled(facts.get(id), otherLabel(id)) === null);
 
-  async function openReview() {
+  /** `only`: the machines to review again after a save that some of them refused. */
+  async function openReview(only?: ReadonlySet<EnvironmentId>) {
     if (!draft || pendingId !== null) return;
     if (!SERVER_NAME.test(draft.name)) {
       setRenaming(true);
@@ -218,7 +219,7 @@ export function AddServerFlow({
     const targets = [
       { id: environmentId, label: machine, data: snapshot },
       ...reachable.map((id) => ({ id, label: otherLabel(id), data: facts.get(id)!.snapshot! })),
-    ];
+    ].filter((target) => only === undefined || only.has(target.id));
     const rows: ReviewRow[] = [];
     for (const target of targets) {
       const planned = machineAdd(draft, tools, target.data, target.label);
@@ -301,7 +302,13 @@ export function AddServerFlow({
       });
     }
     setPendingId(null);
-    setResults(rows);
+    // A second save, after another review of the machines that failed, keeps the others' results
+    // and their Undo.
+    const again = new Map(rows.map((row) => [row.environmentId, row]));
+    setResults([
+      ...results.map((row) => again.get(row.environmentId) ?? row),
+      ...rows.filter((row) => !results.some((old) => old.environmentId === row.environmentId)),
+    ]);
     setStep("done");
     onChanged();
   }
@@ -630,7 +637,17 @@ export function AddServerFlow({
           ) : null}
           {/* A machine that failed, say because a file changed since the review, gets another one. */}
           {results.some((row) => row.state === "failed") ? (
-            <Button size="sm" disabled={pendingId !== null} onClick={() => void openReview()}>
+            <Button
+              size="sm"
+              disabled={pendingId !== null}
+              onClick={() =>
+                void openReview(
+                  new Set(
+                    results.filter((row) => row.state === "failed").map((row) => row.environmentId),
+                  ),
+                )
+              }
+            >
               {tx("Review")}
             </Button>
           ) : null}

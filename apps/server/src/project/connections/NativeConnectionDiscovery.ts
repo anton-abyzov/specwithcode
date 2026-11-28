@@ -807,13 +807,34 @@ const make = Effect.gen(function* () {
   /** The real file behind a possibly symlinked config, its text and mode; null when absent. */
   const readConfig = (path: string) =>
     Effect.gen(function* () {
-      if (!(yield* fs.exists(path))) return null;
+      if (!(yield* fs.exists(path))) {
+        // A link to a file that is not there reads as absent; writing would replace the link.
+        const link = yield* Effect.result(fs.readLink(path));
+        return link._tag === "Success" ? yield* failure("write_failed") : null;
+      }
       const real = yield* fs.realPath(path);
       const info = yield* fs.stat(real);
       if (info.type !== "File" || Number(info.size) > MAX_BYTES)
         return yield* failure("write_failed");
       return { path: real, mode: info.mode & 0o777, text: yield* fs.readFileString(real) };
     }).pipe(Effect.catchTags({ PlatformError: () => Effect.fail(failure("unavailable")) }));
+  /**
+   * Where a file that does not exist yet would land: its nearest folder that exists, as the
+   * real folder it is, then the parts still to create. A link moved anywhere above changes it.
+   */
+  const realTarget = (path: string) =>
+    Effect.gen(function* () {
+      const rest: string[] = [];
+      let folder = path;
+      for (;;) {
+        const parent = NodePath.dirname(folder);
+        if (parent === folder) return path;
+        rest.unshift(NodePath.basename(folder));
+        folder = parent;
+        const real = yield* Effect.result(fs.realPath(folder));
+        if (real._tag === "Success") return NodePath.join(real.success, ...rest);
+      }
+    });
   /** Replace the file only if nobody wrote it since it was read; the rename keeps readers whole. */
   const writeConfig = (
     path: string,
@@ -999,12 +1020,7 @@ const make = Effect.gen(function* () {
       for (const file of planned.files) {
         // A file that does not exist yet is named by its real folder, so a folder that now
         // points somewhere else is a different file.
-        const target =
-          records.get(file.path)?.path ??
-          (yield* fs.realPath(NodePath.dirname(file.path)).pipe(
-            Effect.map((folder) => NodePath.join(folder, NodePath.basename(file.path))),
-            Effect.orElseSucceed(() => file.path),
-          ));
+        const target = records.get(file.path)?.path ?? (yield* realTarget(file.path));
         // Each part goes in with its length, so no two lists of parts hash alike.
         for (const part of [target, file.before, file.after])
           reviewHash.update(part === null ? "-;" : `${part.length}:${part};`);

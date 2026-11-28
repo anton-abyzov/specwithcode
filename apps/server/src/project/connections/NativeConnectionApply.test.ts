@@ -660,6 +660,51 @@ config = [ { path = "/x/SKILL.md", enabled = false } ]
         ).toEqual([]);
       }),
   );
+  it.effect(
+    "binds a file to create to its real folder even when folders above it are missing",
+    () =>
+      Effect.gen(function* () {
+        yield* setup;
+        const notes = (yield* managed((d) => d.read())).connections.find(
+          (c) => c.name === "notes",
+        )!;
+        // The store of kept servers lives in a folder that does not exist yet.
+        const there = (name: string) => NodePath.join(root, name);
+        yield* Effect.promise(async () => {
+          await NodeFSP.mkdir(there("state-a"));
+          await NodeFSP.mkdir(there("state-b"));
+          await NodeFSP.rm(there("state"), { recursive: true, force: true });
+          await NodeFSP.symlink(there("state-a"), there("state"));
+        });
+        const disable = { action: "disable", connectionId: notes.id } as const;
+        const seen = yield* managed((d) => d.apply({ ...disable, preview: true }));
+        yield* Effect.promise(async () => {
+          await NodeFSP.rm(there("state"));
+          await NodeFSP.symlink(there("state-b"), there("state"));
+        });
+        const moved = yield* Effect.flip(
+          managed((d) => d.apply({ ...disable, review: seen.change!.review! })),
+        );
+        expect(moved.code).toBe("changed");
+        expect(yield* Effect.promise(() => NodeFSP.readdir(there("state-b")))).toEqual([]);
+      }),
+  );
+  it.effect("refuses to write over a link whose file is missing", () =>
+    Effect.gen(function* () {
+      yield* setup;
+      const link = NodePath.join(root, "windsurf", "mcp_config.json");
+      yield* Effect.promise(() => NodeFSP.symlink(NodePath.join(root, "nowhere.json"), link));
+      const refused = yield* Effect.flip(
+        managed((d) =>
+          d.apply({ action: "add", name: "s", tools: ["windsurf"], server: { command: "s-mcp" } }),
+        ),
+      );
+      expect(["write_failed", "unsupported"]).toContain(refused.code);
+      expect(yield* Effect.promise(() => NodeFSP.readlink(link))).toBe(
+        NodePath.join(root, "nowhere.json"),
+      );
+    }),
+  );
   it.effect("refuses an add that would grow a file past the size it can read back", () =>
     Effect.gen(function* () {
       yield* setup;

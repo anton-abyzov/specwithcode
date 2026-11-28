@@ -166,9 +166,10 @@ const isUrl = (text: string) => {
 };
 /** A script given by a path with folders but no root, such as `scripts/server.js` or `C:scripts\\server.js`. */
 const RELATIVE_FILE =
-  /^(?!@)(?:[A-Za-z]:)?[\w.-]+(?:[\\/][\w.-]+)+\.(?:m?js|cjs|ts|py|sh|rb|jar|exe)$/i;
+  /^(?!@)(?:[A-Za-z]:[\w.-]+(?:[\\/][\w.-]+)*|[\w.-]+(?:[\\/][\w.-]+)+)\.(?:m?js|cjs|ts|py|sh|rb|jar|exe)$/i;
 /** Programs whose arguments name a script on this machine; `docker run image/app.py` names an image. */
-const RUNS_A_FILE = /^(node|deno|bun|tsx|ts-node|python[\d.]*|py|ruby|bash|sh|zsh|java)(\.exe)?$/i;
+const RUNS_A_FILE =
+  /^(node|deno|bun|tsx|ts-node|python[\d.]*|py|uv|ruby|bash|sh|zsh|java)(\.exe)?$/i;
 /** `$NAME` or `${NAME}` left in an argument: a shell would fill it in, a settings file cannot. */
 const SHELL_VARIABLE = /\$(?:\{\w+\}|[A-Za-z_]\w*)/;
 /** A bare program name resolves on PATH; an absolute path is the same file for every tool. */

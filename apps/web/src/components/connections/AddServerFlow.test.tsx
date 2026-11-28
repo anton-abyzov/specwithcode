@@ -325,6 +325,44 @@ it("offers another review when a machine refused the save", async () => {
   expect(button("Save on Laptop")).toBeDefined();
 });
 
+it("reviews only the machine that failed again, and keeps the other machine's result and Undo", async () => {
+  const answer = state.apply.getMockImplementation()!;
+  let refuse = true;
+  state.apply.mockImplementation(
+    async (call: { environmentId: string; input: { preview?: boolean } }) =>
+      call.environmentId === "studio" && !call.input.preview && refuse
+        ? {
+            _tag: "Failure",
+            cause: {
+              _tag: "Fail",
+              error: Object.assign(new Error("changed"), { code: "changed" }),
+            },
+          }
+        : answer(call as never),
+  );
+  await render();
+  await paste("https://mcp.higgsfield.ai/mcp");
+  await act(() => box("Studio").props.onCheckedChange(true));
+  await act(() => button("Review").props.onClick());
+  await act(() => button("Save on Laptop and Studio").props.onClick());
+  expect(rendered("add-result-machine").map((n) => n.props["data-state"])).toEqual([
+    "added",
+    "failed",
+  ]);
+  refuse = false;
+  const before = calls().length;
+  await act(() => button("Review").props.onClick());
+  expect(calls().slice(before)).toEqual(["studio:add:preview"]);
+  await act(() => button("Save on Studio").props.onClick());
+  expect(calls().slice(before)).toEqual(["studio:add:preview", "studio:add"]);
+  expect(rendered("add-result-machine").map((n) => n.props["data-state"])).toEqual([
+    "added",
+    "added",
+  ]);
+  expect(button("Undo: Laptop")).toBeDefined();
+  expect(button("Undo: Studio")).toBeDefined();
+});
+
 it("skips a machine that lost its rights while an earlier machine was saving", async () => {
   await render();
   await paste("https://mcp.higgsfield.ai/mcp");
