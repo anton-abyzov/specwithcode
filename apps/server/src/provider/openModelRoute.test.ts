@@ -221,18 +221,18 @@ describe("stampOpenModelSnapshot", () => {
       claudeSnapshot(),
       routeFor("deepseek").route,
       undefined,
-      name,
+      { name: "ANTHROPIC_AUTH_TOKEN", path: "/home/a/.claude/settings.json" },
     );
     expect(stamped.status).toBe("error");
-    expect(stamped.message).toContain("settings.json sets ANTHROPIC_AUTH_TOKEN");
+    expect(stamped.message).toContain(
+      "settings file /home/a/.claude/settings.json sets ANTHROPIC_AUTH_TOKEN",
+    );
     expect(JSON.stringify(stamped)).not.toContain("test-other-gateway-token");
-    for (const text of [
-      null,
-      "not json",
-      "{}",
-      '{"env":{"ANTHROPIC_AUTH_TOKEN":" "}}',
-      '{"env":{"OTHER":"x"}}',
-    ])
+    // An empty value counts too: Claude Code would fall back to the claude.ai login.
+    expect(readSettingsKeyOverride('{"env":{"ANTHROPIC_AUTH_TOKEN":""}}')).toBe(
+      "ANTHROPIC_AUTH_TOKEN",
+    );
+    for (const text of [null, "not json", "{}", '{"env":{"OTHER":"x"}}'])
       expect(readSettingsKeyOverride(text)).toBeUndefined();
   });
 

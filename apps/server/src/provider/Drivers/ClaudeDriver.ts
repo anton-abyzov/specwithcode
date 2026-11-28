@@ -73,6 +73,7 @@ import {
 import {
   discoverOpenModelIds,
   openModelRouteOf,
+  type OpenModelKeyOverride,
   readSettingsKeyOverride,
   stampOpenModelSnapshot,
 } from "../openModelRoute.ts";
@@ -201,7 +202,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
       const openModelRoute = openModelRouteOf(environment);
       const openModelDiscovery: {
         ids: ReadonlyArray<string> | undefined;
-        keyOverride: string | undefined;
+        keyOverride: OpenModelKeyOverride | undefined;
       } = { ids: undefined, keyOverride: undefined };
       const userSettingsPath = path.join(configDir, "settings.json");
       const discoverOpenModels =
@@ -214,9 +215,10 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
                 Effect.map(readSettingsKeyOverride),
               ),
             ]).pipe(
-              Effect.map(([ids, keyOverride]) => {
+              Effect.map(([ids, name]) => {
                 openModelDiscovery.ids = ids;
-                openModelDiscovery.keyOverride = keyOverride;
+                openModelDiscovery.keyOverride =
+                  name === undefined ? undefined : { name, path: userSettingsPath };
               }),
             );
       // Known from the instance's own environment, not from a probe: the
