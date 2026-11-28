@@ -242,28 +242,34 @@ describe("whose key a vouch was signed with", () => {
     iss: THERE,
     keyThumbprint: "key-of-that-machine",
   };
+  /** The worker grant this machine issued to that machine, bound to its key. */
   const grant = {
     subject: "mcp-client",
     label: expected.workerLabel,
     proofKeyThumbprint: expected.keyThumbprint,
+    principal: { kind: "coordinator", environmentId: THERE },
+    revoked: false,
   };
 
-  it("is that machine's when its worker grant here is bound to it", () => {
+  it("is that machine's when the worker grant issued to it here is bound to it", () => {
     expect(workerSessionVouchesFor(grant, expected)).toBe(true);
-    // A grant's own principal is its session id and names no machine.
-    expect(workerSessionVouchesFor({ ...grant, principal: { kind: "device" } }, expected)).toBe(
-      true,
-    );
-    expect(
-      workerSessionVouchesFor(
-        { ...grant, principal: { kind: "coordinator", environmentId: THERE } },
-        expected,
-      ),
-    ).toBe(true);
   });
 
-  it("is not that machine's on a forged label, another key or another machine's grant", () => {
-    // The label is the client's own word: a sign-in of another kind may carry it.
+  it("is not that machine's on a forged label: the name is the client's own word", () => {
+    // Any MCP client may take the name. Only this machine says whose grant a session is.
+    expect(workerSessionVouchesFor({ ...grant, principal: { kind: "device" } }, expected)).toBe(
+      false,
+    );
+    for (const principal of [undefined, null])
+      expect(workerSessionVouchesFor({ ...grant, principal }, expected)).toBe(false);
+    // A grant issued to another machine does not speak for this one, whatever it is called.
+    expect(
+      workerSessionVouchesFor(
+        { ...grant, principal: { kind: "coordinator", environmentId: "env-third-machine" } },
+        expected,
+      ),
+    ).toBe(false);
+    // A sign-in of another kind may carry the name too.
     for (const subject of ["cloud-connect", "one-time-token", "desktop-bootstrap", ""])
       expect(workerSessionVouchesFor({ ...grant, subject }, expected)).toBe(false);
     expect(
@@ -272,21 +278,17 @@ describe("whose key a vouch was signed with", () => {
         expected,
       ),
     ).toBe(false);
-    expect(workerSessionVouchesFor({ ...grant, label: undefined }, expected)).toBe(false);
+    for (const label of [undefined, null])
+      expect(workerSessionVouchesFor({ ...grant, label }, expected)).toBe(false);
+  });
+
+  it("is not that machine's with another key, no key, or a revoked grant", () => {
     expect(workerSessionVouchesFor({ ...grant, proofKeyThumbprint: "another" }, expected)).toBe(
       false,
     );
     // A grant with no key bound proves no key.
-    expect(workerSessionVouchesFor({ ...grant, proofKeyThumbprint: null }, expected)).toBe(false);
-    expect(workerSessionVouchesFor({ ...grant, proofKeyThumbprint: undefined }, expected)).toBe(
-      false,
-    );
-    // A session that says it acts for another machine does not speak for this one.
-    expect(
-      workerSessionVouchesFor(
-        { ...grant, principal: { kind: "coordinator", environmentId: "env-third-machine" } },
-        expected,
-      ),
-    ).toBe(false);
+    for (const proofKeyThumbprint of [undefined, null])
+      expect(workerSessionVouchesFor({ ...grant, proofKeyThumbprint }, expected)).toBe(false);
+    expect(workerSessionVouchesFor({ ...grant, revoked: true }, expected)).toBe(false);
   });
 });

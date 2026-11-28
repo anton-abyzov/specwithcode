@@ -11,11 +11,9 @@ import {
   AuthAccessWriteScope,
   AuthAdministrativeScopes,
   AuthEnvironmentBootstrapTokenType,
-  AuthOrchestrationReadScope,
   AuthStandardClientScopes,
   AuthTokenExchangeGrantType,
   EnvironmentHttpApi,
-  EnvironmentId,
   MACHINE_COLOR_IDS,
 } from "@specweave-studio/contracts";
 import { DESKTOP_OWNER_PROOF_HEADER } from "@specweave-studio/shared/httpObservability";
@@ -33,7 +31,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ConnectDeviceTrust from "../fleet/ConnectDeviceTrust.ts";
-import * as FleetTargets from "../fleet/FleetTargets.ts";
+import { layerNamingRecords, writeFleetList } from "../fleet/linkedMachineNames.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { deviceApprover, layer as connectDevicesLayer } from "./connectDevicesHttp.ts";
 import { desktopOwnerProofMatches, desktopOwnerProofOf, isMachineOwner } from "./deviceApprover.ts";
@@ -238,31 +236,13 @@ class DeviceControlApi extends HttpApi.make("environment")
 
 /** Another of the owner's machines, as this machine's fleet list holds it. */
 const OFFICE = "env-office-machine";
-const layerFleet = Layer.succeed(
-  FleetTargets.FleetTargets,
-  FleetTargets.FleetTargets.of({
-    load: Effect.succeed({
-      version: 1,
-      machines: [
-        {
-          id: "office",
-          label: "Office Mac",
-          environmentId: EnvironmentId.make(OFFICE),
-          url: "https://office.example.ts.net",
-          scopes: [AuthOrchestrationReadScope],
-        },
-      ],
-    }),
-    fetch: () => Promise.reject(new Error("The device routes call no other machine.")),
-  }),
-);
 
 /** The real routes on a real loopback socket of a private test machine. */
 const layerDeviceControl = () =>
   HttpRouter.serve(
     HttpApiBuilder.layer(DeviceControlApi).pipe(
       Layer.provide(AuthHttp.layer),
-      Layer.provide(connectDevicesLayer.pipe(Layer.provide(layerFleet))),
+      Layer.provide(connectDevicesLayer.pipe(Layer.provide(layerNamingRecords()))),
       Layer.provide(DeviceSignInHttp.layer),
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
     ),
@@ -579,6 +559,9 @@ it.live(
       const plain = device((yield* listed(wire, owner)).text);
       expect(plain).not.toHaveProperty("machine");
 
+      writeFleetList((yield* ServerConfig.ServerConfig).baseDir, [
+        { id: "office", label: "Office Mac", environmentId: OFFICE },
+      ]);
       expect(yield* trust.linkMachine(key, OFFICE)).toBe(true);
       const linked = device((yield* listed(wire, owner)).text);
       // The fleet list's name and colour for that machine; the approved name stays beside it.

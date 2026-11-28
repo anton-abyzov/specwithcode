@@ -17,7 +17,6 @@ import {
   AuthOrchestrationReadScope,
   encodeScreenShareHostFrame,
   decodeScreenShareHostFrame,
-  EnvironmentId,
   MACHINE_COLOR_IDS,
   SCREEN_SHARE_CLOSE_ENDED,
   SCREEN_SHARE_CLOSE_REFUSED,
@@ -59,8 +58,9 @@ import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ConnectDeviceTrust from "../fleet/ConnectDeviceTrust.ts";
-import * as FleetTargets from "../fleet/FleetTargets.ts";
+import { writeFleetList } from "../fleet/linkedMachineNames.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { routeLayer } from "./ScreenShareHttp.ts";
 
 const SECRET = "launch-secret-for-this-test";
@@ -111,27 +111,9 @@ const startServer = (thumbprint: string) =>
         });
       }),
     );
-    // This machine's own fleet list: one other machine of the owner's.
-    const fleet = Layer.succeed(
-      FleetTargets.FleetTargets,
-      FleetTargets.FleetTargets.of({
-        load: Effect.succeed({
-          version: 1,
-          machines: [
-            {
-              id: "office",
-              label: "Office Mac",
-              environmentId: EnvironmentId.make(OFFICE),
-              url: "https://office.example.ts.net",
-              scopes: [AuthOrchestrationReadScope],
-            },
-          ],
-        }),
-        fetch: () => Promise.reject(new Error("The screen sharing routes call no other machine.")),
-      }),
-    );
+    const settings = ServerSettings.layerTest();
     const context = yield* Layer.build(
-      HttpRouter.serve(routeLayer.pipe(Layer.provide(environment), Layer.provide(fleet)), {
+      HttpRouter.serve(routeLayer.pipe(Layer.provide(environment), Layer.provide(settings)), {
         disableListenLog: true,
         disableLogger: true,
       }).pipe(
@@ -155,6 +137,10 @@ const startServer = (thumbprint: string) =>
     // and a person at this machine types it. That is the name the list keeps.
     const trust = Context.get(context, ConnectDeviceTrust.ConnectDeviceTrust);
     yield* trust.snapshot;
+    // This machine's own fleet list: one other machine of the owner's.
+    writeFleetList(Context.get(context, ServerConfig.ServerConfig).baseDir, [
+      { id: "office", label: "Office Mac", environmentId: OFFICE },
+    ]);
     const asked = yield* trust.check({
       subject: ConnectDeviceTrust.CONNECT_SUBJECT,
       proofKeyThumbprint: thumbprint,

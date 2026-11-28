@@ -41,8 +41,8 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ConnectDeviceTrust from "./ConnectDeviceTrust.ts";
-import * as FleetTargets from "./FleetTargets.ts";
 import { loadOrCreateFleetProofKey, type FleetProofKey } from "./fleetProofKey.ts";
+import { layerNamingRecords, writeFleetList } from "./linkedMachineNames.testkit.ts";
 import { signWindowVouch, verifyWindowVouch, WINDOW_VOUCH_TTL_SECONDS } from "./windowVouch.ts";
 import { routeLayer } from "./windowVouchHttp.ts";
 import { workerClientName } from "./workerGrantMint.ts";
@@ -83,40 +83,10 @@ const fleetKey = (name: string) =>
 const startServer = (window: Window) =>
   Effect.gen(function* () {
     const config = ServerConfig.layerTest(process.cwd(), { prefix: "studio-window-vouch-test-" });
-    const environment = Layer.effect(
-      ServerEnvironment.ServerEnvironment,
-      Effect.gen(function* () {
-        const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
-        return ServerEnvironment.ServerEnvironment.of({
-          getEnvironmentId: identity.getEnvironmentId,
-          getDescriptor: Effect.die("The vouch routes do not read the descriptor."),
-        });
-      }),
-    );
-    // This machine's own fleet list: it names the viewer's machine, and no other.
-    const fleet = Layer.succeed(
-      FleetTargets.FleetTargets,
-      FleetTargets.FleetTargets.of({
-        load: Effect.succeed({
-          version: 1,
-          machines: [
-            {
-              id: "office",
-              label: "Office Mac",
-              environmentId: EnvironmentId.make(VIEWER),
-              url: "https://office.example.ts.net",
-              scopes: [AuthOrchestrationReadScope],
-            },
-          ],
-        }),
-        fetch: () => Promise.reject(new Error("These routes call no other machine.")),
-      }),
-    );
     const context = yield* Layer.build(
       // The handlers read their services on each request, as they do in the server.
       HttpRouter.serve(routeLayer, { disableListenLog: true, disableLogger: true }).pipe(
-        Layer.provideMerge(environment),
-        Layer.provideMerge(fleet),
+        Layer.provideMerge(layerNamingRecords()),
         Layer.provideMerge(EnvironmentAuth.layer),
         Layer.provideMerge(SqlitePersistence.layerMemory),
         Layer.provideMerge(ServerSecretStore.layer),
@@ -133,6 +103,8 @@ const startServer = (window: Window) =>
     const sessions = Context.get(context, SessionStore.SessionStore);
     const trust = Context.get(context, ConnectDeviceTrust.ConnectDeviceTrust);
     const baseDir = Context.get(context, ServerConfig.ServerConfig).baseDir;
+    // This machine's own fleet list: it names the viewer's machine, and no other.
+    writeFleetList(baseDir, [{ id: "office", label: "Office Mac", environmentId: VIEWER }]);
     const environmentId = String(
       yield* Context.get(context, ServerEnvironment.ServerEnvironmentIdentity).getEnvironmentId,
     );
@@ -207,9 +179,10 @@ const startServer = (window: Window) =>
           snapshot.devices.find((device) => device.key === `jkt:${window.thumbprint}`)?.machine,
       ),
     );
-    /** The viewer machine's worker grant here, bound to its fleet key. */
+    /** The worker grant this machine issued to the viewer's machine, bound to its fleet key. */
     const workerSession = (key: FleetProofKey, environment = VIEWER) =>
       sessions.issue({
+        principal: { kind: "coordinator", environmentId: EnvironmentId.make(environment) },
         subject: EnvironmentAuth.MCP_CLIENT_SUBJECT,
         method: "dpop-access-token",
         proofKeyThumbprint: key.thumbprint,
@@ -338,6 +311,40 @@ describe("the vouch a window's own machine signs", () => {
           });
           assert.deepStrictEqual(answer.body, { vouch: null });
         }
+        // A phone paired through a hub is no window of this machine.
+        const phone = yield* server.sessions.issue({
+          subject: "phone-link:hub-1:session-9",
+          method: "bearer-access-token",
+          scopes: [AuthAccessWriteScope, AuthOrchestrationReadScope],
+          client: { deviceType: "mobile" },
+        });
+        const fromPhone = yield* server.post(CONNECT_WINDOW_VOUCH_PATH, body, {
+          authorization: `Bearer ${phone.token}`,
+        });
+        assert.isFalse(typeof fromPhone.body.vouch === "string");
+        // The app's own token is good only on a request that came straight from
+        // this machine: one a proxy or a tunnel passed on is not the app's window.
+        const app = yield* server.sessions.issue({
+          subject: DESKTOP_OWNER_SUBJECT,
+          method: "bearer-access-token",
+          scopes: [AuthAccessWriteScope, AuthOrchestrationReadScope],
+        });
+        for (const forwarded of [
+          { "x-forwarded-for": "203.0.113.9" },
+          { "cf-connecting-ip": "203.0.113.9" },
+          { forwarded: "for=203.0.113.9" },
+        ]) {
+          const answer = yield* server.post(CONNECT_WINDOW_VOUCH_PATH, body, {
+            authorization: `Bearer ${app.token}`,
+            ...forwarded,
+          });
+          assert.isFalse(typeof answer.body.vouch === "string");
+        }
+        // The same token, straight from this machine, is the app.
+        const direct = yield* server.post(CONNECT_WINDOW_VOUCH_PATH, body, {
+          authorization: `Bearer ${app.token}`,
+        });
+        assert.isString(direct.body.vouch);
         assert.strictEqual((yield* server.post(CONNECT_WINDOW_VOUCH_PATH, body, {})).status, 401);
       }),
     ),
@@ -434,8 +441,34 @@ describe("linking an approved device to the machine that vouched for it", () => 
           { linked: false },
         );
 
-        // A forged label: a Connect sign-in calls itself the machine's worker and is
-        // bound to the signing key. The label is the client's own word.
+        // A forged label: any MCP client may call itself that machine's workers and
+        // bind its own key. This machine issued it no grant for that machine.
+        const taker = yield* fleetKey("taker");
+        yield* server.sessions.issue({
+          subject: EnvironmentAuth.MCP_CLIENT_SUBJECT,
+          method: "dpop-access-token",
+          proofKeyThumbprint: taker.thumbprint,
+          scopes: [AuthOrchestrationReadScope],
+          client: { label: workerClientName(VIEWER), deviceType: "bot" },
+        });
+        assert.deepStrictEqual((yield* server.link(server.vouchFrom(taker))).body, {
+          linked: false,
+        });
+        // Nor does a grant issued to another machine, under the viewer machine's name.
+        const neighbour = yield* fleetKey("neighbour");
+        yield* server.sessions.issue({
+          principal: { kind: "coordinator", environmentId: EnvironmentId.make(STRANGER) },
+          subject: EnvironmentAuth.MCP_CLIENT_SUBJECT,
+          method: "dpop-access-token",
+          proofKeyThumbprint: neighbour.thumbprint,
+          scopes: [AuthOrchestrationReadScope],
+          client: { label: workerClientName(VIEWER), deviceType: "bot" },
+        });
+        assert.deepStrictEqual((yield* server.link(server.vouchFrom(neighbour))).body, {
+          linked: false,
+        });
+
+        // The same name on a Connect sign-in bound to the signing key.
         const forger = yield* fleetKey("forger");
         yield* server.sessions.issue({
           subject: ConnectDeviceTrust.CONNECT_SUBJECT,
@@ -470,6 +503,37 @@ describe("linking an approved device to the machine that vouched for it", () => 
           linked: false,
         });
         assert.isUndefined(yield* server.linkedMachine);
+      }),
+    ),
+  );
+
+  it.live("refuses a machine whose work here was revoked, until it is allowed again", () =>
+    run((server) =>
+      Effect.gen(function* () {
+        const key = yield* fleetKey("viewer");
+        yield* server.workerSession(key);
+        const machine = { kind: "coordinator" as const, environmentId: EnvironmentId.make(VIEWER) };
+        // Revoking a machine's work revokes its principal, and with it every session
+        // of that machine: none of them speaks for the machine any more.
+        yield* server.sessions.setPrincipalRevoked(machine, true);
+        assert.deepStrictEqual((yield* server.link(server.vouchFrom(key))).body, {
+          linked: false,
+        });
+        // No new grant is issued to it while that stands.
+        assert.strictEqual((yield* Effect.exit(server.workerSession(key)))._tag, "Failure");
+        assert.isUndefined(yield* server.linkedMachine);
+
+        // Allowed again, the old grant stays ended; the vouch holds once the machine
+        // is issued a new one.
+        yield* server.sessions.setPrincipalRevoked(machine, false);
+        assert.deepStrictEqual((yield* server.link(server.vouchFrom(key))).body, {
+          linked: false,
+        });
+        yield* server.workerSession(key);
+        assert.deepStrictEqual((yield* server.link(server.vouchFrom(key))).body, {
+          linked: true,
+        });
+        assert.strictEqual(yield* server.linkedMachine, VIEWER);
       }),
     ),
   );

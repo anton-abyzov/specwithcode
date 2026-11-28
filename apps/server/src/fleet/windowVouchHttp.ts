@@ -21,6 +21,7 @@ import {
 } from "@specweave-studio/contracts/connectDevices";
 import * as ByteSize from "effect/ByteSize";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -29,9 +30,9 @@ import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { approvedNameFrom, isOwnApp, personDeviceOf } from "../auth/personDevice.ts";
-import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as AuthSessions from "../persistence/AuthSessions.ts";
 import * as ConnectDeviceTrust from "./ConnectDeviceTrust.ts";
 import { readFleetProofKey } from "./fleetProofKey.ts";
 import { makeLinkedMachineResolver } from "./linkedMachineNames.ts";
@@ -136,34 +137,31 @@ export const linkRouteLayer = HttpRouter.add(
       return yield* refuse("unknown_machine", device.shortId);
 
     // And the key that signed must be that machine's: the one a worker grant it
-    // holds here is bound to, on a session that is still live.
-    const sessions = yield* SessionStore.SessionStore;
+    // holds here is bound to. The stored rows are read, not the session list:
+    // a row says when this machine revoked that machine's work, which ends
+    // every session of it at once.
+    const rows = yield* AuthSessions.AuthSessionRepository;
     const expected = {
       workerSubject: EnvironmentAuth.MCP_CLIENT_SUBJECT,
       workerLabel: workerClientName(verified.iss),
       iss: verified.iss,
       keyThumbprint: verified.keyThumbprint,
     };
-    const live = yield* sessions.listActive().pipe(Effect.orElseSucceed(() => []));
-    let vouched = false;
-    for (const candidate of live) {
-      if (candidate.subject !== expected.workerSubject) continue;
-      if (candidate.client.label !== expected.workerLabel) continue;
-      const binding = yield* sessions
-        .readProofKeyBinding(candidate.sessionId)
-        .pipe(Effect.orElseSucceed(() => Option.none()));
-      if (Option.isNone(binding)) continue;
-      vouched = workerSessionVouchesFor(
+    const live = yield* rows
+      .listActive({ now: yield* DateTime.now })
+      .pipe(Effect.orElseSucceed(() => []));
+    const vouched = live.some((row) =>
+      workerSessionVouchesFor(
         {
-          subject: binding.value.subject,
-          label: candidate.client.label,
-          proofKeyThumbprint: binding.value.proofKeyThumbprint,
-          principal: candidate.principal,
+          subject: row.subject,
+          label: row.client.label,
+          proofKeyThumbprint: row.proofKeyThumbprint,
+          principal: row.principal,
+          revoked: row.revokedAt !== null,
         },
         expected,
-      );
-      if (vouched) break;
-    }
+      ),
+    );
     if (!vouched) return yield* refuse("not_that_machines_key", device.shortId);
 
     if (!(yield* trust.linkMachine(device.key, verified.iss)))

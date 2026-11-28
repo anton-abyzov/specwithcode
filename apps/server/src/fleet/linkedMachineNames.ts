@@ -17,9 +17,10 @@ import {
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
+import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as FleetTargets from "./FleetTargets.ts";
+import { readFleetConfig } from "../studioFleet.ts";
 
 export interface LinkedMachine {
   readonly environmentId: string;
@@ -70,23 +71,22 @@ export const linkedMachineOf = (
 
 /**
  * Reads this machine's records each time: a rename or a removed machine shows
- * at once. Where the fleet list or the environment is not wired (the command
- * line, tests) no machine has a name, and devices read as they were approved.
+ * at once. The fleet list is read from this machine's own file, the one
+ * `FleetTargets` reads; a list that is missing or does not read names no
+ * machine, and the nicknames still do.
  */
 export const makeLinkedMachineResolver = Effect.gen(function* () {
-  const targets = yield* Effect.serviceOption(FleetTargets.FleetTargets);
-  const environment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
-  const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const config = yield* ServerConfig.ServerConfig;
+  const environment = yield* ServerEnvironment.ServerEnvironment;
+  const settings = yield* ServerSettings.ServerSettingsService;
   const records: Effect.Effect<LinkedMachineRecords> = Effect.gen(function* () {
-    const config = Option.isSome(targets)
-      ? yield* targets.value.load.pipe(Effect.orElseSucceed(() => null))
-      : null;
-    const read = Option.isSome(settings)
-      ? yield* settings.value.getSettings.pipe(Effect.option)
-      : Option.none();
+    const fleet = yield* Effect.tryPromise(() => readFleetConfig(config.baseDir)).pipe(
+      Effect.orElseSucceed(() => null),
+    );
+    const read = yield* settings.getSettings.pipe(Effect.option);
     return {
-      ownEnvironmentId: Option.isSome(environment) ? yield* environment.value.getEnvironmentId : "",
-      machines: config?.machines ?? [],
+      ownEnvironmentId: yield* environment.getEnvironmentId,
+      machines: fleet?.machines ?? [],
       nicknames: Option.isSome(read) ? (read.value.machineNicknames ?? {}) : {},
     };
   });

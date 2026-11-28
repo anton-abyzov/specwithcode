@@ -165,20 +165,28 @@ export const verifyWindowVouch = (input: {
 };
 
 /**
- * Whether one of this machine's live sessions shows that `keyThumbprint` is
- * the fleet key of machine `iss`: a worker grant minted for that machine,
- * under its worker name, bound to that key. The label alone is the client's
- * own choice, so the subject and the key are checked with it, and a session
- * that says which machine it acts for must say this one.
+ * Whether one of this machine's sessions shows that `keyThumbprint` is the key
+ * of machine `iss`: the worker grant that machine holds here, bound to that
+ * key and not revoked.
+ *
+ * The label is the client's own choice, so it proves nothing alone. What says
+ * whose grant it is is the session's principal, which this machine set when it
+ * issued the grant to that machine. A session without it (a grant from before
+ * principals, or any MCP client that merely took the name) vouches for no one.
+ * Revoking that machine's work here revokes the principal, and so every
+ * session of it, including one issued afterwards.
  */
 export const workerSessionVouchesFor = (
   session: {
     readonly subject: string;
-    readonly label: string | undefined;
+    readonly label: string | null | undefined;
     readonly proofKeyThumbprint: string | null | undefined;
     readonly principal?:
       | { readonly kind: string; readonly environmentId?: string | undefined }
+      | null
       | undefined;
+    /** The session, or the principal it was issued to, was revoked here. */
+    readonly revoked: boolean;
   },
   expected: {
     readonly workerSubject: string;
@@ -187,10 +195,10 @@ export const workerSessionVouchesFor = (
     readonly keyThumbprint: string;
   },
 ): boolean =>
+  !session.revoked &&
   session.subject === expected.workerSubject &&
   session.label === expected.workerLabel &&
   typeof session.proofKeyThumbprint === "string" &&
   session.proofKeyThumbprint === expected.keyThumbprint &&
-  // A session that says which machine it acts for must say this one. Any other
-  // session's principal is its own id and names no machine.
-  (session.principal?.kind !== "coordinator" || session.principal.environmentId === expected.iss);
+  session.principal?.kind === "coordinator" &&
+  session.principal.environmentId === expected.iss;
