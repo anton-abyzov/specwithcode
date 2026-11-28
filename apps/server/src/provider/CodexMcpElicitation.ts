@@ -319,9 +319,19 @@ const onlyKeys = (value: unknown, allowed: ReadonlySet<string>): boolean =>
   !Array.isArray(value) &&
   Object.keys(value).every((key) => allowed.has(key));
 
+// No value twice: `oneOf` refuses a value two of its branches match, and the
+// readers would offer it anyway (1520 review).
+const distinct = (values: ReadonlyArray<unknown>): boolean =>
+  new Set(values.map((value) => JSON.stringify(value))).size === values.length;
+
 const optionsFollowed = (value: unknown): boolean =>
   value === undefined ||
-  (Array.isArray(value) && value.every((option) => onlyKeys(option, OPTION_KEYS)));
+  (Array.isArray(value) &&
+    value.every((option) => onlyKeys(option, OPTION_KEYS)) &&
+    distinct(value.map((option) => (option as Record<string, unknown>)["const"])));
+
+const choicesFollowed = (value: unknown): boolean =>
+  value === undefined || (Array.isArray(value) && distinct(value));
 
 /**
  * The request's schema uses only rules the form card follows: no `allOf`,
@@ -362,13 +372,17 @@ export function followsOnlyReadMcpElicitationRules(schema: unknown): boolean {
       CHOICE_EXCLUDED_KEYS.some((key) => (field as Record<string, unknown>)[key] !== undefined)
     )
       return false;
-    if (!optionsFollowed(oneOf)) return false;
+    if (!optionsFollowed(oneOf) || !choicesFollowed(choices)) return false;
     if (items === undefined) return true;
     if (!onlyKeys(items, ITEM_KEYS)) return false;
     const item = items as Record<string, unknown>;
     if (["enum", "anyOf", "oneOf"].filter((key) => item[key] !== undefined).length > 1)
       return false;
-    return optionsFollowed(item["anyOf"]) && optionsFollowed(item["oneOf"]);
+    return (
+      optionsFollowed(item["anyOf"]) &&
+      optionsFollowed(item["oneOf"]) &&
+      choicesFollowed(item["enum"])
+    );
   });
 }
 

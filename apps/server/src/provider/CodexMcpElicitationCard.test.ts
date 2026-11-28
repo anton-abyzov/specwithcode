@@ -437,6 +437,40 @@ describe("planCodexMcpElicitation", () => {
         },
       ],
       [
+        "oneOf with a value twice",
+        {
+          type: "object",
+          properties: {
+            size: {
+              type: "string",
+              oneOf: [{ const: "small" }, { const: "small" }, { const: "xl" }],
+            },
+          },
+          required: ["size"],
+        },
+      ],
+      [
+        "yes/no oneOf with the yes twice",
+        {
+          type: "object",
+          properties: {
+            decision: {
+              type: "string",
+              oneOf: [{ const: "allow_once" }, { const: "allow_once" }, { const: "deny" }],
+            },
+          },
+          required: ["decision"],
+        },
+      ],
+      [
+        "enum with a value twice",
+        {
+          type: "object",
+          properties: { decision: { type: "string", enum: ["allow_once", "allow_once", "deny"] } },
+          required: ["decision"],
+        },
+      ],
+      [
         "required key with no field",
         { type: "object", properties: { note: { type: "string" } }, required: ["team"] },
       ],
