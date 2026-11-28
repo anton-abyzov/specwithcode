@@ -191,6 +191,10 @@ describe("per-tool declaration edits", () => {
         /abc123secret|mysecretvalue1|secret123|ghx|tok_short|s3cr3t/,
       );
     expect(maskedEntry({ args: ["-e", "GITHUB_TOKEN=v"] })).toContain("GITHUB_TOKEN=••••");
+    expect(maskedEntry({ args: ["--license", "demo123"] })).not.toContain("demo123");
+    const address = maskedEntry({ url: "https://example.invalid/mcp/a1b2c3d4e5f6g7" });
+    expect(address).toContain("https://example.invalid/mcp/••••");
+    expect(maskedEntry({ url: "https://example.invalid/mcp/v1" })).toContain("/mcp/v1");
   });
 });
 

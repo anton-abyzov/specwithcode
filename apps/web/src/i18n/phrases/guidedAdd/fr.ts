@@ -127,6 +127,8 @@ export const guidedAddFr: PhraseCatalog = {
   "a server": "un serveur",
   "The path {path} is relative, so each tool would look for it in a different folder. Use the full path.":
     "Le chemin {path} est relatif, donc chaque outil le chercherait dans un dossier différent. Utilisez le chemin complet.",
+  "The argument {argument} uses a shell variable, which a settings file cannot hold. Put the real value in its place.":
+    "L’argument {argument} utilise une variable du shell, qu’un fichier de réglages ne peut pas contenir. Mettez la vraie valeur à sa place.",
   "This block turns the server off. Remove “{key}” to add it.":
     "Ce bloc désactive le serveur. Retirez « {key} » pour l’ajouter.",
   "This command has a quote that is never closed. Paste the whole command.":

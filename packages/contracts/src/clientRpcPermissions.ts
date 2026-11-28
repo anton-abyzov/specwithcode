@@ -523,7 +523,7 @@ export function clientRpcRequiredScopes(
         : [AuthFilesystemReadScope, AuthSourceControlWriteScope, AuthTerminalOperateScope];
   // Writes another tool's configuration, which that tool then runs as commands.
   if (method === WS_METHODS.nativeConnectionApply)
-    return [AuthFilesystemWriteScope, AuthTerminalOperateScope];
+    return [AuthFilesystemReadScope, AuthFilesystemWriteScope, AuthTerminalOperateScope];
   if (method === WS_METHODS.projectsPlanVerify)
     return [AuthOrchestrationOperateScope, AuthTerminalOperateScope];
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {

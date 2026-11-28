@@ -124,6 +124,8 @@ export const guidedAddJa: PhraseCatalog = {
   "a server": "サーバー",
   "The path {path} is relative, so each tool would look for it in a different folder. Use the full path.":
     "パス {path} は相対パスのため、ツールごとに別のフォルダーで探すことになります。フルパスを使ってください。",
+  "The argument {argument} uses a shell variable, which a settings file cannot hold. Put the real value in its place.":
+    "引数 {argument} はシェル変数を使っていますが、設定ファイルには入れられません。実際の値に置き換えてください。",
   "This block turns the server off. Remove “{key}” to add it.":
     "このブロックはサーバーをオフにしています。追加するには「{key}」を削除してください。",
   "This command has a quote that is never closed. Paste the whole command.":

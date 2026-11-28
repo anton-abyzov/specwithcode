@@ -71,6 +71,8 @@ const object = (v: unknown): ObjectValue => (isObject(v) ? v : {});
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_ENTRIES = 200;
 const MAX_BACKUPS = 20;
+/** A backup holds every changed file twice, before and after, so it outgrows one file's limit. */
+const MAX_BACKUP_BYTES = 32 * MAX_BYTES;
 const PARKED_FILE = NodePath.join("connections", "parked.json");
 const digest = (name: string) =>
   NodeCrypto.createHash("sha256").update(name).digest("hex").slice(0, 24);
@@ -258,23 +260,23 @@ const make = Effect.gen(function* () {
   const paths = yield* NativeConnectionPaths;
   type Status = Source["status"];
   // Open regular files only, cap reads even if the file grows after stat, close every handle.
-  const bounded = (path: string, toml = false) =>
+  const bounded = (path: string, toml = false, limit = MAX_BYTES) =>
     Effect.scoped(
       Effect.gen(function* () {
         const none = (status: Status) => ({ status, data: {} as ObjectValue });
         const info = yield* fs.stat(path);
         if (info.type !== "File") return none("unreadable");
-        if (Number(info.size) > MAX_BYTES) return none("too_large");
+        if (Number(info.size) > limit) return none("too_large");
         const handle = yield* fs.open(path, { flag: "r" });
         const chunks: Uint8Array[] = [];
         let length = 0;
-        while (length <= MAX_BYTES) {
-          const part = yield* handle.readAlloc(Math.min(65536, MAX_BYTES + 1 - length));
+        while (length <= limit) {
+          const part = yield* handle.readAlloc(Math.min(65536, limit + 1 - length));
           if (Option.isNone(part) || part.value.length === 0) break;
           length += part.value.length;
           chunks.push(part.value);
         }
-        if (length > MAX_BYTES) return none("too_large");
+        if (length > limit) return none("too_large");
         let data: unknown;
         try {
           const text = Buffer.concat(chunks).toString("utf8");
@@ -898,7 +900,7 @@ const make = Effect.gen(function* () {
       if (!paths.stateDir || !/^\d{13}-[0-9a-f]{8}$/.test(changeId))
         return yield* failure("undo_unavailable");
       const backupPath = NodePath.join(backupsDir(), `${changeId}.json`);
-      const backup = yield* bounded(backupPath);
+      const backup = yield* bounded(backupPath, false, MAX_BACKUP_BYTES);
       const files = Array.isArray(backup.data.files) ? backup.data.files.filter(isObject) : [];
       if (backup.status !== "read" || files.length === 0) return yield* failure("undo_unavailable");
       const changes = files.flatMap((f) =>
@@ -988,7 +990,19 @@ const make = Effect.gen(function* () {
         path: display(f.path),
         lines: [...f.lines],
       }));
-      if (input.preview) return { ...(yield* read()), change: { preview: true, files: summary } };
+      // What a review showed: the real files, their text then and the text to write. A save that
+      // carries it is refused when any of the three differs, so nothing unreviewed is written.
+      const review = NodeCrypto.createHash("sha256")
+        .update(
+          JSON.stringify(
+            planned.files.map((f) => [records.get(f.path)?.path ?? f.path, f.before, f.after]),
+          ),
+        )
+        .digest("hex")
+        .slice(0, 40);
+      if (input.preview)
+        return { ...(yield* read()), change: { preview: true, files: summary, review } };
+      if (input.review !== undefined && input.review !== review) return yield* failure("changed");
       let id: string | undefined;
       if (paths.stateDir) {
         // The backup holds the full texts, secrets included, so it stays owner-only.

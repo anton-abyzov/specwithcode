@@ -123,6 +123,8 @@ export const guidedAddKo: PhraseCatalog = {
   "a server": "서버",
   "The path {path} is relative, so each tool would look for it in a different folder. Use the full path.":
     "경로 {path}는 상대 경로라서 도구마다 다른 폴더에서 찾게 됩니다. 전체 경로를 사용하세요.",
+  "The argument {argument} uses a shell variable, which a settings file cannot hold. Put the real value in its place.":
+    "인수 {argument}는 셸 변수를 사용하는데, 설정 파일에는 담을 수 없습니다. 실제 값으로 바꾸세요.",
   "This block turns the server off. Remove “{key}” to add it.":
     "이 블록은 서버를 끕니다. 추가하려면 “{key}”를 제거하세요.",
   "This command has a quote that is never closed. Paste the whole command.":

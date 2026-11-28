@@ -4,7 +4,7 @@
  * and the machines, review every machine's files, then save. Each machine is
  * written through its own reviewed change and keeps its own Undo.
  */
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   type EnvironmentId,
   type NativeConnectionApplyInput,
@@ -96,6 +96,9 @@ export function AddServerFlow({
   const [results, setResults] = useState<ReadonlyArray<ResultRow>>([]);
   const [pendingId, setPendingId] = useState<string | null>(null);
 
+  // The save loop awaits each machine in turn, so it reads the latest facts, not those of the click.
+  const liveFacts = useRef(facts);
+  liveFacts.current = facts;
   const onFacts = useCallback((id: EnvironmentId, next: MachineFacts) => {
     setFacts((current) => {
       const previous = current.get(id);
@@ -263,7 +266,7 @@ export function AddServerFlow({
       const gone =
         row.environmentId === environmentId
           ? null
-          : machineDisabled(facts.get(row.environmentId), row.machine);
+          : machineDisabled(liveFacts.current.get(row.environmentId), row.machine);
       if (row.input === null || row.change === null || gone !== null) {
         rows.push({
           environmentId: row.environmentId,
@@ -275,7 +278,10 @@ export function AddServerFlow({
         });
         continue;
       }
-      const answer = await call(row.environmentId, row.input);
+      const answer = await call(row.environmentId, {
+        ...row.input,
+        ...(row.change.review !== undefined ? { review: row.change.review } : {}),
+      });
       rows.push({
         environmentId: row.environmentId,
         machine: row.machine,

@@ -55,7 +55,8 @@ const SSE =
   "This is an SSE server. SpecWithCode adds web addresses that use streamable HTTP; ask the vendor for that address.";
 const MAX_TEXT = 20_000;
 
-export const SERVER_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+/** A name the files accept; the reserved names are refused in any letter case, since names are lowercased. */
+export const SERVER_NAME = /^(?!(?:constructor|prototype)$)[A-Za-z][A-Za-z0-9_-]{0,63}$/i;
 
 /** A name the configuration files accept, made from any text, or "". */
 export function serverNameFrom(text: string): string {
@@ -109,7 +110,8 @@ export function shellWords(text: string): ShellSplit {
   const words: string[] = [];
   let word: string | null = null;
   let quote: '"' | "'" | null = null;
-  const line = text.replace(/\\\r?\n/g, " ");
+  // A backslash at the end of a line joins it to the next, as a shell does.
+  const line = text.replace(/\\\r?\n/g, "");
   for (let index = 0; index < line.length; index += 1) {
     const char = line[index]!;
     if (quote === "'") {
@@ -153,7 +155,19 @@ export function shellWords(text: string): ShellSplit {
 
 const ENV_PAIR = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s;
 const HEADER_PAIR = /^([A-Za-z0-9-]+):\s*(.*)$/s;
-const isUrl = (text: string) => /^https?:\/\/[^\s]+$/i.test(text);
+const isUrl = (text: string) => {
+  if (!/^https?:\/\/[^\s]+$/i.test(text)) return false;
+  try {
+    // `https://:` matches the pattern and names no host.
+    return new URL(text).hostname.length > 0;
+  } catch {
+    return false;
+  }
+};
+/** A script given by a path with folders but no root, such as `scripts/server.js`. */
+const RELATIVE_FILE = /^(?!@)[\w.-]+(?:[\\/][\w.-]+)+\.(?:m?js|cjs|ts|py|sh|rb|jar|exe)$/i;
+/** `$NAME` or `${NAME}` left in an argument: a shell would fill it in, a settings file cannot. */
+const SHELL_VARIABLE = /\$(?:\{\w+\}|[A-Za-z_]\w*)/;
 /** A bare program name resolves on PATH; an absolute path is the same file for every tool. */
 const portableCommand = (command: string) =>
   command.length > 0 &&
@@ -195,11 +209,17 @@ function stdioServer(
       { command },
     );
   // A relative file among the arguments is looked up from each tool's own folder.
-  const relative = args.find((arg) => /^(\.{1,2}[\\/]|~)/.test(arg));
+  const relative = args.find((arg) => /^(\.{1,2}[\\/]|~)/.test(arg) || RELATIVE_FILE.test(arg));
   if (relative !== undefined)
     return refuse(
       "The path {path} is relative, so each tool would look for it in a different folder. Use the full path.",
       { path: relative },
+    );
+  const variable = args.find((arg) => SHELL_VARIABLE.test(arg));
+  if (variable !== undefined)
+    return refuse(
+      "The argument {argument} uses a shell variable, which a settings file cannot hold. Put the real value in its place.",
+      { argument: variable },
     );
   return {
     ok: true,

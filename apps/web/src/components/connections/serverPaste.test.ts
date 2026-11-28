@@ -1,7 +1,7 @@
 import { expect, it } from "vite-plus/test";
 
 import { builtInOverlap, draftFromPaste } from "./addServer.logic";
-import { parseServerPaste, serverNameFrom, shellWords } from "./serverPaste";
+import { parseServerPaste, SERVER_NAME, serverNameFrom, shellWords } from "./serverPaste";
 
 const server = (text: string) => {
   const result = parseServerPaste(text);
@@ -275,4 +275,25 @@ it("refuses relative files among the arguments, other address kinds and mismatch
     flag: "--scope project",
   });
   expect(server("claude mcp add -s user a -- npx a-mcp").name).toBe("a");
+});
+
+it("refuses shell variables and rootless script paths in arguments, hostless addresses and reserved names", () => {
+  expect(refusal("node /opt/mcp/server.js --port=$PORT").values).toEqual({
+    argument: "--port=$PORT",
+  });
+  expect(refusal("node scripts/server.js").values).toEqual({ path: "scripts/server.js" });
+  expect(server("npx -y @scope/pkg-mcp").server.args).toEqual(["-y", "@scope/pkg-mcp"]);
+  expect(server("npx -y pkg-mcp --price 5$").server.args).toEqual([
+    "-y",
+    "pkg-mcp",
+    "--price",
+    "5$",
+  ]);
+  const unreadable = "This is not a web address, a command or a settings block.";
+  expect(refusal("https://:").text).toBe(unreadable);
+  // A backslash at the end of a line joins the two halves of one word.
+  expect(server("npx -y long-\\\nname-mcp").server.args).toEqual(["-y", "long-name-mcp"]);
+  expect(server("claude mcp add Constructor -- npx demo-mcp").name).not.toBe("constructor");
+  expect(SERVER_NAME.test("Prototype")).toBe(false);
+  expect(SERVER_NAME.test("search")).toBe(true);
 });

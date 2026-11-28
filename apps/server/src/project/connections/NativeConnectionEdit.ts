@@ -765,7 +765,7 @@ export function setClaudePlugin(text: string | null, key: string, enabled: boole
 
 const MASK = "••••";
 const SECRET_WORD =
-  "key|token|secret|password|passwd|pwd|auth|authorization|credential|cookie|pat|session";
+  "key|token|secret|password|passwd|passphrase|pwd|auth|authorization|credential|cookie|pat|session|license|licence|signature";
 const SECRET_VALUE = /^(sk-|ph[xsp]_|gh[pousr]_|github_pat_|xox[abp]-|eyJ)|[A-Za-z0-9_-]{32}/i;
 /** A flag whose next argument is a secret, or a name-value pair (header, env) to keep only the name of. */
 const SECRET_FLAG = new RegExp(`^--?[\\w-]*(${SECRET_WORD})[\\w-]*$`, "i");
@@ -775,6 +775,8 @@ const SECRET_PAIR = new RegExp(`([\\w.-]*(?:${SECRET_WORD})[\\w.-]*\\s*[=:]\\s*)
 const SECRET_KEY = new RegExp(`(${SECRET_WORD})`, "i");
 const VALUE_TABLES = new Set(["env", "environment", "headers", "http_headers"]);
 
+/** A path segment of a web address that reads as an identifier, not a word: letters with digits, 12 or more. */
+const OPAQUE_SEGMENT = /^(?=[^/]*\d)(?=[^/]*[A-Za-z])[A-Za-z0-9_~-]{12,}$/;
 const maskString = (value: string) => {
   if (SECRET_VALUE.test(value)) return MASK;
   return (
@@ -784,6 +786,14 @@ const maskString = (value: string) => {
       // URL credentials and query strings carry tokens.
       .replace(/\/\/[^/@\s]+@/, `//${MASK}@`)
       .replace(/\?.*$/, (q) => (q ? `?${MASK}` : q))
+      .replace(
+        /^(https?:\/\/[^/?#\s]+)(\/[^?#\s]*)/i,
+        (_all, origin: string, path: string) =>
+          `${origin}${path
+            .split("/")
+            .map((part) => (OPAQUE_SEGMENT.test(part) ? MASK : part))
+            .join("/")}`,
+      )
   );
 };
 /** `NAME=value` or `Name: value`, keeping only the name. */

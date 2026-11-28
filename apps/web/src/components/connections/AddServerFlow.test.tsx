@@ -77,6 +77,7 @@ const onByHand = vi.fn();
 const change = (label: string, id?: string) => ({
   ...(id ? { id } : {}),
   preview: !id,
+  ...(id ? {} : { review: `seen-${label}` }),
   files: [{ tool: "Claude Code", path: `~/.claude.json`, lines: [`Add higgsfield on ${label}`] }],
 });
 
@@ -273,6 +274,43 @@ it("skips a machine that went offline between the review and Save, without calli
     "skipped",
   ]);
   expect(words(rendered("add-result-machine")[1]!)).toContain("Studio is offline");
+});
+
+it("sends each machine the review it showed, so a file changed since is refused there", async () => {
+  await render();
+  await paste("https://mcp.higgsfield.ai/mcp");
+  await act(() => box("Studio").props.onCheckedChange(true));
+  await act(() => button("Review").props.onClick());
+  await act(() => button("Save on Laptop and Studio").props.onClick());
+  expect(state.apply.mock.calls.slice(2).map(([call]) => call.input.review)).toEqual([
+    "seen-Laptop",
+    "seen-Studio",
+  ]);
+});
+
+it("skips a machine that lost its rights while an earlier machine was saving", async () => {
+  await render();
+  await paste("https://mcp.higgsfield.ai/mcp");
+  await act(() => box("Studio").props.onCheckedChange(true));
+  await act(() => button("Review").props.onClick());
+  const answer = state.apply.getMockImplementation()!;
+  state.apply.mockImplementation(
+    async (call: { environmentId: string; input: { preview?: boolean } }) => {
+      if (call.environmentId === laptop && !call.input.preview) {
+        state.machines = state.machines.map((item) =>
+          item.environmentId === "studio" ? { ...item, canChange: false } : item,
+        );
+        await act(() => renderer.update(flow()));
+      }
+      return answer(call as never);
+    },
+  );
+  await act(() => button("Save on Laptop and Studio").props.onClick());
+  expect(calls().filter((call) => call.startsWith("studio:"))).toEqual(["studio:add:preview"]);
+  expect(rendered("add-result-machine").map((n) => n.props["data-state"])).toEqual([
+    "added",
+    "skipped",
+  ]);
 });
 
 it("matches a pasted catalog address with a trailing slash", async () => {

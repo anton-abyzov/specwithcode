@@ -129,6 +129,15 @@ const HEADER_KEY = /^[A-Za-z0-9-]{1,128}$/;
 const control = (text: string) =>
   [...text].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
 
+/** True when the address parses and names a host; `https://:` matches the pattern but names none. */
+const webAddressHost = (url: string) => {
+  try {
+    return new URL(url).hostname.length > 0;
+  } catch {
+    return false;
+  }
+};
+
 /** The launch a user typed, or null when it is incomplete or unsafe to write. */
 export function inputDeclaration(
   server: NativeConnectionApplyInput["server"],
@@ -147,7 +156,7 @@ export function inputDeclaration(
     return { transport: "stdio", command, args: [...args], env: { ...env } };
   }
   if (server.args !== undefined || server.env !== undefined) return null;
-  if (!/^https?:\/\/[^\s]+$/i.test(url!)) return null;
+  if (!/^https?:\/\/[^\s]+$/i.test(url!) || !webAddressHost(url!)) return null;
   const headers = server.headers ?? {};
   if (Object.keys(headers).some((k) => !HEADER_KEY.test(k))) return null;
   if (Object.values(headers).some(control)) return null;

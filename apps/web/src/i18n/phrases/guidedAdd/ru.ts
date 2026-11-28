@@ -124,6 +124,8 @@ export const guidedAddRu: PhraseCatalog = {
   "a server": "сервер",
   "The path {path} is relative, so each tool would look for it in a different folder. Use the full path.":
     "Путь {path} относительный, поэтому каждый инструмент искал бы его в своей папке. Укажите полный путь.",
+  "The argument {argument} uses a shell variable, which a settings file cannot hold. Put the real value in its place.":
+    "Аргумент {argument} использует переменную оболочки, а файл настроек её хранить не может. Подставьте настоящее значение.",
   "This block turns the server off. Remove “{key}” to add it.":
     "Этот блок выключает сервер. Уберите «{key}», чтобы добавить его.",
   "This command has a quote that is never closed. Paste the whole command.":

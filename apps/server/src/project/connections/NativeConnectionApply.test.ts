@@ -610,6 +610,53 @@ config = [ { path = "/x/SKILL.md", enabled = false } ]
       expect((yield* readJson(".claude.json")).mcpServers.notes).toBeDefined();
     }),
   );
+  it.effect("refuses a save whose reviewed file changed, and saves the one that did not", () =>
+    Effect.gen(function* () {
+      yield* setup;
+      const add = {
+        action: "add",
+        name: "search",
+        tools: ["cursor"],
+        server: { url: "https://search.test/mcp" },
+      } as const;
+      const seen = yield* managed((d) => d.apply({ ...add, preview: true }));
+      const review = seen.change?.review;
+      expect(review).toMatch(/^[0-9a-f]{40}$/);
+      const again = yield* managed((d) => d.apply({ ...add, preview: true }));
+      expect(again.change?.review).toBe(review);
+      yield* write("cursor/mcp.json", { mcpServers: { other: { command: "other-mcp" } } });
+      const stale = yield* Effect.flip(managed((d) => d.apply({ ...add, review: review! })));
+      expect(stale.code).toBe("changed");
+      expect((yield* readJson("cursor/mcp.json")).mcpServers.search).toBeUndefined();
+      const fresh = yield* managed((d) => d.apply({ ...add, preview: true }));
+      expect(fresh.change?.review).not.toBe(review);
+      yield* managed((d) => d.apply({ ...add, review: fresh.change!.review! }));
+      expect((yield* readJson("cursor/mcp.json")).mcpServers.search).toBeDefined();
+    }),
+  );
+  it.effect("undoes a change whose backup is larger than one file may be", () =>
+    Effect.gen(function* () {
+      yield* setup;
+      const pad = "x".repeat(1200 * 1024);
+      yield* write("cursor/mcp.json", { pad, mcpServers: {} });
+      const added = yield* managed((d) =>
+        d.apply({ action: "add", name: "s", tools: ["cursor"], server: { command: "s-mcp" } }),
+      );
+      yield* managed((d) => d.apply({ action: "undo", changeId: added.change!.id! }));
+      expect((yield* readJson("cursor/mcp.json")).mcpServers).toEqual({});
+    }),
+  );
+  it.effect("refuses a web address that names no host", () =>
+    Effect.gen(function* () {
+      yield* setup;
+      const refused = yield* Effect.flip(
+        managed((d) =>
+          d.apply({ action: "add", name: "s", tools: ["cursor"], server: { url: "https://:" } }),
+        ),
+      );
+      expect(refused.code).toBe("invalid_input");
+    }),
+  );
   it.effect("edits one tool while another tool's file is too large to read", () =>
     Effect.gen(function* () {
       yield* setup;

@@ -120,6 +120,8 @@ export const NativeConnectionChange = Schema.Struct({
   id: Schema.optionalKey(Schema.String),
   preview: Schema.Boolean,
   files: Schema.Array(NativeConnectionChangeFile),
+  /** On a preview: pass it back with the save, which is then refused if a file changed since. */
+  review: Schema.optionalKey(Schema.String),
 });
 export type NativeConnectionChange = typeof NativeConnectionChange.Type;
 export const NativeConnectionsInput = Schema.Struct({ projectId: Schema.optional(ProjectId) });
@@ -189,6 +191,8 @@ export const NativeConnectionApplyInput = Schema.Struct({
   pluginKey: Schema.optionalKey(Text(200)),
   enabled: Schema.optionalKey(Schema.Boolean),
   changeId: Schema.optionalKey(Text(80)),
+  /** `change.review` of the preview the person saw; a machine that predates it ignores the key. */
+  review: Schema.optionalKey(Text(80)),
 });
 export type NativeConnectionApplyInput = typeof NativeConnectionApplyInput.Type;
 const NATIVE_CONNECTIONS_ERROR_MESSAGES = {
