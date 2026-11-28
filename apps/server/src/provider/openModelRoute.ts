@@ -102,8 +102,10 @@ const OPEN_MODEL_KEY_OVERRIDE_NAME = "ANTHROPIC_AUTH_TOKEN";
  * The key name a user `settings.json` env block sets that would replace a
  * route's own key: Claude Code applies that block over the launch
  * environment, and the key cannot be pinned in flag settings without putting
- * it in a process argument. Undefined when the file is missing, unreadable
- * or sets no such name.
+ * it in a process argument. Any string counts, even an empty one: with the
+ * key blank and the other credentials blanked, Claude Code would fall back to
+ * the claude.ai login and send that token to the vendor. Undefined when the
+ * file is missing, unreadable or sets no such name.
  */
 export const readSettingsKeyOverride = (
   settingsText: string | null,
@@ -117,17 +119,21 @@ export const readSettingsKeyOverride = (
       env !== null && typeof env === "object" && OPEN_MODEL_KEY_OVERRIDE_NAME in env
         ? (env as Record<string, unknown>)[OPEN_MODEL_KEY_OVERRIDE_NAME]
         : undefined;
-    return typeof value === "string" && value.trim().length > 0
-      ? OPEN_MODEL_KEY_OVERRIDE_NAME
-      : undefined;
+    return typeof value === "string" ? OPEN_MODEL_KEY_OVERRIDE_NAME : undefined;
   } catch {
     return undefined;
   }
 };
 
 /** What a route says when the user's Claude settings would replace its key. */
-export function settingsKeyOverrideMessage(name: string): string {
-  return `Your Claude Code settings.json sets ${name} in its env block, which would replace this route's key. Remove it there to use this route.`;
+export function settingsKeyOverrideMessage(override: OpenModelKeyOverride): string {
+  return `Your Claude Code settings file ${override.path} sets ${override.name} in its env block, which would replace this route's key. Remove it there to use this route.`;
+}
+
+/** A key name a Claude settings file sets, and that file. */
+export interface OpenModelKeyOverride {
+  readonly name: string;
+  readonly path: string;
 }
 
 /** D-09: what a local instance says when its runtime lists no models. */
@@ -158,7 +164,7 @@ export function stampOpenModelSnapshot(
   snapshot: ServerProvider,
   route: OpenModelRoute | undefined,
   discovered?: ReadonlyArray<string>,
-  keyOverride?: string,
+  keyOverride?: OpenModelKeyOverride,
 ): ServerProvider {
   if (route === undefined) return snapshot;
   const custom = snapshot.models.filter((model) => model.isCustom);
