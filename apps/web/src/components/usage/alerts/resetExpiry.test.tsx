@@ -12,7 +12,8 @@ import {
   replacesBankedNotice,
   expiringFullResets,
   resetExpiryMessage,
-  resetExpiryNotice,
+  resetExpiryNotices,
+  legacyResetExpiryNoticeKey,
   resetExpiryAccounts,
 } from "./resetExpiry";
 import { ResetCredits } from "../UsageLimits";
@@ -56,28 +57,45 @@ it("includes exactly 48 hours and excludes expired and unavailable credits", () 
   );
 });
 
-it("notifies once per credit after reloading, including when its expiry changes", async () => {
+it("notifies once per credit and stage after reloading, at two days and again at one day", async () => {
   localStorage.clear();
-  const shown = vi.fn();
+  const shown: string[] = [];
   vi.stubGlobal(
     "Notification",
     class {
-      constructor() {
-        shown();
+      constructor(title: string) {
+        shown.push(title);
       }
       addEventListener() {}
     },
   );
   vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  const weekly = { usedPercent: 68, resetsAt: now + 6 * 24 * hour };
   const notify = async (id: string, offset: number) => {
-    const { notifyQuotaAlert } = await import("./quotaAlertNotifications");
-    notifyQuotaAlert({ ...resetExpiryNotice(credit(id, offset)), onOpen: vi.fn() });
+    const { notifyQuotaAlert, quotaAlertNotified } = await import("./quotaAlertNotifications");
+    const due = [
+      { creditId: id, expiresAt: now + offset, stage: offset > 24 * hour ? "48h" : "24h" },
+    ] as const;
+    for (const notice of resetExpiryNotices({ key: "codex|a", weekly, due: [...due] }, (key) =>
+      quotaAlertNotified(key, 0),
+    )) {
+      notifyQuotaAlert({ ...notice, onOpen: vi.fn() });
+    }
   };
-  await notify("first", hour);
+  await notify("first", 40 * hour);
   vi.resetModules();
-  await notify("first", 24 * hour);
-  await notify("second", hour);
-  expect(shown).toHaveBeenCalledTimes(2);
+  await notify("first", 40 * hour);
+  await notify("first", 20 * hour);
+  await notify("first", 19 * hour);
+  expect(shown).toEqual(["A full reset expires in 2 days", "A full reset expires in 1 day"]);
+});
+
+it("does not repeat the two-day stage for a credit the older single notice announced", () => {
+  const due = [{ creditId: "old", expiresAt: now + 40 * hour, stage: "48h" as const }];
+  const announced = (key: string) => key === legacyResetExpiryNoticeKey("old");
+  expect(resetExpiryNotices({ key: "codex|a", weekly: null, due }, announced)).toEqual([]);
+  const notices = resetExpiryNotices({ key: "codex|a", weekly: null, due });
+  expect(notices[0]?.body).toMatch(/Use it on the Usage page\.$/);
 });
 
 it("shows the deadline and spends only after confirming Use reset", async () => {

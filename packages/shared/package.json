@@ -628,6 +628,10 @@
       "types": "./src/usageResetLedger.ts",
       "import": "./src/usageResetLedger.ts"
     },
+    "./fullResetReminders": {
+      "types": "./src/fullResetReminders.ts",
+      "import": "./src/fullResetReminders.ts"
+    },
     "./quotaAlerts": {
       "types": "./src/quotaAlerts.ts",
       "import": "./src/quotaAlerts.ts"
