@@ -11,12 +11,14 @@ import { installedPagesZh } from "./installedPages/zh";
 import { guidedTourZh } from "./guidedTour/zh";
 import { helperChatsZh } from "./helperChats/zh";
 import { skillInstallScopeZh } from "./skillInstallScope/zh";
+import { deviceStepsZh } from "./deviceSteps/zh";
 import { previewUnreachableZh } from "./previewUnreachable/zh";
 
 /** Simplified Chinese Settings titles and labels. "会话" for thread, as in the message catalog. */
 export const zh: PhraseCatalog = {
   ...syncZh,
   ...skillInstallScopeZh,
+  ...deviceStepsZh,
   ...previewUnreachableZh,
   ...handoffZh,
   ...iphoneZh,
