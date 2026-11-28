@@ -179,7 +179,13 @@ const make = Effect.gen(function* () {
             sourceJobId,
             token,
           });
-          if (claim !== "claimed") continue;
+          if (claim === "completed") continue;
+          // Another publish holds the claim (or a failed one has not timed out yet):
+          // not sent yet, so the server must try again rather than mark the stage sent.
+          if (claim === "in_flight") {
+            failed += 1;
+            continue;
+          }
           const result = yield* apns
             .sendPushNotificationRequest({
               credentials: {

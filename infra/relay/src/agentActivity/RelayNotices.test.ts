@@ -95,6 +95,7 @@ const target = (
 function harness(apnsStatuses: number[] = []) {
   const claimed = new Set<string>();
   const completed = new Set<string>();
+  const leased = new Set<string>();
   const sent: Array<{ token: string; payload: unknown }> = [];
   const layer = RelayNotices.layer.pipe(
     Layer.provide([
@@ -118,6 +119,7 @@ function harness(apnsStatuses: number[] = []) {
         claimSourceJob: (input) =>
           Effect.sync(() => {
             if (completed.has(input.sourceJobId)) return "completed" as const;
+            if (leased.has(input.sourceJobId)) return "in_flight" as const;
             claimed.add(input.sourceJobId);
             return "claimed" as const;
           }),
@@ -139,7 +141,7 @@ function harness(apnsStatuses: number[] = []) {
       }),
     ]),
   );
-  return { claimed, completed, sent, layer };
+  return { claimed, completed, leased, sent, layer };
 }
 
 describe("RelayNotices", () => {
@@ -171,6 +173,18 @@ describe("RelayNotices", () => {
       expect(yield* notices.publish(input)).toEqual({ sent: 1, failed: 0 });
       expect(yield* notices.publish(input)).toEqual({ sent: 0, failed: 0 });
       expect(sent).toHaveLength(2);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("reports a claim still in its lease as failed, so the stage is retried", () => {
+    const { leased, sent, layer } = harness();
+    leased.add(RelayNotices.noticeSourceJobId("user-1", "phone", "n-1"));
+    return Effect.gen(function* () {
+      const notices = yield* RelayNotices.RelayNotices;
+      const request = yield* signedRequest(notice);
+      const input = { environmentId: "env", environmentPublicKey: keyPair.publicKey, request };
+      expect(yield* notices.publish(input)).toEqual({ sent: 0, failed: 1 });
+      expect(sent).toHaveLength(0);
     }).pipe(Effect.provide(layer));
   });
 
