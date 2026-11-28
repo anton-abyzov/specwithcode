@@ -300,6 +300,16 @@ const FIELD_KEYS = new Set([
   "maxItems",
   ...ANNOTATION_KEYS,
 ]);
+const CHOICE_EXCLUDED_KEYS = [
+  "format",
+  "minLength",
+  "maxLength",
+  "minimum",
+  "maximum",
+  "minItems",
+  "maxItems",
+  "items",
+];
 const ITEM_KEYS = new Set(["type", "enum", "enumNames", "anyOf", "oneOf", ...ANNOTATION_KEYS]);
 const OPTION_KEYS = new Set(["const", "title", ...ANNOTATION_KEYS]);
 
@@ -345,6 +355,13 @@ export function followsOnlyReadMcpElicitationRules(schema: unknown): boolean {
     const { enum: choices, oneOf, items } = field as Record<string, unknown>;
     // One list of choices: the readers would each take a different one.
     if (choices !== undefined && oneOf !== undefined) return false;
+    // A choice is read as a choice only: a length, range or format beside it
+    // is a rule neither reader checks (1520 review).
+    if (
+      (choices !== undefined || oneOf !== undefined) &&
+      CHOICE_EXCLUDED_KEYS.some((key) => (field as Record<string, unknown>)[key] !== undefined)
+    )
+      return false;
     if (!optionsFollowed(oneOf)) return false;
     if (items === undefined) return true;
     if (!onlyKeys(items, ITEM_KEYS)) return false;

@@ -419,6 +419,24 @@ describe("planCodexMcpElicitation", () => {
         },
       ],
       [
+        "choice with a length limit",
+        {
+          type: "object",
+          properties: { size: { type: "string", enum: ["small", "xl"], maxLength: 4 } },
+          required: ["size"],
+        },
+      ],
+      [
+        "yes/no choice with a length limit",
+        {
+          type: "object",
+          properties: {
+            decision: { type: "string", enum: ["allow_once", "deny"], maxLength: 4 },
+          },
+          required: ["decision"],
+        },
+      ],
+      [
         "required key with no field",
         { type: "object", properties: { note: { type: "string" } }, required: ["team"] },
       ],
