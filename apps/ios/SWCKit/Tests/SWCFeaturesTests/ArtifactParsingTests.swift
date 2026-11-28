@@ -57,6 +57,54 @@ struct ArtifactParsingTests {
     #expect(!MermaidConfig.bootstrap.contains("data:image/"))
   }
 
+  @Test("Pie slices have their own colours, none near the panel's")
+  func pieColours() {
+    for dark in [false, true] {
+      let vars = MermaidConfig.themeVariables(dark: dark)
+      let slices = (1...12).compactMap { vars["pie\($0)"] }
+      #expect(slices.count == 12)
+      #expect(Set(slices).count == 12)
+      for slice in slices {
+        let rgb = try! #require(ExcalidrawColor.rgb(slice))
+        let light = 0.2126 * rgb.0 + 0.7152 * rgb.1 + 0.0722 * rgb.2
+        // Away from a white panel in light mode and a near-black one in dark.
+        #expect(dark ? light > 0.3 : light < 0.7)
+      }
+    }
+  }
+
+  @Test("A page-filling chart is laid out phone-wide and plain boxes are rounded")
+  func mermaidLayout() {
+    #expect(MermaidConfig.layoutWidth <= 720)
+    #expect(MermaidConfig.bootstrap.contains("mermaid.render(id, source, host)"))
+    #expect(MermaidConfig.bootstrap.contains("host.remove()"))
+    #expect(MermaidConfig.bootstrap.contains("g.node rect.basic"))
+  }
+
+  @Test("A wide diagram stays readable and scrolls; others fit as before")
+  func diagramScale() {
+    // Narrower than the reply: its own size.
+    #expect(MermaidDiagramView.scale(for: CGSize(width: 200, height: 100), available: 340) == 1)
+    // Too wide by less than half: shrinks to fit.
+    #expect(abs(MermaidDiagramView.scale(for: CGSize(width: 400, height: 100), available: 340) - 0.85) < 0.001)
+    #expect(abs(MermaidDiagramView.scale(for: CGSize(width: 550, height: 450), available: 300) - 300.0 / 550) < 0.001)
+    // Would shrink below half (a gantt chart): held at a readable scale and scrolled.
+    #expect(MermaidDiagramView.scale(for: CGSize(width: 640, height: 200), available: 300) == MermaidDiagramView.minScale)
+    // Tall: the height limit wins either way.
+    #expect(abs(MermaidDiagramView.scale(for: CGSize(width: 300, height: 2080), available: 340) - 0.25) < 0.001)
+    #expect(abs(MermaidDiagramView.scale(for: CGSize(width: 3000, height: 2080), available: 340) - 0.25) < 0.001)
+    // Before the width is known: only the height limit.
+    #expect(MermaidDiagramView.scale(for: CGSize(width: 900, height: 100), available: 0) == 1)
+    #expect(MermaidDiagramView.scale(for: .zero, available: 340) == 1)
+  }
+
+  @Test("The viewer's second line is the folder, not the name again")
+  func viewerFolder() {
+    #expect(HostFileViewer.folder(of: "/Users/me/reports/review.md") == "/Users/me/reports")
+    #expect(HostFileViewer.folder(of: "review.md") == "review.md")
+    #expect(HostFileViewer.folder(of: "/review.md") == "/review.md")
+  }
+
   @Test("A huge drawing keeps at most the point budget")
   func whiteboardPointBudget() throws {
     let points = (0..<(ExcalidrawScene.maxPoints + 10)).map { "[\($0),0]" }.joined(separator: ",")

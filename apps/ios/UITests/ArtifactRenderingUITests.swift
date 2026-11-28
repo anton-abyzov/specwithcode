@@ -25,6 +25,18 @@ final class ArtifactRenderingUITests: SWCUITestCase {
     XCTAssertTrue(app.buttons["Diagram"].firstMatch.waitForExistence(timeout: 15), "The flowchart did not render")
     XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Couldn't draw this diagram")).firstMatch.exists, "A diagram failed to render")
 
+    // A wide chart keeps a readable size and scrolls sideways; the pie has its colours.
+    let schedule = element(containing: "release schedule")
+    revealNewer(schedule)
+    settle(2)
+    capture("chat-gantt")
+    XCTAssertTrue(app.buttons["markdown.mermaid.wide"].firstMatch.waitForExistence(timeout: 15), "The gantt chart does not scroll sideways")
+    let pie = element(containing: "Checks by platform")
+    revealNewer(pie)
+    settle(2)
+    capture("chat-pie")
+    XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Couldn't draw this diagram")).firstMatch.exists, "A chart failed to render")
+
     open("iPhone rendering review", name: "report", scrolls: 3) { self.openLinkedNotes() }
     open("release-dashboard.html", name: "html")
     open("release-checks.csv", name: "sheet")

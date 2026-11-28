@@ -8,6 +8,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({
   files: new Map<string, string>(),
+  /** What the overlay's thread strip lists, oldest first. */
+  viewables: [] as Array<import("~/threadArtifacts").ThreadFileArtifact>,
   openFile: vi.fn(),
   toast: vi.fn(),
 }));
@@ -32,11 +34,11 @@ vi.mock("../files/projectFilesQueryState", () => ({
     };
   },
 }));
-// The cards and viewers are the app's own; only the overlay's thread strip is left out.
+// The cards, viewers and the overlay's thread strip are the app's own; only
+// what the strip lists is set by each test.
 vi.mock("./ThreadArtifacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./ThreadArtifacts")>()),
-  ThreadArtifactStrip: () => null,
-  useThreadViewables: () => [],
+  useThreadViewables: () => state.viewables,
 }));
 vi.mock("~/assets/assetUrls", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/assets/assetUrls")>()),
@@ -145,6 +147,8 @@ vi.mock("~/lib/openPullRequestLink", () => ({
   useOpenChangeRequestLink: () => vi.fn(),
 }));
 
+import { resolveMarkdownFileLinkMeta } from "~/markdown-links";
+import { fileArtifact } from "~/threadArtifacts";
 import { useViewerOverlayStore } from "~/viewerOverlayStore";
 import ChatMarkdown from "../ChatMarkdown";
 import { ViewerOverlayHost } from "../ViewerOverlayHost";
@@ -172,6 +176,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   state.openFile.mockReset();
   state.toast.mockReset();
+  state.viewables = [];
   state.files = new Map([
     [
       REPORT,
@@ -366,3 +371,27 @@ it.each([
     expect(reader()?.textContent).toContain("Review of 0042");
   },
 );
+
+// The overlay's thread strip beside an open report: a tile opens its file in
+// the report's place, with Back to the report, rather than replacing it.
+it("opens a file from the thread strip beside an open report, with Back to the report", async () => {
+  state.viewables = [fileArtifact(resolveMarkdownFileLinkMeta(NOTE, CWD)!, "message")];
+  await openReport();
+  const tile = document.querySelector<HTMLButtonElement>('[data-strip-artifact="markdown"]');
+  expect(tile?.textContent).toContain("notes.md");
+  const report = useViewerOverlayStore.getState().active?.key;
+  await click(tile!);
+
+  const store = useViewerOverlayStore.getState();
+  expect(store.active?.key, "the report keeps the overlay").toBe(report);
+  expect(overlay()).not.toBeNull();
+  const file = store.linked?.kind === "file" ? store.linked.file : null;
+  expect(file, "the tile opens as a linked file").not.toBeNull();
+  expect(hostRead(file!.cwd, file!.path)).toBe(state.files.get(NOTE));
+  expect(linkedPane()?.textContent).toContain("Reviewer notes");
+
+  await back();
+  expect(linkedPane()).toBeNull();
+  expect(overlay()).not.toBeNull();
+  expect(reader()?.textContent).toContain("Review of 0042");
+});

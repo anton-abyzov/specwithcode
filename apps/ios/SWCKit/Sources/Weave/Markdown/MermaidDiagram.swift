@@ -34,6 +34,19 @@ public nonisolated enum MermaidConfig {
       "labelBoxBorderColor": "#a88cf6", "labelTextColor": "#f3eff9", "loopTextColor": "#f3eff9",
       "noteBkgColor": "#33270f", "noteBorderColor": "#e8ab3e", "noteTextColor": "#f3eff9",
       "activationBkgColor": "#322c3e", "activationBorderColor": "#a88cf6",
+      "pie1": "#a88cf6", "pie2": "#4fc3b4", "pie3": "#e8ab3e", "pie4": "#e57fa3",
+      "pie5": "#6fa8e8", "pie6": "#8fca6b", "pie7": "#a69fb2", "pie8": "#c9b6ff",
+      "pie9": "#7fd6ca", "pie10": "#f0c778", "pie11": "#efa5bf", "pie12": "#9cc3f0",
+      "pieStrokeColor": "#201c29", "pieOuterStrokeColor": "#544a66",
+      "pieStrokeWidth": "1.5px", "pieOuterStrokeWidth": "1px", "pieOpacity": "1",
+      "pieTitleTextColor": "#f3eff9", "pieSectionTextColor": "#16131d", "pieLegendTextColor": "#f3eff9",
+      "sectionBkgColor": "#1b1726", "altSectionBkgColor": "#201c29", "sectionBkgColor2": "#1b1726",
+      "gridColor": "#544a66", "todayLineColor": "#e8ab3e", "titleColor": "#f3eff9",
+      "taskBkgColor": "#2b2340", "taskBorderColor": "#a88cf6", "taskTextColor": "#f3eff9",
+      "taskTextDarkColor": "#f3eff9", "taskTextOutsideColor": "#f3eff9", "taskTextLightColor": "#f3eff9",
+      "activeTaskBkgColor": "#3a2f5c", "activeTaskBorderColor": "#a88cf6",
+      "doneTaskBkgColor": "#322c3e", "doneTaskBorderColor": "#776d8a",
+      "critBkgColor": "#4a2230", "critBorderColor": "#e57fa3",
     ] : [
       "background": "transparent",
       "primaryColor": "#ece6f8", "primaryBorderColor": "#6d4fb5", "primaryTextColor": "#241523",
@@ -46,8 +59,28 @@ public nonisolated enum MermaidConfig {
       "labelBoxBorderColor": "#6d4fb5", "labelTextColor": "#241523", "loopTextColor": "#241523",
       "noteBkgColor": "#f7ecd9", "noteBorderColor": "#8f5400", "noteTextColor": "#241523",
       "activationBkgColor": "#efedf2", "activationBorderColor": "#6d4fb5",
+      "pie1": "#6d4fb5", "pie2": "#2f8f83", "pie3": "#b97a12", "pie4": "#c2557a",
+      "pie5": "#3f7fc4", "pie6": "#5b9a3c", "pie7": "#8c8399", "pie8": "#9a6bd0",
+      "pie9": "#4aa89c", "pie10": "#d19a3a", "pie11": "#d67a98", "pie12": "#6a9bd3",
+      "pieStrokeColor": "#f8f7f9", "pieOuterStrokeColor": "#dedae5",
+      "pieStrokeWidth": "1.5px", "pieOuterStrokeWidth": "1px", "pieOpacity": "1",
+      "pieTitleTextColor": "#241523", "pieSectionTextColor": "#ffffff", "pieLegendTextColor": "#241523",
+      "sectionBkgColor": "#f3f1f6", "altSectionBkgColor": "#ffffff", "sectionBkgColor2": "#f3f1f6",
+      "gridColor": "#dedae5", "todayLineColor": "#8f5400", "titleColor": "#241523",
+      "taskBkgColor": "#ece6f8", "taskBorderColor": "#6d4fb5", "taskTextColor": "#241523",
+      "taskTextDarkColor": "#241523", "taskTextOutsideColor": "#241523", "taskTextLightColor": "#241523",
+      "activeTaskBkgColor": "#ddd0f5", "activeTaskBorderColor": "#6d4fb5",
+      "doneTaskBkgColor": "#efedf2", "doneTaskBorderColor": "#8c8399",
+      "critBkgColor": "#f8dfe7", "critBorderColor": "#c2557a",
     ]
   }
+
+  /// The width a diagram that fills its container (a gantt chart) is laid out
+  /// at: about a phone and a half, so its text stays readable in a reply.
+  static let layoutWidth = 640
+
+  /// The corner radius of plain boxes, to match the app's cards.
+  static let nodeRadius = 6
 
   /// The longest source the renderer accepts; longer stays code.
   static let maxSource = 50_000
@@ -56,7 +89,7 @@ public nonisolated enum MermaidConfig {
   /// It strips scripts and event handlers from the result as a second guard
   /// behind Mermaid's own sanitizer; the viewers run no script either way.
   static let bootstrap = #"""
-  window.__swcRender = async function (source, dark, vars, secure) {
+  window.__swcRender = async function (source, dark, vars, secure, layoutWidth, nodeRadius) {
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: "strict",
@@ -67,7 +100,7 @@ public nonisolated enum MermaidConfig {
       htmlLabels: false,
       flowchart: { htmlLabels: false, useMaxWidth: false },
       sequence: { useMaxWidth: false },
-      gantt: { useMaxWidth: false },
+      gantt: { useMaxWidth: false, axisFormat: "%b %e", fontSize: 13, sectionFontSize: 13, barHeight: 24, barGap: 6, leftPadding: 96 },
       class: { useMaxWidth: false },
       state: { useMaxWidth: false },
       er: { useMaxWidth: false },
@@ -80,8 +113,12 @@ public nonisolated enum MermaidConfig {
     });
     window.__swcCount = (window.__swcCount || 0) + 1;
     const id = "swc-mermaid-" + window.__swcCount;
+    // A chart that takes its width from the page gets a phone-sized page.
+    const host = document.createElement("div");
+    host.style.width = layoutWidth + "px";
+    document.body.appendChild(host);
     try {
-      const result = await mermaid.render(id, source);
+      const result = await mermaid.render(id, source, host);
       const doc = new DOMParser().parseFromString(result.svg, "image/svg+xml");
       const svg = doc.documentElement;
       if (!svg || svg.nodeName.toLowerCase() !== "svg") throw new Error("Mermaid returned no picture.");
@@ -100,6 +137,10 @@ public nonisolated enum MermaidConfig {
           if (name === "style" || value.indexOf("url(") !== -1) node.setAttribute(attribute.name, String(attribute.value).replace(outside, "none"));
         });
       });
+      // Plain boxes get the app's corner radius; shapes with their own stay.
+      svg.querySelectorAll("g.node rect.basic, g.node rect.label-container, g.cluster rect, g.classGroup rect, rect.actor").forEach(function (node) {
+        if (!(parseFloat(node.getAttribute("rx")) >= nodeRadius)) { node.setAttribute("rx", String(nodeRadius)); node.setAttribute("ry", String(nodeRadius)); }
+      });
       let width = 0, height = 0;
       const box = (svg.getAttribute("viewBox") || "").split(/[\s,]+/).map(Number);
       if (box.length === 4 && isFinite(box[2]) && isFinite(box[3]) && box[2] > 0 && box[3] > 0) { width = box[2]; height = box[3]; }
@@ -112,6 +153,7 @@ public nonisolated enum MermaidConfig {
       svg.setAttribute("height", String(height));
       return { svg: new XMLSerializer().serializeToString(svg), width: width, height: height };
     } finally {
+      host.remove();
       const left = document.getElementById("d" + id);
       if (left) left.remove();
       const own = document.getElementById(id);
@@ -175,8 +217,8 @@ public final class MermaidRenderer: NSObject, WKNavigationDelegate {
   /// Keys whose last try failed for a reason other than the diagram itself
   /// (timeout, a crashed or unstartable page); their result is not kept.
   private var transient: Set<Key> = []
-  /// The diagram the page is laying out now.
-  private var current: Key?
+  /// Ends the layout the page is doing now; nil between layouts.
+  private var finish: (@MainActor (Attempt) -> Void)?
 
   /// A finished result, without waiting.
   public func cached(_ source: String, dark: Bool) -> MermaidOutcome? {
@@ -207,15 +249,42 @@ public final class MermaidRenderer: NSObject, WKNavigationDelegate {
     while order.count > Self.cacheLimit { cache[order.removeFirst()] = nil }
   }
 
+  /// How one try at a layout ended.
+  private enum Attempt: Sendable {
+    case done(MermaidOutcome)
+    /// The page died under the diagram (WebKit ended its process).
+    case lost
+    case timedOut
+  }
+
+  /// A diagram whose page died gets one more try on a fresh page; a second
+  /// loss or a timeout fails without being kept, so it draws when shown again.
   private func perform(_ key: Key) async -> MermaidOutcome {
     guard key.source.count <= MermaidConfig.maxSource else { return .failure("This diagram is too long to draw here.") }
-    guard await ensureLoaded(), let webView else {
-      transient.insert(key)
-      // A page that failed to start once may start next time.
-      loadFailed = false
-      return .failure("The diagram renderer couldn't start.")
+    for round in 0..<2 {
+      guard await ensureLoaded(), let webView else {
+        transient.insert(key)
+        // A page that failed to start once may start next time.
+        loadFailed = false
+        return .failure("The diagram renderer couldn't start.")
+      }
+      switch await evaluate(key, on: webView) {
+      case let .done(outcome):
+        return outcome
+      case .timedOut:
+        recycle()
+        transient.insert(key)
+        return .failure(Self.message(Timeout()))
+      case .lost:
+        recycle()
+        if round == 1 {
+          transient.insert(key)
+          return .failure("The diagram renderer stopped.")
+        }
+      }
     }
-    return await evaluate(key, on: webView)
+    transient.insert(key)
+    return .failure("The diagram renderer stopped.")
   }
 
   /// The longest one layout may take before the renderer gives up on it.
@@ -231,36 +300,52 @@ public final class MermaidRenderer: NSObject, WKNavigationDelegate {
   }
 
   /// One layout, with the source passed as an argument (never spliced into
-  /// script). A diagram that hangs the page fails after `renderTimeout`, and
-  /// the page is thrown away so the next diagram starts on a fresh one.
-  private func evaluate(_ key: Key, on webView: WKWebView) async -> MermaidOutcome {
-    await withCheckedContinuation { (continuation: CheckedContinuation<MermaidOutcome, Never>) in
+  /// script). It ends once: with the page's answer, with the page's death
+  /// (from its error or from WebKit's notice, whichever comes first), or
+  /// after `renderTimeout`.
+  private func evaluate(_ key: Key, on webView: WKWebView) async -> Attempt {
+    await withCheckedContinuation { (continuation: CheckedContinuation<Attempt, Never>) in
       let once = Once()
-      current = key
+      let finish: @MainActor (Attempt) -> Void = { [weak self] attempt in
+        guard !once.done else { return }
+        once.done = true
+        self?.finish = nil
+        continuation.resume(returning: attempt)
+      }
+      self.finish = finish
       webView.callAsyncJavaScript(
-        "return await window.__swcRender(source, dark, vars, secure);",
+        "return await window.__swcRender(source, dark, vars, secure, layoutWidth, nodeRadius);",
         arguments: [
           "source": key.source,
           "dark": key.dark,
           "vars": MermaidConfig.themeVariables(dark: key.dark),
           "secure": MermaidConfig.secureKeys,
+          "layoutWidth": MermaidConfig.layoutWidth,
+          "nodeRadius": MermaidConfig.nodeRadius,
         ],
         in: nil,
         in: Self.world
       ) { result in
-        guard !once.done else { return }
-        once.done = true
-        continuation.resume(returning: Self.outcome(result))
+        finish(Self.attempt(result))
       }
-      Task { @MainActor [weak self] in
+      Task { @MainActor in
         try? await Task.sleep(for: Self.renderTimeout)
-        guard !once.done else { return }
-        once.done = true
-        self?.recycle()
-        self?.transient.insert(key)
-        continuation.resume(returning: .failure(Self.message(Timeout())))
+        finish(.timedOut)
       }
     }
+  }
+
+  /// The page's answer as a diagram, Mermaid's error, or the page's death.
+  private static func attempt(_ result: Result<Any, Error>) -> Attempt {
+    if case let .failure(error) = result, isPageLoss(error) { return .lost }
+    return .done(outcome(result))
+  }
+
+  /// WebKit's errors for a page whose process ended or whose view went away.
+  static func isPageLoss(_ error: Error) -> Bool {
+    let error = error as NSError
+    return error.domain == WKError.errorDomain
+      && (error.code == WKError.webContentProcessTerminated.rawValue || error.code == WKError.webViewInvalidated.rawValue)
   }
 
   /// The page's answer as a diagram, or Mermaid's error.
@@ -360,9 +445,9 @@ public final class MermaidRenderer: NSObject, WKNavigationDelegate {
   }
 
   public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-    // Start over on the next diagram; the one that was drawing may try again.
-    if let current { transient.insert(current) }
-    recycle()
+    guard webView === self.webView else { return }
+    // The diagram that was drawing tries again on a new page (`perform`).
+    if let finish { finish(.lost) } else { recycle() }
   }
 }
 
@@ -431,9 +516,28 @@ public struct MermaidDiagramView: View {
   @State private var showsSource = false
   @State private var expanded = false
   @State private var copied = false
+  @State private var width: CGFloat = 0
 
   /// The tallest a diagram stands in a reply; taller ones shrink to fit and zoom full screen.
   static let maxHeight: CGFloat = 520
+
+  /// Fitted to the reply down to this scale; a diagram that would shrink
+  /// further (a gantt chart, a long sequence) is too small to read fitted.
+  static let fitFloor: CGFloat = 0.5
+
+  /// The scale such a diagram is drawn at instead, scrolled sideways.
+  static let minScale: CGFloat = 0.7
+
+  /// The scale a diagram of `size` is drawn at in `available` points of width:
+  /// never above its own size or `maxHeight`; fitted while that stays at or
+  /// above `fitFloor`, else `minScale` with the rest reached by scrolling.
+  static func scale(for size: CGSize, available: CGFloat) -> CGFloat {
+    guard size.width > 0, size.height > 0 else { return 1 }
+    let tallest = min(1, maxHeight / size.height)
+    guard available > 0 else { return tallest }
+    let fitted = available / size.width
+    return fitted >= fitFloor ? min(tallest, fitted) : min(tallest, minScale)
+  }
 
   public init(source: String) {
     self.source = source
@@ -443,6 +547,12 @@ public struct MermaidDiagramView: View {
 
   public var body: some View {
     VStack(alignment: .leading, spacing: 0) {
+      // The width the reply offers, measured apart from the drawing: a
+      // drawing wider than the reply must not widen its own measure.
+      Color.clear
+        .frame(maxWidth: .infinity)
+        .frame(height: 0)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
       header
       content
     }
@@ -544,20 +654,40 @@ public struct MermaidDiagramView: View {
 
   @ViewBuilder private func picture(_ diagram: MermaidDiagram) -> some View {
     #if canImport(UIKit)
-    let ratio = diagram.size.width / max(diagram.size.height, 1)
-    MermaidSVGView(svg: diagram.svg, zoomable: false)
-      // Never wider than drawn, never taller than maxHeight: the ratio sets the rest.
-      .aspectRatio(ratio, contentMode: .fit)
-      .frame(maxWidth: diagram.size.width, maxHeight: min(diagram.size.height, Self.maxHeight))
-      .frame(maxWidth: .infinity)
-      .padding(.horizontal, WeaveSpacing.s3)
-      .padding(.bottom, WeaveSpacing.s3)
-      .contentShape(Rectangle())
-      .onTapGesture { expanded = true }
-      .accessibilityElement()
-      .accessibilityLabel("Diagram")
-      .accessibilityHint("Opens the diagram full screen")
-      .accessibilityAddTraits(.isButton)
+    let available = max(width - WeaveSpacing.s3 * 2, 0)
+    let scale = Self.scale(for: diagram.size, available: available)
+    let size = CGSize(width: diagram.size.width * scale, height: diagram.size.height * scale)
+    let wide = available > 0 && size.width > available + 0.5
+    Group {
+      if available <= 0 {
+        // Before the width is known: fitted, never wider than drawn.
+        MermaidSVGView(svg: diagram.svg, zoomable: false)
+          .aspectRatio(diagram.size.width / max(diagram.size.height, 1), contentMode: .fit)
+          .frame(maxWidth: diagram.size.width, maxHeight: min(diagram.size.height, Self.maxHeight))
+          .frame(maxWidth: .infinity)
+          .padding(.horizontal, WeaveSpacing.s3)
+      } else if wide {
+        // Too wide to read at this width: a readable size, scrolled sideways.
+        ScrollView(.horizontal) {
+          MermaidSVGView(svg: diagram.svg, zoomable: false)
+            .frame(width: size.width, height: size.height)
+            .padding(.horizontal, WeaveSpacing.s3)
+        }
+      } else {
+        MermaidSVGView(svg: diagram.svg, zoomable: false)
+          .frame(width: size.width, height: size.height)
+          .frame(maxWidth: .infinity)
+          .padding(.horizontal, WeaveSpacing.s3)
+      }
+    }
+    .padding(.bottom, WeaveSpacing.s3)
+    .contentShape(Rectangle())
+    .onTapGesture { expanded = true }
+    .accessibilityElement()
+    .accessibilityLabel("Diagram")
+    .accessibilityIdentifier(wide ? "markdown.mermaid.wide" : "markdown.mermaid.picture")
+    .accessibilityHint("Opens the diagram full screen")
+    .accessibilityAddTraits(.isButton)
     #else
     sourceText.padding(WeaveSpacing.s3)
     #endif

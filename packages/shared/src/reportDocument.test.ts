@@ -367,6 +367,16 @@ describe("saved report frontmatter", () => {
     expect(parts[4]!.markdown).toBe("November 24, 2026");
   });
 
+  it("links a thread continued on another machine", () => {
+    const [part] = frontmatterProperties([
+      { label: "Thread", value: "handoff:9f2c41d07ab3" },
+      { label: "Thread title", value: "Ship build 57" },
+    ]);
+    const link = /^\[([^\]]+)\]\((studio:\/\/thread\/[^)\s]+)\)$/.exec(part!.markdown);
+    expect(link?.[1]).toBe("Ship build 57");
+    expect(parseStudioThreadHref(link![2]!)).toContain("handoff:9f2c41d07ab3");
+  });
+
   it("links a thread with no title and leaves a sentence called thread alone", () => {
     const uuid = "0f9c2b9e-5a51-4c55-9d1e-7b2f1d1e2a3b";
     const [bare] = frontmatterProperties([{ label: "Thread", value: uuid }]);
