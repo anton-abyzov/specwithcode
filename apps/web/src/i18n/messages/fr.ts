@@ -240,7 +240,7 @@ export const fr: Messages = {
     "Impossible de vérifier l’autorisation d’utilisation normale. Le fil reste arrêté.",
   "limit.approaching.title": "Il reste {percent} % d’utilisation à {provider}",
   "limit.approaching.question":
-    "Basculer ce fil sur {label} avant que la limite n’arrête un tour ?",
+    "Les tours continuent sur {provider} jusqu’à ce qu’il en refuse un. Vous pourrez alors terminer avec le même modèle après la réinitialisation, ou basculer sur {label} maintenant.",
   "limit.approaching.switch": "Basculer sur {label}",
   "limit.approaching.notNow": "Pas maintenant",
   "limit.preswitch.blocked":

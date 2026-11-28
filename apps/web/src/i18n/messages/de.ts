@@ -246,7 +246,7 @@ export const de: Messages = {
     "Die Berechtigung zur normalen Nutzung konnte nicht geprüft werden. Der Thread bleibt gestoppt.",
   "limit.approaching.title": "{provider} hat noch {percent} % seiner Nutzung übrig",
   "limit.approaching.question":
-    "Diesen Thread auf {label} umstellen, bevor das Limit einen Turn stoppt?",
+    "Turns laufen weiter auf {provider}, bis es einen ablehnt. Danach kannst du nach dem Reset mit demselben Modell weitermachen oder jetzt zu {label} wechseln.",
   "limit.approaching.switch": "Zu {label} wechseln",
   "limit.approaching.notNow": "Nicht jetzt",
   "limit.preswitch.blocked":

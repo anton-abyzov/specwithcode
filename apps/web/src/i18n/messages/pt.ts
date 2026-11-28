@@ -238,7 +238,8 @@ export const pt: Messages = {
   "limit.check.unverified":
     "Não foi possível confirmar a permissão de uso normal. A thread continua parada.",
   "limit.approaching.title": "{provider} tem {percent}% do uso restante",
-  "limit.approaching.question": "Trocar esta thread para {label} antes que o limite pare um turno?",
+  "limit.approaching.question":
+    "Os turnos continuam em {provider} até que ele recuse um. Depois você pode terminar com o mesmo modelo após o reinício, ou trocar para {label} agora.",
   "limit.approaching.switch": "Trocar para {label}",
   "limit.approaching.notNow": "Agora não",
   "limit.preswitch.blocked":

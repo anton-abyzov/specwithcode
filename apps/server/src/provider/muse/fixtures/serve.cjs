@@ -13,8 +13,26 @@ const sessionId = "native-muse-session";
 const send = (frame) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...frame }) + "\n");
 const notify = (method, params) =>
   send({ method, params: { sessionId, viewCursor: String(++cursor), ...params } });
-const finish = (turnId, terminal = "completed") =>
-  notify("turn/completed", { turnId, terminal, sourceRange: { first: 1, last: 1 } });
+const finish = (turnId, terminal = "completed", extra = {}) =>
+  notify("turn/completed", { turnId, terminal, sourceRange: { first: 1, last: 1 }, ...extra });
+// Failed terminals as Muse sends them (tdd SS4.5.1), picked by a prompt line of their own.
+const QUOTA_MESSAGE =
+  "API error 429 [request_id=fixture]: Subscription quota exhausted. Your usage window resets at 2026-11-30T00:00:00Z. (rate_limit_error)";
+const FAILED_TERMINALS = {
+  "fail-quota": {
+    error: {
+      kind: "modelError",
+      message: QUOTA_MESSAGE,
+      quota: { limitKind: "tierLimit", resetsAtMs: Date.parse("2026-11-30T00:00:00Z") },
+      retryable: false,
+    },
+  },
+  "fail-quota-text": { error: { kind: "modelError", message: QUOTA_MESSAGE, retryable: false } },
+  "fail-error": {
+    error: { kind: "configError", message: "Muse could not read its profile.", retryable: true },
+  },
+  "fail-crash": { reason: "crash" },
+};
 const item = (turnId, text, status = "inProgress", revision = 1) => ({
   itemId: "reply-" + turnId,
   turnId,
@@ -279,6 +297,14 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       }
       if (text === "fail") {
         finish(turnId, "failed");
+        return;
+      }
+      const failedLine = p.input
+        .flatMap((part) => String(part.text ?? "").split("\n"))
+        .map((line) => line.trim())
+        .find((line) => Object.hasOwn(FAILED_TERMINALS, line));
+      if (failedLine !== undefined) {
+        finish(turnId, "failed", FAILED_TERMINALS[failedLine]);
         return;
       }
       if (text === "crash") {

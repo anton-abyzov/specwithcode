@@ -205,7 +205,8 @@ export const zh: Messages = {
   "limit.check.reconfirm": "请立即检查，然后取消并重新勾选“自动继续”，以确认当前配置。",
   "limit.check.unverified": "无法验证正常使用权限，会话保持停止。",
   "limit.approaching.title": "{provider} 的用量还剩 {percent}%",
-  "limit.approaching.question": "要在限制中断回合之前将此会话切换到 {label} 吗？",
+  "limit.approaching.question":
+    "回合会继续在 {provider} 上运行，直到它拒绝为止。之后可以在重置后用同一模型完成，或现在切换到 {label}。",
   "limit.approaching.switch": "切换到 {label}",
   "limit.approaching.notNow": "暂不",
   "limit.preswitch.blocked":
