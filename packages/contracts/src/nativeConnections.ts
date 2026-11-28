@@ -54,6 +54,25 @@ export const NativeOtherToolInventory = Schema.Struct({
   connections: Schema.Array(NativeOtherToolConnection),
 });
 export type NativeOtherToolInventory = typeof NativeOtherToolInventory.Type;
+/**
+ * A tool added after `otherTools` shipped. An older client fails the whole
+ * snapshot on a tool name it does not know, so these travel in `moreTools`,
+ * where the name is plain text and a client keeps only the ones it knows.
+ */
+export const NativeLaterTool = Schema.Literals(["antigravity"]);
+export type NativeLaterTool = typeof NativeLaterTool.Type;
+export const NativeLaterToolInventory = Schema.Struct({
+  tool: Schema.String,
+  status: Schema.Literals(["read", "missing", "unreadable", "invalid", "too_large"]),
+  connections: Schema.Array(NativeOtherToolConnection),
+});
+/** Every tool listed beside Codex and Claude Code, whichever key carries it. */
+export type NativeListedTool = NativeOtherTool | NativeLaterTool;
+export interface NativeListedToolInventory {
+  readonly tool: NativeListedTool;
+  readonly status: NativeOtherToolInventory["status"];
+  readonly connections: NativeOtherToolInventory["connections"];
+}
 /** Every tool whose user configuration the library can edit. */
 export const NativeTool = Schema.Literals([
   "codex",
@@ -64,8 +83,18 @@ export const NativeTool = Schema.Literals([
   "cursor",
   "opencode",
   "windsurf",
+  "antigravity",
 ]);
 export type NativeTool = typeof NativeTool.Type;
+/** How a server is reached: a web address, or a program the tool starts on its machine. */
+export type NativeServerKind = "http" | "stdio";
+/**
+ * Whether SpecWithCode can write a server of this kind into a tool's
+ * configuration. The writer (`toolEntry`) follows the same rule, and a test
+ * holds the two together, so a tool is never offered for a kind it refuses.
+ */
+export const nativeToolAccepts = (tool: NativeTool, kind: NativeServerKind): boolean =>
+  kind === "stdio" || tool !== "claude-desktop";
 /** An installed Codex or Claude Code plugin, on or off. */
 export const NativePlugin = Schema.Struct({
   provider: NativeConnectionProvider,
@@ -104,10 +133,24 @@ export const NativeConnectionsSnapshot = Schema.Struct({
   /** Separate from `connections` so clients that predate it still decode the snapshot. */
   otherTools: Schema.optionalKey(Schema.Array(NativeOtherToolInventory)),
   plugins: Schema.optionalKey(Schema.Array(NativePlugin)),
+  /** Tools newer than `otherTools`; see `NativeLaterTool`. */
+  moreTools: Schema.optionalKey(Schema.Array(NativeLaterToolInventory)),
   /** Set on an apply result: what was (or, for a preview, would be) written. */
   change: Schema.optionalKey(NativeConnectionChange),
 });
 export type NativeConnectionsSnapshot = typeof NativeConnectionsSnapshot.Type;
+const LATER_TOOLS: ReadonlyArray<string> = NativeLaterTool.literals;
+/** The other tools of a snapshot from both keys, without the names this build does not know. */
+export function nativeListedTools(
+  snapshot: Pick<NativeConnectionsSnapshot, "otherTools" | "moreTools">,
+): ReadonlyArray<NativeListedToolInventory> {
+  return [
+    ...(snapshot.otherTools ?? []),
+    ...(snapshot.moreTools ?? []).filter((entry): entry is NativeListedToolInventory =>
+      LATER_TOOLS.includes(entry.tool),
+    ),
+  ];
+}
 const Text = (max: number) => Schema.String.check(Schema.isMaxLength(max));
 /** A server to add: a command with arguments and environment, or a URL with headers. */
 export const NativeServerInput = Schema.Struct({
@@ -140,7 +183,7 @@ export const NativeConnectionApplyInput = Schema.Struct({
   connectionId: Schema.optionalKey(Text(200)),
   preview: Schema.optionalKey(Schema.Boolean),
   name: Schema.optionalKey(Text(80)),
-  tools: Schema.optionalKey(Schema.Array(NativeTool).check(Schema.isMaxLength(8))),
+  tools: Schema.optionalKey(Schema.Array(NativeTool).check(Schema.isMaxLength(16))),
   server: Schema.optionalKey(NativeServerInput),
   provider: Schema.optionalKey(NativeConnectionProvider),
   pluginKey: Schema.optionalKey(Text(200)),

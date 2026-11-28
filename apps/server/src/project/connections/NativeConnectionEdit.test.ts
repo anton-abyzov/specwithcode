@@ -1,4 +1,6 @@
+import { NativeTool, nativeToolAccepts } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
+import { EDITABLE_TOOLS } from "./NativeConnectionManage.ts";
 import {
   disableCodexServer,
   editableCodexSkills,
@@ -69,7 +71,15 @@ describe("per-tool declaration edits", () => {
       env: { K: "v" },
     } as const;
     const http = { transport: "http", url: "https://x.test/mcp", headers: { A: "b" } } as const;
-    for (const tool of ["claude", "gemini", "copilot", "cursor", "opencode", "windsurf"] as const) {
+    for (const tool of [
+      "claude",
+      "gemini",
+      "copilot",
+      "cursor",
+      "opencode",
+      "windsurf",
+      "antigravity",
+    ] as const) {
       expect(toolDeclaration(tool, toolEntry(tool, stdio))).toEqual(stdio);
       expect(toolDeclaration(tool, toolEntry(tool, http))).toEqual(http);
     }
@@ -83,8 +93,25 @@ describe("per-tool declaration edits", () => {
       serverUrl: "https://x.test/mcp",
       headers: { A: "b" },
     });
+    expect(toolEntry("antigravity", http)).toEqual({
+      serverUrl: "https://x.test/mcp",
+      headers: { A: "b" },
+    });
     expect(toolEntry("claude-desktop", http)).toBeNull();
     expect(toolDeclaration("gemini", { url: "https://x.test/sse" })).toBeNull();
+  });
+  it("writes exactly the kinds the client offers each tool", () => {
+    const launches = {
+      stdio: { transport: "stdio", command: "npx", args: [], env: {} },
+      http: { transport: "http", url: "https://x.test/mcp", headers: {} },
+    } as const;
+    for (const tool of EDITABLE_TOOLS)
+      for (const kind of ["stdio", "http"] as const)
+        expect(toolEntry(tool, launches[kind]) !== null, `${tool} ${kind}`).toBe(
+          nativeToolAccepts(tool, kind),
+        );
+    // The contract's tool list and the writer's are one list.
+    expect([...EDITABLE_TOOLS].toSorted()).toEqual([...NativeTool.literals].toSorted());
   });
   it("adds, refuses a taken name, and deletes JSON servers keeping other keys", () => {
     const added = setJsonServer("opencode", '{"theme":"x"}', "a", { type: "remote", url: "u" })!;

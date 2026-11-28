@@ -7,7 +7,8 @@ import {
   type NativeConnectionApplyInput,
   NativeConnectionsError,
   type NativeConnectionsSnapshot,
-  type NativeOtherTool,
+  type NativeListedTool,
+  type NativeListedToolInventory,
   type NativeOtherToolInventory,
   type NativePlugin,
 } from "@specweave-studio/contracts";
@@ -87,7 +88,7 @@ const strings = (v: unknown): string[] =>
 const text = (v: unknown) => typeof v === "string" && v.trim().length > 0;
 
 export interface OtherToolFile {
-  readonly tool: NativeOtherTool;
+  readonly tool: NativeListedTool;
   readonly path: string;
 }
 
@@ -125,11 +126,12 @@ export function otherToolFiles(
     { tool: "cursor", path: path.join(home, ".cursor", "mcp.json") },
     { tool: "opencode", path: path.join(xdg, "opencode", "opencode.json") },
     { tool: "windsurf", path: path.join(home, ".codeium", "windsurf", "mcp_config.json") },
+    { tool: "antigravity", path: path.join(home, ".gemini", "antigravity", "mcp_config.json") },
   ];
 }
 
 /** The server table of another tool's configuration. OpenCode keys it `mcp`. */
-export const otherToolServers = (tool: NativeOtherTool, data: ObjectValue): unknown =>
+export const otherToolServers = (tool: NativeListedTool, data: ObjectValue): unknown =>
   tool === "opencode" ? data.mcp : data.mcpServers;
 
 /**
@@ -733,12 +735,16 @@ const make = Effect.gen(function* () {
         { id: "claude-plugins", provider: "claude", scope: "user", status: pluginStatus.claude },
       );
       const otherTools: NativeOtherToolInventory[] = [];
+      // Older clients reject a tool name they do not know, so newer tools go in their own key.
+      const moreTools: NativeListedToolInventory[] = [];
       for (const { tool, path } of paths.otherTools) {
         const config = yield* bounded(path);
         const servers = object(otherToolServers(tool, config.data));
         const names = Object.keys(servers);
         if (names.length > MAX_ENTRIES) truncated = true;
-        otherTools.push({
+        const inventory: NativeListedToolInventory[] =
+          tool === "antigravity" ? moreTools : (otherTools as NativeListedToolInventory[]);
+        inventory.push({
           tool,
           status: config.status,
           connections: [
@@ -792,6 +798,7 @@ const make = Effect.gen(function* () {
         runtime: "unverified" as const,
         otherTools,
         plugins,
+        moreTools,
       };
     });
   const failure = (code: NativeConnectionsError["code"]) => new NativeConnectionsError({ code });

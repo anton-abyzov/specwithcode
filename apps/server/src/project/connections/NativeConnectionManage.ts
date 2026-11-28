@@ -41,6 +41,7 @@ export const EDITABLE_TOOLS: ReadonlyArray<EditableTool> = [
   "cursor",
   "opencode",
   "windsurf",
+  "antigravity",
 ];
 const OTHER_TOOLS = new Set<string>(EDITABLE_TOOLS.filter((t) => t !== "codex" && t !== "claude"));
 export const TOOL_LABELS: Record<EditableTool, string> = {
@@ -52,6 +53,7 @@ export const TOOL_LABELS: Record<EditableTool, string> = {
   cursor: "Cursor",
   opencode: "OpenCode",
   windsurf: "Windsurf",
+  antigravity: "Antigravity",
 };
 /** Tools with their own off switch; the others park the entry in SpecWithCode's state. */
 const NATIVE_SWITCH = new Set<EditableTool>(["codex", "opencode"]);

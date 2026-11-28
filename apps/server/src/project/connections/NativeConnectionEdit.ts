@@ -193,7 +193,8 @@ export type EditableTool =
   | "copilot"
   | "cursor"
   | "opencode"
-  | "windsurf";
+  | "windsurf"
+  | "antigravity";
 
 /** Keys each JSON-configured tool reads in a server entry, beyond the launch itself. */
 const TOOL_KEYS: Record<Exclude<EditableTool, "codex" | "claude">, ReadonlySet<string>> = {
@@ -203,6 +204,7 @@ const TOOL_KEYS: Record<Exclude<EditableTool, "codex" | "claude">, ReadonlySet<s
   cursor: new Set(["type", "command", "args", "env", "url", "headers"]),
   opencode: new Set(["type", "command", "environment", "url", "headers", "enabled"]),
   windsurf: new Set(["command", "args", "env", "serverUrl", "headers", "disabled"]),
+  antigravity: new Set(["command", "args", "env", "serverUrl", "headers", "disabled"]),
 };
 
 /** A declaration in any tool's format as a launch every tool can run, or null. */
@@ -228,7 +230,11 @@ export function toolDeclaration(tool: EditableTool, config: unknown): PortableDe
   const type = config.type;
   const command = config.command;
   const url =
-    tool === "gemini" ? config.httpUrl : tool === "windsurf" ? config.serverUrl : config.url;
+    tool === "gemini"
+      ? config.httpUrl
+      : tool === "windsurf" || tool === "antigravity"
+        ? config.serverUrl
+        : config.url;
   if (typeof command === "string" && url === undefined) {
     if (type !== undefined && type !== "stdio" && type !== "local") return null;
     const args = config.args ?? [];
@@ -294,6 +300,7 @@ export function toolEntry(
           }
         : { type: "remote", url: http!.url, ...nonEmpty(http!.headers, "headers"), enabled: true };
     case "windsurf":
+    case "antigravity":
       return stdio
         ? { command: stdio.command, args: [...stdio.args], ...nonEmpty(stdio.env, "env") }
         : { serverUrl: http!.url, ...nonEmpty(http!.headers, "headers") };

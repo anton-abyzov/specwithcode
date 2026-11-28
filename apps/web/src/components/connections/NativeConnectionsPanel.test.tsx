@@ -50,7 +50,8 @@ vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.app
 vi.mock("../../state/session", () => ({
   useEnvironmentScope: (_id: string, scope: string) =>
     state.permitted &&
-    (scope === "filesystem:read" || (scope === "filesystem:write" ? state.mayWrite : state.mayOperate)),
+    (scope === "filesystem:read" ||
+      (scope === "filesystem:write" ? state.mayWrite : state.mayOperate)),
 }));
 vi.mock("../../state/environments", () => ({
   useEnvironment: () => ({
@@ -184,6 +185,9 @@ it("edits directly without preview on a machine that predates managing servers",
   };
   await renderPanel();
   expect(text()).not.toContain("Enter details by hand");
+  // It gets no add box either: the page says to update that machine first.
+  expect(byTestId("add-server")).toEqual([]);
+  expect(text()).toContain("Update SpecWithCode on Mac to add servers from here.");
   // An older machine cannot preview, so the list offers no edits of its own.
   expect(labelled("Turn on: docs")).toBeUndefined();
   await compare();
@@ -408,7 +412,10 @@ it("turns a server off in two tools with one review and an Undo per tool", async
 });
 it("keeps the failure reason and the successful tool's Undo after a partial save", async () => {
   const file = { tool: "SpecWithCode", path: "parked.json", lines: ["Turn off linear"] };
-  const preview = { _tag: "Success", value: { ...snapshot, change: { preview: true, files: [file] } } };
+  const preview = {
+    _tag: "Success",
+    value: { ...snapshot, change: { preview: true, files: [file] } },
+  };
   state.apply
     .mockResolvedValueOnce(preview)
     .mockResolvedValueOnce(preview)
@@ -474,4 +481,16 @@ it.each(["mayWrite", "mayOperate"] as const)("needs %s for server list edits", a
   expect(byTestId("server-row")).toHaveLength(1);
   expect(labelled("Remove: linear")).toBeUndefined();
   expect(named("Enter details by hand")).toBeUndefined();
+  expect(byTestId("add-server")).toEqual([]);
+  expect(byTestId("add-server-update")).toEqual([]);
+});
+it("offers the guided add, with the by-hand form behind it, where the machine can preview", async () => {
+  state.query.data = { ...snapshot, plugins: [], connections: [entry("codex", "linear")] };
+  await renderTab();
+  expect(byTestId("add-server").length).toBeGreaterThan(0);
+  expect(text()).toContain("Popular servers");
+  expect(text()).toContain("Added");
+  await act(() => named("Enter details by hand").props.onClick());
+  expect(byTestId("connection-editor").length).toBeGreaterThan(0);
+  expect(byTestId("add-server")).toEqual([]);
 });

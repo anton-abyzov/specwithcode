@@ -1,0 +1,189 @@
+import { expect, it } from "vite-plus/test";
+
+import { builtInOverlap, draftFromPaste } from "./addServer.logic";
+import { parseServerPaste, serverNameFrom, shellWords } from "./serverPaste";
+
+const server = (text: string) => {
+  const result = parseServerPaste(text);
+  if (!result.ok) throw new Error(`refused: ${result.reason.text}`);
+  return result.server;
+};
+const refusal = (text: string) => {
+  const result = parseServerPaste(text);
+  if (result.ok) throw new Error("accepted");
+  return result.reason;
+};
+
+it("reads a web address and names it after the vendor", () => {
+  expect(server("  https://mcp.higgsfield.ai/mcp \n")).toEqual({
+    name: "higgsfield",
+    kind: "http",
+    server: { url: "https://mcp.higgsfield.ai/mcp" },
+  });
+  expect(server("http://127.0.0.1:8080/mcp").name).toBe("");
+});
+
+it("reads a launcher command with its environment", () => {
+  expect(server("API_KEY=abc npx -y @upstash/context7-mcp@latest --verbose")).toEqual({
+    name: "context7",
+    kind: "stdio",
+    server: {
+      command: "npx",
+      args: ["-y", "@upstash/context7-mcp@latest", "--verbose"],
+      env: { API_KEY: "abc" },
+    },
+  });
+});
+
+it("reads a claude mcp add line for a web address and for a program", () => {
+  expect(
+    server(
+      'claude mcp add --transport http sentry https://mcp.sentry.dev/mcp --header "Authorization: Bearer abc"',
+    ),
+  ).toEqual({
+    name: "sentry",
+    kind: "http",
+    server: { url: "https://mcp.sentry.dev/mcp", headers: { Authorization: "Bearer abc" } },
+  });
+  expect(
+    server("claude mcp add my-server -s user -e API_KEY=xxx -- node /opt/server.js --port 1"),
+  ).toEqual({
+    name: "my-server",
+    kind: "stdio",
+    server: { command: "node", args: ["/opt/server.js", "--port", "1"], env: { API_KEY: "xxx" } },
+  });
+});
+
+it("reads a codex mcp add line for a web address and for a program", () => {
+  expect(server("codex mcp add linear --url https://mcp.linear.app/mcp")).toEqual({
+    name: "linear",
+    kind: "http",
+    server: { url: "https://mcp.linear.app/mcp" },
+  });
+  expect(server("codex mcp add docs --env TOKEN=t -- uvx docs-mcp")).toEqual({
+    name: "docs",
+    kind: "stdio",
+    server: { command: "uvx", args: ["docs-mcp"], env: { TOKEN: "t" } },
+  });
+});
+
+it("reads a JSON settings block in each tool's shape", () => {
+  expect(
+    server(
+      JSON.stringify({
+        mcpServers: { github: { command: "npx", args: ["-y", "gh-mcp"], env: { GH: "1" } } },
+      }),
+    ),
+  ).toEqual({
+    name: "github",
+    kind: "stdio",
+    server: { command: "npx", args: ["-y", "gh-mcp"], env: { GH: "1" } },
+  });
+  expect(server('"notion": { "type": "http", "url": "https://mcp.notion.com/mcp" },')).toEqual({
+    name: "notion",
+    kind: "http",
+    server: { url: "https://mcp.notion.com/mcp" },
+  });
+  expect(
+    server('{"mcp":{"docs":{"type":"local","command":["bunx","docs"],"environment":{"A":"b"}}}}'),
+  ).toEqual({
+    name: "docs",
+    kind: "stdio",
+    server: { command: "bunx", args: ["docs"], env: { A: "b" } },
+  });
+  expect(server('{"serverUrl":"https://mcp.higgsfield.ai/mcp"}').name).toBe("higgsfield");
+});
+
+it("reads a TOML settings block", () => {
+  expect(
+    server(
+      [
+        "[mcp_servers.docs] # the docs server",
+        'command = "npx"',
+        "args = [",
+        '  "-y",',
+        '  "docs-mcp",',
+        "]",
+        "",
+        "[mcp_servers.docs.env]",
+        'API_KEY = "k#1"',
+      ].join("\n"),
+    ),
+  ).toEqual({
+    name: "docs",
+    kind: "stdio",
+    server: { command: "npx", args: ["-y", "docs-mcp"], env: { API_KEY: "k#1" } },
+  });
+  expect(
+    server(
+      '[mcp_servers.linear]\nurl = "https://mcp.linear.app/mcp"\nhttp_headers = { Authorization = "Bearer x" }',
+    ),
+  ).toEqual({
+    name: "linear",
+    kind: "http",
+    server: { url: "https://mcp.linear.app/mcp", headers: { Authorization: "Bearer x" } },
+  });
+});
+
+it("refuses an SSE server in every form", () => {
+  const sse = /SSE server/;
+  expect(
+    refusal('{"mcpServers":{"a":{"type":"sse","url":"https://example.com/events"}}}').text,
+  ).toMatch(sse);
+  expect(refusal("claude mcp add --transport sse a https://example.com/x").text).toMatch(sse);
+  expect(refusal("https://mcp.linear.app/sse").text).toMatch(sse);
+});
+
+it("refuses a flag it cannot carry over, naming it, once per CLI", () => {
+  expect(refusal("claude mcp add --client-id abc a https://example.com/mcp").values).toEqual({
+    cli: "claude mcp add",
+    flag: "--client-id",
+  });
+  expect(
+    refusal("codex mcp add a --url https://example.com/mcp --bearer-token-env-var TOKEN").values,
+  ).toEqual({ cli: "codex mcp add", flag: "--bearer-token-env-var" });
+});
+
+it("refuses a tool-only key, naming it", () => {
+  expect(refusal('[mcp_servers.a]\ncommand = "npx"\nstartup_timeout_sec = 20').values).toEqual({
+    key: "startup_timeout_sec",
+  });
+  expect(refusal('{"mcpServers":{"a":{"command":"npx","cwd":"/tmp"}}}').values).toEqual({
+    key: "cwd",
+  });
+});
+
+it("refuses text it cannot read, shell features and several servers at once", () => {
+  expect(refusal("please add the server").text).toBe(
+    "This is not a web address, a command or a settings block.",
+  );
+  expect(refusal("{not json").text).toBe(
+    "This is not a web address, a command or a settings block.",
+  );
+  expect(refusal("npx a-mcp | tee log").values).toEqual({ feature: "|" });
+  expect(refusal("npx $(cat name)-mcp").values).toEqual({ feature: "command substitution" });
+  expect(refusal("claude mcp remove a").values).toEqual({ cli: "claude", verb: "remove" });
+  expect(refusal('{"mcpServers":{"a":{"command":"npx"},"b":{"command":"uvx"}}}').values).toEqual({
+    count: "2",
+  });
+  expect(refusal("./bin/server-mcp").values).toEqual({ command: "./bin/server-mcp" });
+});
+
+it("spots a name that overlaps a built-in tool", () => {
+  const pasted = server("npx -y chrome-devtools-mcp@latest");
+  expect(pasted.name).toBe("chrome-devtools");
+  expect(builtInOverlap(draftFromPaste(pasted))?.tool).toBe("chrome");
+  expect(builtInOverlap(draftFromPaste(server("npx @playwright/mcp")))?.tool).toBe(
+    "in-app-browser",
+  );
+  expect(builtInOverlap(draftFromPaste(server("https://mcp.linear.app/mcp")))).toBeNull();
+});
+
+it("splits words like a shell and makes names the files accept", () => {
+  expect(shellWords(`a "b c" 'd "e"' f\\ g \\\n h`)).toEqual({
+    words: ["a", "b c", 'd "e"', "f g", "h"],
+  });
+  expect(shellWords('a "b')).toEqual({ feature: "an unclosed quote" });
+  expect(serverNameFrom("My Server!")).toBe("my-server");
+  expect(serverNameFrom("123")).toBe("");
+});

@@ -12,12 +12,14 @@ import { guidedTourEs } from "./guidedTour/es";
 import { helperChatsEs } from "./helperChats/es";
 import { skillInstallScopeEs } from "./skillInstallScope/es";
 import { previewUnreachableEs } from "./previewUnreachable/es";
+import { guidedAddEs } from "./guidedAdd/es";
 
 /** Spanish Settings titles and labels. "hilo" for thread, as in the message catalog. */
 export const es: PhraseCatalog = {
   ...syncEs,
   ...skillInstallScopeEs,
   ...previewUnreachableEs,
+  ...guidedAddEs,
   ...handoffEs,
   ...iphoneEs,
   ...machineLabelsEs,
@@ -6042,7 +6044,6 @@ export const es: PhraseCatalog = {
   "{tool}: only in the folder {folder}": "{tool}: solo en la carpeta {folder}",
   "{tool}: from this project's folder": "{tool}: de la carpeta de este proyecto",
   "No MCP servers on {machine} yet": "Aún no hay servidores MCP en {machine}",
-  "Add one with “Enter details by hand”.": "Añade uno con «Introducir los datos a mano».",
   "Turn it on in {tool}.": "Actívalo en {tool}.",
   "Search servers": "Buscar servidores",
   "No server matches the search.": "Ningún servidor coincide con la búsqueda.",

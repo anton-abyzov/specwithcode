@@ -12,12 +12,14 @@ import { guidedTourDe } from "./guidedTour/de";
 import { helperChatsDe } from "./helperChats/de";
 import { skillInstallScopeDe } from "./skillInstallScope/de";
 import { previewUnreachableDe } from "./previewUnreachable/de";
+import { guidedAddDe } from "./guidedAdd/de";
 
 /** German Settings titles and labels, informal "du", as in the message catalog. */
 export const de: PhraseCatalog = {
   ...syncDe,
   ...skillInstallScopeDe,
   ...previewUnreachableDe,
+  ...guidedAddDe,
   ...handoffDe,
   ...iphoneDe,
   ...machineLabelsDe,
@@ -6060,7 +6062,6 @@ export const de: PhraseCatalog = {
   "{tool}: only in the folder {folder}": "{tool}: nur im Ordner {folder}",
   "{tool}: from this project's folder": "{tool}: aus dem Ordner dieses Projekts",
   "No MCP servers on {machine} yet": "Noch keine MCP-Server auf {machine}",
-  "Add one with “Enter details by hand”.": "Füge einen mit „Details von Hand eingeben“ hinzu.",
   "Turn it on in {tool}.": "Schalte ihn in {tool} ein.",
   "Search servers": "Server suchen",
   "No server matches the search.": "Kein Server passt zur Suche.",

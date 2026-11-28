@@ -12,12 +12,14 @@ import { guidedTourJa } from "./guidedTour/ja";
 import { helperChatsJa } from "./helperChats/ja";
 import { skillInstallScopeJa } from "./skillInstallScope/ja";
 import { previewUnreachableJa } from "./previewUnreachable/ja";
+import { guidedAddJa } from "./guidedAdd/ja";
 
 /** Japanese Settings titles and labels. "スレッド" for thread, as in the message catalog. */
 export const ja: PhraseCatalog = {
   ...syncJa,
   ...skillInstallScopeJa,
   ...previewUnreachableJa,
+  ...guidedAddJa,
   ...handoffJa,
   ...iphoneJa,
   ...machineLabelsJa,
@@ -6023,7 +6025,6 @@ export const ja: PhraseCatalog = {
   "{tool}: only in the folder {folder}": "{tool}: フォルダ {folder} のみ",
   "{tool}: from this project's folder": "{tool}: このプロジェクトのフォルダから",
   "No MCP servers on {machine} yet": "{machine} にはまだ MCP サーバーがありません",
-  "Add one with “Enter details by hand”.": "「詳細を手入力」で追加できます。",
   "Turn it on in {tool}.": "{tool} で有効にしてください。",
   "Search servers": "サーバーを検索",
   "No server matches the search.": "検索に一致するサーバーはありません。",
