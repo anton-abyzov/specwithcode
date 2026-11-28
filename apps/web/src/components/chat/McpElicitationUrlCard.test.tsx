@@ -164,6 +164,16 @@ describe("McpElicitationUrlCard", () => {
     ]);
   });
 
+  it("keeps a right-to-left label's hyphen inside its isolate", () => {
+    const { container } = mount({ url: "https://فرع-مثال.اختبار/" });
+    expect(
+      [...container.querySelectorAll("[data-url-full] bdi")].map((run) => run.textContent),
+    ).toEqual(["https", "فرع-مثال", "اختبار"]);
+    expect(
+      [...container.querySelectorAll("[data-url-host] bdi")].map((run) => run.textContent),
+    ).toEqual(["فرع-مثال", "اختبار"]);
+  });
+
   it("splits a right-to-left host at IDNA's other dots and at escaped dots too", () => {
     for (const url of [
       "https://فرع。مثال。اختبار/",
