@@ -24,6 +24,7 @@ import {
   type ProjectThreadArtifacts,
 } from "./projectArtifacts";
 import { projectWorkspace } from "./projectWorkspace";
+import { useProjectArtifactApps } from "./useInstalledArtifactApps";
 
 /** Prefix of the per-thread artifact list snapshots `readOriginSnapshot` reads. */
 const THREAD_SNAPSHOT_PREFIX = "studio:artifact-shelf:v2:";
@@ -146,6 +147,7 @@ export function useProjectArtifacts(input: {
     return map;
   }, [threads]);
 
+  const apps = useProjectArtifactApps(threads);
   const artifacts = useMemo(
     () =>
       collectProjectArtifacts({
@@ -155,8 +157,9 @@ export function useProjectArtifacts(input: {
         threadArtifacts,
         threadOf: (threadId) => threadsById.get(threadId) ?? null,
         pinned,
+        apps,
       }),
-    [library, workspaceRoot, designs, threadArtifacts, threadsById, pinned],
+    [library, workspaceRoot, designs, threadArtifacts, threadsById, pinned, apps],
   );
 
   return {

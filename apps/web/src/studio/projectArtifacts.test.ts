@@ -14,9 +14,14 @@ import {
   type ArtifactSort,
   artifactAge,
   artifactKindOfFile,
+  artifactFilterOf,
   artifactMatchesType,
+  artifactTypeCounts,
   artifactTypesPresent,
+  isRecentArtifact,
+  RECENT_ARTIFACT_MS,
   collectProjectArtifacts,
+  filterProjectArtifacts,
   isShelfDeliverable,
   projectRelativePath,
   searchArtifacts,
@@ -442,5 +447,154 @@ describe("shelfArtifacts", () => {
         pinned: false,
       }),
     ).toBe(true);
+  });
+});
+
+describe("the Artifacts tab's types", () => {
+  const out = (path: string, modifiedAt = "2026-11-25T00:00:00.000Z") => ({
+    path,
+    byteLength: 10,
+    modifiedAt,
+    increment: null,
+  });
+  const app = {
+    installId: "i-1",
+    name: "Budget planner",
+    environmentId: env,
+    threadId: "t-app",
+    attachmentId: "a-1",
+    title: "budget.html",
+    installedAt: "2026-11-25T00:00:00.000Z",
+  };
+  const all = () =>
+    collectProjectArtifacts(
+      input({
+        library: library({
+          outputs: [
+            out(".specweave/artifacts/flow.excalidraw"),
+            out(".specweave/reports/deck.pptx"),
+            out(".specweave/reports/budget.xlsx"),
+            out(".specweave/reports/rows.csv"),
+            out(".specweave/reports/notes.md", "2026-10-01T00:00:00.000Z"),
+            out(".specweave/forms/intake.form.json"),
+          ],
+        }),
+        designs: [
+          design("d1", "2026-11-01T00:00:00.000Z"),
+          design("s1", "2026-11-02T00:00:00.000Z", "slides"),
+        ],
+        apps: [app],
+        threadOf: (id) => (id === "t-app" ? thread("t-app", "Budget thread") : null),
+      }),
+    );
+
+  it("lists an installed app as an app with its thread", () => {
+    const found = all().find((artifact) => artifact.source === "app")!;
+    expect(found.title).toBe("Budget planner");
+    expect(found.app?.installId).toBe("i-1");
+    expect(found.thread?.title).toBe("Budget thread");
+    expect(artifactFilterOf(found)).toBe("apps");
+  });
+
+  it("puts Excel and CSV under Sheets, decks under Slides and boards under Whiteboards", () => {
+    const byName = new Map(all().map((artifact) => [artifact.title, artifactFilterOf(artifact)]));
+    expect(byName.get("budget.xlsx")).toBe("sheets");
+    expect(byName.get("rows.csv")).toBe("sheets");
+    expect(byName.get("deck.pptx")).toBe("slides");
+    expect(byName.get("Design s1")).toBe("slides");
+    expect(byName.get("Design d1")).toBe("designs");
+    expect(byName.get("flow.excalidraw")).toBe("whiteboards");
+  });
+
+  it("counts each type present, All first, in filter order", () => {
+    const counts = artifactTypeCounts(all());
+    expect(counts[0]).toEqual({ filter: "all", count: all().length });
+    const filters = counts.map((chip) => chip.filter);
+    expect(filters.indexOf("whiteboards")).toBeLessThan(filters.indexOf("slides"));
+    expect(counts.find((chip) => chip.filter === "sheets")?.count).toBe(2);
+    expect(counts.find((chip) => chip.filter === "apps")?.count).toBe(1);
+    expect(counts.every((chip) => chip.count > 0)).toBe(true);
+  });
+
+  it("calls an artifact recent within 7 days, or when pinned", () => {
+    const now = Date.parse("2026-11-28T00:00:00.000Z");
+    const notes = all().find((artifact) => artifact.title === "notes.md")!;
+    const board = all().find((artifact) => artifact.title === "flow.excalidraw")!;
+    expect(isRecentArtifact(board, now)).toBe(true);
+    expect(isRecentArtifact(notes, now)).toBe(false);
+    expect(isRecentArtifact({ ...notes, pinned: true }, now)).toBe(true);
+    expect(isRecentArtifact(board, now + RECENT_ARTIFACT_MS)).toBe(false);
+  });
+
+  it("finds a type by its label", () => {
+    expect(
+      searchArtifacts(all(), "sheets")
+        .map((artifact) => artifact.title)
+        .toSorted(),
+    ).toEqual(["budget.xlsx", "rows.csv"]);
+    expect(searchArtifacts(all(), "app").some((artifact) => artifact.source === "app")).toBe(true);
+  });
+});
+
+describe("filterProjectArtifacts", () => {
+  const out = (path: string, modifiedAt: string) => ({
+    path,
+    byteLength: 1,
+    modifiedAt,
+    increment: null,
+  });
+  const artifacts = collectProjectArtifacts(
+    input({
+      library: library({
+        outputs: [
+          out(".specweave/artifacts/old.excalidraw", "2026-09-01T00:00:00.000Z"),
+          out(".specweave/artifacts/new.excalidraw", "2026-11-27T00:00:00.000Z"),
+          out(".specweave/reports/budget.xlsx", "2026-11-27T00:00:00.000Z"),
+        ],
+      }),
+    }),
+  );
+  const now = Date.parse("2026-11-28T00:00:00.000Z");
+
+  it("narrows by type, and counts every type under the search", () => {
+    const { visible, chips } = filterProjectArtifacts({
+      artifacts,
+      query: "",
+      type: "whiteboards",
+      recent: false,
+      now,
+    });
+    expect(visible.map((artifact) => artifact.title).toSorted()).toEqual([
+      "new.excalidraw",
+      "old.excalidraw",
+    ]);
+    expect(chips).toEqual([
+      { filter: "all", count: 3 },
+      { filter: "whiteboards", count: 2 },
+      { filter: "sheets", count: 1 },
+    ]);
+  });
+
+  it("combines Recent with a type and a search", () => {
+    const { visible } = filterProjectArtifacts({
+      artifacts,
+      query: "excalidraw",
+      type: "whiteboards",
+      recent: true,
+      now,
+    });
+    expect(visible.map((artifact) => artifact.title)).toEqual(["new.excalidraw"]);
+  });
+
+  it("keeps the chosen type's chip at 0 so it can be turned off", () => {
+    const { visible, chips } = filterProjectArtifacts({
+      artifacts,
+      query: "budget",
+      type: "whiteboards",
+      recent: false,
+      now,
+    });
+    expect(visible).toHaveLength(0);
+    expect(chips).toContainEqual({ filter: "whiteboards", count: 0 });
   });
 });

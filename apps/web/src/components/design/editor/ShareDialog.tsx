@@ -71,7 +71,7 @@ const EXPORT_ICONS: Record<DesignExportRequest["format"], ReactNode> = {
 /**
  * Who can reach this design and what they may do, how to send it to someone,
  * and how to export it. The owner chip goes back to the owning project's
- * Designs tab. The app has no public web links, so the dialog says so in one
+ * Artifacts tab. The app has no public web links, so the dialog says so in one
  * line instead of offering one.
  */
 export function ShareDialog({

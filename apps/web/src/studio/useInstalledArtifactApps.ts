@@ -1,0 +1,69 @@
+/**
+ * The pages installed as apps on this computer (Install as app), read from the
+ * desktop shell. A browser, or a desktop build without the bridge, lists none.
+ * The list is read again when the window regains focus, so an app installed or
+ * removed from another window shows up without a reload.
+ */
+import { useEffect, useMemo, useState } from "react";
+
+import type { ProjectArtifactApp } from "./projectArtifacts";
+
+const NO_APPS: ReadonlyArray<ProjectArtifactApp> = [];
+
+export function useInstalledArtifactApps(): ReadonlyArray<ProjectArtifactApp> {
+  const [apps, setApps] = useState<ReadonlyArray<ProjectArtifactApp>>(NO_APPS);
+  useEffect(() => {
+    const list = typeof window === "undefined" ? undefined : window.desktopBridge?.listArtifactApps;
+    if (!list) return;
+    let live = true;
+    const read = () => {
+      list()
+        .then((found) => {
+          if (live) setApps(found.length === 0 ? NO_APPS : found);
+        })
+        .catch(() => {
+          // An unreadable list shows no apps; the pages stay under Pages.
+        });
+    };
+    read();
+    window.addEventListener("focus", read);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", read);
+    };
+  }, []);
+  return apps;
+}
+
+/** The installed apps whose page came from one of these threads. */
+export function projectArtifactApps(
+  apps: ReadonlyArray<ProjectArtifactApp>,
+  threads: ReadonlyArray<{ readonly environmentId: string; readonly id: string }>,
+): ReadonlyArray<ProjectArtifactApp> {
+  if (apps.length === 0) return NO_APPS;
+  const keys = new Set(threads.map((thread) => `${thread.environmentId}\u0000${thread.id}`));
+  return apps.filter((app) => keys.has(`${app.environmentId}\u0000${app.threadId}`));
+}
+
+/** The project's installed apps, kept stable while nothing changes. */
+export function useProjectArtifactApps(
+  threads: ReadonlyArray<{ readonly environmentId: string; readonly id: string }>,
+): ReadonlyArray<ProjectArtifactApp> {
+  const apps = useInstalledArtifactApps();
+  const threadKey = threads
+    .map((thread) => `${thread.environmentId}\u0000${thread.id}`)
+    .join("\u0001");
+  return useMemo(
+    () =>
+      projectArtifactApps(
+        apps,
+        threadKey === ""
+          ? []
+          : threadKey.split("\u0001").map((key) => {
+              const [environmentId, id] = key.split("\u0000") as [string, string];
+              return { environmentId, id };
+            }),
+      ),
+    [apps, threadKey],
+  );
+}

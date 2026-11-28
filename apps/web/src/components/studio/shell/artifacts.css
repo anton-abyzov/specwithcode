@@ -1,0 +1,62 @@
+/* The project's Artifacts tab: search, the Recent toggle and one chip per type. */
+.sws-artifacts-tools {
+  flex-wrap: nowrap;
+}
+.sws-artifacts-tools > .sws-artifacts-find {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  margin: 0;
+  border-radius: var(--radius-md);
+}
+.sws-artifacts-chips {
+  margin: 0 0 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.sws-artifacts-chip {
+  height: 26px;
+  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  font-size: var(--text-compact);
+  font-weight: 500;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sws-artifacts-chip svg {
+  width: 13px;
+  height: 13px;
+}
+.sws-artifacts-chip:hover {
+  color: var(--foreground);
+  background: var(--accent);
+}
+.sws-artifacts-chip:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+.sws-artifacts-chip[aria-pressed="true"] {
+  border-color: var(--foreground);
+  background: var(--foreground);
+  color: var(--background);
+}
+.sws-artifacts-chip-count {
+  font-size: var(--text-2xs);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}
+.sws-artifacts-chips-rule {
+  width: 1px;
+  height: 16px;
+  margin: 0 3px;
+  background: var(--border);
+}
