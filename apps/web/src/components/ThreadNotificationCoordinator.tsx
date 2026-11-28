@@ -67,6 +67,7 @@ import {
   interactedRecentlyHere,
 } from "../lib/backgroundActivityReporter";
 import { toastManager } from "./ui/toast";
+import { createAlertToastRegistry, type AlertToastRegistry } from "../alertToasts";
 import { HandoffNotices } from "./handoff/HandoffNotices";
 import { CoordinatorStepNotifications } from "./CoordinatorStepNotifications";
 import { isAccessWait } from "../studio/accessWait";
@@ -149,13 +150,22 @@ export function ThreadNotificationCoordinator() {
     setNotificationBadge(pending.current.size);
   }, []);
 
-  const onWithdraw = useCallback((tag: string, actionKey?: string | null) => {
-    if (actionKey !== undefined && (pending.current.get(tag)?.actionKey ?? null) !== actionKey)
-      return;
-    pending.current.get(tag)?.close();
-    pending.current.delete(tag);
-    setNotificationBadge(pending.current.size);
-  }, []);
+  // A question's toast stays until it is answered, opened or dismissed (1552).
+  const [alertToasts] = useState(() =>
+    createAlertToastRegistry((toastId) => toastManager.close(toastId)),
+  );
+
+  const onWithdraw = useCallback(
+    (tag: string, actionKey?: string | null) => {
+      alertToasts.withdraw(tag, actionKey);
+      if (actionKey !== undefined && (pending.current.get(tag)?.actionKey ?? null) !== actionKey)
+        return;
+      pending.current.get(tag)?.close();
+      pending.current.delete(tag);
+      setNotificationBadge(pending.current.size);
+    },
+    [alertToasts],
+  );
 
   useEffect(() => {
     const activeIds = new Set(environmentIds);
@@ -222,6 +232,7 @@ export function ThreadNotificationCoordinator() {
         environmentId={environmentId}
         onNotification={onNotification}
         onWithdraw={onWithdraw}
+        alertToasts={alertToasts}
       />
       {/* An automatic hand off, on the source and the destination (1390 AC-28). */}
       <HandoffNotices environmentId={environmentId} />
@@ -244,10 +255,12 @@ function EnvironmentNotifications({
   environmentId,
   onNotification,
   onWithdraw,
+  alertToasts,
 }: {
   environmentId: EnvironmentId;
   onNotification: OnNotification;
   onWithdraw: (tag: string, actionKey?: string | null) => void;
+  alertToasts: AlertToastRegistry;
 }) {
   const connected = useNotificationsConnected();
   const shell = useAtomValue(environmentShell.stateValueAtom(environmentId));
@@ -321,6 +334,11 @@ function EnvironmentNotifications({
   useLayoutEffect(() => {
     latestActiveThread.current = activeThread;
   }, [activeThread]);
+  // The person is looking at the thread now, so its question needs no card.
+  useEffect(() => {
+    if (activeEnvironmentId === environmentId && activeThreadId)
+      alertToasts.withdraw(`${environmentId}:${activeThreadId}`);
+  }, [activeEnvironmentId, activeThreadId, alertToasts, environmentId]);
   const previous = useRef(new Map<ThreadId, NotificationState>());
   const previousConnection = useRef(connected);
   const nativeRefusals = useRef(new Map<string, number>());
@@ -708,6 +726,9 @@ function EnvironmentNotifications({
                       : "warning",
                 title: toastTitle,
                 description: thread.title,
+                // A question stays on screen until it is answered, opened or
+                // dismissed: the thread is blocked until then (1552).
+                ...(kind === "action" ? { timeout: 0 } : {}),
                 data: {
                   hideCopyButton: true,
                   leadingIcon:
@@ -738,6 +759,8 @@ function EnvironmentNotifications({
                   },
                 },
               });
+              if (kind === "action")
+                alertToasts.remember(`${environmentId}:${thread.id}`, String(identity), toastId);
               return true;
             }
             if (
@@ -848,6 +871,7 @@ function EnvironmentNotifications({
     // pick it to raise alerts. Until then a window that is ready keeps them.
     isNotificationOwner();
   }, [
+    alertToasts,
     connected,
     activeEnvironmentId,
     activeThreadId,
