@@ -164,8 +164,11 @@ const isUrl = (text: string) => {
     return false;
   }
 };
-/** A script given by a path with folders but no root, such as `scripts/server.js`. */
-const RELATIVE_FILE = /^(?!@)[\w.-]+(?:[\\/][\w.-]+)+\.(?:m?js|cjs|ts|py|sh|rb|jar|exe)$/i;
+/** A script given by a path with folders but no root, such as `scripts/server.js` or `C:scripts\\server.js`. */
+const RELATIVE_FILE =
+  /^(?!@)(?:[A-Za-z]:)?[\w.-]+(?:[\\/][\w.-]+)+\.(?:m?js|cjs|ts|py|sh|rb|jar|exe)$/i;
+/** Programs whose arguments name a script on this machine; `docker run image/app.py` names an image. */
+const RUNS_A_FILE = /^(node|deno|bun|tsx|ts-node|python[\d.]*|py|ruby|bash|sh|zsh|java)(\.exe)?$/i;
 /** `$NAME` or `${NAME}` left in an argument: a shell would fill it in, a settings file cannot. */
 const SHELL_VARIABLE = /\$(?:\{\w+\}|[A-Za-z_]\w*)/;
 /** A bare program name resolves on PATH; an absolute path is the same file for every tool. */
@@ -199,6 +202,8 @@ function stdioServer(
   args: ReadonlyArray<string>,
   env: Readonly<Record<string, string>>,
   name: string,
+  /** From a command line: a `$NAME` there was the shell's to fill in. In a settings block it is text. */
+  shell = false,
 ): PasteResult {
   if (Object.keys(env).some((key) => UNSAFE_KEY.test(key))) return refuse(UNREADABLE);
   // Another kind of address (ws://, wss://) is not a program at all.
@@ -209,13 +214,16 @@ function stdioServer(
       { command },
     );
   // A relative file among the arguments is looked up from each tool's own folder.
-  const relative = args.find((arg) => /^(\.{1,2}[\\/]|~)/.test(arg) || RELATIVE_FILE.test(arg));
+  const runsFile = RUNS_A_FILE.test(command.replace(/^.*[\\/]/, ""));
+  const relative = args.find(
+    (arg) => /^(\.{1,2}[\\/]|~)/.test(arg) || (runsFile && RELATIVE_FILE.test(arg)),
+  );
   if (relative !== undefined)
     return refuse(
       "The path {path} is relative, so each tool would look for it in a different folder. Use the full path.",
       { path: relative },
     );
-  const variable = args.find((arg) => SHELL_VARIABLE.test(arg));
+  const variable = shell ? args.find((arg) => SHELL_VARIABLE.test(arg)) : undefined;
   if (variable !== undefined)
     return refuse(
       "The argument {argument} uses a shell variable, which a settings file cannot hold. Put the real value in its place.",
@@ -289,7 +297,7 @@ function claudeAdd(words: ReadonlyArray<string>): PasteResult {
     return refuse(UNREADABLE);
   if (transport === "http" || (transport === null && isUrl(target)))
     return httpServer(target, headers, serverNameFrom(name));
-  return stdioServer(target, args, env, serverNameFrom(name));
+  return stdioServer(target, args, env, serverNameFrom(name), true);
 }
 
 const splitInline = (word: string): [string, string | undefined] => {
@@ -327,7 +335,7 @@ function codexAdd(words: ReadonlyArray<string>): PasteResult {
   if (url !== undefined) return httpServer(url, {}, serverNameFrom(name));
   const [program, ...args] = command;
   if (program === undefined) return refuse(UNREADABLE);
-  return stdioServer(program, args, env, serverNameFrom(name));
+  return stdioServer(program, args, env, serverNameFrom(name), true);
 }
 
 /** Programs that start an MCP server from a package, a script or an image. */
@@ -368,7 +376,7 @@ function commandLine(text: string): PasteResult {
   const known =
     LAUNCHERS.test(program) || program.startsWith("/") || /mcp/i.test(words.slice(start).join(" "));
   if (!known) return refuse(UNREADABLE);
-  return stdioServer(program, args, env, "");
+  return stdioServer(program, args, env, "", true);
 }
 
 const LAUNCH_KEYS = new Set([

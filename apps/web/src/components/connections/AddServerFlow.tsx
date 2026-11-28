@@ -233,14 +233,21 @@ export function AddServerFlow({
         continue;
       }
       const answer = await call(target.id, { ...planned.input, preview: true });
-      const change = answer.ok ? (answer.value.change ?? null) : null;
+      const shown = answer.ok ? (answer.value.change ?? null) : null;
+      // A machine whose review carries no receipt could not refuse a file changed before Save.
+      const unbound = shown !== null && shown.review === undefined;
+      const change = unbound ? null : shown;
       rows.push({
         environmentId: target.id,
         machine: target.label,
         input: planned.input,
         change,
-        refusal:
-          change !== null
+        refusal: unbound
+          ? {
+              text: "Update SpecWithCode on {machine} to add servers from here.",
+              values: { machine: target.label },
+            }
+          : change !== null
             ? null
             : applyRefusal(
                 answer.ok ? undefined : answer.code,
@@ -620,6 +627,12 @@ export function AddServerFlow({
                   commands: signInCommands(draft.name, row.tools),
                 }))}
             />
+          ) : null}
+          {/* A machine that failed, say because a file changed since the review, gets another one. */}
+          {results.some((row) => row.state === "failed") ? (
+            <Button size="sm" disabled={pendingId !== null} onClick={() => void openReview()}>
+              {tx("Review")}
+            </Button>
           ) : null}
           <Button size="sm" variant="outline" disabled={pendingId !== null} onClick={reset}>
             {tx("Done")}

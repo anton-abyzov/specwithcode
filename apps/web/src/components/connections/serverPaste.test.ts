@@ -294,6 +294,16 @@ it("refuses shell variables and rootless script paths in arguments, hostless add
   // A backslash at the end of a line joins the two halves of one word.
   expect(server("npx -y long-\\\nname-mcp").server.args).toEqual(["-y", "long-name-mcp"]);
   expect(server("claude mcp add Constructor -- npx demo-mcp").name).not.toBe("constructor");
+  // An image or package with a slash is not a file here; a settings block holds `$` as text.
+  expect(server("docker run -i example/mcp.py").server.args).toEqual([
+    "run",
+    "-i",
+    "example/mcp.py",
+  ]);
+  expect(
+    server('{"mcpServers":{"a":{"command":"npx","args":["a-mcp","--tag","$name"]}}}').server.args,
+  ).toEqual(["a-mcp", "--tag", "$name"]);
+  expect(refusal("node C:scripts\\\\server.js").values).toEqual({ path: "C:scripts\\server.js" });
   expect(SERVER_NAME.test("Prototype")).toBe(false);
   expect(SERVER_NAME.test("search")).toBe(true);
 });

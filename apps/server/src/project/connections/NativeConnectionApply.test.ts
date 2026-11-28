@@ -634,6 +634,46 @@ config = [ { path = "/x/SKILL.md", enabled = false } ]
       expect((yield* readJson("cursor/mcp.json")).mcpServers.search).toBeDefined();
     }),
   );
+  it.effect(
+    "refuses a save when the folder of a file to create points elsewhere since the review",
+    () =>
+      Effect.gen(function* () {
+        yield* setup;
+        const add = {
+          action: "add",
+          name: "search",
+          tools: ["windsurf"],
+          server: { url: "https://search.test/mcp" },
+        } as const;
+        const seen = yield* managed((d) => d.apply({ ...add, preview: true }));
+        yield* Effect.promise(async () => {
+          await NodeFSP.mkdir(NodePath.join(root, "elsewhere"));
+          await NodeFSP.rmdir(NodePath.join(root, "windsurf"));
+          await NodeFSP.symlink(NodePath.join(root, "elsewhere"), NodePath.join(root, "windsurf"));
+        });
+        const moved = yield* Effect.flip(
+          managed((d) => d.apply({ ...add, review: seen.change!.review! })),
+        );
+        expect(moved.code).toBe("changed");
+        expect(
+          yield* Effect.promise(() => NodeFSP.readdir(NodePath.join(root, "elsewhere"))),
+        ).toEqual([]);
+      }),
+  );
+  it.effect("refuses an add that would grow a file past the size it can read back", () =>
+    Effect.gen(function* () {
+      yield* setup;
+      const text = JSON.stringify({ pad: "x".repeat(2 * 1024 * 1024 - 60), mcpServers: {} });
+      yield* write("cursor/mcp.json", text);
+      const refused = yield* Effect.flip(
+        managed((d) =>
+          d.apply({ action: "add", name: "s", tools: ["cursor"], server: { command: "s-mcp" } }),
+        ),
+      );
+      expect(refused.code).toBe("write_failed");
+      expect(yield* readText("cursor/mcp.json")).toBe(text);
+    }),
+  );
   it.effect("undoes a change whose backup is larger than one file may be", () =>
     Effect.gen(function* () {
       yield* setup;

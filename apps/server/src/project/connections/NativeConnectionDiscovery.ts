@@ -992,11 +992,23 @@ const make = Effect.gen(function* () {
       }));
       // What a review showed: the real files, their text then and the text to write. A save that
       // carries it is refused when any of the three differs, so nothing unreviewed is written.
+      // A text the tool's own file limit would refuse to read back could never be undone.
+      if (planned.files.some((file) => Buffer.byteLength(file.after) > MAX_BYTES))
+        return yield* failure("write_failed");
       const reviewHash = NodeCrypto.createHash("sha256");
-      for (const file of planned.files)
+      for (const file of planned.files) {
+        // A file that does not exist yet is named by its real folder, so a folder that now
+        // points somewhere else is a different file.
+        const target =
+          records.get(file.path)?.path ??
+          (yield* fs.realPath(NodePath.dirname(file.path)).pipe(
+            Effect.map((folder) => NodePath.join(folder, NodePath.basename(file.path))),
+            Effect.orElseSucceed(() => file.path),
+          ));
         // Each part goes in with its length, so no two lists of parts hash alike.
-        for (const part of [records.get(file.path)?.path ?? file.path, file.before, file.after])
+        for (const part of [target, file.before, file.after])
           reviewHash.update(part === null ? "-;" : `${part.length}:${part};`);
+      }
       const review = reviewHash.digest("hex").slice(0, 40);
       if (input.preview)
         return { ...(yield* read()), change: { preview: true, files: summary, review } };

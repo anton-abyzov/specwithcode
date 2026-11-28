@@ -288,6 +288,43 @@ it("sends each machine the review it showed, so a file changed since is refused 
   ]);
 });
 
+it("does not save on a machine whose review carries no receipt", async () => {
+  const answer = state.apply.getMockImplementation()!;
+  state.apply.mockImplementation(async (call: { environmentId: string }) => {
+    const result = await answer(call as never);
+    if (call.environmentId !== "studio" || result._tag !== "Success") return result;
+    const { review: _none, ...change } = result.value.change;
+    return { ...result, value: { ...result.value, change } };
+  });
+  await render();
+  await paste("https://mcp.higgsfield.ai/mcp");
+  await act(() => box("Studio").props.onCheckedChange(true));
+  await act(() => button("Review").props.onClick());
+  expect(text()).toContain("Update SpecWithCode on Studio to add servers from here.");
+  await act(() => button("Save on Laptop").props.onClick());
+  expect(calls().filter((call) => call.startsWith("studio:"))).toEqual(["studio:add:preview"]);
+});
+
+it("offers another review when a machine refused the save", async () => {
+  const answer = state.apply.getMockImplementation()!;
+  state.apply.mockImplementation(async (call: { input: { preview?: boolean } }) =>
+    call.input.preview
+      ? answer(call as never)
+      : {
+          _tag: "Failure",
+          cause: { _tag: "Fail", error: Object.assign(new Error("changed"), { code: "changed" }) },
+        },
+  );
+  await render();
+  await paste("https://mcp.higgsfield.ai/mcp");
+  await act(() => button("Review").props.onClick());
+  await act(() => button("Save on Laptop").props.onClick());
+  expect(rendered("add-result-machine").map((n) => n.props["data-state"])).toEqual(["failed"]);
+  await act(() => button("Review").props.onClick());
+  expect(calls().at(-1)).toBe("laptop:add:preview");
+  expect(button("Save on Laptop")).toBeDefined();
+});
+
 it("skips a machine that lost its rights while an earlier machine was saving", async () => {
   await render();
   await paste("https://mcp.higgsfield.ai/mcp");
