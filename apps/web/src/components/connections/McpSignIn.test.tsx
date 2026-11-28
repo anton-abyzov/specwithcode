@@ -262,6 +262,62 @@ it("runs the sign-in, shows the link, opens it only on click and sends the paste
   expect(cell("hf:codex")).toContain("Signed in");
 });
 
+it("shows a sign-in another window started, and says when the machine stops answering", async () => {
+  await mount();
+  expect(container.querySelector("strong")).toBeNull();
+  state.replies.status = [flow({ phase: "waiting", link: LINK })];
+  await act(async () => vi.advanceTimersByTime(10_000));
+  await settle();
+  expect(container.querySelector("strong")?.textContent).toBe("auth.example");
+  expect(button("Cancel")).toBeTruthy();
+
+  state.replies.status = Array.from({ length: 5 }, () => new Error("offline"));
+  for (let index = 0; index < 5; index += 1) await poll();
+  expect(container.textContent).toContain(
+    "m1 stopped answering. Check sign-in again when it is back.",
+  );
+  const before = state.calls.filter((c) => c.command === "status").length;
+  await poll();
+  expect(state.calls.filter((c) => c.command === "status")).toHaveLength(before);
+});
+
+it("clears the pasted address when the machine refuses it", async () => {
+  await mount();
+  state.replies.check = [
+    { checkedAt: 0, entries: [{ tool: "codex", name: "hf", state: "needs-sign-in" }] },
+  ];
+  await act(async () => button("Check sign-in").click());
+  await settle();
+  state.replies.start = [flow({ phase: "waiting", link: LINK })];
+  await act(async () => button("Sign in").click());
+  await settle();
+  const input = container.querySelector<HTMLInputElement>("input")!;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    setter.call(input, "http://localhost:1/callback?code=c&state=wrong");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  state.replies.submit = [new Error("This sign-in is no longer waiting. Start again.")];
+  await act(async () => button("Send").click());
+  await settle();
+  expect(container.textContent).toContain("This sign-in is no longer waiting. Start again.");
+  expect(container.querySelector<HTMLInputElement>("input")!.value).toBe("");
+});
+
+it("alternates the tools so a long list in one never crowds out the other", () => {
+  const many = new Map([
+    ["claude", new Set(Array.from({ length: 70 }, (_, index) => `c${index}`))],
+    ["codex", new Set(["x0"])],
+  ]) as unknown as Parameters<typeof checkTargets>[0];
+  const targets = checkTargets(many);
+  expect(targets).toHaveLength(64);
+  expect(targets.slice(0, 3)).toEqual([
+    { tool: "claude", name: "c0" },
+    { tool: "codex", name: "x0" },
+    { tool: "claude", name: "c1" },
+  ]);
+});
+
 it("shows why the check is not offered on an older machine or without the grant", async () => {
   state.supported = false;
   await mount();

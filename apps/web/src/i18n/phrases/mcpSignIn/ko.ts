@@ -2,6 +2,8 @@ import type { PhraseCatalog } from "../../phrases";
 
 /** Each AI tool's own sign-in to a web-address MCP server (1557). */
 export const mcpSignInKo: PhraseCatalog = {
+  "{machine} stopped answering. Check sign-in again when it is back.":
+    "{machine}이(가) 응답하지 않습니다. 다시 연결되면 로그인을 다시 확인하세요.",
   "Address the browser showed after approving": "승인 후 브라우저에 표시된 주소",
   "After approving, the page returns to {machine}. If it does not load there, copy its address from the address bar and paste it here.":
     "승인하면 페이지가 {machine}(으)로 돌아갑니다. 페이지가 열리지 않으면 주소 표시줄의 주소를 복사해 여기에 붙여 넣으세요.",

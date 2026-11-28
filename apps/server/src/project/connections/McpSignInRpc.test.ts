@@ -84,6 +84,23 @@ const clientFor = (
     ),
   );
 
+it("starts a PTY on a real executable and refuses a script that needs cmd.exe", () => {
+  expect(
+    McpSignInRpc.ptyCommand("codex", {
+      command: "C:\\npm\\node_modules\\codex\\codex.exe",
+      args: ["mcp", "login", "hf"],
+      shell: false,
+    }),
+  ).toEqual({ command: "C:\\npm\\node_modules\\codex\\codex.exe", args: ["mcp", "login", "hf"] });
+  expect(() =>
+    McpSignInRpc.ptyCommand("claude", {
+      command: '"C:\\npm\\claude.cmd"',
+      args: ["mcp", "login", "hf"],
+      shell: true,
+    }),
+  ).toThrow(/terminal/);
+});
+
 it("needs the settings write scope for every method, as gh sign-in does", () => {
   for (const method of METHODS)
     expect(requiredScopeForRpcMethod(method), method).toBe(AuthSettingsWriteScope);

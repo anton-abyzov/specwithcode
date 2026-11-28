@@ -29,6 +29,8 @@ import { safeLine } from "./McpSignInStatus.ts";
 
 /** A person may need minutes for a password manager or a second factor. */
 const DEFAULT_TIMEOUT_MS = 10 * 60_000;
+/** How long the check after a login may take before the sign-in is called failed. */
+const VERIFY_TIMEOUT_MS = 90_000;
 const TRANSCRIPT_LIMIT = 32_768;
 
 const TERMINAL_CODES =
@@ -134,6 +136,7 @@ export interface McpSignInFlowDeps {
   /** The tool's own report for this server, read after the login ends. */
   readonly check: (tool: McpSignInTool, name: string, cwd: string) => Promise<McpSignInState>;
   readonly timeoutMs?: number;
+  readonly verifyTimeoutMs?: number;
   readonly now?: () => number;
   readonly newFlowId?: () => string;
 }
@@ -163,6 +166,7 @@ const ACTIVE = new Set<McpSignInFlowState["phase"]>(["starting", "waiting", "ver
 export function makeMcpSignInFlow(deps: McpSignInFlowDeps): McpSignInFlow {
   const now = deps.now ?? Date.now;
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const verifyTimeoutMs = deps.verifyTimeoutMs ?? VERIFY_TIMEOUT_MS;
   const newFlowId = deps.newFlowId ?? (() => NodeCrypto.randomUUID());
   let state: McpSignInFlowState = IDLE;
   let pty: PtyProcess | undefined;
@@ -190,21 +194,28 @@ export function makeMcpSignInFlow(deps: McpSignInFlowDeps): McpSignInFlow {
     transcript: string,
   ) => {
     set(flowId, { phase: "verifying" });
-    void deps
-      .check(tool, name, cwd)
-      .catch((): McpSignInState => "unknown")
-      .then((after) =>
-        set(
-          flowId,
-          after === "signed-in"
-            ? { phase: "succeeded", message: `${toolLabel(tool)} is signed in to ${name}.` }
-            : {
+    const settle = (after: McpSignInState | "late") =>
+      set(
+        flowId,
+        after === "signed-in"
+          ? { phase: "succeeded", message: `${toolLabel(tool)} is signed in to ${name}.` }
+          : after === "late"
+            ? {
                 phase: "failed",
-                failure: "failed",
-                message: mcpLoginFailure(tool, transcript),
-              },
-        ),
+                failure: "timeout",
+                message: `${toolLabel(tool)} did not report the sign-in in time. Use Check sign-in to see whether it is stored.`,
+              }
+            : { phase: "failed", failure: "failed", message: mcpLoginFailure(tool, transcript) },
       );
+    // The check has its own deadline: a wedged one must not hold the one sign-in slot.
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<"late">((resolve) => {
+      deadline = setTimeout(() => resolve("late"), verifyTimeoutMs);
+      deadline.unref?.();
+    });
+    void Promise.race([deps.check(tool, name, cwd).catch((): McpSignInState => "unknown"), late])
+      .then(settle)
+      .finally(() => clearTimeout(deadline));
   };
 
   const run = async (flowId: string, tool: McpSignInTool, name: string, cwd: string) => {
@@ -212,6 +223,8 @@ export function makeMcpSignInFlow(deps: McpSignInFlowDeps): McpSignInFlow {
     try {
       spawned = await deps.spawn(tool, mcpLoginArgs(name), cwd);
     } catch (cause) {
+      if (cause instanceof McpSignInRefused)
+        return set(flowId, { phase: "failed", failure: "unavailable", message: cause.message });
       const missing = /ENOENT|not found/iu.test(
         String((cause as { cause?: unknown } | null)?.cause ?? cause),
       );
@@ -325,7 +338,7 @@ export function makeMcpSignInFlow(deps: McpSignInFlowDeps): McpSignInFlow {
     cancel: (flowId) => {
       if (
         state.flowId !== null &&
-        (state.phase === "starting" || state.phase === "waiting") &&
+        ACTIVE.has(state.phase) &&
         (flowId === undefined || flowId === state.flowId)
       )
         set(state.flowId, { phase: "cancelled", message: "Sign-in cancelled." });

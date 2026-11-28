@@ -85,6 +85,34 @@ function execTool(
   });
 }
 
+/**
+ * What a PTY can start. A PTY runs one program with no shell, so an npm shim is
+ * swapped for the executable it starts; a `.cmd` or `.bat` that still needs
+ * cmd.exe is refused, because cmd.exe-escaped arguments would arrive literally.
+ */
+export function ptyCommand(
+  tool: McpSignInTool,
+  resolved: {
+    readonly command: string;
+    readonly args: ReadonlyArray<string>;
+    readonly shell: boolean;
+  },
+): { readonly command: string; readonly args: ReadonlyArray<string> } {
+  if (resolved.shell)
+    throw new McpSignInRefused(
+      `${tool === "codex" ? "Codex" : "Claude Code"} on this machine starts through a script the sign-in cannot run. Run its "mcp login" command in a terminal there.`,
+    );
+  return { command: resolved.command, args: resolved.args };
+}
+
+/**
+ * One sign-in per server process. ws.ts builds these handlers for each
+ * connection, so a flow held by the layer would give every window its own and
+ * the second window could not see the first one's card. The same holds for
+ * `gh auth login` in sourceControl/gitHubSignInRpc.ts. What the first build
+ * captures (the PTY adapter, server settings, this process's environment) is
+ * the same for every connection.
+ */
 let sharedFlow: McpSignInFlow | undefined;
 
 /** The tools as this machine runs them, with the provider settings' command paths. */
@@ -95,7 +123,7 @@ export const layerTools = Layer.effect(
     const settings = yield* ServerSettings.ServerSettingsService;
     const env = toolEnvironment(yield* HostProcessEnvironment, yield* HostProcessPlatform);
     const runEffect = Effect.runPromiseWith(yield* Effect.context<never>());
-    const resolve = (tool: McpSignInTool, args: ReadonlyArray<string>) =>
+    const resolve = (tool: McpSignInTool, args: ReadonlyArray<string>, forPty = false) =>
       settings.getSettings.pipe(
         Effect.map((current) =>
           tool === "codex"
@@ -103,7 +131,9 @@ export const layerTools = Layer.effect(
             : current.providers.claudeAgent.binaryPath || "claude",
         ),
         Effect.orElseSucceed(() => tool),
-        Effect.flatMap((command) => resolveSpawnCommand(command, args, { env })),
+        Effect.flatMap((command) =>
+          resolveSpawnCommand(command, args, { env, ...(forPty ? { bypassNpmShim: true } : {}) }),
+        ),
       );
     const check = (
       servers: ReadonlyArray<{ readonly tool: McpSignInTool; readonly name: string }>,
@@ -120,7 +150,7 @@ export const layerTools = Layer.effect(
       );
     const flow = (sharedFlow ??= makeMcpSignInFlow({
       spawn: async (tool, args, cwd) => {
-        const spawn = await runEffect(resolve(tool, args));
+        const spawn = ptyCommand(tool, await runEffect(resolve(tool, args, true)));
         return runEffect(
           pty.spawn({
             shell: spawn.command,

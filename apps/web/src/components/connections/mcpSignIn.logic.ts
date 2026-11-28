@@ -31,15 +31,26 @@ export function remoteServers(
   return byTool;
 }
 
+/** Most servers one check asks about, as the server's schema allows. */
+export const MAX_CHECK = 64;
+
 /** What the check asks: every web-address server of Claude Code and Codex, at most 64. */
 export function checkTargets(
   servers: ReadonlyMap<NativeTool, ReadonlySet<string>>,
 ): Array<{ tool: McpSignInTool; name: string }> {
+  const valid = (tool: McpSignInTool) =>
+    [...(servers.get(tool) ?? [])].filter((name) =>
+      /^[A-Za-z0-9_][A-Za-z0-9_.:@-]{0,127}$/u.test(name),
+    );
+  const claude = valid("claude");
+  const codex = valid("codex");
+  // Alternating, so a long list in one tool never leaves the other unchecked.
   const out: Array<{ tool: McpSignInTool; name: string }> = [];
-  for (const tool of ["claude", "codex"] as const)
-    for (const name of servers.get(tool) ?? [])
-      if (/^[A-Za-z0-9_][A-Za-z0-9_.:@-]{0,127}$/u.test(name)) out.push({ tool, name });
-  return out.slice(0, 64);
+  for (let index = 0; index < Math.max(claude.length, codex.length); index += 1) {
+    if (index < claude.length) out.push({ tool: "claude", name: claude[index]! });
+    if (index < codex.length) out.push({ tool: "codex", name: codex[index]! });
+  }
+  return out.slice(0, MAX_CHECK);
 }
 
 export const entryKey = (tool: string, name: string) => `${tool}\u0000${name}`;

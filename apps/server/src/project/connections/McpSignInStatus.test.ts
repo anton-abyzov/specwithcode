@@ -88,6 +88,10 @@ describe("safeLine", () => {
       ),
     ).toBe("failed at https://x.example/cb [hidden]");
     expect(safeLine("id ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")).toBe("id [hidden]");
+    expect(safeLine("401 with Bearer abc123XYZ from the server")).toBe(
+      "401 with [hidden] from the server",
+    );
+    expect(safeLine("sent Authorization: Basic dXNlcjpwYXNz")).toBe("sent Authorization: [hidden]");
   });
 });
 

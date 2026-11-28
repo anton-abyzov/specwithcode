@@ -5,6 +5,7 @@ import type { McpSignInState } from "@specweave-studio/contracts";
 
 import type { PtyExitEvent, PtyProcess } from "../../terminal/PtyAdapter.ts";
 import {
+  McpSignInRefused,
   makeMcpSignInFlow,
   mcpLoginArgs,
   mcpLoginFailure,
@@ -222,5 +223,53 @@ describe("makeMcpSignInFlow", () => {
     flow.start("codex", "fresh", "/work");
     await flush();
     expect(flow.status()).toMatchObject({ phase: "failed", failure: "not-installed" });
+  });
+
+  it("fails a check that never answers, so the next sign-in can start, and lets it be cancelled", async () => {
+    vi.useFakeTimers();
+    try {
+      const pty = new FakePty();
+      const flow = makeMcpSignInFlow({
+        spawn: async () => pty,
+        check: () => new Promise<McpSignInState>(() => {}),
+        verifyTimeoutMs: 2_000,
+        newFlowId: () => "f3",
+      });
+      flow.start("codex", "fresh", "/work");
+      await vi.advanceTimersByTimeAsync(0);
+      pty.emit(CODEX_OUTPUT);
+      pty.end(0);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(flow.status().phase).toBe("verifying");
+      await vi.advanceTimersByTimeAsync(2_001);
+      expect(flow.status()).toMatchObject({ phase: "failed", failure: "timeout" });
+      expect(flow.status().message).toContain("Check sign-in");
+
+      flow.start("codex", "fresh", "/work");
+      await vi.advanceTimersByTimeAsync(0);
+      pty.emit(CODEX_OUTPUT);
+      pty.end(0);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(flow.cancel("f3").phase).toBe("cancelled");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows the reason a launch was refused", async () => {
+    const flow = makeMcpSignInFlow({
+      spawn: async () => {
+        throw new McpSignInRefused("Run its mcp login command in a terminal there.");
+      },
+      check: async () => "unknown",
+      newFlowId: () => "f4",
+    });
+    flow.start("claude", "fresh", "/work");
+    await flush();
+    expect(flow.status()).toMatchObject({
+      phase: "failed",
+      failure: "unavailable",
+      message: "Run its mcp login command in a terminal there.",
+    });
   });
 });

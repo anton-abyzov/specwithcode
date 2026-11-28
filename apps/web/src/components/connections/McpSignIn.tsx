@@ -36,6 +36,9 @@ import {
 } from "./mcpSignIn.logic";
 
 const POLL_MS = 1_500;
+const IDLE_POLL_MS = 10_000;
+/** Failed reads in a row before the fast poll gives up and says so. */
+const MAX_MISSES = 5;
 const ACTIVE = new Set<McpSignInFlowState["phase"]>(["starting", "waiting", "verifying"]);
 const TOOL_NAME: Record<McpSignInTool, string> = { codex: "Codex", claude: "Claude Code" };
 
@@ -129,39 +132,56 @@ export function useMcpSignIn({
     }
   }, [check, environmentId, environmentLabel, projectId, targets]);
 
-  // Pick up a sign-in already running there, from another window or before a reconnect.
+  // One poll for the shared sign-in on that machine: fast while one runs, slow
+  // otherwise so a sign-in started in another window shows here too, and slow
+  // again once the machine stops answering.
+  const phase = flow?.phase ?? "idle";
   useEffect(() => {
     if (!enabled || !hasRemote) return;
     let live = true;
-    void status({ environmentId, input: {} }).then((read) => {
-      if (live && read._tag === "Success" && ACTIVE.has(read.value.phase)) setFlow(read.value);
-    });
-    return () => {
-      live = false;
+    let misses = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const active = ACTIVE.has(phase);
+    const schedule = () => {
+      if (!live) return;
+      timer = setTimeout(tick, active && misses < MAX_MISSES ? POLL_MS : IDLE_POLL_MS);
     };
-  }, [enabled, environmentId, hasRemote, status]);
-
-  const phase = flow?.phase ?? "idle";
-  useEffect(() => {
-    if (!ACTIVE.has(phase)) return;
-    let live = true;
-    const timer = setInterval(() => {
+    const tick = () => {
+      if (!active && document.visibilityState === "hidden") return schedule();
       void status({ environmentId, input: {} }).then((read) => {
-        if (!live || read._tag !== "Success") return;
-        setFlow(read.value);
+        if (!live) return;
+        if (read._tag !== "Success") {
+          misses += 1;
+          if (active && misses === MAX_MISSES)
+            setError(
+              tx("{machine} stopped answering. Check sign-in again when it is back.", {
+                machine: environmentLabel,
+              }),
+            );
+          return schedule();
+        }
+        if (misses >= MAX_MISSES) setError(null);
+        misses = 0;
+        const next = read.value;
+        setFlow((current) =>
+          ACTIVE.has(next.phase) || (current !== null && current.flowId === next.flowId)
+            ? next
+            : current,
+        );
         // A finished sign-in refreshes the cells, once.
-        const done = read.value;
-        if (done.phase === "succeeded" && done.flowId && verified.current !== done.flowId) {
-          verified.current = done.flowId;
+        if (next.phase === "succeeded" && next.flowId && verified.current !== next.flowId) {
+          verified.current = next.flowId;
           void runCheck();
         }
+        schedule();
       });
-    }, POLL_MS);
+    };
+    tick();
     return () => {
       live = false;
-      clearInterval(timer);
+      clearTimeout(timer);
     };
-  }, [environmentId, phase, runCheck, status]);
+  }, [enabled, environmentId, environmentLabel, hasRemote, phase, runCheck, status, tx]);
 
   const begin = async (tool: McpSignInTool, name: string) => {
     setBusy(true);
@@ -188,11 +208,11 @@ export function useMcpSignIn({
         environmentId,
         input: { flowId: flow.flowId, redirectUrl: pasted },
       });
-      if (done._tag === "Success") {
-        setFlow(done.value);
-        setPasted("");
-      } else setPasteError(reason(done, "The address was not sent."));
+      if (done._tag === "Success") setFlow(done.value);
+      else setPasteError(reason(done, "The address was not sent."));
     } finally {
+      // The address carries the sign-in code: it never stays here, sent or refused.
+      setPasted("");
       setBusy(false);
     }
   };
@@ -489,11 +509,11 @@ function SignInCard({
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        {flow.phase === "starting" || flow.phase === "waiting" ? (
+        {ACTIVE.has(flow.phase) ? (
           <Button size="xs" variant="outline" disabled={busy} onClick={onCancel}>
             {tx("Cancel")}
           </Button>
-        ) : flow.phase === "verifying" ? null : (
+        ) : (
           <Button size="xs" variant="outline" onClick={onClose}>
             {tx("Close")}
           </Button>
