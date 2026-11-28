@@ -37,6 +37,9 @@
  *   view that the view rules already let start. The banner says
  *   "is controlling" and the list records it before the helper starts, and
  *   every end of control lets go of every key and button held.
+ *   While a view is live this machine checks every few seconds whether it
+ *   could be controlled, and tells a viewer that reads `control_status` why
+ *   not, and as soon as that changes.
  */
 import {
   SCREEN_SHARE_CODE_TRIES,
@@ -55,6 +58,7 @@ import {
   encodeScreenShareWireJson,
   type ScreenShareAuditEntry,
   type ScreenShareAuditOutcome,
+  type ScreenShareControlBlock,
   type ScreenShareControlReason,
   type ScreenShareControlState,
   type ScreenShareDisplay,
@@ -188,8 +192,12 @@ export interface ScreenShareSessionDeps {
 }
 
 export interface ScreenShareControlDeps {
-  /** Whether control can work now: the helper is here and the app has Accessibility. */
-  readonly available: () => Promise<boolean>;
+  /**
+   * What stops control now, or null when it can work: the helper is here and
+   * the app has Accessibility. Cheap: it is asked every few seconds while a
+   * view is live.
+   */
+  readonly status: () => Promise<ScreenShareControlBlock | null>;
   /** Starts the helper for one control session. */
   readonly start: (events: {
     readonly onBlocked: (blocked: ScreenShareTypingBlock | null) => void;
@@ -268,8 +276,15 @@ interface Session {
   unconfirmedAt: number | null;
   /** From the start of the last confirmed frame's capture to its "frame received". */
   lastConfirmMs?: number;
-  /** 1519: whether this machine can be controlled, once it was found out. */
+  /**
+   * 1519: this machine announced `control` in this session. It stays on once
+   * announced, so a viewer that saw it is never cut off for asking: a request
+   * while blocked is answered with why.
+   */
   controlAvailable: boolean;
+  /** Why control cannot work now, as last checked; undefined before the first answer. */
+  controlBlocked?: ScreenShareControlBlock | null;
+  cancelControlCheck?: () => void;
   control: Control;
   /** A sealed record was held back after the end, so nothing sealed after it would open. */
   gap?: true;
@@ -284,6 +299,9 @@ interface Session {
 const encoder = new TextEncoder();
 const wire = encodeScreenShareWire;
 const jsonBody = decodeScreenShareJson;
+
+/** How often a session checks again whether this machine could be controlled. */
+export const SCREEN_SHARE_CONTROL_RECHECK_MS = 3_000;
 
 /** After the system's dialog ended without a person, how long before another may be put up. */
 export const AUTHENTICATE_PAUSE_MS = 3_000;
@@ -427,19 +445,7 @@ export class ScreenShareSessions {
       inbox: Promise.resolve(),
     };
     this.session = session;
-    const control = this.deps.control;
-    if (control !== undefined)
-      void this.track(
-        control.available().then(
-          (available) => {
-            if (this.session !== session || !available) return;
-            session.controlAvailable = true;
-            // A view that went live before the answer hears of control now.
-            if (session.phase === "live" && !session.showingLocked) this.sendLive(session);
-          },
-          () => undefined,
-        ),
-      );
+    this.checkControl(session);
     session.cancelStage = this.deps.after(SCREEN_SHARE_HANDSHAKE_MS, () =>
       this.end(session, "handshake_failed"),
     );
@@ -779,15 +785,54 @@ export class ScreenShareSessions {
 
   private sendLive(session: Session): void {
     session.showingLocked = false;
+    const canControl = this.deps.control !== undefined;
+    const blocked = session.controlBlocked ?? null;
     this.sendState(session, {
       phase: "live",
       displays: session.displays,
       displayId: session.displayId,
       endsAt: session.startedAt! + SCREEN_SHARE_SESSION_MAX_MS,
-      features: session.controlAvailable
-        ? [SCREEN_SHARE_FEATURES.viewport, SCREEN_SHARE_FEATURES.control]
-        : [SCREEN_SHARE_FEATURES.viewport],
+      features: [
+        SCREEN_SHARE_FEATURES.viewport,
+        ...(session.controlAvailable ? [SCREEN_SHARE_FEATURES.control] : []),
+        ...(canControl
+          ? [SCREEN_SHARE_FEATURES.controlStatus, SCREEN_SHARE_FEATURES.gestures]
+          : []),
+      ],
+      ...(canControl && blocked !== null ? { controlBlocked: blocked } : {}),
     });
+  }
+
+  /**
+   * Whether control could work now, asked at the start and every few seconds
+   * while this session lasts: Accessibility turned on while a view is open
+   * brings Request control in at once. A change is told to the viewer.
+   */
+  private checkControl(session: Session): void {
+    const control = this.deps.control;
+    if (control === undefined || this.session !== session) return;
+    const next = () => {
+      if (this.session !== session) return;
+      session.cancelControlCheck = this.deps.after(SCREEN_SHARE_CONTROL_RECHECK_MS, () =>
+        this.checkControl(session),
+      );
+    };
+    void this.track(
+      control.status().then(
+        (blocked) => {
+          if (this.session !== session) return;
+          const offered = session.controlAvailable;
+          const before = session.controlBlocked;
+          session.controlBlocked = blocked;
+          if (blocked === null) session.controlAvailable = true;
+          const changed = before !== blocked || offered !== session.controlAvailable;
+          // A view that went live before the answer hears of it now.
+          if (changed && session.phase === "live" && !session.showingLocked) this.sendLive(session);
+          next();
+        },
+        () => next(),
+      ),
+    );
   }
 
   private applyViewport(session: Session, viewport: Viewport): void {
@@ -927,6 +972,7 @@ export class ScreenShareSessions {
     session.cancelStage?.();
     session.cancelLimit?.();
     session.cancelTick?.();
+    session.cancelControlCheck?.();
     const wasLive = session.phase === "live";
     // Control ends first: every key let go, computer use back, before the banner goes.
     this.endControl(session);
@@ -1018,6 +1064,12 @@ export class ScreenShareSessions {
     if (control.mode !== "off") return;
     if (session.showingLocked)
       return this.sendControl(session, { mode: "viewing", reason: "unavailable" });
+    // Nobody here is asked for what could not start: the viewer hears why at once.
+    if (session.controlBlocked != null)
+      return this.sendControl(session, {
+        mode: "viewing",
+        reason: session.controlBlocked === "accessibility" ? "no_permission" : "unavailable",
+      });
     const { thumbprint, claimedLabel } = session.device;
     if (this.deps.store.hasControlGrant(thumbprint))
       return void this.track(this.startControl(session, "allowed_by_grant"));

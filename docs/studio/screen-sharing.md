@@ -104,10 +104,24 @@ While a device controls the Mac:
   viewer says why typing is off. Clicks and scrolling still work in a browser.
 - Every key and button held is let go when control ends, the view ends, the viewer leaves or goes
   quiet for 5 seconds, the picture moves to another display, or the window loses focus.
+- Scrolling behaves like a trackpad on the Mac. The page sees no trackpad phases, so the viewer
+  reads them from the wheel events: a trackpad scroll, with the momentum this device adds after
+  it, is posted on the Mac as one gesture that begins, changes and ends (after 120 ms with no
+  wheel event). Pages there rubber-band, and a two-finger swipe goes back or forward in a browser.
+  Fractions of a pixel are kept, not rounded away. A notched wheel sends whole steps. A pinch
+  (Chromium's wheel event with ctrlKey but no Control key held) is posted as the system's magnify
+  gesture; macOS has no public way to make one, so an app that ignores it does not zoom. A gesture
+  the viewer stops telling about is ended on the Mac after half a second, and with every let-go.
+  A Mac older than this sends and reads pixels only.
 
 Control needs the Mac's Accessibility permission for SpecWithCode (System Settings > Privacy &
-Security > Accessibility). Without it the Mac does not offer control. Keys are sent as physical
-keys and typed with the Mac's own keyboard layout.
+Security > Accessibility) and the input helper in the app. While a view is live the Mac checks
+every 3 seconds whether control could work, and tells the viewer why not: **Request control**
+shows disabled with "On Mac Studio: allow SpecWithCode in System Settings > Privacy & Security >
+Accessibility", or asks to update the app there, and turns on by itself once it can. Asking while
+it is blocked answers at once; nobody at the Mac is asked. Settings > Machines > Screen sharing
+on the Mac shows the same, with **Open Accessibility settings**. Keys are sent as physical keys
+and typed with the Mac's own keyboard layout.
 
 Browsers in front of which nothing is typed, by bundle identifier: Safari and Safari Technology
 Preview, Chrome (stable, beta, dev, canary), Chromium, Firefox (stable, developer, nightly), Edge

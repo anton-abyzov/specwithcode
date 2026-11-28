@@ -114,6 +114,8 @@ const TROUBLED: ScreenShareLocalState = {
   active: { label: "Work laptop", shortId: "7F3A", startedAt: ago(4) },
 };
 
+const NO_ACCESSIBILITY: ScreenShareLocalState = { ...SHARING, controlBlocked: "accessibility" };
+
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
     <section data-case={id} className="space-y-2">
@@ -142,6 +144,7 @@ function Settings({ initial }: { initial: ScreenShareLocalState }) {
           grants: current.grants.filter((grant) => grant.thumbprint !== thumbprint),
         }));
       }}
+      onOpenAccessibility={() => calls.push("open-accessibility")}
     />
   );
 }
@@ -200,7 +203,15 @@ function drawTestPicture(canvas: HTMLCanvasElement): void {
 }
 
 /** One viewer state in a framed box, run by the real rules. */
-function Viewer({ initial, picture = false }: { initial: ScreenViewerModel; picture?: boolean }) {
+function Viewer({
+  initial,
+  picture = false,
+  control = false,
+}: {
+  initial: ScreenViewerModel;
+  picture?: boolean;
+  control?: boolean;
+}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [model, setModel] = useState(initial);
   const apply = (event: ScreenViewerEvent) =>
@@ -222,6 +233,12 @@ function Viewer({ initial, picture = false }: { initial: ScreenViewerModel; pict
         canvasRef={canvasRef}
         onTypedCode={(text) => apply({ t: "typed_code", text })}
         onChooseDisplay={(displayId) => apply({ t: "choose_display", displayId })}
+        {...(control
+          ? {
+              onRequestControl: () => apply({ t: "request_control" }),
+              onStopControl: () => apply({ t: "stop_control" }),
+            }
+          : {})}
         onEnd={() => apply({ t: "end_here" })}
         onClose={() => calls.push("close")}
         onRetry={() => calls.push("retry")}
@@ -240,6 +257,21 @@ const code = through([
   state({ phase: "needs_code", triesLeft: 3 }),
 ]);
 const live = { ...through([known, state(LIVE)]), hasPicture: true };
+const CONTROL_FEATURES = ["viewport", "control_status", "gestures"];
+const blocked = {
+  ...through([
+    known,
+    state({ ...LIVE, features: CONTROL_FEATURES, controlBlocked: "accessibility" }),
+  ]),
+  hasPicture: true,
+};
+const controllable = {
+  ...through([
+    known,
+    state({ ...LIVE, features: ["viewport", "control", ...CONTROL_FEATURES.slice(1)] }),
+  ]),
+  hasPicture: true,
+};
 const locked = through([known, state(LIVE), state({ phase: "locked" })]);
 const keyChanged = through([{ t: "handshake_failed", failure: "machine_key_changed" }]);
 const off = through([{ t: "closed", code: 4460, reason: "off", opened: true }]);
@@ -252,6 +284,9 @@ createRoot(document.getElementById("root")!).render(
       </Section>
       <Section id="notices" title="This machine, with things to fix and a device viewing">
         <Settings initial={TROUBLED} />
+      </Section>
+      <Section id="control-blocked-here" title="This machine, Accessibility off">
+        <Settings initial={NO_ACCESSIBILITY} />
       </Section>
       <Section id="elsewhere" title="A browser tab or another machine's page">
         <ScreenShareSettingsView
@@ -270,6 +305,12 @@ createRoot(document.getElementById("root")!).render(
       </Section>
       <Section id="live" title="Viewer: live, view only">
         <Viewer initial={live} picture />
+      </Section>
+      <Section id="control-blocked" title="Viewer: control blocked on the machine">
+        <Viewer initial={blocked} picture control />
+      </Section>
+      <Section id="control-ready" title="Viewer: control can be asked for">
+        <Viewer initial={controllable} picture control />
       </Section>
       <Section id="locked" title="Viewer: the machine is locked">
         <Viewer initial={locked} />

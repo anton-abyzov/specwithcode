@@ -89,6 +89,8 @@ export type ScreenViewerPhase =
       readonly noPicture: boolean;
       /** What the machine said it supports beyond slice 1; empty for a slice-1 machine. */
       readonly features: ReadonlyArray<string>;
+      /** `control_status`: why the machine cannot be controlled now; null when it can or has not said. */
+      readonly controlBlocked: string | null;
     }
   | { readonly kind: "ended"; readonly end: ScreenViewerEnd };
 
@@ -211,7 +213,34 @@ export const screenViewerCanRequestControl = (model: ScreenViewerModel): boolean
   model.phase.kind === "live" &&
   !model.phase.locked &&
   model.phase.features.includes(SCREEN_SHARE_FEATURES.control) &&
+  model.phase.controlBlocked === null &&
   model.control.mode === "viewing";
+
+/**
+ * Whether to show Request control at all: on a machine that offers control,
+ * and on one that says why it cannot (`control_status`), where it shows
+ * disabled with the reason. A machine that says neither shows no button.
+ */
+export const screenViewerShowsControl = (model: ScreenViewerModel): boolean =>
+  model.phase.kind === "live" &&
+  (model.phase.features.includes(SCREEN_SHARE_FEATURES.control) ||
+    model.phase.features.includes(SCREEN_SHARE_FEATURES.controlStatus));
+
+/** Why Request control is off, to show under it; null when nothing blocks it. */
+export const screenViewerControlBlockWords = (model: ScreenViewerModel): string | null => {
+  if (model.phase.kind !== "live" || model.phase.locked || model.control.mode !== "viewing")
+    return null;
+  switch (model.phase.controlBlocked) {
+    case null:
+      return null;
+    case "accessibility":
+      return "On {machine}: allow SpecWithCode in System Settings > Privacy & Security > Accessibility. Request control comes on by itself once it is allowed.";
+    case "helper_missing":
+      return "On {machine}: update SpecWithCode. This version cannot be controlled from another device.";
+    default:
+      return "{machine} cannot be controlled right now.";
+  }
+};
 
 /** The viewport record to send now, if the machine reads it and it is not the one already sent. */
 const viewportToSend = (
@@ -308,9 +337,21 @@ function onState(
         model.codeMatched && !model.pinned && !model.pinSaved && model.machineKey !== null;
       const features = state.features ?? [];
       const viewport = viewportToSend(model, features);
+      const controlBlocked = features.includes(SCREEN_SHARE_FEATURES.controlStatus)
+        ? (state.controlBlocked ?? null)
+        : null;
+      // A "turn on Accessibility" from an earlier try is old news once the machine can be controlled.
+      const control =
+        controlBlocked === null &&
+        model.control.mode === "viewing" &&
+        model.control.reason === "no_permission" &&
+        features.includes(SCREEN_SHARE_FEATURES.controlStatus)
+          ? { mode: model.control.mode, requested: model.control.requested }
+          : model.control;
       return {
         model: {
           ...model,
+          control,
           viewportSent:
             viewport === null || model.viewport === null
               ? model.viewportSent
@@ -327,6 +368,7 @@ function onState(
             locked: false,
             noPicture: sameDisplay && phase.noPicture,
             features,
+            controlBlocked,
           },
         },
         effects: [

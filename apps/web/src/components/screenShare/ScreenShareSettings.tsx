@@ -89,6 +89,66 @@ export interface ScreenShareSettingsViewProps {
   busy: boolean;
   onSetEnabled: (enabled: boolean) => void;
   onRemoveGrant: (thumbprint: string) => void;
+  /** Opens macOS's Accessibility list, asking first where the system prompt has not been answered. */
+  onOpenAccessibility?: (() => void) | undefined;
+}
+
+/**
+ * Whether a device could control this screen: macOS Accessibility for the
+ * app, and the input helper in this build (1519). Shown once the app checked.
+ */
+function ControlReadiness({
+  blocked,
+  onOpenAccessibility,
+}: {
+  readonly blocked: string | null;
+  readonly onOpenAccessibility: (() => void) | undefined;
+}) {
+  const tx = useTx();
+  return (
+    <div
+      className={`flex items-start gap-4 ${ROW}`}
+      data-screen-share-control-ready={blocked ?? "ready"}
+    >
+      <div className="min-w-0 flex-1">
+        <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
+          {tx("Control from your devices")}
+          {blocked === null ? (
+            <Badge variant="success" size="sm">
+              {tx("Accessibility allowed")}
+            </Badge>
+          ) : (
+            <Badge variant="warning" size="sm">
+              {blocked === "accessibility" ? tx("Accessibility off") : tx("Not available")}
+            </Badge>
+          )}
+        </p>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          {blocked === null
+            ? tx(
+                "A device viewing this screen can ask to click and type here. Someone at this machine still allows it.",
+              )
+            : blocked === "accessibility"
+              ? tx(
+                  "Devices can view this screen but not click or type here. Allow SpecWithCode in System Settings > Privacy & Security > Accessibility. A view that is open gets Request control within a few seconds.",
+                )
+              : tx(
+                  "This version of SpecWithCode cannot be controlled from another device. Update SpecWithCode on this machine.",
+                )}
+        </p>
+      </div>
+      {blocked === "accessibility" && onOpenAccessibility !== undefined ? (
+        <Button
+          size="compact"
+          variant="outline"
+          onClick={onOpenAccessibility}
+          data-screen-share-open-accessibility=""
+        >
+          {tx("Open Accessibility settings")}
+        </Button>
+      ) : null}
+    </div>
+  );
 }
 
 export function ScreenShareSettingsView({
@@ -97,6 +157,7 @@ export function ScreenShareSettingsView({
   busy,
   onSetEnabled,
   onRemoveGrant,
+  onOpenAccessibility,
 }: ScreenShareSettingsViewProps) {
   const tx = useTx();
   if (place === "elsewhere")
@@ -170,6 +231,13 @@ export function ScreenShareSettingsView({
             data-screen-share-switch=""
           />
         </div>
+
+        {state.controlBlocked === undefined ? null : (
+          <ControlReadiness
+            blocked={state.controlBlocked}
+            onOpenAccessibility={onOpenAccessibility}
+          />
+        )}
 
         {state.storeHealthy ? null : (
           <Notice>
@@ -343,6 +411,11 @@ export function ScreenShareSettings({ otherMachine = false }: { readonly otherMa
     typeof window === "undefined" || otherMachine ? undefined : window.desktopBridge?.screenShare;
   const [state, setState] = useState<ScreenShareLocalState | null>(null);
   const [busy, setBusy] = useState(false);
+  // The system prompt the first time, then the Accessibility list with the drag-to-allow helper.
+  const requestPermission =
+    typeof window === "undefined" || otherMachine
+      ? undefined
+      : window.desktopBridge?.requestComputerUsePermission;
 
   useEffect(() => {
     if (bridge === undefined) return;
@@ -390,6 +463,11 @@ export function ScreenShareSettings({ otherMachine = false }: { readonly otherMa
       // The app's main process asks the system for Touch ID or the password; the answer says what is true afterwards.
       onSetEnabled={(enabled) => change(bridge.setEnabled(enabled))}
       onRemoveGrant={(thumbprint) => change(bridge.removeGrant(thumbprint))}
+      onOpenAccessibility={
+        requestPermission === undefined
+          ? undefined
+          : () => void requestPermission("accessibility").catch(() => undefined)
+      }
     />
   );
 }

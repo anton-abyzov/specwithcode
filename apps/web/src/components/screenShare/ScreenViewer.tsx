@@ -25,6 +25,8 @@ import { Spinner } from "../ui/spinner";
 import {
   screenShareCodeDigits,
   screenViewerCanRequestControl,
+  screenViewerControlBlockWords,
+  screenViewerShowsControl,
   screenViewerCanRetry,
   screenViewerControlWords,
   screenViewerEndWords,
@@ -198,9 +200,11 @@ export function ScreenViewerView({
   const control = model.control;
   const controlling = live && control.mode === "controlling";
   // What the machine says comes first; otherwise where the keys go now.
+  const blockWords = screenViewerControlBlockWords(model);
   const controlWords = !live
     ? null
-    : (screenViewerControlWords(control) ??
+    : (blockWords ??
+      screenViewerControlWords(control) ??
       (!controlling
         ? null
         : keyboardHere
@@ -233,7 +237,7 @@ export function ScreenViewerView({
           </span>
         ) : null}
         <span className="flex-1" />
-        {live && onRequestControl !== undefined && phase.features.includes("control") ? (
+        {live && onRequestControl !== undefined && screenViewerShowsControl(model) ? (
           controlling || control.mode === "asking" || control.mode === "requesting" ? (
             <Button
               size="compact"
@@ -249,7 +253,9 @@ export function ScreenViewerView({
               variant="outline"
               disabled={!screenViewerCanRequestControl(model)}
               onClick={onRequestControl}
+              title={blockWords === null ? undefined : tx(blockWords, { machine })}
               data-screen-request-control=""
+              data-screen-control-blocked={live ? (phase.controlBlocked ?? undefined) : undefined}
             >
               <MousePointerClickIcon />
               {tx("Request control")}
