@@ -54,14 +54,21 @@ const openInBrowser = (url: string) => ensureLocalApi().shell.openExternal(url);
  * as the server sent it; "I'm done, continue" tells the server to go on.
  */
 
-/** A host's labels, each in its own isolate, joined by the dots between them. */
-function hostLabels(host: string) {
-  return host.split(".").map((label, index) => (
-    <Fragment key={index}>
-      {index > 0 ? "." : null}
-      {label === "" ? null : <bdi>{label}</bdi>}
-    </Fragment>
-  ));
+/**
+ * The text between a link's delimiters (`.` `/` `?` `#` `&` `=` `:` `@`), each
+ * run in its own isolate, so a right-to-left host or path keeps the order the
+ * browser reads it in instead of reading back to front (1498 review).
+ */
+function isolatedRuns(text: string) {
+  return text
+    .split(/([./?#&=:@])/)
+    .map((part, index) =>
+      index % 2 === 1 ? (
+        <Fragment key={index}>{part}</Fragment>
+      ) : part === "" ? null : (
+        <bdi key={index}>{part}</bdi>
+      ),
+    );
 }
 
 export const McpElicitationUrlCard = memo(function McpElicitationUrlCard({
@@ -123,23 +130,23 @@ export const McpElicitationUrlCard = memo(function McpElicitationUrlCard({
         </span>
       ) : (
         <div className="flex min-w-0 flex-col gap-1 rounded-md bg-foreground/[0.04] px-2.5 py-1.5 dark:bg-foreground/[0.06]">
-          {/* Left to right, one isolate per label: a right-to-left host keeps the
-              browser's label order instead of reading back to front (1498). */}
+          {/* Left to right, one isolate per label (1498). */}
           <span dir="ltr" className="text-xs text-foreground wrap-anywhere" data-url-host="">
-            <span className="text-muted-foreground">{hostLabels(hostPrefix)}</span>
+            <span className="text-muted-foreground">{isolatedRuns(hostPrefix)}</span>
             <mark
               className="rounded-sm bg-warning/15 px-0.5 font-semibold text-foreground"
               data-url-registrable-domain=""
             >
-              {hostLabels(link.registrableDomain)}
+              {isolatedRuns(link.registrableDomain)}
             </mark>
           </span>
           <code
+            dir="ltr"
             aria-label={tx("Link")}
             className="block max-h-24 overflow-y-auto font-mono text-2xs/4 text-muted-foreground whitespace-pre-wrap wrap-anywhere [scrollbar-width:thin]"
             data-url-full=""
           >
-            {link.url}
+            {isolatedRuns(link.url)}
           </code>
         </div>
       )}

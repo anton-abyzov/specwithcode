@@ -134,9 +134,13 @@ const MULTI_LABEL_SUFFIXES = new Set([
 /**
  * Characters that reorder the link as the card shows it (bidirectional
  * controls) or hide part of it (zero-width characters, the soft hyphen, the
- * line and paragraph separators, the byte order mark).
+ * line and paragraph separators, the byte order mark). The join controls are
+ * apart: a valid IDN may hold them (RFC 5892, Persian `می\u200cروم`), so a
+ * host that has them is shown in ASCII instead; anywhere else they refuse.
  */
-const HIDDEN_OR_REORDERING = /[\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/;
+const HIDDEN_OR_REORDERING =
+  /[\u00ad\u061c\u180e\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]/;
+const JOIN_CONTROLS = /[\u200c\u200d]/;
 
 /** Checks a link from an MCP server; see the module notes for the rules. */
 export function checkMcpElicitationUrl(raw: unknown): McpElicitationUrlCheck {
@@ -145,6 +149,7 @@ export function checkMcpElicitationUrl(raw: unknown): McpElicitationUrlCheck {
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u0020\u007f\\]/.test(raw)) return { ok: false, reason: "unparseable" };
   if (HIDDEN_OR_REORDERING.test(raw)) return { ok: false, reason: "unparseable" };
+  if (JOIN_CONTROLS.test(afterAuthority(raw))) return { ok: false, reason: "unparseable" };
   let parsed: URL;
   try {
     parsed = new URL(raw);
@@ -166,14 +171,16 @@ export function checkMcpElicitationUrl(raw: unknown): McpElicitationUrlCheck {
   const host = parsed.hostname;
   if (host === "") return { ok: false, reason: "unparseable" };
   const scheme = parsed.protocol === "https:" ? "https" : "http";
-  const displayHost = host
+  const decodedHost = host
     .split(".")
     .map((label) =>
       label.startsWith("xn--") ? (decodePunycodeLabel(label.slice(4)) ?? label) : label,
     )
     .join(".");
   // A Punycode label can decode to the same characters (1498 review round 5).
-  if (HIDDEN_OR_REORDERING.test(displayHost)) return { ok: false, reason: "unparseable" };
+  if (HIDDEN_OR_REORDERING.test(decodedHost)) return { ok: false, reason: "unparseable" };
+  // A join control would be invisible in the decoded host: show the ASCII one.
+  const displayHost = JOIN_CONTROLS.test(decodedHost) ? host : decodedHost;
   const warnings: Array<McpElicitationUrlWarning> = [];
   if (host.split(".").some((label) => label.startsWith("xn--"))) warnings.push("punycode");
   if (mixesScripts(displayHost)) warnings.push("mixed-script");
@@ -213,9 +220,13 @@ export function registrableDomainOf(host: string): string {
 // Longest first.
 const WILDCARD_SUFFIXES = ["mtls.run.app", "run.app"];
 
+/** The link after its scheme and authority: path, query and fragment. */
+function afterAuthority(raw: string): string {
+  return raw.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "");
+}
+
 function hasDotSegment(raw: string): boolean {
-  const afterAuthority = raw.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "");
-  const path = afterAuthority.split(/[?#]/, 1)[0] ?? "";
+  const path = afterAuthority(raw).split(/[?#]/, 1)[0] ?? "";
   return path.split("/").some((segment) => /^(?:\.|%2e){1,2}$/i.test(segment));
 }
 

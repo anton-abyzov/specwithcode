@@ -117,10 +117,21 @@ describe("checkMcpElicitationUrl", () => {
       "https://example.test/a\u2060b",
       "https://example.test/a\ufeffb",
       "https://example.test/a\u00adb",
-      // Punycode that decodes to a zero-width joiner.
-      "https://xn--11b2ezcw70k.example/",
+      "https://example.test/a\u200cb",
+      "https://example.test/?q=a\u200db",
     ])
       expect(checkMcpElicitationUrl(raw)).toEqual({ ok: false, reason: "unparseable" });
+    // A valid IDN may hold a join control (round 6): it is shown in ASCII.
+    for (const raw of [
+      "https://\u0645\u06cc\u200c\u0631\u0648\u0645.example/",
+      "https://xn--11b2ezcw70k.example/",
+    ]) {
+      const shown = link(raw);
+      expect(shown.displayHost).toBe(shown.host);
+      expect(shown.host).toMatch(/^xn--[a-z0-9-]+\.example$/);
+      expect(shown.warnings).toContain("punycode");
+      expect(shown.url).toBe(raw);
+    }
     expect(link("HTTPS://Example.com/a").host).toBe("example.com");
     // Dots inside a segment, in the query or in the fragment are not segments.
     for (const raw of [

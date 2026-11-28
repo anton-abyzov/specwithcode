@@ -152,6 +152,16 @@ describe("McpElicitationUrlCard", () => {
     expect(container.querySelector("[data-url-registrable-domain]")?.textContent).toBe(
       "مثال.اختبار",
     );
+    // The full link keeps the same order, and its text is still the link as sent.
+    const full = container.querySelector<HTMLElement>("[data-url-full]");
+    expect(full?.getAttribute("dir")).toBe("ltr");
+    expect(full?.textContent).toBe("https://فرع.مثال.اختبار/");
+    expect([...(full?.querySelectorAll("bdi") ?? [])].map((run) => run.textContent)).toEqual([
+      "https",
+      "فرع",
+      "مثال",
+      "اختبار",
+    ]);
   });
 
   it("offers only Decline and Cancel for a link it can't show", () => {
