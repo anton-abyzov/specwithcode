@@ -10,7 +10,15 @@ import {
   htmlRenderFrameHeight,
   type HtmlRenderReference,
 } from "@specweave-studio/shared/htmlRender";
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { isElectron } from "~/env";
 import { useTx } from "~/i18n";
@@ -29,6 +37,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 
 import { useHtmlRenderSrc } from "../chat/HtmlRenderFrame";
 import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
+import { Badge } from "../ui/badge";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { ArtifactAppPermissions } from "./ArtifactAppPermissions";
 import { ArtifactAppUninstallMenu } from "./ArtifactAppUninstall";
@@ -42,6 +51,11 @@ import {
   newestArtifactAppPage,
   type ArtifactAppViewState,
 } from "./artifactAppPage";
+import {
+  ARTIFACT_APP_UPDATED_NOTICE_MS,
+  artifactAppVersionStorage,
+  noteArtifactAppVersionShown,
+} from "./artifactAppUpdated";
 
 // A thread that never loads (an unknown machine, a stuck connection) stops
 // saying "Loading" after this long.
@@ -161,10 +175,27 @@ function InstalledPageWindow({ app }: { readonly app: DesktopArtifactApp }) {
   const [permissions, setPermissions] = useState<DesktopArtifactAppPermissions | null>(null);
   const showsPage = state === "ready" && page !== null;
   const shownAttachmentId = showsPage ? page.attachmentId : null;
+  // A newer version than the one this window showed last time says so for a moment,
+  // counted from when its frame opens, not from when the thread names it.
+  const [updated, setUpdated] = useState(false);
+  const onShown = useCallback(
+    (attachmentId: string) => {
+      if (noteArtifactAppVersionShown(artifactAppVersionStorage(), app.installId, attachmentId)) {
+        setUpdated(true);
+      }
+    },
+    [app.installId],
+  );
+  useEffect(() => {
+    if (!updated) return;
+    const timer = window.setTimeout(() => setUpdated(false), ARTIFACT_APP_UPDATED_NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [updated]);
   return (
     <ArtifactAppFrame
       name={app.name}
       installId={app.installId}
+      updated={updated}
       // Only for the version on screen: a stale answer never fills the menu.
       permissions={
         permissions !== null && permissions.attachmentId === shownAttachmentId ? permissions : null
@@ -180,6 +211,7 @@ function InstalledPageWindow({ app }: { readonly app: DesktopArtifactApp }) {
           name={app.name}
           unreachable={unreachable || waitedTooLong}
           onPermissions={setPermissions}
+          onShown={onShown}
         />
       ) : (
         <ArtifactAppMessage state={state} />
@@ -200,6 +232,8 @@ function InstalledPage(props: {
   /** The machine is down or never answered, so a page not yet loaded cannot load. */
   readonly unreachable: boolean;
   readonly onPermissions: (permissions: DesktopArtifactAppPermissions | null) => void;
+  /** The version's frame has opened in the window. */
+  readonly onShown: (attachmentId: string) => void;
 }) {
   const tx = useTx();
   const { attachmentId, title } = props.page;
@@ -226,7 +260,12 @@ function InstalledPage(props: {
       void callArtifactAppPermissions({ action: "close" });
     };
   }, [attachmentId, onPermissions, src]);
-  if (src !== null && opened) {
+  const { onShown } = props;
+  const shown = src !== null && opened;
+  useEffect(() => {
+    if (shown) onShown(attachmentId);
+  }, [attachmentId, onShown, shown]);
+  if (shown) {
     return <InstalledPageDocument src={src} page={props.page} name={props.name} />;
   }
   // A cached page whose machine is away cannot mint its URL; say so rather than load forever.
@@ -334,6 +373,8 @@ export function ArtifactAppFrame(props: {
   readonly installId?: string;
   readonly permissions?: DesktopArtifactAppPermissions | null;
   readonly onPermissions?: (permissions: DesktopArtifactAppPermissions) => void;
+  /** The window shows a newer version than last time. */
+  readonly updated?: boolean;
   readonly children: ReactNode;
 }) {
   const tx = useTx();
@@ -355,9 +396,16 @@ export function ArtifactAppFrame(props: {
         // Clear of the macOS window buttons, as the main window's title row is.
         style={macosDesktop ? { paddingLeft: MACOS_WINDOW_BUTTONS_INSET } : undefined}
       >
-        <h1 className="min-w-0 flex-1 truncate text-compact font-semibold">
-          {name ?? tx("Installed page")}
-        </h1>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <h1 className="min-w-0 truncate text-compact font-semibold">
+            {name ?? tx("Installed page")}
+          </h1>
+          {props.updated === true ? (
+            <Badge variant="info" size="sm" role="status">
+              {tx("Updated")}
+            </Badge>
+          ) : null}
+        </div>
         {props.permissions != null && props.onPermissions !== undefined ? (
           <ArtifactAppPermissions permissions={props.permissions} onChange={props.onPermissions} />
         ) : null}

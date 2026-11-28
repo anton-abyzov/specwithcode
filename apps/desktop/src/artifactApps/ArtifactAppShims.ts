@@ -198,7 +198,19 @@ export const layerElectronShimServer = Layer.succeed(
 
 const make = Effect.gen(function* () {
   const host = yield* ArtifactAppInstaller.ArtifactAppInstallerHost;
-  if (host.platform !== "darwin" || Option.isNone(host.appShim)) return;
+  if (host.platform !== "darwin") {
+    // No shims here; older launchers still get their page's own icon once the app is up.
+    const installer = yield* ArtifactAppInstaller.ArtifactAppInstaller;
+    const electronApp = yield* ElectronApp.ElectronApp;
+    yield* Effect.forkScoped(
+      electronApp.whenReady.pipe(
+        Effect.andThen(installer.upgradeLaunchers),
+        Effect.ignoreCause({ log: true }),
+      ),
+    );
+    return;
+  }
+  if (Option.isNone(host.appShim)) return;
   const config = host.appShim.value;
   const server = yield* ArtifactAppShimServer;
   const electronApp = yield* ElectronApp.ElectronApp;
