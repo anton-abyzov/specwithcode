@@ -54,6 +54,7 @@ export function AccountMenuView({
   machine,
   connect,
   usageShortcut,
+  machinesShortcut = null,
   pullRequestsSupported,
   onNavigate,
   onOpenPullRequests,
@@ -63,6 +64,8 @@ export function AccountMenuView({
   readonly machine: string;
   readonly connect: ConnectAccountActions | null;
   readonly usageShortcut: string | null;
+  /** The `machines.open` shortcut label, shown beside "Machines and connections". */
+  readonly machinesShortcut?: string | null;
   readonly pullRequestsSupported: boolean;
   readonly onNavigate: (to: AccountMenuDestination) => void;
   readonly onOpenPullRequests: () => void;
@@ -165,6 +168,7 @@ export function AccountMenuView({
             <MenuItem onClick={() => onNavigate("/settings/connections")}>
               <NetworkIcon />
               Machines and connections
+              {machinesShortcut ? <MenuShortcut>{machinesShortcut}</MenuShortcut> : null}
             </MenuItem>
           </MenuGroup>
           {signedIn && connect ? (
@@ -240,6 +244,7 @@ export function AccountMenu({
         machine={primary?.label ?? "This machine"}
         connect={connect}
         usageShortcut={shortcutLabelForCommand(keybindings, "usage.open")}
+        machinesShortcut={shortcutLabelForCommand(keybindings, "machines.open")}
         pullRequestsSupported={pullRequestsSupported}
         onNavigate={go}
         onOpenPullRequests={openPullRequests}
