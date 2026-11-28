@@ -2359,6 +2359,8 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
         // Native turns Codex reported ended, even after a local finalizer forgot them: a
         // Stop that Codex never confirmed holds the folder change until its turn is here.
         const nativelyEndedTurns = new Set<string>();
+        // Turns whose MCP cards are closing: a card registered after the sweep closes at once (1520).
+        const closingCardTurns = new Set<string>();
         // The folder-change holds of such Stops, by native turn: its completion releases them.
         // Terminals of turns that ended (failed or interrupted) while their commands were
         // tracked: a turn's end is no proof its terminal ended. Each holds its thread's
@@ -5911,6 +5913,7 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
                       );
                       // A turn that ended while the card was being built closes it at once.
                       if (
+                        closingCardTurns.has(askingTurnId) ||
                         nativelyEndedTurns.has(askingTurnId) ||
                         (yield* Ref.get(activeTurns)).get(askingTurnId) !== context
                       )
@@ -6437,6 +6440,9 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
         // Codex reported the end or the app settled it after a Stop (1520).
         const closeTurnMcpCards = (nativeTurnId: string) =>
           Effect.gen(function* () {
+            closingCardTurns.add(nativeTurnId);
+            if (closingCardTurns.size > 1_000)
+              closingCardTurns.delete(closingCardTurns.values().next().value!);
             for (const pending of (yield* Ref.get(pendingRuntimeRequests)).values())
               if (pending.type === "mcp-card" && pending.nativeTurnId === nativeTurnId)
                 yield* Deferred.succeed(pending.turnEnded, undefined);

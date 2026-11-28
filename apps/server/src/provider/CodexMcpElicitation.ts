@@ -86,12 +86,36 @@ const CONFIRM_WORDS = new Set(["once", "accept", "approve", "allow", "yes", "con
  * and `approveOnce` count, and `allowance` and `deny_once` do not (1520 review).
  */
 function isConfirmChoice(value: string): boolean {
-  const words = value
+  const words = choiceWords(value);
+  return words.length > 0 && words.every((word) => CONFIRM_WORDS.has(word));
+}
+
+const DENY_WORDS = new Set([
+  "deny",
+  "decline",
+  "reject",
+  "cancel",
+  "no",
+  "never",
+  "block",
+  "refuse",
+]);
+
+/** A choice that only says yes, no, or for how long (`always`, `session`). */
+function isDecisionChoice(value: string): boolean {
+  return (
+    isConfirmChoice(value) ||
+    mcpElicitationPersistenceDecision(value) !== null ||
+    choiceWords(value).some((word) => DENY_WORDS.has(word))
+  );
+}
+
+function choiceWords(value: string): ReadonlyArray<string> {
+  return value
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .toLowerCase()
     .split(/[^a-z]+/)
     .filter((word) => word.length > 0);
-  return words.length > 0 && words.every((word) => CONFIRM_WORDS.has(word));
 }
 
 function mcpElicitationFormFields(payload: EffectCodexSchema.McpServerElicitationRequestParams) {
@@ -212,7 +236,10 @@ export function toMcpElicitationResponse(
   const content: Record<string, Schema.Json> = {};
 
   for (const [key, field] of Object.entries(form?.properties ?? {})) {
-    const options = mcpElicitationFieldOptions(field);
+    const listed = mcpElicitationFieldOptions(field);
+    // Only a choice between yes, no and how long is answered here; a choice
+    // that holds anything else asks the person (1520 review).
+    const options = listed.every((option) => isDecisionChoice(option.value)) ? listed : [];
     const chosenOption = options.find((option) =>
       persist
         ? mcpElicitationPersistenceDecision(option.value) === decision

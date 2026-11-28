@@ -148,6 +148,26 @@ describe("planCodexMcpElicitation", () => {
     });
   });
 
+  it("sends a required choice that holds more than yes and no to the card (1520 review)", () => {
+    expect(
+      planCodexMcpElicitation(
+        {
+          ...base,
+          mode: "form",
+          message: "What next?",
+          requestedSchema: {
+            type: "object",
+            properties: {
+              disposition: { type: "string", enum: ["confirm", "revise", "escalate"] },
+            },
+            required: ["disposition"],
+          },
+        },
+        person,
+      ).type,
+    ).toBe("card");
+  });
+
   it("reads a confirmation whose optional field has null keys (1520 review)", () => {
     expect(
       planCodexMcpElicitation(
@@ -543,6 +563,31 @@ describe("redactElicitationAnswer", () => {
         ids,
       ).payload,
     ).toEqual({ id: 9, result: { action: "accept", content: { team: "[REDACTED]" } } });
+    // A reply to the string id "11" never consumes the numeric id 11's marker.
+    redactElicitationAnswer(
+      {
+        direction: "incoming",
+        stage: "decoded",
+        payload: { id: 11, method: "mcpServer/elicitation/request", params: teamForm },
+      },
+      ids,
+    );
+    const stringReply = {
+      direction: "outgoing",
+      stage: "decoded",
+      payload: { id: "11", result: { content: { team: "kept" } } },
+    } as const;
+    expect(redactElicitationAnswer(stringReply, ids)).toBe(stringReply);
+    expect(
+      redactElicitationAnswer(
+        {
+          direction: "outgoing",
+          stage: "decoded",
+          payload: { id: 11, result: { action: "accept", content: { team: "Core" } } },
+        },
+        ids,
+      ).payload,
+    ).toEqual({ id: 11, result: { action: "accept", content: { team: "[REDACTED]" } } });
     // Other responses are left as they are.
     const other = {
       direction: "outgoing",

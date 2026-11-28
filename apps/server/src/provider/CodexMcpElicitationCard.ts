@@ -397,7 +397,8 @@ export function redactElicitationAnswer(
   const message = payload as Record<string, unknown>;
   const id = message["id"];
   if (typeof id !== "string" && typeof id !== "number") return event;
-  const key = String(id);
+  // `1` and `"1"` are different requests.
+  const key = `${typeof id}:${id}`;
   if (event.direction === "incoming") {
     if (message["method"] === "mcpServer/elicitation/request") {
       elicitationIds.add(key);
