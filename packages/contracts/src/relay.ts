@@ -16,7 +16,9 @@ import {
 } from "./baseSchemas.ts";
 import { ExecutionEnvironmentDescriptor } from "./environment.ts";
 import { RelayAdminActionsGroup, RelayAdminGroup } from "./relayAdmin.ts";
+import { RelayNoticePublishRequest, RelayNoticePublishResponse } from "./relayNotice.ts";
 import { RelayReportsGroup } from "./relayReports.ts";
+export * from "./relayNotice.ts";
 
 export const RelayAgentAwarenessPlatform = Schema.Literals(["ios", "android"]);
 export type RelayAgentAwarenessPlatform = typeof RelayAgentAwarenessPlatform.Type;
@@ -1442,6 +1444,12 @@ const RelayServerGroup = HttpApiGroup.make("server")
         error: RelayAgentActivityPublishErrors,
       },
     ).annotate(OpenApi.Summary, "Publish agent activity"),
+    HttpApiEndpoint.post("publishNotice", "/v1/environments/:environmentId/notices", {
+      params: Schema.Struct({ environmentId: EnvironmentId }),
+      payload: RelayNoticePublishRequest,
+      success: RelayNoticePublishResponse,
+      error: RelayAgentActivityPublishErrors,
+    }).annotate(OpenApi.Summary, "Show a signed owner notice on the owner's phones"),
     HttpApiEndpoint.post(
       "updateLinkPreferences",
       "/v1/environments/:environmentId/link-preferences",

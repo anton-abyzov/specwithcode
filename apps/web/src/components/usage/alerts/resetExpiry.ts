@@ -9,6 +9,14 @@ import {
   providersWithLimits,
   type LimitPresentations,
 } from "@specweave-studio/shared/usageLimits";
+import {
+  dueFullResetReminders,
+  fullResetHint,
+  fullResetReminderKey,
+  fullResetReminderText,
+  fullResetWeekly,
+  type FullResetWeekly,
+} from "@specweave-studio/shared/fullResetReminders";
 
 const WARNING_MS = 48 * 60 * 60_000;
 
@@ -43,6 +51,7 @@ export function resetExpiryAccounts(presentations: LimitPresentations, now: numb
       credits: ServerProviderResetCredits;
       checkedAt: number;
       label: string;
+      weekly: FullResetWeekly | null;
     }
   >();
   for (const [environmentId, host] of presentations) {
@@ -67,6 +76,7 @@ export function resetExpiryAccounts(presentations: LimitPresentations, now: numb
         credits: limits.resetCredits,
         checkedAt,
         label: provider.auth.email ?? provider.displayName ?? host.entry.target.label,
+        weekly: fullResetWeekly(limits.windows, now),
       });
     }
   }
@@ -101,19 +111,48 @@ export function resetExpiryAccounts(presentations: LimitPresentations, now: numb
       expiring,
       redeem,
       label: account.label,
-      message: first ? resetExpiryMessage(expiring.length, first.expiresAt) : null,
+      message: first
+        ? withHint(
+            resetExpiryMessage(expiring.length, first.expiresAt),
+            fullResetHint(account.weekly, Date.parse(first.expiresAt)),
+          )
+        : null,
+      weekly: account.weekly,
+      due: dueFullResetReminders(credits, now),
     };
   });
 }
 
-export function resetExpiryNotice(credit: { id: string; expiresAt: string }) {
-  // The id identifies a single grant for its lifetime, even if its expiry is revised.
-  return {
-    key: `full-reset|${credit.id}`,
-    periodEnd: 0,
-    title: "A full reset expires soon",
-    body: resetExpiryMessage(1, credit.expiresAt),
-  };
+const withHint = (message: string, hint: string | null) => (hint ? `${message} ${hint}` : message);
+
+/** The key 1.0.408 to 1.0.4xx recorded its one notice per credit under. */
+export const legacyResetExpiryNoticeKey = (creditId: string) => `full-reset|${creditId}`;
+
+/**
+ * One desktop notification per credit and stage (two days, one day), worded
+ * like the phone reminder the server sends. A credit the single older notice
+ * already announced on this device is not announced again.
+ */
+export function resetExpiryNotices(
+  account: {
+    readonly key: string;
+    readonly weekly: FullResetWeekly | null;
+    readonly due: ReturnType<typeof dueFullResetReminders>;
+  },
+  alreadyNotified: (key: string) => boolean = () => false,
+) {
+  return (
+    account.due
+      // The older single notice fired inside the same 48 hours, so either stage would
+      // repeat it on this device; the server's phone reminders still come.
+      .filter((reminder) => !alreadyNotified(legacyResetExpiryNoticeKey(reminder.creditId)))
+      .map((reminder) => ({
+        // The id identifies a single grant for its lifetime, even if its expiry is revised.
+        key: fullResetReminderKey(account.key, reminder),
+        periodEnd: 0,
+        ...fullResetReminderText(reminder, account.weekly),
+      }))
+  );
 }
 
 /** The original 24-hour alert still handles hosts that only send the aggregate. */

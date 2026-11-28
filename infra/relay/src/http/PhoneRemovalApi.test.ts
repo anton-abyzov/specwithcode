@@ -37,6 +37,7 @@ import * as EnvironmentCredentials from "../environments/EnvironmentCredentials.
 import * as EnvironmentLinker from "../environments/EnvironmentLinker.ts";
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
 import * as EnvironmentPublishSignatures from "../environments/EnvironmentPublishSignatures.ts";
+import * as RelayNotices from "../agentActivity/RelayNotices.ts";
 import * as ManagedEndpointAllocations from "../environments/ManagedEndpointAllocations.ts";
 import * as ManagedEndpointProvider from "../environments/ManagedEndpointProvider.ts";
 import * as ManagedTunnelLimits from "../environments/ManagedTunnelLimits.ts";
@@ -221,6 +222,7 @@ const makeRelay = Effect.gen(function* () {
     Layer.mock(AgentActivityPublisher.AgentActivityPublisher, {}),
     Layer.mock(EnvironmentPublishSignatures.EnvironmentPublishSignatures, {}),
     Layer.mock(HeldHooks.HeldHooks, {}),
+    Layer.mock(RelayNotices.RelayNotices, {}),
   ).pipe(
     Layer.provideMerge(
       Layer.mergeAll(
