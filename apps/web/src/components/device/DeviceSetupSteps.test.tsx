@@ -2,6 +2,7 @@ import { act } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import {
+  AuthFilesystemReadScope,
   AuthSettingsWriteScope,
   AuthTerminalOperateScope,
   DEVICE_PLATFORM_SETUP_CODES,
@@ -106,7 +107,11 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.clearAllMocks();
   state.copied = [];
-  state.scopes = new Set([AuthSettingsWriteScope, AuthTerminalOperateScope]);
+  state.scopes = new Set([
+    AuthFilesystemReadScope,
+    AuthSettingsWriteScope,
+    AuthTerminalOperateScope,
+  ]);
   state.list.mockResolvedValue({ _tag: "Success", value: {} });
   state.open.mockResolvedValue({ _tag: "Success", value: { opened: true } });
   state.configure.mockResolvedValue({ _tag: "Success", value: {} });
@@ -214,6 +219,11 @@ it("says so when the machine could not open the target", async () => {
   expect(words(step("xcode_setup_unfinished").findByProps({ role: "alert" }))).toBe(
     "Could not open it on Workstation. Open it there yourself.",
   );
+  // The button that did not work gives way to the by-hand step.
+  expect(buttons("xcode_setup_unfinished")).toEqual(["Check again"]);
+  expect(
+    words(step("xcode_setup_unfinished").findByProps({ "data-testid": "device-step-elsewhere" })),
+  ).toContain("Do this on Workstation");
 });
 
 it("copies the command for the developer folder and never runs it", async () => {
@@ -226,7 +236,14 @@ it("copies the command for the developer folder and never runs it", async () => 
 it("Check again always asks for a fresh check", async () => {
   await render(device("ios_simulator_missing"));
   await press("ios_simulator_missing", "Check again");
-  expect(state.list).toHaveBeenCalledWith({ environmentId, input: { inspectOnly: true } });
+  // The fresh check first, then the list that starts helpers and finds new devices.
+  expect(state.list.mock.calls.map(([call]) => call.input)).toEqual([{ inspectOnly: true }, {}]);
+});
+
+it("Check again starts nothing while the hub is off", async () => {
+  await render({ ...device("ios_simulator_missing"), hostStatus: "disabled" });
+  await press("ios_simulator_missing", "Check again");
+  expect(state.list.mock.calls.map(([call]) => call.input)).toEqual([{ inspectOnly: true }]);
 });
 
 it("saves the chosen SDK folder for that machine from its own folder browser, then checks again", async () => {
@@ -240,7 +257,21 @@ it("saves the chosen SDK folder for that machine from its own folder browser, th
     environmentId,
     input: { androidSdkPath: "/sdk/android" },
   });
-  expect(state.list).toHaveBeenCalledTimes(1);
+  expect(state.list.mock.calls.map(([call]) => call.input)).toEqual([{ inspectOnly: true }, {}]);
+});
+
+it("offers the SDK folder only where it can be listed, saved and used", async () => {
+  for (const scope of [AuthFilesystemReadScope, AuthTerminalOperateScope]) {
+    state.scopes.delete(scope);
+    await render(device("android_sdk_missing"), false);
+    expect(buttons("android_sdk_missing"), scope).toEqual(["Check again"]);
+    await act(() => renderer.unmount());
+    state.scopes.add(scope);
+  }
+  // A machine that predates the saved folder would drop it without saying so.
+  const { setupTargets: _none, ...older } = device("android_sdk_missing");
+  await render(older as DeviceServiceState, false);
+  expect(buttons("android_sdk_missing")).toEqual(["Check again"]);
 });
 
 it("does not offer the SDK folder to a sign-in that cannot change settings there", async () => {

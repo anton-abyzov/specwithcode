@@ -63,8 +63,6 @@ export const deviceStepsFr: PhraseCatalog = {
   "Xcode has no iOS Simulator to run yet.": "Xcode n'a pas encore de simulateur iOS à lancer.",
   "Xcode has to finish installing its parts and ask you to accept its license.":
     "Xcode doit terminer l'installation de ses composants et vous demander d'accepter sa licence.",
-  "Xcode is installed, but the command line tools are selected instead. Run this in Terminal:":
-    "Xcode est installé, mais les outils en ligne de commande sont sélectionnés à sa place. Exécutez ceci dans Terminal :",
   "You can use either platform. Fixing a missing platform does not block the other one.":
     "Vous pouvez utiliser l'une ou l'autre plateforme. Une plateforme manquante ne bloque pas l'autre.",
   "iOS Simulator needs a Mac": "Le simulateur iOS nécessite un Mac",

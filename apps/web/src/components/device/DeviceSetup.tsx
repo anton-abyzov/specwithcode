@@ -81,6 +81,21 @@ export function DeviceHostDiagnostics(props: {
   );
 }
 
+/** The local host's warnings as the tools printed them, folded under Details. */
+export function DeviceHostDiagnosticDetails(props: {
+  readonly hosts: ReadonlyArray<Pick<DeviceServiceState["hosts"][number], "id" | "label">>;
+  readonly hostStatuses: DeviceServiceState["hostStatuses"];
+}) {
+  const tx = useTx();
+  if (deviceHostDiagnostics(props.hosts, props.hostStatuses).length === 0) return null;
+  return (
+    <details className="text-xs text-muted-foreground" data-testid="device-host-details">
+      <summary className="cursor-pointer">{tx("Details")}</summary>
+      <DeviceHostDiagnostics className="mt-1" {...props} />
+    </details>
+  );
+}
+
 export function platformSetupStatus(state: DeviceServiceState, platform: DevicePlatform) {
   const hasDevices = state.devices.some((device) => device.platform === platform);
   if (platform === "android" && !hasDevices && isAndroidDiscoveryUncertain(state)) {
@@ -218,7 +233,7 @@ export function DeviceSetup(props: {
               here={props.environmentId === hereEnvironmentId}
               disabled={!enabled || busy || pending !== null}
             />
-            <DeviceHostDiagnostics
+            <DeviceHostDiagnosticDetails
               hosts={props.state.hosts.filter((host) => host.kind === "local")}
               hostStatuses={props.state.hostStatuses}
             />

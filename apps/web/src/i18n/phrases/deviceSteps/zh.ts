@@ -58,8 +58,6 @@ export const deviceStepsZh: PhraseCatalog = {
   "Xcode has no iOS Simulator to run yet.": "Xcode 还没有可运行的 iOS 模拟器。",
   "Xcode has to finish installing its parts and ask you to accept its license.":
     "Xcode 需要完成组件安装，并请你接受许可协议。",
-  "Xcode is installed, but the command line tools are selected instead. Run this in Terminal:":
-    "已安装 Xcode，但当前选中的是命令行工具。请在 Terminal 中运行：",
   "You can use either platform. Fixing a missing platform does not block the other one.":
     "两个平台都可以使用。缺少其中一个平台不会影响另一个。",
   "iOS Simulator needs a Mac": "iOS 模拟器需要 Mac",

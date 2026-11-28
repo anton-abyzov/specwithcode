@@ -113,6 +113,8 @@ export const DevicePlatformAvailability = Schema.Struct({
   missing: Schema.optional(Schema.Array(Schema.String)),
   /** iOS on a Mac: an Xcode app bundle was found (selected or in Applications). */
   xcodeAppFound: Schema.optional(Schema.Boolean),
+  /** With `xcodeAppFound`: where that app is, for the command that selects it. */
+  xcodeAppPath: Schema.optional(Schema.String),
   /** iOS on a Mac: the selected Xcode's `simctl` answered. */
   simctlAnswered: Schema.optional(Schema.Boolean),
   /** Android without an SDK: Android Studio was found; absent when it cannot be told. */

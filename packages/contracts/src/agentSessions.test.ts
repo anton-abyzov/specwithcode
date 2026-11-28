@@ -25,7 +25,10 @@ describe("AgentSessionScanResult", () => {
   });
 
   it("preserves reported git identity", () => {
-    const git = { remoteKey: "github.com/anton-abyzov/specwithcode", repository: "anton-abyzov/specwithcode" };
+    const git = {
+      remoteKey: "github.com/anton-abyzov/specwithcode",
+      repository: "anton-abyzov/specwithcode",
+    };
     const result = decodeScanResult({
       candidates: [{ ...candidate, git }],
       scannedAt: "2026-08-22T12:00:00.000Z",

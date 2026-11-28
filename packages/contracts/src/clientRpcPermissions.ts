@@ -526,6 +526,12 @@ export function clientRpcRequiredScopes(
   // Writes another tool's configuration, which that tool then runs as commands.
   if (method === WS_METHODS.nativeConnectionApply)
     return [AuthFilesystemWriteScope, AuthTerminalOperateScope];
+  // The device helpers run tools from the chosen SDK folder.
+  if (
+    method === WS_METHODS.deviceConfigure &&
+    (input as { androidSdkPath?: unknown } | undefined)?.androidSdkPath !== undefined
+  )
+    return [AuthSettingsWriteScope, AuthTerminalOperateScope];
   if (method === WS_METHODS.projectsPlanVerify)
     return [AuthOrchestrationOperateScope, AuthTerminalOperateScope];
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {

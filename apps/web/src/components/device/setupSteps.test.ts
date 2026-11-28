@@ -100,7 +100,7 @@ describe("device setup steps", () => {
     expect(row("android_tools_missing")).toEqual([
       "Add the missing SDK tools",
       "Android Studio > Settings > Languages & Frameworks > Android SDK > SDK Tools",
-      ["Open Android Studio -> android_studio"],
+      ["Open Android Studio -> android_studio", "sdk-folder"],
     ]);
     expect(row("android_avd_missing")).toEqual([
       "Create a virtual device",
@@ -121,13 +121,14 @@ describe("device setup steps", () => {
     }
   });
 
-  it("never says Xcode is installed unless Xcode.app was found", () => {
+  it("never says Xcode is installed while its simctl has not answered", () => {
     const sentence = (extra: Partial<Availability>) =>
       localPlatformSetup(
         stateOf(host("local", [ios({ code: "xcode_not_selected", ...extra })])),
         "ios",
       ).step!.sentence.text;
-    expect(sentence({ xcodeAppFound: true })).toContain("Xcode is installed");
+    // A found app is not an installed Xcode: it may be a beta that was never selected.
+    expect(sentence({ xcodeAppFound: true })).not.toContain("is installed");
     expect(sentence({ xcodeAppFound: false })).not.toContain("is installed");
     expect(sentence({})).not.toContain("is installed");
     for (const code of DEVICE_PLATFORM_SETUP_CODES.filter(
@@ -144,6 +145,21 @@ describe("device setup steps", () => {
       localPlatformSetup(stateOf(host("local", [ios({ code: "xcode_not_selected" })])), "ios").step!
         .actions,
     ).toEqual([{ kind: "copy", command: XCODE_SELECT_COMMAND }]);
+    const command = (xcodeAppPath: string) =>
+      localPlatformSetup(
+        stateOf(host("local", [ios({ code: "xcode_not_selected", xcodeAppPath })])),
+        "ios",
+      ).step!.actions;
+    expect(command("/Applications/Xcode-beta.app")).toEqual([
+      { kind: "copy", command: "sudo xcode-select -s /Applications/Xcode-beta.app" },
+    ]);
+    expect(command("/Applications/Xcode 26.app")).toEqual([
+      { kind: "copy", command: 'sudo xcode-select -s "/Applications/Xcode 26.app"' },
+    ]);
+    // A path that is not plain words never reaches a command to paste.
+    expect(command("/Applications/$(id).app")).toEqual([
+      { kind: "copy", command: XCODE_SELECT_COMMAND },
+    ]);
   });
 
   it("calls iOS ready only once simctl answered", () => {

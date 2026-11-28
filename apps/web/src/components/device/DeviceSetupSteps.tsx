@@ -5,6 +5,7 @@
  * or this sign-in may not start things there, the step says where to do it.
  */
 import {
+  AuthFilesystemReadScope,
   AuthSettingsWriteScope,
   AuthTerminalOperateScope,
   DEVICE_SETUP_TARGET_LINKS,
@@ -50,11 +51,19 @@ export function DeviceSetupSteps(props: DeviceSetupStepsProps) {
   const [checking, setChecking] = useState(false);
   const check = () => {
     setChecking(true);
-    // A fresh check: `inspectOnly` reads the tools again whatever answer is kept.
-    return list({
-      environmentId: props.environmentId,
-      input: props.state.supportsToolInspection ? { inspectOnly: true } : {},
-    }).finally(() => setChecking(false));
+    // A fresh check: `inspectOnly` reads the tools again whatever answer is kept. It starts
+    // nothing, so with the hub on a plain list follows: that starts the helpers a newly ready
+    // platform needs and finds the devices created since.
+    const inspected = props.state.supportsToolInspection
+      ? list({ environmentId: props.environmentId, input: { inspectOnly: true } })
+      : Promise.resolve(null);
+    return inspected
+      .then(() =>
+        props.state.hostStatus === "disabled" && props.state.supportsToolInspection
+          ? null
+          : list({ environmentId: props.environmentId, input: {} }),
+      )
+      .finally(() => setChecking(false));
   };
   return (
     <div className="space-y-2" data-testid="device-setup-steps">
@@ -188,6 +197,9 @@ function StepAction({
   const tx = useTx();
   const mayOperate = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const mayConfigure = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const mayBrowse = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
+  // A refused or failed open turns the step into the by-hand one, with its link.
+  const [byHand, setByHand] = useState(false);
   const open = useAtomCommand(deviceEnvironment.openSetupTarget, { reportFailure: false });
   const configure = useAtomCommand(deviceEnvironment.configure, { reportFailure: false });
   const [copied, setCopied] = useState(false);
@@ -225,10 +237,15 @@ function StepAction({
   if (action.kind === "open") {
     const link = DEVICE_SETUP_TARGET_LINKS[action.target];
     // A machine without the list predates this step; one with an empty list has no desktop.
-    const canOpen = mayOperate && (state.setupTargets ?? []).includes(action.target);
+    const canOpen = mayOperate && !byHand && (state.setupTargets ?? []).includes(action.target);
     if (!canOpen) {
       return (
         <span className="flex flex-wrap items-center gap-2" data-testid="device-step-elsewhere">
+          {failed ? (
+            <span role="alert" className="text-xs text-destructive-foreground">
+              {tx(failed, { machine })}
+            </span>
+          ) : null}
           <span className="text-xs font-medium">{tx("Do this on {machine}", { machine })}</span>
           {link ? (
             <Button size="sm" variant="outline" onClick={() => copy(link)}>
@@ -249,8 +266,10 @@ function StepAction({
             setFailed(null);
             void open({ environmentId, input: { target: action.target } })
               .then((result) => {
-                if (result._tag !== "Success" || !result.value.opened)
+                if (result._tag !== "Success" || !result.value.opened) {
                   setFailed("Could not open it on {machine}. Open it there yourself.");
+                  setByHand(true);
+                }
               })
               .finally(() => setPending(false));
           }}
@@ -267,7 +286,10 @@ function StepAction({
   }
 
   // Choose SDK folder: the app's folder browser lists that machine's folders, here or remote.
-  if (!mayConfigure) {
+  // A machine that sends no target list predates the saved folder and would drop it unsaved.
+  if (state.setupTargets === undefined) return null;
+  // Saving it needs the right to change settings and to run tools there; picking it, to list folders.
+  if (!mayConfigure || !mayOperate || !mayBrowse) {
     return (
       <span className="text-xs font-medium" data-testid="device-step-elsewhere">
         {tx("Do this on {machine}", { machine })}
@@ -291,7 +313,16 @@ function StepAction({
   };
   return (
     <>
-      <Button size="sm" disabled={disabled || pending} onClick={() => setBrowsing((open) => !open)}>
+      <Button
+        size="sm"
+        disabled={disabled || pending}
+        onClick={() => {
+          // Each opening starts without a folder, so an earlier pick is never saved by mistake.
+          setFolder(null);
+          setFailed(null);
+          setBrowsing((open) => !open);
+        }}
+      >
         {here ? tx("Choose SDK folder") : tx("Choose SDK folder on {machine}", { machine })}
       </Button>
       {browsing ? (

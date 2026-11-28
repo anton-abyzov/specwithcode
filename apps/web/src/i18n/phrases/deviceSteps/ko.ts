@@ -61,8 +61,6 @@ export const deviceStepsKo: PhraseCatalog = {
   "Xcode has no iOS Simulator to run yet.": "Xcode에 아직 실행할 iOS 시뮬레이터가 없습니다.",
   "Xcode has to finish installing its parts and ask you to accept its license.":
     "Xcode가 구성 요소 설치를 마치고 사용권 계약 동의를 요청해야 합니다.",
-  "Xcode is installed, but the command line tools are selected instead. Run this in Terminal:":
-    "Xcode는 설치되어 있지만 대신 명령어 라인 도구가 선택되어 있습니다. Terminal에서 다음을 실행하세요:",
   "You can use either platform. Fixing a missing platform does not block the other one.":
     "두 플랫폼 중 어느 것이든 사용할 수 있습니다. 한 플랫폼이 준비되지 않아도 다른 플랫폼은 사용할 수 있습니다.",
   "iOS Simulator needs a Mac": "iOS 시뮬레이터에는 Mac이 필요합니다",

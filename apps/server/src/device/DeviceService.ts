@@ -75,8 +75,19 @@ import { openableSetupTargets, openSetupTarget } from "./deviceSetupTargets.ts";
 import { HostProcessEnvironment, HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import * as Option from "effect/Option";
 
-/** A POSIX or Windows absolute path; the folder itself is checked by the Android check. */
-const isAbsoluteFolder = (value: string) => /^(\/|[A-Za-z]:[\\/])/.test(value);
+/** An absolute path by the rules of the machine that holds the folder: a drive or share on Windows, a root elsewhere. */
+export const isAbsoluteFolder = (value: string, platform: NodeJS.Platform) =>
+  platform === "win32"
+    ? /^([A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/.test(value)
+    : value.startsWith("/");
+/** A folder that holds at least one of these is an Android SDK, whole or not. */
+const ANDROID_SDK_FOLDERS = [
+  "platform-tools",
+  "emulator",
+  "cmdline-tools",
+  "build-tools",
+  "platforms",
+];
 
 /** Origin-relative prefix the hub is proxied under. See DeviceHubProxy. */
 export const DEVICE_HUB_ROUTE_PREFIX = "/api/device-hub";
@@ -223,6 +234,15 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
   const setupOpener = Option.getOrUndefined(
     yield* Effect.serviceOption(ProcessRunner.ProcessRunner),
   );
+  const hostFiles = Option.getOrUndefined(yield* Effect.serviceOption(FileSystem.FileSystem));
+  /** True when the folder holds a part of an Android SDK; an empty or unrelated folder is refused. */
+  const holdsAndroidSdk = (folder: string) =>
+    hostFiles === undefined
+      ? Effect.succeed(true)
+      : hostFiles.readDirectory(folder).pipe(
+          Effect.map((names) => names.some((name) => ANDROID_SDK_FOLDERS.includes(name))),
+          Effect.orElseSucceed(() => false),
+        );
 
   const statePubSub = yield* PubSub.unbounded<DeviceServiceState>();
   const initialHosts = yield* Effect.forEach(hosts.values(), (host) => host.summary);
@@ -521,11 +541,17 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       const nextEnabled = input.enabled ?? currentSettings.enabled;
       const nextAgentAccess = input.agentAccessEnabled ?? currentSettings.agentAccessEnabled;
       const nextSdkPath = input.androidSdkPath?.trim();
-      if (nextSdkPath !== undefined && nextSdkPath !== "" && !isAbsoluteFolder(nextSdkPath))
+      if (
+        nextSdkPath !== undefined &&
+        nextSdkPath !== "" &&
+        !(isAbsoluteFolder(nextSdkPath, hostPlatform) && (yield* holdsAndroidSdk(nextSdkPath)))
+      )
         return yield* new DeviceOperationError({
           operation: "configure",
           reason: "invalid_payload",
-          cause: new Error("The Android SDK folder must be an absolute path."),
+          cause: new Error(
+            "The Android SDK folder must be a full path to a folder with SDK parts.",
+          ),
         });
       const sdkPathChanged =
         nextSdkPath !== undefined && nextSdkPath !== currentSettings.androidSdkPath;
@@ -555,9 +581,15 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
           if (!nextEnabled) {
             yield* Effect.forEach(hosts.values(), (host) => host.stop, { discard: true });
           } else if (sdkPathChanged) {
-            // The local helpers read the SDK folder when they start, so they start again.
+            // The local helpers read the SDK folder when they start, so they start again. Not
+            // under an open or opening device: that one keeps its helpers, and the folder is
+            // used from the next start.
+            const { state: now } = yield* SynchronizedRef.get(stateRef);
+            const busy =
+              now.sessions.some((session) => session.hostId === LOCAL_DEVICE_HOST_ID) ||
+              (now.bootingDevices ?? []).some((device) => device.hostId === LOCAL_DEVICE_HOST_ID);
             const local = hosts.get(LOCAL_DEVICE_HOST_ID);
-            if (local) yield* local.stop;
+            if (local && !busy) yield* local.stop;
           } else if (input.agentAccessEnabled === false) {
             yield* Effect.forEach(hosts.values(), (host) => host.stopAgent, { discard: true });
           }

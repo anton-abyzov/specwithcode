@@ -192,7 +192,16 @@ const iosAvailability = Effect.fn("LocalDeviceHost.iosAvailability")(function* (
     case "unknown":
       return { available: true, ...facts };
     default:
-      return { available: false, reason: IOS_REASONS[setup.status]!, code: setup.status, ...facts };
+      return {
+        available: false,
+        reason: IOS_REASONS[setup.status]!,
+        code: setup.status,
+        ...facts,
+        // The step for this code copies a command that names the app to select.
+        ...(setup.status === "xcode_not_selected" && setup.xcodeAppPath !== null
+          ? { xcodeAppPath: setup.xcodeAppPath }
+          : {}),
+      };
   }
 });
 
@@ -1006,7 +1015,8 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
     }
     // A hub that starts now runs with the SDK folder chosen since the last start.
     yield* resolveSdk;
-    const nodePath = yield* resolveNodeExecutable("Local device support", hostEnvironment).pipe(
+    // Node comes from the machine's own PATH, never from a folder chosen in settings.
+    const nodePath = yield* resolveNodeExecutable("Local device support", environment).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, path),
       Effect.provideService(HostProcessPlatform, hostPlatform),

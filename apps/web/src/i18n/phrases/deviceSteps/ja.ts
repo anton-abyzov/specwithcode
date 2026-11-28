@@ -63,8 +63,6 @@ export const deviceStepsJa: PhraseCatalog = {
   "Xcode has no iOS Simulator to run yet.": "Xcodeには実行できるiOSシミュレータがまだありません。",
   "Xcode has to finish installing its parts and ask you to accept its license.":
     "Xcodeがコンポーネントのインストールを完了し、使用許諾契約への同意を求める必要があります。",
-  "Xcode is installed, but the command line tools are selected instead. Run this in Terminal:":
-    "Xcodeはインストールされていますが、代わりにコマンドラインツールが選択されています。Terminalで次を実行してください:",
   "You can use either platform. Fixing a missing platform does not block the other one.":
     "どちらのプラットフォームも使用できます。一方のプラットフォームが未設定でも、もう一方は使用できます。",
   "iOS Simulator needs a Mac": "iOSシミュレータにはMacが必要です",

@@ -19,7 +19,7 @@ import {
   platformSetupStatus,
   deviceHubDescription,
   agentDeviceDescription,
-  DeviceHostDiagnostics,
+  DeviceHostDiagnosticDetails,
 } from "~/components/device/DeviceSetup";
 import { DeviceSetupSteps } from "~/components/device/DeviceSetupSteps";
 import { usePrimaryEnvironmentId } from "~/state/environments";
@@ -257,7 +257,7 @@ export function DeviceIntegrationControls({
                   }
                 />
                 {/* Remote hosts report their own warnings in the device host list below. */}
-                <DeviceHostDiagnostics
+                <DeviceHostDiagnosticDetails
                   hosts={state.hosts.filter((host) => host.kind === "local")}
                   hostStatuses={state.hostStatuses}
                 />

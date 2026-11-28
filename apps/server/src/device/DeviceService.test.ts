@@ -351,6 +351,55 @@ describe("device setup consent", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("keeps the local helpers running under an open device when the folder changes", () =>
+    Effect.gen(function* () {
+      const { service, starts, settings } = yield* fixture();
+      yield* service.configure({ enabled: true });
+      yield* service.open({
+        threadId: ThreadId.make("thread-1"),
+        deviceId: "Pixel_API_35",
+        platform: "android",
+      });
+      const before = starts.filter((step) => step === "stop").length;
+      yield* service.configure({ androidSdkPath: "/opt/android-sdk" });
+      expect((yield* Ref.get(settings)).androidSdkPath).toBe("/opt/android-sdk");
+      expect(starts.filter((step) => step === "stop")).toHaveLength(before);
+      expect((yield* service.state).sessions).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("refuses a folder that holds no part of an Android SDK", () =>
+    Effect.gen(function* () {
+      const folders: Record<string, string[]> = {
+        "/empty": [],
+        "/home/me": ["Documents", "Downloads"],
+        "/sdk": ["platform-tools", "licenses"],
+      };
+      const files = FileSystem.makeNoop({
+        readDirectory: (path) => Effect.succeed(folders[path] ?? []),
+      });
+      const { service, settings } = yield* fixture().pipe(
+        Effect.provideService(FileSystem.FileSystem, files),
+      );
+      for (const folder of ["/empty", "/home/me", "/missing"]) {
+        const result = yield* service.configure({ androidSdkPath: folder }).pipe(Effect.result);
+        expect(result._tag, folder).toBe("Failure");
+      }
+      expect((yield* Ref.get(settings)).androidSdkPath).toBe("");
+      yield* service.configure({ androidSdkPath: "/sdk" });
+      expect((yield* Ref.get(settings)).androidSdkPath).toBe("/sdk");
+    }).pipe(Effect.scoped),
+  );
+
+  it("reads a full path by the rules of the machine that holds the folder", () => {
+    const absolute = DeviceService.isAbsoluteFolder;
+    expect(absolute("/sdk", "darwin")).toBe(true);
+    expect(absolute("C:\\Android\\Sdk", "darwin")).toBe(false);
+    expect(absolute("C:\\Android\\Sdk", "win32")).toBe(true);
+    expect(absolute("\\\\server\\share\\Sdk", "win32")).toBe(true);
+    expect(absolute("/sdk", "win32")).toBe(false);
+  });
+
   it.effect("refuses an Android SDK folder that is not an absolute path", () =>
     Effect.gen(function* () {
       const { service, settings } = yield* fixture();

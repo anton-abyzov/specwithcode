@@ -30,6 +30,7 @@ import {
   AuthSettingsWriteScope,
   AuthProvidersManageScope,
   AuthOrchestrationOperateScope,
+  AuthTerminalOperateScope,
   type AuthEnvironmentScope,
 } from "./auth.ts";
 import * as Effect from "effect/Effect";
@@ -2870,6 +2871,8 @@ export function requiredScopesForServerSettingsPatch(
     ...(changesProviders ? [AuthProvidersManageScope] : []),
     // The host runs saved scripts when a worktree is created: saving one operates the machine.
     ...(setsProjectScripts(patch) ? [AuthOrchestrationOperateScope] : []),
+    // The device helpers run tools from this folder: choosing it operates the machine.
+    ...(patch.androidSdkPath !== undefined ? [AuthTerminalOperateScope] : []),
   ];
 }
 

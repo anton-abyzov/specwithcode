@@ -49,6 +49,15 @@ export interface PlatformSetup {
 }
 
 export const XCODE_SELECT_COMMAND = "sudo xcode-select -s /Applications/Xcode.app";
+/** The command that selects the Xcode the machine found, which may be a beta under another name. */
+export function xcodeSelectCommand(appPath: string | undefined): string {
+  if (!appPath || appPath === "/Applications/Xcode.app") return XCODE_SELECT_COMMAND;
+  // Only a path that is one plain shell word, quoted or not, is put in a command to paste.
+  if (/^\/[\w./-]+\.app$/.test(appPath)) return `sudo xcode-select -s ${appPath}`;
+  return /^\/[\w ./-]+\.app$/.test(appPath)
+    ? `sudo xcode-select -s "${appPath}"`
+    : XCODE_SELECT_COMMAND;
+}
 
 const SDK_PARTS: Record<string, string> = {
   platform_tools: "Android SDK Platform-Tools",
@@ -106,14 +115,11 @@ function stepFor(code: DevicePlatformSetupCode, availability: Availability): Set
       return {
         code,
         title: "Point the developer tools at Xcode",
-        // Only a found Xcode.app is called installed.
+        // Its simctl has not answered, so nothing here calls Xcode installed.
         sentence: {
-          text:
-            availability.xcodeAppFound === true
-              ? "Xcode is installed, but the command line tools are selected instead. Run this in Terminal:"
-              : "The command line tools are selected instead of Xcode. Run this in Terminal:",
+          text: "The command line tools are selected instead of Xcode. Run this in Terminal:",
         },
-        actions: [{ kind: "copy", command: XCODE_SELECT_COMMAND }],
+        actions: [{ kind: "copy", command: xcodeSelectCommand(availability.xcodeAppPath) }],
       };
     case "xcode_setup_unfinished":
       return {
@@ -175,7 +181,8 @@ function stepFor(code: DevicePlatformSetupCode, availability: Availability): Set
             ? { text: "Missing: {parts}.", values: { parts: parts.join(", ") } }
             : { text: "Some Android SDK tools are missing." },
         path: "Android Studio > Settings > Languages & Frameworks > Android SDK > SDK Tools",
-        actions: [openAndroidStudio],
+        // The folder stays changeable: the one in use may be the wrong SDK.
+        actions: [openAndroidStudio, { kind: "sdk-folder" }],
       };
     }
     case "android_avd_missing":
