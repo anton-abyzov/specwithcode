@@ -146,6 +146,35 @@ export const SCREEN_SHARE_FEATURES = {
  */
 export type ScreenShareControlBlock = "accessibility" | "helper_missing";
 
+/**
+ * Which name the machine's macOS gives the list in Privacy & Security that
+ * lets an app click and type: macOS 27 calls it "Device Control and Data
+ * Access", older macOS "Accessibility". A machine says which (`controlList`
+ * in its live state) so a viewer names the list as that machine shows it.
+ */
+export type ScreenShareControlList = "device_control" | "accessibility";
+
+/** The list's name on a Mac running this macOS version (`process.getSystemVersion()`). */
+export const screenShareControlListFor = (macosVersion: string): ScreenShareControlList => {
+  const major = Number.parseInt(macosVersion, 10);
+  return Number.isFinite(major) && major < 27 ? "accessibility" : "device_control";
+};
+
+/**
+ * The list as its Mac shows it. A machine that did not say (an older build)
+ * gets both names, the current one first.
+ */
+export const screenShareControlListName = (list: string | null | undefined): string => {
+  switch (list) {
+    case "device_control":
+      return "Device Control and Data Access";
+    case "accessibility":
+      return "Accessibility";
+    default:
+      return "Device Control and Data Access (Accessibility on older macOS)";
+  }
+};
+
 /** Input records a machine reads per second while controlled; more are dropped. */
 export const SCREEN_SHARE_INPUT_PER_SECOND = 120;
 /** Events in one input record. */
@@ -485,6 +514,11 @@ export const ScreenShareSessionState = Schema.Union([
      * when control can be asked for, or while the machine is still checking.
      */
     controlBlocked: Schema.optionalKey(Schema.String),
+    /**
+     * `control_status` only: what this machine's macOS calls the list that
+     * gives the app control (`ScreenShareControlList`). Absent from an older machine.
+     */
+    controlList: Schema.optionalKey(Schema.String),
   }),
   Schema.Struct({ phase: Schema.Literal("locked") }),
   Schema.Struct({ phase: Schema.Literal("ended"), reason: ScreenShareEndReason }),
@@ -677,6 +711,8 @@ export const ScreenShareLocalState = Schema.Struct({
    * otherwise why not (`ScreenShareControlBlock`). Absent before the first check.
    */
   controlBlocked: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** 1519: what this Mac's macOS calls that list (`ScreenShareControlList`). */
+  controlList: Schema.optionalKey(Schema.String),
   audit: Schema.Array(ScreenShareAuditEntry),
   active: Schema.NullOr(
     Schema.Struct({

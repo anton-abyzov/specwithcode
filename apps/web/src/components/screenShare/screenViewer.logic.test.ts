@@ -19,6 +19,7 @@ import {
   screenViewerCanRequestControl,
   screenViewerCanRetry,
   screenViewerControlBlockWords,
+  screenViewerControlListName,
   screenViewerShowsControl,
   screenViewerControlWords,
   screenViewerEndOfClose,
@@ -561,7 +562,15 @@ describe("control (1519)", () => {
     expect(screenViewerShowsControl(model)).toBe(true);
     expect(screenViewerCanRequestControl(model)).toBe(false);
     expect(screenViewerControlBlockWords(model)).toContain(
-      "On {machine}: allow SpecWithCode in System Settings > Privacy & Security > Accessibility",
+      "On {machine}: turn on SpecWithCode in System Settings > Privacy & Security > {permission}.",
+    );
+    // A switch that reads as on while macOS refuses is named, with the step that fixes it.
+    expect(screenViewerControlBlockWords(model)).toContain(
+      "remove it with the minus button, then add it again with the plus button",
+    );
+    // A machine that does not say which macOS it runs gets both names.
+    expect(screenViewerControlListName(model)).toBe(
+      "Device Control and Data Access (Accessibility on older macOS)",
     );
     // Nothing is sent for a click on a disabled button.
     const asked = run([{ t: "request_control" }], model);
@@ -571,6 +580,26 @@ describe("control (1519)", () => {
     const unknown = run([state({ ...blocked, controlBlocked: "solar_flare" })], model).model;
     expect(screenViewerControlBlockWords(unknown)).toBe(
       "{machine} cannot be controlled right now.",
+    );
+  });
+
+  it("names the list as the machine's macOS shows it", () => {
+    const blocked = {
+      ...LIVE,
+      features: ["viewport", "control_status", "gestures"],
+      controlBlocked: "accessibility",
+    } satisfies LiveState;
+    const current = run([handshake(true), state({ ...blocked, controlList: "device_control" })]);
+    expect(screenViewerControlListName(current.model)).toBe("Device Control and Data Access");
+    const older = run([state({ ...blocked, controlList: "accessibility" })], current.model).model;
+    expect(screenViewerControlListName(older)).toBe("Accessibility");
+    // Without control_status the field is not read.
+    const plain = run(
+      [state({ ...LIVE, features: ["viewport"], controlList: "accessibility" })],
+      current.model,
+    ).model;
+    expect(screenViewerControlListName(plain)).toBe(
+      "Device Control and Data Access (Accessibility on older macOS)",
     );
   });
 

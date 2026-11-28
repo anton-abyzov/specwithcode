@@ -180,22 +180,55 @@ try {
       NodeAssert.equal(await request.getAttribute("data-screen-control-blocked"), "accessibility");
       NodeAssert.match(
         await blockedView.locator("[data-screen-control-note]").innerText(),
-        /On Mac Studio: allow SpecWithCode in System Settings > Privacy & Security > Accessibility/,
+        /On Mac Studio: turn on SpecWithCode in System Settings > Privacy & Security > Device Control and Data Access\./,
+      );
+      NodeAssert.match(
+        await blockedView.locator("[data-screen-control-note]").innerText(),
+        /remove it with the minus button, then add it again with the plus button/,
       );
       const ready = at("control-ready").locator("[data-screen-request-control]");
       NodeAssert.equal(await ready.isDisabled(), false);
       NodeAssert.equal(await at("live").locator("[data-screen-request-control]").count(), 0);
       const here = at("control-blocked-here").locator("[data-screen-share-control-ready]");
       NodeAssert.equal(await here.getAttribute("data-screen-share-control-ready"), "accessibility");
-      NodeAssert.match(await here.innerText(), /Accessibility off/);
-      await here.getByRole("button", { name: "Open Accessibility settings" }).click();
+      NodeAssert.match(await here.innerText(), /Not allowed in macOS/);
+      NodeAssert.match(
+        await here.innerText(),
+        /Privacy & Security > Device Control and Data Access\./,
+      );
+      NodeAssert.match(await here.innerText(), /Already on there\?/);
+      NodeAssert.doesNotMatch(await here.innerText(), /Accessibility/);
+      await here.getByRole("button", { name: "Open System Settings" }).click();
       NodeAssert.ok((await page.evaluate(() => window.__calls)).includes("open-accessibility"));
+      await here.getByRole("button", { name: "Reset and ask again" }).click();
+      await here.locator('[data-screen-share-control-reset="done"]').waitFor();
+      NodeAssert.ok(
+        (await page.evaluate(() => window.__calls)).includes("reset-accessibility:works"),
+      );
+      // A refused reset says why and gives the steps by hand.
+      const refused = at("control-reset-fails").locator("[data-screen-share-control-ready]");
+      await refused.getByRole("button", { name: "Reset and ask again" }).click();
+      NodeAssert.match(
+        await refused.locator('[data-screen-share-control-reset="failed"]').innerText(),
+        /Could not reset: tccutil exited with 1\. In the list, remove SpecWithCode/,
+      );
+      // Once the Mac says control can work, no note about the reset is left behind.
+      const fixed = at("control-reset-fixes").locator("[data-screen-share-control-ready]");
+      await fixed.getByRole("button", { name: "Reset and ask again" }).click();
+      await at("control-reset-fixes")
+        .locator('[data-screen-share-control-ready="ready"]')
+        .waitFor();
+      NodeAssert.equal(
+        await at("control-reset-fixes").locator("[data-screen-share-control-reset]").count(),
+        0,
+      );
+      NodeAssert.match(await at("control-reset-fixes").innerText(), /Allowed/);
       NodeAssert.equal(
         await at("settings").locator("[data-screen-share-control-ready]").count(),
         0,
       );
       check(
-        `${tag}: control blocked says why on both machines; Open Accessibility settings calls the app`,
+        `${tag}: control blocked says why on both machines, by the macOS list name; Open System Settings and Reset call the app`,
       );
 
       const overflow = await page.evaluate(
@@ -215,7 +248,7 @@ try {
         await shoot("screen-share-viewer-live", live);
         await shoot("screen-share-viewer-code", code);
         await shoot("screen-share-viewer-control-blocked", blockedView);
-        await shoot("screen-share-settings-accessibility-off", at("control-blocked-here"));
+        await shoot("screen-share-settings-control-not-allowed", at("control-blocked-here"));
       }
 
       // The controls do what they say: Remove drops the device, the switch turns off.
@@ -225,7 +258,10 @@ try {
       NodeAssert.equal(await toggle.getAttribute("aria-checked"), "false");
       NodeAssert.deepEqual(
         (await page.evaluate(() => window.__calls)).filter(
-          (call) => !call.startsWith("forget") && call !== "open-accessibility",
+          (call) =>
+            !call.startsWith("forget") &&
+            call !== "open-accessibility" &&
+            !call.startsWith("reset-accessibility"),
         ),
         ["remove:thumb-laptop", "enabled:false"],
       );
