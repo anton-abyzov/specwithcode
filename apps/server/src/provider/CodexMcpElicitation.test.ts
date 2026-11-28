@@ -6,6 +6,7 @@ import type * as EffectCodexSchema from "@specweave-studio/effect-codex-app-serv
 import {
   describeMcpElicitation,
   studioMcpToolApprovalAutoResponse,
+  withoutNullSchemaKeys,
   toMcpElicitationResponse,
 } from "./CodexMcpElicitation.ts";
 
@@ -224,6 +225,17 @@ describe("studio-code tool approvals", () => {
 
   it("runs the app's own tools without a card, once and without saving anything", () => {
     NodeAssert.deepStrictEqual(studioMcpToolApprovalAutoResponse(delegateTask), {
+      action: "accept",
+      content: {},
+    });
+  });
+
+  it("still runs the app's own tool approval when Codex sends unset keys as null (1520 review)", () => {
+    const nulled = {
+      ...delegateTask,
+      requestedSchema: { type: "object", properties: {}, required: null, allOf: null },
+    } as unknown as EffectCodexSchema.McpServerElicitationRequestParams;
+    NodeAssert.deepStrictEqual(studioMcpToolApprovalAutoResponse(withoutNullSchemaKeys(nulled)), {
       action: "accept",
       content: {},
     });

@@ -33,7 +33,7 @@ import {
   redactElicitationAnswer,
   showCodexMcpCard,
 } from "./CodexMcpElicitationCard.ts";
-import { toMcpElicitationResponse } from "./CodexMcpElicitation.ts";
+import { toMcpElicitationResponse, withoutNullSchemaKeys } from "./CodexMcpElicitation.ts";
 
 type Elicitation = EffectCodexSchema.McpServerElicitationRequestParams;
 
@@ -388,6 +388,78 @@ describe("planCodexMcpElicitation", () => {
         person,
       ),
     ).toEqual({ type: "approval" });
+  });
+
+  it("never answers or shows a form carrying a key the card does not read, at any level (1520 review)", () => {
+    const schemas: ReadonlyArray<[string, Record<string, unknown>]> = [
+      ["root", { type: "object", properties: {}, unknownRule: true }],
+      [
+        "field",
+        {
+          type: "object",
+          properties: { decision: { type: "string", enum: ["allow_once"], unknownRule: 1 } },
+        },
+      ],
+      [
+        "items",
+        {
+          type: "object",
+          properties: {
+            sizes: { type: "array", items: { type: "string", enum: ["s"], unknownRule: 1 } },
+          },
+        },
+      ],
+      [
+        "option",
+        {
+          type: "object",
+          properties: {
+            decision: { type: "string", oneOf: [{ const: "allow_once", unknownRule: 1 }] },
+          },
+        },
+      ],
+      [
+        "required key with no field",
+        { type: "object", properties: { note: { type: "string" } }, required: ["team"] },
+      ],
+    ];
+    for (const [level, requestedSchema] of schemas) {
+      const plan = planCodexMcpElicitation(
+        { ...base, mode: "form", message: "Go on?", requestedSchema } as unknown as Elicitation,
+        person,
+      );
+      expect({ level, plan: plan.type }).toEqual({ level, plan: "answer" });
+    }
+  });
+
+  it("keeps a Codex yes/no that sends unset keys as null on the approval (1520 review)", () => {
+    const yesNo = {
+      ...base,
+      mode: "form",
+      message: "Allow?",
+      requestedSchema: {
+        type: "object",
+        properties: {
+          decision: {
+            type: "string",
+            title: null,
+            description: null,
+            default: null,
+            enum: ["allow_once", "allow_for_session", "deny"],
+            enumNames: null,
+            oneOf: null,
+            items: null,
+          },
+        },
+        required: ["decision"],
+        allOf: null,
+      },
+    } as unknown as Elicitation;
+    expect(planCodexMcpElicitation(yesNo, person)).toEqual({ type: "approval" });
+    expect(toMcpElicitationResponse(withoutNullSchemaKeys(yesNo), "accept")).toEqual({
+      action: "accept",
+      content: { decision: "allow_once" },
+    });
   });
 
   it("answers Approve with the yes, never with a default no (1520 review)", () => {

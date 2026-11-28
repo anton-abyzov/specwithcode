@@ -126,6 +126,7 @@ import {
   describeMcpElicitation,
   studioMcpToolApprovalAutoResponse,
   toMcpElicitationResponse,
+  withoutNullSchemaKeys,
 } from "../../provider/CodexMcpElicitation.ts";
 import {
   type CodexCardAnswer,
@@ -5845,8 +5846,10 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
             });
           });
 
-        yield* client.handleServerRequest("mcpServer/elicitation/request", (payload) =>
+        yield* client.handleServerRequest("mcpServer/elicitation/request", (rawPayload) =>
           Effect.gen(function* () {
+            // Codex sends unset schema keys as null; every reader sees them dropped (1520).
+            const payload = withoutNullSchemaKeys(rawPayload);
             const context =
               payload.turnId === undefined || payload.turnId === null
                 ? undefined

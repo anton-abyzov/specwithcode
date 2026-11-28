@@ -80,6 +80,7 @@ import {
   followsOnlyReadMcpElicitationRules,
   isYesNoMcpElicitationForm,
   toMcpElicitationResponse,
+  withoutNullSchemaKeys,
 } from "./CodexMcpElicitation.ts";
 
 type CodexElicitation = EffectCodexSchema.McpServerElicitationRequestParams;
@@ -124,9 +125,11 @@ export type CodexElicitationPlan =
  * or a routine's, or an agent sent its message (`isClaudeTurnWithoutPerson`).
  */
 export function planCodexMcpElicitation(
-  payload: CodexElicitation,
+  rawPayload: CodexElicitation,
   options: { readonly withoutPerson: boolean },
 ): CodexElicitationPlan {
+  // Codex sends unset keys as null: every check below reads the same schema.
+  const payload = withoutNullSchemaKeys(rawPayload);
   const { serverName, message } = payload;
   if (payload.mode === "url") {
     const checked = checkMcpElicitationUrl(payload.url);
@@ -144,7 +147,7 @@ export function planCodexMcpElicitation(
       resultFor: ({ decision }) => ({ action: urlElicitationResult(decision).action }),
     };
   }
-  const requestedSchema = withoutNullKeys(payload.requestedSchema);
+  const requestedSchema = payload.requestedSchema;
   // Read first: the approval's own reading skips a form it cannot read and
   // would accept it empty (1520 review).
   const form = parseMcpElicitationSchema(requestedSchema);
@@ -184,32 +187,6 @@ export function planCodexMcpElicitation(
             content: result.content as NonNullable<CodexElicitationResponse["content"]>,
           };
     },
-  };
-}
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-/**
- * The form with each `null` key dropped, at the top and in each field: Codex
- * sends unset optional keys (`"format": null`) that the shared parser would
- * read as values (1520 review).
- */
-function withoutNullKeys(schema: unknown): unknown {
-  if (!isObject(schema)) return schema;
-  const dropNulls = (value: Record<string, unknown>) =>
-    Object.fromEntries(Object.entries(value).filter(([, nested]) => nested !== null));
-  const top = dropNulls(schema);
-  const properties = top["properties"];
-  if (!isObject(properties)) return top;
-  return {
-    ...top,
-    properties: Object.fromEntries(
-      Object.entries(properties).map(([key, field]) => [
-        key,
-        isObject(field) ? dropNulls(field) : field,
-      ]),
-    ),
   };
 }
 

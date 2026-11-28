@@ -321,9 +321,25 @@ const optionsFollowed = (value: unknown): boolean =>
 export function followsOnlyReadMcpElicitationRules(schema: unknown): boolean {
   if (schema === undefined || schema === null) return true;
   if (!onlyKeys(schema, ROOT_KEYS)) return false;
-  const { properties } = schema as { readonly properties?: unknown };
+  const { properties, required } = schema as {
+    readonly properties?: unknown;
+    readonly required?: unknown;
+  };
+  if (properties !== undefined && (typeof properties !== "object" || properties === null))
+    return false;
+  // A required key with no field is one the card could never fill.
+  if (
+    required !== undefined &&
+    (!Array.isArray(required) ||
+      !required.every(
+        (key) =>
+          typeof key === "string" &&
+          properties !== undefined &&
+          Object.hasOwn(properties as object, key),
+      ))
+  )
+    return false;
   if (properties === undefined) return true;
-  if (typeof properties !== "object" || properties === null) return false;
   return Object.values(properties).every((field) => {
     if (!onlyKeys(field, FIELD_KEYS)) return false;
     const { enum: choices, oneOf, items } = field as Record<string, unknown>;
@@ -363,6 +379,28 @@ export function isYesNoMcpElicitationForm(
       field.type !== "boolean"
     );
   });
+}
+
+/**
+ * The request with every `null` key dropped from its schema, at any depth.
+ * Codex sends an unset key as `null`; the card's reader, the yes/no gate and
+ * the approval's response all read this one copy (1520 review).
+ */
+export function withoutNullSchemaKeys<
+  P extends EffectCodexSchema.McpServerElicitationRequestParams,
+>(payload: P): P {
+  if (payload.mode === "url" || !("requestedSchema" in payload)) return payload;
+  const strip = (value: unknown): unknown =>
+    Array.isArray(value)
+      ? value.map(strip)
+      : typeof value === "object" && value !== null
+        ? Object.fromEntries(
+            Object.entries(value)
+              .filter(([, nested]) => nested !== null)
+              .map(([key, nested]) => [key, strip(nested)]),
+          )
+        : value;
+  return { ...payload, requestedSchema: strip(payload.requestedSchema) } as P;
 }
 
 /** Converts a Studio approval decision into the MCP elicitation wire response. */
