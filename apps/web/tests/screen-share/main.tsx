@@ -114,7 +114,11 @@ const TROUBLED: ScreenShareLocalState = {
   active: { label: "Work laptop", shortId: "7F3A", startedAt: ago(4) },
 };
 
-const NO_ACCESSIBILITY: ScreenShareLocalState = { ...SHARING, controlBlocked: "accessibility" };
+const NO_ACCESSIBILITY: ScreenShareLocalState = {
+  ...SHARING,
+  controlBlocked: "accessibility",
+  controlList: "device_control",
+};
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
@@ -145,6 +149,9 @@ function Settings({ initial }: { initial: ScreenShareLocalState }) {
         }));
       }}
       onOpenAccessibility={() => calls.push("open-accessibility")}
+      onResetAccessibility={async () => {
+        calls.push("reset-accessibility");
+      }}
     />
   );
 }
@@ -261,7 +268,12 @@ const CONTROL_FEATURES = ["viewport", "control_status", "gestures"];
 const blocked = {
   ...through([
     known,
-    state({ ...LIVE, features: CONTROL_FEATURES, controlBlocked: "accessibility" }),
+    state({
+      ...LIVE,
+      features: CONTROL_FEATURES,
+      controlBlocked: "accessibility",
+      controlList: "device_control",
+    }),
   ]),
   hasPicture: true,
 };
@@ -285,7 +297,7 @@ createRoot(document.getElementById("root")!).render(
       <Section id="notices" title="This machine, with things to fix and a device viewing">
         <Settings initial={TROUBLED} />
       </Section>
-      <Section id="control-blocked-here" title="This machine, Accessibility off">
+      <Section id="control-blocked-here" title="This machine, not allowed in macOS">
         <Settings initial={NO_ACCESSIBILITY} />
       </Section>
       <Section id="elsewhere" title="A browser tab or another machine's page">

@@ -390,6 +390,7 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
     grants: [...store.grants],
     controlGrants: [...store.controlGrants],
     ...(controlDeps.last() === undefined ? {} : { controlBlocked: controlDeps.last() ?? null }),
+    controlList: controlDeps.list,
     audit: [...store.audit].reverse(),
     active: sessions.active(),
   });

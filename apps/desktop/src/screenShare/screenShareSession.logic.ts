@@ -59,6 +59,7 @@ import {
   type ScreenShareAuditEntry,
   type ScreenShareAuditOutcome,
   type ScreenShareControlBlock,
+  type ScreenShareControlList,
   type ScreenShareControlReason,
   type ScreenShareControlState,
   type ScreenShareDisplay,
@@ -198,6 +199,8 @@ export interface ScreenShareControlDeps {
    * view is live.
    */
   readonly status: () => Promise<ScreenShareControlBlock | null>;
+  /** What this Mac's macOS calls the list that gives the app control; told to the viewer. */
+  readonly list?: ScreenShareControlList;
   /** Starts the helper for one control session. */
   readonly start: (events: {
     readonly onBlocked: (blocked: ScreenShareTypingBlock | null) => void;
@@ -800,6 +803,7 @@ export class ScreenShareSessions {
           : []),
       ],
       ...(canControl && blocked !== null ? { controlBlocked: blocked } : {}),
+      ...(this.deps.control?.list === undefined ? {} : { controlList: this.deps.control.list }),
     });
   }
 

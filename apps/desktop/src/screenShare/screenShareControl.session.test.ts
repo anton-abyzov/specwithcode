@@ -51,6 +51,9 @@ describe("control is announced only where it can work (AC-15)", () => {
     const viewer = await live(r, await makeDevice());
     expect(featuresOf(viewer)).toEqual(["viewport", "control", "control_status", "gestures"]);
     expect(blockedOf(viewer)).toBeUndefined();
+    // The viewer names the macOS list as this machine shows it.
+    const state = viewer.states.findLast((each) => each.phase === "live");
+    expect(state?.phase === "live" ? state.controlList : undefined).toBe("device_control");
     // The viewer's reader throws on a record it does not know; none came.
     expect(viewer.controls).toEqual([]);
     expect(r.control.starts).toBe(0);
