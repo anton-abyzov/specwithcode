@@ -221,6 +221,16 @@ export function AddServerFlow({
       ...reachable.map((id) => ({ id, label: otherLabel(id), data: facts.get(id)!.snapshot! })),
     ].filter((target) => only === undefined || only.has(target.id));
     const rows: ReviewRow[] = [];
+    // A failed machine that cannot be reached now still shows in the review, with why, uncalled.
+    for (const id of only ?? [])
+      if (!targets.some((target) => target.id === id))
+        rows.push({
+          environmentId: id,
+          machine: otherLabel(id),
+          input: null,
+          change: null,
+          refusal: machineDisabled(facts.get(id), otherLabel(id)),
+        });
     for (const target of targets) {
       const planned = machineAdd(draft, tools, target.data, target.label);
       if (!planned.ok) {

@@ -389,6 +389,35 @@ it("reviews only the machine that failed again, and keeps the other machine's re
   expect(button("Undo: Studio")).toBeDefined();
 });
 
+it("shows a failed machine that went offline in the next review, without calling it", async () => {
+  const answer = state.apply.getMockImplementation()!;
+  state.apply.mockImplementation(
+    async (call: { environmentId: string; input: { preview?: boolean } }) =>
+      call.environmentId === "studio" && !call.input.preview
+        ? {
+            _tag: "Failure",
+            cause: {
+              _tag: "Fail",
+              error: Object.assign(new Error("changed"), { code: "changed" }),
+            },
+          }
+        : answer(call as never),
+  );
+  await render();
+  await paste("https://mcp.higgsfield.ai/mcp");
+  await act(() => box("Studio").props.onCheckedChange(true));
+  await act(() => button("Review").props.onClick());
+  await act(() => button("Save on Laptop and Studio").props.onClick());
+  state.machines = state.machines.map((item) =>
+    item.environmentId === "studio" ? { ...item, connected: false } : item,
+  );
+  await act(() => renderer.update(flow()));
+  const before = calls().length;
+  await act(() => button("Review").props.onClick());
+  expect(calls()).toHaveLength(before);
+  expect(text()).toContain("Studio is offline");
+});
+
 it("skips a machine that lost its rights while an earlier machine was saving", async () => {
   await render();
   await paste("https://mcp.higgsfield.ai/mcp");
