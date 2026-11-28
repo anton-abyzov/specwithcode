@@ -76,7 +76,7 @@ import {
   urlRefusedNotice,
   urlUnattendedNotice,
 } from "./ClaudeMcpUrlElicitation.ts";
-import { toMcpElicitationResponse } from "./CodexMcpElicitation.ts";
+import { isYesNoMcpElicitationForm, toMcpElicitationResponse } from "./CodexMcpElicitation.ts";
 
 type CodexElicitation = EffectCodexSchema.McpServerElicitationRequestParams;
 type CodexElicitationResponse = EffectCodexSchema.McpServerElicitationRequestResponse;
@@ -146,7 +146,11 @@ export function planCodexMcpElicitation(
   const form = parseMcpElicitationSchema(requestedSchema);
   if (!form.ok)
     return { type: "answer", response: CANCEL, notice: unreadableFormNotice(serverName) };
-  if (toMcpElicitationResponse(payload, "accept").action === "accept") return { type: "approval" };
+  if (
+    isYesNoMcpElicitationForm(payload) &&
+    toMcpElicitationResponse(payload, "accept").action === "accept"
+  )
+    return { type: "approval" };
   const secret = findMcpElicitationSecretField(form.fields);
   if (secret !== undefined)
     return {

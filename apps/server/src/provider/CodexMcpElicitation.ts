@@ -263,6 +263,40 @@ export function describeMcpElicitation(
   };
 }
 
+/**
+ * A form the generic approval may answer for the person: every field is a
+ * choice between yes, no and how long, a switch for how long to allow, or an
+ * optional free field with no default that is left empty. Any other field,
+ * required or not, goes to the form card (1520 D-05).
+ */
+export function isYesNoMcpElicitationForm(
+  payload: EffectCodexSchema.McpServerElicitationRequestParams,
+): boolean {
+  if (payload.mode === "url") return false;
+  if (!hasRequestedFields(payload)) return true;
+  const form = mcpElicitationFormFields(payload);
+  if (form === undefined) return false;
+  const raw = (payload.requestedSchema as { readonly properties?: Record<string, unknown> })
+    .properties;
+  const required = new Set(form.required ?? []);
+  return Object.entries(form.properties ?? {}).every(([key, field]) => {
+    const listed = mcpElicitationFieldOptions(field);
+    if (listed.length > 0) return listed.every((option) => isDecisionChoice(option.value));
+    if (field.type === "boolean" && isMcpElicitationPersistenceField(key)) return true;
+    const property = raw?.[key];
+    const nested =
+      typeof property === "object" &&
+      property !== null &&
+      ["items", "anyOf", "allOf", "properties"].some((name) => name in property);
+    return (
+      !required.has(key) &&
+      !nested &&
+      (field.default === undefined || field.default === null) &&
+      field.type !== "boolean"
+    );
+  });
+}
+
 /** Converts a Studio approval decision into the MCP elicitation wire response. */
 export function toMcpElicitationResponse(
   payload: EffectCodexSchema.McpServerElicitationRequestParams,

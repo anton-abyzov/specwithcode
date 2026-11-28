@@ -288,6 +288,53 @@ describe("planCodexMcpElicitation", () => {
     expect(planCodexMcpElicitation(sized, person).type).toBe("card");
   });
 
+  it("asks the person for any field that is not yes, no or how long, required or not (1520 D-05)", () => {
+    const form = (properties: Record<string, unknown>, required: ReadonlyArray<string> = []) =>
+      ({
+        ...base,
+        mode: "form",
+        message: "Go on?",
+        requestedSchema: { type: "object", properties, required },
+      }) as unknown as Elicitation;
+    // An optional choice that is not a yes/no.
+    expect(
+      planCodexMcpElicitation(
+        form({ size: { type: "string", enum: ["small", "large"], default: "small" } }),
+        person,
+      ).type,
+    ).toBe("card");
+    // Choices under `items`, with a default outside them.
+    expect(
+      planCodexMcpElicitation(
+        form(
+          {
+            sizes: {
+              type: "array",
+              items: { type: "string", enum: ["small", "large"] },
+              default: ["huge"],
+            },
+          },
+          ["sizes"],
+        ),
+        person,
+      ).type,
+    ).toBe("card");
+    // An optional field with a default, and an optional plain switch.
+    expect(
+      planCodexMcpElicitation(form({ note: { type: "string", default: "ok" } }), person).type,
+    ).toBe("card");
+    expect(planCodexMcpElicitation(form({ notify: { type: "boolean" } }), person).type).toBe(
+      "card",
+    );
+    // Still a yes/no: a how-long switch, and an empty optional note.
+    expect(
+      planCodexMcpElicitation(
+        form({ always: { type: "boolean" }, note: { type: "string" } }),
+        person,
+      ),
+    ).toEqual({ type: "approval" });
+  });
+
   it("answers Approve with the yes, never with a default no (1520 review)", () => {
     const now = {
       ...base,
