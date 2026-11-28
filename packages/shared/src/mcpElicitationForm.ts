@@ -279,7 +279,7 @@ const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 // No dot at either end of a part, and never two in a row (RFC 5322 dot-atom).
 const EMAIL =
-  /^(?!\.)(?!.*\.\.)[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+(?<!\.)@(?!\.)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?<!\.)$/;
+  /^(?!\.)(?!.*\.\.)[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+(?<!\.)@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 // RFC 3986: unreserved, reserved and percent-encoded characters.
 const URI_CHARACTERS = /^(?:[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=]|%[0-9A-Fa-f]{2})+$/;
@@ -297,6 +297,12 @@ function formatError(format: McpElicitationStringFormat, value: string): string 
       // Only characters a URI may hold: the parser would quietly escape the
       // rest, so the value sent would not be one (1520 review).
       if (!URI_CHARACTERS.test(value)) return "Enter a full web address.";
+      // One `@` at most before the path: user info holds no second one.
+      if (
+        (value.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").split(/[/?#]/, 1)[0] ?? "").split("@")
+          .length > 2
+      )
+        return "Enter a full web address.";
       // One fragment: a second `#` is not a URI character there.
       if (value.split("#").length > 2) return "Enter a full web address.";
       // Brackets belong only around an IPv6 host.
@@ -360,7 +366,13 @@ function checkField(
     if (field.integer && !Number.isInteger(number)) return { error: "Enter a whole number." };
     // More digits than a double holds are rounded before they are checked
     // or sent: 1.0000000000000001 would pass as 1 (1520 review).
-    if (typeof raw === "string" && /[.e]/i.test(raw) && significantDigits(raw.trim()) > 15)
+    // A plain decimal only: an exponent can round a value to zero (1e-400).
+    if (typeof raw === "string" && !/^[-+]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw.trim()))
+      return { error: "Enter a number." };
+    if (
+      typeof raw === "string" &&
+      (raw.trim().length > 32 || (raw.includes(".") && significantDigits(raw.trim()) > 15))
+    )
       return { error: "Enter fewer digits." };
     // Past 2^53 a number is rounded before it is checked or sent (1520 review).
     if (Math.abs(number) > Number.MAX_SAFE_INTEGER) return { error: "Enter a smaller number." };
