@@ -9,6 +9,7 @@ import * as NodeURL from "node:url";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import {
+  fetchWithRetry,
   generateThirdPartyLicenseManifest,
   THIRD_PARTY_LICENSES_FILE_NAME,
   thirdPartyLicensesPlugin,
@@ -701,5 +702,57 @@ describe("third-party license generation", () => {
         packageManifests: [{ bundle: "web", path: fixture.appManifest }],
       }),
     ).rejects.toThrow("duplicate custom notice for duplicate-asset");
+  });
+});
+
+describe("fetchWithRetry", () => {
+  const network = (answers: ReadonlyArray<number | "drop">) => {
+    const waits: number[] = [];
+    let calls = 0;
+    return {
+      waits,
+      calls: () => calls,
+      options: {
+        firstWaitMs: 10,
+        sleep: async (ms: number) => {
+          waits.push(ms);
+        },
+        fetch: async () => {
+          const answer = answers[Math.min(calls, answers.length - 1)] ?? 200;
+          calls += 1;
+          if (answer === "drop") throw new TypeError("fetch failed");
+          return new Response("{}", { status: answer });
+        },
+      },
+    };
+  };
+
+  it("tries again after dropped connections and server errors, waiting longer each time", async () => {
+    const net = network(["drop", 503, "drop", 200]);
+    const response = await fetchWithRetry("https://example.test/a.json", net.options);
+    expect(response.status).toBe(200);
+    expect(net.calls()).toBe(4);
+    expect(net.waits).toEqual([10, 20, 40]);
+  });
+
+  it("returns a 4xx answer at once", async () => {
+    const net = network([404]);
+    expect((await fetchWithRetry("https://example.test/a.json", net.options)).status).toBe(404);
+    expect(net.calls()).toBe(1);
+  });
+
+  it("gives up after the last try and keeps the last failure as the cause", async () => {
+    const net = network(["drop"]);
+    const failure = await fetchWithRetry("https://example.test/a.json", {
+      ...net.options,
+      attempts: 3,
+    }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toBe(
+      "Could not fetch https://example.test/a.json after 3 tries.",
+    );
+    expect((failure as Error).cause).toBeInstanceOf(TypeError);
+    expect(net.calls()).toBe(3);
+    expect(net.waits).toEqual([10, 20]);
   });
 });
