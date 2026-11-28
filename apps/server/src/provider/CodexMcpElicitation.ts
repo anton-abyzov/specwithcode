@@ -112,6 +112,14 @@ const DURATION_WORDS = new Set([
   "for",
   "this",
   "the",
+  "current",
+  "chat",
+  "conversation",
+  "thread",
+  "turn",
+  "time",
+  "only",
+  "now",
 ]);
 
 /**
@@ -288,7 +296,12 @@ export function toMcpElicitationResponse(
       content[key] = chosenOption.value;
     } else if (field.type === "boolean" && isMcpElicitationPersistenceField(key)) {
       content[key] = decision === "acceptAlways";
-    } else if (field.default !== undefined && field.default !== null) {
+    } else if (
+      field.default !== undefined &&
+      field.default !== null &&
+      // A default outside the field's own choices is not an answer (1520 review).
+      (listed.length === 0 || listed.some((option) => option.value === field.default))
+    ) {
       content[key] = field.default;
     }
   }

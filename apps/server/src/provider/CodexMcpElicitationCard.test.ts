@@ -246,6 +246,38 @@ describe("planCodexMcpElicitation", () => {
     });
   });
 
+  it("answers yes/no wordings that name the current chat, and never a default outside the choices (1520 review)", () => {
+    const current = {
+      ...base,
+      mode: "form",
+      message: "Allow?",
+      requestedSchema: {
+        type: "object",
+        properties: {
+          decision: { type: "string", enum: ["allow_once", "deny_for_current_session"] },
+        },
+        required: ["decision"],
+      },
+    } as const;
+    expect(planCodexMcpElicitation(current, person)).toEqual({ type: "approval" });
+    expect(toMcpElicitationResponse(current, "accept")).toEqual({
+      action: "accept",
+      content: { decision: "allow_once" },
+    });
+    const outside = {
+      ...base,
+      mode: "form",
+      message: "Which size?",
+      requestedSchema: {
+        type: "object",
+        properties: { size: { type: "string", enum: ["small", "large"], default: "huge" } },
+        required: ["size"],
+      },
+    } as const;
+    expect(toMcpElicitationResponse(outside, "accept")).toEqual({ action: "decline" });
+    expect(planCodexMcpElicitation(outside, person).type).toBe("card");
+  });
+
   it("never accepts blind a form whose fields the yes/no reader can't parse (1520 review)", () => {
     const form = {
       ...base,
