@@ -924,8 +924,11 @@ export default function StudioSidebar() {
     name: displayNameOf(group, displayedCheckouts.get(group.projectKey)),
     ids: [...new Set([group.id, ...(group.memberProjectRefs ?? []).map((ref) => ref.projectId)])],
   }));
-  const nameHints = sameNameHints(codeProjects, (group) =>
-    displayNameOf(group, displayedCheckouts.get(group.projectKey)),
+  // A row with no copy here names its machine in a colored chip; its hint does not repeat it.
+  const nameHints = sameNameHints(
+    codeProjects,
+    (group) => displayNameOf(group, displayedCheckouts.get(group.projectKey)),
+    hasNoCopyHere,
   );
   const linkSuggestions = useProjectLinkSuggestions(codeProjects, scratchRootFor);
   const listedKeys = {
