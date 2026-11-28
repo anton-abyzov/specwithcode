@@ -1039,8 +1039,8 @@ it.effect("linking a device to a machine changes its name's source and nothing e
       // The link survives a restart, and the machine it names can change.
       const restarted = yield* ConnectDeviceTrust.make;
       expect((yield* restarted.snapshot).devices[0]).toMatchObject({ machine: "env-office" });
-      expect(yield* restarted.linkMachine("jkt:mac-key", "env-studio")).toBe(true);
-      expect((yield* restarted.snapshot).devices[0]).toMatchObject({ machine: "env-studio" });
+      expect(yield* restarted.linkMachine("jkt:mac-key", "env-desk-machine")).toBe(true);
+      expect((yield* restarted.snapshot).devices[0]).toMatchObject({ machine: "env-desk-machine" });
     }),
   ),
 );

@@ -591,7 +591,7 @@ describe("ScreenShareStore and the machine a device belongs to", () => {
     const { io } = disk();
     const store = new ScreenShareStore(io);
     store.addGrant({ ...DEVICE, machine: M5 });
-    const renamed = { ...M5, name: "Studio", color: "rose" };
+    const renamed = { ...M5, name: "Desk", color: "rose" };
     store.refreshGrantNames("t1", { label: "Work laptop", shortId: "7F3A", machine: renamed });
     expect(new ScreenShareStore(io).grants[0]?.machine).toEqual(renamed);
     store.refreshGrantNames("t1", { label: "Work laptop", shortId: "7F3A" });
