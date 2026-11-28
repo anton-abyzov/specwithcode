@@ -406,6 +406,29 @@ describe("formatGeneratedBranchName", () => {
       }),
     ).toBe("feat/add-search");
   });
+  it("caps the descriptive part at 5 words and 40 characters, outside any prefix", () => {
+    const long = "card-answers-record-where-they-came-from-and-person-only-cards";
+    expect(formatGeneratedBranchName(long, { mode: "static", prefix: "", instructions: "" })).toBe(
+      "card-answers-record-where-they",
+    );
+    expect(
+      formatGeneratedBranchName(long, { mode: "static", prefix: "studio", instructions: "" }),
+    ).toBe("studio/card-answers-record-where-they");
+    expect(
+      formatGeneratedBranchName(`fix/${long}`, {
+        mode: "semantic",
+        prefix: "studio",
+        instructions: "",
+      }),
+    ).toBe("fix/card-answers-record-where-they");
+    expect(
+      formatGeneratedBranchName("card-answer-provenance", {
+        mode: "static",
+        prefix: "",
+        instructions: "",
+      }),
+    ).toBe("card-answer-provenance");
+  });
   it("preserves the full custom name, including case, dots and length", () => {
     const branch = `Alice/ABC-123/release.v2-${"x".repeat(70)}`;
     expect(

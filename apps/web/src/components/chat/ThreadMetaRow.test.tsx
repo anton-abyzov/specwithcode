@@ -78,6 +78,21 @@ describe("ThreadMetaRow", () => {
     ).toContain('data-thread-meta="machine"');
   });
 
+  it("shows a 40-character folder whole at sm and keeps both ends of a longer one (1555)", () => {
+    const html = renderToStaticMarkup(
+      <ThreadMetaRow
+        origin={null}
+        folder={{ label: "card-answer-provenance-plan", path: "/w/card-answer-provenance-plan" }}
+        run={null}
+        pullRequests={[]}
+        onOpenPullRequest={() => {}}
+      />,
+    );
+    expect(html).toContain("sm:max-w-72");
+    expect(html).toContain("card-answer-provenance-plan".slice(-10));
+    expect(html.replace(/<[^>]*>/g, "")).toContain("card-answer-provenance-plan");
+  });
+
   it("paints opaque chips so timeline rows never show through", () => {
     const html = renderToStaticMarkup(
       <ThreadMetaRow

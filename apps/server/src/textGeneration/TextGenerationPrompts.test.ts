@@ -176,7 +176,7 @@ describe("buildBranchNamePrompt", () => {
     });
     expect(prompt).toContain("Use Alice/ABC-123 and preserve capitalization.");
     expect(prompt).toContain("complete branch name");
-    expect(prompt).not.toContain("2-6 words");
+    expect(prompt).not.toContain("3 to 5 words");
     expect(prompt).not.toContain("lowercase");
     expect(prompt).not.toContain("no issue prefixes");
   });
@@ -187,6 +187,7 @@ describe("buildBranchNamePrompt", () => {
     });
     expect(prompt).toContain("without a prefix or namespace");
     expect(prompt).not.toContain("ignored instruction");
+    expect(prompt).toContain("3 to 5 words and at most 40 characters");
   });
 
   it("includes the user message in the prompt", () => {

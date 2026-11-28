@@ -5,6 +5,8 @@
  * are pure so the browser and the server agree on titles, keys and paths.
  */
 
+import { shortName } from "./shortName.ts";
+
 /** Past this many words a reply reads as a document rather than an answer. */
 export const MAX_REPORT_WORDS = 600;
 /** A reply with this many headed sections is a document, not an answer. */
@@ -312,17 +314,12 @@ export function reportIncrementCandidates(input: {
   return found;
 }
 
+/** The title part of a report's file name: the short-name rule (5 words, 40 characters). */
 function slug(value: string): string {
-  const words = value
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  return words.slice(0, 48).replace(/-+$/g, "") || "report";
+  return shortName(value) || "report";
 }
 
-/** `2026-10-12-review-cycle-2-of-0973-1a2b3c-4d5e6f.md`: dated, readable, keyed. */
+/** `2026-10-12-review-cycle-2-0973-1a2b3c-4d5e6f.md`: dated, readable, keyed. */
 export function reportFileName(input: {
   readonly savedAt: string;
   readonly title: string;

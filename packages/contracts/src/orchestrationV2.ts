@@ -698,7 +698,12 @@ export const OrchestrationV2ThreadLaunchWorkspaceStrategy = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("worktree"),
     baseRef: TrimmedNonEmptyString,
-    branch: Schema.optional(TrimmedNonEmptyString),
+    branch: Schema.optional(
+      TrimmedNonEmptyString.annotate({
+        description:
+          "A new branch, which also names the worktree folder: 3 to 5 words, at most 40 characters, such as card-answer-provenance. Omitted: the app names it from the first message.",
+      }),
+    ),
     startFromOrigin: Schema.optional(Schema.Boolean),
     repository: Schema.optional(OrchestrationV2ThreadLaunchRepository),
     repositories: Schema.optional(OrchestrationV2ThreadLaunchWorktreeSet),

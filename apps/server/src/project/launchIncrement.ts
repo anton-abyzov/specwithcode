@@ -110,12 +110,21 @@ function existingBrief(increment: {
 }
 
 /**
+ * The folder name follows the short-name rule (packages/shared/src/shortName.ts):
+ * the CLI caps a title at 5 words, but only the author can pick the 3 that say
+ * what it is about.
+ */
+export const SHORT_FOLDER_NAME_RULE =
+  "When the title is a sentence, add `--name` with 3 to 5 words that name the subject, such as `--name card-answer-provenance`.";
+
+/**
  * The increment is named for the work, as the user or the task names it, not
  * after the worker's thread: a planner titled "Plan 0003 languages" made
  * `0003-plan-0003-languages` for the user's "Greet in three languages".
  */
 export const NEW_INCREMENT_BRIEF =
-  'Plan it first: `specweave create-increment "<title>"` with the title the user or this task gives the work (not this thread\'s title), fill spec.md, then edit code.';
+  'Plan it first: `specweave create-increment "<title>"` with the title the user or this task gives the work (not this thread\'s title), fill spec.md, then edit code. ' +
+  SHORT_FOLDER_NAME_RULE;
 
 /**
  * When a thread with no increment should plan one. A worker launched for a
@@ -124,7 +133,9 @@ export const NEW_INCREMENT_BRIEF =
  * after the code changed was the only signal before.
  */
 export const INCREMENT_SIZING_RULE =
-  'If the work grows past a small fix (a new endpoint or command, a schema or data change, a deploy or release, or edits across several files), including when a later message turns a question into a build, plan it first: `specweave create-increment "<title>"` named for the work, fill spec.md, then change code. Recommended, not required.';
+  'If the work grows past a small fix (a new endpoint or command, a schema or data change, a deploy or release, or edits across several files), including when a later message turns a question into a build, plan it first: `specweave create-increment "<title>"` named for the work, fill spec.md, then change code. ' +
+  SHORT_FOLDER_NAME_RULE +
+  " Recommended, not required.";
 
 export const NO_INCREMENT_BRIEF = `If you change code, run \`specweave small-fix "<why>"\` first. ${INCREMENT_SIZING_RULE}`;
 

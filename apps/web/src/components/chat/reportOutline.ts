@@ -1,4 +1,5 @@
 import { type RefObject, useCallback, useEffect, useState } from "react";
+import { shortName } from "@specweave-studio/shared/shortName";
 import { FIND_JOINED_TEXT_ATTRIBUTE } from "../find/conversationFind.logic";
 
 export interface OutlineHeading {
@@ -196,12 +197,7 @@ export function useFindInDocument(
   return { count: ranges.length, index, step };
 }
 
-/** A file name for the report: its title, lowercased and hyphenated. */
+/** A file name for the report: its title as a short name (5 words, 40 characters). */
 export function reportFileName(title: string): string {
-  const slug = title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 80);
-  return `${slug || "report"}.md`;
+  return `${shortName(title) || "report"}.md`;
 }

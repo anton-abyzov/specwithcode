@@ -25,6 +25,7 @@ import { cn } from "~/lib/utils";
 import { environmentMachineIcon } from "../EnvironmentMachineIcon";
 import { PULL_REQUEST_STATE_PRESENTATION } from "../pullRequest/pullRequestIcons";
 import { Button } from "../ui/button";
+import { MiddleTruncate } from "../ui/middle-truncate";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import type { ThreadMachine } from "./threadMachine";
@@ -316,9 +317,13 @@ export const ThreadMetaRow = memo(function ThreadMetaRow({
           }
           onClick={folder.onOpen ?? (() => copyToClipboard(folder.path, { path: folder.path }))}
         >
-          <span className="min-w-0 max-w-28 truncate font-mono sm:max-w-48">
-            {folderBasename(folder.path)}
-          </span>
+          {/* Fits a 40-character folder (the short-name rule) at sm; longer ones
+              keep their start and end. */}
+          <MiddleTruncate
+            value={folderBasename(folder.path)}
+            showTitle={false}
+            className="max-w-28 font-mono sm:max-w-72"
+          />
         </MetaChip>
       ) : null}
       {hasTiming ? (
