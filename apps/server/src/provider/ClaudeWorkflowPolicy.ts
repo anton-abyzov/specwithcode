@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 
 import type { ResponseStyle } from "@specweave-studio/contracts";
 
+import { openModelSettingsEnvironment } from "./ProviderInstanceEnvironment.ts";
 import { buildRuntimeInstructions } from "./RuntimeInstructions.ts";
 
 export type ClaudeWorkflowMode = "disabled" | "on-request" | "automatic";
@@ -98,12 +99,22 @@ export const readClaudeSubagentPromptFile = Effect.fn("readClaudeSubagentPromptF
     ),
 );
 
+/** The policy's settings over the instance's, with an `env` block merged name by name. */
+function withMergedEnv(
+  settings: ClaudeSdkSettings | undefined,
+  workflowSettings: Pick<ClaudeSdkSettings, "enableWorkflows" | "ultracode" | "env">,
+): ClaudeSdkSettings {
+  const merged = { ...settings, ...workflowSettings };
+  if (workflowSettings.env === undefined) return merged;
+  return { ...merged, env: { ...settings?.env, ...workflowSettings.env } };
+}
+
 /** Keep explicit SDK settings while applying the effective orchestration policy. */
 export function mergeClaudeWorkflowSettings(
   settings: string | ClaudeSdkSettings | undefined,
-  workflowSettings: Pick<ClaudeSdkSettings, "enableWorkflows" | "ultracode">,
+  workflowSettings: Pick<ClaudeSdkSettings, "enableWorkflows" | "ultracode" | "env">,
 ): ClaudeSdkSettings {
-  if (typeof settings !== "string") return { ...settings, ...workflowSettings };
+  if (typeof settings !== "string") return withMergedEnv(settings, workflowSettings);
   let parsed: unknown;
   try {
     parsed = JSON.parse(settings);
@@ -114,7 +125,7 @@ export function mergeClaudeWorkflowSettings(
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error("Claude workflow policy requires settings as an object or JSON object.");
   }
-  return { ...parsed, ...workflowSettings };
+  return withMergedEnv(parsed as ClaudeSdkSettings, workflowSettings);
 }
 
 /**
@@ -226,9 +237,13 @@ export function compileClaudeWorkflowPolicy(input: {
   // An initialize-only SDK append is not inherited by workflow workers.
   // The documented CLI flag is: verified against native worker journals.
   extraArgs["append-subagent-system-prompt"] = subagentInstructions;
+  // A preset route pins its address and blanked credentials over a user
+  // settings.json env block (1513).
+  const openModelEnv = openModelSettingsEnvironment(input.environment);
   const settings = {
     enableWorkflows: mode !== "disabled",
     ultracode: resolveClaudeUltracode(mode, input.ultracode, launchUltracode),
+    ...(openModelEnv === undefined ? {} : { env: openModelEnv }),
   } satisfies ClaudeSdkSettings;
   const environment = { ...input.environment };
   if (mode === "disabled") environment.CLAUDE_CODE_DISABLE_WORKFLOWS = "1";

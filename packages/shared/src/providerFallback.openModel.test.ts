@@ -366,7 +366,7 @@ describe("a delegated review's reviewer order", () => {
 });
 
 describe("a Review track entry the person named", () => {
-  it("may review on a local route they put there", () => {
+  it("never reviews on an open-model route, even one saved there (D-08)", () => {
     const route = ollama([SOL]);
     const picked = resolveProviderFallback({
       providers: [claude, codex, route],
@@ -380,7 +380,15 @@ describe("a Review track entry the person named", () => {
       nowMs: now,
       review: true,
     });
-    expect(picked).toEqual(on(route));
+    expect(picked).toBeNull();
+  });
+
+  it("never lists a route serving a tier model's id in the built-in reviewer order", () => {
+    for (const tier of ["regular", "frontier"] as const) {
+      const route = ollama([OPUS]);
+      const chain = reviewerChain({ providers: [claude, codex, route], reviewers: [], tier });
+      expect(chain.map((step) => step.instanceId)).not.toContain(route.instanceId);
+    }
   });
 });
 

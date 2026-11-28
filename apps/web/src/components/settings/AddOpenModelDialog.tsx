@@ -124,7 +124,7 @@ export function AddOpenModelDialog({
       title: `${instance.displayName} added`,
       description: local
         ? "It shows under Providers once the app finds the runtime."
-        : "It shows under Providers once its key is checked.",
+        : "It shows under Providers. The vendor checks the key on its first turn.",
     });
     onCreated?.(instanceId);
     close();

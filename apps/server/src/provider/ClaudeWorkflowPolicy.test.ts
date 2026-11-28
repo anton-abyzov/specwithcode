@@ -44,6 +44,35 @@ describe("Claude workflow policy", () => {
     assert.notInclude(policy.disallowedTools, "Agent");
   });
 
+  it("pins a preset route's address and blanked credentials over user settings (1513)", () => {
+    const policy = compileClaudeWorkflowPolicy({
+      mode: "on-request",
+      environment: {
+        SPECWITHCODE_OPEN_MODEL_PRESET: "deepseek",
+        ANTHROPIC_BASE_URL: "https://api.deepseek.com/anthropic",
+        ANTHROPIC_AUTH_TOKEN: "sk-test-vendor-key",
+        ANTHROPIC_API_KEY: "",
+        CLAUDE_CODE_OAUTH_TOKEN: "",
+      },
+    });
+    const env = policy.settings.env ?? {};
+    assert.equal(env.ANTHROPIC_BASE_URL, "https://api.deepseek.com/anthropic");
+    assert.equal(env.ANTHROPIC_API_KEY, "");
+    assert.equal(env.CLAUDE_CODE_OAUTH_TOKEN, "");
+    assert.equal(env.ANTHROPIC_CUSTOM_HEADERS, "");
+    assert.equal(env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, "1");
+    // The key itself never goes into the settings argument.
+    assert.notProperty(env, "ANTHROPIC_AUTH_TOKEN");
+    assert.notInclude(JSON.stringify(policy.settings), "sk-test-vendor-key");
+    const merged = mergeClaudeWorkflowSettings({ env: { FOO: "bar" } }, policy.settings);
+    assert.equal(merged.env?.FOO, "bar");
+    assert.equal(merged.env?.ANTHROPIC_API_KEY, "");
+    // Any other launch adds no env block.
+    assert.isUndefined(
+      compileClaudeWorkflowPolicy({ mode: "on-request", environment: {} }).settings.env,
+    );
+  });
+
   it("preserves inline and file worker additions in one conflict-free append", () => {
     const extraArgs = {
       "append-subagent-system-prompt": "Existing inline worker rules",

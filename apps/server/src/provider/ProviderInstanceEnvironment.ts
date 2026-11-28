@@ -253,7 +253,15 @@ const OPEN_MODEL_SLOT_VARIABLES = [
  * Credentials an open-model instance must never pass on from the host: its
  * own bearer row, the Anthropic key, the claude.ai token and the cloud switches.
  */
-const OPEN_MODEL_HOST_CREDENTIALS = ["ANTHROPIC_AUTH_TOKEN", ...OPEN_MODEL_BLANKED_CREDENTIALS];
+const OPEN_MODEL_HOST_CREDENTIALS = [
+  "ANTHROPIC_AUTH_TOKEN",
+  ...OPEN_MODEL_BLANKED_CREDENTIALS,
+  // Request settings meant for the host's own gateway, such as its auth header.
+  "ANTHROPIC_CUSTOM_HEADERS",
+  "CLAUDE_CODE_CLIENT_CERT",
+  "CLAUDE_CODE_CLIENT_KEY",
+  "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE",
+];
 
 /**
  * A Claude instance made from an open-model preset (its marker row, D-05)
@@ -279,6 +287,10 @@ function withOpenModelHardening(
   // In place: a spread copy would freeze PATH (see `followBasePath`).
   for (const name of [...OPEN_MODEL_HOST_CREDENTIALS, ...OPEN_MODEL_SLOT_VARIABLES])
     if (!own.has(name)) next[name] = "";
+  // A deleted or blank address row falls back to the preset's own address,
+  // never the host's base URL or api.anthropic.com: the key goes to its vendor.
+  if (!own.has("ANTHROPIC_BASE_URL") || !next.ANTHROPIC_BASE_URL?.trim())
+    next.ANTHROPIC_BASE_URL = preset.baseUrl;
   // A keyed route whose secret is missing must still send a bearer of its own:
   // an empty one would let Claude Code fall back to the claude.ai login and
   // send that token to the vendor. The vendor answers this one with 401.
@@ -290,6 +302,29 @@ function withOpenModelHardening(
     next.ANTHROPIC_AUTH_TOKEN = OPEN_MODEL_MISSING_KEY;
   next.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB = "1";
   return next;
+}
+
+/**
+ * The `env` block a preset launch passes as Claude Code flag settings. Claude
+ * Code applies a user `settings.json` env block over the launch environment,
+ * so a host `ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY` or gateway header there
+ * would redirect the vendor key or reach the vendor (probed on Claude Code
+ * 2.1.331). Flag settings outrank user settings. Only the address and the
+ * blanked names go here: a secret value never goes into an argument, and the
+ * model slots are filled later in the launch. Undefined for a launch that is
+ * no preset route.
+ */
+export function openModelSettingsEnvironment(
+  launch: NodeJS.ProcessEnv,
+): Record<string, string> | undefined {
+  const preset = openModelPresetById(launch[OPEN_MODEL_PRESET_ENV]);
+  if (preset === undefined) return undefined;
+  const pinned: Record<string, string> = {
+    ANTHROPIC_BASE_URL: launch.ANTHROPIC_BASE_URL?.trim() || preset.baseUrl,
+    CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
+  };
+  for (const name of OPEN_MODEL_HOST_CREDENTIALS) if (!launch[name]?.trim()) pinned[name] = "";
+  return pinned;
 }
 
 /** The bearer a keyed route sends when its key is missing from the secret store. */
@@ -320,7 +355,11 @@ export function mergeNativeSubscriptionEnvironment(
   provider?: "codex" | "claudeAgent",
   platform: NodeJS.Platform = process.platform,
 ): NodeJS.ProcessEnv {
-  if (hasExplicitProviderApiEnvironment(environment, provider))
+  // A preset instance stays a route even with its key and address rows emptied.
+  if (
+    hasExplicitProviderApiEnvironment(environment, provider) ||
+    (provider === "claudeAgent" && openModelPresetOfEnvironment(environment) !== undefined)
+  )
     return withOpenModelHardening(
       mergeProviderInstanceEnvironment(environment, baseEnv, platform),
       environment,

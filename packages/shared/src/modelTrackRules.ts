@@ -282,6 +282,8 @@ export function describeTrack(input: {
         used:
           !held(provider, served) ||
           (provider.instanceId === named &&
+            // Review never runs an open-model route, even one saved there by hand (D-08).
+            !(input.track === "review" && isOpenModelRoute(provider)) &&
             (input.track !== "review" ||
               !isPaidModelOn(provider, served) ||
               isGeminiSpendProvider(provider))),
@@ -378,6 +380,7 @@ export type TrackEntryRefusal =
   | "full"
   | "free-in-hard-track"
   | "free-not-last"
+  | "open-model-review"
   | SourceHold;
 
 /** Why `model` cannot join `track`, or null when it can. */
@@ -390,8 +393,7 @@ export function trackEntryRefusal(input: {
    * The source picked for the new entry: one billed per token is never added
    * to a track, except an open-model route (1513), which the person adds by
    * hand to Daily or Complex and which runs only where they put it. Review
-   * never spends a key, so a keyed route keeps its refusal there; a local
-   * route may review.
+   * refuses every open-model route, keyed or local (D-08).
    */
   readonly instanceId?: ProviderInstanceId | undefined;
 }): TrackEntryRefusal | null {
@@ -406,7 +408,8 @@ export function trackEntryRefusal(input: {
   const source = input.providers.find((entry) => entry.instanceId === input.instanceId);
   if (source === undefined) return null;
   const hold = sourceHold(source, input.model.slug);
-  return isOpenModelRoute(source) && input.track !== "review" ? null : hold;
+  if (!isOpenModelRoute(source)) return hold;
+  return input.track === "review" ? "open-model-review" : null;
 }
 
 /**

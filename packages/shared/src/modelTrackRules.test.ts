@@ -296,17 +296,22 @@ describe("moves that cannot work", () => {
   });
 
   it("lets the person add an open-model route to Daily or Complex by hand, not Review (1513)", () => {
+    // Auth as the server stamps it: a keyed route reads apiKey, a local one local.
     const route = (preset: string, billing: "api" | "local") =>
       provider(`claude_${preset}`, "claudeAgent", ["glm-5.4"], null, {
         openModelPreset: preset,
-        auth: { status: "authenticated", type: "apiKey", label: "Your key" },
+        auth: {
+          status: "authenticated",
+          type: billing === "local" ? "local" : "apiKey",
+          label: billing === "local" ? "Local" : "Your key",
+        },
         models: [
           { slug: "glm-5.4", name: "GLM 5.4", isCustom: false, capabilities: null, billing },
         ],
       });
     for (const source of [route("zai", "api"), route("ollama", "local")]) {
       for (const track of ["daily", "complex", "review"] as const) {
-        // Review never spends a token-signed route, so it would be listed and never run.
+        // Review refuses every open-model route, keyed or local.
         expect(
           trackEntryRefusal({
             track,
@@ -315,7 +320,7 @@ describe("moves that cannot work", () => {
             existing: [],
             instanceId: source.instanceId,
           }),
-        ).toBe(track === "review" ? "per-token" : null);
+        ).toBe(track === "review" ? "open-model-review" : null);
       }
     }
     // Every other per-token source is still refused: a hand-built key has no marker.
@@ -363,6 +368,17 @@ describe("moves that cannot work", () => {
     });
     expect(saved[0]?.sources[0]).toMatchObject({ used: true });
     expect(ids(saved[0]!.sources)[0]).toBe("claude_ollama");
+    // On Review it never runs, even saved there by hand before the refusal.
+    const review = describeTrack({
+      track: "review",
+      saved: [sel("claude_ollama", "claude-opus-5-5")],
+      providers: [...all, local],
+      nowMs: now,
+    });
+    const route = review[0]?.sources.find(
+      (source) => source.provider.instanceId === "claude_ollama",
+    );
+    expect(route).toMatchObject({ used: false });
   });
 
   it("names the family when every reviewer is in one", () => {

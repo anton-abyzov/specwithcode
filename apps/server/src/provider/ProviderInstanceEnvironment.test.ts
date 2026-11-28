@@ -511,6 +511,43 @@ describe("open-model preset launches", () => {
     expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("");
   });
 
+  it("keeps a keyed route on its vendor when its address row is deleted or blank", () => {
+    const hostGateway = {
+      ...host,
+      ANTHROPIC_BASE_URL: "https://gateway.example.invalid",
+      ANTHROPIC_CUSTOM_HEADERS: "x-gateway-auth: test-host-header",
+      CLAUDE_CODE_CLIENT_CERT: "/home/a/host.pem",
+    };
+    const rows = buildOpenModelEnvironment({ preset: preset("deepseek"), key: "sk-test" });
+    const deleted = rows.filter((row) => row.name !== "ANTHROPIC_BASE_URL");
+    const blank = rows.map((row) =>
+      row.name === "ANTHROPIC_BASE_URL" ? { ...row, value: "" } : row,
+    );
+    for (const environment of [rows, deleted, blank]) {
+      const env = {
+        ...hostGateway,
+        ...mergeNativeSubscriptionEnvironment(environment, hostGateway, "claudeAgent", "linux"),
+      };
+      expect(env.ANTHROPIC_BASE_URL).toBe("https://api.deepseek.com/anthropic");
+      expect(env.ANTHROPIC_CUSTOM_HEADERS).toBe("");
+      expect(env.CLAUDE_CODE_CLIENT_CERT).toBe("");
+    }
+  });
+
+  it("stays a route, not a subscription launch, with both key and address rows emptied", () => {
+    const emptied = buildOpenModelEnvironment({ preset: preset("deepseek"), key: "sk-test" }).map(
+      (row) =>
+        row.name === "ANTHROPIC_AUTH_TOKEN" || row.name === "ANTHROPIC_BASE_URL"
+          ? { ...row, value: "" }
+          : row,
+    );
+    const env = launch(emptied);
+    expect(env[OPEN_MODEL_PRESET_ENV]).toBe("deepseek");
+    expect(env.ANTHROPIC_BASE_URL).toBe("https://api.deepseek.com/anthropic");
+    expect(env.ANTHROPIC_AUTH_TOKEN).toBe(OPEN_MODEL_MISSING_KEY);
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("");
+  });
+
   it("drops a marker inherited from the host, so only the instance's own row makes a route", () => {
     const hostWithMarker = { ...host, [OPEN_MODEL_PRESET_ENV]: "deepseek" };
     const subscription = mergeNativeSubscriptionEnvironment(

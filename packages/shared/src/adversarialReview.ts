@@ -89,8 +89,9 @@ export function defaultReviewerChain(input: {
     input.tier === "regular"
       ? defaultTrackSelections("review", input.providers, input.sourceOrder)
       : [];
+  // Review never runs an open-model route (D-08), even one serving a tier model's id.
   const picks = input.providers
-    .filter((provider) => provider.enabled)
+    .filter((provider) => provider.enabled && !isOpenModelRoute(provider))
     .flatMap((provider) => {
       const model = tierModelFor(provider, input.tier, input.tiers);
       return model === undefined ? [] : [{ instanceId: provider.instanceId, model }];
@@ -176,11 +177,11 @@ export function reviewerOrderGroups(input: {
   };
   const groups: ReviewerOrderGroup[] = [];
   for (const { entry, family } of base) {
+    const source = input.providers.find((provider) => provider.instanceId === entry.instanceId);
+    // Review never runs an open-model route, even one saved as a reviewer (D-08).
+    if (source !== undefined && isOpenModelRoute(source)) continue;
     if (!claim(entry)) continue;
-    const names = describeModel(
-      input.providers.find((provider) => provider.instanceId === entry.instanceId),
-      entry.model,
-    );
+    const names = describeModel(source, entry.model);
     const alternates: ModelSelection[] = [];
     // The same ranking the Models page shows: the saved Sources order, then the maker's harness.
     for (const { provider, slug } of providersForModel({
@@ -191,7 +192,7 @@ export function reviewerOrderGroups(input: {
       family,
     })) {
       if (provider.instanceId === entry.instanceId) continue;
-      // An open-model route reviews only as a reviewer the person listed (D-08).
+      // Nor as a same-model alternate (D-08).
       if (isOpenModelRoute(provider)) continue;
       // The entry's effort goes with it, matched to the levels that source offers.
       const alternate = trackAlternate(
