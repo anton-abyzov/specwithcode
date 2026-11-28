@@ -20,6 +20,7 @@ import {
   type ScreenShareAuditEntry,
   type ScreenShareGrant,
 } from "@specweave-studio/contracts";
+import { type KeptViewer, parseViewerMachine } from "./screenShareViewerName.logic.ts";
 import {
   isScreenShareMachineKey,
   newScreenShareMachineKey,
@@ -97,9 +98,41 @@ const parseGrant = (value: unknown): ScreenShareGrant | null => {
         shortId: grant.shortId,
         grantedAt: grant.grantedAt,
         lastUsedAt: grant.lastUsedAt,
+        // A machine that does not read is dropped; the grant is still a grant.
+        ...machineField(grant.machine),
       }
     : null;
 };
+
+const machineField = (value: unknown) => {
+  const machine = parseViewerMachine(value);
+  return machine === undefined ? {} : { machine };
+};
+
+/**
+ * An entry of the session list as it was stored. Its machine is read again
+ * like any other: one that does not read is left out, the entry stays.
+ */
+const parseAudit = (entry: ScreenShareAuditEntry): ScreenShareAuditEntry => {
+  const { machine: stored, ...rest } = entry as ScreenShareAuditEntry & { machine?: unknown };
+  return { ...rest, ...machineField(stored) };
+};
+
+/** A grant with the name its device has now. `lastUsedAt` is not touched: a name is not a use. */
+const renamed = (grant: ScreenShareGrant, device: KeptViewer): ScreenShareGrant => {
+  const { machine: _old, ...rest } = grant;
+  return {
+    ...rest,
+    label: device.label,
+    shortId: device.shortId,
+    ...(device.machine === undefined ? {} : { machine: device.machine }),
+  };
+};
+
+const sameName = (grant: ScreenShareGrant, device: KeptViewer): boolean =>
+  grant.label === device.label &&
+  grant.shortId === device.shortId &&
+  JSON.stringify(grant.machine ?? null) === JSON.stringify(device.machine ?? null);
 
 const parseStored = (text: string): Stored | null => {
   let value: unknown;
@@ -137,9 +170,9 @@ const parseStored = (text: string): Stored | null => {
     enabled: stored.enabled,
     machineKey: { secret: key.secret, publicKey: key.publicKey },
     grants: grants as ReadonlyArray<ScreenShareGrant>,
-    audit: (stored.audit as ReadonlyArray<ScreenShareAuditEntry>).filter(
-      (entry) => typeof entry === "object" && entry !== null && isString(entry.id),
-    ),
+    audit: (stored.audit as ReadonlyArray<ScreenShareAuditEntry>)
+      .filter((entry) => typeof entry === "object" && entry !== null && isString(entry.id))
+      .map(parseAudit),
     strikes: parseStrikes(stored.strikes),
     known: Array.isArray(stored.known) ? stored.known.filter(isString) : [],
     controlGrants: controlReadable ? (controlGrants as ReadonlyArray<ScreenShareGrant>) : [],
@@ -249,11 +282,7 @@ export class ScreenShareStore {
   }
 
   /** A person at this machine chose "Always allow" for this device. False when it could not be kept. */
-  addGrant(device: {
-    readonly thumbprint: string;
-    readonly label: string;
-    readonly shortId: string;
-  }): boolean {
+  addGrant(device: KeptViewer & { readonly thumbprint: string }): boolean {
     const at = new Date(this.io.now()).toISOString();
     const others = this.liveGrants().filter((grant) => grant.thumbprint !== device.thumbprint);
     return this.save({
@@ -270,6 +299,25 @@ export class ScreenShareStore {
       grants: this.liveGrants().map((grant) =>
         grant.thumbprint === thumbprint ? { ...grant, lastUsedAt: at } : grant,
       ),
+    });
+  }
+
+  /**
+   * The device opened again: its grants show the name it has now, on both
+   * lists. Nothing else about a grant changes, least of all when it was last
+   * used: viewing does not keep a control grant alive. True when nothing
+   * needed writing or it was written.
+   */
+  refreshGrantNames(thumbprint: string, device: KeptViewer): boolean {
+    const stale = (grant: ScreenShareGrant) =>
+      grant.thumbprint === thumbprint && !sameName(grant, device);
+    const control = this.state.controlGrants ?? [];
+    if (!this.state.grants.some(stale) && !control.some(stale)) return true;
+    const rename = (grant: ScreenShareGrant) => (stale(grant) ? renamed(grant, device) : grant);
+    return this.save({
+      ...this.state,
+      grants: this.state.grants.map(rename),
+      controlGrants: control.map(rename),
     });
   }
 
@@ -305,11 +353,7 @@ export class ScreenShareStore {
   }
 
   /** A person here chose "Always allow control" and authenticated. False when it could not be kept. */
-  addControlGrant(device: {
-    readonly thumbprint: string;
-    readonly label: string;
-    readonly shortId: string;
-  }): boolean {
+  addControlGrant(device: KeptViewer & { readonly thumbprint: string }): boolean {
     const at = new Date(this.io.now()).toISOString();
     const others = this.liveControlGrants().filter(
       (grant) => grant.thumbprint !== device.thumbprint,

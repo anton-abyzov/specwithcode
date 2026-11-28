@@ -63,6 +63,7 @@ import {
   type ScreenShareSessionState,
   type ScreenShareTypingBlock,
   type ScreenShareViewerDevice,
+  type ScreenShareViewerMachine,
 } from "@specweave-studio/contracts";
 import {
   acceptScreenShareProof,
@@ -92,6 +93,7 @@ import {
   type Viewport,
 } from "./screenSharePicture.logic.ts";
 import type { ScreenShareStore } from "./ScreenShareStore.ts";
+import { namedViewerOf as who, viewerName } from "./screenShareViewerName.logic.ts";
 
 /** One look at a display. */
 export type ScreenShareGrab =
@@ -129,6 +131,8 @@ export interface ScreenSharePromptView {
   /** What the device calls itself now, when that is not the approved name. */
   readonly claimedLabel?: string;
   readonly shortId: string;
+  /** The owner's machine the device is linked to, as this machine's records name it. */
+  readonly machine?: ScreenShareViewerMachine;
   /** `ask`: Deny, Allow once, Always allow. `code`: allowed; the code is being typed on the device. */
   readonly stage: "ask" | "code";
   /** 1519: the device asks to control the screen, not to view it. */
@@ -141,6 +145,7 @@ export interface ScreenSharePromptView {
 export interface ScreenShareBannerView {
   readonly label: string;
   readonly shortId: string;
+  readonly machine?: ScreenShareViewerMachine;
   readonly startedAt: number;
   /** 1519: the device controls the screen. */
   readonly controlling?: boolean;
@@ -354,6 +359,7 @@ export class ScreenShareSessions {
   active(): {
     readonly label: string;
     readonly shortId: string;
+    readonly machine?: ScreenShareViewerMachine;
     readonly startedAt: string;
     readonly controlling?: boolean;
   } | null {
@@ -361,8 +367,7 @@ export class ScreenShareSessions {
     return session === null || session.startedAt === undefined
       ? null
       : {
-          label: session.device.label,
-          shortId: session.device.shortId,
+          ...who(session.device),
           startedAt: new Date(session.startedAt).toISOString(),
           ...(session.control.mode === "on" ? { controlling: true } : {}),
         };
@@ -499,7 +504,8 @@ export class ScreenShareSessions {
     if (answer === "deny") return this.end(session, "denied");
     if (session.phase !== "prompt" || this.asking) return;
     session.phase = "authenticating";
-    const { label, shortId } = session.device;
+    const { shortId } = session.device;
+    const label = viewerName(session.device);
     // The dialog says which of the two was pressed, so a press that was not the
     // person's own reads wrong to them before they authenticate.
     const present = await this.personPresent(
@@ -651,12 +657,11 @@ export class ScreenShareSessions {
   }
 
   private promptOf(session: Session): Omit<ScreenSharePromptView, "stage" | "expiresAt"> {
-    const { label, claimedLabel, shortId } = session.device;
+    const { claimedLabel } = session.device;
     return {
       sid: session.sid,
-      label,
+      ...who(session.device),
       ...(claimedLabel === undefined ? {} : { claimedLabel }),
-      shortId,
       ...(session.firstUse && session.code !== undefined ? { code: session.code } : {}),
     };
   }
@@ -740,7 +745,7 @@ export class ScreenShareSessions {
     if (displays.length === 0) return this.end(session, "no_permission");
     const startedAt = this.deps.now();
     // The banner goes up first. If it cannot, nothing is shown to anyone.
-    if (!banner.show({ label: session.device.label, shortId: session.device.shortId, startedAt }))
+    if (!banner.show({ ...who(session.device), startedAt }))
       return this.end(session, "banner_lost");
     // The list of sessions is the record of who saw this screen. One that cannot
     // be written is one that would not be on it, so it does not start.
@@ -755,12 +760,14 @@ export class ScreenShareSessions {
     session.lastHeard = startedAt;
     session.displays = displays;
     session.displayId = (displays.find((display) => display.primary) ?? displays[0]!).id;
-    const { thumbprint, label, shortId } = session.device;
-    if (session.grantOnLive && !store.addGrant({ thumbprint, label, shortId })) {
+    const { thumbprint } = session.device;
+    if (session.grantOnLive && !store.addGrant({ thumbprint, ...who(session.device) })) {
       // "Always allow" that could not be kept is an allow for this once, and the list says so.
       session.outcome = "allowed_once";
       this.audit({ id: session.sid, device: session.device, outcome: session.outcome, startedAt });
     } else if (session.outcome === "allowed_by_grant") store.touchGrant(thumbprint);
+    // The lists show the name the device has now. A name is not a use: no date moves.
+    store.refreshGrantNames(thumbprint, who(session.device));
     capture.keepAwake(true);
     session.cancelLimit = this.deps.after(SCREEN_SHARE_SESSION_MAX_MS, () =>
       this.end(session, "time_limit"),
@@ -996,8 +1003,7 @@ export class ScreenShareSessions {
 
   private bannerView(session: Session, controlling: boolean): ScreenShareBannerView {
     return {
-      label: session.device.label,
-      shortId: session.device.shortId,
+      ...who(session.device),
       startedAt: session.startedAt ?? this.deps.now(),
       ...(controlling ? { controlling: true } : {}),
     };
@@ -1012,7 +1018,7 @@ export class ScreenShareSessions {
     if (control.mode !== "off") return;
     if (session.showingLocked)
       return this.sendControl(session, { mode: "viewing", reason: "unavailable" });
-    const { thumbprint, label, claimedLabel, shortId } = session.device;
+    const { thumbprint, claimedLabel } = session.device;
     if (this.deps.store.hasControlGrant(thumbprint))
       return void this.track(this.startControl(session, "allowed_by_grant"));
     // The prompt is a person's attention: a few times a session, never during a quiet time.
@@ -1027,9 +1033,8 @@ export class ScreenShareSessions {
     );
     this.deps.prompt.show({
       sid: session.sid,
-      label,
+      ...who(session.device),
       ...(claimedLabel === undefined ? {} : { claimedLabel }),
-      shortId,
       stage: "ask",
       kind: "control",
       expiresAt,
@@ -1048,7 +1053,8 @@ export class ScreenShareSessions {
     // Control has no "once": the first time is the choice to allow it for good (D-05).
     if (answer !== "always" || control.mode !== "asking" || this.asking) return;
     control.mode = "authenticating";
-    const { label, shortId } = session.device;
+    const { shortId } = session.device;
+    const label = viewerName(session.device);
     const present = await this.personPresent(
       `always allow "${label}" (${shortId}) to control this Mac, also with nobody at it`,
     );
@@ -1109,10 +1115,10 @@ export class ScreenShareSessions {
       delete control.startedAt;
       return backToViewing("unavailable");
     }
-    const { thumbprint, label, shortId } = session.device;
+    const { thumbprint } = session.device;
     if (
       outcome === "allowed_always" &&
-      !this.deps.store.addControlGrant({ thumbprint, label, shortId })
+      !this.deps.store.addControlGrant({ thumbprint, ...who(session.device) })
     ) {
       // "Always allow control" that could not be kept is control for this session, and the list says so.
       control.outcome = "allowed_once";
@@ -1266,8 +1272,7 @@ export class ScreenShareSessions {
     const entry: ScreenShareAuditEntry = {
       id: input.id,
       at: previous?.at ?? iso(this.deps.now()),
-      label: input.device.label,
-      shortId: input.device.shortId,
+      ...who(input.device),
       mode: "view",
       outcome: input.outcome,
       ...(input.startedAt === undefined ? {} : { startedAt: iso(input.startedAt) }),

@@ -8,6 +8,8 @@ import {
   formatElapsed,
   parseWindowAction,
   promptHtml,
+  SCREEN_SHARE_BANNER_SIZE,
+  viewerHtml,
 } from "./screenShareWindows.logic.ts";
 
 const SID = "0f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9";
@@ -80,6 +82,13 @@ describe("the banner page", () => {
     expect(html).toContain('data-started="1795000000000"');
     expect(html).not.toContain("<script");
   });
+  it("is wide enough for a machine's name, its detail and its ID", () => {
+    expect(SCREEN_SHARE_BANNER_SIZE.width).toBeGreaterThanOrEqual(620);
+    // A longer line ends in an ellipsis; Stop stays on the bar.
+    expect(bannerHtml({ label: "x", shortId: "7F3A", startedAt: 0 })).toContain(
+      "text-overflow: ellipsis",
+    );
+  });
   it("sits at the top centre of the work area", () => {
     expect(bannerPosition({ x: 0, y: 38, width: 1512 }, { width: 520 })).toEqual({ x: 496, y: 46 });
     expect(bannerPosition({ x: 1512, y: 0, width: 2560 }, { width: 520 })).toEqual({
@@ -151,5 +160,83 @@ describe("control wording (1519)", () => {
     expect(bannerHtml({ label: "Work laptop", shortId: "7F3A", startedAt: 0 })).toContain(
       "is viewing this screen",
     );
+  });
+});
+
+describe("a device linked to one of the owner's machines", () => {
+  const M5 = {
+    environmentId: "env-office",
+    name: "M5",
+    detail: "Office MacBook Pro",
+    color: "teal",
+  };
+  const linked = { ...ask, label: "A Mac", shortId: "Q4MX", machine: M5 };
+  const dot = '<span class="dot" style="background:#0e8177"></span>';
+
+  it("is named as this Mac names that machine, with its detail, ID and colour", () => {
+    expect(viewerHtml(linked)).toBe(`${dot}M5 (Office MacBook Pro, ID Q4MX)`);
+    // No detail, or no colour this build knows: the name and the ID alone.
+    expect(viewerHtml({ ...linked, machine: { environmentId: "e", name: "M5" } })).toBe(
+      "M5 (ID Q4MX)",
+    );
+    expect(
+      viewerHtml({ ...linked, machine: { environmentId: "e", name: "M5", color: "chartreuse" } }),
+    ).toBe("M5 (ID Q4MX)");
+    // Not linked: the approved name, as before.
+    expect(viewerHtml({ label: "A Mac", shortId: "Q4MX" })).toBe("A Mac (ID Q4MX)");
+  });
+
+  it("shows on the view prompt, the control prompt and both banners", () => {
+    const who = `${dot}M5 (Office MacBook Pro, ID Q4MX)`;
+    expect(promptHtml(linked)).toContain(`<h1 id="title">${who} wants to view this Mac's screen`);
+    expect(promptHtml({ ...linked, kind: "control" })).toContain(
+      `<h1 id="title">${who} wants to control this Mac</h1>`,
+    );
+    const banner = { label: "A Mac", shortId: "Q4MX", machine: M5, startedAt: 0 };
+    expect(bannerHtml(banner)).toContain(`<span id="who">${who} is viewing this screen</span>`);
+    expect(bannerHtml({ ...banner, controlling: true })).toContain(
+      `<span id="who">${who} is controlling this screen</span>`,
+    );
+    // The stand-in the device was approved under is not shown beside the machine's name.
+    for (const html of [promptHtml(linked), bannerHtml(banner)])
+      expect(html).not.toContain("A Mac");
+  });
+
+  it("says what the device calls itself only when that adds something", () => {
+    const line = (claimedLabel: string) => promptHtml({ ...linked, claimedLabel });
+    expect(line("SpecWithCode Desktop")).toContain(
+      'It calls itself "SpecWithCode Desktop". The name above is this Mac\'s own name for that machine.',
+    );
+    // The same as the name or the detail already shown: no second line.
+    for (const same of ["M5", "Office MacBook Pro"])
+      expect(line(same)).not.toContain("calls itself");
+    expect(promptHtml(linked)).not.toContain("calls itself");
+    expect(promptHtml({ ...linked, kind: "control", claimedLabel: "Other" })).toContain(
+      'It calls itself "Other".',
+    );
+  });
+
+  it("escapes every part, and lets a colour in only as one of the app's own", () => {
+    const hostile = {
+      environmentId: "env",
+      name: "<img src=x onerror=alert(1)>",
+      detail: '"><script>alert(2)</script>',
+      color: 'red;background:url("https://example.test/x")',
+    };
+    for (const html of [
+      promptHtml({ ...linked, machine: hostile }),
+      promptHtml({ ...linked, kind: "control", machine: hostile }),
+      bannerHtml({ label: "A Mac", shortId: "Q4MX", machine: hostile, startedAt: 0 }),
+    ]) {
+      expect(html).not.toMatch(/<img|<script|example\.test|url\(/);
+      expect(html).not.toContain('class="dot" style');
+      expect(html).toContain("&#60;img src=x onerror=alert(1)&#62;");
+    }
+    // A colour name that is a property of every object is still no colour.
+    for (const color of ["constructor", "__proto__", "toString"])
+      expect(viewerHtml({ ...linked, machine: { ...M5, color } })).not.toContain("<span");
+    // Long names stay one short line each.
+    const long = viewerHtml({ ...linked, machine: { ...M5, name: "n".repeat(300) } });
+    expect(long).toContain(`${"n".repeat(59)}…`);
   });
 });

@@ -29,6 +29,7 @@ function rig(
   > = [];
   const timers: Array<{ ms: number; run: () => void; live: boolean }> = [];
   const calls: Array<string> = [];
+  const devices: Array<ScreenShareViewerDevice> = [];
   const links: Array<string> = [];
   const state = {
     target,
@@ -63,8 +64,10 @@ function rig(
     },
     sessions: {
       status: () => state.status,
-      opened: (sid, environmentId, device) =>
-        void calls.push(`opened:${sid}:${environmentId}:${device.label}`),
+      opened: (sid, environmentId, device) => {
+        devices.push(device);
+        calls.push(`opened:${sid}:${environmentId}:${device.label}`);
+      },
       received: (sid, payload) => void calls.push(`received:${sid}:${[...payload].join(",")}`),
       closed: (sid) => void calls.push(`closed:${sid}`),
       disconnected: () => void calls.push("disconnected"),
@@ -92,7 +95,7 @@ function rig(
     sockets[0]!.onOpen?.();
     sockets[0]!.onMessage?.(JSON.stringify({ t: "attached" }));
   };
-  return { host, sockets, timers, calls, links, state, turn, fire, texts, attached };
+  return { host, sockets, timers, calls, devices, links, state, turn, fire, texts, attached };
 }
 
 describe("ScreenShareHost", () => {
@@ -145,6 +148,45 @@ describe("ScreenShareHost", () => {
     r.host.close(SID, "denied");
     expect(socket.sent.at(-2)).toEqual(encodeScreenShareHostFrame(SID, new Uint8Array([9])));
     expect(r.texts().at(-1)).toEqual({ t: "close", sid: SID, reason: "denied" });
+  });
+
+  it("passes on the machine the server linked the device to, and only what it knows of it", async () => {
+    const r = rig();
+    await r.attached();
+    const socket = r.sockets[0]!;
+    const open = (device: unknown) =>
+      socket.onMessage?.(JSON.stringify({ t: "open", sid: SID, environmentId: "env", device }));
+    const machine = {
+      environmentId: "env-office",
+      name: "M5",
+      detail: "Office Mac",
+      color: "teal",
+    };
+    open({ ...DEVICE, claimedLabel: "SpecWithCode Desktop", machine });
+    expect(r.devices[0]).toEqual({ ...DEVICE, claimedLabel: "SpecWithCode Desktop", machine });
+    // No machine: the device as it always was.
+    open(DEVICE);
+    expect(r.devices[1]).toEqual(DEVICE);
+    // A machine that does not read costs the name only: the session still opens.
+    for (const bad of [
+      "M5",
+      7,
+      null,
+      [machine],
+      { name: "M5" },
+      { environmentId: "env-office" },
+      { environmentId: "env-office", name: "" },
+      { environmentId: "env-office", name: "x".repeat(500) },
+    ])
+      open({ ...DEVICE, machine: bad });
+    expect(r.devices).toHaveLength(10);
+    for (const device of r.devices.slice(2)) expect(device).toEqual(DEVICE);
+    // Nothing else the message carries is kept.
+    open({ ...DEVICE, machine: { ...machine, color: 4, extra: "x" }, also: "this" });
+    expect(r.devices[10]).toEqual({
+      ...DEVICE,
+      machine: { environmentId: "env-office", name: "M5", detail: "Office Mac" },
+    });
   });
 
   it("drops what is not a message it knows", async () => {

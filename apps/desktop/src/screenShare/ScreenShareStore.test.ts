@@ -479,3 +479,125 @@ describe("ScreenShareStore and slice 1 (1519, AC-11)", () => {
     expect(store.hasControlGrant("t1")).toBe(false);
   });
 });
+
+describe("ScreenShareStore and the machine a device belongs to", () => {
+  const M5 = {
+    environmentId: "env-office",
+    name: "M5",
+    detail: "Office MacBook Pro",
+    color: "teal",
+  };
+  const textOf = (file: { bytes: Uint8Array | null }) =>
+    new TextDecoder().decode(file.bytes!).slice("m1:".length);
+  const put = (file: { bytes: Uint8Array | null }, stored: unknown) => {
+    file.bytes = new TextEncoder().encode(`m1:${JSON.stringify(stored)}`);
+  };
+
+  it("keeps the machine on grants and sessions across restarts, in a file an older app opens", () => {
+    const { io, file } = disk();
+    const store = new ScreenShareStore(io);
+    store.setEnabled(true);
+    store.addGrant({ ...DEVICE, machine: M5 });
+    store.addControlGrant({ ...DEVICE, machine: M5 });
+    store.addGrant({ thumbprint: "t2", label: "A Mac", shortId: "Q4MX" });
+    store.recordAudit({
+      id: "s3",
+      at: "2026-11-25T12:00:00.000Z",
+      label: "Work laptop",
+      shortId: "7F3A",
+      machine: M5,
+      mode: "view",
+      outcome: "allowed_by_grant",
+    });
+    const second = new ScreenShareStore(io);
+    expect(second.grants.map((grant) => grant.machine)).toEqual([M5, undefined]);
+    expect(second.grants[1]).not.toHaveProperty("machine");
+    expect(second.controlGrants[0]?.machine).toEqual(M5);
+    expect(second.audit[0]?.machine).toEqual(M5);
+    // The approved name stays beside the machine: an older app shows that one.
+    expect(second.grants[0]).toMatchObject({ label: "Work laptop", shortId: "7F3A" });
+    expect(slice1Opens(textOf(file))).toBe(true);
+  });
+
+  it("drops a machine that does not read and keeps the grant and the session", () => {
+    const { io, file } = disk();
+    const first = new ScreenShareStore(io);
+    first.setEnabled(true);
+    first.addGrant({ ...DEVICE, machine: M5 });
+    first.addControlGrant({ ...DEVICE, machine: M5 });
+    first.recordAudit({
+      id: "s4",
+      at: "2026-11-25T12:00:00.000Z",
+      label: "Work laptop",
+      shortId: "7F3A",
+      machine: M5,
+      mode: "view",
+      outcome: "refused",
+    });
+    const stored = JSON.parse(textOf(file)) as Record<string, Array<Record<string, unknown>>>;
+    stored.grants![0]!.machine = { environmentId: "env-office", name: 7 };
+    stored.controlGrants![0]!.machine = "M5";
+    stored.audit![0]!.machine = { name: "<b>M5</b>" };
+    put(file, stored);
+    const store = new ScreenShareStore(io);
+    expect(store.storeHealthy).toBe(true);
+    expect(store.enabled).toBe(true);
+    expect(store.hasGrant("t1")).toBe(true);
+    expect(store.hasControlGrant("t1")).toBe(true);
+    expect(store.grants[0]).not.toHaveProperty("machine");
+    expect(store.controlGrants[0]).not.toHaveProperty("machine");
+    expect(store.audit).toHaveLength(1);
+    expect(store.audit[0]).not.toHaveProperty("machine");
+    // Fields of a machine this build does not know are not carried along.
+    stored.grants![0]!.machine = { ...M5, color: 9, script: "<script>" };
+    put(file, stored);
+    expect(new ScreenShareStore(io).grants[0]?.machine).toEqual({
+      environmentId: "env-office",
+      name: "M5",
+      detail: "Office MacBook Pro",
+    });
+  });
+
+  it("gives a grant made under a stand-in name the machine's name, without counting it as a use", () => {
+    const { io, file, advance } = disk();
+    const store = new ScreenShareStore(io);
+    store.addGrant({ thumbprint: "t1", label: "A Mac", shortId: "Q4MX" });
+    store.addControlGrant({ thumbprint: "t1", label: "A Mac", shortId: "Q4MX" });
+    store.addGrant({ thumbprint: "t2", label: "Another Mac", shortId: "K2P9" });
+    const before = store.grants[0]!;
+    advance(5 * 24 * 60 * 60 * 1000);
+    const viewer = { label: "A Mac", shortId: "Q4MX", machine: M5 };
+    expect(store.refreshGrantNames("t1", viewer)).toBe(true);
+    expect(store.grants[0]).toEqual({ ...before, machine: M5 });
+    expect(store.controlGrants[0]).toMatchObject({ machine: M5 });
+    // Another device's grant is not touched.
+    expect(store.grants[1]).toEqual({
+      ...store.grants[1],
+      label: "Another Mac",
+      shortId: "K2P9",
+    });
+    expect(store.grants[1]).not.toHaveProperty("machine");
+
+    // The same name again writes nothing.
+    const written = file.bytes;
+    expect(store.refreshGrantNames("t1", viewer)).toBe(true);
+    expect(file.bytes).toBe(written);
+    // A grant still runs out 30 days after its last use: naming did not renew it.
+    advance(SCREEN_SHARE_GRANT_IDLE_MS - 5 * 24 * 60 * 60 * 1000 + 1);
+    expect(store.hasGrant("t1")).toBe(false);
+  });
+
+  it("follows the machine's name when it changes, and drops it when the link is gone", () => {
+    const { io } = disk();
+    const store = new ScreenShareStore(io);
+    store.addGrant({ ...DEVICE, machine: M5 });
+    const renamed = { ...M5, name: "Studio", color: "rose" };
+    store.refreshGrantNames("t1", { label: "Work laptop", shortId: "7F3A", machine: renamed });
+    expect(new ScreenShareStore(io).grants[0]?.machine).toEqual(renamed);
+    store.refreshGrantNames("t1", { label: "Work laptop", shortId: "7F3A" });
+    expect(new ScreenShareStore(io).grants[0]).not.toHaveProperty("machine");
+    // A device with no grant gets none from a name.
+    expect(store.refreshGrantNames("t9", { label: "x", shortId: "y", machine: M5 })).toBe(true);
+    expect(store.hasGrant("t9")).toBe(false);
+  });
+});
