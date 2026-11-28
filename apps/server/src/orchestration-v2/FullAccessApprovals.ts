@@ -78,12 +78,12 @@ type ApprovalItem = Extract<OrchestrationV2TurnItem, { readonly type: "approval_
 
 /**
  * An MCP elicitation the person could only say yes or no to. The Codex adapter
- * declines up front a form whose required fields have no default, and shows
- * the rest as approvals whose Approve submits the form's own defaults. So a
- * Codex elicitation approval that offers Approve asks for nothing but a yes;
- * one without Approve asks for fields and is left for the person. A Claude
- * form (one that carries `elicitation`) always needs the person, even with no
- * fields (1481).
+ * shows a form whose required fields have no default, and every link, on the
+ * form or link card (1520), and the rest as approvals whose Approve submits the
+ * form's own defaults. So a Codex elicitation approval that offers Approve asks
+ * for nothing but a yes (0936 AC-03, kept by the owner on November 28). A card
+ * (one that carries `elicitation`, from Claude or Codex) always needs the
+ * person, even with no fields (1481), and offers no Approve.
  */
 export function isConfirmOnlyElicitation(item: ApprovalItem | undefined): boolean {
   return (

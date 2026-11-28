@@ -84,7 +84,11 @@ const confirmForm: OrchestrationV2McpElicitation = {
 const card = (
   name: string,
   elicitation: OrchestrationV2McpElicitation | undefined,
-  options: { readonly withItem?: boolean } = {},
+  options: {
+    readonly withItem?: boolean;
+    /** The adapter that raised it: Claude by default, or a Codex card or yes/no (1520). */
+    readonly raisedBy?: "claude" | "codex-card" | "codex-yes-no";
+  } = {},
 ) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -135,15 +139,27 @@ const card = (
         id: requestId,
         nodeId,
         providerTurnId: null,
-        // The ref the Claude adapter gives a form's request.
+        // The ref each adapter gives its request.
         nativeRequestRef:
-          elicitation === undefined
-            ? null
-            : {
-                driver: ProviderDriverKind.make("claudeAgent"),
-                nativeId: `mcp-elicitation:github:${name}`,
+          options.raisedBy === "codex-card"
+            ? {
+                driver: ProviderDriverKind.make("codex"),
+                nativeId: `mcp-elicitation-card:github:${name}`,
                 strength: "strong",
-              },
+              }
+            : options.raisedBy === "codex-yes-no"
+              ? {
+                  driver: ProviderDriverKind.make("codex"),
+                  nativeId: "mcp-elicitation:github",
+                  strength: "strong",
+                }
+              : elicitation === undefined
+                ? null
+                : {
+                    driver: ProviderDriverKind.make("claudeAgent"),
+                    nativeId: `mcp-elicitation:github:${name}`,
+                    strength: "strong",
+                  },
         kind: "mcp-elicitation",
         status: "pending",
         responseCapability: { type: "live", providerSessionId: sessionId },
@@ -415,6 +431,102 @@ it.effect("leaves a Codex elicitation without a form as it was", () =>
   Effect.gen(function* () {
     const { respond, status } = yield* card("codex", undefined);
     yield* respond("full-access", { decision: "accept" });
+    assert.equal((yield* status)?.status, "resolved");
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("leaves a Codex yes/no approval to Full access (1520, 0936 AC-03)", () =>
+  Effect.gen(function* () {
+    const { respond, status } = yield* card("codex-yes-no", undefined, {
+      raisedBy: "codex-yes-no",
+    });
+    yield* respond("full-access", { decision: "accept" });
+    assert.equal((yield* status)?.status, "resolved");
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("holds a Codex form card to the person's own checked answers (1520)", () =>
+  Effect.gen(function* () {
+    const { respond, status, requestId } = yield* card("codex-form", confirmForm, {
+      raisedBy: "codex-card",
+    });
+    assert.include(
+      yield* refusal(
+        respond("agent", {
+          decision: "accept",
+          answers: { confirm: "octo/repo" },
+          answeredByThreadId: ThreadId.make("thread:some-agent"),
+        }),
+      ),
+      FORM_AGENT_REFUSAL,
+    );
+    // What Full access and any automatic responder send.
+    assert.include(yield* refusal(respond("auto", { decision: "accept" })), FORM_NEEDS_CARD);
+    assert.include(
+      yield* refusal(respond("bad", { decision: "accept", answers: { confirm: 7 } })),
+      "Type octo/repo to confirm",
+    );
+    assert.equal((yield* status)?.status, "pending");
+    yield* respond("person", { decision: "accept", answers: { confirm: "octo/repo" } });
+    const resolved = yield* status;
+    assert.equal(resolved?.status, "resolved");
+    assert.deepEqual(resolved?.answers, { confirm: REDACTED_FORM_ANSWER });
+    // The raw answer goes to the Codex adapter in process, once.
+    assert.deepEqual(takeClaudeFormAnswers(requestId), { confirm: "octo/repo" });
+    assert.isUndefined(takeClaudeFormAnswers(requestId));
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("takes only the person's I'm done on a Codex link card (1520)", () =>
+  Effect.gen(function* () {
+    const link: OrchestrationV2McpElicitation = {
+      serverName: "github",
+      mode: "url",
+      message: "Sign in to GitHub",
+      url: "https://github.com/login/oauth/authorize?client_id=abc",
+    };
+    const { respond, status } = yield* card("codex-link", link, { raisedBy: "codex-card" });
+    assert.include(
+      yield* refusal(
+        respond("agent", {
+          decision: "accept",
+          answers: { ...MCP_ELICITATION_URL_DONE_ANSWER },
+          answeredByThreadId: ThreadId.make("thread:some-agent"),
+        }),
+      ),
+      LINK_AGENT_REFUSAL,
+    );
+    assert.include(yield* refusal(respond("auto", { decision: "accept" })), LINK_NEEDS_CARD);
+    assert.include(
+      yield* refusal(
+        respond("always", {
+          decision: "acceptAlways",
+          answers: { ...MCP_ELICITATION_URL_DONE_ANSWER },
+        }),
+      ),
+      LINK_NEEDS_CARD,
+    );
+    assert.equal((yield* status)?.status, "pending");
+    yield* respond("done", { decision: "accept", answers: { ...MCP_ELICITATION_URL_DONE_ANSWER } });
+    assert.equal((yield* status)?.status, "resolved");
+    assert.include(
+      yield* refusal(
+        respond("again", { decision: "accept", answers: { ...MCP_ELICITATION_URL_DONE_ANSWER } }),
+      ),
+      LINK_ALREADY_ANSWERED,
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("treats a Codex card's request as a form before its card lands (1520)", () =>
+  Effect.gen(function* () {
+    const { respond, status } = yield* card("codex-before-item", confirmForm, {
+      withItem: false,
+      raisedBy: "codex-card",
+    });
+    assert.include(yield* refusal(respond("early-accept", { decision: "accept" })), FORM_OPENING);
+    assert.equal((yield* status)?.status, "pending");
+    yield* respond("early-cancel", { decision: "cancel" });
     assert.equal((yield* status)?.status, "resolved");
   }).pipe(Effect.provide(layerTest)),
 );
