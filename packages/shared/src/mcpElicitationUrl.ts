@@ -183,7 +183,8 @@ export function checkMcpElicitationUrl(raw: unknown): McpElicitationUrlCheck {
   const displayHost = JOIN_CONTROLS.test(decodedHost) ? host : decodedHost;
   const warnings: Array<McpElicitationUrlWarning> = [];
   if (host.split(".").some((label) => label.startsWith("xn--"))) warnings.push("punycode");
-  if (mixesScripts(displayHost)) warnings.push("mixed-script");
+  // Judged on the decoded host, even one shown in ASCII.
+  if (mixesScripts(decodedHost)) warnings.push("mixed-script");
   if (scheme === "http" && !isLoopbackHost(host)) warnings.push("not-https");
   return {
     ok: true,

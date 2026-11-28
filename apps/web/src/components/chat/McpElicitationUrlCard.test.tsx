@@ -164,6 +164,13 @@ describe("McpElicitationUrlCard", () => {
     ]);
   });
 
+  it("splits a right-to-left host at IDNA's other dots too", () => {
+    const { container } = mount({ url: "https://فرع。مثال。اختبار/" });
+    expect(
+      [...container.querySelectorAll("[data-url-full] bdi")].map((run) => run.textContent),
+    ).toEqual(["https", "فرع", "مثال", "اختبار"]);
+  });
+
   it("offers only Decline and Cancel for a link it can't show", () => {
     for (const url of [undefined, "javascript:alert(1)", "https://a@evil.example"]) {
       const openLink = vi.fn(async () => undefined);

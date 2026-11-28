@@ -132,6 +132,10 @@ describe("checkMcpElicitationUrl", () => {
       expect(shown.warnings).toContain("punycode");
       expect(shown.url).toBe(raw);
     }
+    // A lookalike keeps its warning when the host is shown in ASCII.
+    expect(
+      link("https://g\u0456thub.\u0645\u06cc\u200c\u0631\u0648\u0645.example/").warnings,
+    ).toContain("mixed-script");
     expect(link("HTTPS://Example.com/a").host).toBe("example.com");
     // Dots inside a segment, in the query or in the fragment are not segments.
     for (const raw of [
