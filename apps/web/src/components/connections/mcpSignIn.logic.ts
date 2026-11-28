@@ -23,10 +23,10 @@ export function remoteServers(
     byTool.set(tool, names);
   };
   if (!snapshot) return byTool;
-  for (const c of snapshot.connections)
+  for (const c of snapshot.connections ?? [])
     if (remote(c.transport) && c.state !== "invalid") add(c.provider, c.name);
   for (const inventory of snapshot.otherTools ?? [])
-    for (const c of inventory.connections)
+    for (const c of inventory.connections ?? [])
       if (remote(c.transport) && c.state !== "invalid") add(inventory.tool, c.name);
   return byTool;
 }
