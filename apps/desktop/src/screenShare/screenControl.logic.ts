@@ -11,6 +11,7 @@ import {
   SCREEN_SHARE_INPUT_MAX_EVENTS,
   SCREEN_SHARE_KEY_CODES,
   SCREEN_SHARE_INPUT_PER_SECOND,
+  type ScreenShareGesturePhase,
   type ScreenShareInputEvent,
   type ScreenShareInputRecord,
 } from "@specweave-studio/contracts";
@@ -76,8 +77,19 @@ export type HelperEvent =
       readonly dy: number;
       readonly x: number;
       readonly y: number;
+      /** `line`: notched wheel steps. Absent: pixels. */
+      readonly unit?: "line";
+      /** A trackpad scroll's phase; absent for a wheel. */
+      readonly phase?: ScreenShareGesturePhase;
     }
-  | { readonly t: "key"; readonly code: string; readonly down: boolean };
+  | { readonly t: "key"; readonly code: string; readonly down: boolean }
+  | {
+      readonly t: "zoom";
+      readonly phase: ScreenShareGesturePhase;
+      readonly scale: number;
+      readonly x: number;
+      readonly y: number;
+    };
 
 const SCROLL_MAX = 10_000;
 /** A pointer a hair outside the picture (a drag past its edge) lands on the edge. */
@@ -90,6 +102,12 @@ const isFraction = (value: unknown): value is number =>
   value <= 1 + EDGE_SLACK;
 const isScroll = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= SCROLL_MAX;
+/** Notched wheel steps in one event: a fast spin is a few dozen. */
+const LINE_MAX = 100;
+/** One pinch event's change in size: Chromium's biggest step is well under this. */
+const ZOOM_MAX = 1;
+const isPhase = (value: unknown): value is ScreenShareGesturePhase =>
+  value === "begin" || value === "change" || value === "end";
 
 const parseEvent = (value: unknown): ScreenShareInputEvent | null => {
   if (typeof value !== "object" || value === null) return null;
@@ -106,9 +124,44 @@ const parseEvent = (value: unknown): ScreenShareInputEvent | null => {
         isFraction(event.y)
         ? { t: "button", button: event.button, down: event.down, x: event.x, y: event.y }
         : null;
-    case "scroll":
-      return isScroll(event.dx) && isScroll(event.dy) && isFraction(event.x) && isFraction(event.y)
-        ? { t: "scroll", dx: event.dx, dy: event.dy, x: event.x, y: event.y }
+    case "scroll": {
+      if (
+        !isScroll(event.dx) ||
+        !isScroll(event.dy) ||
+        !isFraction(event.x) ||
+        !isFraction(event.y)
+      )
+        return null;
+      if (event.unit !== undefined && event.unit !== "line") return null;
+      if (event.phase !== undefined && !isPhase(event.phase)) return null;
+      // Steps are whole, and a wheel has no phase.
+      if (
+        event.unit === "line" &&
+        (event.phase !== undefined ||
+          !Number.isInteger(event.dx) ||
+          !Number.isInteger(event.dy) ||
+          Math.abs(event.dx) > LINE_MAX ||
+          Math.abs(event.dy) > LINE_MAX)
+      )
+        return null;
+      return {
+        t: "scroll",
+        dx: event.dx,
+        dy: event.dy,
+        x: event.x,
+        y: event.y,
+        ...(event.unit === "line" ? { unit: "line" as const } : {}),
+        ...(event.phase === undefined ? {} : { phase: event.phase }),
+      };
+    }
+    case "zoom":
+      return isPhase(event.phase) &&
+        typeof event.scale === "number" &&
+        Number.isFinite(event.scale) &&
+        Math.abs(event.scale) <= ZOOM_MAX &&
+        isFraction(event.x) &&
+        isFraction(event.y)
+        ? { t: "zoom", phase: event.phase, scale: event.scale, x: event.x, y: event.y }
         : null;
     case "key":
       return typeof event.code === "string" &&
@@ -168,7 +221,15 @@ export const toHelperEvents = (
     if (event.t === "move") return { t: "move", ...point };
     if (event.t === "button")
       return { t: "button", button: event.button, down: event.down, ...point };
-    return { t: "scroll", dx: event.dx, dy: event.dy, ...point };
+    if (event.t === "zoom") return { t: "zoom", phase: event.phase, scale: event.scale, ...point };
+    return {
+      t: "scroll",
+      dx: event.dx,
+      dy: event.dy,
+      ...point,
+      ...(event.unit === undefined ? {} : { unit: event.unit }),
+      ...(event.phase === undefined ? {} : { phase: event.phase }),
+    };
   });
 
 /**

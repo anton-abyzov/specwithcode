@@ -8,7 +8,11 @@ import {
 } from "@specweave-studio/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { AUTHENTICATE_PAUSE_MS, AUTHENTICATE_TRIES } from "./screenShareSession.logic.ts";
+import {
+  AUTHENTICATE_PAUSE_MS,
+  AUTHENTICATE_TRIES,
+  SCREEN_SHARE_CONTROL_RECHECK_MS,
+} from "./screenShareSession.logic.ts";
 import { live, makeDevice, rig, SID, type Rig } from "./screenShareSession.testkit.ts";
 
 type Viewer = Awaited<ReturnType<typeof live>>;
@@ -16,6 +20,10 @@ type Viewer = Awaited<ReturnType<typeof live>>;
 const featuresOf = (viewer: Viewer) => {
   const state = viewer.states.findLast((each) => each.phase === "live");
   return state?.phase === "live" ? state.features : undefined;
+};
+const blockedOf = (viewer: Viewer) => {
+  const state = viewer.states.findLast((each) => each.phase === "live");
+  return state?.phase === "live" ? state.controlBlocked : undefined;
 };
 
 /** A live view whose person at the machine then allowed control for good. */
@@ -41,17 +49,95 @@ describe("control is announced only where it can work (AC-15)", () => {
   it("a machine that can be controlled says so, and sends nothing about control to a viewer that never asks", async () => {
     const r = rig({ control: true });
     const viewer = await live(r, await makeDevice());
-    expect(featuresOf(viewer)).toEqual(["viewport", "control"]);
+    expect(featuresOf(viewer)).toEqual(["viewport", "control", "control_status", "gestures"]);
+    expect(blockedOf(viewer)).toBeUndefined();
     // The viewer's reader throws on a record it does not know; none came.
     expect(viewer.controls).toEqual([]);
     expect(r.control.starts).toBe(0);
   });
 
-  it("a machine without Accessibility does not announce control", async () => {
+  it("a machine without Accessibility does not announce control, and says why", async () => {
     const r = rig({ control: true });
     r.control.available = false;
     const viewer = await live(r, await makeDevice());
-    expect(featuresOf(viewer)).toEqual(["viewport"]);
+    expect(featuresOf(viewer)).toEqual(["viewport", "control_status", "gestures"]);
+    expect(blockedOf(viewer)).toBe("accessibility");
+  });
+
+  it("a machine whose build has no helper says so", async () => {
+    const r = rig({ control: true });
+    r.control.available = false;
+    r.control.blockedBy = "helper_missing";
+    const viewer = await live(r, await makeDevice());
+    expect(blockedOf(viewer)).toBe("helper_missing");
+  });
+
+  it("Accessibility turned on during a view brings control in within a few seconds", async () => {
+    const r = rig({ control: true });
+    r.control.available = false;
+    const viewer = await live(r, await makeDevice());
+    const states = viewer.states.length;
+    // Nothing changed: no new state is sent.
+    await r.advance(SCREEN_SHARE_CONTROL_RECHECK_MS);
+    await viewer.drain();
+    expect(viewer.states.length).toBe(states);
+    r.control.available = true;
+    await r.advance(SCREEN_SHARE_CONTROL_RECHECK_MS);
+    await viewer.drain();
+    expect(featuresOf(viewer)).toEqual(["viewport", "control", "control_status", "gestures"]);
+    expect(blockedOf(viewer)).toBeUndefined();
+  });
+
+  it("Accessibility turned off again keeps control announced, says why, and asks nobody", async () => {
+    const r = rig({ control: true });
+    const viewer = await live(r, await makeDevice());
+    r.control.available = false;
+    await r.advance(SCREEN_SHARE_CONTROL_RECHECK_MS);
+    await viewer.drain();
+    // A viewer that saw `control` may still ask: it is not cut off for it.
+    expect(featuresOf(viewer)).toEqual(["viewport", "control", "control_status", "gestures"]);
+    expect(blockedOf(viewer)).toBe("accessibility");
+    await viewer.tell(SCREEN_SHARE_RECORD.controlRequest, {});
+    await viewer.drain();
+    expect(r.closes).toEqual([]);
+    expect(r.prompts.filter((prompt) => prompt.kind === "control")).toEqual([]);
+    expect(viewer.controls.at(-1)).toEqual({ mode: "viewing", reason: "no_permission" });
+  });
+
+  it("Accessibility turned off during control ends control and says why", async () => {
+    const r = rig({ control: true });
+    const viewer = await controlling(r, await makeDevice());
+    expect(viewer.controls.at(-1)).toEqual({ mode: "controlling" });
+    r.control.available = false;
+    await r.advance(SCREEN_SHARE_CONTROL_RECHECK_MS);
+    await viewer.drain();
+    expect(viewer.controls.at(-1)).toEqual({ mode: "viewing", reason: "no_permission" });
+    expect(r.control.controlled).toBe(false);
+    expect(r.closes).toEqual([]);
+  });
+
+  it("Accessibility turned off while a person is asked withdraws the ask", async () => {
+    const r = rig({ control: true });
+    const viewer = await live(r, await makeDevice());
+    await viewer.tell(SCREEN_SHARE_RECORD.controlRequest, {});
+    await viewer.drain();
+    expect(viewer.controls.at(-1)).toEqual({ mode: "asking" });
+    r.control.available = false;
+    await r.advance(SCREEN_SHARE_CONTROL_RECHECK_MS);
+    await viewer.drain();
+    expect(viewer.controls.at(-1)).toEqual({ mode: "viewing", reason: "no_permission" });
+    expect(r.state.promptVisible).toBe(false);
+  });
+
+  it("stops checking once the session ends", async () => {
+    const r = rig({ control: true });
+    r.control.available = false;
+    const viewer = await live(r, await makeDevice());
+    await viewer.tell(SCREEN_SHARE_RECORD.end, {});
+    await viewer.drain();
+    const checks = r.control.statusChecks;
+    await r.advance(SCREEN_SHARE_CONTROL_RECHECK_MS * 5);
+    expect(r.control.statusChecks).toBe(checks);
   });
 
   it("input from a viewer that never asked for control ends the session", async () => {

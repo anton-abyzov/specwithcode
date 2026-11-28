@@ -8,7 +8,11 @@
  * machine: when another window already shows it, that window comes forward and
  * this one starts nothing.
  */
-import type { EnvironmentId, ScreenSharePicture } from "@specweave-studio/contracts";
+import {
+  SCREEN_SHARE_FEATURES,
+  type EnvironmentId,
+  type ScreenSharePicture,
+} from "@specweave-studio/contracts";
 import { useEffect, useRef, useState } from "react";
 
 import { useTx } from "../../i18n";
@@ -152,6 +156,7 @@ function ScreenViewerSessionRun({
     canvasRef,
     focusRef: areaRef,
     displayId: live?.displayId ?? null,
+    gestures: live?.features.includes(SCREEN_SHARE_FEATURES.gestures) === true,
     send: (displayId, events) => sessionRef.current?.sendInput(displayId, events),
     onKeyboard: setKeyboardHere,
   });

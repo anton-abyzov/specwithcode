@@ -36,6 +36,40 @@ describe("screen control rules", () => {
     expect([...swiftKeys].sort()).toEqual([...CONTROL_KEY_CODES].sort());
   });
 
+  it("reads trackpad phases, wheel steps and pinch, and keeps their fractions", () => {
+    const record = {
+      displayId: "1",
+      events: [
+        { t: "scroll", dx: 0, dy: 1.25, x: 0.5, y: 0.5, phase: "begin" },
+        { t: "scroll", dx: -0.5, dy: 7.75, x: 0.5, y: 0.5, phase: "change" },
+        { t: "scroll", dx: 0, dy: 0, x: 0.5, y: 0.5, phase: "end" },
+        { t: "scroll", dx: 0, dy: -3, x: 0.5, y: 0.5, unit: "line" },
+        { t: "zoom", phase: "change", scale: 0.04, x: 0.5, y: 0.5 },
+      ],
+    };
+    expect(parseInputRecord(record)).toEqual(record);
+    const bounds = { x: 0, y: 0, width: 1000, height: 500 };
+    expect(toHelperEvents(bounds, parseInputRecord(record)!.events)).toEqual([
+      { t: "scroll", dx: 0, dy: 1.25, x: 500, y: 250, phase: "begin" },
+      { t: "scroll", dx: -0.5, dy: 7.75, x: 500, y: 250, phase: "change" },
+      { t: "scroll", dx: 0, dy: 0, x: 500, y: 250, phase: "end" },
+      { t: "scroll", dx: 0, dy: -3, x: 500, y: 250, unit: "line" },
+      { t: "zoom", phase: "change", scale: 0.04, x: 500, y: 250 },
+    ]);
+    const bad = [
+      { t: "scroll", dx: 0, dy: 1, x: 0, y: 0, phase: "momentum" },
+      { t: "scroll", dx: 0, dy: 1, x: 0, y: 0, unit: "page" },
+      { t: "scroll", dx: 0, dy: 1.5, x: 0, y: 0, unit: "line" },
+      { t: "scroll", dx: 0, dy: 500, x: 0, y: 0, unit: "line" },
+      { t: "scroll", dx: 0, dy: 1, x: 0, y: 0, unit: "line", phase: "change" },
+      { t: "zoom", phase: "change", scale: 5, x: 0, y: 0 },
+      { t: "zoom", phase: "change", scale: Number.NaN, x: 0, y: 0 },
+      { t: "zoom", scale: 0.1, x: 0, y: 0 },
+    ];
+    for (const event of bad)
+      expect(parseInputRecord({ displayId: "1", events: [event] })).toBeNull();
+  });
+
   it("reads well-formed input and nothing else", () => {
     const record = {
       displayId: "1",

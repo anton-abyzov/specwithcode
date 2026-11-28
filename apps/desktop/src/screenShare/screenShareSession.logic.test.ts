@@ -927,6 +927,8 @@ describe("version skew with slice 1 (1519)", () => {
     const viewer = await live(r, await makeDevice());
     const liveState = viewer.states.find((state) => state.phase === "live");
     expect(liveState).toMatchObject({ features: ["viewport"] });
+    // A machine with no control says nothing about it.
+    expect(liveState).not.toHaveProperty("controlBlocked");
   });
 
   it("a viewport changes the picture and the pace, and frames then carry stats", async () => {

@@ -19,6 +19,11 @@
 //   {"t":"input","events":[{"t":"move","x":0,"y":0}, {"t":"button","button":"left","down":true,"x":0,"y":0},
 //                          {"t":"scroll","dx":0,"dy":-120,"x":0,"y":0}, {"t":"key","code":"KeyA","down":true}]}
 //     (x and y are global display points)
+//     A scroll may carry "phase":"begin"|"change"|"end" (a trackpad: posted as one
+//     gesture, so apps rubber-band and swipe between pages as with a trackpad here)
+//     or "unit":"line" (a notched wheel: dx and dy in steps). Pixels keep their
+//     fractions: what is not a whole pixel yet is added to the next event.
+//     {"t":"zoom","phase":"begin"|"change"|"end","scale":0.05,"x":0,"y":0}  (a trackpad pinch)
 //   {"t":"release","keys":["ShiftLeft"],"buttons":["left"]}   (keys and buttons optional)
 // Replies (helper to app):
 //   {"t":"ready","trusted":true}
@@ -171,14 +176,129 @@ func postButton(_ name: String, down: Bool, at point: CGPoint) {
   lastPoint = point
 }
 
-func postScroll(dx: Double, dy: Double) {
-  guard
-    let event = CGEvent(
-      scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
-      wheel1: Int32(max(-10_000, min(10_000, -dy))), wheel2: Int32(max(-10_000, min(10_000, -dx))), wheel3: 0)
-  else { return }
+// Scroll and gesture phases as CGScrollPhase numbers them (AppKit reads 1, 2, 4 as
+// NSEvent.Phase began, changed, ended).
+let phaseBegan: Int64 = 1
+let phaseChanged: Int64 = 2
+let phaseEnded: Int64 = 4
+
+/// The trackpad scroll and pinch under way, so each is ended once and only once.
+var scrollOpen = false
+var zoomOpen = false
+var lastScrollAt = Date.distantPast
+var lastZoomAt = Date.distantPast
+/// The parts of a pixel not posted yet, on the wheel's axes (down and right are negative).
+var carry = (y: 0.0, x: 0.0)
+/// A gesture with no word for this long is ended here, so no app is left mid-scroll.
+let gestureQuietSeconds = 0.5
+
+func wheelEvent(units: CGScrollEventUnit, y: Int32, x: Int32) -> CGEvent? {
+  CGEvent(scrollWheelEvent2Source: nil, units: units, wheelCount: 2, wheel1: y, wheel2: x, wheel3: 0)
+}
+
+func clampWheel(_ value: Double, _ limit: Double) -> Int32 {
+  Int32(max(-limit, min(limit, value)))
+}
+
+/// Whole pixels to post now; the rest waits for the next event.
+func takePixels(dx: Double, dy: Double) -> (y: Int32, x: Int32) {
+  let y = carry.y - dy
+  let x = carry.x - dx
+  let wholeY = y.rounded(.towardZero)
+  let wholeX = x.rounded(.towardZero)
+  carry = (y - wholeY, x - wholeX)
+  return (clampWheel(wholeY, 10_000), clampWheel(wholeX, 10_000))
+}
+
+func postPhased(y: Int32, x: Int32, phase: Int64) {
+  guard let event = wheelEvent(units: .pixel, y: y, x: x) else { return }
+  event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+  event.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+  event.setIntegerValueField(.scrollWheelEventMomentumPhase, value: 0)
   event.flags = flags()
   event.post(tap: .cghidEventTap)
+}
+
+func postScroll(dx: Double, dy: Double, unit: String?, phase: String?) {
+  if unit == "line" {
+    // A notched wheel: whole steps, as a wheel here sends them.
+    guard let event = wheelEvent(units: .line, y: clampWheel(-dy, 100), x: clampWheel(-dx, 100)) else { return }
+    event.flags = flags()
+    event.post(tap: .cghidEventTap)
+    return
+  }
+  guard let phase else {
+    // An older viewer: pixels with no phase, as before.
+    let (y, x) = takePixels(dx: dx, dy: dy)
+    if y == 0 && x == 0 { return }
+    guard let event = wheelEvent(units: .pixel, y: y, x: x) else { return }
+    event.flags = flags()
+    event.post(tap: .cghidEventTap)
+    return
+  }
+  lastScrollAt = Date()
+  if phase == "end" {
+    endScroll()
+    return
+  }
+  if phase == "begin" && !scrollOpen { carry = (0, 0) }
+  let (y, x) = takePixels(dx: dx, dy: dy)
+  // A gesture that begins with nothing to move does nothing in some apps: it begins
+  // with its first whole pixel, and a change that comes first begins it too.
+  if y == 0 && x == 0 { return }
+  postPhased(y: y, x: x, phase: scrollOpen ? phaseChanged : phaseBegan)
+  scrollOpen = true
+}
+
+func endScroll() {
+  carry = (0, 0)
+  if !scrollOpen { return }
+  scrollOpen = false
+  postPhased(y: 0, x: 0, phase: phaseEnded)
+}
+
+// A pinch is posted as the system's magnify gesture. There is no public way to
+// make one: these are the numbers AppKit reads (NSEventTypeGesture, the zoom
+// subtype, its amount and phase). An app that ignores them just does not zoom.
+let gestureEventType = CGEventType(rawValue: 29)
+let gestureSubtypeField = CGEventField(rawValue: 110)
+let gestureZoomField = CGEventField(rawValue: 113)
+let gesturePhaseField = CGEventField(rawValue: 132)
+let gestureZoomSubtype: Int64 = 8
+
+func postZoomEvent(scale: Double, phase: Int64) {
+  guard let type = gestureEventType, let subtype = gestureSubtypeField, let amount = gestureZoomField,
+    let phaseField = gesturePhaseField, let event = CGEvent(source: nil)
+  else { return }
+  event.type = type
+  event.location = lastPoint
+  event.setIntegerValueField(subtype, value: gestureZoomSubtype)
+  event.setDoubleValueField(amount, value: max(-1, min(1, scale)))
+  event.setIntegerValueField(phaseField, value: phase)
+  event.flags = flags()
+  event.post(tap: .cghidEventTap)
+}
+
+func postZoom(scale: Double, phase: String) {
+  lastZoomAt = Date()
+  if phase == "end" {
+    endZoom()
+    return
+  }
+  postZoomEvent(scale: scale, phase: zoomOpen ? phaseChanged : phaseBegan)
+  zoomOpen = true
+}
+
+func endZoom() {
+  if !zoomOpen { return }
+  zoomOpen = false
+  postZoomEvent(scale: 0, phase: phaseEnded)
+}
+
+/// Ends a gesture the viewer stopped telling about.
+func endQuietGestures() {
+  if scrollOpen && Date().timeIntervalSince(lastScrollAt) > gestureQuietSeconds { endScroll() }
+  if zoomOpen && Date().timeIntervalSince(lastZoomAt) > gestureQuietSeconds { endZoom() }
 }
 
 func postKey(_ code: String, down: Bool) {
@@ -190,6 +310,8 @@ func postKey(_ code: String, down: Bool) {
 }
 
 func releaseAll() {
+  endScroll()
+  endZoom()
   for key in heldKeys where modifierFlags[key] == nil { postKey(key, down: false) }
   for key in heldKeys { postKey(key, down: false) }
   for button in heldButtons { postButton(button, down: false, at: lastPoint) }
@@ -229,13 +351,42 @@ func handleInput(_ events: [[String: Any]], stale: Bool) {
         postButton(name, down: false, at: CGPoint(x: x, y: y))
       }
     case "scroll":
+      let phase = event["phase"] as? String
+      // The end of a gesture is always posted, like a key let go: no app stays mid-scroll.
+      if phase == "end" {
+        endScroll()
+        continue
+      }
       guard !stale, let dx = number(event["dx"]), let dy = number(event["dy"]),
         let x = number(event["x"]), let y = number(event["y"])
       else { continue }
       let now = block(fresh: true)
-      if now == "system_prompt" || now == "locked" { continue }
-      postMove(CGPoint(x: x, y: y))
-      postScroll(dx: dx, dy: dy)
+      if now == "system_prompt" || now == "locked" {
+        endScroll()
+        continue
+      }
+      // The pointer moves only when it is somewhere new: a move in the middle of a
+      // trackpad scroll would end it in some apps.
+      let point = CGPoint(x: x, y: y)
+      if point != lastPoint { postMove(point) }
+      postScroll(dx: dx, dy: dy, unit: event["unit"] as? String, phase: phase)
+    case "zoom":
+      guard let phase = event["phase"] as? String else { continue }
+      if phase == "end" {
+        endZoom()
+        continue
+      }
+      guard !stale, let scale = number(event["scale"]), let x = number(event["x"]),
+        let y = number(event["y"])
+      else { continue }
+      let now = block(fresh: true)
+      if now == "system_prompt" || now == "locked" {
+        endZoom()
+        continue
+      }
+      let point = CGPoint(x: x, y: y)
+      if point != lastPoint { postMove(point) }
+      postZoom(scale: scale, phase: phase)
     case "key":
       guard let code = event["code"] as? String, keyCodes[code] != nil,
         let down = event["down"] as? Bool
@@ -297,8 +448,8 @@ func finish() -> Never {
 }
 
 /// Lines waiting for the main queue. Past `queueLimit` new input is dropped.
-/// Input lines that let go of a key or button have room up to `letGoLimit`, so what was
-/// pressed is let go; release and config lines are never dropped. Each line keeps when it arrived.
+/// Input lines that let go of a key or button, or end a gesture, have room up to `letGoLimit`,
+/// so what was pressed is let go; release and config lines are never dropped. Each line keeps when it arrived.
 let queueLimit = 256
 let letGoLimit = 1_024
 let queueLock = NSLock()
@@ -308,7 +459,11 @@ var draining = false
 func enqueue(_ data: Data) {
   let input = data.range(of: Data("\"t\":\"input\"".utf8)) != nil
   queueLock.lock()
-  let letsGo = input && data.range(of: Data("\"down\":false".utf8)) != nil
+  // The end of a scroll or pinch has the same room: a gesture is never left open.
+  let letsGo =
+    input
+    && (data.range(of: Data("\"down\":false".utf8)) != nil
+      || data.range(of: Data("\"phase\":\"end\"".utf8)) != nil)
   if input && queued.count >= (letsGo ? letGoLimit : queueLimit) {
     queueLock.unlock()
     return
@@ -354,6 +509,11 @@ silence.setEventHandler {
   _ = block(fresh: true)
 }
 silence.resume()
+
+let quiet = DispatchSource.makeTimerSource(queue: .main)
+quiet.schedule(deadline: .now() + gestureQuietSeconds, repeating: 0.25)
+quiet.setEventHandler { endQuietGestures() }
+quiet.resume()
 
 /// Lines are read off the main thread in chunks, so a line over the limit is
 /// dropped as it arrives instead of being held whole first.
