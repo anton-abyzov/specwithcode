@@ -28,6 +28,7 @@ const artifact = (over: Partial<ProjectArtifact>): ProjectArtifact => ({
   thread: null,
   increment: null,
   design: null,
+  app: null,
   missing: false,
   pinned: false,
   ...over,

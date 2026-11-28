@@ -377,6 +377,48 @@ describe("FullAccessApprovals", () => {
     }),
   );
 
+  it.effect("accepts a Codex yes/no approval but never a Codex form or link card (1520)", () =>
+    Effect.gen(function* () {
+      const yesNo = request("runtime-request:codex-yes-no", "mcp-elicitation");
+      const form = request("runtime-request:codex-form", "mcp-elicitation");
+      const link = request("runtime-request:codex-link", "mcp-elicitation");
+      // The shapes the Codex adapter gives its form and link cards.
+      const codexCard = (
+        requestId: string,
+        elicitation: Record<string, unknown>,
+      ): OrchestrationV2TurnItem =>
+        ({
+          type: "approval_request",
+          requestId,
+          requestKind: "mcp-elicitation",
+          appName: "linear",
+          options: ELICITATION_CARD_OPTIONS,
+          elicitation: { serverName: "linear", message: "Pick a team", ...elicitation },
+        }) as unknown as OrchestrationV2TurnItem;
+      const { accepted, use } = harness({
+        [workerId]: {
+          thread: thread("full-access"),
+          runtimeRequests: [yesNo, form, link],
+          turnItems: [
+            // 0936 AC-03, kept by the owner: a Codex yes/no still needs nobody.
+            elicitationItem(yesNo.id, ["cancel", "decline", "accept"]),
+            codexCard(form.id, {
+              mode: "form",
+              requestedSchema: {
+                type: "object",
+                properties: { team: { type: "string" } },
+                required: ["team"],
+              },
+            }),
+            codexCard(link.id, { mode: "url", url: "https://linear.app/oauth" }),
+          ],
+        },
+      });
+      yield* use((reactor) => reactor.sweep());
+      assert.deepEqual(accepted(), [[workerId, "runtime-request:codex-yes-no"]]);
+    }),
+  );
+
   it.effect("accepts an MCP elicitation once its approval item lands after the request", () =>
     Effect.gen(function* () {
       const confirm = request("runtime-request:mcp-late-item", "mcp-elicitation");

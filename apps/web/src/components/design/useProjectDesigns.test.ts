@@ -1,7 +1,6 @@
 import type { DesignSummary } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { pagesLabel } from "../studio/shell/ProjectDesignsPane";
 import { projectDesignsView } from "./useProjectDesigns";
 
 const owner = { kind: "project", environmentId: "host", projectId: "easychamp" } as never;
@@ -36,13 +35,5 @@ describe("projectDesignsView", () => {
     expect(view.designs.map((design) => design.ref.designId)).toEqual(["new", "free", "old"]);
     expect(view.byThreadId.get("t1")?.ref.designId).toBe("new");
     expect(view.byThreadId.size).toBe(1);
-  });
-});
-
-describe("pagesLabel", () => {
-  it("counts pages, or slides for a deck", () => {
-    expect(pagesLabel({ kind: "design", pageCount: 1 })).toBe("1 page");
-    expect(pagesLabel({ kind: "design", pageCount: 3 })).toBe("3 pages");
-    expect(pagesLabel({ kind: "slides", pageCount: 12 })).toBe("12 slides");
   });
 });

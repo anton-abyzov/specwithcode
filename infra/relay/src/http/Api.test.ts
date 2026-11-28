@@ -71,6 +71,7 @@ import * as ManagedEndpointAllocations from "../environments/ManagedEndpointAllo
 import * as ManagedEndpointProvider from "../environments/ManagedEndpointProvider.ts";
 import * as AgentActivityPublisher from "../agentActivity/AgentActivityPublisher.ts";
 import * as EnvironmentPublishSignatures from "../environments/EnvironmentPublishSignatures.ts";
+import * as RelayNotices from "../agentActivity/RelayNotices.ts";
 import * as ConnectAccounts from "../environments/ConnectAccounts.ts";
 import * as ManagedTunnelLimits from "../environments/ManagedTunnelLimits.ts";
 import * as RelayDb from "../db.ts";
@@ -1569,7 +1570,12 @@ describe("relay routing fallback", () => {
                 layerPhoneRemovalsUnused,
               ),
             ),
-            Layer.provide([layerPublisher, layerSignatures, Layer.mock(HeldHooks.HeldHooks, {})]),
+            Layer.provide([
+              layerPublisher,
+              layerSignatures,
+              Layer.mock(HeldHooks.HeldHooks, {}),
+              Layer.mock(RelayNotices.RelayNotices, {}),
+            ]),
           ),
         ),
         Layer.provide(layerAuth),
@@ -1870,6 +1876,7 @@ describe("relay managed tunnel limit errors", () => {
             Layer.mock(AgentActivityPublisher.AgentActivityPublisher, {}),
             Layer.mock(EnvironmentPublishSignatures.EnvironmentPublishSignatures, {}),
             Layer.mock(HeldHooks.HeldHooks, {}),
+            Layer.mock(RelayNotices.RelayNotices, {}),
           ]),
         ),
       ),

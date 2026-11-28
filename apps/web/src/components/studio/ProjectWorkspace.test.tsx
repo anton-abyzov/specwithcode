@@ -1545,7 +1545,7 @@ describe("project coordinator surface", () => {
     const tabs = () => [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
     expect(tabs().map((tab) => tab.querySelector(".sws-pane-tab-label")?.textContent)).toEqual([
       "Threads",
-      "Designs",
+      "Artifacts",
       "Library",
       "PRs",
       "Routines",

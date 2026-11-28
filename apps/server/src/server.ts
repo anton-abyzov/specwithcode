@@ -145,6 +145,7 @@ import * as UsageMachineReport from "./usage/UsageMachineReport.ts";
 import * as TeamUsageReporter from "./teamUsage/TeamUsageReporter.ts";
 import * as ResetAnnouncementMonitor from "./resetAnnouncements/ResetAnnouncementMonitor.ts";
 import * as UsageResetLedger from "./usage/UsageResetLedger.ts";
+import * as FullResetReminders from "./usage/FullResetReminders.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import * as ProjectFaviconResolver from "./project/ProjectFaviconResolver.ts";
 import * as StudioProjectFileLoader from "./project/StudioProjectFileLoader.ts";
@@ -1002,6 +1003,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ),
   // What each subscription window had used when it reset, kept for a year.
   UsageResetLedger.layer,
+  // Phone reminders two days and one day before a banked full reset expires (1558).
+  FullResetReminders.layer,
   // Posts announcing a limits reset, read from the public feed every half hour.
   ResetAnnouncementMonitor.layerStart.pipe(Layer.provideMerge(ResetAnnouncementMonitor.layer)),
   layerProviderInstallationRefresh,

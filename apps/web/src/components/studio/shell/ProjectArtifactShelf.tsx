@@ -9,6 +9,7 @@ import type { AssetResource, EnvironmentId, ThreadId } from "@specweave-studio/c
 import { useRouter } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import {
+  AppWindowIcon,
   ArrowRightIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
@@ -61,15 +62,18 @@ import {
 import { documentPreview, imagePreview } from "../../../studio/artifactPreviewRaster";
 import {
   artifactAge,
+  artifactFilterOf,
   ARTIFACT_KIND_LABELS,
   ARTIFACT_SHELF_LIMIT,
   shelfArtifacts,
   type ProjectArtifact,
+  type ProjectArtifactApp,
   type ProjectArtifactKind,
 } from "../../../studio/projectArtifacts";
 import { useProjectFileReader } from "../../files/projectFilesQueryState";
 import { designRoute } from "../../design/gallery/designLinks";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../ui/menu";
+import { toastManager } from "../../ui/toast";
 import { useNewSheetEntry } from "../../office/newSheetEntry";
 import { useNewFormEntry } from "../../office/form/newFormEntry";
 import { useNewWhiteboardEntry } from "../../office/whiteboard/newWhiteboardEntry";
@@ -102,7 +106,10 @@ function extensionOf(artifact: ProjectArtifact): string | null {
 }
 
 export function ArtifactKindIcon({ artifact }: { artifact: ProjectArtifact }) {
-  const Icon = KIND_ICON[artifact.kind];
+  // An installed app and an Excel or CSV file wear their chip's icon.
+  const filter = artifactFilterOf(artifact);
+  const Icon =
+    filter === "apps" ? AppWindowIcon : filter === "sheets" ? TableIcon : KIND_ICON[artifact.kind];
   return <Icon aria-hidden />;
 }
 
@@ -474,6 +481,10 @@ export function useArtifactOpener(environmentId: EnvironmentId, workspaceRoot: s
     root: string | null;
   } | null>(null);
   const open = (artifact: ProjectArtifact, siblings: ReadonlyArray<ProjectArtifact> = []) => {
+    if (artifact.app) {
+      openInstalledApp(artifact.app);
+      return;
+    }
     if (artifact.design) {
       const ref = artifact.design.ref;
       if (ref.owner.kind !== "project") return;
@@ -538,8 +549,37 @@ export function useArtifactOpener(environmentId: EnvironmentId, workspaceRoot: s
   return { open, openPath, viewer };
 }
 
+/**
+ * Opens an installed page app. Asking the shell to install the same page
+ * (machine, thread, title) again opens the existing app with no dialog.
+ */
+const openingApps = new Set<string>();
+
+function openInstalledApp(app: ProjectArtifactApp): void {
+  const install =
+    typeof window === "undefined" ? undefined : window.desktopBridge?.installArtifactApp;
+  // A second click while the shell is still opening it (or asking to reinstall) does nothing.
+  if (!install || openingApps.has(app.installId)) return;
+  openingApps.add(app.installId);
+  const failed = (description: string) =>
+    toastManager.add({ type: "error", title: `Could not open ${app.name}`, description });
+  void install({
+    environmentId: app.environmentId,
+    threadId: app.threadId,
+    attachmentId: app.attachmentId,
+    title: app.title,
+  })
+    .then((result) => {
+      if (result.status === "failed") failed(result.message);
+    })
+    .catch((error: unknown) => failed(error instanceof Error ? error.message : String(error)))
+    .finally(() => openingApps.delete(app.installId));
+}
+
 export function canOpenArtifact(artifact: ProjectArtifact): boolean {
   if (artifact.missing) return false;
+  if (artifact.app)
+    return typeof window !== "undefined" && Boolean(window.desktopBridge?.installArtifactApp);
   if (artifact.design) return artifact.design.ref.owner.kind === "project";
   return artifact.path !== null || (artifact.url !== null && isWebUrl(artifact.url));
 }
@@ -551,6 +591,8 @@ export function ArtifactMenu(props: {
   readonly onPin: (on: boolean) => void;
   readonly onOpenThread?: ((threadId: ThreadId, environmentId: EnvironmentId) => void) | undefined;
   readonly onShowInLibrary?: (() => void) | undefined;
+  /** Items only this kind has, such as a design's Copy to Playground. */
+  readonly extraItems?: ReactNode;
   readonly className?: string | undefined;
 }) {
   const { artifact } = props;
@@ -585,8 +627,9 @@ export function ArtifactMenu(props: {
           </MenuItem>
         ) : null}
         {props.onShowInLibrary ? (
-          <MenuItem onClick={props.onShowInLibrary}>Show in Library</MenuItem>
+          <MenuItem onClick={props.onShowInLibrary}>Show in Artifacts</MenuItem>
         ) : null}
+        {props.extraItems}
         {copyValue ? (
           <>
             <MenuSeparator />
@@ -624,6 +667,24 @@ export function ArtifactPinButton(props: {
 
 const SHELF_OPEN_STORAGE_KEY = "studio:project-artifacts-shelf-open:v1";
 
+/** Each kind that can be made here, as the New menu offers it. */
+export function useArtifactNewEntries(input: {
+  readonly environmentId: EnvironmentId;
+  readonly workspaceRoot: string;
+  readonly artifacts: ReadonlyArray<ProjectArtifact>;
+  readonly designProject?: DesignEntryProject | undefined;
+}): ArtifactNewEntry[] {
+  const { environmentId, workspaceRoot } = input;
+  const taken = new Set(input.artifacts.flatMap((item) => (item.path === null ? [] : [item.path])));
+  return [
+    useNewSheetEntry({ environmentId, workspaceRoot, taken }),
+    useNewWhiteboardEntry({ environmentId, workspaceRoot }),
+    useNewDocumentEntry({ environmentId, workspaceRoot }),
+    useNewFormEntry({ environmentId, workspaceRoot }),
+    ...useNewDesignEntries(input.designProject),
+  ].filter((entry): entry is ArtifactNewEntry => entry !== null);
+}
+
 export function ProjectArtifactShelf(props: {
   readonly environmentId: EnvironmentId;
   readonly workspaceRoot: string;
@@ -647,22 +708,12 @@ export function ProjectArtifactShelf(props: {
     true,
     Schema.Boolean,
   );
-  const taken = new Set(props.artifacts.flatMap((item) => (item.path === null ? [] : [item.path])));
-  // Each kind that can be made here adds its entry to the New menu.
-  const newEntries = [
-    useNewSheetEntry({
-      environmentId: props.environmentId,
-      workspaceRoot: props.workspaceRoot,
-      taken,
-    }),
-    useNewWhiteboardEntry({
-      environmentId: props.environmentId,
-      workspaceRoot: props.workspaceRoot,
-    }),
-    useNewDocumentEntry({ environmentId: props.environmentId, workspaceRoot: props.workspaceRoot }),
-    useNewFormEntry({ environmentId: props.environmentId, workspaceRoot: props.workspaceRoot }),
-    ...useNewDesignEntries(props.designProject),
-  ].filter((entry): entry is ArtifactNewEntry => entry !== null);
+  const newEntries = useArtifactNewEntries({
+    environmentId: props.environmentId,
+    workspaceRoot: props.workspaceRoot,
+    artifacts: props.artifacts,
+    designProject: props.designProject,
+  });
   const newMenu = (
     <ArtifactNewMenu
       entries={newEntries}
@@ -788,6 +839,8 @@ export function ArtifactCard(props: {
   readonly onPin: (on: boolean) => void;
   readonly onOpenThread?: ((threadId: ThreadId, environmentId: EnvironmentId) => void) | undefined;
   readonly onShowInLibrary?: (() => void) | undefined;
+  /** Menu items only some artifacts have, such as a design's Copy to Playground. */
+  readonly extraItems?: ReactNode;
   /** Hundreds of cards: one far from the view keeps its size and name, and nothing else. */
   readonly windowed?: boolean | undefined;
 }) {
@@ -866,6 +919,7 @@ export function ArtifactCard(props: {
             onPin={props.onPin}
             onOpenThread={props.onOpenThread}
             onShowInLibrary={props.onShowInLibrary}
+            extraItems={props.extraItems}
           />
         </span>
       ) : null}

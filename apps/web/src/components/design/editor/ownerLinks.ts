@@ -16,11 +16,11 @@ export function ownerLinks(share: DesignShareInfo) {
       owner.projectKey === null
         ? null
         : {
-            href: `/projects/${encodeURIComponent(owner.projectKey)}?pane=designs`,
+            href: `/projects/${encodeURIComponent(owner.projectKey)}?pane=artifacts`,
             route: {
               to: "/projects/$projectKey",
               params: { projectKey: owner.projectKey },
-              search: { pane: "designs" },
+              search: { pane: "artifacts" },
             } as const,
           },
     designs: {

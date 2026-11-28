@@ -173,10 +173,9 @@ import { useComposerAppCommands } from "../../studio/useComposerAppCommands";
 import { BoardPane } from "./shell/BoardPane";
 import { BoardSpecweaveSetup } from "./ProjectSpecweaveSetting";
 import { LibraryPane } from "./shell/LibraryPane";
-import { LIBRARY_SECTIONS, type LibrarySection } from "../../studio/projectArtifacts";
 import { ProjectArtifactShelf } from "./shell/ProjectArtifactShelf";
 import { useProjectArtifacts } from "../../studio/useProjectArtifacts";
-import { ProjectDesignsButton, ProjectDesignsPane } from "./shell/ProjectDesignsPane";
+import { ArtifactsPane, ProjectArtifactsButton } from "./shell/ArtifactsPane";
 import { useProjectDesigns } from "../design/useProjectDesigns";
 import { useBoardIncrementRoute } from "../../studio/useBoardIncrementRoute";
 import { useProjectPaneDeepLink } from "../../studio/useProjectPaneDeepLink";
@@ -230,9 +229,8 @@ import {
 } from "../ChatView.logic";
 const OVERVIEW_OPEN_STORAGE_KEY = "studio:project-overview-open:v1";
 const PANE_TAB_STORAGE_KEY = "studio:project-pane-tab:v1";
-const PaneTabSchema = Schema.Literals(PROJECT_PANE_TABS);
-const LIBRARY_SECTION_STORAGE_KEY = "studio:project-library-section:v1";
-const LibrarySectionSchema = Schema.Literals(LIBRARY_SECTIONS);
+// A tab saved by an older build may be the retired `designs`, which now reads as Artifacts.
+const PaneTabSchema = Schema.Literals([...PROJECT_PANE_TABS, "designs"]);
 // F6 walks these in order; each names the first thing worth landing on in its pane.
 const PANE_FOCUS_TARGETS = [
   "[data-app-sidebar] .sws-side-row",
@@ -470,15 +468,15 @@ export function ProjectWorkspaceSurface({
   const sendShortcut = useClientSettings((settings) => settings.sendShortcut);
   const findRef = useRef<HTMLInputElement>(null);
   const [findOpen, setFindOpen] = useState(false);
-  const [storedPaneTab, setPaneTab] = useLocalStorage<ProjectPaneTab, ProjectPaneTab>(
-    PANE_TAB_STORAGE_KEY,
-    "threads",
-    PaneTabSchema,
-  );
+  const [savedPaneTab, setPaneTab] = useLocalStorage<
+    ProjectPaneTab | "designs",
+    ProjectPaneTab | "designs"
+  >(PANE_TAB_STORAGE_KEY, "threads", PaneTabSchema);
   // The remembered tab is shared by every project, and not every project has a Board tab.
   // A code project always has the tab: without SpecWeave it offers to turn the board on.
   // An older server (no flag) and the personal project have none.
   const hasBoard = snapshot?.specweave !== undefined && snapshot.settings.kind !== "personal";
+  const storedPaneTab: ProjectPaneTab = savedPaneTab === "designs" ? "artifacts" : savedPaneTab;
   const paneTab = storedPaneTab === "board" && !hasBoard ? "threads" : storedPaneTab;
   // The panel takes the whole width, as the desktop app's expand does; never remembered.
   const [paneExpanded, setPaneExpanded] = useState(false);
@@ -1045,7 +1043,7 @@ export function ProjectWorkspaceSurface({
       focusCoordinatorPrompt();
     });
   }, [phone, setOverviewOpen, setSelected]);
-  // The header's Designs button and `?pane=designs` land on the panel's Designs tab.
+  // The header's Artifacts button and `?pane=artifacts` (or the old `?pane=designs`) land on the Artifacts tab.
   const showPaneTab = useCallback(
     (tab: ProjectPaneTab) => {
       if (selectedThread !== null) setSelected(null);
@@ -1673,11 +1671,6 @@ export function ProjectWorkspaceSurface({
     loaded: projectArtifacts.loaded,
     onCreated: projectArtifacts.refresh,
   });
-  const [librarySection, setLibrarySection] = useLocalStorage<LibrarySection, LibrarySection>(
-    LIBRARY_SECTION_STORAGE_KEY,
-    "artifacts",
-    LibrarySectionSchema,
-  );
   const coordinatorIds = useMemo(() => {
     const ids = new Set<string>();
     if (paneScope.coordinatorThreadId) ids.add(paneScope.coordinatorThreadId);
@@ -1736,7 +1729,10 @@ export function ProjectWorkspaceSurface({
           : `${needsYouLabel(waiting).replace(/^\d+ /, "")} · partial`,
         tone: "waiting",
       },
-      designs: { value: designs.count, label: designs.count === 1 ? "design" : "designs" },
+      artifacts: {
+        value: projectArtifacts.artifacts.length,
+        label: projectArtifacts.artifacts.length === 1 ? "artifact" : "artifacts",
+      },
       prs: { value: openPullRequests, label: "open" },
     },
     onNewThread: askCoordinator,
@@ -1867,10 +1863,10 @@ export function ProjectWorkspaceSurface({
                 ) : null}
               </div>
               <div className="project-header-actions sws-top-actions">
-                <ProjectDesignsButton
-                  designs={designs}
-                  pressed={paneOpen && !selectedThread && paneTab === "designs"}
-                  onClick={() => showPaneTab("designs")}
+                <ProjectArtifactsButton
+                  count={projectArtifacts.artifacts.length}
+                  pressed={paneOpen && !selectedThread && paneTab === "artifacts"}
+                  onClick={() => showPaneTab("artifacts")}
                 />
                 <Tip
                   label={`${paneOpen ? "Hide" : "Show"} overview${overviewShortcut ? ` (${overviewShortcut})` : ""}`}
@@ -2389,16 +2385,18 @@ export function ProjectWorkspaceSurface({
                   onOpenIncrement={boardIncrement.open}
                   onAsk={draftRequest}
                 />
-              ) : paneTab === "designs" ? (
-                <ProjectDesignsPane
+              ) : paneTab === "artifacts" ? (
+                <ArtifactsPane
                   environmentId={project.environmentId}
                   projectId={project.id}
-                  projectTitle={projectTitle}
                   workspaceRoot={project.workspaceRoot}
-                  designs={designs}
-                  threadTitle={(id) => shells.find((t) => t.id === id)?.title ?? null}
-                  onOpenThread={openThread}
+                  artifacts={projectArtifacts}
                   bar={paneBar}
+                  designProject={
+                    project.environmentId === primaryEnvironmentId ? project : undefined
+                  }
+                  onOpenThread={openThread}
+                  designs={designs}
                 />
               ) : paneTab === "library" ? (
                 <LibraryPane
@@ -2407,10 +2405,6 @@ export function ProjectWorkspaceSurface({
                   workspaceRoot={project.workspaceRoot}
                   canChange={canOperate && connected}
                   bar={paneBar}
-                  section={librarySection}
-                  onSectionChange={setLibrarySection}
-                  artifacts={projectArtifacts}
-                  onOpenThread={openThread}
                 />
               ) : paneTab === "prs" ? (
                 <PullRequestsPane
@@ -2498,10 +2492,7 @@ export function ProjectWorkspaceSurface({
                       designProject={
                         project.environmentId === primaryEnvironmentId ? project : undefined
                       }
-                      onViewAll={() => {
-                        setLibrarySection("artifacts");
-                        setPaneTab("library");
-                      }}
+                      onViewAll={() => setPaneTab("artifacts")}
                     />
                   }
                   renderNotice={({ machineFilter, hasMenuFilter }) => (

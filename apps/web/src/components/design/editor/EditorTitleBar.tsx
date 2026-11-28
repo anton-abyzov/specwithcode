@@ -1,7 +1,7 @@
 /**
  * The editor header's left side: where the design lives ("EasyChamp /
  * Designs /"), its title field and the save state. The owner crumb returns to
- * the project with its Designs tab open; "Designs" opens the gallery scoped
+ * the project with its Artifacts tab open; "Designs" opens the gallery scoped
  * to that owner. A Playground design's crumb is a menu that also offers
  * "Connect to a project…" where the design can move.
  */
