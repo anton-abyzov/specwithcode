@@ -66,7 +66,11 @@ import {
   setPersonalSharedCommand,
   undoPersonalShareCommand,
 } from "../../studio/personalShareCommands";
-import { allowShareMachine } from "../../studio/personalShareAllow";
+import {
+  allowShareMachine,
+  SHARE_ALLOW_TIMEOUT_MS,
+  type ShareAllowStep,
+} from "../../studio/personalShareAllow";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import {
@@ -77,6 +81,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../ui/dialog";
+import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
 import {
@@ -146,6 +151,16 @@ export function PercySharedSetting() {
   const [readError, setReadError] = useState<string | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The row whose Allow is running and the route it is on, then what it ended with.
+  const [allowing, setAllowing] = useState<{
+    readonly environmentId: string;
+    readonly step: ShareAllowStep;
+  } | null>(null);
+  const [allowOutcome, setAllowOutcome] = useState<{
+    readonly environmentId: string;
+    readonly ok: boolean;
+    readonly text: string;
+  } | null>(null);
   const [dialog, setDialog] = useState<"confirm" | "undo" | null>(null);
   const [counts, setCounts] = useState<Readonly<Record<string, number | null>> | null>(null);
 
@@ -386,19 +401,56 @@ export function PercySharedSetting() {
     await refresh();
   };
 
+  // What a running Allow waits for, with the time each route gets.
+  const allowStepText = (step: ShareAllowStep, here: string, machine: string): string => {
+    const seconds = Math.round(SHARE_ALLOW_TIMEOUT_MS / 1000);
+    switch (step) {
+      case "list":
+        return tx("Reading {here}'s list of machines…", { here });
+      case "there":
+        return tx("Asking {machine} to give {here} access (up to {seconds} s)…", {
+          here,
+          machine,
+          seconds,
+        });
+      case "here":
+        return tx("Asking {machine} to take access to {here} (up to {seconds} s)…", {
+          here,
+          machine,
+          seconds,
+        });
+      case "account":
+        return tx(
+          "Handing {machine} access to {here} through SpecWithCode Connect (up to {seconds} s)…",
+          { here, machine, seconds },
+        );
+    }
+  };
+
   // The grant Settings > Machines makes, from this card; the machine is kept on this list.
   const allowMachine = async (environmentId: EnvironmentId) => {
     if (ownId === null) return;
     const label = labelOf(environmentId);
     // Every route hands one machine a key to the other: ask first, as Settings > Machines does.
-    const agreed = await requestConfirmDialog(
+    setAllowOutcome(null);
+    const asked = requestConfirmDialog(
       `${tx("Allow work between {here} and {machine}?", { here: ownLabel, machine: label })}\n${tx(
         "One of the two machines receives a key to the other for a year: terminals, files, settings and sign-ins, plus access, updates and skills, at Full access. Project limits stay in force. Change or stop it in Settings > Machines.",
       )}`,
     );
-    if (agreed !== true) return;
+    // No dialog host: say so, never a press that does nothing.
+    if (asked === undefined) {
+      setAllowOutcome({
+        environmentId,
+        ok: false,
+        text: tx("The question could not be shown. Reload the window, then press Allow again."),
+      });
+      return;
+    }
+    if ((await asked) !== true) return;
     setBusy(true);
     setError(null);
+    setAllowing({ environmentId, step: "list" });
     // The Connect route needs the installed app's own sign-in there, with operate access.
     const accountRoute =
       isElectron &&
@@ -427,6 +479,7 @@ export function PercySharedSetting() {
                 })
               ).workers
           : undefined,
+        onStep: (step) => setAllowing({ environmentId, step }),
       },
       environmentId,
       label,
@@ -439,8 +492,10 @@ export function PercySharedSetting() {
         }) as const,
     );
     if (!result.ok) {
+      setAllowing(null);
       setBusy(false);
-      setError(result.message);
+      // Under the row the owner pressed, quoted as each route answered.
+      setAllowOutcome({ environmentId, ok: false, text: result.message });
       return;
     }
     const confirmed = saved?.machines ?? [];
@@ -451,7 +506,22 @@ export function PercySharedSetting() {
       });
       if (here._tag === "Failure") setError(failureText(squashAtomCommandFailure(here)));
     }
+    setAllowing(null);
     setBusy(false);
+    setAllowOutcome({
+      environmentId,
+      ok: true,
+      text:
+        result.direction === "there"
+          ? tx(
+              "Allowed: {here} holds access on {machine}. The row turns On after their next Percy check.",
+              { here: ownLabel, machine: label },
+            )
+          : tx(
+              "Allowed: {machine} holds access on {here}. The row turns On after their next Percy check.",
+              { here: ownLabel, machine: label },
+            ),
+    });
     await refresh();
   };
 
@@ -610,20 +680,49 @@ export function PercySharedSetting() {
                               size="xs"
                               variant="outline"
                               disabled={!canChange || busy}
+                              aria-busy={allowing?.environmentId === row.environmentId}
                               data-share-allow
                               onClick={() => void allowMachine(row.environmentId as EnvironmentId)}
                             >
-                              {tx("Allow")}
-                            </Button>
-                            <span className="text-muted-foreground">
-                              {tx(
-                                "Allows work between {here} and {machine}, as Settings > Machines does",
-                                {
-                                  here: ownLabel,
-                                  machine: row.label,
-                                },
+                              {allowing?.environmentId === row.environmentId ? (
+                                <>
+                                  <Spinner />
+                                  {tx("Allowing…")}
+                                </>
+                              ) : allowOutcome?.environmentId === row.environmentId &&
+                                !allowOutcome.ok ? (
+                                tx("Retry")
+                              ) : (
+                                tx("Allow")
                               )}
-                            </span>
+                            </Button>
+                            {allowing?.environmentId === row.environmentId ? (
+                              <span role="status" data-share-allow-step={allowing.step}>
+                                {allowStepText(allowing.step, ownLabel, row.label)}
+                              </span>
+                            ) : allowOutcome?.environmentId === row.environmentId ? (
+                              <span
+                                role={allowOutcome.ok ? "status" : "alert"}
+                                className={
+                                  allowOutcome.ok
+                                    ? "text-success-foreground"
+                                    : "text-error-foreground"
+                                }
+                                data-share-allow-result={allowOutcome.ok ? "ok" : "failed"}
+                              >
+                                {allowOutcome.text}
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground">
+                                {tx(
+                                  "Allows work between {here} and {machine}, as Settings > Machines does",
+                                  {
+                                    here: ownLabel,
+                                    machine: row.label,
+                                  },
+                                )}
+                              </span>
+                            )}
                           </span>
                         ) : row.action === "add" ? (
                           <span className="grid justify-items-start gap-0.5">
