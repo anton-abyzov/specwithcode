@@ -421,6 +421,21 @@ describe("formatGeneratedBranchName", () => {
         instructions: "",
       }),
     ).toBe("fix/card-answers-record-where-they");
+    // Slashes and underscores past a one-word semantic prefix are word breaks too.
+    expect(
+      formatGeneratedBranchName("one-two-three-four-five-six/seven-eight", {
+        mode: "semantic",
+        prefix: "studio",
+        instructions: "",
+      }),
+    ).toBe("one-two-three-four-five");
+    expect(
+      formatGeneratedBranchName("add_search_to_the_dashboard_page_now", {
+        mode: "static",
+        prefix: "",
+        instructions: "",
+      }),
+    ).toBe("add-search-to-the-dashboard");
     expect(
       formatGeneratedBranchName("card-answer-provenance", {
         mode: "static",

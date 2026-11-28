@@ -102,7 +102,7 @@ describe("thread report helpers", () => {
       threadId: "t1",
       text: "Body",
     });
-    expect(name).toBe(`2026-10-12-review-cycle-2-0973-${reportKey("t1", "Body")}.md`);
+    expect(name).toBe(`2026-10-12-review-cycle-2-of-0973-${reportKey("t1", "Body")}.md`);
     expect(reportKeyFromFileName(name)).toBe(reportKey("t1", "Body"));
     expect(reportKeyFromFileName("spec.md")).toBeNull();
     // Names saved before 1555 kept up to 48 characters of the title; their key still reads.

@@ -78,19 +78,25 @@ describe("ThreadMetaRow", () => {
     ).toContain('data-thread-meta="machine"');
   });
 
-  it("shows a 40-character folder whole at sm and keeps both ends of a longer one (1555)", () => {
-    const html = renderToStaticMarkup(
-      <ThreadMetaRow
-        origin={null}
-        folder={{ label: "card-answer-provenance-plan", path: "/w/card-answer-provenance-plan" }}
-        run={null}
-        pullRequests={[]}
-        onOpenPullRequest={() => {}}
-      />,
-    );
-    expect(html).toContain("sm:max-w-72");
-    expect(html).toContain("card-answer-provenance-plan".slice(-10));
-    expect(html.replace(/<[^>]*>/g, "")).toContain("card-answer-provenance-plan");
+  it("sizes the folder chip for a 40-character folder and middle-truncates a longer one (1555)", () => {
+    const render = (name: string) =>
+      renderToStaticMarkup(
+        <ThreadMetaRow
+          origin={null}
+          folder={{ label: name, path: `/w/${name}` }}
+          run={null}
+          pullRequests={[]}
+          onOpenPullRequest={() => {}}
+        />,
+      );
+    // jsdom cannot measure, so this checks the width class and the split, not pixels:
+    // 40 mono characters at text-xs are about 288 px, inside sm:max-w-80 (320 px).
+    expect(render("card-answer-provenance-plan")).toContain("sm:max-w-80");
+    const long = "1550-card-answers-record-where-they-came-from-and-person-only";
+    const html = render(long);
+    // The tail keeps the end of the name; only the head may be cut with an ellipsis.
+    expect(html).toContain(`<span class="shrink-0">${long.slice(-10)}</span>`);
+    expect(html).toContain(`<span class="min-w-0 truncate">${long.slice(0, -10)}</span>`);
   });
 
   it("paints opaque chips so timeline rows never show through", () => {

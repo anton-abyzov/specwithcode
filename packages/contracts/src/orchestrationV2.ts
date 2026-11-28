@@ -701,7 +701,7 @@ export const OrchestrationV2ThreadLaunchWorkspaceStrategy = Schema.Union([
     branch: Schema.optional(
       TrimmedNonEmptyString.annotate({
         description:
-          "A new branch, which also names the worktree folder: 3 to 5 words, at most 40 characters, such as card-answer-provenance. Omitted: the app names it from the first message.",
+          "A new branch, which also names the worktree folder: 3 to 5 words and at most 40 characters including any prefix, such as card-answer-provenance; a longer name gets a hashed folder. Omitted: the app names it from the first message.",
       }),
     ),
     startFromOrigin: Schema.optional(Schema.Boolean),

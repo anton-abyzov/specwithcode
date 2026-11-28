@@ -2,8 +2,8 @@
  * Short names for folders, branches and files.
  *
  * The rule: kebab-case, at most 5 words and at most 40 characters, cut at a
- * word boundary. A name made from a sentence (a title, a message) also drops
- * filler words when at least two other words remain. A name someone chose is
+ * word boundary. A title longer than 5 words also drops filler words when at
+ * least two other words remain; a shorter one keeps every word. A name someone chose is
  * only capped. Prefixes such as `1555-`, `feat/` or a date, and trailing keys,
  * sit outside the cap.
  *
@@ -130,7 +130,15 @@ export function shortName(text: string, options: ShortNameOptions = {}): string 
   const maxWords = options.maxWords ?? SHORT_NAME_MAX_WORDS;
   const maxLength = options.maxLength ?? SHORT_NAME_MAX_LENGTH;
   if (options.from === "name") {
-    return capWords(text.trim().split("-").filter(Boolean), maxWords, maxLength);
+    // Kebab-case it first: `my_feature` and `Card-Answer` become `my-feature` and `card-answer`.
+    return capWords(
+      text
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter(Boolean),
+      maxWords,
+      maxLength,
+    );
   }
   // A hyphenated compound ("sign-in", "person-only") is one token for the
   // filler test, and counts as its parts toward the word cap.
@@ -142,11 +150,10 @@ export function shortName(text: string, options: ShortNameOptions = {}): string 
     .split(/\s+/)
     .map((token) => token.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""))
     .filter(Boolean);
+  const parts = (list: ReadonlyArray<string>) => list.flatMap((token) => token.split("-"));
+  // A title that already fits keeps every word; fillers go only from a longer one.
+  if (parts(tokens).length <= maxWords) return capWords(parts(tokens), maxWords, maxLength);
   const content = tokens.filter((token) => !FILLER_WORDS.has(token));
   const picked = content.length >= 2 ? content : tokens;
-  return capWords(
-    picked.flatMap((token) => token.split("-")),
-    maxWords,
-    maxLength,
-  );
+  return capWords(parts(picked), maxWords, maxLength);
 }

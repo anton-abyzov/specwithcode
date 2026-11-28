@@ -319,7 +319,7 @@ function slug(value: string): string {
   return shortName(value) || "report";
 }
 
-/** `2026-10-12-review-cycle-2-0973-1a2b3c-4d5e6f.md`: dated, readable, keyed. */
+/** `2026-10-12-review-cycle-2-of-0973-1a2b3c-4d5e6f.md`: dated, readable, keyed. */
 export function reportFileName(input: {
   readonly savedAt: string;
   readonly title: string;
