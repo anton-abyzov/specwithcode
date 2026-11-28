@@ -138,6 +138,59 @@ describe("McpElicitationUrlCard", () => {
     expect(openLink).toHaveBeenCalledWith("https://xn--80ak6aa92e.com/login");
   });
 
+  it("keeps a right-to-left host in the browser's label order (1498 review round 5)", () => {
+    const { container } = mount({ url: "https://فرع.مثال.اختبار/" });
+    const shown = container.querySelector<HTMLElement>("[data-url-host]");
+    expect(shown?.getAttribute("dir")).toBe("ltr");
+    // One isolate per label, in the order the browser resolves them.
+    expect([...(shown?.querySelectorAll("bdi") ?? [])].map((label) => label.textContent)).toEqual([
+      "فرع",
+      "مثال",
+      "اختبار",
+    ]);
+    expect(shown?.textContent).toBe("فرع.مثال.اختبار");
+    expect(container.querySelector("[data-url-registrable-domain]")?.textContent).toBe(
+      "مثال.اختبار",
+    );
+    // The full link keeps the same order, and its text is still the link as sent.
+    const full = container.querySelector<HTMLElement>("[data-url-full]");
+    expect(full?.getAttribute("dir")).toBe("ltr");
+    expect(full?.textContent).toBe("https://فرع.مثال.اختبار/");
+    expect([...(full?.querySelectorAll("bdi") ?? [])].map((run) => run.textContent)).toEqual([
+      "https",
+      "فرع",
+      "مثال",
+      "اختبار",
+    ]);
+  });
+
+  it("keeps a right-to-left label's hyphen inside its isolate", () => {
+    const { container } = mount({ url: "https://فرع-مثال.اختبار/" });
+    expect(
+      [...container.querySelectorAll("[data-url-full] bdi")].map((run) => run.textContent),
+    ).toEqual(["https", "فرع-مثال", "اختبار"]);
+    expect(
+      [...container.querySelectorAll("[data-url-host] bdi")].map((run) => run.textContent),
+    ).toEqual(["فرع-مثال", "اختبار"]);
+  });
+
+  it("splits a right-to-left host at IDNA's other dots and at escaped dots too", () => {
+    for (const url of [
+      "https://فرع。مثال。اختبار/",
+      "https://فرع%2Eمثال%2eاختبار/",
+      "https://فرع.مثال.اختبار/%2Eفرع",
+    ]) {
+      const { container } = mount({ url });
+      expect(
+        [...container.querySelectorAll("[data-url-full] bdi")].map((run) => run.textContent),
+      ).toEqual(["https", "فرع", "مثال", "اختبار", ...(url.endsWith("%2Eفرع") ? ["فرع"] : [])]);
+      expect(container.querySelector("[data-url-full]")?.textContent).toBe(url);
+      act(() => root?.unmount());
+      host?.remove();
+      root = null;
+    }
+  });
+
   it("offers only Decline and Cancel for a link it can't show", () => {
     for (const url of [undefined, "javascript:alert(1)", "https://a@evil.example"]) {
       const openLink = vi.fn(async () => undefined);

@@ -109,8 +109,33 @@ describe("checkMcpElicitationUrl", () => {
       "https://example.com/\u202egnp.exe",
       "https://example.com/a\u2066b\u2069",
       "https://example.com/\u200f",
+      // Invisible characters hide part of the shown link (round 5).
+      "https://example.test/a\u2028b",
+      "https://example.test/a\u2029b",
+      "https://example.test/a\u200db",
+      "https://example.test/a\u200bb",
+      "https://example.test/a\u2060b",
+      "https://example.test/a\ufeffb",
+      "https://example.test/a\u00adb",
+      "https://example.test/a\u200cb",
+      "https://example.test/?q=a\u200db",
     ])
       expect(checkMcpElicitationUrl(raw)).toEqual({ ok: false, reason: "unparseable" });
+    // A valid IDN may hold a join control (round 6): it is shown in ASCII.
+    for (const raw of [
+      "https://\u0645\u06cc\u200c\u0631\u0648\u0645.example/",
+      "https://xn--11b2ezcw70k.example/",
+    ]) {
+      const shown = link(raw);
+      expect(shown.displayHost).toBe(shown.host);
+      expect(shown.host).toMatch(/^xn--[a-z0-9-]+\.example$/);
+      expect(shown.warnings).toContain("punycode");
+      expect(shown.url).toBe(raw);
+    }
+    // A lookalike keeps its warning when the host is shown in ASCII.
+    expect(
+      link("https://g\u0456thub.\u0645\u06cc\u200c\u0631\u0648\u0645.example/").warnings,
+    ).toContain("mixed-script");
     expect(link("HTTPS://Example.com/a").host).toBe("example.com");
     // Dots inside a segment, in the query or in the fragment are not segments.
     for (const raw of [
