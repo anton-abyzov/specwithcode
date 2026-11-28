@@ -101,8 +101,9 @@ export const make = Effect.gen(function* () {
       yield* Effect.logInfo("published owner notice", {
         kind: notice.kind,
         sent: response.sent,
+        failed: response.failed ?? 0,
       });
-      return "sent" as const;
+      return (response.failed ?? 0) > 0 ? ("failed" as const) : ("sent" as const);
     }).pipe(
       Effect.timeout("20 seconds"),
       Effect.catchCause((cause) =>

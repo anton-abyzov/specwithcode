@@ -60,6 +60,13 @@ export function noticePushRequest(token: string, notice: RelayNotice) {
   };
 }
 
+/** APNs answers that will not change on a retry: a bad request or a token gone for good. */
+export const isFinalApnsRefusal = (status: number) => status === 400 || status === 410;
+
+/** A notice names no account: an address in its text is refused, not sent. */
+export const noticeNamesAnAccount = (notice: RelayNotice) =>
+  /[^\s@]+@[^\s@]+/.test(`${notice.title} ${notice.body}`);
+
 /** One claim per user, phone and notice; the id never holds an email. */
 export function noticeSourceJobId(userId: string, deviceId: string, noticeId: string): string {
   return `notice:${userId}:${deviceId}:${noticeId}`;
@@ -79,7 +86,7 @@ export class RelayNotices extends Context.Service<
       readonly environmentId: string;
       readonly environmentPublicKey: string;
       readonly request: RelayNoticePublishRequest;
-    }) => Effect.Effect<{ readonly sent: number }, RelayNoticeError>;
+    }) => Effect.Effect<{ readonly sent: number; readonly failed: number }, RelayNoticeError>;
   }
 >()("studio-relay/agentActivity/RelayNotices") {}
 
@@ -131,7 +138,8 @@ const make = Effect.gen(function* () {
     if (
       proof.environmentId !== input.environmentId ||
       proof.sub !== input.environmentId ||
-      stableStringify(proof.notice) !== stableStringify(input.request.notice)
+      stableStringify(proof.notice) !== stableStringify(input.request.notice) ||
+      noticeNamesAnAccount(input.request.notice)
     ) {
       return yield* invalid(input.environmentId, "validate_claims");
     }
@@ -141,12 +149,13 @@ const make = Effect.gen(function* () {
     function* (input) {
       yield* verify(input);
       const notice = input.request.notice;
-      if (!config.apns) return { sent: 0 };
+      if (!config.apns) return { sent: 0, failed: 0 };
       const users = yield* links.listDeliveryUsersForEnvironment({
         environmentId: input.environmentId,
         environmentPublicKey: input.environmentPublicKey,
       });
       let sent = 0;
+      let failed = 0;
       for (const user of users) {
         if (!user.notificationsEnabled) continue;
         const targets = yield* liveActivities.listTargets({ userId: user.userId });
@@ -191,16 +200,23 @@ const make = Effect.gen(function* () {
                 }),
               ),
             );
-          yield* attempts.completeSourceJob({
-            sourceJobId,
-            ...(result.status === 0 ? {} : { apnsStatus: result.status }),
-            apnsReason: result.reason ?? (result.ok ? "sent" : "failed"),
-            apnsId: result.apnsId,
-          });
+          // A transient failure leaves the claim open: its lease runs out and the next
+          // publish of the same notice claims it again. Only a sent alert, or a token
+          // APNs refuses for good, completes it.
+          if (result.ok || isFinalApnsRefusal(result.status)) {
+            yield* attempts.completeSourceJob({
+              sourceJobId,
+              apnsStatus: result.status,
+              apnsReason: result.reason ?? (result.ok ? "sent" : "refused"),
+              apnsId: result.apnsId,
+            });
+          } else {
+            failed += 1;
+          }
           if (result.ok) sent += 1;
         }
       }
-      return { sent };
+      return { sent, failed };
     },
   );
 

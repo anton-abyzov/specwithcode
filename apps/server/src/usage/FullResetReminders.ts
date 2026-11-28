@@ -64,7 +64,6 @@ const safeLabel = (provider: ServerProvider) => {
  */
 export function planFullResetReminders(
   providers: ReadonlyArray<ServerProvider>,
-  sent: ReadonlyMap<string, number>,
   now: number,
   timeZone?: string,
 ): PlannedFullResetReminder[] {
@@ -79,7 +78,7 @@ export function planFullResetReminders(
     const weekly = fullResetWeekly(limits.windows, now);
     for (const reminder of dueFullResetReminders(limits.resetCredits, now)) {
       const key = fullResetReminderKey(accountKey, reminder);
-      if (sent.has(key) || planned.has(key)) continue;
+      if (planned.has(key)) continue;
       const text = fullResetReminderText(reminder, weekly, {
         label: safeLabel(provider),
         ...(timeZone ? { timeZone } : {}),
@@ -159,27 +158,30 @@ export const make = Effect.gen(function* () {
       );
       if (!enabled) return;
       const now = yield* Clock.currentTimeMillis;
-      const due = planFullResetReminders(current, sent, now).filter(
-        (reminder) => now - (failedAt.get(reminder.key) ?? -Infinity) >= RETRY_AFTER_MS,
-      );
-      if (due.length === 0) return;
-      for (const reminder of due) {
+      let changed = false;
+      for (const reminder of planFullResetReminders(current, now)) {
+        // The record and the relay see only a hash: the account key holds an email.
+        const id = `full-reset-${yield* noticeId(reminder.key)}`;
+        if (sent.has(id) || now - (failedAt.get(id) ?? -Infinity) < RETRY_AFTER_MS) continue;
         const notice: RelayNotice = {
-          noticeId: `full-reset-${yield* noticeId(reminder.key)}`,
+          noticeId: id,
           kind: "full_reset_expiry",
           title: reminder.title,
           body: reminder.body.slice(0, 240),
         };
         const outcome = yield* publisher.publish(notice);
+        // Off (no Connect link, or phone alerts off) costs no request, so the stage stays
+        // open and a phone paired or Connect restored later in the window still gets it.
+        if (outcome === "off") continue;
         if (outcome === "failed") {
-          failedAt.set(reminder.key, now);
+          failedAt.set(id, now);
           continue;
         }
-        // "off" counts as done: a phone added later is not sent an old reminder.
-        failedAt.delete(reminder.key);
-        sent.set(reminder.key, now);
+        failedAt.delete(id);
+        sent.set(id, now);
+        changed = true;
       }
-      yield* save(now);
+      if (changed) yield* save(now);
     });
 
   // One pass at a time: a snapshot change and the minute tick never send twice.

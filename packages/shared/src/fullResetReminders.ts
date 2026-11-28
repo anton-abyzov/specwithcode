@@ -83,11 +83,16 @@ export function fullResetWeekly(
 }
 
 const dateTime = (at: number, timeZone?: string) => {
-  const date = new Date(at);
   const options = timeZone ? { timeZone } : {};
   return {
-    date: date.toLocaleDateString("en-US", { month: "long", day: "numeric", ...options }),
-    time: date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", ...options }),
+    date: new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", ...options }).format(
+      at,
+    ),
+    time: new Intl.DateTimeFormat("en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+      ...options,
+    }).format(at),
   };
 };
 
@@ -108,7 +113,11 @@ export function fullResetHint(
   if (weekly.usedPercent < FULL_RESET_USE_IT_MIN_USED_PERCENT) {
     return `Weekly is only ${weekly.usedPercent}% used, so using it now gives back little.`;
   }
-  return `Weekly is ${weekly.usedPercent}% used. Using the reset before it expires refills the limit now.`;
+  if (weekly.resetsAt === null) {
+    return `Weekly is ${weekly.usedPercent}% used. Using the reset before it expires refills the limit now.`;
+  }
+  const { date } = dateTime(weekly.resetsAt, timeZone);
+  return `Weekly is ${weekly.usedPercent}% used and starts over ${date}, after this reset expires. Using it before then refills the limit now.`;
 }
 
 export interface FullResetReminderText {

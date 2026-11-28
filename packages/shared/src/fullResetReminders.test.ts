@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -10,7 +11,7 @@ import {
 
 const HOUR = 60 * 60_000;
 const NOW = Date.parse("2026-11-28T21:00:00.000Z");
-const iso = (at: number) => new Date(at).toISOString();
+const iso = (at: number) => DateTime.formatIso(DateTime.makeUnsafe(at));
 
 const credits = (...expiries: Array<[string, number]>) => ({
   availableCount: expiries.length,
@@ -51,7 +52,16 @@ describe("dueFullResetReminders", () => {
 describe("fullResetHint", () => {
   const expiresAt = NOW + 20 * HOUR;
   it("says to use it when much of the weekly is used and it resets after expiry", () => {
-    expect(fullResetHint({ usedPercent: 68, resetsAt: NOW + 4 * 24 * HOUR }, expiresAt)).toBe(
+    expect(
+      fullResetHint(
+        { usedPercent: 68, resetsAt: NOW + 4 * 24 * HOUR },
+        expiresAt,
+        "America/New_York",
+      ),
+    ).toBe(
+      "Weekly is 68% used and starts over December 2, after this reset expires. Using it before then refills the limit now.",
+    );
+    expect(fullResetHint({ usedPercent: 68, resetsAt: null }, expiresAt)).toBe(
       "Weekly is 68% used. Using the reset before it expires refills the limit now.",
     );
   });
@@ -108,7 +118,7 @@ describe("fullResetReminderText", () => {
     );
     expect(text.title).toBe("A full reset expires in 1 day");
     expect(text.body).toBe(
-      "Codex Pro: it expires November 30 at 3:15 PM. Weekly is 68% used. Using the reset before it expires refills the limit now. Use it on the Usage page.",
+      "Codex Pro: it expires November 30 at 3:15 PM. Weekly is 68% used and starts over December 3, after this reset expires. Using it before then refills the limit now. Use it on the Usage page.",
     );
     expect(text.body).not.toMatch(/@/);
     expect(fullResetReminderKey("codex|k", { creditId: "c1", stage: "48h" })).toBe(

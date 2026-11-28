@@ -130,8 +130,8 @@ export const legacyResetExpiryNoticeKey = (creditId: string) => `full-reset|${cr
 
 /**
  * One desktop notification per credit and stage (two days, one day), worded
- * like the phone reminder the server sends. The two-day stage of a credit the
- * single older notice already announced is not repeated.
+ * like the phone reminder the server sends. A credit the single older notice
+ * already announced on this device is not announced again.
  */
 export function resetExpiryNotices(
   account: {
@@ -141,17 +141,18 @@ export function resetExpiryNotices(
   },
   alreadyNotified: (key: string) => boolean = () => false,
 ) {
-  return account.due
-    .filter(
-      (reminder) =>
-        reminder.stage !== "48h" || !alreadyNotified(legacyResetExpiryNoticeKey(reminder.creditId)),
-    )
-    .map((reminder) => ({
-      // The id identifies a single grant for its lifetime, even if its expiry is revised.
-      key: fullResetReminderKey(account.key, reminder),
-      periodEnd: 0,
-      ...fullResetReminderText(reminder, account.weekly),
-    }));
+  return (
+    account.due
+      // The older single notice fired inside the same 48 hours, so either stage would
+      // repeat it on this device; the server's phone reminders still come.
+      .filter((reminder) => !alreadyNotified(legacyResetExpiryNoticeKey(reminder.creditId)))
+      .map((reminder) => ({
+        // The id identifies a single grant for its lifetime, even if its expiry is revised.
+        key: fullResetReminderKey(account.key, reminder),
+        periodEnd: 0,
+        ...fullResetReminderText(reminder, account.weekly),
+      }))
+  );
 }
 
 /** The original 24-hour alert still handles hosts that only send the aggregate. */

@@ -90,11 +90,14 @@ it("notifies once per credit and stage after reloading, at two days and again at
   expect(shown).toEqual(["A full reset expires in 2 days", "A full reset expires in 1 day"]);
 });
 
-it("does not repeat the two-day stage for a credit the older single notice announced", () => {
-  const due = [{ creditId: "old", expiresAt: now + 40 * hour, stage: "48h" as const }];
+it("does not announce again a credit the older single notice announced", () => {
+  const due = [
+    { creditId: "old", expiresAt: now + 40 * hour, stage: "48h" as const },
+    { creditId: "old", expiresAt: now + 20 * hour, stage: "24h" as const },
+  ];
   const announced = (key: string) => key === legacyResetExpiryNoticeKey("old");
   expect(resetExpiryNotices({ key: "codex|a", weekly: null, due }, announced)).toEqual([]);
-  const notices = resetExpiryNotices({ key: "codex|a", weekly: null, due });
+  const notices = resetExpiryNotices({ key: "codex|a", weekly: null, due: due.slice(0, 1) });
   expect(notices[0]?.body).toMatch(/Use it on the Usage page\.$/);
 });
 

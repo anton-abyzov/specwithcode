@@ -92,8 +92,9 @@ const target = (
     }),
   }) as unknown as LiveActivities.TargetRow;
 
-function harness() {
+function harness(apnsStatuses: number[] = []) {
   const claimed = new Set<string>();
+  const completed = new Set<string>();
   const sent: Array<{ token: string; payload: unknown }> = [];
   const layer = RelayNotices.layer.pipe(
     Layer.provide([
@@ -116,11 +117,11 @@ function harness() {
       Layer.mock(DeliveryAttempts.DeliveryAttempts, {
         claimSourceJob: (input) =>
           Effect.sync(() => {
-            if (claimed.has(input.sourceJobId)) return "completed" as const;
+            if (completed.has(input.sourceJobId)) return "completed" as const;
             claimed.add(input.sourceJobId);
             return "claimed" as const;
           }),
-        completeSourceJob: () => Effect.void,
+        completeSourceJob: (input) => Effect.sync(() => void completed.add(input.sourceJobId)),
       }),
       Layer.mock(Apns.ApnsClient, {
         makeLiveActivityRequest: () => {
@@ -132,12 +133,13 @@ function harness() {
         sendPushNotificationRequest: ({ request }) =>
           Effect.sync(() => {
             sent.push(request);
-            return { ok: true, status: 200, apnsId: "apns-1" };
+            const status = apnsStatuses.shift() ?? 200;
+            return { ok: status === 200, status, apnsId: status === 200 ? "apns-1" : null };
           }),
       }),
     ]),
   );
-  return { claimed, sent, layer };
+  return { claimed, completed, sent, layer };
 }
 
 describe("RelayNotices", () => {
@@ -147,7 +149,7 @@ describe("RelayNotices", () => {
       const notices = yield* RelayNotices.RelayNotices;
       const request = yield* signedRequest(notice);
       const input = { environmentId: "env", environmentPublicKey: keyPair.publicKey, request };
-      expect((yield* notices.publish(input)).sent).toBe(1);
+      expect(yield* notices.publish(input)).toEqual({ sent: 1, failed: 0 });
       // A second machine on the same account publishes the same notice.
       expect((yield* notices.publish(input)).sent).toBe(0);
       expect(sent).toHaveLength(1);
@@ -156,6 +158,33 @@ describe("RelayNotices", () => {
       const payload = sent[0]?.payload as Record<string, unknown>;
       expect(payload.threadId).toBeUndefined();
       expect(payload.deepLink).toBeUndefined();
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("leaves a transient APNs failure open so the next publish retries it", () => {
+    const { sent, layer } = harness([503]);
+    return Effect.gen(function* () {
+      const notices = yield* RelayNotices.RelayNotices;
+      const request = yield* signedRequest(notice);
+      const input = { environmentId: "env", environmentPublicKey: keyPair.publicKey, request };
+      expect(yield* notices.publish(input)).toEqual({ sent: 0, failed: 1 });
+      expect(yield* notices.publish(input)).toEqual({ sent: 1, failed: 0 });
+      expect(yield* notices.publish(input)).toEqual({ sent: 0, failed: 0 });
+      expect(sent).toHaveLength(2);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("refuses a signed notice whose text names an account", () => {
+    const { sent, layer } = harness();
+    return Effect.gen(function* () {
+      const notices = yield* RelayNotices.RelayNotices;
+      const named = { ...notice, body: "owner@example.com: it expires soon." };
+      const request = yield* signedRequest(named);
+      const error = yield* notices
+        .publish({ environmentId: "env", environmentPublicKey: keyPair.publicKey, request })
+        .pipe(Effect.flip);
+      expect(error._tag).toBe("EnvironmentPublishSignatureInvalid");
+      expect(sent).toHaveLength(0);
     }).pipe(Effect.provide(layer));
   });
 

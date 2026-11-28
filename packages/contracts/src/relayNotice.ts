@@ -48,5 +48,7 @@ export type RelayNoticePublishRequest = typeof RelayNoticePublishRequest.Type;
 export const RelayNoticePublishResponse = Schema.Struct({
   /** Phones the alert was sent to now; a repeat of a sent notice counts none. */
   sent: Schema.Int,
+  /** Phones a transient failure missed; publishing the notice again retries only those. */
+  failed: Schema.optional(Schema.Int),
 });
 export type RelayNoticePublishResponse = typeof RelayNoticePublishResponse.Type;
