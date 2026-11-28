@@ -33,8 +33,22 @@ import {
   redactElicitationAnswer,
   showCodexMcpCard,
 } from "./CodexMcpElicitationCard.ts";
+import { toMcpElicitationResponse } from "./CodexMcpElicitation.ts";
 
 type Elicitation = EffectCodexSchema.McpServerElicitationRequestParams;
+
+const planInput = (...choices: ReadonlyArray<string>): Elicitation => ({
+  serverName: "linear",
+  threadId: "codex-thread-1",
+  turnId: "turn-1",
+  mode: "form",
+  message: "Allow Linear?",
+  requestedSchema: {
+    type: "object",
+    properties: { choice: { type: "string", enum: [...choices] } },
+    required: ["choice"],
+  },
+});
 
 const base = { serverName: "linear", threadId: "codex-thread-1", turnId: "turn-1" } as const;
 
@@ -110,6 +124,46 @@ describe("planCodexMcpElicitation", () => {
       person,
     );
     expect(plan.type).toBe("card");
+  });
+
+  it("approves a yes/no choice with its yes, never its no (1520 review)", () => {
+    const plan = planCodexMcpElicitation(
+      {
+        ...base,
+        mode: "form",
+        message: "Allow Linear?",
+        requestedSchema: {
+          type: "object",
+          properties: { choice: { type: "string", enum: ["deny_once", "allow_once"] } },
+          required: ["choice"],
+        },
+      },
+      person,
+    );
+    // Approve used to send the first match, deny_once.
+    expect(plan.type).toBe("approval");
+    expect(toMcpElicitationResponse(planInput("deny_once", "allow_once"), "accept")).toEqual({
+      action: "accept",
+      content: { choice: "allow_once" },
+    });
+  });
+
+  it("reads a confirmation whose optional field has null keys (1520 review)", () => {
+    expect(
+      planCodexMcpElicitation(
+        {
+          ...base,
+          mode: "form",
+          message: "Go on?",
+          requestedSchema: {
+            type: "object",
+            properties: { note: { type: "string", format: null, title: null } },
+            required: null,
+          },
+        } as unknown as Elicitation,
+        person,
+      ),
+    ).toEqual({ type: "approval" });
   });
 
   it("cancels with a notice a form the card can't read, even one the approval would accept", () => {
@@ -466,6 +520,29 @@ describe("redactElicitationAnswer", () => {
       ...reply,
       payload: { id: 7, result: { action: "accept", content: { team: "[REDACTED]" } } },
     });
+    // An outgoing request reusing the number leaves the marker for the reply.
+    const again = {
+      direction: "incoming",
+      stage: "decoded",
+      payload: { id: 9, method: "mcpServer/elicitation/request", params: teamForm },
+    } as const;
+    redactElicitationAnswer(again, ids);
+    const request = {
+      direction: "outgoing",
+      stage: "decoded",
+      payload: { id: 9, method: "thread/read", params: {} },
+    } as const;
+    expect(redactElicitationAnswer(request, ids)).toBe(request);
+    expect(
+      redactElicitationAnswer(
+        {
+          direction: "outgoing",
+          stage: "decoded",
+          payload: { id: 9, result: { action: "accept", content: { team: "Core" } } },
+        },
+        ids,
+      ).payload,
+    ).toEqual({ id: 9, result: { action: "accept", content: { team: "[REDACTED]" } } });
     // Other responses are left as they are.
     const other = {
       direction: "outgoing",

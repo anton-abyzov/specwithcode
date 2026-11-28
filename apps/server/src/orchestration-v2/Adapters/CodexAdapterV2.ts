@@ -5899,15 +5899,23 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
                   notice: (nativeItemId, message) =>
                     elicitationNotice(context, nativeItemId, message),
                   track: (requestId, answer) =>
-                    Ref.update(pendingRuntimeRequests, (current) =>
-                      new Map(current).set(String(requestId), {
-                        type: "mcp-card",
-                        requestId,
-                        answer,
-                        nativeTurnId: askingTurnId,
-                        turnEnded,
-                      }),
-                    ),
+                    Effect.gen(function* () {
+                      yield* Ref.update(pendingRuntimeRequests, (current) =>
+                        new Map(current).set(String(requestId), {
+                          type: "mcp-card",
+                          requestId,
+                          answer,
+                          nativeTurnId: askingTurnId,
+                          turnEnded,
+                        }),
+                      );
+                      // A turn that ended while the card was being built closes it at once.
+                      if (
+                        nativelyEndedTurns.has(askingTurnId) ||
+                        (yield* Ref.get(activeTurns)).get(askingTurnId) !== context
+                      )
+                        yield* Deferred.succeed(turnEnded, undefined);
+                    }),
                   turnEnded: Deferred.await(turnEnded),
                   untrack: (requestId) =>
                     Ref.update(pendingRuntimeRequests, (current) => {
@@ -6425,6 +6433,15 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
           },
         );
 
+        // A turn's open MCP cards close with it, a subagent's too, whether
+        // Codex reported the end or the app settled it after a Stop (1520).
+        const closeTurnMcpCards = (nativeTurnId: string) =>
+          Effect.gen(function* () {
+            for (const pending of (yield* Ref.get(pendingRuntimeRequests)).values())
+              if (pending.type === "mcp-card" && pending.nativeTurnId === nativeTurnId)
+                yield* Deferred.succeed(pending.turnEnded, undefined);
+          });
+
         const finalizeCodexTurn = (input: {
           readonly context: ActiveCodexTurnContext;
           readonly nativeTurnId: string;
@@ -6435,6 +6452,7 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
         }) =>
           turnTerminalizationPermit.withPermits(1)(
             Effect.gen(function* () {
+              yield* closeTurnMcpCards(input.nativeTurnId);
               const current = (yield* Ref.get(activeTurns)).get(input.nativeTurnId);
               if (current !== input.context) {
                 return false;
@@ -6702,10 +6720,7 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
               nativeTurnHolds.delete(payload.turn.id);
               for (const release of holds) release();
             }
-            // The turn's open MCP cards close with it, a subagent's too (1520).
-            for (const pending of (yield* Ref.get(pendingRuntimeRequests)).values())
-              if (pending.type === "mcp-card" && pending.nativeTurnId === payload.turn.id)
-                yield* Deferred.succeed(pending.turnEnded, undefined);
+            yield* closeTurnMcpCards(payload.turn.id);
             const context = (yield* Ref.get(activeTurns)).get(payload.turn.id);
             if (context === undefined) {
               return;

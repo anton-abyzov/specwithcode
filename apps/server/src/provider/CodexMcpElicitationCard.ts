@@ -139,7 +139,7 @@ export function planCodexMcpElicitation(
       resultFor: ({ decision }) => ({ action: urlElicitationResult(decision).action }),
     };
   }
-  const requestedSchema: unknown = payload.requestedSchema;
+  const requestedSchema = withoutNullKeys(payload.requestedSchema);
   // Read first: the approval's own reading skips a form it cannot read and
   // would accept it empty (1520 review).
   const form = parseMcpElicitationSchema(requestedSchema);
@@ -173,6 +173,32 @@ export function planCodexMcpElicitation(
             content: result.content as NonNullable<CodexElicitationResponse["content"]>,
           };
     },
+  };
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * The form with each `null` key dropped, at the top and in each field: Codex
+ * sends unset optional keys (`"format": null`) that the shared parser would
+ * read as values (1520 review).
+ */
+function withoutNullKeys(schema: unknown): unknown {
+  if (!isObject(schema)) return schema;
+  const dropNulls = (value: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(value).filter(([, nested]) => nested !== null));
+  const top = dropNulls(schema);
+  const properties = top["properties"];
+  if (!isObject(properties)) return top;
+  return {
+    ...top,
+    properties: Object.fromEntries(
+      Object.entries(properties).map(([key, field]) => [
+        key,
+        isObject(field) ? dropNulls(field) : field,
+      ]),
+    ),
   };
 }
 
@@ -380,7 +406,8 @@ export function redactElicitationAnswer(
     }
     return event;
   }
-  if (!elicitationIds.has(key)) return event;
+  // Only a response answers it: an outgoing request may reuse the number.
+  if ("method" in message || !elicitationIds.has(key)) return event;
   elicitationIds.delete(key);
   const result = message["result"];
   if (typeof result !== "object" || result === null || !("content" in result)) return event;

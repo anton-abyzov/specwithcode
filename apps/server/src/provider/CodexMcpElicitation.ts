@@ -79,18 +79,19 @@ function mcpElicitationPersistenceDecision(
   return null;
 }
 
-const CONFIRM_WORDS = new Set(["once", "accept", "approve", "allow"]);
+const CONFIRM_WORDS = new Set(["once", "accept", "approve", "allow", "yes", "confirm"]);
 
 /**
- * A choice that means yes: one of its words is a confirmation, so
- * `allow_once` and `approveOnce` count and `allowance` does not (1520 review).
+ * A choice that means yes: every word of it is a confirmation, so `allow_once`
+ * and `approveOnce` count, and `allowance` and `deny_once` do not (1520 review).
  */
 function isConfirmChoice(value: string): boolean {
-  return value
+  const words = value
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .toLowerCase()
     .split(/[^a-z]+/)
-    .some((word) => CONFIRM_WORDS.has(word));
+    .filter((word) => word.length > 0);
+  return words.length > 0 && words.every((word) => CONFIRM_WORDS.has(word));
 }
 
 function mcpElicitationFormFields(payload: EffectCodexSchema.McpServerElicitationRequestParams) {
