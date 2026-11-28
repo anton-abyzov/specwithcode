@@ -25,6 +25,7 @@ import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as ExternalBrowsers from "../preview/ExternalBrowsers.ts";
+import { artifactAppIconFile } from "./ArtifactAppIcons.ts";
 import { artifactAppVersionUrl } from "./ArtifactAppPowers.ts";
 import * as ArtifactAppRecords from "./ArtifactAppRecords.ts";
 import {
@@ -320,6 +321,16 @@ const make = Effect.gen(function* () {
   ) {
     const windowUrl = artifactAppWindowUrl(getDesktopUrl(environment.isDevelopment), installId);
     const iconPaths = yield* assets.iconPaths;
+    // Windows and Linux: the page's own icon, once it has one (macOS takes it from the bundle).
+    const ownIcon = artifactAppIconFile(
+      environment.path,
+      environment.stateDir,
+      installId,
+      environment.platform,
+    );
+    const hasOwnIcon =
+      ownIcon !== null &&
+      (yield* fileSystem.exists(ownIcon).pipe(Effect.orElseSucceed(() => false)));
     const shouldUseDarkColors = yield* electronTheme.shouldUseDarkColors;
     const identity = yield* linuxIdentity(installId);
     const window = yield* electronWindow.create(
@@ -332,7 +343,7 @@ const make = Effect.gen(function* () {
         title,
         ...titleBarOptions(environment.platform, shouldUseDarkColors),
         backgroundColor: shouldUseDarkColors ? "#0a0a0a" : "#ffffff",
-        ...iconOption(iconPaths, environment.platform),
+        ...(hasOwnIcon ? { icon: ownIcon } : iconOption(iconPaths, environment.platform)),
         ...(appShim === undefined ? {} : { appShim }),
         webPreferences: {
           preload: environment.preloadPath,

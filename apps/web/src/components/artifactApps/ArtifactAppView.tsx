@@ -29,6 +29,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 
 import { useHtmlRenderSrc } from "../chat/HtmlRenderFrame";
 import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
+import { Badge } from "../ui/badge";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { ArtifactAppPermissions } from "./ArtifactAppPermissions";
 import { ArtifactAppUninstallMenu } from "./ArtifactAppUninstall";
@@ -42,6 +43,11 @@ import {
   newestArtifactAppPage,
   type ArtifactAppViewState,
 } from "./artifactAppPage";
+import {
+  ARTIFACT_APP_UPDATED_NOTICE_MS,
+  artifactAppVersionStorage,
+  noteArtifactAppVersionShown,
+} from "./artifactAppUpdated";
 
 // A thread that never loads (an unknown machine, a stuck connection) stops
 // saying "Loading" after this long.
@@ -161,10 +167,27 @@ function InstalledPageWindow({ app }: { readonly app: DesktopArtifactApp }) {
   const [permissions, setPermissions] = useState<DesktopArtifactAppPermissions | null>(null);
   const showsPage = state === "ready" && page !== null;
   const shownAttachmentId = showsPage ? page.attachmentId : null;
+  // A newer version than the one this window showed last time says so for a moment.
+  const [updated, setUpdated] = useState(false);
+  useEffect(() => {
+    if (shownAttachmentId === null) return;
+    if (
+      noteArtifactAppVersionShown(artifactAppVersionStorage(), app.installId, shownAttachmentId)
+    ) {
+      // oxlint-disable-next-line react/set-state-in-effect -- the answer comes from storage this effect writes.
+      setUpdated(true);
+    }
+  }, [app.installId, shownAttachmentId]);
+  useEffect(() => {
+    if (!updated) return;
+    const timer = window.setTimeout(() => setUpdated(false), ARTIFACT_APP_UPDATED_NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [updated]);
   return (
     <ArtifactAppFrame
       name={app.name}
       installId={app.installId}
+      updated={updated}
       // Only for the version on screen: a stale answer never fills the menu.
       permissions={
         permissions !== null && permissions.attachmentId === shownAttachmentId ? permissions : null
@@ -334,6 +357,8 @@ export function ArtifactAppFrame(props: {
   readonly installId?: string;
   readonly permissions?: DesktopArtifactAppPermissions | null;
   readonly onPermissions?: (permissions: DesktopArtifactAppPermissions) => void;
+  /** The window shows a newer version than last time. */
+  readonly updated?: boolean;
   readonly children: ReactNode;
 }) {
   const tx = useTx();
@@ -355,9 +380,16 @@ export function ArtifactAppFrame(props: {
         // Clear of the macOS window buttons, as the main window's title row is.
         style={macosDesktop ? { paddingLeft: MACOS_WINDOW_BUTTONS_INSET } : undefined}
       >
-        <h1 className="min-w-0 flex-1 truncate text-compact font-semibold">
-          {name ?? tx("Installed page")}
-        </h1>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <h1 className="min-w-0 truncate text-compact font-semibold">
+            {name ?? tx("Installed page")}
+          </h1>
+          {props.updated === true ? (
+            <Badge variant="info" size="sm" role="status">
+              {tx("Updated")}
+            </Badge>
+          ) : null}
+        </div>
         {props.permissions != null && props.onPermissions !== undefined ? (
           <ArtifactAppPermissions permissions={props.permissions} onChange={props.onPermissions} />
         ) : null}

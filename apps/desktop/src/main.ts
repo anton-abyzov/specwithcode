@@ -78,6 +78,7 @@ import * as DesktopWslBackend from "./wsl/DesktopWslBackend.ts";
 import * as DesktopWslEnvironment from "./wsl/DesktopWslEnvironment.ts";
 import * as DesktopWslServerTree from "./wsl/DesktopWslServerTree.ts";
 import * as ArtifactAppGrants from "./artifactApps/ArtifactAppGrants.ts";
+import * as ArtifactAppIconFiles from "./artifactApps/ArtifactAppIconFiles.ts";
 import * as ArtifactAppInstaller from "./artifactApps/ArtifactAppInstaller.ts";
 import * as ArtifactAppPowerService from "./artifactApps/ArtifactAppPowerService.ts";
 import * as ArtifactAppPowersHost from "./artifactApps/ArtifactAppPowersHost.ts";
@@ -275,6 +276,16 @@ const layerArtifactAppShimRecords = Layer.unwrap(
   }),
 );
 
+// Each installed page's own icon, drawn once and kept beside the shim records.
+const layerArtifactAppIconFiles = Layer.unwrap(
+  Effect.gen(function* () {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    return ArtifactAppIconFiles.layer(environment.stateDir).pipe(
+      Layer.provide(ArtifactAppPowersHost.layerElectron),
+    );
+  }),
+);
+
 const layerArtifactApps = Layer.mergeAll(
   ArtifactAppShims.layer.pipe(Layer.provide(ArtifactAppShims.layerElectronShimServer)),
   ArtifactAppPowerService.layer.pipe(Layer.provide(ArtifactAppPowersHost.layerElectron)),
@@ -282,6 +293,7 @@ const layerArtifactApps = Layer.mergeAll(
 ).pipe(
   // One installer: the shim server checks shims against the launchers it wrote.
   Layer.provideMerge(ArtifactAppInstaller.layer),
+  Layer.provideMerge(layerArtifactAppIconFiles),
   // One host for all: the consent dialog uses the install confirmation's dialog seam.
   Layer.provide(ArtifactAppInstaller.layerElectronHost),
   Layer.provideMerge(ArtifactAppWindows.layer),

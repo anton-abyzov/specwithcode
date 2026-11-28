@@ -39,6 +39,7 @@ import {
   sanitizeArtifactAppName,
 } from "./ArtifactAppName.ts";
 import * as ArtifactAppGrants from "./ArtifactAppGrants.ts";
+import * as ArtifactAppIconFiles from "./ArtifactAppIconFiles.ts";
 import * as ArtifactAppRecords from "./ArtifactAppRecords.ts";
 import * as ArtifactAppShimRecords from "./ArtifactAppShimRecords.ts";
 import {
@@ -68,6 +69,8 @@ const { logInfo, logWarning } = makeComponentLogger("desktop-artifact-app-instal
 const FOLDER_MODE = 0o755;
 const LINUX_ENTRY_MODE = 0o644;
 const ICON_MODE = 0o644;
+// A page icon is a few hundred KB; anything far larger in a bundle is not one this app wrote.
+const ICON_MAX_BYTES = 8 * 1024 * 1024;
 const LOADER_MODE = 0o755;
 // oxlint-disable-next-line no-control-regex -- Arguments written into a shortcut must not carry quotes or control characters.
 const UNSAFE_SHORTCUT_ARGUMENT = /["\u0000-\u001f\u007f]/u;
@@ -147,9 +150,10 @@ export class ArtifactAppInstaller extends Context.Service<
      */
     readonly launch: (installId: string) => Effect.Effect<boolean>;
     /**
-     * Rebuilds every owned macOS launcher that is not a shim for the running app as one.
-     * Gives, per install it rebuilt from an older shim, that shim's code hash: a shim
-     * started before the upgrade still runs it.
+     * Rebuilds every owned macOS launcher that is not a shim for the running app, or has
+     * no icon of its own yet, as one. Gives, per install it rebuilt from an older shim,
+     * that shim's code hash: a shim started before the upgrade still runs it. On
+     * Windows and Linux it gives older launchers their page's own icon.
      */
     readonly upgradeLaunchers: Effect.Effect<ReadonlyMap<string, string>>;
     /** New installs get script launchers from now on: the shim server did not start. */
@@ -262,6 +266,7 @@ const make = Effect.gen(function* () {
   const shimRecords = yield* ArtifactAppShimRecords.ArtifactAppShimRecords;
   const grants = yield* ArtifactAppGrants.ArtifactAppGrants;
   const windows = yield* ArtifactAppWindows.ArtifactAppWindows;
+  const iconFiles = yield* ArtifactAppIconFiles.ArtifactAppIconFiles;
   // One install at a time, so the same page asked twice cannot be installed twice.
   const installLock = yield* Semaphore.make(1);
   const rules = pathRules(host.platform);
@@ -300,6 +305,8 @@ const make = Effect.gen(function* () {
     app: Pick<DesktopArtifactApp, "installId" | "name">,
     context: LauncherContext,
     shim: LauncherLocationShim = Option.none(),
+    // The page's own icon file on Windows and Linux; ownership never depends on it.
+    ownIcon: Option.Option<string> = Option.none(),
   ): LauncherLocation => {
     const launchUrl = artifactAppLaunchUrl(host.scheme, app.installId);
     if (context.platform === "darwin") {
@@ -336,7 +343,7 @@ const make = Effect.gen(function* () {
         name: app.name,
         launchUrl,
         executablePath: host.windowsExecutable.path,
-        iconPath: Option.getOrNull(context.icons.windowsIcon),
+        iconPath: Option.getOrNull(Option.orElse(ownIcon, () => context.icons.windowsIcon)),
         appUserModelId: artifactAppUserModelId(host.appUserModelId, app.installId),
       });
       for (const argument of host.windowsExecutable.leadingArgs) {
@@ -361,7 +368,7 @@ const make = Effect.gen(function* () {
       installId: app.installId,
       name: app.name,
       launchUrl,
-      iconPath: Option.getOrNull(context.icons.linuxIcon),
+      iconPath: Option.getOrNull(Option.orElse(ownIcon, () => context.icons.linuxIcon)),
     });
     return {
       kind: "linux-entry",
@@ -562,6 +569,8 @@ const make = Effect.gen(function* () {
     location: Extract<LauncherLocation, { kind: "mac-bundle" }>,
     staging: string,
     icons: ArtifactAppHostIcons,
+    // The page's own icon; without it the bundle carries the app's.
+    icns: Option.Option<Uint8Array>,
   ) {
     const stagedBundle = rules.join(staging, rules.basename(location.path));
     yield* fileSystem
@@ -598,6 +607,13 @@ const make = Effect.gen(function* () {
             Effect.andThen(fileSystem.chmod(target, LOADER_MODE)),
             Effect.mapError(writeError("copy-loader", target)),
           );
+      } else if (Option.isSome(icns)) {
+        yield* fileSystem
+          .writeFile(target, icns.value, { mode: ICON_MODE })
+          .pipe(
+            Effect.andThen(fileSystem.chmod(target, ICON_MODE)),
+            Effect.mapError(writeError("copy-icon", target)),
+          );
       } else if (Option.isSome(icons.macIcns)) {
         yield* fileSystem
           .copyFile(icons.macIcns.value, target)
@@ -631,12 +647,13 @@ const make = Effect.gen(function* () {
     location: Extract<LauncherLocation, { kind: "mac-bundle" }>,
     installId: string,
     icons: ArtifactAppHostIcons,
+    icns: Option.Option<Uint8Array>,
   ) {
     yield* ensureOwnedFolder(location.folder);
     yield* refuseExisting(location.path);
     const staging = stagingFolder(location, installId);
     return yield* Effect.gen(function* () {
-      const built = yield* buildMacBundle(location, staging, icons);
+      const built = yield* buildMacBundle(location, staging, icons, icns);
       yield* fileSystem
         .rename(built.stagedBundle, location.path)
         .pipe(Effect.mapError(writeError("move-into-place", location.path)));
@@ -681,11 +698,13 @@ const make = Effect.gen(function* () {
 
   const writeLinuxEntry = Effect.fn("desktop.artifactApps.writeLinuxEntry")(function* (
     location: Extract<LauncherLocation, { kind: "linux-entry" }>,
+    // Only this install's own entry, already checked, is ever written over.
+    replaceOwned = false,
   ) {
     yield* fileSystem
       .makeDirectory(location.folder, { recursive: true })
       .pipe(Effect.mapError(writeError("create-folder", location.folder)));
-    yield* refuseExisting(location.path);
+    if (!replaceOwned) yield* refuseExisting(location.path);
     // Written under another name and renamed, so a launcher menu never reads half an entry.
     const temporary = `${location.path}.tmp`;
     yield* fileSystem
@@ -703,10 +722,11 @@ const make = Effect.gen(function* () {
     location: LauncherLocation,
     installId: string,
     icons: ArtifactAppHostIcons,
+    icns: Option.Option<Uint8Array> = Option.none(),
   ) => {
     switch (location.kind) {
       case "mac-bundle":
-        return writeMacBundle(location, installId, icons);
+        return writeMacBundle(location, installId, icons, icns);
       case "windows-shortcuts":
         return writeWindowsShortcuts(location).pipe(Effect.as(Option.none<string>()));
       case "linux-entry":
@@ -949,39 +969,53 @@ const make = Effect.gen(function* () {
     }
 
     const installId = newArtifactAppInstallId();
-    const location = locateLauncher({ installId, name }, context, currentShim());
-    const cdHash = yield* writeLauncher(location, installId, context.icons);
-    // A shim launcher without its hash would be turned away, so it is taken back when the
-    // hash cannot be kept.
-    if (location.kind === "mac-bundle" && Option.isSome(location.shim)) {
-      if (Option.isNone(cdHash)) {
-        yield* removeLauncher(location, installId).pipe(Effect.ignore);
-        return failed(GENERIC_FAILURE);
+    // The page's own icon, drawn before anything is written; without one the app's is used.
+    const icon = yield* iconFiles.prepare({ installId, name, ...input });
+    const location = locateLauncher({ installId, name }, context, currentShim(), icon.iconPath);
+    const written = yield* Effect.gen(function* () {
+      const cdHash = yield* writeLauncher(location, installId, context.icons, icon.icns);
+      // A shim launcher without its hash would be turned away, so it is taken back when the
+      // hash cannot be kept.
+      if (location.kind === "mac-bundle" && Option.isSome(location.shim)) {
+        if (Option.isNone(cdHash)) {
+          yield* removeLauncher(location, installId).pipe(Effect.ignore);
+          return Option.none<DesktopArtifactApp>();
+        }
+        yield* shimRecords
+          .set(installId, { ...location.shim.value, cdHash: cdHash.value })
+          .pipe(Effect.tapError(() => removeLauncher(location, installId).pipe(Effect.ignore)));
       }
-      yield* shimRecords
-        .set(installId, { ...location.shim.value, cdHash: cdHash.value })
-        .pipe(Effect.tapError(() => removeLauncher(location, installId).pipe(Effect.ignore)));
-    }
-    const app: DesktopArtifactApp = {
-      installId,
-      name,
-      environmentId: input.environmentId,
-      threadId: input.threadId,
-      attachmentId: input.attachmentId,
-      title: input.title,
-      installedAt: DateTime.formatIso(yield* DateTime.now),
-    };
-    // A launcher without a record opens nothing, so it is taken back when the record fails.
-    yield* records
-      .add(app)
-      .pipe(
-        Effect.tapError(() =>
-          removeLauncher(location, installId).pipe(
-            Effect.andThen(shimRecords.remove(installId)),
-            Effect.ignore,
+      const app: DesktopArtifactApp = {
+        installId,
+        name,
+        environmentId: input.environmentId,
+        threadId: input.threadId,
+        attachmentId: input.attachmentId,
+        title: input.title,
+        installedAt: DateTime.formatIso(yield* DateTime.now),
+      };
+      // A launcher without a record opens nothing, so it is taken back when the record fails.
+      yield* records
+        .add(app)
+        .pipe(
+          Effect.tapError(() =>
+            removeLauncher(location, installId).pipe(
+              Effect.andThen(shimRecords.remove(installId)),
+              Effect.ignore,
+            ),
           ),
-        ),
-      );
+        );
+      return Option.some(app);
+    }).pipe(
+      // An install that did not happen leaves no icon behind.
+      Effect.onExit((exit) =>
+        exit._tag === "Success" && Option.isSome(exit.value)
+          ? iconFiles.mark(installId, icon.source)
+          : iconFiles.forget(installId),
+      ),
+    );
+    if (Option.isNone(written)) return failed(GENERIC_FAILURE);
+    const app = written.value;
     yield* logInfo("installed page", {
       installId,
       platform: host.platform,
@@ -1038,6 +1072,7 @@ const make = Effect.gen(function* () {
       }
     }
     yield* records.remove(installId);
+    yield* iconFiles.forget(installId);
     // Without its hash, no shim can connect for this install again.
     yield* shimRecords.remove(installId).pipe(
       Effect.catchCause((cause) =>
@@ -1145,7 +1180,9 @@ const make = Effect.gen(function* () {
     if (Option.isNone(current) || current.value.kind !== "mac-bundle") return Option.none<string>();
     yield* restoreInterruptedLauncher(current.value, app.installId);
     const ownedNow = yield* launcherPathOwned(current.value, current.value.path, app.installId);
-    if (ownedNow && sameShim(current.value.shim, wanted)) {
+    // A launcher written before pages had icons of their own gets one now, once.
+    const needsIcon = !(yield* iconFiles.marked(app.installId));
+    if (ownedNow && sameShim(current.value.shim, wanted) && !needsIcon) {
       // Already current, so any copy under the upgrade name is stale: one left by an
       // upgrade that stopped after its record was saved goes now, before an uninstall
       // could leave the path empty for the next start to fill with it.
@@ -1163,9 +1200,12 @@ const make = Effect.gen(function* () {
       });
       return Option.none<string>();
     }
+    // Drawn now for a launcher that never had its own icon; otherwise the one it has moves over.
+    const icon = needsIcon ? Option.some(yield* iconFiles.prepare(app)) : Option.none();
+    const icns = Option.isSome(icon) ? icon.value.icns : yield* bundleIcon(from.path);
     const staging = stagingFolder(next, app.installId);
     return yield* Effect.gen(function* () {
-      const built = yield* buildMacBundle(next, staging, context.icons);
+      const built = yield* buildMacBundle(next, staging, context.icons, icns);
       if (Option.isNone(built.cdHash)) return Option.none<string>();
       const previous = yield* shimRecords.get(app.installId);
       // Its own private name, apart from uninstall's: a copy uninstall could not trash
@@ -1205,8 +1245,10 @@ const make = Effect.gen(function* () {
       // Every copy under the upgrade name goes, including one an earlier upgrade that
       // stopped part way left behind: only an upgrade makes them, and the Trash keeps them.
       yield* trashUpgradeLeftovers(next, app.installId);
+      if (Option.isSome(icon)) yield* iconFiles.mark(app.installId, icon.value.source);
       yield* logInfo("upgraded installed page launcher to an app shim", {
         installId: app.installId,
+        icon: Option.isSome(icon) ? icon.value.source : "kept",
       });
       return Option.map(previous, (record) => record.cdHash);
     }).pipe(
@@ -1215,6 +1257,18 @@ const make = Effect.gen(function* () {
       ),
     );
   });
+
+  // The icon inside an owned bundle, to carry over when the bundle is rebuilt.
+  const bundleIcon = (bundlePath: string) =>
+    fileSystem.readFile(rules.join(bundlePath, "Contents", "Resources", "AppIcon.icns")).pipe(
+      Effect.map((bytes) =>
+        bytes.byteLength <= ICON_MAX_BYTES &&
+        String.fromCharCode(...bytes.subarray(0, 4)) === "icns"
+          ? Option.some(bytes)
+          : Option.none<Uint8Array>(),
+      ),
+      Effect.orElseSucceed(() => Option.none<Uint8Array>()),
+    );
 
   const upgradePrefix = (location: { readonly path: string }, installId: string) =>
     `.${rules.basename(location.path)}.upgrading-${installId}.`;
@@ -1294,10 +1348,53 @@ const make = Effect.gen(function* () {
     },
   );
 
+  // Windows and Linux: a launcher written before pages had icons of their own gets one,
+  // once. Ownership never depends on the icon, so the launcher stays this install's.
+  const refreshIcon = Effect.fn("desktop.artifactApps.refreshIcon")(function* (
+    app: DesktopArtifactApp,
+    context: LauncherContext,
+  ) {
+    if (yield* iconFiles.marked(app.installId)) return;
+    const current = yield* locateRecorded(app, context);
+    if (Option.isNone(current) || current.value.kind === "mac-bundle") return;
+    if (!(yield* launcherPathOwned(current.value, current.value.path, app.installId))) return;
+    const icon = yield* iconFiles.prepare(app);
+    const updated = locateLauncher(app, context, Option.none(), icon.iconPath);
+    if (Option.isSome(icon.iconPath) && updated.kind === "windows-shortcuts") {
+      for (const path of [updated.path, updated.desktopPath]) {
+        if (path === null || !(yield* launcherPathOwned(updated, path, app.installId))) continue;
+        if (!(yield* host.writeShortcutLink(path, updated.options))) {
+          yield* logWarning("installed page shortcut did not take its icon", {
+            installId: app.installId,
+          });
+        }
+      }
+    } else if (Option.isSome(icon.iconPath) && updated.kind === "linux-entry") {
+      yield* writeLinuxEntry(updated, true);
+    }
+    yield* iconFiles.mark(app.installId, icon.source);
+  });
+
   const upgradeLaunchers = Effect.gen(function* () {
     const replaced = new Map<string, string>();
+    if (host.platform !== "darwin") {
+      const context = yield* launcherContext;
+      for (const app of yield* records.list) {
+        yield* installLock
+          .withPermits(1)(refreshIcon(app, context))
+          .pipe(
+            Effect.catchCause((cause) =>
+              logWarning("installed page icon was not refreshed", {
+                installId: app.installId,
+                cause: Cause.pretty(cause),
+              }),
+            ),
+          );
+      }
+      return replaced;
+    }
     const shim = currentShim();
-    if (host.platform !== "darwin" || Option.isNone(shim)) return replaced;
+    if (Option.isNone(shim)) return replaced;
     const context = yield* launcherContext;
     for (const app of yield* records.list) {
       const previous = yield* installLock

@@ -17,6 +17,7 @@ import type * as Scope from "effect/Scope";
 import type * as Electron from "electron";
 
 import * as ArtifactAppGrants from "./ArtifactAppGrants.ts";
+import * as ArtifactAppIconFiles from "./ArtifactAppIconFiles.ts";
 import * as ArtifactAppInstaller from "./ArtifactAppInstaller.ts";
 import * as ArtifactAppInstallerHost from "./ArtifactAppInstallerHost.ts";
 import * as ArtifactAppRecords from "./ArtifactAppRecords.ts";
@@ -54,6 +55,51 @@ export const newCalls = (): HostCalls => ({
   cdHashReads: [],
   tampered: new Set(),
 });
+
+export interface IconCalls {
+  readonly prepared: Array<string>;
+  readonly marks: Array<{ readonly installId: string; readonly source: string }>;
+  readonly forgotten: Array<string>;
+}
+
+export const NO_ICON: ArtifactAppIconFiles.ArtifactAppIcon = {
+  source: "none",
+  icns: Option.none(),
+  iconPath: Option.none(),
+};
+
+/**
+ * The page icon service, faked: `icon` is what every install draws. Installs count as
+ * having their icon already unless `unmarked`, so tests about other things never see
+ * an icon migration.
+ */
+export const iconFilesLayer = (
+  calls: IconCalls,
+  options: { readonly icon?: ArtifactAppIconFiles.ArtifactAppIcon; readonly unmarked?: boolean },
+) =>
+  Layer.succeed(
+    ArtifactAppIconFiles.ArtifactAppIconFiles,
+    ArtifactAppIconFiles.ArtifactAppIconFiles.of({
+      prepare: (page) =>
+        Effect.sync(() => {
+          calls.prepared.push(page.installId);
+          return options.icon ?? NO_ICON;
+        }),
+      marked: (installId) =>
+        Effect.sync(
+          () =>
+            options.unmarked !== true || calls.marks.some((mark) => mark.installId === installId),
+        ),
+      mark: (installId, source) =>
+        Effect.sync(() => {
+          calls.marks.push({ installId, source });
+        }),
+      forget: (installId) =>
+        Effect.sync(() => {
+          calls.forgotten.push(installId);
+        }),
+    }),
+  );
 
 export const WINDOWS_HOST = HostProcessPlatform.defaultValue() === "win32";
 // The macOS and Linux code joins with "/" even on a Windows test host; the test
@@ -170,6 +216,7 @@ export const hostLayer = (input: {
         Effect.sync(() => {
           input.calls.revealed.push(hostPath(path));
         }),
+      renderIcon: () => Effect.succeedNone,
     }),
   );
 };
@@ -204,6 +251,7 @@ export interface Harness {
   readonly grants: ArtifactAppGrants.ArtifactAppGrants["Service"];
   readonly shimRecords: ArtifactAppShimRecords.ArtifactAppShimRecords["Service"];
   readonly calls: HostCalls;
+  readonly icons: IconCalls;
   readonly opened: Array<string>;
   readonly closed: Array<string>;
   readonly home: string;
@@ -221,6 +269,8 @@ export const harness = (
     readonly trashFails?: boolean;
     readonly appShim?: ArtifactAppInstaller.ArtifactAppShimConfig;
     readonly cdHashFails?: boolean;
+    readonly icon?: ArtifactAppIconFiles.ArtifactAppIcon;
+    readonly iconsUnmarked?: boolean;
   },
   home: string,
   recordsPath: string,
@@ -230,12 +280,17 @@ export const harness = (
     const calls = newCalls();
     const opened: Array<string> = [];
     const closed: Array<string> = [];
+    const icons: IconCalls = { prepared: [], marks: [], forgotten: [] };
     const context = yield* Layer.build(
       ArtifactAppInstaller.layer.pipe(
         Layer.provideMerge(
           Layer.mergeAll(
             hostLayer({ ...options, home, calls, fileSystem }),
             windowsLayer(opened, closed),
+            iconFilesLayer(icons, {
+              ...(options.icon === undefined ? {} : { icon: options.icon }),
+              ...(options.iconsUnmarked === undefined ? {} : { unmarked: options.iconsUnmarked }),
+            }),
             ArtifactAppRecords.layer(recordsPath),
             // Beside the records, in the same private test home.
             ArtifactAppGrants.layer(`${recordsPath}.grants.json`),
@@ -251,6 +306,7 @@ export const harness = (
       grants: Context.get(context, ArtifactAppGrants.ArtifactAppGrants),
       shimRecords: Context.get(context, ArtifactAppShimRecords.ArtifactAppShimRecords),
       calls,
+      icons,
       opened,
       closed,
       home,
