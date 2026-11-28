@@ -105,6 +105,22 @@ describe("thread report helpers", () => {
     expect(name).toBe(`2026-10-12-review-cycle-2-of-0973-${reportKey("t1", "Body")}.md`);
     expect(reportKeyFromFileName(name)).toBe(reportKey("t1", "Body"));
     expect(reportKeyFromFileName("spec.md")).toBeNull();
+    // Names saved before 1555 kept up to 48 characters of the title; their key still reads.
+    expect(
+      reportKeyFromFileName(
+        "2026-11-17-new-machine-trust-flow-what-m4-accepts-when-the-5e1014-6af327.md",
+      ),
+    ).toBe("5e1014-6af327");
+  });
+
+  it("keeps the title part of a long title to 5 words and 40 characters", () => {
+    const name = reportFileName({
+      savedAt: "2026-11-17T07:30:00.000Z",
+      title: "New machine trust flow: what m4 accepts when the code arrives late",
+      threadId: "t1",
+      text: "Body",
+    });
+    expect(name).toBe(`2026-11-17-new-machine-trust-flow-m4-${reportKey("t1", "Body")}.md`);
   });
 });
 

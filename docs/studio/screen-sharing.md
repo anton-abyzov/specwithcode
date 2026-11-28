@@ -115,14 +115,23 @@ While a device controls the Mac:
   the viewer stops telling about is ended on the Mac after half a second, and with every let-go.
   A Mac older than this sends and reads pixels only.
 
-Control needs the Mac's Accessibility permission for SpecWithCode (System Settings > Privacy &
-Security > Accessibility) and the input helper in the app. While a view is live the Mac checks
-every 3 seconds whether control could work, and tells the viewer why not: **Request control**
-shows disabled with "On Mac Studio: allow SpecWithCode in System Settings > Privacy & Security >
-Accessibility", or asks to update the app there, and turns on by itself once it can (within about
-15 seconds: a grant this app does not see yet is checked in a new process at most every 10 seconds). Asking while
-it is blocked answers at once; nobody at the Mac is asked. Settings > Machines > Screen sharing
-on the Mac shows the same, with **Open Accessibility settings**. Keys are sent as physical keys
+Control needs SpecWithCode turned on in the Mac's list of apps that may control it (System
+Settings > Privacy & Security > Device Control and Data Access on macOS 27; Accessibility on
+older macOS) and the input helper in the app. The Mac says which name its macOS uses, so the viewer
+names the list as that Mac shows it; a Mac older than this gets both names. While a view is live
+the Mac checks every 3 seconds whether control could work, and tells the viewer why not:
+**Request control** shows disabled with "On Mac Studio: turn on SpecWithCode in System Settings >
+Privacy & Security > Device Control and Data Access", or asks to update the app there, and turns on
+by itself once it can (within about 15 seconds: a grant this app does not see yet is checked in a
+new process at most every 10 seconds). Asking while it is blocked answers at once; nobody at the
+Mac is asked.
+
+macOS ties the switch to the build of the app that first asked. A switch made for another build (a
+local development build, an older copy signed another way) can read as on while this app is still
+refused, so the viewer and Settings both say so and give the fix: remove SpecWithCode from the list
+with the minus button and add it again with the plus button. Settings > Machines > Screen sharing
+on the Mac has **Open System Settings** and **Reset and ask again**, which clears the app's own
+entry and asks macOS again. Keys are sent as physical keys
 and typed with the Mac's own keyboard layout.
 
 Browsers in front of which nothing is typed, by bundle identifier: Safari and Safari Technology

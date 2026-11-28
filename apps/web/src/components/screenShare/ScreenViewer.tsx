@@ -26,6 +26,7 @@ import {
   screenShareCodeDigits,
   screenViewerCanRequestControl,
   screenViewerControlBlockWords,
+  screenViewerControlListName,
   screenViewerShowsControl,
   screenViewerCanRetry,
   screenViewerControlWords,
@@ -201,6 +202,7 @@ export function ScreenViewerView({
   const controlling = live && control.mode === "controlling";
   // What the machine says comes first; otherwise where the keys go now.
   const blockWords = screenViewerControlBlockWords(model);
+  const permission = screenViewerControlListName(model);
   const controlWords = !live
     ? null
     : (blockWords ??
@@ -253,7 +255,7 @@ export function ScreenViewerView({
               variant="outline"
               disabled={!screenViewerCanRequestControl(model)}
               onClick={onRequestControl}
-              title={blockWords === null ? undefined : tx(blockWords, { machine })}
+              title={blockWords === null ? undefined : tx(blockWords, { machine, permission })}
               data-screen-request-control=""
               data-screen-control-blocked={live ? (phase.controlBlocked ?? undefined) : undefined}
             >
@@ -324,7 +326,7 @@ export function ScreenViewerView({
           aria-live="polite"
           data-screen-control-note=""
         >
-          {tx(controlWords, { machine })}
+          {tx(controlWords, { machine, permission })}
         </p>
       ) : null}
       {statsLine != null ? (

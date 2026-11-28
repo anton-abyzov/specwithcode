@@ -205,6 +205,7 @@ export function rig(options?: {
       ? {}
       : {
           control: {
+            list: "device_control",
             status: () => {
               control.statusChecks += 1;
               return Promise.resolve(control.available ? null : control.blockedBy);

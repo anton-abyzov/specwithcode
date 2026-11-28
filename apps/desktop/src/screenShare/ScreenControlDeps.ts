@@ -7,7 +7,11 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import type { ScreenShareControlBlock } from "@specweave-studio/contracts";
+import {
+  type ScreenShareControlBlock,
+  type ScreenShareControlList,
+  screenShareControlListFor,
+} from "@specweave-studio/contracts";
 import * as Electron from "electron";
 
 import { currentPermissions } from "../computerUse/MacComputerUse.ts";
@@ -95,7 +99,7 @@ export function makeScreenControlDeps(input: {
   readonly resourcesPath: string;
   readonly rootDir: string;
   readonly now: () => number;
-}): ScreenShareControlDeps & ScreenControlStatusReader {
+}): ScreenShareControlDeps & ScreenControlStatusReader & { readonly list: ScreenShareControlList } {
   const path = screenControlHelperPath(input);
   const reader = screenControlStatusReader({
     helperReady: () => isExecutable(path),
@@ -105,6 +109,7 @@ export function makeScreenControlDeps(input: {
   });
   return {
     ...reader,
+    list: screenShareControlListFor(process.getSystemVersion()),
     start: (events) =>
       isExecutable(path)
         ? startScreenControlHelper({ path, ...events })

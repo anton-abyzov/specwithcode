@@ -38,6 +38,7 @@ import {
   type ScreenShareTypingBlock,
   type ScreenShareFrameHeader,
   type ScreenSharePicture,
+  screenShareControlListName,
 } from "@specweave-studio/contracts";
 import { screenShareCodeMatches } from "@specweave-studio/shared/screenShareChannel";
 import * as Schema from "effect/Schema";
@@ -91,6 +92,8 @@ export type ScreenViewerPhase =
       readonly features: ReadonlyArray<string>;
       /** `control_status`: why the machine cannot be controlled now; null when it can or has not said. */
       readonly controlBlocked: string | null;
+      /** `control_status`: what the machine's macOS calls the list that gives the app control; null when it has not said. */
+      readonly controlList: string | null;
     }
   | { readonly kind: "ended"; readonly end: ScreenViewerEnd };
 
@@ -226,6 +229,13 @@ export const screenViewerShowsControl = (model: ScreenViewerModel): boolean =>
   (model.phase.features.includes(SCREEN_SHARE_FEATURES.control) ||
     model.phase.features.includes(SCREEN_SHARE_FEATURES.controlStatus));
 
+/**
+ * The list on the machine that gives the app control, by the name its macOS
+ * shows: "{permission}" in the words below.
+ */
+export const screenViewerControlListName = (model: ScreenViewerModel): string =>
+  screenShareControlListName(model.phase.kind === "live" ? model.phase.controlList : null);
+
 /** Why Request control is off, to show under it; null when nothing blocks it. */
 export const screenViewerControlBlockWords = (model: ScreenViewerModel): string | null => {
   if (model.phase.kind !== "live" || model.phase.locked || model.control.mode !== "viewing")
@@ -234,7 +244,7 @@ export const screenViewerControlBlockWords = (model: ScreenViewerModel): string 
     case null:
       return null;
     case "accessibility":
-      return "On {machine}: allow SpecWithCode in System Settings > Privacy & Security > Accessibility. Request control comes on by itself once it is allowed.";
+      return "On {machine}: turn on SpecWithCode in System Settings > Privacy & Security > {permission}. If it already reads as on, macOS is keeping that switch for an older copy: select SpecWithCode there, remove it with the minus button, then add it again with the plus button. Request control comes on by itself once it is allowed.";
     case "helper_missing":
       return "On {machine}: update SpecWithCode. This version cannot be controlled from another device.";
     default:
@@ -369,6 +379,11 @@ function onState(
             noPicture: sameDisplay && phase.noPicture,
             features,
             controlBlocked,
+            controlList:
+              features.includes(SCREEN_SHARE_FEATURES.controlStatus) &&
+              state.controlList !== undefined
+                ? state.controlList
+                : null,
           },
         },
         effects: [
@@ -805,7 +820,7 @@ export const screenViewerControlWords = (control: ScreenViewerControl): string |
     case "prompt_timeout":
       return "Nobody answered at {machine}, so control was not allowed.";
     case "no_permission":
-      return "{machine} cannot be controlled yet: turn on Accessibility for SpecWithCode there, in System Settings.";
+      return "{machine} cannot be controlled yet: turn on SpecWithCode there, in System Settings > Privacy & Security > {permission}.";
     case "unavailable":
       return "Control is not available on {machine} right now.";
     case "asked_too_often":
