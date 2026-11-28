@@ -47,6 +47,10 @@ export const deviceStepsKo: PhraseCatalog = {
     "Xcode 대신 명령어 라인 도구가 선택되어 있습니다. Terminal에서 다음을 실행하세요:",
   "The emulator comes with Android Studio, a free download from Google. Run it once and finish its setup.":
     "에뮬레이터는 Google에서 무료로 다운로드할 수 있는 Android Studio에 포함되어 있습니다. 한 번 실행하고 설정을 완료하세요.",
+  "The check did not finish on {machine}. Try again.":
+    "{machine}에서 확인이 끝나지 않았습니다. 다시 시도하세요.",
+  "The new SDK folder is used once the open device is closed.":
+    "새 SDK 폴더는 열려 있는 기기를 닫으면 사용됩니다.",
   "The folder was not saved on {machine}.": "폴더가 {machine}에 저장되지 않았습니다.",
   "The iOS Simulator comes with Xcode, a free download from the App Store.":
     "iOS 시뮬레이터는 App Store에서 무료로 다운로드할 수 있는 Xcode에 포함되어 있습니다.",

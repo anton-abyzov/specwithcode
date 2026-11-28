@@ -45,6 +45,9 @@ export const deviceStepsZh: PhraseCatalog = {
     "当前选中的是命令行工具，而不是 Xcode。请在 Terminal 中运行：",
   "The emulator comes with Android Studio, a free download from Google. Run it once and finish its setup.":
     "Android 模拟器随 Android Studio 提供，Android Studio 可从 Google 免费下载。运行一次 Android Studio 并完成设置。",
+  "The check did not finish on {machine}. Try again.": "{machine} 上的检查没有完成。请重试。",
+  "The new SDK folder is used once the open device is closed.":
+    "关闭已打开的设备后，将使用新的 SDK 文件夹。",
   "The folder was not saved on {machine}.": "文件夹未保存到 {machine}。",
   "The iOS Simulator comes with Xcode, a free download from the App Store.":
     "iOS 模拟器随 Xcode 提供，可从 App Store 免费下载。",

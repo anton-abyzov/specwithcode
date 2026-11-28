@@ -48,6 +48,10 @@ export const deviceStepsJa: PhraseCatalog = {
     "Xcodeではなくコマンドラインツールが選択されています。Terminalで次を実行してください:",
   "The emulator comes with Android Studio, a free download from Google. Run it once and finish its setup.":
     "エミュレータはAndroid Studioに含まれています。Android StudioはGoogleから無料でダウンロードできます。一度起動して、設定を完了してください。",
+  "The check did not finish on {machine}. Try again.":
+    "{machine} でのチェックが完了しませんでした。もう一度お試しください。",
+  "The new SDK folder is used once the open device is closed.":
+    "新しい SDK フォルダーは、開いているデバイスを閉じると使われます。",
   "The folder was not saved on {machine}.": "フォルダは{machine}に保存されませんでした。",
   "The iOS Simulator comes with Xcode, a free download from the App Store.":
     "iOSシミュレータはXcodeに含まれています。XcodeはApp Storeから無料でダウンロードできます。",

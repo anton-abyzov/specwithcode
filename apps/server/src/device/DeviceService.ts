@@ -57,6 +57,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
+import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -239,10 +240,15 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
   const holdsAndroidSdk = (folder: string) =>
     hostFiles === undefined
       ? Effect.succeed(true)
-      : hostFiles.readDirectory(folder).pipe(
-          Effect.map((names) => names.some((name) => ANDROID_SDK_FOLDERS.includes(name))),
-          Effect.orElseSucceed(() => false),
-        );
+      : Effect.gen(function* () {
+          const names = yield* hostFiles.readDirectory(folder);
+          for (const name of names.filter((entry) => ANDROID_SDK_FOLDERS.includes(entry))) {
+            // A file that only has an SDK folder's name does not make an SDK.
+            const info = yield* hostFiles.stat(`${folder.replace(/[\\/]+$/, "")}/${name}`);
+            if (info.type === "Directory") return true;
+          }
+          return false;
+        }).pipe(Effect.orElseSucceed(() => false));
 
   const statePubSub = yield* PubSub.unbounded<DeviceServiceState>();
   const initialHosts = yield* Effect.forEach(hosts.values(), (host) => host.summary);
@@ -535,6 +541,41 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     },
   );
 
+  /** Opens in flight: counted from before a host is asked to be ready until the session is published or the open fails. */
+  const opening = yield* Ref.make(0);
+  /** An SDK folder was saved while the local helpers were in use; they start again once idle. */
+  const sdkRestartPending = yield* Ref.make(false);
+  const localInUse = Effect.gen(function* () {
+    const { state } = yield* SynchronizedRef.get(stateRef);
+    return (
+      (yield* Ref.get(opening)) > 0 ||
+      state.sessions.some((session) => session.hostId === LOCAL_DEVICE_HOST_ID) ||
+      (state.bootingDevices ?? []).some((device) => device.hostId === LOCAL_DEVICE_HOST_ID)
+    );
+  });
+  /** Stops the local helpers for a pending SDK folder when nothing uses them. Needs the lifecycle lock. */
+  const restartForSdkFolder = Effect.gen(function* () {
+    if (!(yield* Ref.get(sdkRestartPending)) || (yield* localInUse)) return false;
+    yield* Ref.set(sdkRestartPending, false);
+    const local = hosts.get(LOCAL_DEVICE_HOST_ID);
+    if (local) yield* local.stop;
+    return true;
+  });
+  /** After a device closes or an open ends: apply a waiting SDK folder if the helpers are now idle. */
+  const settleSdkFolder = lifecycleLock
+    .withPermit(
+      Effect.gen(function* () {
+        if (!(yield* restartForSdkFolder)) return;
+        yield* publish((state) => ({
+          ...state,
+          hostStatus: "idle",
+          hostStatusDetail: undefined,
+          androidSdkPending: false,
+        }));
+      }),
+    )
+    .pipe(Effect.ignore);
+
   const configure: DeviceService["Service"]["configure"] = Effect.fn("DeviceService.configure")(
     function* (input) {
       const currentSettings = yield* readDeviceSettings;
@@ -581,18 +622,16 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
           if (!nextEnabled) {
             yield* Effect.forEach(hosts.values(), (host) => host.stop, { discard: true });
           } else if (sdkPathChanged) {
-            // The local helpers read the SDK folder when they start, so they start again. Not
-            // under an open or opening device: that one keeps its helpers, and the folder is
-            // used from the next start.
-            const { state: now } = yield* SynchronizedRef.get(stateRef);
-            const busy =
-              now.sessions.some((session) => session.hostId === LOCAL_DEVICE_HOST_ID) ||
-              (now.bootingDevices ?? []).some((device) => device.hostId === LOCAL_DEVICE_HOST_ID);
-            const local = hosts.get(LOCAL_DEVICE_HOST_ID);
-            if (local && !busy) yield* local.stop;
+            // The local helpers read the SDK folder when they start, so they start again: now,
+            // or once the device that is open or opening on them is closed.
+            yield* Ref.set(sdkRestartPending, true);
+            yield* restartForSdkFolder;
           } else if (input.agentAccessEnabled === false) {
             yield* Effect.forEach(hosts.values(), (host) => host.stopAgent, { discard: true });
           }
+          // Turning support off stops every helper, so nothing waits for a restart.
+          if (!nextEnabled) yield* Ref.set(sdkRestartPending, false);
+          const sdkPending = yield* Ref.get(sdkRestartPending);
           yield* publish((state) => ({
             ...state,
             hostStatus: nextEnabled ? "idle" : "disabled",
@@ -604,6 +643,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
             agentAccessEnabled: nextAgentAccess,
             onboardingCompleted: input.onboardingCompleted ?? state.onboardingCompleted,
             ...(sdkPathChanged ? { androidSdkPath: nextSdkPath } : {}),
+            androidSdkPending: sdkPending,
           }));
         }),
       );
@@ -659,7 +699,15 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     });
   });
 
-  const open: DeviceService["Service"]["open"] = Effect.fn("DeviceService.open")(function* (input) {
+  // The count goes up under the lifecycle lock, so a folder change either sees this open and
+  // waits, or has already stopped the helpers and this open starts them again.
+  const open: DeviceService["Service"]["open"] = (input) =>
+    Effect.acquireUseRelease(
+      lifecycleLock.withPermit(Ref.update(opening, (count) => count + 1)),
+      () => openDevice(input),
+      () => Ref.update(opening, (count) => count - 1).pipe(Effect.andThen(settleSdkFolder)),
+    );
+  const openDevice = Effect.fn("DeviceService.open")(function* (input: DeviceOpenInput) {
     const host = yield* resolveHost(input.hostId);
     yield* ensurePlatform(host, input.platform);
     const ready = yield* readiness(host.id);
@@ -812,6 +860,7 @@ process.exitCode = result.error ? 1 : (result.status ?? 1);`,
           { discard: true },
         );
       }
+      yield* settleSdkFolder;
     },
   );
 
@@ -826,6 +875,7 @@ process.exitCode = result.error ? 1 : (result.status ?? 1);`,
           (session) => !(session.hostId === host.id && session.deviceId === input.deviceId),
         ),
       }));
+      yield* settleSdkFolder;
     },
   );
 

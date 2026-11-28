@@ -47,6 +47,10 @@ export const deviceStepsRu: PhraseCatalog = {
     "Вместо Xcode выбраны инструменты командной строки. Выполните это в Терминале:",
   "The emulator comes with Android Studio, a free download from Google. Run it once and finish its setup.":
     "Эмулятор входит в Android Studio, её можно бесплатно загрузить у Google. Запустите её один раз и завершите настройку.",
+  "The check did not finish on {machine}. Try again.":
+    "Проверка на {machine} не завершилась. Попробуйте ещё раз.",
+  "The new SDK folder is used once the open device is closed.":
+    "Новая папка SDK начнёт использоваться, когда открытое устройство будет закрыто.",
   "The folder was not saved on {machine}.": "Папка не сохранена на {machine}.",
   "The iOS Simulator comes with Xcode, a free download from the App Store.":
     "Симулятор iOS входит в Xcode, его можно бесплатно загрузить из App Store.",

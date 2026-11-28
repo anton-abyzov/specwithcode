@@ -14,7 +14,7 @@ import {
   type EnvironmentId,
 } from "@specweave-studio/contracts";
 import { Check as CheckGlyph, CircleAlert } from "lucide";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { MorphIcon } from "~/components/MorphIcon";
 import { RemoteFolderBrowser } from "~/components/studio/RemoteFolderBrowser";
@@ -49,21 +49,34 @@ export function DeviceSetupSteps(props: DeviceSetupStepsProps) {
   const tx = useTx();
   const list = useAtomCommand(deviceEnvironment.list, { reportFailure: false });
   const [checking, setChecking] = useState(false);
+  const [checkFailed, setCheckFailed] = useState(false);
+  // One check at a time: a press, or a saved folder, while one runs joins it.
+  const running = useRef<Promise<unknown> | null>(null);
   const check = () => {
+    if (running.current) return running.current;
     setChecking(true);
+    setCheckFailed(false);
     // A fresh check: `inspectOnly` reads the tools again whatever answer is kept. It starts
     // nothing, so with the hub on a plain list follows: that starts the helpers a newly ready
     // platform needs and finds the devices created since.
     const inspected = props.state.supportsToolInspection
       ? list({ environmentId: props.environmentId, input: { inspectOnly: true } })
       : Promise.resolve(null);
-    return inspected
-      .then(() =>
-        props.state.hostStatus === "disabled" && props.state.supportsToolInspection
-          ? null
-          : list({ environmentId: props.environmentId, input: {} }),
-      )
-      .finally(() => setChecking(false));
+    const run = inspected
+      .then((result) => {
+        // A check that did not answer says so; the list after it would only hide that.
+        if (result !== null && result._tag !== "Success") return result;
+        return props.state.hostStatus === "disabled" && props.state.supportsToolInspection
+          ? result
+          : list({ environmentId: props.environmentId, input: {} });
+      })
+      .then((result) => setCheckFailed(result !== null && result._tag !== "Success"))
+      .finally(() => {
+        running.current = null;
+        setChecking(false);
+      });
+    running.current = run;
+    return run;
   };
   return (
     <div className="space-y-2" data-testid="device-setup-steps">
@@ -77,6 +90,16 @@ export function DeviceSetupSteps(props: DeviceSetupStepsProps) {
           onCheck={() => void check()}
         />
       ))}
+      {checkFailed ? (
+        <p role="alert" className="text-xs text-destructive-foreground">
+          {tx("The check did not finish on {machine}. Try again.", { machine: props.machine })}
+        </p>
+      ) : null}
+      {props.state.androidSdkPending ? (
+        <p className="text-xs text-muted-foreground" data-testid="device-sdk-pending">
+          {tx("The new SDK folder is used once the open device is closed.")}
+        </p>
+      ) : null}
       <p className="text-xs text-muted-foreground">
         {tx("You can use either platform. Fixing a missing platform does not block the other one.")}
       </p>
@@ -137,32 +160,33 @@ function PlatformStep({
                   {step.path}
                 </p>
               ) : null}
-              <div className="flex flex-wrap items-center gap-2">
-                {step.actions.map((action) => (
-                  <StepAction
-                    key={action.kind === "open" ? action.target : action.kind}
-                    action={action}
-                    environmentId={environmentId}
-                    state={state}
-                    machine={machine}
-                    here={here}
-                    disabled={disabled || checking}
-                    onAddHost={onAddHost}
-                    onDone={onCheck}
-                  />
-                ))}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={disabled || checking}
-                  aria-label={`${tx("Check again")}: ${name}`}
-                  onClick={onCheck}
-                >
-                  {checking ? tx("Checking…") : tx("Check again")}
-                </Button>
-              </div>
             </>
           ) : null}
+          {/* Check again stays on a ready platform: its helpers can still fail to start. */}
+          <div className="flex flex-wrap items-center gap-2">
+            {(step?.actions ?? []).map((action) => (
+              <StepAction
+                key={action.kind === "open" ? action.target : action.kind}
+                action={action}
+                environmentId={environmentId}
+                state={state}
+                machine={machine}
+                here={here}
+                disabled={disabled || checking}
+                onAddHost={onAddHost}
+                onDone={onCheck}
+              />
+            ))}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={disabled || checking}
+              aria-label={`${tx("Check again")}: ${name}`}
+              onClick={onCheck}
+            >
+              {checking ? tx("Checking…") : tx("Check again")}
+            </Button>
+          </div>
           {setup.details ? (
             <details className="text-xs text-muted-foreground" data-testid="device-step-details">
               <summary className="cursor-pointer">{tx("Details")}</summary>

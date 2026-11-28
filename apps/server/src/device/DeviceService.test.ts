@@ -351,21 +351,37 @@ describe("device setup consent", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("keeps the local helpers running under an open device when the folder changes", () =>
-    Effect.gen(function* () {
-      const { service, starts, settings } = yield* fixture();
-      yield* service.configure({ enabled: true });
-      yield* service.open({
-        threadId: ThreadId.make("thread-1"),
-        deviceId: "Pixel_API_35",
-        platform: "android",
-      });
-      const before = starts.filter((step) => step === "stop").length;
-      yield* service.configure({ androidSdkPath: "/opt/android-sdk" });
-      expect((yield* Ref.get(settings)).androidSdkPath).toBe("/opt/android-sdk");
-      expect(starts.filter((step) => step === "stop")).toHaveLength(before);
-      expect((yield* service.state).sessions).toHaveLength(1);
-    }).pipe(Effect.scoped),
+  it.effect(
+    "a folder saved while a device opens waits, then restarts the helpers once it closes",
+    () =>
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        const finish = yield* Deferred.make<void>();
+        const { service, starts, settings } = yield* fixture(
+          Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(finish))),
+        );
+        yield* service.configure({ enabled: true });
+        const stops = () => starts.filter((step) => step === "stop").length;
+        const threadId = ThreadId.make("thread-1");
+        const opening = yield* service
+          .open({ threadId, deviceId: "Pixel_API_35", platform: "android" })
+          .pipe(Effect.forkChild);
+        yield* Deferred.await(started);
+        // The device is still booting: the folder is saved and the helpers keep running.
+        const saved = yield* service.configure({ androidSdkPath: "/opt/android-sdk" });
+        expect((yield* Ref.get(settings)).androidSdkPath).toBe("/opt/android-sdk");
+        expect(saved.androidSdkPending).toBe(true);
+        expect(stops()).toBe(0);
+        yield* Deferred.succeed(finish, undefined);
+        yield* Fiber.join(opening);
+        // Open now: still the same helpers.
+        expect((yield* service.state).sessions).toHaveLength(1);
+        expect(stops()).toBe(0);
+        expect((yield* service.state).androidSdkPending).toBe(true);
+        yield* service.close({ threadId });
+        expect(stops()).toBe(1);
+        expect((yield* service.state).androidSdkPending).toBe(false);
+      }).pipe(Effect.scoped),
   );
 
   it.effect("refuses a folder that holds no part of an Android SDK", () =>
@@ -374,14 +390,18 @@ describe("device setup consent", () => {
         "/empty": [],
         "/home/me": ["Documents", "Downloads"],
         "/sdk": ["platform-tools", "licenses"],
+        "/named": ["platform-tools"],
       };
       const files = FileSystem.makeNoop({
         readDirectory: (path) => Effect.succeed(folders[path] ?? []),
+        // In "/named" the SDK folder's name belongs to a plain file.
+        stat: (path) =>
+          Effect.succeed({ type: path.startsWith("/named/") ? "File" : "Directory" } as never),
       });
       const { service, settings } = yield* fixture().pipe(
         Effect.provideService(FileSystem.FileSystem, files),
       );
-      for (const folder of ["/empty", "/home/me", "/missing"]) {
+      for (const folder of ["/empty", "/home/me", "/missing", "/named"]) {
         const result = yield* service.configure({ androidSdkPath: folder }).pipe(Effect.result);
         expect(result._tag, folder).toBe("Failure");
       }

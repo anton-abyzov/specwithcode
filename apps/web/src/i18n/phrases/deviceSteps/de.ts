@@ -48,6 +48,10 @@ export const deviceStepsDe: PhraseCatalog = {
     "Statt Xcode sind die Befehlszeilentools ausgewählt. Führe dies im Terminal aus:",
   "The emulator comes with Android Studio, a free download from Google. Run it once and finish its setup.":
     "Der Emulator ist Teil von Android Studio, einem kostenlosen Download von Google. Starte es einmal und schließe die Einrichtung ab.",
+  "The check did not finish on {machine}. Try again.":
+    "Die Prüfung auf {machine} wurde nicht abgeschlossen. Versuche es noch einmal.",
+  "The new SDK folder is used once the open device is closed.":
+    "Der neue SDK-Ordner wird verwendet, sobald das geöffnete Gerät geschlossen ist.",
   "The folder was not saved on {machine}.": "Der Ordner wurde auf {machine} nicht gespeichert.",
   "The iOS Simulator comes with Xcode, a free download from the App Store.":
     "Der iOS-Simulator ist Teil von Xcode, einem kostenlosen Download aus dem App Store.",

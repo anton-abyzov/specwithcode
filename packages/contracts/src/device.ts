@@ -226,6 +226,8 @@ export const DeviceServiceState = Schema.Struct({
   setupTargets: Schema.optional(Schema.Array(Schema.String)),
   /** The Android SDK folder chosen for this machine; absent or empty when none was chosen. */
   androidSdkPath: Schema.optional(Schema.String),
+  /** True while that folder waits for the open device to close before the helpers use it. */
+  androidSdkPending: Schema.optional(Schema.Boolean),
   /** Origin-relative path the client prefixes to hub routes. */
   hubBasePath: Schema.String,
   revision: Schema.Int,

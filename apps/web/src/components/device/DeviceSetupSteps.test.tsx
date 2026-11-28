@@ -240,6 +240,59 @@ it("Check again always asks for a fresh check", async () => {
   expect(state.list.mock.calls.map(([call]) => call.input)).toEqual([{ inspectOnly: true }, {}]);
 });
 
+it("keeps Check again on a ready platform, whose helpers can still fail to start", async () => {
+  const value = device("android_sdk_missing");
+  const ready = {
+    ...value,
+    hosts: [
+      {
+        ...value.hosts[0]!,
+        platforms: [
+          { platform: "ios", available: true, simctlAnswered: true, xcodeAppFound: true },
+          value.hosts[0]!.platforms[0]!,
+        ],
+      },
+    ],
+  } as DeviceServiceState;
+  await render(ready);
+  const ios = renderer.root.findByProps({ "data-testid": "device-step-ios" });
+  expect(ios.props["data-code"]).toBe("ready");
+  expect(ios.findAllByType("button").map((button) => words(button))).toEqual(["Check again"]);
+});
+
+it("says when the check did not finish, and does not list after it", async () => {
+  state.list.mockResolvedValue({ _tag: "Failure", cause: {} });
+  await render(device("ios_simulator_missing"));
+  await press("ios_simulator_missing", "Check again");
+  expect(state.list).toHaveBeenCalledTimes(1);
+  expect(words(renderer.root.findByProps({ role: "alert" }))).toBe(
+    "The check did not finish on Workstation. Try again.",
+  );
+});
+
+it("runs one check at a time", async () => {
+  let finish: (value: unknown) => void = () => {};
+  state.list.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+  await render(device("ios_simulator_missing"));
+  const button = step("ios_simulator_missing")
+    .findAllByType("button")
+    .find((item) => words(item) === "Check again")!;
+  await act(async () => {
+    void button.props.onClick();
+    void button.props.onClick();
+  });
+  expect(state.list).toHaveBeenCalledTimes(1);
+  await act(async () => finish({ _tag: "Success", value: {} }));
+  expect(state.list).toHaveBeenCalledTimes(2);
+});
+
+it("says when a saved SDK folder waits for the open device to close", async () => {
+  await render(device("android_sdk_missing", { androidSdkPending: true }));
+  expect(words(renderer.root.findByProps({ "data-testid": "device-sdk-pending" }))).toBe(
+    "The new SDK folder is used once the open device is closed.",
+  );
+});
+
 it("Check again starts nothing while the hub is off", async () => {
   await render({ ...device("ios_simulator_missing"), hostStatus: "disabled" });
   await press("ios_simulator_missing", "Check again");
