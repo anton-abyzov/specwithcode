@@ -55,14 +55,14 @@ const openInBrowser = (url: string) => ensureLocalApi().shell.openExternal(url);
  */
 
 /**
- * The text between a link's delimiters (`.` `/` `?` `#` `&` `=` `:` `@`, and
- * the dots IDNA also reads as `.`: `。` `．` `｡`), each
- * run in its own isolate, so a right-to-left host or path keeps the order the
- * browser reads it in instead of reading back to front (1498 review).
+ * Each run of letters, marks and digits in its own isolate, with everything
+ * between runs (punctuation, percent escapes such as `%2E`, IDNA's other dots)
+ * left outside, so a right-to-left host or path keeps the order the browser
+ * reads it in instead of reading back to front (1498 review).
  */
 function isolatedRuns(text: string) {
   return text
-    .split(/([./?#&=:@\u3002\uff0e\uff61])/)
+    .split(/((?:%[0-9a-f]{2}|[^\p{L}\p{M}\p{N}%])+|%)/iu)
     .map((part, index) =>
       index % 2 === 1 ? (
         <Fragment key={index}>{part}</Fragment>
