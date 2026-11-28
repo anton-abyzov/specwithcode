@@ -269,6 +269,19 @@ export function describeMcpElicitation(
  * optional free field with no default that is left empty. Any other field,
  * required or not, goes to the form card (1520 D-05).
  */
+const NESTED_SCHEMA_KEYS = [
+  "items",
+  "anyOf",
+  "allOf",
+  "not",
+  "if",
+  "then",
+  "else",
+  "const",
+  "properties",
+  "$ref",
+];
+
 export function isYesNoMcpElicitationForm(
   payload: EffectCodexSchema.McpServerElicitationRequestParams,
 ): boolean {
@@ -280,17 +293,18 @@ export function isYesNoMcpElicitationForm(
     .properties;
   const required = new Set(form.required ?? []);
   return Object.entries(form.properties ?? {}).every(([key, field]) => {
-    const listed = mcpElicitationFieldOptions(field);
-    if (listed.length > 0) return listed.every((option) => isDecisionChoice(option.value));
-    if (field.type === "boolean" && isMcpElicitationPersistenceField(key)) return true;
+    // Constraints this reader does not follow ask the person.
     const property = raw?.[key];
     const nested =
       typeof property === "object" &&
       property !== null &&
-      ["items", "anyOf", "allOf", "properties"].some((name) => name in property);
+      NESTED_SCHEMA_KEYS.some((name) => name in property);
+    if (nested) return false;
+    const listed = mcpElicitationFieldOptions(field);
+    if (listed.length > 0) return listed.every((option) => isDecisionChoice(option.value));
+    if (field.type === "boolean" && isMcpElicitationPersistenceField(key)) return true;
     return (
       !required.has(key) &&
-      !nested &&
       (field.default === undefined || field.default === null) &&
       field.type !== "boolean"
     );
@@ -375,7 +389,7 @@ export function studioMcpToolApprovalAutoResponse(
     typeof meta === "object" && meta !== null && !Array.isArray(meta)
       ? (meta as Record<string, unknown>)["codex_approval_kind"]
       : undefined;
-  if (kind !== "mcp_tool_call") return undefined;
+  if (kind !== "mcp_tool_call" || !isYesNoMcpElicitationForm(payload)) return undefined;
   const response = toMcpElicitationResponse(payload, "accept");
   return response.action === "accept" ? response : undefined;
 }

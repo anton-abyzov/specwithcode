@@ -326,6 +326,18 @@ describe("planCodexMcpElicitation", () => {
     expect(planCodexMcpElicitation(form({ notify: { type: "boolean" } }), person).type).toBe(
       "card",
     );
+    // A yes/no choice with a nested constraint the reader does not follow.
+    expect(
+      planCodexMcpElicitation(
+        form(
+          {
+            decision: { type: "string", enum: ["allow_once", "deny"], allOf: [{ enum: ["deny"] }] },
+          },
+          ["decision"],
+        ),
+        person,
+      ).type,
+    ).toBe("card");
     // Still a yes/no: a how-long switch, and an empty optional note.
     expect(
       planCodexMcpElicitation(

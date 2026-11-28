@@ -229,6 +229,20 @@ describe("studio-code tool approvals", () => {
     });
   });
 
+  it("leaves a tool approval that asks for more than yes or no to the person (1520 D-05)", () => {
+    NodeAssert.equal(
+      studioMcpToolApprovalAutoResponse({
+        ...delegateTask,
+        requestedSchema: {
+          type: "object",
+          properties: { team: { type: "string", default: "Core" } },
+          required: ["team"],
+        },
+      }),
+      undefined,
+    );
+  });
+
   it("leaves other servers, untagged forms and URL requests to the person", () => {
     NodeAssert.equal(
       studioMcpToolApprovalAutoResponse({ ...delegateTask, serverName: "computer-use" }),
