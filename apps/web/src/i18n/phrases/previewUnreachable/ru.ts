@@ -7,7 +7,7 @@ export const previewUnreachableRu: PhraseCatalog = {
   "Checking your connection": "Проверить подключение",
   "Confirming the dev server is running": "Убедиться, что сервер разработки запущен",
   "Checking the proxy and the firewall": "Проверить прокси и брандмауэр",
-  "Reload": "Перезагрузить",
+  Reload: "Перезагрузить",
   "DNS address could not be found": "DNS-адрес не найден",
   "Server address is unreachable": "Адрес сервера недоступен",
   "Connection refused": "В подключении отказано",

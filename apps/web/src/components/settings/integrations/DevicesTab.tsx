@@ -16,12 +16,13 @@ import {
   AgentDeviceSetupStatus,
   DeviceHubSetupStatus,
   deviceHubReadiness,
-  PlatformStatus,
   platformSetupStatus,
   deviceHubDescription,
   agentDeviceDescription,
-  DeviceHostDiagnostics,
+  DeviceHostDiagnosticDetails,
 } from "~/components/device/DeviceSetup";
+import { DeviceSetupSteps } from "~/components/device/DeviceSetupSteps";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 import { toastManager } from "../../ui/toast";
 import { Button } from "../../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../../ui/select";
@@ -75,6 +76,13 @@ export function DeviceIntegrationControls({
   const localPlatformsUnavailable = state.hosts.some(
     (host) => host.kind === "local" && !host.platforms.some((platform) => platform.available),
   );
+  const hereEnvironmentId = usePrimaryEnvironmentId();
+  const machine =
+    connectedEnvironments.find((environment) => environment.environmentId === environmentId)
+      ?.label ?? "";
+  // Any host counts here: a remote Mac's simulator is one an agent can use.
+  const simulatorReady =
+    platformSetupStatus(state, "ios").ready || platformSetupStatus(state, "android").ready;
   const [platformsRevealed, setPlatformsRevealed] = useState(false);
   // Keep diagnostics visible through subsequent agent setup and refresh phases.
   if (platformsRevealed && !enabled) setPlatformsRevealed(false);
@@ -224,48 +232,36 @@ export function DeviceIntegrationControls({
         }
       />
       <AnimatedHeight>
-        {platformsRevealed ? (
+        {!enabled ? (
           <SettingsRow
             {...searchableSetting("device-platform-support")}
-            description={
-              connectedEnvironments.length > 1
-                ? `Status for ${connectedEnvironments.find((environment) => environment.environmentId === environmentId)?.label}. Select an environment to inspect its simulator support.`
-                : undefined
+            status={
+              <p className="text-xs text-muted-foreground" data-testid="device-steps-hub-off">
+                {tx("Turn on Device hub to set up simulators.")}
+              </p>
             }
+          />
+        ) : platformsRevealed && environmentId ? (
+          <SettingsRow
+            {...searchableSetting("device-platform-support")}
             status={
               <div className="space-y-2">
-                <div className="flex flex-wrap gap-x-5 gap-y-2">
-                  <PlatformStatus
-                    compact
-                    platform="iOS"
-                    status={platformSetupStatus(state, "ios")}
-                  />
-                  <PlatformStatus
-                    compact
-                    platform="Android"
-                    status={platformSetupStatus(state, "android")}
-                  />
-                </div>
+                <DeviceSetupSteps
+                  environmentId={environmentId}
+                  state={state}
+                  machine={machine}
+                  here={environmentId === hereEnvironmentId}
+                  disabled={busy || pending !== null}
+                  onAddHost={() =>
+                    document.getElementById("device-hosts")?.scrollIntoView({ block: "start" })
+                  }
+                />
                 {/* Remote hosts report their own warnings in the device host list below. */}
-                <DeviceHostDiagnostics
+                <DeviceHostDiagnosticDetails
                   hosts={state.hosts.filter((host) => host.kind === "local")}
                   hostStatuses={state.hostStatuses}
                 />
               </div>
-            }
-            control={
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!environmentId || !enabled || busy || pending !== null}
-                onClick={() => {
-                  if (!environmentId) return;
-                  setPending("check");
-                  void list({ environmentId, input: {} }).finally(() => setPending(null));
-                }}
-              >
-                {pending === "check" ? tx("Checking…") : tx("Refresh")}
-              </Button>
             }
           />
         ) : null}
@@ -275,11 +271,23 @@ export function DeviceIntegrationControls({
         serverScoped
         settingKeys={["enableAgentDeviceAccess"]}
         description={agentDeviceDescription}
+        status={
+          !projectScope && loaded && !anyHubEnabled ? (
+            <p className="text-xs text-muted-foreground" data-testid="agent-device-hub-first">
+              {tx("Turn on Device hub first")}
+            </p>
+          ) : !projectScope && enabled && !simulatorReady ? (
+            <p className="text-xs text-muted-foreground" data-testid="agent-device-no-simulator">
+              {tx("Agents cannot use a device until a simulator or emulator is set up.")}
+            </p>
+          ) : undefined
+        }
         control={
           <>
             <DeviceToolVersions
               action={versionActions("agent")}
               kind="agent"
+              notInstalledText="Turning this on installs its tools"
               tools={state.hosts.find((host) => host.kind === "local")?.tools}
             />
             {pending === "agent" ? <AgentDeviceSetupStatus state={state} pending compact /> : null}
