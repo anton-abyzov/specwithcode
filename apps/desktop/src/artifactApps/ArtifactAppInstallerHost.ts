@@ -6,6 +6,7 @@
 import { HostProcessEnvironment } from "@specweave-studio/shared/hostProcess";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -53,6 +54,8 @@ export function parseCdHash(output: string): Option.Option<string> {
 }
 
 const COMMAND_TIMEOUT = "20 seconds";
+const LSREGISTER =
+  "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
 const ICON_TIMEOUT = "10 seconds";
 // An in-memory session of its own: the drawing page loads nothing from anywhere.
 const ICON_PARTITION = "artifact-app-icon";
@@ -66,6 +69,7 @@ export class ArtifactAppHostCommandError extends Schema.TaggedError<ArtifactAppH
       "update-desktop-database",
       "open",
       "render-icon",
+      "lsregister",
     ]),
     exitCode: Schema.optionalKey(Schema.Number),
     cause: Schema.optionalKey(Schema.Defect()),
@@ -173,6 +177,11 @@ export class ArtifactAppInstallerHost extends Context.Service<
      * The page's icon drawn on a canvas in a blank sandboxed page, one PNG per size
      * asked for. None when it could not be drawn in time.
      */
+    /**
+     * Tells macOS a bundle at this path changed, so Finder and the Dock read its icon
+     * again instead of one cached for an earlier bundle there. Best effort.
+     */
+    readonly noteBundleChanged: (bundlePath: string) => Effect.Effect<void>;
     readonly renderIcon: (
       drawing: ArtifactAppIconDrawing,
     ) => Effect.Effect<Option.Option<ReadonlyMap<number, Uint8Array>>>;
@@ -547,6 +556,20 @@ const makeElectronHost = Effect.gen(function* () {
             Effect.catch(() => Effect.sync(() => Electron.shell.showItemInFolder(path))),
           )
         : Effect.sync(() => Electron.shell.showItemInFolder(path)),
+    noteBundleChanged: (bundlePath) =>
+      environment.platform !== "darwin"
+        ? Effect.void
+        : DateTime.now.pipe(
+            Effect.map(DateTime.toDateUtc),
+            Effect.flatMap((now) => fileSystem.utimes(bundlePath, now, now)),
+            Effect.ignore,
+            Effect.andThen(runCommand("lsregister", ["-f", bundlePath], LSREGISTER)),
+            Effect.catchCause((cause) =>
+              logInfo("installed page bundle was not registered again", {
+                cause: Cause.pretty(cause),
+              }),
+            ),
+          ),
     renderIcon,
   });
 });

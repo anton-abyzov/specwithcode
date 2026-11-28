@@ -80,6 +80,7 @@ describe("ArtifactAppInstaller page icons", () => {
         const result = yield* h.installer.install(input);
         if (result.status !== "installed") return assert.fail(result.status);
         assert.deepEqual(yield* fileSystem.readFile(mac.bundleIcon), OWN);
+        assert.equal(h.calls.bundlesNoted.length, 1);
         assert.deepEqual(h.icons.prepared, [result.app.installId]);
         assert.deepEqual(h.icons.marks, [{ installId: result.app.installId, source: "letter" }]);
         assert.equal(h.calls.codesigned.length, 1);
@@ -171,6 +172,8 @@ describe("ArtifactAppInstaller page icons", () => {
         assert.deepEqual(after.icons.marks, [
           { installId: result.app.installId, source: "letter" },
         ]);
+        // Finder and the Dock are told the bundle at that path changed.
+        assert.equal(after.calls.bundlesNoted.length, 1);
         // Re-signed and its hash recorded again; a shim already running keeps the old one.
         assert.equal(after.calls.codesigned.length, 1);
         assert.deepEqual(after.calls.cdHashReads.slice(0, 1), after.calls.codesigned);

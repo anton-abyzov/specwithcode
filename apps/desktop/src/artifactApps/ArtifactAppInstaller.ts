@@ -657,6 +657,8 @@ const make = Effect.gen(function* () {
       yield* fileSystem
         .rename(built.stagedBundle, location.path)
         .pipe(Effect.mapError(writeError("move-into-place", location.path)));
+      // A bundle of the same name may have been here before, with another icon.
+      yield* host.noteBundleChanged(location.path);
       return built.cdHash;
     }).pipe(
       Effect.ensuring(
@@ -1246,6 +1248,7 @@ const make = Effect.gen(function* () {
       // stopped part way left behind: only an upgrade makes them, and the Trash keeps them.
       yield* trashUpgradeLeftovers(next, app.installId);
       if (Option.isSome(icon)) yield* iconFiles.mark(app.installId, icon.value.source);
+      yield* host.noteBundleChanged(next.path);
       yield* logInfo("upgraded installed page launcher to an app shim", {
         installId: app.installId,
         icon: Option.isSome(icon) ? icon.value.source : "kept",

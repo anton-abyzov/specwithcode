@@ -40,6 +40,7 @@ export interface HostCalls {
   readonly revealed: Array<string>;
   readonly openedApps: Array<string>;
   readonly cdHashReads: Array<string>;
+  readonly bundlesNoted: Array<string>;
   /** Bundles whose executable was changed after signing: they no longer verify. */
   readonly tampered: Set<string>;
 }
@@ -53,6 +54,7 @@ export const newCalls = (): HostCalls => ({
   revealed: [],
   openedApps: [],
   cdHashReads: [],
+  bundlesNoted: [],
   tampered: new Set(),
 });
 
@@ -215,6 +217,10 @@ export const hostLayer = (input: {
       showItemInFolder: (path) =>
         Effect.sync(() => {
           input.calls.revealed.push(hostPath(path));
+        }),
+      noteBundleChanged: (bundlePath) =>
+        Effect.sync(() => {
+          input.calls.bundlesNoted.push(hostPath(bundlePath));
         }),
       renderIcon: () => Effect.succeedNone,
     }),
