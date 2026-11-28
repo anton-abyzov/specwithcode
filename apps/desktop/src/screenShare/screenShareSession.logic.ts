@@ -826,6 +826,14 @@ export class ScreenShareSessions {
           session.controlBlocked = blocked;
           if (blocked === null) session.controlAvailable = true;
           const changed = before !== blocked || offered !== session.controlAvailable;
+          // Control that can no longer work is not left asking or "controlling" with
+          // every event dropped: the ask is withdrawn, or control ends, and the viewer hears why.
+          if (blocked !== null && session.control.mode !== "off")
+            this.stopControl(
+              session,
+              blocked === "accessibility" ? "no_permission" : "unavailable",
+            );
+          if (this.session !== session) return;
           // A view that went live before the answer hears of it now.
           if (changed && session.phase === "live" && !session.showingLocked) this.sendLive(session);
           next();

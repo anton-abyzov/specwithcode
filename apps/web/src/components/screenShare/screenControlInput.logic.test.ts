@@ -132,6 +132,14 @@ describe("control input on the viewer (1519)", () => {
         x: 0,
         y: -1,
       });
+      // A source that sends a fraction of a line at a time adds up to whole steps.
+      const fine = new ControlInput();
+      for (let index = 0; index < 6; index += 1)
+        fine.wheel({ deltaX: 0, deltaY: 1, deltaMode: 1, ctrlKey: false }, at, index, true);
+      expect(fine.take()).toEqual([
+        { t: "scroll", dx: 0, dy: 1, ...at, unit: "line" },
+        { t: "scroll", dx: 0, dy: 1, ...at, unit: "line" },
+      ]);
     });
 
     it("sends a pinch as a zoom that begins, grows and ends", () => {

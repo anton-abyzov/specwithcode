@@ -104,6 +104,31 @@ describe("control is announced only where it can work (AC-15)", () => {
     expect(viewer.controls.at(-1)).toEqual({ mode: "viewing", reason: "no_permission" });
   });
 
+  it("Accessibility turned off during control ends control and says why", async () => {
+    const r = rig({ control: true });
+    const viewer = await controlling(r, await makeDevice());
+    expect(viewer.controls.at(-1)).toEqual({ mode: "controlling" });
+    r.control.available = false;
+    await r.advance(SCREEN_SHARE_CONTROL_RECHECK_MS);
+    await viewer.drain();
+    expect(viewer.controls.at(-1)).toEqual({ mode: "viewing", reason: "no_permission" });
+    expect(r.control.controlled).toBe(false);
+    expect(r.closes).toEqual([]);
+  });
+
+  it("Accessibility turned off while a person is asked withdraws the ask", async () => {
+    const r = rig({ control: true });
+    const viewer = await live(r, await makeDevice());
+    await viewer.tell(SCREEN_SHARE_RECORD.controlRequest, {});
+    await viewer.drain();
+    expect(viewer.controls.at(-1)).toEqual({ mode: "asking" });
+    r.control.available = false;
+    await r.advance(SCREEN_SHARE_CONTROL_RECHECK_MS);
+    await viewer.drain();
+    expect(viewer.controls.at(-1)).toEqual({ mode: "viewing", reason: "no_permission" });
+    expect(r.state.promptVisible).toBe(false);
+  });
+
   it("stops checking once the session ends", async () => {
     const r = rig({ control: true });
     r.control.available = false;

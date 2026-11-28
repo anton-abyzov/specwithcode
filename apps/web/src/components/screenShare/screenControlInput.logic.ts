@@ -96,19 +96,22 @@ export const wheelKind = (sample: WheelSample, controlHeld: boolean): WheelKind 
   return (wx !== 0 || wy !== 0) && wx % 120 === 0 && wy % 120 === 0 ? "wheel" : "trackpad";
 };
 
-/** A wheel's whole steps, or null when it gave pixels a step cannot be told from. */
+/**
+ * A wheel's steps, or null when it gave pixels a step cannot be told from.
+ * Line mode counts 3 lines as one step (the usual lines per notch); a source
+ * that sends fractions of a line gets fractions here, which `ControlInput`
+ * adds up into whole steps.
+ */
 export const wheelSteps = (
   sample: WheelSample,
 ): { readonly x: number; readonly y: number } | null => {
-  const steps = (value: number) => clamp(Math.round(value), -STEPS_MAX, STEPS_MAX) || 0;
-  if (sample.deltaMode === 1)
-    return {
-      x: steps(Math.sign(sample.deltaX) * Math.max(1, Math.abs(sample.deltaX) / 3)),
-      y: steps(Math.sign(sample.deltaY) * Math.max(1, Math.abs(sample.deltaY) / 3)),
-    };
+  const finite = (value: number) => (Number.isFinite(value) ? value : 0);
+  if (sample.deltaMode === 1) return { x: finite(sample.deltaX) / 3, y: finite(sample.deltaY) / 3 };
+  if (sample.deltaMode === 2)
+    return { x: finite(sample.deltaX) * 10, y: finite(sample.deltaY) * 10 };
   const { wheelDeltaX: wx, wheelDeltaY: wy } = sample;
   if (wx === undefined || wy === undefined || wx % 120 !== 0 || wy % 120 !== 0) return null;
-  return { x: steps(-wx / 120), y: steps(-wy / 120) };
+  return { x: -wx / 120, y: -wy / 120 };
 };
 
 /** Pixels with their fractions, for a machine that keeps them. */
@@ -138,6 +141,8 @@ export class ControlInput {
   /** When the trackpad scroll or pinch under way last moved; null when none is. */
   private scrollAt: number | null = null;
   private zoomAt: number | null = null;
+  /** Wheel steps not sent yet: fractions add up until they make a whole step. */
+  private stepCarry = { x: 0, y: 0 };
 
   /** Whether a Control key is held here, so a ctrlKey wheel is Control plus scroll, not a pinch. */
   get controlHeld(): boolean {
@@ -177,8 +182,15 @@ export class ControlInput {
     if (kind === "wheel") {
       this.endScroll();
       const steps = wheelSteps(sample);
-      if (steps !== null && (steps.x !== 0 || steps.y !== 0)) {
-        this.push({ t: "scroll", dx: steps.x, dy: steps.y, ...place, unit: "line" });
+      if (steps !== null) {
+        const whole = (value: number) =>
+          clamp(Math.trunc(Math.round(value * 1_000) / 1_000), -STEPS_MAX, STEPS_MAX) || 0;
+        const x = this.stepCarry.x + steps.x;
+        const y = this.stepCarry.y + steps.y;
+        const send = { x: whole(x), y: whole(y) };
+        this.stepCarry = { x: x - send.x, y: y - send.y };
+        if (send.x !== 0 || send.y !== 0)
+          this.push({ t: "scroll", dx: send.x, dy: send.y, ...place, unit: "line" });
         return;
       }
       this.push({

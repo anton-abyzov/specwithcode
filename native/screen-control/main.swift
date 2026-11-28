@@ -176,24 +176,11 @@ func postButton(_ name: String, down: Bool, at point: CGPoint) {
   lastPoint = point
 }
 
-func postScroll(dx: Double, dy: Double) {
-  guard
-    let event = CGEvent(
-      scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
-      wheel1: Int32(max(-10_000, min(10_000, -dy))), wheel2: Int32(max(-10_000, min(10_000, -dx))), wheel3: 0)
-  else { return }
-  event.flags = flags()
-  event.post(tap: .cghidEventTap)
-}
-
-// Scroll phases, as CGScrollPhase and NSEvent.Phase number them.
-func phaseValue(_ phase: String) -> Int64 {
-  switch phase {
-  case "begin": return 1
-  case "end": return 4
-  default: return 2
-  }
-}
+// Scroll and gesture phases as CGScrollPhase numbers them (AppKit reads 1, 2, 4 as
+// NSEvent.Phase began, changed, ended).
+let phaseBegan: Int64 = 1
+let phaseChanged: Int64 = 2
+let phaseEnded: Int64 = 4
 
 /// The trackpad scroll and pinch under way, so each is ended once and only once.
 var scrollOpen = false
@@ -259,7 +246,7 @@ func postScroll(dx: Double, dy: Double, unit: String?, phase: String?) {
   // A gesture that begins with nothing to move does nothing in some apps: it begins
   // with its first whole pixel, and a change that comes first begins it too.
   if y == 0 && x == 0 { return }
-  postPhased(y: y, x: x, phase: scrollOpen ? 2 : 1)
+  postPhased(y: y, x: x, phase: scrollOpen ? phaseChanged : phaseBegan)
   scrollOpen = true
 }
 
@@ -267,7 +254,7 @@ func endScroll() {
   carry = (0, 0)
   if !scrollOpen { return }
   scrollOpen = false
-  postPhased(y: 0, x: 0, phase: 4)
+  postPhased(y: 0, x: 0, phase: phaseEnded)
 }
 
 // A pinch is posted as the system's magnify gesture. There is no public way to
@@ -298,14 +285,14 @@ func postZoom(scale: Double, phase: String) {
     endZoom()
     return
   }
-  postZoomEvent(scale: scale, phase: zoomOpen ? 2 : 1)
+  postZoomEvent(scale: scale, phase: zoomOpen ? phaseChanged : phaseBegan)
   zoomOpen = true
 }
 
 func endZoom() {
   if !zoomOpen { return }
   zoomOpen = false
-  postZoomEvent(scale: 0, phase: 4)
+  postZoomEvent(scale: 0, phase: phaseEnded)
 }
 
 /// Ends a gesture the viewer stopped telling about.

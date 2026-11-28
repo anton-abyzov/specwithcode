@@ -130,7 +130,7 @@ function ControlReadiness({
               )
             : blocked === "accessibility"
               ? tx(
-                  "Devices can view this screen but not click or type here. Allow SpecWithCode in System Settings > Privacy & Security > Accessibility. A view that is open gets Request control within a few seconds.",
+                  "Devices can view this screen but not click or type here. Allow SpecWithCode in System Settings > Privacy & Security > Accessibility. A view that is open gets Request control within about 15 seconds.",
                 )
               : tx(
                   "This version of SpecWithCode cannot be controlled from another device. Update SpecWithCode on this machine.",

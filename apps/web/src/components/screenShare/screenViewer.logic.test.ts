@@ -38,7 +38,8 @@ const DISPLAYS = [
   { id: "1", label: "Built-in display", primary: true },
   { id: "2", label: "Studio Display", primary: false },
 ];
-const LIVE: ScreenShareSessionState = {
+type LiveState = Extract<ScreenShareSessionState, { readonly phase: "live" }>;
+const LIVE: LiveState = {
   phase: "live",
   displays: DISPLAYS,
   displayId: "1",
@@ -555,7 +556,7 @@ describe("control (1519)", () => {
       ...LIVE,
       features: ["viewport", "control_status", "gestures"],
       controlBlocked: "accessibility",
-    } as ScreenShareSessionState;
+    } satisfies LiveState;
     const model = run([handshake(true), state(blocked)]).model;
     expect(screenViewerShowsControl(model)).toBe(true);
     expect(screenViewerCanRequestControl(model)).toBe(false);
@@ -578,7 +579,7 @@ describe("control (1519)", () => {
       ...LIVE,
       features: ["viewport", "control", "control_status", "gestures"],
       controlBlocked: "accessibility",
-    } as ScreenShareSessionState;
+    } satisfies LiveState;
     const asked = run([handshake(true), state(blockedButOffered), { t: "request_control" }]);
     expect(sent(asked.effects)).toEqual([]);
     const refused = run(
