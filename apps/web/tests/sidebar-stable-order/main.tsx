@@ -165,6 +165,40 @@ if (params.get("scenario") === "elsewhere") {
   });
 }
 
+// `?scenario=namesake`: the owner's November 28, 2026 report, viewed from "host": one
+// EasyChamp has a copy here, another of the same name lives only on m4 and m1. The
+// remote row names its machines once, in the colored chip, with no grey repeat.
+if (params.get("scenario") === "namesake") {
+  const group = (key: string, name: string, root: string, machines: string[]) => ({
+    projectKey: `${machines[0]}:${root}`,
+    displayName: name,
+    workspaceRoot: root,
+    environmentPresence: machines.includes("host") ? "local-only" : "remote-only",
+    allRemoteMembersAreDesktopLocal: false,
+    remoteEnvironmentLabels: machines.filter((machine) => machine !== "host"),
+    memberProjects: machines.map((environmentId) => ({
+      environmentId,
+      environmentLabel: environmentId,
+      id: `${key}-${environmentId}`,
+      title: name,
+      workspaceRoot: root,
+      workspaceSettings: { kind: "code", archived: false, revision: 1 },
+    })),
+  });
+  publish({
+    environments: [
+      { environmentId: "host", label: "M5" },
+      { environmentId: "m4", label: "m4" },
+      { environmentId: "m1", label: "m1" },
+    ],
+    groups: [
+      group("specweave", "specweave", "/Users/me/Projects/specweave", ["host"]),
+      group("easychamp-here", "EasyChamp", "/Users/me/Projects/sw-easychamp", ["host"]),
+      group("easychamp", "EasyChamp", "/Users/me/Projects/easychamp", ["m4", "m1"]),
+    ],
+  });
+}
+
 // `?scenario=automated-attention`: coordinators asking in the person's projects and in
 // checks' projects. Only a project nobody works in stays quiet; one merely named like a
 // check keeps its count, and a name that starts with a number gets real initials.
