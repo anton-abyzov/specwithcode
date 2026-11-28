@@ -213,4 +213,62 @@ describe("allowShareMachine: Allow on a Percy row with no access (1448)", () => 
     expect(result).toEqual({ ok: true, direction: "account" });
     expect(calls).toEqual(["account full-access"]);
   });
+
+  it("never counts a refused key there as allowed, though the old grant still reads allowed", async () => {
+    const calls: string[] = [];
+    const result = await allowShareMachine(
+      deps({
+        calls,
+        allowThere: async () => ({ ...workers("allowed", "full-access"), problem: "unreachable" }),
+        allowHere: async () => {
+          calls.push("here");
+          throw new Error("m4 refused: m4 no longer accepts the key saved here for it (HTTP 401).");
+        },
+      }),
+      "env-m4",
+      "m4",
+    );
+    expect(calls).toEqual(["here"]);
+    expect(result).toEqual({
+      ok: false,
+      reason: "refused",
+      message:
+        "m4 did not allow work with this machine. That machine could not be reached. m4 refused: m4 no longer accepts the key saved here for it (HTTP 401).",
+    });
+  });
+
+  it("ends a route that never answers with a sentence, and moves on to the next one", async () => {
+    const steps: string[] = [];
+    const result = await allowShareMachine(
+      deps({
+        timeoutMs: 20,
+        onStep: (step) => steps.push(step),
+        allowThere: () => new Promise<StudioFleetWorkers>(() => {}),
+        allowHere: () => new Promise<StudioFleetWorkers>(() => {}),
+        throughAccount: async (access) => workers("allowed", access),
+      }),
+      "env-m4",
+      "m4",
+    );
+    expect(result).toEqual({ ok: true, direction: "account" });
+    expect(steps).toEqual(["list", "there", "here", "account"]);
+  });
+
+  it("says the machine did not answer when every route stays silent", async () => {
+    const result = await allowShareMachine(
+      deps({
+        timeoutMs: 20,
+        allowThere: () => new Promise<StudioFleetWorkers>(() => {}),
+        allowHere: () => new Promise<StudioFleetWorkers>(() => {}),
+      }),
+      "env-m4",
+      "m4",
+    );
+    expect(result).toEqual({
+      ok: false,
+      reason: "refused",
+      message:
+        "m4 did not allow work with this machine. m4 did not answer within 1 second. It may be offline, asleep or still starting.",
+    });
+  });
 });

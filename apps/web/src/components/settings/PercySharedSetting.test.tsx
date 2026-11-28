@@ -969,6 +969,103 @@ describe("PercySharedSetting", () => {
     expect(fleet.joinAccountMachineForWorkers).not.toHaveBeenCalled();
   });
 
+  it("shows what a running Allow waits for, then the refusal under the row, and Retry works", async () => {
+    mocks.shared = { enabled: true, machines: [] };
+    mocks.status.mockResolvedValue(
+      success(
+        statusOf({
+          enabled: true,
+          machines: [{ environmentId: "m4", label: "M4", state: "no_grant" }],
+        }),
+      ),
+    );
+    mocks.set.mockResolvedValue(success(statusOf({ enabled: true })));
+    fleet.readStudioFleetMachines.mockReset();
+    fleet.readStudioFleetMachines.mockResolvedValue([
+      { id: "fleet-m4", environmentId: "m4", label: "M4" },
+    ]);
+    let answerThere: (value: unknown) => void = () => {};
+    fleet.allowStudioFleetWorkers.mockReset();
+    fleet.allowStudioFleetWorkers.mockImplementationOnce(
+      () => new Promise((resolve) => (answerThere = resolve)),
+    );
+    fleet.allowIncomingStudioFleetWorkers.mockReset();
+    fleet.allowIncomingStudioFleetWorkers.mockRejectedValue(
+      new Error("m4 refused: m4 no longer accepts the key saved here for it (HTTP 401)."),
+    );
+    await render();
+    const row = () => one({ "data-share-machine": "m4" });
+    await click(within(row(), { "data-share-allow": true })[0]!);
+    const pressed = within(row(), { "data-share-allow": true })[0]!;
+    expect(pressed.props.disabled).toBe(true);
+    expect(pressed.props["aria-busy"]).toBe(true);
+    expect(text(pressed)).toContain("Allowing…");
+    expect(text(one({ "data-share-allow-step": "there" }))).toContain(
+      "Asking M4 to give Studio access (up to 60 s)…",
+    );
+    // m4 refuses the new key and the old grant still reads allowed: a refusal, not a success.
+    await act(async () => {
+      answerThere({
+        id: "fleet-m4",
+        workers: {
+          status: "allowed",
+          access: "full-access",
+          expiresAt: null,
+          renewable: true,
+          problem: "unreachable",
+        },
+      });
+    });
+    expect(all({ "data-share-allow-step": "there" })).toHaveLength(0);
+    const failed = one({ "data-share-allow-result": "failed" });
+    expect(failed.props.role).toBe("alert");
+    expect(text(failed)).toBe(
+      "m4 did not allow work with this machine. That machine could not be reached. m4 refused: m4 no longer accepts the key saved here for it (HTTP 401).",
+    );
+    expect(mocks.set).not.toHaveBeenCalled();
+    const retry = within(row(), { "data-share-allow": true })[0]!;
+    expect(retry.props.disabled).toBe(false);
+    expect(text(retry)).toBe("Retry");
+    fleet.allowStudioFleetWorkers.mockResolvedValue({
+      id: "fleet-m4",
+      workers: {
+        status: "allowed",
+        access: "full-access",
+        expiresAt: null,
+        renewable: true,
+        problem: null,
+      },
+    });
+    await click(retry);
+    expect(text(one({ "data-share-allow-result": "ok" }))).toBe(
+      "Allowed: Studio holds access on m4. The row turns On after their next Percy check.",
+    );
+    expect(mocks.set).toHaveBeenCalledWith({
+      environmentId: "studio",
+      input: { enabled: true, machines: ["m4"] },
+    });
+  });
+
+  it("says so when the question cannot be shown, instead of a press that does nothing", async () => {
+    mocks.shared = { enabled: true, machines: [] };
+    mocks.status.mockResolvedValue(
+      success(
+        statusOf({
+          enabled: true,
+          machines: [{ environmentId: "m4", label: "M4", state: "no_grant" }],
+        }),
+      ),
+    );
+    fleet.readStudioFleetMachines.mockReset();
+    mocks.confirm.mockReturnValue(undefined as never);
+    await render();
+    await click(within(one({ "data-share-machine": "m4" }), { "data-share-allow": true })[0]!);
+    expect(text(one({ "data-share-allow-result": "failed" }))).toBe(
+      "The question could not be shown. Reload the window, then press Allow again.",
+    );
+    expect(fleet.readStudioFleetMachines).not.toHaveBeenCalled();
+  });
+
   it("says the way out when the machine is not signed in to Connect or Percy is off", async () => {
     mocks.status.mockResolvedValue(success(statusOf({ refusal: "not_connected" })));
     await render();

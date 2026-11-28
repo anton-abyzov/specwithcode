@@ -13,6 +13,12 @@
  * gets here starts at the default. The caller asks the owner first: every
  * route hands the other machine a key.
  *
+ * Each route says when it starts (`onStep`) and gets `timeoutMs` to answer,
+ * so the card shows what it is waiting for and a silent machine ends in a
+ * sentence instead of a press that looks ignored. A refused key there is
+ * answered with the old grant's status and a problem; that is a refusal,
+ * never a success.
+ *
  * @module personalShareAllow
  */
 import type {
@@ -21,7 +27,10 @@ import type {
   StudioFleetWorkers,
 } from "@specweave-studio/contracts/studioFleet";
 
-import { DEFAULT_FLEET_WORKER_ACCESS } from "./fleetWorkers";
+import { DEFAULT_FLEET_WORKER_ACCESS, fleetWorkersProblemText } from "./fleetWorkers";
+
+/** Which route is running, for the row's progress line. */
+export type ShareAllowStep = "list" | "there" | "here" | "account";
 
 export interface ShareAllowDeps {
   /** This machine's list of other machines, read fresh. */
@@ -38,17 +47,40 @@ export interface ShareAllowDeps {
   readonly throughAccount?:
     | ((access: StudioFleetWorkerAccess) => Promise<StudioFleetWorkers>)
     | undefined;
+  /** Called as each route starts. */
+  readonly onStep?: ((step: ShareAllowStep) => void) | undefined;
+  /** How long one route may take before it counts as unanswered; 60 s when absent. */
+  readonly timeoutMs?: number | undefined;
 }
 
 export type ShareAllowResult =
   | { readonly ok: true; readonly direction: "there" | "here" | "account" }
   | { readonly ok: false; readonly reason: "not_listed" | "refused"; readonly message: string };
 
+export const SHARE_ALLOW_TIMEOUT_MS = 60_000;
+
+/** A grant the other machine took just now: allowed, with no refusal beside it. */
 const usable = (workers: StudioFleetWorkers | undefined) =>
-  workers?.status === "allowed" || workers?.status === "expiring";
+  (workers?.status === "allowed" || workers?.status === "expiring") &&
+  (workers.problem ?? null) === null;
+
+/** Why an answer is not a grant, or null when it says nothing more than its status. */
+const refusalOf = (workers: StudioFleetWorkers | undefined) =>
+  workers?.problem ? fleetWorkersProblemText(workers.problem) : null;
 
 const messageOf = (failure: unknown) =>
   failure instanceof Error ? failure.message : "That machine did not answer.";
+
+class Unanswered extends Error {}
+
+/** `work`, or a rejection once `ms` pass; the request itself is left to finish. */
+function within<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Unanswered(message)), ms);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
 
 /** Allows work between this machine and `peerEnvironmentId`, one direction or the other. */
 export async function allowShareMachine(
@@ -56,13 +88,32 @@ export async function allowShareMachine(
   peerEnvironmentId: string,
   label: string,
 ): Promise<ShareAllowResult> {
+  const ms = deps.timeoutMs ?? SHARE_ALLOW_TIMEOUT_MS;
+  const seconds = Math.ceil(ms / 1000);
+  const silent = `${label} did not answer within ${seconds} ${seconds === 1 ? "second" : "seconds"}. It may be offline, asleep or still starting.`;
   // What each route said, so a refusal names every reason, not only the last.
   const failures: string[] = [];
+  const attempt = async (
+    step: Exclude<ShareAllowStep, "list">,
+    run: () => Promise<StudioFleetWorkers>,
+  ) => {
+    deps.onStep?.(step);
+    try {
+      const answer = await within(run(), ms, silent);
+      if (usable(answer)) return true;
+      const why = refusalOf(answer);
+      if (why !== null) failures.push(why);
+    } catch (failure) {
+      failures.push(messageOf(failure));
+    }
+    return false;
+  };
+  deps.onStep?.("list");
   // An unreadable list still leaves the Connect route, which needs none.
   const machine = (
-    await deps.machines().catch((failure: unknown) => {
+    await within(deps.machines(), ms, silent).catch((failure: unknown) => {
       failures.push(messageOf(failure));
-      return [];
+      return [] as ReadonlyArray<StudioFleetMachine>;
     })
   ).find((candidate) => candidate.environmentId === peerEnvironmentId);
   // The grant this machine holds there keeps its level; a grant the other
@@ -70,25 +121,15 @@ export async function allowShareMachine(
   const accessThere = machine?.workers?.access ?? DEFAULT_FLEET_WORKER_ACCESS;
   const accessHere = DEFAULT_FLEET_WORKER_ACCESS;
   if (machine !== undefined) {
-    try {
-      if (usable(await deps.allowThere(machine.id, accessThere)))
-        return { ok: true, direction: "there" };
-    } catch (failure) {
-      failures.push(messageOf(failure));
-    }
-    try {
-      if (usable(await deps.allowHere(machine.id, accessHere)))
-        return { ok: true, direction: "here" };
-    } catch (failure) {
-      failures.push(messageOf(failure));
-    }
+    if (await attempt("there", () => deps.allowThere(machine.id, accessThere)))
+      return { ok: true, direction: "there" };
+    if (await attempt("here", () => deps.allowHere(machine.id, accessHere)))
+      return { ok: true, direction: "here" };
   }
-  if (deps.throughAccount !== undefined) {
-    try {
-      if (usable(await deps.throughAccount(accessHere))) return { ok: true, direction: "account" };
-    } catch (failure) {
-      failures.push(messageOf(failure));
-    }
+  const throughAccount = deps.throughAccount;
+  if (throughAccount !== undefined) {
+    if (await attempt("account", () => throughAccount(accessHere)))
+      return { ok: true, direction: "account" };
   } else if (machine === undefined)
     return {
       ok: false,

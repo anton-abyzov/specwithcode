@@ -65,12 +65,21 @@ const PROBLEMS: Record<NonNullable<StudioFleetWorkers["problem"]>, string> = {
   identity_mismatch: "A different SpecWithCode answers at that machine's address.",
 };
 
+/** The sentence for a refused mint's reason, such as an unreachable machine. */
+export const fleetWorkersProblemText = (problem: NonNullable<StudioFleetWorkers["problem"]>) =>
+  PROBLEMS[problem];
+
 /**
  * Why Allow did not take, from the status the server answered with: it answers
  * a refused mint with the old status, so without this the press looks ignored.
  */
-export function fleetWorkersAllowFailure(workers: StudioFleetWorkers, label: string): string | null {
-  if (workers.status === "allowed" || workers.status === "expiring") return null;
+export function fleetWorkersAllowFailure(
+  workers: StudioFleetWorkers,
+  label: string,
+): string | null {
+  // A refused mint keeps the old grant's status beside its problem: that is no success.
+  if ((workers.status === "allowed" || workers.status === "expiring") && workers.problem === null)
+    return null;
   const why = workers.problem ? PROBLEMS[workers.problem] : null;
   return `${label} did not allow workers from this machine.${why ? ` ${why}` : " Refresh, then retry."}`;
 }

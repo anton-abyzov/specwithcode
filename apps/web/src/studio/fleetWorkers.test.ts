@@ -38,6 +38,10 @@ describe("fleet workers row", () => {
     expect(fleetWorkersAllowFailure({ ...base, status: "revoked" }, "M5")).toContain("retry");
     expect(fleetWorkersAllowFailure({ ...base, status: "allowed" }, "M5")).toBeNull();
     expect(fleetWorkersAllowFailure({ ...base, status: "expiring" }, "M5")).toBeNull();
+    // A refused new key there leaves the old grant's status: the press still failed.
+    expect(
+      fleetWorkersAllowFailure({ ...base, status: "allowed", problem: "unreachable" }, "M5"),
+    ).toBe("M5 did not allow workers from this machine. That machine could not be reached.");
   });
 
   it("offers Allow without a code when this server can pair there itself", () => {
