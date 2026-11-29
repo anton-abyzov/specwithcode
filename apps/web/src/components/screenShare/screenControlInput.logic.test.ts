@@ -3,10 +3,14 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   ControlInput,
+  GESTURE_QUIET_MS,
   isControlKey,
+  pinchScale,
   pointerButton,
   pointerFraction,
+  wheelKind,
   wheelPixels,
+  wheelSteps,
 } from "./screenControlInput.logic";
 
 describe("control input on the viewer (1519)", () => {
@@ -58,5 +62,117 @@ describe("control input on the viewer (1519)", () => {
       input.push({ t: "scroll", dx: 0, dy: 1, x: 0, y: 0 });
     expect(input.take()).toHaveLength(SCREEN_SHARE_INPUT_MAX_EVENTS);
     expect(input.take()).toHaveLength(5);
+  });
+
+  describe("scrolling and gestures (machine reads gestures)", () => {
+    const at = { x: 0.5, y: 0.5 };
+    // Chromium on a Mac: a trackpad's wheelDelta is -3 times its delta; a notch is 120.
+    const trackpad = (deltaY: number, deltaX = 0) => ({
+      deltaX,
+      deltaY,
+      deltaMode: 0,
+      wheelDeltaX: -3 * deltaX,
+      wheelDeltaY: -3 * deltaY,
+      ctrlKey: false,
+    });
+    const notch = (steps: number) => ({
+      deltaX: 0,
+      deltaY: steps * 100,
+      deltaMode: 0,
+      wheelDeltaX: 0,
+      wheelDeltaY: -120 * steps,
+      ctrlKey: false,
+    });
+    const pinch = (deltaY: number) => ({ ...trackpad(deltaY), ctrlKey: true });
+
+    it("tells a trackpad, a notched wheel and a pinch apart", () => {
+      expect(wheelKind(trackpad(3.5), false)).toBe("trackpad");
+      expect(wheelKind(trackpad(0, -12), false)).toBe("trackpad");
+      expect(wheelKind(notch(1), false)).toBe("wheel");
+      expect(wheelKind({ ...notch(1), deltaMode: 1, deltaY: 3 }, false)).toBe("wheel");
+      expect(wheelKind(pinch(-4), false)).toBe("pinch");
+      // Control held down here: Control plus scroll, not a pinch.
+      expect(wheelKind(pinch(-4), true)).toBe("trackpad");
+      // No legacy fields: taken as a trackpad.
+      expect(wheelKind({ deltaX: 0, deltaY: 2, deltaMode: 0, ctrlKey: false }, false)).toBe(
+        "trackpad",
+      );
+    });
+
+    it("sends a trackpad scroll as one gesture with its fractions, folded between sends", () => {
+      const input = new ControlInput();
+      input.wheel(trackpad(0.4), at, 0, true);
+      input.wheel(trackpad(0.35), at, 8, true);
+      input.wheel(trackpad(1.25), at, 16, true);
+      expect(input.take()).toEqual([{ t: "scroll", dx: 0, dy: 2, ...at, phase: "begin" }]);
+      input.wheel(trackpad(-0.5, 0.25), at, 40, true);
+      input.wheel(trackpad(-0.5, 0.25), at, 48, true);
+      expect(input.take()).toEqual([{ t: "scroll", dx: 0.5, dy: -1, ...at, phase: "change" }]);
+      input.tick(48 + 100);
+      expect(input.take()).toEqual([]);
+      input.tick(48 + GESTURE_QUIET_MS + 1);
+      expect(input.take()).toEqual([{ t: "scroll", dx: 0, dy: 0, ...at, phase: "end" }]);
+      // The next scroll is a new gesture.
+      input.wheel(trackpad(3), at, 400, true);
+      expect(input.take()).toEqual([{ t: "scroll", dx: 0, dy: 3, ...at, phase: "begin" }]);
+    });
+
+    it("sends a notched wheel as whole steps, and ends a trackpad scroll it interrupts", () => {
+      const input = new ControlInput();
+      input.wheel(trackpad(5), at, 0, true);
+      input.wheel(notch(2), at, 10, true);
+      input.wheel(notch(-1), at, 20, true);
+      expect(input.take()).toEqual([
+        { t: "scroll", dx: 0, dy: 5, ...at, phase: "begin" },
+        { t: "scroll", dx: 0, dy: 0, ...at, phase: "end" },
+        { t: "scroll", dx: 0, dy: 2, ...at, unit: "line" },
+        { t: "scroll", dx: 0, dy: -1, ...at, unit: "line" },
+      ]);
+      expect(wheelSteps({ deltaX: 0, deltaY: -3, deltaMode: 1, ctrlKey: false })).toEqual({
+        x: 0,
+        y: -1,
+      });
+      // A source that sends a fraction of a line at a time adds up to whole steps.
+      const fine = new ControlInput();
+      for (let index = 0; index < 6; index += 1)
+        fine.wheel({ deltaX: 0, deltaY: 1, deltaMode: 1, ctrlKey: false }, at, index, true);
+      expect(fine.take()).toEqual([
+        { t: "scroll", dx: 0, dy: 1, ...at, unit: "line" },
+        { t: "scroll", dx: 0, dy: 1, ...at, unit: "line" },
+      ]);
+    });
+
+    it("sends a pinch as a zoom that begins, grows and ends", () => {
+      const input = new ControlInput();
+      input.wheel(pinch(-10), at, 0, true);
+      input.wheel(pinch(-10), at, 8, true);
+      const [first] = input.take();
+      expect(first).toMatchObject({ t: "zoom", phase: "begin", ...at });
+      // Two steps of e^0.1 make about 22% bigger.
+      expect(first?.t === "zoom" ? first.scale : 0).toBeCloseTo(Math.exp(0.2) - 1, 3);
+      expect(pinchScale(1e6)).toBe(-0.5);
+      input.releaseAll();
+      expect(input.take()).toEqual([{ t: "zoom", phase: "end", scale: 0, ...at }]);
+    });
+
+    it("lets go of a gesture under way with everything else", () => {
+      const input = new ControlInput();
+      input.wheel(trackpad(4), at, 0, true);
+      input.take();
+      input.releaseAll();
+      expect(input.take()).toEqual([{ t: "scroll", dx: 0, dy: 0, ...at, phase: "end" }]);
+    });
+
+    it("sends an older machine pixels as before, and no pinch", () => {
+      const input = new ControlInput();
+      input.wheel(trackpad(2.6), at, 0, false);
+      input.wheel(notch(1), at, 8, false);
+      input.wheel(pinch(-10), at, 16, false);
+      input.tick(1_000);
+      expect(input.take()).toEqual([
+        { t: "scroll", dx: 0, dy: 3, ...at },
+        { t: "scroll", dx: 0, dy: 100, ...at },
+      ]);
+    });
   });
 });

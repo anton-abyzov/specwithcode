@@ -101,8 +101,57 @@ export const projectWorkspace = {
   browserBridgeStatus: (request: object) => ({ ...request, chrome: true }),
   nativeConnectionApply: "nativeConnectionApply",
 };
-/** The fixture never writes: every command reports the machine as unavailable. */
-export function useAtomCommand() {
+export const mcpSignIn = {
+  check: "mcpSignIn.check",
+  start: "mcpSignIn.start",
+  status: "mcpSignIn.status",
+  submit: "mcpSignIn.submit",
+  cancel: "mcpSignIn.cancel",
+};
+export const useMcpSignInSupported = () => true;
+const SIGN_IN_LINK =
+  "https://auth.example.com/oauth/authorize?response_type=code&client_id=https%3A%2F%2Fclient.example%2Fmeta&state=fixture&redirect_uri=http%3A%2F%2F127.0.0.1%3A50123%2Fcallback";
+let signInFlow = {
+  flowId: null as string | null,
+  phase: "idle" as string,
+  tool: null as string | null,
+  name: null as string | null,
+  link: null as string | null,
+  failure: null,
+  message: null,
+  expiresAt: null,
+};
+/** Sign-in (1557): the check reports every Codex server as needing sign-in, Claude Code's as connected. */
+function signInReply(command: string, request: { input?: Record<string, unknown> }) {
+  if (command === "mcpSignIn.check") {
+    const servers = (request.input?.servers ?? []) as Array<{ tool: string; name: string }>;
+    return {
+      checkedAt: Date.parse("2026-11-28T21:05:00Z"),
+      entries: servers.map((s) => ({
+        ...s,
+        state: s.tool === "codex" ? "needs-sign-in" : "signed-in",
+      })),
+    };
+  }
+  if (command === "mcpSignIn.start")
+    signInFlow = {
+      ...signInFlow,
+      flowId: "fixture-flow",
+      phase: "waiting",
+      tool: String(request.input?.tool),
+      name: String(request.input?.name),
+      link: SIGN_IN_LINK,
+    };
+  if (command === "mcpSignIn.cancel") signInFlow = { ...signInFlow, phase: "cancelled" };
+  return signInFlow;
+}
+/** The fixture never writes: every other command reports the machine as unavailable. */
+export function useAtomCommand(command?: unknown) {
+  if (typeof command === "string" && command.startsWith("mcpSignIn."))
+    return async (request: { input?: Record<string, unknown> }) => ({
+      _tag: "Success" as const,
+      value: signInReply(command, request),
+    });
   return async () => ({ _tag: "Failure" as const, cause: new Error("Fixture is read-only") });
 }
 /** Claude Code local-scope entries outside project context, as Settings lists them. */

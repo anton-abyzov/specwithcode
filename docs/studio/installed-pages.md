@@ -11,6 +11,34 @@ A page from a chat can be installed as an app. It gets a launcher in the system'
 | Windows                  | a Start menu shortcut                                                                | A window of SpecWithCode, grouped under the page's own taskbar id                           |
 | Linux                    | a `.desktop` entry that runs `xdg-open studio://app/artifact-app/<id>`               | A window of SpecWithCode, shown in the dock under the page's own entry                      |
 
+## Icons
+
+Every installed page has an icon of its own. It shows in the Dock, Finder, Spotlight and the app switcher on macOS, in the Start menu, on the Desktop shortcut and on the taskbar on Windows, and in the dock and on the window on Linux.
+
+The icon is made once, when the page is installed, from the version being installed.
+
+- **A page can declare its icon.** Put this link in the page's `<head>`:
+
+  ```html
+  <link rel="apple-touch-icon" data-artifact-icon href="data:image/png;base64,…" />
+  ```
+
+  The image must be a square PNG of 16 to 1024 pixels and at most 256 KB, inlined as a data URL. The first such link in the head counts; one inside a comment, a script or another raw-text element does not. A link to an address, a relative path, another image type, or a wrong size declares nothing. Claude's artifacts use the same link, so a page made for them keeps its icon here.
+
+  The page's file is read on the machine that installs it, so only a page published on that machine can declare its icon. A page installed from another machine's thread gets the letter icon.
+
+- **Otherwise the icon is the name's first character**, uppercased, in white on a colour gradient. The colour comes from the page's machine, thread and title, so different pages get different colours and the same page keeps its colour when it is installed again.
+
+The icon is drawn on a canvas in a blank, sandboxed page with no access to the network. On macOS 26 and later it is a full square that the system masks to its own shape; a smaller shape would sit inside a grey frame there. Older macOS gets the rounded square on the system's icon grid. Either way it is written into the launcher as `Contents/Resources/AppIcon.icns` before the bundle is signed. On Windows and Linux it is a rounded square, kept as `artifact-app-icons/<install id>.ico` or `.png` in the desktop state folder; the shortcut, the desktop entry and the page's window point at it. Uninstall removes it.
+
+A later version of the page does not change the icon. When the icon cannot be drawn (no renderer, or no answer within 10 seconds), the page is installed with SpecWithCode's icon.
+
+Pages installed before page icons existed get theirs at the next start, once. A marker in the same folder records that an install has had its icon made, also when drawing failed, so an install is never drawn again on every start. On macOS the launcher is rebuilt, signed and its hash recorded again, as for any upgrade (see [Upgrades](#upgrades)); a rebuild for another reason keeps the icon the bundle has. On Windows the shortcuts are written again; on Linux the entry's `Icon=` line. A launcher whose files were changed by hand is left alone, and so is an icon changed in Finder (Get Info). An `AppIcon.icns` replaced inside the bundle cannot be told from an older SpecWithCode icon and is replaced once. Development builds, whose macOS launchers are scripts, are not given icons at start.
+
+## Updated notice
+
+When a page's window opens a version other than the one it showed last time, its header says "Updated" for four seconds, counted from when the new version's frame opens. The window remembers the last version it showed in its own local storage, so the first version ever shown is never called an update.
+
 ## Installing the same page twice
 
 Install as app on a page that is already installed (the same environment, thread and title) opens that app. No dialog is shown and nothing is written.
@@ -61,7 +89,7 @@ SpecWithCode itself opens normally when a page's app starts it.
 
 ### Upgrades
 
-At start, SpecWithCode rebuilds every recorded install's launcher as a shim. That covers older script launchers, and shims that point at a SpecWithCode.app path which is no longer the running one. A launcher that was changed by hand or is missing is left alone and logged. The new bundle is staged and signed, swapped in, and then its hash is recorded; the old one goes to the Trash. A failed swap or a failed record write puts the old launcher back. If SpecWithCode stops part way through, the next start puts a launcher left aside back in place, but only one that is exactly what the install's records describe, and rebuilds a new bundle that has no record yet rather than trusting it. Old copies an upgrade set aside are trashed on every start once the launcher is current, and first thing when the page is uninstalled; never through a linked folder. An empty launcher path beside a copy that an uninstall could not trash is left empty. A page's app that was already running the old bundle (it started SpecWithCode, for example after SpecWithCode was moved) is still accepted with the old hash until SpecWithCode quits.
+At start, SpecWithCode rebuilds every recorded install's launcher as a shim. That covers older script launchers, shims that point at a SpecWithCode.app path which is no longer the running one, and launchers that do not have their page's own icon yet (see [Icons](#icons)). A launcher that was changed by hand or is missing is left alone and logged. The new bundle is staged and signed, swapped in, and then its hash is recorded; the old one goes to the Trash. A failed swap or a failed record write puts the old launcher back. If SpecWithCode stops part way through, the next start puts a launcher left aside back in place, but only one that is exactly what the install's records describe, and rebuilds a new bundle that has no record yet rather than trusting it. Old copies an upgrade set aside are trashed on every start once the launcher is current, and first thing when the page is uninstalled; never through a linked folder. An empty launcher path beside a copy that an uninstall could not trash is left empty. A page's app that was already running the old bundle (it started SpecWithCode, for example after SpecWithCode was moved) is still accepted with the old hash until SpecWithCode quits.
 
 If the shim server cannot start, new installs get script launchers that open windows of SpecWithCode.
 
@@ -88,6 +116,9 @@ The window takes the page's identity only while the entry is on disk. Without it
 ## Code
 
 - `apps/desktop/src/artifactApps/ArtifactAppLaunchers.ts`: launcher file generators.
+- `apps/desktop/src/artifactApps/ArtifactAppIcons.ts`: the declared-icon reader, the colour and letter, the drawing script, and the icns and ico files.
+- `apps/desktop/src/artifactApps/ArtifactAppIconFiles.ts`: drawing an install's icon, its files and its marker.
+- `apps/web/src/components/artifactApps/artifactAppUpdated.ts`: the "Updated" notice's memory.
 - `apps/desktop/src/artifactApps/ArtifactAppInstaller.ts`: install, the same-title check, ownership checks, signing, hash records, upgrade.
 - `apps/desktop/src/artifactApps/ArtifactAppShims.ts`: shim server, verification, page menu (and its uninstall request to the window), reopen and update message.
 - `apps/web/src/components/artifactApps/ArtifactAppView.tsx`: the page window's header.

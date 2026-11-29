@@ -27,6 +27,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.projectsThreadsDelete]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsFolderStop]: AuthOrchestrationOperateScope,
   [WS_METHODS.nativeConnectionsRead]: AuthFilesystemReadScope,
+  // Starts Xcode, Android Studio or the browser on that machine.
+  [WS_METHODS.deviceOpenSetupTarget]: AuthTerminalOperateScope,
   [WS_METHODS.browserBridgeStatus]: AuthFilesystemReadScope,
   // Both start Claude Code's browser server, a local process.
   [WS_METHODS.browserBridgeTest]: AuthTerminalOperateScope,
@@ -257,6 +259,13 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.gitHubSignInStart]: AuthSettingsWriteScope,
   [WS_METHODS.gitHubSignInStatus]: AuthSettingsWriteScope,
   [WS_METHODS.gitHubSignInCancel]: AuthSettingsWriteScope,
+  // An AI tool's MCP sign-in (1557) stores a credential in that tool's store, like gh sign-in;
+  // the check contacts each server, so it takes the same scope.
+  [WS_METHODS.mcpSignInCheck]: AuthSettingsWriteScope,
+  [WS_METHODS.mcpSignInStart]: AuthSettingsWriteScope,
+  [WS_METHODS.mcpSignInStatus]: AuthSettingsWriteScope,
+  [WS_METHODS.mcpSignInSubmit]: AuthSettingsWriteScope,
+  [WS_METHODS.mcpSignInCancel]: AuthSettingsWriteScope,
   // Copying a sign-in reads this machine's token and stores it on another; both ends need it.
   [WS_METHODS.gitHubCredentialState]: AuthSettingsWriteScope,
   [WS_METHODS.gitHubCredentialRemoveCopied]: AuthSettingsWriteScope,
@@ -523,7 +532,13 @@ export function clientRpcRequiredScopes(
         : [AuthFilesystemReadScope, AuthSourceControlWriteScope, AuthTerminalOperateScope];
   // Writes another tool's configuration, which that tool then runs as commands.
   if (method === WS_METHODS.nativeConnectionApply)
-    return [AuthFilesystemWriteScope, AuthTerminalOperateScope];
+    return [AuthFilesystemReadScope, AuthFilesystemWriteScope, AuthTerminalOperateScope];
+  // The device helpers run tools from the chosen SDK folder.
+  if (
+    method === WS_METHODS.deviceConfigure &&
+    (input as { androidSdkPath?: unknown } | undefined)?.androidSdkPath !== undefined
+  )
+    return [AuthSettingsWriteScope, AuthTerminalOperateScope];
   if (method === WS_METHODS.projectsPlanVerify)
     return [AuthOrchestrationOperateScope, AuthTerminalOperateScope];
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {

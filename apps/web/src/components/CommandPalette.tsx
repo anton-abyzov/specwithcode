@@ -73,6 +73,7 @@ import {
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  LaptopIcon,
   LaptopMinimalIcon,
   ListCollapseIcon,
   ListTodoIcon,
@@ -709,6 +710,14 @@ export function CommandPalette({ children }: { children: ReactNode }) {
         event.stopPropagation();
         setOpen(false);
         void navigate({ to: "/usage" });
+        return;
+      }
+      if (command === "machines.open") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat) return;
+        setOpen(false);
+        void navigate({ to: "/settings/machines" });
         return;
       }
       if (command === "design.open") {
@@ -2948,6 +2957,18 @@ function OpenCommandPaletteDialog(props: {
     shortcutCommand: "usage.open",
     run: async () => {
       await navigate({ to: "/usage" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:machines",
+    searchTerms: ["machines", "machine", "devices", "computers", "connections", "fleet", "pair"],
+    title: "Open Machines",
+    icon: <LaptopIcon className={ITEM_ICON_CLASS} />,
+    shortcutCommand: "machines.open",
+    run: async () => {
+      await navigate({ to: "/settings/machines" });
     },
   });
 

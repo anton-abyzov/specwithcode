@@ -30,6 +30,7 @@ import {
   AuthSettingsWriteScope,
   AuthProvidersManageScope,
   AuthOrchestrationOperateScope,
+  AuthTerminalOperateScope,
   type AuthEnvironmentScope,
 } from "./auth.ts";
 import * as Effect from "effect/Effect";
@@ -2132,6 +2133,8 @@ export const ServerSettings = Schema.Struct({
   promptSuggestions: PromptSuggestionsMode.pipe(Schema.withDecodingDefault(Effect.succeed("all"))),
   /** Whether the server-local Device panel setup flow has been completed. */
   deviceOnboardingCompleted: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** The Android SDK folder chosen for this machine in device setup; empty when none was chosen. */
+  androidSdkPath: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /**
    * Most simulators and emulators SpecWithCode keeps booted at once on each
    * device host, so a small Mac does not run out of memory; `null` is no limit.
@@ -2689,6 +2692,7 @@ export const ServerSettingsPatch = Schema.Struct({
   aideEnabled: Schema.optionalKey(Schema.Boolean),
   promptSuggestions: Schema.optionalKey(PromptSuggestionsMode),
   deviceOnboardingCompleted: Schema.optionalKey(Schema.Boolean),
+  androidSdkPath: Schema.optionalKey(Schema.String),
   maxBootedDevices: Schema.optionalKey(Schema.NullOr(MaxBootedDevices)),
   deviceHosts: Schema.optionalKey(SshDeviceHostConfigs),
   sidebarAutoSettleAfterDays: Schema.optionalKey(Schema.NullOr(SidebarAutoSettleAfterDays)),
@@ -2870,6 +2874,8 @@ export function requiredScopesForServerSettingsPatch(
     ...(changesProviders ? [AuthProvidersManageScope] : []),
     // The host runs saved scripts when a worktree is created: saving one operates the machine.
     ...(setsProjectScripts(patch) ? [AuthOrchestrationOperateScope] : []),
+    // The device helpers run tools from this folder: choosing it operates the machine.
+    ...(patch.androidSdkPath !== undefined ? [AuthTerminalOperateScope] : []),
   ];
 }
 

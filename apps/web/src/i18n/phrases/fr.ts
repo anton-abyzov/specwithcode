@@ -11,11 +11,19 @@ import { installedPagesFr } from "./installedPages/fr";
 import { guidedTourFr } from "./guidedTour/fr";
 import { helperChatsFr } from "./helperChats/fr";
 import { skillInstallScopeFr } from "./skillInstallScope/fr";
+import { mcpSignInFr } from "./mcpSignIn/fr";
+import { deviceStepsFr } from "./deviceSteps/fr";
+import { previewUnreachableFr } from "./previewUnreachable/fr";
+import { guidedAddFr } from "./guidedAdd/fr";
 
 /** French Settings titles and labels. "fil" for thread, as in the message catalog. */
 export const fr: PhraseCatalog = {
   ...syncFr,
   ...skillInstallScopeFr,
+  ...mcpSignInFr,
+  ...deviceStepsFr,
+  ...previewUnreachableFr,
+  ...guidedAddFr,
   ...handoffFr,
   ...iphoneFr,
   ...machineLabelsFr,
@@ -6063,7 +6071,6 @@ export const fr: PhraseCatalog = {
   "{tool}: only in the folder {folder}": "{tool} : seulement dans le dossier {folder}",
   "{tool}: from this project's folder": "{tool} : du dossier de ce projet",
   "No MCP servers on {machine} yet": "Aucun serveur MCP sur {machine} pour l’instant",
-  "Add one with “Enter details by hand”.": "Ajoutez-en un avec « Saisir les détails à la main ».",
   "Turn it on in {tool}.": "Activez-le dans {tool}.",
   "Search servers": "Rechercher des serveurs",
   "No server matches the search.": "Aucun serveur ne correspond à la recherche.",

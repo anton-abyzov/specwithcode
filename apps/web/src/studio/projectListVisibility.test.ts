@@ -18,6 +18,7 @@ import {
   partitionProjectGroups,
   projectChoiceIneligibleReason,
   projectPickerGroups,
+  sameNameHints,
   projectPickerMembers,
   groupNotificationLevel,
   membersToNotify,
@@ -500,5 +501,36 @@ describe("notification level of a project on two machines", () => {
     expect(membersToNotify(group, "none", noScratch)).toEqual([check]);
     const saved = member("c", "/Users/me/Projects/own", { notifications: "none" });
     expect(membersToNotify({ memberProjects: [saved] }, "none", noScratch)).toEqual([]);
+  });
+});
+
+describe("sameNameHints", () => {
+  const local = {
+    projectKey: "a",
+    workspaceRoot: "/code/site",
+    environmentPresence: "local-only" as const,
+  };
+  const remote = {
+    projectKey: "b",
+    workspaceRoot: "/srv/Site",
+    environmentPresence: "remote-only" as const,
+    remoteEnvironmentLabels: ["m4", "m1"],
+  };
+  const name = () => "Site";
+
+  it("names a remote-only namesake's machines when nothing else on its row does", () => {
+    expect(sameNameHints([local, remote], name).get("b")).toBe("m4, m1");
+  });
+
+  it("never repeats machines a row's chip already names", () => {
+    const hints = sameNameHints([local, remote], name, (group) => group.projectKey === "b");
+    // The folder is named like the project, so it tells nothing apart either.
+    expect(hints.has("b")).toBe(false);
+    expect(hints.get("a")).toBeUndefined();
+  });
+
+  it("keeps a folder hint for a row whose chip names its machines", () => {
+    const other = { ...remote, workspaceRoot: "/srv/site-v2" };
+    expect(sameNameHints([local, other], name, () => true).get("b")).toBe("site-v2");
   });
 });

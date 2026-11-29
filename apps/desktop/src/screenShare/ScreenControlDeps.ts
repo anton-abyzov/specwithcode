@@ -7,6 +7,11 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import {
+  type ScreenShareControlBlock,
+  type ScreenShareControlList,
+  screenShareControlListFor,
+} from "@specweave-studio/contracts";
 import * as Electron from "electron";
 
 import { currentPermissions } from "../computerUse/MacComputerUse.ts";
@@ -37,15 +42,74 @@ const isExecutable = (path: string): boolean => {
   }
 };
 
+/**
+ * How often, at most, a grant this process does not see yet is checked in a
+ * new child process (`currentPermissions`), which reads the grant fresh.
+ */
+const PROBE_MS = 10_000;
+
+export interface ScreenControlStatusReader {
+  /** What stops control now, or null when it can work. */
+  readonly status: () => Promise<ScreenShareControlBlock | null>;
+  /** The last answer, without checking; undefined before the first one. */
+  readonly last: () => ScreenShareControlBlock | null | undefined;
+}
+
+/**
+ * Whether control can work: the helper is in the bundle and the app has
+ * Accessibility. Read in this process first, which costs nothing; while that
+ * says no, a fresh child process checks at most every `PROBE_MS`, for a grant
+ * this process has not seen yet.
+ */
+export const screenControlStatusReader = (input: {
+  readonly helperReady: () => boolean;
+  readonly trustedHere: () => boolean;
+  readonly probe: () => Promise<boolean>;
+  readonly now: () => number;
+}): ScreenControlStatusReader => {
+  let last: ScreenShareControlBlock | null | undefined;
+  let probedAt = Number.NEGATIVE_INFINITY;
+  let probed = false;
+  let probing: Promise<boolean> | null = null;
+  const trusted = async (): Promise<boolean> => {
+    if (input.trustedHere()) return true;
+    if (input.now() - probedAt < PROBE_MS) return probed;
+    probing ??= input
+      .probe()
+      .catch(() => false)
+      .then((answer) => {
+        probedAt = input.now();
+        probed = answer;
+        probing = null;
+        return answer;
+      });
+    return probing;
+  };
+  return {
+    status: async () => {
+      last = !input.helperReady() ? "helper_missing" : (await trusted()) ? null : "accessibility";
+      return last;
+    },
+    last: () => last,
+  };
+};
+
 export function makeScreenControlDeps(input: {
   readonly isPackaged: boolean;
   readonly resourcesPath: string;
   readonly rootDir: string;
-}): ScreenShareControlDeps {
+  readonly now: () => number;
+}): ScreenShareControlDeps & ScreenControlStatusReader & { readonly list: ScreenShareControlList } {
   const path = screenControlHelperPath(input);
+  const reader = screenControlStatusReader({
+    helperReady: () => isExecutable(path),
+    trustedHere: () => Electron.systemPreferences.isTrustedAccessibilityClient(false),
+    probe: async () => (await currentPermissions()).accessibility,
+    now: input.now,
+  });
   return {
-    available: async () =>
-      isExecutable(path) && (await currentPermissions().catch(() => null))?.accessibility === true,
+    ...reader,
+    list: screenShareControlListFor(process.getSystemVersion()),
     start: (events) =>
       isExecutable(path)
         ? startScreenControlHelper({ path, ...events })

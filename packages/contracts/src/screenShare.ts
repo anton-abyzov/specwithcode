@@ -122,7 +122,58 @@ export const SCREEN_SHARE_RECORD = {
  * record of a feature only to a machine that named it, and the machine sends
  * new frame fields only once it heard a new record from that viewer.
  */
-export const SCREEN_SHARE_FEATURES = { viewport: "viewport", control: "control" } as const;
+export const SCREEN_SHARE_FEATURES = {
+  viewport: "viewport",
+  control: "control",
+  /**
+   * The machine says why it cannot be controlled (`controlBlocked` in its live
+   * state) and says again when that changes, so a viewer shows Request control
+   * even while it is blocked.
+   */
+  controlStatus: "control_status",
+  /**
+   * The machine reads scroll phases, notched wheel steps and pinch (`zoom`)
+   * events. A viewer sends them only to a machine that names this: an older
+   * machine ends the session on an event it does not know.
+   */
+  gestures: "gestures",
+} as const;
+
+/**
+ * Why a machine that has control cannot be controlled now: the app lacks
+ * macOS Accessibility, or this build has no input helper. A viewer reads any
+ * other value as plain "not available", so a newer machine can add reasons.
+ */
+export type ScreenShareControlBlock = "accessibility" | "helper_missing";
+
+/**
+ * Which name the machine's macOS gives the list in Privacy & Security that
+ * lets an app click and type: macOS 27 calls it "Device Control and Data
+ * Access", older macOS "Accessibility". A machine says which (`controlList`
+ * in its live state) so a viewer names the list as that machine shows it.
+ */
+export type ScreenShareControlList = "device_control" | "accessibility";
+
+/** The list's name on a Mac running this macOS version (`process.getSystemVersion()`). */
+export const screenShareControlListFor = (macosVersion: string): ScreenShareControlList => {
+  const major = Number.parseInt(macosVersion, 10);
+  return Number.isFinite(major) && major < 27 ? "accessibility" : "device_control";
+};
+
+/**
+ * The list as its Mac shows it. A machine that did not say (an older build)
+ * gets both names, the current one first.
+ */
+export const screenShareControlListName = (list: string | null | undefined): string => {
+  switch (list) {
+    case "device_control":
+      return "Device Control and Data Access";
+    case "accessibility":
+      return "Accessibility";
+    default:
+      return "Device Control and Data Access (Accessibility on older macOS)";
+  }
+};
 
 /** Input records a machine reads per second while controlled; more are dropped. */
 export const SCREEN_SHARE_INPUT_PER_SECOND = 120;
@@ -189,6 +240,10 @@ export const SCREEN_SHARE_KEY_CODES: ReadonlySet<string> = new Set([
   "NumpadEqual",
 ]);
 
+/** Where a trackpad gesture is: its first movement, more of it, or the fingers lifted. */
+export const ScreenShareGesturePhase = Schema.Literals(["begin", "change", "end"]);
+export type ScreenShareGesturePhase = typeof ScreenShareGesturePhase.Type;
+
 /**
  * One input event, viewer to machine. Pointer places are fractions (0 to 1) of
  * the frame, so a picture sized to the viewer's window maps the same way; the
@@ -210,8 +265,26 @@ export const ScreenShareInputEvent = Schema.Union([
     dy: Schema.Number,
     x: Schema.Number,
     y: Schema.Number,
+    /**
+     * `gestures` only. `line`: a notched wheel, dx and dy in steps. Absent:
+     * pixels, fractions kept.
+     */
+    unit: Schema.optionalKey(Schema.Literal("line")),
+    /**
+     * `gestures` only: a trackpad's scroll, which starts, moves and ends like
+     * one on the machine (rubber-banding, two-finger swipe between pages).
+     */
+    phase: Schema.optionalKey(ScreenShareGesturePhase),
   }),
   Schema.Struct({ t: Schema.Literal("key"), code: Schema.String, down: Schema.Boolean }),
+  /** `gestures` only: a trackpad pinch; `scale` is the change since the last event (0.1 is 10% bigger). */
+  Schema.Struct({
+    t: Schema.Literal("zoom"),
+    phase: ScreenShareGesturePhase,
+    scale: Schema.Number,
+    x: Schema.Number,
+    y: Schema.Number,
+  }),
 ]);
 export type ScreenShareInputEvent = typeof ScreenShareInputEvent.Type;
 
@@ -435,6 +508,17 @@ export const ScreenShareSessionState = Schema.Union([
     endsAt: Schema.Number,
     /** 1519: what this machine supports beyond slice 1. A slice-1 viewer ignores it. */
     features: Schema.optionalKey(Schema.Array(Schema.String)),
+    /**
+     * `control_status` only: why this machine cannot be controlled right now
+     * (`ScreenShareControlBlock`, or a reason a newer machine added). Absent
+     * when control can be asked for, or while the machine is still checking.
+     */
+    controlBlocked: Schema.optionalKey(Schema.String),
+    /**
+     * `control_status` only: what this machine's macOS calls the list that
+     * gives the app control (`ScreenShareControlList`). Absent from an older machine.
+     */
+    controlList: Schema.optionalKey(Schema.String),
   }),
   Schema.Struct({ phase: Schema.Literal("locked") }),
   Schema.Struct({ phase: Schema.Literal("ended"), reason: ScreenShareEndReason }),
@@ -622,6 +706,13 @@ export const ScreenShareLocalState = Schema.Struct({
   grants: Schema.Array(ScreenShareGrant),
   /** 1519: devices that may also control this screen with nobody here. */
   controlGrants: Schema.optionalKey(Schema.Array(ScreenShareGrant)),
+  /**
+   * 1519: whether a device could control this screen now. Null when it could;
+   * otherwise why not (`ScreenShareControlBlock`). Absent before the first check.
+   */
+  controlBlocked: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** 1519: what this Mac's macOS calls that list (`ScreenShareControlList`). */
+  controlList: Schema.optionalKey(Schema.String),
   audit: Schema.Array(ScreenShareAuditEntry),
   active: Schema.NullOr(
     Schema.Struct({

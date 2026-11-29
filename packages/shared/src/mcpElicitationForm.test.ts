@@ -209,6 +209,65 @@ describe("validateMcpElicitationContent", () => {
     expect(result.ok).toBe(true);
   });
 
+  it("counts characters, not UTF-16 units, and never takes a link the parser would rewrite (1520 review)", () => {
+    const [short, long] = fieldsOf({
+      type: "object",
+      properties: {
+        short: { type: "string", maxLength: 1 },
+        long: { type: "string", minLength: 2 },
+      },
+    });
+    expect(validateMcpElicitationContent([short!], { short: "😀" }).ok).toBe(true);
+    expect(validateMcpElicitationContent([long!], { long: "😀" }).ok).toBe(false);
+    const [site] = fieldsOf({
+      type: "object",
+      properties: { site: { type: "string", format: "uri" } },
+    });
+    expect(validateMcpElicitationContent([site!], { site: "https://example.com/a b" }).ok).toBe(
+      false,
+    );
+    expect(validateMcpElicitationContent([site!], { site: "https://example.com/a%20b" }).ok).toBe(
+      true,
+    );
+  });
+
+  it("refuses brackets outside an IPv6 host, dotted-out emails and numbers past 2^53 (1520 review)", () => {
+    const [site, email, count] = fieldsOf({
+      type: "object",
+      properties: {
+        site: { type: "string", format: "uri" },
+        email: { type: "string", format: "email" },
+        count: { type: "integer" },
+      },
+    });
+    const ok = (field: typeof site, value: unknown) =>
+      validateMcpElicitationContent([field!], { [field!.key]: value }).ok;
+    expect(ok(site, "https://example.com/a[b]")).toBe(false);
+    expect(ok(site, "https://[::1]:8080/a")).toBe(true);
+    expect(ok(email, "a..b@example.com")).toBe(false);
+    expect(ok(email, ".a@example.com")).toBe(false);
+    expect(ok(email, "a.b@example.com")).toBe(true);
+    expect(ok(site, "https://example.com/a#b#c")).toBe(false);
+    expect(ok(site, "https://example.com/a#b")).toBe(true);
+    expect(ok(email, "a,b@example.com")).toBe(false);
+    expect(ok(email, "a+tag@sub.example.com")).toBe(true);
+    expect(ok(site, "https://user@name@example.com/")).toBe(false);
+    expect(ok(email, "a@-example.com")).toBe(false);
+    expect(ok(email, `${"a".repeat(65)}@example.com`)).toBe(false);
+    expect(ok(email, `${"a".repeat(64)}@example.com`)).toBe(true);
+    expect(ok(email, "a@example-.com")).toBe(false);
+    expect(ok(count, "1e-400")).toBe(false);
+    expect(ok(count, "1.0000000000000001")).toBe(false);
+    expect(ok(count, "9007199254740993")).toBe(false);
+    expect(ok(count, "9007199254740991")).toBe(true);
+    expect(
+      parseMcpElicitationSchema({
+        type: "object",
+        properties: { n: { type: "integer", maximum: 9007199254740992 } },
+      }).ok,
+    ).toBe(false);
+  });
+
   it("knows leap days", () => {
     const [day] = fieldsOf({
       type: "object",

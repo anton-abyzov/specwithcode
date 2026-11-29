@@ -14,7 +14,6 @@ import {
   isControlKey,
   pointerButton,
   pointerFraction,
-  wheelPixels,
 } from "./screenControlInput.logic";
 
 export function useScreenControlInput(input: {
@@ -24,11 +23,14 @@ export function useScreenControlInput(input: {
   readonly focusRef: RefObject<HTMLElement | null>;
   /** The display shown; input is for it only. */
   readonly displayId: string | null;
+  /** The machine reads scroll phases, wheel steps and pinch (`gestures`). */
+  readonly gestures?: boolean;
   readonly send: (displayId: string, events: ReadonlyArray<ScreenShareInputEvent>) => void;
   /** Whether keys go to the other machine now: the picture area has focus. */
   readonly onKeyboard?: (here: boolean) => void;
 }): void {
   const { enabled, canvasRef, focusRef, displayId } = input;
+  const gestures = input.gestures === true;
   const sendRef = useRef(input.send);
   sendRef.current = input.send;
   const keyboardRef = useRef(input.onKeyboard);
@@ -40,6 +42,7 @@ export function useScreenControlInput(input: {
     if (!enabled || canvas === null || area === null || displayId === null) return;
     const pending = new ControlInput();
     const flush = () => {
+      pending.tick(performance.now());
       for (let events = pending.take(); events.length > 0; events = pending.take())
         sendRef.current(displayId, events);
     };
@@ -70,12 +73,21 @@ export function useScreenControlInput(input: {
       const place = at(event);
       if (place === null) return;
       event.preventDefault();
-      pending.push({
-        t: "scroll",
-        dx: wheelPixels(event.deltaX, event.deltaMode),
-        dy: wheelPixels(event.deltaY, event.deltaMode),
-        ...place,
-      });
+      // Chromium's older fields tell a trackpad from a notched wheel.
+      const legacy = event as WheelEvent & { wheelDeltaX?: number; wheelDeltaY?: number };
+      pending.wheel(
+        {
+          deltaX: event.deltaX,
+          deltaY: event.deltaY,
+          deltaMode: event.deltaMode,
+          wheelDeltaX: legacy.wheelDeltaX,
+          wheelDeltaY: legacy.wheelDeltaY,
+          ctrlKey: event.ctrlKey,
+        },
+        place,
+        performance.now(),
+        gestures,
+      );
     };
     const onContextMenu = (event: Event) => event.preventDefault();
     const key = (down: boolean) => (event: KeyboardEvent) => {
@@ -139,5 +151,5 @@ export function useScreenControlInput(input: {
       clearInterval(timer);
       keyboardRef.current?.(false);
     };
-  }, [enabled, canvasRef, focusRef, displayId]);
+  }, [enabled, canvasRef, focusRef, displayId, gestures]);
 }

@@ -15,7 +15,7 @@ const props = (overrides: Partial<ProjectPaneBarProps> = {}): ProjectPaneBarProp
   onTabChange: vi.fn(),
   counts: {
     threads: { value: 2, label: "need you", tone: "waiting" },
-    designs: { value: 1, label: "designs" },
+    artifacts: { value: 1, label: "artifacts" },
   },
   onNewThread: vi.fn(),
   expanded: false,
@@ -44,7 +44,7 @@ describe("the project panel's header row", () => {
     expect(rows).toHaveLength(1);
     const row = rows[0]!;
     expect([...row.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent?.trim())).toEqual(
-      ["Threads2 need you", "Designs1 designs", "Board", "Library", "PRs", "Routines"],
+      ["Threads2 need you", "Artifacts1 artifacts", "Board", "Library", "PRs", "Routines"],
     );
     for (const label of [
       "Ask the coordinator for a thread",
@@ -61,7 +61,7 @@ describe("the project panel's header row", () => {
     const tabs = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
     expect(tabs.map((tab) => tab.dataset.tab)).toEqual([
       "threads",
-      "designs",
+      "artifacts",
       "library",
       "prs",
       "scheduled",
@@ -69,7 +69,7 @@ describe("the project panel's header row", () => {
     await act(async () => {
       tabs[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     });
-    expect(bar.onTabChange).toHaveBeenCalledWith("designs");
+    expect(bar.onTabChange).toHaveBeenCalledWith("artifacts");
   });
   it("asks the coordinator in one click and offers no Plan or Usage items", async () => {
     const bar = props();
@@ -96,18 +96,18 @@ describe("the project panel's header row", () => {
     );
     expect(bar.onTabChange).toHaveBeenCalledWith("scheduled");
   });
-  it("puts Designs right after Threads with a neutral count", async () => {
+  it("puts Artifacts right after Threads with a neutral count", async () => {
     const bar = props();
     await render(bar);
-    const designs = container.querySelector<HTMLButtonElement>('[data-tab="designs"]')!;
-    expect(designs.querySelector(".sws-count")?.classList.contains("sws-count-waiting")).toBe(
+    const artifacts = container.querySelector<HTMLButtonElement>('[data-tab="artifacts"]')!;
+    expect(artifacts.querySelector(".sws-count")?.classList.contains("sws-count-waiting")).toBe(
       false,
     );
     const threads = container.querySelector<HTMLButtonElement>('[data-tab="threads"]')!;
     await act(async () =>
       threads.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })),
     );
-    expect(bar.onTabChange).toHaveBeenCalledWith("designs");
+    expect(bar.onTabChange).toHaveBeenCalledWith("artifacts");
   });
   it("names the expand state", async () => {
     const bar = props({ tab: "prs", expanded: true });

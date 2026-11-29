@@ -6,6 +6,7 @@ import { it } from "@effect/vitest";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import { nativeListedTools } from "@specweave-studio/contracts";
 import { HostProcessEnvironment } from "@specweave-studio/shared/hostProcess";
 import * as Discovery from "./NativeConnectionDiscovery.ts";
 
@@ -482,6 +483,9 @@ describe("plugin and other-tool discovery", () => {
         mcp: { local: { type: "local", command: ["run"], enabled: false } },
       });
       yield* put("windsurf.json", "{broken");
+      yield* put("antigravity.json", {
+        mcpServers: { higgsfield: { serverUrl: "https://y.invalid/mcp" } },
+      });
       const result = yield* Effect.gen(function* () {
         return yield* (yield* Discovery.NativeConnectionDiscovery).read();
       }).pipe(
@@ -498,6 +502,7 @@ describe("plugin and other-tool discovery", () => {
                   { tool: "opencode", path: NodePath.join(root, "opencode.json") },
                   { tool: "windsurf", path: NodePath.join(root, "windsurf.json") },
                   { tool: "cursor", path: NodePath.join(root, "cursor.json") },
+                  { tool: "antigravity", path: NodePath.join(root, "antigravity.json") },
                 ],
               }),
             ),
@@ -523,7 +528,31 @@ describe("plugin and other-tool discovery", () => {
         ["windsurf", "invalid", []],
         ["cursor", "missing", []],
       ]);
+      // A tool newer than `otherTools` travels apart, so an older client still reads the rest.
+      expect(result.moreTools).toEqual([
+        {
+          tool: "antigravity",
+          status: "read",
+          connections: [
+            {
+              id: expect.stringMatching(/^antigravity:[0-9a-f]{24}$/),
+              name: "higgsfield",
+              transport: "http",
+              state: "configured",
+              portable: true,
+            },
+          ],
+        },
+      ]);
+      expect(nativeListedTools(result).map((t) => t.tool)).toEqual([
+        "gemini",
+        "opencode",
+        "windsurf",
+        "cursor",
+        "antigravity",
+      ]);
       expect(JSON.stringify(result)).not.toContain("x.invalid");
+      expect(JSON.stringify(result)).not.toContain("y.invalid");
     }),
   );
   it("finds other tools' files under each platform's configuration folder", () => {
@@ -536,5 +565,8 @@ describe("plugin and other-tool discovery", () => {
         (f) => f.tool === "opencode",
       )?.path,
     ).toBe("/x/opencode/opencode.json");
+    expect(files.find((f) => f.tool === "antigravity")?.path).toBe(
+      "/h/.gemini/antigravity/mcp_config.json",
+    );
   });
 });

@@ -1,29 +1,29 @@
 /**
- * Library > Artifacts: every artifact of the project, pinned first, then most
- * recently updated, as a list (Name, Thread, Date modified, Size) whose headers
- * sort it or a grid of the shelf's cards, with a Type filter and find.
+ * The project's Artifacts: every artifact once (whiteboards, slides, sheets,
+ * docs, forms, installed apps, designs, pages, images, links), pinned first,
+ * then newest. A search box, a Recent toggle and one chip per type with its
+ * count narrow it; the list's headers sort it, or a grid shows the cards.
  */
 import type { EnvironmentId, ThreadId } from "@specweave-studio/contracts";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
-  ChevronDownIcon,
+  ClockIcon,
   ExternalLinkIcon,
   LayoutGridIcon,
   ListIcon,
+  SearchIcon,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, type RefObject, useState } from "react";
 
 import {
-  artifactMatchesType,
-  artifactTypesPresent,
-  ARTIFACT_TYPE_FILTER_LABELS,
-  ARTIFACT_TYPE_FILTERS,
   artifactSubfolder,
+  ARTIFACT_TYPE_FILTER_LABELS,
   DEFAULT_ARTIFACT_SORT,
+  filterProjectArtifacts,
   formatArtifactDate,
+  isRecentArtifact,
   nextArtifactSort,
-  searchArtifacts,
   sortArtifacts,
   type ArtifactSort,
   type ArtifactSortColumn,
@@ -32,22 +32,11 @@ import {
 } from "../../../studio/projectArtifacts";
 import { formatLibrarySize } from "../../../studio/projectPaneModel";
 import {
-  Menu,
-  MenuGroup,
-  MenuGroupLabel,
-  MenuPopup,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuRadioItemIndicator,
-  MenuTrigger,
-} from "../../ui/menu";
-import {
   ArtifactCard,
   ArtifactKindIcon,
   ArtifactMenu,
   ArtifactPinButton,
   canOpenArtifact,
-  useArtifactOpener,
 } from "./ProjectArtifactShelf";
 import { Tip } from "./Tip";
 
@@ -83,61 +72,57 @@ export function ProjectArtifactsLibrary(props: {
   readonly artifacts: ReadonlyArray<ProjectArtifact>;
   readonly loaded: boolean;
   readonly query: string;
+  readonly onQueryChange: (query: string) => void;
+  readonly findRef?: RefObject<HTMLInputElement | null> | undefined;
   readonly type: ArtifactTypeFilter;
   readonly onTypeChange: (type: ArtifactTypeFilter) => void;
+  readonly recent: boolean;
+  readonly onRecentChange: (recent: boolean) => void;
   readonly view: "list" | "grid";
   readonly onViewChange: (view: "list" | "grid") => void;
   readonly onPin: (id: string, on: boolean) => void;
+  readonly open: (artifact: ProjectArtifact, siblings: ReadonlyArray<ProjectArtifact>) => void;
   readonly onOpenThread?: ((threadId: ThreadId, environmentId: EnvironmentId) => void) | undefined;
-  readonly sectionSwitch: ReactNode;
+  /** The New menu, beside the search box. */
+  readonly newMenu?: ReactNode;
+  /** Menu items only some artifacts have, such as a design's Copy to Playground. */
+  readonly extraItems?: ((artifact: ProjectArtifact) => ReactNode) | undefined;
 }) {
-  const { open, viewer } = useArtifactOpener(props.environmentId, props.workspaceRoot);
-  const present = artifactTypesPresent(props.artifacts);
-  const type = present.has(props.type) ? props.type : "all";
+  const { open } = props;
   const [sort, setSort] = useState(DEFAULT_ARTIFACT_SORT);
   const onSort = (column: ArtifactSortColumn) =>
     setSort((current) => nextArtifactSort(current, column));
-  const visible = sortArtifacts(
-    searchArtifacts(
-      props.artifacts.filter((artifact) => artifactMatchesType(type, artifact)),
-      props.query,
-    ),
-    sort,
-  );
   const now = Date.now();
+  const { visible: filtered, chips } = filterProjectArtifacts({
+    artifacts: props.artifacts,
+    query: props.query,
+    type: props.type,
+    recent: props.recent,
+    now,
+  });
+  const visible = sortArtifacts(filtered, sort);
+  const recentCount = props.artifacts.filter((artifact) => isRecentArtifact(artifact, now)).length;
 
   return (
     <>
-      <div className="sws-library-toolbar">
-        {props.sectionSwitch}
-        <Menu>
-          <MenuTrigger
-            render={<button type="button" className="sws-library-filter" />}
-            aria-label={`Type: ${ARTIFACT_TYPE_FILTER_LABELS[type]}`}
-          >
-            {type === "all" ? "Type" : ARTIFACT_TYPE_FILTER_LABELS[type]}
-            <ChevronDownIcon aria-hidden />
-          </MenuTrigger>
-          <MenuPopup align="start" side="bottom" className="min-w-48">
-            <MenuGroup>
-              <MenuGroupLabel>Type</MenuGroupLabel>
-              <MenuRadioGroup
-                value={type}
-                onValueChange={(value) => props.onTypeChange(value as ArtifactTypeFilter)}
-              >
-                {ARTIFACT_TYPE_FILTERS.filter((value) => present.has(value)).map((value) => (
-                  <MenuRadioItem key={value} value={value}>
-                    <span className="flex items-center justify-between gap-6">
-                      {ARTIFACT_TYPE_FILTER_LABELS[value]}
-                      <MenuRadioItemIndicator />
-                    </span>
-                  </MenuRadioItem>
-                ))}
-              </MenuRadioGroup>
-            </MenuGroup>
-          </MenuPopup>
-        </Menu>
-        <span className="sws-library-spacer" />
+      <div className="sws-library-toolbar sws-artifacts-tools">
+        <label className="sws-find sws-artifacts-find">
+          <SearchIcon aria-hidden />
+          <input
+            ref={props.findRef}
+            type="search"
+            aria-label="Search artifacts"
+            placeholder="Search by name, folder or thread"
+            value={props.query}
+            onChange={(event) => props.onQueryChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || props.query === "") return;
+              event.stopPropagation();
+              props.onQueryChange("");
+            }}
+          />
+        </label>
+        {props.newMenu}
         <div className="sws-library-views" role="group" aria-label="View">
           <Tip label="List">
             <button
@@ -163,12 +148,37 @@ export function ProjectArtifactsLibrary(props: {
           </Tip>
         </div>
       </div>
+      <div className="sws-artifacts-chips" role="group" aria-label="Show">
+        <button
+          type="button"
+          className="sws-artifacts-chip"
+          aria-pressed={props.recent}
+          onClick={() => props.onRecentChange(!props.recent)}
+        >
+          <ClockIcon aria-hidden />
+          Recent
+          <span className="sws-artifacts-chip-count">{recentCount}</span>
+        </button>
+        <span className="sws-artifacts-chips-rule" aria-hidden />
+        {chips.map(({ filter, count }) => (
+          <button
+            key={filter}
+            type="button"
+            className="sws-artifacts-chip"
+            aria-pressed={props.type === filter}
+            onClick={() => props.onTypeChange(props.type === filter ? "all" : filter)}
+          >
+            {ARTIFACT_TYPE_FILTER_LABELS[filter]}
+            <span className="sws-artifacts-chip-count">{count}</span>
+          </button>
+        ))}
+      </div>
       {visible.length === 0 ? (
         <p className="sws-empty" role="status">
           {!props.loaded
             ? "Loading artifacts…"
-            : props.query.trim() !== "" || type !== "all"
-              ? "Nothing matches."
+            : props.query.trim() !== "" || props.type !== "all" || props.recent
+              ? "Nothing matches. Clear the search or pick All."
               : "No artifacts yet. Reports, screenshots, pages and designs the threads produce show here."}
         </p>
       ) : props.view === "grid" ? (
@@ -183,6 +193,7 @@ export function ProjectArtifactsLibrary(props: {
               onOpen={() => open(artifact, visible)}
               onPin={(on) => props.onPin(artifact.id, on)}
               onOpenThread={props.onOpenThread}
+              extraItems={props.extraItems?.(artifact)}
               windowed
             />
           ))}
@@ -267,13 +278,13 @@ export function ProjectArtifactsLibrary(props: {
                   onOpen={() => open(artifact, visible)}
                   onPin={(on) => props.onPin(artifact.id, on)}
                   onOpenThread={props.onOpenThread}
+                  extraItems={props.extraItems?.(artifact)}
                 />
               </span>
             </div>
           ))}
         </div>
       )}
-      {viewer}
     </>
   );
 }

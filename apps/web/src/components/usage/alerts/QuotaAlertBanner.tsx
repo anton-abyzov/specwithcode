@@ -44,8 +44,8 @@ import {
 } from "../subscriptions/resetAnnouncementsState";
 import { subscriptionRows } from "../subscriptions/subscriptionRows";
 import { useUsageResetLedger } from "../subscriptions/usageResetLedgerState";
-import { replacesBankedNotice, resetExpiryNotice, resetExpiryAccounts } from "./resetExpiry";
-import { notifyQuotaAlert } from "./quotaAlertNotifications";
+import { replacesBankedNotice, resetExpiryNotices, resetExpiryAccounts } from "./resetExpiry";
+import { notifyQuotaAlert, quotaAlertNotified } from "./quotaAlertNotifications";
 
 const MINUTE = 60_000;
 /** The ledger only changes when a window resets, so it is re-read this often. */
@@ -640,7 +640,9 @@ function LiveQuotaAlerts({
     }
   }
   for (const account of warnings) {
-    if (speaksFor(account.key)) pending.push(...account.expiring.map(resetExpiryNotice));
+    if (speaksFor(account.key)) {
+      pending.push(...resetExpiryNotices(account, (key) => quotaAlertNotified(key, 0)));
+    }
   }
   const pendingKey = JSON.stringify(pending);
   // Tried again on every minute tick: an alert first seen while the window was in front,

@@ -11,11 +11,19 @@ import { installedPagesRu } from "./installedPages/ru";
 import { guidedTourRu } from "./guidedTour/ru";
 import { helperChatsRu } from "./helperChats/ru";
 import { skillInstallScopeRu } from "./skillInstallScope/ru";
+import { mcpSignInRu } from "./mcpSignIn/ru";
+import { deviceStepsRu } from "./deviceSteps/ru";
+import { previewUnreachableRu } from "./previewUnreachable/ru";
+import { guidedAddRu } from "./guidedAdd/ru";
 
 /** Russian Settings titles and labels. "тред" for thread, as in the message catalog. */
 export const ru: PhraseCatalog = {
   ...syncRu,
   ...skillInstallScopeRu,
+  ...mcpSignInRu,
+  ...deviceStepsRu,
+  ...previewUnreachableRu,
+  ...guidedAddRu,
   ...handoffRu,
   ...iphoneRu,
   ...machineLabelsRu,
@@ -6009,7 +6017,6 @@ export const ru: PhraseCatalog = {
   "{tool}: only in the folder {folder}": "{tool}: только в папке {folder}",
   "{tool}: from this project's folder": "{tool}: из папки этого проекта",
   "No MCP servers on {machine} yet": "На {machine} пока нет MCP-серверов",
-  "Add one with “Enter details by hand”.": "Добавьте сервер через «Ввести данные вручную».",
   "Turn it on in {tool}.": "Включите его в {tool}.",
   "Search servers": "Поиск серверов",
   "No server matches the search.": "Ни один сервер не подходит под запрос.",

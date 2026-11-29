@@ -1545,10 +1545,15 @@ describe("cleaning up the projects list", () => {
     } as (typeof state.groups)[number]);
     state.groups[0] = { ...state.groups[0]!, workspaceRoot: "/srv/atlas-main" };
     await render();
-    const hints = [...container.querySelectorAll(".sws-project-row")]
-      .filter((row) => row.querySelector(".sws-side-row-label")?.textContent === "Atlas")
-      .map((row) => row.querySelector(".sws-side-row-hint")?.textContent ?? null);
-    expect(hints.sort()).toEqual(["M1", "atlas-main"]);
+    const atlas = [...container.querySelectorAll(".sws-project-row")].filter(
+      (row) => row.querySelector(".sws-side-row-label")?.textContent === "Atlas",
+    );
+    const hints = atlas.map((row) => row.querySelector(".sws-side-row-hint")?.textContent ?? null);
+    // The copy only on m1 names its machine once, in the chip; its hint is its folder.
+    expect(hints.sort()).toEqual(["atlas-main", "specweave-umb"]);
+    expect(
+      atlas.map((row) => row.querySelector("[data-project-elsewhere]")?.textContent ?? null),
+    ).toContain("m1");
     // Borealis has no namesake and no hint.
     expect(container.querySelectorAll(".sws-project-row .sws-side-row-hint").length).toBe(2);
   });

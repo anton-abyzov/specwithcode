@@ -11,11 +11,19 @@ import { installedPagesPt } from "./installedPages/pt";
 import { guidedTourPt } from "./guidedTour/pt";
 import { helperChatsPt } from "./helperChats/pt";
 import { skillInstallScopePt } from "./skillInstallScope/pt";
+import { mcpSignInPt } from "./mcpSignIn/pt";
+import { deviceStepsPt } from "./deviceSteps/pt";
+import { previewUnreachablePt } from "./previewUnreachable/pt";
+import { guidedAddPt } from "./guidedAdd/pt";
 
 /** Brazilian Portuguese Settings titles and labels, "você", as in the message catalog. */
 export const pt: PhraseCatalog = {
   ...syncPt,
   ...skillInstallScopePt,
+  ...mcpSignInPt,
+  ...deviceStepsPt,
+  ...previewUnreachablePt,
+  ...guidedAddPt,
   ...handoffPt,
   ...iphonePt,
   ...machineLabelsPt,
@@ -6011,7 +6019,6 @@ export const pt: PhraseCatalog = {
   "{tool}: only in the folder {folder}": "{tool}: somente na pasta {folder}",
   "{tool}: from this project's folder": "{tool}: da pasta deste projeto",
   "No MCP servers on {machine} yet": "Ainda não há servidores MCP em {machine}",
-  "Add one with “Enter details by hand”.": "Adicione um com “Inserir detalhes manualmente”.",
   "Turn it on in {tool}.": "Ative-o em {tool}.",
   "Search servers": "Buscar servidores",
   "No server matches the search.": "Nenhum servidor corresponde à busca.",

@@ -8,6 +8,7 @@ import {
   decodeScreenShareFrame,
   SCREEN_SHARE_RECORD,
   SCREEN_SHARE_WIRE,
+  type ScreenShareControlBlock,
   type ScreenShareControlState,
   type ScreenShareSessionState,
   type ScreenShareTypingBlock,
@@ -117,6 +118,9 @@ export function rig(options?: {
   };
   const control = {
     available: options?.control === true,
+    /** Why control cannot work while `available` is false. */
+    blockedBy: "accessibility" as ScreenShareControlBlock,
+    statusChecks: 0,
     startResult: "ok" as ScreenControlStart["kind"],
     /** When set, the helper's start waits on this. */
     heldStart: null as Promise<void> | null,
@@ -201,7 +205,11 @@ export function rig(options?: {
       ? {}
       : {
           control: {
-            available: () => Promise.resolve(control.available),
+            list: "device_control",
+            status: () => {
+              control.statusChecks += 1;
+              return Promise.resolve(control.available ? null : control.blockedBy);
+            },
             start: async (events) => {
               control.starts += 1;
               control.onBlocked = events.onBlocked;

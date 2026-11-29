@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
-import { ForwardCompatibleArray, IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  ForwardCompatibleArray,
+  IsoDateTime,
+  NonNegativeInt,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 import { ProviderUsageLimitsUpdate, ServerProviderUsageLimits } from "./providerUsageLimits.ts";
 
 // The window as it was before amounts (c46e2efe5), as an older client decodes it.
@@ -14,7 +19,10 @@ const LegacyWindow = Schema.Struct({
   windowDurationMins: Schema.optional(NonNegativeInt),
   modelScope: Schema.optional(TrimmedNonEmptyString),
 });
-const LegacyLimits = Schema.Struct({ checkedAt: IsoDateTime, windows: ForwardCompatibleArray(LegacyWindow) });
+const LegacyLimits = Schema.Struct({
+  checkedAt: IsoDateTime,
+  windows: ForwardCompatibleArray(LegacyWindow),
+});
 
 describe("window amounts", () => {
   const window = {
@@ -34,9 +42,13 @@ describe("window amounts", () => {
   });
 
   it("carries the amounts through today's schema without checking their values", () => {
-    expect(Schema.decodeUnknownSync(ServerProviderUsageLimits)(reading).windows).toEqual(reading.windows);
+    expect(Schema.decodeUnknownSync(ServerProviderUsageLimits)(reading).windows).toEqual(
+      reading.windows,
+    );
     const odd = { ...window, used: -3, limit: 0, unit: "" };
-    expect(Schema.decodeUnknownSync(ServerProviderUsageLimits)({ ...reading, windows: [odd] }).windows).toEqual([odd]);
+    expect(
+      Schema.decodeUnknownSync(ServerProviderUsageLimits)({ ...reading, windows: [odd] }).windows,
+    ).toEqual([odd]);
   });
 });
 
@@ -48,21 +60,46 @@ describe("native credit withdrawal contract", () => {
     expect(Schema.decodeUnknownSync(ServerProviderUsageLimits)(limits)).toEqual(limits);
   });
 
-  it.each([false, null, 0, "true"])("rejects a non-denial full-read fence %j", (nativeDenialRequiresFullRead) => {
-    expect(() => Schema.decodeUnknownSync(ProviderUsageLimitsUpdate)({ windows: [], nativeDenialRequiresFullRead })).toThrow();
-    expect(() => Schema.decodeUnknownSync(ServerProviderUsageLimits)({ checkedAt: "2026-10-09T08:00:00Z", windows: [], nativeDenialRequiresFullRead })).toThrow();
-  });
+  it.each([false, null, 0, "true"])(
+    "rejects a non-denial full-read fence %j",
+    (nativeDenialRequiresFullRead) => {
+      expect(() =>
+        Schema.decodeUnknownSync(ProviderUsageLimitsUpdate)({
+          windows: [],
+          nativeDenialRequiresFullRead,
+        }),
+      ).toThrow();
+      expect(() =>
+        Schema.decodeUnknownSync(ServerProviderUsageLimits)({
+          checkedAt: "2026-10-09T08:00:00Z",
+          windows: [],
+          nativeDenialRequiresFullRead,
+        }),
+      ).toThrow();
+    },
+  );
 
   it("preserves an invalid usage response fence through the wire contract", () => {
-    const limits = { checkedAt: "2026-10-09T08:00:00Z", windows: [], unavailable: { reason: "probeFailed", invalidResponse: true } };
+    const limits = {
+      checkedAt: "2026-10-09T08:00:00Z",
+      windows: [],
+      unavailable: { reason: "probeFailed", invalidResponse: true },
+    };
     expect(Schema.decodeUnknownSync(ServerProviderUsageLimits)(limits)).toEqual(limits);
   });
 
-  it.each([false, null, 0, "true"])("rejects a non-fence invalid response marker %j", (invalidResponse) => {
-    expect(() => Schema.decodeUnknownSync(ServerProviderUsageLimits)({
-      checkedAt: "2026-10-09T08:00:00Z", windows: [], unavailable: { reason: "probeFailed", invalidResponse },
-    })).toThrow();
-  });
+  it.each([false, null, 0, "true"])(
+    "rejects a non-fence invalid response marker %j",
+    (invalidResponse) => {
+      expect(() =>
+        Schema.decodeUnknownSync(ServerProviderUsageLimits)({
+          checkedAt: "2026-10-09T08:00:00Z",
+          windows: [],
+          unavailable: { reason: "probeFailed", invalidResponse },
+        }),
+      ).toThrow();
+    },
+  );
 
   it("preserves the negative-only sparse marker without inventing credit metadata", () => {
     const update = { windows: [], nativeCreditDenied: true };

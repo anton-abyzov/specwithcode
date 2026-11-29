@@ -84,7 +84,7 @@ export function ServerList({
         <p className="text-sm font-medium">{tx("No MCP servers on {machine} yet", { machine })}</p>
         {canAdd ? (
           <p className="text-xs text-muted-foreground">
-            {tx("Add one with “Enter details by hand”.")}
+            {tx("Pick one below, or paste what the server's setup page gives you.")}
           </p>
         ) : null}
       </div>
@@ -127,7 +127,11 @@ export function ServerList({
                 <div className="min-w-44 flex-1 space-y-1">
                   <p className="flex flex-wrap items-center gap-2 text-sm">
                     <span className="font-medium [overflow-wrap:anywhere]">{row.name}</span>
-                    {row.off ? <Badge variant="outline">{tx("Off")}</Badge> : null}
+                    {row.off ? (
+                      <Badge variant="outline">{tx("Off")}</Badge>
+                    ) : (
+                      <Badge variant="outline">{tx("Added")}</Badge>
+                    )}
                     {row.thisProject ? <Badge variant="info">{tx("This project")}</Badge> : null}
                   </p>
                   <p className="text-xs text-muted-foreground">{tx(KIND_LABEL[row.kind])}</p>

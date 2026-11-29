@@ -6,10 +6,11 @@
  * window, browser tab or other machine has a way to it. A page with no bridge
  * shows where to go instead of a control.
  */
-import type {
-  ScreenShareAuditEntry,
-  ScreenShareEndReason,
-  ScreenShareLocalState,
+import {
+  type ScreenShareAuditEntry,
+  type ScreenShareEndReason,
+  type ScreenShareLocalState,
+  screenShareControlListName,
 } from "@specweave-studio/contracts";
 import { EyeIcon, ShieldAlertIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
@@ -89,6 +90,141 @@ export interface ScreenShareSettingsViewProps {
   busy: boolean;
   onSetEnabled: (enabled: boolean) => void;
   onRemoveGrant: (thumbprint: string) => void;
+  /** Opens macOS's list that gives the app control, asking first where the system prompt has not been answered. */
+  onOpenAccessibility?: (() => void) | undefined;
+  /**
+   * Clears this app's entry in that list and asks again: a switch macOS kept
+   * for another build reads as on while this app is still refused.
+   */
+  onResetAccessibility?: (() => Promise<void>) | undefined;
+}
+
+type ResetState =
+  | { readonly kind: "idle" | "busy" | "done" }
+  | { readonly kind: "failed"; readonly error: string };
+
+/**
+ * Whether a device could control this screen: the app turned on in macOS's
+ * list (Device Control and Data Access, Accessibility on older macOS), and
+ * the input helper in this build (1519). Shown once the app checked.
+ */
+function ControlReadiness({
+  blocked,
+  list,
+  onOpenAccessibility,
+  onResetAccessibility,
+}: {
+  readonly blocked: string | null;
+  readonly list: string | undefined;
+  readonly onOpenAccessibility: (() => void) | undefined;
+  readonly onResetAccessibility: (() => Promise<void>) | undefined;
+}) {
+  const tx = useTx();
+  const permission = screenShareControlListName(list);
+  const [reset, setReset] = useState<ResetState>({ kind: "idle" });
+  const resetNow =
+    onResetAccessibility === undefined
+      ? undefined
+      : () => {
+          setReset({ kind: "busy" });
+          void onResetAccessibility().then(
+            () => setReset({ kind: "done" }),
+            (error: unknown) =>
+              setReset({
+                kind: "failed",
+                error: error instanceof Error ? error.message : String(error),
+              }),
+          );
+        };
+  return (
+    <div
+      className={`flex flex-wrap items-start gap-x-4 gap-y-2 ${ROW}`}
+      data-screen-share-control-ready={blocked ?? "ready"}
+      data-screen-share-control-list={list}
+    >
+      <div className="min-w-0 flex-1 basis-72">
+        <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
+          {tx("Control from your devices")}
+          {blocked === null ? (
+            <Badge variant="success" size="sm">
+              {tx("Allowed")}
+            </Badge>
+          ) : (
+            <Badge variant="warning" size="sm">
+              {blocked === "accessibility" ? tx("Not allowed in macOS") : tx("Not available")}
+            </Badge>
+          )}
+        </p>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          {blocked === null
+            ? tx(
+                "A device viewing this screen can ask to click and type here. Someone at this machine still allows it.",
+              )
+            : blocked === "accessibility"
+              ? tx(
+                  "Devices can view this screen but not click or type here. Turn on SpecWithCode in System Settings > Privacy & Security > {permission}. A view that is open gets Request control within about 15 seconds.",
+                  { permission },
+                )
+              : tx(
+                  "This version of SpecWithCode cannot be controlled from another device. Update SpecWithCode on this machine.",
+                )}
+        </p>
+        {blocked === "accessibility" ? (
+          <p className="mt-1 text-xs text-muted-foreground" data-screen-share-control-stale="">
+            {resetNow === undefined
+              ? tx(
+                  "Already on there? macOS is keeping that switch for an older copy of SpecWithCode, so it reads as on while this copy is still refused. In the list, select SpecWithCode, remove it with the minus button, then add it again with the plus button.",
+                )
+              : tx(
+                  "Already on there? macOS is keeping that switch for an older copy of SpecWithCode, so it reads as on while this copy is still refused. Click Reset and ask again, or in the list select SpecWithCode, remove it with the minus button, then add it again with the plus button.",
+                )}
+          </p>
+        ) : null}
+        {reset.kind === "done" && blocked === "accessibility" ? (
+          <p className="mt-1 text-xs" role="status" data-screen-share-control-reset="done">
+            {tx("Reset. Turn on SpecWithCode in the list System Settings opened.")}
+          </p>
+        ) : null}
+        {reset.kind === "failed" ? (
+          <p
+            className="mt-1 text-xs text-destructive-foreground"
+            role="alert"
+            data-screen-share-control-reset="failed"
+          >
+            {tx(
+              "Could not reset: {error}. In the list, remove SpecWithCode with the minus button, then add it again with the plus button.",
+              { error: reset.error },
+            )}
+          </p>
+        ) : null}
+      </div>
+      {blocked === "accessibility" ? (
+        <div className="flex shrink-0 flex-wrap gap-2">
+          {onOpenAccessibility === undefined ? null : (
+            <Button
+              size="compact"
+              variant="outline"
+              onClick={onOpenAccessibility}
+              data-screen-share-open-accessibility=""
+            >
+              {tx("Open System Settings")}
+            </Button>
+          )}
+          {resetNow === undefined ? null : (
+            <Button
+              size="compact"
+              variant="outline"
+              disabled={reset.kind === "busy"}
+              onClick={resetNow}
+              data-screen-share-reset-accessibility=""
+            >
+              {tx("Reset and ask again")}
+            </Button>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 export function ScreenShareSettingsView({
@@ -97,6 +233,8 @@ export function ScreenShareSettingsView({
   busy,
   onSetEnabled,
   onRemoveGrant,
+  onOpenAccessibility,
+  onResetAccessibility,
 }: ScreenShareSettingsViewProps) {
   const tx = useTx();
   if (place === "elsewhere")
@@ -170,6 +308,17 @@ export function ScreenShareSettingsView({
             data-screen-share-switch=""
           />
         </div>
+
+        {state.controlBlocked === undefined ? null : (
+          <ControlReadiness
+            // A new answer from the Mac starts the row afresh: no reset note outlives what it was about.
+            key={state.controlBlocked ?? "ready"}
+            blocked={state.controlBlocked}
+            list={state.controlList}
+            onOpenAccessibility={onOpenAccessibility}
+            onResetAccessibility={onResetAccessibility}
+          />
+        )}
 
         {state.storeHealthy ? null : (
           <Notice>
@@ -343,6 +492,15 @@ export function ScreenShareSettings({ otherMachine = false }: { readonly otherMa
     typeof window === "undefined" || otherMachine ? undefined : window.desktopBridge?.screenShare;
   const [state, setState] = useState<ScreenShareLocalState | null>(null);
   const [busy, setBusy] = useState(false);
+  // The system prompt the first time, then the Accessibility list with the drag-to-allow helper.
+  const requestPermission =
+    typeof window === "undefined" || otherMachine
+      ? undefined
+      : window.desktopBridge?.requestComputerUsePermission;
+  const resetPermission =
+    typeof window === "undefined" || otherMachine
+      ? undefined
+      : window.desktopBridge?.resetComputerUsePermission;
 
   useEffect(() => {
     if (bridge === undefined) return;
@@ -390,6 +548,22 @@ export function ScreenShareSettings({ otherMachine = false }: { readonly otherMa
       // The app's main process asks the system for Touch ID or the password; the answer says what is true afterwards.
       onSetEnabled={(enabled) => change(bridge.setEnabled(enabled))}
       onRemoveGrant={(thumbprint) => change(bridge.removeGrant(thumbprint))}
+      onOpenAccessibility={
+        requestPermission === undefined
+          ? undefined
+          : () => void requestPermission("accessibility").catch(() => undefined)
+      }
+      onResetAccessibility={
+        resetPermission === undefined
+          ? undefined
+          : () =>
+              resetPermission("accessibility").then(() =>
+                bridge.getState().then(
+                  (next) => setState(next),
+                  () => undefined,
+                ),
+              )
+      }
     />
   );
 }

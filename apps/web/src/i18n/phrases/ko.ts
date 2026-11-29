@@ -11,11 +11,19 @@ import { installedPagesKo } from "./installedPages/ko";
 import { guidedTourKo } from "./guidedTour/ko";
 import { helperChatsKo } from "./helperChats/ko";
 import { skillInstallScopeKo } from "./skillInstallScope/ko";
+import { mcpSignInKo } from "./mcpSignIn/ko";
+import { deviceStepsKo } from "./deviceSteps/ko";
+import { previewUnreachableKo } from "./previewUnreachable/ko";
+import { guidedAddKo } from "./guidedAdd/ko";
 
 /** Korean Settings titles and labels. "스레드" for thread, as in the message catalog. */
 export const ko: PhraseCatalog = {
   ...syncKo,
   ...skillInstallScopeKo,
+  ...mcpSignInKo,
+  ...deviceStepsKo,
+  ...previewUnreachableKo,
+  ...guidedAddKo,
   ...handoffKo,
   ...iphoneKo,
   ...machineLabelsKo,
@@ -5946,7 +5954,6 @@ export const ko: PhraseCatalog = {
   "{tool}: only in the folder {folder}": "{tool}: {folder} 폴더에서만",
   "{tool}: from this project's folder": "{tool}: 이 프로젝트의 폴더에서",
   "No MCP servers on {machine} yet": "{machine}에 아직 MCP 서버가 없습니다",
-  "Add one with “Enter details by hand”.": "“세부 정보 직접 입력”으로 추가하세요.",
   "Turn it on in {tool}.": "{tool}에서 켜세요.",
   "Search servers": "서버 검색",
   "No server matches the search.": "검색과 일치하는 서버가 없습니다.",

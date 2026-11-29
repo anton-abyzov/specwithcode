@@ -2704,7 +2704,9 @@ const layerWsRpc = (
                   Effect.provide(deviceHostContext),
                 )
               : undefined;
-            const nextPatch = { ...patch, ...(deviceHosts ? { deviceHosts } : {}) };
+            // The Android SDK folder is saved through device setup, which checks the folder.
+            const { androidSdkPath: _deviceSetupOnly, ...general } = patch;
+            const nextPatch = { ...general, ...(deviceHosts ? { deviceHosts } : {}) };
             const settings = yield* projectRuntimeAccess
               .updateSettings(nextPatch, answeredBy, providerInstanceMutation)
               .pipe(
@@ -3287,6 +3289,7 @@ const layerWsRpc = (
         [WS_METHODS.subscribePreviewEvents]: (_input) => previewManager.events,
         [WS_METHODS.deviceConfigure]: (input) => deviceService.configure(input),
         [WS_METHODS.deviceTestHost]: (input) => deviceService.testHost(input),
+        [WS_METHODS.deviceOpenSetupTarget]: (input) => deviceService.openSetupTarget(input),
         [WS_METHODS.deviceList]: (input) =>
           input.inspectOnly && !input.updateTool
             ? deviceService.inspect

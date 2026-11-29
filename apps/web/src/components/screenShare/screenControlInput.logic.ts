@@ -6,10 +6,20 @@
  * machine whatever size the picture is drawn here. Moves between two sends
  * are folded into the last one. Whatever is held here is let go when this
  * device stops controlling, loses focus or hides the view.
+ *
+ * Scrolling, for a machine that reads `gestures`: the page sees no trackpad
+ * phases, so they are read from the wheel events themselves. A trackpad's
+ * scroll (and the momentum after it, which this device's system adds) begins
+ * with its first event and ends after `GESTURE_QUIET_MS` without one; the
+ * machine posts it as one gesture, so pages there rubber-band and two-finger
+ * swipes go back and forward. A notched wheel sends whole steps. A pinch
+ * (Chromium's wheel event with ctrlKey and no Control key held) is a zoom.
+ * Fractions of a pixel are kept, not rounded away.
  */
 import {
   SCREEN_SHARE_INPUT_MAX_EVENTS,
   SCREEN_SHARE_KEY_CODES,
+  type ScreenShareGesturePhase,
   type ScreenShareInputEvent,
 } from "@specweave-studio/contracts";
 
@@ -51,12 +61,174 @@ export const wheelPixels = (delta: number, deltaMode: number): number => {
 
 export const isControlKey = (code: string): boolean => SCREEN_SHARE_KEY_CODES.has(code);
 
+/** A trackpad scroll or pinch with no wheel event for this long has ended. */
+export const GESTURE_QUIET_MS = 120;
+/** The most one pinch event changes the size by. */
+const ZOOM_STEP_MAX = 0.5;
+const STEPS_MAX = 100;
+
+/** What a wheel event carries, as the browser gave it. */
+export interface WheelSample {
+  readonly deltaX: number;
+  readonly deltaY: number;
+  readonly deltaMode: number;
+  /** Chromium's older wheelDelta fields, which tell a trackpad from a notched wheel. */
+  readonly wheelDeltaX?: number | undefined;
+  readonly wheelDeltaY?: number | undefined;
+  readonly ctrlKey: boolean;
+}
+
+export type WheelKind = "pinch" | "trackpad" | "wheel";
+
+/**
+ * What made a wheel event. Chromium sends a trackpad pinch as a wheel event
+ * with ctrlKey set, and with no Control key down; on a Mac a trackpad's old
+ * wheelDelta is exactly -3 times its delta, and a notched wheel's is a whole
+ * number of 120 steps.
+ */
+export const wheelKind = (sample: WheelSample, controlHeld: boolean): WheelKind => {
+  if (sample.ctrlKey && !controlHeld) return "pinch";
+  if (sample.deltaMode !== 0) return "wheel";
+  const { wheelDeltaX: wx, wheelDeltaY: wy } = sample;
+  if (wx === undefined || wy === undefined) return "trackpad";
+  if ((wy !== 0 && wy === -3 * sample.deltaY) || (wx !== 0 && wx === -3 * sample.deltaX))
+    return "trackpad";
+  return (wx !== 0 || wy !== 0) && wx % 120 === 0 && wy % 120 === 0 ? "wheel" : "trackpad";
+};
+
+/**
+ * A wheel's steps, or null when it gave pixels a step cannot be told from.
+ * Line mode counts 3 lines as one step (the usual lines per notch); a source
+ * that sends fractions of a line gets fractions here, which `ControlInput`
+ * adds up into whole steps.
+ */
+export const wheelSteps = (
+  sample: WheelSample,
+): { readonly x: number; readonly y: number } | null => {
+  const finite = (value: number) => (Number.isFinite(value) ? value : 0);
+  if (sample.deltaMode === 1) return { x: finite(sample.deltaX) / 3, y: finite(sample.deltaY) / 3 };
+  if (sample.deltaMode === 2)
+    return { x: finite(sample.deltaX) * 10, y: finite(sample.deltaY) * 10 };
+  const { wheelDeltaX: wx, wheelDeltaY: wy } = sample;
+  if (wx === undefined || wy === undefined || wx % 120 !== 0 || wy % 120 !== 0) return null;
+  return { x: -wx / 120, y: -wy / 120 };
+};
+
+/** Pixels with their fractions, for a machine that keeps them. */
+const exactPixels = (delta: number, deltaMode: number): number => {
+  const pixels = deltaMode === 1 ? delta * 16 : deltaMode === 2 ? delta * 800 : delta;
+  return Number.isFinite(pixels)
+    ? clamp(Math.round(pixels * 100) / 100, -SCROLL_MAX, SCROLL_MAX)
+    : 0;
+};
+
+/** How much bigger a pinch makes things: Chromium's delta is -100 times the log of the scale. */
+export const pinchScale = (deltaY: number): number =>
+  Number.isFinite(deltaY)
+    ? clamp(
+        Math.round((Math.exp(-deltaY / 100) - 1) * 10_000) / 10_000,
+        -ZOOM_STEP_MAX,
+        ZOOM_STEP_MAX,
+      )
+    : 0;
+
 /** Input waiting to be sent, and what is held down. */
 export class ControlInput {
   private queue: Array<ScreenShareInputEvent> = [];
   private readonly keys = new Set<string>();
   private readonly buttons = new Set<"left" | "middle" | "right">();
   private last = { x: 0.5, y: 0.5 };
+  /** When the trackpad scroll or pinch under way last moved; null when none is. */
+  private scrollAt: number | null = null;
+  private zoomAt: number | null = null;
+  /** Wheel steps not sent yet: fractions add up until they make a whole step. */
+  private stepCarry = { x: 0, y: 0 };
+
+  /** Whether a Control key is held here, so a ctrlKey wheel is Control plus scroll, not a pinch. */
+  get controlHeld(): boolean {
+    return this.keys.has("ControlLeft") || this.keys.has("ControlRight");
+  }
+
+  /**
+   * One wheel event. `gestures`: the machine reads phases, steps and pinch;
+   * otherwise it gets pixels as slice 1 sent them, and a pinch is not sent.
+   */
+  wheel(
+    sample: WheelSample,
+    place: { readonly x: number; readonly y: number },
+    now: number,
+    gestures: boolean,
+  ): void {
+    const kind = wheelKind(sample, this.controlHeld);
+    if (!gestures) {
+      if (kind === "pinch") return;
+      this.push({
+        t: "scroll",
+        dx: wheelPixels(sample.deltaX, sample.deltaMode),
+        dy: wheelPixels(sample.deltaY, sample.deltaMode),
+        ...place,
+      });
+      return;
+    }
+    if (kind === "pinch") {
+      this.endScroll();
+      const scale = pinchScale(sample.deltaY);
+      const phase: ScreenShareGesturePhase = this.zoomAt === null ? "begin" : "change";
+      this.zoomAt = now;
+      this.push({ t: "zoom", phase, scale, ...place });
+      return;
+    }
+    this.endZoom();
+    if (kind === "wheel") {
+      this.endScroll();
+      const steps = wheelSteps(sample);
+      if (steps !== null) {
+        const whole = (value: number) =>
+          clamp(Math.trunc(Math.round(value * 1_000) / 1_000), -STEPS_MAX, STEPS_MAX) || 0;
+        const x = this.stepCarry.x + steps.x;
+        const y = this.stepCarry.y + steps.y;
+        const send = { x: whole(x), y: whole(y) };
+        this.stepCarry = { x: x - send.x, y: y - send.y };
+        if (send.x !== 0 || send.y !== 0)
+          this.push({ t: "scroll", dx: send.x, dy: send.y, ...place, unit: "line" });
+        return;
+      }
+      this.push({
+        t: "scroll",
+        dx: exactPixels(sample.deltaX, sample.deltaMode),
+        dy: exactPixels(sample.deltaY, sample.deltaMode),
+        ...place,
+      });
+      return;
+    }
+    const phase: ScreenShareGesturePhase = this.scrollAt === null ? "begin" : "change";
+    this.scrollAt = now;
+    this.push({
+      t: "scroll",
+      dx: exactPixels(sample.deltaX, sample.deltaMode),
+      dy: exactPixels(sample.deltaY, sample.deltaMode),
+      ...place,
+      phase,
+    });
+  }
+
+  /** Ends a trackpad scroll or pinch that has gone quiet. */
+  tick(now: number): void {
+    if (this.scrollAt !== null && now - this.scrollAt > GESTURE_QUIET_MS) this.endScroll();
+    if (this.zoomAt !== null && now - this.zoomAt > GESTURE_QUIET_MS) this.endZoom();
+  }
+
+  private endScroll(): void {
+    if (this.scrollAt === null) return;
+    this.scrollAt = null;
+    this.push({ t: "scroll", dx: 0, dy: 0, ...this.last, phase: "end" });
+  }
+
+  private endZoom(): void {
+    if (this.zoomAt === null) return;
+    this.zoomAt = null;
+    this.push({ t: "zoom", phase: "end", scale: 0, ...this.last });
+  }
 
   push(event: ScreenShareInputEvent): void {
     if (event.t === "key") {
@@ -72,16 +244,57 @@ export class ControlInput {
         if (event.down) this.buttons.add(event.button);
         else this.buttons.delete(event.button);
       }
-      if (event.t === "move" && this.queue.at(-1)?.t === "move") {
+      const previous = this.queue.at(-1);
+      if (event.t === "move" && previous?.t === "move") {
         this.queue[this.queue.length - 1] = event;
+        return;
+      }
+      // More of the same scroll or pinch between two sends is one event: the
+      // amounts add up, nothing is lost.
+      if (
+        event.t === "scroll" &&
+        previous?.t === "scroll" &&
+        event.phase !== "begin" &&
+        event.phase !== "end" &&
+        previous.phase !== "end" &&
+        event.phase !== undefined &&
+        previous.phase !== undefined
+      ) {
+        this.queue[this.queue.length - 1] = {
+          ...previous,
+          dx: clamp(Math.round((previous.dx + event.dx) * 100) / 100, -SCROLL_MAX, SCROLL_MAX),
+          dy: clamp(Math.round((previous.dy + event.dy) * 100) / 100, -SCROLL_MAX, SCROLL_MAX),
+          x: event.x,
+          y: event.y,
+        };
+        return;
+      }
+      if (
+        event.t === "zoom" &&
+        previous?.t === "zoom" &&
+        event.phase === "change" &&
+        previous.phase !== "end"
+      ) {
+        this.queue[this.queue.length - 1] = {
+          ...previous,
+          scale: clamp(
+            Math.round(((1 + previous.scale) * (1 + event.scale) - 1) * 10_000) / 10_000,
+            -ZOOM_STEP_MAX * 2,
+            ZOOM_STEP_MAX * 2,
+          ),
+          x: event.x,
+          y: event.y,
+        };
         return;
       }
     }
     this.queue.push(event);
   }
 
-  /** Lets go of everything held here: queued as key and button ups. */
+  /** Lets go of everything held here: queued as key and button ups, and gesture ends. */
   releaseAll(): void {
+    this.endScroll();
+    this.endZoom();
     for (const code of [...this.keys]) this.push({ t: "key", code, down: false });
     for (const button of [...this.buttons])
       this.push({ t: "button", button, down: false, ...this.last });

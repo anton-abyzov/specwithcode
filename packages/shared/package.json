@@ -628,6 +628,10 @@
       "types": "./src/usageResetLedger.ts",
       "import": "./src/usageResetLedger.ts"
     },
+    "./fullResetReminders": {
+      "types": "./src/fullResetReminders.ts",
+      "import": "./src/fullResetReminders.ts"
+    },
     "./quotaAlerts": {
       "types": "./src/quotaAlerts.ts",
       "import": "./src/quotaAlerts.ts"
@@ -707,6 +711,10 @@
     "./attentionAsk": {
       "types": "./src/attentionAsk.ts",
       "import": "./src/attentionAsk.ts"
+    },
+    "./shortName": {
+      "types": "./src/shortName.ts",
+      "import": "./src/shortName.ts"
     },
     "./threadReport": {
       "types": "./src/threadReport.ts",

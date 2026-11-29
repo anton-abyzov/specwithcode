@@ -1,7 +1,10 @@
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { StudioProjectFile, type StudioProjectFile as StudioProjectFileType } from "./studioProjectFile.ts";
+import {
+  StudioProjectFile,
+  type StudioProjectFile as StudioProjectFileType,
+} from "./studioProjectFile.ts";
 
 const decode = Schema.decodeUnknownSync(StudioProjectFile as never) as (
   input: unknown,

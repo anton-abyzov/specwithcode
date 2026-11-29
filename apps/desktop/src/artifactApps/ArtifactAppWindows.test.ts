@@ -292,6 +292,7 @@ const setup = (input: {
             preloadPath: "/app/preload.js",
             appUserModelId: "com.specweave.studio",
             linuxApplicationsDir: LINUX_APPLICATIONS,
+            stateDir: "/state",
             path: { join: (...parts: Array<string>) => parts.join("/") },
           } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),
         ),
@@ -335,6 +336,7 @@ const setup = (input: {
         }),
         Layer.mock(ElectronTheme.ElectronTheme)({ shouldUseDarkColors: Effect.succeed(true) }),
         FileSystem.layerNoop({
+          exists: (path) => Effect.succeed(files.has(path)),
           stat: (path) => {
             const text = files.get(path);
             if (special.has(path)) {
@@ -665,6 +667,29 @@ describe("ArtifactAppWindows", () => {
       });
     }).pipe(Effect.provide(fixture.layer));
   });
+
+  it.effect("uses the page's own icon for its window on Windows and Linux once it has one", () =>
+    Effect.gen(function* () {
+      for (const [platform, file] of [
+        ["win32", `/state/artifact-app-icons/${ID}.ico`],
+        ["linux", `/state/artifact-app-icons/${ID}.png`],
+      ] as const) {
+        const fixture = setup({ platform, known: [ID], files: { [file]: "icon" } });
+        yield* Effect.gen(function* () {
+          const windows = yield* ArtifactAppWindows.ArtifactAppWindows;
+          yield* windows.open(ID);
+          assert.equal(fixture.created[0]?.options.icon, file);
+        }).pipe(Effect.provide(fixture.layer));
+      }
+      // Without its file yet, the window keeps the app's icon.
+      const fixture = setup({ platform: "linux", known: [ID] });
+      yield* Effect.gen(function* () {
+        const windows = yield* ArtifactAppWindows.ArtifactAppWindows;
+        yield* windows.open(ID);
+        assert.equal(fixture.created[0]?.options.icon, "/app/icon.png");
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
 
   const entryFor = (installId: string) =>
     `[Desktop Entry]\nType=Application\nName=Board\nExec=xdg-open "x"\nX-SpecWithCode-Artifact-App=${installId}\n`;

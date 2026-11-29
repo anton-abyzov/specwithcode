@@ -58,6 +58,7 @@ import * as EnvironmentCredentials from "../environments/EnvironmentCredentials.
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
 import * as HookForwarder from "../hooks/HookForwarder.ts";
 import * as HeldHooks from "../hooks/HeldHooks.ts";
+import * as RelayNotices from "../agentActivity/RelayNotices.ts";
 import * as HookInbox from "../hooks/HookInbox.ts";
 import * as LiveActivities from "../agentActivity/LiveActivities.ts";
 import * as RelayConfiguration from "../Config.ts";
@@ -1062,6 +1063,7 @@ export const layerServerApi = HttpApiBuilder.group(
     const publisher = yield* AgentActivityPublisher.AgentActivityPublisher;
     const publishSignatures = yield* EnvironmentPublishSignatures.EnvironmentPublishSignatures;
     const heldHooks = yield* HeldHooks.HeldHooks;
+    const notices = yield* RelayNotices.RelayNotices;
     const requireOwnEnvironment = (environmentId: string) =>
       Effect.gen(function* () {
         const principal = yield* RelayEnvironmentPrincipal;
@@ -1205,6 +1207,18 @@ export const layerServerApi = HttpApiBuilder.group(
     );
 
     return activityHandlers
+      .handle(
+        "publishNotice",
+        Effect.fn("relay.api.server.publishNotice")(function* ({ params, payload }) {
+          yield* requireOwnEnvironment(params.environmentId);
+          const principal = yield* RelayEnvironmentPrincipal;
+          return yield* notices.publish({
+            environmentId: params.environmentId,
+            environmentPublicKey: principal.environmentPublicKey,
+            request: payload,
+          });
+        }, mapNoticeErrors),
+      )
       .handle(
         "registerManagedEndpointRecovery",
         Effect.fn("relay.api.server.registerManagedEndpointRecovery")(
@@ -1406,6 +1420,43 @@ function relayLinkLimitExceededError(
     traceId,
   });
 }
+
+/** A notice's proof errors read like an activity publish's; the rest is internal. */
+const mapNoticeErrors = <A, R>(
+  effect: Effect.Effect<A, RelayNotices.RelayNoticeError | HttpApiError.Unauthorized, R>,
+) =>
+  effect.pipe(
+    Effect.catch((error) =>
+      currentTraceId.pipe(
+        Effect.flatMap((traceId) =>
+          Effect.fail(
+            error._tag === "Unauthorized"
+              ? new RelayAuthInvalidError({
+                  code: "auth_invalid",
+                  reason: "not_authorized",
+                  traceId,
+                })
+              : error._tag === "EnvironmentPublishSignatureExpired"
+                ? new RelayAgentActivityPublishProofExpiredError({
+                    code: "agent_activity_publish_proof_expired",
+                    traceId,
+                  })
+                : error._tag === "EnvironmentPublishSignatureInvalid"
+                  ? new RelayAgentActivityPublishProofInvalidError({
+                      code: "agent_activity_publish_proof_invalid",
+                      reason: "invalid_signature_or_payload",
+                      traceId,
+                    })
+                  : new RelayInternalError({
+                      code: "internal_error",
+                      reason: "persistence_failed",
+                      traceId,
+                    }),
+          ),
+        ),
+      ),
+    ),
+  );
 
 function relayInternalErrorResponse(reason: RelayInternalError["reason"]) {
   return currentTraceId.pipe(

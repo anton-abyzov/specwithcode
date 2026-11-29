@@ -5,6 +5,7 @@ import {
   AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
+  AuthTerminalOperateScope,
 } from "./auth.ts";
 import { CLIENT_GUARDED_RPC_SCOPES, clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
 import { DOCUMENT_SESSION_RPC_METHODS } from "./documentSession.ts";
@@ -141,6 +142,14 @@ describe("the sync plan (1390 AC-11)", () => {
       "fast-forward",
     );
     expect(planProjectSyncRepository(facts({ behind: 1 }), null).action).toBe("fast-forward");
+  });
+});
+
+describe("native connection edit scopes (1472)", () => {
+  it("needs file read, file write and terminal rights to change another tool's servers", () => {
+    expect(
+      clientRpcRequiredScopes("connections.nativeApply", { action: "add", preview: true }),
+    ).toEqual([AuthFilesystemReadScope, AuthFilesystemWriteScope, AuthTerminalOperateScope]);
   });
 });
 

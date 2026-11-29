@@ -18,6 +18,9 @@ import {
   screenShareMachineKeyStorageKey,
   screenViewerCanRequestControl,
   screenViewerCanRetry,
+  screenViewerControlBlockWords,
+  screenViewerControlListName,
+  screenViewerShowsControl,
   screenViewerControlWords,
   screenViewerEndOfClose,
   screenViewerEndWords,
@@ -36,7 +39,8 @@ const DISPLAYS = [
   { id: "1", label: "Built-in display", primary: true },
   { id: "2", label: "Studio Display", primary: false },
 ];
-const LIVE: ScreenShareSessionState = {
+type LiveState = Extract<ScreenShareSessionState, { readonly phase: "live" }>;
+const LIVE: LiveState = {
   phase: "live",
   displays: DISPLAYS,
   displayId: "1",
@@ -546,5 +550,92 @@ describe("control (1519)", () => {
     expect(screenViewerCanRequestControl(denied)).toBe(true);
     const ended = run([control({ mode: "viewing", reason: "ended" })], on).model;
     expect(screenViewerControlWords(ended.control)).toBeNull();
+  });
+
+  it("shows Request control disabled, with why, on a machine that says what blocks it", () => {
+    const blocked = {
+      ...LIVE,
+      features: ["viewport", "control_status", "gestures"],
+      controlBlocked: "accessibility",
+    } satisfies LiveState;
+    const model = run([handshake(true), state(blocked)]).model;
+    expect(screenViewerShowsControl(model)).toBe(true);
+    expect(screenViewerCanRequestControl(model)).toBe(false);
+    expect(screenViewerControlBlockWords(model)).toContain(
+      "On {machine}: turn on SpecWithCode in System Settings > Privacy & Security > {permission}.",
+    );
+    // A switch that reads as on while macOS refuses is named, with the step that fixes it.
+    expect(screenViewerControlBlockWords(model)).toContain(
+      "remove it with the minus button, then add it again with the plus button",
+    );
+    // A machine that does not say which macOS it runs gets both names.
+    expect(screenViewerControlListName(model)).toBe(
+      "Device Control and Data Access (Accessibility on older macOS)",
+    );
+    // Nothing is sent for a click on a disabled button.
+    const asked = run([{ t: "request_control" }], model);
+    expect(sent(asked.effects)).toEqual([]);
+    const missing = run([state({ ...blocked, controlBlocked: "helper_missing" })], model).model;
+    expect(screenViewerControlBlockWords(missing)).toContain("update SpecWithCode");
+    const unknown = run([state({ ...blocked, controlBlocked: "solar_flare" })], model).model;
+    expect(screenViewerControlBlockWords(unknown)).toBe(
+      "{machine} cannot be controlled right now.",
+    );
+  });
+
+  it("names the list as the machine's macOS shows it", () => {
+    const blocked = {
+      ...LIVE,
+      features: ["viewport", "control_status", "gestures"],
+      controlBlocked: "accessibility",
+    } satisfies LiveState;
+    const current = run([handshake(true), state({ ...blocked, controlList: "device_control" })]);
+    expect(screenViewerControlListName(current.model)).toBe("Device Control and Data Access");
+    const older = run([state({ ...blocked, controlList: "accessibility" })], current.model).model;
+    expect(screenViewerControlListName(older)).toBe("Accessibility");
+    // Without control_status the field is not read.
+    const plain = run(
+      [state({ ...LIVE, features: ["viewport"], controlList: "accessibility" })],
+      current.model,
+    ).model;
+    expect(screenViewerControlListName(plain)).toBe(
+      "Device Control and Data Access (Accessibility on older macOS)",
+    );
+  });
+
+  it("turns Request control on as soon as the machine can be controlled, and drops the old reason", () => {
+    const blockedButOffered = {
+      ...LIVE,
+      features: ["viewport", "control", "control_status", "gestures"],
+      controlBlocked: "accessibility",
+    } satisfies LiveState;
+    const asked = run([handshake(true), state(blockedButOffered), { t: "request_control" }]);
+    expect(sent(asked.effects)).toEqual([]);
+    const refused = run(
+      [state({ ...blockedButOffered, controlBlocked: "accessibility" })],
+      asked.model,
+    ).model;
+    const ready = run(
+      [state({ ...LIVE, features: ["viewport", "control", "control_status", "gestures"] })],
+      { ...refused, control: { mode: "viewing", requested: true, reason: "no_permission" } },
+    ).model;
+    expect(screenViewerCanRequestControl(ready)).toBe(true);
+    expect(screenViewerControlBlockWords(ready)).toBeNull();
+    expect(ready.control).toEqual({ mode: "viewing", requested: true });
+  });
+
+  it("shows no Request control on a machine that offers no control and says nothing", () => {
+    const model = run([handshake(true), state({ ...LIVE, features: ["viewport"] })]).model;
+    expect(screenViewerShowsControl(model)).toBe(false);
+    // A blocked reason without the feature is not read.
+    const stray = run([
+      handshake(true),
+      state({
+        ...LIVE,
+        features: ["viewport"],
+        controlBlocked: "accessibility",
+      } as ScreenShareSessionState),
+    ]).model;
+    expect(stray.phase).toMatchObject({ controlBlocked: null });
   });
 });

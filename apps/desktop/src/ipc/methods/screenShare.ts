@@ -331,6 +331,12 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
       bannerLost: () => sessions.bannerLost(),
     },
   );
+  const controlDeps = makeScreenControlDeps({
+    isPackaged: environment.isPackaged,
+    resourcesPath: environment.resourcesPath,
+    rootDir: environment.rootDir,
+    now: () => Date.now(),
+  });
   const sessions: ScreenShareSessions = new ScreenShareSessions({
     store,
     platformSupported: true,
@@ -349,7 +355,7 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
     banner: { show: (view) => windows.showBanner(view), hide: () => windows.hideBanner() },
     capture,
     changed: () => host.publishStatus(),
-    control: makeScreenControlDeps(environment),
+    control: controlDeps,
   });
   const recordLink = (link: ScreenShareHostLink) => {
     if (link !== "refused" && link !== "replaced") return;
@@ -383,6 +389,8 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
     storeWritable: store.storeWritable,
     grants: [...store.grants],
     controlGrants: [...store.controlGrants],
+    ...(controlDeps.last() === undefined ? {} : { controlBlocked: controlDeps.last() ?? null }),
+    controlList: controlDeps.list,
     audit: [...store.audit].reverse(),
     active: sessions.active(),
   });
@@ -392,7 +400,9 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
       channel: SCREEN_SHARE_GET_STATE_CHANNEL,
       payload: Schema.Undefined,
       result: ScreenShareLocalState,
-      handler: () => Effect.sync(state),
+      // Settings reads this every few seconds: whether control could work is checked fresh.
+      handler: () =>
+        Effect.promise(() => controlDeps.status().catch(() => null)).pipe(Effect.map(state)),
     }),
   );
   yield* ipc.handle(
