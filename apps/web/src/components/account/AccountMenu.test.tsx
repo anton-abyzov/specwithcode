@@ -107,6 +107,28 @@ describe("the account menu's way to add a device or a machine", () => {
     expect(onAddDevice).toHaveBeenCalledOnce();
   });
 
+  it("shows the Machines shortcut beside Machines and connections", async () => {
+    const onNavigate = vi.fn();
+    const renderer = await mount(
+      <AccountMenuView
+        compact={false}
+        machine="M4"
+        connect={null}
+        usageShortcut={null}
+        machinesShortcut="Ctrl+Alt+Shift+M"
+        pullRequestsSupported={false}
+        onNavigate={onNavigate}
+        onOpenPullRequests={vi.fn()}
+        onAddDevice={vi.fn()}
+      />,
+    );
+    expect(items(renderer)).toContain("Machines and connectionsCtrl+Alt+Shift+M");
+    await act(async () =>
+      item(renderer, "Machines and connectionsCtrl+Alt+Shift+M").props.onClick(),
+    );
+    expect(onNavigate).toHaveBeenCalledWith("/settings/connections");
+  });
+
   it("opens the add dialog in place instead of jumping to Settings > Machines", async () => {
     const renderer = await mount(<AccountMenu compact={false} connect={null} />);
     const dialog = () => renderer.root.find((node) => node.props["data-add-device"] === true);

@@ -149,6 +149,8 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   // Not mod+shift+w: browsers close the window on it before the page sees the key.
   { key: "mod+alt+w", command: "whiteboard.new", when: "!terminalFocus" },
   { key: "mod+alt+l", command: "away.start", when: "!terminalFocus" },
+  // Not mod+m (Minimize), mod+alt+m (Minimize All) or mod+shift+m (model picker).
+  { key: "mod+alt+shift+m", command: "machines.open", when: "!terminalFocus" },
   { key: "mod+shift+,", command: "projectSettings.open", when: "!terminalFocus" },
   { key: "mod+alt+a", command: "theme.select", when: "!terminalFocus" },
   { key: "mod+alt+shift+a", command: "appearance.cycle", when: "!terminalFocus" },

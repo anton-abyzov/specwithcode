@@ -85,6 +85,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "usage.open",
   "design.open",
   "whiteboard.new",
+  "machines.open",
   "away.start",
   "projectSettings.open",
   "theme.select",
