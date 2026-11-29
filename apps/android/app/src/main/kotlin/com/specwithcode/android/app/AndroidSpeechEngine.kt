@@ -1,6 +1,7 @@
 package com.specwithcode.android.app
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -132,12 +133,14 @@ class AndroidSpeechEngine(private val context: Context) : SpeechEngine {
             listenAgain(0)
         }
 
+        // The Android 11 and 12 error codes are compile-time constants, so older phones simply never send them.
+        @SuppressLint("InlinedApi")
         override fun onError(error: Int) {
             if (!listening) return
             val quick = SystemClock.elapsedRealtime() - startedAt < QUICK_MILLIS
             when (error) {
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> fail(DictationError.MicrophoneDenied.message!!)
-                ERROR_LANGUAGE_NOT_SUPPORTED, ERROR_LANGUAGE_UNAVAILABLE -> if (onDevice) {
+                SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> if (onDevice) {
                     // The phone's own recognizer lacks this language: the system one may have it.
                     onDevice = false
                     if (!SpeechRecognizer.isRecognitionAvailable(context)) {
@@ -151,7 +154,7 @@ class AndroidSpeechEngine(private val context: Context) : SpeechEngine {
                 }
                 SpeechRecognizer.ERROR_AUDIO -> fail("The microphone could not be used. Try again.")
                 SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER,
-                ERROR_SERVER_DISCONNECTED, ERROR_TOO_MANY_REQUESTS,
+                SpeechRecognizer.ERROR_SERVER_DISCONNECTED, SpeechRecognizer.ERROR_TOO_MANY_REQUESTS,
                 -> fail("Dictation needs a connection on this phone right now. Try again when it's back.")
                 // Silence, nothing recognized, a busy or reset recognizer: listen again, unless it
                 // keeps failing at once, which would only spin.
@@ -175,11 +178,5 @@ class AndroidSpeechEngine(private val context: Context) : SpeechEngine {
         const val QUICK_MILLIS = 1_000L
         const val MAX_QUICK_FAILURES = 5
         const val RETRY_MILLIS = 300L
-
-        // SpeechRecognizer constants added in Android 11 and 12, used by value so older phones compile the same code.
-        const val ERROR_TOO_MANY_REQUESTS = 10
-        const val ERROR_SERVER_DISCONNECTED = 11
-        const val ERROR_LANGUAGE_NOT_SUPPORTED = 12
-        const val ERROR_LANGUAGE_UNAVAILABLE = 13
     }
 }

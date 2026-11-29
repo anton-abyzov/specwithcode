@@ -2,7 +2,6 @@ package com.specwithcode.android.ui.chat
 
 import android.content.Intent
 import android.graphics.BitmapFactory
-import android.net.Uri
 import android.util.LruCache
 import android.widget.Toast
 import androidx.compose.foundation.Image
@@ -48,6 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.net.toUri
 import com.specwithcode.android.ui.theme.Weave
 import com.specwithcode.android.ui.theme.WeaveRadius
 import com.specwithcode.android.ui.theme.WeaveSize
@@ -224,7 +224,7 @@ private fun MessageFile(attachment: TranscriptAttachment) {
                     if (url == null) {
                         Toast.makeText(context, "This file is on a machine that isn't connected.", Toast.LENGTH_LONG).show()
                     } else {
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                             .onFailure { Toast.makeText(context, "No app on this phone opens this file.", Toast.LENGTH_LONG).show() }
                     }
                 }

@@ -1,5 +1,10 @@
+// The platform ExifInterface reads orientation from a stream on Android 7 and newer, below this
+// app's minSdk 26, which is all this needs; the AndroidX copy would add a dependency for no gain.
+@file:SuppressLint("ExifInterface")
+
 package com.specwithcode.android.app.attachments
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -9,6 +14,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.media.ExifInterface
 import android.net.Uri
+import androidx.core.graphics.createBitmap
 import com.specwithcode.sync.OutgoingImage
 import com.specwithcode.sync.PhotoLimits
 import kotlinx.coroutines.Dispatchers
@@ -126,7 +132,7 @@ object PhotoEncoder {
         val uprightWidth = if (swap) source.height else source.width
         val uprightHeight = if (swap) source.width else source.height
         val (width, height) = PhotoSizing.fit(uprightWidth, uprightHeight, maxPixels)
-        val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val output = createBitmap(width, height)
         try {
             val canvas = Canvas(output)
             canvas.drawColor(Color.WHITE)
