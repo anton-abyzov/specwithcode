@@ -22,7 +22,7 @@ class ModelDraftTest {
         title = "T",
         activity = ThreadActivity.Idle,
         updatedAt = started,
-        machineLabel = "m4",
+        machineLabel = "Office Mac",
         machineOnline = true,
         modelSelection = selection,
         runtimeMode = RuntimeModeChoice.ApprovalRequired,

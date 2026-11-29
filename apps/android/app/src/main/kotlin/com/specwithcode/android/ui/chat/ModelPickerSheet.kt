@@ -71,7 +71,7 @@ fun ModelPickerSheet(
     unlisted: List<ModelPicker.Unlisted> = emptyList(),
     /** Drops the unsent pick, which goes back to the unlisted model under it. */
     onDropPick: () -> Unit = {},
-    /** The machine whose providers these are ("m4"). */
+    /** The machine whose providers these are ("Office Mac"). */
     machine: String? = null,
 ) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
