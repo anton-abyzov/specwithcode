@@ -352,7 +352,13 @@ internal class SessionHub(private val engine: LiveEngine) {
             if (known == null) {
                 pending.messageId in ids
             } else {
-                received.any { it.messageId !in known && it.text.trim() == pending.text }
+                // No message id comes back from a coordinator send, so the text and the photos'
+                // names (unique per send) must both match: another device's photo-only message
+                // has the same empty text but not these names.
+                received.any {
+                    it.messageId !in known && it.text.trim() == pending.text &&
+                        it.attachmentNames == pending.attachments.map { a -> a.name }
+                }
             }
         }
     }
@@ -461,17 +467,16 @@ internal class SessionHub(private val engine: LiveEngine) {
                     "sizeBytes" to JsonPrimitive(image.data.size),
                 ),
             )
-            val ticket = withRetry(environmentId) { socket -> socket.call(RpcMethod.AttachmentsCreateUploadUrl.tag, payload) }
-            val fields = ticket as? JsonObject
-            val attachmentId = fields?.string("attachmentId")
-            val relativeUrl = fields?.string("relativeUrl")
-            if (attachmentId == null || relativeUrl == null) throw SyncError.wrap(TransportException.InvalidResponse("upload ticket"))
-            try {
-                entry.connection.uploadSigned(image.data, image.mimeType, relativeUrl)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                throw SyncError.wrap(e)
+            // The ticket and its upload go together on the route that issued it: if the phone moves
+            // from the local network to the relay in between, the retry asks for a fresh ticket.
+            val attachmentId = withRetry(environmentId) { socket ->
+                val fields = socket.call(RpcMethod.AttachmentsCreateUploadUrl.tag, payload) as? JsonObject
+                val attachmentId = fields?.string("attachmentId")
+                val relativeUrl = fields?.string("relativeUrl")
+                if (attachmentId == null || relativeUrl == null) throw TransportException.InvalidResponse("upload ticket")
+                val route = entry.connection.routeOf(socket) ?: throw TransportException.Closed()
+                entry.connection.uploadSigned(image.data, image.mimeType, relativeUrl, route)
+                attachmentId
             }
             ChatAttachment(type = "image", id = attachmentId, name = image.name, mimeType = image.mimeType, sizeBytes = image.data.size)
         }
@@ -691,5 +696,11 @@ private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimiti
 /** [relative] (a path such as `/api/assets/tok`) on [httpBase]'s origin; null for anything that leaves it. */
 internal fun resolveRelative(httpBase: String, relative: String): String? {
     if (!relative.startsWith("/") || relative.startsWith("//")) return null
-    return runCatching { java.net.URI(httpBase).resolve(relative).toString() }.getOrNull()
+    return runCatching {
+        val base = java.net.URI(httpBase)
+        val resolved = base.resolve(relative)
+        val sameOrigin = resolved.scheme.equals(base.scheme, ignoreCase = true) &&
+            resolved.host.equals(base.host, ignoreCase = true) && resolved.port == base.port
+        if (sameOrigin) resolved.toString() else null
+    }.getOrNull()
 }

@@ -347,18 +347,22 @@ fun Composer(
     // cursor stays where it was, as on the iPhone, so dictating in parts continues in place.
     var field by remember { mutableStateOf(TextFieldValue(ui.draft, TextRange(ui.draft.length))) }
     val echoes = remember { ArrayDeque<String>() }
-    if (field.text != ui.draft) {
+    // Each draft from the view model is reconciled once: a recomposition that brings the same
+    // stale draft again must not undo newer typing.
+    val seen = remember { arrayOf(ui.draft) }
+    if (seen[0] != ui.draft) {
+        seen[0] = ui.draft
         val echo = echoes.indexOf(ui.draft)
-        if (echo >= 0) {
+        when {
+            field.text == ui.draft -> echoes.clear()
             // A draft this field sent, arriving late: newer typing is already in the field.
-            repeat(echo + 1) { echoes.removeFirst() }
-        } else {
-            echoes.clear()
-            val at = field.selection.max.coerceAtMost(ui.draft.length)
-            field = TextFieldValue(ui.draft, TextRange(at))
+            echo >= 0 -> repeat(echo + 1) { echoes.removeFirst() }
+            else -> {
+                echoes.clear()
+                val at = field.selection.max.coerceAtMost(ui.draft.length)
+                field = TextFieldValue(ui.draft, TextRange(at))
+            }
         }
-    } else {
-        echoes.clear()
     }
     Column(
         Modifier

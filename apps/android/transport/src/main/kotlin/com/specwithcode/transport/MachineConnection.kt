@@ -291,6 +291,11 @@ class MachineConnection(
         http.uploadSigned(body, contentType, relativeUrl, route.httpBase)
     }
 
+    /** Posts bytes to a signed URL on the [route] that issued it, never a newer one. */
+    suspend fun uploadSigned(body: ByteArray, contentType: String, relativeUrl: String, route: MachineRoute) {
+        http.uploadSigned(body, contentType, relativeUrl, route.httpBase)
+    }
+
     // Supervisor
 
     private fun restartLocked() {

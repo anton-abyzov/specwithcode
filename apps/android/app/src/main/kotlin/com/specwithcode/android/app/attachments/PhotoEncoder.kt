@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.UUID
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -72,54 +73,82 @@ object PhotoSizing {
  * provider, upright, drawn on white in sRGB, and with no location or other metadata.
  */
 object PhotoEncoder {
-    /** Reads [uri] (a photo picker or camera result) and encodes it off the main thread. */
+    /**
+     * Reads [uri] (a photo picker or camera result) and encodes it off the main thread. The
+     * source is staged in a cache file, never held whole in memory, and deleted afterwards.
+     */
     suspend fun encode(context: Context, uri: Uri, index: Int): OutgoingImage = withContext(Dispatchers.IO) {
-        val bytes = try {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                val out = ByteArrayOutputStream()
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    out.write(buffer, 0, read)
-                    if (out.size() > PhotoSizing.MAXIMUM_SOURCE_BYTES) throw PhotoAttachmentException(PhotoAttachmentException.TOO_LARGE)
+        val folder = File(context.cacheDir, "photo-sources").apply { mkdirs() }
+        val staged = File.createTempFile("source-", ".img", folder)
+        try {
+            val copied = try {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    staged.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            total += read
+                            if (total > PhotoSizing.MAXIMUM_SOURCE_BYTES) throw PhotoAttachmentException(PhotoAttachmentException.TOO_LARGE)
+                            output.write(buffer, 0, read)
+                        }
+                    }
+                    true
                 }
-                out.toByteArray()
+            } catch (e: PhotoAttachmentException) {
+                throw e
+            } catch (e: Exception) {
+                null
             }
-        } catch (e: PhotoAttachmentException) {
-            throw e
-        } catch (e: Exception) {
-            null
-        } ?: throw PhotoAttachmentException(PhotoAttachmentException.UNREADABLE)
-        encode(bytes, index)
+            if (copied != true) throw PhotoAttachmentException(PhotoAttachmentException.UNREADABLE)
+            encode(staged, index)
+        } finally {
+            staged.delete()
+        }
     }
 
+    /** A photo file in any format the phone decodes (HEIC on Android 9 and newer). */
+    fun encode(file: File, index: Int = 1, nowMillis: Long = System.currentTimeMillis()): OutgoingImage = encode(
+        decode = { options -> BitmapFactory.decodeFile(file.path, options) },
+        orientation = { ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) },
+        index = index,
+        nowMillis = nowMillis,
+    )
+
     /** [data] in any format the phone decodes (HEIC on Android 9 and newer). */
-    fun encode(data: ByteArray, index: Int = 1, nowMillis: Long = System.currentTimeMillis()): OutgoingImage {
+    fun encode(data: ByteArray, index: Int = 1, nowMillis: Long = System.currentTimeMillis()): OutgoingImage = encode(
+        decode = { options -> BitmapFactory.decodeByteArray(data, 0, data.size, options) },
+        orientation = { ExifInterface(ByteArrayInputStream(data)).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) },
+        index = index,
+        nowMillis = nowMillis,
+    )
+
+    private fun encode(decode: (BitmapFactory.Options) -> Bitmap?, orientation: () -> Int, index: Int, nowMillis: Long): OutgoingImage {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+        decode(bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw PhotoAttachmentException(PhotoAttachmentException.UNREADABLE)
-        val orientation = runCatching {
-            ExifInterface(ByteArrayInputStream(data)).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
-        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+        val turn = runCatching(orientation).getOrDefault(ExifInterface.ORIENTATION_NORMAL)
         val largest = PhotoSizing.attempts.maxOf { it.first }
         val options = BitmapFactory.Options().apply {
             inSampleSize = PhotoSizing.sampleSize(bounds.outWidth, bounds.outHeight, largest)
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         val decoded = try {
-            BitmapFactory.decodeByteArray(data, 0, data.size, options)
+            decode(options)
         } catch (e: OutOfMemoryError) {
             throw PhotoAttachmentException(PhotoAttachmentException.TOO_LARGE)
         } ?: throw PhotoAttachmentException(PhotoAttachmentException.UNREADABLE)
         try {
             for ((pixels, quality) in PhotoSizing.attempts) {
-                val jpeg = jpeg(decoded, orientation, pixels, quality)
+                val jpeg = jpeg(decoded, turn, pixels, quality)
                 if (jpeg.size <= PhotoLimits.MAXIMUM_BYTES) {
-                    val preview = jpeg(decoded, orientation, PhotoSizing.PREVIEW_PIXELS, PhotoSizing.PREVIEW_QUALITY)
+                    val preview = jpeg(decoded, turn, PhotoSizing.PREVIEW_PIXELS, PhotoSizing.PREVIEW_QUALITY)
                     return OutgoingImage(UUID.randomUUID().toString(), PhotoSizing.name(nowMillis / 1000, index), jpeg, preview)
                 }
             }
+        } catch (e: OutOfMemoryError) {
+            throw PhotoAttachmentException(PhotoAttachmentException.TOO_LARGE)
         } finally {
             decoded.recycle()
         }

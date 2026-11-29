@@ -90,9 +90,14 @@ class AndroidSpeechEngine(private val context: Context) : SpeechEngine {
         recognizer.startListening(intent)
     }
 
-    /** Listens again after a pause, unless stopped meanwhile. */
+    /** Listens again after a pause, unless stopped meanwhile, as a fresh request that repeats nothing. */
     private fun listenAgain(delayMillis: Long) {
-        main.postDelayed({ if (listening) listen() }, delayMillis)
+        main.postDelayed({
+            if (listening) {
+                emit(SpeechEvent.NewRequest)
+                listen()
+            }
+        }, delayMillis)
     }
 
     private fun emit(event: SpeechEvent) {

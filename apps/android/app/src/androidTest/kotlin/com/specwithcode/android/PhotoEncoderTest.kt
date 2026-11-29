@@ -68,6 +68,18 @@ class PhotoEncoderTest {
         assertTrue("The preview is upright too", ph > pw)
     }
 
+    @Test fun aStagedFileEncodesTheSameWay() {
+        val file = File.createTempFile("staged", ".jpg", context.cacheDir)
+        try {
+            file.writeBytes(rotatedJpegWithLocation(1200, 900))
+            val encoded = PhotoEncoder.encode(file)
+            assertEquals(900 to 1200, size(encoded.data))
+            assertNull(ExifInterface(ByteArrayInputStream(encoded.data)).getAttribute(ExifInterface.TAG_GPS_LATITUDE))
+        } finally {
+            file.delete()
+        }
+    }
+
     @Test fun transparencyBecomesWhite() {
         val bitmap = Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(Color.TRANSPARENT)

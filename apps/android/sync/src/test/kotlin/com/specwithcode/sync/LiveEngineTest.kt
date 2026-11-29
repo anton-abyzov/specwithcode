@@ -778,5 +778,6 @@ class LiveEngineTest {
         assertEquals("https://t.example/api/assets/t", resolveRelative("https://t.example/some/path/", "/api/assets/t"))
         assertNull(resolveRelative("https://t.example/", "//evil.example/x"))
         assertNull(resolveRelative("https://t.example/", "https://evil.example/x"))
+        assertNull(resolveRelative("https://t.example/", "/\\evil.example/x"))
     }
 }

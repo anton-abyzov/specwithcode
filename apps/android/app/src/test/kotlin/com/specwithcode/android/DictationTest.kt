@@ -203,6 +203,28 @@ class DictationTest {
         dictation.stop()
     }
 
+    /** Android starts a fresh request per utterance; it never repeats what came before. */
+    @Test fun aFreshRequestKeepsWordsSaidAgain() = runTest {
+        val (engine, _, box) = listening("")
+        engine.final("check the build")
+        engine.emit(SpeechEvent.NewRequest)
+        engine.partial("check the build again")
+        assertEquals("check the build check the build again", box.text)
+        engine.final("check the build again")
+        engine.emit(SpeechEvent.NewRequest)
+        engine.final("check the build again")
+        assertEquals("check the build check the build again check the build again", box.text)
+    }
+
+    @Test fun wordsStillShowingWhenARequestEndsStay() = runTest {
+        val (engine, _, box) = listening("")
+        engine.partial("keep these words")
+        // A recoverable error ended the request before it settled anything.
+        engine.emit(SpeechEvent.NewRequest)
+        engine.partial("next")
+        assertEquals("keep these words next", box.text)
+    }
+
     @Test fun aRestartWithoutTheEndMarkKeepsTheEarlierPhrase() = runTest {
         val (engine, _, box) = listening("")
         engine.partial("I want to fix the build")

@@ -127,6 +127,13 @@ private suspend fun download(url: String): ByteArray? = withContext(Dispatchers.
     }.getOrNull()
 }
 
+/** Whether [bytes] read as a picture, from its header alone. */
+private suspend fun isPicture(bytes: ByteArray): Boolean = withContext(Dispatchers.Default) {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    bounds.outWidth > 0 && bounds.outHeight > 0
+}
+
 /** Decodes [bytes] with its long side near [maxPixels], to keep big pictures out of memory. */
 internal fun decodeScaled(bytes: ByteArray, maxPixels: Int): ImageBitmap? = runCatching {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -152,7 +159,8 @@ private fun MessageImage(attachment: TranscriptAttachment) {
         }
         failed = false
         val url = runCatching { source.url(attachment) }.getOrNull()
-        val loaded = url?.let { download(it) }
+        // Bytes that do not decode are a failed load, not a picture to keep.
+        val loaded = url?.let { download(it) }?.takeIf { isPicture(it) }
         if (loaded != null) {
             AttachmentBytes[attachment.id] = loaded
             bytes = loaded
@@ -173,7 +181,7 @@ private fun MessageImage(attachment: TranscriptAttachment) {
     ) {
         when {
             thumbnail != null -> Image(thumbnail, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            failed || !online -> Icon(ComposerIcons.Photo, contentDescription = null, tint = Weave.colors.muted)
+            failed || !online || bytes != null -> Icon(ComposerIcons.Photo, contentDescription = null, tint = Weave.colors.muted)
             else -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
         }
     }

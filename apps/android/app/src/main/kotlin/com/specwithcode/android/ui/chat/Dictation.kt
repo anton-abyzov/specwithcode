@@ -120,6 +120,12 @@ sealed interface SpeechEvent {
     data class Partial(val text: String) : SpeechEvent
     data class Final(val text: String) : SpeechEvent
     data class Failed(val message: String) : SpeechEvent
+
+    /**
+     * The recognizer began a fresh request, which never repeats what earlier requests heard
+     * (Android starts one per utterance). Words still showing as heard stay in the draft.
+     */
+    data object NewRequest : SpeechEvent
 }
 
 /** Turns speech into text. The app uses Android's recognizer; tests use a fake. Called on the main thread. */
@@ -331,6 +337,14 @@ class SpeechDictation(
             is SpeechEvent.Failed -> {
                 fail(event.message)
                 return
+            }
+            SpeechEvent.NewRequest -> {
+                prefix = DictationText.insert(heard, prefix)
+                heard = ""
+                lastPartial = ""
+                settled = ""
+                repeatsSettled = null
+                skipWords = 0
             }
         }
         this.prefix = prefix
