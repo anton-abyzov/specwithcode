@@ -18,6 +18,7 @@ const stubs = new Set(
     "state/use-atom-command",
     "studio/projectWorkspace",
     "studio/machineNickname",
+    "studio/mcpSignIn",
     "components/settings/SettingsScopeContext",
     "components/settings/useNamedEnvironments",
     "components/settings/useScopedSettings",

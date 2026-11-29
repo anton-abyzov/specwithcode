@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Photos the camera app writes for "Take photo"; deleted once encoded. -->
+<paths>
+    <cache-path
+        name="camera"
+        path="camera/" />
+</paths>

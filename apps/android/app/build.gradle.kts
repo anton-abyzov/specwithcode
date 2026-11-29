@@ -98,6 +98,42 @@ android {
     }
 }
 
+/**
+ * Mermaid for diagrams in replies: the iPhone app's bundled build, copied into this app's assets at
+ * build time so both apps ship one file and one version. The build fails if the file is missing.
+ */
+abstract class CopyMermaidAssets : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val source: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val from = source.get().asFile
+        val into = output.get().asFile.resolve("mermaid")
+        into.deleteRecursively()
+        into.mkdirs()
+        for (name in listOf("mermaid.min.js", "MERMAID-LICENSE.txt")) {
+            val file = from.resolve(name)
+            if (!file.isFile) throw GradleException("Missing ${file.path}; diagrams need the bundled Mermaid build.")
+            file.copyTo(into.resolve(name))
+        }
+    }
+}
+
+val copyMermaidAssets = tasks.register<CopyMermaidAssets>("copyMermaidAssets") {
+    source.set(rootProject.layout.projectDirectory.dir("../ios/SWCKit/Sources/Weave/Resources/Mermaid"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(copyMermaidAssets, CopyMermaidAssets::output)
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
@@ -124,6 +160,8 @@ dependencies {
     implementation(libs.mlkit.barcode.scanning)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.browser)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(libs.junit)

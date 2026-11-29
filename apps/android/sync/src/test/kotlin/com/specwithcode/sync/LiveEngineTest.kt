@@ -89,6 +89,12 @@ class LiveEngineTest {
     /** Open `subscribeShell` streams: the peer and the request id. */
     private val shellStreams = CopyOnWriteArrayList<Pair<FakeMachineSocket, String>>()
 
+    /** Photo bytes posted to signed upload URLs: path and body. */
+    private val uploads = CopyOnWriteArrayList<Pair<String, ByteArray>>()
+
+    /** `attachments.createUploadUrl` fails with the server's error. */
+    @Volatile private var refuseUploads = false
+
     private fun json(body: String) = MockResponse().setHeader("Content-Type", "application/json").setBody(body)
 
     @Before
@@ -107,6 +113,10 @@ class LiveEngineTest {
                     "/api/auth/session" -> json(if (revoked) """{"authenticated":false}""" else """{"authenticated":true,"scopes":[]}""")
                     "/api/orchestration/shell" -> json(TestData.json("shellStreamItem.snapshot.json").jsonObject.getValue("snapshot").toString())
                     "/api/orchestration/threads/thr_1" -> json(TestData.text("threadStreamItem.snapshot.json"))
+                    "/api/attachments/upload/tok.sig" -> {
+                        uploads += request.requestUrl!!.encodedPath to request.body.readByteArray()
+                        json("{}")
+                    }
                     "/ws" -> MockResponse().withWebSocketUpgrade(FakeMachineSocket().also { peers += it })
                     "/v1/environments" -> if (listConnectMachines) {
                         json("""{"environments":[{"environmentId":"env-1","label":"M4","endpoint":{"httpBaseUrl":"${directRoute.httpBase}","wsBaseUrl":"${directRoute.wsBase}"}}]}""")
@@ -166,6 +176,13 @@ class LiveEngineTest {
                         "orchestration.subscribeThread" -> chunk(webSocket, id, TestData.text("threadEvents.json"))
                         "orchestration.dispatchCommand" -> exit(webSocket, id, """{"sequence":300}""")
                         "server.updateSettings" -> exit(webSocket, id, updatedSettings)
+                        "attachments.createUploadUrl" -> if (refuseUploads) {
+                            fail(webSocket, id, "The attachment was refused.")
+                        } else {
+                            exit(webSocket, id, """{"attachmentId":"pending-abc","relativeUrl":"/api/attachments/upload/tok.sig","expiresAt":1}""")
+                        }
+                        "assets.createUrl" -> exit(webSocket, id, """{"relativeUrl":"/api/assets/tok.sig","expiresAt":1}""")
+                        "projects.coordinatorSend" -> exit(webSocket, id, """{"threadId":"thr_coord","created":true}""")
                         else -> answers[tag]?.let { webSocket.send("""{"_tag":"Exit","requestId":"$id","exit":$it}""") } ?: exit(webSocket, id, "null")
                     }
                 }
@@ -177,6 +194,13 @@ class LiveEngineTest {
             socket?.send(
                 """{"_tag":"Exit","requestId":"$id","exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":""" +
                     """{"_tag":"EnvironmentAuthorizationError","message":"The token was revoked.","requiredScope":"orchestration:read"}}]}}""",
+            )
+        }
+
+        private fun fail(webSocket: WebSocket, id: String, message: String) {
+            webSocket.send(
+                """{"_tag":"Exit","requestId":"$id","exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":""" +
+                    """{"_tag":"OrchestrationCommandError","message":"$message"}}]}}""",
             )
         }
 
@@ -912,5 +936,100 @@ class LiveEngineTest {
         } finally {
             releaseRoster.countDown()
         }
+    }
+
+    private val photo = OutgoingImage("img-1", "photo-1-1.jpg", byteArrayOf(-1, -40, -1, 1, 2, 3), byteArrayOf(9))
+
+    @Test
+    fun aThreadMessageUploadsThePhotoThenSendsItsPendingId() = runBlocking {
+        val (live, model) = start()
+        eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
+        val target = ChatTarget.Thread(ThreadRef("env-1", "thr_1"))
+        val session = model.session(target)
+        model.openSession(session)
+        eventually { session.value.takeIf { it.isLoaded } }
+        live.send("", listOf(photo), target)
+        val ask = payloads("attachments.createUploadUrl").single()
+        assertEquals("image", ask["type"]?.jsonPrimitive?.content)
+        assertEquals("photo-1-1.jpg", ask["name"]?.jsonPrimitive?.content)
+        assertEquals("image/jpeg", ask["mimeType"]?.jsonPrimitive?.content)
+        assertEquals(photo.data.size, ask["sizeBytes"].int())
+        val (path, body) = uploads.single()
+        assertEquals("/api/attachments/upload/tok.sig", path)
+        assertTrue(body.contentEquals(photo.data))
+        val dispatch = payloads("orchestration.dispatchCommand").last { (it["type"] as? JsonPrimitive)?.content == "message.dispatch" }
+        val attachment = (dispatch["attachments"] as kotlinx.serialization.json.JsonArray).single().jsonObject
+        assertEquals("pending-abc", attachment["id"]?.jsonPrimitive?.content)
+        assertEquals("image", attachment["type"]?.jsonPrimitive?.content)
+        assertEquals(photo.data.size, attachment["sizeBytes"].int())
+        // The local preview shows on the message until the machine echoes it.
+        val pending = session.value.rows.mapNotNull { it.kind as? TranscriptRow.Kind.User }.last()
+        assertEquals(UserMessageState.Sending, pending.state)
+        assertTrue(pending.attachments.single().preview!!.contentEquals(byteArrayOf(9)))
+        model.closeSession(session)
+    }
+
+    @Test
+    fun aCoordinatorMessageCarriesThePendingId() = runBlocking {
+        val (live, model) = start()
+        eventually { model.value.takeIf { it.projects.isNotEmpty() } }
+        live.send("look", listOf(photo), ChatTarget.Project(ProjectRef("env-1", "proj_1")))
+        val input = payloads("projects.coordinatorSend").single()
+        assertEquals("look", input["prompt"]?.jsonPrimitive?.content)
+        val attachment = (input["attachments"] as kotlinx.serialization.json.JsonArray).single().jsonObject
+        assertEquals("pending-abc", attachment["id"]?.jsonPrimitive?.content)
+        assertEquals(1, uploads.size)
+    }
+
+    @Test
+    fun aFailedUploadSendsNothingAndDropsThePendingMessage() = runBlocking {
+        refuseUploads = true
+        val (live, model) = start()
+        eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
+        val target = ChatTarget.Thread(ThreadRef("env-1", "thr_1"))
+        val session = model.session(target)
+        model.openSession(session)
+        eventually { session.value.takeIf { it.isLoaded } }
+        val error = runCatching { live.send("look", listOf(photo), target) }.exceptionOrNull()
+        assertNotNull(error)
+        assertTrue(payloads("orchestration.dispatchCommand").none { (it["type"] as? JsonPrimitive)?.content == "message.dispatch" })
+        assertTrue(uploads.isEmpty())
+        val chat = eventually { session.value.takeIf { it.lastError != null } }
+        assertTrue(chat.rows.none { it.id.startsWith("pending:") })
+        model.closeSession(session)
+    }
+
+    @Test
+    fun photosTooLargeTogetherAreRefusedBeforeAnythingIsSent() = runBlocking {
+        val (live, model) = start()
+        eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
+        val big = OutgoingImage("big", "big.jpg", ByteArray(PhotoLimits.MAXIMUM_BYTES), byteArrayOf())
+        val error = runCatching { live.send("", listOf(big, big, big), ChatTarget.Thread(ThreadRef("env-1", "thr_1"))) }.exceptionOrNull()
+        assertEquals(PhotoLimits.TOO_LARGE_TOGETHER, error?.message)
+        assertTrue(payloads("attachments.createUploadUrl").isEmpty())
+    }
+
+    @Test
+    fun attachmentURLIsSignedByTheMachineOnTheSocketsRoute() = runBlocking {
+        val (live, model) = start()
+        eventually { model.value.machines.singleOrNull()?.takeIf { it.status == MachineStatus.Connected } }
+        val shown = TranscriptAttachment("thr-1-abc", "a.jpg", "image/jpeg", isImage = true)
+        val url = live.attachmentURL(shown, "env-1")
+        assertEquals(base.trimEnd('/') + "/api/assets/tok.sig", url)
+        val resource = payloads("assets.createUrl").single()["resource"]!!.jsonObject
+        assertEquals("attachment", resource["_tag"]?.jsonPrimitive?.content)
+        assertEquals("thr-1-abc", resource["attachmentId"]?.jsonPrimitive?.content)
+        assertEquals("a.jpg", resource["fileName"]?.jsonPrimitive?.content)
+        assertEquals("inline", resource["disposition"]?.jsonPrimitive?.content)
+        assertNull(live.attachmentURL(shown, "env-unknown"))
+    }
+
+    @Test
+    fun relativeAssetPathsStayOnTheMachinesOrigin() {
+        assertEquals("http://192.168.1.20:8319/api/assets/t", resolveRelative("http://192.168.1.20:8319/", "/api/assets/t"))
+        assertEquals("https://t.example/api/assets/t", resolveRelative("https://t.example/some/path/", "/api/assets/t"))
+        assertNull(resolveRelative("https://t.example/", "//evil.example/x"))
+        assertNull(resolveRelative("https://t.example/", "https://evil.example/x"))
+        assertNull(resolveRelative("https://t.example/", "/\\evil.example/x"))
     }
 }

@@ -725,7 +725,11 @@ export function SettingsRow({
         ) : null}
       </div>
       {unavailable && children ? (
-        <div inert className="opacity-50">
+        // Only the controls dim; the words under an unavailable row stay readable.
+        <div
+          inert
+          className="[&_[role=combobox]]:opacity-50 [&_[role=switch]]:opacity-50 [&_button]:opacity-50 [&_input]:opacity-50"
+        >
           {children}
         </div>
       ) : (

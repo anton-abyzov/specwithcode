@@ -42,6 +42,7 @@ import {
   settingsScopeEnvironmentLabel,
   settingsScopeProjectChoices,
 } from "./settingsScopeAxis";
+import { cn } from "../../lib/utils";
 
 /** Pages whose every row is saved on this client; they have no scope to pick. */
 export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
@@ -113,7 +114,13 @@ export function SettingsScopeSentence() {
     const here = environments.find((environment) => isThisMachineTarget(environment.entry));
     return (
       <div className="space-y-1 px-3 sm:px-4">
-        <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-base text-muted-foreground">
+        <p
+          className={cn(
+            "flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-base text-muted-foreground",
+            // The one control of a page set up machine by machine: a 32 px target.
+            wording === "set-up-machine" && "[&_button]:min-h-8",
+          )}
+        >
           {wording === "set-up"
             ? renderRich(tx("Set up for {project} on {machine}"), {
                 project: <ProjectScopeMenu {...props} machineWording />,

@@ -330,6 +330,45 @@ class FixtureEngineTest {
         assertFailsWith<SyncError.EmptyMessage> { engine.startThread(NewThreadRequest(FixtureSample.specweave, "   ")) }
         assertFailsWith<FixtureFailure> { engine.startThread(NewThreadRequest(FixtureSample.docs, "Hi")) }
     }
+
+    @Test fun theReleaseThreadOpensWithASamplePhoto() = runTest {
+        val (model, engine) = make()
+        val session = model.session(ChatTarget.Thread(release))
+        engine.open(session)
+        val first = session.rows.first().kind as Kind.User
+        val photo = first.attachments.single()
+        assertTrue(photo.isImage)
+        assertEquals("image/jpeg", photo.mimeType)
+        // A real JPEG, so the sample shows a picture rather than a placeholder.
+        val preview = assertNotNull(photo.preview)
+        assertEquals(listOf(0xFF, 0xD8), preview.take(2).map { it.toInt() and 0xFF })
+        // Sample data has no machine to sign a URL.
+        assertNull(engine.attachmentURL(photo, studio))
+    }
+
+    @Test fun sendingPhotosShowsThemOnTheNewMessage() = runTest {
+        val (model, engine) = make()
+        val target = ChatTarget.Thread(ThreadRef(studio, "t-handoff"))
+        val session = model.session(target)
+        engine.open(session)
+        val image = OutgoingImage("p1", "photo-1-1.jpg", byteArrayOf(1, 2, 3), byteArrayOf(4))
+        engine.send("", listOf(image), target)
+        val sent = session.rows.mapNotNull { it.kind as? Kind.User }.last()
+        assertEquals("", sent.text)
+        assertEquals(listOf("photo-1-1.jpg"), sent.attachments.map { it.name })
+        assertTrue(sent.attachments.single().preview!!.contentEquals(byteArrayOf(4)))
+        advanceUntilIdle()
+    }
+
+    @Test fun photosTooLargeTogetherAreRefused() = runTest {
+        val (model, engine) = make()
+        val target = ChatTarget.Thread(release)
+        engine.open(model.session(target))
+        val big = OutgoingImage("big", "big.jpg", ByteArray(PhotoLimits.MAXIMUM_BYTES), byteArrayOf())
+        val error = assertFailsWith<SyncError.SendBlocked> { engine.send("look", listOf(big, big, big), target) }
+        assertEquals(PhotoLimits.TOO_LARGE_TOGETHER, error.message)
+    }
+
 }
 
 class ContractTest {
@@ -372,5 +411,4 @@ class ContractTest {
         assertEquals("ok", ChatSession.threadSubtitle("ok", "M4", isPersonal = false))
         assertEquals("Percy · M4", ChatSession.threadSubtitle("Percy", "M4", isPersonal = true))
     }
-
 }

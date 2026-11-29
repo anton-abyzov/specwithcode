@@ -315,6 +315,9 @@ class LiveEngine(
 
     override suspend fun send(text: String, images: List<OutgoingImage>, target: ChatTarget) = sessions.send(text, images, target)
 
+    override suspend fun attachmentURL(attachment: TranscriptAttachment, environmentId: String): String? =
+        sessions.attachmentURL(attachment, environmentId)
+
     override suspend fun stop(target: ChatTarget) = sessions.stop(target)
 
     override suspend fun respond(requestId: String, target: ChatTarget, decision: ApprovalDecision) =
@@ -326,6 +329,18 @@ class LiveEngine(
     override suspend fun perform(action: ThreadAction, thread: ThreadRef) = sessions.perform(action, thread)
 
     override suspend fun startThread(request: NewThreadRequest): ThreadRef = sessions.startThread(request)
+
+    override suspend fun hostFileURL(path: String, thumbnail: Boolean, target: ChatTarget): String? =
+        sessions.hostFileURL(path, thumbnail, target)
+
+    override suspend fun threadLinkMachines(): List<ThreadLinkResolver.Machine> = withContext(engineDispatcher) {
+        machines.values.map { entry ->
+            ThreadLinkResolver.Machine(
+                entry.environmentId,
+                entry.snapshot?.threads?.map { ThreadLinkResolver.Thread(it.id, it.title, isDeleted = it.deletedAt != null) },
+            )
+        }
+    }
 
     override suspend fun setupAide(): ProjectRef = createAide()
 

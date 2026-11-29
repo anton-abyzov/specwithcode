@@ -51,6 +51,12 @@ interface AppEngine {
 
     suspend fun send(text: String, images: List<OutgoingImage> = emptyList(), target: ChatTarget)
 
+    /**
+     * An absolute URL for a message's attachment on [environmentId]'s machine, signed by it and on
+     * the route in use; null when the machine is not reachable or the engine has no machines.
+     */
+    suspend fun attachmentURL(attachment: TranscriptAttachment, environmentId: String): String? = null
+
     /** Stops the active run and holds the queue. */
     suspend fun stop(target: ChatTarget)
 
@@ -82,8 +88,21 @@ interface AppEngine {
     suspend fun setReplyStyle(style: ReplyStyle, project: ProjectRef): Unit =
         throw SyncError.SendBlocked("Change how agents reply in SpecWithCode on your computer.")
 
+    /**
+     * An absolute URL the conversation's machine signs for a file a reply names by absolute
+     * [path] (`assets.createUrl` with a `media-file` resource). [thumbnail] asks for a downscaled
+     * copy of a picture. Null when the machine cannot serve it; the path never reaches the system.
+     */
+    suspend fun hostFileURL(path: String, thumbnail: Boolean, target: ChatTarget): String? = null
+
+    /**
+     * Each machine's whole thread list (subagents included) for `studio://thread/` links, or null
+     * when the engine cannot say and the drawer's lists stand in.
+     */
+    suspend fun threadLinkMachines(): List<ThreadLinkResolver.Machine>? = null
+
     // Not ported yet from iOS (each keeps its iOS name so the port is a fill-in):
-    // handoffOptions / checkHandoff / continueThread, incrementProgress, attachmentURL,
-    // threadLinkMachines, connectSignIn / connectSignOut / connectPhones and the rest of
+    // handoffOptions / checkHandoff / continueThread, incrementProgress,
+    // archivedThreadLinkMachines, connectSignIn / connectSignOut / connectPhones and the rest of
     // SpecWithCode Connect, deviceHubAccess.
 }

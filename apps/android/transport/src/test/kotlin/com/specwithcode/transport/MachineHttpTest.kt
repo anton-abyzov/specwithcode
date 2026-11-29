@@ -232,6 +232,8 @@ class MachineHttpTest {
     fun signedUploadsStayOnTheMachine() = runBlocking {
         assertFailsWith<TransportException.InvalidAddress> { http.uploadSigned(ByteArray(1), "image/png", "//evil.example.com/x", base) }
         assertFailsWith<TransportException.InvalidAddress> { http.uploadSigned(ByteArray(1), "image/png", "https://evil.example.com/x", base) }
+        // A backslash after the slash reads as another host to the URL parser.
+        assertFailsWith<TransportException.InvalidAddress> { http.uploadSigned(ByteArray(1), "image/png", "/\\evil.example.com/x", base) }
         server.enqueue(MockResponse().setResponseCode(204))
         http.uploadSigned(byteArrayOf(1, 2), "image/png", "/api/attachments/upload/tok?x=1", base)
         val request = taken()
