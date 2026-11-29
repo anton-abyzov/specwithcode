@@ -268,12 +268,13 @@
   gap: 6px;
   font-size: var(--text-2xs);
   font-weight: 600;
-  color: color-mix(in oklab, var(--artifact-tone) 55%, var(--foreground));
+  /* Under 50% tone so the label keeps 4.5:1 where the cover's wash is deepest. */
+  color: color-mix(in oklab, var(--artifact-tone) 45%, var(--foreground));
 }
 .sws-artifact-cover-detail {
-  padding: 0 5px;
+  padding: 0 4px;
+  border: 1px solid color-mix(in oklab, var(--artifact-tone) 35%, transparent);
   border-radius: var(--radius-sm);
-  background: color-mix(in oklab, var(--artifact-tone) 14%, transparent);
   font-size: var(--text-3xs);
   font-weight: 500;
   letter-spacing: 0.02em;
