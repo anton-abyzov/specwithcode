@@ -369,7 +369,7 @@ fun ThreadInfoSheet(thread: ThreadRef, summary: ThreadSummary?, machine: String?
             summary?.projectTitle?.let { InfoRow("Project", it) }
             InfoRow("Machine", machine ?: summary?.machineLabel ?: "Unknown")
             if (summary != null) {
-                InfoRow("Provider", summary.identity.provider)
+                InfoRow("Provider", summary.identity.provider, brand = summary.identity.providerBrand, showsMark = true)
                 InfoRow("Model", summary.identity.model)
                 InfoRow("Status", if (summary.isResolved) "Resolved" else activityLabel(summary.activity))
                 summary.planProgress?.let { InfoRow("Tasks", "${it.completed} of ${it.total} done") }
@@ -400,14 +400,18 @@ fun ThreadInfoSheet(thread: ThreadRef, summary: ThreadSummary?, machine: String?
 }
 
 @Composable
-private fun InfoRow(label: String, value: String) {
+private fun InfoRow(label: String, value: String, brand: String? = null, showsMark: Boolean = false) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = WeaveSize.minTap).padding(horizontal = WeaveSpacing.s4, vertical = WeaveSpacing.s2),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(WeaveSpacing.s3),
     ) {
         Body(label)
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = Weave.colors.muted, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+        if (showsMark) {
+            Spacer(Modifier.weight(1f))
+            com.specwithcode.android.ui.components.ProviderMark(brand, size = 18.dp)
+        }
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = Weave.colors.muted, modifier = if (showsMark) Modifier else Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
     }
 }
 
