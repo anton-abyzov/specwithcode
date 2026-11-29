@@ -183,6 +183,8 @@ const make = Effect.gen(function* () {
             threadId: command.threadId,
             runtimeMode: targetRuntimeMode,
             applyOnNextTurn: true,
+            // Who moved it raised it (1550 AC-10).
+            ...(targetRuntimeMode === "full-access" ? { raisedBy: yield* movedBy } : {}),
           })
           .pipe(
             Effect.mapError(

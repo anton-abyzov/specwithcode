@@ -26,6 +26,7 @@ export * from "./usageLimitSourceId.ts";
 export * from "./providerPolicy.ts";
 export * from "./mcpElicitation.ts";
 export * from "./cardAnswerProvenance.ts";
+export * from "./fullAccessRaise.ts";
 export * from "./modelSelection.ts";
 export * from "./taskRouting.ts";
 export * from "./adversarialReview.ts";

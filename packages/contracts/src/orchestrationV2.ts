@@ -71,6 +71,10 @@ import {
   TurnItemId,
 } from "./baseSchemas.ts";
 import { CardAnswerProvenance } from "./cardAnswerProvenance.ts";
+import {
+  OrchestrationV2FullAccessRaise,
+  OrchestrationV2FullAccessRaiseJson,
+} from "./fullAccessRaise.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
 import { OrchestrationV2McpElicitation } from "./mcpElicitation.ts";
 import {
@@ -549,6 +553,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
       }),
     ),
   ),
+  /** When the thread last entered Full access and who raised it (1550 AC-10); server-written. */
+  fullAccessRaise: Schema.optional(OrchestrationV2FullAccessRaise),
   /** Latest accepted rollback. Only its failure is recorded in `rollbackFailure`. */
   rollbackRequestId: Schema.optional(CommandId),
   /** Latest rollback that failed after every retry; cleared when the next rollback starts. */
@@ -2642,6 +2648,7 @@ export const OrchestrationV2AppThreadJson = OrchestrationV2AppThread.mapFields((
       }),
     ),
   ),
+  fullAccessRaise: Schema.optional(OrchestrationV2FullAccessRaiseJson),
   deletedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
 }));
 export type OrchestrationV2AppThreadJson = typeof OrchestrationV2AppThreadJson.Type;
@@ -3996,10 +4003,20 @@ export type OrchestrationV2ServerCommand =
           | "thread.metadata.update"
           | "thread.create"
           | "thread.auto-settle"
+          | "thread.runtime-mode.set"
           | "runtime-request.respond"
           | "thread.user-input.dismiss";
       }
     >
+  | (Extract<OrchestrationV2Command, { readonly type: "thread.runtime-mode.set" }> & {
+      /**
+       * Server only (1550 AC-10): who raised the thread, derived on this
+       * machine like `answeredBy`. Absent from the public command schema and
+       * stripped at transport decoding. Missing counts as unknown, so a card
+       * that waited from before the raise stays with the person.
+       */
+      readonly raisedBy?: CardAnswerProvenance;
+    })
   | (Extract<
       OrchestrationV2Command,
       { readonly type: "runtime-request.respond" | "thread.user-input.dismiss" }

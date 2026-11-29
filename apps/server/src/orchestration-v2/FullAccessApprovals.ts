@@ -15,6 +15,11 @@
  * coordinator on Full access does not leave a worker asking for approvals. A
  * person's forks keep their own mode.
  *
+ * A prompt that waited from before a raise is answered only when a person made
+ * the raise; one that arrives while Full access is in effect always is
+ * (`FullAccessRaise`, 1550 AC-10). So code that manages to raise a thread
+ * cannot have the app accept what was already waiting.
+ *
  * Command, file and permission prompts are answered, and MCP elicitations that
  * only ask for a yes. Questions, elicitations that ask for fields and sign-in
  * requests still go to the person.
@@ -51,6 +56,7 @@ import * as Stream from "effect/Stream";
 import { systemAnswerProvenance } from "../auth/answerProvenance.ts";
 import { forkParked } from "../serverActivation.ts";
 import { isConfirmOnlyElicitation } from "./CardAnswerGate.ts";
+import { type FullAccessWindow, fullAccessMayAccept } from "./FullAccessRaise.ts";
 import { randomUuidV4 } from "./RandomUuid.ts";
 import { SWEEP_SHELL_SNAPSHOT_MAX_AGE_MS } from "./ShellSnapshotCache.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -155,12 +161,22 @@ export const makeWith = (overrides: Partial<FullAccessApprovalsOptions> = {}) =>
       CommandId.make(`server:${prefix}:${key}:${runId}:${++nextCommand}`);
     const inFlight = new Set<string>();
 
-    const runtimeModeOf = (thread: OrchestrationV2AppThread) =>
+    /**
+     * The mode a thread's prompts run under, and the raise they are judged
+     * against: a provider's own subagent asks under its parent's.
+     */
+    const promptModeOf = (thread: OrchestrationV2AppThread) =>
       Effect.gen(function* () {
         const parentId = thread.lineage.parentThreadId;
-        if (!isProviderNativeSubagentThread(thread) || parentId === null) return thread.runtimeMode;
-        const parent = yield* threads.getThreadRecords(parentId, []);
-        return promptRuntimeMode(thread, parent.thread.runtimeMode);
+        const owner =
+          !isProviderNativeSubagentThread(thread) || parentId === null
+            ? thread
+            : (yield* threads.getThreadRecords(parentId, [])).thread;
+        const window: FullAccessWindow = {
+          raise: owner.fullAccessRaise,
+          unrecordedSince: owner.createdAt,
+        };
+        return { runtimeMode: promptRuntimeMode(thread, owner.runtimeMode), window };
       });
 
     const stillPending = (threadId: ThreadId, request: OrchestrationV2RuntimeRequest) =>
@@ -192,14 +208,17 @@ export const makeWith = (overrides: Partial<FullAccessApprovalsOptions> = {}) =>
           .getThreadRecords(threadId, ["runtimeRequests"])
           .pipe(Effect.orElseSucceed(() => undefined));
         if (records === undefined) return "done";
-        if (
-          (yield* runtimeModeOf(records.thread).pipe(Effect.orElseSucceed(() => undefined))) !==
-          "full-access"
-        )
-          return "done";
+        const mode = yield* promptModeOf(records.thread).pipe(
+          Effect.orElseSucceed(() => undefined),
+        );
+        if (mode?.runtimeMode !== "full-access") return "done";
         if (
           !records.runtimeRequests.some(
-            (candidate) => candidate.id === request.id && isFullAccessPrompt(candidate),
+            (candidate) =>
+              candidate.id === request.id &&
+              isFullAccessPrompt(candidate) &&
+              // A raise made since admission may leave this prompt to the person.
+              fullAccessMayAccept(candidate, mode.window),
           )
         )
           return "done";
@@ -284,9 +303,13 @@ export const makeWith = (overrides: Partial<FullAccessApprovalsOptions> = {}) =>
         // Under a ceiling below Full access a person answers, whatever a stored mode says.
         if (!teamRulesAllowsFullAccessApprovals(yield* currentTeamRules)) return;
         const records = yield* threads.getThreadRecords(threadId, ["runtimeRequests"]);
-        const candidates = records.runtimeRequests.filter(isFullAccessPrompt);
+        const pending = records.runtimeRequests.filter(isFullAccessPrompt);
+        if (pending.length === 0) return;
+        const mode = yield* promptModeOf(records.thread);
+        if ((runtimeMode ?? mode.runtimeMode) !== "full-access") return;
+        // A prompt that waited from before a raise by code stays with the person (1550 AC-10).
+        const candidates = pending.filter((request) => fullAccessMayAccept(request, mode.window));
         if (candidates.length === 0) return;
-        if ((runtimeMode ?? (yield* runtimeModeOf(records.thread))) !== "full-access") return;
         // A zone or repository can limit this thread's folder when the machine does not.
         if (
           !teamRulesAllowsFullAccessApprovals(yield* teamRulesForThread(projects, records.thread))
@@ -319,6 +342,11 @@ export const makeWith = (overrides: Partial<FullAccessApprovalsOptions> = {}) =>
         if (!teamRulesAllowsFullAccessApprovals(yield* currentTeamRules)) return;
         yield* acceptPending(threadId, "full-access").pipe(
           reportFailure("Full access prompt check failed", threadId),
+        );
+        // Workers are raised on the coordinator's behalf, so they carry who raised it.
+        const raisedBy = yield* threads.getThreadRecords(threadId, []).pipe(
+          Effect.map((records) => records.thread.fullAccessRaise?.by),
+          Effect.orElseSucceed(() => undefined),
         );
         const snapshot = yield* threads.getShellSnapshot({ location: "active" });
         const childrenOf = new Map<ThreadId, Array<OrchestrationV2ThreadShell>>();
@@ -353,6 +381,7 @@ export const makeWith = (overrides: Partial<FullAccessApprovalsOptions> = {}) =>
                     runtimeMode: "full-access",
                     // Keep a working worker running; its prompts are answered here.
                     applyOnNextTurn: true,
+                    ...(raisedBy === undefined ? {} : { raisedBy }),
                   });
                   yield* Effect.logInfo("raised a worker to Full access with its coordinator", {
                     threadId: child.id,

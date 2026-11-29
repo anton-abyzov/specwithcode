@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
+  type CardAnswerProvenance,
   CommandId,
   DEFAULT_PROJECT_WORKSPACE_SETTINGS,
   ScheduledTaskError,
@@ -23,6 +24,7 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import { RESTING_ROUTINE_CHANGE_REFUSAL } from "./ScheduledTaskCoordinatorGate.ts";
+import { fullAccessPersonOnlyMessage } from "../orchestration-v2/CardAnswerIntake.ts";
 import * as Service from "./ScheduledTaskService.ts";
 import { routineProject } from "./ScheduledTaskService.test-fixtures.ts";
 
@@ -66,8 +68,14 @@ const harness = Effect.gen(function* () {
     transferred: false,
     transferDuringCheck: false,
     threadMode: "full-access" as string,
-    modeSets: [] as Array<{ readonly threadId: string; readonly runtimeMode: string }>,
+    modeSets: [] as Array<{
+      readonly threadId: string;
+      readonly runtimeMode: string;
+      readonly raisedBy?: CardAnswerProvenance;
+    }>,
     modeSetFails: false,
+    /** The scheduler's due pass, captured when the service registers it. */
+    due: Effect.void as Effect.Effect<void>,
   };
   const threadRow = (id: string) =>
     sql`INSERT OR IGNORE INTO orchestration_v2_projection_threads ${sql.insert({ thread_id: id, project_id: "aide", title: "Monthly tax prep", default_provider: "claudeAgent", runtime_mode: "full-access", interaction_mode: "default", created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z", deleted_at: null, payload_json: "{}" })}`.pipe(
@@ -132,6 +140,7 @@ const harness = Effect.gen(function* () {
                   state.modeSets.push({
                     threadId: command.threadId,
                     runtimeMode: command.runtimeMode,
+                    ...(command.raisedBy === undefined ? {} : { raisedBy: command.raisedBy }),
                   });
                   state.threadMode = command.runtimeMode;
                 }
@@ -155,7 +164,11 @@ const harness = Effect.gen(function* () {
         nextTurnModel: () => Effect.succeed(undefined as never),
       }),
       Layer.mock(Scheduler.Scheduler)({
-        register: () => Effect.void,
+        register: <E, R>(_name: string, work: Effect.Effect<void, E, R>) =>
+          Effect.gen(function* () {
+            const context = yield* Effect.context<R>();
+            state.due = work.pipe(Effect.provideContext(context), Effect.orDie);
+          }),
         heldMsBetween: () => Effect.succeed(0),
       }),
     );
@@ -240,6 +253,110 @@ it.effect("moves its own thread to the routine's mode before a later run", () =>
         state.modeSetFails = true;
         yield* runNow(service, "fourth").pipe(Effect.exit);
         assert.equal(state.sent.length, 2);
+      }),
+    );
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+const person: CardAnswerProvenance = { presence: "person", route: "own-app" };
+const fleetWindow: CardAnswerProvenance = { presence: "code", route: "fleet-window" };
+
+it.effect("refuses a code session's run that would raise its own thread to Full access", () =>
+  Effect.gen(function* () {
+    const { state, run } = yield* harness;
+    yield* run((service) =>
+      Effect.gen(function* () {
+        yield* service.upsert(taskInput(), { savedBy: person });
+        yield* runNow(service, "first");
+        // A person lowered the thread since.
+        state.threadMode = "approval-required";
+        const refused = yield* Effect.flip(
+          service.runNow(
+            { id: TAX_PREP.id as never, commandId: CommandId.make("code-run") },
+            { ranBy: fleetWindow },
+          ),
+        );
+        assert.equal(refused.message, fullAccessPersonOnlyMessage());
+        assert.deepStrictEqual(state.modeSets, []);
+        assert.equal(state.sent.length, 0);
+
+        // A person's run raises it, and the raise names them (1550 AC-10).
+        yield* service.runNow(
+          { id: TAX_PREP.id as never, commandId: CommandId.make("person-run") },
+          { ranBy: person },
+        );
+        assert.deepStrictEqual(state.modeSets, [
+          { threadId: "routine-thread-1", runtimeMode: "full-access", raisedBy: person },
+        ]);
+        assert.equal(state.sent.length, 1);
+      }),
+    );
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+it.effect(
+  "refuses a code session's save that would raise its own thread; lowering stays open",
+  () =>
+    Effect.gen(function* () {
+      const { state, run, sql } = yield* harness;
+      yield* run((service) =>
+        Effect.gen(function* () {
+          yield* service.upsert(taskInput({ runtimeMode: "approval-required" }), {
+            savedBy: person,
+          });
+          yield* runNow(service, "first");
+          state.threadMode = "approval-required";
+          const refused = yield* Effect.flip(service.upsert(taskInput(), { savedBy: fleetWindow }));
+          assert.equal(refused.message, fullAccessPersonOnlyMessage());
+          // Nothing was saved: the routine keeps its mode.
+          assert.equal((yield* service.list()).tasks[0]?.runtimeMode, "approval-required");
+
+          yield* service.upsert(taskInput({ runtimeMode: "auto" }), { savedBy: fleetWindow });
+          assert.equal((yield* service.list()).tasks[0]?.runtimeMode, "auto");
+          // The save names its saver, and a save with no session names no one.
+          const saver = () =>
+            sql<{ by: string | null }>`
+            SELECT json_extract(run_policy_json, '$.modeSetBy.presence') AS by FROM scheduled_tasks`.pipe(
+              Effect.map((rows) => rows[0]?.by ?? null),
+            );
+          assert.equal(yield* saver(), "code");
+          yield* service.upsert(taskInput(), { savedBy: person });
+          assert.equal(yield* saver(), "person");
+          yield* service.upsert(taskInput());
+          assert.isNull(yield* saver());
+        }),
+      );
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+it.effect("a scheduled run raises its own thread in the name of the routine's saver", () =>
+  Effect.gen(function* () {
+    const { state, run, sql } = yield* harness;
+    const forceDue = sql`UPDATE scheduled_tasks SET next_run_at = '1970-01-01T00:00:00.000Z'`;
+    yield* run((service) =>
+      Effect.gen(function* () {
+        const every = { schedule: { type: "interval", everyMs: 60_000 } };
+        yield* service.upsert(taskInput(every), { savedBy: person });
+        yield* runNow(service, "first");
+        // A person lowered the thread; the schedule fires with no session (1550 AC-10).
+        state.threadMode = "approval-required";
+        yield* forceDue;
+        yield* state.due;
+        assert.deepStrictEqual(state.modeSets, [
+          { threadId: "routine-thread-1", runtimeMode: "full-access", raisedBy: person },
+        ]);
+
+        // Saved by code while the thread was already on Full access: the raise names code.
+        state.threadMode = "full-access";
+        yield* service.upsert(taskInput(every), { savedBy: fleetWindow });
+        state.threadMode = "approval-required";
+        yield* forceDue;
+        yield* state.due;
+        assert.deepStrictEqual(state.modeSets[1], {
+          threadId: "routine-thread-1",
+          runtimeMode: "full-access",
+          raisedBy: fleetWindow,
+        });
       }),
     );
   }).pipe(Effect.provide(Sqlite.layerMemory)),

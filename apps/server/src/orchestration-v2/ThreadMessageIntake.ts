@@ -59,7 +59,8 @@ const releaseUnusedClaims = Effect.fn("ThreadMessageIntake.releaseUnusedClaims")
 /**
  * A client command, after the WebSocket intake. `answeredBy` says who the
  * connection's session is (1550); it is read only for a card answer (respond
- * or dismiss), and written over whatever the command carried.
+ * or dismiss) and a raise to Full access (as `raisedBy`), and written over
+ * whatever the command carried.
  */
 export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(function* (
   clientCommand: OrchestrationV2Command,
@@ -68,6 +69,12 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
   const threads = yield* ThreadManagement.ThreadManagementService;
   if (clientCommand.type === "thread.user-input.dismiss")
     return yield* threads.dispatch(withAnswerProvenance(clientCommand, yield* answeredBy));
+  // A raise records who made it, so Full access knows whether a person chose it (1550).
+  if (
+    clientCommand.type === "thread.runtime-mode.set" &&
+    clientCommand.runtimeMode === "full-access"
+  )
+    return yield* threads.dispatch({ ...clientCommand, raisedBy: yield* answeredBy });
   const command =
     clientCommand.type === "runtime-request.respond"
       ? withAnswerProvenance(clientCommand, yield* answeredBy)

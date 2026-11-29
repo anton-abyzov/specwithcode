@@ -29,6 +29,7 @@ import {
   type ScheduledTaskSetEnabledInput,
   type ScheduledTaskUpsertInput,
   type ScheduledTaskGrantedBy,
+  type CardAnswerProvenance,
   DEFAULT_SERVER_SETTINGS,
   type RuntimeMode,
   ProjectId,
@@ -116,7 +117,11 @@ import {
   bindOwnThread,
   ownThreadLaunchCommandId,
   readRoutineProject,
+  readRoutineSaver,
+  recordRoutineSaver,
+  refuseOwnThreadRaise,
   type RoutineProject,
+  syncOwnThreadMode as syncRoutineThreadMode,
   withLiveOwnThread,
 } from "./ScheduledTaskOwnThread.ts";
 import { routineBriefHeader } from "@specweave-studio/shared/routineBrief";
@@ -185,7 +190,11 @@ export class ScheduledTaskService extends Context.Service<
      */
     readonly upsert: (
       input: ScheduledTaskUpsertInput,
-      options?: { readonly grantedBy?: ScheduledTaskGrantedBy | null | undefined },
+      options?: {
+        readonly grantedBy?: ScheduledTaskGrantedBy | null | undefined;
+        /** Server only: the saving session (1550 AC-10); see `refuseOwnThreadRaise`. */
+        readonly savedBy?: CardAnswerProvenance | undefined;
+      },
     ) => Effect.Effect<ScheduledTaskMutationResult, ScheduledTaskError>;
     /** Partial update flipping only the enabled flag; never touches other fields. */
     readonly setEnabled: (
@@ -196,6 +205,8 @@ export class ScheduledTaskService extends Context.Service<
     ) => Effect.Effect<ScheduledTaskDeleteResult, ScheduledTaskError>;
     readonly runNow: (
       input: ScheduledTaskRunNowInput,
+      /** Server only: the session that asked for the run (1550 AC-10). */
+      options?: { readonly ranBy?: CardAnswerProvenance | undefined },
     ) => Effect.Effect<ScheduledTaskRunNowResult, ScheduledTaskError>;
     /** Issues a new URL token for a webhook task; the old URL stops working at once. */
     readonly rotateWebhookToken: (
@@ -795,6 +806,7 @@ export const layer = Layer.effect(
       trigger: "scheduled" | "manual" | "webhook",
       webhook?: { readonly deliveryId: string; readonly prompt: string },
       manualCommandId?: CommandId,
+      ranBy?: CardAnswerProvenance,
     ) {
       // A run records its receipt first, which an update in progress must not see.
       yield* refuseWhileUpdating(task.id);
@@ -1204,44 +1216,27 @@ export const layer = Layer.effect(
             dispatchedTo = threadId;
           }).pipe(Effect.andThen(Ref.update(stuckFire, (fire) => ({ ...fire, posted: true }))));
 
-        // A routine's own thread runs in the routine's saved mode, so changing the
-        // routine's mode reaches the thread its later runs continue.
+        // A routine's own thread runs in the routine's saved mode; a raise records
+        // who asked for this run, else for a scheduled one the routine's saver (1550).
         const syncOwnThreadMode = (threadId: ThreadId) =>
-          !active.ownThread || active.threadId !== threadId
-            ? Effect.void
-            : threadManagement.getThreadShell(threadId).pipe(
-                Effect.flatMap((shell) =>
-                  shell === null || shell.runtimeMode === active.runtimeMode
-                    ? Effect.void
-                    : threadManagement
-                        .dispatch({
-                          type: "thread.runtime-mode.set",
-                          // The mode is in the id: a retry after a change applies it again, not a stale receipt.
-                          commandId: CommandId.make(
-                            `${commandId}:runtime-mode:${active.runtimeMode}`,
-                          ),
-                          threadId,
-                          runtimeMode: active.runtimeMode,
-                          applyOnNextTurn: true,
-                        })
-                        .pipe(
-                          Effect.andThen(
-                            Effect.logInfo("Routine thread now runs in the routine's mode", {
-                              taskId: active.id,
-                              from: shell.runtimeMode,
-                              to: active.runtimeMode,
-                            }),
-                          ),
-                        ),
-                ),
-                // Team rules judged the routine's mode: a thread left in another must not run.
-                Effect.mapError((cause) =>
-                  taskError("Could not run the routine in its saved mode.", {
-                    taskId: active.id,
-                    cause,
-                  }),
-                ),
-              );
+          syncRoutineThreadMode({
+            task: active,
+            threadId,
+            commandId,
+            raisedBy:
+              trigger === "manual"
+                ? Effect.succeed(ranBy)
+                : readRoutineSaver(active.id).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+            threads: threadManagement,
+          }).pipe(
+            // Team rules judged the routine's mode: a thread left in another must not run.
+            Effect.mapError((cause) =>
+              taskError("Could not run the routine in its saved mode.", {
+                taskId: active.id,
+                cause,
+              }),
+            ),
+          );
 
         // Post the prompt into a thread of the routine's project, re-checking
         // the destination under the project lock.
@@ -1880,12 +1875,20 @@ export const layer = Layer.effect(
         // Saved as it will run: a routine left without a thread, or pointed at
         // the coordinator, gets a thread of its own.
         const task = yield* ownThreadRoutine(saved);
+        // Code may not raise the routine's existing thread to Full access (1550 AC-10).
+        yield* refuseOwnThreadRaise(task, options?.savedBy, threadManagement);
         yield* saveTask(
           task,
           input.requireExisting === true,
           webhook,
           onceGeneration,
           options?.grantedBy,
+        );
+        yield* recordRoutineSaver(id, options?.savedBy).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.mapError((cause) =>
+            taskError("Could not save schedule task.", { taskId: id, cause }),
+          ),
         );
         yield* notifyChanged;
         return { task: (yield* findTask(id)) ?? task };
@@ -1952,7 +1955,10 @@ export const layer = Layer.effect(
         Effect.as({ id: input.id }),
       );
 
-    const runNow: ScheduledTaskService["Service"]["runNow"] = (input: ScheduledTaskRunNowInput) =>
+    const runNow: ScheduledTaskService["Service"]["runNow"] = (
+      input: ScheduledTaskRunNowInput,
+      options,
+    ) =>
       Effect.gen(function* () {
         const task = yield* loadTask(input.id).pipe(
           Effect.flatMap((loaded) =>
@@ -1984,6 +1990,8 @@ export const layer = Layer.effect(
           if (grant.kind === "off") yield* notifyChanged;
           return yield* taskError(grant.note, { taskId: task.id });
         }
+        // Code may not raise the routine's existing thread to Full access (1550 AC-10).
+        yield* refuseOwnThreadRaise(task, options?.ranBy, threadManagement);
         // Before the receipt below: nothing is written while an update is in progress.
         yield* refuseWhileUpdating(task.id);
         if (input.commandId !== undefined) {
@@ -1992,7 +2000,13 @@ export const layer = Layer.effect(
           );
           if (replay !== null) return { task: replay };
         }
-        const next = yield* runTask(task, "manual", undefined, input.commandId).pipe(
+        const next = yield* runTask(
+          task,
+          "manual",
+          undefined,
+          input.commandId,
+          options?.ranBy,
+        ).pipe(
           Effect.mapError((cause) =>
             taskError("Could not run schedule task.", { taskId: input.id, cause }),
           ),

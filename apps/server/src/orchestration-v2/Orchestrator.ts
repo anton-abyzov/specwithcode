@@ -1,6 +1,7 @@
 import { reopensClosedCard, userInputRuntimeRequest } from "./userInputRuntimeRequest.ts";
 import * as ClaudeForms from "./ClaudeFormResponses.ts";
 import * as CardAnswerGate from "./CardAnswerGate.ts";
+import { withCreationRaise, withRuntimeModeSet } from "./FullAccessRaise.ts";
 import { systemAnswerProvenance } from "../auth/answerProvenance.ts";
 import * as InactiveThreadArchiveGuard from "./InactiveThreadArchiveGuard.ts";
 import {
@@ -3159,7 +3160,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       threadId: command.threadId,
       providerInstanceId: command.modelSelection.instanceId,
       occurredAt: now,
-      payload: thread,
+      payload: withCreationRaise(thread),
     });
     if (command.importedNativeThread !== undefined) {
       yield* emitEvent({
@@ -4227,7 +4228,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               }
             : thread;
         case "thread.runtime-mode.set":
-          return { ...thread, runtimeMode: command.runtimeMode, updatedAt: now };
+          // Records the raise, so Full access leaves cards waiting from before a code raise (1550).
+          return withRuntimeModeSet(thread, command.runtimeMode, now, command.raisedBy);
         case "thread.interaction-mode.set":
           return { ...thread, interactionMode: command.interactionMode, updatedAt: now };
         case "thread.advisor-mode.set":
@@ -4924,7 +4926,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       threadId: command.targetThreadId,
       providerInstanceId: targetThread.providerInstanceId,
       occurredAt: now,
-      payload: { ...targetThread, runtimeMode },
+      payload: withCreationRaise({ ...targetThread, runtimeMode }),
     });
     yield* emitEvent({
       type: "context-transfer.created",
@@ -8411,7 +8413,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         driver: targetAdapter.driver,
         providerInstanceId: command.modelSelection.instanceId,
         occurredAt: now,
-        payload: childThread,
+        payload: withCreationRaise(childThread),
       });
       yield* emitEvent({
         type: "node.updated",

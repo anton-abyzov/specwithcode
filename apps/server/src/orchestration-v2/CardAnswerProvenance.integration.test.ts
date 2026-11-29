@@ -52,6 +52,7 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as AccessRequests from "../access/AccessRequests.ts";
@@ -92,6 +93,7 @@ import {
   SESSION_NAMES,
   type SessionName,
 } from "./CardAnswerProvenance.sessions.testkit.ts";
+import * as FullAccessApprovals from "./FullAccessApprovals.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -803,9 +805,64 @@ describe("raising Full access by a settings save or a move", () => {
           "accepted",
         );
         assert.equal(yield* modeOf(opened), "full-access");
+        // The raise names the person, so Full access may accept what was waiting.
+        const records = yield* opened.orchestrator.getThreadRecords(opened.threadId, []);
+        assert.equal(records.thread.fullAccessRaise?.by?.presence, "person");
       }).pipe(Effect.provide(layerRaise)),
     );
   }
+});
+
+// The structural rule (AC-10): whatever route raised the thread, Full access
+// accepts a card that waited from before only when a person made the raise.
+describe("Full access judges a waiting card by who raised the thread", () => {
+  const layerReactor = FullAccessApprovals.layer.pipe(
+    Layer.provideMerge(ThreadManagementService.layer),
+    Layer.provide(ProjectStore.layer.pipe(Layer.provide(layerDatabase))),
+    Layer.provide(ServerSettings.layerTest()),
+    Layer.provideMerge(layerOrchestrator),
+  );
+  const raise = (opened: { readonly threadId: ThreadId }, by: CardAnswerProvenance) =>
+    // As a person's composer sends it, through the intake ws.ts runs.
+    ThreadMessageIntake.dispatchCommand(
+      {
+        type: "thread.runtime-mode.set",
+        commandId: CommandId.make(`raise:${opened.threadId}:${by.presence}`),
+        threadId: opened.threadId,
+        runtimeMode: "full-access",
+      },
+      Effect.succeed(by),
+    );
+
+  it.effect("a code raise leaves it waiting; a person's raise lets Full access accept it", () =>
+    Effect.gen(function* () {
+      const opened = yield* openCard(PERSON_ONLY_CARDS["tool approval"]);
+      yield* TestClock.adjust(1000);
+      // An in-process raise for code, as a routine or handoff would make one.
+      yield* opened.orchestrator.dispatch({
+        type: "thread.runtime-mode.set",
+        commandId: CommandId.make(`code-raise:${opened.threadId}`),
+        threadId: opened.threadId,
+        runtimeMode: "full-access",
+        raisedBy: { presence: "code", route: "fleet-window" },
+      });
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      const raiseOf = threads
+        .getThreadRecords(opened.threadId, [])
+        .pipe(Effect.map((records) => records.thread.fullAccessRaise));
+      assert.equal((yield* raiseOf)?.by?.presence, "code");
+      const reactor = yield* FullAccessApprovals.FullAccessApprovals;
+      yield* reactor.sweep();
+      assert.equal((yield* opened.request)?.status, "pending");
+
+      yield* raise(opened, { presence: "person", route: "own-app" });
+      assert.equal((yield* raiseOf)?.by?.presence, "person");
+      yield* reactor.sweep();
+      const resolved = yield* opened.request;
+      assert.equal(resolved?.status, "resolved");
+      assert.deepEqual(resolved?.answeredBy, { presence: "system", route: "server" });
+    }).pipe(Effect.provide(layerReactor)),
+  );
 });
 
 // ---------------------------------------------------------------------------

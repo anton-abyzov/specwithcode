@@ -119,7 +119,6 @@ import {
   type TerminalMetadataStreamEvent,
   type PullRequestRef,
   WS_METHODS,
-  WsRpcGroup,
   WsCoreRpcGroup,
   ModsError,
   firstFeatureGuideFinishedIn,
@@ -262,7 +261,9 @@ import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import { requiredScopeForDeviceList, rpcAuthorizationError } from "./auth/RpcAuthorization.ts";
 import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
-import { RpcDeadline, rpcDeadlineLayer } from "./observability/RpcDeadline.ts";
+import { rpcDeadlineLayer } from "./observability/RpcDeadline.ts";
+// The served group: deadline, instrumentation and reserved command ids (1550 AC-05).
+import { ServerWsRpcGroup } from "./wsServerRpcGroup.ts";
 import { RpcInstrumentation, rpcInstrumentationLayer } from "./observability/RpcInstrumentation.ts";
 import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
 import * as ProcessResourceMonitor from "./diagnostics/ProcessResourceMonitor.ts";
@@ -646,12 +647,6 @@ function projectFileFailureContext(
 
 const PROVIDER_STATUS_DEBOUNCE_MS = 200;
 
-// Middleware added later wraps middleware added earlier, so instrumentation wraps the deadline,
-// which wraps authorization, and a call answered at its deadline is still recorded.
-const ServerWsRpcGroup = WsRpcGroup.middleware(RpcDeadline)
-  .middleware(RpcInstrumentation)
-  // A client command id may never start with `server:` (1550 AC-05).
-  .middleware(CardAnswerIntake.ReservedCommandIds);
 // Handlers register per group; composer drafts, native connection edits, scheduled tasks and
 // the PR check-failure log have their own layers. The group-wide `toLayer` typing grows with
 // the square of the group, so new methods past this size join as single handlers instead of
@@ -2060,6 +2055,9 @@ const layerWsRpc = (
       const projectWorkspaceHandlers = yield* ProjectWorkspaceRpc.handlers;
       const handlers = ServerWsCoreRpcGroup.of({
         ...projectWorkspaceHandlers,
+        // A handoff carries Full access only for a person's session (1550 AC-10).
+        [WS_METHODS.machineHandoffReceive]:
+          yield* ProjectWorkspaceRpc.handoffReceiveHandler(answeredBy),
         [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command) =>
           Effect.annotateCurrentSpan({
             "orchestration_v2.command_id": command.commandId,
@@ -3509,7 +3507,7 @@ const layerWsRpc = (
       return handlers;
     }),
   ).pipe(
-    Layer.merge(ScheduledTaskRpc.layerRpcHandlers(currentSession.scopes)),
+    Layer.merge(ScheduledTaskRpc.layerRpcHandlers(currentSession.scopes, answeredBy)),
     Layer.merge(
       ServerWsRpcGroup.toLayerHandler(
         WS_METHODS.pullRequestsCheckFailureLog,

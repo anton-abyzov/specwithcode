@@ -122,6 +122,8 @@ export const make = Effect.gen(function* () {
             );
             const failures: string[] = [];
             const roots = yield* projectRoots;
+            // Read once, and only for a raise: a chat raised here records who saved (1550 AC-10).
+            let raiser: CardAnswerProvenance | undefined;
             for (const thread of threads.values()) {
               if (
                 !projects.includes(thread.projectId) ||
@@ -138,6 +140,7 @@ export const make = Effect.gen(function* () {
                 thread.origin?.carried,
               );
               if (thread.runtimeMode === runtimeMode) continue;
+              if (runtimeMode === "full-access") raiser ??= yield* raisedBy;
               yield* orchestrator
                 .dispatch({
                   type: "thread.runtime-mode.set",
@@ -145,6 +148,9 @@ export const make = Effect.gen(function* () {
                   threadId: thread.id,
                   runtimeMode,
                   applyOnNextTurn: true,
+                  ...(runtimeMode === "full-access" && raiser !== undefined
+                    ? { raisedBy: raiser }
+                    : {}),
                 })
                 .pipe(
                   Effect.catch(() => {

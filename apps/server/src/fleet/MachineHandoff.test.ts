@@ -394,12 +394,43 @@ describe("MachineHandoff", () => {
       const prepared = yield* service.prepare(preview);
       expect(prepared.bundle.context.runtimeMode).toBe("full-access");
       const bundle = imported(prepared.bundle);
-      const result = yield* service.receive({ projectId, operationId: id, bundle, mode: "start" });
+      // Received by the person, from this machine's own app (1550 AC-10).
+      const result = yield* service.receive(
+        { projectId, operationId: id, bundle, mode: "start" },
+        Effect.succeed({ presence: "person", route: "own-app" }),
+      );
       const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
       expect(settings.defaultRuntimeMode).toBe("approval-required");
       // The coordinator starts on the project's saved mode, so it continues on Full access.
       expect(settings.projectSettingsOverrides[result.projectId]?.defaultRuntimeMode).toBe(
         "full-access",
+      );
+      expect(h.state.starts).toHaveLength(1);
+    }).pipe(Effect.provide(h.layer));
+  });
+  it.effect.each([
+    { name: "a fleet-paired window", by: { presence: "code", route: "fleet-window" } },
+    { name: "an unnamed caller", by: undefined },
+  ] as const)("keeps this machine's own mode when $name receives Full access", ({ by }) => {
+    const h = makeHarness({
+      coordinatorRuntimeMode: "full-access",
+      defaultRuntimeMode: "approval-required",
+    });
+    return Effect.gen(function* () {
+      const service = yield* MachineHandoff.MachineHandoff;
+      const prepared = yield* service.prepare(preview);
+      const bundle = imported(prepared.bundle);
+      const input = { projectId, operationId: id, bundle, mode: "start" } as const;
+      // Code cannot raise the project to Full access (1550 AC-10): the handoff still lands.
+      const result = yield* by === undefined
+        ? service.receive(input)
+        : service.receive(input, Effect.succeed(by));
+      const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
+      expect(settings.projectSettingsOverrides[result.projectId]?.defaultRuntimeMode).toBe(
+        "approval-required",
+      );
+      expect(h.state.runtimeModeSets.filter((set) => set.runtimeMode === "full-access")).toEqual(
+        [],
       );
       expect(h.state.starts).toHaveLength(1);
     }).pipe(Effect.provide(h.layer));
