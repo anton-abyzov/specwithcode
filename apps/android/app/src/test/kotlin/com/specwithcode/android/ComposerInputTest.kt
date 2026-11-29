@@ -8,6 +8,7 @@ import com.specwithcode.android.app.attachments.PhotoAttachmentException
 import com.specwithcode.android.app.attachments.PhotoSizing
 import com.specwithcode.android.ui.chat.ChatViewModel
 import com.specwithcode.android.ui.chat.DictationError
+import com.specwithcode.android.ui.chat.FieldDraftSync
 import com.specwithcode.android.ui.chat.SpeechDictation
 import com.specwithcode.android.ui.chat.SpeechEngine
 import com.specwithcode.android.ui.chat.SpeechEvent
@@ -135,20 +136,38 @@ class ComposerInputTest {
         assertTrue(sent.state == UserMessageState.Sent || sent.state == UserMessageState.Queued)
     }
 
-    /** A send's clear carries a new revision, so the box empties even if the typed text never reached it. */
-    @Test fun aSendClearIsANewDraftRevision() = runTest(dispatcher) {
+    /** The view model reports the last field edit its draft includes; a send keeps it, so the field still takes the clear. */
+    @Test fun theDraftCarriesTheLastFieldEdit() = runTest(dispatcher) {
         val (vm, _) = chat()
         advanceUntilIdle()
         vm.addPhotos(listOf(ready(photo("a"))))
+        vm.setDraft("typed fast", 5)
         advanceUntilIdle()
-        val before = vm.ui.value.draftRevision
-        vm.setDraft("typed fast")
-        advanceUntilIdle()
-        assertEquals(before, vm.ui.value.draftRevision)
+        assertEquals(5L, vm.ui.value.draftEdit)
         vm.send()
         advanceUntilIdle()
         assertEquals("", vm.ui.value.draft)
-        assertTrue(vm.ui.value.draftRevision > before)
+        assertEquals(5L, vm.ui.value.draftEdit)
+        val sync = FieldDraftSync(5)
+        assertEquals("", sync.reconcile("typed fast", vm.ui.value.draft, vm.ui.value.draftEdit))
+    }
+
+    /** A dictation write collected before newer typing must not erase it (round 3 review). */
+    @Test fun aLateDraftNeverErasesNewerTyping() {
+        val sync = FieldDraftSync(1)
+        // Dictation wrote "review the build" when the view model had seen edit 1.
+        val late = "review the build" to 1L
+        // Meanwhile the person typed "!" and then "?".
+        val bang = sync.nextEdit()
+        val question = sync.nextEdit()
+        assertNull(sync.reconcile("review!?", late.first, late.second))
+        // The echo of the first edit is stale too; the echo of the last one matches the field.
+        assertNull(sync.reconcile("review!?", "review!", bang))
+        assertNull(sync.reconcile("review!?", "review!?", question))
+        // A later dictation write that includes the latest edit is shown.
+        assertEquals("review!? ship it", sync.reconcile("review!?", "review!? ship it", question))
+        // The same draft again changes nothing.
+        assertNull(sync.reconcile("review!? ship it", "review!? ship it", question))
     }
 
     @Test fun aFailedSendPutsThePhotosAndTextBack() = runTest(dispatcher) {

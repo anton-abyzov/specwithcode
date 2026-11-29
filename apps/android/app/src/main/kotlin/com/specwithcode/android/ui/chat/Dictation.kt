@@ -287,7 +287,7 @@ class SpeechDictation(
         deniedMicrophone = false
     }
 
-    /** Every new word pushes the automatic stop back; a new request with nothing heard does not. */
+    /** New words push the automatic stop back; a repeated result or a new request with nothing heard does not. */
     private fun restartSilenceTimer() {
         silenceTimer?.cancel()
         val current = engine ?: return
@@ -299,7 +299,6 @@ class SpeechDictation(
 
     private fun handle(event: SpeechEvent, draft: DictationDraft) {
         var prefix = prefix ?: return
-        if (event is SpeechEvent.Partial || event is SpeechEvent.Final) restartSilenceTimer()
         // Typed, pasted or keyboard-dictated while listening: keep the draft as it is now and add
         // later words at its end. The phrase being heard is in it.
         val now = draft.read()
@@ -353,6 +352,8 @@ class SpeechDictation(
         this.prefix = prefix
         val next = DictationText.compose(prefix, heard, suffix)
         written = next
+        if (next == now) return
+        restartSilenceTimer()
         draft.write(next)
     }
 

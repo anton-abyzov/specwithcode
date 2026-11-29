@@ -230,7 +230,7 @@ fun ChatScreen(
             }
             Composer(
                 ui = ui,
-                onDraft = viewModel::setDraft,
+                onDraft = { text, edit -> viewModel.setDraft(text, edit) },
                 onSend = viewModel::send,
                 onStop = viewModel::stop,
                 onDismissError = viewModel::dismissError,
@@ -417,11 +417,28 @@ private fun MenuItem(label: String, tag: String, onClick: () -> Unit) {
     DropdownMenuItem(text = { Text(label) }, onClick = onClick, modifier = Modifier.testTag(tag))
 }
 
+/**
+ * Keeps the composer field and the view model's draft in step. The field numbers its edits; a
+ * draft is shown only when it includes the latest one, so a late snapshot (a typing echo, or a
+ * dictation write collected before newer typing) never overwrites what the person typed since.
+ */
+internal class FieldDraftSync(private var edits: Long) {
+    /** The text the field should now show for this draft, or null to leave the field as it is. */
+    fun reconcile(fieldText: String, draft: String, draftEdit: Long): String? {
+        if (draftEdit < edits || draft == fieldText) return null
+        edits = draftEdit
+        return draft
+    }
+
+    /** Numbers a new edit of the field. */
+    fun nextEdit(): Long = ++edits
+}
+
 /** The message box with Attach, the mic, send and stop. */
 @Composable
 fun Composer(
     ui: ChatUi,
-    onDraft: (String) -> Unit,
+    onDraft: (String, Long) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
     onDismissError: () -> Unit,
@@ -436,25 +453,11 @@ fun Composer(
     // changes from elsewhere (dictation, a failed send), so typing keeps its IME composition. The
     // cursor stays where it was, as on the iPhone, so dictating in parts continues in place.
     var field by remember { mutableStateOf(TextFieldValue(ui.draft, TextRange(ui.draft.length))) }
-    val echoes = remember { ArrayDeque<String>() }
-    // Each draft from the view model is reconciled once: a recomposition that brings the same
-    // stale draft again must not undo newer typing. A new revision (a send clearing the box, a
-    // failed send restoring it, dictation) always wins, even when its text equals the last one seen.
-    val seen = remember { arrayOf(ui.draft to ui.draftRevision) }
-    if (seen[0] != ui.draft to ui.draftRevision) {
-        val reset = seen[0].second != ui.draftRevision
-        seen[0] = ui.draft to ui.draftRevision
-        val echo = if (reset) -1 else echoes.indexOf(ui.draft)
-        when {
-            field.text == ui.draft -> echoes.clear()
-            // A draft this field sent, arriving late: newer typing is already in the field.
-            echo >= 0 -> repeat(echo + 1) { echoes.removeFirst() }
-            else -> {
-                echoes.clear()
-                val at = field.selection.max.coerceAtMost(ui.draft.length)
-                field = TextFieldValue(ui.draft, TextRange(at))
-            }
-        }
+    // Every edit is numbered and the view model reports the last one its draft includes, so a
+    // draft that predates newer typing is skipped and nothing typed is lost.
+    val sync = remember { FieldDraftSync(ui.draftEdit) }
+    sync.reconcile(field.text, ui.draft, ui.draftEdit)?.let { text ->
+        field = TextFieldValue(text, TextRange(field.selection.max.coerceAtMost(text.length)))
     }
     Column(
         Modifier
@@ -509,11 +512,7 @@ fun Composer(
             TextField(
                 value = field,
                 onValueChange = {
-                    if (it.text != field.text) {
-                        echoes.addLast(it.text)
-                        if (echoes.size > 64) echoes.removeFirst()
-                        onDraft(it.text)
-                    }
+                    if (it.text != field.text) onDraft(it.text, sync.nextEdit())
                     field = it
                 },
                 modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("composer.input"),
