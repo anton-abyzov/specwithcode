@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -133,6 +134,7 @@ fun HandoffSheet(engine: AppEngine, thread: ThreadRef, isSample: Boolean, onCont
     var uncertain by remember { mutableStateOf(false) }
     // A continuation the destination returned that the source has not confirmed.
     var unconfirmed by remember { mutableStateOf<HandoffContinuation?>(null) }
+    var forgetting by remember { mutableStateOf(false) }
 
     // The engine keeps a returned thread with its note, so a reopened or rotated sheet shows it
     // again, and a refresh the source answers settles the doubt either way.
@@ -254,7 +256,36 @@ fun HandoffSheet(engine: AppEngine, thread: ThreadRef, isSample: Boolean, onCont
                 WideButton("Refresh status", "handoff.refresh", enabled = !busy) {
                     run { show(engine.handoffOptions(thread)) }
                 }
+                WideButton("Forget this handoff", "handoff.forget", enabled = !busy) { forgetting = true }
             }
+        }
+        if (forgetting) {
+            AlertDialog(
+                onDismissRequest = { forgetting = false },
+                title = { Text("Forget this handoff?") },
+                text = {
+                    Text(
+                        "Do this only after checking on your machines that the thread did not move. The phone stops treating it as in progress and lets you check again. Nothing is sent; the source still guards the thread.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            forgetting = false
+                            run {
+                                engine.forgetHandoff(thread)
+                                uncertain = false
+                                unconfirmed = null
+                                error = null
+                                show(engine.handoffOptions(thread))
+                            }
+                        },
+                        modifier = Modifier.testTag("handoff.forget.confirm"),
+                    ) { Text("Forget") }
+                },
+                dismissButton = { TextButton(onClick = { forgetting = false }) { Text("Cancel") } },
+            )
         }
     }
 }

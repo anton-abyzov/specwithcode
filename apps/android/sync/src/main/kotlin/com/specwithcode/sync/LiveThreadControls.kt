@@ -175,9 +175,6 @@ internal suspend fun LiveEngine.liveHandoffOptions(thread: ThreadRef): HandoffOp
                 handoffJournal.continuation(thread)?.let { continuationOn(it) },
             )
         }
-        // A request the machine answered with a refusal has finished. Once the source holds no
-        // transfer, nothing is in flight and nothing moved, so the note can go.
-        if (handoffJournal[thread]?.startsWith(ANSWERED_NOTE) == true) clearRefused(thread)
     }
     handoffNote(thread)?.let { pending ->
         return HandoffOptions(
@@ -231,42 +228,19 @@ private suspend fun LiveEngine.continuationOn(thread: ThreadRef): HandoffContinu
     HandoffContinuation(thread, withContext(engineDispatcher) { machines[thread.environmentId]?.let { displayName(it) } } ?: "the destination")
 
 /**
- * Why a failed handoff provably moved nothing, or null when it may have. The request never left
- * the phone; the machine refused it before running it; or the source answered with a failure and
- * now holds no transfer for the thread (an answer in doubt keeps the thread held there).
+ * Why a failed handoff provably moved nothing, or null when it may have. Only two things prove it:
+ * the request never left the phone, or the machine refused it before running it. Anything else,
+ * including a typed failure, can hide a transfer still under way, so it stays in doubt until the
+ * source confirms or the person forgets it (as on the iPhone).
  */
-private suspend fun LiveEngine.provenRefusal(thread: ThreadRef, destination: HandoffDestination, error: Exception): String? {
+private fun provenRefusal(error: Exception): String? {
     if (error is TransportException.Closed && !error.sent) return "The connection closed before the handoff was sent. Nothing moved; check again to retry."
     val server = (error as? SyncError)?.serverError ?: return null
-    if (server.kind is ServerError.Kind.Authorization) return server.message
-    if (destination.usesReplica) {
-        // Only "no checkpoint here" is known to come before the source is asked. A source can pass
-        // an unresolved transfer back under other codes, so those stay in doubt.
-        val handoffCode = (server.kind as? ServerError.Kind.Other)?.takeIf { it.tag == "HandoffModeError" }?.let { server.raw["code"].stringValue }
-        return server.message.takeIf { handoffCode == "not_found" }
-    }
-    val state = try {
-        handoffSnapshot(thread.environmentId).threads.firstOrNull { it.threadId == thread.threadId }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        return null
-    }
-    val held = withContext(engineDispatcher) {
-        machines[thread.environmentId]?.thread(thread.threadId)?.let { it.executionState == com.specwithcode.wire.ExecutionState.Fenced || it.movedTo?.isHandoff == true } ?: false
-    }
-    if (state == null || state.holdsTransfer || state.continuedOn != null || held) return null
-    return server.message
+    return server.message.takeIf { server.kind is ServerError.Kind.Authorization }
 }
 
-/**
- * Marks a note whose request the machine answered with a failure. Such a request is over, so a
- * later source read that shows no hold, continuation or fence proves it moved nothing.
- */
-internal const val ANSWERED_NOTE = "answered\u0000"
-
 /** The journal's note for [thread] as a person reads it. */
-private fun LiveEngine.handoffNote(thread: ThreadRef): String? = handoffJournal[thread]?.removePrefix(ANSWERED_NOTE)
+private fun LiveEngine.handoffNote(thread: ThreadRef): String? = handoffJournal[thread]
 
 /** Clears the note of a handoff proven refused; false while it still cannot be cleared. */
 private fun LiveEngine.clearRefused(thread: ThreadRef): Boolean {
@@ -287,10 +261,6 @@ private fun LiveEngine.settleRefusal(thread: ThreadRef) {
 
 internal suspend fun LiveEngine.liveCheckHandoff(thread: ThreadRef, destination: HandoffDestination): HandoffCheck {
     settleRefusal(thread)
-    if (handoffJournal[thread]?.startsWith(ANSWERED_NOTE) == true) {
-        // Reconcile against the source first; reading moves nothing.
-        runCatching { liveHandoffOptions(thread) }.exceptionOrNull()?.let { if (it is CancellationException) throw it }
-    }
     handoffNote(thread)?.let { throw HandoffUncertain(it, handoffJournal.continuation(thread)) }
     if (withContext(engineDispatcher) { isAideThread(thread) }) return HandoffCheck(false, listOf(AIDE_STAYS_ON_MACHINE))
     withContext(engineDispatcher) {
@@ -393,7 +363,7 @@ internal suspend fun LiveEngine.liveContinueThread(thread: ThreadRef, destinatio
         // An RPC failure after dispatch is not proof that the move was refused, unless the request
         // never left or the machine says it moved nothing.
         if (continuation == null) {
-            provenRefusal(thread, destination, e)?.let { reason ->
+            provenRefusal(e)?.let { reason ->
                 // A note that cannot be cleared now is retried on the next status read or check.
                 clearRefused(thread)
                 throw SyncError.SendBlocked(reason)
@@ -401,9 +371,7 @@ internal suspend fun LiveEngine.liveContinueThread(thread: ThreadRef, destinatio
         }
         // Keep the exact message and never retry a mutating request automatically.
         val detail = e.message?.takeIf { it.isNotBlank() } ?: "The handoff did not answer."
-        // A typed answer means the whole request finished; a later read of the source can settle it.
-        val answered = (e as? SyncError)?.serverError != null
-        handoffJournal[thread] = if (answered) ANSWERED_NOTE + detail else detail
+        handoffJournal[thread] = detail
         // A continuation the destination returned stays openable, though the source has not confirmed it.
         throw HandoffUncertain(detail, continuation)
     }
@@ -497,4 +465,13 @@ private fun readable(element: JsonElement): String = when (element) {
         ((part as? JsonObject)?.get("text") as? JsonPrimitive)?.content ?: pretty.encodeToString(JsonElement.serializer(), part)
     }
     is JsonObject -> ((element["content"] as? JsonArray)?.let(::readable)) ?: pretty.encodeToString(JsonElement.serializer(), element)
+}
+
+/**
+ * Forgets a handoff this phone holds in doubt, on the person's word after checking the machines.
+ * Sends nothing; the source's own hold still guards the thread, and the server checks again on
+ * the next handoff.
+ */
+internal fun LiveEngine.liveForgetHandoff(thread: ThreadRef) {
+    if (!clearRefused(thread)) throw SyncError.SendBlocked("The phone could not save that. Free some storage and try again.")
 }

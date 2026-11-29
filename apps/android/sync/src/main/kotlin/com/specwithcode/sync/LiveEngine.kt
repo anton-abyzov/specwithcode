@@ -292,6 +292,8 @@ class LiveEngine(
 
     override suspend fun continueThread(thread: ThreadRef, destination: HandoffDestination): ThreadRef = liveContinueThread(thread, destination)
 
+    override suspend fun forgetHandoff(thread: ThreadRef) = withContext(engineDispatcher) { liveForgetHandoff(thread) }
+
     override suspend fun incrementProgress(target: ChatTarget): IncrementRead = liveIncrementProgress(target)
 
     override suspend fun withheldOutput(target: ChatTarget, output: WithheldOutput): String = liveWithheldOutput(target, output)

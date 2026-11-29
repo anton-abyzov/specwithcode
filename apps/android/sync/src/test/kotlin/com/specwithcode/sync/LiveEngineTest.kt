@@ -846,31 +846,6 @@ class LiveEngineTest {
     }
 
     @Test
-    fun aHandoffTheMachineRefusedReleasesItsReservation() = runBlocking {
-        val (live, model) = start()
-        eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
-        eventually { payloads("server.getConfig").takeIf { it.isNotEmpty() } }
-        values["handoffMode.preflight"] = """[{"threadId":"thr_1","title":"Fix login","ok":true,"failures":[],"resume":false,"runEnding":"idle"}]"""
-        val destination = HandoffDestination("env-1", "Office Mac", usesReplica = false)
-        // Refused before the handler ran: nothing moved, so the thread can be checked again.
-        answers["handoffMode.handOff"] = """{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"EnvironmentAuthorizationError","requiredScope":"orchestration:operate"}}]}"""
-        val refused = runCatching { live.continueThread(thread.thread, destination) }.exceptionOrNull()
-        assertIs<SyncError.SendBlocked>(refused)
-        assertTrue(live.checkHandoff(thread.thread, destination).allowed)
-        // A typed failure the source answered with and no hold left behind: also nothing moved.
-        answers["handoffMode.handOff"] = """{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"HandoffModeError","code":"invalid","message":"Answer the question first."}}]}"""
-        values["handoffMode.snapshot"] = """{"threads":[{"threadId":"thr_1","badge":"ready"}],"incoming":[]}"""
-        val stayed = runCatching { live.continueThread(thread.thread, destination) }.exceptionOrNull()
-        assertEquals("Answer the question first.", assertIs<SyncError.SendBlocked>(stayed).message)
-        assertTrue(live.checkHandoff(thread.thread, destination).allowed)
-        // The same failure while the source still holds the thread stays in doubt.
-        values["handoffMode.snapshot"] = """{"threads":[{"threadId":"thr_1","badge":"handing-off"}],"incoming":[]}"""
-        assertIs<HandoffUncertain>(runCatching { live.continueThread(thread.thread, destination) }.exceptionOrNull())
-        assertIs<HandoffUncertain>(runCatching { live.checkHandoff(thread.thread, destination) }.exceptionOrNull())
-        assertEquals(3, payloads("handoffMode.handOff").size)
-    }
-
-    @Test
     fun aReturnedThreadStaysOpenableUntilTheSourceConfirmsIt() = runBlocking {
         val (live, model) = start()
         eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
@@ -932,32 +907,33 @@ class LiveEngineTest {
     }
 
     @Test
-    fun aReplicaRefusalBeforeTheSourceIsAskedReleasesTheThread() = runBlocking {
+    fun onlyAProvenRefusalReleasesAHandoffAndThePersonCanForgetTheRest() = runBlocking {
         val (live, model) = start()
         eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
-        values["handoffMode.snapshot"] = """{"threads":[],"incoming":[{"sourceEnvironmentId":"env-1","sourceThreadId":"thr_1"}]}"""
-        val destination = HandoffDestination("env-1", "Office Mac", usesReplica = true)
-        answers["handoffMode.continueHere"] = """{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"HandoffModeError","code":"not_found","message":"This machine holds no checkpoint of that thread."}}]}"""
+        eventually { payloads("server.getConfig").takeIf { it.isNotEmpty() } }
+        values["handoffMode.preflight"] = preflightOk
+        values["handoffMode.snapshot"] = """{"threads":[{"threadId":"thr_1","badge":"ready"}],"incoming":[{"sourceEnvironmentId":"env-1","sourceThreadId":"thr_1"}]}"""
+        val destination = HandoffDestination("env-1", "Office Mac", usesReplica = false)
+        // Refused before the handler ran: nothing moved, so the thread can be checked again.
+        answers["handoffMode.handOff"] = """{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"EnvironmentAuthorizationError","requiredScope":"orchestration:operate"}}]}"""
         assertIs<SyncError.SendBlocked>(runCatching { live.continueThread(thread.thread, destination) }.exceptionOrNull())
         assertTrue(live.checkHandoff(thread.thread, destination).allowed)
-        // `failed` can be an unresolved transfer the source passed back: while the source holds it,
-        // it stays in doubt.
-        values["handoffMode.snapshot"] = """{"threads":[{"threadId":"thr_1","badge":null,"lease":{"state":"handing-off"}}],"incoming":[{"sourceEnvironmentId":"env-1","sourceThreadId":"thr_1"}]}"""
-        answers["handoffMode.continueHere"] = """{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"HandoffModeError","code":"failed","message":"The destination did not finish taking over."}}]}"""
-        assertIs<HandoffUncertain>(runCatching { live.continueThread(thread.thread, destination) }.exceptionOrNull())
+        // Any other failure can hide a transfer under way, even with a ready source: in doubt.
+        answers["handoffMode.handOff"] = """{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"HandoffModeError","code":"invalid","message":"Answer it first."}}]}"""
+        assertEquals("Answer it first.", assertIs<HandoffUncertain>(runCatching { live.continueThread(thread.thread, destination) }.exceptionOrNull()).detail)
         assertIs<HandoffUncertain>(runCatching { live.checkHandoff(thread.thread, destination) }.exceptionOrNull())
         assertEquals("handing-off", live.handoffOptions(thread.thread).badge)
-        // Once the source shows no hold, the answered request is over and moved nothing.
-        values["handoffMode.snapshot"] = """{"threads":[{"threadId":"thr_1","badge":"ready"}],"incoming":[{"sourceEnvironmentId":"env-1","sourceThreadId":"thr_1"}]}"""
+        val replica = HandoffDestination("env-1", "Office Mac", usesReplica = true)
+        answers["handoffMode.continueHere"] = """{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"HandoffModeError","code":"not_found","message":"This machine holds no checkpoint of that thread."}}]}"""
+        // The person checked the machines and forgets it: nothing is sent, and checks work again.
+        live.forgetHandoff(thread.thread)
         assertTrue(live.checkHandoff(thread.thread, destination).allowed)
-        // A refusal the source sent back (an approval waits there) settles the same way.
-        answers["handoffMode.continueHere"] = """{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"HandoffModeError","code":"invalid","message":"Answer it first."}}]}"""
-        assertIs<HandoffUncertain>(runCatching { live.continueThread(thread.thread, destination) }.exceptionOrNull()).also {
-            assertEquals("Answer it first.", it.detail)
-        }
-        assertTrue(live.checkHandoff(thread.thread, destination).allowed)
-        assertEquals(3, payloads("handoffMode.continueHere").size)
-        Unit
+        assertIs<HandoffUncertain>(runCatching { live.continueThread(thread.thread, replica) }.exceptionOrNull())
+        assertIs<HandoffUncertain>(runCatching { live.checkHandoff(thread.thread, replica) }.exceptionOrNull())
+        live.forgetHandoff(thread.thread)
+        assertTrue(live.checkHandoff(thread.thread, replica).allowed)
+        assertEquals(2, payloads("handoffMode.handOff").size)
+        assertEquals(1, payloads("handoffMode.continueHere").size)
     }
 
     @Test

@@ -105,6 +105,9 @@ interface AppEngine {
     suspend fun continueThread(thread: ThreadRef, destination: HandoffDestination): ThreadRef =
         throw SyncError.SendBlocked("Handoff is unavailable on this machine.")
 
+    /** Forgets a handoff this phone holds in doubt. Sends nothing; the source's hold still guards the thread. */
+    suspend fun forgetHandoff(thread: ThreadRef) {}
+
     /** The SpecWeave increment bound to a chat's thread, from its machine's ledger. */
     suspend fun incrementProgress(target: ChatTarget): IncrementRead =
         IncrementRead.Unavailable("SpecWeave increment progress is unavailable in this connection.")
