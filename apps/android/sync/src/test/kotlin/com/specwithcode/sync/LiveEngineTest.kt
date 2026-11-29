@@ -12,10 +12,13 @@ import com.specwithcode.transport.MachineRoute
 import com.specwithcode.transport.PairingLink
 import com.specwithcode.transport.RetryPolicy
 import com.specwithcode.wire.WireJson
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -56,6 +59,7 @@ class LiveEngineTest {
     private lateinit var base: String
     private lateinit var dir: File
     private var engine: LiveEngine? = null
+    @Volatile private var listConnectMachines = false
 
     @Volatile private var capabilities = """{"connectionProbe":true}"""
     private val descriptor: String get() =
@@ -104,6 +108,11 @@ class LiveEngineTest {
                     "/api/orchestration/shell" -> json(TestData.json("shellStreamItem.snapshot.json").jsonObject.getValue("snapshot").toString())
                     "/api/orchestration/threads/thr_1" -> json(TestData.text("threadStreamItem.snapshot.json"))
                     "/ws" -> MockResponse().withWebSocketUpgrade(FakeMachineSocket().also { peers += it })
+                    "/v1/environments" -> if (listConnectMachines) {
+                        json("""{"environments":[{"environmentId":"env-1","label":"M4","endpoint":{"httpBaseUrl":"${directRoute.httpBase}","wsBaseUrl":"${directRoute.wsBase}"}}]}""")
+                    } else {
+                        json("""{"environments":[]}""")
+                    }
                     "/api/studio/fleet/phone" -> roster?.let { json(it(request.body.readUtf8())) } ?: MockResponse().setResponseCode(404)
                     else -> MockResponse().setResponseCode(404)
                 }
@@ -816,5 +825,32 @@ class LiveEngineTest {
         eventually { model.value.takeIf { !it.isLoading } }
         val dismissed = eventually { FleetCache(File(dir, "fleet")).dismissed().takeIf { it == setOf("env-gone") } }
         assertEquals(setOf("env-gone"), dismissed)
+    }
+    @Test
+    fun connectRediscoveryWaitsForARemovalInProgress(): Unit = runBlocking {
+        val cache = FleetCache(File(dir, "fleet"))
+        val account = FakeAccount().apply { session = false }
+        val (live, model) = start(account = account, fleetCache = cache)
+        eventually { model.value.takeIf { !it.isLoading && it.machines.size == 1 } }
+        val monitor = FleetCache::class.java.getDeclaredField("lock").apply { isAccessible = true }.get(cache)
+        account.session = true
+        listConnectMachines = true
+        val refresh = synchronized(monitor) {
+            // Remove is paused after its registry write, at the cache dismissal.
+            live.removeMachine("env-1")
+            runBlocking { withTimeout(10_000) { while ("env-1" !in registry.removedIds()) delay(10) } }
+            val refresh = async(Dispatchers.IO) { live.refreshConnect(throwing = true) }
+            runBlocking { withTimeout(10_000) { while ("GET /v1/environments" !in requests) delay(10) } }
+            // A negative check: given time, Connect still has not replaced the removal mark.
+            val replaced = runBlocking { withTimeoutOrNull(500) { while ("env-1" in registry.removedIds()) delay(10) } }
+            assertNull(replaced, "Connect waits for the removal to finish")
+            refresh
+        }
+        refresh.await()
+        // The removal finished, then Connect brought the machine back whole: both stores agree.
+        val state = eventually { model.value.takeIf { it.machines.size == 1 } }
+        assertEquals(registry.all().map { it.environmentId }, state.machines.map { it.id })
+        assertNotNull(registry.machine("env-1")?.connectRoute)
+        assertTrue("env-1" !in cache.dismissed())
     }
 }
