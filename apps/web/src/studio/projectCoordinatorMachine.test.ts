@@ -11,6 +11,7 @@ import {
   keptCoordinatorCopies,
   orchestratorCopies,
   COORDINATOR_NEEDS_UPDATE_PROBLEM,
+  pageMachineKey,
   unloadedMachineRef,
   unloadedMachineRefs,
   unconfirmedCoordinatorProblem,
@@ -184,7 +185,10 @@ describe("chooseCoordinatorView for linked copies", () => {
     const formerlyTransferred = linked("env-m3", "c", "active", 0);
     const freshlyAdded = linked("env-m5", "e", "active", 1);
     // A machine on the old version reconnects, claiming it took over from m3.
-    const oldPeer = linked("env-old", "o", "active", 7, { environmentId: "env-m3", projectId: "c" });
+    const oldPeer = linked("env-old", "o", "active", 7, {
+      environmentId: "env-m3",
+      projectId: "c",
+    });
     for (const members of [
       [m4Coordinator, formerlyTransferred, freshlyAdded],
       [m4Coordinator, formerlyTransferred, freshlyAdded, oldPeer],
@@ -248,7 +252,6 @@ describe("a workers-only copy whose coordinator is on another machine", () => {
     });
     expect(coordinatorElsewhere(sameMachine, [sameMachine])).toBeNull();
   });
-
 });
 
 describe("unloadedMachineRef", () => {
@@ -272,6 +275,36 @@ describe("unloadedMachineRef", () => {
 
   it("names a linked machine this device never synced", () => {
     expect(unloadedMachineRef([withRefs], "env-minis:proj-minis")).toEqual(minis);
+  });
+
+  it("opens the window's own Percy seat before a saved machine this window cannot reach (1448 AC-20)", () => {
+    // m4's window, Percy last viewed on a machine it no longer reaches (M5 while signed out).
+    const key = pageMachineKey({
+      routeCheckout: null,
+      ownSeatKey: "env-m4:proj-a",
+      lastChoice: "env-minis:proj-minis",
+    });
+    expect(key).toBe("env-m4:proj-a");
+    expect(unloadedMachineRef([withRefs], key)).toBeNull();
+  });
+
+  it("still says so when the route itself names the unreachable machine", () => {
+    const key = pageMachineKey({
+      routeCheckout: "env-minis:proj-minis",
+      ownSeatKey: "env-m4:proj-a",
+      lastChoice: null,
+    });
+    expect(unloadedMachineRef([withRefs], key)).toEqual(minis);
+  });
+
+  it("falls back to the saved choice for a project with no own seat", () => {
+    expect(
+      pageMachineKey({
+        routeCheckout: undefined,
+        ownSeatKey: null,
+        lastChoice: "env-minis:proj-minis",
+      }),
+    ).toBe("env-minis:proj-minis");
   });
 
   it("is null for a loaded checkout, no key, or a key outside the project", () => {
