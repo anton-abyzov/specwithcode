@@ -556,4 +556,18 @@ describe("updateStoredClientSetting", () => {
       "r2",
     ]);
   });
+
+  it("keeps another window's save of an unrelated setting", async () => {
+    await ensureClientSettingsHydrated();
+    persistenceMocks.getClientSettings.mockResolvedValue({
+      ...DEFAULT_CLIENT_SETTINGS,
+      wordWrap: !DEFAULT_CLIENT_SETTINGS.wordWrap,
+    });
+    await updateStoredClientSetting("pendingModelReplacements", (queue) => [
+      ...queue,
+      request("r3"),
+    ]);
+    const saved = persistenceMocks.setClientSettings.mock.calls.at(-1)?.[0];
+    expect(saved?.wordWrap).toBe(!DEFAULT_CLIENT_SETTINGS.wordWrap);
+  });
 });

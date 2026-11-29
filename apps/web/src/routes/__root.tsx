@@ -338,7 +338,10 @@ function RootRouteView() {
           {primaryEnvironmentAuthenticated ? <CoordinatorSync /> : null}
           {primaryEnvironmentAuthenticated ? <LinkedMemorySync /> : null}
           {primaryEnvironmentAuthenticated ? <LinkedPlanSync /> : null}
-          {primaryEnvironmentAuthenticated ? <ModelReplaceSync /> : null}
+          {/* Hosted web can queue a replace too; each write still needs that machine's own grant. */}
+          {primaryEnvironmentAuthenticated || authGateState.status === "hosted-static" ? (
+            <ModelReplaceSync />
+          ) : null}
           {isElectron ? <RunningThreadKeepAlive /> : null}
           <RelayClientInstallDialog />
           <ConnectOnboardingDialog />

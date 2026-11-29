@@ -285,36 +285,50 @@ export async function withDeviceLock<A>(
 }
 
 /**
- * Change one client setting from its value as stored, not this window's copy:
- * desktop windows share one settings file, so a change another window saved
- * a moment ago is never written over. One such change runs at a time across
- * this device's windows; the other settings are written as this window has them.
+ * One client setting as stored now, which another window or tab may have
+ * changed since this window last read it; this window's copy when storage
+ * cannot be read.
+ */
+export async function readStoredClientSetting<K extends keyof ClientSettings>(
+  key: K,
+): Promise<ClientSettings[K]> {
+  const stored = await ensureLocalApi()
+    .persistence.getClientSettings()
+    .catch(() => null);
+  return stored === null || stored[key] === undefined
+    ? getClientSettingsSnapshot()[key]
+    : (stored[key] as ClientSettings[K]);
+}
+
+/**
+ * Change one client setting from its value as stored, not this window's copy,
+ * and write it into the settings as stored: desktop windows and browser tabs
+ * share one store, so a change another one saved a moment ago is never
+ * written over, this setting's or any other. One such change runs at a time
+ * across this device's windows.
  */
 export function updateStoredClientSetting<K extends keyof ClientSettings>(
   key: K,
   change: (current: ClientSettings[K]) => ClientSettings[K],
   persist: (settings: ClientSettings) => Promise<void> = defaultClientSettingsPersistence,
 ): Promise<ClientSettings[K]> {
-  return withDeviceLock(`specwithcode:client-settings:${String(key)}`, () =>
+  return withDeviceLock(`specwithcode:client-settings`, () =>
     enqueueClientSettingsPersistence(async () => {
       if (clientSettingsHydrationStatus !== "ready") await hydrateClientSettings();
+      const before = getClientSettingsSnapshot();
       const stored = await ensureLocalApi()
         .persistence.getClientSettings()
         .catch(() => null);
-      const value = change(
-        stored === null || stored[key] === undefined
-          ? getClientSettingsSnapshot()[key]
-          : (stored[key] as ClientSettings[K]),
+      const base: ClientSettings =
+        stored === null ? before : { ...DEFAULT_CLIENT_SETTINGS, ...stored };
+      const value = change(base[key]);
+      await persist({ ...base, [key]: value });
+      // A change this window made meanwhile is saved after this one, from its own copy.
+      const current = getClientSettingsSnapshot();
+      replaceClientSettingsSnapshot(
+        current === before ? { ...base, [key]: value } : { ...current, [key]: value },
       );
-      for (;;) {
-        const current = getClientSettingsSnapshot();
-        const next = { ...current, [key]: value };
-        await persist(next);
-        if (getClientSettingsSnapshot() === current) {
-          replaceClientSettingsSnapshot(next);
-          return value;
-        }
-      }
+      return value;
     }),
   );
 }

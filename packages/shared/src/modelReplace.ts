@@ -117,18 +117,31 @@ function isModel(entry: ModelSelection, model: ReplaceModel, providers: Provider
 }
 
 /**
+ * Whether two rows run one model. A spelling without a digit ("auto") names
+ * a different selector on each source, so those rows are the same only on
+ * the same source.
+ */
+function sameRowModel(a: ModelSelection, b: ModelSelection, providers: Providers): boolean {
+  if (isSameModel(names(a, providers), names(b, providers))) return true;
+  return a.instanceId === b.instanceId && a.model === b.model;
+}
+
+/**
  * Why a source cannot take `slug` on a track by itself, or null when it can.
  * A source whose models report their billing one by one mixes billing kinds
  * (Pi lists subscription models beside OpenRouter ones), so a model there
- * that reports none is not proven free of per-token cost.
+ * that reports none, or one the person added, is not proven free of
+ * per-token cost.
  */
 function billingHold(provider: ServerProvider, slug: string): ReplaceSkipReason | null {
   const hold = sourceHold(provider, slug);
   if (hold !== null) return hold;
+  if (providerModelBilling(provider, slug) !== undefined) return null;
+  // A model the person added (Pi's OpenRouter routes) proves nothing about its
+  // cost, and Pi can list them before its catalog reports any billing.
+  const custom = provider.models.find((model) => model.slug === slug)?.isCustom === true;
   const reportsBilling = provider.models.some((model) => model.billing !== undefined);
-  return reportsBilling && providerModelBilling(provider, slug) === undefined
-    ? "unknown-billing"
-    : null;
+  return custom || reportsBilling || provider.driver === "pi" ? "unknown-billing" : null;
 }
 
 /** Why `entry` cannot become `to` on its own source here, or the entry it becomes. */
@@ -194,7 +207,8 @@ function replaceList(input: {
   replaced.forEach((entry, index) => {
     const before = input.list[index]!;
     const change = changed.get(index);
-    const duplicate = isTo(entry) && next.some(isTo);
+    const duplicate =
+      isTo(entry) && next.some((kept) => isTo(kept) && sameRowModel(kept, entry, providers));
     if (change !== undefined) {
       rows.push({
         owner,

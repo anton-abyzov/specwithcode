@@ -14,19 +14,21 @@ const state = vi.hoisted(() => ({
   pending: [] as unknown[],
   run: vi.fn(),
   persist: vi.fn((_patch: unknown) => Promise.resolve()),
+  scopes: new Set<string>(),
 }));
 vi.mock("./useNamedEnvironments", () => ({
   useNamedEnvironments: () => ({ environments: state.environments }),
 }));
 vi.mock("../../state/session", () => ({
   useEnvironmentsWithScope: () => state.writable,
-  readEnvironmentScope: () => true,
+  readEnvironmentScope: (_id: string, scope: string) => state.scopes.has(scope),
 }));
 vi.mock("../../hooks/useSettings", () => ({
   useClientSettings: (select: (settings: { pendingModelReplacements: unknown[] }) => unknown) =>
     select({ pendingModelReplacements: state.pending }),
   getClientSettingsSnapshot: () => ({ pendingModelReplacements: state.pending }),
   withDeviceLock: (_name: string, work: (held: boolean) => Promise<unknown>) => work(true),
+  readStoredClientSetting: async () => state.pending,
   updateStoredClientSetting: async (_key: string, change: (queue: unknown[]) => unknown[]) => {
     const next = change(state.pending);
     state.pending = next;
@@ -94,6 +96,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   state.pending = [request];
   state.writable = new Set(["win"]);
+  state.scopes = new Set(["settings:write", "orchestration:operate"]);
   state.run.mockReset();
   state.run.mockImplementation(() =>
     Promise.resolve({ savedEnvironmentIds: new Set(["win"]), failedLabels: [] }),
@@ -230,6 +233,63 @@ describe("ModelReplaceSync", () => {
     await act(async () => {
       release();
       await Promise.resolve();
+    });
+    await settle();
+    expect(state.run).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for the first write's lists, not just any settings update, before the next", async () => {
+    state.environments = [win("connected", ["gpt-6.1-sol", "gpt-5.9-sol"])];
+    state.pending = [
+      request,
+      {
+        ...request,
+        id: "r2",
+        from: { slug: "gpt-5.9-sol", name: "GPT-5.9 Sol" },
+        to: { slug: "gpt-6.0-sol", name: "GPT-6.0 Sol" },
+      },
+    ];
+    await act(async () => {
+      renderer = create(<ModelReplaceSync />);
+    });
+    await settle();
+    expect(state.run).toHaveBeenCalledTimes(1);
+    // An unrelated update arrives first: new settings object, same lanes.
+    state.environments = [win("connected", ["gpt-6.1-sol", "gpt-5.9-sol"])];
+    await act(async () => {
+      renderer!.update(<ModelReplaceSync />);
+    });
+    await settle();
+    expect(state.run).toHaveBeenCalledTimes(1);
+  });
+
+  it("plans a request that needed a grant again once that machine's settings change", async () => {
+    state.scopes = new Set(["settings:write"]);
+    const legacy = (scripts: boolean) => {
+      const base = win("connected") as ReturnType<typeof win> & {
+        serverConfig: { settings: Record<string, unknown> };
+      };
+      base.serverConfig.settings = {
+        ...base.serverConfig.settings,
+        modelLanes: { routine: [], complex: [] },
+        projectSettingsOverrides: {
+          p1: {
+            modelLanes: { routine: [codexSel("gpt-6.1-sol")] },
+            ...(scripts ? { defaultProjectScripts: [] } : {}),
+          },
+        } as never,
+      };
+      return base;
+    };
+    state.environments = [legacy(true)];
+    await act(async () => {
+      renderer = create(<ModelReplaceSync />);
+    });
+    await settle();
+    expect(state.run).not.toHaveBeenCalled();
+    state.environments = [legacy(false)];
+    await act(async () => {
+      renderer!.update(<ModelReplaceSync />);
     });
     await settle();
     expect(state.run).toHaveBeenCalledTimes(1);

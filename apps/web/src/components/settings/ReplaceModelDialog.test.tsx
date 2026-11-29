@@ -266,3 +266,39 @@ describe("queueWaiting", () => {
     expect(second[0]?.waiting.map((machine) => machine.environmentId)).toEqual(["win", "m3"]);
   });
 });
+
+describe("Undo of an apply", () => {
+  it("takes back only the machines that apply queued, never an earlier request's", async () => {
+    state.pending = [
+      {
+        id: "earlier",
+        from: SOL_61,
+        to: SOL_62,
+        waiting: [{ environmentId: "win", label: "win" }],
+        createdAt: new Date().toISOString(),
+      },
+    ];
+    const root = render(
+      <ReplaceModelDialog
+        open
+        onOpenChange={() => undefined}
+        environmentId={"M5" as EnvironmentId}
+        initial={{ from: SOL_61, to: SOL_62 }}
+      />,
+    );
+    await act(async () => {
+      root
+        .findAll((node) => node.type === "button" && text(node) === "Replace")[0]!
+        .props.onClick();
+    });
+    const [, feedback] = state.run.mock.calls[0]!;
+    await act(async () => {
+      feedback.onUndone();
+    });
+    expect(
+      (state.pending as Array<{ waiting: Array<{ environmentId: string }> }>)[0]?.waiting.map(
+        (machine) => machine.environmentId,
+      ),
+    ).toEqual(["win"]);
+  });
+});

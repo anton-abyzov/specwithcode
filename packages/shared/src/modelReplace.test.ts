@@ -248,6 +248,32 @@ describe("planModelReplacement", () => {
     ).toEqual([]);
   });
 
+  it("holds a model the person added, even before the source reports any billing", () => {
+    const pi = provider("pi", "pi", [
+      { slug: "gpt-6.1-sol", name: "GPT-6.1 Sol", isCustom: false, capabilities: null },
+      { slug: "openrouter/gpt-6.2-sol", name: "GPT-6.2 Sol", isCustom: true, capabilities: null },
+    ]);
+    const plan = planModelReplacement({
+      settings: settings({ routine: [sel("pi", "gpt-6.1-sol")] }),
+      providers: [pi],
+      from: SOL_61,
+      to: SOL_62,
+    });
+    expect(plan.skipped[0]?.reason).toBe("unknown-billing");
+  });
+
+  it("keeps another source's selector of the same name", () => {
+    const cursor = provider("cursor", "cursor", ["auto", "gpt-6.2-sol"]);
+    const copilot = provider("copilot", "copilot", ["auto", "gpt-6.2-sol"]);
+    const plan = planModelReplacement({
+      settings: settings({ routine: [sel("cursor", "auto"), sel("copilot", "gpt-6.2-sol")] }),
+      providers: [cursor, copilot],
+      from: SOL_62,
+      to: { slug: "auto", name: "Auto" },
+    });
+    expect(plan.machine.routine).toEqual([sel("cursor", "auto"), sel("copilot", "auto")]);
+  });
+
   it("matches a model without a version number by its exact slug", () => {
     const cursor = provider("cursor", "cursor", ["auto", "gpt-6.2-sol"]);
     const plan = planModelReplacement({

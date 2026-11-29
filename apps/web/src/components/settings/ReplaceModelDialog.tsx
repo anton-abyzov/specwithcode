@@ -381,12 +381,22 @@ export function ReplaceModelDialog(props: {
           environmentId: machine.environment.environmentId,
           label: machine.environment.label,
         }));
-      queuedHere = [...waiting, ...failed];
-      if (queuedHere.length > 0)
+      const toQueue = [...waiting, ...failed];
+      if (toQueue.length > 0)
         // The queue as stored now: a request settled or cancelled meanwhile stays so.
-        await updateStoredClientSetting("pendingModelReplacements", (queue) => [
-          ...queueWaiting(queue, from, to, queuedHere, new Date()),
-        ]);
+        await updateStoredClientSetting("pendingModelReplacements", (queue) => {
+          // Undo takes back only the machines this apply added, never an earlier request's.
+          queuedHere = toQueue.filter(
+            (machine) =>
+              !queue.some(
+                (request) =>
+                  request.from.slug === from.slug &&
+                  request.to.slug === to.slug &&
+                  request.waiting.some((known) => known.environmentId === machine.environmentId),
+              ),
+          );
+          return [...queueWaiting(queue, from, to, toQueue, new Date())];
+        });
       props.onOpenChange(false);
     } finally {
       setBusy(false);
