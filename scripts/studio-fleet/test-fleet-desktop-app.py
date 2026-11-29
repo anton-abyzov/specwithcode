@@ -112,8 +112,10 @@ case "$*" in *lstart=*) exec /bin/ps -o lstart= -p "$pid" ;; esac
 kill -0 "$pid" 2> /dev/null && [ -f "$FAKE/comm/$pid" ] && cat "$FAKE/comm/$pid"
 exit 0
 ''',
+    # open APP: logs it, and the app's environment it would hand over that belongs to the service or an agent.
     'open': r'''
 printf '%s\n' "$*" >> "$FAKE/open.log"
+env | cut -d= -f1 >> "$FAKE/open.env"
 ''',
     # trash PATH: moves it into $FAKE/Trash, as /usr/bin/trash moves it into ~/.Trash.
     'trash': HOLD + r'''
@@ -207,7 +209,7 @@ class Machine(unittest.TestCase):
         env = {'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'HOME': str(self.home), 'FAKE': str(self.fake),
                'SWC_APP_DIR': str(self.apps), 'SWC_CACHE_DIR': str(self.cache), 'SWC_POLL': '0.1',
                'SWC_QUIT_WAIT': '5', 'SWC_SHIPIT_GRACE': '0', 'SWC_SHIPIT_WAIT': '5', 'SWC_LAUNCH_WAIT': '0',
-               'SWC_LOCK_WAIT': '0'}
+               'SWC_LOCK_WAIT': '0', 'SWC_OPEN_KEEP': 'FAKE'}
         for tool in ('curl', 'PlistBuddy', 'codesign', 'spctl', 'pgrep', 'ps', 'open', 'trash', 'osascript'):
             env['SWC_' + tool.upper()] = str(self.bin / tool)
         env.update(extra)
@@ -346,6 +348,24 @@ class RemoteScript(Machine):
         self.assertEqual(self.log('open'), [str(self.app)])
         self.assertEqual(self.trash(), [OLD])
         self.assertIn('quitting the app (TERM to pid %d)' % app.pid, lines)
+
+    def test_reopened_app_never_inherits_the_service_or_agent_environment(self):
+        # Run from an agent of the background service: its STUDIO_HOME would put the window in the service's
+        # data folder, signed out of Connect (m4, November 28, 2026).
+        make_app(self.app, OLD)
+        self.serve()
+        self.start()
+        code, lines = self.run_script(STUDIO_HOME='/tmp/service-home', STUDIO_MODE='web', STUDIO_PORT='8319',
+                                      SPECWEAVE_STUDIO_THREAD_ID='mcp:agent', NODE_OPTIONS='--max-old-space-size=1',
+                                      SPECWITHCODE_STUDIO_MCP_AUTHORIZATION='x', ANTHROPIC_AUTH_TOKEN='x',
+                                      CODEX_ACCESS_TOKEN='x', LANG='en_US.UTF-8')
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(self.log('open'), [str(self.app)])
+        # Only what a Dock launch has (plus the stub's FAKE and what bash sets for the stub itself).
+        handed = set((self.fake / 'open.env').read_text().split())
+        dock = {'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', '__CF_USER_TEXT_ENCODING', 'PATH', 'FAKE'}
+        self.assertLessEqual(handed - {'PWD', 'SHLVL', '_', 'OLDPWD'}, dock)
+        self.assertLessEqual({'HOME', 'PATH', 'LANG'}, handed)
 
     def test_shipit_installs_on_quit_and_nothing_is_swapped(self):
         make_app(self.app, OLD)

@@ -1299,7 +1299,10 @@ stage_desktop() {
   fi
   version="$(q app-version -- /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
   [ "$version" = "$VERSION" ] || die "$APP reports $version after the swap, not $VERSION"
-  x desktop-open -- open "$APP"
+  # `open` hands this shell's environment to the app; run from an agent of the background service, the window
+  # would get the service's STUDIO_HOME and read the wrong data folder. It gets only what a Dock launch has.
+  x desktop-open -- /usr/bin/env -i HOME="$HOME" USER="${USER:-}" LOGNAME="${LOGNAME:-}" LANG="${LANG:-en_US.UTF-8}" \
+    PATH=/usr/bin:/bin:/usr/sbin:/sbin /usr/bin/open "$APP"
 }
 
 # A plain call: on the left of || bash would turn off set -e inside merge_release_pr.
