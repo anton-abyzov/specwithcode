@@ -215,14 +215,20 @@ class LiveEngine(
             }
             // A removal saved just before the app stopped wins over a pairing committed beside it.
             val removed = runCatching { fleetCache?.let { cache -> withContext(Dispatchers.IO) { cache.dismissed() } } }.getOrNull().orEmpty()
+            val repairing = runCatching { fleetCache?.let { cache -> withContext(Dispatchers.IO) { cache.repairing() } } }.getOrNull().orEmpty()
             for (record in records) {
-                if (record.environmentId in removed) {
+                if (record.environmentId in repairing) {
+                    // A pairing by hand was saved and the app stopped before it undid the removal.
+                    runCatching { fleetCache?.let { cache -> withContext(Dispatchers.IO) { cache.undismiss(record.environmentId) } } }
+                } else if (record.environmentId in removed) {
                     runCatching { registry.remove(record.environmentId) }
                     runCatching { credentials.remove(record.environmentId) }
                     continue
                 }
                 addMachine(record)
             }
+            // A pairing by hand that never saved leaves its removal in place.
+            runCatching { fleetCache?.let { cache -> withContext(Dispatchers.IO) { cache.repairing().forEach(cache::endRepairing) } } }
             runCatching { loadFleetCache() }.onFailure { syncLog.log(Level.WARNING, "Could not read the fleet cache: ${it.message}") }
             started = true
             publish()
@@ -258,8 +264,20 @@ class LiveEngine(
                 // Pairing by hand undoes a removal, saved together with the pairing itself.
                 machineLock(id).withLock {
                     bumpPairingGeneration(id)
+                    // A removal is undone only once the pairing is saved, so a failed save keeps
+                    // the machine removed. The in-progress mark lets the next start keep a
+                    // pairing saved just before the app stopped.
+                    val cache = fleetCache
+                    cache?.let { withContext(Dispatchers.IO) { it.beginRepairing(id) } }
+                    val saved = try {
+                        write()
+                    } catch (e: Exception) {
+                        cache?.let { withContext(Dispatchers.IO) { it.endRepairing(id) } }
+                        throw e
+                    }
                     undismiss(id)
-                    write().also { adopt(it, resumeConnection = true) }
+                    adopt(saved, resumeConnection = true)
+                    saved
                 }
             }
         } catch (e: Exception) {

@@ -726,4 +726,47 @@ class LiveEngineTest {
             other.shutdown()
         }
     }
+
+    @Test
+    fun aFailedPairingByHandKeepsTheMachineRemoved() = runBlocking {
+        val other = MockWebServer()
+        other.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.requestUrl?.encodedPath) {
+                "/.well-known/studio/environment" -> json(
+                    """{"environmentId":"env-2","label":"Minis","platform":{"os":"darwin","arch":"arm64"},"serverVersion":"1.0.0","orchestrationProtocolVersion":2,"capabilities":{}}""",
+                )
+                "/oauth/token" -> json("""{"access_token":"manual-token","token_type":"Bearer","expires_in":2592000,"scope":"orchestration:read"}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        other.start()
+        try {
+            val cache = FleetCache(File(dir, "fleet")).apply { dismiss("env-2") }
+            val (live, model) = start(fleetCache = cache)
+            eventually { model.value.takeIf { !it.isLoading } }
+            // The registry cannot be written: its temporary file's place is taken by a folder.
+            File(dir, "machines.json.tmp").mkdirs()
+            val failed = runCatching { live.pair("${other.url("/").toString().trimEnd('/')}/#token=MNPQRSTUVWXY", null) }
+            assertTrue(failed.isFailure)
+            assertTrue("env-2" in cache.dismissed(), "the removal stays")
+            assertTrue(cache.repairing().isEmpty())
+        } finally {
+            File(dir, "machines.json.tmp").deleteRecursively()
+            other.shutdown()
+        }
+    }
+
+    @Test
+    fun aPairingByHandSavedJustBeforeTheAppStoppedIsKept() = runBlocking {
+        // Removed earlier, then paired again by hand; the app stopped before undoing the removal.
+        val cache = FleetCache(File(dir, "fleet")).apply {
+            dismiss("env-1")
+            beginRepairing("env-1")
+        }
+        val (_, model) = start(fleetCache = cache)
+        eventually { model.value.machines.singleOrNull() }
+        assertNotNull(registry.machine("env-1"))
+        assertFalse("env-1" in cache.dismissed())
+        assertTrue(cache.repairing().isEmpty())
+    }
 }
