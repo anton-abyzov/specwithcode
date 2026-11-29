@@ -11,6 +11,7 @@ import { installedPagesDe } from "./installedPages/de";
 import { guidedTourDe } from "./guidedTour/de";
 import { helperChatsDe } from "./helperChats/de";
 import { skillInstallScopeDe } from "./skillInstallScope/de";
+import { mcpSignInDe } from "./mcpSignIn/de";
 import { deviceStepsDe } from "./deviceSteps/de";
 import { previewUnreachableDe } from "./previewUnreachable/de";
 
@@ -18,6 +19,7 @@ import { previewUnreachableDe } from "./previewUnreachable/de";
 export const de: PhraseCatalog = {
   ...syncDe,
   ...skillInstallScopeDe,
+  ...mcpSignInDe,
   ...deviceStepsDe,
   ...previewUnreachableDe,
   ...handoffDe,

@@ -25,6 +25,7 @@ import { ChangePreview, ConnectionEditor } from "./ConnectionEditor";
 import { ComputerUseConnectionNote } from "../computerUse/ComputerUsePermissions";
 import { BuiltInToolsBlock } from "./BuiltInToolsBlock";
 import { ServerList } from "./ServerList";
+import { useMcpSignIn } from "./McpSignIn";
 import {
   serverListRows,
   serverRowSteps,
@@ -55,7 +56,10 @@ function groupedPreviewFiles(
     for (const file of change.files) {
       const key = JSON.stringify([file.tool, file.path]);
       const previous = files.get(key);
-      files.set(key, previous ? { ...file, lines: [...new Set([...previous.lines, ...file.lines])] } : file);
+      files.set(
+        key,
+        previous ? { ...file, lines: [...new Set([...previous.lines, ...file.lines])] } : file,
+      );
     }
   }
   return [...files.values()];
@@ -85,6 +89,12 @@ export function NativeConnectionsPanel({
       ? projectWorkspace.nativeConnections({ environmentId, input: projectId ? { projectId } : {} })
       : null,
   );
+  const signIn = useMcpSignIn({
+    environmentId,
+    environmentLabel: environment?.label ?? "this machine",
+    snapshot: query.data ?? undefined,
+    projectId,
+  });
   const [proposal, setProposal] = useState<{
     readonly input: NativeConnectionApplyInput;
     readonly change: NativeConnectionChange;
@@ -365,6 +375,8 @@ export function NativeConnectionsPanel({
                 manage={!legacy}
                 {...(canEdit ? { onApply: (input) => void propose(input) } : {})}
                 computerUseNote={<ComputerUseConnectionNote environmentId={environmentId} />}
+                signInBar={signIn.bar}
+                signInCell={signIn.cell}
               />
             ) : (
               <>

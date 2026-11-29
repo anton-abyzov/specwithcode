@@ -11,6 +11,7 @@ import { installedPagesJa } from "./installedPages/ja";
 import { guidedTourJa } from "./guidedTour/ja";
 import { helperChatsJa } from "./helperChats/ja";
 import { skillInstallScopeJa } from "./skillInstallScope/ja";
+import { mcpSignInJa } from "./mcpSignIn/ja";
 import { deviceStepsJa } from "./deviceSteps/ja";
 import { previewUnreachableJa } from "./previewUnreachable/ja";
 
@@ -18,6 +19,7 @@ import { previewUnreachableJa } from "./previewUnreachable/ja";
 export const ja: PhraseCatalog = {
   ...syncJa,
   ...skillInstallScopeJa,
+  ...mcpSignInJa,
   ...deviceStepsJa,
   ...previewUnreachableJa,
   ...handoffJa,

@@ -11,6 +11,7 @@ import { installedPagesKo } from "./installedPages/ko";
 import { guidedTourKo } from "./guidedTour/ko";
 import { helperChatsKo } from "./helperChats/ko";
 import { skillInstallScopeKo } from "./skillInstallScope/ko";
+import { mcpSignInKo } from "./mcpSignIn/ko";
 import { deviceStepsKo } from "./deviceSteps/ko";
 import { previewUnreachableKo } from "./previewUnreachable/ko";
 
@@ -18,6 +19,7 @@ import { previewUnreachableKo } from "./previewUnreachable/ko";
 export const ko: PhraseCatalog = {
   ...syncKo,
   ...skillInstallScopeKo,
+  ...mcpSignInKo,
   ...deviceStepsKo,
   ...previewUnreachableKo,
   ...handoffKo,
