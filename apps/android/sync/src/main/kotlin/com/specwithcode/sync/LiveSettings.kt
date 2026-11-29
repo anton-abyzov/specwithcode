@@ -149,7 +149,7 @@ private fun choice(selection: ModelSelection, entry: LiveEngine.MachineEntry): M
     val provider = entry.config?.provider(selection.instanceId)
     val name = provider?.modelName(selection.model) ?: selection.model
     val providerName = provider?.let { it.displayName?.ifEmpty { null } ?: it.driver }
-    return ModelChoice(selection.instanceId, selection.model, providerName?.let { "$name · $it" } ?: name)
+    return ModelChoice(selection.instanceId, providerName ?: selection.instanceId, selection.model, name)
 }
 
 /** The machine's ready models, with the saved one kept even when its provider is not ready. */

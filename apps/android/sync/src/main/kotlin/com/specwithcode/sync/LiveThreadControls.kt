@@ -62,15 +62,6 @@ private fun <T> decode(serializer: KSerializer<T>, element: JsonElement): T = tr
     throw SyncError.UnreadableAnswer
 }
 
-/** Whether this phone may operate the machine: a Connect route, a token without listed permissions, or one with `orchestration:operate`. */
-internal fun LiveEngine.canOperate(entry: LiveEngine.MachineEntry): Boolean {
-    val socket = entry.connection.socket.value ?: return false
-    val route = entry.connection.routeOf(socket) ?: return false
-    if (route.issuer == ConnectAuthorizer.ISSUER) return true
-    val permissions = runCatching { credentials.credential(route, entry.environmentId) }.getOrNull()?.permissions ?: return true
-    return permissions.isEmpty() || "orchestration:operate" in permissions
-}
-
 internal fun handoffBlock(thread: com.specwithcode.wire.ThreadShell?): String? {
     if (thread?.movedTo?.isHandoff == true) return HANDED_OFF_REASON
     if (thread?.executionState == com.specwithcode.wire.ExecutionState.Fenced) {

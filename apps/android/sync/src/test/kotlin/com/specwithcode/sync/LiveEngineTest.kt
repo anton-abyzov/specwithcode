@@ -561,6 +561,8 @@ class LiveEngineTest {
         assertEquals(listOf(RuntimeModeChoice.ApprovalRequired, RuntimeModeChoice.AutoAcceptEdits), machine.teamRules?.allowedModes)
         // The nickname names the machine's threads too.
         eventually { model.value.recentThreads.firstOrNull()?.takeIf { it.placement.owner == "Studio" } }
+        Unit
+    }
 
     // Thread controls
 
@@ -712,12 +714,79 @@ class LiveEngineTest {
             release.countDown()
             other.shutdown()
         }
-    /** Plain answers by tag, sent as a success value; anything unknown answers `null`. */
-    private val values = java.util.concurrent.ConcurrentHashMap<String, String>()
+    }
 
-    /** Tags whose request drops the connection instead of answering. */
-    private val dropOn: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    @Test
+    fun theIncrementIsReadForTheThreadsProject() = runBlocking {
+        val (live, model) = start()
+        eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
+        values["projects.threadIncrementProgressRead"] =
+            """{"projectId":"proj_1","threads":[{"threadId":"thr_1","incrementId":"0970-phone","binding":"claim","boundTaskId":"T-02","boundAt":null,"title":"Phone","status":"active","incrementPath":"/w/.specweave/increments/0970-phone","specPath":null,"readable":true,""" +
+            """"tasks":[{"id":"T-01","title":"One","status":"done","criteria":["AC-01"],"changedAt":"x"},{"id":"T-02","title":"Two","status":"open","criteria":[]}],"criteria":[{"id":"AC-01","text":"Works","met":true,"state":"met"}],"verify":null,"review":null}],"unplanned":[]}"""
+        val read = live.incrementProgress(thread) as IncrementRead.Bound
+        assertEquals("0970-phone", read.progress.incrementId)
+        assertEquals(1, read.progress.settledCount)
+        assertEquals("T-02", read.progress.boundTaskId)
+        val payload = payloads("projects.threadIncrementProgressRead").single()
+        assertEquals("proj_1", payload["projectId"]?.jsonPrimitive?.content)
+        assertEquals("""["thr_1"]""", payload["threadIds"].toString())
+        values["projects.threadIncrementProgressRead"] = """{"projectId":"proj_1","threads":[]}"""
+        assertEquals(IncrementRead.Unbound, live.incrementProgress(thread))
+        // An answer for another project is not this thread's.
+        values["projects.threadIncrementProgressRead"] = """{"projectId":"proj_other","threads":[]}"""
+        assertTrue(runCatching { live.incrementProgress(thread) }.exceptionOrNull() is SyncError.UnreadableAnswer)
+    }
 
+    @Test
+    fun withheldOutputIsFetchedFromTheRowsSourceItem() = runBlocking {
+        val (live, model) = start()
+        eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
+        values["orchestration.getTurnItem"] =
+            """{"item":{"id":"ti_cmd","threadId":"thr_parent","runId":"run_1","ordinal":5,"status":"failed","startedAt":"2026-10-18T06:00:03.000Z","completedAt":"2026-10-18T06:00:05.000Z","updatedAt":"2026-10-18T06:00:05.123Z","type":"command_execution","input":"npm test","output":"3 files failed","exitCode":1}}"""
+        val text = live.withheldOutput(thread, WithheldOutput("thr_parent", "ti_cmd", "2026-10-18T06:00:05.123Z"))
+        assertEquals("3 files failed", text)
+        val payload = payloads("orchestration.getTurnItem").single()
+        assertEquals("thr_parent", payload["threadId"]?.jsonPrimitive?.content)
+        assertEquals("ti_cmd", payload["itemId"]?.jsonPrimitive?.content)
+        assertEquals("2026-10-18T06:00:05.123Z", payload["revision"]?.jsonPrimitive?.content)
+        values["orchestration.getTurnItem"] = """{"item":null}"""
+        assertTrue(runCatching { live.withheldOutput(thread, WithheldOutput("thr_parent", "ti_cmd")) }.isFailure)
+    }
+
+    @Test
+    fun handoffOptionsExplainWhyNoMachineIsOffered() = runBlocking {
+        val (live, model) = start()
+        eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
+        values["handoffMode.snapshot"] = """{"environmentId":"env-1","machineLabel":"M4","threads":[{"threadId":"thr_1","badge":"ready","continuedOn":null,"lastError":null}],"incoming":[]}"""
+        val options = live.handoffOptions(thread.thread)
+        assertEquals("ready", options.badge)
+        assertTrue(options.destinations.isEmpty())
+        assertTrue(options.notices.any { "no other machine" in it })
+        // A source that says the thread already continued elsewhere offers nothing.
+        values["handoffMode.snapshot"] = """{"threads":[{"threadId":"thr_1","badge":"continued","continuedOn":{"environmentId":"env-2","threadId":"thr_9"}}],"incoming":[]}"""
+        assertEquals("continued", live.handoffOptions(thread.thread).badge)
+    }
+
+    @Test
+    fun aDroppedHandoffIsJournaledAndNeverSentTwice() = runBlocking {
+        val (live, model) = start()
+        eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
+        eventually { payloads("server.getConfig").takeIf { it.isNotEmpty() } }
+        values["handoffMode.preflight"] = """[{"threadId":"thr_1","title":"Fix login","ok":true,"failures":[],"resume":false,"runEnding":"idle"}]"""
+        dropOn += "handoffMode.handOff"
+        val destination = HandoffDestination("env-1", "M4", usesReplica = false)
+        assertTrue(live.checkHandoff(thread.thread, destination).allowed)
+        val failure = runCatching { live.continueThread(thread.thread, destination) }.exceptionOrNull()
+        assertTrue(failure is HandoffUncertain, "got $failure")
+        // The machine reconnects; the move is still not sent again.
+        eventually { model.value.machines.singleOrNull()?.takeIf { it.status == MachineStatus.Connected } }
+        delay(300)
+        assertEquals(1, payloads("handoffMode.handOff").size)
+        assertTrue(runCatching { live.checkHandoff(thread.thread, destination) }.exceptionOrNull() is HandoffUncertain)
+        values["handoffMode.snapshot"] = """{"threads":[{"threadId":"thr_1","badge":"ready"}],"incoming":[]}"""
+        val options = live.handoffOptions(thread.thread)
+        assertEquals("handing-off", options.badge)
+        assertTrue(options.destinations.isEmpty())
     }
 
     @Test
