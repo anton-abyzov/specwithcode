@@ -19,6 +19,13 @@ interface ConnectSignIn {
     suspend fun signIn(): Result<Unit>
 
     suspend fun signOut()
+
+    /** The signed-in person's email or name, when known. Touches encrypted storage. */
+    val accountLabel: String? get() = null
+
+    /** Deletes the Connect account, then signs out. Fails with a message the UI shows as is. */
+    suspend fun deleteAccount(): Result<Unit> =
+        Result.failure(IllegalStateException("SpecWithCode Connect is not set up in this build."))
 }
 
 /** Signs in with the account service, then lists the account's computers and connects to them. */
@@ -35,6 +42,17 @@ class EngineConnectSignIn(private val account: ConnectAccount, private val engin
     }
 
     override suspend fun signOut() = engine().connectSignOut()
+
+    override val accountLabel: String? get() = account.accountLabel()
+
+    override suspend fun deleteAccount(): Result<Unit> = try {
+        engine().connectDeleteAccount()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(SyncError.wrap(e))
+    }
 }
 
 /** For builds and tests without SpecWithCode Connect. */

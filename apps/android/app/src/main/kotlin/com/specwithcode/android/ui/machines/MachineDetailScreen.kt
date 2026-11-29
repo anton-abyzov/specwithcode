@@ -108,6 +108,8 @@ fun MachineDetailScreen(
     onPair: (String) -> Unit,
     onMachines: () -> Unit,
     onAccount: () -> Unit,
+    /** Shown after the actions, e.g. "Allow a device". */
+    extra: @Composable (MachineSummary) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
@@ -175,6 +177,7 @@ fun MachineDetailScreen(
                 RowDivider()
                 DetailRow("Choose another machine", showsChevron = true, tag = "machine.choose", onClick = onMachines)
             }
+            extra(machine)
             GroupedCard(title = "Details") {
                 DetailRow("Status", trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(WeaveSpacing.s2)) {

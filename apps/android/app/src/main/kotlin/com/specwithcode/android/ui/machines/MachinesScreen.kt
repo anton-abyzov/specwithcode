@@ -73,6 +73,7 @@ internal fun MachineSummary.detailLine(): String = buildList {
 /** The status a person reads for a machine, including a paused connection. */
 internal fun MachineSummary.statusText(): String = when {
     isDisconnected -> "Paused"
+    deviceApprovalCode != null -> "Waiting for approval"
     needsSignIn -> "Sign in again"
     else -> status.label
 }

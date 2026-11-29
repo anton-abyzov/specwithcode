@@ -81,6 +81,8 @@ fun SettingsScreen(
     onSignOut: () -> Unit,
     /** Cards after Computers: machine defaults and team rules. */
     machineCards: @Composable () -> Unit = {},
+    /** SpecWithCode Connect's Account and Your phones cards, shown while signed in. */
+    connectSection: @Composable () -> Unit = {},
 ) {
     val uriHandler = LocalUriHandler.current
     var removing by remember { mutableStateOf<MachineSummary?>(null) }
@@ -163,6 +165,7 @@ fun SettingsScreen(
                     modifier = Modifier.padding(horizontal = WeaveSpacing.s4).testTag("settings.show.footer"),
                 )
             }
+            connectSection()
             GroupedCard(title = "Computers") {
                 if (ui.machines.isEmpty()) {
                     Text(

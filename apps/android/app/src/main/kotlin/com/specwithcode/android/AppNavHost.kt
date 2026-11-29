@@ -25,6 +25,12 @@ import com.specwithcode.android.app.AndroidSpeechEngine
 import com.specwithcode.android.app.AppViewModel
 import com.specwithcode.android.app.DeepLink
 import com.specwithcode.android.ui.chat.ChatScreen
+import com.specwithcode.android.ui.connect.AllowDeviceCard
+import com.specwithcode.android.ui.connect.ApprovalCodesBlock
+import com.specwithcode.android.ui.connect.ConnectAccountCard
+import com.specwithcode.android.ui.connect.ConnectPhonesCard
+import com.specwithcode.sync.machinesAwaitingApproval
+import com.specwithcode.sync.thisPhoneLine
 import com.specwithcode.android.ui.chat.ChatViewModel
 import com.specwithcode.android.ui.home.HomeScreen
 import com.specwithcode.android.ui.linked.LinkedCoordinatorBanner
@@ -155,6 +161,14 @@ fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int) {
                     onMachines = { nav.navigate(MachinesRoute) },
                     onSettings = { nav.navigate(SettingsRoute) },
                     onExitSample = app::exitSampleData,
+                    header = {
+                        ApprovalCodesBlock(
+                            waiting = machinesAwaitingApproval(state.machines),
+                            thisPhoneLine = thisPhoneLine(state.thisPhoneName, state.thisPhoneShortId),
+                            onStopAsking = { ids -> app.stopAsking(ids) },
+                            stillWaiting = { machinesAwaitingApproval(model.value.machines).map { it.id }.toSet() },
+                        )
+                    },
                 )
             }
             composable<PairRoute> { entry ->
@@ -189,6 +203,7 @@ fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int) {
                     onPair = { nav.navigate(PairRoute(machineId = it)) },
                     onMachines = { nav.popBackStack() },
                     onAccount = { nav.navigate(SettingsRoute) },
+                    extra = { machine -> if (!session.isSample) AllowDeviceCard(machine, model.engine) },
                 )
             }
             composable<AddDeviceRoute> {
@@ -292,6 +307,12 @@ fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int) {
                         MachineDefaultsCard(state.machines, model.engine)
                         val ruled = state.machines.filter { it.teamRules != null }
                         ruled.forEach { machine -> TeamRulesCard(machine.teamRules, machineName = machine.displayName.takeIf { state.machines.size > 1 }) }
+                    },
+                    connectSection = {
+                        if (signIn.signedIn && !session.isSample) {
+                            ConnectAccountCard(signIn.accountLabel, signIn.busy, onDelete = app::deleteAccount)
+                            ConnectPhonesCard(model.engine, onThisPhoneRemoved = app::refreshSignIn)
+                        }
                     },
                 )
             }
