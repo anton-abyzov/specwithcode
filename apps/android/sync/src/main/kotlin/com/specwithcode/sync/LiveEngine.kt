@@ -274,6 +274,9 @@ class LiveEngine(
 
     override suspend fun send(text: String, images: List<OutgoingImage>, target: ChatTarget) = sessions.send(text, images, target)
 
+    override suspend fun attachmentURL(attachment: TranscriptAttachment, environmentId: String): String? =
+        sessions.attachmentURL(attachment, environmentId)
+
     override suspend fun stop(target: ChatTarget) = sessions.stop(target)
 
     override suspend fun respond(requestId: String, target: ChatTarget, decision: ApprovalDecision) =
