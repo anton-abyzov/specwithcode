@@ -30,7 +30,7 @@ Test reports are written to `<module>/build/reports/tests/test/index.html` (`app
 Start the app on sample data, for screenshots and UI tests, without changing the saved choice:
 
 ```sh
-adb shell am start -n com.specwithcode.android/.MainActivity --es fixture default   # or empty, running, long
+adb shell am start -n com.specwithcode.android/.MainActivity --es fixture default   # or empty, running, long, artifacts
 ```
 
 People can also turn sample data on from the welcome screen or Settings. Without the extra, and without sample data chosen, the app runs the live engine against the person's own computers.
@@ -83,7 +83,7 @@ Tests:
 - `wire/src/test` decodes the shared JSON fixtures in `wire/src/test/resources/fixtures` and checks that commands encode correctly and that unknown or malformed input is tolerated.
 - `sync/src/test` ports the iOS reducer and transcript tests (`ShellReducerTest`, `ThreadReducerTest`, `TranscriptMapperTest`) over the recorded fixtures, runs `LiveEngine` against a fake machine (snapshot then resume by sequence, thread stream, send with a stable command id, reconnect with a fresh snapshot), and runs `FixtureEngine` under `kotlinx-coroutines-test`.
 - `app/src/test` runs the view models against `FixtureEngine` on the JVM (chat send, stop and queue, approvals, offline sending, pairing, new thread, overview counts, sample-data switching, sign-in), the sealed credential store, the Connect sign-in against a fake account service, the DPoP key's raw signatures, plus pairing input and deep links, the Markdown parser and the Weave contrast checks.
-- `app/src/androidTest` is a smoke UI test on sample data: it opens a thread and sends a message, and reaches the manual pairing fields.
+- `app/src/androidTest` is a smoke UI test on sample data: it opens a thread and sends a message, reaches the manual pairing fields, and on the `artifacts` sample draws Mermaid diagrams offline, opens one full screen, shows a table and pictures and pages earlier history.
 
 ## App notes
 
@@ -97,8 +97,27 @@ Tests:
 - Key elements carry stable test tags, for example `pairing.manual.host`, `pairing.manual.code`, `thread.list`, `thread.row.<id>`, `chat.transcript`, `composer.input`, `composer.send`, `composer.stop`, `approval.approve`, `newThread.start` and `settings.signOut`.
 - `PendingLiveEngine` and `ConnectSignInUnavailable` remain for tests and builds without the live engine.
 
+## Markdown, pictures and diagrams
+
+Replies render through reusable composables in `app/src/main/kotlin/com/specwithcode/android/ui/components/` (ported from the iPhone's `Weave/Markdown`). A viewer for reports or files can use them directly:
+
+| Piece | What it does |
+|---|---|
+| `MarkdownParser.parse` / `cachedParse` | Pure block parser: headings, paragraphs, lifted pictures, nested and task lists, nested quotes, code, tables, rules, closed ```` ```mermaid ```` fences as `Block.Diagram`. Unit tested on the JVM. |
+| `MarkdownText(markdown, collapsible, streaming, mediaFallback, links)` | A whole reply. `links = MarkdownLinks(onOpenThread, onOpenFile)` routes `studio://thread/...` links and absolute host paths; without a handler they stay plain text. Web, mail and phone links open in the system; the app's own `studio://`, `studio-dev://` and `specwithcode://` links never do. |
+| `MarkdownBlocks(blocks, links)` | Already parsed blocks, for viewers that parse once. |
+| `markdown/MarkdownTableView` | Tables sized to phone width (`MarkdownTableLayout`: each column 72 to 240 dp from its visible text, scaled with the font), sideways scroll. |
+| `markdown/MarkdownImageView` | Web pictures, and host pictures through `LocalMarkdownImageLoader` (a URL the machine signs with `assets.createUrl`, `AppEngine.hostFileURL`). Tap opens an in-app zoomable view; paths never reach the system. |
+| `markdown/MermaidDiagramView(source)` | A diagram drawn offline, scaled to fit down to 0.5 (else 0.7 with sideways scroll), at most 520 dp tall, with Source, Open (full screen, pinch to zoom up to 8x) and Copy. |
+| `markdown/MermaidSvgView(svg, zoomable)` | Shows any SVG in a web view with JavaScript off that loads nothing. |
+
+Mermaid 11.17.2 is the iPhone app's bundled file: the `copyMermaidAssets` Gradle task copies `apps/ios/SWCKit/Sources/Weave/Resources/Mermaid/mermaid.min.js` and its license into the generated assets (`assets/mermaid/`), and the build fails if it is missing. To update Mermaid, update the iPhone copy. `MermaidRenderer` lays diagrams out one at a time in one off-screen web view: JavaScript on (Mermaid needs it), network loads blocked, every request but its own inline page answered empty, file and content access off, a `default-src 'none'` page policy and no JavaScript interface, so a page cannot reach the app. The source goes in as a JSON literal and results are polled. A lost page is retried once on a fresh one; a layout gives up after 12 s. Theme colors come from `WeaveToken`.
+
+The chat lays out the newest 150 rows (`TranscriptWindow`); "Show earlier messages" (`chat.showEarlier`) reveals 150 more and keeps the reader's place. The `artifacts` sample scenario exercises all of this.
+
 ## Not done yet
 
-- Live engine gaps: sending pictures, project settings, Percy setup, older history paging for bounded thread snapshots, a cached shell for offline start, the fleet roster and linked-machine discovery (all machines are listed), push registration, and the Connect phones list.
+- Live engine gaps: sending pictures, project settings, Percy setup, server paging of older history for bounded thread snapshots (the chat pages only what it holds, as the iPhone does), archived threads for thread links, a cached shell for offline start, the fleet roster and linked-machine discovery (all machines are listed), push registration, and the Connect phones list.
 - Thread info and the iOS sidebar layout for wide screens.
-- Features not ported to `AppEngine` yet: handoff, increment progress, attachments, thread links and device hub access.
+- Features not ported to `AppEngine` yet: handoff, increment progress, attachments and device hub access.
+- The file viewer for host files (`.md`, `.html`, `.csv`, PDF): links to them stay text until it lands; pass `MarkdownLinks(onOpenFile = ...)` to turn them on.

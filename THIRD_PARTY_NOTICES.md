@@ -42,9 +42,13 @@ With the user's consent, the app downloads these on first use. They are not dist
 
 The whiteboard editor embeds [Excalidraw](https://github.com/excalidraw/excalidraw) `@excalidraw/excalidraw` 0.18.0-dabd83c (MIT License, Copyright (c) 2020 Excalidraw), with its bundled fonts served from the app, and the packages it depends on, among them the [Radix UI primitives](https://github.com/radix-ui/primitives) (MIT License, Copyright (c) 2022 WorkOS) and [CodeMirror](https://github.com/codemirror/dev) (MIT License, Copyright (C) 2018-2021 by Marijn Haverbeke and others). Each license text is in its repository's `LICENSE` file; the full list of bundled packages and their notices is in Settings, under open source licenses.
 
-## iPhone diagrams
+## Phone diagrams
 
-The iPhone and iPad app bundles the browser build of [Mermaid](https://github.com/mermaid-js/mermaid) `mermaid` 11.17.2 (MIT License, Copyright (c) 2014 - 2022 Knut Sveidqvist), unchanged, to draw diagrams on the device with no network. Its license text ships beside it (`apps/ios/SWCKit/Sources/Weave/Resources/Mermaid/MERMAID-LICENSE.txt`), and the notices of the packages it bundles stay inside the file.
+The iPhone, iPad and Android apps bundle the browser build of [Mermaid](https://github.com/mermaid-js/mermaid) `mermaid` 11.17.2 (MIT License, Copyright (c) 2014 - 2022 Knut Sveidqvist), unchanged, to draw diagrams on the device with no network. Its license text ships beside it (`apps/ios/SWCKit/Sources/Weave/Resources/Mermaid/MERMAID-LICENSE.txt`), and the notices of the packages it bundles stay inside the file. The Android build copies that same file and license into its assets (`assets/mermaid/`), so both apps ship one version.
+
+## Android pictures
+
+The Android app loads pictures in replies with [Coil](https://github.com/coil-kt/coil) `io.coil-kt.coil3:coil-compose` and `coil-network-okhttp` 3.3.0 (Apache License 2.0, Copyright 2025 Coil Contributors). The license text is in the repository's `LICENSE.txt`; the app lists it in Settings, under open-source licenses.
 
 ## Live documents
 

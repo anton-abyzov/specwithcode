@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -117,6 +118,40 @@ class FixtureSmokeTest {
             compose.onNodeWithTag("projectSettings.save").assertIsNotEnabled()
             compose.onNodeWithTag("projectSettings.form").performScrollToNode(hasTestTag("linked.machines"))
             compose.onNodeWithTag("linked.machines").assertIsDisplayed()
+        }
+    }
+
+    @Test fun artifactsRenderDiagramsTablesPicturesAndPageHistory() {
+        launch("artifacts").use {
+            compose.waitUntilExactlyOneExists(hasTestTag("thread.list"), timeoutMillis = 15_000)
+            compose.onNodeWithTag("thread.list").performScrollToNode(hasTestTag("thread.row.t-verify-gate"))
+            compose.onNodeWithTag("thread.row.t-verify-gate").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("chat.transcript"), timeoutMillis = 10_000)
+
+            // More rows than one page: the earliest wait behind "Show earlier messages".
+            compose.onNodeWithTag("chat.transcript").performScrollToNode(hasTestTag("chat.showEarlier"))
+            compose.onNodeWithTag("chat.showEarlier").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("chat.showEarlier"), timeoutMillis = 5_000)
+
+            // Diagrams draw offline with the bundled Mermaid.
+            compose.onNodeWithTag("chat.transcript").performScrollToNode(hasTestTag("markdown.mermaid"))
+            compose.waitUntil(timeoutMillis = 30_000) {
+                compose.exists("markdown.mermaid.picture") || compose.exists("markdown.mermaid.wide")
+            }
+            assertFalse("A sample diagram failed to draw", compose.exists("mermaid.error"))
+            val picture = if (compose.exists("markdown.mermaid.picture")) "markdown.mermaid.picture" else "markdown.mermaid.wide"
+            compose.onAllNodes(hasTestTag(picture))[0].performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("mermaid.fullscreen"), timeoutMillis = 5_000)
+            compose.onNodeWithTag("mermaid.close").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("mermaid.fullscreen"), timeoutMillis = 5_000)
+
+            // A table and a picture on the machine, loaded through the sample engine.
+            compose.onNodeWithTag("chat.transcript").performScrollToNode(hasTestTag("markdown.table"))
+            compose.onNodeWithTag("markdown.table").assertIsDisplayed()
+            compose.onNodeWithTag("chat.transcript").performScrollToNode(hasTestTag("markdown.image"))
+            compose.onNodeWithTag("markdown.image").assertIsDisplayed()
+            compose.onNodeWithTag("chat.transcript").performScrollToNode(hasTestTag("markdown.mediaFallback"))
+            compose.onNodeWithTag("markdown.mediaFallback").assertIsDisplayed()
         }
     }
 

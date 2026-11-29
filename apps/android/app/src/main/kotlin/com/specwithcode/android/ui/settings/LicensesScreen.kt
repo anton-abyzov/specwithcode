@@ -46,6 +46,8 @@ val OpenSourceLibraries: List<OpenSourceLibrary> = listOf(
     OpenSourceLibrary("kotlinx.coroutines", "JetBrains s.r.o.", APACHE, APACHE_URL),
     OpenSourceLibrary("kotlinx.serialization", "JetBrains s.r.o.", APACHE, APACHE_URL),
     OpenSourceLibrary("OkHttp and Okio", "Square, Inc.", APACHE, APACHE_URL),
+    OpenSourceLibrary("Coil", "Coil Contributors", APACHE, APACHE_URL),
+    OpenSourceLibrary("Mermaid", "Knut Sveidqvist", "MIT License", "https://github.com/mermaid-js/mermaid/blob/develop/LICENSE"),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -43,7 +43,9 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,12 +57,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.specwithcode.android.ui.components.Banner
 import com.specwithcode.android.ui.components.StatusChip
 import com.specwithcode.android.ui.components.Tone
+import com.specwithcode.android.ui.components.markdown.LocalMarkdownImageLoader
+import com.specwithcode.android.ui.components.markdown.MarkdownImageLoader
 import com.specwithcode.android.ui.theme.Weave
 import com.specwithcode.android.ui.theme.WeaveRadius
 import com.specwithcode.android.ui.theme.WeaveSize
@@ -93,14 +98,31 @@ fun ChatScreen(
             onAccess = viewModel::answerAccess,
             onOpenThread = onOpenThread,
             onToggleFold = viewModel::toggleFold,
+            onOpenLink = { url, markdown -> viewModel.openThreadLink(url, markdown, onOpenThread) },
         )
     }
+    // Pictures in replies load through URLs this chat's machine signs; a reconnect retries them.
+    val imageLoader = remember(viewModel, chat.machineOnline) {
+        MarkdownImageLoader("${viewModel.target.environmentId}-${chat.machineOnline}") { path, thumbnail -> viewModel.hostFileURL(path, thumbnail) }
+    }
+    var rowLimit by rememberSaveable { mutableIntStateOf(TranscriptWindow.STEP) }
+    var keepInPlace by remember { mutableStateOf<String?>(null) }
     // Follow the newest row as the reply streams in and the live fold counts steps. Keyed on the
     // tail, not the row count, so opening a fold further up does not jump to the end.
     val rows = ui.rows
+    val window = TranscriptWindow.shown(rows, rowLimit)
+    // "Show earlier messages" sits above the rows while any are hidden.
+    val leading = if (window.hidden > 0) 1 else 0
     val lastRow = rows.lastOrNull()
     LaunchedEffect(lastRow?.id, lastRow?.tailSignature()) {
-        if (rows.isNotEmpty()) listState.animateScrollToItem(rows.lastIndex)
+        if (rows.isNotEmpty()) listState.animateScrollToItem(window.rows.lastIndex + leading)
+    }
+    // Revealing earlier rows keeps the row that was at the top where the reader left it.
+    LaunchedEffect(keepInPlace, window.hidden) {
+        val anchor = keepInPlace ?: return@LaunchedEffect
+        val index = window.rows.indexOfFirst { it.id == anchor }
+        if (index >= 0) listState.scrollToItem(index + leading)
+        keepInPlace = null
     }
     Scaffold(
         containerColor = Weave.colors.canvas,
@@ -134,13 +156,23 @@ fun ChatScreen(
                         Banner(chat.loadError!!, Tone.Fail, title = "Couldn't load this chat", actionLabel = "Try again", onAction = viewModel::reload)
                     }
                     !chat.isLoaded -> Text("Loading…", color = Weave.colors.muted, modifier = Modifier.padding(WeaveSpacing.s8))
-                    else -> LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize().widthIn(max = WeaveSize.readableColumn).testTag("chat.transcript"),
-                        contentPadding = PaddingValues(horizontal = WeaveSpacing.gutter, vertical = WeaveSpacing.s4),
-                        verticalArrangement = Arrangement.spacedBy(WeaveSpacing.s3),
-                    ) {
-                        items(rows, key = { it.id }) { row -> TranscriptRowView(row, ui.busyRequests, actions) }
+                    else -> CompositionLocalProvider(LocalMarkdownImageLoader provides imageLoader) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize().widthIn(max = WeaveSize.readableColumn).testTag("chat.transcript"),
+                            contentPadding = PaddingValues(horizontal = WeaveSpacing.gutter, vertical = WeaveSpacing.s4),
+                            verticalArrangement = Arrangement.spacedBy(WeaveSpacing.s3),
+                        ) {
+                            if (window.hidden > 0) {
+                                item(key = "chat.showEarlier") {
+                                    ShowEarlierButton(window.hidden) {
+                                        keepInPlace = window.rows.firstOrNull()?.id
+                                        rowLimit += TranscriptWindow.STEP
+                                    }
+                                }
+                            }
+                            items(window.rows, key = { it.id }) { row -> TranscriptRowView(row, ui.busyRequests, actions) }
+                        }
                     }
                 }
             }
@@ -152,6 +184,20 @@ fun ChatScreen(
                 onDismissError = viewModel::dismissError,
             )
         }
+    }
+}
+
+@Composable
+private fun ShowEarlierButton(hidden: Int, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = WeaveSize.minTap)
+            .semantics { stateDescription = "$hidden earlier messages" }
+            .testTag("chat.showEarlier"),
+    ) {
+        Text("Show earlier messages", style = MaterialTheme.typography.bodyMedium, color = Weave.colors.muted)
     }
 }
 

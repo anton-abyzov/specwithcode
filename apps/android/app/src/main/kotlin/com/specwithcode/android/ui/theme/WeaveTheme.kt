@@ -95,6 +95,9 @@ object WeaveSize {
     val minTap = 48.dp
     val innerControl = 40.dp
     val readableColumn = 720.dp
+
+    /** Card and table outlines. */
+    val hairline = 0.5.dp
 }
 
 val LocalWeaveColors = staticCompositionLocalOf { WeaveColors.Light }
