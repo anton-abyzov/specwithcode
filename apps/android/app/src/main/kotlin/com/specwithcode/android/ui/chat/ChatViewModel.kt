@@ -10,6 +10,17 @@ import com.specwithcode.sync.ChatSession
 import com.specwithcode.sync.ChatState
 import com.specwithcode.sync.ChatTarget
 import com.specwithcode.android.app.InMemorySettingsStore
+import com.specwithcode.android.app.RecentModels
+import com.specwithcode.sync.ComposerModel
+import com.specwithcode.sync.IncrementRead
+import com.specwithcode.sync.IncrementProgress
+import com.specwithcode.sync.IncrementRules
+import com.specwithcode.sync.ModelChoice
+import com.specwithcode.sync.ModelDraft
+import com.specwithcode.sync.RuntimeModeChoice
+import com.specwithcode.sync.ThreadSummary
+import com.specwithcode.sync.WithheldOutput
+import com.specwithcode.wire.ModelOption
 import com.specwithcode.android.app.TimelineDetailPrefs
 import com.specwithcode.android.app.TimelineDetailState
 import com.specwithcode.sync.ProjectReplyStyle
@@ -21,6 +32,7 @@ import com.specwithcode.sync.TranscriptRow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -49,7 +61,18 @@ data class ChatUi(
     val replyStyle: ProjectReplyStyle? = null,
     /** A reply style change is on its way. */
     val savingReplyStyle: Boolean = false,
+    /** The model chip and picker; null for a coordinator or Percy chat. */
+    val composer: ComposerModel? = null,
+    /** Models picked on this phone, newest first. */
+    val recentModelIds: List<String> = emptyList(),
+    /** The bound SpecWeave increment, for the pill; null until read or when none is bound. */
+    val increment: IncrementProgress? = null,
+    /** Withheld tool output asked for, by row id. */
+    val withheld: Map<String, WithheldView> = emptyMap(),
 ) {
+    /** Whether the model chip shows above the composer. */
+    val showsModelOptions: Boolean get() = composer?.showsOptions(chat.sendBlockedReason != null) == true && chat.machineOnline
+
     /** Send is on when there is text and the chat takes messages. */
     val canSend: Boolean get() = draft.isNotBlank() && chat.sendBlockedReason == null && !sending && chat.loadError == null
 
@@ -68,6 +91,13 @@ data class ChatUi(
         }
 }
 
+/** A withheld tool output the person asked to see. */
+sealed interface WithheldView {
+    data object Loading : WithheldView
+    data class Loaded(val text: String) : WithheldView
+    data class Failed(val message: String) : WithheldView
+}
+
 /**
  * One open conversation. Opens its [ChatSession] for as long as the screen lives and turns
  * composer and card actions into engine calls.
@@ -77,6 +107,8 @@ class ChatViewModel(
     val target: ChatTarget,
     /** The Show levels; tests pass their own, the app passes the one Settings uses. */
     private val detailPrefs: TimelineDetailPrefs = TimelineDetailPrefs(InMemorySettingsStore()),
+    /** Models picked on this phone; the app passes the one it saves. */
+    private val recentModels: RecentModels = RecentModels(InMemorySettingsStore()),
 ) : ViewModel() {
     private val session: ChatSession = model.session(target)
     private val local = MutableStateFlow(Local())
@@ -92,14 +124,30 @@ class ChatViewModel(
         /** Fold rows the person opened. View state only. */
         val expandedFolds: Set<String> = emptySet(),
         val savingReplyStyle: Boolean = false,
+        val modelDraft: ModelDraft = ModelDraft(),
+        val increment: IncrementProgress? = null,
+        val withheld: Map<String, WithheldView> = emptyMap(),
     )
+
+    /** The thread this chat shows and its machine's models; null for a coordinator or Percy chat. */
+    private data class ThreadModels(val thread: ThreadSummary?, val choices: List<ModelChoice>)
+
+    private val threadRef = (target as? ChatTarget.Thread)?.thread
+
+    private fun threadModels(state: com.specwithcode.sync.AppState): ThreadModels? =
+        threadRef?.let { ThreadModels(state.thread(it), state.modelChoices[it.environmentId].orEmpty()) }
+
+    private data class Extras(val style: ProjectReplyStyle?, val models: ThreadModels?, val recent: List<String>)
 
     private val replyStyle = model.state.map { it.projectOf(target)?.let(it::replyStyle) }.distinctUntilChanged()
 
-    val ui: StateFlow<ChatUi> = combine(session.state, local, detailPrefs.state, replyStyle, ::build)
+    private val extras = combine(replyStyle, model.state.map(::threadModels).distinctUntilChanged(), recentModels.ids, ::Extras)
+
+    val ui: StateFlow<ChatUi> = combine(session.state, local, detailPrefs.state, extras, ::build)
         .stateIn(viewModelScope, SharingStarted.Eagerly, current())
 
-    private fun build(chat: ChatState, l: Local, details: TimelineDetailState, style: ProjectReplyStyle?): ChatUi {
+    private fun build(chat: ChatState, l: Local, details: TimelineDetailState, extras: Extras): ChatUi {
+        val style = extras.style
         val detail = details.level(detailKey)
         // Content from the cache is not running, whatever its last run said.
         val running = chat.isRunning && !chat.isStale
@@ -115,11 +163,20 @@ class ChatViewModel(
             defaultDetail = details.default,
             replyStyle = style,
             savingReplyStyle = l.savingReplyStyle,
+            composer = extras.models?.let { ComposerModel(it.thread, it.choices, l.modelDraft) },
+            recentModelIds = extras.recent,
+            increment = l.increment,
+            withheld = l.withheld,
         )
     }
 
     /** The state right now, without waiting for [ui] to catch up. */
-    private fun current(): ChatUi = build(session.value, local.value, detailPrefs.value, model.value.projectOf(target)?.let(model.value::replyStyle))
+    private fun current(): ChatUi = build(
+        session.value,
+        local.value,
+        detailPrefs.value,
+        Extras(model.value.projectOf(target)?.let(model.value::replyStyle), threadModels(model.value), recentModels.ids.value),
+    )
 
     /** Opens a fold row, or closes it when open. */
     fun toggleFold(id: String) = local.update {
@@ -162,24 +219,118 @@ class ChatViewModel(
     init {
         model.openSession(session)
         addCloseable { model.closeSession(session) }
+        // The pill rereads as runs start and stop and as the machine comes and goes.
+        if (IncrementRules.showsIncrement(target)) {
+            viewModelScope.launch {
+                session.state.map { it.isRunning to it.machineOnline }.distinctUntilChanged().collectLatest { (_, online) ->
+                    if (online) refreshIncrement()
+                }
+            }
+        }
+    }
+
+    /** Reads the bound increment for the pill. A failure leaves the last one shown; the sheet says why. */
+    private suspend fun refreshIncrement() {
+        val read = try {
+            model.engine.incrementProgress(target)
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            return
+        }
+        local.update { it.copy(increment = (read as? IncrementRead.Bound)?.progress) }
+    }
+
+    /** The engine, for sheets that read and act on their own (handoff, increment). */
+    val engine get() = model.engine
+
+    /** Sample data: a handoff only simulates its continuation. */
+    val isSample: Boolean get() = model.engine is com.specwithcode.sync.FixtureEngine
+
+    /** A Percy thread stays on its machine, so it offers no handoff. */
+    fun isPersonal(): Boolean {
+        val ref = threadRef ?: return false
+        val state = model.value
+        return state.thread(ref)?.projectRef?.let(state::project)?.kind == com.specwithcode.sync.ProjectKind.Personal
+    }
+
+    // Model and options
+
+    private fun composer(): ComposerModel? = current().composer
+
+    /** Picks the model the next message runs on. */
+    fun setModel(choice: ModelChoice) {
+        val composer = composer() ?: return
+        recentModels.remember(choice.id)
+        local.update { it.copy(modelDraft = ComposerModel(composer.thread, composer.choices, it.modelDraft).settingModel(choice)) }
+    }
+
+    /** Sets one of the next model's options, sent with the next message. */
+    fun setOption(id: String, value: ModelOption.Value) {
+        val composer = composer() ?: return
+        local.update { it.copy(modelDraft = ComposerModel(composer.thread, composer.choices, it.modelDraft).settingOption(id, value)) }
+    }
+
+    /** Drops the unsent pick; the next message runs on the model under it. */
+    fun dropModelPick() = local.update { it.copy(modelDraft = it.modelDraft.copy(pick = null, options = emptyList())) }
+
+    /** Changes the thread's access (runtime mode) on its machine. */
+    fun setAccess(mode: RuntimeModeChoice) {
+        val composer = composer() ?: return
+        if (composer.thread?.runtimeMode == mode) return
+        perform(ThreadAction.SetRuntimeMode(mode))
+    }
+
+    // Withheld output
+
+    /** Fetches a tool output the machine left out of the transcript. */
+    fun loadWithheld(rowId: String, output: WithheldOutput) {
+        if (local.value.withheld[rowId] == WithheldView.Loading) return
+        local.update { it.copy(withheld = it.withheld + (rowId to WithheldView.Loading)) }
+        viewModelScope.launch {
+            val view = try {
+                WithheldView.Loaded(model.engine.withheldOutput(target, output))
+            } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                WithheldView.Failed(error.readable())
+            }
+            local.update { it.copy(withheld = it.withheld + (rowId to view)) }
+        }
     }
 
     fun setDraft(text: String) = local.update { it.copy(draft = text, error = null) }
 
     fun dismissError() = local.update { it.copy(error = null) }
 
-    /** Sends the draft. On failure the text comes back so nothing typed is lost. */
+    private var sendCount = 0L
+
+    /**
+     * Sends the draft with the model and options picked here. On failure the text, the pick and
+     * the options come back so nothing chosen is lost.
+     */
     fun send() {
         val current = current()
         if (!current.canSend) return
         val text = current.draft.trim()
-        local.update { it.copy(draft = "", sending = true, error = null) }
+        val sendId = ++sendCount
+        val outgoing = current.composer?.sending(sendId)
+        local.update { it.copy(draft = "", sending = true, error = null, modelDraft = outgoing?.draft ?: it.modelDraft) }
         viewModelScope.launch {
             try {
-                model.engine.send(text, target = target)
+                if (outgoing?.selection != null) {
+                    model.engine.send(text, emptyList(), target, outgoing.selection)
+                } else {
+                    model.engine.send(text, target = target)
+                }
                 local.update { it.copy(sending = false) }
             } catch (error: Exception) {
-                local.update { it.copy(sending = false, error = error.readable(), draft = if (it.draft.isEmpty()) text else it.draft) }
+                local.update {
+                    it.copy(
+                        sending = false,
+                        error = error.readable(),
+                        draft = if (it.draft.isEmpty()) text else it.draft,
+                        modelDraft = outgoing?.let { sent -> ComposerModel.restoring(it.modelDraft, sent, sendCount == sendId) } ?: it.modelDraft,
+                    )
+                }
             }
         }
     }

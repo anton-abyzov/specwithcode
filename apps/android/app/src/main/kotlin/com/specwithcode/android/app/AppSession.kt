@@ -30,6 +30,12 @@ interface SettingsStore {
 
     /** Chats with their own Show level, oldest first. [TimelineDetailPrefs] caps the list. */
     var threadTimelineDetails: List<Pair<String, TimelineDetail>>
+
+    /** Models picked on this phone, newest first, as `instanceId/slug`. */
+    var recentModelIds: List<String>
+
+    /** Handoffs sent and not confirmed, by [com.specwithcode.sync.HandoffJournal.key]. */
+    var handoffNotes: Map<String, String>
 }
 
 class InMemorySettingsStore(
@@ -38,6 +44,8 @@ class InMemorySettingsStore(
     override var sampleScenario: String? = null,
     override var timelineDetail: TimelineDetail = TimelineDetail.Default,
     override var threadTimelineDetails: List<Pair<String, TimelineDetail>> = emptyList(),
+    override var recentModelIds: List<String> = emptyList(),
+    override var handoffNotes: Map<String, String> = emptyMap(),
 ) : SettingsStore
 
 class SharedPreferencesSettingsStore(context: Context) : SettingsStore {
@@ -62,6 +70,14 @@ class SharedPreferencesSettingsStore(context: Context) : SettingsStore {
     override var threadTimelineDetails: List<Pair<String, TimelineDetail>>
         get() = TimelineDetailPrefs.decode(prefs.getString("thread_timeline_details", null))
         set(value) = prefs.edit { putString("thread_timeline_details", TimelineDetailPrefs.encode(value)) }
+
+    override var recentModelIds: List<String>
+        get() = prefs.getString("recent_models", null).orEmpty().lines().filter { it.isNotBlank() }
+        set(value) = prefs.edit { putString("recent_models", value.joinToString("\n")) }
+
+    override var handoffNotes: Map<String, String>
+        get() = SettingsHandoffJournal.decode(prefs.getString("handoff_notes", null))
+        set(value) = prefs.edit { putString("handoff_notes", SettingsHandoffJournal.encode(value)) }
 }
 
 /** Which engine fills the app. */

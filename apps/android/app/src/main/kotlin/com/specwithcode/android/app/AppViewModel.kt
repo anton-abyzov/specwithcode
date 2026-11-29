@@ -41,6 +41,9 @@ class AppViewModel(
     /** The Show levels: the default here and in Settings, each thread's own from its chat menu. */
     val timelineDetail = TimelineDetailPrefs(settings)
 
+    /** Models picked on this phone, for the model picker's Recent section. */
+    val recentModels = RecentModels(settings)
+
     private val mutableSignIn = MutableStateFlow(SignInState(known = false))
     val signIn: StateFlow<SignInState> = mutableSignIn.asStateFlow()
 

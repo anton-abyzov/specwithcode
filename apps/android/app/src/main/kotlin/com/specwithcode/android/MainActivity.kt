@@ -16,6 +16,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.specwithcode.android.app.AppSessionHolder
 import com.specwithcode.android.app.AppViewModel
+import com.specwithcode.android.app.SettingsHandoffJournal
 import com.specwithcode.android.app.ConnectSignIn
 import com.specwithcode.android.app.ConnectivityWatcher
 import com.specwithcode.android.app.EngineConnectSignIn
@@ -83,6 +84,7 @@ class AppGraph(context: Context) {
             clientLabel = clientLabel,
             http = http,
             fleetCache = FleetCache(File(appContext.noBackupFilesDir, "fleet")),
+            handoffJournal = SettingsHandoffJournal(settings),
             connect = ConnectRuntime(
                 config = connectConfig,
                 account = account,

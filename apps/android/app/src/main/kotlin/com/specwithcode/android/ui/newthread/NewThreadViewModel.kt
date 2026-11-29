@@ -2,7 +2,11 @@ package com.specwithcode.android.ui.newthread
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.specwithcode.android.app.InMemorySettingsStore
+import com.specwithcode.android.app.RecentModels
 import com.specwithcode.android.ui.chat.readable
+import com.specwithcode.sync.ModelTraits
+import com.specwithcode.wire.ModelOption
 import com.specwithcode.sync.AppModel
 import com.specwithcode.sync.AppState
 import com.specwithcode.sync.ModelChoice
@@ -25,13 +29,21 @@ data class NewThreadUi(
     val models: List<ModelChoice> = emptyList(),
     /** Null is the machine's default model. */
     val model: ModelChoice? = null,
+    /** Options chosen for [model], sent with the first message. */
+    val options: List<ModelOption> = emptyList(),
     val runtimeMode: RuntimeModeChoice = RuntimeModeChoice.ApprovalRequired,
     val text: String = "",
     val starting: Boolean = false,
     val error: String? = null,
     /** Set once the thread exists; the screen opens it. */
     val created: ThreadRef? = null,
+    /** Models picked on this phone, newest first. */
+    val recentModelIds: List<String> = emptyList(),
 ) {
+    /** The picked model's options with the ones chosen here; null when it takes none. */
+    val traits: ModelTraits?
+        get() = model?.let { choice -> choice.traits(ModelTraits.merging(choice.selection, options)) }
+
     val canStart: Boolean get() = project != null && project.machineOnline && text.isNotBlank() && !starting
 
     /** Why Start is off, when it is not just an empty message. */
@@ -44,10 +56,15 @@ data class NewThreadUi(
 }
 
 /** Starts a thread: pick a project, a model and how much it may do on its own, then the first message. */
-class NewThreadViewModel(private val model: AppModel, initialProject: ProjectRef? = null) : ViewModel() {
+class NewThreadViewModel(
+    private val model: AppModel,
+    initialProject: ProjectRef? = null,
+    private val recentModels: RecentModels = RecentModels(InMemorySettingsStore()),
+) : ViewModel() {
     private data class Local(
         val project: ProjectRef?,
         val model: ModelChoice? = null,
+        val options: List<ModelOption> = emptyList(),
         val runtimeMode: RuntimeModeChoice = RuntimeModeChoice.ApprovalRequired,
         val text: String = "",
         val starting: Boolean = false,
@@ -57,10 +74,10 @@ class NewThreadViewModel(private val model: AppModel, initialProject: ProjectRef
 
     private val local = MutableStateFlow(Local(initialProject))
 
-    val ui: StateFlow<NewThreadUi> = combine(model.state, local, ::build)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, build(model.value, local.value))
+    val ui: StateFlow<NewThreadUi> = combine(model.state, local, recentModels.ids, ::build)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, build(model.value, local.value, recentModels.ids.value))
 
-    private fun build(state: AppState, l: Local): NewThreadUi {
+    private fun build(state: AppState, l: Local, recent: List<String>): NewThreadUi {
         val projects = state.projects.filter { !it.archived && !it.isAutomated }
         val project = l.project?.let { ref -> projects.firstOrNull { it.contains(ref) } }
             ?: projects.firstOrNull { it.machineOnline }
@@ -71,6 +88,8 @@ class NewThreadViewModel(private val model: AppModel, initialProject: ProjectRef
             project = project,
             models = models,
             model = l.model?.takeIf { it in models },
+            options = if (l.model != null && l.model in models) l.options else emptyList(),
+            recentModelIds = recent,
             runtimeMode = l.runtimeMode,
             text = l.text,
             starting = l.starting,
@@ -79,19 +98,39 @@ class NewThreadViewModel(private val model: AppModel, initialProject: ProjectRef
         )
     }
 
-    fun selectProject(ref: ProjectRef) = local.update { it.copy(project = ref, model = null, error = null) }
-    fun selectModel(choice: ModelChoice?) = local.update { it.copy(model = choice) }
+    fun selectProject(ref: ProjectRef) = local.update { it.copy(project = ref, model = null, options = emptyList(), error = null) }
+
+    /** Picks the model, or null for the machine's default. Options belong to a model, so they reset. */
+    fun selectModel(choice: ModelChoice?) {
+        choice?.let { recentModels.remember(it.id) }
+        local.update { if (it.model == choice) it else it.copy(model = choice, options = emptyList()) }
+    }
+
+    /** Sets one of the picked model's options; its default value leaves nothing to send. */
+    fun setOption(id: String, value: ModelOption.Value) = local.update { l ->
+        val choice = l.model ?: return@update l
+        val chosen = l.options.filter { it.id != id }.toMutableList()
+        val default = choice.traits(choice.selection)?.controls?.firstOrNull { it.id == id }?.let { control ->
+            when (val kind = control.kind) {
+                is ModelTraits.Control.Kind.Select -> kind.current?.let { ModelOption.Value.Text(it) }
+                is ModelTraits.Control.Kind.Toggle -> kind.current?.let { ModelOption.Value.Flag(it) }
+            }
+        }
+        if (value != default) chosen += ModelOption(id, value)
+        l.copy(options = chosen)
+    }
+
     fun selectRuntimeMode(mode: RuntimeModeChoice) = local.update { it.copy(runtimeMode = mode) }
     fun setText(text: String) = local.update { it.copy(text = text, error = null) }
 
     fun start() {
-        val current = build(model.value, local.value)
+        val current = build(model.value, local.value, recentModels.ids.value)
         val project = current.project ?: return
         if (!current.canStart) return
         local.update { it.copy(starting = true, error = null) }
         viewModelScope.launch {
             try {
-                val ref = model.engine.startThread(NewThreadRequest(project.ref, current.text.trim(), current.model, current.runtimeMode))
+                val ref = model.engine.startThread(NewThreadRequest(project.ref, current.text.trim(), current.model, current.runtimeMode, current.options))
                 local.update { it.copy(starting = false, created = ref) }
             } catch (error: Exception) {
                 local.update { it.copy(starting = false, error = error.readable()) }

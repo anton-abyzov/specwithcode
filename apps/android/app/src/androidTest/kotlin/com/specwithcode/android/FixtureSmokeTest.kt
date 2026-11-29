@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -117,6 +118,62 @@ class FixtureSmokeTest {
             compose.onNodeWithTag("projectSettings.save").assertIsNotEnabled()
             compose.onNodeWithTag("projectSettings.form").performScrollToNode(hasTestTag("linked.machines"))
             compose.onNodeWithTag("linked.machines").assertIsDisplayed()
+        }
+    }
+
+    @Test fun threadControlsPickAModelAndOpenTheSheets() {
+        launch("default").use {
+            compose.waitUntilExactlyOneExists(hasTestTag("thread.list"), timeoutMillis = 15_000)
+            compose.onNodeWithTag("thread.list").performScrollToNode(hasTestTag("thread.row.t-release"))
+            compose.onNodeWithTag("thread.row.t-release").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("chat.transcript"), timeoutMillis = 10_000)
+
+            // The model chip opens the picker; a search finds another model and picks it.
+            compose.waitUntilExactlyOneExists(hasTestTag("chat.model-picker"), timeoutMillis = 10_000)
+            compose.onNodeWithTag("chat.model-picker").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("model-picker.search"), timeoutMillis = 10_000)
+            compose.onNodeWithTag("model-picker.search").performTextInput("sonnet")
+            compose.waitUntilAtLeastOneExists(hasTestTag("model-picker.search.claudeAgent/claude-sonnet-5-5"), timeoutMillis = 10_000)
+            compose.onNodeWithTag("model-picker.search.claudeAgent/claude-sonnet-5-5").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("model-picker.search"), timeoutMillis = 10_000)
+            compose.waitUntilExactlyOneExists(hasTestTag("chat.model-picker") and hasContentDescription("Model, Sonnet 5.5"), timeoutMillis = 10_000)
+            compose.onNodeWithTag("chat.model-pending", useUnmergedTree = true).assertExists()
+
+            // The options sheet lists reasoning and access.
+            compose.onNodeWithTag("chat.model-options").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("model-options.effort.max"), timeoutMillis = 10_000)
+            compose.onNodeWithTag("model-options.effort.max").performClick()
+            compose.onNodeWithTag("model-options.done").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("model-options"), timeoutMillis = 10_000)
+
+            // The increment pill opens the ledger.
+            compose.waitUntilExactlyOneExists(hasTestTag("chat.increment"), timeoutMillis = 10_000)
+            compose.onNodeWithTag("chat.increment").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Acceptance criteria", ignoreCase = true), timeoutMillis = 10_000)
+            compose.onNodeWithTag("increment.done").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("increment"), timeoutMillis = 10_000)
+
+            // Handoff and thread info come from the thread menu.
+            compose.onNodeWithTag("chat.menu").performClick()
+            compose.onNodeWithTag("chat.menu.handoff").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Standby copy ready"), timeoutMillis = 10_000)
+            compose.onNodeWithTag("handoff.done").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("handoff"), timeoutMillis = 10_000)
+            compose.onNodeWithTag("chat.menu").performClick()
+            compose.onNodeWithTag("chat.menu.info").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("thread-info.copy"), timeoutMillis = 10_000)
+            compose.onNodeWithTag("thread-info.done").performClick()
+
+            // A withheld tool output loads on demand.
+            compose.waitUntilDoesNotExist(hasTestTag("thread-info"), timeoutMillis = 10_000)
+            // At the default Show level the tool row sits in the "Worked" fold; open it first.
+            compose.onNodeWithTag("chat.transcript").performScrollToNode(hasTestTag("transcript.row.fold"))
+            compose.onNodeWithTag("transcript.row.fold").performClick()
+            compose.waitUntil(timeoutMillis = 10_000) {
+                runCatching { compose.onNodeWithTag("chat.transcript").performScrollToNode(hasTestTag("transcript.withheld.load")) }.isSuccess
+            }
+            compose.onNodeWithTag("transcript.withheld.load").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("transcript.withheld.output"), timeoutMillis = 10_000)
         }
     }
 
