@@ -1382,7 +1382,9 @@ interface MarkdownFileLinkProps {
   href: string;
   targetPath: string;
   iconPath: string;
-  displayPath: string;
+  /** What "Copy relative path" copies; null when the file sits outside the
+      workspace, so the menu offers only the full path. */
+  relativePath: string | null;
   /** What the files panel opens: workspace-relative inside the workspace, the
       absolute host path outside it, null when the panel cannot show the file. */
   panelPath: string | null;
@@ -2172,7 +2174,7 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
   href,
   targetPath,
   iconPath,
-  displayPath,
+  relativePath,
   panelPath,
   line,
   label,
@@ -2381,7 +2383,9 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
               ? ([{ id: "open-in-browser", label: "Open in integrated browser" }] as const)
               : []),
             ...(onReveal && revealLabel ? ([{ id: "reveal", label: revealLabel }] as const) : []),
-            { id: "copy-relative", label: "Copy relative path" },
+            ...(relativePath !== null
+              ? ([{ id: "copy-relative", label: "Copy relative path" }] as const)
+              : []),
             { id: "copy-full", label: "Copy full path" },
           ] as const,
           position,
@@ -2403,8 +2407,8 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
           handleRevealInFileManager();
           return;
         }
-        if (clicked === "copy-relative") {
-          handleCopy(displayPath, "Relative path");
+        if (clicked === "copy-relative" && relativePath !== null) {
+          handleCopy(relativePath, "Relative path");
           return;
         }
         if (clicked === "copy-full") {
@@ -2418,7 +2422,6 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
       }
     },
     [
-      displayPath,
       handleCopy,
       handleOpenInBrowser,
       handleOpenInEditor,
@@ -2428,6 +2431,7 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
       onOpen,
       onReveal,
       openInEditorMenuLabel,
+      relativePath,
       revealLabel,
       targetPath,
     ],
@@ -2527,7 +2531,7 @@ function areMarkdownFileLinkPropsEqual(
     previous.href === next.href &&
     previous.targetPath === next.targetPath &&
     previous.iconPath === next.iconPath &&
-    previous.displayPath === next.displayPath &&
+    previous.relativePath === next.relativePath &&
     previous.panelPath === next.panelPath &&
     previous.line === next.line &&
     previous.label === next.label &&
@@ -3081,7 +3085,14 @@ function useChatMarkdownState({
           href={fileLinkMeta.targetPath}
           targetPath={fileLinkMeta.targetPath}
           iconPath={fileLinkMeta.filePath}
-          displayPath={fileLinkMeta.displayPath}
+          // A file outside the workspace has no relative path: its display
+          // falls back to the full path, so copying it would repeat that.
+          relativePath={
+            fileLinkMeta.workspaceRelativePath !== null ||
+            !isAbsolutePath(fileLinkMeta.filePath)
+              ? fileLinkMeta.displayPath
+              : null
+          }
           panelPath={panelPath}
           line={fileLinkMeta.line}
           label={label}
