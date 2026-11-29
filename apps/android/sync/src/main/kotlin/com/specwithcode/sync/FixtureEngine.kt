@@ -37,6 +37,9 @@ enum class FixtureScenario(val rawValue: String) {
 
     /** Like [Default], with Team rules on the build box and a broken rules file on the travel laptop. */
     TeamRules("team-rules"),
+
+    /** Like [Default], but every chat shows diagrams, a table, pictures and a thread link after a long history ([FixtureArtifacts]). */
+    Artifacts("artifacts"),
     ;
 
     companion object {
@@ -121,6 +124,9 @@ class FixtureEngine(
     }
 
     override fun setActive(active: Boolean) = Unit
+
+    override suspend fun hostFileURL(path: String, thumbnail: Boolean, target: ChatTarget): String? =
+        if (scenario == FixtureScenario.Artifacts) FixtureArtifacts.localURL(path) else null
 
     override suspend fun pair(link: String, expectedEnvironmentId: String?): MachineSummary {
         val trimmed = link.trim()
@@ -685,6 +691,7 @@ class FixtureEngine(
     // MARK: Transcripts
 
     private fun initialTranscript(target: ChatTarget): List<TranscriptRow> {
+        if (scenario == FixtureScenario.Artifacts) return FixtureArtifacts.rows.map { row("artifacts", it) }
         val model = model
         return when (target) {
             is ChatTarget.Aide -> {

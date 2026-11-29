@@ -286,6 +286,18 @@ class LiveEngine(
 
     override suspend fun startThread(request: NewThreadRequest): ThreadRef = sessions.startThread(request)
 
+    override suspend fun hostFileURL(path: String, thumbnail: Boolean, target: ChatTarget): String? =
+        sessions.hostFileURL(path, thumbnail, target)
+
+    override suspend fun threadLinkMachines(): List<ThreadLinkResolver.Machine> = withContext(engineDispatcher) {
+        machines.values.map { entry ->
+            ThreadLinkResolver.Machine(
+                entry.environmentId,
+                entry.snapshot?.threads?.map { ThreadLinkResolver.Thread(it.id, it.title, isDeleted = it.deletedAt != null) },
+            )
+        }
+    }
+
     override suspend fun setupAide(): ProjectRef = createAide()
 
     override suspend fun loadProjectSettings(project: ProjectRef): ProjectSettingsDraft = readProjectSettings(project)
