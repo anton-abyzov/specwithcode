@@ -245,10 +245,19 @@ import SWCWire
     #expect(rows.map(\.brand) == ["openai"])
   }
 
+  @Test func aRememberedVariantDoesNotNameTheQueuedModel() {
+    let queued = Self.choice("codex", "Codex", "gpt-5.5", "GPT-5.5")
+    let variant = Self.choice("codex", "Codex", "gpt-5.5[1m]", "GPT-5.5 1M")
+    let picks = ModelPicker.remembering(variant, in: ModelPicker.remembering(queued, in: [ModelChoice]()))
+    let rows = ModelPicker.unlisted(pick: nil, base: queued.selection, baseIsThreads: false, thread: nil, remembered: picks, in: [])
+    #expect(rows.map(\.name) == ["GPT-5.5"])
+  }
+
   @Test func searchFindsAProviderLabelWithPunctuation() {
     let choices = [
       Self.choice("copilot_1", "Copilot (Work)", "gpt-6.2-sol", "GPT-6.2 Sol"),
       Self.choice("copilot_2", "Copilot (Home)", "gpt-6.2-sol", "GPT-6.2 Sol"),
+      Self.choice("copilot_3", "Copilot (Workshop)", "opus-5", "Opus 5"),
       Self.choice("codex", "Codex", "gpt-5.6-sol", "GPT-5.6 Sol"),
       Self.choice("team", "Anton's Copilot [R&D]", "gpt-5.6-sol", "GPT-5.6 Sol"),
     ]
@@ -257,16 +266,21 @@ import SWCWire
       #expect(!found.isClosest, "\(query)")
       return found.matches.map(\.instanceId)
     }
-    for query in ["Copilot (Work)", "copilot (work", "copilot (wo", "(work)", "work", "sol (work)", "copilot - work"] {
+    // A closed bracket ends its word; without one the word may be half typed.
+    for query in ["Copilot (Work)", "(work)", "sol (work)", "(Work) copilot"] {
       #expect(ids(query) == ["copilot_1"], "\(query)")
     }
-    #expect(ids("Copilot (") == ["copilot_1", "copilot_2", "team"])
+    for query in ["copilot (work", "copilot (wo", "work", "copilot - work"] {
+      #expect(ids(query) == ["copilot_1", "copilot_3"], "\(query)")
+    }
+    #expect(ids("Copilot (") == ["copilot_1", "copilot_2", "copilot_3", "team"])
     #expect(ids("Anton's Copilot [R&D]") == ["team"])
     // Only whole, neighbouring words: not any provider with both letters somewhere.
     #expect(ids("d&r").isEmpty)
     // A query of punctuation alone is not an empty filter.
     #expect(ids("(").isEmpty)
     #expect(ids("&").isEmpty)
+    #expect(ids("-").isEmpty)
     // Model names stay literal.
     #expect(ids("gpt-6").count == 2)
     #expect(ids("gpt-6.2").count == 2)
@@ -274,6 +288,6 @@ import SWCWire
     // A typo inside brackets still falls back to the closest.
     let close = ModelPicker.search("copilot (wrok)", in: choices)
     #expect(close.isClosest)
-    #expect(close.matches.map(\.instanceId) == ["copilot_1"])
+    #expect(close.matches.map(\.instanceId) == ["copilot_1", "copilot_3"])
   }
 }

@@ -190,7 +190,9 @@ public enum ModelPicker {
   ) -> [Unlisted] {
     func listed(_ selection: ModelSelection) -> Bool { choices.contains { $0.matches(selection) } }
     func row(_ role: Unlisted.Role, _ selection: ModelSelection, isPicked: Bool) -> Unlisted {
-      if let remembered = remembered.first(where: { $0.matches(selection) }) {
+      // The very model first: a variant of it ("[1m]") matches too.
+      let exact = remembered.first { $0.instanceId == selection.instanceId && $0.slug == selection.model }
+      if let remembered = exact ?? remembered.first(where: { $0.matches(selection) }) {
         return Unlisted(id: role, name: remembered.name, provider: remembered.provider, brand: remembered.brand, isPicked: isPicked)
       }
       let read = ThreadIdentity(selection: selection, providers: [])
@@ -302,7 +304,11 @@ public enum ModelPicker {
     if entry.providerWords.contains(where: { $0.hasPrefix(word) }) { return true }
     // A label as written ("(Work)", "R&D") is split into the words the label was.
     let parts = nameWords(word)
-    if parts != [word], startsRun(parts, in: entry.providerWords) { return true }
+    if parts != [word] {
+      // A closing bracket ends the word: "(Work)" is not the start of "Workshop".
+      let isOpen = word.last.map { $0.isLetter || $0.isNumber } ?? false
+      if hasRun(parts, in: entry.providerWords, lastIsPrefix: isOpen) { return true }
+    }
     guard word.count >= 3 else { return false }
     for (vendor, families) in vendorFamilies where vendor.hasPrefix(word) {
       if families.contains(where: entry.words.contains) { return true }
@@ -314,21 +320,19 @@ public enum ModelPicker {
   }
 
   /// Whether `parts` are neighbours in `words`, the last one perhaps half typed.
-  private static func startsRun(_ parts: [String], in words: [String]) -> Bool {
+  private static func hasRun(_ parts: [String], in words: [String], lastIsPrefix: Bool) -> Bool {
     guard let last = parts.last, words.count >= parts.count else { return false }
     return (0...(words.count - parts.count)).contains { start in
       words[start..<(start + parts.count - 1)].elementsEqual(parts.dropLast())
-        && words[start + parts.count - 1].hasPrefix(last)
+        && (lastIsPrefix ? words[start + parts.count - 1].hasPrefix(last) : words[start + parts.count - 1] == last)
     }
   }
 
   /// What a query finds, the picked model's provider first among equals. An
   /// empty query finds nothing: the picker shows its sections instead.
   public static func search(_ query: String, in choices: [ModelChoice], selectedId: String? = nil) -> SearchResult {
-    let typed = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
-    // A bracket or dash on its own says nothing, unless it is the whole query.
-    let spoken = typed.filter { !nameWords($0).isEmpty }
-    let tokens = spoken.isEmpty ? typed : spoken
+    // A bracket or dash on its own says nothing.
+    let tokens = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init).filter { !nameWords($0).isEmpty }
     guard !tokens.isEmpty else { return SearchResult(matches: [], isClosest: false, words: [], filters: []) }
     let all = entries(choices)
     var words: [String] = []
