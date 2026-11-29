@@ -151,7 +151,7 @@ internal suspend fun LiveEngine.liveHandoffOptions(thread: ThreadRef): HandoffOp
             throw e
         } catch (e: Exception) {
             // A saved handoff stays visible, and openable, though its status could not be read.
-            val pending = handoffJournal[thread] ?: throw e
+            val pending = handoffNote(thread) ?: throw e
             return HandoffOptions(
                 "handing-off",
                 emptyList(),
@@ -175,8 +175,11 @@ internal suspend fun LiveEngine.liveHandoffOptions(thread: ThreadRef): HandoffOp
                 handoffJournal.continuation(thread)?.let { continuationOn(it) },
             )
         }
+        // A request the machine answered with a refusal has finished. Once the source holds no
+        // transfer, nothing is in flight and nothing moved, so the note can go.
+        if (handoffJournal[thread]?.startsWith(ANSWERED_NOTE) == true) clearRefused(thread)
     }
-    handoffJournal[thread]?.let { pending ->
+    handoffNote(thread)?.let { pending ->
         return HandoffOptions(
             "handing-off",
             emptyList(),
@@ -256,6 +259,15 @@ private suspend fun LiveEngine.provenRefusal(thread: ThreadRef, destination: Han
     return server.message
 }
 
+/**
+ * Marks a note whose request the machine answered with a failure. Such a request is over, so a
+ * later source read that shows no hold, continuation or fence proves it moved nothing.
+ */
+internal const val ANSWERED_NOTE = "answered\u0000"
+
+/** The journal's note for [thread] as a person reads it. */
+private fun LiveEngine.handoffNote(thread: ThreadRef): String? = handoffJournal[thread]?.removePrefix(ANSWERED_NOTE)
+
 /** Clears the note of a handoff proven refused; false while it still cannot be cleared. */
 private fun LiveEngine.clearRefused(thread: ThreadRef): Boolean {
     val key = HandoffJournal.key(thread)
@@ -275,7 +287,11 @@ private fun LiveEngine.settleRefusal(thread: ThreadRef) {
 
 internal suspend fun LiveEngine.liveCheckHandoff(thread: ThreadRef, destination: HandoffDestination): HandoffCheck {
     settleRefusal(thread)
-    handoffJournal[thread]?.let { throw HandoffUncertain(it, handoffJournal.continuation(thread)) }
+    if (handoffJournal[thread]?.startsWith(ANSWERED_NOTE) == true) {
+        // Reconcile against the source first; reading moves nothing.
+        runCatching { liveHandoffOptions(thread) }.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+    }
+    handoffNote(thread)?.let { throw HandoffUncertain(it, handoffJournal.continuation(thread)) }
     if (withContext(engineDispatcher) { isAideThread(thread) }) return HandoffCheck(false, listOf(AIDE_STAYS_ON_MACHINE))
     withContext(engineDispatcher) {
         val entry = machines[destination.id]
@@ -338,7 +354,7 @@ internal suspend fun LiveEngine.liveContinueThread(thread: ThreadRef, destinatio
     when (handoffJournal.reserve(thread, "A handoff request was dispatched. Source confirmation is pending.")) {
         HandoffReservation.Taken -> Unit
         HandoffReservation.AlreadyNoted ->
-            throw HandoffUncertain(handoffJournal[thread] ?: "A handoff for this thread is already on its way.", handoffJournal.continuation(thread))
+            throw HandoffUncertain(handoffNote(thread) ?: "A handoff for this thread is already on its way.", handoffJournal.continuation(thread))
         HandoffReservation.NotSaved ->
             throw SyncError.SendBlocked("The phone could not save the handoff before sending it, so nothing was sent. Free some storage and try again.")
     }
@@ -385,7 +401,9 @@ internal suspend fun LiveEngine.liveContinueThread(thread: ThreadRef, destinatio
         }
         // Keep the exact message and never retry a mutating request automatically.
         val detail = e.message?.takeIf { it.isNotBlank() } ?: "The handoff did not answer."
-        handoffJournal[thread] = detail
+        // A typed answer means the whole request finished; a later read of the source can settle it.
+        val answered = (e as? SyncError)?.serverError != null
+        handoffJournal[thread] = if (answered) ANSWERED_NOTE + detail else detail
         // A continuation the destination returned stays openable, though the source has not confirmed it.
         throw HandoffUncertain(detail, continuation)
     }

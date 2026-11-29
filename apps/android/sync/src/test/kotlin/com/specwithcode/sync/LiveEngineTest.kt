@@ -940,10 +940,23 @@ class LiveEngineTest {
         answers["handoffMode.continueHere"] = """{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"HandoffModeError","code":"not_found","message":"This machine holds no checkpoint of that thread."}}]}"""
         assertIs<SyncError.SendBlocked>(runCatching { live.continueThread(thread.thread, destination) }.exceptionOrNull())
         assertTrue(live.checkHandoff(thread.thread, destination).allowed)
-        // `failed` can be an unresolved transfer the source passed back: that stays in doubt.
+        // `failed` can be an unresolved transfer the source passed back: while the source holds it,
+        // it stays in doubt.
+        values["handoffMode.snapshot"] = """{"threads":[{"threadId":"thr_1","badge":null,"lease":{"state":"handing-off"}}],"incoming":[{"sourceEnvironmentId":"env-1","sourceThreadId":"thr_1"}]}"""
         answers["handoffMode.continueHere"] = """{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"HandoffModeError","code":"failed","message":"The destination did not finish taking over."}}]}"""
         assertIs<HandoffUncertain>(runCatching { live.continueThread(thread.thread, destination) }.exceptionOrNull())
         assertIs<HandoffUncertain>(runCatching { live.checkHandoff(thread.thread, destination) }.exceptionOrNull())
+        assertEquals("handing-off", live.handoffOptions(thread.thread).badge)
+        // Once the source shows no hold, the answered request is over and moved nothing.
+        values["handoffMode.snapshot"] = """{"threads":[{"threadId":"thr_1","badge":"ready"}],"incoming":[{"sourceEnvironmentId":"env-1","sourceThreadId":"thr_1"}]}"""
+        assertTrue(live.checkHandoff(thread.thread, destination).allowed)
+        // A refusal the source sent back (an approval waits there) settles the same way.
+        answers["handoffMode.continueHere"] = """{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"HandoffModeError","code":"invalid","message":"Answer it first."}}]}"""
+        assertIs<HandoffUncertain>(runCatching { live.continueThread(thread.thread, destination) }.exceptionOrNull()).also {
+            assertEquals("Answer it first.", it.detail)
+        }
+        assertTrue(live.checkHandoff(thread.thread, destination).allowed)
+        assertEquals(3, payloads("handoffMode.continueHere").size)
         Unit
     }
 
