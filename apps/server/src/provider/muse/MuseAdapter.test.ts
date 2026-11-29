@@ -54,84 +54,108 @@ const fixtureDirectory = Effect.gen(function* () {
   return cwd;
 });
 
+/** Opens a Muse session on the fixture and starts one turn with the given prompt text. */
+const startMuseTurn = (text: string) =>
+  Effect.gen(function* () {
+    const cwd = yield* fixtureDirectory;
+    const instanceId = ProviderInstanceId.make("muse-adapter-test");
+    const threadId = ThreadId.make("thread-muse-adapter-test");
+    const adapter = makeAcpAdapterV2({
+      crypto: yield* Crypto.Crypto,
+      instanceId,
+      fileSystem: yield* FileSystem.FileSystem,
+      idAllocator: yield* IdAllocator.IdAllocatorV2,
+      serverConfig: yield* ServerConfig.ServerConfig,
+      selfInvocation: yield* resolveSelfInvocation(),
+      flavor: museAdapterFlavor(
+        { enabled: true, binaryPath: process.execPath },
+        { ...process.env, MUSE_TEST_FINGERPRINT: EXPECTED_SCHEMA_FINGERPRINT },
+      ),
+    });
+    const runtimePolicy = ProviderAdapterV2RuntimePolicy.make({
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      cwd,
+    });
+    const modelSelection = { instanceId, model: "muse-wonder-1.0" } as const;
+    const runtime = yield* adapter.openSession({
+      threadId,
+      providerSessionId: ProviderSessionId.make("session-muse-adapter-test"),
+      modelSelection,
+      runtimePolicy,
+    });
+    const providerThread = yield* runtime.ensureThread({
+      threadId,
+      modelSelection,
+      runtimePolicy,
+    });
+    const now = yield* DateTime.now;
+    const suffix = `${threadId}:1`;
+    yield* runtime.startTurn({
+      appThread: {
+        createdBy: "user",
+        creationSource: "web",
+        id: threadId,
+        projectId: ProjectId.make(`project:${threadId}`),
+        title: "Muse acceptance",
+        providerInstanceId: instanceId,
+        modelSelection,
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        activeProviderThreadId: providerThread.id,
+        lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+        forkedFrom: null,
+        createdAt: now,
+        updatedAt: now,
+        archivedAt: null,
+        settledOverride: null,
+        settledAt: null,
+        lastVisitedAt: null,
+        deletedAt: null,
+      },
+      threadId,
+      runId: RunId.make(`run:${suffix}`),
+      runOrdinal: 1,
+      providerTurnOrdinal: 1,
+      attemptId: RunAttemptId.make(`attempt:${suffix}`),
+      rootNodeId: NodeId.make(`node:${suffix}`),
+      providerThread,
+      message: {
+        createdBy: "user",
+        creationSource: "web",
+        messageId: MessageId.make(`message:${suffix}`),
+        text,
+        attachments: [],
+      },
+      modelSelection,
+      runtimePolicy,
+    });
+    return runtime;
+  });
+
+/** The failure a fixture scenario's failed terminal settles with. */
+const failedTurn = (scenario: string) =>
+  Effect.gen(function* () {
+    const runtime = yield* startMuseTurn(scenario);
+    const events = [
+      ...(yield* runtime.events.pipe(
+        Stream.takeUntil((event) => event.type === "turn.terminal"),
+        Stream.runCollect,
+        Effect.timeout("30 seconds"),
+      )),
+    ];
+    const terminal = events.at(-1);
+    if (terminal?.type !== "turn.terminal" || terminal.status !== "failed")
+      return yield* Effect.die(`Muse scenario ${scenario} did not fail`);
+    return terminal.failure;
+  });
+
 describe("Muse turns in SpecWithCode threads", () => {
   it.live("project the reply and the command, and wait for the person's approval", () =>
     Effect.gen(function* () {
-      const cwd = yield* fixtureDirectory;
-      const instanceId = ProviderInstanceId.make("muse-adapter-test");
-      const threadId = ThreadId.make("thread-muse-adapter-test");
-      const adapter = makeAcpAdapterV2({
-        crypto: yield* Crypto.Crypto,
-        instanceId,
-        fileSystem: yield* FileSystem.FileSystem,
-        idAllocator: yield* IdAllocator.IdAllocatorV2,
-        serverConfig: yield* ServerConfig.ServerConfig,
-        selfInvocation: yield* resolveSelfInvocation(),
-        flavor: museAdapterFlavor(
-          { enabled: true, binaryPath: process.execPath },
-          { ...process.env, MUSE_TEST_FINGERPRINT: EXPECTED_SCHEMA_FINGERPRINT },
-        ),
-      });
-      const runtimePolicy = ProviderAdapterV2RuntimePolicy.make({
-        runtimeMode: "approval-required",
-        interactionMode: "default",
-        cwd,
-      });
-      const modelSelection = { instanceId, model: "muse-wonder-1.0" } as const;
-      const runtime = yield* adapter.openSession({
-        threadId,
-        providerSessionId: ProviderSessionId.make("session-muse-adapter-test"),
-        modelSelection,
-        runtimePolicy,
-      });
-      const providerThread = yield* runtime.ensureThread({
-        threadId,
-        modelSelection,
-        runtimePolicy,
-      });
-      const now = yield* DateTime.now;
-      const suffix = `${threadId}:1`;
-      yield* runtime.startTurn({
-        appThread: {
-          createdBy: "user",
-          creationSource: "web",
-          id: threadId,
-          projectId: ProjectId.make(`project:${threadId}`),
-          title: "Muse acceptance",
-          providerInstanceId: instanceId,
-          modelSelection,
-          runtimeMode: "approval-required",
-          interactionMode: "default",
-          branch: null,
-          worktreePath: null,
-          activeProviderThreadId: providerThread.id,
-          lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
-          forkedFrom: null,
-          createdAt: now,
-          updatedAt: now,
-          archivedAt: null,
-          settledOverride: null,
-          settledAt: null,
-          lastVisitedAt: null,
-          deletedAt: null,
-        },
-        threadId,
-        runId: RunId.make(`run:${suffix}`),
-        runOrdinal: 1,
-        providerTurnOrdinal: 1,
-        attemptId: RunAttemptId.make(`attempt:${suffix}`),
-        rootNodeId: NodeId.make(`node:${suffix}`),
-        providerThread,
-        message: {
-          createdBy: "user",
-          creationSource: "web",
-          messageId: MessageId.make(`message:${suffix}`),
-          text: "recorded",
-          attachments: [],
-        },
-        modelSelection,
-        runtimePolicy,
-      });
+      const runtime = yield* startMuseTurn("recorded");
 
       const beforeApproval: ProviderAdapterV2Event[] = [
         ...(yield* runtime.events.pipe(
@@ -185,6 +209,44 @@ describe("Muse turns in SpecWithCode threads", () => {
       const terminal = events.at(-1);
       assert.equal(terminal?.type, "turn.terminal");
       if (terminal?.type === "turn.terminal") assert.equal(terminal.status, "completed");
+    }).pipe(Effect.provide(layerTest), Effect.scoped),
+  );
+
+  it.live("a quota refusal settles as a usage limit with Muse's own message and reset", () =>
+    Effect.gen(function* () {
+      const rate = yield* failedTurn("fail-rate-text");
+      assert.equal(rate.class, "usage_limit");
+      assert.equal(rate.resetAt, "2026-11-30T00:00:00.000Z");
+      for (const scenario of ["fail-quota", "fail-quota-text"]) {
+        const failure = yield* failedTurn(scenario);
+        assert.equal(failure.class, "usage_limit", scenario);
+        assert.include(failure.message, "Subscription quota exhausted", scenario);
+        assert.equal(failure.resetAt, "2026-11-30T00:00:00.000Z", scenario);
+        assert.equal(failure.retryable, false, scenario);
+      }
+      assert.equal((yield* failedTurn("fail-quota")).code, "tierLimit");
+    }).pipe(Effect.provide(layerTest), Effect.scoped),
+  );
+
+  it.live("any other failed Muse turn keeps Muse's message and kind", () =>
+    Effect.gen(function* () {
+      const failure = yield* failedTurn("fail-error");
+      assert.equal(failure.class, "provider_error");
+      assert.equal(failure.message, "Muse could not read its profile.");
+      assert.equal(failure.code, "configError");
+      assert.equal(failure.retryable, true);
+      assert.notInclude(failure.message, "sent no details");
+      // The adapter's own limit-text guess never overrules Muse's typed kind.
+      const mcp = yield* failedTurn("fail-mcp-rate");
+      assert.equal(mcp.class, "provider_error");
+      assert.equal(mcp.code, "mcpLinkError");
+      const history = yield* failedTurn("fail-mcp-history");
+      assert.equal(history.class, "provider_error");
+      assert.equal(history.code, "mcpLinkError");
+      assert.include(history.message, "thought_signature");
+      const crash = yield* failedTurn("fail-crash");
+      assert.equal(crash.class, "provider_error");
+      assert.equal(crash.message, "crash");
     }).pipe(Effect.provide(layerTest), Effect.scoped),
   );
 });

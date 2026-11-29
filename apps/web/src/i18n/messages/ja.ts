@@ -223,7 +223,7 @@ export const ja: Messages = {
     "通常の使用が許可されているか確認できませんでした。スレッドは停止したままです。",
   "limit.approaching.title": "{provider} の使用量は残り {percent}% です",
   "limit.approaching.question":
-    "上限でターンが止まる前に、このスレッドを {label} に切り替えますか？",
+    "{provider} が拒否するまでターンはそのまま続きます。その後はリセット後に同じモデルで続けるか、今 {label} に切り替えられます。",
   "limit.approaching.switch": "{label} に切り替える",
   "limit.approaching.notNow": "今はしない",
   "limit.preswitch.blocked":

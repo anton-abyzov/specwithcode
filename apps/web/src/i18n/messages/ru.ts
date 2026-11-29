@@ -253,7 +253,8 @@ export const ru: Messages = {
   "limit.check.unverified":
     "Не удалось проверить разрешение на обычное использование. Тред остаётся остановленным.",
   "limit.approaching.title": "У {provider} осталось {percent}% лимита",
-  "limit.approaching.question": "Переключить тред на {label}, пока лимит не остановил ход?",
+  "limit.approaching.question":
+    "Ходы продолжаются на {provider}, пока он не откажет. Тогда можно закончить на той же модели после сброса или переключиться на {label} сейчас.",
   "limit.approaching.switch": "Переключить на {label}",
   "limit.approaching.notNow": "Не сейчас",
   "limit.preswitch.blocked":

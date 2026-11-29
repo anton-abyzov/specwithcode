@@ -219,7 +219,8 @@ export const ko: Messages = {
   "limit.check.unverified":
     "일반 사용 권한을 확인하지 못했습니다. 스레드는 중단된 상태로 유지됩니다.",
   "limit.approaching.title": "{provider}의 사용량이 {percent}% 남았습니다",
-  "limit.approaching.question": "한도로 턴이 중단되기 전에 이 스레드를 {label}(으)로 전환할까요?",
+  "limit.approaching.question":
+    "{provider}이(가) 거부할 때까지 턴은 계속 실행됩니다. 그 후에는 초기화 뒤 같은 모델로 마치거나, 지금 {label}(으)로 전환할 수 있습니다.",
   "limit.approaching.switch": "{label}(으)로 전환",
   "limit.approaching.notNow": "나중에",
   "limit.preswitch.blocked":

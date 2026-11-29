@@ -278,6 +278,11 @@ export interface AcpAdapterV2ExtensionContext {
 export interface AcpAdapterV2Flavor {
   /** Interprets provider-specific prompt errors before they cross into orchestration. */
   readonly promptFailure?: (cause: unknown) => OrchestrationV2ProviderFailure;
+  /**
+   * The provider classified this failure itself (Muse's typed turn terminal),
+   * so the adapter's text-based usage-limit guess must not overrule it.
+   */
+  readonly promptFailureIsTyped?: (cause: unknown) => boolean;
   readonly driver: ProviderDriverKind;
   /** SpecWeave's tool slug for SPECWEAVE_TOOL; the driver kind when omitted. */
   readonly specweaveTool?: string;
@@ -7940,8 +7945,11 @@ export function makeAcpAdapterV2(
                       flavor.specweaveTool === "copilot"
                         ? DateTime.toEpochMillis(yield* DateTime.now)
                         : null;
+                    // A provider that classified its own failure keeps that
+                    // classification: neither text guess below overrules it.
+                    const typedFailure = flavor.promptFailureIsTyped?.(promptCause) === true;
                     const limitError =
-                      failure.class === "provider_error"
+                      failure.class === "provider_error" && !typedFailure
                         ? (usageLimitErrorFailure(failure.message, limitNowMs) ??
                           usageLimitErrorFailure(promptCauseMessage, limitNowMs))
                         : null;
@@ -7952,7 +7960,7 @@ export function makeAcpAdapterV2(
                     // the runtime so the next turn starts fresh with a
                     // context handoff.
                     const historyError =
-                      failure.class === "provider_error"
+                      failure.class === "provider_error" && !typedFailure
                         ? (nativeHistoryInvalidFailure(promptCauseMessage) ??
                           nativeHistoryInvalidFailure(failure.message))
                         : null;

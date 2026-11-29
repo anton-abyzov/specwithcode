@@ -542,8 +542,10 @@ function RecoveryActions({
 
 /**
  * Under the "Offer the fallback" rule, the provider has reached the switch
- * threshold and its reset is too far off to wait for: offer to move the
- * thread before the limit stops a turn. Dismissed per usage window.
+ * threshold and its reset is too far off to wait for: say that turns keep
+ * running until the provider itself refuses one (SpecWithCode never stops a
+ * send on a reading), and offer to move the thread now. Dismissed per usage
+ * window.
  */
 export function usageApproachingBannerItem(props: {
   id: string;
@@ -569,7 +571,10 @@ export function usageApproachingBannerItem(props: {
       <>
         <ResetCountdown resetAt={props.resetAt} />
         {t("limit.sentenceJoin")}
-        {t("limit.approaching.question", { label: props.fallbackLabel })}
+        {t("limit.approaching.question", {
+          provider: props.providerLabel,
+          label: props.fallbackLabel,
+        })}
       </>
     ),
     actions: (

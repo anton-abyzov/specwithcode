@@ -10,6 +10,7 @@ import * as Stream from "effect/Stream";
 import { resolveSelfInvocation } from "@specweave-studio/shared/nodeRuntime";
 import { ServerConfig } from "../../config.ts";
 import { IdAllocatorV2 } from "../../orchestration-v2/IdAllocator.ts";
+import { makeProviderFailure } from "../../orchestration-v2/ProviderFailure.ts";
 import {
   makeAcpAdapterV2,
   AcpProviderCapabilitiesV2,
@@ -39,6 +40,7 @@ import { museCatalogDownloadArgs, museCliAccount, museReadiness } from "../muse/
 import { museModels, museUsage, museFullEntitled } from "../muse/MuseDiscovery.ts";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { makeMuseRuntime } from "../muse/MuseRuntime.ts";
+import { findMuseTurnFailure, museTurnProviderFailure } from "../muse/museTurnFailure.ts";
 import { makeMuseTextGeneration } from "../../textGeneration/MuseTextGeneration.ts";
 import { makeMetaTextGeneration, metaApiKey } from "../../textGeneration/MetaTextGeneration.ts";
 import type { BackgroundPolicy } from "../../background/BackgroundPolicy.ts";
@@ -82,6 +84,12 @@ export const museAdapterFlavor = (
         ? { onOutgoingResponseFailure: runtime.onOutgoingResponseFailure }
         : {}),
     }),
+  // Muse's own turn failure: a quota refusal is a usage limit with its reset,
+  // anything else keeps Muse's message. Other causes keep the generic mapping.
+  promptFailure: (cause) =>
+    museTurnProviderFailure(cause) ?? makeProviderFailure({ cause, class: "provider_error" }),
+  // A typed Muse terminal already says whether it was a quota refusal.
+  promptFailureIsTyped: (cause) => findMuseTurnFailure(cause) !== undefined,
   preferResumeSession: true,
   supportsImagePrompts: false,
   supportsCompaction: false,

@@ -24,6 +24,7 @@ import {
   watchMuseRequests,
 } from "./MuseRequests.ts";
 import { museItemUpdates, museTurnProjection } from "./MuseItems.ts";
+import { MuseTurnFailure } from "./museTurnFailure.ts";
 import { parseSessionUpdateEvent } from "../acp/AcpRuntimeModel.ts";
 import { realpathNative } from "../../workspace/WorkspaceSensitivePaths.ts";
 
@@ -392,12 +393,15 @@ export const makeMuseRuntime = (input: {
             return yield* Effect.fail(
               failure(new Error("Muse turn ended without a confirmed terminal result.")),
             );
+          // Keep Muse's typed failure (kind, quota and its reset) on the cause,
+          // so the adapter can tell a quota refusal from any other error.
           if (outcome.params.terminal === "failed")
             return yield* Effect.fail(
               failure(
-                new Error(
-                  outcome.params.error?.message ?? outcome.params.reason ?? "Muse turn failed",
-                ),
+                new MuseTurnFailure({
+                  error: outcome.params.error,
+                  reason: outcome.params.reason,
+                }),
               ),
             );
           if (

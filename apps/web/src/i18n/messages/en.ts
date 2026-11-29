@@ -237,7 +237,8 @@ export const en = {
   "limit.check.unverified":
     "Ordinary usage permission could not be verified. The thread remains stopped.",
   "limit.approaching.title": "{provider} has {percent}% of its usage left",
-  "limit.approaching.question": "Switch this thread to {label} before the limit stops a turn?",
+  "limit.approaching.question":
+    "Turns keep running on {provider} until it refuses one. Then you can finish on the same model after the reset, or switch to {label} now.",
   "limit.approaching.switch": "Switch to {label}",
   "limit.approaching.notNow": "Not now",
   "limit.preswitch.blocked":

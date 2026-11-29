@@ -235,7 +235,7 @@ export const es: Messages = {
     "No se pudo verificar el permiso de uso normal. El hilo sigue detenido.",
   "limit.approaching.title": "A {provider} le queda un {percent} % de uso",
   "limit.approaching.question":
-    "¿Cambiar este hilo a {label} antes de que el límite detenga un turno?",
+    "Los turnos siguen en {provider} hasta que rechace uno. Después puedes terminar con el mismo modelo tras el reinicio, o cambiar ahora a {label}.",
   "limit.approaching.switch": "Cambiar a {label}",
   "limit.approaching.notNow": "Ahora no",
   "limit.preswitch.blocked":
