@@ -79,6 +79,8 @@ fun SettingsScreen(
     onRemoveMachine: (String) -> Unit,
     onLicenses: () -> Unit,
     onSignOut: () -> Unit,
+    /** Cards after Computers: machine defaults and team rules. */
+    machineCards: @Composable () -> Unit = {},
 ) {
     val uriHandler = LocalUriHandler.current
     var removing by remember { mutableStateOf<MachineSummary?>(null) }
@@ -189,6 +191,7 @@ fun SettingsScreen(
                 }
                 LinkRow("Manage computers", "settings.machines", onMachines)
             }
+            machineCards()
             GroupedCard(title = "Sample data") {
                 SwitchRow(
                     "Show sample data",

@@ -6,6 +6,7 @@ import com.specwithcode.sync.AppEngine
 import com.specwithcode.sync.AppModel
 import com.specwithcode.sync.AppearancePreference
 import com.specwithcode.sync.FixtureEngine
+import com.specwithcode.sync.FixtureLinkedState
 import com.specwithcode.sync.FixtureScenario
 import com.specwithcode.sync.TimelineDetail
 import kotlinx.coroutines.CoroutineScope
@@ -66,7 +67,7 @@ class SharedPreferencesSettingsStore(context: Context) : SettingsStore {
 /** Which engine fills the app. */
 sealed interface EngineMode {
     /** Sample data; nothing leaves the phone. */
-    data class Sample(val scenario: FixtureScenario) : EngineMode
+    data class Sample(val scenario: FixtureScenario, val linked: FixtureLinkedState = FixtureLinkedState.Live) : EngineMode
 
     /** The person's own machines. */
     data object Live : EngineMode
@@ -101,7 +102,7 @@ class AppSessionHolder(
     private fun build(mode: EngineMode): AppSession {
         val scope = scopeFactory()
         val engine = when (mode) {
-            is EngineMode.Sample -> FixtureEngine(mode.scenario, aideEnabled = true, scope = scope).also {
+            is EngineMode.Sample -> FixtureEngine(mode.scenario, aideEnabled = true, scope = scope, linkedState = mode.linked).also {
                 if (!fixtureDelays) {
                     it.latencyMs = 0
                     it.streamDelayMs = 0

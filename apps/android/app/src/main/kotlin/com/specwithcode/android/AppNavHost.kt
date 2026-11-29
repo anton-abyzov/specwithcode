@@ -25,7 +25,24 @@ import com.specwithcode.android.app.DeepLink
 import com.specwithcode.android.ui.chat.ChatScreen
 import com.specwithcode.android.ui.chat.ChatViewModel
 import com.specwithcode.android.ui.home.HomeScreen
+import com.specwithcode.android.ui.linked.LinkedCoordinatorBanner
+import com.specwithcode.android.ui.linked.LinkedMachinesPrompt
+import com.specwithcode.android.ui.linked.LinkedProjectState
+import com.specwithcode.android.ui.linked.OrchestratorSwitcher
+import com.specwithcode.android.ui.machines.AddDeviceScreen
+import com.specwithcode.android.ui.machines.MachineDetailScreen
 import com.specwithcode.android.ui.machines.MachinesScreen
+import com.specwithcode.android.ui.project.ProjectSettingsScreen
+import com.specwithcode.android.ui.project.ProjectSettingsViewModel
+import com.specwithcode.android.ui.settings.MachineDefaultsCard
+import com.specwithcode.android.ui.settings.TeamRulesCard
+import com.specwithcode.android.ui.theme.WeaveSpacing
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.platform.testTag
 import com.specwithcode.android.ui.newthread.NewThreadScreen
 import com.specwithcode.android.ui.newthread.NewThreadViewModel
 import com.specwithcode.android.ui.pairing.PairingScreen
@@ -69,6 +86,12 @@ import kotlinx.serialization.Serializable
 @Serializable data object SettingsRoute
 
 @Serializable data object LicensesRoute
+
+@Serializable data class MachineRoute(val machineId: String)
+
+@Serializable data object AddDeviceRoute
+
+@Serializable data class ProjectSettingsRoute(val environmentId: String, val projectId: String)
 
 /** Every screen, driven by the current session's [com.specwithcode.sync.AppModel]. */
 @Composable
@@ -150,6 +173,40 @@ fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int) {
                     engine = model.engine,
                     onBack = { nav.popBackStack() },
                     onPair = { nav.navigate(PairRoute(machineId = it?.id)) },
+                    onOpen = { nav.navigate(MachineRoute(it.id)) },
+                    onAddDevice = { nav.navigate(AddDeviceRoute) },
+                )
+            }
+            composable<MachineRoute> { entry ->
+                val route = entry.toRoute<MachineRoute>()
+                MachineDetailScreen(
+                    machine = state.machine(route.machineId),
+                    engine = model.engine,
+                    signedIn = signIn.signedIn,
+                    onBack = { nav.popBackStack() },
+                    onPair = { nav.navigate(PairRoute(machineId = it)) },
+                    onMachines = { nav.popBackStack() },
+                    onAccount = { nav.navigate(SettingsRoute) },
+                )
+            }
+            composable<AddDeviceRoute> {
+                AddDeviceScreen(
+                    signedIn = signIn.signedIn,
+                    account = null,
+                    onBack = { nav.popBackStack() },
+                    onPair = { nav.navigate(PairRoute()) },
+                )
+            }
+            composable<ProjectSettingsRoute> { entry ->
+                val route = entry.toRoute<ProjectSettingsRoute>()
+                val project = remember(route) { ProjectRef(route.environmentId, route.projectId) }
+                val vm = viewModel { ProjectSettingsViewModel(model.engine, project) }
+                ProjectSettingsScreen(
+                    viewModel = vm,
+                    state = state,
+                    engine = model.engine,
+                    onClose = { nav.popBackStack() },
+                    onArchived = { nav.goHome() },
                 )
             }
             composable<ChatRoute> { entry ->
@@ -161,6 +218,36 @@ fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int) {
                     thread = (target as? ChatTarget.Thread)?.let { state.thread(it.thread) },
                     onBack = { nav.popBackStack() },
                     onOpenThread = { nav.navigate(ChatRoute.of(ChatTarget.Thread(it))) },
+                    extraActions = {
+                        val project = (target as? ChatTarget.Project)?.project ?: (target as? ChatTarget.Aide)?.project
+                        if (target is ChatTarget.Project) {
+                            OrchestratorSwitcher(target.project, state) { member ->
+                                // Only the view changes: the chat shows that machine's coordinator.
+                                nav.navigate(ChatRoute("project", member.environmentId, member.projectId)) {
+                                    popUpTo<ChatRoute> { inclusive = true }
+                                }
+                            }
+                        }
+                        if (project != null) {
+                            IconButton(
+                                onClick = {
+                                    val opened = LinkedProjectState.settingsTarget(project, model.engine, state)
+                                    nav.navigate(ProjectSettingsRoute(opened.environmentId, opened.projectId))
+                                },
+                                modifier = Modifier.testTag("chat.projectSettings"),
+                            ) { Icon(Icons.Filled.Settings, contentDescription = "Project settings") }
+                        }
+                    },
+                    header = {
+                        if (target is ChatTarget.Project) {
+                            LinkedCoordinatorBanner(
+                                target.project, state, model.engine,
+                                onMachines = { nav.navigate(ProjectSettingsRoute(it.environmentId, it.projectId)) },
+                                modifier = Modifier.padding(horizontal = WeaveSpacing.gutter, vertical = WeaveSpacing.s2),
+                            )
+                            LinkedMachinesPrompt(target.project, state, model.engine, onFailure = {})
+                        }
+                    },
                 )
             }
             composable<NewThreadRoute> { entry ->
@@ -198,6 +285,11 @@ fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int) {
                     onRemoveMachine = app::removeMachine,
                     onLicenses = { nav.navigate(LicensesRoute) },
                     onSignOut = app::signOut,
+                    machineCards = {
+                        MachineDefaultsCard(state.machines, model.engine)
+                        val ruled = state.machines.filter { it.teamRules != null }
+                        ruled.forEach { machine -> TeamRulesCard(machine.teamRules, machineName = machine.displayName.takeIf { state.machines.size > 1 }) }
+                    },
                 )
             }
             composable<LicensesRoute> { LicensesScreen(onBack = { nav.popBackStack() }) }
