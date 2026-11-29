@@ -484,9 +484,15 @@ describe("resizable artifact columns", () => {
     });
 
     it("keeps the stored width at a fractional cap, by drag and by key", async () => {
-      // 702px of row content: the 30% cap draws Thread at 210.6px.
+      // 702px of row content: the 30% cap draws Thread at 210.6px at most.
       rowWidth = 702;
-      drawnWidths.thread = 210.6;
+      const threadDrawn = () => Math.min(varOf("thread"), 210.6);
+      drawnWidths = {
+        name: () => 370.6 - threadDrawn(),
+        thread: threadDrawn,
+        modified: 96,
+        size: 64,
+      };
       await render();
       const thread = handle("thread");
       await act(async () => {
@@ -505,7 +511,8 @@ describe("resizable artifact columns", () => {
     it("holds a drag to the room left when the pane shrinks under it", async () => {
       localStorage.clear();
       rowWidth = 1000;
-      drawnWidths = { name: 500, thread: 150, modified: 96, size: 64 };
+      const wideThread = () => Math.min(varOf("thread"), 300);
+      drawnWidths = { name: () => 650 - wideThread(), thread: wideThread, modified: 96, size: 64 };
       await render();
       const thread = handle("thread");
       await act(async () => {
@@ -597,12 +604,14 @@ describe("resizable artifact columns", () => {
     it("stores what the pane draws when it shrinks under a held arrow key", async () => {
       localStorage.clear();
       rowWidth = 1000;
-      drawnWidths = { name: 500, thread: 150, modified: 96, size: 64 };
+      const wideThread = () => Math.min(varOf("thread"), 300);
+      drawnWidths = { name: () => 650 - wideThread(), thread: wideThread, modified: 96, size: 64 };
       await render();
       const thread = handle("thread");
       await key(thread, "keydown", { key: "ArrowLeft", shiftKey: true });
       expect(thread.getAttribute("aria-valuenow")).toBe("182");
-      // 533px of row: the 30% share caps Thread at 159.9px; Name takes what Thread leaves.
+      // 533px of row: the 30% share caps Thread at 159.9px; Name takes what Thread leaves. What
+      // is stored is what the grid drew, rounded.
       rowWidth = 533;
       const threadDrawn = () => Math.min(varOf("thread"), 159.9);
       drawnWidths = {
@@ -612,7 +621,7 @@ describe("resizable artifact columns", () => {
         size: 64,
       };
       await key(thread, "keyup", { key: "ArrowLeft", shiftKey: true });
-      expect(JSON.parse(stored()!)).toEqual({ thread: 159 });
+      expect(JSON.parse(stored()!)).toEqual({ thread: 160 });
     });
 
     it("keeps a narrowing key press whose space a neighbour takes", async () => {
@@ -638,6 +647,58 @@ describe("resizable artifact columns", () => {
       expect(columnVar("size")).toBe("64px");
       // 64px is Size's default, so storage drops it.
       expect(JSON.parse(stored()!)).toEqual({ thread: 360, modified: 240 });
+    });
+
+    it("keeps the stored width when a drag goes back to where it started", async () => {
+      localStorage.setItem(
+        ARTIFACT_COLUMN_STORAGE_KEY,
+        JSON.stringify({ thread: 360, modified: 240, size: 140 }),
+      );
+      rowWidth = 616;
+      const sizeDrawn = () => Math.min(varOf("size"), 72);
+      drawnWidths = {
+        name: 160,
+        thread: () => 160 + (72 - sizeDrawn()),
+        modified: 120,
+        size: sizeDrawn,
+      };
+      await render();
+      const size = handle("size");
+      await act(async () => {
+        pointer(size, "pointerdown", 500);
+        pointer(size, "pointermove", 508);
+      });
+      await act(async () => frames.splice(0).forEach((frame) => frame(0)));
+      expect(size.getAttribute("aria-valuenow")).toBe("64");
+      await act(async () => pointer(size, "pointermove", 500));
+      await act(async () => frames.splice(0).forEach((frame) => frame(0)));
+      expect(size.getAttribute("aria-valuenow")).toBe("72");
+      await act(async () => pointer(size, "pointerup", 500));
+      expect(JSON.parse(stored()!)).toEqual({ thread: 360, modified: 240, size: 140 });
+      expect(columnVar("size")).toBe("140px");
+    });
+
+    it("lets an arrow key take back what the previous press gave a neighbour", async () => {
+      localStorage.setItem(
+        ARTIFACT_COLUMN_STORAGE_KEY,
+        JSON.stringify({ thread: 360, modified: 240, size: 140 }),
+      );
+      rowWidth = 616;
+      const sizeDrawn = () => Math.min(varOf("size"), 72);
+      drawnWidths = {
+        name: 160,
+        thread: () => 160 + (72 - sizeDrawn()),
+        modified: 120,
+        size: sizeDrawn,
+      };
+      await render();
+      const size = handle("size");
+      await key(size, "keydown", { key: "ArrowRight" });
+      expect(size.getAttribute("aria-valuenow")).toBe("64");
+      await key(size, "keydown", { key: "ArrowLeft", repeat: true });
+      expect(size.getAttribute("aria-valuenow")).toBe("72");
+      await key(size, "keyup", { key: "ArrowLeft" });
+      expect(JSON.parse(stored()!)).toEqual({ thread: 360, modified: 240, size: 140 });
     });
 
     it("reports the drawn width and the room it has", async () => {
