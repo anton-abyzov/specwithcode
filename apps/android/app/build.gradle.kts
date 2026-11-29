@@ -36,6 +36,37 @@ val releaseSigning: Properties? = run {
     props
 }
 
+/**
+ * Firebase Cloud Messaging, read from the owner's `google-services.json`, which never goes in the
+ * repo. Its path comes from -PSWC_ANDROID_FIREBASE_CONFIG, the SWC_ANDROID_FIREBASE_CONFIG
+ * environment variable, or ~/.config/specwithcode/specwithcode-android-google-services.json. The
+ * google-services plugin is not used, so a build without the file still works: push is off.
+ */
+val firebaseConfig: Map<String, String> = run {
+    val home = System.getProperty("user.home")
+    val raw = providers.gradleProperty("SWC_ANDROID_FIREBASE_CONFIG").orNull
+        ?: providers.environmentVariable("SWC_ANDROID_FIREBASE_CONFIG").orNull
+        ?: "$home/.config/specwithcode/specwithcode-android-google-services.json"
+    val file = File(raw.replaceFirst(Regex("^~(?=/|$)"), home))
+    if (!file.isFile) return@run emptyMap()
+    val json = groovy.json.JsonSlurper().parse(file) as? Map<*, *> ?: return@run emptyMap()
+    val project = json["project_info"] as? Map<*, *> ?: return@run emptyMap()
+    val client = (json["client"] as? List<*>)?.filterIsInstance<Map<*, *>>()?.firstOrNull {
+        ((it["client_info"] as? Map<*, *>)?.get("android_client_info") as? Map<*, *>)?.get("package_name") == "com.specwithcode.android"
+    }
+    val values = mapOf(
+        "FIREBASE_APP_ID" to (client?.get("client_info") as? Map<*, *>)?.get("mobilesdk_app_id"),
+        "FIREBASE_API_KEY" to ((client?.get("api_key") as? List<*>)?.firstOrNull() as? Map<*, *>)?.get("current_key"),
+        "FIREBASE_PROJECT_ID" to project["project_id"],
+        "FIREBASE_SENDER_ID" to project["project_number"],
+    ).mapValues { (it.value as? String).orEmpty() }
+    if (values.values.any { it.isBlank() }) {
+        logger.warn("${file.path} has no complete Android client for com.specwithcode.android; push is off in this build.")
+        return@run emptyMap()
+    }
+    values
+}
+
 /** -PswcVersionCode=N overrides the version code, for example from a CI run number. */
 val swcVersionCode: Int = providers.gradleProperty("swcVersionCode").orNull?.toIntOrNull() ?: 4
 
@@ -59,6 +90,11 @@ android {
         buildConfigField("String", "CONNECT_RELAY_URL", "\"${providers.gradleProperty("connectRelayUrl").getOrElse("")}\"")
         buildConfigField("String", "CONNECT_JWT_TEMPLATE", "\"${providers.gradleProperty("connectJwtTemplate").getOrElse("")}\"")
         buildConfigField("String", "CONNECT_OAUTH_PROVIDERS", "\"${providers.gradleProperty("connectOauthProviders").getOrElse("")}\"")
+
+        // Push. Empty values mean the build has no Firebase project and never starts Firebase.
+        for (key in listOf("FIREBASE_APP_ID", "FIREBASE_API_KEY", "FIREBASE_PROJECT_ID", "FIREBASE_SENDER_ID")) {
+            buildConfigField("String", key, "\"${firebaseConfig[key].orEmpty()}\"")
+        }
     }
 
     signingConfigs {
@@ -162,6 +198,7 @@ dependencies {
     implementation(libs.androidx.browser)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    implementation(libs.firebase.messaging)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(libs.junit)

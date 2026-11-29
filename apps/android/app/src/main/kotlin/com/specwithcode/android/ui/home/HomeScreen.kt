@@ -82,6 +82,8 @@ fun HomeScreen(
     onMachines: () -> Unit,
     onSettings: () -> Unit,
     onExitSample: () -> Unit,
+    /** Shown above the threads, e.g. "Allow this phone" while machines wait to approve it. */
+    header: @Composable () -> Unit = {},
 ) {
     val overview = remember(state) { OverviewUi.from(state) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -137,6 +139,7 @@ fun HomeScreen(
                 contentPadding = PaddingValues(start = WeaveSpacing.gutter, end = WeaveSpacing.gutter, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(WeaveSpacing.s1),
             ) {
+                item("connect.header") { header() }
                 if (isSample) {
                     item("sample") {
                         Banner(

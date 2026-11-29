@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -24,7 +25,16 @@ import androidx.navigation.toRoute
 import com.specwithcode.android.app.AndroidSpeechEngine
 import com.specwithcode.android.app.AppViewModel
 import com.specwithcode.android.app.DeepLink
+import com.specwithcode.android.push.AlertThread
+import com.specwithcode.android.push.ForegroundThread
+import com.specwithcode.android.push.NotificationPermissionRequest
 import com.specwithcode.android.ui.chat.ChatScreen
+import com.specwithcode.android.ui.connect.AllowDeviceCard
+import com.specwithcode.android.ui.connect.ApprovalCodesBlock
+import com.specwithcode.android.ui.connect.ConnectAccountCard
+import com.specwithcode.android.ui.connect.ConnectPhonesCard
+import com.specwithcode.sync.machinesAwaitingApproval
+import com.specwithcode.sync.thisPhoneLine
 import com.specwithcode.android.ui.chat.ChatViewModel
 import com.specwithcode.android.ui.home.HomeScreen
 import com.specwithcode.android.ui.linked.LinkedCoordinatorBanner
@@ -97,10 +107,11 @@ import kotlinx.serialization.Serializable
 
 /** Every screen, driven by the current session's [com.specwithcode.sync.AppModel]. */
 @Composable
-fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int) {
+fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int, onPushPermission: () -> Unit = {}) {
     val session by app.session.collectAsStateWithLifecycle()
     val prefs by app.prefs.collectAsStateWithLifecycle()
     val signIn by app.signIn.collectAsStateWithLifecycle()
+    NotificationPermissionRequest(enabled = signIn.signedIn && !session.isSample, onResult = onPushPermission)
     val details by app.timelineDetail.state.collectAsStateWithLifecycle()
     // The first screen depends on the saved sign-in, read off the main thread: wait for it.
     if (!signIn.known && !session.isSample) {
@@ -118,6 +129,8 @@ fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int) {
             when (val link = deepLink) {
                 is DeepLink.Pair -> nav.navigate(PairRoute(link = link.link)) { launchSingleTop = true }
                 is DeepLink.Thread -> nav.navigate(ChatRoute("thread", link.environmentId, link.threadId)) { launchSingleTop = true }
+                // A notification about several threads: home, unless still on the welcome screen.
+                DeepLink.Home -> if (nav.currentDestination?.hasRoute<WelcomeRoute>() != true) nav.goHome()
                 null -> return@LaunchedEffect
             }
             app.consumeDeepLink()
@@ -155,6 +168,14 @@ fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int) {
                     onMachines = { nav.navigate(MachinesRoute) },
                     onSettings = { nav.navigate(SettingsRoute) },
                     onExitSample = app::exitSampleData,
+                    header = {
+                        ApprovalCodesBlock(
+                            waiting = machinesAwaitingApproval(state.machines),
+                            thisPhoneLine = thisPhoneLine(state.thisPhoneName, state.thisPhoneShortId),
+                            onStopAsking = { ids -> app.stopAsking(ids) },
+                            stillWaiting = { machinesAwaitingApproval(model.value.machines).map { it.id }.toSet() },
+                        )
+                    },
                 )
             }
             composable<PairRoute> { entry ->
@@ -189,6 +210,7 @@ fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int) {
                     onPair = { nav.navigate(PairRoute(machineId = it)) },
                     onMachines = { nav.popBackStack() },
                     onAccount = { nav.navigate(SettingsRoute) },
+                    extra = { machine -> if (!session.isSample) AllowDeviceCard(machine, model.engine) },
                 )
             }
             composable<AddDeviceRoute> {
@@ -214,6 +236,11 @@ fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int) {
             composable<ChatRoute> { entry ->
                 val route = entry.toRoute<ChatRoute>()
                 val target = remember(route) { route.target() }
+                // Alerts for the thread on screen are not shown.
+                DisposableEffect(target) {
+                    ForegroundThread.thread = (target as? ChatTarget.Thread)?.let { AlertThread(it.thread.environmentId, it.thread.threadId) }
+                    onDispose { ForegroundThread.thread = null }
+                }
                 val appContext = LocalContext.current.applicationContext
                 val vm = viewModel { ChatViewModel(model, target, app.timelineDetail, app.recentModels, speech = { AndroidSpeechEngine(appContext) }) }
                 ChatScreen(
@@ -292,6 +319,12 @@ fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int) {
                         MachineDefaultsCard(state.machines, model.engine)
                         val ruled = state.machines.filter { it.teamRules != null }
                         ruled.forEach { machine -> TeamRulesCard(machine.teamRules, machineName = machine.displayName.takeIf { state.machines.size > 1 }) }
+                    },
+                    connectSection = {
+                        if (signIn.signedIn && !session.isSample) {
+                            ConnectAccountCard(signIn.accountLabel, signIn.busy, onDelete = app::deleteAccount)
+                            ConnectPhonesCard(model.engine, onThisPhoneRemoved = app::refreshSignIn)
+                        }
                     },
                 )
             }

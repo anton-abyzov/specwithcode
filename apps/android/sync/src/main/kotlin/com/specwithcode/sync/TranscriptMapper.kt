@@ -168,8 +168,27 @@ object TranscriptMapper {
 
             is TurnItem.Content.NotificationContent -> TranscriptRow.Kind.Notice(content.value.summary)
 
+            is TurnItem.Content.SecretRequestContent -> TranscriptRow.Kind.Notice(secretNotice(content.value))
+
             is TurnItem.Content.Unknown -> null
         }
+
+    /**
+     * The phone never takes a secret, so a request shows as a notice: where to answer it while
+     * it waits, otherwise how it was answered.
+     */
+    fun secretNotice(request: com.specwithcode.wire.SecretRequest): String {
+        val trimmed = request.label.trim()
+        val label = trimmed.ifEmpty { "a secret" }
+        val outcome = when (request.secretStatus) {
+            com.specwithcode.wire.SecretRequestStatus.Pending -> return "Waiting for $label. Enter it on your computer or the desktop app."
+            com.specwithcode.wire.SecretRequestStatus.Saved -> "Saved securely and kept private"
+            com.specwithcode.wire.SecretRequestStatus.Declined -> "Declined"
+            // Cancelled, or a status this build does not know: nothing left to answer.
+            else -> "Request ended"
+        }
+        return "${trimmed.ifEmpty { "Secret" }}: $outcome"
+    }
 
     /** A run holds the thread now. */
     fun isRunning(projection: ThreadProjection): Boolean = projection.activeRun != null

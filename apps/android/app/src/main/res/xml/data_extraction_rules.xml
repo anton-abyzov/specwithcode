@@ -5,6 +5,8 @@
     <cloud-backup>
         <exclude domain="sharedpref" path="credentials.xml" />
         <exclude domain="sharedpref" path="connect.xml" />
+        <!-- Seen alert ids and whether the notification permission was asked: per install. -->
+        <exclude domain="sharedpref" path="agent_alerts.xml" />
         <exclude domain="file" path="credentials" />
         <exclude domain="file" path="datastore/credentials.preferences_pb" />
         <exclude domain="file" path="machines.json" />
@@ -13,6 +15,8 @@
     <device-transfer>
         <exclude domain="sharedpref" path="credentials.xml" />
         <exclude domain="sharedpref" path="connect.xml" />
+        <!-- Seen alert ids and whether the notification permission was asked: per install. -->
+        <exclude domain="sharedpref" path="agent_alerts.xml" />
         <exclude domain="file" path="credentials" />
         <exclude domain="file" path="datastore/credentials.preferences_pb" />
         <exclude domain="file" path="machines.json" />

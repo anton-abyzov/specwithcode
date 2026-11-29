@@ -264,12 +264,12 @@ An active run is the last run whose status is in `{preparing, starting, running,
 5. **Thread.** Streamed `visibleTurnItems` with markdown and code blocks, approval and question cards, and a composer with send and stop.
 6. **Settings.** Appearance, About, privacy policy and legal links (required by Play), and open-source licenses.
 
-Deferred: Connect sign-in, FCM push (it needs Connect sign-in, `POST /v1/mobile/devices` with `platform:"android"` and `androidApiLevel`), diffs, files, attachments, share target, terminal, previews, widgets, and voice.
+Since built: Connect sign-in and FCM agent alerts (`POST /v1/mobile/devices` with `platform:"android"`, `androidApiLevel`, `bundleId` and the FCM `pushToken`; see the README for the Firebase configuration). Deferred: the ongoing agent activity card, diffs, files, attachments, share target, terminal, previews, widgets, and voice.
 
 **Android config:**
 - package `com.specwithcode.android`
 - minSdk 24, target/compile 36, portrait
-- permissions: `INTERNET`, `CAMERA`, and `POST_NOTIFICATIONS` (later)
+- permissions: `INTERNET`, `ACCESS_NETWORK_STATE`, `CAMERA`, and `POST_NOTIFICATIONS`
 - deep link: `VIEW` for scheme `studio`, `singleTask`
 - `network_security_config` that permits cleartext, since manual LAN `http://`/`ws://` pairings are an existing product path
 - brand: indigo gradient (`#6E7DFF` to `#4A58E8`) adaptive icon background, DM Sans font

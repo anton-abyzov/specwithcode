@@ -5,6 +5,7 @@ import com.specwithcode.sync.LiveEngine
 import com.specwithcode.sync.SyncError
 import com.specwithcode.sync.connectSignIn
 import com.specwithcode.sync.connectSignOut
+import kotlinx.coroutines.flow.Flow
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -19,6 +20,16 @@ interface ConnectSignIn {
     suspend fun signIn(): Result<Unit>
 
     suspend fun signOut()
+
+    /** The signed-in person's email or name, when known. Touches encrypted storage. */
+    val accountLabel: String? get() = null
+
+    /** Changes when the session starts or ends, including when it ends elsewhere. */
+    val signedInChanges: Flow<Boolean>? get() = null
+
+    /** Deletes the Connect account, then signs out. Fails with a message the UI shows as is. */
+    suspend fun deleteAccount(): Result<Unit> =
+        Result.failure(IllegalStateException("SpecWithCode Connect is not set up in this build."))
 }
 
 /** Signs in with the account service, then lists the account's computers and connects to them. */
@@ -35,6 +46,19 @@ class EngineConnectSignIn(private val account: ConnectAccount, private val engin
     }
 
     override suspend fun signOut() = engine().connectSignOut()
+
+    override val accountLabel: String? get() = account.accountLabel()
+
+    override val signedInChanges: Flow<Boolean>? get() = engine().connect?.isSignedInFlow
+
+    override suspend fun deleteAccount(): Result<Unit> = try {
+        engine().connectDeleteAccount()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(SyncError.wrap(e))
+    }
 }
 
 /** For builds and tests without SpecWithCode Connect. */

@@ -92,6 +92,9 @@ class LiveEngine(
     private var started = false
     private var lastConnectRefresh = 0L
 
+    /** This phone's short ID, shown next to approval codes; read once from the Connect key. */
+    internal var thisPhoneShortId: String? = null
+
     /** Thread rows of machines whose shell did not change since the last [publish]. */
     private val summaryCache = ShellSummaries.Cache()
 
@@ -153,6 +156,9 @@ class LiveEngine(
         var answered = false
         var lastSeenAt: Instant? = null
 
+        /** The code the owner types on this machine to let this phone in, while it waits. */
+        var approvalCode: String? = null
+
         /** The token of the socket in use may change settings and operate the machine; read when its config loads. */
         var settingsWritable = false
         val jobs = mutableListOf<Job>()
@@ -171,6 +177,7 @@ class LiveEngine(
                 connection.status.collect { next ->
                     val wasOnline = online
                     status = next
+                    approvalCode = noteApproval(approvalCode, next)
                     if (next.state == MachineConnection.State.CONNECTED) lastSeenAt = Instant.now()
                     // Connected until now: keep when, and its thread list, for the next launch.
                     if (wasOnline && !online) markSeen(this@MachineEntry)
@@ -226,6 +233,10 @@ class LiveEngine(
             runCatching { loadFleetCache() }.onFailure { syncLog.log(Level.WARNING, "Could not read the fleet cache: ${it.message}") }
             started = true
             publish()
+            if (connect != null) {
+                thisPhoneShortId = loadThisPhoneShortId()
+                publish()
+            }
             if (connect != null) {
                 lastConnectRefresh = System.currentTimeMillis()
                 refreshConnect()
@@ -365,6 +376,18 @@ class LiveEngine(
             )
         }
     }
+
+    override suspend fun connectPhones(): List<ConnectPhone> = connectPhonesOnAccount()
+
+    override suspend fun connectRemovePhone(phoneId: String) = connectRemovePhoneFromAccount(phoneId)
+
+    override suspend fun connectDeleteAccount() = connectDeleteThisAccount()
+
+    override suspend fun allowDeviceListing(machineId: String): AllowDeviceListing = allowDeviceListingOn(machineId)
+
+    override suspend fun allowDevice(code: String, machineId: String): AllowDeviceOutcome = allowDeviceOn(code, machineId)
+
+    override fun setPushToken(token: String?) = connectSetPushToken(token)
 
     override suspend fun setupAide(): ProjectRef = createAide()
 
@@ -653,10 +676,13 @@ class LiveEngine(
         val overConnect = status.state == MachineConnection.State.CONNECTED && status.route?.issuer == ConnectAuthorizer.ISSUER
         val descriptor = status.descriptor ?: entry.config?.environment
         val signedOut = entry.viaConnect && connect?.isSignedIn() == false
+        // Waiting for the owner to type the code: each retry or a Reconnect would otherwise
+        // flash "Connecting" over the code.
+        val waiting = entry.approvalCode != null && status.state != MachineConnection.State.CONNECTED
         return MachineSummary(
             id = entry.environmentId,
             label = entry.label,
-            status = when (status.state) {
+            status = if (waiting) MachineStatus.Offline else when (status.state) {
                 MachineConnection.State.OFFLINE -> MachineStatus.Offline
                 MachineConnection.State.CONNECTING -> MachineStatus.Connecting
                 MachineConnection.State.CONNECTED -> MachineStatus.Connected
@@ -686,6 +712,10 @@ class LiveEngine(
             displayName = displayName(entry, nicknames),
             teamRules = entry.teamRules?.let(TeamRulesInfo::from),
             canOperate = canOperate(entry),
+            deviceApprovalCode = entry.approvalCode,
+            // A remembered code with a different last error: the machine did not answer.
+            approvalReachable = entry.approvalCode == null || status.lastError == null ||
+                status.lastError is TransportException.AwaitingApproval,
         )
     }
 
@@ -731,6 +761,8 @@ class LiveEngine(
                 allShellsLoaded = enabled.all { entry -> entry.snapshot != null || entry.cachedSnapshot != null },
                 modelChoices = choices,
                 replyStyles = entries.mapNotNull { entry -> replyStyles(entry)?.let { entry.environmentId to it } }.toMap(),
+                thisPhoneName = clientLabel,
+                thisPhoneShortId = thisPhoneShortId,
             )
         }
     }
@@ -796,7 +828,7 @@ class LiveEngine(
 internal fun connectionErrorText(error: TransportException?, state: MachineConnection.State, viaConnect: Boolean): String? {
     if (error == null || state != MachineConnection.State.OFFLINE) return null
     return when (error) {
-        is TransportException.TeamRules, is TransportException.NeedsRepair -> null
+        is TransportException.TeamRules, is TransportException.NeedsRepair, is TransportException.AwaitingApproval -> null
         is TransportException.Unreachable ->
             if (viaConnect) "The computer could not be reached through SpecWithCode Connect. Check that it is awake and online." else error.message
         else -> error.message

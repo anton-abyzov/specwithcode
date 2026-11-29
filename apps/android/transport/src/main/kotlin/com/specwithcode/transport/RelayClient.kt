@@ -71,6 +71,8 @@ data class ConnectDeviceRegistration(
     val pushToken: String? = null,
     /** The hardware model shown in "Your phones". */
     val model: String? = null,
+    /** The application id, which the relay sends to FCM as `restricted_package_name`. */
+    val bundleId: String? = null,
 ) {
     @Serializable
     data class Preferences(

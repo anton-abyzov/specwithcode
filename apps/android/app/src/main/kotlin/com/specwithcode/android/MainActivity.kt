@@ -27,7 +27,12 @@ import com.specwithcode.android.app.secure.KeystoreCredentialStore
 import com.specwithcode.android.app.secure.KeystoreDpopKeyStore
 import com.specwithcode.android.app.secure.KeystoreSecretBox
 import com.specwithcode.android.app.secure.SecureValues
+import com.specwithcode.android.push.AgentAlerts
+import com.specwithcode.android.push.FirebasePush
+import com.specwithcode.android.push.ForegroundThread
+import com.specwithcode.sync.ConnectDevice
 import com.specwithcode.sync.ConnectRuntime
+import com.specwithcode.sync.ConnectSubjectStore
 import com.specwithcode.sync.LiveEngine
 import com.specwithcode.transport.ConnectConfig
 import com.specwithcode.transport.CredentialStore
@@ -93,6 +98,17 @@ class AppGraph(context: Context) {
                 http = http,
                 deviceId = deviceId(appContext),
                 clientLabel = clientLabel,
+                device = ConnectDevice(
+                    label = clientLabel,
+                    androidApiLevel = Build.VERSION.SDK_INT,
+                    appVersion = BuildConfig.VERSION_NAME,
+                    bundleId = BuildConfig.APPLICATION_ID,
+                    model = listOfNotNull(Build.MANUFACTURER?.replaceFirstChar { it.uppercase() }, Build.MODEL)
+                        .filter { it.isNotBlank() }.distinct().joinToString(" ").ifBlank { null },
+                    canReceivePushes = FirebasePush.configured,
+                ),
+                subjects = PrefsSubjectStore(appContext),
+                onSignedOut = { AgentAlerts.clearAll(appContext) },
             ),
         )
     }
@@ -102,6 +118,13 @@ class AppGraph(context: Context) {
 
     /** Retries dropped connections when the network changes. */
     val network = ConnectivityWatcher(appContext) { sessions.current.model.engine.networkChanged() }
+
+    /** The signed-in account's id, in the `connect` preferences that stay out of backups. */
+    private class PrefsSubjectStore(context: Context) : ConnectSubjectStore {
+        private val prefs = context.getSharedPreferences("connect", Context.MODE_PRIVATE)
+        override fun read(): String? = prefs.getString("account_subject", null)
+        override fun write(subject: String?) = prefs.edit { if (subject == null) remove("account_subject") else putString("account_subject", subject) }
+    }
 
     private companion object {
         /** A random id for this install, so Connect can tell phones apart. Not a secret; kept out of backups. */
@@ -123,6 +146,10 @@ class SpecWithCodeApp : Application() {
         graph = AppGraph(this)
         graph.warmUp()
         graph.network.start()
+        AgentAlerts.ensureChannel(this)
+        // Also when the system starts the app for a push: the engine learns the current token
+        // (or that notifications are off) without waiting for a screen.
+        if (FirebasePush.configured) FirebasePush.refresh(this, graph.liveEngine)
     }
 }
 
@@ -150,7 +177,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val prefs by app.prefs.collectAsStateWithLifecycle()
             WeaveTheme(appearance = prefs.appearance, dynamicColor = prefs.dynamicColor) {
-                AppNavHost(app, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
+                AppNavHost(app, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, onPushPermission = ::refreshPush)
             }
         }
     }
@@ -169,6 +196,18 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         ConnectAuthFlow.appResumed()
+        ForegroundThread.resumed = true
+        // Notifications may have been switched on or off in system settings meanwhile.
+        refreshPush()
+    }
+
+    override fun onPause() {
+        ForegroundThread.resumed = false
+        super.onPause()
+    }
+
+    private fun refreshPush() {
+        if (FirebasePush.configured) FirebasePush.refresh(this, graph.liveEngine)
     }
 
     override fun onStop() {

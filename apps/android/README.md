@@ -63,6 +63,8 @@ Release builds are minified with R8 and shrink resources; the keep rules are in 
 
 Signing reads a properties file outside the repo with the keys `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Its path comes from `-PSWC_ANDROID_SIGNING_PROPERTIES=...`, else the `SWC_ANDROID_SIGNING_PROPERTIES` environment variable, else `~/.config/specwithcode/specwithcode-android-upload.properties`. A relative `storeFile` is read from the properties file's folder. When the file or the keystore is missing, release builds are unsigned, which is what CI builds. Keystores, passwords and Play service-account files never go in the repo; `.gitignore` blocks the usual names.
 
+Push (Firebase Cloud Messaging) reads the owner's `google-services.json` from outside the repo: `-PSWC_ANDROID_FIREBASE_CONFIG=...`, else the `SWC_ANDROID_FIREBASE_CONFIG` environment variable, else `~/.config/specwithcode/specwithcode-android-google-services.json`. The build takes the Android client for `com.specwithcode.android` and turns its app id, API key, project id and sender id into `BuildConfig` fields; the google-services plugin is not used. Without the file the build still works and push is off: Firebase never starts and the phone registers with the relay without a token, so it still shows in "Your phones". The relay sends with `FCM_SERVICE_ACCOUNT`, a service account of the same Firebase project.
+
 Instrumented tests run through the AndroidX Test Orchestrator with `clearPackageData`, so each test starts from a fresh install. With a phone plugged in as well as an emulator, set `ANDROID_SERIAL` so the tests install only on the emulator. A headless local emulator: `emulator -avd <name> -no-window -no-audio -read-only -no-snapshot`.
 
 ### CI and Play listing
@@ -98,6 +100,8 @@ Tests:
 - Provider logos are 96 px PNG copies of the iPhone's `ProviderMarks.xcassets` in `res/drawable-nodpi/provider_<brand>.png`, drawn by `ui/components/ProviderMark.kt`. Brands map to drawables in an explicit `when`, because release builds shrink resources looked up by name; one-colour marks are tinted with the ink colour. A new brand needs its PNG, a line in that `when` and, if it is one-colour, the template list.
 - Colors follow Weave with an iris accent around `#5B6CFF`. Light and dark are designed; wallpaper (dynamic) color is off unless turned on in Settings, and then only Material roles follow it.
 - Key elements carry stable test tags, for example `pairing.manual.host`, `pairing.manual.code`, `thread.list`, `thread.row.<id>`, `chat.transcript`, `composer.input`, `composer.send`, `composer.stop`, `composer.attach`, `composer.mic`, `composer.attachments`, `message.attachment`, `approval.approve`, `newThread.start` and `settings.signOut`.
+- Connect account: Settings shows the signed-in account with Delete account (Google Play requires it), "Your phones" with Remove, and each machine's "Allow a device" card. A machine that has not approved this phone yet shows "Waiting for approval", and Home lists its code under "Allow this phone".
+- Agent alerts arrive as data-only FCM messages. `push/AgentAlertRules.kt` accepts one only when it names this install's device id and the signed-in account's `user_hash` (SHA-256 of `userId:deviceId`), is within 10 minutes, carries a title and was not shown before (the last 64 ids are kept). Alerts for the thread on screen are skipped; a tap opens `specwithcode://thread/<env>/<id>`. Android 13's notification permission is asked once, after Connect sign-in on live data.
 - `PendingLiveEngine` and `ConnectSignInUnavailable` remain for tests and builds without the live engine.
 
 ## Markdown, pictures and diagrams
@@ -120,7 +124,8 @@ The chat lays out the newest 150 rows (`TranscriptWindow`); "Show earlier messag
 
 ## Not done yet
 
-- Live engine gaps: project settings, Percy setup, server paging of older history for bounded thread snapshots (the chat pages only what it holds, as the iPhone does), archived threads for thread links, a cached shell for offline start, the fleet roster and linked-machine discovery (all machines are listed), push registration, and the Connect phones list.
+- Live engine gaps: project settings, Percy setup, server paging of older history for bounded thread snapshots (the chat pages only what it holds, as the iPhone does), archived threads for thread links, a cached shell for offline start, and the fleet roster and linked-machine discovery (all machines are listed).
+- Push: agent alerts only. The ongoing agent activity card the relay also sends (`activity_*` keys) is not shown. Delivery to a real phone has not been tried; it needs the owner's Firebase project.
 - The iOS sidebar layout for wide screens.
 - Coordinator and Percy model changes (threads only so far).
 - Features not ported to `AppEngine` yet: device hub access.

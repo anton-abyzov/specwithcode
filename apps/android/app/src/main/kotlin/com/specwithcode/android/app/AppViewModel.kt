@@ -9,6 +9,8 @@ import com.specwithcode.sync.TimelineDetail
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -23,6 +25,8 @@ data class SignInState(
     val error: String? = null,
     /** False until the saved sign-in was read from storage, off the main thread. */
     val known: Boolean = true,
+    /** The signed-in person's email or name, when known. */
+    val accountLabel: String? = null,
 )
 
 /** App-wide state and actions: engine choice, appearance, Connect sign-in and deep links. */
@@ -50,7 +54,38 @@ class AppViewModel(
     init {
         viewModelScope.launch {
             val signedIn = readSignedIn()
-            mutableSignIn.update { it.copy(signedIn = signedIn, known = true) }
+            mutableSignIn.update { it.copy(signedIn = signedIn, known = true, accountLabel = readAccountLabel(signedIn)) }
+        }
+        // A session that ends elsewhere (this phone removed on another one) updates the screens.
+        viewModelScope.launch {
+            val changes = withContext(io) { connect.signedInChanges } ?: return@launch
+            changes.drop(1).distinctUntilChanged().collect { if (!mutableSignIn.value.busy) refreshSignIn() }
+        }
+    }
+
+    private suspend fun readAccountLabel(signedIn: Boolean): String? =
+        if (signedIn) withContext(io) { runCatching { connect.accountLabel }.getOrNull() } else null
+
+    /** Reads the sign-in again, e.g. after this phone was removed from the account. */
+    fun refreshSignIn() {
+        viewModelScope.launch {
+            val signedIn = readSignedIn()
+            mutableSignIn.update { it.copy(signedIn = signedIn, known = true, accountLabel = readAccountLabel(signedIn)) }
+        }
+    }
+
+    /**
+     * Deletes the Connect account, then signs out. [onResult] gets null on success, else the
+     * reason to show; the person stays signed in when it fails.
+     */
+    fun deleteAccount(onResult: (String?) -> Unit) {
+        if (mutableSignIn.value.busy) return
+        mutableSignIn.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            val result = connect.deleteAccount()
+            val signedIn = readSignedIn()
+            mutableSignIn.update { it.copy(busy = false, signedIn = signedIn, accountLabel = readAccountLabel(signedIn)) }
+            onResult(result.exceptionOrNull()?.let { it.message ?: "The account could not be deleted. Try again." })
         }
     }
 
@@ -93,7 +128,10 @@ class AppViewModel(
             val result = connect.signIn()
             val signedIn = readSignedIn()
             mutableSignIn.update {
-                it.copy(busy = false, signedIn = signedIn, error = result.exceptionOrNull()?.message, known = true)
+                it.copy(
+                    busy = false, signedIn = signedIn, error = result.exceptionOrNull()?.message, known = true,
+                    accountLabel = readAccountLabel(signedIn),
+                )
             }
             // Signed in from sample data: show the account's real computers.
             if (result.isSuccess && holder.current.isSample) exitSampleData()
@@ -112,6 +150,14 @@ class AppViewModel(
     }
 
     fun removeMachine(id: String) = holder.current.model.engine.removeMachine(id)
+
+    /** Pauses this phone on each machine waiting to approve it, so each one offers Reconnect. */
+    fun stopAsking(machineIds: List<String>) {
+        val engine = holder.current.model.engine
+        viewModelScope.launch {
+            for (id in machineIds) runCatching { engine.setConnectionEnabled(false, id) }
+        }
+    }
 
     companion object {
         /** Whether the app opens on the home screen rather than welcome. */
