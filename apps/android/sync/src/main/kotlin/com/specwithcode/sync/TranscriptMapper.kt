@@ -26,7 +26,13 @@ import java.time.Duration
 import kotlin.math.roundToLong
 
 /** A user message the machine holds, for matching optimistic rows to their echo. */
-data class ReceivedUserMessage(val id: String, val messageId: String, val text: String)
+data class ReceivedUserMessage(
+    val id: String,
+    val messageId: String,
+    val text: String,
+    /** The attachments' file names, which a coordinator send matches on along with the text. */
+    val attachmentNames: List<String> = emptyList(),
+)
 
 /** Maps a thread projection to the rows and composer state a [ChatSession] shows. */
 object TranscriptMapper {
@@ -193,7 +199,7 @@ object TranscriptMapper {
     /** User message items, for matching optimistic rows to their echo. */
     internal fun userMessages(projection: ThreadProjection): List<ReceivedUserMessage> = projection.turnItems.mapNotNull { item ->
         val content = item.content as? TurnItem.Content.UserMessageContent ?: return@mapNotNull null
-        ReceivedUserMessage(item.id, content.value.messageId, content.value.text)
+        ReceivedUserMessage(item.id, content.value.messageId, content.value.text, content.value.attachments.map { it.name })
     }
 
     /**
@@ -205,7 +211,7 @@ object TranscriptMapper {
         val inTimeline = items.map { it.messageId }.toSet()
         val waiting = projection.messages
             .filter { it.role == MessageRole.User && it.id !in inTimeline }
-            .map { ReceivedUserMessage("message:${it.id}", it.id, it.text) }
+            .map { ReceivedUserMessage("message:${it.id}", it.id, it.text, it.attachments.map { a -> a.name }) }
         return items + waiting
     }
 

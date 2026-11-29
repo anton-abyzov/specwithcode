@@ -172,10 +172,7 @@ internal fun UserMessageState.footnote(): String? = when (this) {
 private fun UserBubble(kind: Kind.User, actions: RowActions) {
     val colors = Weave.colors
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-        if (kind.attachments.isNotEmpty()) {
-            val count = kind.attachments.size
-            StatusChip(if (count == 1) "1 attachment" else "$count attachments", Tone.Neutral, Modifier.padding(bottom = WeaveSpacing.s1))
-        }
+        if (kind.attachments.isNotEmpty()) MessageAttachments(kind.attachments)
         if (kind.text.isNotEmpty()) {
             SelectionContainer {
                 Text(

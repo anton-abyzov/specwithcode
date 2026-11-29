@@ -368,6 +368,22 @@ class OutgoingImage(val id: String, val name: String, val data: ByteArray, val p
         get() = TranscriptAttachment(id = id, name = name, mimeType = mimeType, isImage = true, preview = preview)
 }
 
+/** The machine's limits on pictures in one turn (`PROVIDER_SEND_TURN_MAX_IMAGE_BYTES` and `..._TOTAL_IMAGE_BYTES`). */
+object PhotoLimits {
+    const val MAXIMUM_BYTES = 10 * 1024 * 1024
+    const val MAXIMUM_TOTAL_BYTES = 22 * 1024 * 1024
+
+    /** At most this many photos are picked at once. */
+    const val MAXIMUM_AT_ONCE = 6
+
+    const val TOO_LARGE_TOGETHER = "These photos are too large to send together. Send fewer at once."
+
+    /** Refuses a set of photos the machine would refuse. */
+    fun check(images: List<OutgoingImage>) {
+        if (images.sumOf { it.data.size.toLong() } > MAXIMUM_TOTAL_BYTES) throw SyncError.SendBlocked(TOO_LARGE_TOGETHER)
+    }
+}
+
 // MARK: - Settings
 
 data class ProjectSettingsDraft(

@@ -131,7 +131,9 @@ export function IntegrationsTabPanel({
       role="tabpanel"
       id={panelElementId(tab)}
       aria-labelledby={tabElementId(tab)}
-      className="flex min-w-0 flex-col gap-8"
+      // Every button and link in a tab is at least 32 px tall, the smallest target
+      // the layout gate accepts; switches and tick boxes keep their own size.
+      className="flex min-w-0 flex-col gap-8 [&_:is(button,a[href]):not([role=switch],[role=checkbox],[role=radio])]:min-h-8"
     >
       {children}
     </div>

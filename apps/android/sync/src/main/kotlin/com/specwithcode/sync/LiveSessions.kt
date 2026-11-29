@@ -7,6 +7,7 @@ import com.specwithcode.transport.call
 import com.specwithcode.wire.AccessAnswerRequestInput
 import com.specwithcode.wire.AccessRequestAnswer
 import com.specwithcode.wire.AccessRequestScope
+import com.specwithcode.wire.ChatAttachment
 import com.specwithcode.wire.CoordinatorResult
 import com.specwithcode.wire.CoordinatorSendInput
 import com.specwithcode.wire.CoordinatorStartInput
@@ -63,6 +64,8 @@ internal class SessionHub(private val engine: LiveEngine) {
         val text: String,
         /** For a coordinator send, which has no message id: the user messages already held at send time. */
         val knownAtSend: Set<String>?,
+        /** The photos' local previews, shown until the machine's copy arrives. */
+        val attachments: List<TranscriptAttachment> = emptyList(),
     )
 
     private inner class Controller(val session: ChatSession) {
@@ -284,7 +287,7 @@ internal class SessionHub(private val engine: LiveEngine) {
         val mode = entry?.settings?.promptSuggestions ?: "all"
         val derived = projection?.let { derive(controller, it, mode) }
         val rows = (derived?.rows ?: emptyList()) +
-            controller.pending.map { TranscriptRow("pending:${it.messageId}", TranscriptRow.Kind.User(it.text, UserMessageState.Sending)) }
+            controller.pending.map { TranscriptRow("pending:${it.messageId}", TranscriptRow.Kind.User(it.text, UserMessageState.Sending, it.attachments)) }
         val shellThread = controller.threadId?.let { entry?.thread(it) }
         controller.renderedShellThread = shellThread
         controller.renderedShellKnown = controller.threadId != null
@@ -349,7 +352,13 @@ internal class SessionHub(private val engine: LiveEngine) {
             if (known == null) {
                 pending.messageId in ids
             } else {
-                received.any { it.messageId !in known && it.text.trim() == pending.text }
+                // No message id comes back from a coordinator send, so the text and the photos'
+                // names (unique per send) must both match: another device's photo-only message
+                // has the same empty text but not these names.
+                received.any {
+                    it.messageId !in known && it.text.trim() == pending.text &&
+                        it.attachmentNames == pending.attachments.map { a -> a.name }
+                }
             }
         }
     }
@@ -370,7 +379,7 @@ internal class SessionHub(private val engine: LiveEngine) {
     suspend fun send(text: String, images: List<OutgoingImage>, target: ChatTarget, modelSelection: ModelSelection? = null) {
         val clean = text.trim()
         if (clean.isEmpty() && images.isEmpty()) throw SyncError.EmptyMessage
-        if (images.isNotEmpty()) throw SyncError.SendBlocked("Pictures can't be sent from this phone yet.")
+        PhotoLimits.check(images)
         val messageId = engine.newId()
         val commandId = engine.newId()
         val prepared = withContext(engine.engineDispatcher) {
@@ -381,7 +390,7 @@ internal class SessionHub(private val engine: LiveEngine) {
                 projection?.let { TranscriptMapper.receivedUserMessages(it).map { m -> m.messageId }.toSet() } ?: emptySet()
             }
             controller?.let {
-                it.pending += PendingMessage(messageId, clean, known)
+                it.pending += PendingMessage(messageId, clean, known, images.map { image -> image.transcriptAttachment })
                 it.session.update { state -> state.copy(lastError = null) }
                 render(it)
             }
@@ -396,6 +405,8 @@ internal class SessionHub(private val engine: LiveEngine) {
         }
         val (controller, running, threadId, serverResolves) = prepared
         try {
+            // Staged once, before the send's own retries, so a retried send reuses the same ids.
+            val attachments = upload(images, target.environmentId)
             if (threadId != null) {
                 val command = MessageDispatchCommand(
                     commandId = commandId,
@@ -407,6 +418,7 @@ internal class SessionHub(private val engine: LiveEngine) {
                     dispatchMode = if (running && !serverResolves) DispatchMode.QueueAfterActive else DispatchMode.StartImmediately,
                     deliveryIntent = if (serverResolves) DeliveryIntent.Auto else null,
                     modelSelection = modelSelection,
+                    attachments = attachments,
                 )
                 dispatch(OrchestrationCommand.MessageDispatch(command), target.environmentId)
             } else {
@@ -414,7 +426,7 @@ internal class SessionHub(private val engine: LiveEngine) {
                 val result = withRetry(target.environmentId) { socket ->
                     socket.call(
                         RpcMethod.CoordinatorSend,
-                        CoordinatorSendInput(projectId, commandId, clean),
+                        CoordinatorSendInput(projectId, commandId, clean, attachments = attachments.ifEmpty { null }),
                         CoordinatorSendInput.serializer(),
                         CoordinatorResult.serializer(),
                     )
@@ -436,6 +448,66 @@ internal class SessionHub(private val engine: LiveEngine) {
                 }
             }
             throw error
+        }
+    }
+
+    /**
+     * Stages each photo on the machine: `attachments.createUploadUrl` names it, then its bytes go
+     * to the signed URL on the route in use. A send claims the pending ids into its thread;
+     * abandoned uploads expire on the machine.
+     */
+    private suspend fun upload(images: List<OutgoingImage>, environmentId: String): List<ChatAttachment> {
+        if (images.isEmpty()) return emptyList()
+        val entry = withContext(engine.engineDispatcher) { engine.machines[environmentId] } ?: throw SyncError.UnknownMachine
+        return images.map { image ->
+            val payload = JsonObject(
+                mapOf(
+                    "type" to JsonPrimitive("image"),
+                    "name" to JsonPrimitive(image.name),
+                    "mimeType" to JsonPrimitive(image.mimeType),
+                    "sizeBytes" to JsonPrimitive(image.data.size),
+                ),
+            )
+            // The ticket and its upload go together on the route that issued it: if the phone moves
+            // from the local network to the relay in between, the retry asks for a fresh ticket.
+            val attachmentId = withRetry(environmentId) { socket ->
+                val fields = socket.call(RpcMethod.AttachmentsCreateUploadUrl.tag, payload) as? JsonObject
+                val attachmentId = fields?.string("attachmentId")
+                val relativeUrl = fields?.string("relativeUrl")
+                if (attachmentId == null || relativeUrl == null) throw TransportException.InvalidResponse("upload ticket")
+                val route = entry.connection.routeOf(socket) ?: throw TransportException.Closed()
+                entry.connection.uploadSigned(image.data, image.mimeType, relativeUrl, route)
+                attachmentId
+            }
+            ChatAttachment(type = "image", id = attachmentId, name = image.name, mimeType = image.mimeType, sizeBytes = image.data.size)
+        }
+    }
+
+    /**
+     * A signed, absolute URL for a message's attachment. The route comes from the socket that
+     * answered, not the published status, which can lag behind during a reconnect.
+     */
+    suspend fun attachmentURL(attachment: TranscriptAttachment, environmentId: String): String? {
+        val entry = withContext(engine.engineDispatcher) { engine.machines[environmentId] } ?: return null
+        if (entry.connection.socket.value == null) return null
+        val payload = JsonObject(
+            mapOf(
+                "resource" to JsonObject(
+                    mapOf(
+                        "_tag" to JsonPrimitive("attachment"),
+                        "attachmentId" to JsonPrimitive(attachment.id),
+                        "fileName" to JsonPrimitive(attachment.name),
+                        "mimeType" to JsonPrimitive(attachment.mimeType),
+                        "disposition" to JsonPrimitive("inline"),
+                    ),
+                ),
+            ),
+        )
+        return withRetry(environmentId) { socket ->
+            val relative = (socket.call(RpcMethod.AssetsCreateUrl.tag, payload) as? JsonObject)?.string("relativeUrl")
+                ?: throw TransportException.InvalidResponse("asset url")
+            val route = entry.connection.routeOf(socket) ?: throw TransportException.Closed()
+            resolveRelative(route.httpBase, relative) ?: throw TransportException.InvalidAddress(relative)
         }
     }
 
@@ -618,4 +690,18 @@ internal class SessionHub(private val engine: LiveEngine) {
         return withTimeoutOrNull(15_000) { entry.connection.socket.filterNotNull().first() }
             ?: throw SyncError.MachineOffline(MachineNickname.shortName(entry.label))
     }
+}
+
+private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+/** [relative] (a path such as `/api/assets/tok`) on [httpBase]'s origin; null for anything that leaves it. */
+internal fun resolveRelative(httpBase: String, relative: String): String? {
+    if (!relative.startsWith("/") || relative.startsWith("//")) return null
+    return runCatching {
+        val base = java.net.URI(httpBase)
+        val resolved = base.resolve(relative)
+        val sameOrigin = resolved.scheme.equals(base.scheme, ignoreCase = true) &&
+            resolved.host.equals(base.host, ignoreCase = true) && resolved.port == base.port
+        if (sameOrigin) resolved.toString() else null
+    }.getOrNull()
 }

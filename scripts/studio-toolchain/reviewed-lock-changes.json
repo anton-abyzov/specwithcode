@@ -14589,6 +14589,30 @@
       "commit": "45b5421b1b6045358363ecc1f03d233707aac2b3",
       "pr": 973,
       "reason": "PR #973 moved the whiteboard editor to @excalidraw/excalidraw 0.18.0-dabd83c, the build excalidraw.com runs: its dependencies (CodeMirror for the Mermaid input, @excalidraw/common, element and math) replace 0.18.1's."
+    },
+    {
+      "op": "add",
+      "parent": ["importers:", "apps/web:", "dependencies:"],
+      "lines": ["remark-parse:", "  specifier: ^11.0.0", "  version: 11.0.0"],
+      "commit": "ad11f6c33fe13ba286cf00ab18095f2c5aa47c30",
+      "pr": 877,
+      "reason": "PR #877 parses quoted suggestions with remark-parse and unified in apps/web, so remark-parse joins apps/web's dependencies and unified moves there from devDependencies."
+    },
+    {
+      "op": "add",
+      "parent": ["importers:", "apps/web:", "dependencies:"],
+      "lines": ["unified:", "  specifier: ^11.0.5", "  version: 11.0.5"],
+      "commit": "ad11f6c33fe13ba286cf00ab18095f2c5aa47c30",
+      "pr": 877,
+      "reason": "PR #877 parses quoted suggestions with remark-parse and unified in apps/web, so remark-parse joins apps/web's dependencies and unified moves there from devDependencies."
+    },
+    {
+      "op": "remove",
+      "parent": ["importers:", "apps/web:", "devDependencies:"],
+      "lines": ["unified:"],
+      "commit": "ad11f6c33fe13ba286cf00ab18095f2c5aa47c30",
+      "pr": 877,
+      "reason": "PR #877 parses quoted suggestions with remark-parse and unified in apps/web, so remark-parse joins apps/web's dependencies and unified moves there from devDependencies."
     }
   ]
 }

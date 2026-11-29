@@ -180,8 +180,56 @@ internal object FixtureSample {
         rows
     }
 
+    /** A small JPEG (a checklist card) for the sample photo on the release thread. */
+    val samplePhotoJpeg: ByteArray by lazy {
+        java.util.Base64.getDecoder().decode(
+            "/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQA" +
+            "AAABAAAAYKADAAQAAAABAAAASAAAAAD/7QA4UGhvdG9zaG9wIDMuMAA4QklNBAQAAAAAAAA4QklNBCUAAAAAABDUHYzZjwCyBOmA" +
+            "CZjs+EJ+/8AAEQgASABgAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQE" +
+            "AAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldY" +
+            "WVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk" +
+            "5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMR" +
+            "BAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdo" +
+            "aWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz" +
+            "9PX29/j5+v/bAEMAAgICAgICBAICBAYEBAQGCAYGBgYICggICAgICgwKCgoKCgoMDAwMDAwMDA4ODg4ODhAQEBAQEhISEhISEhIS" +
+            "Ev/bAEMBAwMDBQQFCAQECBMNCw0TExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTE//dAAQA" +
+            "Bv/aAAwDAQACEQMRAD8AwdvrUgX1qQJVy0srq+uo7GxieaaZwkccalmdmOFVVGSSTwAOSa/seU0ldnxUJFML2qTb616APhT8T/8A" +
+            "oXNU/wDAOf8A+IqQfCr4nD/mXNU/8A5//iK4XmWG/wCfsfvR1xjLsefhfWpAvau/Hwr+JuP+Rc1T/wAA5/8A4ipB8K/ib/0Lmqf+" +
+            "Ac3/AMRUvMsN/wA/Y/ejoipdjgNvrUgX1rvx8LPiYP8AmXdT/wDASb/4inj4W/EvH/Iu6n/4CTf/ABFQ8xw3/P2P3o6Y37HAhe1S" +
+            "bfWu9Hwu+Jf/AELup/8AgJN/8RUg+F3xKH/Mvan/AOAk3/xNQ8xw3/P2P3o6It9jggvrUgXtWlqOk6no16+m6vby2lxFjfFMjI65" +
+            "AYZVsEZBBHHQ1VC1uqiklKLumdEZH//Qoha9A+Fa4+J3hz/sKWf/AKPSuH2+td/8LFx8TfDn/YUs/wD0clf1vmMv9mq/4X+TPhaE" +
+            "vfj6n7H6tqlhoelXOtapJ5VrZxPPM+C22ONSzHCgk4AJwAT6V4j/AMNQ/Av/AKDn/ktdf/Gq9u1bS7DXNKudF1SPzbW8ieCZMld0" +
+            "cilWGVIIyCRkEH0rxH/hl74F/wDQD/8AJm6/+O1/NOU/2Tyy/tX2l+nJy2t58x9hW9tdeyt87h/w1D8C/wDoOf8Aktdf/GqP+Gof" +
+            "gX/0HP8AyWuv/jVH/DL3wL/6Af8A5M3X/wAdo/4Ze+Bf/QD/APJm6/8Ajtet/wAYx/1Ef+UzL/av7v4h/wANQ/Av/oOf+S11/wDG" +
+            "qP8AhqH4F/8AQc/8lrr/AONUf8MvfAv/AKAf/kzdf/HaP+GXvgX/ANAP/wAmbr/47R/xjH/UR/5TD/av7v4h/wANQ/Av/oOf+S11" +
+            "/wDGq9f8L+KNC8aaFB4l8NT/AGmyud3lybWTdsYo3yuFYYZSOR+leQf8MvfAv/oB/wDkzdf/AB2vX/C/hfQvBehQeGvDUH2aytt3" +
+            "lx7mfbvYu3zOWY5ZieT+leZmv9j+yX9l+15768/Ja1n/AC63vbytc0pe2v8AvbW8rn5oftHLn4z6yf8Ar3/9J4q8TC17l+0YM/GX" +
+            "Wf8At3/9J4q8UC1+85C/+E7C/wCCH/pKIcveZ//RULXf/C1f+Ll+Hf8AsJ2n/o5K4gLXffC9f+Ll+Hf+wnaf+jkr+scwf+zVf8L/" +
+            "ACZ+fYeXvx9Ufrl4s0L/AISjwtqfhrzfI/tG1mtfM27tnnIU3bcjOM5xkZ9a+Iv+GG/+po/8kv8A7or7d8Wf27/wi2p/8Iv/AMhP" +
+            "7LN9k+7/AK/YfK+/8n38fe49eK+Iv+M6P8/2ZX4XwpiMfSpVFgMbToq6upuKb03V4s+wxcaba9pBy9A/4Yb/AOpo/wDJL/7oo/4Y" +
+            "b/6mj/yS/wDuij/jOj/P9mUf8Z0f5/syvq/r+d/9DjD/APgUP/kDk9nQ/wCfMvx/zD/hhv8A6mj/AMkv/uij/hhv/qaP/JL/AO6K" +
+            "P+M6P8/2ZR/xnR/n+zKPr+d/9DjD/wDgUP8A5APZ0P8AnzL8f8w/4Yb/AOpo/wDJL/7or69+F3gb/hW3gWx8Ffavtv2Lzf32zy93" +
+            "mSvJ93c2MbsdT0zXyF/xnR/n+zK+vfhd/wAJ1/wgtj/wsv8A5Df737T/AKr/AJ6vs/1P7v8A1e37v485r5rinE5jVwsY47H0q0eZ" +
+            "e7BxbTs9dIrTdb7tHVhI01J+zpuL8z8/P2iVz8ZNYP8A17/+k8VeLha9t/aHXPxi1j/t3/8ASeOvGQtfquRv/hOw3+CH/pKIlL3n" +
+            "6n//0tELiu8+GC/8XJ8Pf9hO0/8ARyVxYWtLS9QvNG1K31fTX8u4tZUmifAO142DKcHIOCOhBFf1hioOrSnTju0196PzajU5ZKTP" +
+            "2tor8th+0X8Zj/zGf/Je3/8AjVSD9or4yn/mMf8Akvb/APxqvxX/AIhvmP8Az8h98v8A5E+tWeUH0f4f5n6i0V+Xo/aJ+Mn/AEGP" +
+            "/Je3/wDjVOH7Q/xjP/MY/wDJe3/+N0v+IcZj/wA/IffL/wCRNFnFF9H+H+Z+oFFfmGP2hvjEf+Yx/wCS9v8A/G6eP2hfjD/0GP8A" +
+            "yXt//jdL/iHOYf8APyH3y/8AkS1mlJ9H/XzP05or8yB+0J8YT/zF/wDyXt//AI3Ug/aC+L5/5i//AJL2/wD8apf8Q7zD/n5D75f/" +
+            "ACJazGm+j/r5kf7Qoz8YNX/7d/8A0njrxsLW94g1/V/FWsTa/r03n3dxt8x9qrnaoQcIABhQBwKyQtfrGXUJYbC0cNPeMYp22ukk" +
+            "cjnzSckf/9PoQtSBKSpR1r+sWz8siwC1IFpKkqGzpixQvrUgWkqQdKhs6YsULUgX1pKkqLnTFihakC0g6VJUNnTFihfWpAtJUg6V" +
+            "LZ0xZ//Z",
+        )
+    }
+
+    /** The photo on the release thread's first message; its preview stands in for the machine's copy. */
+    val samplePhoto: TranscriptAttachment
+        get() = TranscriptAttachment("sample-photo-1", "release-checklist.jpg", "image/jpeg", isImage = true, preview = samplePhotoJpeg)
+
     val releaseTranscript: List<Kind> = listOf(
-        Kind.User("Prepare the 3.1 release. Run the full checks, update the changelog and publish to the next tag when everything passes."),
+        Kind.User(
+            "Prepare the 3.1 release. Run the full checks, update the changelog and publish to the next tag when everything passes.",
+            attachments = listOf(samplePhoto),
+        ),
         Kind.Reasoning(
             "The release script lives in scripts/release. Run the checks first, then bump the version and build the changelog from merged pull requests.",
             streaming = false,

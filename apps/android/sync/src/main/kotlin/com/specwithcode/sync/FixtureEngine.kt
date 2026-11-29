@@ -228,6 +228,7 @@ class FixtureEngine(
 
     override suspend fun send(text: String, images: List<OutgoingImage>, target: ChatTarget) {
         val model = requireModel()
+        PhotoLimits.check(images)
         val machine = model.machine(target.environmentId)
         if (machine?.status?.isOnline != true) {
             throw FixtureFailure("${machine?.label ?: "This machine"} is offline, so the message wasn't sent. Try again when it reconnects.")

@@ -298,6 +298,9 @@ class LiveEngine(
 
     override suspend fun withheldOutput(target: ChatTarget, output: WithheldOutput): String = liveWithheldOutput(target, output)
 
+    override suspend fun attachmentURL(attachment: TranscriptAttachment, environmentId: String): String? =
+        sessions.attachmentURL(attachment, environmentId)
+
     override suspend fun stop(target: ChatTarget) = sessions.stop(target)
 
     override suspend fun respond(requestId: String, target: ChatTarget, decision: ApprovalDecision) =

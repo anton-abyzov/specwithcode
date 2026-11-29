@@ -4,9 +4,11 @@ import { useSyncExternalStore } from "react";
 export {
   projectWorkspace,
   deviceEnvironment,
+  mcpSignIn,
   useAtomCommand,
   useDeviceState,
   useEnvironmentQuery,
+  useMcpSignInSupported,
 } from "../connections-library/mocks";
 
 /** Only what the built-in tools block reads: the operating system and three switches. */
