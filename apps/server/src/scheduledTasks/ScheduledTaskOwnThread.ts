@@ -147,12 +147,17 @@ const decodeSaverPolicy = Schema.decodeUnknownEffect(
 );
 
 export const routineSaverOf = (runPolicyJson: string | null | undefined) =>
-  runPolicyJson === null || runPolicyJson === undefined
-    ? Effect.succeed<CardAnswerProvenance | undefined>(undefined)
-    : decodeSaverPolicy(runPolicyJson).pipe(
-        Effect.map((policy): CardAnswerProvenance | undefined => policy.modeSetBy),
-        Effect.orElseSucceed(() => undefined),
-      );
+  // A row with no run policy names no one.
+  decodeSaverPolicy(runPolicyJson ?? "{}").pipe(
+    Effect.map((policy): CardAnswerProvenance | undefined => policy.modeSetBy),
+    Effect.orElseSucceed(() => undefined),
+  );
+
+/** A routine as one row holds it, with the saver of that very definition. */
+export interface RoutineWithSaver {
+  readonly task: ScheduledTask;
+  readonly savedBy: CardAnswerProvenance | undefined;
+}
 
 type RoutineThreads = Pick<ThreadManagementServiceShape, "getThreadShell" | "dispatch">;
 
@@ -206,6 +211,12 @@ export const syncOwnThreadMode = Effect.fn("ScheduledTaskService.syncOwnThreadMo
     readonly threadId: ThreadId;
     readonly commandId: CommandId;
     readonly raisedBy: Effect.Effect<CardAnswerProvenance | undefined>;
+    /**
+     * A run someone asked for (Run now): its raise is judged here, as it is
+     * dispatched, since the thread may have been lowered after the run's own
+     * check. Code is refused; a run that names no one raises naming no one.
+     */
+    readonly judgeRaise?: boolean | undefined;
     readonly threads: RoutineThreads;
   }) {
     const { task, threadId, threads } = input;
@@ -213,6 +224,10 @@ export const syncOwnThreadMode = Effect.fn("ScheduledTaskService.syncOwnThreadMo
     const shell = yield* threads.getThreadShell(threadId);
     if (shell === null || shell.runtimeMode === task.runtimeMode) return;
     const raisedBy = task.runtimeMode === "full-access" ? yield* input.raisedBy : undefined;
+    if (input.judgeRaise === true && raisedBy !== undefined && raisedBy.presence !== "person")
+      yield* refuseFullAccessUnlessPerson(Effect.succeed(raisedBy), (message) =>
+        taskError(message, { taskId: task.id }),
+      );
     yield* threads.dispatch({
       type: "thread.runtime-mode.set",
       // The mode is in the id: a retry after a change applies it again, not a stale receipt.

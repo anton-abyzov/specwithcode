@@ -5,6 +5,7 @@
  * person deleted or retimed stays as they left it.
  */
 import {
+  type CardAnswerProvenance,
   CommandId,
   type ModelSelection,
   type ProjectId,
@@ -128,23 +129,41 @@ export type EarlyBriefingStep =
 
 /** Early setups saved the briefing under this id, in the app's built-in approval mode. */
 const EARLY_BRIEFING_ID = "scheduled-task:assistant-setup:";
+/**
+ * Early setups stopped before this: by November 7, 2026 (1260) every setup
+ * saved the briefing under `aide-briefing:`. A row's `createdAt` is stamped by
+ * this machine on its first save and no later save or client changes it.
+ */
+export const EARLY_BRIEFINGS_ENDED_AT = "2026-11-07T00:00:00.000Z";
 
 /**
  * An early setup's briefing waits on approval for every tool, a mode nobody
  * chose. It becomes the briefing today's setup makes, keeping its thread,
  * schedule and model. Only the early id matches, so this happens once and a
  * mode the person sets later stays.
+ *
+ * The id, title and prompt are a client's to choose, so they only find a
+ * candidate. What makes it the app's own early briefing is what no client can
+ * set (1550 AC-10): this machine first saved the row before early setups
+ * ended, and no session has saved it since (`savedBy`, read from the same row
+ * as `task`). A look-alike a client saved, or an early briefing someone edited
+ * since, is left as it is: the rewrite raises the bound thread to Full access.
  */
 export function earlyBriefingReplacement(
   task: ScheduledTask,
   tasks: ReadonlyArray<Pick<ScheduledTask, "id">>,
   runtimeMode: ScheduledTaskUpsertInput["runtimeMode"],
+  savedBy: CardAnswerProvenance | undefined,
 ): EarlyBriefingStep | null {
+  const createdAt = Date.parse(task.createdAt);
   if (
     !task.id.startsWith(EARLY_BRIEFING_ID) ||
     !isBriefing(task) ||
     task.runtimeMode !== "approval-required" ||
-    task.schedule.type === "webhook"
+    task.schedule.type === "webhook" ||
+    savedBy !== undefined ||
+    !Number.isFinite(createdAt) ||
+    createdAt >= Date.parse(EARLY_BRIEFINGS_ENDED_AT)
   )
     return null;
   const commandId = `aide-briefing:${task.projectId}`;
@@ -178,13 +197,36 @@ const replaceEarlyBriefings = Effect.gen(function* () {
   const scheduledTasks = yield* ScheduledTaskService;
   const { tasks } = yield* scheduledTasks.list();
   const rules = yield* currentTeamRules;
+  const findWithSaver = scheduledTasks.findWithSaver;
+  // A scheduler that cannot say who saved a routine replaces none.
+  if (findWithSaver === undefined) return;
   for (const task of tasks) {
-    const step = earlyBriefingReplacement(
-      task,
-      tasks,
-      teamRulesClampRoutineMode(rules, "full-access"),
+    if (!task.id.startsWith(EARLY_BRIEFING_ID)) continue;
+    // The definition and its saver from one row, so a save between two reads cannot pass (1550).
+    yield* findWithSaver(task.id).pipe(
+      Effect.flatMap((found) => {
+        const step =
+          found === null
+            ? null
+            : earlyBriefingReplacement(
+                found.task,
+                tasks,
+                teamRulesClampRoutineMode(rules, "full-access"),
+                found.savedBy,
+              );
+        return step === null ? Effect.void : replaceEarlyBriefing(task, step);
+      }),
+      // One routine that cannot be read must not stop setup or the others.
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not read an early briefing", { taskId: task.id, cause }),
+      ),
     );
-    if (step === null) continue;
+  }
+});
+
+const replaceEarlyBriefing = (task: ScheduledTask, step: EarlyBriefingStep) =>
+  Effect.gen(function* () {
+    const scheduledTasks = yield* ScheduledTaskService;
     // The app's own replacement keeps the early briefing's thread; its run's raise names no one (1550).
     yield* (
       step.kind === "replace"
@@ -206,8 +248,7 @@ const replaceEarlyBriefings = Effect.gen(function* () {
         Effect.logWarning("Could not replace an early briefing", { taskId: task.id, cause }),
       ),
     );
-  }
-});
+  });
 
 export const runOnce = Effect.gen(function* () {
   // An update proves scheduled tasks and their receipts unchanged across its restart,

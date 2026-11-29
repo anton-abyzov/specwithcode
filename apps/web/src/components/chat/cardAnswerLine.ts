@@ -12,6 +12,7 @@ import {
   type ConnectionCatalogEntry,
   type ConnectionTarget,
 } from "@specweave-studio/client-runtime/connection";
+import { hasQuestionAnswer } from "@specweave-studio/client-runtime/work-log/user-input";
 
 import type { TranslatePhrase } from "../../i18n";
 
@@ -156,6 +157,33 @@ export function resolvedApprovalAnswer(
   if (approval.answeredBy === undefined) return null;
   if (approval.status !== "completed" && approval.status !== "cancelled") return null;
   return { answeredBy: approval.answeredBy, accepted: approval.status === "completed" };
+}
+
+type QuestionItem = Extract<OrchestrationV2TurnItem, { readonly type: "user_input_request" }>;
+
+/**
+ * A closed question that left no answer (dismissed, or a decision with no
+ * answers): it stays in the work log, so its row shows the line from the
+ * item's own `answeredBy` (1550 AC-09). An answered question shows its line
+ * on its decision card instead, and gets null here.
+ */
+export function resolvedQuestionAnswer(
+  item: OrchestrationV2TurnItem | undefined,
+): { readonly answeredBy: CardAnswerProvenance; readonly accepted: boolean } | null {
+  if (item?.type !== "user_input_request") return null;
+  const question: QuestionItem = item;
+  if (question.answeredBy === undefined) return null;
+  if (question.status !== "completed" && question.status !== "cancelled") return null;
+  if (question.questionAnswer !== undefined && hasQuestionAnswer(question.questionAnswer))
+    return null;
+  return { answeredBy: question.answeredBy, accepted: question.status === "completed" };
+}
+
+/** The line a resolved card's work-log row shows: an approval, form, link or closed question. */
+export function resolvedCardAnswer(
+  item: OrchestrationV2TurnItem | undefined,
+): { readonly answeredBy: CardAnswerProvenance; readonly accepted: boolean } | null {
+  return resolvedApprovalAnswer(item) ?? resolvedQuestionAnswer(item);
 }
 
 /**

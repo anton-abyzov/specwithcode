@@ -24,6 +24,8 @@ import {
   personOnlyAnswerRefusal,
   personOnlyTailnetNote,
   resolvedApprovalAnswer,
+  resolvedCardAnswer,
+  resolvedQuestionAnswer,
 } from "./cardAnswerLine";
 
 const line = (
@@ -260,6 +262,40 @@ describe("card answer helpers", () => {
       resolvedApprovalAnswer({ type: "approval_request", status: "completed" } as never),
     ).toBeNull();
     expect(resolvedApprovalAnswer(undefined)).toBeNull();
+  });
+
+  it("reads a dismissed question's answer from the item, which has no questionAnswer", () => {
+    const dismissed = {
+      type: "user_input_request",
+      status: "cancelled",
+      answeredBy: { presence: "person", route: "own-app", machineLabel: "Desk" },
+    } as never;
+    const closed = { answeredBy: { presence: "person", route: "own-app", machineLabel: "Desk" } };
+    expect(resolvedQuestionAnswer(dismissed)).toEqual({ ...closed, accepted: false });
+    expect(resolvedCardAnswer(dismissed)).toEqual({ ...closed, accepted: false });
+    const answeredBy = resolvedCardAnswer(dismissed)?.answeredBy;
+    expect(line(answeredBy, { accepted: false })).toBe("Answered by you on Desk");
+    // The app closing it (settle, timers) shows no line.
+    const settled = {
+      type: "user_input_request",
+      status: "cancelled",
+      answeredBy: { presence: "system", route: "server" },
+    } as never;
+    expect(line(resolvedCardAnswer(settled)?.answeredBy, { accepted: false })).toBeNull();
+    // Still open, recording no one, or answered (its decision card shows the line): none here.
+    expect(
+      resolvedQuestionAnswer({ ...(dismissed as object), status: "waiting" } as never),
+    ).toBeNull();
+    expect(
+      resolvedQuestionAnswer({ type: "user_input_request", status: "cancelled" } as never),
+    ).toBeNull();
+    expect(
+      resolvedQuestionAnswer({
+        ...(dismissed as object),
+        status: "completed",
+        questionAnswer: { requestId: "q", answers: { q1: "Yes" } },
+      } as never),
+    ).toBeNull();
   });
 });
 

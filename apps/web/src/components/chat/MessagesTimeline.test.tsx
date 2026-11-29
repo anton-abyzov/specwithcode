@@ -4033,4 +4033,63 @@ describe("resolved approval rows (1550 AC-09)", () => {
     expect(markup).toContain("rm -rf build");
     expect(markup).not.toContain("data-card-answer-line");
   });
+
+  // A dismissed question has no questionAnswer, so no decision card: its work row says who.
+  const dismissedQuestionRow = async (answeredBy?: {
+    readonly presence: "person" | "code" | "system";
+    readonly machineLabel?: string;
+  }) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, timelineDetail: "verbose" });
+    let renderer: ReactTestRenderer | undefined;
+    try {
+      await act(() => {
+        renderer = create(
+          <MessagesTimeline
+            {...buildProps()}
+            timelineEntries={[
+              buildUserTimelineEntry("Ask me."),
+              {
+                id: "entry-question",
+                kind: "work",
+                createdAt: MESSAGE_CREATED_AT,
+                entry: {
+                  id: "work-question",
+                  createdAt: MESSAGE_CREATED_AT,
+                  runId,
+                  label: "Input requested",
+                  tone: "info",
+                  itemType: "user_input_request",
+                  structuredPayload: {
+                    type: "user_input_request",
+                    status: "cancelled",
+                    questions: [],
+                    ...(answeredBy === undefined ? {} : { answeredBy }),
+                  } as never,
+                },
+              },
+            ]}
+          />,
+        );
+      });
+      return JSON.stringify(renderer!.toJSON());
+    } finally {
+      await act(() => renderer?.unmount());
+      __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    }
+  };
+
+  it("says who dismissed a question", async () => {
+    const markup = await dismissedQuestionRow({ presence: "person", machineLabel: "Desk" });
+    expect(markup).toContain("Input requested");
+    expect(markup).toContain("Answered by you on Desk");
+  });
+
+  it("shows no line on a dismissed question that records no one", async () => {
+    const markup = await dismissedQuestionRow();
+    expect(markup).toContain("Input requested");
+    expect(markup).not.toContain("data-card-answer-line");
+  });
 });

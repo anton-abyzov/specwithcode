@@ -120,6 +120,7 @@ import {
   refuseOwnThreadRaise,
   routineSaverOf,
   type RoutineProject,
+  type RoutineWithSaver,
   syncOwnThreadMode as syncRoutineThreadMode,
   withLiveOwnThread,
 } from "./ScheduledTaskOwnThread.ts";
@@ -243,6 +244,10 @@ export class ScheduledTaskService extends Context.Service<
     readonly routineCopies?: () => Effect.Effect<RoutineCopies["Service"]>;
     /** Each routine's one runner: its record, its gate and its move (ScheduledTaskRunner). */
     readonly runner?: () => Effect.Effect<RoutineRunner>;
+    /** Server only: a routine and its definition's saver, from one row (1550 AC-10). */
+    readonly findWithSaver?: (
+      id: ScheduledTaskId,
+    ) => Effect.Effect<RoutineWithSaver | null, ScheduledTaskError>;
     /**
      * Verifies, logs and dispatches one webhook request. Returns as soon as the
      * delivery is logged; the run itself continues in the background so senders
@@ -1244,14 +1249,17 @@ export const layer = Layer.effect(
             threadId,
             commandId,
             raisedBy: Effect.succeed(trigger === "manual" ? ranBy : fresh?.savedBy),
+            judgeRaise: trigger === "manual",
             threads: threadManagement,
           }).pipe(
             // Team rules judged the routine's mode: a thread left in another must not run.
             Effect.mapError((cause) =>
-              taskError("Could not run the routine in its saved mode.", {
-                taskId: active.id,
-                cause,
-              }),
+              cause._tag === "ScheduledTaskError"
+                ? cause
+                : taskError("Could not run the routine in its saved mode.", {
+                    taskId: active.id,
+                    cause,
+                  }),
             ),
           );
 
@@ -2148,7 +2156,7 @@ export const layer = Layer.effect(
       list: shown,
       // Each change is read again, whole: the rows it carried were read before their records.
       subscribeList: () => subscribeList().pipe(Stream.mapEffect(shown)),
-      upsert: (input, options) => runner.guardUpsert(input, upsert(input, options)),
+      upsert: (input, options) => runner.guardUpsert(input, upsert(input, options), options),
       setEnabled: (input) => runner.guardSetEnabled(input, setEnabled(input)),
       delete: (input) => runner.guardDelete(input, deleteTask(input)),
       runNow,
@@ -2166,6 +2174,7 @@ export const layer = Layer.effect(
         ),
       routineCopies: () => Effect.succeed(routineCopies),
       runner: () => Effect.succeed(runner),
+      findWithSaver: findTaskAndSaver,
     });
   }),
 ).pipe(Layer.provide(ProjectAdmission.layer));

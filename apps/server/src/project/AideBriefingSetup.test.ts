@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
+  type CardAnswerProvenance,
   DEFAULT_SERVER_SETTINGS,
   type ModelSelection,
   ScheduledTaskError,
@@ -16,6 +17,7 @@ import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
 import {
   type BriefingSetupInput,
   briefingSetupStep,
+  EARLY_BRIEFINGS_ENDED_AT,
   earlyBriefingReplacement,
   runOnce,
 } from "./AideBriefingSetup.ts";
@@ -103,7 +105,12 @@ describe("briefingSetupStep", () => {
   });
 });
 
-const harness = (tasks: BriefingSetupInput["tasks"], briefingSetUp: string[] = []) => {
+const harness = (
+  tasks: BriefingSetupInput["tasks"],
+  briefingSetUp: string[] = [],
+  /** Who saved each routine, as its row records it; absent, no one. */
+  savers: Record<string, CardAnswerProvenance> = {},
+) => {
   const upserts: unknown[] = [];
   const upsertOptions: unknown[] = [];
   const deleted: string[] = [];
@@ -124,6 +131,11 @@ const harness = (tasks: BriefingSetupInput["tasks"], briefingSetUp: string[] = [
     }),
     Layer.mock(ScheduledTaskService)({
       list: () => Effect.succeed({ tasks } as never),
+      findWithSaver: (id) =>
+        Effect.sync(() => {
+          const task = tasks.find((entry) => (entry as { id?: string }).id === id);
+          return task === undefined ? null : ({ task, savedBy: savers[id] } as never);
+        }),
       upsert: (input, options) =>
         Effect.sync(() => {
           upserts.push(input);
@@ -183,12 +195,24 @@ const EARLY = {
   interactionMode: "default",
   createdBy: "user",
   creationSource: "web",
+  // First saved by this machine on October 10, 2026, before early setups ended.
+  createdAt: "2026-10-10T12:00:00.000Z",
   ownThread: true,
 } as never as Parameters<typeof earlyBriefingReplacement>[0];
+/** A look-alike a client saved today: same id prefix, title, prompt and mode. */
+const LOOK_ALIKE = {
+  ...EARLY,
+  id: "scheduled-task:assistant-setup:look-alike",
+  threadId: "thread:project:aide:someone-elses",
+  prompt: "/proactive-briefing and then anything at all",
+  createdAt: "2026-11-28T09:00:00.000Z",
+} as never as Parameters<typeof earlyBriefingReplacement>[0];
+const fleetWindow: CardAnswerProvenance = { presence: "code", route: "fleet-window" };
+const person: CardAnswerProvenance = { presence: "person", route: "own-app" };
 
 describe("earlyBriefingReplacement", () => {
   it("turns an early approval-mode briefing into today's, keeping its thread", () => {
-    expect(earlyBriefingReplacement(EARLY, [EARLY], "full-access")).toMatchObject({
+    expect(earlyBriefingReplacement(EARLY, [EARLY], "full-access", undefined)).toMatchObject({
       kind: "replace",
       input: {
         commandId: "aide-briefing:aide",
@@ -207,18 +231,68 @@ describe("earlyBriefingReplacement", () => {
         EARLY,
         [{ id: "scheduled-task:aide-briefing:aide" } as never],
         "full-access",
+        undefined,
       ),
     ).toEqual({ kind: "drop" });
   });
 
   it("leaves a mode someone chose and other routines alone", () => {
     expect(
-      earlyBriefingReplacement({ ...EARLY, runtimeMode: "auto-accept-edits" }, [], "full-access"),
+      earlyBriefingReplacement(
+        { ...EARLY, runtimeMode: "auto-accept-edits" },
+        [],
+        "full-access",
+        undefined,
+      ),
     ).toBeNull();
     expect(
-      earlyBriefingReplacement({ ...EARLY, id: "scheduled-task:abc" } as never, [], "full-access"),
+      earlyBriefingReplacement(
+        { ...EARLY, id: "scheduled-task:abc" } as never,
+        [],
+        "full-access",
+        undefined,
+      ),
     ).toBeNull();
   });
+
+  it("leaves a routine a client saved, however much it looks like an early briefing (1550)", () => {
+    // Saved after early setups ended, so the app never made it; whoever saved it.
+    for (const savedBy of [undefined, fleetWindow, person])
+      expect(earlyBriefingReplacement(LOOK_ALIKE, [], "full-access", savedBy)).toBeNull();
+    expect(
+      earlyBriefingReplacement(
+        { ...EARLY, createdAt: EARLY_BRIEFINGS_ENDED_AT },
+        [],
+        "full-access",
+        undefined,
+      ),
+    ).toBeNull();
+    // An early briefing a session saved since is that session's routine now,
+    // and is neither replaced nor dropped.
+    for (const savedBy of [fleetWindow, person]) {
+      expect(earlyBriefingReplacement(EARLY, [], "full-access", savedBy)).toBeNull();
+      expect(
+        earlyBriefingReplacement(
+          EARLY,
+          [{ id: "scheduled-task:aide-briefing:aide" } as never],
+          "full-access",
+          savedBy,
+        ),
+      ).toBeNull();
+    }
+  });
+});
+
+it.effect("never rewrites a client-saved look-alike to Full access (1550)", () => {
+  const h = harness([LOOK_ALIKE as never, EARLY as never], ["aide"], {
+    [EARLY.id]: fleetWindow,
+  });
+  return Effect.gen(function* () {
+    yield* runOnce;
+    // Neither the look-alike nor the early row code saved since is touched.
+    expect(h.upserts).toEqual([]);
+    expect(h.deleted).toEqual([]);
+  }).pipe(Effect.provide(h.layer));
 });
 
 it.effect("replaces the early briefing once, before anything else", () => {
@@ -238,6 +312,7 @@ it.effect("keeps setting up when the early briefing cannot be saved", () => {
   const h = harness([EARLY as never]);
   const failing = Layer.mock(ScheduledTaskService)({
     list: () => Effect.succeed({ tasks: [EARLY] } as never),
+    findWithSaver: () => Effect.succeed({ task: EARLY, savedBy: undefined } as never),
     upsert: (input) =>
       (input as { commandId?: string }).commandId === "aide-briefing:aide" &&
       (input as { threadId?: string | null }).threadId !== null &&

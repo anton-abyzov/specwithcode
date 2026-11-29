@@ -25,6 +25,7 @@ import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import { RESTING_ROUTINE_CHANGE_REFUSAL } from "./ScheduledTaskCoordinatorGate.ts";
 import { fullAccessPersonOnlyMessage } from "../orchestration-v2/CardAnswerIntake.ts";
+import { earlyBriefingReplacement } from "../project/AideBriefingSetup.ts";
 import * as Service from "./ScheduledTaskService.ts";
 import { routineProject } from "./ScheduledTaskService.test-fixtures.ts";
 
@@ -317,6 +318,90 @@ it.effect("refuses a code session's run that would raise its own thread to Full 
           raisedBy: person,
         });
         assert.equal(state.sent.length, 2);
+      }),
+    );
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+it.effect(
+  "judges a Run now raise as it is made, when the thread was lowered after the run's check",
+  () =>
+    Effect.gen(function* () {
+      const { state, run } = yield* harness;
+      yield* run((service) =>
+        Effect.gen(function* () {
+          yield* service.upsert(taskInput(), { savedBy: person });
+          yield* runNow(service, "first");
+          // The run's own check reads the thread on Full access; a person lowers
+          // it right after, before the run moves the thread to the routine's mode.
+          state.threadMode = "full-access";
+          state.onShell = Effect.sync(() => {
+            state.threadMode = "approval-required";
+          });
+          const { task: refused } = yield* runNow(service, "code-run", fleetWindow);
+          assert.isNull(state.onShell);
+          // The run is recorded as failed, with the refusal a session hears itself.
+          assert.equal(refused.lastRunStatus, "failed");
+          assert.equal(refused.lastRunError, fullAccessPersonOnlyMessage());
+          // Nothing raised the thread and nothing was sent (1550 AC-10).
+          assert.deepStrictEqual(state.modeSets, []);
+          assert.equal(state.threadMode, "approval-required");
+          assert.equal(state.sent.length, 0);
+
+          // A person's run raises the lowered thread as it is made, naming them.
+          yield* runNow(service, "person-run", person);
+          assert.deepStrictEqual(state.modeSets, [
+            { threadId: "routine-thread-1", runtimeMode: "full-access", raisedBy: person },
+          ]);
+          assert.equal(state.sent.length, 1);
+        }),
+      );
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+it.effect("only the app's own early briefing qualifies for the briefing rewrite (1550)", () =>
+  Effect.gen(function* () {
+    const { run, sql } = yield* harness;
+    yield* TestClock.setTime(Date.parse("2026-11-28T09:00:00.000Z"));
+    const lookAlike = (commandId: string) =>
+      taskInput({
+        commandId,
+        id: undefined,
+        title: "Proactive briefing",
+        prompt: "/proactive-briefing",
+        runtimeMode: "approval-required",
+        schedule: { type: "fixed_time", timeOfDay: "08:00" },
+        brief: null,
+      });
+    yield* run((service) =>
+      Effect.gen(function* () {
+        const findWithSaver = service.findWithSaver!;
+        const step = (id: string) =>
+          findWithSaver(id as never).pipe(
+            Effect.map((found) =>
+              found === null
+                ? "missing"
+                : earlyBriefingReplacement(found.task, [], "full-access", found.savedBy),
+            ),
+          );
+        // A client saves look-alikes today, by code and by no session at all.
+        yield* service.upsert(lookAlike("assistant-setup:by-code"), { savedBy: fleetWindow });
+        yield* service.upsert(lookAlike("assistant-setup:unnamed"));
+        assert.isNull(yield* step("scheduled-task:assistant-setup:by-code"));
+        assert.isNull(yield* step("scheduled-task:assistant-setup:unnamed"));
+        // The row and its saver come from the server: the creation time is this
+        // machine's, and no save by a client can set it or remove the saver.
+        const found = yield* findWithSaver("scheduled-task:assistant-setup:by-code" as never);
+        assert.equal(found?.task.createdAt, "2026-11-28T09:00:00.000Z");
+        assert.deepStrictEqual(found?.savedBy, fleetWindow);
+
+        // A row as an early setup left it: first saved before early setups
+        // ended, and saved by no session since. That one is still rewritten.
+        yield* sql`UPDATE scheduled_tasks SET created_at = '2026-10-10T12:00:00.000Z',
+          run_policy_json = json_remove(run_policy_json, '$.modeSetBy')
+          WHERE task_id = 'scheduled-task:assistant-setup:by-code'`;
+        const early = yield* step("scheduled-task:assistant-setup:by-code");
+        assert.equal(early !== null && early !== "missing" ? early.kind : null, "replace");
       }),
     );
   }).pipe(Effect.provide(Sqlite.layerMemory)),
