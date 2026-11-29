@@ -16,8 +16,12 @@ import {
 } from "@specweave-studio/shared/modelReplace";
 import { useMemo, useState } from "react";
 
-import { persistClientSettingsPatch, useClientSettings } from "../../hooks/useSettings";
-import { useTx } from "../../i18n";
+import {
+  getClientSettingsSnapshot,
+  persistClientSettingsPatch,
+  useClientSettings,
+} from "../../hooks/useSettings";
+import { type TranslatePhrase, useTx } from "../../i18n";
 import { useProjects } from "../../state/entities";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { Badge } from "../ui/badge";
@@ -42,7 +46,7 @@ import {
 import { useNamedEnvironments } from "./useNamedEnvironments";
 import { useRunScopedPlan } from "./useScopedSettings";
 
-export const SKIP_REASONS: Readonly<Record<ReplaceSkipReason, string>> = {
+const SKIP_REASONS: Readonly<Record<ReplaceSkipReason, string>> = {
   "no-source": "its source is not set up on this machine",
   "not-listed": "its source here does not list the new model",
   "per-token": "the new model is billed per token there",
@@ -72,7 +76,7 @@ function addModel(out: Model[], model: Model) {
 }
 
 /** Models saved on any track row of the connected machines, and the models their sources list. */
-export function replaceChoices(environments: ReadonlyArray<ReplaceEnvironment>): {
+function replaceChoices(environments: ReadonlyArray<ReplaceEnvironment>): {
   readonly saved: ReadonlyArray<Model>;
   readonly listed: ReadonlyArray<Model>;
 } {
@@ -133,11 +137,11 @@ function ownerLabel(
   owner: ReplaceListOwner,
   environmentId: EnvironmentId,
   projectTitle: (environmentId: EnvironmentId, projectId: string) => string,
-  tx: (text: string) => string,
+  tx: TranslatePhrase,
 ): string {
   return owner.kind === "machine"
     ? tx("machine list")
-    : `${tx("project")} ${projectTitle(environmentId, owner.projectId)}`;
+    : tx("project {name}", { name: projectTitle(environmentId, owner.projectId) });
 }
 
 function MachinePreview(props: {
@@ -159,12 +163,24 @@ function MachinePreview(props: {
         </div>
         <p className="mt-1 text-xs text-muted-foreground">
           {machine.reason === "offline"
-            ? `${tx("Waits. Applies when")} ${label} ${tx("next connects to this app.")}`
-            : `${tx("Waits. This window cannot change settings on")} ${label}${tx("; it applies once it can.")}`}
+            ? tx("Waits. Applies when {machine} next connects to this app.", { machine: label })
+            : tx(
+                "Waits. This window cannot change settings on {machine}; it applies once it can.",
+                {
+                  machine: label,
+                },
+              )}
         </p>
       </li>
     );
   const { plan } = machine;
+  const changedCount = plan.rows.filter((row) => row.after !== null).length;
+  const providers = machine.environment.serverConfig?.providers ?? [];
+  const modelName = (entry: ModelSelection) =>
+    describeModel(
+      providers.find((provider) => provider.instanceId === entry.instanceId),
+      entry.model,
+    ).name ?? entry.model;
   const nothing = plan.rows.length === 0 && plan.skipped.length === 0;
   return (
     <li className="rounded-md border border-border/70 px-3 py-2 text-sm" data-machine={label}>
@@ -173,7 +189,9 @@ function MachinePreview(props: {
         <Badge variant={machine.write === null ? "outline" : "info"} size="sm">
           {machine.write === null
             ? tx("No change")
-            : `${plan.rows.filter((row) => row.after !== null).length} ${tx("rows change")}`}
+            : changedCount === 1
+              ? tx("1 row changes")
+              : tx("{count} rows change", { count: changedCount })}
         </Badge>
       </div>
       <ul className="mt-1 flex flex-col gap-0.5 text-xs">
@@ -184,10 +202,10 @@ function MachinePreview(props: {
               ? row.note === "merged"
                 ? tx("removed, the new model is already higher on this list")
                 : tx("removed, it would be on this list twice")
-              : `${row.before.model} → ${row.after.model}`}
-            {row.note === "already-ran-as" ? (
+              : `${modelName(row.before)} → ${modelName(row.after)}`}
+            {row.note === "newer-release" ? (
               <span className="text-muted-foreground">
-                {` (${tx("threads already ran on it; the saved name changes")})`}
+                {` (${tx("newer release of the saved model")})`}
               </span>
             ) : null}
           </li>
@@ -197,7 +215,7 @@ function MachinePreview(props: {
             key={`skip-${JSON.stringify(row.owner)}-${row.track}-${row.position}`}
             className="text-warning-foreground"
           >
-            {`${tx(MODEL_TRACK_LABELS[row.track])}, ${ownerLabel(row.owner, id, props.projectTitle, tx)}, #${row.position}: ${tx("kept")}, ${tx(SKIP_REASONS[row.reason])}`}
+            {`${tx(MODEL_TRACK_LABELS[row.track])}, ${ownerLabel(row.owner, id, props.projectTitle, tx)}, #${row.position}: ${tx("kept, {reason}", { reason: tx(SKIP_REASONS[row.reason]) })}`}
           </li>
         ))}
         {plan.builtIn.map((track) => (
@@ -314,11 +332,15 @@ export function ReplaceModelDialog(props: {
         writes.length === 0
           ? { savedEnvironmentIds: new Set<EnvironmentId>() }
           : await run(combine(writes.map((machine) => machine.write)), {
-              title: `${to.name} ${tx("replaces")} ${from.name}`,
+              title: tx("{to} replaces {from}", { to: to.name, from: from.name }),
               description:
                 waiting.length === 0
-                  ? `${tx("On")} ${writes.map((machine) => machine.environment.label).join(", ")}.`
-                  : `${tx("Waiting for")} ${waiting.map((machine) => machine.label).join(", ")}.`,
+                  ? tx("On {machines}.", {
+                      machines: writes.map((machine) => machine.environment.label).join(", "),
+                    })
+                  : tx("Waiting for {machines}.", {
+                      machines: waiting.map((machine) => machine.label).join(", "),
+                    }),
               undo: combine(writes.map((machine) => machine.undo)),
             });
       // A machine whose write failed waits too, and is tried again when it reconnects.
@@ -328,8 +350,10 @@ export function ReplaceModelDialog(props: {
           environmentId: machine.environment.environmentId,
           label: machine.environment.label,
         }));
-      const queued = queueWaiting(pending, from, to, [...waiting, ...failed], new Date());
-      if (queued !== pending)
+      // The queue as stored now: a request settled while this one ran stays settled.
+      const current = getClientSettingsSnapshot().pendingModelReplacements;
+      const queued = queueWaiting(current, from, to, [...waiting, ...failed], new Date());
+      if (queued !== current)
         await persistClientSettingsPatch({ pendingModelReplacements: [...queued] });
       props.onOpenChange(false);
     } finally {
@@ -370,7 +394,11 @@ export function ReplaceModelDialog(props: {
               </label>
               <label className="flex items-center gap-2 text-sm">
                 <Radio value="machine" />
-                {`${tx("Only")} ${all.find((e) => e.environmentId === props.environmentId)?.label ?? tx("this machine")}`}
+                {tx("Only {machine}", {
+                  machine:
+                    all.find((e) => e.environmentId === props.environmentId)?.label ??
+                    tx("this machine"),
+                })}
               </label>
             </RadioGroup>
             {machines.length > 0 ? (
@@ -421,9 +449,10 @@ function PendingReplacements(props: { readonly pending: ReadonlyArray<PendingMod
               variant="ghost-muted"
               onClick={() =>
                 void persistClientSettingsPatch({
-                  pendingModelReplacements: props.pending.filter(
-                    (other) => other.id !== request.id,
-                  ),
+                  pendingModelReplacements:
+                    getClientSettingsSnapshot().pendingModelReplacements.filter(
+                      (other) => other.id !== request.id,
+                    ),
                 })
               }
             >
@@ -460,7 +489,16 @@ export function ReplaceModelControls(props: {
           className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm"
         >
           <span className="min-w-0 flex-1">
-            {`${offer.to.name} ${tx("is out.")} ${offer.rows} ${offer.rows === 1 ? tx("row still names") : tx("rows still name")} ${offer.from.name}.`}
+            {offer.rows === 1
+              ? tx("{to} is out. 1 row still names {from}.", {
+                  to: offer.to.name,
+                  from: offer.from.name,
+                })
+              : tx("{to} is out. {count} rows still name {from}.", {
+                  to: offer.to.name,
+                  count: offer.rows,
+                  from: offer.from.name,
+                })}
           </span>
           <Button
             size="xs"

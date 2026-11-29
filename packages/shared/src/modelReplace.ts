@@ -49,12 +49,12 @@ export interface ReplacedRow {
   /** The entry it becomes; null when the list already had the new model and this copy goes. */
   readonly after: ModelSelection | null;
   /**
-   * `already-ran-as`: the source listed the new model as this entry's newer
-   * release, so threads already ran on it; only the saved name changes.
+   * `newer-release`: the row's source lists the new model as the newer
+   * release of the saved one (`newerOfFamily`); the saved list named the older one.
    * `merged`: the new model was already on the list earlier, so this row goes.
    * `duplicate-removed`: an existing copy of the new model after this row goes.
    */
-  readonly note: "already-ran-as" | "merged" | "duplicate-removed" | null;
+  readonly note: "newer-release" | "merged" | "duplicate-removed" | null;
 }
 
 export type ReplaceSkipReason =
@@ -180,14 +180,14 @@ function replaceList(input: {
       return { next: null, rows, skipped };
     }
   }
-  // The list never holds one model twice: the earlier copy stays where it is.
+  // The new model is never on the list twice: its earlier copy stays where it is.
+  // Other entries stay as they are, even ones the list already held twice.
+  const isTo = (entry: ModelSelection) => isSameModel(names(entry, providers), input.to);
   const next: ModelSelection[] = [];
   replaced.forEach((entry, index) => {
     const before = input.list[index]!;
     const change = changed.get(index);
-    const duplicate = next.some((kept) =>
-      isSameModel(names(kept, providers), names(entry, providers)),
-    );
+    const duplicate = isTo(entry) && next.some(isTo);
     if (change !== undefined) {
       rows.push({
         owner,
@@ -195,7 +195,7 @@ function replaceList(input: {
         position: index + 1,
         before,
         after: duplicate ? null : change.after,
-        note: duplicate ? "merged" : change.ranAs ? "already-ran-as" : null,
+        note: duplicate ? "merged" : change.ranAs ? "newer-release" : null,
       });
       if (!duplicate) next.push(entry);
       return;

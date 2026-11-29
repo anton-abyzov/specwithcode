@@ -22,11 +22,12 @@ vi.mock("../../state/session", () => ({ useEnvironmentsWithScope: () => state.wr
 vi.mock("../../hooks/useSettings", () => ({
   useClientSettings: (select: (settings: { pendingModelReplacements: unknown[] }) => unknown) =>
     select({ pendingModelReplacements: state.pending }),
+  getClientSettingsSnapshot: () => ({ pendingModelReplacements: state.pending }),
   persistClientSettingsPatch: state.persist,
 }));
 vi.mock("./useScopedSettings", () => ({ useRunScopedPlan: () => state.run }));
 
-import { ModelReplaceSync } from "./ModelReplaceSync";
+import { ModelReplaceSync, RECONNECT_SETTLE_MS } from "./ModelReplaceSync";
 
 const codex: ServerProvider = {
   instanceId: ProviderInstanceId.make("codex"),
@@ -74,7 +75,16 @@ const request = {
 };
 
 let renderer: ReactTestRenderer | null = null;
+async function settle() {
+  await act(async () => {
+    vi.advanceTimersByTime(RECONNECT_SETTLE_MS + 1);
+  });
+  await act(async () => {
+    await Promise.resolve();
+  });
+}
 beforeEach(() => {
+  vi.useFakeTimers();
   state.pending = [request];
   state.writable = new Set(["win"]);
   state.run.mockReset();
@@ -86,6 +96,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => renderer?.unmount());
   renderer = null;
+  vi.useRealTimers();
 });
 
 describe("ModelReplaceSync", () => {
@@ -94,15 +105,19 @@ describe("ModelReplaceSync", () => {
     await act(async () => {
       renderer = create(<ModelReplaceSync />);
     });
+    await settle();
     expect(state.run).not.toHaveBeenCalled();
     expect(state.persist).not.toHaveBeenCalled();
   });
 
-  it("applies on the machine's own settings when it connects, then stops waiting (AC-05)", async () => {
+  it("applies on the machine's own settings once it has stayed connected, then stops waiting (AC-05)", async () => {
     state.environments = [win("connected")];
     await act(async () => {
       renderer = create(<ModelReplaceSync />);
     });
+    // Its config may still be the copy cached before it went away.
+    expect(state.run).not.toHaveBeenCalled();
+    await settle();
     expect(state.run).toHaveBeenCalledTimes(1);
     const [plan, feedback] = state.run.mock.calls[0]!;
     expect(plan.serverWrites[0].environmentId).toBe("win");
@@ -111,7 +126,7 @@ describe("ModelReplaceSync", () => {
     expect(state.persist).toHaveBeenCalledWith({ pendingModelReplacements: [] });
   });
 
-  it("keeps waiting when the machine refuses the write", async () => {
+  it("keeps waiting when the machine refuses the write, and asks once per connection", async () => {
     state.environments = [win("connected")];
     state.run.mockImplementation(() =>
       Promise.resolve({ savedEnvironmentIds: new Set(), failedLabels: ["win"] }),
@@ -119,8 +134,27 @@ describe("ModelReplaceSync", () => {
     await act(async () => {
       renderer = create(<ModelReplaceSync />);
     });
+    await settle();
     expect(state.run).toHaveBeenCalledTimes(1);
     expect(state.persist).not.toHaveBeenCalled();
+    // A new environments array on the same connection does not ask again.
+    state.environments = [win("connected")];
+    await act(async () => {
+      renderer!.update(<ModelReplaceSync />);
+    });
+    await settle();
+    expect(state.run).toHaveBeenCalledTimes(1);
+    // After it reconnects it is asked again.
+    state.environments = [win("offline")];
+    await act(async () => {
+      renderer!.update(<ModelReplaceSync />);
+    });
+    state.environments = [win("connected")];
+    await act(async () => {
+      renderer!.update(<ModelReplaceSync />);
+    });
+    await settle();
+    expect(state.run).toHaveBeenCalledTimes(2);
   });
 
   it("waits while this window cannot write settings there", async () => {
@@ -129,6 +163,7 @@ describe("ModelReplaceSync", () => {
     await act(async () => {
       renderer = create(<ModelReplaceSync />);
     });
+    await settle();
     expect(state.run).not.toHaveBeenCalled();
   });
 });

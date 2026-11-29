@@ -28,6 +28,7 @@ vi.mock("../../state/entities", () => ({
 vi.mock("../../hooks/useSettings", () => ({
   useClientSettings: (select: (settings: { pendingModelReplacements: unknown[] }) => unknown) =>
     select({ pendingModelReplacements: state.pending }),
+  getClientSettingsSnapshot: () => ({ pendingModelReplacements: state.pending }),
   persistClientSettingsPatch: state.persist,
 }));
 vi.mock("./useScopedSettings", () => ({ useRunScopedPlan: () => state.run }));
@@ -157,8 +158,8 @@ describe("ReplaceModelDialog", () => {
     expect(machines.map((node) => node.props["data-machine"])).toEqual(["M5", "win"]);
     const m5 = text(machines[0]!);
     expect(m5).toContain("2 rows change");
-    expect(m5).toContain("Daily, machine list, #1: gpt-6.1-sol → gpt-6.2-sol");
-    expect(m5).toContain("Complex, project specweave, #1: gpt-6.1-sol → gpt-6.2-sol");
+    expect(m5).toContain("Daily, machine list, #1: GPT-6.1 Sol → GPT-6.2 Sol");
+    expect(m5).toContain("Complex, project specweave, #1: GPT-6.1 Sol → GPT-6.2 Sol");
     expect(m5).toContain("Review: built-in order, already follows the newest release");
     expect(text(machines[1]!)).toContain("Applies when win next connects to this app.");
   });

@@ -76,6 +76,7 @@ function settings(over: {
   };
 }
 
+const opusSel = () => sel("claudeAgent", "claude-opus-5-5");
 const project = "aed6d625-728f-47fa-a2be-fca0b276b965" as ProjectId;
 
 describe("planModelReplacement", () => {
@@ -105,8 +106,8 @@ describe("planModelReplacement", () => {
     ]);
     expect(plan.machine.complex).toBeUndefined();
     expect(plan.rows.map((row) => [row.track, row.position, row.note])).toEqual([
-      ["daily", 2, "already-ran-as"],
-      ["review", 2, "already-ran-as"],
+      ["daily", 2, "newer-release"],
+      ["review", 2, "newer-release"],
     ]);
     expect(plan.skipped).toEqual([]);
     expect(planChangesSomething(plan)).toBe(true);
@@ -250,7 +251,7 @@ describe("planModelReplacement", () => {
       sel("claudeAgent", "claude-opus-5-5"),
     ]);
     expect(later.rows.map((row) => [row.position, row.note, row.after === null])).toEqual([
-      [1, "already-ran-as", false],
+      [1, "newer-release", false],
       [3, "duplicate-removed", true],
     ]);
 
@@ -264,6 +265,18 @@ describe("planModelReplacement", () => {
     });
     expect(earlier.machine.routine).toEqual([sel("codex", "gpt-6.2-sol", effort("low"))]);
     expect(earlier.rows.map((row) => [row.position, row.note])).toEqual([[2, "merged"]]);
+  });
+
+  it("removes only copies of the new model, never other entries", () => {
+    const plan = planModelReplacement({
+      settings: settings({
+        routine: [opusSel(), opusSel(), sel("codex", "gpt-6.1-sol")],
+      }),
+      providers,
+      from: SOL_61,
+      to: SOL_62,
+    });
+    expect(plan.machine.routine).toEqual([opusSel(), opusSel(), sel("codex", "gpt-6.2-sol")]);
   });
 
   it("drops Ultracode where the new model does not offer it", () => {
