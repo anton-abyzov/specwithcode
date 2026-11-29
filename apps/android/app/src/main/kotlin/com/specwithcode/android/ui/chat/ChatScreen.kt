@@ -2,6 +2,7 @@ package com.specwithcode.android.ui.chat
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,7 +46,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -115,22 +116,21 @@ fun ChatScreen(
     // "Show earlier messages" sits above the rows while any are hidden.
     val leading = if (window.hidden > 0) 1 else 0
     val lastRow = rows.lastOrNull()
-    // Follow the tail only while the reader is at it (as on iPhone), on first load, and after
-    // their own message; someone reading earlier rows is never pulled back down.
-    val atTail by remember {
-        derivedStateOf {
-            val info = listState.layoutInfo
-            val last = info.visibleItemsInfo.lastOrNull()
-            last == null || last.index >= info.totalItemsCount - 2
-        }
+    // Follow the tail only while the reader is at it (as on iPhone): a drag or "Show earlier"
+    // stops following, settling at the very end resumes it, and the reader's own message always
+    // does. Following pins the end of the last row, so a reply taller than the screen stays on
+    // its newest line instead of jumping to its start.
+    var following by remember { mutableStateOf(true) }
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) following = false }
     }
-    var followedOnce by remember { mutableStateOf(false) }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress || listState.canScrollForward }.collect { if (!it) following = true }
+    }
     LaunchedEffect(lastRow?.id, lastRow?.tailSignature()) {
         if (rows.isEmpty()) return@LaunchedEffect
-        if (!followedOnce || atTail || lastRow?.kind is TranscriptRow.Kind.User) {
-            followedOnce = true
-            listState.animateScrollToItem(window.rows.lastIndex + leading)
-        }
+        if (lastRow?.kind is TranscriptRow.Kind.User) following = true
+        if (following) listState.scrollToItem(window.rows.lastIndex + leading, scrollOffset = Int.MAX_VALUE / 4)
     }
     // Revealing earlier rows keeps the row that was at the top where the reader left it.
     LaunchedEffect(keepInPlace, window.hidden) {
@@ -181,6 +181,7 @@ fun ChatScreen(
                             if (window.hidden > 0) {
                                 item(key = "chat.showEarlier") {
                                     ShowEarlierButton(window.hidden) {
+                                        following = false
                                         keepInPlace = window.rows.firstOrNull()?.id
                                         rowLimit += TranscriptWindow.STEP
                                     }

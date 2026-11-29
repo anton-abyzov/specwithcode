@@ -13,6 +13,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -68,7 +69,8 @@ class MermaidRenderer private constructor(private val context: Context) {
     suspend fun render(source: String, dark: Boolean): MermaidOutcome = withContext(Dispatchers.Main.immediate) {
         val key = Key(source, dark)
         cache[key]?.let { return@withContext it }
-        val running = inflight[key] ?: scope.async {
+        // Lazy, so the job is in the map before it can run (and finish) inline.
+        val running = inflight[key] ?: scope.async(start = CoroutineStart.LAZY) {
             try {
                 queue.withLock {
                     cache[key] ?: perform(key).let { (outcome, keep) ->
@@ -79,7 +81,10 @@ class MermaidRenderer private constructor(private val context: Context) {
             } finally {
                 inflight.remove(key)
             }
-        }.also { inflight[key] = it }
+        }.also {
+            inflight[key] = it
+            it.start()
+        }
         running.await()
     }
 
