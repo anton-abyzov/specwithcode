@@ -34,16 +34,16 @@ export function auditLayout() {
    * an inert region. Ordinary text in an inert region is still read, so it is measured.
    */
   const off = (element) => {
+    // The mark has to be on the control itself: a marked wrapper proves nothing about
+    // a button inside it.
+    const isOff = (control) =>
+      control.matches(":disabled") ||
+      control.getAttribute("aria-disabled") === "true" ||
+      control.closest("[inert]") !== null;
     const control = element.closest(CONTROL);
-    if (control) {
-      if (control.matches(":disabled") || control.closest("[aria-disabled=true]")) return true;
-      if (control.closest("[inert]")) return true;
-    }
-    const label = element.closest("label");
-    const labelled = label?.control;
-    return Boolean(
-      labelled && (labelled.matches(":disabled") || labelled.closest("[aria-disabled=true]")),
-    );
+    if (control && isOff(control)) return true;
+    const labelled = element.closest("label")?.control;
+    return Boolean(labelled && isOff(labelled));
   };
 
   // Colours come back in any CSS notation. Painting one over black and over white
@@ -289,7 +289,19 @@ export async function keyboardAudit(page) {
           : element.matches("input")
             ? ["Space"]
             : ["Enter", "Space"];
-      return { label, wanted, focused: document.activeElement === element };
+      // A key that only reaches the browser's own click proves nothing: something
+      // has to listen. React keeps an element's handlers on the element.
+      const props = element[Object.keys(element).find((key) => key.startsWith("__reactProps$"))];
+      const wired =
+        element.matches("a[href], summary, input, select, textarea") ||
+        (element.matches("button") && element.type !== "button" && element.form !== null) ||
+        typeof element.onclick === "function" ||
+        Object.entries(props ?? {}).some(
+          ([prop, value]) =>
+            /^on(Click|MouseDown|PointerDown|KeyDown|KeyUp|Change)$/.test(prop) &&
+            typeof value === "function",
+        );
+      return { label, wanted, wired, focused: document.activeElement === element };
     }, id);
   const answered = () =>
     page.evaluate(() => {
@@ -306,6 +318,7 @@ export async function keyboardAudit(page) {
   for (const id of reached) {
     const target = await aim(id);
     if (!target) continue;
+    if (!target.wired) found.push(`nothing listens on: ${target.label}`);
     for (const key of target.wanted) {
       await page.keyboard.press(key);
       if ((await answered()) === 0) found.push(`${key} does nothing on: ${target.label}`);
@@ -403,30 +416,134 @@ export async function keyboardAudit(page) {
   );
   found.push(...missed);
 
-  // Inside a group the arrows must move focus to another member. The tab strip changes
-  // the page as it moves, so groups are tried from the bottom of the page up.
+  // Inside a group the arrows must reach every member Tab did not. The tab strip
+  // changes the page as it moves, so groups are tried from the bottom of the page up.
   for (const group of groups.reverse()) {
-    let moved = false;
+    const visited = new Set();
     for (const key of ["ArrowRight", "ArrowDown"]) {
-      const focused = await page.evaluate((id) => {
-        const element = document.querySelector(`[data-layout-control="${id}"]`);
-        element?.focus();
-        return document.activeElement === element;
-      }, group.entry);
-      if (!focused) break;
-      await page.keyboard.press(key);
-      moved = await page.evaluate(
+      const size = await page.evaluate(
         ({ id, groupSelector }) => {
           const entry = document.querySelector(`[data-layout-control="${id}"]`);
-          const now = document.activeElement;
-          const home = entry?.closest(groupSelector);
-          return Boolean(now && now !== entry && home && now.closest(groupSelector) === home);
+          entry?.focus();
+          return document.activeElement === entry
+            ? entry.closest(groupSelector).querySelectorAll("[data-layout-control]").length
+            : 0;
         },
         { id: group.entry, groupSelector: GROUPS },
       );
-      if (moved) break;
+      for (let step = 0; step < size; step += 1) {
+        await page.keyboard.press(key);
+        const at = await page.evaluate(
+          ({ id, groupSelector }) => {
+            const home = document
+              .querySelector(`[data-layout-control="${id}"]`)
+              ?.closest(groupSelector);
+            const now = document.activeElement?.closest("[data-layout-control]");
+            return now && home && now.closest(groupSelector) === home
+              ? now.dataset.layoutControl
+              : null;
+          },
+          { id: group.entry, groupSelector: GROUPS },
+        );
+        if (at === null) break;
+        if (at !== group.entry) visited.add(at);
+      }
     }
-    if (!moved) found.push(`arrow keys do not move inside: ${group.label}`);
+    const left = await page.evaluate(
+      ({ id, groupSelector, seen }) => {
+        const home = document
+          .querySelector(`[data-layout-control="${id}"]`)
+          ?.closest(groupSelector);
+        return Array.from(home?.querySelectorAll("[data-layout-control]") ?? [])
+          .filter(
+            (member) =>
+              !seen.includes(member.dataset.layoutControl) &&
+              member.checkVisibility() &&
+              !member.matches(":disabled") &&
+              member.getAttribute("aria-disabled") !== "true",
+          )
+          .map(
+            (member) =>
+              `${member.tagName.toLowerCase()} "${(member.getAttribute("aria-label") ?? member.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 50)}"`,
+          );
+      },
+      { id: group.entry, groupSelector: GROUPS, seen: [...visited, ...reached] },
+    );
+    if (visited.size === 0) found.push(`arrow keys do not move inside: ${group.label}`);
+    else for (const member of left) found.push(`arrow keys never reach: ${member}`);
+  }
+  return found;
+}
+
+const ITEMS = "[role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=option]";
+
+/**
+ * The keys of one open menu or list: the arrows must reach every row that is not
+ * off, and Enter must act on a row. The choice is stopped before the page sees it.
+ */
+export async function popupAudit(page) {
+  const found = [];
+  const rows = await page.evaluate((items) => {
+    const keys = { held: true, clicks: 0, handled: 0 };
+    window.layoutKeys = keys;
+    window.addEventListener(
+      "click",
+      (event) => {
+        keys.clicks += 1;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      },
+      true,
+    );
+    window.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && event.defaultPrevented) keys.handled += 1;
+    });
+    const popup = document.querySelector("[role=menu], [role=listbox]");
+    let next = 0;
+    for (const row of popup?.querySelectorAll(items) ?? []) row.dataset.layoutRow = String(next++);
+    return next;
+  }, ITEMS);
+  if (rows === 0) return ["the popup has no rows"];
+  // A list opens on its chosen row and may not wrap, so the walk goes down, then up.
+  const visited = new Set();
+  const where = () =>
+    page.evaluate(() => {
+      const row =
+        document.activeElement?.closest("[data-layout-row]") ??
+        document.querySelector("[data-layout-row][data-highlighted]");
+      return row?.dataset.layoutRow ?? null;
+    });
+  const note = async () => {
+    const at = await where();
+    if (at !== null) visited.add(at);
+  };
+  await note();
+  for (const key of ["ArrowDown", "ArrowUp"])
+    for (let step = 0; step <= rows; step += 1) {
+      await page.keyboard.press(key);
+      await note();
+    }
+  found.push(
+    ...(await page.evaluate(
+      (seen) =>
+        Array.from(document.querySelectorAll("[data-layout-row]"))
+          .filter(
+            (row) =>
+              !seen.includes(row.dataset.layoutRow) &&
+              row.getAttribute("aria-disabled") !== "true" &&
+              !row.hasAttribute("data-disabled"),
+          )
+          .map(
+            (row) =>
+              `arrow keys never reach the row: "${(row.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 50)}"`,
+          ),
+      [...visited],
+    )),
+  );
+  if (visited.size > 0) {
+    await page.keyboard.press("Enter");
+    const acted = await page.evaluate(() => window.layoutKeys.clicks + window.layoutKeys.handled);
+    if (acted === 0) found.push("Enter does nothing on a row of the popup");
   }
   return found;
 }

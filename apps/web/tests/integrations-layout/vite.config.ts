@@ -45,6 +45,12 @@ export default defineConfig({
           : NodePath.isAbsolute(source) && aliased.some((folder) => importer.startsWith(folder))
             ? source
             : null;
+        // The Preview tab asks whether it runs in the desktop app; the fixture answers.
+        if (
+          target?.replace(/\.(tsx?|jsx?)$/, "") === NodePath.resolve(app, "env") &&
+          importer.endsWith("PreviewRecordingTab.tsx")
+        )
+          return NodePath.resolve(root, "desktop.ts");
         if (target && stubs.has(target.replace(/\.(tsx?|jsx?)$/, ""))) return mocks;
       },
     },

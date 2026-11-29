@@ -8,7 +8,7 @@ import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
-import { auditLayout, keyboardAudit } from "./audit.mjs";
+import { auditLayout, keyboardAudit, popupAudit } from "./audit.mjs";
 
 process.env.PWDEBUG = "0";
 process.env.PLAYWRIGHT_HTML_OPEN = "never";
@@ -54,8 +54,8 @@ const HEIGHT_BUDGET = 1800;
 /**
  * Each view the gate measures. `state` picks the machine the page is set up for
  * (see the tabs fixture): `other` is a machine you are not sitting at, `viewonly`
- * one your sign-in may not change. `popup` views open one popup and measure the
- * layout only; their keys belong to the menu and list components' own tests.
+ * one your sign-in may not change. `popup` views open one popup and try the
+ * arrows and Enter on its rows.
  */
 const VIEWS = [
   { name: "access", tab: "access" },
@@ -94,6 +94,8 @@ const VIEWS = [
     },
   },
   { name: "preview", tab: "preview" },
+  // The rows only the desktop app switches on, switched on.
+  { name: "preview-desktop", tab: "preview", desktop: true },
 ];
 
 const only = process.env.LAYOUT_ONLY?.split(",");
@@ -121,6 +123,7 @@ try {
       route.request().url().startsWith(origin) ? route.continue() : route.abort(),
     );
     const query = { tab: view.tab, theme, locale, state: view.state ?? "ready" };
+    if (view.desktop) query.desktop = "1";
     await page.goto(`${origin}/?${new URLSearchParams(query)}`);
     await page.getByRole("tabpanel").waitFor({ timeout: 10_000 });
     await view.prepare?.(page);
@@ -157,6 +160,8 @@ try {
            <div role="button" tabindex="-1">planted unreachable</div>
            <div role="button" tabindex="0" onclick="void 0">planted deaf</div>
            <div role="radiogroup" aria-label="planted group"><button role="radio" aria-checked="true">planted one</button><button role="radio" aria-checked="false" tabindex="-1">planted two</button></div>
+           <div role="radiogroup" aria-label="planted partial" onkeydown="if (event.key.startsWith('Arrow')) this.children[1].focus()"><button role="radio" aria-checked="true">planted first</button><button role="radio" aria-checked="false" tabindex="-1">planted second</button><button role="radio" aria-checked="false" tabindex="-1">planted three</button></div>
+           <div aria-disabled="true"><button style="color:#eee;background:#fff" onclick="void 0">planted wrapped</button></div>
            <button disabled style="color:#ccc;background:#fff">planted off</button>
          </div>`,
       );
@@ -175,6 +180,9 @@ try {
       ["a faint placeholder", /contrast 1\.\d+: placeholder of input/],
       ["a clipped placeholder", /clipped: placeholder of input/],
       ["a short button", /20 px tall: button "planted short"/],
+      ["a button nothing listens on", /nothing listens on: button "planted short"/],
+      ["a group member the arrows skip", /arrow keys never reach: button "planted three"/],
+      ["a working button under a marked wrapper", /contrast 1\.\d+: button "planted wrapped"/],
       ["a button a quarter pixel short", /31\.75 px tall: button "planted nearly"/],
       [
         "a control that only looks disabled",
@@ -212,7 +220,7 @@ try {
       return;
     }
     const found = await page.evaluate(auditLayout);
-    if (!view.popup) found.push(...(await keyboardAudit(page)));
+    found.push(...(await (view.popup ? popupAudit(page) : keyboardAudit(page))));
     runs += 1;
     if (found.length > 0) {
       failures.push(...found.map((line) => `${label}: ${line}`));
