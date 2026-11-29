@@ -13837,6 +13837,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandType: command.type,
         acceptedAt,
         ...(expectedThreadSequence === undefined ? {} : { expectedThreadSequence }),
+        // An accept by the app is judged once more where it is written (1550 review round 6).
+        ...FullAccessCommit.commitPreconditionOf(projectionStore, command),
         events: plan.events,
         effects: plan.effects,
         ...commitDeadline(command),

@@ -4,9 +4,10 @@
  *
  * The Full access sweep reads the thread's mode and raise, then dispatches its
  * accept. Between the two, the person may lower the thread and a later raise
- * by code may list the card as waiting. The orchestrator applies commands in
- * order, so the same question asked again here, while it applies the accept,
- * is judged on the thread as it is at that moment.
+ * by code may list the card as waiting. So the question is asked again when
+ * the orchestrator plans the accept, and once more inside the transaction that
+ * writes it: a provider's own subagent asks under its parent's mode, which
+ * changes under the parent's lock, not the subagent's (review round 6).
  *
  * @module FullAccessCommit
  */
@@ -14,6 +15,7 @@ import {
   type CardAnswerProvenance,
   isProviderNativeSubagentThread,
   type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2ServerCommand,
   type ThreadId,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
@@ -56,3 +58,34 @@ export const systemAcceptStillAllowed = (
       unrecordedSince: owner.createdAt,
     });
   });
+
+/**
+ * The check the event sink runs inside the transaction that writes an accept
+ * by the app, or nothing for any other command. A card that cannot be read
+ * there is refused: the accept is retried, or the card waits for the person.
+ */
+export const commitPreconditionOf = (
+  store: Pick<ProjectionStoreV2Shape, "getThreadRecords" | "getRuntimeResponseContext">,
+  command: OrchestrationV2ServerCommand,
+): { readonly precondition?: Effect.Effect<string | null> } => {
+  if (command.type !== "runtime-request.respond" || command.answeredBy?.presence !== "system")
+    return {};
+  const answeredBy = command.answeredBy;
+  return {
+    precondition: store.getRuntimeResponseContext(command.threadId, command.requestId).pipe(
+      Effect.flatMap((context) =>
+        context.request === undefined
+          ? Effect.succeed(true)
+          : systemAcceptStillAllowed(
+              store,
+              command.threadId,
+              { request: context.request, item: context.item },
+              command,
+              answeredBy,
+            ),
+      ),
+      Effect.map((allowed) => (allowed ? null : FULL_ACCESS_NO_LONGER_COVERS)),
+      Effect.orElseSucceed(() => FULL_ACCESS_NO_LONGER_COVERS),
+    ),
+  };
+};

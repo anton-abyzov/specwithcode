@@ -35,7 +35,8 @@ import { fixtureProjectDatabase } from "../project/ProjectWorkspace.testkit.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as FullAccessApprovals from "./FullAccessApprovals.ts";
-import { FULL_ACCESS_NO_LONGER_COVERS } from "./FullAccessCommit.ts";
+import * as EventSink from "./EventSink.ts";
+import { commitPreconditionOf, FULL_ACCESS_NO_LONGER_COVERS } from "./FullAccessCommit.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -210,6 +211,64 @@ const addCard = (
     return requestId;
   });
 
+/** A provider's own subagent of `parent`, with a live session, asking under the parent's mode. */
+const openNativeChild = (parent: { readonly threadId: ThreadId; readonly name: string }) =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const now = yield* DateTime.now;
+    const parentThread = (yield* projections.getThreadRecords(parent.threadId, [])).thread;
+    const childThreadId = ThreadId.make(`${parent.threadId}:native-child`);
+    const taskNodeId = NodeId.make(`node:${parent.name}:task`);
+    yield* projections.apply({
+      id: EventId.make(`child:${parent.name}`),
+      type: "thread.created",
+      threadId: childThreadId,
+      occurredAt: now,
+      payload: makeSubagentChildThread({
+        parentThread,
+        childThreadId,
+        parentNodeId: taskNodeId,
+        activeProviderThreadId: null,
+        providerInstanceId: instanceId,
+        modelSelection: parentThread.modelSelection,
+        title: "native child",
+        now,
+        createdBy: "agent",
+        creationSource: "provider",
+      }),
+    });
+    yield* projections.apply({
+      id: EventId.make(`subagent:${parent.name}`),
+      type: "subagent.updated",
+      threadId: parent.threadId,
+      occurredAt: now,
+      payload: {
+        id: taskNodeId,
+        threadId: parent.threadId,
+        runId: null,
+        parentNodeId: taskNodeId,
+        origin: "provider_native",
+        createdBy: "agent",
+        driver: adapter.driver,
+        providerInstanceId: instanceId,
+        providerThreadId: null,
+        childThreadId,
+        nativeTaskRef: null,
+        prompt: "look around",
+        title: null,
+        model: null,
+        status: "running",
+        result: null,
+        startedAt: now,
+        completedAt: null,
+        updatedAt: now,
+      },
+    });
+    const childSession = ProviderSessionId.make(`session:${parent.name}:child`);
+    yield* attachSession(childThreadId, childSession, now);
+    return { threadId: childThreadId, sessionId: childSession };
+  });
+
 const raise = (threadId: ThreadId, by: CardAnswerProvenance | undefined, tag: string) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -296,59 +355,9 @@ describe("Full access judges waiting cards by persisted order (review round 3)",
   it.effect("a card waiting on the provider's own subagent is listed with its parent's raise", () =>
     Effect.gen(function* () {
       const parent = yield* openThread;
-      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const child = yield* openNativeChild(parent);
+      const childThreadId = child.threadId;
       const now = yield* DateTime.now;
-      const parentThread = (yield* projections.getThreadRecords(parent.threadId, [])).thread;
-      const childThreadId = ThreadId.make(`${parent.threadId}:native-child`);
-      const taskNodeId = NodeId.make(`node:${parent.name}:task`);
-      yield* projections.apply({
-        id: EventId.make(`child:${parent.name}`),
-        type: "thread.created",
-        threadId: childThreadId,
-        occurredAt: now,
-        payload: makeSubagentChildThread({
-          parentThread,
-          childThreadId,
-          parentNodeId: taskNodeId,
-          activeProviderThreadId: null,
-          providerInstanceId: instanceId,
-          modelSelection: parentThread.modelSelection,
-          title: "native child",
-          now,
-          createdBy: "agent",
-          creationSource: "provider",
-        }),
-      });
-      yield* projections.apply({
-        id: EventId.make(`subagent:${parent.name}`),
-        type: "subagent.updated",
-        threadId: parent.threadId,
-        occurredAt: now,
-        payload: {
-          id: taskNodeId,
-          threadId: parent.threadId,
-          runId: null,
-          parentNodeId: taskNodeId,
-          origin: "provider_native",
-          createdBy: "agent",
-          driver: adapter.driver,
-          providerInstanceId: instanceId,
-          providerThreadId: null,
-          childThreadId,
-          nativeTaskRef: null,
-          prompt: "look around",
-          title: null,
-          model: null,
-          status: "running",
-          result: null,
-          startedAt: now,
-          completedAt: null,
-          updatedAt: now,
-        },
-      });
-      const childSession = ProviderSessionId.make(`session:${parent.name}:child`);
-      yield* attachSession(childThreadId, childSession, now);
-      const child = { threadId: childThreadId, sessionId: childSession };
       const waiting = yield* addCard(child, `${parent.name}-child-before`, now);
       yield* raise(parent.threadId, CODE, "parent");
       assert.deepEqual((yield* raiseOf(parent.threadId))?.pendingAtRaise, [waiting]);
@@ -418,6 +427,78 @@ describe("Full access is judged again when its accept is applied (review round 5
       const later = yield* addCard(thread, `${thread.name}-later`, yield* DateTime.now);
       assert.isTrue(Exit.isSuccess(yield* acceptAsTheApp(thread.threadId, later, "later")));
       assert.equal(yield* statusOf(thread.threadId, later), "resolved");
+    }).pipe(Effect.provide(layerReactor)),
+  );
+});
+
+describe("Full access is judged where its accept is written (review round 6)", () => {
+  it.effect("a subagent's accept is refused once its parent is lowered", () =>
+    Effect.gen(function* () {
+      const parent = yield* openThread;
+      const child = yield* openNativeChild(parent);
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      yield* raise(parent.threadId, PERSON, "person");
+      const card = yield* addCard(child, `${parent.name}-child-card`, yield* DateTime.now);
+      const accept = {
+        type: "runtime-request.respond" as const,
+        commandId: CommandId.make(`server:full-access-accept:${card}`),
+        threadId: child.threadId,
+        requestId: card,
+        decision: "accept" as const,
+        answeredBy: systemAnswerProvenance(),
+      };
+      const check = commitPreconditionOf(projections, accept).precondition;
+      assert.isDefined(check);
+      assert.isNull(yield* check!);
+      // The parent changes under its own lock, not the subagent's: the check
+      // the sink runs in the accept's transaction reads it as it is then.
+      yield* lower(parent.threadId, "lowered");
+      assert.equal(yield* check!, FULL_ACCESS_NO_LONGER_COVERS);
+      yield* raise(parent.threadId, CODE, "code");
+      assert.equal(yield* check!, FULL_ACCESS_NO_LONGER_COVERS);
+      // A person's answer, or the app's decline, carries no check.
+      assert.isUndefined(
+        commitPreconditionOf(projections, { ...accept, answeredBy: PERSON }).precondition,
+      );
+      assert.isNull(
+        yield* commitPreconditionOf(projections, { ...accept, decision: "decline" }).precondition!,
+      );
+    }).pipe(Effect.provide(layerReactor)),
+  );
+
+  it.effect("a refused check writes nothing", () =>
+    Effect.gen(function* () {
+      const thread = yield* openThread;
+      const sink = yield* EventSink.EventSinkV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const card = yield* addCard(thread, `${thread.name}-card`, now);
+      const request = (yield* projections.getRuntimeResponseContext(thread.threadId, card))
+        .request!;
+      const commit = (tag: string, precondition: string | null) =>
+        Effect.exit(
+          sink.commitCommand({
+            commandId: CommandId.make(`server:commit-check:${card}:${tag}`),
+            threadId: thread.threadId,
+            commandType: "runtime-request.respond",
+            precondition: Effect.succeed(precondition),
+            acceptedAt: now,
+            events: [
+              {
+                id: EventId.make(`resolve:${card}:${tag}`),
+                type: "runtime-request.updated",
+                threadId: thread.threadId,
+                occurredAt: now,
+                payload: { ...request, status: "resolved", resolvedAt: now },
+              },
+            ],
+            effects: [],
+          }),
+        );
+      assert.isTrue(Exit.isFailure(yield* commit("refused", FULL_ACCESS_NO_LONGER_COVERS)));
+      assert.equal(yield* statusOf(thread.threadId, card), "pending");
+      assert.isTrue(Exit.isSuccess(yield* commit("allowed", null)));
+      assert.equal(yield* statusOf(thread.threadId, card), "resolved");
     }).pipe(Effect.provide(layerReactor)),
   );
 });
