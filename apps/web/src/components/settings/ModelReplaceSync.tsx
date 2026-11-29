@@ -33,7 +33,7 @@ import { useRunScopedPlan } from "./useScopedSettings";
 /**
  * How long a machine has to stay connected before a waiting change is
  * planned on it, so a connection that drops at once is not asked. The plan
- * itself reads that machine's settings live, not this window's cached copy.
+ * itself reads that machine's settings and catalog live, not this window's cached copy.
  */
 export const RECONNECT_SETTLE_MS = 10_000;
 
@@ -71,7 +71,7 @@ export function ModelReplaceSync() {
   // A legacy server's whole-entry write can carry saved scripts, which need this grant.
   const operable = useEnvironmentsWithScope(environments, AuthOrchestrationOperateScope);
   const run = useRunScopedPlan();
-  const readSettings = useAtomCommand(serverEnvironment.getSettings, { reportFailure: false });
+  const readConfig = useAtomCommand(serverEnvironment.getConfig, { reportFailure: false });
   const running = useRef(false);
   // When each machine was first seen connected in this run of the window.
   const connectedSince = useRef(new Map<string, number>());
@@ -198,9 +198,10 @@ export function ModelReplaceSync() {
             continue;
           }
           blocked.current.delete(key);
-          // Planned from the settings the machine holds now, never the copy this
-          // window cached before it went away: a list it changed meanwhile stays.
-          const live = await readSettings({ environmentId, input: {} });
+          // Planned from the settings and catalog the machine holds now, never the
+          // copy this window cached before it went away: a list it changed meanwhile
+          // stays, and a model whose billing changed there is judged as it is now.
+          const live = await readConfig({ environmentId, input: {} });
           if (!AsyncResult.isSuccess(live)) {
             blocked.current.set(key, {
               settings: environment.serverConfig.settings,
@@ -210,7 +211,11 @@ export function ModelReplaceSync() {
           }
           const current: ReplaceEnvironment = {
             ...environment,
-            serverConfig: { ...environment.serverConfig, settings: live.value },
+            serverConfig: {
+              ...environment.serverConfig,
+              settings: live.value.settings,
+              providers: live.value.providers,
+            },
           };
           const [machine] = planMachineReplacements({
             environments: [current],
@@ -255,7 +260,7 @@ export function ModelReplaceSync() {
       else setTick((value) => value + 1);
     });
     return undefined;
-  }, [connectedIds, environments, operable, pending, readSettings, run, tick, writable]);
+  }, [connectedIds, environments, operable, pending, readConfig, run, tick, writable]);
 
   return null;
 }

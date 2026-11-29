@@ -16,16 +16,20 @@ const state = vi.hoisted(() => ({
   run: vi.fn(),
   persist: vi.fn((_patch: unknown) => Promise.resolve()),
   scopes: new Set<string>(),
-  // The machine's settings as its server reports them now; by default, its cached config's.
+  // The machine's settings and catalog as its server reports them now; by default, its cached config's.
   live: null as unknown,
-  readSettings: vi.fn(async ({ environmentId }: { environmentId: string }) => {
+  liveProviders: null as unknown,
+  readConfig: vi.fn(async ({ environmentId }: { environmentId: string }) => {
     const found = (
       state.environments as Array<{
         environmentId: string;
-        serverConfig: { settings: unknown } | null;
+        serverConfig: { settings: unknown; providers: unknown } | null;
       }>
     ).find((environment) => environment.environmentId === environmentId);
-    return AsyncResult.success(state.live ?? found?.serverConfig?.settings);
+    return AsyncResult.success({
+      settings: state.live ?? found?.serverConfig?.settings,
+      providers: state.liveProviders ?? found?.serverConfig?.providers,
+    });
   }),
 }));
 vi.mock("./useNamedEnvironments", () => ({
@@ -52,8 +56,8 @@ vi.mock("../../hooks/useSettings", () => ({
   },
 }));
 vi.mock("./useScopedSettings", () => ({ useRunScopedPlan: () => state.run }));
-vi.mock("../../state/server", () => ({ serverEnvironment: { getSettings: {} } }));
-vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.readSettings }));
+vi.mock("../../state/server", () => ({ serverEnvironment: { getConfig: {} } }));
+vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.readConfig }));
 
 import { ModelReplaceSync, RECONNECT_SETTLE_MS } from "./ModelReplaceSync";
 
@@ -115,6 +119,7 @@ beforeEach(() => {
   state.writable = new Set(["win"]);
   state.scopes = new Set(["settings:write", "orchestration:operate"]);
   state.live = null;
+  state.liveProviders = null;
   state.run.mockReset();
   state.run.mockImplementation(() =>
     Promise.resolve({ savedEnvironmentIds: new Set(["win"]), failedLabels: [] }),
@@ -361,5 +366,23 @@ describe("ModelReplaceSync", () => {
     expect(patch.modelLanes.complex.map((entry: { model: string }) => entry.model)).toEqual([
       "gpt-5.9-sol",
     ]);
+  });
+
+  it("judges billing on the machine's live catalog, not the cached one", async () => {
+    state.environments = [win("connected")];
+    // While away, the machine's source started billing GPT-6.2 Sol per token.
+    state.liveProviders = [
+      {
+        ...codex,
+        models: codex.models.map((model) =>
+          model.slug === "gpt-6.2-sol" ? { ...model, billing: "api" } : model,
+        ),
+      },
+    ];
+    await act(async () => {
+      renderer = create(<ModelReplaceSync />);
+    });
+    await settle();
+    expect(state.run).not.toHaveBeenCalled();
   });
 });
