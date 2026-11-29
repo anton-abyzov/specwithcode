@@ -64,6 +64,7 @@ import {
 import { Tip } from "./Tip";
 import {
   ARTIFACT_COLUMNS,
+  ARTIFACT_RESIZABLE_COLUMNS,
   ARTIFACT_COLUMN_STORAGE_KEY,
   artifactColumnStyle,
   artifactColumnUpperBound,
@@ -193,9 +194,11 @@ function useArtifactColumnWidths() {
       }
       // The next render counts one revision if the text moved (a corrupt value cleared above).
       const settled = readRawColumnWidths() === raw ? revision : revision + 1;
-      setLocal(landed ? null : { revision: settled, widths: next });
+      // An earlier refused write still holds its own columns, even when this one lands.
+      const pending = local !== null && local.revision === revision;
+      setLocal(landed && !pending ? null : { revision: settled, widths: next });
     },
-    [raw, revision, setStored, widths],
+    [local, raw, revision, setStored, widths],
   );
 
   return { widths, commit };
@@ -239,6 +242,36 @@ function measureColumn(
   };
 }
 
+type DrawnColumns = Readonly<
+  Record<ArtifactResizableColumn, { readonly width: number; readonly max: number }>
+>;
+
+/** Every resizable column's drawn width and upper bound, or null when the head has no layout. */
+function measureDrawn(head: HTMLElement): DrawnColumns | null {
+  const out: Partial<Record<ArtifactResizableColumn, { width: number; max: number }>> = {};
+  for (const column of ARTIFACT_RESIZABLE_COLUMNS) {
+    const header = head.querySelector<HTMLElement>(`[data-artifact-column="${column}"]`);
+    const layout = measureColumn(head, header);
+    // Hidden in the narrow layout, or not laid out at all: report the stored width instead.
+    if (layout.renderedWidth === null) return null;
+    out[column] = {
+      width: Math.round(layout.renderedWidth),
+      max: artifactColumnUpperBound(column, layout),
+    };
+  }
+  return out as DrawnColumns;
+}
+
+function sameDrawn(current: DrawnColumns | null, next: DrawnColumns | null): DrawnColumns | null {
+  if (current === null || next === null) return next;
+  return ARTIFACT_RESIZABLE_COLUMNS.every(
+    (column) =>
+      current[column].width === next[column].width && current[column].max === next[column].max,
+  )
+    ? current
+    : next;
+}
+
 /**
  * The header row. Thread, Modified and Size each carry a handle on their inline-start edge, in
  * the gap before them: the columns after Name are anchored to the row's end, so that is the
@@ -258,11 +291,24 @@ function ArtifactTableHead(props: {
   /** Until when a pointer click on the head is a drag's leftover, not a sort. */
   const suppressClickUntil = useRef(0);
   const pendingKey = useRef<{ column: ArtifactResizableColumn; width: number } | null>(null);
-  /** The width an arrow key has drawn but not yet stored, for aria-valuenow. */
+  /** The width a drag or an arrow key has drawn but not yet stored, for aria-valuenow. */
   const [keyWidth, setKeyWidth] = useState<{
     readonly column: ArtifactResizableColumn;
     readonly width: number;
   } | null>(null);
+  const headRef = useRef<HTMLDivElement>(null);
+  /** Each column as drawn, and the widest it can be drawn now: what the separator reports. */
+  const [drawn, setDrawn] = useState<DrawnColumns | null>(null);
+  useLayoutEffect(() => {
+    const head = headRef.current;
+    if (head === null || typeof ResizeObserver === "undefined") return;
+    const measure = () => setDrawn((current) => sameDrawn(current, measureDrawn(head)));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(head);
+    for (const child of head.children) observer.observe(child);
+    return () => observer.disconnect();
+  }, []);
 
   const setVar = (column: ArtifactResizableColumn, width: number) =>
     latest.current.tableRef.current?.style.setProperty(artifactColumnVar(column), `${width}px`);
@@ -324,9 +370,11 @@ function ArtifactTableHead(props: {
       resize: (width) => {
         const next = cancelled ? start : boundArtifactColumnWidth(column, width, upper);
         setVar(column, next);
+        setKeyWidth({ column, width: next });
         return next;
       },
       cleanup: () => {
+        setKeyWidth(null);
         window.removeEventListener("keydown", onKey, true);
         delete handle.dataset.dragging;
         // Back to the committed width; finish writes the new one when there is one.
@@ -338,6 +386,9 @@ function ArtifactTableHead(props: {
         // A moved drag, even one Escape cancelled, never sorts: its click may arrive later.
         suppressClickUntil.current = performance.now() + DRAG_CLICK_GUARD_MS;
         if (cancelled) return;
+        // Held at a limit the whole way (say, a stored width wider than the pane can draw):
+        // nothing changed on screen, so the stored preference stays.
+        if (width === start) return;
         setVar(column, width);
         latest.current.onCommit(column, width);
       },
@@ -378,7 +429,11 @@ function ArtifactTableHead(props: {
 
   const handleFor = (column: ArtifactResizableColumn) => {
     const spec = ARTIFACT_COLUMNS[column];
-    const value = keyWidth?.column === column ? keyWidth.width : props.widths[column];
+    const value =
+      keyWidth?.column === column
+        ? keyWidth.width
+        : (drawn?.[column].width ?? props.widths[column]);
+    const max = drawn?.[column].max ?? spec.max;
     return (
       <span
         role="separator"
@@ -386,7 +441,7 @@ function ArtifactTableHead(props: {
         aria-label={`Resize ${spec.label} column`}
         aria-description="Arrow keys resize, Shift for larger steps, Home resets"
         aria-valuemin={spec.min}
-        aria-valuemax={spec.max}
+        aria-valuemax={Math.max(max, value)}
         aria-valuenow={value}
         aria-valuetext={`${value} pixels`}
         tabIndex={0}
@@ -413,6 +468,7 @@ function ArtifactTableHead(props: {
 
   return (
     <div
+      ref={headRef}
       className="sws-library-head"
       role="row"
       onPointerDownCapture={() => {

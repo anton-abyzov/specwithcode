@@ -413,6 +413,83 @@ describe("resizable artifact columns", () => {
     error.mockRestore();
   });
 
+  it("keeps another column's refused width when a later reset lands", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    await render();
+    await press(handle("thread"), { key: "ArrowLeft" });
+    expect(handle("thread").getAttribute("aria-valuenow")).toBe("158");
+    // Size is already at its default, so its reset "lands" in storage.
+    await press(handle("size"), { key: "Home" });
+    expect(handle("thread").getAttribute("aria-valuenow")).toBe("158");
+    expect(columnVar("thread")).toBe("158px");
+    setItem.mockRestore();
+    error.mockRestore();
+  });
+
+  describe("in a pane narrower than a stored width", () => {
+    /** 700px of row content: the 30% share holds Thread to 210px though 360px is stored. */
+    const drawnWidths: Record<string, number> = { name: 160, thread: 210, modified: 96, size: 64 };
+    beforeEach(() => {
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+        this: HTMLElement,
+      ) {
+        const width = drawnWidths[this.dataset.artifactColumn ?? ""] ?? 0;
+        return {
+          x: 0,
+          y: 0,
+          top: 0,
+          left: 0,
+          right: width,
+          bottom: 20,
+          width,
+          height: 20,
+        } as DOMRect;
+      });
+      Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+        configurable: true,
+        get(this: HTMLElement) {
+          return this.classList.contains("sws-library-head") ? 700 : 0;
+        },
+      });
+      localStorage.setItem(ARTIFACT_COLUMN_STORAGE_KEY, JSON.stringify({ thread: 360 }));
+    });
+    afterEach(() => {
+      delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+      vi.restoreAllMocks();
+    });
+
+    it("keeps the stored width when a drag never moves the edge", async () => {
+      await render();
+      const thread = handle("thread");
+      await act(async () => {
+        pointer(thread, "pointerdown", 500);
+        pointer(thread, "pointermove", 380);
+        pointer(thread, "pointerup", 380);
+      });
+      expect(JSON.parse(stored()!)).toEqual({ thread: 360 });
+      // Still a drag: its click sorts nothing.
+      await act(async () => tapClick(sortButton("thread")));
+      expect(header("thread").getAttribute("aria-sort")).toBe("none");
+    });
+
+    it("reports the drawn width and the room it has", async () => {
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          observe() {}
+          disconnect() {}
+        },
+      );
+      await render();
+      expect(handle("thread").getAttribute("aria-valuenow")).toBe("210");
+      expect(handle("thread").getAttribute("aria-valuemax")).toBe("210");
+      expect(handle("size").getAttribute("aria-valuenow")).toBe("64");
+    });
+  });
+
   it("takes another window's change to a different column", async () => {
     await render();
     await press(handle("thread"), { key: "ArrowLeft" });
