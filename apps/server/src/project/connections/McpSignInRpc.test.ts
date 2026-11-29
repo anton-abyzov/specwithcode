@@ -45,6 +45,10 @@ const IDLE: McpSignInFlowState = {
 const fakeTools = () => {
   const calls: Array<string> = [];
   const layer = Layer.succeed(McpSignInRpc.McpSignInTools, {
+    accountConnectors: async (fresh) => {
+      calls.push(`connectors ${fresh ? "fresh" : "reused"}`);
+      return { status: "read" as const, checkedAt: 1, connectors: [] };
+    },
     check: async (servers, cwd) => {
       calls.push(`check ${servers.map((s) => `${s.tool}:${s.name}`).join(",")} in ${cwd}`);
       return servers.map((s) => ({ ...s, state: "needs-sign-in" as const }));

@@ -8,6 +8,7 @@ export {
   useAtomCommand,
   useDeviceState,
   useEnvironmentQuery,
+  useMcpAccountConnectorsSupported,
   useMcpSignInSupported,
 } from "../connections-library/mocks";
 

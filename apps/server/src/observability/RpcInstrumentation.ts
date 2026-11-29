@@ -117,6 +117,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.gitHubSignInStatus]: "source-control",
   [WS_METHODS.gitHubSignInCancel]: "source-control",
   [WS_METHODS.mcpSignInCheck]: "projects",
+  [WS_METHODS.mcpAccountConnectors]: "projects",
   [WS_METHODS.mcpSignInStart]: "projects",
   [WS_METHODS.mcpSignInStatus]: "projects",
   [WS_METHODS.mcpSignInSubmit]: "projects",

@@ -1,0 +1,114 @@
+/**
+ * The MCP servers Claude Code on this machine gets from the claude.ai account
+ * it is signed in to, as `claude mcp list` prints them:
+ *
+ *   claude.ai Higgsfield: https://mcp.higgsfield.ai/mcp - ✔ Connected
+ *   claude.ai Stripe: https://mcp.stripe.com - ! Needs authentication
+ *
+ * The line format is not a contract. Only lines that start with `claude.ai `
+ * are read, the words this module knows are mapped, and anything else is
+ * "unknown". Nothing but the name, the address without its query or
+ * credentials, and the state leaves this module; the output is never logged.
+ * Checked against Claude Code 2.1.331 on macOS, November 28, 2026.
+ *
+ * @module project/connections/ClaudeAccountConnectors
+ */
+import * as NodeUtil from "node:util";
+
+import type { McpAccountConnector, McpAccountConnectorsResult } from "@specweave-studio/contracts";
+
+import type { McpToolRun } from "./McpSignInStatus.ts";
+
+export const CLAUDE_LIST_ARGS = ["mcp", "list"] as const;
+/** An answer is reused this long unless a fresh one is asked for. */
+export const ACCOUNT_CONNECTORS_REUSE_MS = 60_000;
+const MAX_CONNECTORS = 200;
+
+const LINE = /^claude\.ai (.+): (https?:\/\/\S+) - (.*)$/u;
+
+function connectorState(words: string): string {
+  if (/needs? auth|sign.?in|log.?in/iu.test(words)) return "needs_sign_in";
+  if (/fail|error|unreachable|timed? ?out/iu.test(words)) return "failed";
+  if (/\bconnected\b/iu.test(words) && !/\b(?:not|dis)\s*connected\b|disconnected/iu.test(words))
+    return "connected";
+  return "unknown";
+}
+
+/** The address as it may be shown: no credentials, no query, no fragment. */
+function shownAddress(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    return `${url.protocol}//${url.host}${url.pathname === "/" ? "" : url.pathname}`.slice(0, 500);
+  } catch {
+    return null;
+  }
+}
+
+/** The claude.ai lines of one `claude mcp list` run; every other line is ignored. */
+export function parseAccountConnectors(stdout: string): McpAccountConnector[] {
+  const connectors: McpAccountConnector[] = [];
+  const seen = new Set<string>();
+  for (const raw of NodeUtil.stripVTControlCharacters(stdout).split(/\r?\n/u)) {
+    const match = LINE.exec(raw.replace(/[^\P{C}]/gu, "").trim());
+    if (!match) continue;
+    const name = match[1]!.trim().slice(0, 128);
+    const address = shownAddress(match[2]!);
+    if (name === "" || address === null || seen.has(name)) continue;
+    seen.add(name);
+    connectors.push({ name, address, state: connectorState(match[3]!) });
+    if (connectors.length === MAX_CONNECTORS) break;
+  }
+  return connectors;
+}
+
+/** What the run says about the read as a whole. */
+export function accountConnectorsStatus(run: McpToolRun): McpAccountConnectorsResult["status"] {
+  if (run.missing || run.exitCode !== 0) {
+    return /not (?:logged|signed) in|please (?:run )?\/?login|claude (?:auth )?login/iu.test(
+      `${run.stdout}\n${run.stderr}`,
+    )
+      ? "signed_out"
+      : "unavailable";
+  }
+  return "read";
+}
+
+export interface AccountConnectorsReader {
+  /**
+   * `fresh` always runs the command; otherwise an answer under a minute old is
+   * reused. `now` is the caller's clock reading, in milliseconds.
+   */
+  readonly read: (fresh: boolean, now: number) => Promise<McpAccountConnectorsResult>;
+}
+
+export function makeAccountConnectorsReader(deps: {
+  readonly run: (args: ReadonlyArray<string>) => Promise<McpToolRun>;
+}): AccountConnectorsReader {
+  let last: McpAccountConnectorsResult | undefined;
+  let running: Promise<McpAccountConnectorsResult> | undefined;
+  const run = async (now: number): Promise<McpAccountConnectorsResult> => {
+    const result = await deps
+      .run(CLAUDE_LIST_ARGS)
+      .catch((): McpToolRun => ({ exitCode: null, stdout: "", stderr: "", missing: true }));
+    const status = accountConnectorsStatus(result);
+    return {
+      status,
+      checkedAt: now,
+      connectors: status === "read" ? parseAccountConnectors(result.stdout) : [],
+    };
+  };
+  return {
+    read: (fresh, now) => {
+      if (!fresh && last && now - last.checkedAt < ACCOUNT_CONNECTORS_REUSE_MS)
+        return Promise.resolve(last);
+      // One run at a time: a second asker waits for the one in flight.
+      running ??= run(now)
+        .then((result) => (last = result))
+        .finally(() => {
+          running = undefined;
+        });
+      return running;
+    },
+  };
+}

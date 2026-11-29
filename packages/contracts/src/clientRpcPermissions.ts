@@ -261,6 +261,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.gitHubSignInCancel]: AuthSettingsWriteScope,
   // An AI tool's MCP sign-in (1557) stores a credential in that tool's store, like gh sign-in;
   // the check contacts each server, so it takes the same scope.
+  // A read, with the rights of the configuration file read beside it.
+  [WS_METHODS.mcpAccountConnectors]: AuthFilesystemReadScope,
   [WS_METHODS.mcpSignInCheck]: AuthSettingsWriteScope,
   [WS_METHODS.mcpSignInStart]: AuthSettingsWriteScope,
   [WS_METHODS.mcpSignInStatus]: AuthSettingsWriteScope,

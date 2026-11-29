@@ -13,6 +13,14 @@ export function useMcpSignInSupported(environmentId: EnvironmentId): boolean {
   );
 }
 
+/** The machine's SpecWithCode can list the claude.ai connectors Claude Code has there. */
+export function useMcpAccountConnectorsSupported(environmentId: EnvironmentId): boolean {
+  return (
+    useAtomValue(serverEnvironment.configValueAtom(environmentId))?.environment?.capabilities
+      ?.mcpAccountConnectors === true
+  );
+}
+
 /** An AI tool's MCP sign-in runs on that tool's machine; these check, start, feed and stop it. */
 export const mcpSignIn = {
   check: createEnvironmentRpcCommand(connectionAtomRuntime, {
@@ -34,5 +42,9 @@ export const mcpSignIn = {
   cancel: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "mcp-sign-in:cancel",
     tag: MCP_SIGN_IN_RPC_METHODS.mcpSignInCancel,
+  }),
+  accountConnectors: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "mcp-sign-in:account-connectors",
+    tag: MCP_SIGN_IN_RPC_METHODS.mcpAccountConnectors,
   }),
 };

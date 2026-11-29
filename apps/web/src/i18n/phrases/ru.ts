@@ -11,6 +11,7 @@ import { installedPagesRu } from "./installedPages/ru";
 import { guidedTourRu } from "./guidedTour/ru";
 import { helperChatsRu } from "./helperChats/ru";
 import { skillInstallScopeRu } from "./skillInstallScope/ru";
+import { accountConnectorsRu } from "./accountConnectors/ru";
 import { mcpSignInRu } from "./mcpSignIn/ru";
 import { deviceStepsRu } from "./deviceSteps/ru";
 import { previewUnreachableRu } from "./previewUnreachable/ru";
@@ -20,6 +21,7 @@ import { guidedAddRu } from "./guidedAdd/ru";
 export const ru: PhraseCatalog = {
   ...syncRu,
   ...skillInstallScopeRu,
+  ...accountConnectorsRu,
   ...mcpSignInRu,
   ...deviceStepsRu,
   ...previewUnreachableRu,

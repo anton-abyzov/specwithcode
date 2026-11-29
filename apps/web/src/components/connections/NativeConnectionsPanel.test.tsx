@@ -6,6 +6,8 @@ import { EnvironmentId, ProjectId } from "@specweave-studio/contracts";
 import { NativeConnectionsPanel } from "./NativeConnectionsPanel";
 import { ConnectionsLibrarySettings } from "../settings/ConnectionsLibrarySettings";
 // The sign-in check has its own tests (McpSignIn.test.tsx); here it adds nothing.
+// The claude.ai group asks the machine on its own; AccountConnectors.test.tsx covers it.
+vi.mock("./AccountConnectors", () => ({ AccountConnectors: () => null }));
 vi.mock("./McpSignIn", () => ({ useMcpSignIn: () => ({ bar: null, cell: () => null }) }));
 vi.mock("../../studio/machineNickname", () => ({
   useMachineNickname: (_id: string, label?: string | null) => label ?? "",

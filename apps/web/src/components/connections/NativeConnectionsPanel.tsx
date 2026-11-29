@@ -24,6 +24,7 @@ import { Button } from "../ui/button";
 import { ConnectionMatrix, toolLabels } from "./ConnectionMatrix";
 import { ChangePreview, ConnectionEditor } from "./ConnectionEditor";
 import { ComputerUseConnectionNote } from "../computerUse/ComputerUsePermissions";
+import { AccountConnectors } from "./AccountConnectors";
 import { AddServerFlow } from "./AddServerFlow";
 import { BuiltInToolsBlock } from "./BuiltInToolsBlock";
 import { ServerList } from "./ServerList";
@@ -427,6 +428,7 @@ export function NativeConnectionsPanel({
                 }}
               />
             ) : null}
+            <AccountConnectors environmentId={environmentId} machine={machine} />
             <details className="text-xs text-muted-foreground" data-testid="server-list-about">
               <summary className="cursor-pointer text-sm text-foreground">
                 {tx("About this list: sources and limits")}

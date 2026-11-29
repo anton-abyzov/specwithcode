@@ -1,0 +1,145 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  accountConnectorsStatus,
+  ACCOUNT_CONNECTORS_REUSE_MS,
+  makeAccountConnectorsReader,
+  parseAccountConnectors,
+} from "./ClaudeAccountConnectors.ts";
+import type { McpToolRun } from "./McpSignInStatus.ts";
+
+/** The shape Claude Code 2.1.331 prints, with fictional servers. */
+const OUTPUT = `Checking MCP server health…
+
+claude.ai Example Images: https://mcp.images.example/mcp - ✔ Connected
+claude.ai Example Pay: https://mcp.pay.example - ! Needs authentication
+claude.ai Marketing Suite: Analytics: https://mcp.suite.example/mcp?token=abc123#part - ✗ Failed to connect
+claude.ai Odd One: https://user:secret@odd.example/mcp - ◌ Pending approval
+claude.ai Example Images: https://twice.example/mcp - ✔ Connected
+claude.ai No Address: stdio thing - ✔ Connected
+linear: https://mcp.linear.example/mcp (HTTP) - ✔ Connected
+plugin:tools:files: npx -y files-server - ✔ Connected
+`;
+
+const ok = (stdout: string): McpToolRun => ({ exitCode: 0, stdout, stderr: "" });
+
+describe("parseAccountConnectors", () => {
+  it("reads only the claude.ai lines, with name, clean address and state", () => {
+    expect(parseAccountConnectors(OUTPUT)).toEqual([
+      { name: "Example Images", address: "https://mcp.images.example/mcp", state: "connected" },
+      { name: "Example Pay", address: "https://mcp.pay.example", state: "needs_sign_in" },
+      {
+        name: "Marketing Suite: Analytics",
+        address: "https://mcp.suite.example/mcp",
+        state: "failed",
+      },
+      { name: "Odd One", address: "https://odd.example/mcp", state: "unknown" },
+    ]);
+  });
+
+  it("never carries a query, a fragment or credentials", () => {
+    const text = JSON.stringify(parseAccountConnectors(OUTPUT));
+    for (const secret of ["abc123", "secret", "user:", "#part"]) expect(text).not.toContain(secret);
+  });
+
+  it("drops colour codes and control characters", () => {
+    expect(
+      parseAccountConnectors(
+        "\u001b[32mclaude.ai Tidy\u0007: https://tidy.example/mcp - \u001b[1m✔ Connected\u001b[0m\r\n",
+      ),
+    ).toEqual([{ name: "Tidy", address: "https://tidy.example/mcp", state: "connected" }]);
+  });
+
+  it("calls a server that is not connected anything but connected", () => {
+    const [entry] = parseAccountConnectors("claude.ai Off: https://off.example - Not connected\n");
+    expect(entry?.state).toBe("unknown");
+  });
+
+  it("returns nothing for output without claude.ai lines", () => {
+    expect(parseAccountConnectors("No MCP servers configured.\n")).toEqual([]);
+  });
+});
+
+describe("accountConnectorsStatus", () => {
+  it("tells a missing or failed command from a signed-out one", () => {
+    expect(accountConnectorsStatus(ok(OUTPUT))).toBe("read");
+    expect(accountConnectorsStatus({ exitCode: null, stdout: "", stderr: "", missing: true })).toBe(
+      "unavailable",
+    );
+    expect(accountConnectorsStatus({ exitCode: null, stdout: "", stderr: "" })).toBe("unavailable");
+    expect(
+      accountConnectorsStatus({ exitCode: 1, stdout: "", stderr: "Not logged in. Run /login." }),
+    ).toBe("signed_out");
+  });
+});
+
+describe("makeAccountConnectorsReader", () => {
+  const reader = (runs: McpToolRun[]) => {
+    let now = 1_000_000;
+    const calls: string[][] = [];
+    const made = makeAccountConnectorsReader({
+      run: async (args) => {
+        calls.push([...args]);
+        return runs[Math.min(calls.length, runs.length) - 1]!;
+      },
+    });
+    return {
+      read: (fresh: boolean) => made.read(fresh, now),
+      calls,
+      pass: (ms: number) => (now += ms),
+    };
+  };
+
+  it("runs `claude mcp list` with a fixed argument list", async () => {
+    const { read, calls } = reader([ok(OUTPUT)]);
+    const answer = await read(false);
+    expect(calls).toEqual([["mcp", "list"]]);
+    expect(answer.status).toBe("read");
+    expect(answer.connectors).toHaveLength(4);
+    expect(answer.checkedAt).toBe(1_000_000);
+  });
+
+  it("reuses an answer for a minute, and not when a fresh one is asked for", async () => {
+    const { read, calls, pass } = reader([ok(OUTPUT)]);
+    await read(false);
+    pass(ACCOUNT_CONNECTORS_REUSE_MS - 1);
+    await read(false);
+    expect(calls).toHaveLength(1);
+    await read(true);
+    expect(calls).toHaveLength(2);
+    pass(ACCOUNT_CONNECTORS_REUSE_MS);
+    await read(false);
+    expect(calls).toHaveLength(3);
+  });
+
+  it("shares one run between askers that overlap", async () => {
+    const { read, calls } = reader([ok(OUTPUT)]);
+    const [first, second] = await Promise.all([read(true), read(true)]);
+    expect(calls).toHaveLength(1);
+    expect(second).toBe(first);
+  });
+
+  it("reports a command that is missing, timed out or signed out, with no connectors", async () => {
+    for (const [run, status] of [
+      [{ exitCode: null, stdout: "", stderr: "", missing: true }, "unavailable"],
+      [{ exitCode: null, stdout: OUTPUT, stderr: "" }, "unavailable"],
+      [{ exitCode: 1, stdout: "", stderr: "Please run /login" }, "signed_out"],
+    ] as const) {
+      const answer = await reader([run]).read(true);
+      expect(answer).toMatchObject({ status, connectors: [] });
+    }
+  });
+
+  it("answers unavailable when the command cannot be started at all", async () => {
+    const made = makeAccountConnectorsReader({
+      run: async () => {
+        throw new Error("spawn failed");
+      },
+    });
+    expect(await made.read(true, 5)).toEqual({
+      status: "unavailable",
+      checkedAt: 5,
+      connectors: [],
+    });
+  });
+});

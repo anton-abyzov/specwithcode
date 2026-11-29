@@ -11,6 +11,7 @@ import { installedPagesPt } from "./installedPages/pt";
 import { guidedTourPt } from "./guidedTour/pt";
 import { helperChatsPt } from "./helperChats/pt";
 import { skillInstallScopePt } from "./skillInstallScope/pt";
+import { accountConnectorsPt } from "./accountConnectors/pt";
 import { mcpSignInPt } from "./mcpSignIn/pt";
 import { deviceStepsPt } from "./deviceSteps/pt";
 import { previewUnreachablePt } from "./previewUnreachable/pt";
@@ -20,6 +21,7 @@ import { guidedAddPt } from "./guidedAdd/pt";
 export const pt: PhraseCatalog = {
   ...syncPt,
   ...skillInstallScopePt,
+  ...accountConnectorsPt,
   ...mcpSignInPt,
   ...deviceStepsPt,
   ...previewUnreachablePt,
