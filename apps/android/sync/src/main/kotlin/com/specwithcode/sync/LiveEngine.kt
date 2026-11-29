@@ -80,6 +80,9 @@ class LiveEngine(
     internal lateinit var model: AppModel
     internal val machines = LinkedHashMap<String, MachineEntry>()
     internal val sessions = SessionHub(this)
+
+    /** Handoffs proven refused whose note could not be cleared yet, by [HandoffJournal.key]. */
+    internal val refusedHandoffs: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     internal var isActive = false
     private var started = false
     private var lastConnectRefresh = 0L

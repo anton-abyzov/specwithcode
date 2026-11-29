@@ -10,6 +10,8 @@ import com.specwithcode.wire.RpcMethod
 import com.specwithcode.wire.ServerError
 import com.specwithcode.wire.TurnItem
 import com.specwithcode.wire.WireJson
+import com.specwithcode.wire.get
+import com.specwithcode.wire.stringValue
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
@@ -33,7 +35,19 @@ internal const val AIDE_STAYS_ON_MACHINE = "Percy's chats stay on their machine.
 @Serializable
 internal data class PhoneHandoffSnapshot(val threads: List<State> = emptyList(), val incoming: List<Incoming> = emptyList()) {
     @Serializable
-    data class State(val threadId: String, val badge: String? = null, val continuedOn: PhoneHandoffResult? = null, val lastError: String? = null)
+    data class State(
+        val threadId: String,
+        val badge: String? = null,
+        val continuedOn: PhoneHandoffResult? = null,
+        val lastError: String? = null,
+        /** The source's hold. A transfer can hold it even when handoff mode is off and there is no badge. */
+        val lease: Lease? = null,
+    ) {
+        val holdsTransfer: Boolean get() = badge == "handing-off" || lease?.state == "handing-off"
+    }
+
+    @Serializable
+    data class Lease(val state: String? = null)
 
     @Serializable
     data class Incoming(val sourceEnvironmentId: String, val sourceThreadId: String, val continuedThreadId: String? = null)
@@ -129,8 +143,22 @@ internal suspend fun LiveEngine.liveHandoffOptions(thread: ThreadRef): HandoffOp
     var badge: String? = null
     val destinations = mutableListOf<HandoffDestination>()
     val notices = mutableListOf<String>()
+    settleRefusal(thread)
     if (read.sourceOnline) {
-        val snapshot = handoffSnapshot(thread.environmentId)
+        val snapshot = try {
+            handoffSnapshot(thread.environmentId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // A saved handoff stays visible, and openable, though its status could not be read.
+            val pending = handoffJournal[thread] ?: throw e
+            return HandoffOptions(
+                "handing-off",
+                emptyList(),
+                listOf("Handoff completion is unconfirmed. The source's status could not be read: ${SyncError.wrap(e).message}", pending),
+                handoffJournal.continuation(thread)?.let { continuationOn(it) },
+            )
+        }
         val state = snapshot.threads.firstOrNull { it.threadId == thread.threadId }
         badge = state?.badge
         val confirmed = state?.continuedOn?.let { ThreadRef(it.environmentId, it.threadId) } ?: read.movedTo
@@ -138,7 +166,7 @@ internal suspend fun LiveEngine.liveHandoffOptions(thread: ThreadRef): HandoffOp
             handoffJournal[thread] = null
             return HandoffOptions("continued", emptyList(), listOf(HANDED_OFF_REASON), confirmed?.let { continuationOn(it) })
         }
-        if (badge == "handing-off" || read.fenced) {
+        if (state?.holdsTransfer == true || read.fenced) {
             return HandoffOptions(
                 "handing-off",
                 emptyList(),
@@ -208,7 +236,12 @@ private suspend fun LiveEngine.provenRefusal(thread: ThreadRef, destination: Han
     if (error is TransportException.Closed && !error.sent) return "The connection closed before the handoff was sent. Nothing moved; check again to retry."
     val server = (error as? SyncError)?.serverError ?: return null
     if (server.kind is ServerError.Kind.Authorization) return server.message
-    if (destination.usesReplica) return null
+    if (destination.usesReplica) {
+        // Continue here answers `busy` whenever the source may have acted (and for some refusals);
+        // any other handoff error comes before the source hands anything over.
+        val handoffCode = (server.kind as? ServerError.Kind.Other)?.takeIf { it.tag == "HandoffModeError" }?.let { server.raw["code"].stringValue }
+        return server.message.takeIf { handoffCode != null && handoffCode != "busy" }
+    }
     val state = try {
         handoffSnapshot(thread.environmentId).threads.firstOrNull { it.threadId == thread.threadId }
     } catch (e: CancellationException) {
@@ -219,11 +252,29 @@ private suspend fun LiveEngine.provenRefusal(thread: ThreadRef, destination: Han
     val held = withContext(engineDispatcher) {
         machines[thread.environmentId]?.thread(thread.threadId)?.let { it.executionState == com.specwithcode.wire.ExecutionState.Fenced || it.movedTo?.isHandoff == true } ?: false
     }
-    if (state == null || state.badge == "handing-off" || state.continuedOn != null || held) return null
+    if (state == null || state.holdsTransfer || state.continuedOn != null || held) return null
     return server.message
 }
 
+/** Clears the note of a handoff proven refused; false while it still cannot be cleared. */
+private fun LiveEngine.clearRefused(thread: ThreadRef): Boolean {
+    val key = HandoffJournal.key(thread)
+    handoffJournal[thread] = null
+    if (handoffJournal[thread] == null) {
+        refusedHandoffs.remove(key)
+        return true
+    }
+    refusedHandoffs.add(key)
+    return false
+}
+
+/** Retries clearing a refused handoff's note that an earlier write failed to clear. */
+private fun LiveEngine.settleRefusal(thread: ThreadRef) {
+    if (HandoffJournal.key(thread) in refusedHandoffs) clearRefused(thread)
+}
+
 internal suspend fun LiveEngine.liveCheckHandoff(thread: ThreadRef, destination: HandoffDestination): HandoffCheck {
+    settleRefusal(thread)
     handoffJournal[thread]?.let { throw HandoffUncertain(it, handoffJournal.continuation(thread)) }
     if (withContext(engineDispatcher) { isAideThread(thread) }) return HandoffCheck(false, listOf(AIDE_STAYS_ON_MACHINE))
     withContext(engineDispatcher) {
@@ -327,7 +378,8 @@ internal suspend fun LiveEngine.liveContinueThread(thread: ThreadRef, destinatio
         // never left or the machine says it moved nothing.
         if (continuation == null) {
             provenRefusal(thread, destination, e)?.let { reason ->
-                handoffJournal[thread] = null
+                // A note that cannot be cleared now is retried on the next status read or check.
+                clearRefused(thread)
                 throw SyncError.SendBlocked(reason)
             }
         }

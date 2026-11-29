@@ -246,6 +246,7 @@ class LiveEngineTest {
         account: ConnectAccount? = null,
         fleetCache: FleetCache? = null,
         route: MachineRoute? = null,
+        journal: HandoffJournal = InMemoryHandoffJournal(),
     ): Pair<LiveEngine, AppModel> = runBlocking {
         registry = MachineRegistry(File(dir, "machines.json"))
         val route = route ?: directRoute
@@ -259,7 +260,7 @@ class LiveEngineTest {
         val connect = account?.let {
             ConnectRuntime(ConnectConfig("pk_test_x", base.trimEnd('/')), it, InMemoryDpopKeyStore(), credentials, http, "device-1", "Test phone")
         }
-        val live = LiveEngine(registry, credentials, "Test phone", http = http, configuration = configuration, connect = connect, fleetCache = fleetCache)
+        val live = LiveEngine(registry, credentials, "Test phone", http = http, configuration = configuration, connect = connect, fleetCache = fleetCache, handoffJournal = journal)
         engine = live
         val model = AppModel(live)
         live.setActive(true)
@@ -910,5 +911,85 @@ class LiveEngineTest {
         val text = live.withheldOutput(thread, WithheldOutput("thr_1", "ti_cmd"))
         assertEquals(WITHHELD_OUTPUT_LIMIT, text.substringBefore("\n\n").length)
         assertTrue(text.contains("open it in the desktop app"))
+    }
+
+    private val preflightOk = """[{"threadId":"thr_1","title":"Fix login","ok":true,"failures":[],"resume":false,"runEnding":"idle"}]"""
+
+    @Test
+    fun aHoldWithoutABadgeKeepsTheHandoffInDoubt() = runBlocking {
+        val (live, model) = start()
+        eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
+        eventually { payloads("server.getConfig").takeIf { it.isNotEmpty() } }
+        values["handoffMode.preflight"] = preflightOk
+        val destination = HandoffDestination("env-1", "Office Mac", usesReplica = false)
+        answers["handoffMode.handOff"] = """{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"HandoffModeError","code":"failed","message":"The destination did not answer."}}]}"""
+        // Handoff mode is off, so the source shows no badge, but its transfer still holds the thread.
+        values["handoffMode.snapshot"] = """{"threads":[{"threadId":"thr_1","badge":null,"lease":{"holderEnvironmentId":"env-1","holderLabel":"Office Mac","holderThreadId":"thr_1","epoch":3,"renewedAt":"2026-11-28T00:00:00.000Z","state":"handing-off"}}],"incoming":[]}"""
+        assertIs<HandoffUncertain>(runCatching { live.continueThread(thread.thread, destination) }.exceptionOrNull())
+        assertIs<HandoffUncertain>(runCatching { live.checkHandoff(thread.thread, destination) }.exceptionOrNull())
+        assertEquals("handing-off", live.handoffOptions(thread.thread).badge)
+        Unit
+    }
+
+    @Test
+    fun aReplicaRefusalBeforeTheSourceIsAskedReleasesTheThread() = runBlocking {
+        val (live, model) = start()
+        eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
+        values["handoffMode.snapshot"] = """{"threads":[],"incoming":[{"sourceEnvironmentId":"env-1","sourceThreadId":"thr_1"}]}"""
+        val destination = HandoffDestination("env-1", "Office Mac", usesReplica = true)
+        answers["handoffMode.continueHere"] = """{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"HandoffModeError","code":"not_found","message":"This machine holds no checkpoint of that thread."}}]}"""
+        assertIs<SyncError.SendBlocked>(runCatching { live.continueThread(thread.thread, destination) }.exceptionOrNull())
+        assertTrue(live.checkHandoff(thread.thread, destination).allowed)
+        // `busy` may mean the source has not answered: that stays in doubt.
+        answers["handoffMode.continueHere"] = """{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"HandoffModeError","code":"busy","message":"Office Mac has not answered."}}]}"""
+        assertIs<HandoffUncertain>(runCatching { live.continueThread(thread.thread, destination) }.exceptionOrNull())
+        assertIs<HandoffUncertain>(runCatching { live.checkHandoff(thread.thread, destination) }.exceptionOrNull())
+        Unit
+    }
+
+    @Test
+    fun aSavedThreadStaysOpenableWhenTheStatusCannotBeRead() = runBlocking {
+        val (live, model) = start()
+        eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
+        eventually { payloads("server.getConfig").takeIf { it.isNotEmpty() } }
+        values["handoffMode.preflight"] = preflightOk
+        values["handoffMode.handOff"] = """{"environmentId":"env-1","threadId":"thr_9"}"""
+        values["handoffMode.snapshot"] = """{"threads":[{"threadId":"thr_1","badge":"ready"}],"incoming":[]}"""
+        val destination = HandoffDestination("env-1", "Office Mac", usesReplica = false)
+        assertIs<HandoffUncertain>(runCatching { live.continueThread(thread.thread, destination) }.exceptionOrNull())
+        values.remove("handoffMode.snapshot")
+        answers["handoffMode.snapshot"] = """{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"HandoffModeError","code":"failed","message":"Status unavailable."}}]}"""
+        val options = live.handoffOptions(thread.thread)
+        assertEquals("handing-off", options.badge)
+        assertEquals(ThreadRef("env-1", "thr_9"), options.continuation?.thread)
+        assertTrue(options.notices.first().contains("Status unavailable."), options.notices.toString())
+    }
+
+    @Test
+    fun aRefusalWhoseNoteCouldNotBeClearedIsClearedLater() = runBlocking {
+        var failClears = true
+        val journal = object : HandoffJournal by InMemoryHandoffJournal() {
+            private val inner = InMemoryHandoffJournal()
+            override fun get(thread: ThreadRef) = inner[thread]
+            override fun set(thread: ThreadRef, note: String?) {
+                if (note == null && failClears) return
+                inner[thread] = note
+            }
+            override fun reserve(thread: ThreadRef, note: String) = inner.reserve(thread, note)
+            override fun continuation(thread: ThreadRef) = inner.continuation(thread)
+            override fun noteContinuation(thread: ThreadRef, continuation: ThreadRef) = inner.noteContinuation(thread, continuation)
+        }
+        val (live, model) = start(journal = journal)
+        eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
+        eventually { payloads("server.getConfig").takeIf { it.isNotEmpty() } }
+        values["handoffMode.preflight"] = preflightOk
+        val destination = HandoffDestination("env-1", "Office Mac", usesReplica = false)
+        answers["handoffMode.handOff"] = """{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"EnvironmentAuthorizationError","requiredScope":"orchestration:operate"}}]}"""
+        assertIs<SyncError.SendBlocked>(runCatching { live.continueThread(thread.thread, destination) }.exceptionOrNull())
+        assertIs<HandoffUncertain>(runCatching { live.checkHandoff(thread.thread, destination) }.exceptionOrNull())
+        // Storage recovers: the next check clears the refused note without sending anything.
+        failClears = false
+        assertTrue(live.checkHandoff(thread.thread, destination).allowed)
+        assertEquals(1, payloads("handoffMode.handOff").size)
     }
 }
