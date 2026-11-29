@@ -90,8 +90,8 @@ export const makeReplaceUnchanged =
             if ((yield* deps.runner.hold(fresh.task)) !== null) return "left" as const;
             const step = yield* decide(fresh, deps.findTask);
             if (step === null) return "left" as const;
-            if (step.kind === "replace" && (yield* deps.runner.hold(step.input)) !== null)
-              return "left" as const;
+            // The replacement keeps the row's project, schedule and own thread,
+            // so the hold just read covers it too.
             if (step.kind === "replace") yield* deps.upsert(step.input, { appOwnSave: true });
             yield* deps.remove({ id });
             // The row, its runner record and its count go together (see guardDelete).
