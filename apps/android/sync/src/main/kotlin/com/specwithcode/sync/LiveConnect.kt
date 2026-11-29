@@ -100,13 +100,16 @@ suspend fun LiveEngine.connectSignIn() {
  */
 suspend fun LiveEngine.connectSignOut() {
     val runtime = connect ?: return
-    val (connectOnly, alsoDirect) = withContext(engineDispatcher) {
-        val withConnect = machines.values.filter { it.record.connectRoute != null }
-        withConnect.filter { it.viaConnect }.map { it.environmentId } to withConnect.filter { !it.viaConnect }.map { it.environmentId }
-    }
+    var connectOnly = emptyList<String>()
     val directRecords = try {
-        // Stops notifications to this phone while the session can still say so.
+        // Stops notifications to this phone while the session can still say so, after any
+        // refresh still applying its results; none applies after this.
         connectBeforeSignOut()
+        val alsoDirect = withContext(engineDispatcher) {
+            val withConnect = machines.values.filter { it.record.connectRoute != null }
+            connectOnly = withConnect.filter { it.viaConnect }.map { it.environmentId }
+            withConnect.filter { !it.viaConnect }.map { it.environmentId }
+        }
         withContext(Dispatchers.IO) {
             runCatching { runtime.account.signOut() }
             runtime.refreshSignedIn()
@@ -141,14 +144,10 @@ suspend fun LiveEngine.connectSignOut() {
  */
 suspend fun LiveEngine.refreshConnect(throwing: Boolean = false) {
     val runtime = connect ?: return
+    if (runtime.push.signingOut) return
     runtime.refreshSignedIn()
     if (!runtime.isSignedIn()) {
-        // The session ended without a sign-out here, e.g. this phone was removed on another
-        // one: finish signing out so nothing of that account stays.
-        if (runtime.push.userId != null || runtime.subjects.read() != null) {
-            syncLog.log(Level.INFO, "The Connect session ended; signing out")
-            connectSignOut()
-        }
+        connectFinishEndedSession()
         withContext(engineDispatcher) { publish() }
         return
     }
@@ -160,12 +159,15 @@ suspend fun LiveEngine.refreshConnect(throwing: Boolean = false) {
     } catch (e: Exception) {
         syncLog.log(Level.INFO, "Connect machine list failed: ${e.message}")
         if (e is ConnectError.SignedOut || (e is TransportException.Connect && e.error is ConnectError.SignedOut)) runtime.refreshSignedIn()
+        // Removed on another phone, or the session was revoked: finish signing out here.
+        connectHandleRemoval(e)
+        if (!runtime.isSignedIn()) connectFinishEndedSession()
         if (throwing) throw SyncError.wrap(e)
         return
     }
     // A sign-out or account deletion since the list was asked for: its machines stay gone.
     runtime.push.applyLock.withLock {
-        if (generation != runtime.push.generation) return
+        if (generation != runtime.push.generation || runtime.push.signingOut || !runtime.account.isSignedIn()) return
         applyConnectEnvironments(environments)
     }
     // A sign-in after a sign-out has a new proof key, so a new short ID.
@@ -176,6 +178,17 @@ suspend fun LiveEngine.refreshConnect(throwing: Boolean = false) {
     }
     // Listed in "Your phones" and, with a token, notified.
     connectRegisterThisPhone()
+}
+
+/**
+ * The session ended without a sign-out here (this phone removed on another one, or the session
+ * revoked): finish signing out so nothing of that account stays. Does nothing once done.
+ */
+internal suspend fun LiveEngine.connectFinishEndedSession() {
+    val runtime = connect ?: return
+    if (runtime.push.signingOut || (runtime.push.userId == null && runtime.subjects.read() == null)) return
+    syncLog.log(Level.INFO, "The Connect session ended; signing out")
+    connectSignOut()
 }
 
 private suspend fun LiveEngine.applyConnectEnvironments(environments: List<ConnectEnvironment>) {

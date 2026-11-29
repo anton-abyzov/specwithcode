@@ -59,6 +59,12 @@ class PushRegistrationState {
     /** Changes at every sign-out; results from an older session are dropped. */
     @Volatile internal var generation: Long = 0
 
+    /**
+     * The app has said what the token is (or that notifications are off). Until then a token on
+     * the relay is left alone: a process the system started for a push has not asked yet.
+     */
+    @Volatile internal var tokenKnown: Boolean = false
+
     /** Whether the relay may hold a push token for this phone; null when this process doesn't know. */
     @Volatile internal var tokenOnRelay: Boolean? = null
 
@@ -100,6 +106,7 @@ internal fun registrationKey(userId: String, pushToken: String?): String =
 fun LiveEngine.connectSetPushToken(token: String?) {
     val runtime = connect ?: return
     runtime.push.token = token?.trim()?.takeIf { it.isNotEmpty() }
+    runtime.push.tokenKnown = true
     scope.launch { connectRegisterThisPhone() }
 }
 
@@ -125,14 +132,14 @@ suspend fun LiveEngine.connectRegisterThisPhone() {
             val device = runtime.device
             val token = runtime.push.token?.takeIf { device.canReceivePushes }
             val key = registrationKey(userId, token)
-            // The same registration again is skipped, unless a token sent since (whose answer
-            // was lost) may still be on the relay.
-            if (runtime.push.registered == key && !(token == null && runtime.push.tokenOnRelay == true)) return@withLock
-            // The relay keeps an earlier token when a registration carries none, so a phone
-            // that may have one there (sent before, maybe by an earlier process, maybe with its
-            // answer lost) is removed first.
+            // The relay keeps an earlier token when a registration carries none. After the app
+            // said notifications are off, a phone that may have one there (sent before, maybe by
+            // an earlier process, maybe with its answer lost) is removed first. While the token
+            // is not known yet, a registration without one leaves the relay's token in place.
             val hadToken = runtime.push.tokenOnRelay ?: device.canReceivePushes
-            if (token == null && hadToken) {
+            val clearFirst = token == null && runtime.push.tokenKnown && hadToken
+            if (runtime.push.registered == key && !clearFirst) return@withLock
+            if (clearFirst) {
                 try {
                     runtime.relay.unregisterDevice(runtime.deviceId)
                     runtime.push.tokenOnRelay = false

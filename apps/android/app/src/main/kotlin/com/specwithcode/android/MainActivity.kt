@@ -147,7 +147,9 @@ class SpecWithCodeApp : Application() {
         graph.warmUp()
         graph.network.start()
         AgentAlerts.ensureChannel(this)
-        FirebasePush.start(this)
+        // Also when the system starts the app for a push: the engine learns the current token
+        // (or that notifications are off) without waiting for a screen.
+        if (FirebasePush.configured) FirebasePush.refresh(this, graph.liveEngine)
     }
 }
 

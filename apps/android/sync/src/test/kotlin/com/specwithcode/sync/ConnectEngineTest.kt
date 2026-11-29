@@ -12,6 +12,7 @@ import com.specwithcode.transport.RetryPolicy
 import com.specwithcode.wire.WireJson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -332,6 +333,50 @@ class ConnectEngineTest {
         eventually { requests.drop(before).firstOrNull { it.first == "POST /v1/mobile/devices" } }
         val after = requests.drop(before).map { it.first }.filter { "/v1/mobile/devices" in it }
         assertEquals(listOf("DELETE /v1/mobile/devices/device-1", "POST /v1/mobile/devices"), after)
+    }
+
+    @Test
+    fun aProcessStartedForAPushLeavesTheRelaysTokenAlone() = runBlocking {
+        // Signed in, notifications on, the app not opened: the token is not known yet.
+        start()
+        eventually { registrations().firstOrNull() }
+        assertTrue(requests.none { it.first == "DELETE /v1/mobile/devices/device-1" })
+    }
+
+    @Test
+    fun noRefreshStartsWhileSigningOut() = runBlocking {
+        val (live, _) = start()
+        eventually { registrations().firstOrNull() }
+        live.connectBeforeSignOut()
+        val before = requests.count { it.first == "GET /v1/environments" }
+        live.refreshConnect()
+        assertEquals(before, requests.count { it.first == "GET /v1/environments" })
+        live.connectAfterSignOut()
+    }
+
+    @Test
+    fun removingThisPhoneFinishesSigningOutEvenIfTheScreenGoesAway() = runBlocking {
+        removal = """{"removed":true,"current":true}"""
+        val (live, _) = start()
+        eventually { registrations().firstOrNull() }
+        // The card's scope is cancelled while the local sign-out runs.
+        val job = launch(Dispatchers.IO) { live.connectRemovePhone("device-1") }
+        eventually { requests.firstOrNull { it.first.startsWith("DELETE /v1/client/phones/") } }
+        job.cancel()
+        eventually { account.events.firstOrNull() }
+        assertFalse(account.session)
+        eventually { if (signedOutCalls.get() == 1) Unit else null }
+    }
+
+    @Test
+    fun aPhoneRemovedElsewhereSignsOutOnTheNextRefresh() = runBlocking {
+        val (live, _) = start()
+        eventually { registrations().firstOrNull() }
+        environments = { json("""{"code":"auth_invalid","reason":"device_removed"}""", 401) }
+        live.refreshConnect()
+        assertEquals(listOf("signOut"), account.events)
+        assertNull(subjects.read())
+        assertEquals(1, signedOutCalls.get())
     }
 
     @Test

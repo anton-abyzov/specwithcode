@@ -3,6 +3,7 @@ package com.specwithcode.sync
 import com.specwithcode.transport.ConnectError
 import com.specwithcode.transport.TransportException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.util.logging.Level
@@ -52,8 +53,11 @@ suspend fun LiveEngine.connectRemovePhoneFromAccount(phoneId: String) {
     }
     // The relay already ended this phone's session and push registration.
     if (result.current || phoneId == runtime.deviceId) {
-        connectForgetRegistration()
-        connectSignOut()
+        // The relay already removed it: finish here even if the screen that asked goes away.
+        withContext(NonCancellable) {
+            connectForgetRegistration()
+            connectSignOut()
+        }
     }
 }
 
@@ -72,9 +76,12 @@ suspend fun LiveEngine.connectDeleteThisAccount() {
     } catch (e: Exception) {
         throw SyncError.wrap(e)
     }
-    connectForgetRegistration()
-    connectSignOut()
-    connectForgetAccountMachines()
+    // The account is gone: finish here even if the screen that asked goes away.
+    withContext(NonCancellable) {
+        connectForgetRegistration()
+        connectSignOut()
+        connectForgetAccountMachines()
+    }
 }
 
 /**
@@ -114,6 +121,8 @@ internal suspend fun LiveEngine.connectHandleRemoval(error: Throwable) {
     }
     if (!removed || !runtime.isSignedIn()) return
     syncLog.log(Level.INFO, "This phone was removed from the Connect account; signing out")
-    connectForgetRegistration()
-    connectSignOut()
+    withContext(NonCancellable) {
+        connectForgetRegistration()
+        connectSignOut()
+    }
 }
