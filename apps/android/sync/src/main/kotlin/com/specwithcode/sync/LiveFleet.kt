@@ -36,6 +36,11 @@ import kotlin.coroutines.cancellation.CancellationException
 /** Saved thread lists, last-seen times, roster labels and home machines, read once at start. */
 internal suspend fun LiveEngine.loadFleetCache() {
     val cache = fleetCache ?: return
+    // The registry decides what is paired: a dismissal left by a removal whose undo (a pairing by
+    // hand, or Connect finding the machine again) saved before the cache could, is stale. Dismissals
+    // of machines the registry does not list stay, so they never come back through the fleet.
+    val stale = withContext(Dispatchers.IO) { cache.dismissed() } intersect machines.keys
+    for (id in stale) undismiss(id)
     val labels = withContext(Dispatchers.IO) { cache.labels() }
     val saved = withContext(Dispatchers.IO) { cache.savedHome() }
     fleetNames = labels

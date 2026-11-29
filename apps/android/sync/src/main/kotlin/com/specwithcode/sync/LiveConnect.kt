@@ -141,6 +141,8 @@ suspend fun LiveEngine.refreshConnect(throwing: Boolean = false) {
             val existing = machines[record.environmentId]
             if (existing == null) {
                 addMachine(record)
+                // The registry record replaced any removal mark, so the cache keeps its threads again.
+                undismiss(record.environmentId)
             } else {
                 existing.record = record
                 existing.connection.update(record)

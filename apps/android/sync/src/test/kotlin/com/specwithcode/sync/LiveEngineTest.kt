@@ -795,4 +795,26 @@ class LiveEngineTest {
             other.shutdown()
         }
     }
+    @Test
+    fun aStaleCacheDismissalNeverBlocksAPairedMachinesThreadList(): Unit = runBlocking {
+        // A removal dismissed env-1 in the cache, and the pairing that undid it saved the registry
+        // but not the cache. env-gone was removed for good and must stay dismissed.
+        FleetCache(File(dir, "fleet")).apply { dismiss("env-1"); dismiss("env-gone") }
+        File(dir, "fleet/fleet.json.tmp").mkdirs()
+        try {
+            val (live, model) = start(fleetCache = FleetCache(File(dir, "fleet")))
+            eventually { model.value.takeIf { !it.isLoading && it.machines.singleOrNull()?.status == MachineStatus.Connected && it.projects.isNotEmpty() } }
+            live.setActive(false)
+            eventually { File(dir, "fleet/shells/env-1.json").takeIf { it.exists() } }
+            assertNotNull(FleetCache(File(dir, "fleet")).cached("env-1").snapshot, "a paired machine can cache its offline threads")
+        } finally {
+            File(dir, "fleet/fleet.json.tmp").deleteRecursively()
+        }
+        engine?.shutdown()
+        // Once the cache can be written, the next start saves the reconciled dismissals.
+        val (_, model) = start(fleetCache = FleetCache(File(dir, "fleet")))
+        eventually { model.value.takeIf { !it.isLoading } }
+        val dismissed = eventually { FleetCache(File(dir, "fleet")).dismissed().takeIf { it == setOf("env-gone") } }
+        assertEquals(setOf("env-gone"), dismissed)
+    }
 }
