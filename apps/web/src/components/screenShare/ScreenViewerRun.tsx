@@ -62,6 +62,9 @@ type FinishRef = MutableRefObject<(() => void) | null>;
  * session ends, when this view goes away, or when the window closes,
  * whichever comes first.
  */
+/** How often a view's numbers so far go to the app. */
+const NOTE_VIEW_MS = 2_000;
+
 function useViewClaim(
   environmentId: EnvironmentId,
   receiptRef: ReceiptRef,
@@ -76,16 +79,24 @@ function useViewClaim(
     const token = newViewToken();
     let live = true;
     let finished = false;
+    const measured = (): ScreenShareViewReceipt | undefined => {
+      try {
+        return receiptRef.current?.() ?? undefined;
+      } catch {
+        return undefined;
+      }
+    };
+    // The app keeps the latest numbers, so a window that closes before `endView` lands still leaves them.
+    const noting = setInterval(() => {
+      const receipt = measured();
+      if (!finished && receipt !== undefined)
+        void bridge.noteView?.(token, receipt).catch(() => {});
+    }, NOTE_VIEW_MS);
     const finish = () => {
       if (finished) return;
       finished = true;
-      let receipt: ScreenShareViewReceipt | undefined;
-      try {
-        receipt = receiptRef.current?.() ?? undefined;
-      } catch {
-        receipt = undefined;
-      }
-      void bridge.endView?.(token, receipt);
+      clearInterval(noting);
+      void bridge.endView?.(token, measured());
     };
     finishRef.current = finish;
     void bridge.beginView({ token, environmentId }).then(
@@ -132,7 +143,7 @@ function ScreenViewerSessionRun({
   const [picture, setPicture] = useState<ScreenSharePicture>(readPicture);
   const [showStats, setShowStats] = useState(false);
   const [statsLine, setStatsLine] = useState("");
-  const [route] = useState(() => screenShareRouteOf(environmentId));
+  // The route is read when it is used: the connection that supplies the socket may come after the first render.
   // One per view: View again is a new instance of this component.
   const [measure] = useState(() => new ScreenViewerMeasure(performance.now()));
   const pictureRef = useRef(picture);
@@ -140,8 +151,9 @@ function ScreenViewerSessionRun({
   const blockedRef = useRef<ScreenShareTypingBlock | undefined>(undefined);
   blockedRef.current = model.control.mode === "controlling" ? model.control.blocked : undefined;
   useEffect(() => {
-    receiptRef.current = () => measure.receipt(route, pictureRef.current, performance.now());
-  }, [measure, receiptRef, route]);
+    receiptRef.current = () =>
+      measure.receipt(screenShareRouteOf(environmentId), pictureRef.current, performance.now());
+  }, [measure, receiptRef, environmentId]);
   // The session is over: the view ends now, with its numbers, though the window stays open.
   const over = model.phase.kind === "ended";
   useEffect(() => {
@@ -184,14 +196,14 @@ function ScreenViewerSessionRun({
       () =>
         setStatsLine(
           screenViewerStatsLine(statsRef.current, performance.now(), {
-            route,
+            route: screenShareRouteOf(environmentId),
             input: measure.inputTimes(),
           }),
         ),
       1_000,
     );
     return () => clearInterval(timer);
-  }, [showStats, route, measure]);
+  }, [showStats, environmentId, measure]);
 
   // The picture area in device pixels, so the machine sends a picture that fits it.
   useEffect(() => {

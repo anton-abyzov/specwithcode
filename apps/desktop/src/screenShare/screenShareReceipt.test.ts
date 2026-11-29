@@ -5,7 +5,13 @@ import * as NodePath from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { appendReceipt, receiptLine, SCREEN_SHARE_RECEIPTS_FILE } from "./screenShareReceipt.ts";
+import {
+  appendReceipt,
+  isKeptReceipt,
+  receiptLine,
+  SCREEN_SHARE_RECEIPTS_FILE,
+  SCREEN_SHARE_RECEIPTS_MAX_BYTES,
+} from "./screenShareReceipt.ts";
 
 const RECEIPT = {
   v: 1,
@@ -35,6 +41,8 @@ describe("what a view measured is kept on the viewing machine (1519)", () => {
     expect(receiptLine({ ...RECEIPT, frames: 1.5 }, AT)).toBeNull();
     expect(receiptLine("hello", AT)).toBeNull();
     expect(receiptLine(undefined, AT)).toBeNull();
+    expect(isKeptReceipt(RECEIPT)).toBe(true);
+    expect(isKeptReceipt({ ...RECEIPT, frames: 1.5 })).toBe(false);
   });
 
   it("appends to the log and starts a new file past the cap", () => {
@@ -49,6 +57,24 @@ describe("what a view measured is kept on the viewing machine (1519)", () => {
       expect(NodeFS.readFileSync(file, "utf8").trim().split("\n")).toHaveLength(1);
       expect(NodeFS.statSync(`${file}.1`).size).toBe(512 * 1024);
       expect(appendReceipt(dir, { nope: true }, AT)).toBe(false);
+    } finally {
+      NodeFS.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("never lets the file pass the cap, counting the line's newline", () => {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "receipts-"));
+    try {
+      const file = NodePath.join(dir, SCREEN_SHARE_RECEIPTS_FILE);
+      const bytes = receiptLine(RECEIPT, AT)!.length + 1;
+      // Exactly at the cap with this line: kept in place.
+      NodeFS.writeFileSync(file, "x".repeat(SCREEN_SHARE_RECEIPTS_MAX_BYTES - bytes));
+      expect(appendReceipt(dir, RECEIPT, AT)).toBe(true);
+      expect(NodeFS.statSync(file).size).toBe(SCREEN_SHARE_RECEIPTS_MAX_BYTES);
+      // One byte more: the old file moves aside first.
+      NodeFS.writeFileSync(file, "x".repeat(SCREEN_SHARE_RECEIPTS_MAX_BYTES - bytes + 1));
+      expect(appendReceipt(dir, RECEIPT, AT)).toBe(true);
+      expect(NodeFS.statSync(file).size).toBe(bytes);
     } finally {
       NodeFS.rmSync(dir, { recursive: true, force: true });
     }

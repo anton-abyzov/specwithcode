@@ -11,7 +11,8 @@ import { ScreenShareViewReceipt } from "@specweave-studio/contracts";
 import * as Schema from "effect/Schema";
 
 export const SCREEN_SHARE_RECEIPTS_FILE = "screen-share-sessions.ndjson";
-const MAX_BYTES = 512 * 1024;
+export const SCREEN_SHARE_RECEIPTS_MAX_BYTES = 512 * 1024;
+const MAX_BYTES = SCREEN_SHARE_RECEIPTS_MAX_BYTES;
 
 const decodeReceipt = Schema.decodeUnknownOption(ScreenShareViewReceipt);
 
@@ -23,6 +24,9 @@ export const receiptLine = (value: unknown, at: Date): string | null => {
   return line.length <= 4_096 ? line : null;
 };
 
+/** Whether a value is a receipt the app would keep: checked when a view notes one. */
+export const isKeptReceipt = (value: unknown): boolean => receiptLine(value, new Date(0)) !== null;
+
 /** Appends one line; a write that fails loses only the receipt. */
 export const appendReceipt = (logDir: string, value: unknown, at = new Date()): boolean => {
   const line = receiptLine(value, at);
@@ -31,8 +35,10 @@ export const appendReceipt = (logDir: string, value: unknown, at = new Date()): 
     NodeFS.mkdirSync(logDir, { recursive: true });
     const file = NodePath.join(logDir, SCREEN_SHARE_RECEIPTS_FILE);
     const size = NodeFS.statSync(file, { throwIfNoEntry: false })?.size ?? 0;
-    if (size + line.length > MAX_BYTES) NodeFS.renameSync(file, `${file}.1`);
-    NodeFS.appendFileSync(file, `${line}\n`, { mode: 0o600 });
+    const bytes = `${line}\n`;
+    if (size > 0 && size + Buffer.byteLength(bytes) > MAX_BYTES)
+      NodeFS.renameSync(file, `${file}.1`);
+    NodeFS.appendFileSync(file, bytes, { mode: 0o600 });
     return true;
   } catch {
     return false;

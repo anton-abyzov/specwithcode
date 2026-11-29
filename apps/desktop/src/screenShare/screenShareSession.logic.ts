@@ -44,6 +44,7 @@
 import {
   SCREEN_SHARE_CODE_TRIES,
   SCREEN_SHARE_FAST_LOOKS,
+  SCREEN_SHARE_FRAME_MIN_MS,
   SCREEN_SHARE_CONTROL_ASKS,
   SCREEN_SHARE_FEATURES,
   SCREEN_SHARE_HELD_SILENCE_MS,
@@ -310,6 +311,8 @@ interface Session {
   cancelTick?: () => void;
   /** When the next look is due, on `now()`'s clock. */
   nextTickAt?: number;
+  /** When the last look began, on `now()`'s clock. */
+  lastLookAt?: number;
   /** Viewer records are handled one after another, in the order they came. */
   inbox: Promise<void>;
 }
@@ -885,18 +888,29 @@ export class ScreenShareSessions {
       this.applyViewport(session, session.pendingViewport);
       session.pendingViewport = null;
     }
-    const delay = nextLookDelay(
-      session.fastLooks,
-      session.viewport?.picture ?? null,
-      session.control.mode === "on",
-    );
-    session.nextTickAt = this.deps.now() + delay;
+    const now = this.deps.now();
+    // A viewer that turned to "classic" (or never said its viewport) after a quick look was
+    // armed keeps slice 1's pace from the last look: the quick one does not run.
+    const wait =
+      !quickLooks(session) && session.lastLookAt !== undefined
+        ? session.lastLookAt + SCREEN_SHARE_FRAME_MIN_MS - now
+        : 0;
+    const delay =
+      wait > 0
+        ? wait
+        : nextLookDelay(
+            session.fastLooks,
+            session.viewport?.picture ?? null,
+            session.control.mode === "on",
+          );
+    session.nextTickAt = now + delay;
     session.cancelTick = this.deps.after(delay, () => this.tick(session));
     // One frame on its way at a time: a slow viewer gets fewer frames, never a queue.
-    if (session.unconfirmed !== null || session.grabbing) return;
+    if (wait > 0 || session.unconfirmed !== null || session.grabbing) return;
     session.grabbing = true;
     const displayId = session.displayId;
-    const startedAt = this.deps.now();
+    const startedAt = now;
+    session.lastLookAt = startedAt;
     const inputSeen = session.control.lastInput;
     const looked = this.deps.capture
       .grab(displayId, { viewport: session.viewport, previousDigest: session.lastDigest })

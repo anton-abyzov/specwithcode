@@ -11,6 +11,7 @@ import { useEffect, useRef, type RefObject } from "react";
 import {
   CONTROL_SEND_MS,
   ControlInput,
+  holdsPress,
   isControlKey,
   pointerButton,
   pointerFraction,
@@ -54,8 +55,10 @@ export function useScreenControlInput(input: {
     const flush = () => {
       pending.tick(performance.now());
       for (let events = pending.take(); events.length > 0; events = pending.take()) {
-        sendRef.current(displayId, events, pressedAt);
-        pressedAt = undefined;
+        // A flush can make several records: the press time goes with the first one holding a press.
+        const press = holdsPress(events);
+        sendRef.current(displayId, events, press ? pressedAt : undefined);
+        if (press) pressedAt = undefined;
       }
     };
     const timer = setInterval(flush, CONTROL_SEND_MS);

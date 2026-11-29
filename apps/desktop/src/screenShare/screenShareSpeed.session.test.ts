@@ -85,6 +85,27 @@ describe("the next look does not wait for the timer (1519)", () => {
     expect(r.closes).toEqual([]);
   });
 
+  it("turning to classic after a quick look was armed keeps the slice 1 pace from the last look", async () => {
+    const r = rig();
+    r.state.grabs.push(frame("a"), frame("b"), frame("c"), frame("d"));
+    const viewer = await watching(r);
+    expect(viewer.frames).toHaveLength(2);
+    // A quick look right after the confirm: the last look is now.
+    await viewer.tell(SCREEN_SHARE_RECORD.frameReceived, { seq: 2 });
+    await r.advance(0);
+    await viewer.drain();
+    expect(viewer.frames).toHaveLength(3);
+    const looks = r.state.grabbed.length;
+    // Its confirm arms another quick look, then the viewer turns to classic before it runs.
+    await viewer.tell(SCREEN_SHARE_RECORD.frameReceived, { seq: 3 });
+    await viewer.tell(SCREEN_SHARE_RECORD.viewport, { ...VIEWPORT, picture: "classic" });
+    await r.advance(0);
+    expect(r.state.grabbed.length).toBe(looks);
+    await r.advance(SCREEN_SHARE_FRAME_MIN_MS);
+    expect(r.state.grabbed.length).toBe(looks + 1);
+    expect(r.closes).toEqual([]);
+  });
+
   it("input is looked at within a frame's time, the looks after it stay quick, and the frame names the input", async () => {
     const r = rig({ control: true });
     r.state.grabs.push(frame("a"), frame("b"));

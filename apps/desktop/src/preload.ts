@@ -172,6 +172,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
         IpcChannels.SCREEN_SHARE_END_VIEW_CHANNEL,
         receipt === undefined ? token : { token, receipt },
       ),
+    noteView: (token, receipt) =>
+      ipcRenderer.invoke(IpcChannels.SCREEN_SHARE_NOTE_VIEW_CHANNEL, { token, receipt }),
     openViewer: (input) => ipcRenderer.invoke(IpcChannels.SCREEN_SHARE_OPEN_VIEWER_CHANNEL, input),
   },
   commandLineTool: (action) => ipcRenderer.invoke(IpcChannels.COMMAND_LINE_TOOL_CHANNEL, action),

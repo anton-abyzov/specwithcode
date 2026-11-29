@@ -906,6 +906,11 @@ export interface ScreenShareBridge {
   readonly beginView?: (input: ScreenShareViewStart) => Promise<ScreenShareViewStartResult>;
   /** 1519: `receipt` is what the view measured; the app writes it to its logs. */
   readonly endView?: (token: string, receipt?: ScreenShareViewReceipt) => Promise<void>;
+  /**
+   * 1519: what the view has measured so far. The app keeps the latest one and
+   * writes it if the view goes away without `endView` (a window closing first).
+   */
+  readonly noteView?: (token: string, receipt: ScreenShareViewReceipt) => Promise<void>;
   /** Opens the machine's screen in a window of its own, or brings forward the one that shows it. */
   readonly openViewer?: (input: ScreenShareOpenViewer) => Promise<ScreenShareOpenViewerResult>;
 }

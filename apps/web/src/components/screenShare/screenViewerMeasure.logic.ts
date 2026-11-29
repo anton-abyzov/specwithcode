@@ -20,6 +20,8 @@ import type {
   ScreenShareViewReceipt,
 } from "@specweave-studio/contracts";
 
+import { holdsPress } from "./screenControlInput.logic";
+
 /** Samples kept per measure: the latest ones, enough for an hour at 1 fps and more. */
 const KEEP = 4_096;
 /** Input records waiting for a frame; older ones are dropped untimed. */
@@ -41,9 +43,6 @@ export const timesOf = (values: ReadonlyArray<number>): ScreenShareTimes | undef
   const round = (value: number) => Math.round(value * 10) / 10;
   return { p50: round(at(0.5)), p95: round(at(0.95)), count: sorted.length };
 };
-
-const pressed = (events: ReadonlyArray<ScreenShareInputEvent>) =>
-  events.some((event) => (event.t === "key" || event.t === "button") && event.down);
 
 export class ScreenViewerMeasure {
   private readonly startedAt: number;
@@ -85,7 +84,7 @@ export class ScreenViewerMeasure {
       this.keys += 1;
       if (blocked !== undefined) this.keysBlocked[blocked] = (this.keysBlocked[blocked] ?? 0) + 1;
     }
-    if (pressed(events)) {
+    if (holdsPress(events)) {
       this.waiting.set(n, now);
       if (this.waiting.size > WAITING) this.waiting.delete(this.waiting.keys().next().value!);
     }

@@ -61,6 +61,10 @@ export const wheelPixels = (delta: number, deltaMode: number): number => {
 
 export const isControlKey = (code: string): boolean => SCREEN_SHARE_KEY_CODES.has(code);
 
+/** Whether a record holds a key or button press: those are timed to the picture (1519). */
+export const holdsPress = (events: ReadonlyArray<ScreenShareInputEvent>): boolean =>
+  events.some((event) => (event.t === "key" || event.t === "button") && event.down);
+
 /** A trackpad scroll or pinch with no wheel event for this long has ended. */
 export const GESTURE_QUIET_MS = 120;
 /** The most one pinch event changes the size by. */

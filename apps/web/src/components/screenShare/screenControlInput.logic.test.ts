@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   ControlInput,
   GESTURE_QUIET_MS,
+  holdsPress,
   isControlKey,
   pinchScale,
   pointerButton,
@@ -62,6 +63,18 @@ describe("control input on the viewer (1519)", () => {
       input.push({ t: "scroll", dx: 0, dy: 1, x: 0, y: 0 });
     expect(input.take()).toHaveLength(SCREEN_SHARE_INPUT_MAX_EVENTS);
     expect(input.take()).toHaveLength(5);
+  });
+
+  it("tells the record that holds a press when a flush makes several (1519)", () => {
+    const input = new ControlInput();
+    for (let index = 0; index < SCREEN_SHARE_INPUT_MAX_EVENTS; index += 1)
+      input.push({ t: "scroll", dx: 0, dy: 1, x: 0, y: 0 });
+    input.push({ t: "key", code: "KeyA", down: true });
+    input.push({ t: "key", code: "KeyA", down: false });
+    expect(holdsPress(input.take())).toBe(false);
+    expect(holdsPress(input.take())).toBe(true);
+    expect(holdsPress([{ t: "key", code: "KeyA", down: false }])).toBe(false);
+    expect(holdsPress([{ t: "button", button: "left", down: true, x: 0, y: 0 }])).toBe(true);
   });
 
   describe("scrolling and gestures (machine reads gestures)", () => {

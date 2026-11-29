@@ -56,7 +56,7 @@ import {
 } from "../../screenShare/screenShareSeal.ts";
 import { ScreenShareSessions } from "../../screenShare/screenShareSession.logic.ts";
 import { ScreenShareStore } from "../../screenShare/ScreenShareStore.ts";
-import { appendReceipt } from "../../screenShare/screenShareReceipt.ts";
+import { appendReceipt, isKeptReceipt } from "../../screenShare/screenShareReceipt.ts";
 import { ScreenShareWindows } from "../../screenShare/ScreenShareWindows.ts";
 import { ScreenViewerWindows } from "../../screenShare/ScreenViewerWindows.ts";
 import { screenViewing } from "../../screenShare/screenViewing.logic.ts";
@@ -66,6 +66,7 @@ import {
   SCREEN_SHARE_SET_ENABLED_CHANNEL,
   SCREEN_SHARE_BEGIN_VIEW_CHANNEL,
   SCREEN_SHARE_END_VIEW_CHANNEL,
+  SCREEN_SHARE_NOTE_VIEW_CHANNEL,
   SCREEN_SHARE_OPEN_VIEWER_CHANNEL,
 } from "../channels.ts";
 import * as DesktopWindow from "../../window/DesktopWindow.ts";
@@ -190,6 +191,20 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
         }),
     }),
   );
+  // A view that goes away without ending (its window closed first) leaves its last noted receipt.
+  screenViewing.keepReceipts((receipt) => void appendReceipt(environment.logDir, receipt));
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: SCREEN_SHARE_NOTE_VIEW_CHANNEL,
+      payload: Schema.Struct({ token: Schema.String, receipt: Schema.Unknown }),
+      result: Schema.Void,
+      handler: (input, event) =>
+        Effect.sync(() => {
+          if (event === undefined || !isKeptReceipt(input.receipt)) return;
+          screenViewing.note(event.sender.id, input.token, input.receipt);
+        }),
+    }),
+  );
   yield* ipc.handle(
     DesktopIpc.makeIpcMethod({
       channel: SCREEN_SHARE_END_VIEW_CHANNEL,
@@ -203,10 +218,12 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
         Effect.sync(() => {
           if (event === undefined) return;
           const token = typeof input === "string" ? input : input.token;
-          // Only a view this window began leaves a receipt.
-          if (typeof input !== "string" && screenViewing.holds(event.sender.id, token))
-            appendReceipt(environment.logDir, input.receipt);
-          screenViewing.end(event.sender.id, token);
+          // Only a view this window began leaves a receipt: the final one, else the last noted.
+          const held = screenViewing.holds(event.sender.id, token);
+          const noted = screenViewing.end(event.sender.id, token);
+          if (!held) return;
+          if (typeof input !== "string" && appendReceipt(environment.logDir, input.receipt)) return;
+          if (noted !== undefined) appendReceipt(environment.logDir, noted);
         }),
     }),
   );

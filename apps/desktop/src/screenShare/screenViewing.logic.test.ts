@@ -64,4 +64,42 @@ describe("ScreenViewingRegistry", () => {
     registry.release(7);
     expect(registry.active()).toBe(false);
   });
+
+  it("writes the last noted receipt of a view that goes away without ending, once (1519)", () => {
+    const kept: Array<unknown> = [];
+    const registry = new ScreenViewingRegistry();
+    registry.keepReceipts((receipt) => kept.push(receipt));
+    registry.begin(1, A, "mac-a");
+    expect(registry.note(1, A, { frames: 1 })).toBe(true);
+    expect(registry.note(1, A, { frames: 2 })).toBe(true);
+    // Not this window's view, or not a view at all: nothing kept.
+    expect(registry.note(2, A, { frames: 9 })).toBe(false);
+    expect(registry.note(1, B, { frames: 9 })).toBe(false);
+    registry.release(1);
+    registry.release(1);
+    expect(kept).toEqual([{ frames: 2 }]);
+  });
+
+  it("gives back the noted receipt when the view ends, and keeps no copy to write later", () => {
+    const kept: Array<unknown> = [];
+    const registry = new ScreenViewingRegistry();
+    registry.keepReceipts((receipt) => kept.push(receipt));
+    registry.begin(1, A, "mac-a");
+    registry.note(1, A, { frames: 3 });
+    expect(registry.end(1, A)).toEqual({ frames: 3 });
+    expect(registry.end(1, A)).toBeUndefined();
+    registry.release(1);
+    expect(kept).toEqual([]);
+  });
+
+  it("writes the noted receipt of a page that reloads", () => {
+    const kept: Array<unknown> = [];
+    const registry = new ScreenViewingRegistry();
+    registry.keepReceipts((receipt) => kept.push(receipt));
+    registry.begin(1, A, "mac-a");
+    registry.note(1, A, { frames: 4 });
+    registry.dropViews(1);
+    expect(kept).toEqual([{ frames: 4 }]);
+    expect(registry.note(1, A, { frames: 5 })).toBe(false);
+  });
 });
