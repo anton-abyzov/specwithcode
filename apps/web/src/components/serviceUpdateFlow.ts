@@ -406,7 +406,8 @@ function updateProgress(
   // The agent gave up on this install: let work start again now instead of
   // keeping the service held until someone closes the notice. Update now
   // holds it again.
-  else if (!failureDealtWith && lastAgentState?.status !== "installing") void abandonFailedAttempt(next);
+  else if (!failureDealtWith && lastAgentState?.status !== "installing")
+    void abandonFailedAttempt(next);
 }
 
 /**

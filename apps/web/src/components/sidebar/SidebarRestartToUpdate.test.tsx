@@ -1443,14 +1443,24 @@ describe("SidebarRestartToUpdate", () => {
 
     it.each([
       { source: "an automatic pass", requested: false, cleanup: [] },
-      { source: "another window's request", requested: true, cleanup: ["cancelServiceUpdate", "prepare:release"] },
+      {
+        source: "another window's request",
+        requested: true,
+        cleanup: ["cancelServiceUpdate", "prepare:release"],
+      },
     ])("handles a failed install followed from $source", async ({ requested, cleanup }) => {
       checked = { ...checked, held: false };
       agent = {
         ...serviceWaiting,
         status: "installing",
         pendingInstall: requested
-          ? { requestedAt: new Date().toISOString(), mode: "force", version: "0.2.5", holdUntil: null, handled: true }
+          ? {
+              requestedAt: new Date().toISOString(),
+              mode: "force",
+              version: "0.2.5",
+              holdUntil: null,
+              handled: true,
+            }
           : null,
       };
       state.service = agent;
