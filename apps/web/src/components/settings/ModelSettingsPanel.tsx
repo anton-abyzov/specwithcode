@@ -8,6 +8,7 @@ import { DecisionModelSettings } from "./DecisionModelSettings";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { ModelLanesSettings } from "./ModelLanesSettings";
 import { ModelTracksSettings } from "./ModelTracksSettings";
+import { ReplaceModelControls } from "./ReplaceModelDialog";
 import { ProviderLimitSettings } from "./ProviderLimitSettings";
 import { ProviderModelTiersSettings } from "./ProviderModelTiersSettings";
 import { SettingsGroup } from "./SettingsGroup";
@@ -49,6 +50,13 @@ export function ModelSettingsPanel(props: { readonly environment: EnvironmentPre
         reach={{ kind: "machine", name: environmentLabel }}
         variant="plain"
       >
+        {canWriteSettings ? (
+          <ReplaceModelControls
+            environmentId={environmentId}
+            settings={environment.serverConfig?.settings ?? null}
+            providers={environment.serverConfig?.providers ?? []}
+          />
+        ) : null}
         <ModelTracksSettings />
       </SettingsSection>
 

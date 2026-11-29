@@ -36,7 +36,9 @@ export interface ReplaceModel {
 }
 
 /** Where a row lives: the machine's own list, or one project's override. */
-export type ReplaceListOwner = { readonly kind: "machine" } | { readonly kind: "project"; readonly projectId: ProjectId };
+export type ReplaceListOwner =
+  | { readonly kind: "machine" }
+  | { readonly kind: "project"; readonly projectId: ProjectId };
 
 export interface ReplacedRow {
   readonly owner: ReplaceListOwner;
@@ -111,7 +113,9 @@ function replaceEntry(
   entry: ModelSelection,
   to: ReplaceModel,
   providers: Providers,
-): { readonly after: ModelSelection; readonly ranAs: boolean } | { readonly reason: ReplaceSkipReason } {
+):
+  | { readonly after: ModelSelection; readonly ranAs: boolean }
+  | { readonly reason: ReplaceSkipReason } {
   const provider = providers.find((candidate) => candidate.instanceId === entry.instanceId);
   if (provider === undefined || !provider.enabled) return { reason: "no-source" };
   const served = sameModelOn(provider, to);
@@ -197,7 +201,14 @@ function replaceList(input: {
       return;
     }
     if (duplicate) {
-      rows.push({ owner, track, position: index + 1, before, after: null, note: "duplicate-removed" });
+      rows.push({
+        owner,
+        track,
+        position: index + 1,
+        before,
+        after: null,
+        note: "duplicate-removed",
+      });
       return;
     }
     next.push(entry);
@@ -222,7 +233,10 @@ function builtInRunsFamily(track: ModelTrack, model: ReplaceModel): boolean {
  * skipped with the reason; a built-in track is never saved.
  */
 export function planModelReplacement(input: {
-  readonly settings: Pick<ServerSettings, "modelLanes" | "adversarialReview" | "projectSettingsOverrides">;
+  readonly settings: Pick<
+    ServerSettings,
+    "modelLanes" | "adversarialReview" | "projectSettingsOverrides"
+  >;
   readonly providers: Providers;
   readonly from: ReplaceModel;
   readonly to: ReplaceModel;
@@ -309,7 +323,10 @@ export interface NewerReleaseOffer {
  * costs money or reports unknown billing is never offered.
  */
 export function newerReleaseOffers(input: {
-  readonly settings: Pick<ServerSettings, "modelLanes" | "adversarialReview" | "projectSettingsOverrides">;
+  readonly settings: Pick<
+    ServerSettings,
+    "modelLanes" | "adversarialReview" | "projectSettingsOverrides"
+  >;
   readonly providers: Providers;
 }): ReadonlyArray<NewerReleaseOffer> {
   const { settings, providers } = input;
@@ -323,7 +340,10 @@ export function newerReleaseOffers(input: {
     if (overrides.modelLanes?.complex) lists.push(overrides.modelLanes.complex);
     if (overrides.adversarialReview?.reviewers) lists.push(overrides.adversarialReview.reviewers);
   }
-  const offers = new Map<string, { from: Required<ReplaceModel>; to: Required<ReplaceModel>; rows: number }>();
+  const offers = new Map<
+    string,
+    { from: Required<ReplaceModel>; to: Required<ReplaceModel>; rows: number }
+  >();
   for (const list of lists)
     for (const entry of list) {
       const provider = providers.find((candidate) => candidate.instanceId === entry.instanceId);

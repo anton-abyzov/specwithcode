@@ -1,0 +1,257 @@
+import {
+  DEFAULT_SERVER_SETTINGS,
+  type EnvironmentId,
+  type ModelSelection,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
+} from "@specweave-studio/contracts";
+import { act, type ReactElement, type ReactNode } from "react";
+import { create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+const state = vi.hoisted(() => ({
+  environments: [] as unknown[],
+  writable: new Set<string>(),
+  pending: [] as unknown[],
+  run: vi.fn(),
+  persist: vi.fn(() => Promise.resolve()),
+  Pass: ({ children }: { children?: unknown }) => children as never,
+}));
+vi.mock("./useNamedEnvironments", () => ({
+  useNamedEnvironments: () => ({ environments: state.environments }),
+}));
+vi.mock("../../state/session", () => ({ useEnvironmentsWithScope: () => state.writable }));
+vi.mock("../../state/entities", () => ({
+  useProjects: () => [{ environmentId: "M5", id: "p1", title: "specweave" }],
+}));
+vi.mock("../../hooks/useSettings", () => ({
+  useClientSettings: (select: (settings: { pendingModelReplacements: unknown[] }) => unknown) =>
+    select({ pendingModelReplacements: state.pending }),
+  persistClientSettingsPatch: state.persist,
+}));
+vi.mock("./useScopedSettings", () => ({ useRunScopedPlan: () => state.run }));
+vi.mock("../ui/dialog", () => ({
+  Dialog: state.Pass,
+  DialogDescription: state.Pass,
+  DialogFooter: state.Pass,
+  DialogHeader: state.Pass,
+  DialogPanel: state.Pass,
+  DialogPopup: state.Pass,
+  DialogTitle: state.Pass,
+}));
+vi.mock("../ui/select", () => ({
+  Select: state.Pass,
+  SelectItem: state.Pass,
+  SelectPopup: state.Pass,
+  SelectTrigger: state.Pass,
+  SelectValue: state.Pass,
+}));
+vi.mock("../ui/radio-group", () => ({ RadioGroup: state.Pass, Radio: () => null }));
+vi.mock("../ui/badge", () => ({
+  Badge: ({ children }: { children?: ReactNode }) => <span data-badge>{children}</span>,
+}));
+vi.mock("../ui/button", () => ({
+  Button: ({
+    children,
+    onClick,
+    disabled,
+  }: {
+    children?: ReactNode;
+    onClick?: () => void;
+    disabled?: boolean;
+  }) => (
+    <button onClick={onClick} disabled={disabled}>
+      {children}
+    </button>
+  ),
+}));
+
+import { queueWaiting, ReplaceModelControls, ReplaceModelDialog } from "./ReplaceModelDialog";
+
+const codex: ServerProvider = {
+  instanceId: ProviderInstanceId.make("codex"),
+  driver: ProviderDriverKind.make("codex"),
+  enabled: true,
+  installed: true,
+  status: "ready",
+  auth: { status: "authenticated" },
+  checkedAt: "2026-11-28T10:00:00.000Z",
+  version: null,
+  models: [
+    { slug: "gpt-6.2-sol", name: "GPT-6.2 Sol", isCustom: false, capabilities: null },
+    { slug: "gpt-6.1-sol", name: "GPT-6.1 Sol", isCustom: false, capabilities: null },
+  ],
+  slashCommands: [],
+  skills: [],
+};
+const sol61: ModelSelection = {
+  instanceId: ProviderInstanceId.make("codex"),
+  model: "gpt-6.1-sol",
+};
+const SOL_61 = { slug: "gpt-6.1-sol", name: "GPT-6.1 Sol" };
+const SOL_62 = { slug: "gpt-6.2-sol", name: "GPT-6.2 Sol" };
+const settings = {
+  ...DEFAULT_SERVER_SETTINGS,
+  modelLanes: { routine: [sol61], complex: [] },
+  projectSettingsOverrides: { p1: { modelLanes: { complex: [sol61] } } },
+};
+const connected = (id: string) => ({
+  environmentId: id,
+  label: id,
+  connection: { phase: "connected" },
+  serverConfig: {
+    settings,
+    providers: [codex],
+    environment: {
+      capabilities: { projectSettingsOverrides: true, projectSettingsOverrideChanges: true },
+    },
+  },
+});
+
+let renderer: ReactTestRenderer | null = null;
+const text = (node: ReactTestInstance): string =>
+  node.children.map((child) => (typeof child === "string" ? child : text(child))).join("");
+
+beforeEach(() => {
+  state.environments = [
+    connected("M5"),
+    {
+      environmentId: "win",
+      label: "win",
+      connection: { phase: "offline" },
+      serverConfig: null,
+    },
+  ];
+  state.writable = new Set(["M5"]);
+  state.pending = [];
+  state.run.mockReset();
+  state.run.mockImplementation(() =>
+    Promise.resolve({ savedEnvironmentIds: new Set(["M5"]), failedLabels: [] }),
+  );
+  state.persist.mockClear();
+});
+afterEach(() => {
+  act(() => renderer?.unmount());
+  renderer = null;
+});
+
+function render(node: ReactElement) {
+  act(() => {
+    renderer = create(node);
+  });
+  return renderer!.root;
+}
+
+describe("ReplaceModelDialog", () => {
+  it("previews each machine's rows and the machines that wait (AC-04, AC-05)", () => {
+    const root = render(
+      <ReplaceModelDialog
+        open
+        onOpenChange={() => undefined}
+        environmentId={"M5" as EnvironmentId}
+        initial={{ from: SOL_61, to: SOL_62 }}
+      />,
+    );
+    const machines = root.findAll((node) => node.props["data-machine"] !== undefined);
+    expect(machines.map((node) => node.props["data-machine"])).toEqual(["M5", "win"]);
+    const m5 = text(machines[0]!);
+    expect(m5).toContain("2 rows change");
+    expect(m5).toContain("Daily, machine list, #1: gpt-6.1-sol → gpt-6.2-sol");
+    expect(m5).toContain("Complex, project specweave, #1: gpt-6.1-sol → gpt-6.2-sol");
+    expect(m5).toContain("Review: built-in order, already follows the newest release");
+    expect(text(machines[1]!)).toContain("Applies when win next connects to this app.");
+  });
+
+  it("writes the connected machine and queues the offline one (AC-04, AC-05)", async () => {
+    const root = render(
+      <ReplaceModelDialog
+        open
+        onOpenChange={() => undefined}
+        environmentId={"M5" as EnvironmentId}
+        initial={{ from: SOL_61, to: SOL_62 }}
+      />,
+    );
+    const replace = root.findAll((node) => node.type === "button" && text(node) === "Replace")[0]!;
+    await act(async () => {
+      replace.props.onClick();
+    });
+    expect(state.run).toHaveBeenCalledTimes(1);
+    const [plan, feedback] = state.run.mock.calls[0]!;
+    expect(
+      plan.serverWrites.map((write: { environmentId: string }) => write.environmentId),
+    ).toEqual(["M5"]);
+    expect(feedback.title).toBe("GPT-6.2 Sol replaces GPT-6.1 Sol");
+    expect(feedback.undo.serverWrites).toHaveLength(1);
+    const [patch] = state.persist.mock.calls[0] as unknown as [
+      { pendingModelReplacements: Array<{ waiting: unknown }> },
+    ];
+    expect(patch.pendingModelReplacements[0]?.waiting).toEqual([
+      { environmentId: "win", label: "win" },
+    ]);
+  });
+
+  it("keeps a machine whose write failed waiting", async () => {
+    state.run.mockImplementation(() =>
+      Promise.resolve({ savedEnvironmentIds: new Set(), failedLabels: ["M5"] }),
+    );
+    const root = render(
+      <ReplaceModelDialog
+        open
+        onOpenChange={() => undefined}
+        environmentId={"M5" as EnvironmentId}
+        initial={{ from: SOL_61, to: SOL_62 }}
+      />,
+    );
+    await act(async () => {
+      root
+        .findAll((node) => node.type === "button" && text(node) === "Replace")[0]!
+        .props.onClick();
+    });
+    const [patch] = state.persist.mock.calls[0] as unknown as [
+      { pendingModelReplacements: Array<{ waiting: Array<{ environmentId: string }> }> },
+    ];
+    expect(
+      patch.pendingModelReplacements[0]?.waiting.map((machine) => machine.environmentId),
+    ).toEqual(["win", "M5"]);
+  });
+});
+
+describe("ReplaceModelControls", () => {
+  it("offers the newer release with the rows that still name the old one (AC-06)", () => {
+    const root = render(
+      <ReplaceModelControls
+        environmentId={"M5" as EnvironmentId}
+        settings={settings as never}
+        providers={[codex]}
+      />,
+    );
+    const offer = root.findAll((node) => node.props.role === "status")[0]!;
+    expect(text(offer)).toContain("GPT-6.2 Sol is out. 2 rows still name GPT-6.1 Sol.");
+    expect(text(offer)).toContain("Replace…");
+  });
+});
+
+describe("queueWaiting", () => {
+  it("adds machines to the request for the same two models instead of a second request", () => {
+    const first = queueWaiting(
+      [],
+      SOL_61,
+      SOL_62,
+      [{ environmentId: "win", label: "win" }],
+      new Date(0),
+    );
+    const second = queueWaiting(
+      first,
+      SOL_61,
+      SOL_62,
+      [
+        { environmentId: "win", label: "win" },
+        { environmentId: "m3", label: "m3" },
+      ],
+      new Date(1),
+    );
+    expect(second).toHaveLength(1);
+    expect(second[0]?.waiting.map((machine) => machine.environmentId)).toEqual(["win", "m3"]);
+  });
+});

@@ -27,7 +27,9 @@ function provider(
     checkedAt: "2026-11-28T10:00:00.000Z",
     version: null,
     models: models.map((model) =>
-      typeof model === "string" ? { slug: model, name: model, isCustom: false, capabilities: null } : model,
+      typeof model === "string"
+        ? { slug: model, name: model, isCustom: false, capabilities: null }
+        : model,
     ),
     slashCommands: [],
     skills: [],
@@ -66,7 +68,10 @@ function settings(over: {
 }) {
   return {
     modelLanes: { routine: over.routine ?? [], complex: over.complex ?? [] },
-    adversarialReview: { ...DEFAULT_SERVER_SETTINGS.adversarialReview, reviewers: over.reviewers ?? [] },
+    adversarialReview: {
+      ...DEFAULT_SERVER_SETTINGS.adversarialReview,
+      reviewers: over.reviewers ?? [],
+    },
     projectSettingsOverrides: over.projects ?? {},
   };
 }
@@ -77,8 +82,14 @@ describe("planModelReplacement", () => {
   it("replaces the model in place on every saved track and keeps source and effort (AC-01)", () => {
     const plan = planModelReplacement({
       settings: settings({
-        routine: [sel("claudeAgent", "claude-opus-5-5"), sel("codex", "gpt-6.1-sol", effort("high"))],
-        reviewers: [sel("muse", "muse-wonder-full-1.0"), sel("codex", "gpt-6.1-sol", effort("xhigh"))],
+        routine: [
+          sel("claudeAgent", "claude-opus-5-5"),
+          sel("codex", "gpt-6.1-sol", effort("high")),
+        ],
+        reviewers: [
+          sel("muse", "muse-wonder-full-1.0"),
+          sel("codex", "gpt-6.1-sol", effort("xhigh")),
+        ],
       }),
       providers,
       from: SOL_61,
@@ -118,16 +129,24 @@ describe("planModelReplacement", () => {
     });
     expect(plan.machine).toEqual({});
     expect(plan.projects).toEqual([
-      { projectId: project, modelLanes: { routine: [sel("codex", "gpt-6.2-sol", effort("medium"))] } },
+      {
+        projectId: project,
+        modelLanes: { routine: [sel("codex", "gpt-6.2-sol", effort("medium"))] },
+      },
     ]);
     expect(plan.rows[0]?.owner).toEqual({ kind: "project", projectId: project });
   });
 
   it("matches the model by identity on any source", () => {
-    const copilot = provider("copilot", "acpRegistry", [
-      { slug: "gpt-6.1-sol", name: "GPT-6.1 Sol", isCustom: false, capabilities: null },
-      { slug: "gpt-6.2-sol", name: "GPT-6.2 Sol", isCustom: false, capabilities: null },
-    ], { iconUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/github-copilot-cli.svg" });
+    const copilot = provider(
+      "copilot",
+      "acpRegistry",
+      [
+        { slug: "gpt-6.1-sol", name: "GPT-6.1 Sol", isCustom: false, capabilities: null },
+        { slug: "gpt-6.2-sol", name: "GPT-6.2 Sol", isCustom: false, capabilities: null },
+      ],
+      { iconUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/github-copilot-cli.svg" },
+    );
     const plan = planModelReplacement({
       settings: settings({ complex: [sel("copilot", "gpt-6.1-sol")] }),
       providers: [...providers, copilot],
@@ -165,7 +184,13 @@ describe("planModelReplacement", () => {
   it("never consents to a release billed per token (AC-02)", () => {
     const paid = provider("codex", "codex", [
       { slug: "gpt-6.1-sol", name: "GPT-6.1 Sol", isCustom: false, capabilities: null },
-      { slug: "gpt-6.2-sol", name: "GPT-6.2 Sol", isCustom: false, capabilities: null, billing: "api" },
+      {
+        slug: "gpt-6.2-sol",
+        name: "GPT-6.2 Sol",
+        isCustom: false,
+        capabilities: null,
+        billing: "api",
+      },
     ]);
     const plan = planModelReplacement({
       settings: settings({ routine: [sel("codex", "gpt-6.1-sol")] }),
@@ -246,17 +271,27 @@ describe("planModelReplacement", () => {
       optionDescriptors: [{ id: "ultracode", label: "Ultracode", type: "boolean" as const }],
     };
     const claudes = provider("claudeAgent", "claudeAgent", [
-      { slug: "claude-opus-5-5", name: "Claude Opus 5.5", isCustom: false, capabilities: ultracode },
+      {
+        slug: "claude-opus-5-5",
+        name: "Claude Opus 5.5",
+        isCustom: false,
+        capabilities: ultracode,
+      },
       { slug: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", isCustom: false, capabilities: null },
     ]);
-    const on = [{ id: "effort", value: "high" }, { id: "ultracode", value: true }];
+    const on = [
+      { id: "effort", value: "high" },
+      { id: "ultracode", value: true },
+    ];
     const plan = planModelReplacement({
       settings: settings({ complex: [sel("claudeAgent", "claude-opus-5-5", on)] }),
       providers: [claudes],
       from: { slug: "claude-opus-5-5" },
       to: { slug: "claude-sonnet-5-5" },
     });
-    expect(plan.machine.complex).toEqual([sel("claudeAgent", "claude-sonnet-5-5", [{ id: "effort", value: "high" }])]);
+    expect(plan.machine.complex).toEqual([
+      sel("claudeAgent", "claude-sonnet-5-5", [{ id: "effort", value: "high" }]),
+    ]);
   });
 
   it("changes nothing when both models are the same", () => {
@@ -305,10 +340,19 @@ describe("newerReleaseOffers", () => {
   it("never offers a release that costs money (AC-06)", () => {
     const paid = provider("codex", "codex", [
       { slug: "gpt-6.1-sol", name: "GPT-6.1 Sol", isCustom: false, capabilities: null },
-      { slug: "gpt-6.2-sol", name: "GPT-6.2 Sol", isCustom: false, capabilities: null, billing: "api" },
+      {
+        slug: "gpt-6.2-sol",
+        name: "GPT-6.2 Sol",
+        isCustom: false,
+        capabilities: null,
+        billing: "api",
+      },
     ]);
     expect(
-      newerReleaseOffers({ settings: settings({ routine: [sel("codex", "gpt-6.1-sol")] }), providers: [paid] }),
+      newerReleaseOffers({
+        settings: settings({ routine: [sel("codex", "gpt-6.1-sol")] }),
+        providers: [paid],
+      }),
     ).toEqual([]);
   });
 });
