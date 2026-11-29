@@ -581,6 +581,16 @@ export function readHtmlRenderContentHeight(data: unknown): number | undefined {
   return typeof height === "number" && Number.isFinite(height) && height > 0 ? height : undefined;
 }
 
+/**
+ * Whether `data` is a framed render's size report at all, any height, zero included:
+ * a page whose content is all fixed-position reports 0 and is still on screen.
+ */
+export function isHtmlRenderSizeReport(data: unknown): boolean {
+  if (typeof data !== "object" || data === null) return false;
+  const { jsonrpc, method } = data as Record<string, unknown>;
+  return jsonrpc === "2.0" && method === SIZE_CHANGED_METHOD;
+}
+
 /** A render's `ui/open-link` request, if `data` is one with an http(s) URL. */
 export function readHtmlRenderLinkRequest(
   data: unknown,

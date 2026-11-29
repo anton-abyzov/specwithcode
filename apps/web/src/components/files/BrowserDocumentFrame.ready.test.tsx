@@ -45,10 +45,16 @@ describe("HtmlRenderDocument page ready", () => {
     // Another window's report, or a message that is not a size, does not count either.
     post(SIZE, window);
     post({ jsonrpc: "2.0", method: "ui/notifications/report-escape" }, frame.contentWindow);
-    post({ ...SIZE, params: { height: 0 } }, frame.contentWindow);
     expect(onPageReady).not.toHaveBeenCalled();
     // The served page's bootstrap reports its size from inside the frame.
     post(SIZE, frame.contentWindow);
+    expect(onPageReady).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts a zero-height report: a page drawn only with fixed-position content is on screen", async () => {
+    const onPageReady = vi.fn();
+    const frame = await mount(onPageReady);
+    post({ ...SIZE, params: { height: 0 } }, frame.contentWindow);
     expect(onPageReady).toHaveBeenCalledTimes(1);
   });
 });

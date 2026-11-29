@@ -10,6 +10,7 @@ import {
   htmlRenderThemeMessage,
   htmlRenderResult,
   legacyLocalPathFromOpenLink,
+  isHtmlRenderSizeReport,
   readHtmlRenderContentHeight,
   readHtmlRenderFileRequest,
   readHtmlRenderLinkRequest,
@@ -368,11 +369,11 @@ export function HtmlRenderDocument(props: {
   useLayoutEffect(() => {
     if (onContentHeight === undefined && onPageReady === undefined) return;
     const resize = (event: MessageEvent) => {
+      if (event.source !== frameRef.current?.contentWindow) return;
+      // Any report is the page on screen; only a positive height is one to fit.
+      if (isHtmlRenderSizeReport(event.data)) onPageReady?.();
       const height = readHtmlRenderContentHeight(event.data);
-      if (height !== undefined && event.source === frameRef.current?.contentWindow) {
-        onContentHeight?.(height);
-        onPageReady?.();
-      }
+      if (height !== undefined) onContentHeight?.(height);
     };
     window.addEventListener("message", resize);
     return () => window.removeEventListener("message", resize);
