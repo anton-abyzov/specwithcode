@@ -257,13 +257,17 @@ export function NativeConnectionsPanel({
         })}
       </p>
     );
+  const machine = environment?.label ?? "";
   if (!permitted)
     return (
-      <p role="status" className="text-sm text-muted-foreground">
-        {tx("Filesystem read access is required to inspect configurations on this machine.")}
-      </p>
+      <div className="space-y-4">
+        <p role="status" className="text-sm text-muted-foreground">
+          {tx("Filesystem read access is required to inspect configurations on this machine.")}
+        </p>
+        {/* Its own permission: a sign-in that may check the tools still sees the account's group. */}
+        <AccountConnectors environmentId={environmentId} machine={machine} />
+      </div>
     );
-  const machine = environment?.label ?? "";
   const rows = query.data ? serverListRows(query.data) : [];
   return (
     <div className="space-y-4">

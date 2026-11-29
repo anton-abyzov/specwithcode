@@ -159,9 +159,6 @@ describe("AccountConnectors", () => {
     ] as const) {
       state.replies = [reply];
       await mount();
-      await act(async () => {
-        [...host.querySelectorAll("button")].find((b) => b.textContent === "Check again");
-      });
       expect(host.querySelector('[data-testid="connectors-note"]')?.textContent).toBe(words);
       expect(host.querySelectorAll('[data-testid="account-connector"]')).toHaveLength(0);
       act(() => root.unmount());

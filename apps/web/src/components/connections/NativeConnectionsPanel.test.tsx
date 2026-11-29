@@ -7,7 +7,7 @@ import { NativeConnectionsPanel } from "./NativeConnectionsPanel";
 import { ConnectionsLibrarySettings } from "../settings/ConnectionsLibrarySettings";
 // The sign-in check has its own tests (McpSignIn.test.tsx); here it adds nothing.
 // The claude.ai group asks the machine on its own; AccountConnectors.test.tsx covers it.
-vi.mock("./AccountConnectors", () => ({ AccountConnectors: () => null }));
+vi.mock("./AccountConnectors", () => ({ AccountConnectors: () => "[claude.ai group]" }));
 vi.mock("./McpSignIn", () => ({ useMcpSignIn: () => ({ bar: null, cell: () => null }) }));
 vi.mock("../../studio/machineNickname", () => ({
   useMachineNickname: (_id: string, label?: string | null) => label ?? "",
@@ -158,6 +158,8 @@ it.each(["offline", "denied"])(
     expect(text()).toContain(
       mode === "offline" ? "Connect this machine" : "Filesystem read access",
     );
+    // The group has a permission of its own, so it stays where only file reading is refused.
+    expect(text().includes("[claude.ai group]")).toBe(mode === "denied");
   },
 );
 it("queries the exact destination and project and exposes refresh", async () => {

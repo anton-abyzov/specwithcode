@@ -90,6 +90,7 @@ export function makeAccountConnectorsReader(deps: {
 }): AccountConnectorsReader {
   let last: McpAccountConnectorsResult | undefined;
   let running: Promise<McpAccountConnectorsResult> | undefined;
+  let queued: Promise<McpAccountConnectorsResult> | undefined;
   const run = async (now: number): Promise<McpAccountConnectorsResult> => {
     const result = await deps
       .run(CLAUDE_LIST_ARGS)
@@ -101,17 +102,32 @@ export function makeAccountConnectorsReader(deps: {
       connectors: status === "read" ? parseAccountConnectors(result.stdout) : [],
     };
   };
+  // Only a read that worked is kept: after signing in or installing Claude Code,
+  // the next ask must not repeat the old failure for a minute.
+  const start = (now: number) =>
+    (running = run(now)
+      .then((result) => {
+        last = result.status === "read" ? result : undefined;
+        return result;
+      })
+      .finally(() => {
+        running = undefined;
+        queued = undefined;
+      }));
   return {
     read: (fresh, now) => {
       if (!fresh && last && now - last.checkedAt < ACCOUNT_CONNECTORS_REUSE_MS)
         return Promise.resolve(last);
-      // One run at a time: a second asker waits for the one in flight.
-      running ??= run(now)
-        .then((result) => (last = result))
-        .finally(() => {
-          running = undefined;
-        });
-      return running;
+      if (!running) return start(now);
+      // One run at a time. A plain ask waits for the one in flight. A fresh ask
+      // was made after that run began, so it gets a run of its own once it ends;
+      // fresh asks that arrive meanwhile share that one.
+      if (!fresh) return running;
+      const waiting = (queued ??= running.then(
+        () => start(now),
+        () => start(now),
+      ));
+      return waiting;
     },
   };
 }

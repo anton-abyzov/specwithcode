@@ -112,11 +112,33 @@ describe("makeAccountConnectorsReader", () => {
     expect(calls).toHaveLength(3);
   });
 
-  it("shares one run between askers that overlap", async () => {
+  it("shares one run between plain askers that overlap", async () => {
     const { read, calls } = reader([ok(OUTPUT)]);
-    const [first, second] = await Promise.all([read(true), read(true)]);
+    const [first, second] = await Promise.all([read(false), read(false)]);
     expect(calls).toHaveLength(1);
     expect(second).toBe(first);
+  });
+
+  it("gives a fresh ask its own run after the one in flight, shared by later fresh asks", async () => {
+    const { read, calls } = reader([ok(""), ok(OUTPUT)]);
+    const [early, fresh, alsoFresh] = await Promise.all([read(false), read(true), read(true)]);
+    expect(calls).toHaveLength(2);
+    expect(early.connectors).toHaveLength(0);
+    expect(fresh.connectors).toHaveLength(4);
+    expect(alsoFresh).toBe(fresh);
+    // The queue is empty again: the next fresh ask runs at once.
+    await read(true);
+    expect(calls).toHaveLength(3);
+  });
+
+  it("never reuses a read that failed", async () => {
+    const { read, calls } = reader([
+      { exitCode: 1, stdout: "", stderr: "Please run /login" },
+      ok(OUTPUT),
+    ]);
+    expect((await read(false)).status).toBe("signed_out");
+    expect((await read(false)).status).toBe("read");
+    expect(calls).toHaveLength(2);
   });
 
   it("reports a command that is missing, timed out or signed out, with no connectors", async () => {

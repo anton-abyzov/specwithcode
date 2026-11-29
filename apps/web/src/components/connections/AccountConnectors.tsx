@@ -123,7 +123,7 @@ export function AccountConnectors({
       ) : null}
       {result?.status === "read" && result.connectors.length > 0 ? (
         <details data-testid="connectors-list">
-          <summary className="cursor-pointer text-sm">
+          <summary className="cursor-pointer py-1.5 text-sm">
             {tx("Connectors: {count}. Need sign-in: {waiting}.", {
               count: String(result.connectors.length),
               waiting: String(
