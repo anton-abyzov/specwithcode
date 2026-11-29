@@ -4,6 +4,7 @@ import {
   ProviderInstanceId,
   type ServerProvider,
 } from "@specweave-studio/contracts";
+import { AsyncResult } from "effect/reactivity";
 import { act } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -15,6 +16,17 @@ const state = vi.hoisted(() => ({
   run: vi.fn(),
   persist: vi.fn((_patch: unknown) => Promise.resolve()),
   scopes: new Set<string>(),
+  // The machine's settings as its server reports them now; by default, its cached config's.
+  live: null as unknown,
+  readSettings: vi.fn(async ({ environmentId }: { environmentId: string }) => {
+    const found = (
+      state.environments as Array<{
+        environmentId: string;
+        serverConfig: { settings: unknown } | null;
+      }>
+    ).find((environment) => environment.environmentId === environmentId);
+    return AsyncResult.success(state.live ?? found?.serverConfig?.settings);
+  }),
 }));
 vi.mock("./useNamedEnvironments", () => ({
   useNamedEnvironments: () => ({ environments: state.environments }),
@@ -40,6 +52,8 @@ vi.mock("../../hooks/useSettings", () => ({
   },
 }));
 vi.mock("./useScopedSettings", () => ({ useRunScopedPlan: () => state.run }));
+vi.mock("../../state/server", () => ({ serverEnvironment: { getSettings: {} } }));
+vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.readSettings }));
 
 import { ModelReplaceSync, RECONNECT_SETTLE_MS } from "./ModelReplaceSync";
 
@@ -100,6 +114,7 @@ beforeEach(() => {
   state.pending = [request];
   state.writable = new Set(["win"]);
   state.scopes = new Set(["settings:write", "orchestration:operate"]);
+  state.live = null;
   state.run.mockReset();
   state.run.mockImplementation(() =>
     Promise.resolve({ savedEnvironmentIds: new Set(["win"]), failedLabels: [] }),
@@ -323,5 +338,28 @@ describe("ModelReplaceSync", () => {
     });
     await settle();
     expect(state.run).toHaveBeenCalledTimes(1);
+  });
+
+  it("plans from the machine's live settings, keeping a list it changed while away", async () => {
+    // This window cached Complex empty; the machine changed it while disconnected.
+    state.environments = [win("connected")];
+    const cached = (state.environments[0] as { serverConfig: { settings: { modelLanes: object } } })
+      .serverConfig.settings;
+    state.live = {
+      ...cached,
+      modelLanes: { routine: [codexSel("gpt-6.1-sol")], complex: [codexSel("gpt-5.9-sol")] },
+    };
+    await act(async () => {
+      renderer = create(<ModelReplaceSync />);
+    });
+    await settle();
+    expect(state.run).toHaveBeenCalledTimes(1);
+    const patch = state.run.mock.calls[0]![0].serverWrites[0].patch;
+    expect(patch.modelLanes.routine.map((entry: { model: string }) => entry.model)).toEqual([
+      "gpt-6.2-sol",
+    ]);
+    expect(patch.modelLanes.complex.map((entry: { model: string }) => entry.model)).toEqual([
+      "gpt-5.9-sol",
+    ]);
   });
 });

@@ -982,6 +982,11 @@ export function createServerEnvironmentAtoms<R, E>(
     scheduler: configScheduler,
     concurrency: configConcurrency,
   });
+  // The settings as the machine holds them now, read past this window's cached config.
+  const getSettings = createEnvironmentRpcCommand(runtime, {
+    label: "environment-data:server:get-settings",
+    tag: WS_METHODS.serverGetSettings,
+  });
 
   return {
     configValueAtom,
@@ -1300,6 +1305,7 @@ export function createServerEnvironmentAtoms<R, E>(
       concurrency: configConcurrency,
     }),
     updateSettings,
+    getSettings,
     // Provider-instance mutations share the settings command and its
     // environment-serial scheduler. The named boundary keeps clients on the
     // atomic map-entry payload instead of rebuilding a stale whole map.

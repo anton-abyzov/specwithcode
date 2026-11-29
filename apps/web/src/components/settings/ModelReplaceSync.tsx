@@ -4,6 +4,7 @@ import {
   type EnvironmentId,
   type PendingModelReplacement,
 } from "@specweave-studio/contracts";
+import { AsyncResult } from "effect/reactivity";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -12,7 +13,9 @@ import {
   useClientSettings,
   withDeviceLock,
 } from "../../hooks/useSettings";
+import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
+import { useAtomCommand } from "../../state/use-atom-command";
 import {
   livePendingReplacements,
   planMachineReplacements,
@@ -29,9 +32,8 @@ import { useRunScopedPlan } from "./useScopedSettings";
 
 /**
  * How long a machine has to stay connected before a waiting change is
- * planned on it: this window's copy of its settings can be the one cached
- * before it went away until its own config arrives, and a list planned from
- * that copy would undo edits made there meanwhile.
+ * planned on it, so a connection that drops at once is not asked. The plan
+ * itself reads that machine's settings live, not this window's cached copy.
  */
 export const RECONNECT_SETTLE_MS = 10_000;
 
@@ -69,6 +71,7 @@ export function ModelReplaceSync() {
   // A legacy server's whole-entry write can carry saved scripts, which need this grant.
   const operable = useEnvironmentsWithScope(environments, AuthOrchestrationOperateScope);
   const run = useRunScopedPlan();
+  const readSettings = useAtomCommand(serverEnvironment.getSettings, { reportFailure: false });
   const running = useRef(false);
   // When each machine was first seen connected in this run of the window.
   const connectedSince = useRef(new Map<string, number>());
@@ -190,13 +193,27 @@ export function ModelReplaceSync() {
           const environment = latest.current.environments.find(
             (candidate) => candidate.environmentId === environmentId,
           ) as unknown as ReplaceEnvironment | undefined;
-          if (environment === undefined) {
+          if (environment === undefined || environment.serverConfig === null) {
             tried.current.add(key);
             continue;
           }
           blocked.current.delete(key);
+          // Planned from the settings the machine holds now, never the copy this
+          // window cached before it went away: a list it changed meanwhile stays.
+          const live = await readSettings({ environmentId, input: {} });
+          if (!AsyncResult.isSuccess(live)) {
+            blocked.current.set(key, {
+              settings: environment.serverConfig.settings,
+              grants: grantsOf(environmentId),
+            });
+            continue;
+          }
+          const current: ReplaceEnvironment = {
+            ...environment,
+            serverConfig: { ...environment.serverConfig, settings: live.value },
+          };
           const [machine] = planMachineReplacements({
-            environments: [environment],
+            environments: [current],
             writable: latest.current.writable,
             from: request.from,
             to: request.to,
@@ -204,7 +221,7 @@ export function ModelReplaceSync() {
           });
           if (machine?.kind !== "ready") {
             blocked.current.set(key, {
-              settings: environment.serverConfig?.settings,
+              settings: environment.serverConfig.settings,
               grants: grantsOf(environmentId),
             });
             continue;
@@ -238,7 +255,7 @@ export function ModelReplaceSync() {
       else setTick((value) => value + 1);
     });
     return undefined;
-  }, [connectedIds, environments, operable, pending, run, tick, writable]);
+  }, [connectedIds, environments, operable, pending, readSettings, run, tick, writable]);
 
   return null;
 }
