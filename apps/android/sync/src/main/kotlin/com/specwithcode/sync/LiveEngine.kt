@@ -45,6 +45,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
@@ -95,6 +96,23 @@ class LiveEngine(
 
     /** Machines removed this run; a roster link in flight for one of them is dropped. */
     internal val fleetRemoved = mutableSetOf<String>()
+
+    /**
+     * Bumped per machine by Remove and by pairing by hand. A roster pairing remembers the value
+     * from when it picked the machine and is refused if it changed, so it never overwrites a
+     * newer choice.
+     */
+    internal val pairingGeneration = mutableMapOf<String, Int>()
+
+    internal fun bumpPairingGeneration(environmentId: String) {
+        pairingGeneration[environmentId] = (pairingGeneration[environmentId] ?: 0) + 1
+    }
+
+    /** Serializes Remove and the writes of every pairing (by hand or from a roster), per machine. */
+    private val machineLocks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+
+    internal fun machineLock(environmentId: String): kotlinx.coroutines.sync.Mutex =
+        machineLocks.getOrPut(environmentId) { kotlinx.coroutines.sync.Mutex() }
 
     /** Each machine as linked-project screens read it, rebuilt on the engine lane at every publish. */
     @Volatile internal var linkedMachines: Map<String, LinkedMachineView> = emptyMap()
@@ -227,11 +245,20 @@ class LiveEngine(
 
     override suspend fun pair(link: String, expectedEnvironmentId: String?): MachineSummary = withContext(engineDispatcher) {
         val result = try {
-            MachinePairing(http, credentials, registry).pair(link, clientLabel, expectedEnvironmentId)
+            MachinePairing(http, credentials, registry).pair(link, clientLabel, expectedEnvironmentId) { id, write ->
+                // Pairing by hand undoes a removal, saved together with the pairing itself.
+                machineLock(id).withLock {
+                    bumpPairingGeneration(id)
+                    // The registry write that saves the pairing also clears a removal mark.
+                    write().also {
+                        undismiss(id)
+                        adopt(it, resumeConnection = true)
+                    }
+                }
+            }
         } catch (e: Exception) {
             throw SyncError.wrap(e)
         }
-        adopt(result, resumeConnection = true)
         // A new machine paired by hand lists its projects; pairing a known one again keeps its place.
         pairedByHand(result.record.environmentId, isNew = expectedEnvironmentId == null)
         publish()
@@ -240,12 +267,22 @@ class LiveEngine(
 
     override fun removeMachine(id: String) {
         scope.launch {
-            machines.remove(id)?.close()
-            // The removal is saved before anything else, so a roster link in flight cannot undo it.
-            dismissFromFleet(id)
-            runCatching { registry.remove(id) }
-            runCatching { credentials.remove(id) }
-            sessions.machineRemoved(id)
+            // At once, so a roster pairing already in flight is refused at its commit.
+            bumpPairingGeneration(id)
+            machineLock(id).withLock {
+                // One registry write drops the pairing and leaves the removal mark; if it fails,
+                // nothing was removed and the machine stays listed.
+                try {
+                    registry.markRemoved(id, machines[id]?.label.orEmpty())
+                } catch (e: Exception) {
+                    syncLog.log(Level.WARNING, "Could not remove $id: ${e.message}")
+                    return@withLock
+                }
+                dismissFromFleet(id)
+                machines.remove(id)?.close()
+                runCatching { credentials.remove(id) }
+                sessions.machineRemoved(id)
+            }
             publish()
         }
     }
@@ -259,12 +296,16 @@ class LiveEngine(
     }
 
     override suspend fun setConnectionEnabled(enabled: Boolean, machineId: String) = withContext(engineDispatcher) {
-        val entry = machines[machineId] ?: throw SyncError.UnknownMachine
-        registry.setEnabled(enabled, machineId)
-        if (!enabled && entry.online) markSeen(entry)
-        entry.record = entry.record.copy(enabled = enabled)
-        entry.connection.update(entry.record)
-        entry.connection.setActive(isActive && enabled)
+        // Under the machine's lock, like pairing and Remove, so neither can adopt a record from
+        // before this change; the entry is read once the lock is held.
+        machineLock(machineId).withLock {
+            val entry = machines[machineId] ?: throw SyncError.UnknownMachine
+            val record = registry.update(machineId) { it.copy(enabled = enabled) } ?: throw SyncError.UnknownMachine
+            if (!enabled && entry.online) markSeen(entry)
+            entry.record = record
+            entry.connection.update(record)
+            entry.connection.setActive(isActive && enabled)
+        }
         publish()
     }
 
@@ -541,16 +582,21 @@ class LiveEngine(
         rememberAide(entry)
         // Learn the machine's other addresses, bound to the issuer of the token in use.
         val route = entry.connection.routeOf(socket)
-        if (route != null && route.issuer != ConnectAuthorizer.ISSUER && config.directEndpoints.isNotEmpty()) {
-            runCatching {
-                registry.mergeLearnedRoutes(config.directEndpoints.map { it.httpBaseUrl }, route.issuer, entry.environmentId)
-            }.getOrNull()?.let {
-                entry.record = it
-                entry.connection.update(it)
+        // Under the machine's lock, so a Disconnect, pairing or Remove meanwhile is never undone by
+        // the record read here; a machine removed meanwhile is left alone.
+        machineLock(entry.environmentId).withLock {
+            if (machines[entry.environmentId] !== entry) return@withLock
+            if (route != null && route.issuer != ConnectAuthorizer.ISSUER && config.directEndpoints.isNotEmpty()) {
+                runCatching {
+                    registry.mergeLearnedRoutes(config.directEndpoints.map { it.httpBaseUrl }, route.issuer, entry.environmentId)
+                }.getOrNull()?.let {
+                    entry.record = it
+                    entry.connection.update(it)
+                }
             }
-        }
-        if (config.environment.label.isNotEmpty() && config.environment.label != entry.record.label) {
-            runCatching { registry.update(entry.environmentId) { it.copy(label = config.environment.label) } }.getOrNull()?.let { entry.record = it }
+            if (config.environment.label.isNotEmpty() && config.environment.label != entry.record.label) {
+                runCatching { registry.update(entry.environmentId) { it.copy(label = config.environment.label) } }.getOrNull()?.let { entry.record = it }
+            }
         }
         publish()
         // Ask this machine for the rest of its fleet, off the socket's own work.

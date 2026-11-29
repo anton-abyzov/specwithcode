@@ -6,6 +6,7 @@ import com.specwithcode.transport.ConnectError
 import com.specwithcode.transport.CredentialStore
 import com.specwithcode.transport.DpopKeyStore
 import com.specwithcode.transport.HttpTransport
+import com.specwithcode.transport.MachineRecord
 import com.specwithcode.transport.MachineHttp
 import com.specwithcode.transport.OkHttpTransport
 import com.specwithcode.transport.RelayClient
@@ -14,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.logging.Level
 import kotlin.coroutines.cancellation.CancellationException
@@ -136,17 +138,28 @@ suspend fun LiveEngine.refreshConnect(throwing: Boolean = false) {
     }
     for (environment in environments) {
         val route = ConnectAuthorizer.route(environment.endpoint) ?: continue
-        val record = runCatching { registry.recordConnect(environment.environmentId, environment.label, route) }.getOrNull() ?: continue
+        val id = environment.environmentId
+        // Under the machine's lock, so a Remove in progress finishes first (and the machine then
+        // comes back whole) instead of dropping the live entry after the registry kept it.
         withContext(engineDispatcher) {
-            val existing = machines[record.environmentId]
-            if (existing == null) {
-                addMachine(record)
-            } else {
-                existing.record = record
-                existing.connection.update(record)
-                existing.connection.setActive(isActive && record.enabled)
+            machineLock(id).withLock {
+                val record = runCatching { registry.recordConnect(id, environment.label, route) }.getOrNull() ?: return@withLock
+                adoptFromConnect(record)
             }
         }
     }
     withContext(engineDispatcher) { publish() }
+}
+
+private suspend fun LiveEngine.adoptFromConnect(record: MachineRecord) {
+    val existing = machines[record.environmentId]
+    if (existing == null) {
+        addMachine(record)
+        // The registry record replaced any removal mark, so the cache keeps its threads again.
+        undismiss(record.environmentId)
+    } else {
+        existing.record = record
+        existing.connection.update(record)
+        existing.connection.setActive(isActive && record.enabled)
+    }
 }

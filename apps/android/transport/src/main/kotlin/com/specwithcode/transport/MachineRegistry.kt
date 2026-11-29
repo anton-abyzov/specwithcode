@@ -57,6 +57,11 @@ data class MachineRecord(
     val lastShellSequence: Int? = null,
     /** The machine's SpecWithCode Connect tunnel, when it came from the signed-in account. */
     val connectRoute: MachineRoute? = null,
+    /**
+     * Removed by the person: kept only as a mark, with no routes, so the removal and any later
+     * pairing are each one atomic write of this file. Never listed by [MachineRegistry.all].
+     */
+    val removed: Boolean = false,
 ) {
     /** Routes fastest kind first; saved order holds within a kind, learned routes after saved ones. */
     val rankedRoutes: List<MachineRoute>
@@ -122,8 +127,20 @@ class MachineRegistry(val file: File) {
         explicitNulls = false
     }
 
-    /** All machines in the order they were paired. A missing or unreadable file is an empty list. */
-    suspend fun all(): List<MachineRecord> = mutex.withLock { loadLocked() }
+    /** All machines in the order they were paired, removed ones left out. A missing or unreadable file is an empty list. */
+    suspend fun all(): List<MachineRecord> = mutex.withLock { loadLocked().filter { !it.removed } }
+
+    /** Machines the person removed; only a pairing by hand or the account brings one back. */
+    suspend fun removedIds(): Set<String> = mutex.withLock { loadLocked().filter { it.removed }.map { it.environmentId }.toSet() }
+
+    /** Removes a machine and leaves the mark that keeps it removed, in one write. */
+    suspend fun markRemoved(environmentId: String, label: String = "") = mutex.withLock {
+        val list = loadLocked().toMutableList()
+        val i = list.indexOfFirst { it.environmentId == environmentId }
+        val mark = MachineRecord(environmentId, if (i >= 0) list[i].label else label, emptyList(), enabled = false, removed = true)
+        if (i >= 0) list[i] = mark else list += mark
+        saveLocked(list)
+    }
 
     suspend fun machine(environmentId: String): MachineRecord? = all().firstOrNull { it.environmentId == environmentId }
 
@@ -135,12 +152,14 @@ class MachineRegistry(val file: File) {
         saveLocked(list)
     }
 
+
     /** Records a pairing: adds the route to an existing machine, or adds the machine. */
     suspend fun recordPairing(environmentId: String, label: String, route: MachineRoute, resumeConnection: Boolean = true): MachineRecord =
         mutex.withLock {
             val list = loadLocked().toMutableList()
             val i = list.indexOfFirst { it.environmentId == environmentId }
-            var record = if (i >= 0) list[i] else MachineRecord(environmentId, label, emptyList())
+            // Pairing again undoes a removal in the same write.
+            var record = if (i >= 0 && !list[i].removed) list[i] else MachineRecord(environmentId, label, emptyList())
             record = record.copy(label = label, enabled = if (resumeConnection) true else record.enabled)
             // A paired route is saved and uses the token its own pairing issued.
             record = record.upsertRoute(route.copy(learned = false, issuer = route.address))
@@ -153,7 +172,7 @@ class MachineRegistry(val file: File) {
     suspend fun recordConnect(environmentId: String, label: String, route: MachineRoute): MachineRecord = mutex.withLock {
         val list = loadLocked().toMutableList()
         val i = list.indexOfFirst { it.environmentId == environmentId }
-        var record = (if (i >= 0) list[i] else MachineRecord(environmentId, label, emptyList())).copy(connectRoute = route)
+        var record = (if (i >= 0 && !list[i].removed) list[i] else MachineRecord(environmentId, label, emptyList())).copy(connectRoute = route)
         if (record.routes.isEmpty() && label.isNotEmpty()) record = record.copy(label = label)
         if (i >= 0) list[i] = record else list += record
         saveLocked(list)
@@ -164,7 +183,7 @@ class MachineRegistry(val file: File) {
     suspend fun update(environmentId: String, change: (MachineRecord) -> MachineRecord): MachineRecord? = mutex.withLock {
         val list = loadLocked().toMutableList()
         val i = list.indexOfFirst { it.environmentId == environmentId }
-        if (i < 0) return@withLock null
+        if (i < 0 || list[i].removed) return@withLock null
         val next = change(list[i])
         if (next != list[i]) {
             list[i] = next
