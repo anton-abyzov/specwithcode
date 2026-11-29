@@ -95,29 +95,31 @@ export function MachineScreenReadiness({
     let gone = false;
     let reading = false;
     let refused = false;
-    const refresh = () => {
+    /** `poll`: the timer. A device that machine refused is read again only when the window comes back. */
+    const refresh = (poll = false) => {
       // One read at a time, so a slow older answer never replaces a newer one.
-      if (reading || refused || document.visibilityState !== "visible") return;
+      if (reading || (poll && refused) || document.visibilityState !== "visible") return;
       reading = true;
       void readMachineReadiness(environmentId)
         .catch((): MachineReadinessAnswer => "unreachable")
         .then((next) => {
           reading = false;
-          // A device that machine does not know stays unknown: it is not asked again.
+          // Not on that machine's approved list: no polling, but approving it there shows on return.
           refused = next === "refused";
           if (!gone) setAnswer(next);
         });
     };
+    const back = () => refresh();
     refresh();
-    const timer = setInterval(refresh, READ_EVERY_MS);
+    const timer = setInterval(() => refresh(true), READ_EVERY_MS);
     // Back from System Settings or another app: read at once.
-    window.addEventListener("focus", refresh);
-    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", back);
     return () => {
       gone = true;
       clearInterval(timer);
-      window.removeEventListener("focus", refresh);
-      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", back);
+      document.removeEventListener("visibilitychange", back);
     };
   }, [environmentId, shares]);
 
