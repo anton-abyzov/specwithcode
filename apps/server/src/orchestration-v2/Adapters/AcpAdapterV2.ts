@@ -7945,9 +7945,11 @@ export function makeAcpAdapterV2(
                       flavor.specweaveTool === "copilot"
                         ? DateTime.toEpochMillis(yield* DateTime.now)
                         : null;
+                    // A provider that classified its own failure keeps that
+                    // classification: neither text guess below overrules it.
+                    const typedFailure = flavor.promptFailureIsTyped?.(promptCause) === true;
                     const limitError =
-                      failure.class === "provider_error" &&
-                      flavor.promptFailureIsTyped?.(promptCause) !== true
+                      failure.class === "provider_error" && !typedFailure
                         ? (usageLimitErrorFailure(failure.message, limitNowMs) ??
                           usageLimitErrorFailure(promptCauseMessage, limitNowMs))
                         : null;
@@ -7958,7 +7960,7 @@ export function makeAcpAdapterV2(
                     // the runtime so the next turn starts fresh with a
                     // context handoff.
                     const historyError =
-                      failure.class === "provider_error"
+                      failure.class === "provider_error" && !typedFailure
                         ? (nativeHistoryInvalidFailure(promptCauseMessage) ??
                           nativeHistoryInvalidFailure(failure.message))
                         : null;

@@ -53,7 +53,7 @@ export function findMuseTurnFailure(cause: unknown): MuseTurnFailure | undefined
 // The refusal line itself: a 429 status first, then the quota phrase in Muse's
 // own words, not inside a quoted value ("unknown enum value 'quota exceeded'").
 const QUOTA_TEXT =
-  /^(?:API error |HTTP |Error: )*429\b[^:\n]*:\s*[^'"`\n]*?\b(?:subscription |usage )?quota (?:exhausted|exceeded)\b/iu;
+  /^(?:API error |HTTP |Error: )*429\b[^:\n]*:\s*[^'"`\n]*?\b(?:(?:subscription |usage )?quota (?:exhausted|exceeded)|rate limit (?:exceeded|reached))\b/iu;
 const TEXT_QUOTA_KINDS: ReadonlySet<string> = new Set(["modelError"]);
 /** Kinds that name a quota by themselves; matched whole, never as a substring. */
 const QUOTA_KINDS: ReadonlySet<string> = new Set([

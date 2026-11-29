@@ -214,6 +214,9 @@ describe("Muse turns in SpecWithCode threads", () => {
 
   it.live("a quota refusal settles as a usage limit with Muse's own message and reset", () =>
     Effect.gen(function* () {
+      const rate = yield* failedTurn("fail-rate-text");
+      assert.equal(rate.class, "usage_limit");
+      assert.equal(rate.resetAt, "2026-11-30T00:00:00.000Z");
       for (const scenario of ["fail-quota", "fail-quota-text"]) {
         const failure = yield* failedTurn(scenario);
         assert.equal(failure.class, "usage_limit", scenario);
@@ -237,6 +240,10 @@ describe("Muse turns in SpecWithCode threads", () => {
       const mcp = yield* failedTurn("fail-mcp-rate");
       assert.equal(mcp.class, "provider_error");
       assert.equal(mcp.code, "mcpLinkError");
+      const history = yield* failedTurn("fail-mcp-history");
+      assert.equal(history.class, "provider_error");
+      assert.equal(history.code, "mcpLinkError");
+      assert.include(history.message, "thought_signature");
       const crash = yield* failedTurn("fail-crash");
       assert.equal(crash.class, "provider_error");
       assert.equal(crash.message, "crash");

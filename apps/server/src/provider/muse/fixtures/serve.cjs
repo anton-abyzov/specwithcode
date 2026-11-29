@@ -32,6 +32,21 @@ const FAILED_TERMINALS = {
     error: { kind: "configError", message: "Muse could not read its profile.", retryable: true },
   },
   "fail-crash": { reason: "crash" },
+  "fail-rate-text": {
+    error: {
+      kind: "modelError",
+      message:
+        "HTTP 429: Rate limit exceeded. Your usage window resets at 2026-11-30T00:00:00Z. (rate_limit_error)",
+      retryable: false,
+    },
+  },
+  "fail-mcp-history": {
+    error: {
+      kind: "mcpLinkError",
+      message: "Upstream Gemini request failed: missing thought_signature in functionCall part",
+      retryable: false,
+    },
+  },
   "fail-mcp-rate": {
     error: { kind: "mcpLinkError", message: "rate limit exceeded", retryable: true },
   },
