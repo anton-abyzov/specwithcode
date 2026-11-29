@@ -5,6 +5,7 @@
  * Nothing here touches Electron or the disk.
  */
 
+import { html as parse5Html, parse as parseHtml } from "parse5";
 import { isArtifactAppInstallId } from "./ArtifactAppUrl.ts";
 
 /** The folder under the desktop state folder that holds per-install icons and markers. */
@@ -122,18 +123,36 @@ export function pngDimensions(
   return { width: view.getUint32(16), height: view.getUint32(20) };
 }
 
-const LINK_TAG = /<link\b[^>]*>/gi;
-const ATTRIBUTE = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+/**
+ * The attributes of each `<link>` element in the document's head, in order,
+ * as the browser that shows the page builds them: parse5 follows the HTML
+ * standard's tokenizer and tree construction, with scripting on as in the
+ * page's frame. So comments, raw text, `<template>` content, character
+ * references and a head the page never closes are read the browser's way.
+ */
+const HTML_NAMESPACE: string = parse5Html.NS.HTML;
 
-function attributesOf(tag: string): ReadonlyMap<string, string> {
-  const attributes = new Map<string, string>();
-  const body = tag.replace(/^<link\b/i, "").replace(/\/?>$/, "");
-  for (const match of body.matchAll(ATTRIBUTE)) {
-    const name = match[1]?.toLowerCase();
-    if (name === undefined || attributes.has(name)) continue;
-    attributes.set(name, match[2] ?? match[3] ?? match[4] ?? "");
+function headLinks(html: string): Array<ReadonlyMap<string, string>> {
+  const document = parseHtml(html, { scriptingEnabled: true });
+  const root = document.childNodes.find((node) => node.nodeName === "html");
+  const head =
+    root !== undefined && "childNodes" in root
+      ? root.childNodes.find((node) => node.nodeName === "head")
+      : undefined;
+  if (head === undefined || !("childNodes" in head)) return [];
+  const links: Array<ReadonlyMap<string, string>> = [];
+  for (const node of head.childNodes) {
+    if (node.nodeName !== "link" || !("attrs" in node)) continue;
+    if (node.namespaceURI !== HTML_NAMESPACE) continue;
+    // parse5 lowercases names and keeps the first of a repeated attribute, as a browser does.
+    links.push(new Map(node.attrs.map((attribute) => [attribute.name, attribute.value])));
   }
-  return attributes;
+  return links;
+}
+
+// ASCII whitespace and ASCII case only, as the browser's `relList` compares tokens.
+function relTokens(value: string): ReadonlyArray<string> {
+  return value.replace(/[A-Z]/g, (letter) => letter.toLowerCase()).split(/[\t\n\f\r ]+/);
 }
 
 function decodeBase64(text: string): Uint8Array | null {
@@ -155,19 +174,8 @@ function decodeBase64(text: string): Uint8Array | null {
  * size) declares nothing, and the page gets a drawn icon.
  */
 export function readArtifactAppDeclaredIcon(html: string): Uint8Array | null {
-  // Comments and the text of raw-text elements are not elements, so a link in them never counts.
-  const start = html
-    .slice(0, DECLARED_ICON_SCAN_CHARS)
-    .replace(/<!--[\s\S]*?(?:-->|$)/g, "")
-    .replace(
-      /<(script|style|template|noscript|textarea|title|xmp|iframe|noembed|noframes)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,
-      "",
-    );
-  const headEnd = start.search(/<\/head\s*>|<body\b/i);
-  const head = headEnd === -1 ? start : start.slice(0, headEnd);
-  for (const match of head.matchAll(LINK_TAG)) {
-    const attributes = attributesOf(match[0]);
-    const rel = (attributes.get("rel") ?? "").toLowerCase().split(/\s+/);
+  for (const attributes of headLinks(html.slice(0, DECLARED_ICON_SCAN_CHARS))) {
+    const rel = relTokens(attributes.get("rel") ?? "");
     if (!rel.includes("apple-touch-icon") || !attributes.has("data-artifact-icon")) continue;
     const href = (attributes.get("href") ?? "").trim();
     const data = /^data:image\/png;base64,(.*)$/is.exec(href);
@@ -257,8 +265,14 @@ const DRAW_ICON_SOURCE = String.raw`async function (input) {
   context.clip(outline);
   if (input.image !== null) {
     const image = new Image();
-    image.src = input.image;
-    await image.decode();
+    // Waits for load, not the image's decode method: that never settles in a view that is not on screen.
+    await new Promise(function (resolve, reject) {
+      image.onload = resolve;
+      image.onerror = function () {
+        reject(new Error("the declared icon could not be read"));
+      };
+      image.src = input.image;
+    });
     context.fillStyle = "#fff";
     context.fillRect(inset, inset, side, side);
     context.imageSmoothingQuality = "high";

@@ -176,21 +176,23 @@ function InstalledPageWindow({ app }: { readonly app: DesktopArtifactApp }) {
   const showsPage = state === "ready" && page !== null;
   const shownAttachmentId = showsPage ? page.attachmentId : null;
   // A newer version than the one this window showed last time says so for a moment,
-  // counted from when its frame opens, not from when the thread names it.
-  const [updated, setUpdated] = useState(false);
+  // counted from when its own page reports from the frame, not from when the thread names it.
+  // Each version gets its own moment: a second update restarts the count.
+  const [updatedVersion, setUpdatedVersion] = useState<string | null>(null);
   const onShown = useCallback(
     (attachmentId: string) => {
       if (noteArtifactAppVersionShown(artifactAppVersionStorage(), app.installId, attachmentId)) {
-        setUpdated(true);
+        setUpdatedVersion(attachmentId);
       }
     },
     [app.installId],
   );
   useEffect(() => {
-    if (!updated) return;
-    const timer = window.setTimeout(() => setUpdated(false), ARTIFACT_APP_UPDATED_NOTICE_MS);
+    if (updatedVersion === null) return;
+    const timer = window.setTimeout(() => setUpdatedVersion(null), ARTIFACT_APP_UPDATED_NOTICE_MS);
     return () => window.clearTimeout(timer);
-  }, [updated]);
+  }, [updatedVersion]);
+  const updated = updatedVersion !== null && updatedVersion === shownAttachmentId;
   return (
     <ArtifactAppFrame
       name={app.name}
@@ -232,7 +234,7 @@ function InstalledPage(props: {
   /** The machine is down or never answered, so a page not yet loaded cannot load. */
   readonly unreachable: boolean;
   readonly onPermissions: (permissions: DesktopArtifactAppPermissions | null) => void;
-  /** The version's frame has opened in the window. */
+  /** The version's own page is on screen in the window. */
   readonly onShown: (attachmentId: string) => void;
 }) {
   const tx = useTx();
@@ -261,12 +263,22 @@ function InstalledPage(props: {
     };
   }, [attachmentId, onPermissions, src]);
   const { onShown } = props;
-  const shown = src !== null && opened;
-  useEffect(() => {
-    if (shown) onShown(attachmentId);
-  }, [attachmentId, onShown, shown]);
-  if (shown) {
-    return <InstalledPageDocument src={src} page={props.page} name={props.name} />;
+  // Counted once the version's own page reports from the frame: an error page loads too.
+  const noted = useRef(false);
+  const onPageReady = useCallback(() => {
+    if (noted.current) return;
+    noted.current = true;
+    onShown(attachmentId);
+  }, [attachmentId, onShown]);
+  if (src !== null && opened) {
+    return (
+      <InstalledPageDocument
+        src={src}
+        page={props.page}
+        name={props.name}
+        onPageReady={onPageReady}
+      />
+    );
   }
   // A cached page whose machine is away cannot mint its URL; say so rather than load forever.
   if (props.unreachable) return <ArtifactAppMessage state="thread-unavailable" />;
@@ -285,6 +297,7 @@ function InstalledPageDocument(props: {
   readonly src: string;
   readonly page: HtmlRenderReference;
   readonly name: string;
+  readonly onPageReady: () => void;
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ width: HTML_RENDER_COLUMN_WIDTH, height: 0 });
@@ -358,6 +371,7 @@ function InstalledPageDocument(props: {
           onContentHeight={stage ? undefined : setContentHeight}
           stage={stage}
           autoFocus={stage}
+          onPageReady={props.onPageReady}
         />
       </div>
     </div>

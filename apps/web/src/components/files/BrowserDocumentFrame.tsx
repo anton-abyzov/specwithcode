@@ -10,6 +10,7 @@ import {
   htmlRenderThemeMessage,
   htmlRenderResult,
   legacyLocalPathFromOpenLink,
+  isHtmlRenderSizeReport,
   readHtmlRenderContentHeight,
   readHtmlRenderFileRequest,
   readHtmlRenderLinkRequest,
@@ -213,6 +214,12 @@ export function HtmlRenderDocument(props: {
   /** Receives the page's content height whenever it changes, so an inline frame can fit it. */
   readonly onContentHeight?: ((height: number) => void) | undefined;
   readonly onEscape?: (() => void) | undefined;
+  /**
+   * Called when the page reports its size from inside the frame. The served page's own
+   * bootstrap script sends that, so it means the page itself is on screen: an error
+   * response or a failed load fires the frame's `load` too, but never reports.
+   */
+  readonly onPageReady?: (() => void) | undefined;
   /** Lets the page's evidence links open and copy files; without it they are refused. */
   readonly fileTarget?: HtmlRenderFileTarget | undefined;
   /** For a frame inline in the chat: the page's `scrollIntoView` moves only the page, never the thread. */
@@ -342,7 +349,7 @@ export function HtmlRenderDocument(props: {
       window.removeEventListener("message", fileRequest);
     };
   }, []);
-  const { onContentHeight, onEscape } = props;
+  const { onContentHeight, onEscape, onPageReady } = props;
   useEffect(() => {
     if (!onEscape) return;
     const escape = (event: MessageEvent) => {
@@ -360,16 +367,17 @@ export function HtmlRenderDocument(props: {
   // A page posts its height once per change, so listen from the commit that
   // inserts the frame; a passive effect could run after a fast page's first post.
   useLayoutEffect(() => {
-    if (onContentHeight === undefined) return;
+    if (onContentHeight === undefined && onPageReady === undefined) return;
     const resize = (event: MessageEvent) => {
+      if (event.source !== frameRef.current?.contentWindow) return;
+      // Any report is the page on screen; only a positive height is one to fit.
+      if (isHtmlRenderSizeReport(event.data)) onPageReady?.();
       const height = readHtmlRenderContentHeight(event.data);
-      if (height !== undefined && event.source === frameRef.current?.contentWindow) {
-        onContentHeight(height);
-      }
+      if (height !== undefined) onContentHeight?.(height);
     };
     window.addEventListener("message", resize);
     return () => window.removeEventListener("message", resize);
-  }, [onContentHeight]);
+  }, [onContentHeight, onPageReady]);
   return (
     <iframe
       ref={frameRef}
