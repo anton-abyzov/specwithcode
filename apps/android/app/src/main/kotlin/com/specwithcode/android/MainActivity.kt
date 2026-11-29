@@ -39,6 +39,8 @@ import com.specwithcode.android.app.SharedPreferencesSettingsStore
 import com.specwithcode.android.app.SettingsStore
 import com.specwithcode.android.ui.theme.WeaveTheme
 import com.specwithcode.sync.FixtureScenario
+import com.specwithcode.sync.FixtureLinkedState
+import com.specwithcode.sync.FleetCache
 
 /** App-wide objects: secure storage, the live engine, Connect sign-in and the session holder. */
 class AppGraph(context: Context) {
@@ -80,6 +82,7 @@ class AppGraph(context: Context) {
             credentials = credentials,
             clientLabel = clientLabel,
             http = http,
+            fleetCache = FleetCache(File(appContext.noBackupFilesDir, "fleet")),
             connect = ConnectRuntime(
                 config = connectConfig,
                 account = account,
@@ -137,7 +140,8 @@ class MainActivity : ComponentActivity() {
         // Debug builds only: any app can start this exported activity with extras.
         if (BuildConfig.DEBUG) {
             intent.getStringExtra(EXTRA_FIXTURE)?.let { raw ->
-                graph.sessions.switchTo(EngineMode.Sample(FixtureScenario.fromRaw(raw)), persist = false)
+                val linked = FixtureLinkedState.fromRaw(intent.getStringExtra(EXTRA_LINKED))
+                graph.sessions.switchTo(EngineMode.Sample(FixtureScenario.fromRaw(raw), linked), persist = false)
             }
         }
         if (savedInstanceState == null) app.handleDeepLink(intent.dataString)
@@ -173,5 +177,8 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** Starts the app on a sample scenario: `default`, `empty`, `running` or `long`. */
         const val EXTRA_FIXTURE = "fixture"
+
+        /** With [EXTRA_FIXTURE]: how the sample linked project's machines look (`live`, `coordinator-away`, `auto-takeover`, `switched-off`). */
+        const val EXTRA_LINKED = "linked"
     }
 }

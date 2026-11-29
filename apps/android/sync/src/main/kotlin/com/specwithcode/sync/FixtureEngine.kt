@@ -1,6 +1,13 @@
 package com.specwithcode.sync
 
 import com.specwithcode.sync.TranscriptRow.Kind
+import com.specwithcode.wire.CoordinatorBinding
+import com.specwithcode.wire.CoordinatorBindingState
+import com.specwithcode.wire.LogicalProject
+import com.specwithcode.wire.LogicalProjectMember
+import com.specwithcode.wire.ProjectLinkSyncStatus
+import com.specwithcode.wire.ProjectTakeoverResult
+import com.specwithcode.wire.WireDates
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -27,6 +34,9 @@ enum class FixtureScenario(val rawValue: String) {
 
     /** Like [Default], but Percy's chat holds a long history with links. */
     Long("long"),
+
+    /** Like [Default], with Team rules on the build box and a broken rules file on the travel laptop. */
+    TeamRules("team-rules"),
     ;
 
     companion object {
@@ -51,7 +61,9 @@ class FixtureEngine(
     val aideEnabled: Boolean = true,
     private val scope: CoroutineScope,
     private val clock: () -> Instant = Instant::now,
-) : AppEngine {
+    /** What the linked sample project's copies show. */
+    val linkedState: FixtureLinkedState = FixtureLinkedState.Live,
+) : AppEngine, LinkedProjectEngine {
     /** Pause between streamed chunks of a fake reply. */
     var streamDelayMs: Long = 45
 
@@ -88,7 +100,7 @@ class FixtureEngine(
             lastSeen[FixtureSample.TRAVEL] = now.minusSeconds(26 * 3600)
             model.update { state ->
                 state.copy(
-                    machines = FixtureSample.machines,
+                    machines = if (scenario == FixtureScenario.TeamRules) FixtureLinked.teamRules(FixtureSample.machines) else FixtureSample.machines,
                     aide = if (aideEnabled) FixtureSample.aide else null,
                     projects = FixtureSample.projects,
                     threadsByProject = FixtureSample.threads(now).groupBy { it.projectRef ?: FixtureSample.specweave },
@@ -391,7 +403,11 @@ class FixtureEngine(
         val title = draft.title.trim()
         if (title.isEmpty()) throw FixtureFailure("A project needs a name.")
         val icon = draft.icon
-        val saved = draft.copy(title = title, revision = draft.revision + 1, icon = null)
+        val coordinator = draft.selectedCoordinator
+        val saved = draft.copy(
+            title = title, revision = draft.revision + 1, icon = null,
+            savedCoordinator = coordinator, pickedCoordinator = null, coordinatorModel = coordinator?.label ?: draft.coordinatorModel,
+        )
         projectSettings[project] = saved
         val model = model ?: return
         fun apply(summary: ProjectSummary) = summary.copy(
@@ -430,6 +446,31 @@ class FixtureEngine(
             state.copy(replyStyles = state.replyStyles + (project.environmentId to machine.copy(projectOverrides = machine.projectOverrides + (project.projectId to style))))
         }
     }
+
+    // MARK: LinkedProjectEngine
+
+    override fun linkedCopies(project: ProjectRef, state: AppState): List<LinkedProjectResolver.Copy> {
+        val summary = state.project(project) ?: return emptyList()
+        return FixtureLinked.copies(summary, { id -> state.machine(id) }, linkedState, clock())
+    }
+
+    override suspend fun linkSyncStatus(copy: ProjectRef): ProjectLinkSyncStatus {
+        pause(latencyMs)
+        return FixtureLinked.syncStatus(copy, linkedState, clock())
+    }
+
+    override suspend fun takeOverCoordinator(copy: ProjectRef, knownEpoch: Int, predecessor: LogicalProjectMember): ProjectTakeoverResult {
+        pause(latencyMs * 2)
+        val now = clock()
+        return ProjectTakeoverResult(
+            operationId = nextId("operation"),
+            logicalProject = LogicalProject("fixture", "Sample", copy.projectId),
+            coordinatorBinding = CoordinatorBinding(knownEpoch + 1, CoordinatorBindingState.Active, predecessor = predecessor, takenOverAt = WireDates.format(now), takenOverBy = "person"),
+            replicaFrom = WireDates.format(now.minusSeconds(27 * 60)),
+        )
+    }
+
+    override suspend fun disarmStaleStandby(copy: ProjectRef, logicalProjectId: String, belowEpoch: Int) = Unit
 
     // MARK: State
 
@@ -551,6 +592,7 @@ class FixtureEngine(
             archived = summary.archived,
             coordinatorModel = "Default",
             revision = 1,
+            coordinatorChoices = FixtureSample.modelChoices,
         )
         projectSettings[project] = draft
         return draft

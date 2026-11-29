@@ -5,22 +5,6 @@ import com.specwithcode.wire.ServerProviderSummary
 import java.net.URI
 import java.time.Instant
 
-/** Machine names as rows show them. */
-object MachineNickname {
-    private val possessive = Regex("^[^\\s'’]+['’]s\\s+")
-
-    /**
-     * Drops a possessive owner prefix: "Sam's MacBook M4MAX" reads "MacBook M4MAX". Every
-     * machine is the user's own, so the owner adds nothing.
-     */
-    fun shortName(label: String): String {
-        val trimmed = label.trim()
-        val match = possessive.find(trimmed) ?: return trimmed
-        val rest = trimmed.substring(match.range.last + 1)
-        return rest.ifEmpty { trimmed }
-    }
-}
-
 /** Where a thread lives and runs, by machine nickname. */
 data class ThreadPlacement(
     /** The machine the thread lives on. */

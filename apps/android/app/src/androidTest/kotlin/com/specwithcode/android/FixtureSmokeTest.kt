@@ -34,9 +34,10 @@ import org.junit.runner.RunWith
 class FixtureSmokeTest {
     @get:Rule val compose = createEmptyComposeRule()
 
-    private fun launch(fixture: String?): ActivityScenario<MainActivity> {
+    private fun launch(fixture: String?, linked: String? = null): ActivityScenario<MainActivity> {
         val intent = Intent(ApplicationProvider.getApplicationContext(), MainActivity::class.java)
         fixture?.let { intent.putExtra(MainActivity.EXTRA_FIXTURE, it) }
+        linked?.let { intent.putExtra(MainActivity.EXTRA_LINKED, it) }
         return ActivityScenario.launch(intent)
     }
 
@@ -73,6 +74,49 @@ class FixtureSmokeTest {
             compose.waitUntilDoesNotExist(hasTestTag("approval.approve"), timeoutMillis = 10_000)
             compose.onNodeWithTag("chat.transcript").performScrollToNode(hasTestTag("approval.card"))
             compose.onNodeWithTag("approval.card").assertIsDisplayed()
+        }
+    }
+
+    @Test fun machinesSettingsAndProjectSettingsOpen() {
+        launch("team-rules", linked = "coordinator-away").use {
+            compose.waitUntilExactlyOneExists(hasTestTag("home.machines"), timeoutMillis = 15_000)
+
+            // Machines > one machine: details and its team rules; then Add a device or machine.
+            compose.onNodeWithTag("home.machines").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("machine.open.env-build-box"), timeoutMillis = 10_000)
+            compose.onNodeWithTag("machine.open.env-build-box").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("machine.detail"), timeoutMillis = 10_000)
+            compose.onNodeWithTag("teamRules.card").performScrollTo().assertIsDisplayed()
+            // Opening a screen runs none of its row actions: still here, not in a browser.
+            compose.onNodeWithTag("teamRules.contact").assertExists()
+            compose.onNodeWithTag("machine.choose").performScrollTo().performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("machines.list"), timeoutMillis = 10_000)
+            compose.onNodeWithTag("machines.list").performScrollToNode(hasTestTag("machines.addDevice"))
+            compose.onNodeWithTag("machines.addDevice").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("addDevice.screen"), timeoutMillis = 10_000)
+            compose.onNodeWithTag("addDevice.pair").assertExists()
+            it.back()
+            it.back()
+
+            // Settings: the machine Defaults card reads the machine's own settings.
+            compose.waitUntilExactlyOneExists(hasTestTag("home.settings"), timeoutMillis = 10_000)
+            compose.onNodeWithTag("home.settings").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("settings.defaults"), timeoutMillis = 10_000)
+            compose.onNodeWithTag("settings.defaults").performScrollTo()
+            compose.waitUntilExactlyOneExists(hasTestTag("settings.defaults.mode"), timeoutMillis = 10_000)
+            it.back()
+
+            // A linked project's chat: the coordinator switcher, then the gear opens its settings.
+            compose.waitUntilExactlyOneExists(hasTestTag("home.drawer"), timeoutMillis = 10_000)
+            compose.onNodeWithTag("home.drawer").performClick()
+            compose.onNodeWithTag("drawer.projects").performScrollToNode(hasTestTag("drawer.project.verified-skill"))
+            compose.onNodeWithTag("drawer.project.verified-skill").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("orchestrator.switcher"), timeoutMillis = 10_000)
+            compose.onNodeWithTag("chat.projectSettings").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("projectSettings.form"), timeoutMillis = 10_000)
+            compose.onNodeWithTag("projectSettings.save").assertIsNotEnabled()
+            compose.onNodeWithTag("projectSettings.form").performScrollToNode(hasTestTag("linked.machines"))
+            compose.onNodeWithTag("linked.machines").assertIsDisplayed()
         }
     }
 
@@ -127,6 +171,8 @@ class FixtureSmokeTest {
         }
     }
 }
+
+private fun ActivityScenario<MainActivity>.back() = onActivity { it.onBackPressedDispatcher.onBackPressed() }
 
 private fun ComposeTestRule.exists(tag: String): Boolean =
     onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()

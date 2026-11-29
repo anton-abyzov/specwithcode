@@ -79,6 +79,10 @@ fun ChatScreen(
     thread: ThreadSummary?,
     onBack: () -> Unit,
     onOpenThread: (ThreadRef) -> Unit,
+    /** Extra top bar actions, e.g. a project's coordinator switcher and settings. */
+    extraActions: @Composable () -> Unit = {},
+    /** Shown above the transcript, e.g. a linked project's unreachable coordinator. */
+    header: @Composable () -> Unit = {},
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val chat = ui.chat
@@ -115,6 +119,7 @@ fun ChatScreen(
                     }
                 },
                 actions = {
+                    extraActions()
                     ShowMenu(ui, viewModel::setDetail, viewModel::setDetailForThisThread, viewModel::setReplyStyle)
                     if (viewModel.target is ChatTarget.Thread && thread != null) ThreadMenu(thread, viewModel::perform)
                 },
@@ -122,6 +127,7 @@ fun ChatScreen(
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
+            header()
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 when {
                     chat.loadError != null -> Column(Modifier.padding(WeaveSpacing.gutter)) {
