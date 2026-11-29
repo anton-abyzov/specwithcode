@@ -103,6 +103,17 @@ describe("screen control rules", () => {
     for (const each of bad) expect(parseInputRecord(each)).toBeNull();
   });
 
+  it("keeps a record's number only when it is a positive whole number (1519)", () => {
+    const events = [{ t: "key", code: "KeyA", down: true }];
+    expect(parseInputRecord({ displayId: "1", events, n: 12 })).toEqual({
+      displayId: "1",
+      events,
+      n: 12,
+    });
+    for (const n of [0, -1, 1.5, "3", Number.MAX_SAFE_INTEGER + 2])
+      expect(parseInputRecord({ displayId: "1", events, n })).toEqual({ displayId: "1", events });
+  });
+
   it("reads a bounded number of input records a second", () => {
     const times: Array<number> = [];
     let taken = 0;
@@ -147,6 +158,21 @@ describe("screen control rules", () => {
     expect(parseHelperLine('{"t":"ready"}')).toEqual({ t: "ready", trusted: false });
     expect(parseHelperLine('{"t":"gate","blocked":null}')).toEqual({ t: "gate", blocked: null });
     expect(parseHelperLine('{"t":"gate","blocked":7}')).toBeNull();
+    // 1519: the app that holds secure input, cut to 80 characters; an empty name is no name.
+    expect(parseHelperLine('{"t":"gate","blocked":"secure_input","holder":"Terminal"}')).toEqual({
+      t: "gate",
+      blocked: "secure_input",
+      holder: "Terminal",
+    });
+    expect(
+      parseHelperLine(
+        JSON.stringify({ t: "gate", blocked: "secure_input", holder: "x".repeat(200) }),
+      ),
+    ).toEqual({ t: "gate", blocked: "secure_input", holder: "x".repeat(80) });
+    expect(parseHelperLine('{"t":"gate","blocked":"secure_input","holder":""}')).toEqual({
+      t: "gate",
+      blocked: "secure_input",
+    });
     expect(parseHelperLine('{"t":"released"}')).toEqual({ t: "released" });
     expect(parseHelperLine("not json")).toBeNull();
   });

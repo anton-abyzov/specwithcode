@@ -136,7 +136,7 @@ export function rig(options?: {
       readonly buttons: ReadonlyArray<string>;
     }>,
     stops: 0,
-    onBlocked: null as ((blocked: ScreenShareTypingBlock | null) => void) | null,
+    onBlocked: null as ((blocked: ScreenShareTypingBlock | null, holder?: string) => void) | null,
     onExit: null as (() => void) | null,
   };
   const sessions = new ScreenShareSessions({

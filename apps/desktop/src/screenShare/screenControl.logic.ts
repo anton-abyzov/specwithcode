@@ -187,7 +187,11 @@ export const parseInputRecord = (value: unknown): ScreenShareInputRecord | null 
     if (event === null) return null;
     events.push(event);
   }
-  return { displayId: record.displayId, events };
+  // 1519: the record's number; anything but a positive whole number is not a number here.
+  const n = record.n;
+  return typeof n === "number" && Number.isSafeInteger(n) && n > 0
+    ? { displayId: record.displayId, events, n }
+    : { displayId: record.displayId, events };
 };
 
 /** True when another input record may be read now; `times` is the session's own list. */
@@ -289,7 +293,7 @@ export const parseHelperLine = (
   line: string,
 ):
   | { readonly t: "ready"; readonly trusted: boolean }
-  | { readonly t: "gate"; readonly blocked: string | null }
+  | { readonly t: "gate"; readonly blocked: string | null; readonly holder?: string }
   | { readonly t: "released" }
   | null => {
   let value: unknown;
@@ -303,7 +307,9 @@ export const parseHelperLine = (
   if (message.t === "ready") return { t: "ready", trusted: message.trusted === true };
   if (message.t === "released") return { t: "released" };
   if (message.t === "gate" && (message.blocked === null || typeof message.blocked === "string"))
-    return { t: "gate", blocked: message.blocked };
+    return typeof message.holder === "string" && message.holder.length > 0
+      ? { t: "gate", blocked: message.blocked, holder: message.holder.slice(0, 80) }
+      : { t: "gate", blocked: message.blocked };
   return null;
 };
 

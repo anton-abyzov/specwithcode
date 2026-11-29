@@ -298,6 +298,13 @@ export const ScreenShareInputRecord = Schema.Struct({
   /** The display the events are on; events for another display than the one shown are dropped. */
   displayId: Schema.String,
   events: Schema.Array(ScreenShareInputEvent),
+  /**
+   * 1519: the record's number in this view, counted from 1. The machine names
+   * the last one it had read when a frame's look began (the header's
+   * `stats.input`), so the viewer can time input to picture on its own clock.
+   * An older machine ignores it.
+   */
+  n: Schema.optionalKey(Schema.Int),
 });
 export type ScreenShareInputRecord = typeof ScreenShareInputRecord.Type;
 
@@ -332,6 +339,12 @@ export const ScreenShareControlState = Schema.Union([
     mode: Schema.Literal("controlling"),
     /** Present while typing (and for some, clicks) is off on the machine. */
     blocked: Schema.optionalKey(ScreenShareTypingBlock),
+    /**
+     * 1519: with `secure_input`, the app the machine's window server last
+     * recorded turning secure input on: the likely holder, not a proven one.
+     * macOS keeps secure input on for every app while any one app has it.
+     */
+    holder: Schema.optionalKey(Schema.String),
   }),
   Schema.Struct({
     mode: Schema.Literal("viewing"),
@@ -600,8 +613,12 @@ export const ScreenShareFrameHeader = Schema.Struct({
     Schema.Struct({
       confirmMs: Schema.optionalKey(Schema.Number),
       grabMs: Schema.Number,
+      /** Resizing and comparing with the frame sent last, between the look and the encode. */
+      prepMs: Schema.optionalKey(Schema.Number),
       encodeMs: Schema.Number,
       quality: Schema.Number,
+      /** The last input record (`n`) the machine had read when this frame's look began. */
+      input: Schema.optionalKey(Schema.Int),
     }),
   ),
 });
@@ -793,8 +810,66 @@ export const ScreenShareViewStart = Schema.Struct({
   /** Chosen by the page, one per view: starting or ending it twice changes nothing. */
   token: Schema.String,
   environmentId: Schema.String,
+  /** 1519: the picture setting the view starts with, for the receipt the app keeps from the start. */
+  picture: Schema.optionalKey(ScreenSharePicture),
 });
 export type ScreenShareViewStart = typeof ScreenShareViewStart.Type;
+
+/** Where a view's records travel: the hosted Connect relay, the local network, a tailnet, or this machine. */
+export const ScreenShareRoute = Schema.Literals([
+  "relay",
+  "lan",
+  "tailnet",
+  "loopback",
+  "public",
+  "unknown",
+]);
+export type ScreenShareRoute = typeof ScreenShareRoute.Type;
+
+/** Middle and slow end of a set of times, in milliseconds. */
+export const ScreenShareTimes = Schema.Struct({
+  p50: Schema.Number,
+  p95: Schema.Number,
+  count: Schema.Int,
+});
+export type ScreenShareTimes = typeof ScreenShareTimes.Type;
+
+/**
+ * 1519: what one view measured, written on the viewing machine when the view
+ * ends (`logs/screen-share-sessions.ndjson`). Numbers and states only: no
+ * picture, no typed keys, no names. `confirm` is the machine's capture start to
+ * the viewer's "received", on the machine's clock; `input` is a sent input
+ * record to the first frame drawn that the machine looked at after reading it,
+ * on this device's clock.
+ */
+export const ScreenShareViewReceipt = Schema.Struct({
+  v: Schema.Literal(1),
+  route: ScreenShareRoute,
+  /** The picture setting, and whether the machine sent stats (1519 or later). */
+  picture: ScreenSharePicture,
+  seconds: Schema.Number,
+  frames: Schema.Int,
+  fps: Schema.Number,
+  width: Schema.optionalKey(Schema.Int),
+  height: Schema.optionalKey(Schema.Int),
+  kilobytes: Schema.optionalKey(ScreenShareTimes),
+  confirm: Schema.optionalKey(ScreenShareTimes),
+  grab: Schema.optionalKey(ScreenShareTimes),
+  prep: Schema.optionalKey(ScreenShareTimes),
+  encode: Schema.optionalKey(ScreenShareTimes),
+  draw: Schema.optionalKey(ScreenShareTimes),
+  input: Schema.optionalKey(ScreenShareTimes),
+  controlled: Schema.Boolean,
+  keys: Schema.Int,
+  /** Keys pressed while the machine said typing was off, by its reason. */
+  keysBlocked: Schema.Struct({
+    secure_input: Schema.optionalKey(Schema.Int),
+    system_prompt: Schema.optionalKey(Schema.Int),
+    browser: Schema.optionalKey(Schema.Int),
+    locked: Schema.optionalKey(Schema.Int),
+  }),
+});
+export type ScreenShareViewReceipt = typeof ScreenShareViewReceipt.Type;
 
 /** `elsewhere`: another window already shows that machine and was brought forward. */
 export const ScreenShareViewStartResult = Schema.Literals(["ok", "elsewhere", "invalid"]);
@@ -831,7 +906,13 @@ export interface ScreenShareBridge {
    * holds off until every view has ended. Absent on builds before 1519.
    */
   readonly beginView?: (input: ScreenShareViewStart) => Promise<ScreenShareViewStartResult>;
-  readonly endView?: (token: string) => Promise<void>;
+  /** 1519: `receipt` is what the view measured; the app writes it to its logs. */
+  readonly endView?: (token: string, receipt?: ScreenShareViewReceipt) => Promise<void>;
+  /**
+   * 1519: what the view has measured so far. The app keeps the latest one and
+   * writes it if the view goes away without `endView` (a window closing first).
+   */
+  readonly noteView?: (token: string, receipt: ScreenShareViewReceipt) => Promise<void>;
   /** Opens the machine's screen in a window of its own, or brings forward the one that shows it. */
   readonly openViewer?: (input: ScreenShareOpenViewer) => Promise<ScreenShareOpenViewerResult>;
 }

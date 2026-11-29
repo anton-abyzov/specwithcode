@@ -61,6 +61,10 @@ export const wheelPixels = (delta: number, deltaMode: number): number => {
 
 export const isControlKey = (code: string): boolean => SCREEN_SHARE_KEY_CODES.has(code);
 
+/** Whether a record holds a key or button press: those are timed to the picture (1519). */
+export const holdsPress = (events: ReadonlyArray<ScreenShareInputEvent>): boolean =>
+  events.some((event) => (event.t === "key" || event.t === "button") && event.down);
+
 /** A trackpad scroll or pinch with no wheel event for this long has ended. */
 export const GESTURE_QUIET_MS = 120;
 /** The most one pinch event changes the size by. */
@@ -135,6 +139,8 @@ export const pinchScale = (deltaY: number): number =>
 /** Input waiting to be sent, and what is held down. */
 export class ControlInput {
   private queue: Array<ScreenShareInputEvent> = [];
+  /** When each press in the queue happened, in queue order (NaN when not told). Presses never fold. */
+  private pressTimes: Array<number> = [];
   private readonly keys = new Set<string>();
   private readonly buttons = new Set<"left" | "middle" | "right">();
   private last = { x: 0.5, y: 0.5 };
@@ -230,19 +236,22 @@ export class ControlInput {
     this.push({ t: "zoom", phase: "end", scale: 0, ...this.last });
   }
 
-  push(event: ScreenShareInputEvent): void {
+  /** Queues one event; `at` is when it happened, kept for a press (1519). */
+  push(event: ScreenShareInputEvent, at?: number): void {
     if (event.t === "key") {
       if (!isControlKey(event.code)) return;
       // A key let go that was never pressed here is not sent.
       if (!event.down && !this.keys.has(event.code)) return;
       if (event.down) this.keys.add(event.code);
       else this.keys.delete(event.code);
+      if (event.down) this.pressTimes.push(at ?? Number.NaN);
     } else {
       this.last = { x: event.x, y: event.y };
       if (event.t === "button") {
         if (!event.down && !this.buttons.has(event.button)) return;
         if (event.down) this.buttons.add(event.button);
         else this.buttons.delete(event.button);
+        if (event.down) this.pressTimes.push(at ?? Number.NaN);
       }
       const previous = this.queue.at(-1);
       if (event.t === "move" && previous?.t === "move") {
@@ -306,8 +315,17 @@ export class ControlInput {
 
   /** The next record's events, oldest first; the rest wait for the next send. */
   take(): Array<ScreenShareInputEvent> {
+    return this.takeRecord().events;
+  }
+
+  /** The next record and when its first press happened, if it holds one whose time was told. */
+  takeRecord(): { readonly events: Array<ScreenShareInputEvent>; readonly pressedAt?: number } {
     const events = this.queue.slice(0, SCREEN_SHARE_INPUT_MAX_EVENTS);
     this.queue = this.queue.slice(SCREEN_SHARE_INPUT_MAX_EVENTS);
-    return events;
+    const presses = events.filter(
+      (event) => (event.t === "key" || event.t === "button") && event.down,
+    ).length;
+    const first = this.pressTimes.splice(0, presses)[0];
+    return first === undefined || Number.isNaN(first) ? { events } : { events, pressedAt: first };
   }
 }

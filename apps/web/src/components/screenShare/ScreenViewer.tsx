@@ -36,23 +36,27 @@ import {
   type ScreenViewerModel,
 } from "./screenViewer.logic";
 
-/** Puts one frame on the canvas, with the machine's pointer where the frame says it is. */
+/** Puts one frame on the canvas, with the machine's pointer where the frame says it is; false when nothing was drawn. */
 export async function paintScreenFrame(
   canvas: HTMLCanvasElement | null,
   header: ScreenShareFrameHeader,
   jpeg: Uint8Array,
-): Promise<void> {
-  if (canvas === null) return;
+): Promise<boolean> {
+  if (canvas === null) return false;
   const bitmap = await createImageBitmap(
     new Blob([jpeg as Uint8Array<ArrayBuffer>], { type: "image/jpeg" }),
   );
   if (canvas.width !== header.width) canvas.width = header.width;
   if (canvas.height !== header.height) canvas.height = header.height;
   const context = canvas.getContext("2d");
-  if (context === null) return bitmap.close();
+  if (context === null) {
+    bitmap.close();
+    return false;
+  }
   context.drawImage(bitmap, 0, 0, header.width, header.height);
   bitmap.close();
   paintScreenPointer(canvas, header.pointer);
+  return true;
 }
 
 /** The pointer is a picture of where it is, not a pointer: it clicks nothing. */
@@ -326,7 +330,7 @@ export function ScreenViewerView({
           aria-live="polite"
           data-screen-control-note=""
         >
-          {tx(controlWords, { machine, permission })}
+          {tx(controlWords, { machine, permission, holder: control.holder ?? "" })}
         </p>
       ) : null}
       {statsLine != null ? (

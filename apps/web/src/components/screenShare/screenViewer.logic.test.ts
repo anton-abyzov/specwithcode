@@ -552,6 +552,46 @@ describe("control (1519)", () => {
     expect(screenViewerControlWords(ended.control)).toBeNull();
   });
 
+  it("names the app that holds secure input, and only with that block (1519)", () => {
+    const on = run([handshake(true), state(offered), { t: "request_control" }]).model;
+    const held = run(
+      [control({ mode: "controlling", blocked: "secure_input", holder: "Terminal" })],
+      on,
+    ).model;
+    expect(held.control).toEqual({
+      mode: "controlling",
+      requested: true,
+      blocked: "secure_input",
+      holder: "Terminal",
+    });
+    expect(screenViewerControlWords(held.control)).toContain("most likely from {holder}");
+    const unnamed = run([control({ mode: "controlling", blocked: "secure_input" })], on).model;
+    expect(screenViewerControlWords(unnamed.control)).toBe(
+      "Typing is off: a password field has focus on {machine}.",
+    );
+    const browser = run(
+      [control({ mode: "controlling", blocked: "browser", holder: "Terminal" })],
+      on,
+    ).model;
+    expect(browser.control).not.toHaveProperty("holder");
+  });
+
+  it("numbers input records for a machine that times them (1519)", () => {
+    const on = run([
+      handshake(true),
+      state(offered),
+      { t: "request_control" },
+      control({ mode: "controlling" }),
+      { ...keyA, n: 3 },
+    ]);
+    expect(sent(on.effects).at(-1)).toEqual({
+      type: SCREEN_SHARE_RECORD.input,
+      displayId: "1",
+      events: keyA.events,
+      n: 3,
+    });
+  });
+
   it("shows Request control disabled, with why, on a machine that says what blocks it", () => {
     const blocked = {
       ...LIVE,

@@ -25,9 +25,16 @@ export function useScreenControlInput(input: {
   readonly displayId: string | null;
   /** The machine reads scroll phases, wheel steps and pinch (`gestures`). */
   readonly gestures?: boolean;
-  readonly send: (displayId: string, events: ReadonlyArray<ScreenShareInputEvent>) => void;
+  /** `pressedAt`: when the first key or button press in these events happened (`performance.now()`). */
+  readonly send: (
+    displayId: string,
+    events: ReadonlyArray<ScreenShareInputEvent>,
+    pressedAt?: number,
+  ) => void;
   /** Whether keys go to the other machine now: the picture area has focus. */
   readonly onKeyboard?: (here: boolean) => void;
+  /** 1519: a key was pressed for the other machine, now, before it waits to be sent. */
+  readonly onKeyPress?: () => void;
 }): void {
   const { enabled, canvasRef, focusRef, displayId } = input;
   const gestures = input.gestures === true;
@@ -35,6 +42,8 @@ export function useScreenControlInput(input: {
   sendRef.current = input.send;
   const keyboardRef = useRef(input.onKeyboard);
   keyboardRef.current = input.onKeyboard;
+  const keyPressRef = useRef(input.onKeyPress);
+  keyPressRef.current = input.onKeyPress;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -43,8 +52,11 @@ export function useScreenControlInput(input: {
     const pending = new ControlInput();
     const flush = () => {
       pending.tick(performance.now());
-      for (let events = pending.take(); events.length > 0; events = pending.take())
-        sendRef.current(displayId, events);
+      // Each record goes with the time of its first press, so input to picture counts the wait.
+      for (let record = pending.takeRecord(); record.events.length > 0;) {
+        sendRef.current(displayId, record.events, record.pressedAt);
+        record = pending.takeRecord();
+      }
     };
     const timer = setInterval(flush, CONTROL_SEND_MS);
     const at = (event: { clientX: number; clientY: number }) =>
@@ -61,7 +73,7 @@ export function useScreenControlInput(input: {
       event.preventDefault();
       area.focus({ preventScroll: true });
       canvas.setPointerCapture(event.pointerId);
-      pending.push({ t: "button", button, down: true, ...place });
+      pending.push({ t: "button", button, down: true, ...place }, performance.now());
     };
     const onPointerUp = (event: PointerEvent) => {
       const button = pointerButton(event.button);
@@ -102,7 +114,8 @@ export function useScreenControlInput(input: {
       // The key is the other machine's now, not this window's shortcut.
       event.preventDefault();
       event.stopPropagation();
-      pending.push({ t: "key", code: event.code, down });
+      if (down) keyPressRef.current?.();
+      pending.push({ t: "key", code: event.code, down }, performance.now());
     };
     const onKeyDown = key(true);
     const onKeyUp = key(false);

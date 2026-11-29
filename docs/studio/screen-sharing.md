@@ -107,6 +107,22 @@ or a hotel network. The pulse button shows the frame rate, the size of the last 
 time from the start of its capture to the viewer's confirmation, measured on the machine's own
 clock.
 
+From 1.1, the machine looks again as soon as the viewer has received a picture that is still
+changing, instead of waiting for its next look, and 16 ms after it reads input from a device that
+controls it. While controlled, the quick looks come every 50 ms. The pulse button also shows the
+time spent preparing the picture before its encode, input to picture (the middle and the slow end,
+from the press or click itself, so the wait to send counts, to the first picture drawn that the machine looked at after reading
+it, on this device's clock) and the way the view travels: `relay` (the hosted Connect relay),
+`lan`, `tailnet` or `loopback`.
+
+When a view ends, the desktop app on the viewing machine writes one line to
+`logs/screen-share-sessions.ndjson` in its data folder: the route, frame rate, frame sizes, the
+capture, prepare, encode, confirm, draw and input-to-picture times (middle and slow end), how many
+keys were pressed, and how many while the machine said typing was off, by why. Numbers and states
+only: no picture, no typed text, no names. The app keeps a line for each view from the moment it accepts it, and the viewer hands it its
+numbers so far every 2 seconds, so a window that closes or crashes before its last word arrives
+still leaves its line, at most 2 seconds short. The file is capped at 512 KB; the older one is kept as `.1`.
+
 An older viewer or an older machine gets what 1.0.443 gave: up to 1920 pixels, at most one picture
 every 330 ms. The machine says what it supports inside the sealed session, and neither end sends
 the other anything it does not know.
@@ -135,7 +151,11 @@ While a device controls the Mac:
 - Nothing is typed on the Mac while a password field has focus there (macOS secure input), while a
   system prompt is open (SecurityAgent, the Touch ID dialog), while a browser is the front app, or
   while the Mac is locked. Clicks stop too while a system prompt is open or the Mac is locked. The
-  viewer says why typing is off. Clicks and scrolling still work in a browser.
+  viewer says why typing is off. Clicks and scrolling still work in a browser. macOS keeps secure
+  input on for every app while any one app has it (a focused password field, or Secure Keyboard
+  Entry in Terminal or iTerm), so from 1.1 the viewer names the app most likely holding it: the one
+  the Mac's window server last recorded turning it on. macOS does not clear that record, so the name
+  is a strong hint, not proof.
 - Every key and button held is let go when control ends, the view ends, the viewer leaves or goes
   quiet for 5 seconds, the picture moves to another display, or the window loses focus.
 - Scrolling behaves like a trackpad on the Mac. The page sees no trackpad phases, so the viewer

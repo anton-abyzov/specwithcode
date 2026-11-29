@@ -9,12 +9,18 @@ import {
   ScreenShareAskSetupResult,
   ScreenShareMachineReadiness,
   type EnvironmentId,
+  type ScreenShareRoute,
 } from "@specweave-studio/contracts";
 import {
   CONNECT_MACHINE_LINK_PATH,
   CONNECT_WINDOW_VOUCH_PATH,
 } from "@specweave-studio/contracts/connectDevices";
 import { ManagedRelay } from "@specweave-studio/client-runtime/relay";
+import {
+  isLocalLoopbackHost,
+  isPrivateNetworkHost,
+  isTailnetHost,
+} from "@specweave-studio/shared/hostClassification";
 import {
   type DeviceHubAccess,
   resolveDeviceHubAccess,
@@ -50,12 +56,17 @@ const screenShareAccessAtom = Atom.family((environmentId: EnvironmentId) =>
         get(environmentSession.preparedConnectionValueAtom(environmentId)),
       );
       if (prepared === null) return Effect.never;
-      return resolveDeviceHubAccess({ prepared, hubBasePath: SCREEN_SHARE_VIEW_PATH });
+      const route = routeOfPrepared(prepared);
+      return resolveDeviceHubAccess({ prepared, hubBasePath: SCREEN_SHARE_VIEW_PATH }).pipe(
+        Effect.map((access) => ({ access, route })),
+      );
     })
     .pipe(Atom.setIdleTTL(5_000), Atom.withLabel(`screen-share-access:${environmentId}`)),
 );
 
-const readScreenShareAccess = (environmentId: EnvironmentId): Promise<DeviceHubAccess | null> => {
+const readScreenShareAccess = (
+  environmentId: EnvironmentId,
+): Promise<{ readonly access: DeviceHubAccess; readonly route: ScreenShareRoute } | null> => {
   const atom = screenShareAccessAtom(environmentId);
   appAtomRegistry.refresh(atom);
   return Effect.runPromise(
@@ -119,6 +130,36 @@ export const browserMachineKeyPins: ScreenViewerDeps["pins"] & {
       // Nothing was kept.
     }
   },
+};
+
+type PreparedConnection = NonNullable<ReturnType<typeof readPreparedConnection>>;
+
+/** The way the last screen socket to each machine went: the connection that supplied it. */
+const socketRoutes = new Map<EnvironmentId, ScreenShareRoute>();
+
+/**
+ * Which way this window reaches the machine (1519), for the view's numbers:
+ * the way its last screen socket went, or else the connection prepared now.
+ */
+export const screenShareRouteOf = (environmentId: EnvironmentId): ScreenShareRoute => {
+  const socket = socketRoutes.get(environmentId);
+  if (socket !== undefined) return socket;
+  const prepared = readPreparedConnection(environmentId);
+  return prepared === null ? "unknown" : routeOfPrepared(prepared);
+};
+
+const routeOfPrepared = (prepared: PreparedConnection): ScreenShareRoute => {
+  if (prepared.target._tag === "RelayConnectionTarget") return "relay";
+  let host: string;
+  try {
+    host = new URL(prepared.httpBaseUrl).hostname;
+  } catch {
+    return "unknown";
+  }
+  if (isLocalLoopbackHost(host)) return "loopback";
+  if (isTailnetHost(host)) return "tailnet";
+  if (isPrivateNetworkHost(host)) return "lan";
+  return "public";
 };
 
 /** How a machine answered one request: its status and JSON body, or that it could not be reached. */
@@ -219,8 +260,10 @@ const viewerDeps = (
 ): Pick<ScreenViewerDeps, "environmentId" | "open" | "deviceKey" | "pins" | "now" | "every"> => ({
   environmentId,
   open: async () => {
-    const access = await readScreenShareAccess(environmentId);
-    return access === null ? null : openBrowserSocket(withDeviceHubQuery(access.wsBase, access));
+    const opened = await readScreenShareAccess(environmentId);
+    if (opened === null) return null;
+    socketRoutes.set(environmentId, opened.route);
+    return openBrowserSocket(withDeviceHubQuery(opened.access.wsBase, opened.access));
   },
   deviceKey: async () => {
     const key = await Effect.runPromise(readStoredBrowserDpopKey());

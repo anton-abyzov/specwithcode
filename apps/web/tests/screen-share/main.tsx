@@ -21,6 +21,7 @@ import {
   type ScreenViewerEvent,
   type ScreenViewerModel,
 } from "../../src/components/screenShare/screenViewer.logic";
+import { useScreenControlInput } from "../../src/components/screenShare/useScreenControlInput";
 import { TooltipProvider } from "../../src/components/ui/tooltip";
 import { applyThemePalette } from "../../src/themePalette";
 import "./fixture.css";
@@ -34,7 +35,9 @@ const CODE = "482913";
 const MACHINE = "Mac Studio";
 const calls: string[] = [];
 const sent: Array<Record<string, unknown>> = [];
-Object.assign(window, { __calls: calls, __sent: sent });
+/** 1519: the keys the input hook would send while controlling, as "KeyA:down". */
+const keys: string[] = [];
+Object.assign(window, { __calls: calls, __sent: sent, __keys: keys });
 
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
 
@@ -328,91 +331,173 @@ const locked = through([known, state(LIVE), state({ phase: "locked" })]);
 const keyChanged = through([{ t: "handshake_failed", failure: "machine_key_changed" }]);
 const off = through([{ t: "closed", code: 4460, reason: "off", opened: true }]);
 
+const controlRecord = (value: unknown): ScreenViewerEvent => ({
+  t: "record",
+  type: SCREEN_SHARE_RECORD.control,
+  data: encoder.encode(JSON.stringify(value)),
+  now: NOW,
+});
+
+/**
+ * 1519: a view this device controls, with the real input hook and a page that
+ * keeps re-rendering (as frames and stats make it), and a button outside the
+ * picture, to show where keys go before and after a click.
+ */
+function ControlKeys() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const areaRef = useRef<HTMLDivElement | null>(null);
+  const [model] = useState(() =>
+    through([
+      known,
+      state({ ...LIVE, features: ["viewport", "control", "control_status", "gestures"] }),
+      { t: "request_control" },
+      controlRecord({ mode: "controlling" }),
+    ]),
+  );
+  const [ticks, setTicks] = useState(0);
+  const [here, setHere] = useState(false);
+  useEffect(() => {
+    const timer = setInterval(() => setTicks((value) => value + 1), 200);
+    return () => clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    if (canvasRef.current) drawTestPicture(canvasRef.current);
+  }, []);
+  useScreenControlInput({
+    enabled: true,
+    canvasRef,
+    focusRef: areaRef,
+    displayId: "1",
+    send: (_displayId, events) => {
+      for (const event of events)
+        if (event.t === "key") keys.push(`${event.code}:${event.down ? "down" : "up"}`);
+    },
+    onKeyboard: setHere,
+  });
+  return (
+    <div className="space-y-2" data-ticks={ticks}>
+      <button type="button" className="rounded border px-2 py-1 text-xs" data-elsewhere="">
+        Elsewhere
+      </button>
+      <div className="flex h-[440px] flex-col overflow-hidden rounded-xl border border-border bg-background">
+        <ScreenViewerView
+          machine={MACHINE}
+          model={{ ...model, hasPicture: true }}
+          now={NOW}
+          canvasRef={canvasRef}
+          areaRef={areaRef}
+          keyboardHere={here}
+          onTypedCode={() => {}}
+          onChooseDisplay={() => {}}
+          onRequestControl={() => {}}
+          onStopControl={() => calls.push("stop-control")}
+          onEnd={() => calls.push("end")}
+          onClose={() => calls.push("close")}
+          onRetry={() => calls.push("retry")}
+          onForgetKey={() => calls.push("forget-key")}
+        />
+      </div>
+    </div>
+  );
+}
+
+const only = new URLSearchParams(location.search).get("case");
+
 createRoot(document.getElementById("root")!).render(
-  <TooltipProvider>
-    <main className="mx-auto max-w-4xl space-y-8 p-4">
-      <Section id="settings" title="This machine, sharing on">
-        <Settings initial={SHARING} />
-      </Section>
-      <Section id="notices" title="This machine, with things to fix and a device viewing">
-        <Settings initial={TROUBLED} />
-      </Section>
-      <Section id="control-blocked-here" title="This machine, not allowed in macOS">
-        <Settings initial={NO_ACCESSIBILITY} />
-      </Section>
-      <Section id="control-reset-fails" title="This machine, Reset refused">
-        <Settings initial={NO_ACCESSIBILITY} reset="fails" />
-      </Section>
-      <Section id="control-reset-fixes" title="This machine, Reset then allowed">
-        <Settings initial={NO_ACCESSIBILITY} reset="fixes" />
-      </Section>
-      <Section id="control-stale-here" title="This machine, control worked on an earlier version">
-        <Settings initial={STALE} />
-      </Section>
-      <Section id="card-ready" title="Another machine's card: ready">
-        <CardLine
-          answer={{ app: "attached", supported: true, enabled: true, readiness: READY_PARTS }}
-        />
-      </Section>
-      <Section id="card-control" title="Another machine's card: control needs a permission">
-        <CardLine
-          answer={{
-            app: "attached",
-            supported: true,
-            enabled: true,
-            readiness: { ...READY_PARTS, control: "accessibility", controlWasAllowed: true },
-          }}
-        />
-      </Section>
-      <Section id="card-all" title="Another machine's card: sharing off, nothing allowed">
-        <CardLine
-          answer={{
-            app: "attached",
-            supported: true,
-            enabled: false,
-            readiness: { ...READY_PARTS, screenRecording: false, control: "accessibility" },
-          }}
-        />
-      </Section>
-      <Section id="card-closed" title="Another machine's card: the app is not open">
-        <CardLine answer={{ app: "not_running", supported: false, enabled: false }} />
-      </Section>
-      <Section id="card-old" title="Another machine's card: an older machine">
-        <CardLine answer="old" />
-      </Section>
-      <Section id="elsewhere" title="A browser tab or another machine's page">
-        <ScreenShareSettingsView
-          place="elsewhere"
-          state={null}
-          busy={false}
-          onSetEnabled={() => calls.push("enabled:elsewhere")}
-          onRemoveGrant={() => calls.push("remove:elsewhere")}
-        />
-      </Section>
-      <Section id="waiting" title="Viewer: waiting for someone at the machine">
-        <Viewer initial={waiting} />
-      </Section>
-      <Section id="code" title="Viewer: first use, the code from the machine's screen">
-        <Viewer initial={code} />
-      </Section>
-      <Section id="live" title="Viewer: live, view only">
-        <Viewer initial={live} picture />
-      </Section>
-      <Section id="control-blocked" title="Viewer: control blocked on the machine">
-        <Viewer initial={blocked} picture control />
-      </Section>
-      <Section id="control-ready" title="Viewer: control can be asked for">
-        <Viewer initial={controllable} picture control />
-      </Section>
-      <Section id="locked" title="Viewer: the machine is locked">
-        <Viewer initial={locked} />
-      </Section>
-      <Section id="key-changed" title="Viewer: the machine answered with another key">
-        <Viewer initial={keyChanged} />
-      </Section>
-      <Section id="off" title="Viewer: sharing is off on that machine">
-        <Viewer initial={off} />
-      </Section>
-    </main>
-  </TooltipProvider>,
+  only === "control-keys" ? (
+    <TooltipProvider>
+      <main className="mx-auto max-w-4xl space-y-8 p-4">
+        <Section id="control-keys" title="Viewer: controlling, where keys go">
+          <ControlKeys />
+        </Section>
+      </main>
+    </TooltipProvider>
+  ) : (
+    <TooltipProvider>
+      <main className="mx-auto max-w-4xl space-y-8 p-4">
+        <Section id="settings" title="This machine, sharing on">
+          <Settings initial={SHARING} />
+        </Section>
+        <Section id="notices" title="This machine, with things to fix and a device viewing">
+          <Settings initial={TROUBLED} />
+        </Section>
+        <Section id="control-blocked-here" title="This machine, not allowed in macOS">
+          <Settings initial={NO_ACCESSIBILITY} />
+        </Section>
+        <Section id="control-reset-fails" title="This machine, Reset refused">
+          <Settings initial={NO_ACCESSIBILITY} reset="fails" />
+        </Section>
+        <Section id="control-reset-fixes" title="This machine, Reset then allowed">
+          <Settings initial={NO_ACCESSIBILITY} reset="fixes" />
+        </Section>
+        <Section id="control-stale-here" title="This machine, control worked on an earlier version">
+          <Settings initial={STALE} />
+        </Section>
+        <Section id="card-ready" title="Another machine's card: ready">
+          <CardLine
+            answer={{ app: "attached", supported: true, enabled: true, readiness: READY_PARTS }}
+          />
+        </Section>
+        <Section id="card-control" title="Another machine's card: control needs a permission">
+          <CardLine
+            answer={{
+              app: "attached",
+              supported: true,
+              enabled: true,
+              readiness: { ...READY_PARTS, control: "accessibility", controlWasAllowed: true },
+            }}
+          />
+        </Section>
+        <Section id="card-all" title="Another machine's card: sharing off, nothing allowed">
+          <CardLine
+            answer={{
+              app: "attached",
+              supported: true,
+              enabled: false,
+              readiness: { ...READY_PARTS, screenRecording: false, control: "accessibility" },
+            }}
+          />
+        </Section>
+        <Section id="card-closed" title="Another machine's card: the app is not open">
+          <CardLine answer={{ app: "not_running", supported: false, enabled: false }} />
+        </Section>
+        <Section id="card-old" title="Another machine's card: an older machine">
+          <CardLine answer="old" />
+        </Section>
+        <Section id="elsewhere" title="A browser tab or another machine's page">
+          <ScreenShareSettingsView
+            place="elsewhere"
+            state={null}
+            busy={false}
+            onSetEnabled={() => calls.push("enabled:elsewhere")}
+            onRemoveGrant={() => calls.push("remove:elsewhere")}
+          />
+        </Section>
+        <Section id="waiting" title="Viewer: waiting for someone at the machine">
+          <Viewer initial={waiting} />
+        </Section>
+        <Section id="code" title="Viewer: first use, the code from the machine's screen">
+          <Viewer initial={code} />
+        </Section>
+        <Section id="live" title="Viewer: live, view only">
+          <Viewer initial={live} picture />
+        </Section>
+        <Section id="control-blocked" title="Viewer: control blocked on the machine">
+          <Viewer initial={blocked} picture control />
+        </Section>
+        <Section id="control-ready" title="Viewer: control can be asked for">
+          <Viewer initial={controllable} picture control />
+        </Section>
+        <Section id="locked" title="Viewer: the machine is locked">
+          <Viewer initial={locked} />
+        </Section>
+        <Section id="key-changed" title="Viewer: the machine answered with another key">
+          <Viewer initial={keyChanged} />
+        </Section>
+        <Section id="off" title="Viewer: sharing is off on that machine">
+          <Viewer initial={off} />
+        </Section>
+      </main>
+    </TooltipProvider>
+  ),
 );

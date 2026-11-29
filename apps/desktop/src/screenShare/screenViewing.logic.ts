@@ -37,6 +37,31 @@ export class ScreenViewingRegistry {
   private readonly views = new Map<number, Map<string, string>>();
   /** owner → machine, for viewer windows of their own */
   private readonly windows = new Map<number, string>();
+  /** owner → token → the latest receipt its page noted (1519), for a view that ends unsaid. */
+  private readonly notes = new Map<number, Map<string, unknown>>();
+  private keep: (receipt: unknown) => void = () => {};
+
+  /** Where the noted receipt of a view that went away without ending is written. */
+  keepReceipts(keep: (receipt: unknown) => void): void {
+    this.keep = keep;
+  }
+
+  /** Keeps what a view this window holds measured so far; false for one it does not hold. */
+  note(owner: number, token: unknown, receipt: unknown): boolean {
+    if (!this.holds(owner, token)) return false;
+    const notes = this.notes.get(owner) ?? new Map<string, unknown>();
+    notes.set(token as string, receipt);
+    this.notes.set(owner, notes);
+    return true;
+  }
+
+  /** The views of this window are gone without ending: their noted receipts are written. */
+  private lose(owner: number): void {
+    const notes = this.notes.get(owner);
+    this.notes.delete(owner);
+    if (notes === undefined) return;
+    for (const receipt of notes.values()) this.keep(receipt);
+  }
 
   /** True while any window shows another machine's screen. */
   active(): boolean {
@@ -53,7 +78,11 @@ export class ScreenViewingRegistry {
     return undefined;
   }
 
-  begin(owner: number, token: unknown, environmentId: unknown): ScreenViewBegin {
+  /**
+   * `seed` (1519) is the receipt kept from the moment the view is accepted, so
+   * a view that goes away before its page noted anything still leaves a line.
+   */
+  begin(owner: number, token: unknown, environmentId: unknown, seed?: unknown): ScreenViewBegin {
     if (!isScreenViewToken(token) || !isScreenViewEnvironmentId(environmentId))
       return { kind: "invalid" };
     const tokens = this.views.get(owner);
@@ -67,20 +96,33 @@ export class ScreenViewingRegistry {
     const next = tokens ?? new Map<string, string>();
     next.set(token, environmentId);
     this.views.set(owner, next);
+    if (seed !== undefined) this.note(owner, token, seed);
     return { kind: "ok" };
   }
 
-  end(owner: number, token: unknown): void {
-    if (!isScreenViewToken(token)) return;
+  /** Whether this window began this view and has not ended it. */
+  holds(owner: number, token: unknown): boolean {
+    return isScreenViewToken(token) && this.views.get(owner)?.has(token) === true;
+  }
+
+  /** Ends the view; gives back what it last noted, which is no longer kept. */
+  end(owner: number, token: unknown): unknown {
+    if (!isScreenViewToken(token)) return undefined;
+    const notes = this.notes.get(owner);
+    const noted = notes?.get(token);
+    notes?.delete(token);
+    if (notes?.size === 0) this.notes.delete(owner);
     const tokens = this.views.get(owner);
-    if (tokens === undefined) return;
+    if (tokens === undefined) return noted;
     tokens.delete(token);
     if (tokens.size === 0) this.views.delete(owner);
+    return noted;
   }
 
   /** The page was replaced or its process ended: its views are gone. Its own window, if any, stays counted. */
   dropViews(owner: number): void {
     this.views.delete(owner);
+    this.lose(owner);
   }
 
   /** A viewer window of its own, counted until `release`. */
@@ -92,6 +134,7 @@ export class ScreenViewingRegistry {
   release(owner: number): void {
     this.windows.delete(owner);
     this.views.delete(owner);
+    this.lose(owner);
   }
 }
 

@@ -84,6 +84,8 @@ export interface Still {
   /** 1519: the digest of the picture before encoding, when the capture made one. */
   readonly digest?: string;
   readonly grabMs?: number;
+  /** 1519: resizing and comparing with the picture sent last, before the encode. */
+  readonly prepMs?: number;
   readonly encodeMs?: number;
   readonly quality?: number;
 }
@@ -129,6 +131,7 @@ export const makeFrameGrabber =
       ...(pointer === undefined ? {} : { pointer }),
       digest: still.digest ?? deps.digest(still.jpeg),
       ...(still.grabMs === undefined ? {} : { grabMs: still.grabMs }),
+      ...(still.prepMs === undefined ? {} : { prepMs: still.prepMs }),
       ...(still.encodeMs === undefined ? {} : { encodeMs: still.encodeMs }),
       ...(still.quality === undefined ? {} : { quality: still.quality }),
     };

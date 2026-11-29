@@ -71,6 +71,10 @@ describe("screen share picture", () => {
     expect(nextLookDelay(left, "auto")).toBe(330);
     expect(nextLookDelay(3, "classic")).toBe(330);
     expect(nextLookDelay(3, null)).toBe(330);
+    // 1519: quicker while a viewer controls the machine; a still screen keeps the slow pace.
+    expect(nextLookDelay(3, "auto", true)).toBe(50);
+    expect(nextLookDelay(0, "auto", true)).toBe(330);
+    expect(nextLookDelay(3, "classic", true)).toBe(330);
   });
 
   it("encodes rougher, then smaller, to stay under the budget", () => {

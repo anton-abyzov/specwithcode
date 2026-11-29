@@ -12,12 +12,18 @@ import {
   SCREEN_SHARE_FEATURES,
   type EnvironmentId,
   type ScreenSharePicture,
+  type ScreenShareTypingBlock,
+  type ScreenShareViewReceipt,
 } from "@specweave-studio/contracts";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 
 import { useTx } from "../../i18n";
 import { Button } from "../ui/button";
-import { browserMachineKeyPins, browserScreenViewerDeps } from "./screenShareBrowser";
+import {
+  browserMachineKeyPins,
+  browserScreenViewerDeps,
+  screenShareRouteOf,
+} from "./screenShareBrowser";
 import { ScreenViewerSession } from "./screenShareClient";
 import { ScreenViewerView, clearScreenFrame, paintScreenFrame } from "./ScreenViewer";
 import { useScreenControlInput } from "./useScreenControlInput";
@@ -27,6 +33,10 @@ import {
   type ScreenViewerModel,
   type ScreenViewerStats,
 } from "./screenViewer.logic";
+import { ScreenViewerMeasure } from "./screenViewerMeasure.logic";
+
+/** Builds what the view measured, when the view ends (1519). */
+type ReceiptRef = MutableRefObject<(() => ScreenShareViewReceipt) | null>;
 
 const PICTURE_STORAGE_KEY = "specwithcode:screen-share:picture";
 
@@ -43,8 +53,23 @@ const newViewToken = (): string => `view-${crypto.getRandomValues(new Uint32Arra
 
 type Claim = "asking" | "ok" | "elsewhere";
 
-/** Asks the main process for this view; a browser tab has nobody to ask and always may. */
-function useViewClaim(environmentId: EnvironmentId): Claim {
+/** Ends the view in the main process, with what it measured; once only. */
+type FinishRef = MutableRefObject<(() => void) | null>;
+
+/**
+ * Asks the main process for this view; a browser tab has nobody to ask and
+ * always may. The view ends there (and its receipt is written) when the
+ * session ends, when this view goes away, or when the window closes,
+ * whichever comes first.
+ */
+/** How often a view's numbers so far go to the app. */
+const NOTE_VIEW_MS = 2_000;
+
+function useViewClaim(
+  environmentId: EnvironmentId,
+  receiptRef: ReceiptRef,
+  finishRef: FinishRef,
+): Claim {
   const [claim, setClaim] = useState<Claim>(() =>
     window.desktopBridge?.screenShare?.beginView === undefined ? "ok" : "asking",
   );
@@ -53,7 +78,28 @@ function useViewClaim(environmentId: EnvironmentId): Claim {
     if (bridge?.beginView === undefined) return;
     const token = newViewToken();
     let live = true;
-    void bridge.beginView({ token, environmentId }).then(
+    let finished = false;
+    const measured = (): ScreenShareViewReceipt | undefined => {
+      try {
+        return receiptRef.current?.() ?? undefined;
+      } catch {
+        return undefined;
+      }
+    };
+    // The app keeps the latest numbers, so a window that closes before `endView` lands still leaves them.
+    const noting = setInterval(() => {
+      const receipt = measured();
+      if (!finished && receipt !== undefined)
+        void bridge.noteView?.(token, receipt).catch(() => {});
+    }, NOTE_VIEW_MS);
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      clearInterval(noting);
+      void bridge.endView?.(token, measured());
+    };
+    finishRef.current = finish;
+    void bridge.beginView({ token, environmentId, picture: readPicture() }).then(
       (answer) => {
         if (live) setClaim(answer === "ok" ? "ok" : "elsewhere");
       },
@@ -61,11 +107,15 @@ function useViewClaim(environmentId: EnvironmentId): Claim {
         if (live) setClaim("elsewhere");
       },
     );
+    // A closing window runs no effect cleanup: the receipt goes out on the way.
+    window.addEventListener("pagehide", finish);
     return () => {
       live = false;
-      void bridge.endView?.(token);
+      window.removeEventListener("pagehide", finish);
+      if (finishRef.current === finish) finishRef.current = null;
+      finish();
     };
-  }, [environmentId]);
+  }, [environmentId, receiptRef, finishRef]);
   return claim;
 }
 
@@ -74,11 +124,15 @@ function ScreenViewerSessionRun({
   machine,
   onClose,
   onRetry,
+  receiptRef,
+  finishRef,
 }: {
   environmentId: EnvironmentId;
   machine: string;
   onClose: () => void;
   onRetry: () => void;
+  receiptRef: ReceiptRef;
+  finishRef: FinishRef;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const areaRef = useRef<HTMLDivElement | null>(null);
@@ -89,15 +143,34 @@ function ScreenViewerSessionRun({
   const [picture, setPicture] = useState<ScreenSharePicture>(readPicture);
   const [showStats, setShowStats] = useState(false);
   const [statsLine, setStatsLine] = useState("");
+  // The route is read when it is used: the connection that supplies the socket may come after the first render.
+  // One per view: View again is a new instance of this component.
+  const [measure] = useState(() => new ScreenViewerMeasure(performance.now()));
+  const pictureRef = useRef(picture);
+  pictureRef.current = picture;
+  const blockedRef = useRef<ScreenShareTypingBlock | undefined>(undefined);
+  blockedRef.current = model.control.mode === "controlling" ? model.control.blocked : undefined;
+  useEffect(() => {
+    receiptRef.current = () =>
+      measure.receipt(screenShareRouteOf(environmentId), pictureRef.current, performance.now());
+  }, [measure, receiptRef, environmentId]);
+  // The session is over: the view ends now, with its numbers, though the window stays open.
+  const over = model.phase.kind === "ended";
+  useEffect(() => {
+    if (over) finishRef.current?.();
+  }, [over, finishRef]);
 
   useEffect(() => {
     const session = new ScreenViewerSession({
       ...browserScreenViewerDeps(environmentId),
       onModel: setModel,
       draw: async (header, jpeg) => {
-        await paintScreenFrame(canvasRef.current, header, jpeg);
+        const arrived = performance.now();
+        // A frame that was not painted is not counted, and times no input.
+        if (!(await paintScreenFrame(canvasRef.current, header, jpeg))) return;
         const stats = statsRef.current;
         const at = performance.now();
+        measure.frame(header, jpeg.length, at - arrived, at);
         stats.drawnAt = [...stats.drawnAt.filter((then) => at - then < 5_000), at];
         stats.bytes = jpeg.length;
         stats.header = header;
@@ -110,7 +183,7 @@ function ScreenViewerSessionRun({
       sessionRef.current = null;
       session.dispose();
     };
-  }, [environmentId]);
+  }, [environmentId, measure]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 15_000);
@@ -120,11 +193,17 @@ function ScreenViewerSessionRun({
   useEffect(() => {
     if (!showStats) return;
     const timer = setInterval(
-      () => setStatsLine(screenViewerStatsLine(statsRef.current, performance.now())),
+      () =>
+        setStatsLine(
+          screenViewerStatsLine(statsRef.current, performance.now(), {
+            route: screenShareRouteOf(environmentId),
+            input: measure.inputTimes(),
+          }),
+        ),
       1_000,
     );
     return () => clearInterval(timer);
-  }, [showStats]);
+  }, [showStats, environmentId, measure]);
 
   // The picture area in device pixels, so the machine sends a picture that fits it.
   useEffect(() => {
@@ -157,8 +236,12 @@ function ScreenViewerSessionRun({
     focusRef: areaRef,
     displayId: live?.displayId ?? null,
     gestures: live?.features.includes(SCREEN_SHARE_FEATURES.gestures) === true,
-    send: (displayId, events) => sessionRef.current?.sendInput(displayId, events),
+    send: (displayId, events, pressedAt) => {
+      const n = measure.input(events, pressedAt ?? performance.now());
+      sessionRef.current?.sendInput(displayId, events, n);
+    },
     onKeyboard: setKeyboardHere,
+    onKeyPress: () => measure.keyPressed(blockedRef.current),
   });
 
   return (
@@ -203,8 +286,11 @@ function ScreenViewerClaimed(props: {
   onRetry: () => void;
 }) {
   const tx = useTx();
-  const claim = useViewClaim(props.environmentId);
-  if (claim === "ok") return <ScreenViewerSessionRun {...props} />;
+  const receiptRef: ReceiptRef = useRef(null);
+  const finishRef: FinishRef = useRef(null);
+  const claim = useViewClaim(props.environmentId, receiptRef, finishRef);
+  if (claim === "ok")
+    return <ScreenViewerSessionRun {...props} receiptRef={receiptRef} finishRef={finishRef} />;
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center bg-muted p-6">
       <div

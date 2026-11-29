@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   ControlInput,
   GESTURE_QUIET_MS,
+  holdsPress,
   isControlKey,
   pinchScale,
   pointerButton,
@@ -62,6 +63,42 @@ describe("control input on the viewer (1519)", () => {
       input.push({ t: "scroll", dx: 0, dy: 1, x: 0, y: 0 });
     expect(input.take()).toHaveLength(SCREEN_SHARE_INPUT_MAX_EVENTS);
     expect(input.take()).toHaveLength(5);
+  });
+
+  it("tells the record that holds a press when a flush makes several (1519)", () => {
+    const input = new ControlInput();
+    for (let index = 0; index < SCREEN_SHARE_INPUT_MAX_EVENTS; index += 1)
+      input.push({ t: "scroll", dx: 0, dy: 1, x: 0, y: 0 });
+    input.push({ t: "key", code: "KeyA", down: true });
+    input.push({ t: "key", code: "KeyA", down: false });
+    expect(holdsPress(input.take())).toBe(false);
+    expect(holdsPress(input.take())).toBe(true);
+    expect(holdsPress([{ t: "key", code: "KeyA", down: false }])).toBe(false);
+    expect(holdsPress([{ t: "button", button: "left", down: true, x: 0, y: 0 }])).toBe(true);
+  });
+
+  it("gives each record the time of its own first press, across a split (1519)", () => {
+    const input = new ControlInput();
+    input.push({ t: "key", code: "KeyA", down: true }, 1);
+    // Not a key the machine takes: dropped, and its time with it.
+    input.push({ t: "key", code: "BrowserBack", down: true }, 2);
+    for (let index = 0; index < SCREEN_SHARE_INPUT_MAX_EVENTS - 1; index += 1)
+      input.push({ t: "scroll", dx: 0, dy: 1, x: 0, y: 0 });
+    input.push({ t: "key", code: "KeyB", down: true }, 10);
+    input.push({ t: "button", button: "left", down: true, x: 0, y: 0 }, 12);
+    input.push({ t: "key", code: "KeyA", down: false }, 13);
+    const first = input.takeRecord();
+    expect(first.events).toHaveLength(SCREEN_SHARE_INPUT_MAX_EVENTS);
+    expect(first.pressedAt).toBe(1);
+    expect(input.takeRecord().pressedAt).toBe(10);
+    // Only moves and releases: no press time.
+    input.push({ t: "move", x: 0.1, y: 0.1 });
+    input.push({ t: "key", code: "KeyB", down: false }, 20);
+    expect(input.takeRecord().pressedAt).toBeUndefined();
+    // A press whose time was not told is sent untimed and moves nothing along.
+    input.push({ t: "key", code: "KeyC", down: true });
+    input.push({ t: "key", code: "KeyD", down: true }, 30);
+    expect(input.takeRecord().pressedAt).toBeUndefined();
   });
 
   describe("scrolling and gestures (machine reads gestures)", () => {

@@ -53,6 +53,7 @@ const toStill = (
   grabMs: number,
 ): Still | typeof SAME_PICTURE | null => {
   if (image.isEmpty()) return null;
+  const prepStart = performance.now();
   const size = image.getSize();
   const fitted = fitWithin(size.width, size.height, target.maxEdge);
   const sized = fitted.width === size.width ? image : image.resize({ ...fitted, quality: "good" });
@@ -78,6 +79,7 @@ const toStill = (
     height: out.height,
     digest,
     grabMs: Math.round(grabMs),
+    prepMs: Math.round(encodeStart - prepStart),
     encodeMs: Math.round(performance.now() - encodeStart),
     quality: encoded.quality,
   };
