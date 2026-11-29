@@ -491,8 +491,9 @@ export async function popupAudit(page, reopen) {
   const mark = () =>
     page.evaluate((items) => {
       if (!window.layoutKeys) {
-        // Only an event on the row under test counts for it: a click on that row, or
-        // a key the popup took while that row was the highlighted one.
+        // Only an event on the row under test counts for it: a click on that row, or a
+        // key that row itself took. A key the popup took for a highlighted row does not
+        // count, since it does not show which row acted.
         const keys = { held: true, clicks: 0, handled: 0, target: null };
         window.layoutKeys = keys;
         window.addEventListener(
@@ -507,12 +508,7 @@ export async function popupAudit(page, reopen) {
         );
         window.addEventListener("keydown", (event) => {
           const row = keys.target;
-          if (
-            event.key === "Enter" &&
-            event.defaultPrevented &&
-            row &&
-            (row.contains(event.target) || row.hasAttribute("data-highlighted"))
-          )
+          if (event.key === "Enter" && event.defaultPrevented && row && row.contains(event.target))
             keys.handled += 1;
         });
       }

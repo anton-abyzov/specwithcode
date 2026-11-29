@@ -227,6 +227,19 @@ try {
         ],
       ],
     ],
+    [
+      // Focus stays on the popup and the rows are only highlighted; Enter is taken by
+      // the popup and clicks the first row whichever one is lit.
+      `<div role="menuitem" onclick="void 0">planted top row</div>
+       <div role="menuitem" onclick="void 0">planted lit row</div>`,
+      "const lit = (index) => [...this.children].forEach((row, at) => row.toggleAttribute('data-highlighted', at === index)); if (event.key === 'ArrowDown') lit(1); if (event.key === 'ArrowUp') lit(0); if (event.key === 'Enter') { event.preventDefault(); this.children[0].click(); }",
+      [
+        [
+          "a highlighted popup row whose Enter acts on another row",
+          /Enter does nothing on the row: "planted lit row"/,
+        ],
+      ],
+    ],
   ]) {
     const page = await open(VIEWS[0], { width: 560, theme: "light", locale: "en" });
     await page.evaluate(
