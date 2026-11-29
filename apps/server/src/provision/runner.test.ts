@@ -287,7 +287,7 @@ describe("runProvision", () => {
       // `#!/usr/bin/env node` only starts when node's folder is on its PATH.
       host.answers.set(`${dir}/codex --version`, (_args, env) =>
         (env?.PATH ?? "").split(":").includes(`${fnm}/aliases/default/bin`)
-          ? out("codex-cli 0.163.0")
+          ? out("codex-cli 0.180.0")
           : { code: 127, stdout: "", stderr: "/usr/bin/env: 'node': No such file or directory" },
       );
     }
@@ -300,7 +300,7 @@ describe("runProvision", () => {
     );
     const codex = byId(readback.items, "codex");
     expect(codex.status).toBe("kept-newer");
-    expect(codex.found).toBe("0.163.0");
+    expect(codex.found).toBe("0.180.0");
     expect(readback.providers.find((entry) => entry.id === "codex")?.path).toBe(
       `${fnm}/aliases/default/bin/codex`,
     );

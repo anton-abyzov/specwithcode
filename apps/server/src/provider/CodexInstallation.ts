@@ -57,46 +57,46 @@ export interface CodexReleaseAsset {
 // Official complete packages retain the code-mode, search, and resource companions.
 const RELEASES: Readonly<Record<string, CodexReleaseAsset>> = {
   "darwin-arm64": {
-    version: "0.156.1",
+    version: "0.172.0",
     target: "aarch64-apple-darwin",
-    url: "https://github.com/openai/codex/releases/download/rust-v0.156.1/codex-package-aarch64-apple-darwin.tar.gz",
-    sha256: "fea42f9625091f011e38f059da974d52e57ba31831648bb1c7f0b1a385fde547",
-    archiveBytes: 127394863,
+    url: "https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-package-aarch64-apple-darwin.tar.gz",
+    sha256: "0970016d48209a09c4039139629ed79b4a31c5e3d864e792c043419d98fa6466",
+    archiveBytes: 179280925,
   },
   "darwin-x64": {
-    version: "0.156.1",
+    version: "0.172.0",
     target: "x86_64-apple-darwin",
-    url: "https://github.com/openai/codex/releases/download/rust-v0.156.1/codex-package-x86_64-apple-darwin.tar.gz",
-    sha256: "618dbcd55419fa041871f777a14b107ceb3fe2d339ef81e21e6ab5374420dc71",
-    archiveBytes: 138670455,
+    url: "https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-package-x86_64-apple-darwin.tar.gz",
+    sha256: "b5e94828f45171f13d81de2b96cae05c0b7e6a7f2f7d3c9d4e748be3d3906c02",
+    archiveBytes: 194297241,
   },
   "linux-arm64": {
-    version: "0.156.1",
+    version: "0.172.0",
     target: "aarch64-unknown-linux-musl",
-    url: "https://github.com/openai/codex/releases/download/rust-v0.156.1/codex-package-aarch64-unknown-linux-musl.tar.gz",
-    sha256: "fdd47ed6aade0360796fd3f6f95a45096f327c15e19e8c7339f9dc5633041786",
-    archiveBytes: 136933361,
+    url: "https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-package-aarch64-unknown-linux-musl.tar.gz",
+    sha256: "faf17b8071927f33346a805dc8cb45de4e08c0d75cf0e5e68cecddca28b8861e",
+    archiveBytes: 201917755,
   },
   "linux-x64": {
-    version: "0.156.1",
+    version: "0.172.0",
     target: "x86_64-unknown-linux-musl",
-    url: "https://github.com/openai/codex/releases/download/rust-v0.156.1/codex-package-x86_64-unknown-linux-musl.tar.gz",
-    sha256: "8b711520beddf385467b8da4d2c93736637c6ba1e46811cf0d8606b7c490b6f6",
-    archiveBytes: 145976992,
+    url: "https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-package-x86_64-unknown-linux-musl.tar.gz",
+    sha256: "63e3b00065ed7f62166d0522e17f663cb866a31d80d03e63365482ed34a1d991",
+    archiveBytes: 200434347,
   },
   "win32-arm64": {
-    version: "0.156.1",
+    version: "0.172.0",
     target: "aarch64-pc-windows-msvc",
-    url: "https://github.com/openai/codex/releases/download/rust-v0.156.1/codex-package-aarch64-pc-windows-msvc.tar.gz",
-    sha256: "85994caecdc7609c49fd585c1cdb5677fa9d0acbf789650cff23a13afc9505db",
-    archiveBytes: 142037952,
+    url: "https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-package-aarch64-pc-windows-msvc.tar.gz",
+    sha256: "6aa686d9ac16cc171b8207273ac20eb9321bf3963f2801722045e906c00ea804",
+    archiveBytes: 201213323,
   },
   "win32-x64": {
-    version: "0.156.1",
+    version: "0.172.0",
     target: "x86_64-pc-windows-msvc",
-    url: "https://github.com/openai/codex/releases/download/rust-v0.156.1/codex-package-x86_64-pc-windows-msvc.tar.gz",
-    sha256: "a2e017db9807e6a2269a26fea0e1d9546469cef4d472a33016bc9f3ad7d3b733",
-    archiveBytes: 153839991,
+    url: "https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-package-x86_64-pc-windows-msvc.tar.gz",
+    sha256: "b723674d7caf26a3f55121a02d6cad8f3ac8ddf5860747a6edde1c904cf593af",
+    archiveBytes: 218274372,
   },
 };
 export const resolveCodexReleaseAsset = (platform: NodeJS.Platform, arch: string) =>
@@ -157,6 +157,8 @@ export interface CodexInstallationOptions {
     executable: CodexExecutable,
     expectedVersion: string,
   ) => Effect.Effect<void, CodexInstallationError, Scope.Scope>;
+  /** Move an existing managed install to the pinned release at startup. Defaults to true. */
+  readonly autoUpdate?: boolean;
 }
 const isRunning = (state: ProviderInstallState) =>
   ["downloading", "extracting", "verifying"].includes(state.phase);
@@ -728,6 +730,18 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
       ),
     ),
   );
+
+  // A new SpecWithCode release can pin a newer Codex, and a signed-in account shows no
+  // Update button. Install it in the background: the current runtime stays active until
+  // the new one verifies, and running sessions keep the binary they started with.
+  const startup = yield* SubscriptionRef.get(state);
+  if (
+    options.autoUpdate !== false &&
+    asset &&
+    startup.source === "managed" &&
+    startup.installedVersion !== asset.version
+  )
+    yield* start.pipe(Effect.ignore);
 
   return CodexInstallation.of({
     managedDirectory,
