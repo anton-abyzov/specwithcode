@@ -226,7 +226,12 @@ const defaultClientSettingsPersistence = (settings: ClientSettings): Promise<voi
     await writeClientSettings({ ...settings, ...owned });
     // This window's copy takes the stored values, so it stops showing an old queue.
     const current = getClientSettingsSnapshot();
-    if (STORED_OWNED_KEYS.some((key) => key in owned && current[key] !== owned[key]))
+    // By content: each storage read decodes new arrays, which would read as a change forever.
+    if (
+      STORED_OWNED_KEYS.some(
+        (key) => key in owned && JSON.stringify(current[key]) !== JSON.stringify(owned[key]),
+      )
+    )
       replaceClientSettingsSnapshot({ ...current, ...owned });
   });
 

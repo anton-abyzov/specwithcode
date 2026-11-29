@@ -586,4 +586,15 @@ describe("updateStoredClientSetting", () => {
     expect(saved?.wordWrap).toBe(!DEFAULT_CLIENT_SETTINGS.wordWrap);
     expect(getClientSettings().pendingModelReplacements.map((entry) => entry.id)).toEqual(["r4"]);
   });
+
+  it("finishes a save when every storage read decodes a new copy of the queue", async () => {
+    persistenceMocks.getClientSettings.mockImplementation(async () => ({
+      ...DEFAULT_CLIENT_SETTINGS,
+      pendingModelReplacements: [request("r5")],
+    }));
+    await ensureClientSettingsHydrated();
+    await persistClientSettingsUpdate((current) => ({ ...current, wordWrap: !current.wordWrap }));
+    await persistClientSettingsUpdate((current) => ({ ...current, wordWrap: !current.wordWrap }));
+    expect(persistenceMocks.setClientSettings).toHaveBeenCalledTimes(2);
+  });
 });
