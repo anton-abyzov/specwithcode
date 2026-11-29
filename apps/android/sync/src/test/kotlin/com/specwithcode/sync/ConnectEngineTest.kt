@@ -251,18 +251,63 @@ class ConnectEngineTest {
     fun signingOutUnregistersBeforeTheSessionEnds() = runBlocking {
         val (live, _) = start()
         eventually { registrations().firstOrNull() }
+        assertEquals("user_1", live.connectAlertAccount())
+        val before = requests.size
         live.connectSignOut()
-        val unregister = requests.indexOfFirst { it.first == "DELETE /v1/mobile/devices/device-1" }
-        assertTrue(unregister >= 0)
+        assertTrue(requests.drop(before).any { it.first == "DELETE /v1/mobile/devices/device-1" })
         assertEquals(listOf("signOut"), account.events)
         assertFalse(account.session)
         assertNull(live.connect!!.push.userId)
+        // An alert queued for the account that left is not shown.
+        assertNull(live.connectAlertAccount())
 
         // Another account signs in: alerts are checked against its id, not the old one.
         account.subject = "user_2"
         account.session = true
         live.connectRegisterThisPhone()
         assertEquals("user_2", live.connect!!.push.userId)
+    }
+
+    @Test
+    fun turningNotificationsOffClearsTheTokenOnTheRelay() = runBlocking {
+        val (live, _) = start()
+        live.setPushToken("fcm-token-1")
+        eventually { registrations().firstOrNull { it.text("pushToken") == "fcm-token-1" } }
+        val before = requests.size
+        live.setPushToken(null)
+        eventually { registrations().lastOrNull()?.takeIf { it.text("pushToken") == null && requests.size > before } }
+        // The relay keeps an old token when a registration has none, so the row goes first.
+        val after = requests.drop(before).map { it.first }
+        assertEquals(listOf("DELETE /v1/mobile/devices/device-1", "POST /v1/mobile/devices"), after.filter { "/v1/mobile/devices" in it })
+    }
+
+    @Test
+    fun nothingRegistersWhileSigningOutAndAColdStartStillUnregisters() = runBlocking {
+        account.session = false
+        val (live, _) = start()
+        account.session = true
+        // This process never registered, yet an earlier one may have: sign-out still asks.
+        live.connectBeforeSignOut()
+        assertTrue(requests.any { it.first == "DELETE /v1/mobile/devices/device-1" })
+        val before = registrations().size
+        live.setPushToken("fcm-token-late")
+        live.connectRegisterThisPhone()
+        assertEquals(before, registrations().size)
+        live.connectAfterSignOut()
+        live.connectRegisterThisPhone()
+        assertEquals(before + 1, registrations().size)
+    }
+
+    @Test
+    fun signingInAgainShowsTheNewShortId() = runBlocking {
+        val (live, model) = start()
+        eventually { model.value.thisPhoneShortId }
+        live.connectSignOut()
+        assertNull(model.value.thisPhoneShortId)
+        account.session = true
+        live.refreshConnect()
+        assertNotNull(model.value.thisPhoneShortId)
+        Unit
     }
 
     @Test
@@ -283,19 +328,29 @@ class ConnectEngineTest {
         assertTrue(account.session)
         removal = """{"removed":true,"current":true}"""
         eventually { registrations().firstOrNull() }
+        val before = requests.size
         live.connectRemovePhone("device-1")
         assertFalse(account.session)
         // The relay already dropped this phone's registration: no unregister call.
-        assertTrue(requests.none { it.first == "DELETE /v1/mobile/devices/device-1" })
+        assertTrue(requests.drop(before).none { it.first == "DELETE /v1/mobile/devices/device-1" })
     }
 
     @Test
     fun deletingTheAccountRetriesAnInterruptedDeletionThenSignsOut() = runBlocking {
         deletionFailures.set(1)
-        val (live, _) = start()
+        val (live, model) = start()
+        // A computer known only through the account, beside the directly paired one.
+        val connectOnly = MachineRoute("https://env-2.relay.invalid", "wss://env-2.relay.invalid")
+        registry.recordConnect("env-2", "Mini", connectOnly)
+        val direct = MachineRoute(base, base.replaceFirst("http", "ws"))
+        registry.recordConnect("env-1", "M4", direct)
         live.connectDeleteAccount()
         assertEquals(2, requests.count { it.first == "DELETE /v1/client/account" })
         assertFalse(account.session)
+        // The account's own computer is gone; the paired one stays, without its Connect route.
+        assertEquals(listOf("env-1"), registry.all().map { it.environmentId })
+        assertNull(registry.all().single().connectRoute)
+        assertEquals(listOf("env-1"), model.value.machines.map { it.id })
     }
 
     @Test

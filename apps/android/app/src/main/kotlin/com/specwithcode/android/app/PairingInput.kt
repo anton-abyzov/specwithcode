@@ -123,10 +123,12 @@ object PairingInput {
 sealed interface DeepLink {
     data class Pair(val link: String) : DeepLink
     data class Thread(val environmentId: String, val threadId: String) : DeepLink
+    data object Home : DeepLink
 
     companion object {
         /**
-         * `specwithcode://thread/<env>/<id>` opens a thread; any `studio://`, `studio-dev://` or
+         * `specwithcode://thread/<env>/<id>` opens a thread and `specwithcode://home` the home
+         * screen; any `studio://`, `studio-dev://` or
          * `specwithcode://pair` link with a pairing URL opens pairing.
          */
         fun parse(raw: String?): DeepLink? {
@@ -135,6 +137,7 @@ sealed interface DeepLink {
             if (scheme !in setOf("studio", "studio-dev", "specwithcode")) return null
             val rest = value.substringAfter("://", "").substringBefore('?').substringBefore('#')
             val parts = rest.split('/').filter { it.isNotEmpty() }
+            if (scheme == "specwithcode" && parts == listOf("home")) return Home
             if (parts.size == 3 && parts[0] == "thread") {
                 // Notifications percent-encode the ids; links from the desktop app do not need to.
                 val env = decodePart(parts[1]) ?: return null

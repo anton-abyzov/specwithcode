@@ -237,6 +237,26 @@ class ConnectDevicesTest {
         connection.close()
     }
 
+    @Test fun anApprovalIsNotReplayedAfterAServerErrorOrAnUnreadableAnswer() = runBlocking {
+        val connection = connection()
+        connection.setActive(true)
+        connection.await(MachineConnection.State.CONNECTED)
+        val http = MachineHttp(now = { clock })
+        for (answer in listOf(MockResponse().setResponseCode(502), json("""{"status":""", 200))) {
+            connectDevices = { answer }
+            val failure = runCatching {
+                connection.withDeviceApprovalCredential(idempotent = false) { credential, base -> http.approveConnectDevice("BWQ35F", credential, base) }
+            }.exceptionOrNull()
+            assertTrue((failure as TransportException).mayHaveBeenApplied, "got $failure")
+        }
+        assertTrue(directRequests.none { it.requestUrl!!.encodedPath == "/api/auth/connect-devices/approve" })
+        // A list may still fall back after the same failure: it changes nothing.
+        connectDevices = { MockResponse().setResponseCode(502) }
+        runCatching { connection.withDeviceApprovalCredential({ it.canApprove }) { credential, base -> http.connectDevicesList(credential, base) } }
+        assertTrue(directRequests.any { it.requestUrl!!.encodedPath == "/api/auth/connect-devices/list" })
+        connection.close()
+    }
+
     @Test fun thisPhonesOwnWaitOnConnectIsNotAnsweredByTheDirectSession() = runBlocking {
         val connection = connection()
         connection.setActive(true)

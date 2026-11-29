@@ -93,7 +93,7 @@ class LiveEngine(
     private var lastConnectRefresh = 0L
 
     /** This phone's short ID, shown next to approval codes; read once from the Connect key. */
-    private var thisPhoneShortId: String? = null
+    internal var thisPhoneShortId: String? = null
 
     /** Thread rows of machines whose shell did not change since the last [publish]. */
     private val summaryCache = ShellSummaries.Cache()

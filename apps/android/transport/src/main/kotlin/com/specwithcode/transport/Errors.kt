@@ -109,6 +109,13 @@ sealed class TransportException(message: String, cause: Throwable? = null) : Exc
     val mayHaveLanded: Boolean
         get() = this is Unreachable || this is TimedOut || this is Closed
 
+    /**
+     * The machine answered, but not with a clear refusal made before acting: a server or gateway
+     * error, or an answer that could not be read. A request that changes something may have done so.
+     */
+    val mayHaveBeenApplied: Boolean
+        get() = mayHaveLanded || this is InvalidResponse || (this is Http && status >= 500)
+
     /** Short, URL-free text for logs. */
     override fun toString(): String = when (this) {
         is Http -> "Http($status, $code)"

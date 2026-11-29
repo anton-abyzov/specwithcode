@@ -120,6 +120,8 @@ class PairingInputTest {
         assertEquals(DeepLink.Thread("env-studio-mac", "t-release"), DeepLink.parse("specwithcode://thread/env-studio-mac/t-release"))
         // Notification taps percent-encode the ids (Uri.encode); a plus stays a plus.
         assertEquals(DeepLink.Thread("env 1", "t+1"), DeepLink.parse("specwithcode://thread/env%201/t+1"))
+        assertEquals(DeepLink.Home, DeepLink.parse("specwithcode://home"))
+        assertNull(DeepLink.parse("studio://home"))
         assertNull(DeepLink.parse("https://example.com"))
         assertNull(DeepLink.parse("studio://somewhere"))
         assertNull(DeepLink.parse(null))

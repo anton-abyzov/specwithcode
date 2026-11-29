@@ -94,22 +94,28 @@ suspend fun LiveEngine.connectSignIn() {
  */
 suspend fun LiveEngine.connectSignOut() {
     val runtime = connect ?: return
-    // Stops notifications to this phone while the session can still say so.
-    connectBeforeSignOut()
     val (connectOnly, alsoDirect) = withContext(engineDispatcher) {
         val withConnect = machines.values.filter { it.record.connectRoute != null }
         withConnect.filter { it.viaConnect }.map { it.environmentId } to withConnect.filter { !it.viaConnect }.map { it.environmentId }
     }
-    val directRecords = withContext(Dispatchers.IO) {
-        runCatching { runtime.account.signOut() }
-        runtime.refreshSignedIn()
-        runtime.authorizer.forget(connectOnly + alsoDirect)
-        runtime.relay.reset()
-        runtime.relay.keys.reset()
-        // The next sign-in records the Connect route again (refreshConnect).
-        alsoDirect.associateWith { id -> runCatching { registry.update(id) { it.copy(connectRoute = null) } }.getOrNull() }
+    val directRecords = try {
+        // Stops notifications to this phone while the session can still say so.
+        connectBeforeSignOut()
+        withContext(Dispatchers.IO) {
+            runCatching { runtime.account.signOut() }
+            runtime.refreshSignedIn()
+            runtime.authorizer.forget(connectOnly + alsoDirect)
+            runtime.relay.reset()
+            runtime.relay.keys.reset()
+            // The next sign-in records the Connect route again (refreshConnect).
+            alsoDirect.associateWith { id -> runCatching { registry.update(id) { it.copy(connectRoute = null) } }.getOrNull() }
+        }
+    } finally {
+        connectAfterSignOut()
     }
     withContext(engineDispatcher) {
+        // The proof key is gone; the next sign-in makes a new one with its own short ID.
+        thisPhoneShortId = null
         for (id in connectOnly) machines[id]?.connection?.setActive(false)
         for ((id, saved) in directRecords) {
             val entry = machines[id] ?: continue
@@ -155,7 +161,12 @@ suspend fun LiveEngine.refreshConnect(throwing: Boolean = false) {
             }
         }
     }
-    withContext(engineDispatcher) { publish() }
+    // A sign-in after a sign-out has a new proof key, so a new short ID.
+    val shortId = loadThisPhoneShortId()
+    withContext(engineDispatcher) {
+        thisPhoneShortId = shortId
+        publish()
+    }
     // Listed in "Your phones" and, with a token, notified.
     connectRegisterThisPhone()
 }

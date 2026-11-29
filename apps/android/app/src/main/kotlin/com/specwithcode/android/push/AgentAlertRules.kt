@@ -34,19 +34,19 @@ object AgentAlertRules {
 
     /**
      * The alert in [data], or null when it is not one, is for another phone or account, is stale,
-     * or was already shown. [userId] is null until this phone read its account; then only the
-     * device id is checked.
+     * or was already shown. [userId] is the account signed in here now: an alert for an account
+     * that signed out is never shown.
      */
     fun alert(
         data: Map<String, String>,
         deviceId: String,
-        userId: String?,
+        userId: String,
         nowMillis: Long,
         seen: Collection<String>,
     ): AgentAlert? {
         if (data["studio_kind"] != KIND) return null
         if (data["device_id"] != deviceId) return null
-        if (userId != null && data["user_hash"] != userHash(userId, deviceId)) return null
+        if (data["user_hash"] != userHash(userId, deviceId)) return null
         val updated = data["updated_at"]?.toLongOrNull() ?: return null
         if (abs(nowMillis - updated) > FRESHNESS_MILLIS) return null
         val id = data["alert_id"]?.trim()?.takeIf { it.isNotEmpty() } ?: return null

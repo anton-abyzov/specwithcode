@@ -50,7 +50,7 @@ object AgentAlerts {
 
     /** Shows the alert in [data] when the rules accept it. Returns the alert shown, if any. */
     @Synchronized
-    fun handle(context: Context, data: Map<String, String>, deviceId: String, userId: String?, nowMillis: Long = System.currentTimeMillis()): AgentAlert? {
+    fun handle(context: Context, data: Map<String, String>, deviceId: String, userId: String, nowMillis: Long = System.currentTimeMillis()): AgentAlert? {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val seen = prefs.getString(SEEN, null)?.split(',')?.filter { it.isNotEmpty() }.orEmpty()
         val alert = AgentAlertRules.alert(data, deviceId, userId, nowMillis, seen) ?: return null
@@ -64,7 +64,7 @@ object AgentAlerts {
     fun openIntent(context: Context, thread: AlertThread?): Intent =
         Intent(context, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
-            thread?.let { data = "specwithcode://thread/${Uri.encode(it.environmentId)}/${Uri.encode(it.threadId)}".toUri() }
+            data = (thread?.let { "specwithcode://thread/${Uri.encode(it.environmentId)}/${Uri.encode(it.threadId)}" } ?: "specwithcode://home").toUri()
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
 

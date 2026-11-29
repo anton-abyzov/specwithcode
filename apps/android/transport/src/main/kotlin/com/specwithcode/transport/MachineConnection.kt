@@ -299,9 +299,12 @@ class MachineConnection(
      * then the direct pairing's bearer token. A typed code is never replayed on another route
      * after a failure that may have reached the machine. When Connect failed and the direct
      * answer does not count ([directAnswerCounts]), the Connect failure is what the caller sees.
+     * A call that changes something ([idempotent] false) also stops after a server error or an
+     * unreadable answer: the machine may have used the code before it failed to answer.
      */
     suspend fun <T> withDeviceApprovalCredential(
         directAnswerCounts: (T) -> Boolean = { true },
+        idempotent: Boolean = true,
         call: suspend (ConnectDevicesCredential, String) -> T,
     ): T {
         val status = _status.value
@@ -322,6 +325,7 @@ class MachineConnection(
                     // A typed code is never replayed on another route; this phone's own wait
                     // can't be spoken for by the direct session.
                     if (e.mayHaveLanded || e is TransportException.AwaitingApproval) throw e
+                    if (!idempotent && e.mayHaveBeenApplied) throw e
                     val renewable = e is TransportException.NeedsRepair || (e is TransportException.Http && e.status == 401)
                     if (renewable && !refresh) {
                         refresh = true
@@ -331,7 +335,7 @@ class MachineConnection(
                     connectFailure = e
                     break
                 } catch (e: Exception) {
-                    if (active.issuer == ConnectAuthorizer.ISSUER) throw e
+                    if (active.issuer == ConnectAuthorizer.ISSUER || !idempotent) throw e
                     connectFailure = e
                     break
                 }

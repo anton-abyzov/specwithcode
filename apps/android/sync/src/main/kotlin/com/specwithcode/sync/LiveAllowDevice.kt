@@ -40,7 +40,7 @@ suspend fun LiveEngine.allowDeviceOn(code: String, machineId: String, now: () ->
     val entry = withContext(engineDispatcher) { machines[machineId] } ?: return AllowDeviceOutcome.Unreachable
     if (entry.approvalCode != null || !entry.online) return AllowDeviceOutcome.Unreachable
     return try {
-        val approval = entry.connection.withDeviceApprovalCredential { credential, base ->
+        val approval = entry.connection.withDeviceApprovalCredential(idempotent = false) { credential, base ->
             http.approveConnectDevice(code, credential, base)
         }
         if (approval.status != ConnectDeviceApproval.Status.NotFound) {

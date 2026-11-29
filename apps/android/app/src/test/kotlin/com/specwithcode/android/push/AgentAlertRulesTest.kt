@@ -46,8 +46,6 @@ class AgentAlertRulesTest {
         assertNull(AgentAlertRules.alert(data("device_id" to "dev-2"), "dev-1", "user_1", now, emptyList()))
         assertNull(AgentAlertRules.alert(data("user_hash" to "0".repeat(64)), "dev-1", "user_1", now, emptyList()))
         assertNull(AgentAlertRules.alert(data("studio_kind" to "other"), "dev-1", "user_1", now, emptyList()))
-        // Before the account is known only the device id is checked.
-        assertNotNull(AgentAlertRules.alert(data("user_hash" to null), "dev-1", null, now, emptyList()))
         assertNull(AgentAlertRules.alert(data("user_hash" to null), "dev-1", "user_1", now, emptyList()))
     }
 

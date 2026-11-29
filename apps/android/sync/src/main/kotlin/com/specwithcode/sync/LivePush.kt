@@ -37,6 +37,12 @@ class PushRegistrationState {
     /** The account and token state of the registration the relay accepted. */
     @Volatile internal var registered: String? = null
 
+    /** The relay already dropped this phone's registration (removed phone, deleted account). */
+    @Volatile internal var relayDropped: Boolean = false
+
+    /** Set from unregistration until the session is gone, so nothing registers in between. */
+    @Volatile internal var signingOut: Boolean = false
+
     /** The signed-in account's id (the session JWT's `sub`), once read. */
     @Volatile var userId: String? = null
         internal set
@@ -78,7 +84,7 @@ suspend fun LiveEngine.connectRegisterThisPhone() {
     var failure: Exception? = null
     withContext(Dispatchers.IO) {
         runtime.push.lock.withLock {
-            if (!runtime.account.isSignedIn()) return@withLock
+            if (runtime.push.signingOut || !runtime.account.isSignedIn()) return@withLock
             val userId = runtime.push.userId ?: runCatching { runtime.account.sessionToken(false) }.getOrNull()
                 ?.let(ConnectJwt::subject)?.also { runtime.push.userId = it }
                 ?: return@withLock
@@ -86,6 +92,20 @@ suspend fun LiveEngine.connectRegisterThisPhone() {
             val token = runtime.push.token?.takeIf { device.canReceivePushes }
             val key = registrationKey(userId, token)
             if (runtime.push.registered == key) return@withLock
+            // The relay keeps an earlier token when a registration carries none, so a phone
+            // that had one (or may have, before this process started) is removed first.
+            val hadToken = runtime.push.registered?.contains("|push:") ?: device.canReceivePushes
+            if (token == null && hadToken) {
+                try {
+                    runtime.relay.unregisterDevice(runtime.deviceId)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    syncLog.log(Level.INFO, "Clearing the push token failed: $e")
+                    failure = e
+                    return@withLock
+                }
+            }
             val registration = ConnectDeviceRegistration(
                 deviceId = runtime.deviceId,
                 label = device.label,
@@ -99,6 +119,7 @@ suspend fun LiveEngine.connectRegisterThisPhone() {
             try {
                 runtime.relay.registerDevice(registration)
                 runtime.push.registered = key
+                runtime.push.relayDropped = false
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -111,14 +132,22 @@ suspend fun LiveEngine.connectRegisterThisPhone() {
     failure?.let { connectHandleRemoval(it) }
 }
 
-/** Stops notifications to this phone before the session goes away. */
+/**
+ * Stops notifications to this phone before the session goes away. Nothing registers again until
+ * [connectAfterSignOut]. The relay is asked even when this process never registered, since an
+ * earlier one may have.
+ */
 suspend fun LiveEngine.connectBeforeSignOut() {
     val runtime = connect ?: return
     withContext(Dispatchers.IO) {
         runtime.push.lock.withLock {
+            runtime.push.signingOut = true
             // The next sign-in may be another account: read its id again.
             runtime.push.userId = null
-            if (runtime.push.registered == null) return@withLock
+            if (runtime.push.relayDropped) {
+                runtime.push.registered = null
+                return@withLock
+            }
             try {
                 runtime.relay.unregisterDevice(runtime.deviceId)
             } catch (e: CancellationException) {
@@ -131,11 +160,30 @@ suspend fun LiveEngine.connectBeforeSignOut() {
     }
 }
 
+/** The session is gone: the next sign-in may register again. */
+internal fun LiveEngine.connectAfterSignOut() {
+    connect?.push?.signingOut = false
+}
+
 /** Forgets the registration without asking the relay, which already dropped it. */
 internal suspend fun LiveEngine.connectForgetRegistration() {
     val runtime = connect ?: return
     runtime.push.lock.withLock {
         runtime.push.registered = null
         runtime.push.userId = null
+        runtime.push.relayDropped = true
+    }
+}
+
+/**
+ * The account a push for this phone must name: the signed-in account's id, or null when no one
+ * is signed in here, so no alert shows for an account that left.
+ */
+suspend fun LiveEngine.connectAlertAccount(): String? {
+    val runtime = connect ?: return null
+    if (runtime.push.signingOut || !runtime.account.isSignedIn()) return null
+    runtime.push.userId?.let { return it }
+    return withContext(Dispatchers.IO) {
+        runCatching { runtime.account.sessionToken(false) }.getOrNull()?.let(ConnectJwt::subject)
     }
 }

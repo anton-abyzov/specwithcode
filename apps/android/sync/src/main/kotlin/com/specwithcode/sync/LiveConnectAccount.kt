@@ -74,6 +74,34 @@ suspend fun LiveEngine.connectDeleteThisAccount() {
     }
     connectForgetRegistration()
     connectSignOut()
+    connectForgetAccountMachines()
+}
+
+/**
+ * After the account is gone: a computer known only through it is removed from this phone, and
+ * one paired directly keeps its pairing (sign-out already dropped its Connect route). Port of the
+ * iPhone's `forgetConnect`.
+ */
+internal suspend fun LiveEngine.connectForgetAccountMachines() {
+    val withConnect = runCatching { registry.all() }.getOrDefault(emptyList()).filter { it.connectRoute != null }
+    withContext(engineDispatcher) {
+        for (record in withConnect) {
+            val id = record.environmentId
+            if (record.routes.isEmpty()) {
+                machines.remove(id)?.close()
+                runCatching { registry.remove(id) }
+                runCatching { credentials.remove(id) }
+                sessions.machineRemoved(id)
+                continue
+            }
+            val saved = runCatching { registry.update(id) { it.copy(connectRoute = null) } }.getOrNull() ?: continue
+            machines[id]?.let { entry ->
+                entry.record = saved.copy(enabled = entry.record.enabled)
+                entry.connection.update(entry.record)
+            }
+        }
+        publish()
+    }
 }
 
 /** The relay refused this phone because it was removed from the account: sign out here too. */

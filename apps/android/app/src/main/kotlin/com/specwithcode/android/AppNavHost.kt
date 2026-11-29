@@ -129,6 +129,8 @@ fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int, onPushP
             when (val link = deepLink) {
                 is DeepLink.Pair -> nav.navigate(PairRoute(link = link.link)) { launchSingleTop = true }
                 is DeepLink.Thread -> nav.navigate(ChatRoute("thread", link.environmentId, link.threadId)) { launchSingleTop = true }
+                // A notification about several threads: home, unless still on the welcome screen.
+                DeepLink.Home -> if (nav.currentDestination?.hasRoute<WelcomeRoute>() != true) nav.goHome()
                 null -> return@LaunchedEffect
             }
             app.consumeDeepLink()
