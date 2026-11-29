@@ -525,6 +525,25 @@ export const DictationLanguage = Schema.String.check(
 export const DictationMode = Schema.Literals(["auto", "toggle", "hold"]);
 export type DictationMode = typeof DictationMode.Type;
 
+/**
+ * A "Replace a model" request still waiting for machines that were offline,
+ * or not writable from this window, when it was applied (1564). Kept on the
+ * device that asked; the plan is recomputed against each machine's own
+ * settings when it next connects, so only the intent is stored.
+ */
+export const PendingModelReplacement = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  from: Schema.Struct({ slug: TrimmedNonEmptyString, name: Schema.optionalKey(Schema.String) }),
+  to: Schema.Struct({ slug: TrimmedNonEmptyString, name: Schema.optionalKey(Schema.String) }),
+  /** Machines still waiting, with the label shown when the request was made. */
+  waiting: Schema.Array(
+    Schema.Struct({ environmentId: TrimmedNonEmptyString, label: Schema.String }),
+  ),
+  /** ISO time the request was made; waiting requests older than 30 days are dropped. */
+  createdAt: TrimmedNonEmptyString,
+});
+export type PendingModelReplacement = typeof PendingModelReplacement.Type;
+
 export const ClientSettingsSchema = Schema.Struct({
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
@@ -674,6 +693,9 @@ export const ClientSettingsSchema = Schema.Struct({
   confirmThreadDelete: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   confirmThreadUnpin: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   dismissedProviderUpdateNotificationKeys: Schema.Array(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  pendingModelReplacements: Schema.Array(PendingModelReplacement).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
   diffFilesCollapsed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
@@ -2887,6 +2909,7 @@ const setsProjectScripts = (patch: ServerSettingsPatch): boolean =>
   );
 
 export const ClientSettingsPatch = Schema.Struct({
+  pendingModelReplacements: Schema.optionalKey(Schema.Array(PendingModelReplacement)),
   notificationMode: Schema.optionalKey(NotificationMode),
   inAppNotificationsEnabled: Schema.optionalKey(Schema.Boolean),
   inputNeededAlertsEnabled: Schema.optionalKey(Schema.Boolean),

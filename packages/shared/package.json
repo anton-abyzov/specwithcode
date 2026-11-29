@@ -348,6 +348,10 @@
       "types": "./src/providerUsageLinks.ts",
       "import": "./src/providerUsageLinks.ts"
     },
+    "./modelReplace": {
+      "types": "./src/modelReplace.ts",
+      "import": "./src/modelReplace.ts"
+    },
     "./modelTrackRules": {
       "types": "./src/modelTrackRules.ts",
       "import": "./src/modelTrackRules.ts"

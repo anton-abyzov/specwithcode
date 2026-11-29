@@ -52,6 +52,7 @@ import { AutoConnectPrivateMachines } from "../components/AutoConnectPrivateMach
 import { CoordinatorSync } from "../components/studio/CoordinatorSync";
 import { LinkedMemorySync } from "../components/studio/LinkedMemorySync";
 import { LinkedPlanSync } from "../components/studio/LinkedPlanSync";
+import { ModelReplaceSync } from "../components/settings/ModelReplaceSync";
 import { ProviderUpdateLaunchNotification } from "../components/ProviderUpdateLaunchNotification";
 import { FleetJoinNotice } from "../components/FleetJoinNotice";
 import { LegacyThreadMigrationToast } from "../components/LegacyThreadMigrationToast";
@@ -337,6 +338,10 @@ function RootRouteView() {
           {primaryEnvironmentAuthenticated ? <CoordinatorSync /> : null}
           {primaryEnvironmentAuthenticated ? <LinkedMemorySync /> : null}
           {primaryEnvironmentAuthenticated ? <LinkedPlanSync /> : null}
+          {/* Hosted web can queue a replace too; each write still needs that machine's own grant. */}
+          {primaryEnvironmentAuthenticated || authGateState.status === "hosted-static" ? (
+            <ModelReplaceSync />
+          ) : null}
           {isElectron ? <RunningThreadKeepAlive /> : null}
           <RelayClientInstallDialog />
           <ConnectOnboardingDialog />
