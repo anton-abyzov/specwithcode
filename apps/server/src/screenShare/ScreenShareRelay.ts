@@ -27,10 +27,14 @@ import {
   SCREEN_SHARE_RELAY_OPENS,
   SCREEN_SHARE_RELAY_SLACK_MS,
   SCREEN_SHARE_SESSION_MAX_MS,
+  SCREEN_SHARE_ASK_SETUP_EVERY_MS,
   SCREEN_SHARE_WIRE,
+  type ScreenShareAskSetupResult,
   type ScreenShareEndReason,
   type ScreenShareHostInbound,
   type ScreenShareHostStatus,
+  type ScreenShareMachineReadiness,
+  type ScreenShareReadiness,
   type ScreenShareStatus,
   type ScreenShareViewerDevice,
   type ScreenShareViewerOpened,
@@ -74,6 +78,22 @@ const isHostStatus = (value: unknown): value is ScreenShareHostStatus => {
     typeof status.supported === "boolean" &&
     typeof status.busy === "boolean"
   );
+};
+
+/** The app's readiness (1519), kept only when every field has its type; else dropped. */
+const readinessOf = (value: unknown): ScreenShareReadiness | undefined => {
+  if (typeof value !== "object" || value === null) return undefined;
+  const readiness = value as Record<string, unknown>;
+  const { screenRecording, control, controlList, controlWasAllowed } = readiness;
+  if (
+    typeof screenRecording !== "boolean" ||
+    (control !== null && (typeof control !== "string" || control.length > 40)) ||
+    typeof controlList !== "string" ||
+    controlList.length > 40 ||
+    typeof controlWasAllowed !== "boolean"
+  )
+    return undefined;
+  return { screenRecording, control, controlList, controlWasAllowed };
 };
 
 /** Reasons a refusal may carry before a session exists; anything else reads as ended. */
@@ -129,6 +149,8 @@ export class ScreenShareRelay<Standing = unknown> {
   private readonly now: () => number;
   /** Per device thumbprint: when it opened sessions lately. */
   private readonly opens = new Map<string, Array<number>>();
+  /** Per device thumbprint: when it last asked the person here to set up (1519). */
+  private readonly asks = new Map<string, number>();
 
   constructor(options: ScreenShareRelayOptions = {}) {
     this.newSessionId = options.newSessionId ?? (() => NodeCrypto.randomUUID());
@@ -154,6 +176,46 @@ export class ScreenShareRelay<Standing = unknown> {
       supported: status.supported,
       busy: status.busy || this.sessions.size > 0,
     };
+  }
+
+  /**
+   * What this machine still needs before it can be viewed and controlled
+   * (1519), for a person's approved device. States only.
+   */
+  readiness(): ScreenShareMachineReadiness {
+    const host = this.host;
+    if (host === null) return { app: "not_running", supported: false, enabled: false };
+    if (host.status === null) return { app: "connecting", supported: false, enabled: false };
+    const { supported, enabled, readiness } = host.status;
+    return {
+      app: "attached",
+      supported,
+      enabled,
+      ...(readiness === undefined ? {} : { readiness }),
+    };
+  }
+
+  /**
+   * Asks the person at this machine to finish setting it up (1519). It grants
+   * and changes nothing: the app shows a notice that opens its own settings.
+   * One ask per device in `SCREEN_SHARE_ASK_SETUP_EVERY_MS`.
+   */
+  askSetup(device: ScreenShareViewerDevice): ScreenShareAskSetupResult {
+    const host = this.host;
+    if (host === null || host.status === null) return { asked: false, reason: "not_running" };
+    const readiness = host.status.readiness;
+    // An app from before 1519 would drop the ask, so it is not sent.
+    if (readiness === undefined) return { asked: false, reason: "old_app" };
+    if (host.status.enabled && readiness.screenRecording && readiness.control === null)
+      return { asked: false, reason: "nothing_missing" };
+    const now = this.now();
+    for (const [thumbprint, at] of this.asks)
+      if (now - at >= SCREEN_SHARE_ASK_SETUP_EVERY_MS) this.asks.delete(thumbprint);
+    if (this.asks.has(device.thumbprint)) return { asked: false, reason: "too_soon" };
+    this.asks.set(device.thumbprint, now);
+    const inbound: ScreenShareHostInbound = { t: "setup_request", device };
+    host.peer.sendText(JSON.stringify(inbound));
+    return { asked: true };
   }
 
   /** What the routes kept of the attached app's latest proof, for them to check again. */
@@ -216,10 +278,12 @@ export class ScreenShareRelay<Standing = unknown> {
         if (typeof parsed !== "object" || parsed === null) return;
         const envelope = parsed as Record<string, unknown>;
         if (envelope.t === "status" && isHostStatus(envelope.status)) {
+          const readiness = readinessOf(envelope.status.readiness);
           host.status = {
             enabled: envelope.status.enabled,
             supported: envelope.status.supported,
             busy: envelope.status.busy,
+            ...(readiness === undefined ? {} : { readiness }),
           };
           // Turned off while a session runs: the app ends it too, this is the belt.
           if (!envelope.status.enabled) this.endAll("turned_off");

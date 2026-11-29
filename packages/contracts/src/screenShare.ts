@@ -19,6 +19,12 @@ import { Schema } from "effect";
 export const SCREEN_SHARE_ROUTE_PREFIX = "/api/screen-share";
 export const SCREEN_SHARE_HOST_PATH = `${SCREEN_SHARE_ROUTE_PREFIX}/host`;
 export const SCREEN_SHARE_VIEW_PATH = `${SCREEN_SHARE_ROUTE_PREFIX}/view`;
+/** 1519: what a machine still needs before it can be viewed and controlled. */
+export const SCREEN_SHARE_READINESS_PATH = `${SCREEN_SHARE_ROUTE_PREFIX}/readiness`;
+/** 1519: asks the person at a machine to finish setting it up. Grants and changes nothing. */
+export const SCREEN_SHARE_ASK_SETUP_PATH = `${SCREEN_SHARE_ROUTE_PREFIX}/ask-setup`;
+/** One ask per device per machine in this time, so nobody can fill a Mac with notices. */
+export const SCREEN_SHARE_ASK_SETUP_EVERY_MS = 10 * 60_000;
 
 /** Operating systems whose app can show its screen today. */
 export const SCREEN_SHARE_SUPPORTED_PLATFORMS: ReadonlyArray<string> = ["darwin"];
@@ -421,14 +427,41 @@ export const ScreenShareHostInbound = Schema.Union([
     device: ScreenShareViewerDevice,
   }),
   Schema.Struct({ t: Schema.Literal("closed"), sid: Schema.String }),
+  /**
+   * 1519: a person's device asked the person at this Mac to finish setting
+   * up. Sent only to an app whose status carried `readiness`; an older app
+   * would drop it anyway (it has no `sid`).
+   */
+  Schema.Struct({ t: Schema.Literal("setup_request"), device: ScreenShareViewerDevice }),
 ]);
 export type ScreenShareHostInbound = typeof ScreenShareHostInbound.Type;
+
+/**
+ * 1519: what this Mac still needs before a device can view and control it.
+ * States only: no names, paths, devices or history.
+ */
+export const ScreenShareReadiness = Schema.Struct({
+  /** macOS Screen Recording for the app: without it nothing can be shown. */
+  screenRecording: Schema.Boolean,
+  /** Why control cannot work (`ScreenShareControlBlock`), or null when it can. */
+  control: Schema.NullOr(Schema.String),
+  /** What this Mac's macOS calls the list that gives the app control (`ScreenShareControlList`). */
+  controlList: Schema.String,
+  /**
+   * The app saw control allowed before, on another version, and macOS refuses
+   * it now: the switch may still read as on while belonging to that build.
+   */
+  controlWasAllowed: Schema.Boolean,
+});
+export type ScreenShareReadiness = typeof ScreenShareReadiness.Type;
 
 /** What the app tells its server about itself; the server repeats it to viewers that ask. */
 export const ScreenShareHostStatus = Schema.Struct({
   enabled: Schema.Boolean,
   supported: Schema.Boolean,
   busy: Schema.Boolean,
+  /** 1519; absent from older apps. */
+  readiness: Schema.optionalKey(ScreenShareReadiness),
 });
 export type ScreenShareHostStatus = typeof ScreenShareHostStatus.Type;
 
@@ -487,6 +520,32 @@ export const ScreenShareStatus = Schema.Struct({
   busy: Schema.Boolean,
 });
 export type ScreenShareStatus = typeof ScreenShareStatus.Type;
+
+/**
+ * 1519: a machine's answer at `SCREEN_SHARE_READINESS_PATH`, to a person's
+ * approved device only. `app` is "not_running" when no app of this machine
+ * is attached to its server, and "connecting" before the app said where it
+ * stands.
+ */
+export const ScreenShareMachineReadiness = Schema.Struct({
+  app: Schema.Literals(["attached", "connecting", "not_running"]),
+  supported: Schema.Boolean,
+  enabled: Schema.Boolean,
+  /** Absent when the app is older than 1519 or not attached. */
+  readiness: Schema.optionalKey(ScreenShareReadiness),
+});
+export type ScreenShareMachineReadiness = typeof ScreenShareMachineReadiness.Type;
+
+/** 1519: a machine's answer at `SCREEN_SHARE_ASK_SETUP_PATH`. */
+export const ScreenShareAskSetupResult = Schema.Union([
+  Schema.Struct({ asked: Schema.Literal(true) }),
+  Schema.Struct({
+    asked: Schema.Literal(false),
+    /** `too_soon`: this device asked within `SCREEN_SHARE_ASK_SETUP_EVERY_MS`. `old_app`: the app predates asking. */
+    reason: Schema.Literals(["too_soon", "not_running", "old_app", "nothing_missing"]),
+  }),
+]);
+export type ScreenShareAskSetupResult = typeof ScreenShareAskSetupResult.Type;
 
 export const ScreenShareDisplay = Schema.Struct({
   id: Schema.String,

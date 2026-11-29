@@ -23,7 +23,8 @@ import {
 /**
  * Screen sharing has no path an agent can take (1490 AC-16): no RPC method, so
  * nothing a scope could unlock, no MCP tool, and no HTTP route but the two
- * guarded sockets. These fail the day someone adds one without deciding to.
+ * guarded sockets and the two setup routes (1519). Those read state and put a
+ * notice up at the machine, for a person's approved device only. These fail the day someone adds one without deciding to.
  */
 const SCREEN_SHARE = /screen[-_ ]?shar/i;
 const serverSource = NodePath.resolve(import.meta.dirname, "..");
@@ -66,8 +67,12 @@ describe("screen sharing has no agent path", () => {
       NodePath.join(serverSource, "screenShare", "ScreenShareHttp.ts"),
       "utf8",
     );
-    // One registration, one place that reads the path, and the guard before any upgrade.
-    expect(http.match(/router\.add\(/g)).toHaveLength(1);
+    // The socket registration and the two setup routes (1519), one place that
+    // reads the socket path, and the guard before any upgrade.
+    expect(http.match(/router\.add\(/g)).toHaveLength(3);
+    expect(http.match(/makeSetupHandler\(/g)).toHaveLength(2);
+    expect(http).toContain("personDeviceOf(session.value, approvedNameFrom(services.trust))");
+    expect(http.indexOf('if ("refusal" in caller) {')).toBeLessThan(http.indexOf("act({"));
     expect(http.match(/screenShareSocketOf\(/g)).toHaveLength(1);
     expect(http.match(/\.pathname/g)).toHaveLength(1);
     expect(http.indexOf("if (which === null) return notFound;")).toBeGreaterThan(0);

@@ -30,7 +30,12 @@ import {
   SCREEN_SHARE_MAX_WAITING,
   SCREEN_SHARE_ROUTE_PREFIX,
   SCREEN_SHARE_VIEW_PATH,
+  SCREEN_SHARE_ASK_SETUP_PATH,
+  SCREEN_SHARE_READINESS_PATH,
   SCREEN_SHARE_WIRE,
+  type ScreenShareAskSetupResult,
+  type ScreenShareMachineReadiness,
+  type ScreenShareViewerDevice,
   type ScreenShareViewerProve,
 } from "@specweave-studio/contracts";
 import { screenShareKnockHolds } from "@specweave-studio/shared/screenShareChannel";
@@ -45,6 +50,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Socket from "effect/socket/Socket";
 
 import { DESKTOP_OWNER_VERIFIER_SECRET } from "../auth/deviceApprover.ts";
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { authenticateMediaRequest, serveSocketUntilSessionEnds } from "../auth/http.ts";
 import {
   approvedNameFrom,
@@ -416,6 +422,42 @@ const makeHandler = ({ relay, trust, environment, secrets, launchSecret, machine
   });
 };
 
+const NO_STORE = { "cache-control": "no-store" } as const;
+
+/**
+ * 1519: readiness and the setup ask, for a person's approved device only
+ * (`personDeviceOf`), as the view socket: agents, worker grants, management
+ * keys and the local command line are refused. Neither opens anything or
+ * reaches the screen; the ask only puts a notice up at the machine.
+ */
+const makeSetupHandler = (
+  services: Pick<Services, "relay" | "trust">,
+  act: (device: ScreenShareViewerDevice) => unknown,
+) =>
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const session = yield* auth.authenticateHttpRequest(request).pipe(Effect.option);
+    if (Option.isNone(session)) return HttpServerResponse.text("Unauthorized", { status: 401 });
+    const caller = yield* personDeviceOf(session.value, approvedNameFrom(services.trust));
+    if ("refusal" in caller) {
+      yield* Effect.logInfo("Refused a screen sharing setup request.", {
+        subject: session.value.subject,
+        reason: caller.refusal,
+      });
+      return forbidden;
+    }
+    const { device } = caller;
+    const body = act({
+      thumbprint: device.thumbprint,
+      label: device.label,
+      ...(device.claimedLabel === undefined ? {} : { claimedLabel: device.claimedLabel }),
+      shortId: device.shortId,
+      kind: device.kind,
+    });
+    return HttpServerResponse.jsonUnsafe(body, { headers: NO_STORE });
+  }).pipe(Effect.orElseSucceed(() => forbidden));
+
 /** One relay per server: the app's socket and the viewers' sockets meet in it. */
 export const routeLayer = HttpRouter.use((router) =>
   Effect.gen(function* () {
@@ -436,6 +478,18 @@ export const routeLayer = HttpRouter.use((router) =>
         launchSecret: config.desktopBootstrapSecret,
         machineOf: machines.resolve,
       }),
+    );
+    yield* router.add(
+      "POST",
+      SCREEN_SHARE_READINESS_PATH,
+      makeSetupHandler({ relay, trust }, (): ScreenShareMachineReadiness => relay.readiness()),
+    );
+    yield* router.add(
+      "POST",
+      SCREEN_SHARE_ASK_SETUP_PATH,
+      makeSetupHandler({ relay, trust }, (device): ScreenShareAskSetupResult =>
+        relay.askSetup(device),
+      ),
     );
   }),
 );
