@@ -36,11 +36,11 @@ const answer = (status: string, connectors: Array<Record<string, string>> = []) 
   connectors,
 });
 const CONNECTORS = [
-  { name: "Example Images", address: "https://mcp.images.example/mcp", state: "connected" },
+  { name: "Example Images", address: "https://mcp.images.example", state: "connected" },
   { name: "Example Pay", address: "https://mcp.pay.example", state: "needs_sign_in" },
-  { name: "Slow One", address: "https://slow.example/mcp", state: "failed" },
-  { name: "Newer", address: "https://newer.example/mcp", state: "paused_by_admin" },
-  { name: 'Odd "One"', address: "https://odd.example/mcp", state: "needs_sign_in" },
+  { name: "Slow One", address: "https://slow.example", state: "failed" },
+  { name: "Newer", address: "https://newer.example", state: "paused_by_admin" },
+  { name: 'Odd "One"', address: "https://odd.example", state: "needs_sign_in" },
 ];
 
 let host: HTMLDivElement;
@@ -78,7 +78,18 @@ describe("connector words", () => {
     expect(connectorSignInCommand("Example Pay")).toBe(
       'claude mcp login "claude.ai Example Pay" --no-browser',
     );
-    for (const name of ['a"b', "a'b", "a\\b", "a$b", "a`b", "a!b", "a\u0007b", "  "])
+    for (const name of [
+      'a"b',
+      "a'b",
+      "a\\b",
+      "a$b",
+      "a`b",
+      "a!b",
+      "a%USERNAME%b",
+      "a^b",
+      "a\u0007b",
+      "  ",
+    ])
       expect(connectorSignInCommand(name)).toBeNull();
   });
 });
@@ -94,7 +105,7 @@ describe("AccountConnectors", () => {
     expect(list.querySelector("summary")?.textContent).toBe("Connectors: 5. Need sign-in: 2.");
     const rows = [...host.querySelectorAll('[data-testid="account-connector"]')];
     expect(rows.map((row) => row.textContent)).toEqual([
-      expect.stringMatching(/^Example ImagesConnectedhttps:\/\/mcp\.images\.example\/mcp$/),
+      expect.stringMatching(/^Example ImagesConnectedhttps:\/\/mcp\.images\.example$/),
       expect.stringContaining("Example PayNeeds sign-in"),
       expect.stringContaining("Slow OneNot responding"),
       expect.stringContaining("NewerNot checked"),
@@ -164,6 +175,20 @@ describe("AccountConnectors", () => {
     expect(text()).toContain("Update SpecWithCode on Desk to see its claude.ai connectors.");
     expect(state.requests).toEqual([]);
     expect(host.querySelectorAll("button")).toHaveLength(0);
+  });
+
+  it("drops one machine's rows when the page turns to a machine that cannot answer", async () => {
+    state.replies = [answer("read", CONNECTORS)];
+    await mount();
+    expect(host.querySelectorAll('[data-testid="account-connector"]')).toHaveLength(5);
+    state.supported = false;
+    await act(async () => {
+      root.render(<AccountConnectors environmentId={"old" as EnvironmentId} machine="Old" />);
+    });
+    expect(text()).toContain("From your claude.ai account (Old)");
+    expect(text()).toContain("Update SpecWithCode on Old to see its claude.ai connectors.");
+    expect(host.querySelectorAll('[data-testid="account-connector"]')).toHaveLength(0);
+    expect(host.querySelector('[data-testid="connectors-list"]')).toBeNull();
   });
 
   it("asks nothing where the sign-in may not read", async () => {

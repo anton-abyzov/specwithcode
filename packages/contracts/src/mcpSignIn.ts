@@ -64,7 +64,7 @@ export type McpSignInCheckResult = typeof McpSignInCheckResult.Type;
  */
 export const McpAccountConnector = Schema.Struct({
   name: bounded(128),
-  /** Without credentials, query or fragment. */
+  /** Scheme and host only: no credentials, path, query or fragment. */
   address: bounded(500),
   state: bounded(40),
 });

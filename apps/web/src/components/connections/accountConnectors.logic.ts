@@ -18,9 +18,10 @@ export function connectorStateLabel(state: string): string {
 /**
  * The command that signs Claude Code in to a connector, or null when the name
  * cannot be put in a command to paste: a quote, a backslash, a control
- * character, `$`, a backtick or `!` would not survive every shell as typed.
+ * character, `$`, a backtick, `!`, `%` or `^` would not survive every shell as
+ * typed (cmd.exe expands `%NAME%` inside double quotes).
  */
 export function connectorSignInCommand(name: string): string | null {
-  if (name.trim() === "" || /["'\\$`!\p{C}]/u.test(name)) return null;
+  if (name.trim() === "" || /["'\\$`!%^\p{C}]/u.test(name)) return null;
   return `claude mcp login "claude.ai ${name}" --no-browser`;
 }

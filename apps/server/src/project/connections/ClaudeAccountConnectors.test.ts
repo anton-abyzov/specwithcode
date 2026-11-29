@@ -14,7 +14,7 @@ const OUTPUT = `Checking MCP server health…
 claude.ai Example Images: https://mcp.images.example/mcp - ✔ Connected
 claude.ai Example Pay: https://mcp.pay.example - ! Needs authentication
 claude.ai Marketing Suite: Analytics: https://mcp.suite.example/mcp?token=abc123#part - ✗ Failed to connect
-claude.ai Odd One: https://user:secret@odd.example/mcp - ◌ Pending approval
+claude.ai Odd One: https://user:secret@odd.example/s/sk_live_123/mcp - ◌ Pending approval
 claude.ai Example Images: https://twice.example/mcp - ✔ Connected
 claude.ai No Address: stdio thing - ✔ Connected
 linear: https://mcp.linear.example/mcp (HTTP) - ✔ Connected
@@ -24,16 +24,16 @@ plugin:tools:files: npx -y files-server - ✔ Connected
 const ok = (stdout: string): McpToolRun => ({ exitCode: 0, stdout, stderr: "" });
 
 describe("parseAccountConnectors", () => {
-  it("reads only the claude.ai lines, with name, clean address and state", () => {
+  it("reads only the claude.ai lines, with name, scheme and host, and state", () => {
     expect(parseAccountConnectors(OUTPUT)).toEqual([
-      { name: "Example Images", address: "https://mcp.images.example/mcp", state: "connected" },
+      { name: "Example Images", address: "https://mcp.images.example", state: "connected" },
       { name: "Example Pay", address: "https://mcp.pay.example", state: "needs_sign_in" },
       {
         name: "Marketing Suite: Analytics",
-        address: "https://mcp.suite.example/mcp",
+        address: "https://mcp.suite.example",
         state: "failed",
       },
-      { name: "Odd One", address: "https://odd.example/mcp", state: "unknown" },
+      { name: "Odd One", address: "https://odd.example", state: "unknown" },
     ]);
   });
 
@@ -47,7 +47,7 @@ describe("parseAccountConnectors", () => {
       parseAccountConnectors(
         "\u001b[32mclaude.ai Tidy\u0007: https://tidy.example/mcp - \u001b[1m✔ Connected\u001b[0m\r\n",
       ),
-    ).toEqual([{ name: "Tidy", address: "https://tidy.example/mcp", state: "connected" }]);
+    ).toEqual([{ name: "Tidy", address: "https://tidy.example", state: "connected" }]);
   });
 
   it("calls a server that is not connected anything but connected", () => {

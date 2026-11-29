@@ -34,12 +34,15 @@ function connectorState(words: string): string {
   return "unknown";
 }
 
-/** The address as it may be shown: no credentials, no query, no fragment. */
+/**
+ * The address as it may be shown: scheme and host only. A path can carry a
+ * key (`/s/<secret>/mcp`), as credentials, a query and a fragment can.
+ */
 function shownAddress(raw: string): string | null {
   try {
     const url = new URL(raw);
     if (url.protocol !== "https:" && url.protocol !== "http:") return null;
-    return `${url.protocol}//${url.host}${url.pathname === "/" ? "" : url.pathname}`.slice(0, 500);
+    return `${url.protocol}//${url.host}`.slice(0, 500);
   } catch {
     return null;
   }

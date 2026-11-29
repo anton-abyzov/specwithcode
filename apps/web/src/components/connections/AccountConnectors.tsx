@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  AuthFilesystemReadScope,
+  AuthSettingsWriteScope,
   type EnvironmentId,
   type McpAccountConnectorsResult,
 } from "@specweave-studio/contracts";
@@ -20,7 +20,12 @@ import { connectorSignInCommand, connectorStateLabel } from "./accountConnectors
 type Read =
   | { readonly kind: "checking" }
   | { readonly kind: "failed" }
-  | { readonly kind: "read"; readonly result: McpAccountConnectorsResult };
+  | {
+      readonly kind: "read";
+      /** The machine that answered: its rows are never shown under another machine's title. */
+      readonly environmentId: EnvironmentId;
+      readonly result: McpAccountConnectorsResult;
+    };
 
 export function AccountConnectors({
   environmentId,
@@ -31,7 +36,7 @@ export function AccountConnectors({
 }) {
   const tx = useTx();
   const supported = useMcpAccountConnectorsSupported(environmentId);
-  const allowed = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
+  const allowed = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const ask = useAtomCommand(mcpSignIn.accountConnectors, { reportFailure: false });
   const [read, setRead] = useState<Read>({ kind: "checking" });
   const [copied, setCopied] = useState<string | null>(null);
@@ -49,7 +54,9 @@ export function AccountConnectors({
       void asking.current({ environmentId, input: fresh ? { fresh: true } : {} }).then((done) => {
         if (mine !== latest.current) return;
         setRead(
-          done._tag === "Success" ? { kind: "read", result: done.value } : { kind: "failed" },
+          done._tag === "Success"
+            ? { kind: "read", environmentId, result: done.value }
+            : { kind: "failed" },
         );
       });
     },
@@ -68,7 +75,10 @@ export function AccountConnectors({
       () => setCopied(null),
     );
 
-  const result = read.kind === "read" ? read.result : null;
+  const result =
+    supported && allowed && read.kind === "read" && read.environmentId === environmentId
+      ? read.result
+      : null;
   const note = !supported
     ? tx("Update SpecWithCode on {machine} to see its claude.ai connectors.", { machine })
     : !allowed

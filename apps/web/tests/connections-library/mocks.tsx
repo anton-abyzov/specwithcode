@@ -116,14 +116,14 @@ const ACCOUNT_CONNECTORS = {
   status: "read",
   checkedAt: Date.parse("2026-11-28T21:05:00Z"),
   connectors: [
-    { name: "Example Images", address: "https://mcp.images.example/mcp", state: "connected" },
+    { name: "Example Images", address: "https://mcp.images.example", state: "connected" },
     { name: "Example Pay", address: "https://mcp.pay.example", state: "needs_sign_in" },
     {
       name: "Marketing Suite Analytics",
-      address: "https://mcp.suite.example/analytics/mcp",
+      address: "https://mcp.suite.example",
       state: "failed",
     },
-    { name: 'Odd "One"', address: "https://odd.example/mcp", state: "needs_sign_in" },
+    { name: 'Odd "One"', address: "https://odd.example", state: "needs_sign_in" },
   ],
 };
 const SIGN_IN_LINK =

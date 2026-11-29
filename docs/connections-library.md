@@ -55,10 +55,11 @@ SpecWithCode grants control SpecWithCode-managed calls only. This release does n
 
 Claude Code also gets MCP servers from the claude.ai account it is signed in to. They are in no settings file, so the list above cannot show them. The group **From your claude.ai account (<machine>)** under the list asks Claude Code on the machine being set up (`claude mcp list`, run outside any project, 30 second limit) and shows what it reports:
 
-- Each connector has its name, its address without credentials or query, and **Connected**, **Needs sign-in**, **Not responding** or **Not checked**. Only the name, that address and the state leave the machine; the tool's output is never shown or logged.
+- Each connector has its name, the scheme and host of its address (a path, query or credentials can carry a key and are dropped), and **Connected**, **Needs sign-in**, **Not responding** or **Not checked**. Only the name, that address and the state leave the machine; the tool's output is never shown or logged.
 - The rows are folded under a count line ("Connectors: 4. Need sign-in: 1."). The source line says which machine reported it and when. An answer under a minute old is reused; **Check again** always reads again.
 - A connector that needs sign-in shows **Sign in once** with `claude mcp login "claude.ai <name>" --no-browser` and **Copy**. Run it in a terminal on that machine. A name that cannot be quoted safely gets the instruction to run `/mcp` in Claude Code there instead.
 - The group is read-only. Add or remove a connector at claude.ai > Settings > Connectors.
+- The read makes Claude Code contact every server it has on that machine, so the `mcpSignIn.accountConnectors` RPC needs the same settings permission as the sign-in check, not a read permission. A sign-in without it sees "Your sign-in cannot read the tools on <machine>." and nothing is run.
 - Only Claude Code threads on that machine use these connectors. Another machine can be signed in to another account and has its own group. A machine whose app is too old says so; one where Claude Code is missing or does not answer says "did not answer"; one not signed in to claude.ai says so.
 
 ## Verification
