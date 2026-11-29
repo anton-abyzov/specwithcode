@@ -25,6 +25,7 @@ import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/sess
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { toastManager } from "../ui/toast";
 import {
   Dialog,
   DialogDescription,
@@ -439,6 +440,12 @@ export function ReplaceModelDialog(props: {
           return [...queueWaiting(queue, from, to, toQueue, new Date())];
         });
       if (undone) takeBack();
+      if (ready.length === 0 && toQueue.length === 0)
+        toastManager.add({
+          type: "info",
+          title: tx("Nothing to replace"),
+          description: tx("No saved row names {from} now.", { from: from.name }),
+        });
       props.onOpenChange(false);
     } finally {
       setBusy(false);
@@ -505,7 +512,7 @@ export function ReplaceModelDialog(props: {
           </Button>
           <Button
             onClick={() => void apply()}
-            disabled={busy || (writes.length === 0 && waiting.length === 0)}
+            disabled={busy || from === null || to === null || targets.length === 0}
           >
             {waiting.length > 0 && writes.length === 0 ? tx("Queue for later") : tx("Replace")}
           </Button>

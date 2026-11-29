@@ -249,18 +249,6 @@ export function undoReplacementWrite(
   };
 }
 
-/** Whether `environment`'s settings now hold every list as a replace wrote it. */
-export function replacementLanded(
-  environment: ReplaceEnvironment | undefined,
-  lists: ReadonlyArray<ReplacedList>,
-): boolean {
-  const settings = environment?.serverConfig?.settings;
-  return (
-    settings !== undefined &&
-    lists.every((list) => sameList(storedList(settings, list.owner, list.list), list.after))
-  );
-}
-
 // The machines as this window last saw them, for an Undo pressed after the
 // dialog closed. `ModelReplaceSync` keeps it current for the window's life.
 let latestEnvironments: ReadonlyArray<ReplaceEnvironment> = [];

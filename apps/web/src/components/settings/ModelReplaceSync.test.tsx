@@ -201,8 +201,21 @@ describe("ModelReplaceSync", () => {
     expect(state.run).not.toHaveBeenCalled();
   });
 
-  it("writes a machine's second request from its settings after the first came back", async () => {
+  it("plans a machine's second request from its live settings after the first write", async () => {
     state.environments = [win("connected", ["gpt-6.1-sol", "gpt-5.9-sol"])];
+    // The machine's settings take each write, as its server would.
+    state.run.mockImplementation(
+      async (plan: { serverWrites: Array<{ patch: { modelLanes?: unknown } }> }) => {
+        const base = (state.live ??
+          (state.environments[0] as { serverConfig: { settings: object } }).serverConfig
+            .settings) as Record<string, unknown>;
+        state.live = {
+          ...base,
+          modelLanes: plan.serverWrites[0]!.patch.modelLanes ?? base.modelLanes,
+        };
+        return { savedEnvironmentIds: new Set(["win"]), failedLabels: [] };
+      },
+    );
     state.pending = [
       request,
       {
@@ -216,21 +229,14 @@ describe("ModelReplaceSync", () => {
       renderer = create(<ModelReplaceSync />);
     });
     await settle();
-    expect(state.run).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(state.run).toHaveBeenCalledTimes(2);
     const routine = (call: number) =>
       state.run.mock.calls[call]![0].serverWrites[0].patch.modelLanes.routine.map(
         (entry: { model: string }) => entry.model,
       );
     expect(routine(0)).toEqual(["gpt-6.2-sol", "gpt-5.9-sol"]);
-    // Nothing more is planned there until its settings come back with the first write.
-    await settle();
-    expect(state.run).toHaveBeenCalledTimes(1);
-    state.environments = [win("connected", ["gpt-6.2-sol", "gpt-5.9-sol"])];
-    await act(async () => {
-      renderer!.update(<ModelReplaceSync />);
-    });
-    await settle();
-    expect(state.run).toHaveBeenCalledTimes(2);
+    // Planned from the settings that hold the first write, so it is kept.
     expect(routine(1)).toEqual(["gpt-6.2-sol", "gpt-6.0-sol"]);
     expect(state.pending).toEqual([]);
   });
@@ -257,31 +263,6 @@ describe("ModelReplaceSync", () => {
     await act(async () => {
       release();
       await Promise.resolve();
-    });
-    await settle();
-    expect(state.run).toHaveBeenCalledTimes(1);
-  });
-
-  it("waits for the first write's lists, not just any settings update, before the next", async () => {
-    state.environments = [win("connected", ["gpt-6.1-sol", "gpt-5.9-sol"])];
-    state.pending = [
-      request,
-      {
-        ...request,
-        id: "r2",
-        from: { slug: "gpt-5.9-sol", name: "GPT-5.9 Sol" },
-        to: { slug: "gpt-6.0-sol", name: "GPT-6.0 Sol" },
-      },
-    ];
-    await act(async () => {
-      renderer = create(<ModelReplaceSync />);
-    });
-    await settle();
-    expect(state.run).toHaveBeenCalledTimes(1);
-    // An unrelated update arrives first: new settings object, same lanes.
-    state.environments = [win("connected", ["gpt-6.1-sol", "gpt-5.9-sol"])];
-    await act(async () => {
-      renderer!.update(<ModelReplaceSync />);
     });
     await settle();
     expect(state.run).toHaveBeenCalledTimes(1);

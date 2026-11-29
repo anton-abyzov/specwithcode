@@ -20,9 +20,7 @@ import {
   livePendingReplacements,
   planMachineReplacements,
   rememberReplaceEnvironments,
-  type ReplacedList,
   type ReplaceEnvironment,
-  replacementLanded,
   settlePendingReplacement,
   undoFeedback,
   undoReplacements,
@@ -62,10 +60,10 @@ const SYNC_LOCK = "specwithcode:model-replace-sync";
  * `RECONNECT_SETTLE_MS`, the replace is planned again against that machine's
  * own settings and written through its own settings write; then the machine
  * stops waiting. Nothing to change also settles it, so a request never runs
- * twice. A machine takes one write at a time: its next request waits until
- * the machine's settings hold the lists the first one wrote. A request whose
- * write needs a grant this window lacks is planned again when that machine's
- * settings change. A sent write is tried once per connection, so a machine
+ * twice. Requests run one at a time, each planned from the machine's config
+ * read live after the previous write was acknowledged, so one never undoes
+ * another. A request whose write needs a grant this window lacks is planned
+ * again when that machine's settings or this window's grants change. A sent write is tried once per connection, so a machine
  * that refuses it is asked again only after it reconnects.
  */
 export function ModelReplaceSync() {
@@ -81,9 +79,6 @@ export function ModelReplaceSync() {
   const connectedSince = useRef(new Map<string, number>());
   // Request and machine pairs already tried on the current connection.
   const tried = useRef(new Set<string>());
-  // The lists a write set, per machine: until that machine's own settings
-  // hold them, nothing more is planned there.
-  const written = useRef(new Map<string, ReadonlyArray<ReplacedList>>());
   // Requests a machine could not take yet (a grant it lacks), with the
   // settings and grants that said so: planned again once either changes.
   const blocked = useRef(new Map<string, { settings: unknown; grants: string }>());
@@ -116,7 +111,6 @@ export function ModelReplaceSync() {
     for (const id of connectedSince.current.keys())
       if (!connected.has(id)) {
         connectedSince.current.delete(id);
-        written.current.delete(id);
         for (const key of blocked.current.keys())
           if (key.endsWith(`\n${id}`)) blocked.current.delete(key);
         for (const key of retryAt.current.keys())
@@ -138,13 +132,6 @@ export function ModelReplaceSync() {
       environments.find((environment) => environment.environmentId === id) as unknown as
         | ReplaceEnvironment
         | undefined;
-    const caughtUp = (id: string) => {
-      const lists = written.current.get(id);
-      if (lists === undefined) return true;
-      if (!replacementLanded(environmentOf(id), lists)) return false;
-      written.current.delete(id);
-      return true;
-    };
     const unblocked = (key: string, id: string) => {
       const block = blocked.current.get(key);
       return (
@@ -156,7 +143,6 @@ export function ModelReplaceSync() {
     const waitingOn = live.flatMap((request) =>
       request.waiting
         .filter((machine) => connected.has(machine.environmentId))
-        .filter((machine) => caughtUp(machine.environmentId))
         .filter((machine) => !tried.current.has(`${request.id}\n${machine.environmentId}`))
         .filter((machine) =>
           unblocked(`${request.id}\n${machine.environmentId}`, machine.environmentId),
@@ -193,9 +179,7 @@ export function ModelReplaceSync() {
           retryLater = true;
           return;
         }
-        const writtenNow = new Set<string>();
         for (const { request, environmentId } of due) {
-          if (writtenNow.has(environmentId)) continue;
           // The queue as stored now: a request cancelled or settled meanwhile,
           // in this window or another, is left alone.
           const queue = await readStoredClientSetting("pendingModelReplacements");
@@ -244,8 +228,6 @@ export function ModelReplaceSync() {
           }
           if (machine.write !== null) {
             tried.current.add(key);
-            writtenNow.add(environmentId);
-            written.current.set(environmentId, machine.lists);
             const toName = request.to.name ?? request.to.slug;
             const fromName = request.from.name ?? request.from.slug;
             const lists = machine.lists;
@@ -255,10 +237,7 @@ export function ModelReplaceSync() {
               undoLater: () => undoFeedback(undoReplacements([{ environmentId, lists }])),
             });
             // A refused write keeps the machine waiting for its next connect.
-            if (!result.savedEnvironmentIds.has(environmentId)) {
-              written.current.delete(environmentId);
-              continue;
-            }
+            if (!result.savedEnvironmentIds.has(environmentId)) continue;
           }
           await updateQueue((queue) => settlePendingReplacement(queue, request.id, environmentId));
         }

@@ -398,6 +398,8 @@ describe("Undo of an apply", () => {
       />,
     );
     const button = root.findAll((node) => node.type === "button" && text(node) === "Replace")[0]!;
+    // The preview shows nothing to change, yet Replace can be pressed: it reads each machine live.
+    expect(button.props.disabled).toBe(false);
     await act(async () => {
       button.props.onClick();
     });
