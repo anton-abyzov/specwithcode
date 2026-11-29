@@ -185,6 +185,21 @@ function coordinatorProblem<T extends EnvironmentProject>(
 }
 
 /**
+ * The checkout a project page must reach before it shows anything: the one the
+ * route names, else this window's own seat of a linked Percy, else the last
+ * machine viewed. The own seat comes before the saved choice, so a Percy last
+ * viewed on a machine this window no longer reaches still opens here (1448
+ * AC-20) instead of saying that machine cannot be opened.
+ */
+export function pageMachineKey(input: {
+  readonly routeCheckout: string | null | undefined;
+  readonly ownSeatKey: string | null | undefined;
+  readonly lastChoice: string | null | undefined;
+}): string | null {
+  return input.routeCheckout ?? input.ownSeatKey ?? input.lastChoice ?? null;
+}
+
+/**
  * A linked machine the key names that this device has never loaded: the shared
  * project lists it, but no synced copy of it is here. Its state is Unknown, and
  * the page says so rather than showing another machine. Null when the key is

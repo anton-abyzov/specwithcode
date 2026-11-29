@@ -41,6 +41,7 @@ import {
   type CheckoutUnavailableReason,
   type HeldCheckout,
   orchestratorCopies,
+  pageMachineKey,
   unloadedMachineRef,
   unloadedMachineRefs,
   UNCONFIRMED_COORDINATOR_PROBLEM,
@@ -248,7 +249,15 @@ export function ProjectWorkspace({
   });
   const { member, missing: savedMachineMissing, problem: ownershipProblem } = view;
   // A linked machine this device never synced has nothing to show: say so, never a stand-in.
-  const unknownRef = unloadedMachineRef(members, routeCheckout ?? lastChoice);
+  // The own Percy seat is loaded, so a saved choice of an unreachable machine never wins over it.
+  const unknownRef = unloadedMachineRef(
+    members,
+    pageMachineKey({
+      routeCheckout,
+      ownSeatKey: ownAssistantSeat ? coordinatorMachineKey(ownAssistantSeat) : null,
+      lastChoice,
+    }),
+  );
   const nickname = useMachineNicknames();
   const checkoutName = (checkout: EnvironmentProject & { environmentLabel?: string | null }) =>
     nickname(checkout.environmentId, checkout.environmentLabel);

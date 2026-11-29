@@ -19,6 +19,7 @@ import {
   assistantGroupsOf,
   assistantMembersOf,
   assistantRowLabel,
+  ownSeatOfLinkedAssistant,
   sortAssistantGroups,
   unlinkedAssistantMembers,
 } from "../assistantEntries";
@@ -124,6 +125,7 @@ import {
   checkoutAnsweredMissing,
   checkoutKeyEnvironmentId,
   chooseCoordinatorView,
+  coordinatorMachineKey,
 } from "../../../studio/projectCoordinatorMachine";
 import { useMachineNicknames } from "../../../studio/machineNickname";
 import { useMachineIdentities } from "../../../studio/machineIdentity";
@@ -364,10 +366,12 @@ export default function StudioSidebar() {
   const displayedCheckouts = useMemo(() => {
     const map = new Map<string, SidebarProjectGroupMember>();
     for (const group of projectGroups) {
+      // As the page picks it: a linked Percy opens on this window's own seat (1448 AC-20).
+      const ownSeat = ownSeatOfLinkedAssistant(group.memberProjects, primaryEnvironmentId);
       const { member } = chooseCoordinatorView({
         members: group.memberProjects,
         checkoutKey: group.projectKey === activeProjectKey ? routeCheckout : null,
-        lastViewed: savedMachines[group.projectKey],
+        lastViewed: ownSeat ? coordinatorMachineKey(ownSeat) : savedMachines[group.projectKey],
         primaryEnvironmentId,
         unreachable,
       });

@@ -171,3 +171,25 @@ export function ownSeatOfLinkedAssistant<M extends AssistantMember>(
   if (personal.length < 2 && !personal.some(isLinkedAssistantMember)) return undefined;
   return personal.find((member) => member.environmentId === ownEnvironmentId);
 }
+
+/**
+ * Where a linked Percy's sidebar row returns to. A remembered destination on a
+ * machine this window has not loaded (M5, after this window lost its Connect
+ * sign-in) would reopen "Percy on M5 cannot be opened from this window" on
+ * every click; the row opens this window's own seat instead (1448 AC-20).
+ * Any other destination, and every other project, is kept as it is.
+ */
+export function assistantReturnSearch<
+  M extends AssistantMember,
+  S extends { readonly checkout?: string | undefined },
+>(
+  search: S,
+  members: readonly M[],
+  ownEnvironmentId: string | null,
+  keyOf: (member: M) => string,
+): S | { readonly checkout: string } {
+  const own = ownSeatOfLinkedAssistant(members, ownEnvironmentId);
+  if (own === undefined || search.checkout === undefined) return search;
+  if (members.some((member) => keyOf(member) === search.checkout)) return search;
+  return { checkout: keyOf(own) };
+}
