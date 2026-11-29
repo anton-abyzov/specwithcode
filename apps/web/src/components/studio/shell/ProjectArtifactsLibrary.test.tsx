@@ -431,7 +431,11 @@ describe("resizable artifact columns", () => {
 
   describe("in a pane narrower than a stored width", () => {
     /** 700px of row content: the 30% share holds Thread to 210px though 360px is stored. */
-    let drawnWidths: Record<string, number> = {};
+    /** A column's drawn width, or a function of the table's width variables, as a grid draws. */
+    let drawnWidths: Record<string, number | (() => number)> = {};
+    const defaults: Record<string, number> = { thread: 150, modified: 96, size: 64 };
+    const varOf = (column: string) =>
+      Number.parseFloat(columnVar(column)) || (defaults[column] as number);
     let rowWidth = 700;
     beforeEach(() => {
       drawnWidths = { name: 160, thread: 210, modified: 96, size: 64 };
@@ -439,7 +443,8 @@ describe("resizable artifact columns", () => {
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
         this: HTMLElement,
       ) {
-        const width = drawnWidths[this.dataset.artifactColumn ?? ""] ?? 0;
+        const entry = drawnWidths[this.dataset.artifactColumn ?? ""] ?? 0;
+        const width = typeof entry === "function" ? entry() : entry;
         return {
           x: 0,
           y: 0,
@@ -509,9 +514,16 @@ describe("resizable artifact columns", () => {
       });
       await act(async () => frames.splice(0).forEach((frame) => frame(0)));
       expect(thread.getAttribute("aria-valuenow")).toBe("200");
-      // The pane narrows mid-drag: 700px of row, Name at its minimum, Thread drawn at its cap.
+      // The pane narrows mid-drag: 700px of row, Thread capped at 210px, Name taking the rest
+      // of 370px.
       rowWidth = 700;
-      drawnWidths = { name: 160, thread: 210, modified: 96, size: 64 };
+      const threadDrawn = () => Math.min(varOf("thread"), 210);
+      drawnWidths = {
+        name: () => 370 - threadDrawn(),
+        thread: threadDrawn,
+        modified: 96,
+        size: 64,
+      };
       await act(async () => pointer(thread, "pointermove", 300));
       await act(async () => frames.splice(0).forEach((frame) => frame(0)));
       expect(thread.getAttribute("aria-valuenow")).toBe("210");
@@ -530,8 +542,14 @@ describe("resizable artifact columns", () => {
         pointer(thread, "pointermove", 420);
       });
       await act(async () => frames.splice(0).forEach((frame) => frame(0)));
+      // The pane shrinks: Thread draws at its new 210px cap, whatever is asked of it.
       rowWidth = 700;
-      drawnWidths = { name: 160, thread: 210, modified: 96, size: 64 };
+      drawnWidths = {
+        name: 160,
+        thread: () => Math.min(varOf("thread"), 210),
+        modified: 96,
+        size: 64,
+      };
       await act(async () => pointer(thread, "pointerup", 420));
       expect(JSON.parse(stored()!)).toEqual({ thread: 360 });
     });
@@ -561,9 +579,15 @@ describe("resizable artifact columns", () => {
       drawnWidths = { name: 340, thread: 300, modified: 96, size: 64 };
       await act(async () => notify?.());
       expect(thread.getAttribute("aria-valuenow")).toBe("300");
-      // The pane shrinks; the pointer does not move.
+      // The pane shrinks; the pointer does not move. Name takes what Thread leaves of 370px.
       rowWidth = 700;
-      drawnWidths = { name: 160, thread: 210, modified: 96, size: 64 };
+      const threadDrawn = () => Math.min(varOf("thread"), 210);
+      drawnWidths = {
+        name: () => 370 - threadDrawn(),
+        thread: threadDrawn,
+        modified: 96,
+        size: 64,
+      };
       await act(async () => notify?.());
       expect(thread.getAttribute("aria-valuenow")).toBe("210");
       await act(async () => pointer(thread, "pointerup", 350));
@@ -578,11 +602,42 @@ describe("resizable artifact columns", () => {
       const thread = handle("thread");
       await key(thread, "keydown", { key: "ArrowLeft", shiftKey: true });
       expect(thread.getAttribute("aria-valuenow")).toBe("182");
-      // 533px of row: the 30% share caps Thread at 159px.
+      // 533px of row: the 30% share caps Thread at 159.9px; Name takes what Thread leaves.
       rowWidth = 533;
-      drawnWidths = { name: 160, thread: 159.9, modified: 96, size: 64 };
+      const threadDrawn = () => Math.min(varOf("thread"), 159.9);
+      drawnWidths = {
+        name: () => 319.8 - threadDrawn(),
+        thread: threadDrawn,
+        modified: 96,
+        size: 64,
+      };
       await key(thread, "keyup", { key: "ArrowLeft", shiftKey: true });
       expect(JSON.parse(stored()!)).toEqual({ thread: 159 });
+    });
+
+    it("keeps a narrowing key press whose space a neighbour takes", async () => {
+      // Every column stored wide, the table 616px: the grid draws Size at 72px and Thread takes
+      // whatever Size gives up, so Name never has room to spare.
+      localStorage.setItem(
+        ARTIFACT_COLUMN_STORAGE_KEY,
+        JSON.stringify({ thread: 360, modified: 240, size: 140 }),
+      );
+      rowWidth = 616;
+      const sizeDrawn = () => Math.min(varOf("size"), 72);
+      drawnWidths = {
+        name: 160,
+        thread: () => 160 + (72 - sizeDrawn()),
+        modified: 120,
+        size: sizeDrawn,
+      };
+      await render();
+      const size = handle("size");
+      await key(size, "keydown", { key: "ArrowRight" });
+      expect(columnVar("size")).toBe("64px");
+      await key(size, "keyup", { key: "ArrowRight" });
+      expect(columnVar("size")).toBe("64px");
+      // 64px is Size's default, so storage drops it.
+      expect(JSON.parse(stored()!)).toEqual({ thread: 360, modified: 240 });
     });
 
     it("reports the drawn width and the room it has", async () => {

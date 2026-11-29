@@ -318,28 +318,40 @@ function ArtifactTableHead(props: {
   const setVar = (column: ArtifactResizableColumn, width: number) =>
     latest.current.tableRef.current?.style.setProperty(artifactColumnVar(column), `${width}px`);
 
+  /**
+   * Stores the width a gesture ended on, if the person can see that it changed. The stored width
+   * goes back on the table first and the pane is measured as it draws that: a neighbour that took
+   * the space a narrowing freed, a cap, or a pane that shrank under the gesture all show up there.
+   * Nothing is stored when the end width draws the same as the stored one, or when the cap would
+   * turn a widening gesture into a narrower stored width (or the reverse).
+   */
+  const settleColumn = (
+    column: ArtifactResizableColumn,
+    width: number,
+    direction: number,
+    head: HTMLElement | null,
+    header: HTMLElement | null,
+  ) => {
+    const storedWidth = latest.current.widths[column];
+    setVar(column, storedWidth);
+    const layout = measureColumn(head, header);
+    const upper = artifactColumnUpperBound(column, layout);
+    const final = boundArtifactColumnWidth(column, width, upper);
+    const drawn = layout.renderedWidth ?? boundArtifactColumnWidth(column, storedWidth, upper);
+    if (Math.abs(final - drawn) < 1 || (final - drawn) * direction < 0) return;
+    setVar(column, final);
+    latest.current.onCommit(column, final);
+  };
+
   const commitPendingKey = () => {
     const pending = pendingKey.current;
     pendingKey.current = null;
     setKeyWidth(null);
     if (!pending) return;
-    const { column } = pending;
-    // The pane may have narrowed while the key was held: store what it can draw now, and only
-    // when that still differs from the stored width as drawn, the way the presses went.
     const head = headRef.current;
-    const header = head?.querySelector<HTMLElement>(`[data-artifact-column="${column}"]`) ?? null;
-    const upper = artifactColumnUpperBound(column, measureColumn(head, header));
-    const final = boundArtifactColumnWidth(column, pending.width, upper);
-    const committed = boundArtifactColumnWidth(column, latest.current.widths[column], upper);
-    if (
-      Math.abs(final - committed) < 1 ||
-      (final - committed) * (pending.width - pending.from) < 0
-    ) {
-      setVar(column, latest.current.widths[column]);
-      return;
-    }
-    setVar(column, final);
-    latest.current.onCommit(column, final);
+    const header =
+      head?.querySelector<HTMLElement>(`[data-artifact-column="${pending.column}"]`) ?? null;
+    settleColumn(pending.column, pending.width, pending.width - pending.from, head, header);
   };
 
   /** Back to the default: the table's variable now, storage through onCommit. */
@@ -413,18 +425,7 @@ function ArtifactTableHead(props: {
         // A moved drag, even one Escape cancelled, never sorts: its click may arrive later.
         suppressClickUntil.current = performance.now() + DRAG_CLICK_GUARD_MS;
         if (cancelled) return;
-        // What the pane can draw now, in case it narrowed since the last move, against what the
-        // stored width would draw in that same pane.
-        const upper = upperNow();
-        const final = boundArtifactColumnWidth(column, width, upper);
-        const committed = boundArtifactColumnWidth(column, latest.current.widths[column], upper);
-        // Held at a limit (a stored width wider than the pane can draw, a fractional cap, a pane
-        // that shrank under the drag): nothing the person asked for shows, so the stored
-        // preference stays. Nor does a widening drag ever store a narrower width, or the reverse.
-        if (Math.abs(final - committed) < 1) return;
-        if ((final - committed) * (requested - drawnStart) < 0) return;
-        setVar(column, final);
-        latest.current.onCommit(column, final);
+        settleColumn(column, width, requested - drawnStart, head, header);
       },
     };
   });
