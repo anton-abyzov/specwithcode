@@ -513,6 +513,9 @@ object ShellSummaries {
             isDone = thread.status == ThreadStatus.Completed,
             waitReason = ThreadAttention.dependencyWait(thread),
             asksForAccess = thread.pendingRuntimeRequest?.isAccessRequest == true,
+            modelSelection = thread.modelSelection,
+            runtimeMode = RuntimeModeChoice.fromRaw(thread.runtimeMode.rawValue),
+            latestRunStartedAt = thread.latestRunStartedAt,
         )
     }
 

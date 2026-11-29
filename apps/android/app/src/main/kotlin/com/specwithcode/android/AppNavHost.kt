@@ -215,7 +215,7 @@ fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int) {
                 val route = entry.toRoute<ChatRoute>()
                 val target = remember(route) { route.target() }
                 val appContext = LocalContext.current.applicationContext
-                val vm = viewModel { ChatViewModel(model, target, app.timelineDetail, speech = { AndroidSpeechEngine(appContext) }) }
+                val vm = viewModel { ChatViewModel(model, target, app.timelineDetail, app.recentModels, speech = { AndroidSpeechEngine(appContext) }) }
                 ChatScreen(
                     viewModel = vm,
                     thread = (target as? ChatTarget.Thread)?.let { state.thread(it.thread) },
@@ -256,7 +256,7 @@ fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int) {
             composable<NewThreadRoute> { entry ->
                 val route = entry.toRoute<NewThreadRoute>()
                 val initial = route.projectId?.let { ProjectRef(route.environmentId.orEmpty(), it) }
-                val vm = viewModel { NewThreadViewModel(model, initial) }
+                val vm = viewModel { NewThreadViewModel(model, initial, app.recentModels) }
                 NewThreadScreen(
                     viewModel = vm,
                     onBack = { nav.popBackStack() },

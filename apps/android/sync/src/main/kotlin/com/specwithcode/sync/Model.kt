@@ -1,6 +1,8 @@
 package com.specwithcode.sync
 
 import com.specwithcode.wire.AccessRequestCopy
+import com.specwithcode.wire.ModelOption
+import com.specwithcode.wire.ModelSelection
 import java.time.Instant
 
 // The UI contract. Compose screens read `AppModel` and `ChatSession` only; they never see
@@ -175,6 +177,12 @@ data class ThreadSummary(
     val waitReason: String? = null,
     /** It waits for the person to allow access to apps, devices, machines or folders. */
     val asksForAccess: Boolean = false,
+    /** The model and options the thread runs on; null for a summary not built from a machine's shell. */
+    val modelSelection: ModelSelection? = null,
+    /** How much it may do on its own; null when the machine sent a mode this build does not know. */
+    val runtimeMode: RuntimeModeChoice? = null,
+    /** When its latest run started, so a model sent from the phone knows when the thread has caught up. */
+    val latestRunStartedAt: Instant? = null,
 ) {
     val id: ThreadRef get() = ref
 
@@ -233,8 +241,17 @@ data class TranscriptRow(val id: String, val kind: Kind) {
         /** [seconds] is how long a settled thought took; null when it was not measured. */
         data class Reasoning(val text: String, val streaming: Boolean, val seconds: Int? = null) : Kind
 
-        /** A command, file change, search or other tool call. */
-        data class Tool(val title: String, val detail: String?, val symbol: String, val status: ToolStatus) : Kind
+        /**
+         * A command, file change, search or other tool call. [withheld] is set when the machine
+         * left its output out; `orchestration.getTurnItem` fetches it on demand.
+         */
+        data class Tool(
+            val title: String,
+            val detail: String?,
+            val symbol: String,
+            val status: ToolStatus,
+            val withheld: WithheldOutput? = null,
+        ) : Kind
         data class Plan(val steps: List<TodoStep>) : Kind
         data class ProposedPlan(val markdown: String) : Kind
 
@@ -446,9 +463,6 @@ data class MachineSettings(val defaultRuntimeMode: RuntimeModeChoice?, val defau
 
 // MARK: - New threads
 
-/** A model a machine offers for new threads. */
-data class ModelChoice(val instanceId: String, val model: String, val label: String)
-
 /** What the new thread screen sends: the project, the first message and how the thread runs. */
 data class NewThreadRequest(
     val project: ProjectRef,
@@ -456,4 +470,6 @@ data class NewThreadRequest(
     /** Null uses the machine's default model. */
     val model: ModelChoice? = null,
     val runtimeMode: RuntimeModeChoice = RuntimeModeChoice.ApprovalRequired,
+    /** Options chosen for [model], such as reasoning effort; empty keeps the model's defaults. */
+    val options: List<ModelOption> = emptyList(),
 )

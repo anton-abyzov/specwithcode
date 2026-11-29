@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -59,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -105,9 +109,13 @@ fun ChatScreen(
             onAccess = viewModel::answerAccess,
             onOpenThread = onOpenThread,
             onToggleFold = viewModel::toggleFold,
+            onLoadWithheld = viewModel::loadWithheld,
             onOpenLink = { url, markdown -> viewModel.openThreadLink(url, markdown, onOpenThread) },
         )
     }
+    // The open sheet: the model picker, its options, handoff, the increment or thread info.
+    var sheet by rememberSaveable { mutableStateOf<ChatSheet?>(null) }
+    val context = LocalContext.current
     // Pictures in replies load through URLs this chat's machine signs; a reconnect retries them.
     val imageLoader = remember(viewModel, chat.machineOnline) {
         MarkdownImageLoader("${viewModel.target.environmentId}-${chat.machineOnline}") { path, thumbnail -> viewModel.hostFileURL(path, thumbnail) }
@@ -182,7 +190,9 @@ fun ChatScreen(
                 actions = {
                     extraActions()
                     ShowMenu(ui, viewModel::setDetail, viewModel::setDetailForThisThread, viewModel::setReplyStyle)
-                    if (viewModel.target is ChatTarget.Thread && thread != null) ThreadMenu(thread, viewModel::perform)
+                    if (viewModel.target is ChatTarget.Thread && thread != null) {
+                        ThreadMenu(thread, viewModel::perform, showsHandoff = !viewModel.isPersonal(), onSheet = { sheet = it })
+                    }
                 },
             )
         },
@@ -212,7 +222,7 @@ fun ChatScreen(
                                 }
                             }
                             items(window.rows, key = { it.id }) { row ->
-                                ProvideAttachmentSource(viewModel.attachmentSource, chat.machineOnline) { TranscriptRowView(row, ui.busyRequests, actions) }
+                                ProvideAttachmentSource(viewModel.attachmentSource, chat.machineOnline) { TranscriptRowView(row, ui.busyRequests, actions, withheld = ui.withheld[row.id]) }
                             }
                         }
                     }
@@ -224,6 +234,7 @@ fun ChatScreen(
                 onSend = viewModel::send,
                 onStop = viewModel::stop,
                 onDismissError = viewModel::dismissError,
+                controls = { ComposerControls(ui, onSheet = { sheet = it }) },
                 input = remember(viewModel) {
                     ComposerInputActions(
                         onAddPhotos = viewModel::addPhotos,
@@ -235,6 +246,79 @@ fun ChatScreen(
                 },
             )
         }
+    }
+    ChatSheets(sheet, ui, viewModel, thread, onOpenThread, context) { sheet = null }
+}
+
+/** The sheets a thread opens over its chat. */
+enum class ChatSheet { ModelPicker, ModelOptions, Handoff, Increment, Info }
+
+/** The increment pill and the model chip, above the message box. */
+@Composable
+private fun RowScope.ComposerControls(ui: ChatUi, onSheet: (ChatSheet) -> Unit) {
+    ui.increment?.let { progress ->
+        IncrementPill(progress.settledCount, progress.tasks.size, onClick = { onSheet(ChatSheet.Increment) })
+    }
+    val composer = ui.composer
+    if (composer != null && ui.showsModelOptions) {
+        ModelOptionsChip(
+            model = composer.chosenName ?: "Model",
+            brand = composer.chosenBrand,
+            traits = composer.chosenTraits,
+            runtimeMode = composer.thread?.runtimeMode,
+            canChooseModel = composer.canChooseModel,
+            hasPendingChanges = composer.hasPendingChanges,
+            hasPendingModel = composer.draft.pick != null,
+            onChooseModel = { onSheet(ChatSheet.ModelPicker) },
+            onOptions = { onSheet(ChatSheet.ModelOptions) },
+        )
+    }
+}
+
+@Composable
+private fun ChatSheets(
+    sheet: ChatSheet?,
+    ui: ChatUi,
+    viewModel: ChatViewModel,
+    thread: ThreadSummary?,
+    onOpenThread: (ThreadRef) -> Unit,
+    context: android.content.Context,
+    onDismiss: () -> Unit,
+) {
+    val ref = (viewModel.target as? ChatTarget.Thread)?.thread
+    val composer = ui.composer
+    when (sheet) {
+        ChatSheet.ModelPicker -> if (composer != null) ModelPickerSheet(
+            models = composer.choices,
+            selectedId = composer.chosenId,
+            recentIds = ui.recentModelIds,
+            onPick = viewModel::setModel,
+            onDismiss = onDismiss,
+            unlisted = composer.unlisted,
+            onDropPick = viewModel::dropModelPick,
+            machine = ui.chat.machineLabel.ifEmpty { null },
+        ) else onDismiss()
+        ChatSheet.ModelOptions -> if (composer != null) ModelOptionsSheet(
+            model = composer.chosenName ?: "Model",
+            traits = composer.chosenTraits,
+            runtimeMode = composer.thread?.runtimeMode,
+            onSet = viewModel::setOption,
+            onAccess = viewModel::setAccess,
+            onDismiss = onDismiss,
+        ) else onDismiss()
+        ChatSheet.Handoff -> if (ref != null) HandoffSheet(viewModel.engine, ref, viewModel.isSample, onOpenThread, onDismiss) else onDismiss()
+        ChatSheet.Increment -> IncrementSheet(viewModel.engine, viewModel.target, ui.chat.machineLabel.ifEmpty { null }, onDismiss)
+        ChatSheet.Info -> if (ref != null) ThreadInfoSheet(
+            thread = ref,
+            summary = thread,
+            machine = ui.chat.machineLabel.ifEmpty { null },
+            onCopyId = { id ->
+                context.getSystemService(android.content.ClipboardManager::class.java)
+                    ?.setPrimaryClip(android.content.ClipData.newPlainText("Thread ID", id))
+            },
+            onDismiss = onDismiss,
+        ) else onDismiss()
+        null -> Unit
     }
 }
 
@@ -261,7 +345,7 @@ internal fun TranscriptRow.tailSignature(): Int = when (val kind = kind) {
 }
 
 @Composable
-private fun ThreadMenu(thread: ThreadSummary, onAction: (ThreadAction) -> Unit) {
+private fun ThreadMenu(thread: ThreadSummary, onAction: (ThreadAction) -> Unit, showsHandoff: Boolean, onSheet: (ChatSheet) -> Unit) {
     var open by remember { mutableStateOf(false) }
     var renaming by rememberSaveable { mutableStateOf(false) }
     var archiving by remember { mutableStateOf(false) }
@@ -281,6 +365,10 @@ private fun ThreadMenu(thread: ThreadSummary, onAction: (ThreadAction) -> Unit) 
         MenuItem("Rename", "chat.menu.rename") { open = false; renaming = true }
         MenuItem("Change runtime mode", "chat.menu.mode") { open = false; modes = true }
         MenuItem("Mark unread", "chat.menu.unread") { open = false; onAction(ThreadAction.MarkUnread) }
+        HorizontalDivider()
+        if (showsHandoff) MenuItem("Check handoff options…", "chat.menu.handoff") { open = false; onSheet(ChatSheet.Handoff) }
+        MenuItem("SpecWeave increment", "chat.menu.increment") { open = false; onSheet(ChatSheet.Increment) }
+        MenuItem("Thread info", "chat.menu.info") { open = false; onSheet(ChatSheet.Info) }
         HorizontalDivider()
         MenuItem("Archive", "chat.menu.archive") { open = false; archiving = true }
     }
@@ -337,6 +425,8 @@ fun Composer(
     onSend: () -> Unit,
     onStop: () -> Unit,
     onDismissError: () -> Unit,
+    /** The increment pill and model chip, beside the plan chip. */
+    controls: @Composable RowScope.() -> Unit = {},
     input: ComposerInputActions = ComposerInputActions(),
 ) {
     val colors = Weave.colors
@@ -395,8 +485,16 @@ fun Composer(
         if (ui.photos.isNotEmpty() || ui.preparingPhotos > 0) {
             ComposerPhotoStrip(ui.photos, ui.preparingPhotos, input.onRemovePhoto)
         }
-        chat.plan?.let { plan ->
-            StatusChip("Plan ${plan.completed} of ${plan.total}", if (plan.completed == plan.total) Tone.Pass else Tone.Accent)
+        // Scrolls sideways when the pill, the model chip and the plan chip do not fit.
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(WeaveSpacing.s2),
+        ) {
+            controls()
+            chat.plan?.let { plan ->
+                StatusChip("Plan ${plan.completed} of ${plan.total}", if (plan.completed == plan.total) Tone.Pass else Tone.Accent)
+            }
         }
         Row(
             Modifier

@@ -82,6 +82,8 @@ class RowActions(
     val onOpenThread: (ThreadRef) -> Unit = {},
     /** Opens or closes a fold row, by its id. */
     val onToggleFold: (String) -> Unit = {},
+    /** Fetches a tool output the machine withheld, by row id. */
+    val onLoadWithheld: (String, com.specwithcode.sync.WithheldOutput) -> Unit = { _, _ -> },
     /** A `studio://thread/...` link tapped in a message, with that message's text for the link's label. */
     val onOpenLink: (url: String, markdown: String?) -> Unit = { _, _ -> },
 ) {
@@ -91,7 +93,14 @@ class RowActions(
 
 /** One transcript row drawn with the matching Weave component. */
 @Composable
-fun TranscriptRowView(row: TranscriptRow, busyRequests: Set<String>, actions: RowActions, modifier: Modifier = Modifier) {
+fun TranscriptRowView(
+    row: TranscriptRow,
+    busyRequests: Set<String>,
+    actions: RowActions,
+    modifier: Modifier = Modifier,
+    /** The withheld output asked for on this row, when it is a tool row. */
+    withheld: WithheldView? = null,
+) {
     val inset = Modifier.padding(start = WeaveSpacing.s2, end = WeaveSpacing.s2)
     Box(modifier.fillMaxWidth().testTag("transcript.row.${row.kind.tagName()}")) {
         when (val kind = row.kind) {
@@ -109,7 +118,10 @@ fun TranscriptRowView(row: TranscriptRow, busyRequests: Set<String>, actions: Ro
                 Text("…", style = MaterialTheme.typography.bodyLarge, color = Weave.colors.muted, modifier = inset)
             }
             is Kind.Reasoning -> ReasoningRow(kind, inset)
-            is Kind.Tool -> ToolRow(kind, inset)
+            is Kind.Tool -> Column {
+                ToolRow(kind, inset)
+                kind.withheld?.let { output -> WithheldOutputView(withheld, inset) { actions.onLoadWithheld(row.id, output) } }
+            }
             is Kind.Plan -> PlanCard(kind.steps)
             is Kind.ProposedPlan -> Card {
                 CardTitle("Proposed plan")
@@ -269,6 +281,38 @@ private fun ToolRow(kind: Kind.Tool, modifier: Modifier) {
                 maxLines = if (expanded) Int.MAX_VALUE else 1,
                 modifier = Modifier.padding(start = 24.dp, top = 2.dp),
             )
+        }
+    }
+}
+
+/** A tool output the machine left out of the transcript: a button, then the output or why it failed. */
+@Composable
+private fun WithheldOutputView(state: WithheldView?, modifier: Modifier, onLoad: () -> Unit) {
+    val colors = Weave.colors
+    Column(modifier.fillMaxWidth().padding(start = 24.dp).testTag("transcript.withheld")) {
+        when (state) {
+            null -> TextButton(onClick = onLoad, modifier = Modifier.heightIn(min = WeaveSize.minTap).testTag("transcript.withheld.load")) { Text("Show full output") }
+            WithheldView.Loading -> Text("Loading output…", style = MaterialTheme.typography.bodySmall, color = colors.muted, modifier = Modifier.padding(vertical = WeaveSpacing.s2))
+            is WithheldView.Failed -> {
+                Text("Couldn't load output: ${state.message}", style = MaterialTheme.typography.bodySmall, color = colors.fail, modifier = Modifier.testTag("transcript.withheld.error"))
+                TextButton(onClick = onLoad, modifier = Modifier.heightIn(min = WeaveSize.minTap)) { Text("Try again") }
+            }
+            is WithheldView.Loaded -> {
+                val text = state.text.ifBlank { "No output." }
+                SelectionContainer {
+                    Text(
+                        text,
+                        style = WeaveCodeStyle,
+                        color = colors.ink,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(WeaveRadius.tile))
+                            .background(colors.sunken)
+                            .padding(WeaveSpacing.s3)
+                            .testTag("transcript.withheld.output"),
+                    )
+                }
+            }
         }
     }
 }

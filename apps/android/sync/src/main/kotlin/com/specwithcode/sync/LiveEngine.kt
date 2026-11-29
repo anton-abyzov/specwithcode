@@ -71,6 +71,8 @@ class LiveEngine(
     private val configuration: MachineConnection.Configuration = MachineConnection.Configuration(),
     /** SpecWithCode Connect; null when the build has no Connect configuration. */
     val connect: ConnectRuntime? = null,
+    /** Handoffs dispatched and not confirmed; the app keeps them across restarts. */
+    internal val handoffJournal: HandoffJournal = InMemoryHandoffJournal(),
     internal val engineDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1),
     /** Machines and thread lists kept between launches; null keeps nothing (tests). */
     internal val fleetCache: FleetCache? = null,
@@ -79,6 +81,13 @@ class LiveEngine(
     internal lateinit var model: AppModel
     internal val machines = LinkedHashMap<String, MachineEntry>()
     internal val sessions = SessionHub(this)
+
+    /**
+     * Handoffs proven refused whose note could not be cleared yet, by [HandoffJournal.key]. Kept in
+     * memory only: storage that cannot clear the note cannot record this either, so after a restart
+     * the thread stays in doubt, the safe side.
+     */
+    internal val refusedHandoffs: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     internal var isActive = false
     private var started = false
     private var lastConnectRefresh = 0L
@@ -314,6 +323,21 @@ class LiveEngine(
     override fun close(session: ChatSession) = sessions.close(session)
 
     override suspend fun send(text: String, images: List<OutgoingImage>, target: ChatTarget) = sessions.send(text, images, target)
+
+    override suspend fun send(text: String, images: List<OutgoingImage>, target: ChatTarget, modelSelection: ModelSelection?) =
+        sessions.send(text, images, target, modelSelection)
+
+    override suspend fun handoffOptions(thread: ThreadRef): HandoffOptions = liveHandoffOptions(thread)
+
+    override suspend fun checkHandoff(thread: ThreadRef, destination: HandoffDestination): HandoffCheck = liveCheckHandoff(thread, destination)
+
+    override suspend fun continueThread(thread: ThreadRef, destination: HandoffDestination): ThreadRef = liveContinueThread(thread, destination)
+
+    override suspend fun forgetHandoff(thread: ThreadRef) = withContext(engineDispatcher) { liveForgetHandoff(thread) }
+
+    override suspend fun incrementProgress(target: ChatTarget): IncrementRead = liveIncrementProgress(target)
+
+    override suspend fun withheldOutput(target: ChatTarget, output: WithheldOutput): String = liveWithheldOutput(target, output)
 
     override suspend fun attachmentURL(attachment: TranscriptAttachment, environmentId: String): String? =
         sessions.attachmentURL(attachment, environmentId)
@@ -761,13 +785,7 @@ class LiveEngine(
         }
 
         /** Ready providers' models, as the new thread screen offers them. */
-        fun modelChoices(config: ServerConfig?): List<ModelChoice> {
-            val providers = config?.providers ?: return emptyList()
-            return providers.filter { it.enabled && it.installed && it.status == "ready" }.flatMap { provider ->
-                val name = provider.displayName?.ifEmpty { null } ?: provider.driver
-                provider.models.map { ModelChoice(provider.instanceId, it.slug, "${it.name} · $name") }
-            }
-        }
+        fun modelChoices(config: ServerConfig?): List<ModelChoice> = ModelChoice.available(config?.providers ?: emptyList())
     }
 }
 

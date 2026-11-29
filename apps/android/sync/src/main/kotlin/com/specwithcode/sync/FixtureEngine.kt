@@ -1,5 +1,7 @@
 package com.specwithcode.sync
 
+import com.specwithcode.wire.ModelSelection
+
 import com.specwithcode.sync.TranscriptRow.Kind
 import com.specwithcode.wire.CoordinatorBinding
 import com.specwithcode.wire.CoordinatorBindingState
@@ -82,6 +84,7 @@ class FixtureEngine(
     private val projectSettings = mutableMapOf<ProjectRef, ProjectSettingsDraft>()
     private val machineSettings = mutableMapOf<String, MachineSettings>()
     private val threadModes = mutableMapOf<ThreadRef, RuntimeModeChoice>()
+    private val continuedThreads = mutableMapOf<ThreadRef, ThreadRef>()
 
     /** Machines that stay offline when asked to reconnect. */
     private val unreachable = mutableSetOf<String>()
@@ -313,6 +316,7 @@ class FixtureEngine(
             ThreadAction.MarkUnread -> updateThread(thread) { it.copy(isUnread = true) }
             is ThreadAction.SetRuntimeMode -> {
                 threadModes[thread] = action.mode
+                updateThread(thread) { it.copy(runtimeMode = action.mode) }
                 refresh(ChatTarget.Thread(thread))
             }
             is ThreadAction.Rename -> {
@@ -352,6 +356,10 @@ class FixtureEngine(
             workStartedAt = now,
             machineLabel = model.machine(ref.environmentId)?.label ?: project.machineLabel,
             machineOnline = true,
+            modelSelection = request.model?.let { com.specwithcode.wire.ModelSelection(it.instanceId, it.slug, request.options.ifEmpty { null }) },
+            runtimeMode = request.runtimeMode,
+            latestRunStartedAt = now,
+            identity = request.model?.let { ThreadIdentity(it.provider, it.name, it.brand, ThreadIdentity.modelBrand(it.slug)) } ?: ThreadIdentity.Unknown,
         )
         model.update { state ->
             val list = state.threadsByProject[project.ref] ?: emptyList()
@@ -364,6 +372,105 @@ class FixtureEngine(
         recompute()
         startReply(reply(target), target)
         return ref
+    }
+
+    override suspend fun send(text: String, images: List<OutgoingImage>, target: ChatTarget, modelSelection: ModelSelection?) {
+        send(text, images, target)
+        val thread = (target as? ChatTarget.Thread)?.thread ?: return
+        if (modelSelection == null) return
+        // The sample machine switches at once; a live machine switches when the message's run starts.
+        val choice = FixtureModels.choices.firstOrNull { it.matches(modelSelection) }
+        updateThread(thread) { summary ->
+            summary.copy(
+                modelSelection = modelSelection,
+                latestRunStartedAt = clock(),
+                identity = choice?.let { ThreadIdentity(it.provider, it.name, it.brand, ThreadIdentity.modelBrand(it.slug)) } ?: summary.identity,
+            )
+        }
+    }
+
+    override suspend fun handoffOptions(thread: ThreadRef): HandoffOptions {
+        val model = requireModel()
+        val summary = model.thread(thread) ?: return HandoffOptions(null, emptyList(), listOf("Sample data has no linked destination for this thread."))
+        if (summary.projectRef?.let { model.project(it) }?.kind == ProjectKind.Personal) {
+            return HandoffOptions(null, emptyList(), listOf(AIDE_STAYS_ON_MACHINE))
+        }
+        if (continuedThreads[thread] != null) return HandoffOptions("continued", emptyList(), listOf(HANDED_OFF_REASON))
+        val candidates = model.machines.filter { it.id != thread.environmentId }
+        val destinations = candidates.filter { it.status.isOnline }.map { HandoffDestination(it.id, it.label, usesReplica = !summary.machineOnline) }
+        return HandoffOptions(
+            "ready",
+            destinations,
+            listOf("Sample preview. No real machine or provider will run.") +
+                candidates.filter { !it.status.isOnline }.map { "${it.label}: offline or unreachable from this phone." },
+        )
+    }
+
+    override suspend fun checkHandoff(thread: ThreadRef, destination: HandoffDestination): HandoffCheck = HandoffCheck(
+        allowed = destination in handoffOptions(thread).destinations,
+        messages = listOf("Sample checks passed. A sample continuation will open on ${destination.name}. No real provider runs in this preview."),
+    )
+
+    override suspend fun continueThread(thread: ThreadRef, destination: HandoffDestination): ThreadRef {
+        continuedThreads[thread]?.let { return it }
+        val model = requireModel()
+        val original = model.thread(thread)
+        val project = original?.projectRef
+        if (original == null || project == null || destination !in handoffOptions(thread).destinations) {
+            throw FixtureFailure("This destination cannot continue the sample thread.")
+        }
+        pause(latencyMs * 3)
+        requireOnline(destination.id, "continue the thread")
+        val next = ThreadRef(destination.id, "continued-${thread.threadId}")
+        val source = ChatTarget.Thread(thread)
+        replies.remove(source)?.cancel()
+        running -= source
+        val rows = transcripts[source] ?: initialTranscript(source)
+        transcripts[ChatTarget.Thread(next)] = rows.map { original ->
+            val row = finished(original)
+            when (val kind = row.kind) {
+                is Kind.Approval -> row.copy(kind = Kind.Notice("Previous machine request (historical): ${kind.prompt}"))
+                is Kind.Question -> row.copy(kind = Kind.Notice("Previous machine request (historical): ${kind.prompt}"))
+                is Kind.Access -> row.copy(kind = Kind.Notice("Previous machine request (historical): ${kind.request.title}"))
+                is Kind.Plan -> row.copy(kind = Kind.Plan(kind.steps.map { if (it.status == TodoStep.Status.Running) it.copy(status = TodoStep.Status.Pending) else it }))
+                else -> row
+            }
+        }.toMutableList().apply {
+            this += row(
+                "handoff",
+                Kind.Assistant(
+                    "**Sample continuation on ${destination.name}.** The conversation and checkpoint are represented here. No real provider has started; send a sample message to try the composer.",
+                    streaming = false,
+                ),
+            )
+        }
+        continuedThreads[thread] = next
+        val moved = original.copy(
+            ref = next,
+            activity = ThreadActivity.Idle,
+            preview = "Sample continuation",
+            updatedAt = clock(),
+            workStartedAt = null,
+            machineLabel = destination.name,
+            machineOnline = true,
+            placement = ThreadPlacement(owner = destination.name),
+        )
+        model.update { state -> state.copy(threadsByProject = state.threadsByProject + (project to (state.threadsByProject[project] ?: emptyList()) + moved)) }
+        updateThread(thread) { it.copy(activity = ThreadActivity.Idle, placement = it.placement.copy(runsOn = destination.name)) }
+        return next
+    }
+
+    override suspend fun incrementProgress(target: ChatTarget): IncrementRead {
+        val thread = (target as? ChatTarget.Thread)?.thread ?: return IncrementRead.Unbound
+        if (thread.threadId != "t-release" || scenario == FixtureScenario.Empty) return IncrementRead.Unbound
+        return IncrementRead.Bound(FixtureModels.increment)
+    }
+
+    override suspend fun withheldOutput(target: ChatTarget, output: WithheldOutput): String {
+        requireOnline(target.environmentId, "load the output")
+        pause(latencyMs / 3)
+        if (output.itemId == "item-npm-test") return FixtureModels.WITHHELD_TEST_OUTPUT
+        throw FixtureFailure("This step is no longer on the machine.")
     }
 
     override suspend fun setupAide(): ProjectRef {

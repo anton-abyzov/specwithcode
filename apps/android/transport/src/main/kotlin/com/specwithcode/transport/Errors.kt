@@ -23,8 +23,11 @@ sealed class TransportException(message: String, cause: Throwable? = null) : Exc
 
     class TimedOut : TransportException("The computer took too long to answer.")
 
-    /** The socket closed before the request finished. */
-    class Closed : TransportException("The connection to the computer closed.")
+    /**
+     * The socket closed before the request finished. [sent] is false when the request never
+     * left the phone, so the machine cannot have acted on it.
+     */
+    class Closed(val sent: Boolean = true) : TransportException("The connection to the computer closed.")
 
     /**
      * The stored token is missing, expired or revoked. Pair again. [reason] is the server's
