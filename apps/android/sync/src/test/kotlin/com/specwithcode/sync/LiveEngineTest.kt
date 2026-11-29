@@ -947,10 +947,12 @@ class LiveEngineTest {
         assertEquals("Answer it first.", assertIs<HandoffUncertain>(runCatching { live.continueThread(thread.thread, destination) }.exceptionOrNull()).detail)
         assertIs<HandoffUncertain>(runCatching { live.checkHandoff(thread.thread, destination) }.exceptionOrNull())
         assertEquals("handing-off", live.handoffOptions(thread.thread).badge)
+        assertTrue(live.handoffOptions(thread.thread).heldByPhone)
         val replica = HandoffDestination("env-1", "Office Mac", usesReplica = true)
         answers["handoffMode.continueHere"] = """{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"HandoffModeError","code":"not_found","message":"This machine holds no checkpoint of that thread."}}]}"""
         // The person checked the machines and forgets it: nothing is sent, and checks work again.
         live.forgetHandoff(thread.thread)
+        assertTrue(!live.handoffOptions(thread.thread).heldByPhone)
         assertTrue(live.checkHandoff(thread.thread, destination).allowed)
         assertIs<HandoffUncertain>(runCatching { live.continueThread(thread.thread, replica) }.exceptionOrNull())
         assertIs<HandoffUncertain>(runCatching { live.checkHandoff(thread.thread, replica) }.exceptionOrNull())

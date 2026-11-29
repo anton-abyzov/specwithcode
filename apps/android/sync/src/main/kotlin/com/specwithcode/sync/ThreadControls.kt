@@ -52,6 +52,8 @@ data class HandoffOptions(
      * [badge] is `continued`; otherwise the source has not confirmed it yet.
      */
     val continuation: HandoffContinuation? = null,
+    /** This phone holds a handoff of the thread in doubt, which the person may forget. */
+    val heldByPhone: Boolean = false,
 )
 
 data class HandoffContinuation(val thread: ThreadRef, val machineName: String)

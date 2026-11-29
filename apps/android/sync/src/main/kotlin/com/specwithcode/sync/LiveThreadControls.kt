@@ -157,6 +157,7 @@ internal suspend fun LiveEngine.liveHandoffOptions(thread: ThreadRef): HandoffOp
                 emptyList(),
                 listOf("Handoff completion is unconfirmed. The source's status could not be read: ${SyncError.wrap(e).message}", pending),
                 handoffJournal.continuation(thread)?.let { continuationOn(it) },
+                heldByPhone = true,
             )
         }
         val state = snapshot.threads.firstOrNull { it.threadId == thread.threadId }
@@ -173,6 +174,7 @@ internal suspend fun LiveEngine.liveHandoffOptions(thread: ThreadRef): HandoffOp
                 listOf("Handoff is in doubt. The source cannot start a turn. Refresh only checks status; it does not retry or recover the transfer.") +
                     listOfNotNull(state?.lastError),
                 handoffJournal.continuation(thread)?.let { continuationOn(it) },
+                heldByPhone = handoffJournal[thread] != null,
             )
         }
     }
@@ -182,6 +184,7 @@ internal suspend fun LiveEngine.liveHandoffOptions(thread: ThreadRef): HandoffOp
             emptyList(),
             listOf("Handoff completion is unconfirmed. No automatic retry is safe. Refresh only reads status.", pending),
             handoffJournal.continuation(thread)?.let { continuationOn(it) },
+            heldByPhone = true,
         )
     }
     if (read.sourceOnline && read.running == false) {
@@ -473,5 +476,8 @@ private fun readable(element: JsonElement): String = when (element) {
  * the next handoff.
  */
 internal fun LiveEngine.liveForgetHandoff(thread: ThreadRef) {
-    if (!clearRefused(thread)) throw SyncError.SendBlocked("The phone could not save that. Free some storage and try again.")
+    // Not queued for a later retry: a Forget that did not save stays the person's to repeat.
+    handoffJournal[thread] = null
+    if (handoffJournal[thread] != null) throw SyncError.SendBlocked("The phone could not save that. Free some storage and try again.")
+    refusedHandoffs.remove(HandoffJournal.key(thread))
 }

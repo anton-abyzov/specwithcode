@@ -135,12 +135,15 @@ fun HandoffSheet(engine: AppEngine, thread: ThreadRef, isSample: Boolean, onCont
     // A continuation the destination returned that the source has not confirmed.
     var unconfirmed by remember { mutableStateOf<HandoffContinuation?>(null) }
     var forgetting by remember { mutableStateOf(false) }
+    // Forget is offered only for a handoff this phone holds in doubt.
+    var heldByPhone by remember { mutableStateOf(false) }
 
     // The engine keeps a returned thread with its note, so a reopened or rotated sheet shows it
     // again, and a refresh the source answers settles the doubt either way.
     fun show(read: HandoffOptions) {
         options = read
         check = null
+        heldByPhone = read.heldByPhone
         val returned = read.continuation
         when {
             read.badge == "continued" && returned != null -> {
@@ -175,6 +178,7 @@ fun HandoffSheet(engine: AppEngine, thread: ThreadRef, isSample: Boolean, onCont
                 if (failure is CancellationException) throw failure
                 if (failure is HandoffUncertain) {
                     uncertain = true
+                    heldByPhone = true
                     check = null
                     failure.continuation?.let { unconfirmed = HandoffContinuation(it, selection?.name ?: "the destination") }
                 }
@@ -256,7 +260,7 @@ fun HandoffSheet(engine: AppEngine, thread: ThreadRef, isSample: Boolean, onCont
                 WideButton("Refresh status", "handoff.refresh", enabled = !busy) {
                     run { show(engine.handoffOptions(thread)) }
                 }
-                WideButton("Forget this handoff", "handoff.forget", enabled = !busy) { forgetting = true }
+                if (heldByPhone) WideButton("Forget this handoff", "handoff.forget", enabled = !busy) { forgetting = true }
             }
         }
         if (forgetting) {
