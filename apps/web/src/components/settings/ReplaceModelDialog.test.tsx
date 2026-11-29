@@ -376,4 +376,33 @@ describe("Undo of an apply", () => {
     expect(lanes.routine.map((entry: { model: string }) => entry.model)).toEqual(["gpt-6.2-sol"]);
     expect(lanes.complex.map((entry: { model: string }) => entry.model)).toEqual(["gpt-6.2-sol"]);
   });
+
+  it("includes a connected machine that named the model only after the preview", async () => {
+    // The preview found nothing on M5; by Replace it names GPT-6.1 Sol on Daily.
+    state.environments = [
+      {
+        ...connected("M5"),
+        serverConfig: {
+          ...connected("M5").serverConfig,
+          settings: { ...DEFAULT_SERVER_SETTINGS, modelLanes: { routine: [], complex: [] } },
+        },
+      },
+    ];
+    state.live = { ...DEFAULT_SERVER_SETTINGS, modelLanes: { routine: [sol61], complex: [] } };
+    const root = render(
+      <ReplaceModelDialog
+        open
+        onOpenChange={() => undefined}
+        environmentId={"M5" as EnvironmentId}
+        initial={{ from: SOL_61, to: SOL_62 }}
+      />,
+    );
+    const button = root.findAll((node) => node.type === "button" && text(node) === "Replace")[0]!;
+    await act(async () => {
+      button.props.onClick();
+    });
+    expect(state.run).toHaveBeenCalledTimes(1);
+    const [plan] = state.run.mock.calls[0]!;
+    expect(plan.serverWrites[0].patch.modelLanes.routine[0].model).toBe("gpt-6.2-sol");
+  });
 });

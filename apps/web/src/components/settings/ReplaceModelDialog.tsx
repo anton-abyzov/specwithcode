@@ -365,10 +365,13 @@ export function ReplaceModelDialog(props: {
         undone = true;
         takeBack();
       };
-      // Each machine is planned again from what it holds right now, so a list
-      // changed there since the preview is kept; one that cannot be read waits.
+      // Every connected machine in reach is planned again from what it holds
+      // right now: a list changed there since the preview is kept, a machine
+      // that named the model only since then is included, and one that cannot
+      // be read waits.
+      const connected = machines.flatMap((machine) => (machine.kind === "ready" ? [machine] : []));
       const fresh = await Promise.all(
-        writes.map(async (machine) => {
+        connected.map(async (machine) => {
           const live = await readConfig({
             environmentId: machine.environment.environmentId,
             input: {},
