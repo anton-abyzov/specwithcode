@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   pending: [] as unknown[],
   run: vi.fn(),
   persist: vi.fn((_patch: unknown) => Promise.resolve()),
+  gate: Promise.resolve() as Promise<void>,
   Pass: ({ children }: { children?: unknown }) => children as never,
 }));
 vi.mock("./useNamedEnvironments", () => ({
