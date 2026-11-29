@@ -17,6 +17,7 @@ import {
   removeStalePartials,
   snapshotHeadroom,
   snapshotLiveDatabase,
+  type SnapshotLiveDatabaseOptions,
 } from "./liveDatabaseSnapshot.ts";
 
 /** Tests not about space never depend on the free space of the machine they run on. */
@@ -195,7 +196,7 @@ describe("snapshotLiveDatabase", () => {
 });
 
 describe("snapshotLiveDatabase destination sidecars", () => {
-  const refusal = (dbPath: string, target: string, options = ample) =>
+  const refusal = (dbPath: string, target: string, options: SnapshotLiveDatabaseOptions = ample) =>
     snapshotLiveDatabase(dbPath, target, options).then(
       () => assert.fail("the snapshot should be refused"),
       (error: Error) => error.message,
