@@ -2,7 +2,6 @@ package com.specwithcode.android.ui.chat
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +50,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -116,21 +116,36 @@ fun ChatScreen(
     // "Show earlier messages" sits above the rows while any are hidden.
     val leading = if (window.hidden > 0) 1 else 0
     val lastRow = rows.lastOrNull()
-    // Follow the tail only while the reader is at it (as on iPhone): a drag or "Show earlier"
-    // stops following, settling at the very end resumes it, and the reader's own message always
-    // does. Following pins the end of the last row, so a reply taller than the screen stays on
-    // its newest line instead of jumping to its start.
+    // Follow the tail only while the reader is at it (as on iPhone). Any scroll the screen did
+    // not make itself (a drag, a fling, TalkBack, "Show earlier") stops following once it leaves
+    // the end; reaching the very end resumes it; the reader's own message always does. Following
+    // pins the end of the last row, so a reply taller than the screen stays on its newest line,
+    // and a smaller viewport (the keyboard opening) pins it again.
     var following by remember { mutableStateOf(true) }
-    LaunchedEffect(listState) {
-        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) following = false }
+    val pinning = remember { intArrayOf(0) }
+    val tailIndex by rememberUpdatedState(window.rows.lastIndex + leading)
+    suspend fun pin() {
+        if (tailIndex < 0) return
+        pinning[0]++
+        try {
+            listState.scrollToItem(tailIndex, scrollOffset = Int.MAX_VALUE / 4)
+        } finally {
+            pinning[0]--
+        }
     }
     LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress || listState.canScrollForward }.collect { if (!it) following = true }
+        // Keyed on position only: a growing row changes how far is left, not where the reader is.
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }.collect {
+            if (!listState.canScrollForward) following = true else if (pinning[0] == 0) following = false
+        }
+    }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.layoutInfo.viewportSize }.collect { if (following) pin() }
     }
     LaunchedEffect(lastRow?.id, lastRow?.tailSignature()) {
         if (rows.isEmpty()) return@LaunchedEffect
         if (lastRow?.kind is TranscriptRow.Kind.User) following = true
-        if (following) listState.scrollToItem(window.rows.lastIndex + leading, scrollOffset = Int.MAX_VALUE / 4)
+        if (following) pin()
     }
     // Revealing earlier rows keeps the row that was at the top where the reader left it.
     LaunchedEffect(keepInPlace, window.hidden) {
