@@ -753,19 +753,22 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
       Stream.runHead,
       Effect.map(Option.getOrThrow),
     );
+    const shouldRetry = (current: ProviderInstallState) =>
+      current.phase === "failed" &&
+      current.installedVersion !== null &&
+      current.installedVersion !== asset.version;
     const moveToPinned = Effect.gen(function* () {
       let waitMillis = firstRetryMillis;
+      yield* start.pipe(Effect.ignore);
       while (true) {
-        yield* start.pipe(Effect.ignore);
-        const outcome = yield* settled;
-        if (
-          outcome.phase !== "failed" ||
-          outcome.installedVersion === null ||
-          outcome.installedVersion === asset.version
-        )
-          return;
+        if (!shouldRetry(yield* settled)) return;
         yield* Effect.sleep(Duration.millis(waitMillis));
         waitMillis = Math.min(waitMillis * 2, maxRetryMillis);
+        // The user may have removed, reinstalled or cancelled during the wait.
+        const current = yield* SubscriptionRef.get(state);
+        if (isRunning(current)) continue;
+        if (!shouldRetry(current)) return;
+        yield* start.pipe(Effect.ignore);
       }
     });
     yield* Effect.forkIn(moveToPinned, serviceScope);

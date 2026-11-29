@@ -476,6 +476,42 @@ it.live("retries a failed startup move to the pinned release while the app runs"
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.live("stops retrying the startup move once the runtime is removed during the wait", () =>
+  Effect.gen(function* () {
+    const first = yield* makeHarness();
+    yield* first.installation.start;
+    yield* terminalState(first.installation);
+    const executable = yield* first.installation.resolve();
+    const oldDirectory = `${first.installation.managedDirectory}/0.155.1`;
+    yield* first.fs.rename(executable.managedVersionDirectory!, oldDirectory);
+    for (const name of ["codex-package.json", ".install-complete.json"]) {
+      const file = `${oldDirectory}/${name}`;
+      yield* first.fs.writeFileString(
+        file,
+        (yield* first.fs.readFileString(file)).replaceAll("0.156.1", "0.155.1"),
+      );
+    }
+    yield* first.fs.writeFileString(
+      `${first.installation.managedDirectory}/active.json`,
+      '{"version":"0.155.1"}',
+    );
+    const restarted = yield* makeHarness({
+      baseDir: first.baseDir,
+      body: Stream.succeed(archive.subarray(0, 16)),
+      options: { autoUpdateRetryMillis: 300 },
+    });
+    yield* restarted.installation.changes.pipe(
+      Stream.filter((state) => state.phase === "failed"),
+      Stream.runHead,
+      Effect.timeout("20 seconds"),
+    );
+    yield* restarted.installation.remove();
+    yield* Effect.sleep("1 second");
+    expect(restarted.downloads()).toBe(1);
+    expect(yield* restarted.fs.exists(restarted.installation.managedDirectory)).toBe(false);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.effect("leaves a managed install on the pinned release alone at startup", () =>
   Effect.gen(function* () {
     const first = yield* makeHarness();
