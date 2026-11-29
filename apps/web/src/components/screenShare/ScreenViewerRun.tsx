@@ -237,10 +237,11 @@ function ScreenViewerSessionRun({
     displayId: live?.displayId ?? null,
     gestures: live?.features.includes(SCREEN_SHARE_FEATURES.gestures) === true,
     send: (displayId, events, pressedAt) => {
-      const n = measure.input(events, blockedRef.current, pressedAt ?? performance.now());
+      const n = measure.input(events, pressedAt ?? performance.now());
       sessionRef.current?.sendInput(displayId, events, n);
     },
     onKeyboard: setKeyboardHere,
+    onKeyPress: () => measure.keyPressed(blockedRef.current),
   });
 
   return (

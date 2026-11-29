@@ -28,9 +28,9 @@ describe("what a view measures (1519)", () => {
 
   it("times a press from its send to the first frame whose look had read it; moves are not timed", () => {
     const measure = new ScreenViewerMeasure(0);
-    expect(measure.input(move, undefined, 100)).toBe(1);
-    expect(measure.input(keyDown, undefined, 200)).toBe(2);
-    expect(measure.input(keyDown, undefined, 300)).toBe(3);
+    expect(measure.input(move, 100)).toBe(1);
+    expect(measure.input(keyDown, 200)).toBe(2);
+    expect(measure.input(keyDown, 300)).toBe(3);
     // A frame looked at before record 2 arrived times nothing.
     measure.frame(header(1, { input: 1 }), 1024, 5, 350);
     expect(measure.inputTimes()).toBeUndefined();
@@ -42,13 +42,14 @@ describe("what a view measures (1519)", () => {
     expect(measure.inputTimes()?.count).toBe(2);
   });
 
-  it("counts keys, and keys pressed while the machine said typing was off, by why", () => {
+  it("counts keys, and keys pressed while the machine said typing was off, by why at the press", () => {
     const measure = new ScreenViewerMeasure(0);
-    measure.input(keyDown, undefined, 1);
-    measure.input(keyDown, "browser", 2);
-    measure.input(keyDown, "browser", 3);
-    measure.input([{ t: "key", code: "KeyA", down: false }], "browser", 4);
-    measure.input(keyDown, "secure_input", 5);
+    measure.keyPressed(undefined);
+    measure.keyPressed("browser");
+    measure.keyPressed("browser");
+    measure.keyPressed("secure_input");
+    // Sent later in one record: the counts stay as they were at each press.
+    measure.input([...keyDown, ...keyDown, ...keyDown, ...keyDown], 5);
     const receipt = measure.receipt("lan", "auto", 10_000);
     expect(receipt).toMatchObject({
       controlled: true,

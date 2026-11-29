@@ -70,20 +70,21 @@ export class ScreenViewerMeasure {
     this.startedAt = now;
   }
 
-  /** Numbers the next input record and notes what it holds. */
-  input(
-    events: ReadonlyArray<ScreenShareInputEvent>,
-    blocked: ScreenShareTypingBlock | undefined,
-    now: number,
-  ): number {
+  /**
+   * One key pressed, counted as it is pressed: `blocked` is why typing was
+   * off at that moment, not when its record goes out.
+   */
+  keyPressed(blocked: ScreenShareTypingBlock | undefined): void {
+    this.controlled = true;
+    this.keys += 1;
+    if (blocked !== undefined) this.keysBlocked[blocked] = (this.keysBlocked[blocked] ?? 0) + 1;
+  }
+
+  /** Numbers the next input record; `now` is when its first press happened, for timing it. */
+  input(events: ReadonlyArray<ScreenShareInputEvent>, now: number): number {
     this.inputs += 1;
     const n = this.inputs;
     this.controlled = true;
-    for (const event of events) {
-      if (event.t !== "key" || !event.down) continue;
-      this.keys += 1;
-      if (blocked !== undefined) this.keysBlocked[blocked] = (this.keysBlocked[blocked] ?? 0) + 1;
-    }
     if (holdsPress(events)) {
       this.waiting.set(n, now);
       if (this.waiting.size > WAITING) this.waiting.delete(this.waiting.keys().next().value!);

@@ -33,6 +33,8 @@ export function useScreenControlInput(input: {
   ) => void;
   /** Whether keys go to the other machine now: the picture area has focus. */
   readonly onKeyboard?: (here: boolean) => void;
+  /** 1519: a key was pressed for the other machine, now, before it waits to be sent. */
+  readonly onKeyPress?: () => void;
 }): void {
   const { enabled, canvasRef, focusRef, displayId } = input;
   const gestures = input.gestures === true;
@@ -40,6 +42,8 @@ export function useScreenControlInput(input: {
   sendRef.current = input.send;
   const keyboardRef = useRef(input.onKeyboard);
   keyboardRef.current = input.onKeyboard;
+  const keyPressRef = useRef(input.onKeyPress);
+  keyPressRef.current = input.onKeyPress;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -110,6 +114,7 @@ export function useScreenControlInput(input: {
       // The key is the other machine's now, not this window's shortcut.
       event.preventDefault();
       event.stopPropagation();
+      if (down) keyPressRef.current?.();
       pending.push({ t: "key", code: event.code, down }, performance.now());
     };
     const onKeyDown = key(true);
