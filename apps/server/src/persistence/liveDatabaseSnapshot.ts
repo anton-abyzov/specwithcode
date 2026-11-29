@@ -86,6 +86,14 @@ const sameFile = (left: string, right: string): boolean => {
   const resolvedLeft = NodePath.resolve(left);
   const resolvedRight = NodePath.resolve(right);
   if (nameKey(resolvedLeft) === nameKey(resolvedRight)) return true;
+  // A sidecar may not exist yet, so compare the resolved parents before stat.
+  if (
+    nameKey(NodePath.basename(resolvedLeft)) === nameKey(NodePath.basename(resolvedRight)) &&
+    nameKey(realPathOf(NodePath.dirname(resolvedLeft))) ===
+      nameKey(realPathOf(NodePath.dirname(resolvedRight)))
+  ) {
+    return true;
+  }
   const a = statOf(resolvedLeft);
   const b = statOf(resolvedRight);
   if (a === undefined || b === undefined) return false;
@@ -94,6 +102,23 @@ const sameFile = (left: string, right: string): boolean => {
   }
   return a.dev === b.dev && a.ino === b.ino;
 };
+
+/**
+ * Refuses a destination whose `-journal`, `-wal` or `-shm` name is taken: SQLite
+ * would read a hot journal there as the copy's own and roll it back on open.
+ * The file is left as it is.
+ */
+function requireUnusedSnapshotSidecars(target: string): void {
+  for (const suffix of LIVE_DATABASE_SUFFIXES) {
+    if (suffix === "") continue;
+    const sidecar = `${target}${suffix}`;
+    if (NodeFS.lstatSync(sidecar, { throwIfNoEntry: false })) {
+      throw new Error(
+        `Snapshot sidecar ${sidecar} already exists; choose a new file for the snapshot.`,
+      );
+    }
+  }
+}
 
 export interface LiveDatabaseSnapshot {
   readonly path: string;
@@ -312,9 +337,10 @@ export async function snapshotLiveDatabase(
       throw new Error(`Refusing to write a snapshot over the live database file ${target}.`);
     }
   }
-  if (NodeFS.existsSync(target)) {
+  if (NodeFS.lstatSync(target, { throwIfNoEntry: false })) {
     throw new Error(`${target} already exists; choose a new file for the snapshot.`);
   }
+  requireUnusedSnapshotSidecars(target);
   const dir = NodePath.dirname(target);
   const source = openLiveDatabaseReadOnly(dbPath);
   try {
@@ -332,6 +358,8 @@ export async function snapshotLiveDatabase(
         throw new Error(`The snapshot failed PRAGMA quick_check: ${quickCheck}`);
       }
       NodeFS.chmodSync(partial, 0o600);
+      // A sidecar may have appeared while copying; check again just before publishing.
+      requireUnusedSnapshotSidecars(target);
       publishWithoutReplacing(partial, target);
       return { path: target, bytes: NodeFS.statSync(target).size, pages, quickCheck };
     } finally {

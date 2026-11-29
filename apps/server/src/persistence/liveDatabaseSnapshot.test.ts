@@ -1,10 +1,12 @@
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off -- node:sqlite is the driver under test; a plain timer stands in for the service writing.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
 import { assert, describe, it } from "@effect/vitest";
+import { symlinksSupported } from "@specweave-studio/shared/testing/symlinks";
 
 import {
   checkDatabaseCopy,
@@ -15,6 +17,7 @@ import {
   removeStalePartials,
   snapshotHeadroom,
   snapshotLiveDatabase,
+  type SnapshotLiveDatabaseOptions,
 } from "./liveDatabaseSnapshot.ts";
 
 /** Tests not about space never depend on the free space of the machine they run on. */
@@ -190,6 +193,102 @@ describe("snapshotLiveDatabase", () => {
       assert.deepEqual(NodeFS.readdirSync(NodePath.dirname(output)), []);
     });
   });
+});
+
+describe("snapshotLiveDatabase destination sidecars", () => {
+  const refusal = (dbPath: string, target: string, options: SnapshotLiveDatabaseOptions = ample) =>
+    snapshotLiveDatabase(dbPath, target, options).then(
+      () => assert.fail("the snapshot should be refused"),
+      (error: Error) => error.message,
+    );
+
+  it("refuses a hot rollback journal at the destination and leaves it intact", async () => {
+    await withHeldDatabase(async (dbPath, directory) => {
+      const output = NodePath.join(directory, "copy.sqlite");
+      const journal = `${output}-journal`;
+      // Exit without closing after a cache spill, leaving a real hot journal.
+      const writer = NodeChildProcess.spawnSync(
+        process.execPath,
+        [
+          "-e",
+          `const { DatabaseSync } = require("node:sqlite");
+           const db = new DatabaseSync(process.argv[1]);
+           db.exec("CREATE TABLE unrelated(id); PRAGMA cache_size=3; BEGIN; DROP TABLE unrelated; CREATE TABLE dirty(data)");
+           const insert = db.prepare("INSERT INTO dirty VALUES (zeroblob(4096))");
+           for (let i = 0; i < 100; i++) insert.run();
+           process.exit(0);`,
+          output,
+        ],
+        { encoding: "utf8", timeout: 5_000 },
+      );
+      assert.equal(writer.status, 0, writer.stderr);
+      const journalBytes = NodeFS.readFileSync(journal);
+      assert.equal(journalBytes.subarray(0, 8).toString("hex"), "d9d505f920a163d7");
+      NodeFS.renameSync(output, NodePath.join(directory, "unrelated.sqlite"));
+
+      assert.match(await refusal(dbPath, output), /sidecar .*already exists/);
+      assert.isFalse(NodeFS.existsSync(output));
+      assert.deepEqual(NodeFS.readFileSync(journal), journalBytes);
+    });
+  });
+
+  it.each(["-journal", "-wal", "-shm"])(
+    "refuses to publish when a %s sidecar appears while copying",
+    async (suffix) => {
+      await withHeldDatabase(async (dbPath, directory) => {
+        const output = NodePath.join(directory, "copy.sqlite");
+        const sidecar = `${output}${suffix}`;
+        const before = NodeFS.readdirSync(directory);
+        const backup = (async (source: NodeSqlite.DatabaseSync, path: string, options: object) => {
+          const pages = await NodeSqlite.backup(source, path, options);
+          NodeFS.writeFileSync(sidecar, "existing sidecar", { flag: "wx" });
+          return pages;
+        }) as unknown as typeof NodeSqlite.backup;
+
+        assert.match(
+          await refusal(dbPath, output, { ...ample, backup }),
+          /sidecar .*already exists/,
+        );
+        assert.equal(NodeFS.readFileSync(sidecar, "utf8"), "existing sidecar");
+        assert.deepEqual(
+          NodeFS.readdirSync(directory).sort(),
+          [...before, NodePath.basename(sidecar)].sort(),
+        );
+      });
+    },
+  );
+
+  it.skipIf(!symlinksSupported)("refuses a dangling sidecar or destination symlink", async () => {
+    await withHeldDatabase(async (dbPath, directory) => {
+      const output = NodePath.join(directory, "copy.sqlite");
+      const missing = NodePath.join(directory, "missing.sqlite");
+      NodeFS.symlinkSync(missing, `${output}-journal`, "file");
+      assert.match(await refusal(dbPath, output), /sidecar .*already exists/);
+      NodeFS.rmSync(`${output}-journal`);
+      NodeFS.symlinkSync(missing, output, "file");
+      assert.match(await refusal(dbPath, output), /already exists/);
+      assert.equal(NodeFS.readlinkSync(output), missing);
+      assert.isFalse(NodeFS.existsSync(missing));
+    });
+  });
+
+  it.skipIf(!symlinksSupported)(
+    "refuses a live sidecar name reached through a linked folder before it exists",
+    async () => {
+      await withHeldDatabase(async (dbPath, directory) => {
+        const alias = NodePath.join(NodeOS.tmpdir(), `studio-live-db-alias-${process.pid}`);
+        NodeFS.symlinkSync(directory, alias, "dir");
+        try {
+          const target = NodePath.join(alias, "statev2.sqlite-journal");
+          assert.isFalse(NodeFS.existsSync(target));
+          assert.match(await refusal(dbPath, target), /live database file/);
+          assert.isFalse(NodeFS.existsSync(target));
+        } finally {
+          NodeFS.rmSync(alias, { force: true });
+        }
+      });
+    },
+  );
 });
 
 describe("removeStalePartials", () => {
