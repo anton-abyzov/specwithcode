@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off -- node:sqlite is the driver under test; a plain timer stands in for the service writing.
-import { spawnSync } from "node:child_process";
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -206,7 +206,7 @@ describe("snapshotLiveDatabase destination sidecars", () => {
       const output = NodePath.join(directory, "copy.sqlite");
       const journal = `${output}-journal`;
       // Exit without closing after a cache spill, leaving a real hot journal.
-      const writer = spawnSync(
+      const writer = NodeChildProcess.spawnSync(
         process.execPath,
         [
           "-e",
@@ -231,8 +231,9 @@ describe("snapshotLiveDatabase destination sidecars", () => {
     });
   });
 
-  for (const suffix of ["-journal", "-wal", "-shm"]) {
-    it(`refuses to publish when a ${suffix} sidecar appears while copying`, async () => {
+  it.each(["-journal", "-wal", "-shm"])(
+    "refuses to publish when a %s sidecar appears while copying",
+    async (suffix) => {
       await withHeldDatabase(async (dbPath, directory) => {
         const output = NodePath.join(directory, "copy.sqlite");
         const sidecar = `${output}${suffix}`;
@@ -243,15 +244,18 @@ describe("snapshotLiveDatabase destination sidecars", () => {
           return pages;
         }) as unknown as typeof NodeSqlite.backup;
 
-        assert.match(await refusal(dbPath, output, { ...ample, backup }), /sidecar .*already exists/);
+        assert.match(
+          await refusal(dbPath, output, { ...ample, backup }),
+          /sidecar .*already exists/,
+        );
         assert.equal(NodeFS.readFileSync(sidecar, "utf8"), "existing sidecar");
         assert.deepEqual(
           NodeFS.readdirSync(directory).sort(),
           [...before, NodePath.basename(sidecar)].sort(),
         );
       });
-    });
-  }
+    },
+  );
 
   it.skipIf(!symlinksSupported)("refuses a dangling sidecar or destination symlink", async () => {
     await withHeldDatabase(async (dbPath, directory) => {
