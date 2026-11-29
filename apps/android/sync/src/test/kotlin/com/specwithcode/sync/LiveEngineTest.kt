@@ -853,4 +853,33 @@ class LiveEngineTest {
         assertNotNull(registry.machine("env-1")?.connectRoute)
         assertTrue("env-1" !in cache.dismissed())
     }
+    @Test
+    fun aDisconnectDuringAPairingAgainIsNeverUndone(): Unit = runBlocking {
+        val other = minisServer()
+        try {
+            val cache = FleetCache(File(dir, "fleet"))
+            val (live, model) = start(fleetCache = cache)
+            eventually { model.value.takeIf { !it.isLoading } }
+            val link = "${other.url("/").toString().trimEnd('/')}/#token=MNPQRSTUVWXY"
+            live.pair(link, null)
+            live.setConnectionEnabled(false, "env-2")
+            val monitor = FleetCache::class.java.getDeclaredField("lock").apply { isAccessible = true }.get(cache)
+            val (repair, disconnect) = synchronized(monitor) {
+                // The pairing saved its enabled record and is paused at the cache, before adopting it.
+                val repair = async(Dispatchers.IO) { live.pair(link, "env-2") }
+                runBlocking { withTimeout(10_000) { while (registry.machine("env-2")?.enabled != true) delay(10) } }
+                val disconnect = async(Dispatchers.IO) { live.setConnectionEnabled(false, "env-2") }
+                // A negative check: given time, Disconnect still waits for the pairing.
+                val written = runBlocking { withTimeoutOrNull(500) { while (registry.machine("env-2")?.enabled != false) delay(10) } }
+                assertNull(written, "Disconnect waits for the pairing in progress")
+                repair to disconnect
+            }
+            repair.await()
+            disconnect.await()
+            assertEquals(false, MachineRegistry(File(dir, "machines.json")).machine("env-2")?.enabled)
+            assertEquals(false, withContext(live.engineDispatcher) { live.machines.getValue("env-2").record.enabled }, "the live machine agrees")
+        } finally {
+            other.shutdown()
+        }
+    }
 }

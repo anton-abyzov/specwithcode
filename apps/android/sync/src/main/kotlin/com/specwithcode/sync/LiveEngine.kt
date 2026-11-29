@@ -296,12 +296,16 @@ class LiveEngine(
     }
 
     override suspend fun setConnectionEnabled(enabled: Boolean, machineId: String) = withContext(engineDispatcher) {
-        val entry = machines[machineId] ?: throw SyncError.UnknownMachine
-        registry.setEnabled(enabled, machineId)
-        if (!enabled && entry.online) markSeen(entry)
-        entry.record = entry.record.copy(enabled = enabled)
-        entry.connection.update(entry.record)
-        entry.connection.setActive(isActive && enabled)
+        // Under the machine's lock, like pairing and Remove, so neither can adopt a record from
+        // before this change; the entry is read once the lock is held.
+        machineLock(machineId).withLock {
+            val entry = machines[machineId] ?: throw SyncError.UnknownMachine
+            val record = registry.update(machineId) { it.copy(enabled = enabled) } ?: throw SyncError.UnknownMachine
+            if (!enabled && entry.online) markSeen(entry)
+            entry.record = record
+            entry.connection.update(record)
+            entry.connection.setActive(isActive && enabled)
+        }
         publish()
     }
 
@@ -563,16 +567,21 @@ class LiveEngine(
         rememberAide(entry)
         // Learn the machine's other addresses, bound to the issuer of the token in use.
         val route = entry.connection.routeOf(socket)
-        if (route != null && route.issuer != ConnectAuthorizer.ISSUER && config.directEndpoints.isNotEmpty()) {
-            runCatching {
-                registry.mergeLearnedRoutes(config.directEndpoints.map { it.httpBaseUrl }, route.issuer, entry.environmentId)
-            }.getOrNull()?.let {
-                entry.record = it
-                entry.connection.update(it)
+        // Under the machine's lock, so a Disconnect, pairing or Remove meanwhile is never undone by
+        // the record read here; a machine removed meanwhile is left alone.
+        machineLock(entry.environmentId).withLock {
+            if (machines[entry.environmentId] !== entry) return@withLock
+            if (route != null && route.issuer != ConnectAuthorizer.ISSUER && config.directEndpoints.isNotEmpty()) {
+                runCatching {
+                    registry.mergeLearnedRoutes(config.directEndpoints.map { it.httpBaseUrl }, route.issuer, entry.environmentId)
+                }.getOrNull()?.let {
+                    entry.record = it
+                    entry.connection.update(it)
+                }
             }
-        }
-        if (config.environment.label.isNotEmpty() && config.environment.label != entry.record.label) {
-            runCatching { registry.update(entry.environmentId) { it.copy(label = config.environment.label) } }.getOrNull()?.let { entry.record = it }
+            if (config.environment.label.isNotEmpty() && config.environment.label != entry.record.label) {
+                runCatching { registry.update(entry.environmentId) { it.copy(label = config.environment.label) } }.getOrNull()?.let { entry.record = it }
+            }
         }
         publish()
         // Ask this machine for the rest of its fleet, off the socket's own work.
