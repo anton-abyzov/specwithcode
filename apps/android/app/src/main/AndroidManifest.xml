@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Only for scanning the pairing QR code; asked when the scanner opens. -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Only for dictating into the composer; asked the first time the mic is tapped. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <uses-feature
         android:name="android.hardware.camera"
@@ -45,6 +47,17 @@
             </intent-filter>
         </activity>
 
+        <!-- Shares a cache file with the camera app for "Take photo"; nothing else is exposed. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.attachments"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/attachment_paths" />
+        </provider>
+
         <!-- Receives the SpecWithCode Connect sign-in redirect from the browser. -->
         <activity
             android:name=".app.connect.ConnectCallbackActivity"
@@ -68,6 +81,14 @@
     <queries>
         <intent>
             <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+        <!-- The phone's speech recognizer, for dictation. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <!-- The camera app, for "Take photo". -->
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
         </intent>
     </queries>
 </manifest>

@@ -63,6 +63,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -209,7 +211,9 @@ fun ChatScreen(
                                     }
                                 }
                             }
-                            items(window.rows, key = { it.id }) { row -> TranscriptRowView(row, ui.busyRequests, actions) }
+                            items(window.rows, key = { it.id }) { row ->
+                                ProvideAttachmentSource(viewModel.attachmentSource, chat.machineOnline) { TranscriptRowView(row, ui.busyRequests, actions) }
+                            }
                         }
                     }
                 }
@@ -220,6 +224,15 @@ fun ChatScreen(
                 onSend = viewModel::send,
                 onStop = viewModel::stop,
                 onDismissError = viewModel::dismissError,
+                input = remember(viewModel) {
+                    ComposerInputActions(
+                        onAddPhotos = viewModel::addPhotos,
+                        onRemovePhoto = viewModel::removePhoto,
+                        onToggleDictation = viewModel::toggleDictation,
+                        onDictationDenied = viewModel::dictationDenied,
+                        onError = viewModel::showError,
+                    )
+                },
             )
         }
     }
@@ -316,11 +329,37 @@ private fun MenuItem(label: String, tag: String, onClick: () -> Unit) {
     DropdownMenuItem(text = { Text(label) }, onClick = onClick, modifier = Modifier.testTag(tag))
 }
 
-/** The message box with send and stop. */
+/** The message box with Attach, the mic, send and stop. */
 @Composable
-fun Composer(ui: ChatUi, onDraft: (String) -> Unit, onSend: () -> Unit, onStop: () -> Unit, onDismissError: () -> Unit) {
+fun Composer(
+    ui: ChatUi,
+    onDraft: (String) -> Unit,
+    onSend: () -> Unit,
+    onStop: () -> Unit,
+    onDismissError: () -> Unit,
+    input: ComposerInputActions = ComposerInputActions(),
+) {
     val colors = Weave.colors
     val chat = ui.chat
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // The field's own value, for the cursor dictation writes at. Replaced only when the draft
+    // changes from elsewhere (dictation, a failed send), so typing keeps its IME composition. The
+    // cursor stays where it was, as on the iPhone, so dictating in parts continues in place.
+    var field by remember { mutableStateOf(TextFieldValue(ui.draft, TextRange(ui.draft.length))) }
+    val echoes = remember { ArrayDeque<String>() }
+    if (field.text != ui.draft) {
+        val echo = echoes.indexOf(ui.draft)
+        if (echo >= 0) {
+            // A draft this field sent, arriving late: newer typing is already in the field.
+            repeat(echo + 1) { echoes.removeFirst() }
+        } else {
+            echoes.clear()
+            val at = field.selection.max.coerceAtMost(ui.draft.length)
+            field = TextFieldValue(ui.draft, TextRange(at))
+        }
+    } else {
+        echoes.clear()
+    }
     Column(
         Modifier
             .fillMaxWidth()
@@ -330,13 +369,25 @@ fun Composer(ui: ChatUi, onDraft: (String) -> Unit, onSend: () -> Unit, onStop: 
         verticalArrangement = Arrangement.spacedBy(WeaveSpacing.s2),
     ) {
         ui.notice?.let { notice ->
+            val denied = ui.error == null && ui.microphoneDenied
             Banner(
                 notice,
-                if (ui.error != null || chat.lastError != null) Tone.Fail else Tone.Warn,
+                if (ui.noticeDismissable || chat.lastError != null) Tone.Fail else Tone.Warn,
                 Modifier.testTag("composer.notice"),
-                actionLabel = if (ui.error != null) "Dismiss" else null,
-                onAction = if (ui.error != null) onDismissError else null,
+                actionLabel = when {
+                    denied -> "Open settings"
+                    ui.noticeDismissable -> "Dismiss"
+                    else -> null
+                },
+                onAction = when {
+                    denied -> { { onDismissError(); openAppSettings(context) } }
+                    ui.noticeDismissable -> onDismissError
+                    else -> null
+                },
             )
+        }
+        if (ui.photos.isNotEmpty() || ui.preparingPhotos > 0) {
+            ComposerPhotoStrip(ui.photos, ui.preparingPhotos, input.onRemovePhoto)
         }
         chat.plan?.let { plan ->
             StatusChip("Plan ${plan.completed} of ${plan.total}", if (plan.completed == plan.total) Tone.Pass else Tone.Accent)
@@ -350,11 +401,19 @@ fun Composer(ui: ChatUi, onDraft: (String) -> Unit, onSend: () -> Unit, onStop: 
                 .padding(start = WeaveSpacing.s1, end = WeaveSpacing.s1),
             verticalAlignment = Alignment.Bottom,
         ) {
+            AttachButton(enabled = ui.canCompose && !ui.sending, actions = input)
             TextField(
-                value = ui.draft,
-                onValueChange = onDraft,
+                value = field,
+                onValueChange = {
+                    if (it.text != field.text) {
+                        echoes.addLast(it.text)
+                        if (echoes.size > 64) echoes.removeFirst()
+                        onDraft(it.text)
+                    }
+                    field = it
+                },
                 modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("composer.input"),
-                placeholder = { Text(chat.sendBlockedReason?.let { "Sending is paused" } ?: ui.composerHint) },
+                placeholder = { Text(chat.sendBlockedReason?.let { "Sending is paused" } ?: if (ui.isDictating) "Listening…" else ui.composerHint) },
                 enabled = chat.sendBlockedReason == null && chat.loadError == null,
                 maxLines = 6,
                 colors = TextFieldDefaults.colors(
@@ -366,6 +425,7 @@ fun Composer(ui: ChatUi, onDraft: (String) -> Unit, onSend: () -> Unit, onStop: 
                     disabledIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
                 ),
             )
+            MicButton(enabled = ui.canCompose, dictating = ui.isDictating, cursor = { field.selection.max }, actions = input)
             if (ui.showsStop) {
                 FilledIconButton(
                     onClick = onStop,
