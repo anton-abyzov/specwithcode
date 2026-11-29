@@ -182,17 +182,18 @@ export function ModelReplaceSync() {
         for (const { request, environmentId } of due) {
           // The queue as stored now: a request cancelled or settled meanwhile,
           // in this window or another, is left alone.
-          const queue = await readStoredClientSetting("pendingModelReplacements");
-          const stillWaiting = queue.some(
-            (other) =>
-              other.id === request.id &&
-              other.waiting.some((machine) => machine.environmentId === environmentId),
-          );
-          if (!stillWaiting) {
+          const stillWaiting = async () => {
+            const queue = await readStoredClientSetting("pendingModelReplacements");
+            const waiting = queue.some(
+              (other) =>
+                other.id === request.id &&
+                other.waiting.some((machine) => machine.environmentId === environmentId),
+            );
             // This window's copy is behind: take the stored queue so it stops asking.
-            await updateQueue((stored) => stored);
-            continue;
-          }
+            if (!waiting) await updateQueue((stored) => stored);
+            return waiting;
+          };
+          if (!(await stillWaiting())) continue;
           const key = `${request.id}\n${environmentId}`;
           const environment = latest.current.environments.find(
             (candidate) => candidate.environmentId === environmentId,
@@ -227,6 +228,8 @@ export function ModelReplaceSync() {
             continue;
           }
           if (machine.write !== null) {
+            // Asked again after the read: a Cancel made while it ran is kept.
+            if (!(await stillWaiting())) continue;
             tried.current.add(key);
             const toName = request.to.name ?? request.to.slug;
             const fromName = request.from.name ?? request.from.slug;

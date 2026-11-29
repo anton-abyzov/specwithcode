@@ -268,6 +268,22 @@ describe("ModelReplaceSync", () => {
     expect(state.run).toHaveBeenCalledTimes(1);
   });
 
+  it("skips a request cancelled while its machine's config was being read", async () => {
+    state.environments = [win("connected")];
+    const read = state.readConfig.getMockImplementation()!;
+    state.readConfig.mockImplementationOnce(async (input: { environmentId: string }) => {
+      // Cancel lands while the read is in flight.
+      state.pending = [];
+      return read(input);
+    });
+    await act(async () => {
+      renderer = create(<ModelReplaceSync />);
+    });
+    await settle();
+    expect(state.readConfig).toHaveBeenCalled();
+    expect(state.run).not.toHaveBeenCalled();
+  });
+
   it("plans a request that needed a grant again once that machine's settings change", async () => {
     state.scopes = new Set(["settings:write"]);
     const legacy = (scripts: boolean) => {
