@@ -213,8 +213,12 @@ export function HtmlRenderDocument(props: {
   /** Receives the page's content height whenever it changes, so an inline frame can fit it. */
   readonly onContentHeight?: ((height: number) => void) | undefined;
   readonly onEscape?: (() => void) | undefined;
-  /** Called each time the page's document has loaded in the frame. */
-  readonly onLoad?: (() => void) | undefined;
+  /**
+   * Called when the page reports its size from inside the frame. The served page's own
+   * bootstrap script sends that, so it means the page itself is on screen: an error
+   * response or a failed load fires the frame's `load` too, but never reports.
+   */
+  readonly onPageReady?: (() => void) | undefined;
   /** Lets the page's evidence links open and copy files; without it they are refused. */
   readonly fileTarget?: HtmlRenderFileTarget | undefined;
   /** For a frame inline in the chat: the page's `scrollIntoView` moves only the page, never the thread. */
@@ -344,7 +348,7 @@ export function HtmlRenderDocument(props: {
       window.removeEventListener("message", fileRequest);
     };
   }, []);
-  const { onContentHeight, onEscape } = props;
+  const { onContentHeight, onEscape, onPageReady } = props;
   useEffect(() => {
     if (!onEscape) return;
     const escape = (event: MessageEvent) => {
@@ -362,16 +366,17 @@ export function HtmlRenderDocument(props: {
   // A page posts its height once per change, so listen from the commit that
   // inserts the frame; a passive effect could run after a fast page's first post.
   useLayoutEffect(() => {
-    if (onContentHeight === undefined) return;
+    if (onContentHeight === undefined && onPageReady === undefined) return;
     const resize = (event: MessageEvent) => {
       const height = readHtmlRenderContentHeight(event.data);
       if (height !== undefined && event.source === frameRef.current?.contentWindow) {
-        onContentHeight(height);
+        onContentHeight?.(height);
+        onPageReady?.();
       }
     };
     window.addEventListener("message", resize);
     return () => window.removeEventListener("message", resize);
-  }, [onContentHeight]);
+  }, [onContentHeight, onPageReady]);
   return (
     <iframe
       ref={frameRef}
@@ -388,7 +393,6 @@ export function HtmlRenderDocument(props: {
         // Covers a theme change that landed while the page was loading.
         postTheme();
         if (props.autoFocus) frameRef.current?.focus({ preventScroll: true });
-        props.onLoad?.();
       }}
       // A frame whose color scheme differs from its document's paints an opaque
       // canvas, so the blank document a frame starts with would flash white in

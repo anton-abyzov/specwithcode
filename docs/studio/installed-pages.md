@@ -37,7 +37,7 @@ Pages installed before page icons existed get theirs at the next start, once. A 
 
 ## Updated notice
 
-When a page's window opens a version other than the one it showed last time, its header says "Updated" for four seconds, counted from when the new version's page has loaded; a version that arrives while the notice shows starts its own four seconds. The window remembers the last version it showed in its own local storage, so the first version ever shown is never called an update.
+When a page's window opens a version other than the one it showed last time, its header says "Updated" for four seconds, counted from when the new version's own page reports from the frame (the script SpecWithCode adds to every published page sends its size); an error response or a failed load never reports, so it neither shows the notice nor uses it up. A version that arrives while the notice shows starts its own four seconds. The window remembers the last version it showed in its own local storage, so the first version ever shown is never called an update.
 
 ## Installing the same page twice
 
