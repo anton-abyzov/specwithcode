@@ -80,6 +80,10 @@ data class MachineSummary(
     val reapprovalNotice: String? = null,
     /** Why the last connection attempt failed, while the machine is not connected. */
     val lastErrorMessage: String? = null,
+    /** The machine's Team rules; null without rules. */
+    val teamRules: TeamRulesInfo? = null,
+    /** The pairing may change the machine's settings and projects. */
+    val canOperate: Boolean = true,
 )
 
 // MARK: - Projects
@@ -361,7 +365,16 @@ data class ProjectSettingsDraft(
     val revision: Int,
     /** A newly chosen icon; null leaves the project's icon as it is. */
     val icon: ProjectIcon? = null,
-)
+    /** Models the coordinator may switch to; empty when this phone cannot change it. */
+    val coordinatorChoices: List<ModelChoice> = emptyList(),
+    /** The coordinator model saved on the machine, when one is set. */
+    val savedCoordinator: ModelChoice? = null,
+    /** A newly chosen coordinator model; null leaves it as it is. */
+    val pickedCoordinator: ModelChoice? = null,
+) {
+    /** The coordinator model the screen shows as chosen. */
+    val selectedCoordinator: ModelChoice? get() = pickedCoordinator ?: savedCoordinator
+}
 
 enum class AppearancePreference(val label: String) {
     System("System"),
