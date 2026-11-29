@@ -252,6 +252,42 @@ class DictationTest {
         assertTrue(engine.stopped)
     }
 
+    /** A result that adds no words, repeated or settling what shows already, does not keep the mic on. */
+    @Test fun repeatedResultsDoNotKeepTheMicOn() = runTest {
+        val engine = FakeSpeech()
+        val box = Box("")
+        val dictation = SpeechDictation(backgroundScope, silenceLimitMillis = 150) { engine }
+        dictation.start("", box.draft)
+        runCurrent()
+        engine.partial("review the build")
+        repeat(3) {
+            advanceTimeBy(40)
+            engine.partial("review the build")
+        }
+        engine.final("review the build")
+        advanceTimeBy(40)
+        runCurrent()
+        assertEquals(SpeechDictation.Phase.Idle, dictation.phase.value)
+        assertEquals("review the build", box.text)
+    }
+
+    /** Capitals and punctuation in the final result show, but do not count as new words. */
+    @Test fun aReformattedFinalDoesNotKeepTheMicOn() = runTest {
+        val engine = FakeSpeech()
+        val box = Box("")
+        val dictation = SpeechDictation(backgroundScope, silenceLimitMillis = 150) { engine }
+        dictation.start("", box.draft)
+        runCurrent()
+        engine.partial("review the build")
+        advanceTimeBy(120)
+        engine.final("Review the build.")
+        assertEquals("Review the build.", box.text)
+        engine.emit(SpeechEvent.NewRequest)
+        advanceTimeBy(40)
+        runCurrent()
+        assertEquals(SpeechDictation.Phase.Idle, dictation.phase.value)
+    }
+
     @Test fun aRestartWithoutTheEndMarkKeepsTheEarlierPhrase() = runTest {
         val (engine, _, box) = listening("")
         engine.partial("I want to fix the build")

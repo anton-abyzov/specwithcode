@@ -51,8 +51,8 @@ import com.specwithcode.sync.openThreadLink
 data class ChatUi(
     val chat: ChatState,
     val draft: String = "",
-    /** Bumped whenever the draft is set by something other than typing: a send, a failed send, dictation. */
-    val draftRevision: Int = 0,
+    /** The last field edit [draft] includes, so the field can tell a stale draft from a newer one. */
+    val draftEdit: Long = 0,
     /** Approval and access requests with an answer on its way. */
     val busyRequests: Set<String> = emptySet(),
     /** The last action that failed, shown above the composer. */
@@ -148,7 +148,7 @@ class ChatViewModel(
 
     private data class Local(
         val draft: String = "",
-        val draftRevision: Int = 0,
+        val draftEdit: Long = 0,
         val busy: Set<String> = emptySet(),
         val error: String? = null,
         val sending: Boolean = false,
@@ -163,7 +163,7 @@ class ChatViewModel(
     )
 
     private val dictation = SpeechDictation(viewModelScope, makeEngine = speech)
-    private val draftForDictation = DictationDraft({ local.value.draft }, { text -> local.update { it.copy(draft = text, draftRevision = it.draftRevision + 1) } })
+    private val draftForDictation = DictationDraft({ local.value.draft }, { text -> local.update { it.copy(draft = text) } })
     private val dictationState = combine(dictation.phase, dictation.error) { phase, error -> phase to error }
 
     /** The thread this chat shows and its machine's models; null for a coordinator or Percy chat. */
@@ -197,7 +197,7 @@ class ChatViewModel(
         return ChatUi(
             chat = chat,
             draft = l.draft,
-            draftRevision = l.draftRevision,
+            draftEdit = l.draftEdit,
             busyRequests = l.busy,
             error = l.error,
             sending = l.sending,
@@ -350,7 +350,10 @@ class ChatViewModel(
         }
     }
 
-    fun setDraft(text: String) = local.update { it.copy(draft = text, error = null) }
+    /** The person typed [text]; [edit] numbers the field's edits so the field can skip drafts older than its own. */
+    fun setDraft(text: String, edit: Long = -1) = local.update {
+        it.copy(draft = text, error = null, draftEdit = if (edit >= 0) edit else it.draftEdit)
+    }
 
     fun dismissError() {
         local.update { it.copy(error = null) }
@@ -413,7 +416,7 @@ class ChatViewModel(
         val sendId = ++sendCount
         val outgoing = current.composer?.sending(sendId)
         local.update {
-            it.copy(draft = "", draftRevision = it.draftRevision + 1, photos = emptyList(), sending = true, error = null, modelDraft = outgoing?.draft ?: it.modelDraft)
+            it.copy(draft = "", photos = emptyList(), sending = true, error = null, modelDraft = outgoing?.draft ?: it.modelDraft)
         }
         viewModelScope.launch {
             try {
@@ -428,7 +431,6 @@ class ChatViewModel(
                     it.copy(
                         sending = false,
                         error = error.readable(),
-                        draftRevision = it.draftRevision + 1,
                         draft = when {
                             it.draft.isEmpty() -> text
                             text.isEmpty() -> it.draft
