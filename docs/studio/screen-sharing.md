@@ -19,6 +19,40 @@ Screen sharing is off on every machine until a person turns it on at that machin
 There is no way to turn it on from another machine, from a thread, or from a settings file.
 Turning it off needs no authentication and ends a session that is running.
 
+## Set up a Mac from another device
+
+Only a person at the Mac can turn sharing on and grant macOS permissions. Another device can see
+what is missing and ask that person, nothing more.
+
+- **On another device**, each Mac's card in Settings > Machines has a "Screen sharing:" line
+  before any view starts: "Ready to view and control", or what is missing, such as "Viewing ready ·
+  control needs Device Control and Data Access on Mac Studio". Below it are the steps in the order
+  they are done, each starting "On Mac Studio: ...". The line reads again every 30 seconds while the
+  page is visible and when the window comes back to the front. A Mac whose app is older than this
+  reads "Update SpecWithCode on Mac Studio to see what screen sharing needs there".
+- **Ask Mac Studio to set up** puts one quiet notification on that Mac: "Work laptop wants to view
+  or control this Mac". Clicking it opens Settings > Machines > Screen sharing there. The ask turns
+  nothing on, grants nothing and starts no session. One device can ask a Mac at most once every 10
+  minutes.
+- **At the Mac**, Settings > Machines > Screen sharing has one row per need: the switch, "Show this
+  screen" (Screen Recording) and "Control from your devices". Each blocked row says Not allowed in
+  macOS and has **Open System Settings**, which shows macOS's own prompt the first time and then
+  opens the pane. Screen Recording also has **Quit and reopen**, because macOS applies a new grant
+  only after the app restarts. The rows read again every 5 seconds and at once when you come back to
+  the window.
+- **A switch that reads as on but does not work.** First turn SpecWithCode off and on again in the
+  list. For control, if it is still refused, use **Reset and ask again** or remove SpecWithCode with
+  the minus button and add it again. Do not remove SpecWithCode from Screen & System Audio Recording:
+  macOS may not ask again until the Mac restarts. Turn it off and on, then quit and reopen.
+- **After an update**, if control worked on the earlier version and macOS refuses it now, the Mac
+  shows one notification for that version ("Screen control needs you again"), only while sharing is
+  on. The app keeps the last version it saw control allowed on in `screen-control-allowed.json` in
+  its state folder, which is the only hint it has: macOS's own list cannot be read by apps.
+
+What a Mac reports: whether sharing is on, whether Screen Recording and control are allowed, the
+name its macOS gives the control list, and whether control worked on an earlier version. Nothing
+else: no names, paths, devices or history. Only a person's approved device can read it (below).
+
 ## View a machine
 
 On another of your devices that is signed in to SpecWithCode Connect and on that machine's approved
@@ -128,8 +162,9 @@ Mac is asked.
 
 macOS ties the switch to the build of the app that first asked. A switch made for another build (a
 local development build, an older copy signed another way) can read as on while this app is still
-refused, so the viewer and Settings both say so and give the fix: remove SpecWithCode from the list
-with the minus button and add it again with the plus button. Settings > Machines > Screen sharing
+refused, so the viewer and Settings both say so and give the fix: turn it off and on again, then, if
+control is still refused, remove SpecWithCode from the list with the minus button and add it again
+with the plus button. Settings > Machines > Screen sharing
 on the Mac has **Open System Settings** and **Reset and ask again**, which clears the app's own
 entry and asks macOS again. Keys are sent as physical keys
 and typed with the Mac's own keyboard layout.
@@ -147,7 +182,8 @@ apart from one.
   machine's screen-sharing key and the session list live in the desktop app's main process, in a
   file sealed with AES-256-GCM under a key that macOS keeps. The server on that machine only checks
   who is calling and passes bytes on. There is no RPC method, no MCP tool and no other HTTP route
-  for any of it. `apps/server/src/screenShare/noAgentPath.test.ts` checks the MCP tools, the RPC
+  for any of it, except the readiness and setup-ask routes, which answer only a person's approved
+  device, read states, and put a notification up at the Mac. `apps/server/src/screenShare/noAgentPath.test.ts` checks the MCP tools, the RPC
   methods and the routes for screen sharing's names and paths; a path added under another name
   would pass it, so adding one is a review matter too.
 - **Only a person's approved device may view.** The viewing socket is refused for agent threads,
