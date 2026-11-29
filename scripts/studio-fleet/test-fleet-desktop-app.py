@@ -112,8 +112,10 @@ case "$*" in *lstart=*) exec /bin/ps -o lstart= -p "$pid" ;; esac
 kill -0 "$pid" 2> /dev/null && [ -f "$FAKE/comm/$pid" ] && cat "$FAKE/comm/$pid"
 exit 0
 ''',
+    # open APP: logs it, and the app's environment it would hand over that belongs to the service or an agent.
     'open': r'''
 printf '%s\n' "$*" >> "$FAKE/open.log"
+env | grep -E '^(STUDIO_|SPECWEAVE_|ELECTRON_|VITE_|NODE_OPTIONS=)' >> "$FAKE/open.env" || true
 ''',
     # trash PATH: moves it into $FAKE/Trash, as /usr/bin/trash moves it into ~/.Trash.
     'trash': HOLD + r'''
@@ -346,6 +348,19 @@ class RemoteScript(Machine):
         self.assertEqual(self.log('open'), [str(self.app)])
         self.assertEqual(self.trash(), [OLD])
         self.assertIn('quitting the app (TERM to pid %d)' % app.pid, lines)
+
+    def test_reopened_app_never_inherits_the_service_or_agent_environment(self):
+        # Run from an agent of the background service: its STUDIO_HOME would put the window in the service's
+        # data folder, signed out of Connect (m4, November 28, 2026).
+        make_app(self.app, OLD)
+        self.serve()
+        self.start()
+        code, lines = self.run_script(STUDIO_HOME='/tmp/service-home', STUDIO_MODE='web', STUDIO_PORT='8319',
+                                      SPECWEAVE_STUDIO_THREAD_ID='mcp:agent', NODE_OPTIONS='--max-old-space-size=1')
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(self.log('open'), [str(self.app)])
+        leaked = self.fake / 'open.env'
+        self.assertEqual(leaked.read_text() if leaked.exists() else '', '')
 
     def test_shipit_installs_on_quit_and_nothing_is_swapped(self):
         make_app(self.app, OLD)

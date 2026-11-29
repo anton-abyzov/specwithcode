@@ -535,9 +535,23 @@ undo_swap() { # undo_swap MOVED CODE REASON
   fi
 }
 
+# The variables a launched app must not inherit. `open` hands the caller's environment to the app, and this
+# script often runs from an agent the background service started, whose STUDIO_HOME and STUDIO_MODE are the
+# service's: a window opened with them reads the service's data folder, not its own, and shows itself signed
+# out of SpecWithCode Connect (m4, November 28, 2026).
+app_env_leaks() {
+  local name
+  for name in $(compgen -e); do
+    case "$name" in
+      STUDIO_* | SPECWEAVE_* | T3CODE_* | ELECTRON_* | VITE_* | NODE_OPTIONS) printf -- '-u %s\n' "$name" ;;
+    esac
+  done
+}
+
 reopen() {
   local deadline pids=""
-  if ! "$OPEN" "$APP" > /dev/null 2>&1; then
+  # shellcheck disable=SC2046 # one `-u NAME` pair per line, names only
+  if ! /usr/bin/env $(app_env_leaks) "$OPEN" "$APP" > /dev/null 2>&1; then
     say "WARNING: could not open $APP again; open it on that Mac"
     RELAUNCHED=failed
     return 0
