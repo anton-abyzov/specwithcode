@@ -652,7 +652,9 @@ class LiveEngineTest {
         eventually { model.value.machines.singleOrNull() }
         live.removeMachine("env-1")
         eventually { "env-1".takeIf { it in cache.dismissed() } }
-        assertTrue(model.value.machines.isEmpty())
+        // The model can publish a moment after the cache is written.
+        eventually { model.value.takeIf { it.machines.isEmpty() } }
+        Unit
     }
 
     @Test
