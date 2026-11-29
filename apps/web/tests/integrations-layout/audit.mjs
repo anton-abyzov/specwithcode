@@ -223,13 +223,14 @@ export async function keyboardAudit(page) {
     for (const element of document.querySelectorAll(selector))
       element.dataset.layoutControl = String(next++);
     document.activeElement?.blur?.();
-    const keys = { held: false, clicks: 0, handled: 0 };
+    // Only an event on the control under test counts for it.
+    const keys = { held: false, clicks: 0, handled: 0, target: null };
     window.layoutKeys = keys;
     window.addEventListener(
       "click",
       (event) => {
         if (!keys.held) return;
-        keys.clicks += 1;
+        if (keys.target?.contains(event.target)) keys.clicks += 1;
         event.preventDefault();
         event.stopImmediatePropagation();
       },
@@ -238,7 +239,8 @@ export async function keyboardAudit(page) {
     // A control may act on the key itself; a handler that took the key says so.
     for (const type of ["keydown", "keyup"])
       window.addEventListener(type, (event) => {
-        if (keys.held && event.defaultPrevented) keys.handled += 1;
+        if (keys.held && event.defaultPrevented && keys.target?.contains(event.target))
+          keys.handled += 1;
       });
   }, CONTROLS);
 
@@ -269,6 +271,7 @@ export async function keyboardAudit(page) {
       element.focus();
       const keys = window.layoutKeys;
       keys.held = true;
+      keys.target = element;
       keys.clicks = keys.handled = 0;
       const label = `${element.tagName.toLowerCase()} "${(
         element.getAttribute("aria-label") ??
@@ -488,20 +491,29 @@ export async function popupAudit(page, reopen) {
   const mark = () =>
     page.evaluate((items) => {
       if (!window.layoutKeys) {
-        const keys = { held: true, clicks: 0, handled: 0 };
+        // Only an event on the row under test counts for it: a click on that row, or
+        // a key the popup took while that row was the highlighted one.
+        const keys = { held: true, clicks: 0, handled: 0, target: null };
         window.layoutKeys = keys;
         window.addEventListener(
           "click",
           (event) => {
             if (!keys.held) return;
-            keys.clicks += 1;
+            if (keys.target?.contains(event.target)) keys.clicks += 1;
             event.preventDefault();
             event.stopImmediatePropagation();
           },
           true,
         );
         window.addEventListener("keydown", (event) => {
-          if (event.key === "Enter" && event.defaultPrevented) keys.handled += 1;
+          const row = keys.target;
+          if (
+            event.key === "Enter" &&
+            event.defaultPrevented &&
+            row &&
+            (row.contains(event.target) || row.hasAttribute("data-highlighted"))
+          )
+            keys.handled += 1;
         });
       }
       const popup = document.querySelector("[role=menu], [role=listbox]");
@@ -550,9 +562,11 @@ export async function popupAudit(page, reopen) {
       found.push(`arrow keys never reach the row: ${row.label}`);
       continue;
     }
-    await page.evaluate(() => {
-      window.layoutKeys.clicks = window.layoutKeys.handled = 0;
-    });
+    await page.evaluate((id) => {
+      const keys = window.layoutKeys;
+      keys.target = document.querySelector(`[data-layout-row="${id}"]`);
+      keys.clicks = keys.handled = 0;
+    }, row.id);
     await page.keyboard.press("Enter");
     const acted = await page.evaluate(() => window.layoutKeys.clicks + window.layoutKeys.handled);
     if (acted === 0) found.push(`Enter does nothing on the row: ${row.label}`);

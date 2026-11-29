@@ -203,25 +203,44 @@ try {
     );
     await page.close();
   }
-  {
-    // The same for a popup: a row with no handler and a row the arrows cannot reach.
+  // The same for a popup: a row with no handler, a row the arrows cannot reach, and a
+  // row whose Enter lands on another row.
+  for (const [rows, keys, expected] of [
+    [
+      `<div role="menuitem" tabindex="-1">planted idle row</div>
+       <div role="menuitem" tabindex="-1" onclick="void 0">planted far row</div>`,
+      "if (event.key.startsWith('Arrow')) this.children[0].focus()",
+      [
+        ["a popup row nothing listens on", /nothing listens on the row: "planted idle row"/],
+        ["a popup row that ignores Enter", /Enter does nothing on the row: "planted idle row"/],
+        ["a popup row the arrows skip", /arrow keys never reach the row: "planted far row"/],
+      ],
+    ],
+    [
+      `<div role="menuitem" tabindex="-1" onclick="void 0">planted first row</div>
+       <div role="menuitem" tabindex="-1" onclick="void 0">planted proxy row</div>`,
+      "if (event.key === 'ArrowDown') this.children[1].focus(); if (event.key === 'ArrowUp') this.children[0].focus(); if (event.key === 'Enter') this.children[0].click()",
+      [
+        [
+          "a popup row whose Enter acts on another row",
+          /Enter does nothing on the row: "planted proxy row"/,
+        ],
+      ],
+    ],
+  ]) {
     const page = await open(VIEWS[0], { width: 560, theme: "light", locale: "en" });
-    await page.evaluate(() => {
-      document.body.insertAdjacentHTML(
-        "beforeend",
-        `<div role="menu" tabindex="-1" onkeydown="if (event.key.startsWith('Arrow')) this.children[0].focus()">
-           <div role="menuitem" tabindex="-1">planted idle row</div>
-           <div role="menuitem" tabindex="-1" onclick="void 0">planted far row</div>
-         </div>`,
-      );
-      document.querySelector("body > [role=menu]").focus();
-    });
+    await page.evaluate(
+      ({ rows, keys }) => {
+        document.body.insertAdjacentHTML(
+          "beforeend",
+          `<div role="menu" tabindex="-1" onkeydown="${keys}">${rows}</div>`,
+        );
+        document.querySelector("body > [role=menu]").focus();
+      },
+      { rows, keys },
+    );
     const seen = await popupAudit(page, async () => {});
-    for (const [defect, pattern] of [
-      ["a popup row nothing listens on", /nothing listens on the row: "planted idle row"/],
-      ["a popup row that ignores Enter", /Enter does nothing on the row: "planted idle row"/],
-      ["a popup row the arrows skip", /arrow keys never reach the row: "planted far row"/],
-    ])
+    for (const [defect, pattern] of expected)
       NodeAssert.ok(
         seen.some((line) => pattern.test(line)),
         `the gate missed ${defect}:\n${seen.join("\n")}`,
