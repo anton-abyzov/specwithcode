@@ -116,18 +116,20 @@ export function makeAccountConnectorsReader(deps: {
       }));
   return {
     read: (fresh, now) => {
-      if (!fresh && last && now - last.checkedAt < ACCOUNT_CONNECTORS_REUSE_MS)
-        return Promise.resolve(last);
-      if (!running) return start(now);
-      // One run at a time. A plain ask waits for the one in flight. A fresh ask
-      // was made after that run began, so it gets a run of its own once it ends;
-      // fresh asks that arrive meanwhile share that one.
+      if (!running) {
+        if (!fresh && last && now - last.checkedAt < ACCOUNT_CONNECTORS_REUSE_MS)
+          return Promise.resolve(last);
+        return start(now);
+      }
+      // One run at a time. A plain ask waits for the one in flight, which is
+      // newer than anything kept. A fresh ask was made after that run began, so
+      // it gets a run of its own once it ends; fresh asks that arrive before
+      // that run starts share it, and one that arrives after queues the next.
       if (!fresh) return running;
-      const waiting = (queued ??= running.then(
+      return (queued ??= running.then(
         () => start(now),
         () => start(now),
       ));
-      return waiting;
     },
   };
 }

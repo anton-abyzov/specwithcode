@@ -269,9 +269,12 @@ it("hides prior success on failure and distinguishes loading", async () => {
   await renderPanel();
   expect(text()).toContain("Could not inspect");
   expect(text()).not.toContain("No MCP declarations");
+  // The account's group asks the machine on its own, so a failed file read does not hide it.
+  expect(text()).toContain("[claude.ai group]");
   state.query = { ...state.query, error: null, data: null, isPending: true };
   await act(() => renderer.update(<NativeConnectionsPanel environmentId={mac} />));
   expect(text()).toContain("Reading native");
+  expect(text()).toContain("[claude.ai group]");
   expect(renderer.root.findByType("button").props.disabled).toBe(true);
 });
 it("follows the page's machine and never falls back to another one", async () => {

@@ -432,7 +432,6 @@ export function NativeConnectionsPanel({
                 }}
               />
             ) : null}
-            <AccountConnectors environmentId={environmentId} machine={machine} />
             <details className="text-xs text-muted-foreground" data-testid="server-list-about">
               <summary className="cursor-pointer text-sm text-foreground">
                 {tx("About this list: sources and limits")}
@@ -464,6 +463,8 @@ export function NativeConnectionsPanel({
           </p>
         )}
       </div>
+      {/* Outside the configuration read: the account's group asks the machine on its own. */}
+      <AccountConnectors environmentId={environmentId} machine={machine} />
     </div>
   );
 }

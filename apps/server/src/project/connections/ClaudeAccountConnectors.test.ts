@@ -131,6 +131,34 @@ describe("makeAccountConnectorsReader", () => {
     expect(calls).toHaveLength(3);
   });
 
+  it("queues another run for a fresh ask made while the queued run is itself in flight", async () => {
+    const gates: Array<() => void> = [];
+    const made = makeAccountConnectorsReader({
+      run: () => new Promise((done) => gates.push(() => done(ok(OUTPUT)))),
+    });
+    const open = async () => {
+      // Let the queued run start before the next gate is looked for.
+      for (let turn = 0; turn < 5; turn += 1) await Promise.resolve();
+      gates.shift()!();
+    };
+    const first = made.read(false, 1);
+    const second = made.read(true, 2);
+    await open();
+    await first;
+    // The second run is in flight now: a fresh ask must not be handed it.
+    for (let turn = 0; turn < 5; turn += 1) await Promise.resolve();
+    expect(gates).toHaveLength(1);
+    const third = made.read(true, 3);
+    // A plain ask meanwhile waits for the run in flight instead of the kept answer.
+    const plain = made.read(false, 3);
+    await open();
+    expect((await second).checkedAt).toBe(2);
+    expect(await plain).toBe(await second);
+    await open();
+    expect((await third).checkedAt).toBe(3);
+    expect(gates).toHaveLength(0);
+  });
+
   it("never reuses a read that failed", async () => {
     const { read, calls } = reader([
       { exitCode: 1, stdout: "", stderr: "Please run /login" },
