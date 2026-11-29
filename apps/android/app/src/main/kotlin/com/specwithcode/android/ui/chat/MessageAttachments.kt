@@ -127,12 +127,10 @@ private suspend fun download(url: String): ByteArray? = withContext(Dispatchers.
     }.getOrNull()
 }
 
-/** Whether [bytes] read as a picture, from its header alone. */
-private suspend fun isPicture(bytes: ByteArray): Boolean = withContext(Dispatchers.Default) {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-    bounds.outWidth > 0 && bounds.outHeight > 0
-}
+/** The thumbnail of [bytes], decoded in full, or null when they are not a picture after all. */
+private suspend fun thumbnailOf(bytes: ByteArray): ImageBitmap? = withContext(Dispatchers.Default) { decodeScaled(bytes, THUMBNAIL_PIXELS) }
+
+private const val THUMBNAIL_PIXELS = 660
 
 /** Decodes [bytes] with its long side near [maxPixels], to keep big pictures out of memory. */
 internal fun decodeScaled(bytes: ByteArray, maxPixels: Int): ImageBitmap? = runCatching {
@@ -148,27 +146,32 @@ internal fun decodeScaled(bytes: ByteArray, maxPixels: Int): ImageBitmap? = runC
 private fun MessageImage(attachment: TranscriptAttachment) {
     val source = LocalAttachmentSource.current
     var bytes by remember(attachment.id) { mutableStateOf(attachment.preview ?: AttachmentBytes[attachment.id]) }
+    var thumbnail by remember(attachment.id) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(attachment.id) { mutableStateOf(false) }
     var enlarged by remember { mutableStateOf(false) }
     val online = source?.online == true
     // Keyed on the connection too, so a picture that failed loads after a reconnect.
     LaunchedEffect(attachment.id, online) {
-        if (bytes != null || source == null) {
-            failed = bytes == null
+        if (thumbnail != null) return@LaunchedEffect
+        bytes?.let { known -> thumbnailOf(known)?.let { thumbnail = it; failed = false; return@LaunchedEffect } }
+        if (source == null) {
+            failed = true
             return@LaunchedEffect
         }
         failed = false
         val url = runCatching { source.url(attachment) }.getOrNull()
-        // Bytes that do not decode are a failed load, not a picture to keep.
-        val loaded = url?.let { download(it) }?.takeIf { isPicture(it) }
-        if (loaded != null) {
+        val loaded = url?.let { download(it) }
+        // Bytes that do not decode in full are a failed load, kept out of the cache so a
+        // reconnect fetches them again.
+        val picture = loaded?.let { thumbnailOf(it) }
+        if (loaded != null && picture != null) {
             AttachmentBytes[attachment.id] = loaded
             bytes = loaded
+            thumbnail = picture
         } else {
             failed = true
         }
     }
-    val thumbnail = remember(bytes) { bytes?.let { decodeScaled(it, 660) } }
     Box(
         Modifier
             .size(220.dp, 165.dp)
@@ -179,9 +182,10 @@ private fun MessageImage(attachment: TranscriptAttachment) {
             .testTag("message.attachment"),
         contentAlignment = Alignment.Center,
     ) {
+        val shown = thumbnail
         when {
-            thumbnail != null -> Image(thumbnail, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            failed || !online || bytes != null -> Icon(ComposerIcons.Photo, contentDescription = null, tint = Weave.colors.muted)
+            shown != null -> Image(shown, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            failed || !online -> Icon(ComposerIcons.Photo, contentDescription = null, tint = Weave.colors.muted)
             else -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
         }
     }

@@ -135,6 +135,22 @@ class ComposerInputTest {
         assertTrue(sent.state == UserMessageState.Sent || sent.state == UserMessageState.Queued)
     }
 
+    /** A send's clear carries a new revision, so the box empties even if the typed text never reached it. */
+    @Test fun aSendClearIsANewDraftRevision() = runTest(dispatcher) {
+        val (vm, _) = chat()
+        advanceUntilIdle()
+        vm.addPhotos(listOf(ready(photo("a"))))
+        advanceUntilIdle()
+        val before = vm.ui.value.draftRevision
+        vm.setDraft("typed fast")
+        advanceUntilIdle()
+        assertEquals(before, vm.ui.value.draftRevision)
+        vm.send()
+        advanceUntilIdle()
+        assertEquals("", vm.ui.value.draft)
+        assertTrue(vm.ui.value.draftRevision > before)
+    }
+
     @Test fun aFailedSendPutsThePhotosAndTextBack() = runTest(dispatcher) {
         val (vm, _) = chat()
         advanceUntilIdle()
@@ -235,6 +251,6 @@ class ComposerInputTest {
         assertEquals(4, PhotoSizing.sampleSize(12000, 3000, 2048))
         assertTrue(PhotoSizing.swapsSides(6))
         assertFalse(PhotoSizing.swapsSides(3))
-        assertEquals("photo-1700000000-2.jpg", PhotoSizing.name(1_700_000_000, 2))
+        assertEquals("photo-1700000000-2-0a1b2c3d.jpg", PhotoSizing.name(1_700_000_000, 2, "0a1b2c3d4e5f"))
     }
 }

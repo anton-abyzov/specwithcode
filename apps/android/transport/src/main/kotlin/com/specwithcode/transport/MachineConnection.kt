@@ -134,6 +134,10 @@ class MachineConnection(
 
     private val _socket = MutableStateFlow<RpcSocket?>(null)
 
+    /** The live socket and the route it was opened on, read and written as one value. */
+    @Volatile
+    private var live: Pair<RpcSocket, MachineRoute>? = null
+
     /** The live socket, while connected. Subscribe (or resubscribe) on every new value. */
     val socket: StateFlow<RpcSocket?> = _socket.asStateFlow()
 
@@ -229,7 +233,7 @@ class MachineConnection(
         socket.close()
     }
 
-    fun routeOf(socket: RpcSocket): MachineRoute? = if (_socket.value === socket) _status.value.route else null
+    fun routeOf(socket: RpcSocket): MachineRoute? = live?.takeIf { it.first === socket }?.second
 
     /** How requests on the route in use are authorized. */
     suspend fun currentAuth(): Pair<MachineRoute, MachineAuth> {
@@ -311,6 +315,7 @@ class MachineConnection(
         loop = null
         backingOff = false
         _socket.value?.let {
+            live = null
             _socket.value = null
             it.close()
         }
@@ -350,6 +355,7 @@ class MachineConnection(
                         return
                     }
                     everConnected = true
+                    live = established.socket to established.route
                     _socket.value = established.socket
                     setStatus(
                         Status(
@@ -365,6 +371,7 @@ class MachineConnection(
                 var rejected: TransportException? = null
                 val stable = synchronized(lock) {
                     if (gen != generation) return
+                    live = null
                     _socket.value = null
                     rejected = rejectedWith
                     rejectedWith = null

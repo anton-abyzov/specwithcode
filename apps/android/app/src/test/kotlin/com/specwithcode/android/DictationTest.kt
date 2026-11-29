@@ -225,6 +225,33 @@ class DictationTest {
         assertEquals("keep these words next", box.text)
     }
 
+    /** A silent retry is a boundary, not words: the text around a caret inside a word stays put. */
+    @Test fun aSilentRetryLeavesTheDraftAlone() = runTest {
+        val (engine, dictation, box) = listening("hello", cursor = 2)
+        engine.emit(SpeechEvent.NewRequest)
+        engine.emit(SpeechEvent.NewRequest)
+        assertEquals("hello", box.text)
+        engine.partial("big")
+        assertEquals("he big llo", box.text)
+        dictation.stop()
+    }
+
+    @Test fun silentRetriesDoNotKeepTheMicOn() = runTest {
+        val engine = FakeSpeech()
+        val box = Box("")
+        val dictation = SpeechDictation(backgroundScope, silenceLimitMillis = 150) { engine }
+        dictation.start("", box.draft)
+        runCurrent()
+        repeat(4) {
+            advanceTimeBy(40)
+            engine.emit(SpeechEvent.NewRequest)
+        }
+        advanceTimeBy(20)
+        runCurrent()
+        assertEquals(SpeechDictation.Phase.Idle, dictation.phase.value)
+        assertTrue(engine.stopped)
+    }
+
     @Test fun aRestartWithoutTheEndMarkKeepsTheEarlierPhrase() = runTest {
         val (engine, _, box) = listening("")
         engine.partial("I want to fix the build")

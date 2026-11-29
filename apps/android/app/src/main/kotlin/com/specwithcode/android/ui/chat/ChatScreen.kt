@@ -348,11 +348,13 @@ fun Composer(
     var field by remember { mutableStateOf(TextFieldValue(ui.draft, TextRange(ui.draft.length))) }
     val echoes = remember { ArrayDeque<String>() }
     // Each draft from the view model is reconciled once: a recomposition that brings the same
-    // stale draft again must not undo newer typing.
-    val seen = remember { arrayOf(ui.draft) }
-    if (seen[0] != ui.draft) {
-        seen[0] = ui.draft
-        val echo = echoes.indexOf(ui.draft)
+    // stale draft again must not undo newer typing. A new revision (a send clearing the box, a
+    // failed send restoring it, dictation) always wins, even when its text equals the last one seen.
+    val seen = remember { arrayOf(ui.draft to ui.draftRevision) }
+    if (seen[0] != ui.draft to ui.draftRevision) {
+        val reset = seen[0].second != ui.draftRevision
+        seen[0] = ui.draft to ui.draftRevision
+        val echo = if (reset) -1 else echoes.indexOf(ui.draft)
         when {
             field.text == ui.draft -> echoes.clear()
             // A draft this field sent, arriving late: newer typing is already in the field.

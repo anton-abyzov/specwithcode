@@ -56,7 +56,7 @@ class PhotoEncoderTest {
         assertEquals("40/1,42/1,0/1", ExifInterface(ByteArrayInputStream(source)).getAttribute(ExifInterface.TAG_GPS_LATITUDE))
         val encoded = PhotoEncoder.encode(source, index = 2)
         assertEquals("image/jpeg", encoded.mimeType)
-        assertTrue(encoded.name.endsWith("-2.jpg"))
+        assertTrue(Regex("photo-\\d+-2-[0-9a-f]{8}\\.jpg").matches(encoded.name))
         assertTrue(encoded.data.size <= PhotoLimits.MAXIMUM_BYTES)
         // Orientation 6 turns 4000x3000 upright, then the long side fits 2048.
         assertEquals(1536 to 2048, size(encoded.data))

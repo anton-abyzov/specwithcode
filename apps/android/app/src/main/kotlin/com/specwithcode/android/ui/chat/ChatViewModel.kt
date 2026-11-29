@@ -39,6 +39,8 @@ import com.specwithcode.sync.openThreadLink
 data class ChatUi(
     val chat: ChatState,
     val draft: String = "",
+    /** Bumped whenever the draft is set by something other than typing: a send, a failed send, dictation. */
+    val draftRevision: Int = 0,
     /** Approval and access requests with an answer on its way. */
     val busyRequests: Set<String> = emptySet(),
     /** The last action that failed, shown above the composer. */
@@ -114,6 +116,7 @@ class ChatViewModel(
 
     private data class Local(
         val draft: String = "",
+        val draftRevision: Int = 0,
         val busy: Set<String> = emptySet(),
         val error: String? = null,
         val sending: Boolean = false,
@@ -125,7 +128,7 @@ class ChatViewModel(
     )
 
     private val dictation = SpeechDictation(viewModelScope, makeEngine = speech)
-    private val draftForDictation = DictationDraft({ local.value.draft }, { text -> local.update { it.copy(draft = text) } })
+    private val draftForDictation = DictationDraft({ local.value.draft }, { text -> local.update { it.copy(draft = text, draftRevision = it.draftRevision + 1) } })
     private val dictationState = combine(dictation.phase, dictation.error) { phase, error -> phase to error }
 
     private val replyStyle = model.state.map { it.projectOf(target)?.let(it::replyStyle) }.distinctUntilChanged()
@@ -146,6 +149,7 @@ class ChatViewModel(
         return ChatUi(
             chat = chat,
             draft = l.draft,
+            draftRevision = l.draftRevision,
             busyRequests = l.busy,
             error = l.error,
             sending = l.sending,
@@ -268,7 +272,7 @@ class ChatViewModel(
         dictation.stop()
         val text = current().draft.trim()
         val images = local.value.photos
-        local.update { it.copy(draft = "", photos = emptyList(), sending = true, error = null) }
+        local.update { it.copy(draft = "", draftRevision = it.draftRevision + 1, photos = emptyList(), sending = true, error = null) }
         viewModelScope.launch {
             try {
                 model.engine.send(text, images, target)
@@ -278,6 +282,7 @@ class ChatViewModel(
                     it.copy(
                         sending = false,
                         error = error.readable(),
+                        draftRevision = it.draftRevision + 1,
                         draft = when {
                             it.draft.isEmpty() -> text
                             text.isEmpty() -> it.draft

@@ -64,7 +64,11 @@ object PhotoSizing {
     /** EXIF orientations 5 to 8 turn the picture a quarter, swapping its sides. */
     fun swapsSides(orientation: Int): Boolean = orientation in 5..8
 
-    fun name(stampSeconds: Long, index: Int): String = "photo-$stampSeconds-$index.jpg"
+    /**
+     * The file name a photo is sent under. [tag] is random per photo: a coordinator send gets no
+     * message id back, so the name is how this phone tells its own photo from another phone's.
+     */
+    fun name(stampSeconds: Long, index: Int, tag: String): String = "photo-$stampSeconds-$index-${tag.take(8)}.jpg"
 }
 
 /**
@@ -78,8 +82,12 @@ object PhotoEncoder {
      * source is staged in a cache file, never held whole in memory, and deleted afterwards.
      */
     suspend fun encode(context: Context, uri: Uri, index: Int): OutgoingImage = withContext(Dispatchers.IO) {
-        val folder = File(context.cacheDir, "photo-sources").apply { mkdirs() }
-        val staged = File.createTempFile("source-", ".img", folder)
+        val staged = try {
+            val folder = File(context.cacheDir, "photo-sources").apply { mkdirs() }
+            File.createTempFile("source-", ".img", folder)
+        } catch (e: Exception) {
+            throw PhotoAttachmentException(PhotoAttachmentException.UNREADABLE)
+        }
         try {
             val copied = try {
                 context.contentResolver.openInputStream(uri)?.use { input ->
@@ -144,7 +152,8 @@ object PhotoEncoder {
                 val jpeg = jpeg(decoded, turn, pixels, quality)
                 if (jpeg.size <= PhotoLimits.MAXIMUM_BYTES) {
                     val preview = jpeg(decoded, turn, PhotoSizing.PREVIEW_PIXELS, PhotoSizing.PREVIEW_QUALITY)
-                    return OutgoingImage(UUID.randomUUID().toString(), PhotoSizing.name(nowMillis / 1000, index), jpeg, preview)
+                    val id = UUID.randomUUID().toString()
+                    return OutgoingImage(id, PhotoSizing.name(nowMillis / 1000, index, id.replace("-", "")), jpeg, preview)
                 }
             }
         } catch (e: OutOfMemoryError) {
