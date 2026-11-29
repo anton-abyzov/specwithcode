@@ -91,6 +91,12 @@ sealed class TransportException(message: String, cause: Throwable? = null) : Exc
      */
     class TeamRules(message: String) : TransportException(message)
 
+    /**
+     * The machine has not approved this phone yet. The owner types [code] on that machine; the
+     * app keeps asking every few seconds and gets in on its own. Never "pair again".
+     */
+    class AwaitingApproval(val code: String, message: String) : TransportException(message)
+
     /** The failure will not go away by retrying. */
     val isPermanent: Boolean
         get() = when (this) {
@@ -98,6 +104,10 @@ sealed class TransportException(message: String, cause: Throwable? = null) : Exc
             is Connect -> error.isPermanent
             else -> false
         }
+
+    /** The network failed mid-request, so the machine may have acted on it. */
+    val mayHaveLanded: Boolean
+        get() = this is Unreachable || this is TimedOut || this is Closed
 
     /** Short, URL-free text for logs. */
     override fun toString(): String = when (this) {
@@ -107,6 +117,7 @@ sealed class TransportException(message: String, cause: Throwable? = null) : Exc
         is InvalidResponse -> "InvalidResponse($detail)"
         is EnvironmentMismatch -> "EnvironmentMismatch($expected, $actual)"
         is Connect -> "Connect($error)"
+        is AwaitingApproval -> "AwaitingApproval"
         else -> javaClass.simpleName
     }
 

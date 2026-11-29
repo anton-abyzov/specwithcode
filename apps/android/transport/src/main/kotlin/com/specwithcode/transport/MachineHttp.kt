@@ -117,9 +117,12 @@ class MachineHttp(
     val snapshotTimeoutMillis: Long = 20_000,
     /** `client_os` in the token exchange. */
     val clientOs: String = "Android",
-    private val now: () -> Instant = Instant::now,
+    internal val now: () -> Instant = Instant::now,
 ) {
     companion object {
+        /** The server's refusal while the phone waits for its owner's approval (1327). */
+        const val DEVICE_NOT_APPROVED = "device_not_approved"
+
         const val TOKEN_EXCHANGE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:token-exchange"
         const val BOOTSTRAP_TOKEN_TYPE = "urn:specweave-studio:params:oauth:token-type:environment-bootstrap"
         const val ACCESS_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:access_token"
@@ -327,6 +330,15 @@ class MachineHttp(
         val body = runCatching { WireJson.parseToJsonElement(response.body.decodeToString()).jsonObject }.getOrNull()
         fun field(name: String) = (body?.get(name) as? JsonPrimitive)?.takeIf { it.isString }?.content
         val teamRules = field("teamRulesMessage")
+        // The machine waits for its owner to type this phone's code; checked before Team rules,
+        // since the same body may carry a message.
+        if (field("refusal") == DEVICE_NOT_APPROVED) {
+            val code = field("approvalCode").orEmpty()
+            return TransportException.AwaitingApproval(
+                code,
+                teamRules?.takeIf { it.isNotEmpty() } ?: "Open SpecWithCode on the computer and type this code: $code",
+            )
+        }
         // Team rules said no: the credential is fine, so this is never "pair again".
         if (!teamRules.isNullOrEmpty()) return TransportException.TeamRules(teamRules)
         val reason = field("reason")
