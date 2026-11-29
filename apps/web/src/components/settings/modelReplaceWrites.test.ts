@@ -17,6 +17,7 @@ import {
   planMachineReplacements,
   type ReplaceEnvironment,
   settlePendingReplacement,
+  undoReplacementWrite,
 } from "./modelReplaceWrites";
 
 const codex: ServerProvider = {
@@ -117,13 +118,135 @@ describe("planMachineReplacements", () => {
     expect(patch.projectSettingsOverrideChanges).toEqual({
       [project]: { set: { modelLanes: { routine: [sel("codex", "gpt-6.2-sol", "medium")] } } },
     });
-    // Undo puts back exactly what each list held.
-    const undo = result.undo!.serverWrites[0]!.patch;
-    expect(undo.modelLanes?.routine).toEqual([opus, sel("codex", "gpt-6.1-sol", "high")]);
-    expect(undo.adversarialReview).toEqual({ reviewers: [sel("codex", "gpt-6.1-sol", "xhigh")] });
-    expect(undo.projectSettingsOverrideChanges).toEqual({
+  });
+
+  /** `environment` after `patch` landed on it, as its next config reads. */
+  function applied(environment: ReplaceEnvironment, patch: Record<string, unknown>) {
+    const settings = environment.serverConfig!.settings;
+    const changes = (patch.projectSettingsOverrideChanges ?? {}) as Record<
+      string,
+      { set: Record<string, unknown> }
+    >;
+    const overrides = { ...settings.projectSettingsOverrides } as Record<string, object>;
+    for (const [id, change] of Object.entries(changes))
+      overrides[id] = { ...overrides[id], ...change.set };
+    for (const [id, entry] of Object.entries(
+      (patch.projectSettingsOverrides ?? {}) as Record<string, object>,
+    ))
+      overrides[id] = entry;
+    return machine(
+      environment.environmentId,
+      {
+        ...settings,
+        ...(patch.modelLanes
+          ? { modelLanes: patch.modelLanes as ServerSettings["modelLanes"] }
+          : {}),
+        ...(patch.adversarialReview
+          ? {
+              adversarialReview: {
+                ...settings.adversarialReview,
+                ...(patch.adversarialReview as object),
+              },
+            }
+          : {}),
+        projectSettingsOverrides: overrides as ServerSettings["projectSettingsOverrides"],
+      },
+      "connected",
+      environment.serverConfig!.environment!.capabilities.projectSettingsOverrideChanges ?? false,
+    );
+  }
+
+  it("undoes against the settings as they are then, and keeps lists edited since", () => {
+    const [result] = planMachineReplacements({
+      environments: [m5],
+      writable: new Set(["M5" as EnvironmentId]),
+      from: SOL_61,
+      to: SOL_62,
+    });
+    if (result?.kind !== "ready") throw new Error("expected ready");
+    const after = applied(m5, result.write!.serverWrites[0]!.patch as Record<string, unknown>);
+    // Complex and Review are edited after the replace.
+    const edited = applied(after, {
+      modelLanes: { ...after.serverConfig!.settings.modelLanes, complex: [] },
+      adversarialReview: { reviewers: [opus] },
+    });
+    const undo = undoReplacementWrite(edited, result.lists);
+    expect(undo.kept).toBe(1);
+    const patch = undo.write!.serverWrites[0]!.patch;
+    expect(patch.modelLanes).toEqual({
+      routine: [opus, sel("codex", "gpt-6.1-sol", "high")],
+      complex: [],
+    });
+    expect(patch.adversarialReview).toBeUndefined();
+    expect(patch.projectSettingsOverrideChanges).toEqual({
       [project]: { set: { modelLanes: { routine: [sel("codex", "gpt-6.1-sol", "medium")] } } },
     });
+  });
+
+  it("leaves everything when the machine is not connected for Undo", () => {
+    const [result] = planMachineReplacements({
+      environments: [m5],
+      writable: new Set(["M5" as EnvironmentId]),
+      from: SOL_61,
+      to: SOL_62,
+    });
+    if (result?.kind !== "ready") throw new Error("expected ready");
+    const undo = undoReplacementWrite(machine("M5", {}, "offline"), result.lists);
+    expect(undo).toEqual({ write: null, kept: result.lists.length });
+  });
+
+  it("undoes a whole override entry on an older server with the entry's other keys as they are now", () => {
+    const old = machine("m3", m5.serverConfig!.settings, "connected", false);
+    const [result] = planMachineReplacements({
+      environments: [old],
+      writable: new Set(["m3" as EnvironmentId]),
+      from: SOL_61,
+      to: SOL_62,
+    });
+    if (result?.kind !== "ready") throw new Error("expected ready");
+    const after = applied(old, result.write!.serverWrites[0]!.patch as Record<string, unknown>);
+    const edited = applied(after, {
+      projectSettingsOverrides: {
+        [project]: {
+          ...after.serverConfig!.settings.projectSettingsOverrides[project],
+          responseStyle: "detailed",
+        },
+      },
+    });
+    const undo = undoReplacementWrite(edited, result.lists);
+    expect(undo.write!.serverWrites[0]!.patch.projectSettingsOverrides).toEqual({
+      [project]: {
+        modelLanes: { routine: [sel("codex", "gpt-6.1-sol", "medium")] },
+        responseStyle: "detailed",
+      },
+    });
+  });
+
+  it("waits on an older server when the whole entry it takes would save project scripts", () => {
+    const withScripts = machine(
+      "m3",
+      {
+        ...m5.serverConfig!.settings,
+        projectSettingsOverrides: {
+          [project]: {
+            modelLanes: { routine: [sel("codex", "gpt-6.1-sol")] },
+            defaultProjectScripts: [],
+          },
+        } as unknown as ServerSettings["projectSettingsOverrides"],
+      },
+      "connected",
+      false,
+    );
+    const results = planMachineReplacements({
+      environments: [withScripts],
+      writable: new Set(["m3" as EnvironmentId]),
+      from: SOL_61,
+      to: SOL_62,
+      hasScope: (_id, scope) => scope === "settings:write",
+    });
+    expect(
+      results.map((result) => (result.kind === "waiting" ? result.reason : result.kind)),
+    ).toEqual(["needs-grant"]);
   });
 
   it("writes a whole override entry to a server without per-key changes, keeping its other keys", () => {

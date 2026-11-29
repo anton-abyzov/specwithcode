@@ -24,6 +24,7 @@ import {
   persistClientSettingsPatch,
   persistClientSettingsUpdate,
   resolveEnvironmentIdentificationMode,
+  updateStoredClientSetting,
 } from "./useSettings";
 
 beforeEach(() => {
@@ -525,5 +526,34 @@ describe("client settings saved by another window", () => {
     await persistClientSettingsUpdate((current) => ({ ...current, wordWrap: true }));
     expect(onClientSettingsChange).toHaveBeenCalledOnce();
     expect(unsubscribe).not.toHaveBeenCalled();
+  });
+});
+
+describe("updateStoredClientSetting", () => {
+  const request = (id: string) => ({
+    id,
+    from: { slug: "gpt-6.1-sol" },
+    to: { slug: "gpt-6.2-sol" },
+    waiting: [{ environmentId: "win", label: "win" }],
+    createdAt: "2026-11-28T12:00:00.000Z",
+  });
+
+  it("changes the value as stored, keeping what another window saved meanwhile", async () => {
+    await ensureClientSettingsHydrated();
+    // Another window queued r1; this window has not heard of it yet.
+    persistenceMocks.getClientSettings.mockResolvedValue({
+      ...DEFAULT_CLIENT_SETTINGS,
+      pendingModelReplacements: [request("r1")],
+    });
+    await updateStoredClientSetting("pendingModelReplacements", (queue) => [
+      ...queue,
+      request("r2"),
+    ]);
+    const saved = persistenceMocks.setClientSettings.mock.calls.at(-1)?.[0];
+    expect(saved?.pendingModelReplacements.map((entry) => entry.id)).toEqual(["r1", "r2"]);
+    expect(getClientSettings().pendingModelReplacements.map((entry) => entry.id)).toEqual([
+      "r1",
+      "r2",
+    ]);
   });
 });

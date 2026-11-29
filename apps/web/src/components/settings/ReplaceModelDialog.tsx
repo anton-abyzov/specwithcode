@@ -16,14 +16,10 @@ import {
 } from "@specweave-studio/shared/modelReplace";
 import { useMemo, useState } from "react";
 
-import {
-  getClientSettingsSnapshot,
-  persistClientSettingsPatch,
-  useClientSettings,
-} from "../../hooks/useSettings";
+import { updateStoredClientSetting, useClientSettings } from "../../hooks/useSettings";
 import { type TranslatePhrase, useTx } from "../../i18n";
 import { useProjects } from "../../state/entities";
-import { useEnvironmentsWithScope } from "../../state/session";
+import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -38,10 +34,12 @@ import {
 import { Radio, RadioGroup } from "../ui/radio-group";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import {
+  combineWrites,
   type MachineReplacement,
   planMachineReplacements,
   type ReplaceEnvironment,
-  type ReplaceWritePlan,
+  undoFeedback,
+  undoReplacements,
 } from "./modelReplaceWrites";
 import { useNamedEnvironments } from "./useNamedEnvironments";
 import { useRunScopedPlan } from "./useScopedSettings";
@@ -72,7 +70,7 @@ function lists(settings: ServerSettings): ReadonlyArray<ReadonlyArray<ModelSelec
 }
 
 function addModel(out: Model[], model: Model) {
-  if (!out.some((known) => isSameModel(known, model))) out.push(model);
+  if (!out.some((known) => known.slug === model.slug || isSameModel(known, model))) out.push(model);
 }
 
 /** Models saved on any track row of the connected machines, and the models their sources list. */
@@ -158,18 +156,27 @@ function MachinePreview(props: {
         <div className="flex items-center gap-2">
           <span className="font-medium">{label}</span>
           <Badge variant="warning" size="sm">
-            {machine.reason === "offline" ? tx("Offline") : tx("Cannot change settings")}
+            {machine.reason === "offline"
+              ? tx("Offline")
+              : machine.reason === "needs-grant"
+                ? tx("Needs permission")
+                : tx("Cannot change settings")}
           </Badge>
         </div>
         <p className="mt-1 text-xs text-muted-foreground">
           {machine.reason === "offline"
             ? tx("Waits. Applies when {machine} next connects to this app.", { machine: label })
-            : tx(
-                "Waits. This window cannot change settings on {machine}; it applies once it can.",
-                {
-                  machine: label,
-                },
-              )}
+            : machine.reason === "needs-grant"
+              ? tx(
+                  "Waits. The settings write {machine} takes would also save project scripts, which this window may not change there.",
+                  { machine: label },
+                )
+              : tx(
+                  "Waits. This window cannot change settings on {machine}; it applies once it can.",
+                  {
+                    machine: label,
+                  },
+                )}
         </p>
       </li>
     );
@@ -231,16 +238,6 @@ function MachinePreview(props: {
   );
 }
 
-/** Every write and every undo in one plan, so one toast reports them all. */
-function combine(plans: ReadonlyArray<ReplaceWritePlan | null>): ReplaceWritePlan {
-  return {
-    clientPatch: {},
-    hasClientWrite: false,
-    serverWrites: plans.flatMap((plan) => plan?.serverWrites ?? []),
-    unavailableReason: null,
-  };
-}
-
 /** The queue with `waiting` added to the request for the same two models, or a new request. */
 export function queueWaiting(
   pending: ReadonlyArray<PendingModelReplacement>,
@@ -280,6 +277,20 @@ export function queueWaiting(
   );
 }
 
+/** The queue without `environmentIds` waiting on the request for these two models. */
+export function withdrawWaiting(
+  pending: ReadonlyArray<PendingModelReplacement>,
+  from: Model,
+  to: Model,
+  environmentIds: ReadonlySet<string>,
+): PendingModelReplacement[] {
+  return pending.flatMap((request) => {
+    if (request.from.slug !== from.slug || request.to.slug !== to.slug) return [request];
+    const waiting = request.waiting.filter((machine) => !environmentIds.has(machine.environmentId));
+    return waiting.length === 0 ? [] : [{ ...request, waiting }];
+  });
+}
+
 /**
  * Replace one model with another on every saved track row of this machine or
  * of every machine, after a preview per machine (1564). Each machine is
@@ -311,7 +322,13 @@ export function ReplaceModelDialog(props: {
   const machines =
     from === null || to === null
       ? []
-      : planMachineReplacements({ environments: targets, writable, from, to });
+      : planMachineReplacements({
+          environments: targets,
+          writable,
+          from,
+          to,
+          hasScope: readEnvironmentScope,
+        });
   const projectTitle = (environmentId: EnvironmentId, projectId: string) =>
     projects.find((p) => p.environmentId === environmentId && p.id === projectId)?.title ??
     projectId;
@@ -328,10 +345,23 @@ export function ReplaceModelDialog(props: {
     if (from === null || to === null) return;
     setBusy(true);
     try {
+      // Machines this request leaves waiting; Undo takes them back off the queue.
+      let queuedHere: PendingModelReplacement["waiting"] = [];
+      const withdraw = () => {
+        const ids = new Set(queuedHere.map((machine) => machine.environmentId));
+        if (ids.size === 0) return;
+        void updateStoredClientSetting("pendingModelReplacements", (queue) =>
+          withdrawWaiting(queue, from, to, ids),
+        );
+      };
+      const saved = writes.map((machine) => ({
+        environmentId: machine.environment.environmentId,
+        lists: machine.lists,
+      }));
       const result =
         writes.length === 0
           ? { savedEnvironmentIds: new Set<EnvironmentId>() }
-          : await run(combine(writes.map((machine) => machine.write)), {
+          : await run(combineWrites(writes.map((machine) => machine.write)), {
               title: tx("{to} replaces {from}", { to: to.name, from: from.name }),
               description:
                 waiting.length === 0
@@ -341,7 +371,8 @@ export function ReplaceModelDialog(props: {
                   : tx("Waiting for {machines}.", {
                       machines: waiting.map((machine) => machine.label).join(", "),
                     }),
-              undo: combine(writes.map((machine) => machine.undo)),
+              undoLater: () => undoFeedback(undoReplacements(saved)),
+              onUndone: withdraw,
             });
       // A machine whose write failed waits too, and is tried again when it reconnects.
       const failed = writes
@@ -350,11 +381,12 @@ export function ReplaceModelDialog(props: {
           environmentId: machine.environment.environmentId,
           label: machine.environment.label,
         }));
-      // The queue as stored now: a request settled while this one ran stays settled.
-      const current = getClientSettingsSnapshot().pendingModelReplacements;
-      const queued = queueWaiting(current, from, to, [...waiting, ...failed], new Date());
-      if (queued !== current)
-        await persistClientSettingsPatch({ pendingModelReplacements: [...queued] });
+      queuedHere = [...waiting, ...failed];
+      if (queuedHere.length > 0)
+        // The queue as stored now: a request settled or cancelled meanwhile stays so.
+        await updateStoredClientSetting("pendingModelReplacements", (queue) => [
+          ...queueWaiting(queue, from, to, queuedHere, new Date()),
+        ]);
       props.onOpenChange(false);
     } finally {
       setBusy(false);
@@ -446,14 +478,11 @@ function PendingReplacements(props: { readonly pending: ReadonlyArray<PendingMod
             </span>
             <Button
               size="xs"
-              variant="ghost-muted"
+              variant="destructive-outline"
               onClick={() =>
-                void persistClientSettingsPatch({
-                  pendingModelReplacements:
-                    getClientSettingsSnapshot().pendingModelReplacements.filter(
-                      (other) => other.id !== request.id,
-                    ),
-                })
+                void updateStoredClientSetting("pendingModelReplacements", (queue) =>
+                  queue.filter((other) => other.id !== request.id),
+                )
               }
             >
               {tx("Cancel")}

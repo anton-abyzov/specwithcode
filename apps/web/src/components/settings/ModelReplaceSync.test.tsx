@@ -13,17 +13,26 @@ const state = vi.hoisted(() => ({
   writable: new Set<string>(),
   pending: [] as unknown[],
   run: vi.fn(),
-  persist: vi.fn(() => Promise.resolve()),
+  persist: vi.fn((_patch: unknown) => Promise.resolve()),
 }));
 vi.mock("./useNamedEnvironments", () => ({
   useNamedEnvironments: () => ({ environments: state.environments }),
 }));
-vi.mock("../../state/session", () => ({ useEnvironmentsWithScope: () => state.writable }));
+vi.mock("../../state/session", () => ({
+  useEnvironmentsWithScope: () => state.writable,
+  readEnvironmentScope: () => true,
+}));
 vi.mock("../../hooks/useSettings", () => ({
   useClientSettings: (select: (settings: { pendingModelReplacements: unknown[] }) => unknown) =>
     select({ pendingModelReplacements: state.pending }),
   getClientSettingsSnapshot: () => ({ pendingModelReplacements: state.pending }),
-  persistClientSettingsPatch: state.persist,
+  withDeviceLock: (_name: string, work: (held: boolean) => Promise<unknown>) => work(true),
+  updateStoredClientSetting: async (_key: string, change: (queue: unknown[]) => unknown[]) => {
+    const next = change(state.pending);
+    state.pending = next;
+    await state.persist({ pendingModelReplacements: next });
+    return next;
+  },
 }));
 vi.mock("./useScopedSettings", () => ({ useRunScopedPlan: () => state.run }));
 
@@ -38,7 +47,7 @@ const codex: ServerProvider = {
   auth: { status: "authenticated" },
   checkedAt: "2026-11-28T10:00:00.000Z",
   version: null,
-  models: ["gpt-6.2-sol", "gpt-6.1-sol"].map((slug) => ({
+  models: ["gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.0-sol", "gpt-5.9-sol"].map((slug) => ({
     slug,
     name: slug,
     isCustom: false,
@@ -47,19 +56,17 @@ const codex: ServerProvider = {
   slashCommands: [],
   skills: [],
 };
-const win = (phase: string) => ({
-  environmentId: "win",
-  label: "win",
+const codexSel = (model: string) => ({ instanceId: ProviderInstanceId.make("codex"), model });
+const win = (phase: string, routine = ["gpt-6.1-sol"], id = "win") => ({
+  environmentId: id,
+  label: id,
   connection: { phase },
   serverConfig:
     phase === "connected"
       ? {
           settings: {
             ...DEFAULT_SERVER_SETTINGS,
-            modelLanes: {
-              routine: [{ instanceId: ProviderInstanceId.make("codex"), model: "gpt-6.1-sol" }],
-              complex: [],
-            },
+            modelLanes: { routine: routine.map(codexSel), complex: [] },
           },
           providers: [codex],
           environment: { capabilities: {} },
@@ -165,5 +172,66 @@ describe("ModelReplaceSync", () => {
     });
     await settle();
     expect(state.run).not.toHaveBeenCalled();
+  });
+
+  it("writes a machine's second request from its settings after the first came back", async () => {
+    state.environments = [win("connected", ["gpt-6.1-sol", "gpt-5.9-sol"])];
+    state.pending = [
+      request,
+      {
+        ...request,
+        id: "r2",
+        from: { slug: "gpt-5.9-sol", name: "GPT-5.9 Sol" },
+        to: { slug: "gpt-6.0-sol", name: "GPT-6.0 Sol" },
+      },
+    ];
+    await act(async () => {
+      renderer = create(<ModelReplaceSync />);
+    });
+    await settle();
+    expect(state.run).toHaveBeenCalledTimes(1);
+    const routine = (call: number) =>
+      state.run.mock.calls[call]![0].serverWrites[0].patch.modelLanes.routine.map(
+        (entry: { model: string }) => entry.model,
+      );
+    expect(routine(0)).toEqual(["gpt-6.2-sol", "gpt-5.9-sol"]);
+    // Nothing more is planned there until its settings come back with the first write.
+    await settle();
+    expect(state.run).toHaveBeenCalledTimes(1);
+    state.environments = [win("connected", ["gpt-6.2-sol", "gpt-5.9-sol"])];
+    await act(async () => {
+      renderer!.update(<ModelReplaceSync />);
+    });
+    await settle();
+    expect(state.run).toHaveBeenCalledTimes(2);
+    expect(routine(1)).toEqual(["gpt-6.2-sol", "gpt-6.0-sol"]);
+    expect(state.pending).toEqual([]);
+  });
+
+  it("skips a request cancelled while an earlier write ran", async () => {
+    state.environments = [win("connected"), win("connected", ["gpt-6.1-sol"], "m3")];
+    state.writable = new Set(["win", "m3"]);
+    const r2 = { ...request, id: "r2", waiting: [{ environmentId: "m3", label: "m3" }] };
+    state.pending = [request, r2];
+    let release: () => void = () => undefined;
+    state.run.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ savedEnvironmentIds: new Set(["win"]), failedLabels: [] });
+        }),
+    );
+    await act(async () => {
+      renderer = create(<ModelReplaceSync />);
+    });
+    await settle();
+    expect(state.run).toHaveBeenCalledTimes(1);
+    // Cancel r2 while win's write is still running.
+    state.pending = [request];
+    await act(async () => {
+      release();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(state.run).toHaveBeenCalledTimes(1);
   });
 });

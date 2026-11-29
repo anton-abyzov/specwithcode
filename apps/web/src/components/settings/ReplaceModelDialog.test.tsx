@@ -15,13 +15,16 @@ const state = vi.hoisted(() => ({
   writable: new Set<string>(),
   pending: [] as unknown[],
   run: vi.fn(),
-  persist: vi.fn(() => Promise.resolve()),
+  persist: vi.fn((_patch: unknown) => Promise.resolve()),
   Pass: ({ children }: { children?: unknown }) => children as never,
 }));
 vi.mock("./useNamedEnvironments", () => ({
   useNamedEnvironments: () => ({ environments: state.environments }),
 }));
-vi.mock("../../state/session", () => ({ useEnvironmentsWithScope: () => state.writable }));
+vi.mock("../../state/session", () => ({
+  useEnvironmentsWithScope: () => state.writable,
+  readEnvironmentScope: () => true,
+}));
 vi.mock("../../state/entities", () => ({
   useProjects: () => [{ environmentId: "M5", id: "p1", title: "specweave" }],
 }));
@@ -29,7 +32,13 @@ vi.mock("../../hooks/useSettings", () => ({
   useClientSettings: (select: (settings: { pendingModelReplacements: unknown[] }) => unknown) =>
     select({ pendingModelReplacements: state.pending }),
   getClientSettingsSnapshot: () => ({ pendingModelReplacements: state.pending }),
-  persistClientSettingsPatch: state.persist,
+  withDeviceLock: (_name: string, work: (held: boolean) => Promise<unknown>) => work(true),
+  updateStoredClientSetting: async (_key: string, change: (queue: unknown[]) => unknown[]) => {
+    const next = change(state.pending);
+    state.pending = next;
+    await state.persist({ pendingModelReplacements: next });
+    return next;
+  },
 }));
 vi.mock("./useScopedSettings", () => ({ useRunScopedPlan: () => state.run }));
 vi.mock("../ui/dialog", () => ({
@@ -183,7 +192,8 @@ describe("ReplaceModelDialog", () => {
       plan.serverWrites.map((write: { environmentId: string }) => write.environmentId),
     ).toEqual(["M5"]);
     expect(feedback.title).toBe("GPT-6.2 Sol replaces GPT-6.1 Sol");
-    expect(feedback.undo.serverWrites).toHaveLength(1);
+    expect(typeof feedback.undoLater).toBe("function");
+    expect(typeof feedback.onUndone).toBe("function");
     const [patch] = state.persist.mock.calls[0] as unknown as [
       { pendingModelReplacements: Array<{ waiting: unknown }> },
     ];

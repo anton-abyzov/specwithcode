@@ -266,6 +266,59 @@ export async function persistClientSettingsUpdate(
   });
 }
 
+/**
+ * Runs `work` while no other window of this app on this device runs work
+ * under the same `name` (Web Locks are shared by every window of one origin).
+ * With `ifAvailable`, work that finds the lock held is skipped and gets
+ * `false`. Without Web Locks (tests, old browsers) it runs in this window only.
+ */
+export async function withDeviceLock<A>(
+  name: string,
+  work: (held: boolean) => Promise<A>,
+  options: { readonly ifAvailable?: boolean } = {},
+): Promise<A> {
+  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+  if (locks === undefined) return work(true);
+  return locks.request(name, { ifAvailable: options.ifAvailable ?? false }, (lock) =>
+    work(lock !== null),
+  ) as Promise<A>;
+}
+
+/**
+ * Change one client setting from its value as stored, not this window's copy:
+ * desktop windows share one settings file, so a change another window saved
+ * a moment ago is never written over. One such change runs at a time across
+ * this device's windows; the other settings are written as this window has them.
+ */
+export function updateStoredClientSetting<K extends keyof ClientSettings>(
+  key: K,
+  change: (current: ClientSettings[K]) => ClientSettings[K],
+  persist: (settings: ClientSettings) => Promise<void> = defaultClientSettingsPersistence,
+): Promise<ClientSettings[K]> {
+  return withDeviceLock(`specwithcode:client-settings:${String(key)}`, () =>
+    enqueueClientSettingsPersistence(async () => {
+      if (clientSettingsHydrationStatus !== "ready") await hydrateClientSettings();
+      const stored = await ensureLocalApi()
+        .persistence.getClientSettings()
+        .catch(() => null);
+      const value = change(
+        stored === null || stored[key] === undefined
+          ? getClientSettingsSnapshot()[key]
+          : (stored[key] as ClientSettings[K]),
+      );
+      for (;;) {
+        const current = getClientSettingsSnapshot();
+        const next = { ...current, [key]: value };
+        await persist(next);
+        if (getClientSettingsSnapshot() === current) {
+          replaceClientSettingsSnapshot(next);
+          return value;
+        }
+      }
+    }),
+  );
+}
+
 // ── Key sets for routing patches ─────────────────────────────────────
 
 const SERVER_SETTINGS_KEYS = new Set<string>(Struct.keys(ServerSettings.fields));

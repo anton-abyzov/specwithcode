@@ -220,6 +220,62 @@ describe("planModelReplacement", () => {
     expect(plan.machine).toEqual({});
   });
 
+  it("holds a model that reports no billing on a source whose models report it", () => {
+    // Pi lists plan models with their billing beside custom OpenRouter entries without one.
+    const pi = provider("pi", "pi", [
+      {
+        slug: "gpt-6.1-sol",
+        name: "GPT-6.1 Sol",
+        isCustom: false,
+        capabilities: null,
+        billing: "subscription",
+      },
+      { slug: "openrouter/gpt-6.2-sol", name: "GPT-6.2 Sol", isCustom: true, capabilities: null },
+    ]);
+    const plan = planModelReplacement({
+      settings: settings({ routine: [sel("pi", "gpt-6.1-sol")] }),
+      providers: [pi],
+      from: SOL_61,
+      to: SOL_62,
+    });
+    expect(plan.skipped[0]?.reason).toBe("unknown-billing");
+    expect(plan.machine).toEqual({});
+    expect(
+      newerReleaseOffers({
+        settings: settings({ routine: [sel("pi", "gpt-6.1-sol")] }),
+        providers: [pi],
+      }),
+    ).toEqual([]);
+  });
+
+  it("matches a model without a version number by its exact slug", () => {
+    const cursor = provider("cursor", "cursor", ["auto", "gpt-6.2-sol"]);
+    const plan = planModelReplacement({
+      settings: settings({ routine: [sel("cursor", "auto")] }),
+      providers: [cursor],
+      from: { slug: "auto", name: "Auto" },
+      to: SOL_62,
+    });
+    expect(plan.machine.routine).toEqual([sel("cursor", "gpt-6.2-sol")]);
+  });
+
+  it("checks that a free model is last on the Daily list as it ends up", () => {
+    const plan = planModelReplacement({
+      settings: settings({
+        routine: [
+          sel("codex", "gpt-6.2-sol"),
+          sel("gone", "gpt-6-luna"),
+          sel("codex", "gpt-6-luna"),
+        ],
+      }),
+      providers,
+      from: { slug: "gpt-6-luna", name: "GPT-6 Luna" },
+      to: SOL_62,
+    });
+    expect(plan.machine.routine).toEqual([sel("codex", "gpt-6.2-sol"), sel("gone", "gpt-6-luna")]);
+    expect(plan.skipped.map((row) => row.reason)).toEqual(["no-source"]);
+  });
+
   it("never saves a built-in track and reports it (AC-02)", () => {
     const plan = planModelReplacement({
       settings: settings({ routine: [sel("codex", "gpt-6.1-sol")] }),

@@ -13,6 +13,7 @@ import {
   type ModelSelection,
   type ModelTrack,
   type ProjectId,
+  providerModelBilling,
   type ServerProvider,
   type ServerSettings,
 } from "@specweave-studio/contracts";
@@ -107,6 +108,29 @@ function names(entry: ModelSelection, providers: Providers) {
   );
 }
 
+/**
+ * Whether `entry` is `model`. Identity keys drop spellings without a digit
+ * ("auto", "default"), so those match only by their exact slug.
+ */
+function isModel(entry: ModelSelection, model: ReplaceModel, providers: Providers): boolean {
+  return entry.model === model.slug || isSameModel(names(entry, providers), model);
+}
+
+/**
+ * Why a source cannot take `slug` on a track by itself, or null when it can.
+ * A source whose models report their billing one by one mixes billing kinds
+ * (Pi lists subscription models beside OpenRouter ones), so a model there
+ * that reports none is not proven free of per-token cost.
+ */
+function billingHold(provider: ServerProvider, slug: string): ReplaceSkipReason | null {
+  const hold = sourceHold(provider, slug);
+  if (hold !== null) return hold;
+  const reportsBilling = provider.models.some((model) => model.billing !== undefined);
+  return reportsBilling && providerModelBilling(provider, slug) === undefined
+    ? "unknown-billing"
+    : null;
+}
+
 /** Why `entry` cannot become `to` on its own source here, or the entry it becomes. */
 function replaceEntry(
   track: ModelTrack,
@@ -121,7 +145,7 @@ function replaceEntry(
   const served = sameModelOn(provider, to);
   if (served === undefined) return { reason: "not-listed" };
   // A replace never consents to a source or release that bills another way.
-  const hold = sourceHold(provider, served);
+  const hold = billingHold(provider, served);
   if (hold !== null) return { reason: hold };
   const servedNames = describeModel(provider, served);
   if (track !== "daily" && isFreeTrackModel(servedNames)) return { reason: "free-in-hard-track" };
@@ -152,7 +176,7 @@ function replaceList(input: {
   // Rows that now hold the new model, by position, before duplicates go.
   const changed = new Map<number, { after: ModelSelection; ranAs: boolean }>();
   input.list.forEach((entry, index) => {
-    if (!isSameModel(names(entry, providers), input.from)) return;
+    if (!isModel(entry, input.from, providers)) return;
     const result = replaceEntry(track, entry, input.to, providers);
     if ("reason" in result) {
       skipped.push({ owner, track, position: index + 1, before: entry, reason: result.reason });
@@ -163,26 +187,9 @@ function replaceList(input: {
   if (changed.size === 0) return { next: null, rows, skipped };
 
   const replaced = input.list.map((entry, index) => changed.get(index)?.after ?? entry);
-  // On Daily a free model stays after every other one, so it is only used last.
-  if (track === "daily") {
-    const free = replaced.map((entry) => isFreeTrackModel(names(entry, providers)));
-    const firstFree = free.indexOf(true);
-    if (firstFree !== -1 && free.slice(firstFree).includes(false)) {
-      for (const index of changed.keys())
-        skipped.push({
-          owner,
-          track,
-          position: index + 1,
-          before: input.list[index]!,
-          reason: "free-not-last",
-        });
-      skipped.sort((a, b) => a.position - b.position);
-      return { next: null, rows, skipped };
-    }
-  }
   // The new model is never on the list twice: its earlier copy stays where it is.
   // Other entries stay as they are, even ones the list already held twice.
-  const isTo = (entry: ModelSelection) => isSameModel(names(entry, providers), input.to);
+  const isTo = (entry: ModelSelection) => isModel(entry, input.to, providers);
   const next: ModelSelection[] = [];
   replaced.forEach((entry, index) => {
     const before = input.list[index]!;
@@ -213,6 +220,24 @@ function replaceList(input: {
     }
     next.push(entry);
   });
+  // On Daily a free model stays after every other one, so it is only used
+  // last. The list as it ends up is what counts.
+  if (track === "daily") {
+    const free = next.map((entry) => isFreeTrackModel(names(entry, providers)));
+    const firstFree = free.indexOf(true);
+    if (firstFree !== -1 && free.slice(firstFree).includes(false)) {
+      for (const index of changed.keys())
+        skipped.push({
+          owner,
+          track,
+          position: index + 1,
+          before: input.list[index]!,
+          reason: "free-not-last",
+        });
+      skipped.sort((a, b) => a.position - b.position);
+      return { next: null, rows: [], skipped };
+    }
+  }
   rows.sort((a, b) => a.position - b.position);
   return { next, rows, skipped };
 }
@@ -250,7 +275,8 @@ export function planModelReplacement(input: {
     complex?: ReadonlyArray<ModelSelection>;
     reviewers?: ReadonlyArray<ModelSelection>;
   } = {};
-  if (isSameModel(from, to)) return { rows, skipped, builtIn, machine, projects: [] };
+  if (from.slug === to.slug || isSameModel(from, to))
+    return { rows, skipped, builtIn, machine, projects: [] };
 
   const machineOwner: ReplaceListOwner = { kind: "machine" };
   for (const track of TRACKS) {
@@ -350,7 +376,7 @@ export function newerReleaseOffers(input: {
       if (provider === undefined || !provider.models.some((model) => model.slug === entry.model))
         continue;
       const newer = newerOfFamily(provider, entry.model);
-      if (newer === undefined || sourceHold(provider, newer) !== null) continue;
+      if (newer === undefined || billingHold(provider, newer) !== null) continue;
       const key = `${entry.model}\n${newer}`;
       const known = offers.get(key);
       if (known !== undefined) {
