@@ -62,6 +62,29 @@ describe("the next look does not wait for the timer (1519)", () => {
     expect(r.closes).toEqual([]);
   });
 
+  it("classic keeps the slice 1 pace after a confirm and after input", async () => {
+    const r = rig({ control: true });
+    r.state.grabs.push(frame("a"), frame("b"), frame("c"), frame("d"));
+    const viewer = await live(r, await makeDevice());
+    await viewer.tell(SCREEN_SHARE_RECORD.viewport, { ...VIEWPORT, picture: "classic" });
+    await viewer.tell(SCREEN_SHARE_RECORD.frameReceived, { seq: 1 });
+    await r.advance(SCREEN_SHARE_FRAME_MIN_MS);
+    await viewer.drain();
+    await viewer.tell(SCREEN_SHARE_RECORD.controlRequest, {});
+    await r.sessions.answerPrompt(SID, "always");
+    await viewer.drain();
+    const looks = r.state.grabbed.length;
+    await viewer.tell(SCREEN_SHARE_RECORD.frameReceived, { seq: viewer.frames.at(-1)!.header.seq });
+    await viewer.tell(SCREEN_SHARE_RECORD.input, {
+      displayId: "1",
+      events: [{ t: "key", code: "KeyA", down: true }],
+      n: 1,
+    });
+    await r.advance(SCREEN_SHARE_FRAME_FAST_MS);
+    expect(r.state.grabbed.length).toBe(looks);
+    expect(r.closes).toEqual([]);
+  });
+
   it("input is looked at within a frame's time, the looks after it stay quick, and the frame names the input", async () => {
     const r = rig({ control: true });
     r.state.grabs.push(frame("a"), frame("b"));

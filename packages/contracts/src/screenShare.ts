@@ -340,8 +340,9 @@ export const ScreenShareControlState = Schema.Union([
     /** Present while typing (and for some, clicks) is off on the machine. */
     blocked: Schema.optionalKey(ScreenShareTypingBlock),
     /**
-     * 1519: with `secure_input`, the app that turned macOS secure input on
-     * (macOS keeps it on for every app while one has it), when it can be named.
+     * 1519: with `secure_input`, the app the machine's window server last
+     * recorded turning secure input on: the likely holder, not a proven one.
+     * macOS keeps secure input on for every app while any one app has it.
      */
     holder: Schema.optionalKey(Schema.String),
   }),

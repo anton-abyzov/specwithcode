@@ -104,6 +104,10 @@ import { namedViewerOf as who, viewerName } from "./screenShareViewerName.logic.
 /** After input is read, the machine looks this soon: long enough for most apps to have drawn it. */
 const INPUT_LOOK_MS = 16;
 
+/** Only a viewer that sent its viewport, and not "classic", gets looks sooner than slice 1's pace. */
+const quickLooks = (session: { readonly viewport: Viewport | null }): boolean =>
+  session.viewport !== null && session.viewport.picture !== "classic";
+
 /** One look at a display. */
 export type ScreenShareGrab =
   | {
@@ -716,7 +720,7 @@ export class ScreenShareSessions {
           session.unconfirmed = null;
           session.unconfirmedAt = null;
           // A picture that is changing is looked at again now, not at the next timer.
-          if (session.fastLooks > 0 && session.viewport !== null) this.lookSoon(session, 0);
+          if (session.fastLooks > 0 && quickLooks(session)) this.lookSoon(session, 0);
         }
         return;
       }
@@ -1256,7 +1260,7 @@ export class ScreenShareSessions {
     control.link.post(events);
     if (record.n !== undefined) control.lastInput = record.n;
     // What the input changes is looked at soon, and the looks after it stay quick.
-    if (session.viewport !== null) {
+    if (quickLooks(session)) {
       session.fastLooks = SCREEN_SHARE_FAST_LOOKS;
       this.lookSoon(session, INPUT_LOOK_MS);
     }

@@ -152,8 +152,9 @@ While a device controls the Mac:
   while the Mac is locked. Clicks stop too while a system prompt is open or the Mac is locked. The
   viewer says why typing is off. Clicks and scrolling still work in a browser. macOS keeps secure
   input on for every app while any one app has it (a focused password field, or Secure Keyboard
-  Entry in Terminal or iTerm), so from 1.1 the viewer names the app that turned it on, as the Mac's
-  window server records it.
+  Entry in Terminal or iTerm), so from 1.1 the viewer names the app most likely holding it: the one
+  the Mac's window server last recorded turning it on. macOS does not clear that record, so the name
+  is a strong hint, not proof.
 - Every key and button held is let go when control ends, the view ends, the viewer leaves or goes
   quiet for 5 seconds, the picture moves to another display, or the window loses focus.
 - Scrolling behaves like a trackpad on the Mac. The page sees no trackpad phases, so the viewer

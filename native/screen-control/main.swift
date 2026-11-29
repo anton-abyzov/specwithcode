@@ -28,8 +28,10 @@
 // Replies (helper to app):
 //   {"t":"ready","trusted":true}
 //   {"t":"gate","blocked":null|"secure_input"|"system_prompt"|"browser"|"locked"}  (when it changes)
-//     With "secure_input" it may add "holder":"Terminal": the app that turned secure
-//     input on. macOS keeps it on for every app while any one app has it.
+//     With "secure_input" it may add "holder":"Terminal": the app the window server last
+//     recorded turning secure input on. That record is not cleared when secure input goes
+//     off, so it names the likely holder, not a proven one. macOS keeps secure input on
+//     for every app while any one app has it.
 //   {"t":"released"}
 
 import AppKit
@@ -114,9 +116,10 @@ func currentBlock() -> String? {
   return nil
 }
 
-/// The app that holds macOS secure input, by the process id the window server keeps for it.
+/// The app the window server last recorded turning secure input on: the likely holder.
 func secureInputHolder() -> String? {
   let root = IORegistryGetRootEntry(kIOMainPortDefault)
+  defer { IOObjectRelease(root) }
   guard
     let users = IORegistryEntryCreateCFProperty(root, "IOConsoleUsers" as CFString, kCFAllocatorDefault, 0)?
       .takeRetainedValue() as? [[String: Any]]

@@ -828,7 +828,7 @@ export const screenViewerControlWords = (control: ScreenViewerControl): string |
       case "secure_input":
         return control.holder === undefined
           ? "Typing is off: a password field has focus on {machine}."
-          : "Typing is off: {holder} on {machine} has turned on macOS secure input (a password field, or Secure Keyboard Entry), which stops typing into every app there.";
+          : "Typing is off: macOS secure input is on at {machine}, most likely from {holder} (a focused password field or Secure Keyboard Entry). While any app holds it, nothing can be typed into any app there.";
       case "system_prompt":
         return "Typing and clicks are off: a system prompt is open on {machine}. Answer it at the machine.";
       case "browser":

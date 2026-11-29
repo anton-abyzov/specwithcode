@@ -564,7 +564,7 @@ describe("control (1519)", () => {
       blocked: "secure_input",
       holder: "Terminal",
     });
-    expect(screenViewerControlWords(held.control)).toContain("{holder} on {machine}");
+    expect(screenViewerControlWords(held.control)).toContain("most likely from {holder}");
     const unnamed = run([control({ mode: "controlling", blocked: "secure_input" })], on).model;
     expect(screenViewerControlWords(unnamed.control)).toBe(
       "Typing is off: a password field has focus on {machine}.",

@@ -25,7 +25,12 @@ export function useScreenControlInput(input: {
   readonly displayId: string | null;
   /** The machine reads scroll phases, wheel steps and pinch (`gestures`). */
   readonly gestures?: boolean;
-  readonly send: (displayId: string, events: ReadonlyArray<ScreenShareInputEvent>) => void;
+  /** `pressedAt`: when the first key or button press in these events happened (`performance.now()`). */
+  readonly send: (
+    displayId: string,
+    events: ReadonlyArray<ScreenShareInputEvent>,
+    pressedAt?: number,
+  ) => void;
   /** Whether keys go to the other machine now: the picture area has focus. */
   readonly onKeyboard?: (here: boolean) => void;
 }): void {
@@ -41,10 +46,17 @@ export function useScreenControlInput(input: {
     const area = focusRef.current;
     if (!enabled || canvas === null || area === null || displayId === null) return;
     const pending = new ControlInput();
+    // When the first press waiting to be sent happened, so input to picture counts the wait.
+    let pressedAt: number | undefined;
+    const pressed = () => {
+      pressedAt ??= performance.now();
+    };
     const flush = () => {
       pending.tick(performance.now());
-      for (let events = pending.take(); events.length > 0; events = pending.take())
-        sendRef.current(displayId, events);
+      for (let events = pending.take(); events.length > 0; events = pending.take()) {
+        sendRef.current(displayId, events, pressedAt);
+        pressedAt = undefined;
+      }
     };
     const timer = setInterval(flush, CONTROL_SEND_MS);
     const at = (event: { clientX: number; clientY: number }) =>
@@ -61,6 +73,7 @@ export function useScreenControlInput(input: {
       event.preventDefault();
       area.focus({ preventScroll: true });
       canvas.setPointerCapture(event.pointerId);
+      pressed();
       pending.push({ t: "button", button, down: true, ...place });
     };
     const onPointerUp = (event: PointerEvent) => {
@@ -102,6 +115,7 @@ export function useScreenControlInput(input: {
       // The key is the other machine's now, not this window's shortcut.
       event.preventDefault();
       event.stopPropagation();
+      if (down) pressed();
       pending.push({ t: "key", code: event.code, down });
     };
     const onKeyDown = key(true);
