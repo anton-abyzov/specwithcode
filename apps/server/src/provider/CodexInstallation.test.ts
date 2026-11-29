@@ -437,6 +437,45 @@ it.effect("updates an older managed install to the pinned release at startup", (
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.live("retries a failed startup move to the pinned release while the app runs", () =>
+  Effect.gen(function* () {
+    const first = yield* makeHarness();
+    yield* first.installation.start;
+    yield* terminalState(first.installation);
+    const executable = yield* first.installation.resolve();
+    const oldDirectory = `${first.installation.managedDirectory}/0.155.1`;
+    yield* first.fs.rename(executable.managedVersionDirectory!, oldDirectory);
+    for (const name of ["codex-package.json", ".install-complete.json"]) {
+      const file = `${oldDirectory}/${name}`;
+      yield* first.fs.writeFileString(
+        file,
+        (yield* first.fs.readFileString(file)).replaceAll("0.156.1", "0.155.1"),
+      );
+    }
+    yield* first.fs.writeFileString(
+      `${first.installation.managedDirectory}/active.json`,
+      '{"version":"0.155.1"}',
+    );
+    let attempts = 0;
+    // The first two downloads come back short, as an interrupted connection would.
+    const body = Stream.suspend(() =>
+      ++attempts <= 2 ? Stream.succeed(archive.subarray(0, 16)) : Stream.succeed(archive),
+    );
+    const restarted = yield* makeHarness({
+      baseDir: first.baseDir,
+      body,
+      options: { autoUpdateRetryMillis: 10 },
+    });
+    yield* restarted.installation.changes.pipe(
+      Stream.filter((state) => state.phase === "succeeded" && state.installedVersion === "0.156.1"),
+      Stream.runHead,
+      Effect.timeout("20 seconds"),
+    );
+    expect((yield* restarted.installation.resolve()).version).toBe("0.156.1");
+    expect(restarted.downloads()).toBe(3);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.effect("leaves a managed install on the pinned release alone at startup", () =>
   Effect.gen(function* () {
     const first = yield* makeHarness();

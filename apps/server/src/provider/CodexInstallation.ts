@@ -11,6 +11,7 @@ import * as Clock from "effect/Clock";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -159,6 +160,8 @@ export interface CodexInstallationOptions {
   ) => Effect.Effect<void, CodexInstallationError, Scope.Scope>;
   /** Move an existing managed install to the pinned release at startup. Defaults to true. */
   readonly autoUpdate?: boolean;
+  /** First wait before retrying a failed startup move; doubles up to 30 minutes. Defaults to 1 minute. */
+  readonly autoUpdateRetryMillis?: number;
 }
 const isRunning = (state: ProviderInstallState) =>
   ["downloading", "extracting", "verifying"].includes(state.phase);
@@ -734,14 +737,39 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
   // A new SpecWithCode release can pin a newer Codex, and a signed-in account shows no
   // Update button. Install it in the background: the current runtime stays active until
   // the new one verifies, and running sessions keep the binary they started with.
+  // A failed move (offline, a bad download) is retried with backoff while the app runs;
+  // it stops once the pinned release is active, the runtime is removed or the user cancels.
   const startup = yield* SubscriptionRef.get(state);
   if (
     options.autoUpdate !== false &&
     asset &&
     startup.source === "managed" &&
     startup.installedVersion !== asset.version
-  )
-    yield* start.pipe(Effect.ignore);
+  ) {
+    const firstRetryMillis = options.autoUpdateRetryMillis ?? 60_000;
+    const maxRetryMillis = 30 * 60_000;
+    const settled = SubscriptionRef.changes(state).pipe(
+      Stream.filter((current) => !isRunning(current)),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+    );
+    const moveToPinned = Effect.gen(function* () {
+      let waitMillis = firstRetryMillis;
+      while (true) {
+        yield* start.pipe(Effect.ignore);
+        const outcome = yield* settled;
+        if (
+          outcome.phase !== "failed" ||
+          outcome.installedVersion === null ||
+          outcome.installedVersion === asset.version
+        )
+          return;
+        yield* Effect.sleep(Duration.millis(waitMillis));
+        waitMillis = Math.min(waitMillis * 2, maxRetryMillis);
+      }
+    });
+    yield* Effect.forkIn(moveToPinned, serviceScope);
+  }
 
   return CodexInstallation.of({
     managedDirectory,
