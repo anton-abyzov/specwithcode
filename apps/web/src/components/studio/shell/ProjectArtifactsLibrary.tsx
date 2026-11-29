@@ -290,7 +290,12 @@ function ArtifactTableHead(props: {
   });
   /** Until when a pointer click on the head is a drag's leftover, not a sort. */
   const suppressClickUntil = useRef(0);
-  const pendingKey = useRef<{ column: ArtifactResizableColumn; width: number } | null>(null);
+  /** Arrow keys' width not stored yet, and the drawn width the presses started from. */
+  const pendingKey = useRef<{
+    column: ArtifactResizableColumn;
+    width: number;
+    from: number;
+  } | null>(null);
   /** The width a drag or an arrow key has drawn but not yet stored, for aria-valuenow. */
   const [keyWidth, setKeyWidth] = useState<{
     readonly column: ArtifactResizableColumn;
@@ -317,7 +322,24 @@ function ArtifactTableHead(props: {
     const pending = pendingKey.current;
     pendingKey.current = null;
     setKeyWidth(null);
-    if (pending) latest.current.onCommit(pending.column, pending.width);
+    if (!pending) return;
+    const { column } = pending;
+    // The pane may have narrowed while the key was held: store what it can draw now, and only
+    // when that still differs from the stored width as drawn, the way the presses went.
+    const head = headRef.current;
+    const header = head?.querySelector<HTMLElement>(`[data-artifact-column="${column}"]`) ?? null;
+    const upper = artifactColumnUpperBound(column, measureColumn(head, header));
+    const final = boundArtifactColumnWidth(column, pending.width, upper);
+    const committed = boundArtifactColumnWidth(column, latest.current.widths[column], upper);
+    if (
+      Math.abs(final - committed) < 1 ||
+      (final - committed) * (pending.width - pending.from) < 0
+    ) {
+      setVar(column, latest.current.widths[column]);
+      return;
+    }
+    setVar(column, final);
+    latest.current.onCommit(column, final);
   };
 
   /** Back to the default: the table's variable now, storage through onCommit. */
@@ -347,6 +369,8 @@ function ArtifactTableHead(props: {
     const upperNow = () => artifactColumnUpperBound(column, measureColumn(head, header));
     const pointerId = event.pointerId;
     let cancelled = false;
+    /** The last width the pointer asked for, before the bound: which way the gesture went. */
+    let requested = drawnStart;
     const onKey = (key: KeyboardEvent) => {
       if (key.key !== "Escape") return;
       key.preventDefault();
@@ -370,6 +394,7 @@ function ArtifactTableHead(props: {
       width: start,
       edge: layout.direction === "rtl" ? "right" : "left",
       resize: (width) => {
+        if (!cancelled) requested = width;
         const next = cancelled ? start : boundArtifactColumnWidth(column, width, upperNow());
         setVar(column, next);
         setKeyWidth({ column, width: next });
@@ -388,11 +413,16 @@ function ArtifactTableHead(props: {
         // A moved drag, even one Escape cancelled, never sorts: its click may arrive later.
         suppressClickUntil.current = performance.now() + DRAG_CLICK_GUARD_MS;
         if (cancelled) return;
-        // What the pane can draw now, in case it narrowed since the last move.
-        const final = boundArtifactColumnWidth(column, width, upperNow());
-        // Held at a limit the whole way (say, a stored width wider than the pane can draw):
-        // nothing changed on screen, so the stored preference stays.
-        if (Math.abs(final - drawnStart) < 1) return;
+        // What the pane can draw now, in case it narrowed since the last move, against what the
+        // stored width would draw in that same pane.
+        const upper = upperNow();
+        const final = boundArtifactColumnWidth(column, width, upper);
+        const committed = boundArtifactColumnWidth(column, latest.current.widths[column], upper);
+        // Held at a limit (a stored width wider than the pane can draw, a fractional cap, a pane
+        // that shrank under the drag): nothing the person asked for shows, so the stored
+        // preference stays. Nor does a widening drag ever store a narrower width, or the reverse.
+        if (Math.abs(final - committed) < 1) return;
+        if ((final - committed) * (requested - drawnStart) < 0) return;
         setVar(column, final);
         latest.current.onCommit(column, final);
       },
@@ -429,16 +459,18 @@ function ArtifactTableHead(props: {
     // Live on the table per press, like a drag, so a held key re-renders only this row; storage
     // once the key comes up.
     setVar(column, bounded);
-    pendingKey.current = { column, width: bounded };
+    const from = pendingKey.current?.column === column ? pendingKey.current.from : current;
+    pendingKey.current = { column, width: bounded, from };
     setKeyWidth({ column, width: bounded });
   };
 
   const handleFor = (column: ArtifactResizableColumn) => {
     const spec = ARTIFACT_COLUMNS[column];
+    // What the column measures on screen wins; a drag's or key's live width stands in until the
+    // pane has been measured (and the pane can change under a pointer held still).
     const value =
-      keyWidth?.column === column
-        ? keyWidth.width
-        : (drawn?.[column].width ?? props.widths[column]);
+      drawn?.[column].width ??
+      (keyWidth?.column === column ? keyWidth.width : props.widths[column]);
     const max = drawn?.[column].max ?? spec.max;
     return (
       <span

@@ -519,6 +519,72 @@ describe("resizable artifact columns", () => {
       expect(JSON.parse(stored()!)).toEqual({ thread: 210 });
     });
 
+    it("keeps the stored width when the pane shrinks under a widening drag", async () => {
+      // Thread is stored at 360 but drawn at its 300px cap in a 1000px row.
+      rowWidth = 1000;
+      drawnWidths = { name: 500, thread: 300, modified: 96, size: 64 };
+      await render();
+      const thread = handle("thread");
+      await act(async () => {
+        pointer(thread, "pointerdown", 500);
+        pointer(thread, "pointermove", 420);
+      });
+      await act(async () => frames.splice(0).forEach((frame) => frame(0)));
+      rowWidth = 700;
+      drawnWidths = { name: 160, thread: 210, modified: 96, size: 64 };
+      await act(async () => pointer(thread, "pointerup", 420));
+      expect(JSON.parse(stored()!)).toEqual({ thread: 360 });
+    });
+
+    it("announces the measured width while the pointer is held still", async () => {
+      let notify: (() => void) | null = null;
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          constructor(callback: () => void) {
+            notify = callback;
+          }
+          observe() {}
+          disconnect() {}
+        },
+      );
+      localStorage.clear();
+      rowWidth = 1000;
+      drawnWidths = { name: 500, thread: 150, modified: 96, size: 64 };
+      await render();
+      const thread = handle("thread");
+      await act(async () => {
+        pointer(thread, "pointerdown", 500);
+        pointer(thread, "pointermove", 350);
+      });
+      await act(async () => frames.splice(0).forEach((frame) => frame(0)));
+      drawnWidths = { name: 340, thread: 300, modified: 96, size: 64 };
+      await act(async () => notify?.());
+      expect(thread.getAttribute("aria-valuenow")).toBe("300");
+      // The pane shrinks; the pointer does not move.
+      rowWidth = 700;
+      drawnWidths = { name: 160, thread: 210, modified: 96, size: 64 };
+      await act(async () => notify?.());
+      expect(thread.getAttribute("aria-valuenow")).toBe("210");
+      await act(async () => pointer(thread, "pointerup", 350));
+      expect(JSON.parse(stored()!)).toEqual({ thread: 210 });
+    });
+
+    it("stores what the pane draws when it shrinks under a held arrow key", async () => {
+      localStorage.clear();
+      rowWidth = 1000;
+      drawnWidths = { name: 500, thread: 150, modified: 96, size: 64 };
+      await render();
+      const thread = handle("thread");
+      await key(thread, "keydown", { key: "ArrowLeft", shiftKey: true });
+      expect(thread.getAttribute("aria-valuenow")).toBe("182");
+      // 533px of row: the 30% share caps Thread at 159px.
+      rowWidth = 533;
+      drawnWidths = { name: 160, thread: 159.9, modified: 96, size: 64 };
+      await key(thread, "keyup", { key: "ArrowLeft", shiftKey: true });
+      expect(JSON.parse(stored()!)).toEqual({ thread: 159 });
+    });
+
     it("reports the drawn width and the room it has", async () => {
       vi.stubGlobal(
         "ResizeObserver",
