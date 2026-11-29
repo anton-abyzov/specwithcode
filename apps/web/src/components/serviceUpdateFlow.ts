@@ -192,8 +192,8 @@ let renewals = 0;
 // The attempt whose Cancel the desktop could not save: the person meant to end
 // it, so a lapse of its request is shown instead of renewed.
 let cancelNotSavedFor: number | null = null;
-// The failed attempt's request was withdrawn and the work let go when it
-// failed, or left to the window that pressed: closing its toast only ends it.
+// Failure cleanup already ran, or the attempt belongs to the automatic agent
+// or a window renewing its request. Closing the failure toast only ends it.
 let failureDealtWith = false;
 // "Update now" for both: once the service runs the new version, the app installs.
 let followUp: AppFollowUp | null = null;
@@ -406,7 +406,7 @@ function updateProgress(
   // The agent gave up on this install: let work start again now instead of
   // keeping the service held until someone closes the notice. Update now
   // holds it again.
-  else if (lastAgentState?.status !== "installing") void abandonFailedAttempt(next);
+  else if (!failureDealtWith && lastAgentState?.status !== "installing") void abandonFailedAttempt(next);
 }
 
 /**
@@ -1159,6 +1159,7 @@ async function adoptHeldUpdate(
       const now = Date.now();
       lastAgentState = agent;
       lastBlockerCheck = now;
+      failureDealtWith = !hasPendingRequest(agent);
       const base: ServiceUpdateProgress = {
         ...startServiceUpdateProgress(agent),
         phase: "requesting",
@@ -1303,6 +1304,7 @@ async function followAgentInstall(
   const now = Date.now();
   lastAgentState = agent;
   lastBlockerCheck = now;
+  failureDealtWith = !hasPendingRequest(agent);
   // The agent writes "installing" as it starts the install: time it from there.
   const since = typeof agent.updatedAt === "string" ? Date.parse(agent.updatedAt) : Number.NaN;
   const base: ServiceUpdateProgress = {

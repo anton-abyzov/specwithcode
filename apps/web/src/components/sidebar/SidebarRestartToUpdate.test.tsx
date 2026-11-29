@@ -1441,6 +1441,31 @@ describe("SidebarRestartToUpdate", () => {
       expect(reload).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+      { source: "an automatic pass", requested: false, cleanup: [] },
+      { source: "another window's request", requested: true, cleanup: ["cancelServiceUpdate", "prepare:release"] },
+    ])("handles a failed install followed from $source", async ({ requested, cleanup }) => {
+      checked = { ...checked, held: false };
+      agent = {
+        ...serviceWaiting,
+        status: "installing",
+        pendingInstall: requested
+          ? { requestedAt: new Date().toISOString(), mode: "force", version: "0.2.5", holdUntil: null, handled: true }
+          : null,
+      };
+      state.service = agent;
+      render();
+      await advance(0);
+      expect(label()).toBe("Installing…");
+
+      agent = { ...agent, status: "error", message: "Did not install.", pendingInstall: null };
+      await advance(2_000);
+      expect(lastToast().type).toBe("error");
+      expect(calls).toEqual(cleanup);
+      await act(async () => lastToast().data.onClose!());
+      expect(calls).toEqual(cleanup);
+    });
+
     it("shows an install the agent runs on its own, with no hold, and reloads into it", async () => {
       checked = { idle: true, stoppedThreads: 0, blockers: [], held: false };
       agent = {
