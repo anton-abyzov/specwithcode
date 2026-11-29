@@ -117,7 +117,8 @@ fun MachineDefaultsCard(machines: List<MachineSummary>, engine: AppEngine, modif
                                             settings = updated
                                             scope.launch {
                                                 try {
-                                                    engine.saveMachineSettings(updated, id)
+                                                    // Only the approval mode: a null model leaves the machine's default model as it is now.
+                                                    engine.saveMachineSettings(MachineSettings(defaultRuntimeMode = mode, defaultModel = null), id)
                                                     error = null
                                                 } catch (e: Exception) {
                                                     settings = current

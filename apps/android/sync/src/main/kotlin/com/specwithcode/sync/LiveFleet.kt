@@ -101,15 +101,17 @@ internal suspend fun LiveEngine.markHome(environmentId: String) {
 }
 
 /** A machine removed by the person never comes back from another machine's roster. */
-internal fun LiveEngine.dismissFromFleet(environmentId: String) {
+internal suspend fun LiveEngine.dismissFromFleet(environmentId: String) {
+    fleetRemoved += environmentId
     fleetHome -= environmentId
     fleetLinkedAt.remove(environmentId)
     val cache = fleetCache ?: return
-    scope.launch(Dispatchers.IO) { cache.dismiss(environmentId) }
+    withContext(Dispatchers.IO) { cache.dismiss(environmentId) }
 }
 
 /** Pairing by hand undoes a removal; a new machine paired by hand lists its projects. */
 internal suspend fun LiveEngine.pairedByHand(environmentId: String, isNew: Boolean) {
+    fleetRemoved -= environmentId
     fleetCache?.let { cache -> withContext(Dispatchers.IO) { cache.undismiss(environmentId) } }
     if (isNew) markHome(environmentId)
 }
@@ -141,7 +143,7 @@ internal suspend fun LiveEngine.linkFleet(entry: LiveEngine.MachineEntry, socket
             return
         }
         rememberRoster(roster)
-        val dismissed = withContext(Dispatchers.IO) { cache.dismissed() }
+        val dismissed = withContext(Dispatchers.IO) { cache.dismissed() } + fleetRemoved
         val wanted = roster.machines.filter { needsLink(it, roster.hub.environmentId, dismissed) }.map { it.environmentId }
         if (wanted.isEmpty()) return
         val minted = try {
@@ -192,8 +194,15 @@ internal suspend fun LiveEngine.redeem(machine: PhoneRoster.Machine, code: Strin
         val (httpBase, wsBase) = runCatching { PairingLink.origin(route.httpBaseUrl) }.getOrNull() ?: continue
         val answers = runCatching { http.descriptor(httpBase, machine.environmentId) }.isSuccess
         if (!answers) continue
+        if (machine.environmentId in fleetRemoved) return false
         return try {
             val result = pairing.pair(PairingTarget(code, httpBase, wsBase), clientLabel, machine.environmentId, resumeConnection = false)
+            // Removed while the code was being spent: forget the pairing it just saved.
+            if (machine.environmentId in fleetRemoved) {
+                runCatching { registry.remove(machine.environmentId) }
+                runCatching { credentials.remove(machine.environmentId) }
+                return false
+            }
             adopt(result, resumeConnection = false)
             true
         } catch (e: CancellationException) {
@@ -261,32 +270,59 @@ internal fun homeFromRosterOf(roster: PhoneRoster, home: Set<String>): List<Stri
 
 // Linked projects
 
+/** One machine as linked-project screens need it: immutable, so screens read it off the engine lane. */
+internal data class LinkedMachineView(
+    val label: String,
+    val online: Boolean,
+    val switchedOff: Boolean,
+    val settled: Boolean,
+    val lastSeenAt: Instant?,
+    val projects: List<com.specwithcode.wire.ProjectShell>,
+    val canTakeOver: Boolean,
+    val canRearm: Boolean,
+)
+
+/** Built on the engine lane by publish. */
+internal fun LiveEngine.linkedView(entry: LiveEngine.MachineEntry, nicknames: Map<String, String>): LinkedMachineView {
+    val capabilities = entry.config?.environment?.capabilities
+    return LinkedMachineView(
+        label = displayName(entry, nicknames),
+        online = entry.online,
+        switchedOff = !entry.record.enabled,
+        // Unreachable only once this launch's attempt failed; until then "checking".
+        settled = entry.online || entry.answered,
+        lastSeenAt = entry.lastSeenAt,
+        projects = (entry.snapshot ?: entry.cachedSnapshot)?.projects ?: emptyList(),
+        canTakeOver = entry.settingsWritable && capabilities?.has("coordinatorTakeover") == true,
+        canRearm = capabilities?.has("coordinatorRearm") == true,
+    )
+}
+
+/** Reads only [LiveEngine.linkedMachines], so Compose may call it on any thread. */
 internal fun LiveEngine.linkedCopiesOf(project: ProjectRef, state: AppState): List<LinkedProjectResolver.Copy> {
     val summary = state.project(project)
     val refs = summary?.let { listOf(it.ref) + it.members.map { member -> member.ref } } ?: listOf(project)
-    val nicknames = fleetNicknames
+    val views = linkedMachines
     val seen = mutableSetOf<ProjectRef>()
     return refs.mapNotNull { ref ->
         if (!seen.add(ref)) return@mapNotNull null
-        val entry = machines[ref.environmentId] ?: return@mapNotNull null
-        val shell = (entry.snapshot ?: entry.cachedSnapshot)?.projects?.firstOrNull { it.id == ref.projectId } ?: return@mapNotNull null
+        val view = views[ref.environmentId] ?: return@mapNotNull null
+        val shell = view.projects.firstOrNull { it.id == ref.projectId } ?: return@mapNotNull null
         val settings = shell.workspaceSettings ?: return@mapNotNull null
         val logical = settings.logicalProject ?: return@mapNotNull null
-        val capabilities = entry.config?.environment?.capabilities
         LinkedProjectResolver.Copy(
             ref = ref,
-            machineLabel = displayName(entry, nicknames),
-            machineOnline = entry.online,
-            machineSwitchedOff = !entry.record.enabled,
-            // Unreachable only once this launch's attempt failed; until then "checking".
-            machineSettled = entry.online || entry.answered,
-            lastSeenAt = entry.lastSeenAt,
+            machineLabel = view.label,
+            machineOnline = view.online,
+            machineSwitchedOff = view.switchedOff,
+            machineSettled = view.settled,
+            lastSeenAt = view.lastSeenAt,
             logicalProjectId = logical.id,
             listedMembers = logical.members,
             coordinatorThreadId = settings.coordinatorThreadId,
             binding = settings.coordinatorBinding,
-            canTakeOver = entry.settingsWritable && capabilities?.has("coordinatorTakeover") == true,
-            canRearm = capabilities?.has("coordinatorRearm") == true,
+            canTakeOver = view.canTakeOver,
+            canRearm = view.canRearm,
         )
     }
 }

@@ -616,4 +616,49 @@ class LiveEngineTest {
             other.shutdown()
         }
     }
+
+    @Test
+    fun removingAMachineWhileItsRosterCodeIsSpentKeepsItRemoved() = runBlocking {
+        val other = MockWebServer()
+        val tokenAsked = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        other.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.requestUrl?.encodedPath) {
+                "/.well-known/studio/environment" -> json(
+                    """{"environmentId":"env-2","label":"Minis","platform":{"os":"darwin","arch":"arm64"},"serverVersion":"1.0.0","orchestrationProtocolVersion":2,"capabilities":{}}""",
+                )
+                "/oauth/token" -> {
+                    tokenAsked.countDown()
+                    release.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                    json("""{"access_token":"tok-2","token_type":"Bearer","expires_in":2592000,"scope":"orchestration:read orchestration:operate"}""")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        other.start()
+        try {
+            val otherBase = other.url("/").toString().trimEnd('/')
+            val minis = """{"environmentId":"env-2","label":"Minis","routes":[{"kind":"lan","httpBaseUrl":"$otherBase"}]"""
+            roster = { body ->
+                if ("mint" in body) {
+                    """{"hub":{"environmentId":"env-1","label":"M4"},"machines":[$minis,"pairing":{"code":"ABCDEFGHJKLM","expiresAt":"2099-01-01T00:00:00.000Z"}}]}"""
+                } else {
+                    """{"hub":{"environmentId":"env-1","label":"M4"},"machines":[$minis}]}"""
+                }
+            }
+            val cache = FleetCache(File(dir, "fleet"))
+            val (live, model) = start(fleetCache = cache)
+            assertTrue(tokenAsked.await(10, java.util.concurrent.TimeUnit.SECONDS), "the roster link starts")
+            // Removed while the code exchange is in flight.
+            live.removeMachine("env-2")
+            eventually { "env-2".takeIf { it in cache.dismissed() } }
+            release.countDown()
+            eventually { live.takeIf { !it.fleetLinking } }
+            assertNull(registry.machine("env-2"), "the pairing the exchange saved is forgotten")
+            assertTrue(model.value.machines.none { it.id == "env-2" })
+        } finally {
+            release.countDown()
+            other.shutdown()
+        }
+    }
 }

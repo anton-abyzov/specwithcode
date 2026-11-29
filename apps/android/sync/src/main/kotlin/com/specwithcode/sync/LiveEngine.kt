@@ -93,6 +93,12 @@ class LiveEngine(
     internal var fleetLinking = false
     internal val fleetLinkedAt = mutableMapOf<String, Long>()
 
+    /** Machines removed this run; a roster link in flight for one of them is dropped. */
+    internal val fleetRemoved = mutableSetOf<String>()
+
+    /** Each machine as linked-project screens read it, rebuilt on the engine lane at every publish. */
+    @Volatile internal var linkedMachines: Map<String, LinkedMachineView> = emptyMap()
+
     /** One paired machine. */
     internal inner class MachineEntry(var record: MachineRecord) {
         val connection = MachineConnection(
@@ -235,6 +241,7 @@ class LiveEngine(
     override fun removeMachine(id: String) {
         scope.launch {
             machines.remove(id)?.close()
+            // The removal is saved before anything else, so a roster link in flight cannot undo it.
             dismissFromFleet(id)
             runCatching { registry.remove(id) }
             runCatching { credentials.remove(id) }
@@ -625,6 +632,7 @@ class LiveEngine(
         val enabled = entries.filter { it.record.enabled }
         val choices = entries.associate { it.environmentId to modelChoices(it.config) }.filterValues { it.isNotEmpty() }
         val summaries = entries.map { summary(it, nicknames) }
+        linkedMachines = entries.associate { it.environmentId to linkedView(it, nicknames) }
         val loading = !started || enabled.any { !it.answered && it.snapshot == null && it.cachedSnapshot == null }
         model.update {
             it.copy(

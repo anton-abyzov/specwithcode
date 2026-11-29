@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -60,9 +61,10 @@ fun LinkedProjectMachinesCard(project: ProjectRef, state: AppState, engine: AppE
     var turningOn by remember(project) { mutableStateOf(false) }
     val copies = linked.copies(state)
     if (!LinkedProjectResolver.showsMachinesCard(copies, state.project(project))) return
+    val latest by rememberUpdatedState(state)
     LaunchedEffect(linked) {
         while (true) {
-            linked.refresh(state)
+            linked.refresh(latest)
             delay(LinkedProjectState.REFRESH_MILLIS)
         }
     }
@@ -131,9 +133,11 @@ fun LinkedProjectMachinesCard(project: ProjectRef, state: AppState, engine: AppE
 fun LinkedCoordinatorBanner(project: ProjectRef, state: AppState, engine: AppEngine, onMachines: (ProjectRef) -> Unit, modifier: Modifier = Modifier) {
     val linked = remember(project, engine) { LinkedProjectState(project, engine) }
     val line = linked.unreachableLine(linked.copies(state)) ?: return
+    // Each refresh reads the newest machines, so a copy that reconnects is asked too.
+    val latest by rememberUpdatedState(state)
     LaunchedEffect(linked) {
         while (true) {
-            linked.refresh(state)
+            linked.refresh(latest)
             delay(LinkedProjectState.REFRESH_MILLIS)
         }
     }
