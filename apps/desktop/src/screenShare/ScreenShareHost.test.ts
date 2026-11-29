@@ -2,6 +2,7 @@ import {
   encodeScreenShareHostFrame,
   SCREEN_SHARE_CLOSE_REFUSED,
   SCREEN_SHARE_HOST_PROOF_RENEW_MS,
+  type ScreenShareReadiness,
   type ScreenShareViewerDevice,
 } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
@@ -31,7 +32,9 @@ function rig(
   const calls: Array<string> = [];
   const devices: Array<ScreenShareViewerDevice> = [];
   const links: Array<string> = [];
+  const asks: Array<ScreenShareViewerDevice> = [];
   const state = {
+    readiness: undefined as ScreenShareReadiness | undefined,
     target,
     nextProof: "p2" as string | null,
     status: { enabled: true, supported: true, busy: false },
@@ -73,6 +76,8 @@ function rig(
       disconnected: () => void calls.push("disconnected"),
     },
     onLink: (link) => void links.push(link),
+    readiness: () => state.readiness,
+    onSetupRequest: (device) => void asks.push(device),
   });
   const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
   /** Runs the one retry timer that is waiting. */
@@ -95,7 +100,7 @@ function rig(
     sockets[0]!.onOpen?.();
     sockets[0]!.onMessage?.(JSON.stringify({ t: "attached" }));
   };
-  return { host, sockets, timers, calls, devices, links, state, turn, fire, texts, attached };
+  return { host, sockets, timers, calls, devices, links, asks, state, turn, fire, texts, attached };
 }
 
 describe("ScreenShareHost", () => {
@@ -288,5 +293,37 @@ describe("ScreenShareHost", () => {
     expect(await r.fire()).toBe(HOST_RETRY_MS[0]);
     r.sockets[1]!.onOpen?.();
     expect(r.texts(1)).toEqual([{ t: "hello", proof: "p9" }]);
+  });
+
+  it("sends what this Mac still needs with its status, once it has a reading (1519)", async () => {
+    const r = rig();
+    await r.attached();
+    r.state.readiness = {
+      screenRecording: true,
+      control: "accessibility",
+      controlList: "device_control",
+      controlWasAllowed: false,
+    };
+    r.host.publishStatus();
+    expect(r.texts().at(-1)).toEqual({
+      t: "status",
+      status: { enabled: true, supported: true, busy: false, readiness: r.state.readiness },
+    });
+  });
+
+  it("passes on an ask to set up only once attached, and only with a device that reads", async () => {
+    const r = rig();
+    r.host.start();
+    await r.turn();
+    r.sockets[0]!.onOpen?.();
+    const ask = JSON.stringify({ t: "setup_request", device: DEVICE });
+    r.sockets[0]!.onMessage?.(ask);
+    expect(r.asks).toEqual([]);
+    r.sockets[0]!.onMessage?.(JSON.stringify({ t: "attached" }));
+    r.sockets[0]!.onMessage?.(JSON.stringify({ t: "setup_request", device: { label: 7 } }));
+    r.sockets[0]!.onMessage?.(ask);
+    expect(r.asks).toEqual([DEVICE]);
+    // An ask opens no session.
+    expect(r.calls).toEqual([]);
   });
 });

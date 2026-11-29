@@ -18,6 +18,7 @@ import {
   type ScreenShareHostLink,
   type ScreenShareHostOutbound,
   type ScreenShareHostStatus,
+  type ScreenShareReadiness,
   type ScreenShareViewerDevice,
 } from "@specweave-studio/contracts";
 
@@ -47,6 +48,13 @@ export interface ScreenShareHostDeps {
     readonly disconnected: () => void;
   };
   readonly onLink: (link: ScreenShareHostLink) => void;
+  /** What this Mac still needs (1519), sent with the status; undefined before the first check. */
+  readonly readiness?: () => ScreenShareReadiness | undefined;
+  /**
+   * A person's approved device asks the person here to finish setting up
+   * (1519). Only a notice may follow: nothing is turned on or granted.
+   */
+  readonly onSetupRequest?: (device: ScreenShareViewerDevice) => void;
 }
 
 /** Waits between tries after an ordinary drop. */
@@ -146,7 +154,11 @@ export class ScreenShareHost {
 
   /** Tells the server whether sharing is on, possible and busy. Call whenever one of them changes. */
   publishStatus(): void {
-    this.tell({ t: "status", status: this.deps.sessions.status() });
+    const readiness = this.deps.readiness?.();
+    this.tell({
+      t: "status",
+      status: { ...this.deps.sessions.status(), ...(readiness === undefined ? {} : { readiness }) },
+    });
   }
 
   private tell(message: ScreenShareHostOutbound): void {
@@ -243,8 +255,14 @@ export class ScreenShareHost {
       return this.publishStatus();
     }
     // Before the server said `attached` it has not accepted this app: nothing else counts.
-    if (!this.attached || typeof message.sid !== "string" || !isScreenShareSessionId(message.sid))
+    if (!this.attached) return;
+    // An ask to set up carries no session: it only puts a notice up here.
+    if (message.t === "setup_request") {
+      const device = deviceOf(message.device);
+      if (device !== null) this.deps.onSetupRequest?.(device);
       return;
+    }
+    if (typeof message.sid !== "string" || !isScreenShareSessionId(message.sid)) return;
     if (message.t === "closed") return sessions.closed(message.sid);
     if (message.t !== "open" || typeof message.environmentId !== "string") return;
     const device = deviceOf(message.device);
