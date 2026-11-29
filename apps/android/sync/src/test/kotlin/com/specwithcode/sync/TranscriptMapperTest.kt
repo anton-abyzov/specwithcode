@@ -198,7 +198,7 @@ class TranscriptMapperTest {
 
     @Test fun everyFixtureItemMaps() {
         val items = TestData.turnItems()
-        assertEquals(19, items.size)
+        assertEquals(20, items.size)
         val mapped = items.mapNotNull { map(it) }
         assertEquals(items.count { !it.isUnknown }, mapped.size)
     }
