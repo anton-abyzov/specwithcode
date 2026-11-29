@@ -241,24 +241,43 @@ function measureColumn(
   };
 }
 
-type DrawnColumns = Readonly<Record<ArtifactResizableColumn, { readonly width: number }>>;
+type DrawnColumns = Readonly<
+  Record<ArtifactResizableColumn, { readonly width: number; readonly max: number }>
+>;
 
-/** Every resizable column's drawn width, or null when the head has no layout. */
+/**
+ * Every resizable column's drawn width, and the widest the grid draws it when asked for its
+ * maximum, with the other columns as they are: the separator's range. The maximum is measured, not
+ * predicted, by setting the column's variable to its limit and putting it back before paint.
+ * Null when the head has no layout (the narrow layout, or tests).
+ */
 function measureDrawn(head: HTMLElement): DrawnColumns | null {
-  const out: Partial<Record<ArtifactResizableColumn, { width: number }>> = {};
+  const table = head.closest<HTMLElement>(".sws-artifact-table");
+  const out: Partial<Record<ArtifactResizableColumn, { width: number; max: number }>> = {};
   for (const column of ARTIFACT_RESIZABLE_COLUMNS) {
     const header = head.querySelector<HTMLElement>(`[data-artifact-column="${column}"]`);
-    const layout = measureColumn(head, header);
-    // Hidden in the narrow layout, or not laid out at all: report the stored width instead.
-    if (layout.renderedWidth === null) return null;
-    out[column] = { width: Math.round(layout.renderedWidth) };
+    const width = measureColumn(head, header).renderedWidth;
+    if (width === null) return null;
+    let max = width;
+    if (table !== null && header !== null) {
+      const name = artifactColumnVar(column);
+      const previous = table.style.getPropertyValue(name);
+      table.style.setProperty(name, `${ARTIFACT_COLUMNS[column].max}px`);
+      max = header.getBoundingClientRect().width;
+      if (previous === "") table.style.removeProperty(name);
+      else table.style.setProperty(name, previous);
+    }
+    out[column] = { width: Math.round(width), max: Math.max(Math.round(max), Math.round(width)) };
   }
   return out as DrawnColumns;
 }
 
 function sameDrawn(current: DrawnColumns | null, next: DrawnColumns | null): DrawnColumns | null {
   if (current === null || next === null) return next;
-  return ARTIFACT_RESIZABLE_COLUMNS.every((column) => current[column].width === next[column].width)
+  return ARTIFACT_RESIZABLE_COLUMNS.every(
+    (column) =>
+      current[column].width === next[column].width && current[column].max === next[column].max,
+  )
     ? current
     : next;
 }
@@ -297,7 +316,7 @@ function ArtifactTableHead(props: {
     readonly width: number;
   } | null>(null);
   const headRef = useRef<HTMLDivElement>(null);
-  /** Each column as drawn: what the separator reports. */
+  /** Each column as drawn, and the widest the grid draws it: what the separator reports. */
   const [drawn, setDrawn] = useState<DrawnColumns | null>(null);
   useLayoutEffect(() => {
     const head = headRef.current;
@@ -488,7 +507,7 @@ function ArtifactTableHead(props: {
         aria-label={`Resize ${spec.label} column`}
         aria-description="Arrow keys resize, Shift for larger steps, Home resets"
         aria-valuemin={spec.min}
-        aria-valuemax={spec.max}
+        aria-valuemax={Math.max(drawn?.[column].max ?? spec.max, value)}
         aria-valuenow={value}
         aria-valuetext={`${value} pixels`}
         tabIndex={0}

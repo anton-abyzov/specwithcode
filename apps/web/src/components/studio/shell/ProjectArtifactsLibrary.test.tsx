@@ -691,19 +691,40 @@ describe("resizable artifact columns", () => {
         modified: 120,
         size: sizeDrawn,
       };
+      let notify: (() => void) | null = null;
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          constructor(callback: () => void) {
+            notify = callback;
+          }
+          observe() {}
+          disconnect() {}
+        },
+      );
       await render();
       const size = handle("size");
+      expect(size.getAttribute("aria-valuemax")).toBe("72");
       await key(size, "keydown", { key: "ArrowRight" });
+      await act(async () => notify?.());
       expect(size.getAttribute("aria-valuenow")).toBe("64");
-      // Never a maximum the next press would pass.
-      expect(size.getAttribute("aria-valuemax")).toBe("140");
+      // The range ends where growing stops: 72px, which the next press reaches again.
+      expect(size.getAttribute("aria-valuemax")).toBe("72");
+      // Measuring the maximum leaves the table's width as it was.
+      expect(columnVar("size")).toBe("64px");
       await key(size, "keydown", { key: "ArrowLeft", repeat: true });
+      await act(async () => notify?.());
+      expect(size.getAttribute("aria-valuenow")).toBe("72");
+      expect(size.getAttribute("aria-valuemax")).toBe("72");
+      // At the end of the range, another growing press changes nothing.
+      await key(size, "keydown", { key: "ArrowLeft", repeat: true });
+      await act(async () => notify?.());
       expect(size.getAttribute("aria-valuenow")).toBe("72");
       await key(size, "keyup", { key: "ArrowLeft" });
       expect(JSON.parse(stored()!)).toEqual({ thread: 360, modified: 240, size: 140 });
     });
 
-    it("reports the drawn width against the column's own limits", async () => {
+    it("reports the drawn width and the widest the grid draws it", async () => {
       vi.stubGlobal(
         "ResizeObserver",
         class {
@@ -713,8 +734,9 @@ describe("resizable artifact columns", () => {
       );
       await render();
       expect(handle("thread").getAttribute("aria-valuenow")).toBe("210");
-      // The column's own maximum: the grid, not a guess, decides what fits on screen.
-      expect(handle("thread").getAttribute("aria-valuemax")).toBe("360");
+      // Asked for its 360px maximum, the grid still draws Thread at its 210px cap.
+      expect(handle("thread").getAttribute("aria-valuemax")).toBe("210");
+      expect(columnVar("thread")).toBe("360px");
       expect(handle("size").getAttribute("aria-valuenow")).toBe("64");
     });
   });
