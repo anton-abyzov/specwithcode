@@ -54,7 +54,9 @@ describe("team usage summary contract (0898 AC-02)", () => {
           {
             ...summary.accounts[0],
             subscriptionKey: "y",
-            windows: [{ kind: "session", remainingPercent: 1, lowestRemainingPercent: 1, label: "z" }],
+            windows: [
+              { kind: "session", remainingPercent: 1, lowestRemainingPercent: 1, label: "z" },
+            ],
           },
         ],
       }),

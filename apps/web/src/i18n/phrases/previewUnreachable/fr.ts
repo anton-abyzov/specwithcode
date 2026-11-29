@@ -7,7 +7,7 @@ export const previewUnreachableFr: PhraseCatalog = {
   "Checking your connection": "Vérifier la connexion",
   "Confirming the dev server is running": "Vérifier que le serveur de développement est lancé",
   "Checking the proxy and the firewall": "Vérifier le proxy et le pare-feu",
-  "Reload": "Recharger",
+  Reload: "Recharger",
   "DNS address could not be found": "Adresse DNS introuvable",
   "Server address is unreachable": "L'adresse du serveur est injoignable",
   "Connection refused": "Connexion refusée",

@@ -7,7 +7,7 @@ export const previewUnreachableKo: PhraseCatalog = {
   "Checking your connection": "연결 확인",
   "Confirming the dev server is running": "개발 서버가 실행 중인지 확인",
   "Checking the proxy and the firewall": "프록시와 방화벽 확인",
-  "Reload": "새로고침",
+  Reload: "새로고침",
   "DNS address could not be found": "DNS 주소를 찾을 수 없습니다",
   "Server address is unreachable": "서버 주소에 연결할 수 없습니다",
   "Connection refused": "연결이 거부되었습니다",

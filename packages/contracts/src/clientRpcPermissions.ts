@@ -27,6 +27,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.projectsThreadsDelete]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsFolderStop]: AuthOrchestrationOperateScope,
   [WS_METHODS.nativeConnectionsRead]: AuthFilesystemReadScope,
+  // Starts Xcode, Android Studio or the browser on that machine.
+  [WS_METHODS.deviceOpenSetupTarget]: AuthTerminalOperateScope,
   [WS_METHODS.browserBridgeStatus]: AuthFilesystemReadScope,
   // Both start Claude Code's browser server, a local process.
   [WS_METHODS.browserBridgeTest]: AuthTerminalOperateScope,
@@ -531,6 +533,12 @@ export function clientRpcRequiredScopes(
   // Writes another tool's configuration, which that tool then runs as commands.
   if (method === WS_METHODS.nativeConnectionApply)
     return [AuthFilesystemWriteScope, AuthTerminalOperateScope];
+  // The device helpers run tools from the chosen SDK folder.
+  if (
+    method === WS_METHODS.deviceConfigure &&
+    (input as { androidSdkPath?: unknown } | undefined)?.androidSdkPath !== undefined
+  )
+    return [AuthSettingsWriteScope, AuthTerminalOperateScope];
   if (method === WS_METHODS.projectsPlanVerify)
     return [AuthOrchestrationOperateScope, AuthTerminalOperateScope];
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {

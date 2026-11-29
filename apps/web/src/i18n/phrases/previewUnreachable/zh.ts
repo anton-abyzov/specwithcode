@@ -7,7 +7,7 @@ export const previewUnreachableZh: PhraseCatalog = {
   "Checking your connection": "检查网络连接",
   "Confirming the dev server is running": "确认开发服务器正在运行",
   "Checking the proxy and the firewall": "检查代理和防火墙",
-  "Reload": "重新加载",
+  Reload: "重新加载",
   "DNS address could not be found": "找不到 DNS 地址",
   "Server address is unreachable": "无法访问服务器地址",
   "Connection refused": "连接被拒绝",

@@ -32,6 +32,10 @@ export function createDeviceEnvironmentAtoms<R, E>(
       label: "environment-data:device:test-host",
       tag: WS_METHODS.deviceTestHost,
     }),
+    openSetupTarget: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:device:open-setup-target",
+      tag: WS_METHODS.deviceOpenSetupTarget,
+    }),
     list: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:device:list",
       tag: WS_METHODS.deviceList,

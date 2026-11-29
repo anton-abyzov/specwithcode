@@ -12,6 +12,7 @@ import { guidedTourDe } from "./guidedTour/de";
 import { helperChatsDe } from "./helperChats/de";
 import { skillInstallScopeDe } from "./skillInstallScope/de";
 import { mcpSignInDe } from "./mcpSignIn/de";
+import { deviceStepsDe } from "./deviceSteps/de";
 import { previewUnreachableDe } from "./previewUnreachable/de";
 
 /** German Settings titles and labels, informal "du", as in the message catalog. */
@@ -19,6 +20,7 @@ export const de: PhraseCatalog = {
   ...syncDe,
   ...skillInstallScopeDe,
   ...mcpSignInDe,
+  ...deviceStepsDe,
   ...previewUnreachableDe,
   ...handoffDe,
   ...iphoneDe,

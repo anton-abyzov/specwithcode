@@ -12,6 +12,7 @@ import { guidedTourEs } from "./guidedTour/es";
 import { helperChatsEs } from "./helperChats/es";
 import { skillInstallScopeEs } from "./skillInstallScope/es";
 import { mcpSignInEs } from "./mcpSignIn/es";
+import { deviceStepsEs } from "./deviceSteps/es";
 import { previewUnreachableEs } from "./previewUnreachable/es";
 
 /** Spanish Settings titles and labels. "hilo" for thread, as in the message catalog. */
@@ -19,6 +20,7 @@ export const es: PhraseCatalog = {
   ...syncEs,
   ...skillInstallScopeEs,
   ...mcpSignInEs,
+  ...deviceStepsEs,
   ...previewUnreachableEs,
   ...handoffEs,
   ...iphoneEs,

@@ -12,6 +12,7 @@ import { guidedTourJa } from "./guidedTour/ja";
 import { helperChatsJa } from "./helperChats/ja";
 import { skillInstallScopeJa } from "./skillInstallScope/ja";
 import { mcpSignInJa } from "./mcpSignIn/ja";
+import { deviceStepsJa } from "./deviceSteps/ja";
 import { previewUnreachableJa } from "./previewUnreachable/ja";
 
 /** Japanese Settings titles and labels. "スレッド" for thread, as in the message catalog. */
@@ -19,6 +20,7 @@ export const ja: PhraseCatalog = {
   ...syncJa,
   ...skillInstallScopeJa,
   ...mcpSignInJa,
+  ...deviceStepsJa,
   ...previewUnreachableJa,
   ...handoffJa,
   ...iphoneJa,

@@ -353,6 +353,8 @@ import {
   DeviceActionInput,
   DeviceCloseInput,
   DeviceConfigureInput,
+  DeviceOpenSetupTargetInput,
+  DeviceOpenSetupTargetResult,
   DeviceDetail,
   DeviceDetailInput,
   DeviceError,
@@ -571,6 +573,7 @@ export const WS_METHODS = {
   deviceConfigure: "device.configure",
   deviceList: "device.list",
   deviceTestHost: "device.testHost",
+  deviceOpenSetupTarget: "device.openSetupTarget",
   deviceOpen: "device.open",
   deviceClose: "device.close",
   deviceShutdown: "device.shutdown",
@@ -1828,6 +1831,12 @@ const WsDeviceTestHostRpc = Rpc.make(WS_METHODS.deviceTestHost, {
   error: Schema.Union([DeviceError, EnvironmentAuthorizationError]),
 });
 
+const WsDeviceOpenSetupTargetRpc = Rpc.make(WS_METHODS.deviceOpenSetupTarget, {
+  payload: DeviceOpenSetupTargetInput,
+  success: DeviceOpenSetupTargetResult,
+  error: Schema.Union([DeviceError, EnvironmentAuthorizationError]),
+});
+
 const WsDeviceListRpc = Rpc.make(WS_METHODS.deviceList, {
   payload: DeviceListInput,
   success: DeviceServiceState,
@@ -2364,6 +2373,7 @@ export const WsCoreRpcGroup = RpcGroup.make(
   WsDeviceConfigureRpc,
   WsDeviceListRpc,
   WsDeviceTestHostRpc,
+  WsDeviceOpenSetupTargetRpc,
   WsDeviceOpenRpc,
   WsDeviceCloseRpc,
   WsDeviceShutdownRpc,
