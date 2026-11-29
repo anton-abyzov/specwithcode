@@ -535,23 +535,24 @@ undo_swap() { # undo_swap MOVED CODE REASON
   fi
 }
 
-# The variables a launched app must not inherit. `open` hands the caller's environment to the app, and this
-# script often runs from an agent the background service started, whose STUDIO_HOME and STUDIO_MODE are the
-# service's: a window opened with them reads the service's data folder, not its own, and shows itself signed
-# out of SpecWithCode Connect (m4, November 28, 2026).
-app_env_leaks() {
+# `open` hands the caller's environment to the app it launches. This script often runs from an agent the
+# background service started, whose STUDIO_HOME and STUDIO_MODE are the service's, beside the agent's own
+# provider keys: a window opened with them reads the service's data folder, not its own, and shows itself
+# signed out of SpecWithCode Connect (m4, November 28, 2026). The app gets only what a Dock launch has.
+# SWC_OPEN_KEEP names more variables to pass (test seam).
+app_env() {
   local name
-  for name in $(compgen -e); do
-    case "$name" in
-      STUDIO_* | SPECWEAVE_* | T3CODE_* | ELECTRON_* | VITE_* | NODE_OPTIONS) printf -- '-u %s\n' "$name" ;;
-    esac
+  for name in HOME USER LOGNAME SHELL TMPDIR LANG __CF_USER_TEXT_ENCODING ${SWC_OPEN_KEEP:-}; do
+    if [ -n "${!name+x}" ]; then printf '%s=%s\0' "$name" "${!name}"; fi
   done
+  printf 'PATH=/usr/bin:/bin:/usr/sbin:/sbin\0'
 }
 
 reopen() {
   local deadline pids=""
-  # shellcheck disable=SC2046 # one `-u NAME` pair per line, names only
-  if ! /usr/bin/env $(app_env_leaks) "$OPEN" "$APP" > /dev/null 2>&1; then
+  local launch=()
+  while IFS= read -r -d '' pair; do launch+=("$pair"); done < <(app_env)
+  if ! /usr/bin/env -i "${launch[@]}" "$OPEN" "$APP" > /dev/null 2>&1; then
     say "WARNING: could not open $APP again; open it on that Mac"
     RELAUNCHED=failed
     return 0
