@@ -159,6 +159,40 @@ describe("makeAccountConnectorsReader", () => {
     expect(gates).toHaveLength(0);
   });
 
+  it("never runs two at once, even for an ask made the moment a run ends", async () => {
+    const gates: Array<() => void> = [];
+    let atOnce = 0;
+    let most = 0;
+    const made = makeAccountConnectorsReader({
+      run: () =>
+        new Promise((done) => {
+          most = Math.max(most, (atOnce += 1));
+          gates.push(() => {
+            atOnce -= 1;
+            done(ok(OUTPUT));
+          });
+        }),
+    });
+    const first = made.read(false, 1);
+    // Attached before the fresh ask, so it runs first when the first run ends.
+    const eager = first.then(() => made.read(true, 5));
+    const second = made.read(true, 2);
+    gates.shift()!();
+    await first;
+    for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+    expect(gates).toHaveLength(1);
+    // A plain ask now waits for the run in flight, not for the answer kept from the first.
+    const plain = made.read(false, 6);
+    gates.shift()!();
+    expect((await second).checkedAt).toBe(2);
+    expect(await plain).toBe(await second);
+    for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+    gates.shift()!();
+    expect((await eager).checkedAt).toBe(5);
+    expect(most).toBe(1);
+    expect(gates).toHaveLength(0);
+  });
+
   it("never reuses a read that failed", async () => {
     const { read, calls } = reader([
       { exitCode: 1, stdout: "", stderr: "Please run /login" },
