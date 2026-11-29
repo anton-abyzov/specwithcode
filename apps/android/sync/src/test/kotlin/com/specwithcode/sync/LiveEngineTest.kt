@@ -9,13 +9,16 @@ import com.specwithcode.transport.MachineConnection
 import com.specwithcode.transport.MachineCredential
 import com.specwithcode.transport.MachineRegistry
 import com.specwithcode.transport.MachineRoute
+import com.specwithcode.transport.PairingLink
 import com.specwithcode.transport.RetryPolicy
 import com.specwithcode.wire.WireJson
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -57,6 +60,7 @@ class LiveEngineTest {
     private lateinit var base: String
     private lateinit var dir: File
     private var engine: LiveEngine? = null
+    @Volatile private var listConnectMachines = false
 
     @Volatile private var capabilities = """{"connectionProbe":true}"""
     private val descriptor: String get() =
@@ -127,6 +131,11 @@ class LiveEngineTest {
                         json("{}")
                     }
                     "/ws" -> MockResponse().withWebSocketUpgrade(FakeMachineSocket().also { peers += it })
+                    "/v1/environments" -> if (listConnectMachines) {
+                        json("""{"environments":[{"environmentId":"env-1","label":"M4","endpoint":{"httpBaseUrl":"${directRoute.httpBase}","wsBaseUrl":"${directRoute.wsBase}"}}]}""")
+                    } else {
+                        json("""{"environments":[]}""")
+                    }
                     "/api/studio/fleet/phone" -> roster?.let { json(it(request.body.readUtf8())) } ?: MockResponse().setResponseCode(404)
                     else -> MockResponse().setResponseCode(404)
                 }
@@ -652,9 +661,8 @@ class LiveEngineTest {
         eventually { model.value.machines.singleOrNull() }
         live.removeMachine("env-1")
         eventually { "env-1".takeIf { it in cache.dismissed() } }
-        // The model can publish a moment after the cache is written.
         eventually { model.value.takeIf { it.machines.isEmpty() } }
-        Unit
+        assertNull(registry.machine("env-1"))
     }
 
     @Test
@@ -736,7 +744,7 @@ class LiveEngineTest {
             eventually { "env-2".takeIf { it in cache.dismissed() } }
             release.countDown()
             eventually { live.takeIf { !it.fleetLinking } }
-            assertNull(registry.machine("env-2"), "the pairing the exchange saved is forgotten")
+            assertNull(registry.machine("env-2"), "nothing from the stale exchange is saved")
             assertTrue(model.value.machines.none { it.id == "env-2" })
         } finally {
             release.countDown()
@@ -1008,6 +1016,247 @@ class LiveEngineTest {
         failClears = false
         assertTrue(live.checkHandoff(thread.thread, destination).allowed)
         assertEquals(1, payloads("handoffMode.handOff").size)
+    }
+
+    @Test
+    fun aStaleRosterExchangeNeverOverwritesAPairingByHand() = runBlocking {
+        val other = MockWebServer()
+        val tokenAsked = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val tokens = java.util.concurrent.atomic.AtomicInteger()
+        other.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.requestUrl?.encodedPath) {
+                "/.well-known/studio/environment" -> json(
+                    """{"environmentId":"env-2","label":"Minis","platform":{"os":"darwin","arch":"arm64"},"serverVersion":"1.0.0","orchestrationProtocolVersion":2,"capabilities":{}}""",
+                )
+                "/oauth/token" -> if (tokens.getAndIncrement() == 0) {
+                    // The roster's exchange: held until the person has removed and paired again.
+                    tokenAsked.countDown()
+                    release.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                    json("""{"access_token":"roster-token","token_type":"Bearer","expires_in":2592000,"scope":"orchestration:read"}""")
+                } else {
+                    json("""{"access_token":"manual-token","token_type":"Bearer","expires_in":2592000,"scope":"orchestration:read orchestration:operate"}""")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        other.start()
+        try {
+            val otherBase = other.url("/").toString().trimEnd('/')
+            val minis = """{"environmentId":"env-2","label":"Minis","routes":[{"kind":"lan","httpBaseUrl":"$otherBase"}]"""
+            roster = { body ->
+                if ("mint" in body) {
+                    """{"hub":{"environmentId":"env-1","label":"M4"},"machines":[$minis,"pairing":{"code":"ABCDEFGHJKLM","expiresAt":"2099-01-01T00:00:00.000Z"}}]}"""
+                } else {
+                    """{"hub":{"environmentId":"env-1","label":"M4"},"machines":[$minis}]}"""
+                }
+            }
+            val cache = FleetCache(File(dir, "fleet"))
+            val (live, model) = start(fleetCache = cache)
+            assertTrue(tokenAsked.await(10, java.util.concurrent.TimeUnit.SECONDS), "the roster link starts")
+            live.removeMachine("env-2")
+            eventually { "env-2".takeIf { it in cache.dismissed() } }
+            val link = "$otherBase/#token=MNPQRSTUVWXY"
+            live.pair(link, null)
+            release.countDown()
+            eventually { live.takeIf { !it.fleetLinking } }
+            val route = PairingLink.parse(link).route
+            assertEquals("manual-token", credentials.credential(route, "env-2")?.token)
+            assertNotNull(registry.machine("env-2"))
+            assertTrue(model.value.machines.any { it.id == "env-2" })
+            assertFalse("env-2" in cache.dismissed())
+        } finally {
+            release.countDown()
+            other.shutdown()
+        }
+    }
+
+
+    private fun minisServer(token: String = "manual-token"): MockWebServer = MockWebServer().apply {
+        dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.requestUrl?.encodedPath) {
+                "/.well-known/studio/environment" -> json(
+                    """{"environmentId":"env-2","label":"Minis","platform":{"os":"darwin","arch":"arm64"},"serverVersion":"1.0.0","orchestrationProtocolVersion":2,"capabilities":{}}""",
+                )
+                "/oauth/token" -> json("""{"access_token":"$token","token_type":"Bearer","expires_in":2592000,"scope":"orchestration:read"}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        start()
+    }
+
+    @Test
+    fun aRemovalIsOneRegistryWriteThatSurvivesARestart() = runBlocking {
+        val cache = FleetCache(File(dir, "fleet"))
+        val (live, model) = start(fleetCache = cache)
+        eventually { model.value.machines.singleOrNull() }
+        live.removeMachine("env-1")
+        eventually { model.value.takeIf { it.machines.isEmpty() } }
+        val reopened = MachineRegistry(File(dir, "machines.json"))
+        assertTrue(reopened.all().isEmpty())
+        assertEquals(setOf("env-1"), reopened.removedIds())
+    }
+
+    @Test
+    fun aRemovalThatCannotBeSavedLeavesTheMachineListed() = runBlocking {
+        val (live, model) = start()
+        eventually { model.value.machines.singleOrNull() }
+        File(dir, "machines.json.tmp").mkdirs()
+        try {
+            live.removeMachine("env-1")
+            eventually { live.takeIf { !it.machineLock("env-1").isLocked } }
+            assertEquals(listOf("env-1"), model.value.machines.map { it.id })
+            assertTrue(MachineRegistry(File(dir, "machines.json")).removedIds().isEmpty())
+        } finally {
+            File(dir, "machines.json.tmp").deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aFailedPairingByHandKeepsTheMachineRemoved() = runBlocking {
+        val other = minisServer()
+        try {
+            val (live, model) = start()
+            eventually { model.value.takeIf { !it.isLoading } }
+            registry.markRemoved("env-2", "Minis")
+            // The registry cannot be written: its temporary file's place is taken by a folder.
+            File(dir, "machines.json.tmp").mkdirs()
+            val failed = runCatching { live.pair("${other.url("/").toString().trimEnd('/')}/#token=MNPQRSTUVWXY", null) }
+            assertTrue(failed.isFailure)
+            File(dir, "machines.json.tmp").deleteRecursively()
+            assertEquals(setOf("env-2"), MachineRegistry(File(dir, "machines.json")).removedIds(), "the removal stays")
+        } finally {
+            File(dir, "machines.json.tmp").deleteRecursively()
+            other.shutdown()
+        }
+    }
+
+    @Test
+    fun aPairingByHandSurvivesAFleetCacheThatCannotBeWritten() = runBlocking {
+        val other = minisServer()
+        try {
+            val cache = FleetCache(File(dir, "fleet"))
+            val (live, model) = start(fleetCache = cache)
+            eventually { model.value.takeIf { !it.isLoading } }
+            registry.markRemoved("env-2", "Minis")
+            File(dir, "fleet/fleet.json.tmp").mkdirs()
+            live.pair("${other.url("/").toString().trimEnd('/')}/#token=MNPQRSTUVWXY", null)
+            val reopened = MachineRegistry(File(dir, "machines.json"))
+            assertNotNull(reopened.machine("env-2"), "saved, and listed after a restart")
+            assertTrue(reopened.removedIds().isEmpty())
+        } finally {
+            File(dir, "fleet/fleet.json.tmp").deleteRecursively()
+            other.shutdown()
+        }
+    }
+    @Test
+    fun aStaleCacheDismissalNeverBlocksAPairedMachinesThreadList(): Unit = runBlocking {
+        // A removal dismissed env-1 in the cache, and the pairing that undid it saved the registry
+        // but not the cache. env-gone was removed for good and must stay dismissed.
+        FleetCache(File(dir, "fleet")).apply { dismiss("env-1"); dismiss("env-gone") }
+        File(dir, "fleet/fleet.json.tmp").mkdirs()
+        try {
+            val (live, model) = start(fleetCache = FleetCache(File(dir, "fleet")))
+            eventually { model.value.takeIf { !it.isLoading && it.machines.singleOrNull()?.status == MachineStatus.Connected && it.projects.isNotEmpty() } }
+            live.setActive(false)
+            eventually { File(dir, "fleet/shells/env-1.json").takeIf { it.exists() } }
+            assertNotNull(FleetCache(File(dir, "fleet")).cached("env-1").snapshot, "a paired machine can cache its offline threads")
+        } finally {
+            File(dir, "fleet/fleet.json.tmp").deleteRecursively()
+        }
+        engine?.shutdown()
+        // Once the cache can be written, the next start saves the reconciled dismissals.
+        val (_, model) = start(fleetCache = FleetCache(File(dir, "fleet")))
+        eventually { model.value.takeIf { !it.isLoading } }
+        val dismissed = eventually { FleetCache(File(dir, "fleet")).dismissed().takeIf { it == setOf("env-gone") } }
+        assertEquals(setOf("env-gone"), dismissed)
+    }
+    @Test
+    fun connectRediscoveryWaitsForARemovalInProgress(): Unit = runBlocking {
+        val cache = FleetCache(File(dir, "fleet"))
+        val account = FakeAccount().apply { session = false }
+        val (live, model) = start(account = account, fleetCache = cache)
+        eventually { model.value.takeIf { !it.isLoading && it.machines.size == 1 } }
+        val monitor = FleetCache::class.java.getDeclaredField("lock").apply { isAccessible = true }.get(cache)
+        account.session = true
+        listConnectMachines = true
+        val refresh = synchronized(monitor) {
+            // Remove is paused after its registry write, at the cache dismissal.
+            live.removeMachine("env-1")
+            runBlocking { withTimeout(10_000) { while ("env-1" !in registry.removedIds()) delay(10) } }
+            val refresh = async(Dispatchers.IO) { live.refreshConnect(throwing = true) }
+            runBlocking { withTimeout(10_000) { while ("GET /v1/environments" !in requests) delay(10) } }
+            // A negative check: given time, Connect still has not replaced the removal mark.
+            val replaced = runBlocking { withTimeoutOrNull(500) { while ("env-1" in registry.removedIds()) delay(10) } }
+            assertNull(replaced, "Connect waits for the removal to finish")
+            refresh
+        }
+        refresh.await()
+        // The removal finished, then Connect brought the machine back whole: both stores agree.
+        val state = eventually { model.value.takeIf { it.machines.size == 1 } }
+        assertEquals(registry.all().map { it.environmentId }, state.machines.map { it.id })
+        assertNotNull(registry.machine("env-1")?.connectRoute)
+        assertTrue("env-1" !in cache.dismissed())
+    }
+    @Test
+    fun aDisconnectDuringAPairingAgainIsNeverUndone(): Unit = runBlocking {
+        val other = minisServer()
+        try {
+            val cache = FleetCache(File(dir, "fleet"))
+            val (live, model) = start(fleetCache = cache)
+            eventually { model.value.takeIf { !it.isLoading } }
+            val link = "${other.url("/").toString().trimEnd('/')}/#token=MNPQRSTUVWXY"
+            live.pair(link, null)
+            live.setConnectionEnabled(false, "env-2")
+            val monitor = FleetCache::class.java.getDeclaredField("lock").apply { isAccessible = true }.get(cache)
+            val (repair, disconnect) = synchronized(monitor) {
+                // The pairing saved its enabled record and is paused at the cache, before adopting it.
+                val repair = async(Dispatchers.IO) { live.pair(link, "env-2") }
+                runBlocking { withTimeout(10_000) { while (registry.machine("env-2")?.enabled != true) delay(10) } }
+                val disconnect = async(Dispatchers.IO) { live.setConnectionEnabled(false, "env-2") }
+                // A negative check: given time, Disconnect still waits for the pairing.
+                val written = runBlocking { withTimeoutOrNull(500) { while (registry.machine("env-2")?.enabled != false) delay(10) } }
+                assertNull(written, "Disconnect waits for the pairing in progress")
+                repair to disconnect
+            }
+            repair.await()
+            disconnect.await()
+            assertEquals(false, MachineRegistry(File(dir, "machines.json")).machine("env-2")?.enabled)
+            assertEquals(false, withContext(live.engineDispatcher) { live.machines.getValue("env-2").record.enabled }, "the live machine agrees")
+        } finally {
+            other.shutdown()
+        }
+    }
+    @Test
+    fun aRosterReplyDuringARemovalNeverListsTheMachineAgain(): Unit = runBlocking {
+        val rosterAsked = java.util.concurrent.CountDownLatch(1)
+        val releaseRoster = java.util.concurrent.CountDownLatch(1)
+        roster = {
+            rosterAsked.countDown()
+            releaseRoster.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            """{"hub":{"environmentId":"env-1","label":"M4"},"machines":[]}"""
+        }
+        val cache = FleetCache(File(dir, "fleet"))
+        val (live, model) = start(fleetCache = cache)
+        try {
+            assertTrue(rosterAsked.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            eventually { model.value.takeIf { !it.isLoading && it.machines.size == 1 } }
+            val monitor = FleetCache::class.java.getDeclaredField("lock").apply { isAccessible = true }.get(cache)
+            synchronized(monitor) {
+                // Remove is paused at its cache cleanup, with the live entry still present.
+                live.removeMachine("env-1")
+                runBlocking { withTimeout(10_000) { while (withContext(live.engineDispatcher) { "env-1" !in live.fleetRemoved }) delay(10) } }
+                releaseRoster.countDown()
+                // A negative check: given time, the roster reply does not list the machine again.
+                val listed = runBlocking { withTimeoutOrNull(1_000) { while (withContext(live.engineDispatcher) { "env-1" !in live.fleetHome }) delay(10) } }
+                assertNull(listed)
+            }
+            eventually { model.value.takeIf { it.machines.isEmpty() } }
+            assertTrue("env-1" in registry.removedIds())
+            assertEquals(emptySet(), withContext(live.engineDispatcher) { live.fleetHome.toSet() })
+        } finally {
+            releaseRoster.countDown()
+        }
     }
 
     private val photo = OutgoingImage("img-1", "photo-1-1.jpg", byteArrayOf(-1, -40, -1, 1, 2, 3), byteArrayOf(9))

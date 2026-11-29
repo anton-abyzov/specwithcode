@@ -89,8 +89,12 @@ class MachinePairing(
     private val registry: MachineRegistry,
 ) {
     /** Pairs from a scanned or pasted link. */
-    suspend fun pair(link: String, clientLabel: String, expectedEnvironmentId: String? = null): PairingResult =
-        pair(PairingLink.parse(link), clientLabel, expectedEnvironmentId)
+    suspend fun pair(
+        link: String,
+        clientLabel: String,
+        expectedEnvironmentId: String? = null,
+        commit: suspend (environmentId: String, write: suspend () -> PairingResult) -> PairingResult = { _, write -> write() },
+    ): PairingResult = pair(PairingLink.parse(link), clientLabel, expectedEnvironmentId, commit = commit)
 
     /**
      * The descriptor is checked before the one-time code is spent, so a wrong machine or an
@@ -102,11 +106,26 @@ class MachinePairing(
         clientLabel: String,
         expectedEnvironmentId: String? = null,
         resumeConnection: Boolean = true,
+        /**
+         * Wraps the writes that keep the pairing: the caller may serialize them per machine or
+         * refuse them (by throwing) after the code was spent. Nothing is saved before it runs.
+         */
+        commit: suspend (environmentId: String, write: suspend () -> PairingResult) -> PairingResult = { _, write -> write() },
     ): PairingResult {
         val descriptor = http.descriptor(target.httpBase, expectedEnvironmentId)
         val grant = http.exchangePairingCode(target.code, target.httpBase, clientLabel)
         val credential = MachineCredential(grant)
         val route = target.route
+        return commit(descriptor.environmentId) { save(descriptor, credential, route, expectedEnvironmentId, resumeConnection) }
+    }
+
+    private suspend fun save(
+        descriptor: com.specwithcode.wire.EnvironmentDescriptor,
+        credential: MachineCredential,
+        route: MachineRoute,
+        expectedEnvironmentId: String?,
+        resumeConnection: Boolean,
+    ): PairingResult {
         credentials.save(credential, descriptor.environmentId, route.address)
         var label = descriptor.label
         if (expectedEnvironmentId == null) {

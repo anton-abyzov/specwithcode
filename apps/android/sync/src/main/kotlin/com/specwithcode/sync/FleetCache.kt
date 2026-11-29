@@ -87,7 +87,7 @@ class FleetCache(val directory: File) {
         }
     }
 
-    /** Pairing a machine by hand undoes its removal. */
+    /** Pairing a machine again undoes its removal. Takes effect for this run even if `fleet.json` cannot be saved. */
     fun undismiss(environmentId: String) = synchronized(lock) { change { it.copy(dismissed = it.dismissed - environmentId) } }
 
     // Last seen and thread lists

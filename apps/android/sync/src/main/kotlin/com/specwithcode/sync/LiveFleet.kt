@@ -21,6 +21,7 @@ import com.specwithcode.wire.ProjectTakeoverResult
 import com.specwithcode.wire.WireJson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.net.URI
 import java.time.Instant
@@ -35,6 +36,11 @@ import kotlin.coroutines.cancellation.CancellationException
 /** Saved thread lists, last-seen times, roster labels and home machines, read once at start. */
 internal suspend fun LiveEngine.loadFleetCache() {
     val cache = fleetCache ?: return
+    // The registry decides what is paired: a dismissal left by a removal whose undo (a pairing by
+    // hand, or Connect finding the machine again) saved before the cache could, is stale. Dismissals
+    // of machines the registry does not list stay, so they never come back through the fleet.
+    val stale = withContext(Dispatchers.IO) { cache.dismissed() } intersect machines.keys
+    for (id in stale) undismiss(id)
     val labels = withContext(Dispatchers.IO) { cache.labels() }
     val saved = withContext(Dispatchers.IO) { cache.savedHome() }
     fleetNames = labels
@@ -94,25 +100,33 @@ internal fun LiveEngine.saveFleetCache() {
 
 /** Lists the machine's projects, as the desktop app lists its own machine's. */
 internal suspend fun LiveEngine.markHome(environmentId: String) {
-    if (environmentId in fleetHome || machines[environmentId] == null) return
+    // A machine being removed keeps its live entry until its cache cleanup ends; never list it again.
+    if (environmentId in fleetHome || environmentId in fleetRemoved || machines[environmentId] == null) return
     fleetHome += environmentId
     fleetCache?.let { cache -> withContext(Dispatchers.IO) { cache.addHome(environmentId) } }
     publish()
 }
 
-/** A machine removed by the person never comes back from another machine's roster. */
+/**
+ * Forgets a removed machine's cached state. The removal itself is the registry's mark, so a
+ * failed cache write here only leaves stale cache, never brings the machine back.
+ */
 internal suspend fun LiveEngine.dismissFromFleet(environmentId: String) {
     fleetRemoved += environmentId
     fleetHome -= environmentId
     fleetLinkedAt.remove(environmentId)
     val cache = fleetCache ?: return
-    withContext(Dispatchers.IO) { cache.dismiss(environmentId) }
+    runCatching { withContext(Dispatchers.IO) { cache.dismiss(environmentId) } }
 }
 
-/** Pairing by hand undoes a removal; a new machine paired by hand lists its projects. */
-internal suspend fun LiveEngine.pairedByHand(environmentId: String, isNew: Boolean) {
+/** Clears a removal's cached state, after a pairing by hand saved (which cleared the registry's mark). */
+internal suspend fun LiveEngine.undismiss(environmentId: String) {
     fleetRemoved -= environmentId
-    fleetCache?.let { cache -> withContext(Dispatchers.IO) { cache.undismiss(environmentId) } }
+    fleetCache?.let { cache -> runCatching { withContext(Dispatchers.IO) { cache.undismiss(environmentId) } } }
+}
+
+/** A new machine paired by hand lists its projects. */
+internal suspend fun LiveEngine.pairedByHand(environmentId: String, isNew: Boolean) {
     if (isNew) markHome(environmentId)
 }
 
@@ -143,9 +157,11 @@ internal suspend fun LiveEngine.linkFleet(entry: LiveEngine.MachineEntry, socket
             return
         }
         rememberRoster(roster)
-        val dismissed = withContext(Dispatchers.IO) { cache.dismissed() } + fleetRemoved
+        val dismissed = withContext(Dispatchers.IO) { cache.dismissed() } + fleetRemoved + registry.removedIds()
         val wanted = roster.machines.filter { needsLink(it, roster.hub.environmentId, dismissed) }.map { it.environmentId }
         if (wanted.isEmpty()) return
+        // What each machine's pairing looked like when it was picked; any change refuses the commit.
+        val generations = wanted.associateWith { pairingGeneration[it] ?: 0 }
         val minted = try {
             http.phoneRoster(auth, route.httpBase, mint = wanted)
         } catch (e: CancellationException) {
@@ -162,7 +178,7 @@ internal suspend fun LiveEngine.linkFleet(entry: LiveEngine.MachineEntry, socket
                 syncLog.log(Level.INFO, "${machine.label} not linked: ${machine.problem ?: "no code"}")
                 continue
             }
-            if (redeem(machine, pairing.code)) linked = true
+            if (redeem(machine, pairing.code, generations.getValue(machine.environmentId))) linked = true
         }
         if (linked) {
             // Machines just linked are known now, so a Tailscale one becomes home at once.
@@ -184,11 +200,14 @@ internal fun LiveEngine.needsLink(machine: PhoneRoster.Machine, hub: String, dis
     return runCatching { credentials.bestCredential(entry.record) }.getOrNull() == null && entry.record.connectRoute == null
 }
 
+/** A roster pairing refused at commit: its machine was removed or paired by hand meanwhile. */
+private class RosterLinkRefused(environmentId: String) : Exception("Removed while linking: $environmentId")
+
 /**
  * Spends a code on the first route that answers as that machine; the descriptor is checked
  * first, so an unreachable route leaves the code usable.
  */
-internal suspend fun LiveEngine.redeem(machine: PhoneRoster.Machine, code: String): Boolean {
+internal suspend fun LiveEngine.redeem(machine: PhoneRoster.Machine, code: String, generation: Int): Boolean {
     val pairing = MachinePairing(http, credentials, registry)
     for (route in machine.routes) {
         val (httpBase, wsBase) = runCatching { PairingLink.origin(route.httpBaseUrl) }.getOrNull() ?: continue
@@ -196,15 +215,20 @@ internal suspend fun LiveEngine.redeem(machine: PhoneRoster.Machine, code: Strin
         if (!answers) continue
         if (machine.environmentId in fleetRemoved) return false
         return try {
-            val result = pairing.pair(PairingTarget(code, httpBase, wsBase), clientLabel, machine.environmentId, resumeConnection = false)
-            // Removed while the code was being spent: forget the pairing it just saved.
-            if (machine.environmentId in fleetRemoved) {
-                runCatching { registry.remove(machine.environmentId) }
-                runCatching { credentials.remove(machine.environmentId) }
-                return false
+            pairing.pair(PairingTarget(code, httpBase, wsBase), clientLabel, machine.environmentId, resumeConnection = false) { id, write ->
+                // Checked again under the machine's lock, before anything is saved: a machine
+                // removed while the code was being spent stays removed.
+                machineLock(id).withLock {
+                    val changed = (pairingGeneration[id] ?: 0) != generation
+                    val dismissed = id in fleetRemoved || id in registry.removedIds()
+                    if (changed || dismissed) throw RosterLinkRefused(id)
+                    write().also { adopt(it, resumeConnection = false) }
+                }
             }
-            adopt(result, resumeConnection = false)
             true
+        } catch (e: RosterLinkRefused) {
+            syncLog.log(Level.INFO, "${machine.label} was removed or paired again while linking; not saved")
+            false
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
