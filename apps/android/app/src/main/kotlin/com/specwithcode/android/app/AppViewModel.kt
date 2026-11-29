@@ -9,6 +9,8 @@ import com.specwithcode.sync.TimelineDetail
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -53,6 +55,11 @@ class AppViewModel(
         viewModelScope.launch {
             val signedIn = readSignedIn()
             mutableSignIn.update { it.copy(signedIn = signedIn, known = true, accountLabel = readAccountLabel(signedIn)) }
+        }
+        // A session that ends elsewhere (this phone removed on another one) updates the screens.
+        viewModelScope.launch {
+            val changes = withContext(io) { connect.signedInChanges } ?: return@launch
+            changes.drop(1).distinctUntilChanged().collect { if (!mutableSignIn.value.busy) refreshSignIn() }
         }
     }
 

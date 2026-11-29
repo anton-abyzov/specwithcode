@@ -10,6 +10,8 @@ import com.specwithcode.transport.MachineRegistry
 import com.specwithcode.transport.MachineRoute
 import com.specwithcode.transport.RetryPolicy
 import com.specwithcode.wire.WireJson
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -56,6 +58,10 @@ class ConnectEngineTest {
     private val deletionFailures = AtomicInteger(0)
     @Volatile private var deletionStatus = 200
     @Volatile private var devicesList = """{"health":"ok","canApprove":true,"pending":[{"id":"r1","label":"iPad","shortId":"7KQ2"}]}"""
+    @Volatile private var environments: () -> MockResponse = { json("""{"environments":[]}""") }
+    @Volatile private var registerStatus = 200
+    private val subjects = InMemoryConnectSubjectStore()
+    private val signedOutCalls = AtomicInteger(0)
     @Volatile private var approve = """{"status":"approved","device":{"label":"iPad","shortId":"7KQ2"}}"""
 
     private fun json(body: String, status: Int = 200) =
@@ -80,8 +86,8 @@ class ConnectEngineTest {
                     path == "/api/auth/connect-devices/approve" -> json(approve)
                     path == "/ws" -> MockResponse().withWebSocketUpgrade(MachineSocket())
                     path == "/v1/client/dpop-token" -> json("""{"access_token":"relay-tok","token_type":"DPoP","expires_in":300}""")
-                    path == "/v1/environments" -> json("""{"environments":[]}""")
-                    path == "/v1/mobile/devices" -> json("{}")
+                    path == "/v1/environments" -> environments()
+                    path == "/v1/mobile/devices" -> json("{}", registerStatus)
                     path.startsWith("/v1/mobile/devices/") -> json("{}")
                     path == "/v1/client/phones" -> json(phones)
                     path.startsWith("/v1/client/phones/") -> json(removal)
@@ -183,6 +189,8 @@ class ConnectEngineTest {
                 model = "Pixel 9",
                 canReceivePushes = canReceivePushes,
             ),
+            subjects = subjects,
+            onSignedOut = { signedOutCalls.incrementAndGet() },
         )
         val configuration = MachineConnection.Configuration(retry = RetryPolicy(baseDelayMillis = 20, maxDelayMillis = 100), approvalRetryMillis = 50)
         val live = LiveEngine(registry, credentials, "Pixel 9", http = http, configuration = configuration, connect = connect)
@@ -251,7 +259,7 @@ class ConnectEngineTest {
     fun signingOutUnregistersBeforeTheSessionEnds() = runBlocking {
         val (live, _) = start()
         eventually { registrations().firstOrNull() }
-        assertEquals("user_1", live.connectAlertAccount())
+        assertEquals("user_1", live.connectAlertAccount()?.userId)
         val before = requests.size
         live.connectSignOut()
         assertTrue(requests.drop(before).any { it.first == "DELETE /v1/mobile/devices/device-1" })
@@ -308,6 +316,68 @@ class ConnectEngineTest {
         live.refreshConnect()
         assertNotNull(model.value.thisPhoneShortId)
         Unit
+    }
+
+    @Test
+    fun aTokenWhoseAnswerWasLostIsStillClearedOnOptOut() = runBlocking {
+        val (live, _) = start()
+        eventually { registrations().firstOrNull() }
+        // The relay stores the token but its answer is lost.
+        registerStatus = 500
+        live.setPushToken("fcm-token-1")
+        eventually { registrations().firstOrNull { it.text("pushToken") == "fcm-token-1" } }
+        registerStatus = 200
+        val before = requests.size
+        live.setPushToken(null)
+        eventually { requests.drop(before).firstOrNull { it.first == "POST /v1/mobile/devices" } }
+        val after = requests.drop(before).map { it.first }.filter { "/v1/mobile/devices" in it }
+        assertEquals(listOf("DELETE /v1/mobile/devices/device-1", "POST /v1/mobile/devices"), after)
+    }
+
+    @Test
+    fun alertsNeedTheCurrentSessionAndItsIdSurvivesARestart() = runBlocking {
+        val (live, _) = start()
+        eventually { registrations().firstOrNull() }
+        assertEquals("user_1", subjects.read())
+        val account = assertNotNull(live.connectAlertAccount())
+        assertTrue(live.connectAlertStillCurrent(account))
+        live.connectSignOut()
+        // A worker that read the account before sign-out can't post after it.
+        assertFalse(live.connectAlertStillCurrent(account))
+        assertNull(live.connectAlertAccount())
+        assertNull(subjects.read())
+        assertEquals(1, signedOutCalls.get())
+    }
+
+    @Test
+    fun aRefreshFromBeforeAnAccountDeletionDoesNotBringItsMachinesBack() = runBlocking {
+        val (live, model) = start()
+        eventually { registrations().firstOrNull() }
+        environments = {
+            json("""{"environments":[{"environmentId":"env-9","label":"Mini","endpoint":{"httpBaseUrl":"https://env-9.relay.invalid","wsBaseUrl":"wss://env-9.relay.invalid"}}]}""")
+                .setHeadersDelay(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
+        val refresh = async(Dispatchers.IO) { live.refreshConnect() }
+        eventually { requests.firstOrNull { it.first == "GET /v1/environments" } }
+        live.connectDeleteAccount()
+        refresh.await()
+        assertTrue(registry.all().none { it.environmentId == "env-9" })
+        assertTrue(model.value.machines.none { it.id == "env-9" })
+    }
+
+    @Test
+    fun aSessionEndedElsewhereFinishesSigningOutHere() = runBlocking {
+        val (live, _) = start()
+        eventually { registrations().firstOrNull() }
+        // Removed on another phone: the saved session is gone without a sign-out here.
+        account.session = false
+        live.refreshConnect()
+        assertEquals(listOf("signOut"), account.events)
+        assertNull(subjects.read())
+        assertEquals(1, signedOutCalls.get())
+        // Signed out for good: later refreshes do nothing more.
+        live.refreshConnect()
+        assertEquals(1, signedOutCalls.get())
     }
 
     @Test

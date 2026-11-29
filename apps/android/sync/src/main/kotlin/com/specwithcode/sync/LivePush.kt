@@ -4,6 +4,8 @@ import com.specwithcode.transport.Base64Url
 import com.specwithcode.transport.ConnectDeviceRegistration
 import com.specwithcode.wire.WireJson
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -27,9 +29,38 @@ data class ConnectDevice(
     val canReceivePushes: Boolean = false,
 )
 
+/**
+ * Keeps the signed-in account's id across app restarts, so a push that wakes the app can be
+ * checked without asking the network. Not a secret; kept out of backups by the app.
+ */
+interface ConnectSubjectStore {
+    fun read(): String?
+    fun write(subject: String?)
+}
+
+class InMemoryConnectSubjectStore : ConnectSubjectStore {
+    @Volatile private var value: String? = null
+    override fun read(): String? = value
+    override fun write(subject: String?) {
+        value = subject
+    }
+}
+
+/** The account an alert may be shown for, and the session it belongs to. */
+data class AlertAccount(val userId: String, internal val generation: Long)
+
 /** Push registration state of one Connect runtime. Read and written under [lock]. */
 class PushRegistrationState {
     internal val lock = Mutex()
+
+    /** Held while a refresh applies its results and while a sign-out starts a new session generation. */
+    internal val applyLock = Mutex()
+
+    /** Changes at every sign-out; results from an older session are dropped. */
+    @Volatile internal var generation: Long = 0
+
+    /** Whether the relay may hold a push token for this phone; null when this process doesn't know. */
+    @Volatile internal var tokenOnRelay: Boolean? = null
 
     /** The FCM token, once the system handed one over and notifications are allowed. */
     @Volatile internal var token: String? = null
@@ -86,18 +117,25 @@ suspend fun LiveEngine.connectRegisterThisPhone() {
         runtime.push.lock.withLock {
             if (runtime.push.signingOut || !runtime.account.isSignedIn()) return@withLock
             val userId = runtime.push.userId ?: runCatching { runtime.account.sessionToken(false) }.getOrNull()
-                ?.let(ConnectJwt::subject)?.also { runtime.push.userId = it }
+                ?.let(ConnectJwt::subject)?.also {
+                    runtime.push.userId = it
+                    runtime.subjects.write(it)
+                }
                 ?: return@withLock
             val device = runtime.device
             val token = runtime.push.token?.takeIf { device.canReceivePushes }
             val key = registrationKey(userId, token)
-            if (runtime.push.registered == key) return@withLock
+            // The same registration again is skipped, unless a token sent since (whose answer
+            // was lost) may still be on the relay.
+            if (runtime.push.registered == key && !(token == null && runtime.push.tokenOnRelay == true)) return@withLock
             // The relay keeps an earlier token when a registration carries none, so a phone
-            // that had one (or may have, before this process started) is removed first.
-            val hadToken = runtime.push.registered?.contains("|push:") ?: device.canReceivePushes
+            // that may have one there (sent before, maybe by an earlier process, maybe with its
+            // answer lost) is removed first.
+            val hadToken = runtime.push.tokenOnRelay ?: device.canReceivePushes
             if (token == null && hadToken) {
                 try {
                     runtime.relay.unregisterDevice(runtime.deviceId)
+                    runtime.push.tokenOnRelay = false
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -116,6 +154,8 @@ suspend fun LiveEngine.connectRegisterThisPhone() {
                 model = device.model,
                 bundleId = device.bundleId,
             )
+            // Counted as sent before it is: the relay may store it even if its answer is lost.
+            if (token != null) runtime.push.tokenOnRelay = true
             try {
                 runtime.relay.registerDevice(registration)
                 runtime.push.registered = key
@@ -139,17 +179,24 @@ suspend fun LiveEngine.connectRegisterThisPhone() {
  */
 suspend fun LiveEngine.connectBeforeSignOut() {
     val runtime = connect ?: return
+    // A refresh still applying finishes first; one after this drops its results.
+    runtime.push.applyLock.withLock {
+        runtime.push.signingOut = true
+        runtime.push.generation++
+    }
     withContext(Dispatchers.IO) {
         runtime.push.lock.withLock {
             runtime.push.signingOut = true
             // The next sign-in may be another account: read its id again.
             runtime.push.userId = null
+            runtime.subjects.write(null)
             if (runtime.push.relayDropped) {
                 runtime.push.registered = null
                 return@withLock
             }
             try {
                 runtime.relay.unregisterDevice(runtime.deviceId)
+                runtime.push.tokenOnRelay = false
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -172,6 +219,7 @@ internal suspend fun LiveEngine.connectForgetRegistration() {
         runtime.push.registered = null
         runtime.push.userId = null
         runtime.push.relayDropped = true
+        runtime.push.tokenOnRelay = false
     }
 }
 
@@ -179,11 +227,23 @@ internal suspend fun LiveEngine.connectForgetRegistration() {
  * The account a push for this phone must name: the signed-in account's id, or null when no one
  * is signed in here, so no alert shows for an account that left.
  */
-suspend fun LiveEngine.connectAlertAccount(): String? {
+suspend fun LiveEngine.connectAlertAccount(timeoutMillis: Long = 5_000): AlertAccount? {
     val runtime = connect ?: return null
+    val generation = runtime.push.generation
     if (runtime.push.signingOut || !runtime.account.isSignedIn()) return null
-    runtime.push.userId?.let { return it }
-    return withContext(Dispatchers.IO) {
-        runCatching { runtime.account.sessionToken(false) }.getOrNull()?.let(ConnectJwt::subject)
-    }
+    val userId = runtime.push.userId ?: runtime.subjects.read() ?: run {
+        // Only before the first registration ever saved it. The token request may hang on the
+        // network, so it runs apart and this waits at most [timeoutMillis].
+        val subject = scope.async(Dispatchers.IO) {
+            runCatching { runtime.account.sessionToken(false) }.getOrNull()?.let(ConnectJwt::subject)
+        }
+        withTimeoutOrNull(timeoutMillis) { subject.await() }
+    } ?: return null
+    return AlertAccount(userId, generation)
+}
+
+/** Whether [account] is still the session signed in here: checked right before an alert shows. */
+fun LiveEngine.connectAlertStillCurrent(account: AlertAccount): Boolean {
+    val runtime = connect ?: return false
+    return runtime.push.generation == account.generation && !runtime.push.signingOut && runtime.account.isSignedIn()
 }

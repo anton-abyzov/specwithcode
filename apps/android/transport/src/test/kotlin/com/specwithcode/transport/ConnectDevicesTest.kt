@@ -250,6 +250,11 @@ class ConnectDevicesTest {
             assertTrue((failure as TransportException).mayHaveBeenApplied, "got $failure")
         }
         assertTrue(directRequests.none { it.requestUrl!!.encodedPath == "/api/auth/connect-devices/approve" })
+        // The HTTP client itself does not resend the code after a 503 asking for an instant retry.
+        val sentBefore = connectRequests.count { it.requestUrl!!.encodedPath == "/api/auth/connect-devices/approve" }
+        connectDevices = { MockResponse().setResponseCode(503).setHeader("Retry-After", "0") }
+        runCatching { connection.withDeviceApprovalCredential(idempotent = false) { credential, base -> http.approveConnectDevice("BWQ35F", credential, base) } }
+        assertEquals(sentBefore + 1, connectRequests.count { it.requestUrl!!.encodedPath == "/api/auth/connect-devices/approve" })
         // A list may still fall back after the same failure: it changes nothing.
         connectDevices = { MockResponse().setResponseCode(502) }
         runCatching { connection.withDeviceApprovalCredential({ it.canApprove }) { credential, base -> http.connectDevicesList(credential, base) } }

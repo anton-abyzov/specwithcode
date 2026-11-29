@@ -32,6 +32,7 @@ import com.specwithcode.android.push.FirebasePush
 import com.specwithcode.android.push.ForegroundThread
 import com.specwithcode.sync.ConnectDevice
 import com.specwithcode.sync.ConnectRuntime
+import com.specwithcode.sync.ConnectSubjectStore
 import com.specwithcode.sync.LiveEngine
 import com.specwithcode.transport.ConnectConfig
 import com.specwithcode.transport.CredentialStore
@@ -106,6 +107,8 @@ class AppGraph(context: Context) {
                         .filter { it.isNotBlank() }.distinct().joinToString(" ").ifBlank { null },
                     canReceivePushes = FirebasePush.configured,
                 ),
+                subjects = PrefsSubjectStore(appContext),
+                onSignedOut = { AgentAlerts.clearAll(appContext) },
             ),
         )
     }
@@ -115,6 +118,13 @@ class AppGraph(context: Context) {
 
     /** Retries dropped connections when the network changes. */
     val network = ConnectivityWatcher(appContext) { sessions.current.model.engine.networkChanged() }
+
+    /** The signed-in account's id, in the `connect` preferences that stay out of backups. */
+    private class PrefsSubjectStore(context: Context) : ConnectSubjectStore {
+        private val prefs = context.getSharedPreferences("connect", Context.MODE_PRIVATE)
+        override fun read(): String? = prefs.getString("account_subject", null)
+        override fun write(subject: String?) = prefs.edit { if (subject == null) remove("account_subject") else putString("account_subject", subject) }
+    }
 
     private companion object {
         /** A random id for this install, so Connect can tell phones apart. Not a secret; kept out of backups. */

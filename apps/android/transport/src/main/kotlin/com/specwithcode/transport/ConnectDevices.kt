@@ -5,8 +5,11 @@ import com.specwithcode.wire.WireJson
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody
+import okio.BufferedSink
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.time.Instant
 
@@ -69,16 +72,26 @@ suspend fun MachineHttp.connectDevicesList(credential: ConnectDevicesCredential,
 /** The code goes only in this request's body. It is never logged or kept. */
 suspend fun MachineHttp.approveConnectDevice(code: String, credential: ConnectDevicesCredential, httpBase: String): ConnectDeviceApproval {
     val payload = JsonObject(mapOf("code" to JsonPrimitive(code))).toString()
-    val data = connectDevicesPost("/api/auth/connect-devices/approve", payload, credential, httpBase)
+    val data = connectDevicesPost("/api/auth/connect-devices/approve", payload, credential, httpBase, oneShot = true)
     val body = decode(ConnectDeviceApproveResponse.serializer(), data)
     val status = ConnectDeviceApproval.Status.entries.firstOrNull { it.raw == body.status }
         ?: throw TransportException.InvalidResponse("Unknown approval status")
     return ConnectDeviceApproval(status, body.device?.label, body.device?.shortId)
 }
 
-private suspend fun MachineHttp.connectDevicesPost(path: String, body: String, credential: ConnectDevicesCredential, httpBase: String): ByteArray {
+private suspend fun MachineHttp.connectDevicesPost(
+    path: String,
+    body: String,
+    credential: ConnectDevicesCredential,
+    httpBase: String,
+    oneShot: Boolean = false,
+): ByteArray {
     val url = url(httpBase, path)
-    val builder = Request.Builder().url(url).header("Accept", "application/json").post(body.toRequestBody(JSON_TYPE))
+    val content = body.toRequestBody(JSON_TYPE)
+    // A one-shot body stops the HTTP client from resending it on its own (e.g. after a 503 with
+    // Retry-After: 0), which would hand a used code to the machine a second time.
+    val sent = if (oneShot) OneShotBody(content) else content
+    val builder = Request.Builder().url(url).header("Accept", "application/json").post(sent)
     when (credential) {
         is ConnectDevicesCredential.Bearer -> builder.header("Authorization", "Bearer ${credential.token}")
         is ConnectDevicesCredential.Dpop -> builder
@@ -86,6 +99,13 @@ private suspend fun MachineHttp.connectDevicesPost(path: String, body: String, c
             .header("DPoP", DpopProof.make(credential.key, "POST", url, accessToken = credential.token, now = now()))
     }
     return perform(builder.build(), requestTimeoutMillis, authenticated = true)
+}
+
+private class OneShotBody(private val inner: RequestBody) : RequestBody() {
+    override fun contentType(): MediaType? = inner.contentType()
+    override fun contentLength(): Long = inner.contentLength()
+    override fun isOneShot(): Boolean = true
+    override fun writeTo(sink: BufferedSink) = inner.writeTo(sink)
 }
 
 /**

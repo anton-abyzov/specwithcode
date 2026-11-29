@@ -48,16 +48,33 @@ object AgentAlerts {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
             NotificationManagerCompat.from(context).areNotificationsEnabled()
 
-    /** Shows the alert in [data] when the rules accept it. Returns the alert shown, if any. */
+    /**
+     * Shows the alert in [data] when the rules accept it. Returns the alert shown, if any.
+     * [stillCurrent] is checked right before posting, under the same lock as [clearAll], so an
+     * alert never shows after its account signed out.
+     */
     @Synchronized
-    fun handle(context: Context, data: Map<String, String>, deviceId: String, userId: String, nowMillis: Long = System.currentTimeMillis()): AgentAlert? {
+    fun handle(
+        context: Context,
+        data: Map<String, String>,
+        deviceId: String,
+        userId: String,
+        stillCurrent: () -> Boolean = { true },
+        nowMillis: Long = System.currentTimeMillis(),
+    ): AgentAlert? {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val seen = prefs.getString(SEEN, null)?.split(',')?.filter { it.isNotEmpty() }.orEmpty()
         val alert = AgentAlertRules.alert(data, deviceId, userId, nowMillis, seen) ?: return null
         prefs.edit { putString(SEEN, AgentAlertRules.remember(seen, alert.id).joinToString(",")) }
-        if (ForegroundThread.isShowing(alert.thread) || !allowed(context)) return null
+        if (ForegroundThread.isShowing(alert.thread) || !allowed(context) || !stillCurrent()) return null
         show(context, alert)
         return alert
+    }
+
+    /** Removes every alert, e.g. when the account signs out: they name its threads. */
+    @Synchronized
+    fun clearAll(context: Context) {
+        NotificationManagerCompat.from(context).cancelAll()
     }
 
     /** The intent a tap sends: the app's own thread link, or the app's home. */

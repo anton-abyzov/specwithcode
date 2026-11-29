@@ -2,6 +2,7 @@ package com.specwithcode.sync
 
 import com.specwithcode.transport.ConnectAuthorizer
 import com.specwithcode.transport.ConnectConfig
+import com.specwithcode.transport.ConnectEnvironment
 import com.specwithcode.transport.ConnectError
 import com.specwithcode.transport.CredentialStore
 import com.specwithcode.transport.DpopKeyStore
@@ -53,7 +54,12 @@ class ConnectRuntime(
     transport: HttpTransport = OkHttpTransport(),
     /** What the relay is told about this phone for "Your phones" and notifications. */
     val device: ConnectDevice = ConnectDevice(label = clientLabel),
+    /** The signed-in account's id, kept across restarts for checking pushes. */
+    internal val subjects: ConnectSubjectStore = InMemoryConnectSubjectStore(),
+    /** Runs after every sign-out, e.g. to clear the account's notifications. */
+    private val onSignedOut: () -> Unit = {},
 ) {
+    internal fun signedOut() = runCatching { onSignedOut() }
     val relay = RelayClient(config, { account.sessionToken(it) }, keys, transport, deviceId = deviceId)
     val authorizer = ConnectAuthorizer(relay, credentials, http, deviceId, clientLabel)
 
@@ -112,6 +118,7 @@ suspend fun LiveEngine.connectSignOut() {
         }
     } finally {
         connectAfterSignOut()
+        runtime.signedOut()
     }
     withContext(engineDispatcher) {
         // The proof key is gone; the next sign-in makes a new one with its own short ID.
@@ -136,9 +143,16 @@ suspend fun LiveEngine.refreshConnect(throwing: Boolean = false) {
     val runtime = connect ?: return
     runtime.refreshSignedIn()
     if (!runtime.isSignedIn()) {
+        // The session ended without a sign-out here, e.g. this phone was removed on another
+        // one: finish signing out so nothing of that account stays.
+        if (runtime.push.userId != null || runtime.subjects.read() != null) {
+            syncLog.log(Level.INFO, "The Connect session ended; signing out")
+            connectSignOut()
+        }
         withContext(engineDispatcher) { publish() }
         return
     }
+    val generation = runtime.push.generation
     val environments = try {
         runtime.relay.environments()
     } catch (e: CancellationException) {
@@ -149,6 +163,22 @@ suspend fun LiveEngine.refreshConnect(throwing: Boolean = false) {
         if (throwing) throw SyncError.wrap(e)
         return
     }
+    // A sign-out or account deletion since the list was asked for: its machines stay gone.
+    runtime.push.applyLock.withLock {
+        if (generation != runtime.push.generation) return
+        applyConnectEnvironments(environments)
+    }
+    // A sign-in after a sign-out has a new proof key, so a new short ID.
+    val shortId = loadThisPhoneShortId()
+    withContext(engineDispatcher) {
+        if (generation == runtime.push.generation) thisPhoneShortId = shortId
+        publish()
+    }
+    // Listed in "Your phones" and, with a token, notified.
+    connectRegisterThisPhone()
+}
+
+private suspend fun LiveEngine.applyConnectEnvironments(environments: List<ConnectEnvironment>) {
     for (environment in environments) {
         val route = ConnectAuthorizer.route(environment.endpoint) ?: continue
         val id = environment.environmentId
@@ -161,14 +191,6 @@ suspend fun LiveEngine.refreshConnect(throwing: Boolean = false) {
             }
         }
     }
-    // A sign-in after a sign-out has a new proof key, so a new short ID.
-    val shortId = loadThisPhoneShortId()
-    withContext(engineDispatcher) {
-        thisPhoneShortId = shortId
-        publish()
-    }
-    // Listed in "Your phones" and, with a token, notified.
-    connectRegisterThisPhone()
 }
 
 private suspend fun LiveEngine.adoptFromConnect(record: MachineRecord) {
