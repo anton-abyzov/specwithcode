@@ -21,6 +21,7 @@ import {
   MODEL_REPLACE_LOCK,
   planMachineReplacements,
   rememberReplaceEnvironments,
+  type ReadLiveConfig,
   type ReplaceEnvironment,
   settlePendingReplacement,
   undoFeedback,
@@ -169,6 +170,11 @@ export function ModelReplaceSync() {
     if (due.length === 0) return () => clearTimeout(retryTimer);
     running.current = true;
     let retryLater = false;
+    // What Undo reads each machine's lists from when it is pressed.
+    const readLive: ReadLiveConfig = async (environmentId) => {
+      const live = await readConfig({ environmentId, input: {} });
+      return AsyncResult.isSuccess(live) ? live.value : null;
+    };
     // One window of this device at a time, and never beside a manual Replace.
     void withDeviceLock(
       MODEL_REPLACE_LOCK,
@@ -236,7 +242,9 @@ export function ModelReplaceSync() {
             const result = await run(machine.write, {
               title: `${toName} replaces ${fromName} on ${environment.label}`,
               description: "Done now that it is connected again.",
-              undoLater: () => undoFeedback(undoReplacements([{ environmentId, lists }])),
+              undoLater: async () =>
+                undoFeedback(await undoReplacements([{ environmentId, lists }], readLive)),
+              undoLock: MODEL_REPLACE_LOCK,
             });
             // A refused write keeps the machine waiting for its next connect.
             if (!result.savedEnvironmentIds.has(environmentId)) continue;

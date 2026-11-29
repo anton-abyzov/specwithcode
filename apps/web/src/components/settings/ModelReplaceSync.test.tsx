@@ -61,6 +61,7 @@ vi.mock("../../state/server", () => ({ serverEnvironment: { getConfig: {} } }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.readConfig }));
 
 import { ModelReplaceSync, READ_RETRY_MS, RECONNECT_SETTLE_MS } from "./ModelReplaceSync";
+import { MODEL_REPLACE_LOCK } from "./modelReplaceWrites";
 
 const codex: ServerProvider = {
   instanceId: ProviderInstanceId.make("codex"),
@@ -266,6 +267,37 @@ describe("ModelReplaceSync", () => {
     });
     await settle();
     expect(state.run).toHaveBeenCalledTimes(1);
+  });
+
+  it("builds Undo under the replace lock from the machine's settings read when it is pressed", async () => {
+    state.environments = [win("connected")];
+    await act(async () => {
+      renderer = create(<ModelReplaceSync />);
+    });
+    await settle();
+    expect(state.run).toHaveBeenCalledTimes(1);
+    const feedback = state.run.mock.calls[0]![1];
+    expect(feedback.undoLock).toBe(MODEL_REPLACE_LOCK);
+    const base = (state.environments[0] as { serverConfig: { settings: object } }).serverConfig
+      .settings;
+    const lanes = (routine: string[]) => ({
+      ...base,
+      modelLanes: { routine: routine.map(codexSel), complex: [] },
+    });
+    // The machine holds the replace: Undo puts 6.1 back.
+    state.live = lanes(["gpt-6.2-sol"]);
+    const undo = await feedback.undoLater();
+    expect(
+      undo.plan.serverWrites[0].patch.modelLanes.routine.map(
+        (entry: { model: string }) => entry.model,
+      ),
+    ).toEqual(["gpt-6.1-sol"]);
+    // Another write changed the list since, though this window's copy still says 6.1:
+    // the live read keeps it as it is.
+    state.live = lanes(["gpt-6.0-sol"]);
+    const kept = await feedback.undoLater();
+    expect(kept.plan).toBeNull();
+    expect(kept.description).toContain("1 list changed");
   });
 
   it("skips a request cancelled while its machine's config was being read", async () => {

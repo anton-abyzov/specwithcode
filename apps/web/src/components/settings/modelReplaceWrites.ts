@@ -263,18 +263,35 @@ export function currentReplaceEnvironment(
   return latestEnvironments.find((environment) => environment.environmentId === environmentId);
 }
 
-/** Undo for the machines that saved, built when Undo is pressed. */
-export function undoReplacements(
+/** A machine's settings and catalog as its server reports them now, or null when it cannot be read. */
+export type ReadLiveConfig = (environmentId: EnvironmentId) => Promise<{
+  readonly settings: ServerSettings;
+  readonly providers: ReadonlyArray<ServerProvider>;
+} | null>;
+
+/**
+ * Undo for the machines that saved, built when Undo is pressed from each
+ * machine's settings read live, never this window's cached copy: a list
+ * another write changed meanwhile is left as it is. Run it under
+ * `MODEL_REPLACE_LOCK` so no replace writes between the read and the undo.
+ */
+export async function undoReplacements(
   saved: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly lists: ReadonlyArray<ReplacedList>;
   }>,
-): { readonly write: ReplaceWritePlan | null; readonly kept: number } {
+  read: ReadLiveConfig,
+): Promise<{ readonly write: ReplaceWritePlan | null; readonly kept: number }> {
   let kept = 0;
   const writes: ReplaceWritePlan[] = [];
   for (const machine of saved) {
+    const environment = currentReplaceEnvironment(machine.environmentId);
+    const live =
+      environment === undefined || environment.connection.phase !== "connected"
+        ? null
+        : await read(machine.environmentId);
     const result = undoReplacementWrite(
-      currentReplaceEnvironment(machine.environmentId),
+      environment === undefined || live === null ? undefined : withLiveConfig(environment, live),
       machine.lists,
     );
     kept += result.kept;

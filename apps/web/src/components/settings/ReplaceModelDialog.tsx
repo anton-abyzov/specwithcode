@@ -46,6 +46,7 @@ import {
   type MachineReplacement,
   MODEL_REPLACE_LOCK,
   planMachineReplacements,
+  type ReadLiveConfig,
   type ReplaceEnvironment,
   undoFeedback,
   undoReplacements,
@@ -321,6 +322,11 @@ export function ReplaceModelDialog(props: {
   const pending = useClientSettings((settings) => settings.pendingModelReplacements);
   const run = useRunScopedPlan();
   const readConfig = useAtomCommand(serverEnvironment.getConfig, { reportFailure: false });
+  // What Undo reads each machine's lists from when it is pressed.
+  const readLive: ReadLiveConfig = async (environmentId) => {
+    const live = await readConfig({ environmentId, input: {} });
+    return AsyncResult.isSuccess(live) ? live.value : null;
+  };
   const [from, setFrom] = useState<Model | null>(props.initial?.from ?? null);
   const [to, setTo] = useState<Model | null>(props.initial?.to ?? null);
   const [reach, setReach] = useState<"machine" | "every">("every");
@@ -430,7 +436,8 @@ export function ReplaceModelDialog(props: {
                           .map((machine) => machine.label)
                           .join(", "),
                       }),
-                undoLater: () => undoFeedback(undoReplacements(saved)),
+                undoLater: async () => undoFeedback(await undoReplacements(saved, readLive)),
+                undoLock: MODEL_REPLACE_LOCK,
                 onUndone: withdraw,
               });
         return { ready, unread, result };

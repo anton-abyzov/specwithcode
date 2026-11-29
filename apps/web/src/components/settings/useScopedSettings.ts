@@ -21,6 +21,7 @@ import {
   mergeEnvironmentSettings,
   persistClientSettingsPatch,
   useClientSettings,
+  withDeviceLock,
 } from "../../hooks/useSettings";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -79,8 +80,12 @@ export interface ScopedPlanFeedback {
    * Builds the undo when Undo is pressed, against the settings as they are
    * then, instead of `undo`; `description` says what it left as it is.
    */
-  readonly undoLater?: () => { readonly plan: ScopedPlan | null; readonly description?: string };
+  readonly undoLater?: () => UndoLater | Promise<UndoLater>;
+  /** A device lock held while the undo is built and written, so it never runs beside another writer of the same lists. */
+  readonly undoLock?: string;
 }
+
+type UndoLater = { readonly plan: ScopedPlan | null; readonly description?: string };
 
 export interface ScopedPlanResult {
   readonly savedEnvironmentIds: ReadonlySet<EnvironmentId>;
@@ -138,23 +143,27 @@ export function useRunScopedPlan() {
               onClick: () => {
                 toastManager.close(id());
                 feedback?.onUndone?.();
-                const later = undoLater();
-                const plan =
-                  later.plan === null
-                    ? null
-                    : restrictPlanToEnvironments(later.plan, savedEnvironmentIds);
-                if (plan === null || plan.serverWrites.length === 0) {
-                  toastManager.add({
-                    type: "info",
-                    title: "Nothing undone",
+                const undoNow = async () => {
+                  const later = await undoLater();
+                  const plan =
+                    later.plan === null
+                      ? null
+                      : restrictPlanToEnvironments(later.plan, savedEnvironmentIds);
+                  if (plan === null || plan.serverWrites.length === 0) {
+                    toastManager.add({
+                      type: "info",
+                      title: "Nothing undone",
+                      ...(later.description ? { description: later.description } : {}),
+                    });
+                    return;
+                  }
+                  await run(plan, {
+                    title: "Change undone",
                     ...(later.description ? { description: later.description } : {}),
                   });
-                  return;
-                }
-                void run(plan, {
-                  title: "Change undone",
-                  ...(later.description ? { description: later.description } : {}),
-                });
+                };
+                const lock = feedback?.undoLock;
+                void (lock === undefined ? undoNow() : withDeviceLock(lock, undoNow));
               },
             })
           : undo && undo.serverWrites.length > 0
