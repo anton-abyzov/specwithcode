@@ -88,7 +88,9 @@ class SharedPreferencesSettingsStore(context: Context) : SettingsStore {
 
     // Committed, not applied: a handoff is sent only once its note is on disk.
     override fun saveHandoffNotes(notes: Map<String, String>): Boolean =
-        prefs.edit().putString("handoff_notes", SettingsHandoffJournal.encode(notes)).commit()
+        SettingsHandoffJournal.saveOrRestore(prefs.getString("handoff_notes", null), SettingsHandoffJournal.encode(notes)) {
+            prefs.edit().putString("handoff_notes", it).commit()
+        }
 }
 
 /** Which engine fills the app. */

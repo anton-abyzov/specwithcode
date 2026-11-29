@@ -147,12 +147,14 @@ data class ComposerModel(
      */
     fun sending(sendId: Long): Send {
         val modelBase = draft.pick ?: sentModel
+        // Only values the model still offers: the catalog may have changed since they were chosen.
+        val options = baseTraits?.let { traits -> draft.options.filter { ModelTraits.fits(it, traits.descriptors) } } ?: draft.options
         val selection = if (modelBase != null) {
-            ModelTraits.merging(modelBase, draft.options)
-        } else if (draft.options.isEmpty()) {
+            ModelTraits.merging(modelBase, options)
+        } else if (options.isEmpty()) {
             null
         } else {
-            threadTraits?.let { ModelTraits.merging(it.selection, draft.options) }
+            threadTraits?.let { ModelTraits.merging(it.selection, options) }
         }
         val kept = if (sentModel == null) null else draft.sent
         val sent = if (modelBase != null && selection != null) {

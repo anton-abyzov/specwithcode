@@ -88,9 +88,10 @@ class NewThreadViewModel(
             projects = projects,
             project = project,
             models = models,
-            // By id: a catalog refresh may change a model's options without changing the model.
+            // By id: a catalog refresh may change a model's options without changing the model,
+            // so only values it still offers are kept.
             model = chosen,
-            options = chosen?.let { choice -> l.options.filter { option -> choice.descriptors.any { it.id == option.id } } }.orEmpty(),
+            options = chosen?.let { choice -> l.options.filter { ModelTraits.fits(it, choice.descriptors) } }.orEmpty(),
             recentModelIds = recent,
             runtimeMode = l.runtimeMode,
             text = l.text,

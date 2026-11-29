@@ -21,6 +21,7 @@ import com.specwithcode.sync.AppModel
 import com.specwithcode.sync.ChatTarget
 import com.specwithcode.sync.FixtureEngine
 import com.specwithcode.sync.FixtureScenario
+import com.specwithcode.sync.HandoffReservation
 import com.specwithcode.sync.IncrementRead
 import com.specwithcode.sync.ModelPicker
 import com.specwithcode.sync.ProjectRef
@@ -146,13 +147,48 @@ class ThreadControlsTest {
         assertNull(SettingsHandoffJournal(settings)[release])
         assertTrue(SettingsHandoffJournal.decode("not json").isEmpty())
         // A reservation is taken once, and never when the note cannot be saved.
-        assertTrue(journal.reserve(release, "sent"))
-        assertFalse(journal.reserve(release, "again"))
-        val failing = object : com.specwithcode.android.app.SettingsStore by InMemorySettingsStore() {
-            override val handoffNotes: Map<String, String> = emptyMap()
-            override fun saveHandoffNotes(notes: Map<String, String>): Boolean = false
+        assertEquals(HandoffReservation.Taken, journal.reserve(release, "sent"))
+        assertEquals(HandoffReservation.AlreadyNoted, journal.reserve(release, "again"))
+        // The returned thread is kept with the note and cleared with it.
+        val continued = com.specwithcode.sync.ThreadRef("env-2", "thr_9")
+        journal.noteContinuation(release, continued)
+        assertEquals(continued, SettingsHandoffJournal(settings).continuation(release))
+        journal[release] = null
+        assertNull(journal.continuation(release))
+        assertTrue(settings.handoffNotes.isEmpty())
+    }
+
+    /** Like SharedPreferences: a commit changes memory first and may then fail to reach disk. */
+    private class DiskFullPrefs {
+        var memory: String? = null
+        var disk: String? = null
+        var full = false
+        fun commit(value: String?): Boolean {
+            memory = value
+            if (full) return false
+            disk = value
+            return true
         }
-        assertFalse(SettingsHandoffJournal(failing).reserve(release, "sent"))
+    }
+
+    @Test fun aFailedSaveReservesNothingAndLeavesTheNotesAsOnDisk() {
+        val prefs = DiskFullPrefs()
+        val store = object : com.specwithcode.android.app.SettingsStore by InMemorySettingsStore() {
+            override val handoffNotes: Map<String, String> get() = SettingsHandoffJournal.decode(prefs.memory)
+            override fun saveHandoffNotes(notes: Map<String, String>): Boolean =
+                SettingsHandoffJournal.saveOrRestore(prefs.memory, SettingsHandoffJournal.encode(notes)) { prefs.commit(it) }
+        }
+        val journal = SettingsHandoffJournal(store)
+        prefs.full = true
+        assertEquals(HandoffReservation.NotSaved, journal.reserve(release, "sent"))
+        assertNull(journal[release], "a reservation that was not saved leaves no note behind")
+        prefs.full = false
+        assertEquals(HandoffReservation.Taken, journal.reserve(release, "sent"))
+        // A clear that cannot be saved keeps the note, as it is on disk.
+        prefs.full = true
+        journal[release] = null
+        assertEquals("sent", journal[release])
+        assertEquals(prefs.disk, prefs.memory)
     }
 
     @Test fun aFailedSendKeepsWhatWasTypedMeanwhile() = runTest(dispatcher) {

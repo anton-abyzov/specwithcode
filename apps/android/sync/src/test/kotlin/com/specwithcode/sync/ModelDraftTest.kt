@@ -127,4 +127,24 @@ class ModelDraftTest {
         assertEquals(listOf(ModelPicker.Unlisted.Role.Base), c.unlisted.map { it.role })
         assertTrue(c.canChooseModel)
     }
+
+    @Test
+    fun aValueTheRefreshedCatalogDroppedIsNotSent() {
+        val draft = composer().settingOption("effort", ModelOption.Value.Text("max"))
+        // The machine narrows the effort menu and makes fast mode a menu too.
+        val narrowed = FixtureModels.choices.map { choice ->
+            if (choice.id != opus.id) choice else choice.copy(descriptors = choice.descriptors.map { d ->
+                when (val kind = d.kind) {
+                    is com.specwithcode.wire.ProviderOptionDescriptor.Kind.Select -> d.copy(kind = kind.copy(choices = kind.choices.filter { it.id != "max" }))
+                    else -> d
+                }
+            })
+        }
+        assertNull(ComposerModel(thread(), narrowed, draft).sending(1).selection, "a value no longer offered is dropped")
+        val descriptors = narrowed.first { it.id == opus.id }.descriptors
+        assertTrue(!ModelTraits.fits(ModelOption("effort", ModelOption.Value.Text("max")), descriptors))
+        assertTrue(ModelTraits.fits(ModelOption("effort", ModelOption.Value.Text("high")), descriptors))
+        assertTrue(!ModelTraits.fits(ModelOption("effort", ModelOption.Value.Flag(true)), descriptors), "the wrong type is dropped")
+        assertTrue(!ModelTraits.fits(ModelOption("gone", ModelOption.Value.Flag(true)), descriptors))
+    }
 }

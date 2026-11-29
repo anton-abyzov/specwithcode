@@ -47,7 +47,14 @@ data class HandoffOptions(
     val destinations: List<HandoffDestination>,
     /** Why other machines are not offered, and anything else worth knowing first. */
     val notices: List<String> = emptyList(),
+    /**
+     * The thread a destination returned for this handoff, with its machine's name. Confirmed when
+     * [badge] is `continued`; otherwise the source has not confirmed it yet.
+     */
+    val continuation: HandoffContinuation? = null,
 )
+
+data class HandoffContinuation(val thread: ThreadRef, val machineName: String)
 
 data class HandoffCheck(val allowed: Boolean, val messages: List<String>)
 
@@ -70,10 +77,14 @@ interface HandoffJournal {
     operator fun set(thread: ThreadRef, note: String?)
 
     /**
-     * Saves [note] only if the thread has none, atomically and durably. False when a handoff is
-     * already noted, or the note could not be saved: then nothing may be sent.
+     * Saves [note] only if the thread has none, atomically and durably. Anything but
+     * [HandoffReservation.Taken] means nothing may be sent.
      */
-    fun reserve(thread: ThreadRef, note: String): Boolean
+    fun reserve(thread: ThreadRef, note: String): HandoffReservation
+
+    /** The thread a destination returned for the noted handoff; cleared with the note. */
+    fun continuation(thread: ThreadRef): ThreadRef?
+    fun noteContinuation(thread: ThreadRef, continuation: ThreadRef)
 
     companion object {
         fun key(thread: ThreadRef): String = "${thread.environmentId}\n${thread.threadId}"
@@ -81,16 +92,41 @@ interface HandoffJournal {
 }
 
 /** A journal kept for the session only; the app passes one backed by its settings. */
+enum class HandoffReservation {
+    Taken,
+
+    /** Another handoff of this thread is noted. */
+    AlreadyNoted,
+
+    /** The note could not be saved; nothing was noted. */
+    NotSaved,
+}
+
 class InMemoryHandoffJournal : HandoffJournal {
     private val entries = HashMap<String, String>()
+    private val continuations = HashMap<String, ThreadRef>()
 
     @Synchronized override fun get(thread: ThreadRef): String? = entries[HandoffJournal.key(thread)]
 
     @Synchronized override fun set(thread: ThreadRef, note: String?) {
-        if (note == null) entries.remove(HandoffJournal.key(thread)) else entries[HandoffJournal.key(thread)] = note
+        val key = HandoffJournal.key(thread)
+        if (note == null) {
+            entries.remove(key)
+            continuations.remove(key)
+        } else {
+            entries[key] = note
+        }
     }
 
-    @Synchronized override fun reserve(thread: ThreadRef, note: String): Boolean = entries.putIfAbsent(HandoffJournal.key(thread), note) == null
+    @Synchronized override fun reserve(thread: ThreadRef, note: String): HandoffReservation =
+        if (entries.putIfAbsent(HandoffJournal.key(thread), note) == null) HandoffReservation.Taken else HandoffReservation.AlreadyNoted
+
+    @Synchronized override fun continuation(thread: ThreadRef): ThreadRef? = continuations[HandoffJournal.key(thread)]
+
+    @Synchronized override fun noteContinuation(thread: ThreadRef, continuation: ThreadRef) {
+        val key = HandoffJournal.key(thread)
+        if (key in entries) continuations[key] = continuation
+    }
 }
 
 // MARK: - SpecWeave increment

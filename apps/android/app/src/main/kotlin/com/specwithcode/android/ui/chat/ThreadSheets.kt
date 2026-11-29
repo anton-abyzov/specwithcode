@@ -49,6 +49,7 @@ import com.specwithcode.android.ui.theme.WeaveSpacing
 import com.specwithcode.sync.AppEngine
 import com.specwithcode.sync.ChatTarget
 import com.specwithcode.sync.HandoffCheck
+import com.specwithcode.sync.HandoffContinuation
 import com.specwithcode.sync.HandoffDestination
 import com.specwithcode.sync.HandoffOptions
 import com.specwithcode.sync.HandoffUncertain
@@ -128,10 +129,36 @@ fun HandoffSheet(engine: AppEngine, thread: ThreadRef, isSample: Boolean, onCont
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf("Checking machines") }
-    var continued by remember { mutableStateOf<ThreadRef?>(null) }
+    var continued by remember { mutableStateOf<HandoffContinuation?>(null) }
     var uncertain by remember { mutableStateOf(false) }
     // A continuation the destination returned that the source has not confirmed.
-    var unconfirmed by remember { mutableStateOf<ThreadRef?>(null) }
+    var unconfirmed by remember { mutableStateOf<HandoffContinuation?>(null) }
+
+    // The engine keeps a returned thread with its note, so a reopened or rotated sheet shows it
+    // again, and a refresh the source answers settles the doubt either way.
+    fun show(read: HandoffOptions) {
+        options = read
+        check = null
+        val returned = read.continuation
+        when {
+            read.badge == "continued" && returned != null -> {
+                continued = returned
+                uncertain = false
+                unconfirmed = null
+                error = null
+            }
+            read.badge == "handing-off" -> if (returned != null) {
+                uncertain = true
+                unconfirmed = returned
+                error = read.notices.joinToString("\n\n")
+            }
+            else -> {
+                uncertain = false
+                unconfirmed = null
+                error = null
+            }
+        }
+    }
 
     fun run(message: String = "Checking machines", action: suspend () -> Unit) {
         if (busy) return
@@ -146,7 +173,7 @@ fun HandoffSheet(engine: AppEngine, thread: ThreadRef, isSample: Boolean, onCont
                 if (failure is HandoffUncertain) {
                     uncertain = true
                     check = null
-                    failure.continuation?.let { unconfirmed = it }
+                    failure.continuation?.let { unconfirmed = HandoffContinuation(it, selection?.name ?: "the destination") }
                 }
                 error = failure.readable()
             } finally {
@@ -155,27 +182,27 @@ fun HandoffSheet(engine: AppEngine, thread: ThreadRef, isSample: Boolean, onCont
         }
     }
 
-    LaunchedEffect(thread) { run { options = engine.handoffOptions(thread) } }
+    LaunchedEffect(thread) { run { show(engine.handoffOptions(thread)) } }
 
     Sheet("Hand off thread", "handoff", onDismiss, canDismiss = !busy) {
         Body("Hand off this conversation and its files to another machine. It becomes read-only here. Opening these options moves nothing.")
         val done = continued
         val chosen = selection
         val shown = options
-        if (done != null && chosen != null) {
+        if (done != null) {
             Block("Handoff completed") {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(WeaveSpacing.s2)) {
                     Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Weave.colors.pass, modifier = Modifier.size(18.dp))
-                    Body("Continued on ${chosen.name}")
+                    Body("Continued on ${done.machineName}")
                 }
                 Body(
                     if (isSample) "Sample continuation created. No real machine or provider ran."
                     else "The server returned the continuation. Open it to see its current activity and send your next message.",
                     muted = true,
                 )
-                WideButton("Open thread on ${chosen.name}", "handoff.open") {
+                WideButton("Open thread on ${done.machineName}", "handoff.open") {
                     onDismiss()
-                    onContinue(done)
+                    onContinue(done.thread)
                 }
             }
         } else if (!uncertain && shown != null) {
@@ -200,7 +227,7 @@ fun HandoffSheet(engine: AppEngine, thread: ThreadRef, isSample: Boolean, onCont
                 for (message in checked.messages) Body(message)
                 if (checked.allowed) {
                     WideButton("Hand off to ${chosen.name}", "handoff.continue", enabled = !busy) {
-                        run("Handing off to ${chosen.name}…") { continued = engine.continueThread(thread, chosen) }
+                        run("Handing off to ${chosen.name}…") { continued = HandoffContinuation(engine.continueThread(thread, chosen), chosen.name) }
                     }
                 }
             }
@@ -215,19 +242,16 @@ fun HandoffSheet(engine: AppEngine, thread: ThreadRef, isSample: Boolean, onCont
                     }
                 }
                 Body(message, Modifier.testTag("handoff.error"))
-                unconfirmed?.let { ref ->
-                    val name = selection?.name ?: "the destination"
-                    Body("${name} returned a continued thread. You can open it; the source has not confirmed the move yet.", muted = true)
+                unconfirmed?.let { returned ->
+                    val name = returned.machineName
+                    Body("${name.replaceFirstChar { it.uppercase() }} returned a continued thread. You can open it; the source has not confirmed the move yet.", muted = true)
                     WideButton("Open thread on $name", "handoff.open-unconfirmed") {
                         onDismiss()
-                        onContinue(ref)
+                        onContinue(returned.thread)
                     }
                 }
                 WideButton("Refresh status", "handoff.refresh", enabled = !busy) {
-                    run {
-                        options = engine.handoffOptions(thread)
-                        check = null
-                    }
+                    run { show(engine.handoffOptions(thread)) }
                 }
             }
         }

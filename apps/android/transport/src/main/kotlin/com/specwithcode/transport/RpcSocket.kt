@@ -126,7 +126,10 @@ class RpcSocket(
         start()
         val result = CompletableDeferred<JsonElement>()
         val id = register(Pending.Call(result))
-        send(RpcClientMessage.Request(id, tag, payload))
+        if (!send(RpcClientMessage.Request(id, tag, payload))) {
+            unregister(id)
+            throw TransportException.Closed(sent = false)
+        }
         try {
             return withTimeout(configuration.callTimeoutMillis) { result.await() }
         } catch (e: TimeoutCancellationException) {
@@ -170,7 +173,7 @@ class RpcSocket(
     // Internals
 
     private fun register(entry: Pending): RpcRequestId = synchronized(lock) {
-        if (closeReason != null) throw TransportException.Closed()
+        if (closeReason != null) throw TransportException.Closed(sent = false)
         val id = nextId++
         pending[id] = entry
         id
@@ -178,10 +181,13 @@ class RpcSocket(
 
     private fun unregister(id: RpcRequestId): Pending? = synchronized(lock) { pending.remove(id) }
 
-    private fun send(message: RpcClientMessage) {
-        if (closeReason != null) return
+    /** False when the message was not handed to the connection. */
+    private fun send(message: RpcClientMessage): Boolean {
+        if (closeReason != null) return false
         val text = WireJson.encodeToString(RpcClientMessageSerializer, message)
-        if (!connection.send(text)) finish(CloseReason.ConnectionLost("Send failed"))
+        if (connection.send(text)) return true
+        finish(CloseReason.ConnectionLost("Send failed"))
+        return false
     }
 
     private fun handle(messages: List<RpcServerMessage>) {

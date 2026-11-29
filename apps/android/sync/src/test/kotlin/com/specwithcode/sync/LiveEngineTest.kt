@@ -36,6 +36,7 @@ import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -813,11 +814,11 @@ class LiveEngineTest {
     fun aHandoffReservationIsTakenOncePerThread() = runBlocking {
         val journal = InMemoryHandoffJournal()
         val ref = ThreadRef("env-1", "thr_1")
-        assertTrue(journal.reserve(ref, "first"))
-        assertTrue(!journal.reserve(ref, "second"), "A second reservation for one thread is refused")
+        assertEquals(HandoffReservation.Taken, journal.reserve(ref, "first"))
+        assertEquals(HandoffReservation.AlreadyNoted, journal.reserve(ref, "second"), "A second reservation for one thread is refused")
         assertEquals("first", journal[ref])
         journal[ref] = null
-        assertTrue(journal.reserve(ref, "again"))
+        assertEquals(HandoffReservation.Taken, journal.reserve(ref, "again"))
     }
 
     @Test
@@ -841,5 +842,73 @@ class LiveEngineTest {
         }
         assertTrue(runCatching { live.withheldOutput(thread, WithheldOutput("thr_1", "ti_cmd")) }.isFailure)
         Unit
+    }
+
+    @Test
+    fun aHandoffTheMachineRefusedReleasesItsReservation() = runBlocking {
+        val (live, model) = start()
+        eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
+        eventually { payloads("server.getConfig").takeIf { it.isNotEmpty() } }
+        values["handoffMode.preflight"] = """[{"threadId":"thr_1","title":"Fix login","ok":true,"failures":[],"resume":false,"runEnding":"idle"}]"""
+        val destination = HandoffDestination("env-1", "Office Mac", usesReplica = false)
+        // Refused before the handler ran: nothing moved, so the thread can be checked again.
+        answers["handoffMode.handOff"] = """{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"EnvironmentAuthorizationError","requiredScope":"orchestration:operate"}}]}"""
+        val refused = runCatching { live.continueThread(thread.thread, destination) }.exceptionOrNull()
+        assertIs<SyncError.SendBlocked>(refused)
+        assertTrue(live.checkHandoff(thread.thread, destination).allowed)
+        // A typed failure the source answered with and no hold left behind: also nothing moved.
+        answers["handoffMode.handOff"] = """{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"HandoffModeError","code":"invalid","message":"Answer the question first."}}]}"""
+        values["handoffMode.snapshot"] = """{"threads":[{"threadId":"thr_1","badge":"ready"}],"incoming":[]}"""
+        val stayed = runCatching { live.continueThread(thread.thread, destination) }.exceptionOrNull()
+        assertEquals("Answer the question first.", assertIs<SyncError.SendBlocked>(stayed).message)
+        assertTrue(live.checkHandoff(thread.thread, destination).allowed)
+        // The same failure while the source still holds the thread stays in doubt.
+        values["handoffMode.snapshot"] = """{"threads":[{"threadId":"thr_1","badge":"handing-off"}],"incoming":[]}"""
+        assertIs<HandoffUncertain>(runCatching { live.continueThread(thread.thread, destination) }.exceptionOrNull())
+        assertIs<HandoffUncertain>(runCatching { live.checkHandoff(thread.thread, destination) }.exceptionOrNull())
+        assertEquals(3, payloads("handoffMode.handOff").size)
+    }
+
+    @Test
+    fun aReturnedThreadStaysOpenableUntilTheSourceConfirmsIt() = runBlocking {
+        val (live, model) = start()
+        eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
+        eventually { payloads("server.getConfig").takeIf { it.isNotEmpty() } }
+        values["handoffMode.preflight"] = """[{"threadId":"thr_1","title":"Fix login","ok":true,"failures":[],"resume":false,"runEnding":"idle"}]"""
+        values["handoffMode.handOff"] = """{"environmentId":"env-1","threadId":"thr_9"}"""
+        values["handoffMode.snapshot"] = """{"threads":[{"threadId":"thr_1","badge":"ready"}],"incoming":[]}"""
+        val destination = HandoffDestination("env-1", "Office Mac", usesReplica = false)
+        val doubt = assertIs<HandoffUncertain>(runCatching { live.continueThread(thread.thread, destination) }.exceptionOrNull())
+        val returned = ThreadRef("env-1", "thr_9")
+        assertEquals(returned, doubt.continuation)
+        // A sheet opened later reads the same thread back from the journal.
+        val reopened = live.handoffOptions(thread.thread)
+        assertEquals("handing-off", reopened.badge)
+        assertEquals(returned, reopened.continuation?.thread)
+        assertEquals(returned, assertIs<HandoffUncertain>(runCatching { live.checkHandoff(thread.thread, destination) }.exceptionOrNull()).continuation)
+        // The source confirms it: the doubt clears and the thread is the confirmed continuation.
+        values["handoffMode.snapshot"] = """{"threads":[{"threadId":"thr_1","badge":"continued","continuedOn":{"environmentId":"env-1","threadId":"thr_9"}}],"incoming":[]}"""
+        val confirmed = live.handoffOptions(thread.thread)
+        assertEquals("continued", confirmed.badge)
+        assertEquals(returned, confirmed.continuation?.thread)
+        assertEquals(1, payloads("handoffMode.handOff").size)
+    }
+
+    @Test
+    fun withheldOutputStopsAtItsLimit() = runBlocking {
+        val (live, _) = start()
+        val item = """{"id":"ti_cmd","threadId":"thr_1","runId":"run_1","ordinal":5,"status":"completed","startedAt":"2026-10-18T06:00:03.000Z","completedAt":"2026-10-18T06:00:05.000Z","updatedAt":"2026-10-18T06:00:05.123Z","type":"command_execution","input":"seq","output":"aaa[truncated]","exitCode":0}"""
+        val page = "a".repeat(2_100_000)
+        answerBy["orchestration.getTurnItem"] = { payload ->
+            val offset = payload["offset"]?.jsonPrimitive?.content?.toInt()
+            if (offset == null) {
+                """{"item":$item,"truncated":[{"field":"output","offset":0,"end":3,"totalLength":9000000,"nextOffset":3,"revision":"r1"}]}"""
+            } else {
+                """{"item":$item,"page":{"field":"output","offset":$offset,"end":${offset + page.length},"totalLength":9000000,"nextOffset":${offset + page.length},"revision":"r1","text":"$page"}}"""
+            }
+        }
+        val text = live.withheldOutput(thread, WithheldOutput("thr_1", "ti_cmd"))
+        assertEquals(WITHHELD_OUTPUT_LIMIT, text.substringBefore("\n\n").length)
+        assertTrue(text.contains("open it in the desktop app"))
     }
 }

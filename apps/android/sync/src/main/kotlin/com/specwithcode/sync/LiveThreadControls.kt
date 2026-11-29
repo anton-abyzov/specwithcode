@@ -2,10 +2,12 @@ package com.specwithcode.sync
 
 import com.specwithcode.transport.RpcSocket
 import com.specwithcode.transport.ConnectAuthorizer
+import com.specwithcode.transport.TransportException
 import com.specwithcode.transport.call
 import com.specwithcode.wire.GetTurnItemInput
 import com.specwithcode.wire.GetTurnItemResult
 import com.specwithcode.wire.RpcMethod
+import com.specwithcode.wire.ServerError
 import com.specwithcode.wire.TurnItem
 import com.specwithcode.wire.WireJson
 import kotlinx.coroutines.withContext
@@ -105,7 +107,7 @@ private suspend fun LiveEngine.handoffSnapshot(environmentId: String): PhoneHand
 internal suspend fun LiveEngine.liveHandoffOptions(thread: ThreadRef): HandoffOptions {
     if (withContext(engineDispatcher) { isAideThread(thread) }) return HandoffOptions(null, emptyList(), listOf(AIDE_STAYS_ON_MACHINE))
     data class Peer(val id: String, val name: String, val online: Boolean, val operate: Boolean)
-    data class Read(val sourceOnline: Boolean, val sourceOperate: Boolean, val running: Boolean?, val movedAway: Boolean, val fenced: Boolean, val members: Set<String>, val peers: List<Peer>)
+    data class Read(val sourceOnline: Boolean, val sourceOperate: Boolean, val running: Boolean?, val movedAway: Boolean, val movedTo: ThreadRef?, val fenced: Boolean, val members: Set<String>, val peers: List<Peer>)
     val read = withContext(engineDispatcher) {
         val source = machines[thread.environmentId] ?: throw SyncError.UnknownMachine
         val shell = source.thread(thread.threadId)
@@ -117,6 +119,7 @@ internal suspend fun LiveEngine.liveHandoffOptions(thread: ThreadRef): HandoffOp
             sourceOperate = canOperate(source),
             running = shell?.let { it.activeRunId != null },
             movedAway = shell?.movedTo?.isHandoff == true,
+            movedTo = shell?.movedTo?.takeIf { it.isHandoff }?.let { link -> link.environmentId?.let { ThreadRef(it, link.threadId) } },
             fenced = shell?.executionState == com.specwithcode.wire.ExecutionState.Fenced,
             members = members,
             peers = machines.values.filter { it.environmentId != thread.environmentId }.sortedBy { it.environmentId }
@@ -130,9 +133,10 @@ internal suspend fun LiveEngine.liveHandoffOptions(thread: ThreadRef): HandoffOp
         val snapshot = handoffSnapshot(thread.environmentId)
         val state = snapshot.threads.firstOrNull { it.threadId == thread.threadId }
         badge = state?.badge
-        if (state?.continuedOn != null || read.movedAway) {
+        val confirmed = state?.continuedOn?.let { ThreadRef(it.environmentId, it.threadId) } ?: read.movedTo
+        if (confirmed != null || read.movedAway) {
             handoffJournal[thread] = null
-            return HandoffOptions("continued", emptyList(), listOf(HANDED_OFF_REASON))
+            return HandoffOptions("continued", emptyList(), listOf(HANDED_OFF_REASON), confirmed?.let { continuationOn(it) })
         }
         if (badge == "handing-off" || read.fenced) {
             return HandoffOptions(
@@ -140,11 +144,17 @@ internal suspend fun LiveEngine.liveHandoffOptions(thread: ThreadRef): HandoffOp
                 emptyList(),
                 listOf("Handoff is in doubt. The source cannot start a turn. Refresh only checks status; it does not retry or recover the transfer.") +
                     listOfNotNull(state?.lastError),
+                handoffJournal.continuation(thread)?.let { continuationOn(it) },
             )
         }
     }
     handoffJournal[thread]?.let { pending ->
-        return HandoffOptions("handing-off", emptyList(), listOf("Handoff completion is unconfirmed. No automatic retry is safe. Refresh only reads status.", pending))
+        return HandoffOptions(
+            "handing-off",
+            emptyList(),
+            listOf("Handoff completion is unconfirmed. No automatic retry is safe. Refresh only reads status.", pending),
+            handoffJournal.continuation(thread)?.let { continuationOn(it) },
+        )
     }
     if (read.sourceOnline && read.running == false) {
         notices += "No turn is running on the source. A handoff can move this conversation; the server checks whether it should resume or wait for your next message."
@@ -186,8 +196,35 @@ internal suspend fun LiveEngine.liveHandoffOptions(thread: ThreadRef): HandoffOp
     return HandoffOptions(badge, destinations, notices)
 }
 
+private suspend fun LiveEngine.continuationOn(thread: ThreadRef): HandoffContinuation =
+    HandoffContinuation(thread, withContext(engineDispatcher) { machines[thread.environmentId]?.let { displayName(it) } } ?: "the destination")
+
+/**
+ * Why a failed handoff provably moved nothing, or null when it may have. The request never left
+ * the phone; the machine refused it before running it; or the source answered with a failure and
+ * now holds no transfer for the thread (an answer in doubt keeps the thread held there).
+ */
+private suspend fun LiveEngine.provenRefusal(thread: ThreadRef, destination: HandoffDestination, error: Exception): String? {
+    if (error is TransportException.Closed && !error.sent) return "The connection closed before the handoff was sent. Nothing moved; check again to retry."
+    val server = (error as? SyncError)?.serverError ?: return null
+    if (server.kind is ServerError.Kind.Authorization) return server.message
+    if (destination.usesReplica) return null
+    val state = try {
+        handoffSnapshot(thread.environmentId).threads.firstOrNull { it.threadId == thread.threadId }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        return null
+    }
+    val held = withContext(engineDispatcher) {
+        machines[thread.environmentId]?.thread(thread.threadId)?.let { it.executionState == com.specwithcode.wire.ExecutionState.Fenced || it.movedTo?.isHandoff == true } ?: false
+    }
+    if (state == null || state.badge == "handing-off" || state.continuedOn != null || held) return null
+    return server.message
+}
+
 internal suspend fun LiveEngine.liveCheckHandoff(thread: ThreadRef, destination: HandoffDestination): HandoffCheck {
-    handoffJournal[thread]?.let { throw HandoffUncertain(it) }
+    handoffJournal[thread]?.let { throw HandoffUncertain(it, handoffJournal.continuation(thread)) }
     if (withContext(engineDispatcher) { isAideThread(thread) }) return HandoffCheck(false, listOf(AIDE_STAYS_ON_MACHINE))
     withContext(engineDispatcher) {
         val entry = machines[destination.id]
@@ -247,8 +284,12 @@ internal suspend fun LiveEngine.liveContinueThread(thread: ThreadRef, destinatio
     val socket = sessions.awaitSocket(socketMachine)
     // Reserved and saved before the call goes out: an answer that never arrives is not a refusal,
     // and a second confirmation for this thread (from any sheet) finds the reservation and stops.
-    if (!handoffJournal.reserve(thread, "A handoff request was dispatched. Source confirmation is pending.")) {
-        throw HandoffUncertain(handoffJournal[thread] ?: "A handoff for this thread is already on its way.")
+    when (handoffJournal.reserve(thread, "A handoff request was dispatched. Source confirmation is pending.")) {
+        HandoffReservation.Taken -> Unit
+        HandoffReservation.AlreadyNoted ->
+            throw HandoffUncertain(handoffJournal[thread] ?: "A handoff for this thread is already on its way.", handoffJournal.continuation(thread))
+        HandoffReservation.NotSaved ->
+            throw SyncError.SendBlocked("The phone could not save the handoff before sending it, so nothing was sent. Free some storage and try again.")
     }
     var continuation: ThreadRef? = null
     try {
@@ -260,6 +301,8 @@ internal suspend fun LiveEngine.liveContinueThread(thread: ThreadRef, destinatio
         )
         if (result.environmentId != destination.id) throw SyncError.UnreadableAnswer
         continuation = ThreadRef(result.environmentId, result.threadId)
+        // Kept with the note, so a reopened sheet can still open it while the source is unconfirmed.
+        handoffJournal.noteContinuation(thread, continuation)
         val (moved, sourceOnline) = withContext(engineDispatcher) {
             val source = machines[thread.environmentId]
             source?.thread(thread.threadId)?.movedTo to (source?.online == true)
@@ -280,8 +323,15 @@ internal suspend fun LiveEngine.liveContinueThread(thread: ThreadRef, destinatio
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        // An RPC failure after dispatch is not proof that the move was refused. Keep its exact
-        // message and never retry a mutating request automatically.
+        // An RPC failure after dispatch is not proof that the move was refused, unless the request
+        // never left or the machine says it moved nothing.
+        if (continuation == null) {
+            provenRefusal(thread, destination, e)?.let { reason ->
+                handoffJournal[thread] = null
+                throw SyncError.SendBlocked(reason)
+            }
+        }
+        // Keep the exact message and never retry a mutating request automatically.
         val detail = e.message?.takeIf { it.isNotBlank() } ?: "The handoff did not answer."
         handoffJournal[thread] = detail
         // A continuation the destination returned stays openable, though the source has not confirmed it.
@@ -332,11 +382,10 @@ internal suspend fun LiveEngine.liveWithheldOutput(target: ChatTarget, output: W
     val text = StringBuilder()
     var offset: Int? = 0
     var structured = cut.structured == true
+    fun capped(): String =
+        text.append("\n\n… Showing the first ${text.length} of ${cut.totalLength} characters. The rest is on the machine; open it in the desktop app.").toString()
     while (offset != null) {
-        if (text.length >= WITHHELD_OUTPUT_LIMIT) {
-            text.append("\n\n… Showing the first ${text.length} of ${cut.totalLength} characters. The rest is on the machine; open it in the desktop app.")
-            return text.toString()
-        }
+        if (text.length >= WITHHELD_OUTPUT_LIMIT) return capped()
         val input = GetTurnItemInput(output.threadId, output.itemId, output.revision, field = "output", offset = offset)
         val read = sessions.withRetry(target.environmentId) { socket ->
             socket.call(RpcMethod.GetTurnItem, input, GetTurnItemInput.serializer(), GetTurnItemResult.serializer())
@@ -345,7 +394,13 @@ internal suspend fun LiveEngine.liveWithheldOutput(target: ChatTarget, output: W
         val page = read.page ?: return outputText(item) ?: "The machine has no output for this step."
         if (page.revision != cut.revision) throw SyncError.SendBlocked("This output changed while it loaded. Try again.")
         structured = structured || page.structured == true
-        text.append(page.text.orEmpty())
+        val pageText = page.text.orEmpty()
+        val room = WITHHELD_OUTPUT_LIMIT - text.length
+        if (pageText.length > room) {
+            text.append(pageText, 0, room)
+            return capped()
+        }
+        text.append(pageText)
         offset = page.nextOffset?.takeIf { it > (offset ?: 0) }
     }
     if (!structured) return text.toString()

@@ -102,6 +102,19 @@ data class ModelTraits(
     companion object {
         val EFFORT_IDS = setOf("reasoningEffort", "reasoning", "effort", "variant", "thinking")
 
+        /**
+         * Whether a chosen [option] is still a value the model offers: a known id, the right type,
+         * and for a menu one of its current choices. A catalog refresh can drop any of these.
+         */
+        fun fits(option: ModelOption, descriptors: List<ProviderOptionDescriptor>): Boolean {
+            val descriptor = descriptors.firstOrNull { it.id == option.id } ?: return false
+            val value = option.value
+            return when (val kind = descriptor.kind) {
+                is ProviderOptionDescriptor.Kind.Select -> value is ModelOption.Value.Text && kind.choices.any { it.id == value.value }
+                ProviderOptionDescriptor.Kind.Toggle -> value is ModelOption.Value.Flag
+            }
+        }
+
         /** The thread's selection with the options chosen on the phone laid over it. */
         fun merging(base: ModelSelection, chosen: List<ModelOption>): ModelSelection {
             val options = (base.options ?: emptyList()).toMutableList()
