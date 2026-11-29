@@ -12,6 +12,10 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -45,6 +49,8 @@ class MermaidRenderer private constructor(private val context: Context) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, MermaidOutcome>?) = size > CACHE_LIMIT
     }
     private val queue = Mutex()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val inflight = mutableMapOf<Key, Deferred<MermaidOutcome>>()
     private var webView: WebView? = null
     private var loaded = false
     private var lost: CompletableDeferred<Unit>? = null
@@ -54,15 +60,27 @@ class MermaidRenderer private constructor(private val context: Context) {
     /** A finished result, without waiting. Main thread. */
     fun cached(source: String, dark: Boolean): MermaidOutcome? = cache[Key(source, dark)]
 
+    /**
+     * The diagram for [source]. The layout belongs to the renderer, not the caller: a row that
+     * scrolls away stops waiting, but the page finishes (or times out) and the result is
+     * collected and kept, so nothing is left behind in the page and the next caller gets it.
+     */
     suspend fun render(source: String, dark: Boolean): MermaidOutcome = withContext(Dispatchers.Main.immediate) {
         val key = Key(source, dark)
         cache[key]?.let { return@withContext it }
-        queue.withLock {
-            cache[key]?.let { return@withLock it }
-            val (outcome, keep) = perform(key)
-            if (keep) cache[key] = outcome
-            outcome
-        }
+        val running = inflight[key] ?: scope.async {
+            try {
+                queue.withLock {
+                    cache[key] ?: perform(key).let { (outcome, keep) ->
+                        if (keep) cache[key] = outcome
+                        outcome
+                    }
+                }
+            } finally {
+                inflight.remove(key)
+            }
+        }.also { inflight[key] = it }
+        running.await()
     }
 
     /** The outcome and whether it may be kept (a diagram or Mermaid's own error). */

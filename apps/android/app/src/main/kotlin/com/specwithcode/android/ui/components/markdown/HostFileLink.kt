@@ -69,8 +69,10 @@ object HostFileLink {
                 out.write(byte)
                 i += 3
             } else {
-                out.write(c.toString().toByteArray(Charsets.UTF_8))
-                i++
+                // Whole code points, so a literal emoji (a surrogate pair) survives.
+                val end = i + Character.charCount(text.codePointAt(i))
+                out.write(text.substring(i, end).toByteArray(Charsets.UTF_8))
+                i = end
             }
         }
         return out.toString(Charsets.UTF_8.name())

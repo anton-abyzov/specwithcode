@@ -105,6 +105,7 @@ class MarkdownRenderingTest {
         assertEquals("/Users/me/a b.png", HostFileLink.hostPath("/Users/me/a%20b.png"))
         assertEquals("/Users/me/a%20b.png", HostFileLink.hostPath("/Users/me/a%20b.png", decode = false))
         assertEquals("/srv/log.txt", HostFileLink.hostPath("/srv/log.txt:12"))
+        assertEquals("/srv/\uD83D\uDE80 a b.png", HostFileLink.hostPath("/srv/\uD83D\uDE80%20a%20b.png"))
         assertEquals("/srv/notes.md", HostFileLink.hostPath("/srv/notes.md#L4"))
         assertEquals("/srv/x.png", HostFileLink.hostPath("file:///srv/x.png"))
         assertNull(HostFileLink.hostPath("file://other-host/srv/x.png"))

@@ -45,6 +45,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -114,8 +115,22 @@ fun ChatScreen(
     // "Show earlier messages" sits above the rows while any are hidden.
     val leading = if (window.hidden > 0) 1 else 0
     val lastRow = rows.lastOrNull()
+    // Follow the tail only while the reader is at it (as on iPhone), on first load, and after
+    // their own message; someone reading earlier rows is never pulled back down.
+    val atTail by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()
+            last == null || last.index >= info.totalItemsCount - 2
+        }
+    }
+    var followedOnce by remember { mutableStateOf(false) }
     LaunchedEffect(lastRow?.id, lastRow?.tailSignature()) {
-        if (rows.isNotEmpty()) listState.animateScrollToItem(window.rows.lastIndex + leading)
+        if (rows.isEmpty()) return@LaunchedEffect
+        if (!followedOnce || atTail || lastRow?.kind is TranscriptRow.Kind.User) {
+            followedOnce = true
+            listState.animateScrollToItem(window.rows.lastIndex + leading)
+        }
     }
     // Revealing earlier rows keeps the row that was at the top where the reader left it.
     LaunchedEffect(keepInPlace, window.hidden) {

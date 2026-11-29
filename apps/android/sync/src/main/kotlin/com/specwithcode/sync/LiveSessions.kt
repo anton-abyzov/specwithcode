@@ -561,7 +561,8 @@ internal class SessionHub(private val engine: LiveEngine) {
                 ?: throw SyncError.SendBlocked("The machine could not share that file.")
             val base = entry.connection.routeOf(socket)?.httpBase ?: throw TransportException.Closed()
             if (!relative.startsWith("/") || relative.startsWith("//")) throw SyncError.SendBlocked("The machine could not share that file.")
-            java.net.URI(base.trimEnd('/') + "/").resolve(relative.removePrefix("/")).toString()
+            // Root-relative, as the iPhone resolves it against the route's base.
+            java.net.URI(base).resolve(relative).toString()
         }
     }
 
