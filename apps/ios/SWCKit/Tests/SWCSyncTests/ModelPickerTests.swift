@@ -228,4 +228,52 @@ import SWCWire
     // An empty catalog still names the pick.
     #expect(rows(pick: codex, base: opus, sent: false, choices: []).first?.provider == "Work Codex")
   }
+
+  @Test func aQueuedModelKeepsItsLabelAfterManyOtherPicks() {
+    let queued = ModelChoice(instanceId: "work-codex", provider: "Work Codex", brand: "openai", slug: "gpt-5.5", name: "GPT-5.5")
+    var picks = ModelPicker.remembering(queued, in: [ModelChoice]())
+    for choice in Self.catalog { picks = ModelPicker.remembering(choice, in: picks) }
+    #expect(picks.first == Self.catalog.last)
+    #expect(picks.last == queued)
+    // Picking one again moves it, never doubles it.
+    #expect(ModelPicker.remembering(Self.catalog[0], in: picks).count == picks.count)
+    let rows = ModelPicker.unlisted(
+      pick: Self.catalog[0].selection, base: queued.selection, baseIsThreads: false, thread: nil, remembered: picks, in: Self.catalog
+    )
+    #expect(rows.map(\.name) == ["GPT-5.5"])
+    #expect(rows.map(\.provider) == ["Work Codex"])
+    #expect(rows.map(\.brand) == ["openai"])
+  }
+
+  @Test func searchFindsAProviderLabelWithPunctuation() {
+    let choices = [
+      Self.choice("copilot_1", "Copilot (Work)", "gpt-6.2-sol", "GPT-6.2 Sol"),
+      Self.choice("copilot_2", "Copilot (Home)", "gpt-6.2-sol", "GPT-6.2 Sol"),
+      Self.choice("codex", "Codex", "gpt-5.6-sol", "GPT-5.6 Sol"),
+      Self.choice("team", "Anton's Copilot [R&D]", "gpt-5.6-sol", "GPT-5.6 Sol"),
+    ]
+    func ids(_ query: String) -> [String] {
+      let found = ModelPicker.search(query, in: choices)
+      #expect(!found.isClosest, "\(query)")
+      return found.matches.map(\.instanceId)
+    }
+    for query in ["Copilot (Work)", "copilot (work", "copilot (wo", "(work)", "work", "sol (work)", "copilot - work"] {
+      #expect(ids(query) == ["copilot_1"], "\(query)")
+    }
+    #expect(ids("Copilot (") == ["copilot_1", "copilot_2", "team"])
+    #expect(ids("Anton's Copilot [R&D]") == ["team"])
+    // Only whole, neighbouring words: not any provider with both letters somewhere.
+    #expect(ids("d&r").isEmpty)
+    // A query of punctuation alone is not an empty filter.
+    #expect(ids("(").isEmpty)
+    #expect(ids("&").isEmpty)
+    // Model names stay literal.
+    #expect(ids("gpt-6").count == 2)
+    #expect(ids("gpt-6.2").count == 2)
+    #expect(ids("gpt-5.6") == ["codex", "team"])
+    // A typo inside brackets still falls back to the closest.
+    let close = ModelPicker.search("copilot (wrok)", in: choices)
+    #expect(close.isClosest)
+    #expect(close.matches.map(\.instanceId) == ["copilot_1"])
+  }
 }
