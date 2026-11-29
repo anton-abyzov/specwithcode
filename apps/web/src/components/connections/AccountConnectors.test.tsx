@@ -46,10 +46,17 @@ const CONNECTORS = [
 let host: HTMLDivElement;
 let root: Root;
 const text = () => host.textContent ?? "";
-const mount = async () => {
+const button = (name: string) =>
+  [...host.querySelectorAll("button")].find((b) => b.textContent === name);
+/** Opens the group and, as a person would, asks for the read. */
+const mount = async (ask = true) => {
   await act(async () => {
     root.render(<AccountConnectors environmentId={"desk" as EnvironmentId} machine="Desk" />);
   });
+  if (ask)
+    await act(async () => {
+      button("Check connectors")?.click();
+    });
 };
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -95,6 +102,32 @@ describe("connector words", () => {
 });
 
 describe("AccountConnectors", () => {
+  it("asks the machine nothing until the person asks, and says what asking does", async () => {
+    state.replies = [answer("read", CONNECTORS)];
+    await mount(false);
+    expect(state.requests).toEqual([]);
+    expect(host.querySelector('[data-testid="connectors-note"]')?.textContent).toBe(
+      "Checking asks Claude Code on Desk, which contacts each of its servers.",
+    );
+    expect(button("Check again")).toBeUndefined();
+    await act(async () => {
+      button("Check connectors")!.click();
+    });
+    expect(state.requests).toEqual([{ environmentId: "desk", input: {} }]);
+    expect(host.querySelectorAll('[data-testid="account-connector"]')).toHaveLength(5);
+  });
+
+  it("waits to be asked again when the page turns to another machine", async () => {
+    state.replies = [answer("read", CONNECTORS)];
+    await mount();
+    await act(async () => {
+      root.render(<AccountConnectors environmentId={"other" as EnvironmentId} machine="Other" />);
+    });
+    expect(state.requests).toHaveLength(1);
+    expect(host.querySelectorAll('[data-testid="account-connector"]')).toHaveLength(0);
+    expect(button("Check connectors")).toBeDefined();
+  });
+
   it("lists what Claude Code reported, read-only, with its source and time", async () => {
     state.replies = [answer("read", CONNECTORS)];
     await mount();

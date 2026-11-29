@@ -22,4 +22,7 @@ export const accountConnectorsPt: PhraseCatalog = {
     "Seu acesso não pode ler as ferramentas de {machine}.",
   "Connectors: {count}. Need sign-in: {waiting}.":
     "Conectores: {count}. Precisam de login: {waiting}.",
+  "Check connectors": "Verificar conectores",
+  "Checking asks Claude Code on {machine}, which contacts each of its servers.":
+    "A verificação pergunta ao Claude Code em {machine}, que contata cada um dos seus servidores.",
 };

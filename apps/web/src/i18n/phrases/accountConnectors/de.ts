@@ -22,4 +22,7 @@ export const accountConnectorsDe: PhraseCatalog = {
     "Deine Anmeldung kann die Tools auf {machine} nicht lesen.",
   "Connectors: {count}. Need sign-in: {waiting}.":
     "Konnektoren: {count}. Anmeldung nötig: {waiting}.",
+  "Check connectors": "Konnektoren prüfen",
+  "Checking asks Claude Code on {machine}, which contacts each of its servers.":
+    "Beim Prüfen wird Claude Code auf {machine} gefragt, das dabei jeden seiner Server kontaktiert.",
 };

@@ -20,4 +20,7 @@ export const accountConnectorsZh: PhraseCatalog = {
   "Copy command: {name}": "复制命令：{name}",
   "Your sign-in cannot read the tools on {machine}.": "你的登录无法读取 {machine} 上的工具。",
   "Connectors: {count}. Need sign-in: {waiting}.": "连接器：{count}。需要登录：{waiting}。",
+  "Check connectors": "检查连接器",
+  "Checking asks Claude Code on {machine}, which contacts each of its servers.":
+    "检查时会询问 {machine} 上的 Claude Code，它会连接自己的每个服务器。",
 };

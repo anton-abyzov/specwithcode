@@ -23,4 +23,7 @@ export const accountConnectorsJa: PhraseCatalog = {
     "このサインインでは {machine} のツールを読み取れません。",
   "Connectors: {count}. Need sign-in: {waiting}.":
     "コネクタ: {count}。サインインが必要: {waiting}。",
+  "Check connectors": "コネクタを確認",
+  "Checking asks Claude Code on {machine}, which contacts each of its servers.":
+    "確認すると {machine} の Claude Code に問い合わせ、Claude Code が各サーバーに接続します。",
 };

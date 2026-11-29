@@ -21,4 +21,7 @@ export const accountConnectorsRu: PhraseCatalog = {
   "Your sign-in cannot read the tools on {machine}.":
     "Ваш вход не позволяет читать инструменты на {machine}.",
   "Connectors: {count}. Need sign-in: {waiting}.": "Коннекторы: {count}. Требуют входа: {waiting}.",
+  "Check connectors": "Проверить коннекторы",
+  "Checking asks Claude Code on {machine}, which contacts each of its servers.":
+    "При проверке Claude Code на {machine} обращается к каждому своему серверу.",
 };

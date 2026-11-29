@@ -53,7 +53,7 @@ SpecWithCode grants control SpecWithCode-managed calls only. This release does n
 
 ## Connectors from your claude.ai account
 
-Claude Code also gets MCP servers from the claude.ai account it is signed in to. They are in no settings file, so the list above cannot show them. The group **From your claude.ai account (<machine>)** under the list asks Claude Code on the machine being set up (`claude mcp list`, run outside any project, 30 second limit) and shows what it reports:
+Claude Code also gets MCP servers from the claude.ai account it is signed in to. They are in no settings file, so the list above cannot show them. The group **From your claude.ai account (<machine>)** under the list asks Claude Code on the machine being set up (`claude mcp list`, run outside any project, 30 second limit) and shows what it reports. It asks only when you press **Check connectors**, never when the page opens or the machine changes, because the read makes Claude Code contact each of its servers:
 
 - Each connector has its name, the scheme and host of its address (a path, query or credentials can carry a key and are dropped), and **Connected**, **Needs sign-in**, **Not responding** or **Not checked**. Only the name, that address and the state leave the machine; the tool's output is never shown or logged.
 - The rows are folded under a count line ("Connectors: 4. Need sign-in: 1."). The source line says which machine reported it and when. An answer under a minute old is reused; **Check again** always reads again.

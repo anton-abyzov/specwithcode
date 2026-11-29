@@ -18,6 +18,8 @@ import { Button } from "../ui/button";
 import { connectorSignInCommand, connectorStateLabel } from "./accountConnectors.logic";
 
 type Read =
+  /** Nothing asked yet: the read contacts servers, so it waits for the person to ask. */
+  | { readonly kind: "idle" }
   | { readonly kind: "checking" }
   | { readonly kind: "failed" }
   | {
@@ -38,7 +40,7 @@ export function AccountConnectors({
   const supported = useMcpAccountConnectorsSupported(environmentId);
   const allowed = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const ask = useAtomCommand(mcpSignIn.accountConnectors, { reportFailure: false });
-  const [read, setRead] = useState<Read>({ kind: "checking" });
+  const [read, setRead] = useState<Read>({ kind: "idle" });
   const [copied, setCopied] = useState<string | null>(null);
   // Only the newest answer is shown: an older one may belong to another machine.
   const latest = useRef(0);
@@ -62,12 +64,14 @@ export function AccountConnectors({
     },
     [environmentId],
   );
+  // Listing makes Claude Code contact every server it has, so nothing is read on
+  // page open: the person asks with the button. Another machine starts unasked again.
   useEffect(() => {
-    if (supported && allowed) check(false);
+    setRead({ kind: "idle" });
     return () => {
       latest.current += 1;
     };
-  }, [supported, allowed, check]);
+  }, [environmentId, supported, allowed]);
 
   const copy = (name: string, command: string) =>
     void navigator.clipboard?.writeText(command).then(
@@ -83,15 +87,19 @@ export function AccountConnectors({
     ? tx("Update SpecWithCode on {machine} to see its claude.ai connectors.", { machine })
     : !allowed
       ? tx("Your sign-in cannot read the tools on {machine}.", { machine })
-      : read.kind === "checking"
-        ? tx("Checking {machine}…", { machine })
-        : read.kind === "failed" || result?.status === "unavailable"
-          ? tx("Claude Code on {machine} did not answer.", { machine })
-          : result?.status === "signed_out"
-            ? tx("Claude Code on {machine} is not signed in to claude.ai.", { machine })
-            : result?.connectors.length === 0
-              ? tx("This claude.ai account has no connectors.")
-              : null;
+      : read.kind === "idle"
+        ? tx("Checking asks Claude Code on {machine}, which contacts each of its servers.", {
+            machine,
+          })
+        : read.kind === "checking"
+          ? tx("Checking {machine}…", { machine })
+          : read.kind === "failed" || result?.status === "unavailable"
+            ? tx("Claude Code on {machine} did not answer.", { machine })
+            : result?.status === "signed_out"
+              ? tx("Claude Code on {machine} is not signed in to claude.ai.", { machine })
+              : result?.connectors.length === 0
+                ? tx("This claude.ai account has no connectors.")
+                : null;
 
   return (
     <section
@@ -110,9 +118,9 @@ export function AccountConnectors({
             size="sm"
             variant="outline"
             disabled={read.kind === "checking"}
-            onClick={() => check(true)}
+            onClick={() => check(read.kind !== "idle")}
           >
-            {tx("Check again")}
+            {read.kind === "idle" ? tx("Check connectors") : tx("Check again")}
           </Button>
         ) : null}
       </div>
