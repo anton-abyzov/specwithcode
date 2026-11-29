@@ -27,6 +27,8 @@ import type { ProjectionStoreV2Error, ProjectionStoreV2Shape } from "./Projectio
 /** Why an accept by Full access was refused when it was applied. */
 export const FULL_ACCESS_NO_LONGER_COVERS =
   "Full access no longer covers this card, so it waits for you.";
+/** Why an answer by the app was refused: the card was settled meanwhile. */
+export const CARD_NO_LONGER_WAITING = "This card was already answered or closed.";
 
 /**
  * Whether an accept by the app may still be applied: the thread whose mode
@@ -60,9 +62,10 @@ export const systemAcceptStillAllowed = (
   });
 
 /**
- * The check the event sink runs inside the transaction that writes an accept
- * by the app, or nothing for any other command. A card that cannot be read
- * there is refused: the accept is retried, or the card waits for the person.
+ * The check the event sink runs inside the transaction that writes an answer
+ * by the app, or nothing for any other command. The card must still be
+ * waiting, and an accept must still be the app's to give. A card that cannot
+ * be read there is refused: the accept is retried, or the card waits.
  */
 export const commitPreconditionOf = (
   store: Pick<ProjectionStoreV2Shape, "getThreadRecords" | "getRuntimeResponseContext">,
@@ -71,21 +74,21 @@ export const commitPreconditionOf = (
   if (command.type !== "runtime-request.respond" || command.answeredBy?.presence !== "system")
     return {};
   const answeredBy = command.answeredBy;
+  const check = Effect.gen(function* () {
+    const context = yield* store.getRuntimeResponseContext(command.threadId, command.requestId);
+    // Answered, cancelled by its provider or gone since the answer was
+    // planned: the app writes nothing over it (review round 7).
+    if (context.request?.status !== "pending") return CARD_NO_LONGER_WAITING;
+    const allowed = yield* systemAcceptStillAllowed(
+      store,
+      command.threadId,
+      { request: context.request, item: context.item },
+      command,
+      answeredBy,
+    );
+    return allowed ? null : FULL_ACCESS_NO_LONGER_COVERS;
+  });
   return {
-    precondition: store.getRuntimeResponseContext(command.threadId, command.requestId).pipe(
-      Effect.flatMap((context) =>
-        context.request === undefined
-          ? Effect.succeed(true)
-          : systemAcceptStillAllowed(
-              store,
-              command.threadId,
-              { request: context.request, item: context.item },
-              command,
-              answeredBy,
-            ),
-      ),
-      Effect.map((allowed) => (allowed ? null : FULL_ACCESS_NO_LONGER_COVERS)),
-      Effect.orElseSucceed(() => FULL_ACCESS_NO_LONGER_COVERS),
-    ),
+    precondition: check.pipe(Effect.orElseSucceed(() => FULL_ACCESS_NO_LONGER_COVERS)),
   };
 };

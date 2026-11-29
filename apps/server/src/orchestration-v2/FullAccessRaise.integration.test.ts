@@ -36,7 +36,11 @@ import * as ServerSettings from "../serverSettings.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as FullAccessApprovals from "./FullAccessApprovals.ts";
 import * as EventSink from "./EventSink.ts";
-import { commitPreconditionOf, FULL_ACCESS_NO_LONGER_COVERS } from "./FullAccessCommit.ts";
+import {
+  CARD_NO_LONGER_WAITING,
+  commitPreconditionOf,
+  FULL_ACCESS_NO_LONGER_COVERS,
+} from "./FullAccessCommit.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -463,6 +467,37 @@ describe("Full access is judged where its accept is written (review round 6)", (
       assert.isNull(
         yield* commitPreconditionOf(projections, { ...accept, decision: "decline" }).precondition!,
       );
+    }).pipe(Effect.provide(layerReactor)),
+  );
+
+  it.effect("an accept is refused where it is written once the provider cancelled its card", () =>
+    Effect.gen(function* () {
+      const thread = yield* openThread;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      yield* raise(thread.threadId, PERSON, "person");
+      const now = yield* DateTime.now;
+      const card = yield* addCard(thread, `${thread.name}-card`, now);
+      const check = commitPreconditionOf(projections, {
+        type: "runtime-request.respond",
+        commandId: CommandId.make(`server:full-access-accept:${card}`),
+        threadId: thread.threadId,
+        requestId: card,
+        decision: "accept",
+        answeredBy: systemAnswerProvenance(),
+      }).precondition!;
+      assert.isNull(yield* check);
+      // Planned while it waited; the provider cancels it before the accept is written.
+      const request = (yield* projections.getRuntimeResponseContext(thread.threadId, card))
+        .request!;
+      yield* projections.apply({
+        id: EventId.make(`cancel:${card}`),
+        type: "runtime-request.updated",
+        threadId: thread.threadId,
+        occurredAt: now,
+        payload: { ...request, status: "cancelled", resolvedAt: now },
+      });
+      assert.equal(yield* check, CARD_NO_LONGER_WAITING);
+      assert.equal(yield* statusOf(thread.threadId, card), "cancelled");
     }).pipe(Effect.provide(layerReactor)),
   );
 
