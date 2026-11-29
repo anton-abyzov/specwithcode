@@ -17,6 +17,7 @@ import { cn } from "~/lib/utils";
 import { ensureLocalApi } from "../../localApi";
 import { OnActionMachine, type ActionMachine } from "../../studio/actionMachine";
 import { Button } from "../ui/button";
+import { PersonOnlyTailnetNote, usePersonOnlyAcceptBlock } from "./CardAnswerNote";
 
 export interface McpElicitationUrlCardProps {
   requestId: RuntimeRequestId;
@@ -88,6 +89,8 @@ export const McpElicitationUrlCard = memo(function McpElicitationUrlCard({
   const [opened, setOpened] = useState(false);
   const [openFailed, setOpenFailed] = useState(false);
   const locked = disabled || isResponding;
+  // Over a fleet-paired tailnet route the machine refuses the done answer (1550 AC-06).
+  const acceptBlockedOn = usePersonOnlyAcceptBlock();
   const link = checked.ok ? checked.link : null;
   const host = link?.displayHost.replace(/\.$/, "") ?? "";
   const hostPrefix =
@@ -173,6 +176,7 @@ export const McpElicitationUrlCard = memo(function McpElicitationUrlCard({
           { server: elicitation.serverName },
         )}
       </span>
+      {acceptBlockedOn !== null ? <PersonOnlyTailnetNote machine={acceptBlockedOn} /> : null}
       <div
         data-approval-actions=""
         className="flex w-full min-w-0 flex-wrap-reverse items-center gap-2 @max-[420px]:flex-col-reverse @max-[420px]:flex-nowrap @max-[420px]:items-stretch"
@@ -220,9 +224,9 @@ export const McpElicitationUrlCard = memo(function McpElicitationUrlCard({
           variant={opened ? "default" : "outline"}
           className={BUTTON_CLASS}
           data-approval-decision="accept"
-          disabled={locked || link === null}
+          disabled={locked || link === null || acceptBlockedOn !== null}
           onClick={() => {
-            if (!locked && link !== null)
+            if (!locked && link !== null && acceptBlockedOn === null)
               void onRespond(requestId, "accept", { ...MCP_ELICITATION_URL_DONE_ANSWER });
           }}
         >

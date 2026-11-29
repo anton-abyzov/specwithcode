@@ -7,17 +7,21 @@ import {
   ChatAttachmentId,
   CommandId,
   EventId,
+  RunId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-  type OrchestrationV2Command,
+  type CardAnswerProvenance,
+  OrchestrationV2Command,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2StoredEvent,
   type UserInputAttachments,
 } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import { createPendingAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import {
@@ -25,6 +29,13 @@ import {
   OrchestratorDispatchError,
 } from "./Orchestrator.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+import {
+  RESERVED_COMMAND_ID_MESSAGE,
+  refuseReservedCommandId,
+  refuseReservedLaunchCommandId,
+  refuseReservedProjectCommandId,
+  refuseReservedReviewCommandId,
+} from "./CardAnswerIntake.ts";
 import { dispatchCommand } from "./ThreadMessageIntake.ts";
 
 const layerIntakeTest = ServerConfig.layerTest(process.cwd(), {
@@ -46,6 +57,14 @@ const layerFailingDispatch = (captured: OrchestrationV2ServerCommand[]) =>
   });
 
 const NOW = DateTime.makeUnsafe("2026-09-13T00:00:00.000Z");
+
+const OWN_APP: CardAnswerProvenance = {
+  presence: "person",
+  route: "own-app",
+  machineId: "environment-here",
+  machineLabel: "This machine",
+};
+const answeredByOwnApp = Effect.succeed(OWN_APP);
 
 const answeredRespondEvents = (input: {
   readonly threadId: ThreadId;
@@ -134,20 +153,24 @@ it.effect("claims question uploads and passes readable paths through the V2 requ
       new Uint8Array([1, 2, 3]),
     );
     const captured: OrchestrationV2ServerCommand[] = [];
-    yield* dispatchCommand({
-      type: "runtime-request.respond",
-      commandId: CommandId.make("answer-1"),
-      threadId: ThreadId.make("thread-answer"),
-      requestId: RuntimeRequestId.make("request-1"),
-      answers: { q: ["Selected option"] },
-      attachmentsByQuestionId: {
-        q: [{ type: "image", id, name: "screen.png", mimeType: "image/png", sizeBytes: 3 }],
+    yield* dispatchCommand(
+      {
+        type: "runtime-request.respond",
+        commandId: CommandId.make("answer-1"),
+        threadId: ThreadId.make("thread-answer"),
+        requestId: RuntimeRequestId.make("request-1"),
+        answers: { q: ["Selected option"] },
+        attachmentsByQuestionId: {
+          q: [{ type: "image", id, name: "screen.png", mimeType: "image/png", sizeBytes: 3 }],
+        },
       },
-    }).pipe(Effect.provide(layerFailingDispatch(captured)), Effect.result);
+      answeredByOwnApp,
+    ).pipe(Effect.provide(layerFailingDispatch(captured)), Effect.result);
     expect(captured).toHaveLength(1);
     const command = captured[0]!;
     expect(command.type).toBe("runtime-request.respond");
     if (command.type !== "runtime-request.respond") return;
+    expect(command.answeredBy).toEqual(OWN_APP);
     const attachment = command.attachmentsByQuestionId?.q?.[0];
     expect(attachment).toBeDefined();
     const path = resolveAttachmentPath({
@@ -179,40 +202,43 @@ it.effect("rolls back earlier question claims when a later pending upload is mis
       new Uint8Array([9, 9, 9, 9]),
     );
     const captured: OrchestrationV2ServerCommand[] = [];
-    const result = yield* dispatchCommand({
-      type: "runtime-request.respond",
-      commandId: CommandId.make("answer-missing-pending"),
-      threadId,
-      requestId: RuntimeRequestId.make("request-missing-pending"),
-      answers: { q1: ["one"], q2: ["two"] },
-      attachmentsByQuestionId: {
-        q1: [
-          {
-            type: "image",
-            id: existingId,
-            name: "keep.png",
-            mimeType: "image/png",
-            sizeBytes: 4,
-          },
-          {
-            type: "image",
-            id: pendingId,
-            name: "screen.png",
-            mimeType: "image/png",
-            sizeBytes: 3,
-          },
-        ],
-        q2: [
-          {
-            type: "image",
-            id: ChatAttachmentId.make(createPendingAttachmentId()!),
-            name: "gone.png",
-            mimeType: "image/png",
-            sizeBytes: 3,
-          },
-        ],
+    const result = yield* dispatchCommand(
+      {
+        type: "runtime-request.respond",
+        commandId: CommandId.make("answer-missing-pending"),
+        threadId,
+        requestId: RuntimeRequestId.make("request-missing-pending"),
+        answers: { q1: ["one"], q2: ["two"] },
+        attachmentsByQuestionId: {
+          q1: [
+            {
+              type: "image",
+              id: existingId,
+              name: "keep.png",
+              mimeType: "image/png",
+              sizeBytes: 4,
+            },
+            {
+              type: "image",
+              id: pendingId,
+              name: "screen.png",
+              mimeType: "image/png",
+              sizeBytes: 3,
+            },
+          ],
+          q2: [
+            {
+              type: "image",
+              id: ChatAttachmentId.make(createPendingAttachmentId()!),
+              name: "gone.png",
+              mimeType: "image/png",
+              sizeBytes: 3,
+            },
+          ],
+        },
       },
-    }).pipe(Effect.provide(layerFailingDispatch(captured)), Effect.result);
+      answeredByOwnApp,
+    ).pipe(Effect.provide(layerFailingDispatch(captured)), Effect.result);
     expect(result._tag).toBe("Failure");
     if (result._tag === "Failure") {
       expect(result.failure._tag).toBe("AttachmentClaimError");
@@ -240,33 +266,36 @@ it.effect("rolls back earlier question claims when attachment path preparation f
       new Uint8Array([1, 2, 3]),
     );
     const captured: OrchestrationV2ServerCommand[] = [];
-    const result = yield* dispatchCommand({
-      type: "runtime-request.respond",
-      commandId: CommandId.make("answer-missing-claimed"),
-      threadId: ThreadId.make("thread-path-fail"),
-      requestId: RuntimeRequestId.make("request-missing-claimed"),
-      answers: { q1: ["one"], q2: ["two"] },
-      attachmentsByQuestionId: {
-        q1: [
-          {
-            type: "image",
-            id: pendingId,
-            name: "screen.png",
-            mimeType: "image/png",
-            sizeBytes: 3,
-          },
-        ],
-        q2: [
-          {
-            type: "image",
-            id: ChatAttachmentId.make("thread-path-fail-00000000-0000-4000-8000-000000000099"),
-            name: "missing.png",
-            mimeType: "image/png",
-            sizeBytes: 3,
-          },
-        ],
+    const result = yield* dispatchCommand(
+      {
+        type: "runtime-request.respond",
+        commandId: CommandId.make("answer-missing-claimed"),
+        threadId: ThreadId.make("thread-path-fail"),
+        requestId: RuntimeRequestId.make("request-missing-claimed"),
+        answers: { q1: ["one"], q2: ["two"] },
+        attachmentsByQuestionId: {
+          q1: [
+            {
+              type: "image",
+              id: pendingId,
+              name: "screen.png",
+              mimeType: "image/png",
+              sizeBytes: 3,
+            },
+          ],
+          q2: [
+            {
+              type: "image",
+              id: ChatAttachmentId.make("thread-path-fail-00000000-0000-4000-8000-000000000099"),
+              name: "missing.png",
+              mimeType: "image/png",
+              sizeBytes: 3,
+            },
+          ],
+        },
       },
-    }).pipe(Effect.provide(layerFailingDispatch(captured)), Effect.result);
+      answeredByOwnApp,
+    ).pipe(Effect.provide(layerFailingDispatch(captured)), Effect.result);
     expect(result._tag).toBe("Failure");
     if (result._tag === "Failure") {
       expect(result.failure._tag).toBe("AttachmentClaimError");
@@ -292,24 +321,27 @@ it.effect("retains claimed copies when dispatch failure may have been accepted",
       new Uint8Array([1, 2, 3]),
     );
     const captured: OrchestrationV2ServerCommand[] = [];
-    const result = yield* dispatchCommand({
-      type: "runtime-request.respond",
-      commandId: CommandId.make("answer-ambiguous"),
-      threadId: ThreadId.make("thread-ambiguous"),
-      requestId: RuntimeRequestId.make("request-ambiguous"),
-      answers: { q: ["one"] },
-      attachmentsByQuestionId: {
-        q: [
-          {
-            type: "image",
-            id: pendingId,
-            name: "screen.png",
-            mimeType: "image/png",
-            sizeBytes: 3,
-          },
-        ],
+    const result = yield* dispatchCommand(
+      {
+        type: "runtime-request.respond",
+        commandId: CommandId.make("answer-ambiguous"),
+        threadId: ThreadId.make("thread-ambiguous"),
+        requestId: RuntimeRequestId.make("request-ambiguous"),
+        answers: { q: ["one"] },
+        attachmentsByQuestionId: {
+          q: [
+            {
+              type: "image",
+              id: pendingId,
+              name: "screen.png",
+              mimeType: "image/png",
+              sizeBytes: 3,
+            },
+          ],
+        },
       },
-    }).pipe(Effect.provide(layerFailingDispatch(captured)), Effect.result);
+      answeredByOwnApp,
+    ).pipe(Effect.provide(layerFailingDispatch(captured)), Effect.result);
     expect(result._tag).toBe("Failure");
     expect(captured).toHaveLength(1);
     // The response may have been accepted before the error, so the copy that
@@ -332,24 +364,27 @@ it.effect("releases claimed copies when the command was already rejected", () =>
     );
     // A retry of a previously rejected command claims fresh copies, then the
     // orchestrator replays the rejection without touching them.
-    const result = yield* dispatchCommand({
-      type: "runtime-request.respond",
-      commandId: CommandId.make("answer-rejected"),
-      threadId: ThreadId.make("thread-rejected"),
-      requestId: RuntimeRequestId.make("request-rejected"),
-      answers: { q: ["one"] },
-      attachmentsByQuestionId: {
-        q: [
-          {
-            type: "image",
-            id: pendingId,
-            name: "screen.png",
-            mimeType: "image/png",
-            sizeBytes: 3,
-          },
-        ],
+    const result = yield* dispatchCommand(
+      {
+        type: "runtime-request.respond",
+        commandId: CommandId.make("answer-rejected"),
+        threadId: ThreadId.make("thread-rejected"),
+        requestId: RuntimeRequestId.make("request-rejected"),
+        answers: { q: ["one"] },
+        attachmentsByQuestionId: {
+          q: [
+            {
+              type: "image",
+              id: pendingId,
+              name: "screen.png",
+              mimeType: "image/png",
+              sizeBytes: 3,
+            },
+          ],
+        },
       },
-    }).pipe(
+      answeredByOwnApp,
+    ).pipe(
       Effect.provide(
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           dispatch: (command) =>
@@ -402,24 +437,27 @@ it.effect("releases claimed copies when dispatch replays an earlier accepted res
       requestId: "request-replay",
       attachmentsByQuestionId: { q: [earlierAttachment] },
     });
-    const result = yield* dispatchCommand({
-      type: "runtime-request.respond",
-      commandId: CommandId.make("answer-replay"),
-      threadId,
-      requestId: RuntimeRequestId.make("request-replay"),
-      answers: { q: ["one"] },
-      attachmentsByQuestionId: {
-        q: [
-          {
-            type: "image",
-            id: pendingId,
-            name: "screen.png",
-            mimeType: "image/png",
-            sizeBytes: 3,
-          },
-        ],
+    const result = yield* dispatchCommand(
+      {
+        type: "runtime-request.respond",
+        commandId: CommandId.make("answer-replay"),
+        threadId,
+        requestId: RuntimeRequestId.make("request-replay"),
+        answers: { q: ["one"] },
+        attachmentsByQuestionId: {
+          q: [
+            {
+              type: "image",
+              id: pendingId,
+              name: "screen.png",
+              mimeType: "image/png",
+              sizeBytes: 3,
+            },
+          ],
+        },
       },
-    }).pipe(
+      answeredByOwnApp,
+    ).pipe(
       Effect.provide(
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           dispatch: () => Effect.succeed({ sequence: 1, storedEvents }),
@@ -458,24 +496,27 @@ it.effect("releases claimed copies when the recorded answer has no attachments",
       requestId: "request-empty-answer",
       attachmentsByQuestionId: {},
     });
-    const result = yield* dispatchCommand({
-      type: "runtime-request.respond",
-      commandId: CommandId.make("answer-empty"),
-      threadId,
-      requestId: RuntimeRequestId.make("request-empty-answer"),
-      answers: { q: ["one"] },
-      attachmentsByQuestionId: {
-        q: [
-          {
-            type: "image",
-            id: pendingId,
-            name: "screen.png",
-            mimeType: "image/png",
-            sizeBytes: 3,
-          },
-        ],
+    const result = yield* dispatchCommand(
+      {
+        type: "runtime-request.respond",
+        commandId: CommandId.make("answer-empty"),
+        threadId,
+        requestId: RuntimeRequestId.make("request-empty-answer"),
+        answers: { q: ["one"] },
+        attachmentsByQuestionId: {
+          q: [
+            {
+              type: "image",
+              id: pendingId,
+              name: "screen.png",
+              mimeType: "image/png",
+              sizeBytes: 3,
+            },
+          ],
+        },
       },
-    }).pipe(
+      answeredByOwnApp,
+    ).pipe(
       Effect.provide(
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           dispatch: () => Effect.succeed({ sequence: 1, storedEvents }),
@@ -509,24 +550,27 @@ it.effect("releases claimed copies when the recorded answer was text-only", () =
       threadId,
       requestId: "request-text-only",
     });
-    const result = yield* dispatchCommand({
-      type: "runtime-request.respond",
-      commandId: CommandId.make("answer-text-only"),
-      threadId,
-      requestId: RuntimeRequestId.make("request-text-only"),
-      answers: { q: ["one"] },
-      attachmentsByQuestionId: {
-        q: [
-          {
-            type: "image",
-            id: pendingId,
-            name: "screen.png",
-            mimeType: "image/png",
-            sizeBytes: 3,
-          },
-        ],
+    const result = yield* dispatchCommand(
+      {
+        type: "runtime-request.respond",
+        commandId: CommandId.make("answer-text-only"),
+        threadId,
+        requestId: RuntimeRequestId.make("request-text-only"),
+        answers: { q: ["one"] },
+        attachmentsByQuestionId: {
+          q: [
+            {
+              type: "image",
+              id: pendingId,
+              name: "screen.png",
+              mimeType: "image/png",
+              sizeBytes: 3,
+            },
+          ],
+        },
       },
-    }).pipe(
+      answeredByOwnApp,
+    ).pipe(
       Effect.provide(
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           dispatch: () => Effect.succeed({ sequence: 1, storedEvents }),
@@ -558,33 +602,36 @@ it.effect("retains claimed copies referenced by a fresh recorded answer", () =>
       NodePath.join(config.attachmentsDir, `${secondId}.png`),
       new Uint8Array([7, 7]),
     );
-    const result = yield* dispatchCommand({
-      type: "runtime-request.respond",
-      commandId: CommandId.make("answer-fresh"),
-      threadId,
-      requestId: RuntimeRequestId.make("request-fresh"),
-      answers: { q1: ["one"], q2: ["two"] },
-      attachmentsByQuestionId: {
-        q1: [
-          {
-            type: "image",
-            id: firstId,
-            name: "one.png",
-            mimeType: "image/png",
-            sizeBytes: 3,
-          },
-        ],
-        q2: [
-          {
-            type: "image",
-            id: secondId,
-            name: "two.png",
-            mimeType: "image/png",
-            sizeBytes: 2,
-          },
-        ],
+    const result = yield* dispatchCommand(
+      {
+        type: "runtime-request.respond",
+        commandId: CommandId.make("answer-fresh"),
+        threadId,
+        requestId: RuntimeRequestId.make("request-fresh"),
+        answers: { q1: ["one"], q2: ["two"] },
+        attachmentsByQuestionId: {
+          q1: [
+            {
+              type: "image",
+              id: firstId,
+              name: "one.png",
+              mimeType: "image/png",
+              sizeBytes: 3,
+            },
+          ],
+          q2: [
+            {
+              type: "image",
+              id: secondId,
+              name: "two.png",
+              mimeType: "image/png",
+              sizeBytes: 2,
+            },
+          ],
+        },
       },
-    }).pipe(
+      answeredByOwnApp,
+    ).pipe(
       Effect.provide(
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           // A fresh commit records exactly the attachments this attempt claimed.
@@ -627,25 +674,28 @@ it.effect("releases claimed copies when preparation dies with a defect", () =>
       },
     };
     const captured: OrchestrationV2ServerCommand[] = [];
-    const result = yield* dispatchCommand({
-      type: "runtime-request.respond",
-      commandId: CommandId.make("answer-defect"),
-      threadId: ThreadId.make("thread-defect"),
-      requestId: RuntimeRequestId.make("request-defect"),
-      answers: { q1: ["one"], q2: ["two"] },
-      attachmentsByQuestionId: {
-        q1: [
-          {
-            type: "image",
-            id: pendingId,
-            name: "screen.png",
-            mimeType: "image/png",
-            sizeBytes: 3,
-          },
-        ],
-        q2: [poisoned] as never,
+    const result = yield* dispatchCommand(
+      {
+        type: "runtime-request.respond",
+        commandId: CommandId.make("answer-defect"),
+        threadId: ThreadId.make("thread-defect"),
+        requestId: RuntimeRequestId.make("request-defect"),
+        answers: { q1: ["one"], q2: ["two"] },
+        attachmentsByQuestionId: {
+          q1: [
+            {
+              type: "image",
+              id: pendingId,
+              name: "screen.png",
+              mimeType: "image/png",
+              sizeBytes: 3,
+            },
+          ],
+          q2: [poisoned] as never,
+        },
       },
-    }).pipe(Effect.provide(layerFailingDispatch(captured)), Effect.exit);
+      answeredByOwnApp,
+    ).pipe(Effect.provide(layerFailingDispatch(captured)), Effect.exit);
     expect(result._tag).toBe("Failure");
     expect(captured).toHaveLength(0);
     expect(
@@ -695,7 +745,7 @@ it.effect("a retried response re-claims the preserved pending uploads", () =>
       },
     };
     const captured: OrchestrationV2ServerCommand[] = [];
-    const first = yield* dispatchCommand(command).pipe(
+    const first = yield* dispatchCommand(command, answeredByOwnApp).pipe(
       Effect.provide(layerFailingDispatch(captured)),
       Effect.result,
     );
@@ -706,7 +756,7 @@ it.effect("a retried response re-claims the preserved pending uploads", () =>
       NodePath.join(config.attachmentsDir, `${lateId}.png`),
       new Uint8Array([7, 7]),
     );
-    const retry = yield* dispatchCommand(command).pipe(
+    const retry = yield* dispatchCommand(command, answeredByOwnApp).pipe(
       Effect.provide(
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           dispatch: (dispatched) => {
@@ -721,6 +771,7 @@ it.effect("a retried response re-claims the preserved pending uploads", () =>
     const dispatched = captured[0]!;
     expect(dispatched.type).toBe("runtime-request.respond");
     if (dispatched.type !== "runtime-request.respond") return;
+    expect(dispatched.answeredBy).toEqual(OWN_APP);
     for (const attachment of [
       ...(dispatched.attachmentsByQuestionId?.q1 ?? []),
       ...(dispatched.attachmentsByQuestionId?.q2 ?? []),
@@ -751,17 +802,203 @@ it.effect("applies the image budget across all questions before dispatch", () =>
     }));
     const captured: OrchestrationV2ServerCommand[] = [];
     const result = yield* Effect.exit(
-      dispatchCommand({
-        type: "runtime-request.respond",
-        commandId: CommandId.make("command-image-budget"),
-        threadId: ThreadId.make("thread-image-budget"),
-        requestId: RuntimeRequestId.make("question-image-budget"),
-        answers: {},
-        attachmentsByQuestionId: { q1: attachments, q2: attachments },
-      }).pipe(Effect.provide(layerFailingDispatch(captured))),
+      dispatchCommand(
+        {
+          type: "runtime-request.respond",
+          commandId: CommandId.make("command-image-budget"),
+          threadId: ThreadId.make("thread-image-budget"),
+          requestId: RuntimeRequestId.make("question-image-budget"),
+          answers: {},
+          attachmentsByQuestionId: { q1: attachments, q2: attachments },
+        },
+        answeredByOwnApp,
+      ).pipe(Effect.provide(layerFailingDispatch(captured))),
     );
     expect(result._tag).toBe("Failure");
     if (result._tag === "Failure") expect(String(result.cause)).toContain("22 MiB");
     expect(captured).toEqual([]);
   }).pipe(Effect.provide(layerIntakeTest)),
+);
+
+// 1550: who answered a card comes from the connection's session, never from the client.
+const layerCapturingDispatch = (captured: OrchestrationV2ServerCommand[]) =>
+  Layer.mock(ThreadManagementService.ThreadManagementService)({
+    dispatch: (command) => {
+      captured.push(command);
+      return Effect.succeed({ sequence: 1, storedEvents: [] });
+    },
+  });
+
+const FLEET_WINDOW: CardAnswerProvenance = {
+  presence: "code",
+  route: "fleet-window",
+  machineId: "environment-a",
+};
+
+it.effect("a text answer carries the session's provenance over one the client left on it", () =>
+  Effect.gen(function* () {
+    const captured: OrchestrationV2ServerCommand[] = [];
+    const forged = {
+      type: "runtime-request.respond",
+      commandId: CommandId.make("answer-forged"),
+      threadId: ThreadId.make("thread-forged"),
+      requestId: RuntimeRequestId.make("request-forged"),
+      decision: "accept",
+      answeredBy: { presence: "person", route: "own-app" },
+    } as OrchestrationV2Command;
+    yield* dispatchCommand(forged, Effect.succeed(FLEET_WINDOW)).pipe(
+      Effect.provide(layerCapturingDispatch(captured)),
+    );
+    expect(captured).toHaveLength(1);
+    const command = captured[0]!;
+    expect(command.type).toBe("runtime-request.respond");
+    if (command.type !== "runtime-request.respond") return;
+    expect(command.answeredBy).toEqual(FLEET_WINDOW);
+    expect(command.decision).toBe("accept");
+  }).pipe(Effect.provide(layerIntakeTest)),
+);
+
+it.effect("a dismiss carries the session's provenance", () =>
+  Effect.gen(function* () {
+    const captured: OrchestrationV2ServerCommand[] = [];
+    yield* dispatchCommand(
+      {
+        type: "thread.user-input.dismiss",
+        commandId: CommandId.make("dismiss-1"),
+        threadId: ThreadId.make("thread-dismiss"),
+        requestId: RuntimeRequestId.make("request-dismiss"),
+      },
+      Effect.succeed(FLEET_WINDOW),
+    ).pipe(Effect.provide(layerCapturingDispatch(captured)));
+    expect(captured).toEqual([
+      {
+        type: "thread.user-input.dismiss",
+        commandId: CommandId.make("dismiss-1"),
+        threadId: ThreadId.make("thread-dismiss"),
+        requestId: RuntimeRequestId.make("request-dismiss"),
+        answeredBy: FLEET_WINDOW,
+      },
+    ]);
+  }).pipe(Effect.provide(layerIntakeTest)),
+);
+
+it.effect(
+  "a command that answers no card neither classifies the session nor carries provenance",
+  () =>
+    Effect.gen(function* () {
+      const captured: OrchestrationV2ServerCommand[] = [];
+      let classified = 0;
+      yield* dispatchCommand(
+        {
+          type: "queued-run.cancel",
+          commandId: CommandId.make("cancel-1"),
+          threadId: ThreadId.make("thread-cancel"),
+          runId: RunId.make("run-cancel"),
+        },
+        Effect.sync(() => {
+          classified += 1;
+          return OWN_APP;
+        }),
+      ).pipe(Effect.provide(layerCapturingDispatch(captured)));
+      expect(classified).toBe(0);
+      expect(captured).toHaveLength(1);
+      expect("answeredBy" in captured[0]!).toBe(false);
+    }).pipe(Effect.provide(layerIntakeTest)),
+);
+
+it("transport decoding drops a client-sent answeredBy", () => {
+  const decoded = Schema.decodeUnknownSync(OrchestrationV2Command)({
+    type: "runtime-request.respond",
+    commandId: "answer-wire",
+    threadId: "thread-wire",
+    requestId: "request-wire",
+    decision: "accept",
+    answeredBy: { presence: "person", route: "own-app" },
+  });
+  expect(decoded.type).toBe("runtime-request.respond");
+  expect("answeredBy" in decoded).toBe(false);
+  const dismissed = Schema.decodeUnknownSync(OrchestrationV2Command)({
+    type: "thread.user-input.dismiss",
+    commandId: "dismiss-wire",
+    threadId: "thread-wire",
+    requestId: "request-wire",
+    answeredBy: { presence: "system", route: "server" },
+  });
+  expect("answeredBy" in dismissed).toBe(false);
+});
+
+it.effect("refuses a client command id the server reserves", () =>
+  Effect.gen(function* () {
+    const refused = yield* Effect.exit(
+      refuseReservedCommandId({
+        type: "runtime-request.respond",
+        commandId: CommandId.make("server:forged-answer"),
+      }),
+    );
+    expect(Exit.isFailure(refused)).toBe(true);
+    if (Exit.isFailure(refused)) {
+      expect(String(refused.cause)).toContain(RESERVED_COMMAND_ID_MESSAGE);
+    }
+    const error = yield* refuseReservedCommandId({
+      type: "message.dispatch",
+      commandId: CommandId.make("server:x"),
+    }).pipe(Effect.flip);
+    expect(error._tag).toBe("OrchestrationV2DispatchCommandError");
+    expect(error.message).toBe("This command id is reserved.");
+    expect(error.detail).toBe("This command id is reserved.");
+    expect(error.commandType).toBe("message.dispatch");
+
+    const allowed = yield* Effect.exit(
+      refuseReservedCommandId({
+        type: "runtime-request.respond",
+        commandId: CommandId.make("answer-server:not-a-prefix"),
+      }),
+    );
+    expect(Exit.isSuccess(allowed)).toBe(true);
+  }),
+);
+
+it.effect(
+  "refuses a reserved id on a thread launch, a review and a project change, each with its own error",
+  () =>
+    Effect.gen(function* () {
+      const launch = yield* refuseReservedLaunchCommandId({
+        commandId: CommandId.make("server:x"),
+        projectId: "project-1" as never,
+      }).pipe(Effect.flip);
+      expect(launch._tag).toBe("OrchestrationV2ThreadLaunchError");
+      expect(launch.message).toBe(RESERVED_COMMAND_ID_MESSAGE);
+      const review = yield* refuseReservedReviewCommandId({
+        commandId: CommandId.make("server:review"),
+        threadId: ThreadId.make("thread-1"),
+      }).pipe(Effect.flip);
+      expect(review._tag).toBe("AdversarialReviewError");
+      expect(review.message).toBe(RESERVED_COMMAND_ID_MESSAGE);
+      const project = yield* refuseReservedProjectCommandId({
+        commandId: CommandId.make("server:project"),
+      }).pipe(Effect.flip);
+      expect(project._tag).toBe("ProjectMutationError");
+      expect(project.message).toBe(RESERVED_COMMAND_ID_MESSAGE);
+
+      expect(
+        Exit.isSuccess(
+          yield* Effect.exit(
+            refuseReservedLaunchCommandId({
+              commandId: CommandId.make("launch:server:not-a-prefix"),
+              projectId: "project-1" as never,
+            }),
+          ),
+        ),
+      ).toBe(true);
+      expect(
+        Exit.isSuccess(
+          yield* Effect.exit(
+            refuseReservedReviewCommandId({
+              commandId: CommandId.make("review-1"),
+              threadId: ThreadId.make("thread-1"),
+            }),
+          ),
+        ),
+      ).toBe(true);
+    }),
 );

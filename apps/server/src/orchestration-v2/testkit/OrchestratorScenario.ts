@@ -1,5 +1,7 @@
 import type {
+  CardAnswerProvenance,
   OrchestrationV2Command,
+  OrchestrationV2ServerCommand,
   OrchestrationV2DomainEvent,
   OrchestrationV2RuntimeRequest,
   OrchestrationV2Run,
@@ -24,6 +26,14 @@ import { TestClock } from "effect/testing";
 
 import * as Orchestrator from "../Orchestrator.ts";
 import type { ProviderReplayGate } from "./ProviderReplayGate.testkit.ts";
+
+/** A scenario's card answers stand for the person in this machine's own app (1550). */
+const SCENARIO_PERSON: CardAnswerProvenance = { presence: "person", route: "own-app" };
+
+const asServerCommand = (command: OrchestrationV2Command): OrchestrationV2ServerCommand =>
+  command.type === "runtime-request.respond" || command.type === "thread.user-input.dismiss"
+    ? { ...command, answeredBy: SCENARIO_PERSON }
+    : command;
 
 export type OrchestratorV2ScenarioStep =
   | {
@@ -628,7 +638,7 @@ export function runOrchestratorV2Scenario(
         switch (step.type) {
           case "dispatch": {
             if (step.await ?? true) {
-              const result = yield* orchestrator.dispatch(step.command);
+              const result = yield* orchestrator.dispatch(asServerCommand(step.command));
               storedEventGroups.push(result.storedEvents);
               break;
             }
@@ -637,7 +647,7 @@ export function runOrchestratorV2Scenario(
             const key = step.key ?? `dispatch:${anonymousBackgroundDispatchIndex}`;
             backgroundDispatches.set(
               key,
-              yield* orchestrator.dispatch(step.command).pipe(
+              yield* orchestrator.dispatch(asServerCommand(step.command)).pipe(
                 Effect.map((result) => result.storedEvents),
                 Effect.forkScoped,
               ),
@@ -697,6 +707,7 @@ export function runOrchestratorV2Scenario(
               requestId: request.id,
               ...(step.decision === undefined ? {} : { decision: step.decision }),
               ...(step.answers === undefined ? {} : { answers: step.answers }),
+              answeredBy: SCENARIO_PERSON,
             });
             storedEventGroups.push(result.storedEvents);
             break;

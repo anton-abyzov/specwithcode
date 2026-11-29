@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
+import { personOnlyCardMessage } from "./cardAnswerProvenance.ts";
 
 /**
  * What an access request asks for. Apps and devices are asked for today;
@@ -101,10 +102,29 @@ export class AccessRequestError extends Schema.TaggedError<AccessRequestError>()
   {
     reason: AccessRequestFailureReason,
     cause: Schema.optionalKey(Schema.Defect()),
+    /**
+     * Set when only a person may give this answer (1550 AC-03); `reason` is
+     * then `grant_failed`, which 1.0 readers know, so they still decode the refusal.
+     * Read through `personOnlyCardMessage`, which names the machine.
+     */
+    refusal: Schema.optionalKey(Schema.Literal("person_only")),
+    /** For a `person_only` refusal: the machine that holds the card, as its owner knows it. */
+    machineLabel: Schema.optionalKey(Schema.String),
   },
 ) {
+  /** A refused accept: only a person may answer this card (1550 AC-03). */
+  static personOnly(machineLabel: string | undefined): AccessRequestError {
+    return new AccessRequestError({
+      reason: "grant_failed",
+      refusal: "person_only",
+      ...(machineLabel === undefined ? {} : { machineLabel }),
+    });
+  }
+
   override get message(): string {
-    return ACCESS_REQUEST_FAILURE_MESSAGES[this.reason];
+    return this.refusal === "person_only"
+      ? personOnlyCardMessage(this.machineLabel)
+      : ACCESS_REQUEST_FAILURE_MESSAGES[this.reason];
   }
 }
 

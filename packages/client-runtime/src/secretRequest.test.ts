@@ -72,4 +72,10 @@ describe("secretRequestFailureMessage", () => {
     );
     expect(secretRequestFailureMessage(undefined)).toBe("Could not answer the request. Try again.");
   });
+
+  it("shows the person-only sentence for a refused Save (1550 AC-03)", () => {
+    expect(secretRequestFailureMessage(SecretRequestError.personOnly("Desk"))).toBe(
+      "Only you can answer this card, from Desk's own app or a device you approved there.",
+    );
+  });
 });

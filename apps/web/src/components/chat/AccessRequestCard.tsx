@@ -48,6 +48,11 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { WorkLogRow } from "./WorkLog";
 import {
+  CardAnswerLineText,
+  PersonOnlyTailnetNote,
+  usePersonOnlyAcceptBlockFor,
+} from "./CardAnswerNote";
+import {
   ActionMachineName,
   OnActionMachine,
   useActionMachineFor,
@@ -125,12 +130,15 @@ export function AccessRequestCard(props: {
   readonly item: AccessRequestItem;
   readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
   readonly agentLabel?: string | null;
+  /** The environment that holds the card, for the resolved card's line (1550 AC-09). */
+  readonly environmentId?: EnvironmentId | null;
 }) {
   return (
     <AccessRequestCardView
       item={props.item}
       visibility={props.visibility}
       agentLabel={props.agentLabel ?? null}
+      environmentId={props.environmentId ?? null}
     />
   );
 }
@@ -148,6 +156,8 @@ export function PendingAccessRequestPanel(props: {
 }) {
   // The answer goes to props.environmentId, which stores an Always grant, so the card names it.
   const machine = useActionMachineFor(props.environmentId);
+  // Over a fleet-paired tailnet route the machine refuses Allow (1550 AC-06).
+  const acceptBlockedOn = usePersonOnlyAcceptBlockFor(props.environmentId);
   const answer = useAtomCommand(serverEnvironment.answerAccessRequest, {
     label: "answer access request",
     reportFailure: false,
@@ -185,6 +195,7 @@ export function PendingAccessRequestPanel(props: {
       agentLabel={props.agentLabel}
       onAnswer={onAnswer}
       disabled={props.disabled === true}
+      acceptBlockedOn={acceptBlockedOn}
       machine={machine}
       {...(permission && local ? { onOpenSystemSettings: fullDiskAccess.openSettings } : {})}
       {...(onSignIn ? { onSignIn } : {})}
@@ -197,6 +208,7 @@ export function AccessRequestCardView(props: {
   readonly item: AccessRequestItem;
   readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
   readonly agentLabel?: string | null;
+  readonly environmentId?: EnvironmentId | null;
 }) {
   const { item } = props;
   const display = accessRequestDisplay(item, props.visibility);
@@ -216,6 +228,17 @@ export function AccessRequestCardView(props: {
       data-access-status={item.accessStatus}
       icon={<Icon className="size-3.5 text-icon-muted" aria-hidden />}
       label={label}
+      trailing={
+        // Who answered it (1550 AC-09); a card closed by the app or a provider shows none.
+        display.kind === "answered" ? (
+          <CardAnswerLineText
+            answeredBy={item.answeredBy}
+            accepted={display.outcome === "allowed"}
+            environmentId={props.environmentId ?? null}
+            className="ms-auto min-w-0 truncate"
+          />
+        ) : null
+      }
     />
   );
 }
@@ -226,6 +249,11 @@ export function AccessRequestPrompt(props: {
   readonly agentLabel: string | null;
   readonly onAnswer: AccessRequestAnswerHandler;
   readonly disabled?: boolean;
+  /**
+   * The machine that refuses Allow from this window (a fleet-paired tailnet
+   * route, 1550 AC-06), or null. Deny stays available.
+   */
+  readonly acceptBlockedOn?: string | null;
   /** For a macOS permission on this Mac: opens System Settings with the drag helper. */
   readonly onOpenSystemSettings?: () => Promise<void>;
   /** The machine the answer applies to, when it is not the window's own. */
@@ -267,6 +295,8 @@ export function AccessRequestPrompt(props: {
   };
   const describedBy = error !== null ? errorId : undefined;
   const buttonsDisabled = submitting || props.disabled === true;
+  const acceptBlockedOn = props.acceptBlockedOn ?? null;
+  const allowDisabled = buttonsDisabled || acceptBlockedOn !== null;
 
   return (
     <section
@@ -323,7 +353,7 @@ export function AccessRequestPrompt(props: {
           <button
             type="button"
             className={ACCESS_PRIMARY_BUTTON_CLASS}
-            disabled={buttonsDisabled || props.onSignIn === undefined}
+            disabled={allowDisabled || props.onSignIn === undefined}
             data-access-decision="sign-in"
             aria-describedby={describedBy}
             onClick={() => void send({ type: "allow", scope: "thread" }, () => props.onSignIn?.())}
@@ -357,7 +387,7 @@ export function AccessRequestPrompt(props: {
           <button
             type="button"
             className={ACCESS_PRIMARY_BUTTON_CLASS}
-            disabled={buttonsDisabled}
+            disabled={allowDisabled}
             data-access-decision="allow"
             data-access-scope="thread"
             aria-describedby={describedBy}
@@ -371,7 +401,7 @@ export function AccessRequestPrompt(props: {
                 <button
                   type="button"
                   className="cursor-pointer rounded-sm text-xs text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-60"
-                  disabled={buttonsDisabled}
+                  disabled={allowDisabled}
                   data-access-decision="allow-machine"
                   data-access-scope="machine"
                   aria-description={ACCESS_REQUEST_FOOTNOTE}
@@ -390,6 +420,9 @@ export function AccessRequestPrompt(props: {
           </Tooltip>
         </div>
       )}
+      {acceptBlockedOn !== null && !permission ? (
+        <PersonOnlyTailnetNote machine={acceptBlockedOn} />
+      ) : null}
       {error !== null ? (
         <p id={errorId} role="alert" className="text-xs text-destructive-foreground">
           {error}

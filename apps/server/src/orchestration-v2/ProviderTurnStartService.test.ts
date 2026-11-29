@@ -1705,7 +1705,12 @@ effectIt.effect.each([
 const ANSWERED_CARD = RuntimeRequestId.make("request-ask-user");
 function answeredCard(
   threadId: ThreadId,
-  questionAnswer: { readonly answeredByThreadId?: string } | undefined,
+  questionAnswer:
+    | {
+        readonly answeredByThreadId?: string;
+        readonly answeredBy?: { readonly presence: "person" | "code" | "system" };
+      }
+    | undefined,
 ): OrchestrationV2ThreadProjection["turnItems"][number] {
   const at = DateTime.makeUnsafe("2026-09-04T12:00:00Z");
   return {
@@ -1744,11 +1749,21 @@ function answeredCard(
 effectIt.effect.each([
   {
     case: "an agent answered",
-    answer: { answeredByThreadId: "thread-sending-agent" },
+    answer: {
+      answeredByThreadId: "thread-sending-agent",
+      answeredBy: { presence: "code" },
+    },
     person: false,
   },
   { case: "the card is gone", answer: "no card", person: false },
-  { case: "the person answered", answer: {}, person: true },
+  // 1550: who answered comes from the machine's own record, never a missing marker.
+  { case: "the person answered", answer: { answeredBy: { presence: "person" } }, person: true },
+  {
+    case: "code answered without a thread",
+    answer: { answeredBy: { presence: "code" } },
+    person: false,
+  },
+  { case: "the card records no one", answer: {}, person: false },
 ] as const)(
   "tells the sign-out whether a person sent an ask_user answer of /logout ($case)",
   ({ answer, person }) =>

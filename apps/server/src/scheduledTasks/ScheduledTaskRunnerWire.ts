@@ -10,6 +10,7 @@
  * anything else.
  */
 import {
+  CardAnswerProvenance,
   CoordinatorRoutineCopy,
   NonNegativeInt,
   ScheduledTaskId,
@@ -50,6 +51,12 @@ export const RoutineRunnerEdit = Schema.Union([
      * its own limits, so the runner keeps its own value for each, not the copy's.
      */
     kept: Schema.optional(Schema.Array(Schema.Literals(["runtimeMode", "modelSelection"]))),
+    /**
+     * Who asked the sending machine for the change (1550 AC-10). The runner
+     * records it as code from that machine (ScheduledTaskForwardedEdit); an
+     * older runner drops it.
+     */
+    savedBy: Schema.optional(CardAnswerProvenance),
   }),
   Schema.Struct({ kind: Schema.Literal("enabled"), enabled: Schema.Boolean }),
   Schema.Struct({ kind: Schema.Literal("delete") }),

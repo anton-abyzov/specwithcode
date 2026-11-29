@@ -85,6 +85,12 @@ export class CommitAuthorityEnded extends Schema.TaggedError<CommitAuthorityEnde
   { authorityEndsAt: Schema.Number },
 ) {}
 
+/** A command's `precondition` refused inside its transaction; nothing was written. */
+export class CommitPreconditionRefused extends Schema.TaggedError<CommitPreconditionRefused>()(
+  "CommitPreconditionRefused",
+  { message: Schema.String },
+) {}
+
 export const EventSinkV2Error = Schema.Union([EventSinkWriteError, EventSinkStreamError]);
 export type EventSinkV2Error = typeof EventSinkV2Error.Type;
 
@@ -156,6 +162,11 @@ export interface EventSinkV2Shape {
     readonly expectedThreadSequence?: number;
     /** Epoch milliseconds: the transaction rolls back if it is reached at or after this. */
     readonly authorityEndsAt?: number;
+    /**
+     * Read inside the write transaction before anything is written, so no other
+     * thread's commit lands between it and this one: a refusal writes nothing.
+     */
+    readonly precondition?: Effect.Effect<string | null>;
     readonly acceptedAt: DateTime.Utc;
     readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
     readonly effects: ReadonlyArray<EffectOutbox.PendingOrchestrationEffectV2>;
@@ -856,6 +867,8 @@ const layerBase: Layer.Layer<
             return { ...existing, committed: false as const, cancelledEffectIds: [] };
           }
 
+          const refusal = input.precondition === undefined ? null : yield* input.precondition;
+          if (refusal !== null) return yield* new CommitPreconditionRefused({ message: refusal });
           let eventsForCommit = input.events;
           let effectsForCommit = input.effects;
           if (

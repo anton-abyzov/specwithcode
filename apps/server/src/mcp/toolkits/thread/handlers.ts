@@ -39,6 +39,7 @@ import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { isProjectActionRequestId } from "../../../project/projectActionRequestId.ts";
+import { mcpCallerProvenance } from "../../../orchestration-v2/CardAnswerGate.ts";
 import { isGmailSendRequestId } from "../google/sendApproval.ts";
 import {
   assertAccountInGrant,
@@ -68,7 +69,14 @@ function queueEntry(
 }
 const dispatch = Effect.fn("mcp.dispatchThreadCommand")(function* (
   threadId: ThreadId | undefined,
-  command: (common: { commandId: CommandId; threadId: ThreadId }) => OrchestrationV2Command,
+  // Card answers carry a server-derived answeredBy (1550) and go through their own handler.
+  command: (common: {
+    commandId: CommandId;
+    threadId: ThreadId;
+  }) => Exclude<
+    OrchestrationV2Command,
+    { readonly type: "runtime-request.respond" | "thread.user-input.dismiss" }
+  >,
 ) {
   const { threads, projection } = yield* readThread(threadId);
   const result = yield* threads
@@ -184,8 +192,10 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       }
       const { caller } = context;
       yield* assertPersonalChatBoundary(caller?.projectId, task.projectId);
+      // An agent's or outside client's run is code: it cannot raise the routine's thread (1550).
+      const ranBy = mcpCallerProvenance(context.scope.thread?.threadId, context.scope.client);
       const { task: started } = yield* scheduler
-        .runNow({ id: input.taskId })
+        .runNow({ id: input.taskId }, { ranBy })
         .pipe(Effect.mapError(unavailable));
       return {
         taskId: started.id,
@@ -427,7 +437,8 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           message: "Only the user can answer an approval card. Wait for their answer.",
         });
       const { threads, projection } = yield* readQuestion(input);
-      const caller = (yield* McpInvocationContext.McpInvocationContext).thread;
+      const invocation = yield* McpInvocationContext.McpInvocationContext;
+      const caller = invocation.thread;
       const result = yield* threads
         .dispatch({
           type: "runtime-request.respond",
@@ -436,6 +447,8 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           requestId: input.requestId,
           answers: input.answers,
           ...(caller?.threadId === undefined ? {} : { answeredByThreadId: caller.threadId }),
+          // An agent's answer is code with its thread; the gate leaves it user_input only (1550).
+          answeredBy: mcpCallerProvenance(caller?.threadId, invocation.client),
         })
         .pipe(Effect.mapError(dispatchFailure));
       return { sequence: result.sequence };

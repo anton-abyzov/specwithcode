@@ -1,4 +1,7 @@
-import type { OrchestrationV2ConversationMessage } from "@specweave-studio/contracts";
+import {
+  isPersonAnswer,
+  type OrchestrationV2ConversationMessage,
+} from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 
 import type { ProjectionStoreV2Shape } from "./ProjectionStore.ts";
@@ -125,9 +128,10 @@ export function withMessageSenderNote(
 /**
  * Whether a person answered the ask_user card this message answers. The
  * answer is dispatched as the person's message even when an agent answered
- * it through SpecWithCode's tools; the card records that agent. A card that
- * cannot be read, or holds no answer, counts as not a person. Any other
- * message is the person's.
+ * it through SpecWithCode's tools; the card records who answered, as this
+ * machine derived it from the answering session (1550). A card that cannot
+ * be read, holds no answer, or records no person (code, the app itself, or
+ * no record at all) counts as not a person. Any other message is the person's.
  */
 export const answeredCardByPerson = (
   projections: Pick<ProjectionStoreV2Shape, "getRuntimeResponseContext">,
@@ -143,6 +147,7 @@ export const answeredCardByPerson = (
     return (
       item?.type === "user_input_request" &&
       item.questionAnswer !== undefined &&
-      item.questionAnswer.answeredByThreadId === undefined
+      item.questionAnswer.answeredByThreadId === undefined &&
+      isPersonAnswer(item.questionAnswer.answeredBy)
     );
   });

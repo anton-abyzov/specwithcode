@@ -836,7 +836,13 @@ import type { ThreadOrigin } from "./chat/ThreadMetaRow";
 import { ProjectedThreadMetaRow } from "./chat/ProjectedThreadMetaRow";
 import { useThreadMachine } from "./chat/threadMachine";
 import { claudeShipContextValues, useClaudeShip } from "./chat/useClaudeShip";
-import { ActionMachineContext, useActionMachineFor } from "../studio/actionMachine";
+import { useActionMachineFor } from "../studio/actionMachine";
+import {
+  PersonOnlyAnswerContext,
+  ThreadAnswerContexts,
+  usePersonOnlyAnswerMachine,
+} from "./chat/CardAnswerNote";
+import { personOnlyAnswerRefusal } from "./chat/cardAnswerLine";
 import {
   machineColorProps,
   MachineSendTargetContext,
@@ -5130,6 +5136,11 @@ function useChatViewState(props: ChatViewProps) {
   // where their answers, Continue and provider setup go. Named only when that is
   // not this window's machine (1427 AC-07).
   const actionMachine = useActionMachineFor(environmentId);
+  // Person-only cards cannot be accepted over a fleet-paired tailnet route (1550 AC-06).
+  const personOnlyAnswerMachine = usePersonOnlyAnswerMachine(
+    environmentId,
+    actionMachine?.name ?? null,
+  );
   const threadPullRequests = activeThreadShell?.pullRequests ?? [];
 
   const manualCompactionProviderAvailable = useMemo(
@@ -5712,6 +5723,7 @@ function useChatViewState(props: ChatViewProps) {
     composerMachine,
     composerSendTarget,
     actionMachine,
+    personOnlyAnswerMachine,
     timestampFormat,
     transcriptOnly,
     turnDiffSummaries,
@@ -10249,6 +10261,7 @@ export default function ChatView(props: ChatViewProps) {
     composerMachine,
     composerSendTarget,
     actionMachine,
+    personOnlyAnswerMachine,
     timestampFormat,
     transcriptOnly,
     turnDiffSummaries,
@@ -14374,6 +14387,17 @@ export default function ChatView(props: ChatViewProps) {
         return false;
       const pendingInput = pendingUserInputs.find((input) => input.requestId === requestId);
       if (!pendingInput || pendingInput.responseCapability === "not_resumable") return false;
+      // The card's machine refuses this accept over a fleet-paired tailnet route (1550 AC-06).
+      const personOnlyRefusal = personOnlyAnswerRefusal({
+        tx,
+        blockedOn: personOnlyAnswerMachine,
+        requestId,
+        answers,
+      });
+      if (personOnlyRefusal !== null) {
+        setAnswerProblem({ threadId: activeThreadId, requestId, text: personOnlyRefusal });
+        return false;
+      }
       const responseKey = JSON.stringify([environmentId, activeThreadId, requestId]);
       if (userInputResponsesInFlight.current.has(responseKey)) return false;
       const attachmentsByQuestionId = new Map<
@@ -14488,6 +14512,8 @@ export default function ChatView(props: ChatViewProps) {
       clearThreadAnswerProblem,
       userInputResponsesInFlight,
       setRespondingUserInputRequestIds,
+      personOnlyAnswerMachine,
+      tx,
     ],
   );
 
@@ -15607,49 +15633,51 @@ export default function ChatView(props: ChatViewProps) {
   // their host permission checks and persisted request/model identity.
   if (reviewOnly)
     return (
-      <CoordinatorNativeControls
-        machine={actionMachine}
-        markdownContext={{
-          environmentId,
-          threadRef: activeThreadTarget ?? undefined,
-          cwd: gitCwd ?? undefined,
-        }}
-        loading={threadDetailLoading}
-        disabled={!canOperateThread || activeEnvironmentUnavailable || isSendBusy || isConnecting}
-        error={visibleThreadError ?? null}
-        approvals={pendingApprovals}
-        accessRequest={pendingAccessRequestPanel}
-        respondingApprovals={respondingRequestIds}
-        onApproval={onRespondToApproval}
-        questions={pendingUserInputs}
-        answers={activePendingDraftAnswers}
-        questionIndex={activePendingQuestionIndex}
-        progress={activePendingProgress}
-        respondingQuestions={respondingUserInputRequestIds}
-        onOption={onSelectActivePendingUserInputOption}
-        onPrevious={onPreviousActivePendingUserInputQuestion}
-        onAdvance={onAdvanceActivePendingUserInput}
-        onDismiss={(id) => void onDismissUserInput(id)}
-        planMarkdown={showPlanFollowUpPrompt ? (activeProposedPlan?.planMarkdown ?? null) : null}
-        onImplementPlan={() =>
-          onSubmitPlanFollowUp({ text: "Implement this plan.", interactionMode: "default" })
-        }
-        // The held queue's own Resume and Discard; editing needs the thread's composer.
-        heldQueue={
-          hasHeldQueuedRuns && isServerThread && activeThread ? (
-            <QueuedRunsControl
-              environmentId={activeThread.environmentId}
-              threadId={activeThread.id}
-              optimisticMessages={EMPTY_REVIEW_OPTIMISTIC_MESSAGES}
-              editingRunId={null}
-              onCancelEdit={cancelEditingQueuedRun}
-              onResumeHeld={canOperateThread ? () => void onResume() : undefined}
-              resumeBusy={isSendBusy || isResuming || isConnecting || threadDetailLoading}
-              actionsUnavailableReason={queuedActionsUnavailableReason}
-            />
-          ) : null
-        }
-      />
+      <PersonOnlyAnswerContext value={personOnlyAnswerMachine}>
+        <CoordinatorNativeControls
+          machine={actionMachine}
+          markdownContext={{
+            environmentId,
+            threadRef: activeThreadTarget ?? undefined,
+            cwd: gitCwd ?? undefined,
+          }}
+          loading={threadDetailLoading}
+          disabled={!canOperateThread || activeEnvironmentUnavailable || isSendBusy || isConnecting}
+          error={visibleThreadError ?? null}
+          approvals={pendingApprovals}
+          accessRequest={pendingAccessRequestPanel}
+          respondingApprovals={respondingRequestIds}
+          onApproval={onRespondToApproval}
+          questions={pendingUserInputs}
+          answers={activePendingDraftAnswers}
+          questionIndex={activePendingQuestionIndex}
+          progress={activePendingProgress}
+          respondingQuestions={respondingUserInputRequestIds}
+          onOption={onSelectActivePendingUserInputOption}
+          onPrevious={onPreviousActivePendingUserInputQuestion}
+          onAdvance={onAdvanceActivePendingUserInput}
+          onDismiss={(id) => void onDismissUserInput(id)}
+          planMarkdown={showPlanFollowUpPrompt ? (activeProposedPlan?.planMarkdown ?? null) : null}
+          onImplementPlan={() =>
+            onSubmitPlanFollowUp({ text: "Implement this plan.", interactionMode: "default" })
+          }
+          // The held queue's own Resume and Discard; editing needs the thread's composer.
+          heldQueue={
+            hasHeldQueuedRuns && isServerThread && activeThread ? (
+              <QueuedRunsControl
+                environmentId={activeThread.environmentId}
+                threadId={activeThread.id}
+                optimisticMessages={EMPTY_REVIEW_OPTIMISTIC_MESSAGES}
+                editingRunId={null}
+                onCancelEdit={cancelEditingQueuedRun}
+                onResumeHeld={canOperateThread ? () => void onResume() : undefined}
+                resumeBusy={isSendBusy || isResuming || isConnecting || threadDetailLoading}
+                actionsUnavailableReason={queuedActionsUnavailableReason}
+              />
+            ) : null
+          }
+        />
+      </PersonOnlyAnswerContext>
     );
 
   // Where the server moves this thread's next turn before it starts, by the
@@ -16197,7 +16225,10 @@ export default function ChatView(props: ChatViewProps) {
                     }
                   >
                     <MachineSendTargetContext value={composerSendTarget}>
-                      <ActionMachineContext value={actionMachine}>
+                      <ThreadAnswerContexts
+                        actionMachine={actionMachine}
+                        personOnlyAnswerMachine={personOnlyAnswerMachine}
+                      >
                         <ComposerSurface.Shell
                           contextStrip={showComposerContextStrip || showComposerModelStrip}
                           machineColor={composerMachine?.color}
@@ -16534,7 +16565,7 @@ export default function ChatView(props: ChatViewProps) {
                             </div>
                           </div>
                         </ComposerSurface.Shell>
-                      </ActionMachineContext>
+                      </ThreadAnswerContexts>
                     </MachineSendTargetContext>
                     <div
                       aria-hidden

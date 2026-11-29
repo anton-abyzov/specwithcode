@@ -772,6 +772,8 @@ it.layer(layerTest)("update continuation through real projections", (it) => {
           commandId: CommandId.make(`reopen-repeat:update-${update}:dismiss`),
           threadId,
           requestId: RuntimeRequestId.make(card),
+          // The update drain is the app's own responder (1550).
+          answeredBy: { presence: "system", route: "server" },
         });
         assert.deepEqual(
           (yield* reopenRequests).map((request) => [request.id, request.status]),
@@ -809,6 +811,7 @@ it.layer(layerTest)("update continuation through real projections", (it) => {
       yield* orchestrator.dispatch({
         type: "runtime-request.respond",
         commandId: CommandId.make("reopen-repeat:answer"),
+        answeredBy: { presence: "person", route: "own-app" },
         threadId,
         requestId: RuntimeRequestId.make(card),
         answers: { q1: "Postgres" },

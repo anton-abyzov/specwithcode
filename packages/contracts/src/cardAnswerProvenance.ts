@@ -1,0 +1,110 @@
+import * as Schema from "effect/Schema";
+
+/**
+ * Who answered a card, as the machine that holds the card saw it (1550).
+ *
+ * The answering machine derives it from its own session row, or from an
+ * in-process argument for its own responders; no client field sets or raises
+ * it. It is a snapshot kept on the event and the turn item, never a reference
+ * to a session, and it never holds the answer itself.
+ *
+ * - `person`: this machine's own app, a window or phone paired on it, or a
+ *   Connect device the owner approved here.
+ * - `code`: anything else that holds a credential, including an agent and
+ *   every credential another machine holds.
+ * - `system`: the app's own responders (Full access, settle, timers).
+ */
+export const CardAnswerPresence = Schema.Literals(["person", "code", "system"]);
+export type CardAnswerPresence = typeof CardAnswerPresence.Type;
+
+/** How the answer reached this machine. */
+export const CardAnswerRoute = Schema.Literals([
+  "own-app",
+  "paired-window",
+  "connect-device",
+  "phone",
+  "fleet-window",
+  "worker-grant",
+  "management-key",
+  "local-cli",
+  "mcp-client",
+  "server",
+  "unknown",
+]);
+export type CardAnswerRoute = typeof CardAnswerRoute.Type;
+
+/**
+ * Everything but `presence` is optional, so readers on any version decode it
+ * and older readers ignore it (1550 AC-08).
+ */
+export const CardAnswerProvenance = Schema.Struct({
+  presence: CardAnswerPresence,
+  route: Schema.optional(CardAnswerRoute),
+  /**
+   * The environment id of the machine the answer came from, when known: this
+   * machine, or for another machine's credential that calling machine.
+   */
+  machineId: Schema.optional(Schema.String),
+  /** That machine's name as this machine knows it. */
+  machineLabel: Schema.optional(Schema.String),
+  /** A Connect device or phone, by the name on this machine's approved list. */
+  deviceLabel: Schema.optional(Schema.String),
+  /** The four characters shown beside a device's name. */
+  deviceShortId: Schema.optional(Schema.String),
+  /** The thread whose agent answered. */
+  threadId: Schema.optional(Schema.String),
+});
+export type CardAnswerProvenance = typeof CardAnswerProvenance.Type;
+
+/** Only a person may accept this card (1550 AC-03). */
+export const isPersonAnswer = (answeredBy: CardAnswerProvenance | undefined): boolean =>
+  answeredBy?.presence === "person";
+
+/**
+ * What a refused accept on a person-only card says (1550 AC-03). `machine` is
+ * the machine that holds the card, never the one the answer came from.
+ */
+export const personOnlyCardMessage = (machine: string | undefined): string =>
+  `Only you can answer this card, from ${machine ?? "this machine"}'s own app or a device you approved there.`;
+
+/** The prefix an update adds each time it reopens a card (`google/sendApproval.ts`). */
+const REOPEN_PREFIX = "update-reopen:";
+/** Gmail-send card ids, after the reopen prefixes (`google/sendApproval.ts`). */
+const GMAIL_SEND_PREFIX = "gmail-send:";
+/** Project-action card ids (`project/projectActionRequestId.ts`). */
+const PROJECT_ACTION_PREFIX = "project-action:";
+/** The Gmail-send card's decline (`SKIP_LABEL` in `google/sendApproval.ts`). */
+export const GMAIL_SEND_DECLINE = "Don't send";
+/**
+ * The project-action card's decline (`ProjectActionRequests.ts`). The card
+ * resolves with "Decline. Nothing changed.", so the label is a prefix.
+ */
+export const PROJECT_ACTION_DECLINE = "Decline";
+
+const baseCardRequestId = (id: string): string => {
+  let base = id;
+  while (base.startsWith(REOPEN_PREFIX)) base = base.slice(REOPEN_PREFIX.length);
+  return base;
+};
+
+/** A Gmail-send card, also as an update reopened it. */
+export const isGmailSendCard = (requestId: string): boolean =>
+  baseCardRequestId(requestId).startsWith(GMAIL_SEND_PREFIX);
+
+/** A project-action card, also as an update reopened it. */
+export const isProjectActionCard = (requestId: string): boolean =>
+  baseCardRequestId(requestId).startsWith(PROJECT_ACTION_PREFIX);
+
+/**
+ * A question card only a person may accept (1550 AC-03): any answer other
+ * than its decline needs the person. The server's gate and the web card use
+ * this same rule.
+ */
+export const isPersonOnlyQuestionCard = (requestId: string): boolean =>
+  isProjectActionCard(requestId) || isGmailSendCard(requestId);
+
+/** Whether one answer value is a person-only question card's decline. */
+export const isPersonOnlyQuestionDecline = (requestId: string, value: unknown): boolean =>
+  isGmailSendCard(requestId)
+    ? value === GMAIL_SEND_DECLINE
+    : typeof value === "string" && value.startsWith(PROJECT_ACTION_DECLINE);

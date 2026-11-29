@@ -478,6 +478,7 @@ describe.runIf(binaryPath !== undefined && ROOT !== "")("OpenCode 2 live orchest
             commandId: CommandId.make(`command:opencode2-live:${key}`),
             threadId,
             requestId: request.id,
+            answeredBy: { presence: "person", route: "own-app" },
             ...response,
           });
 

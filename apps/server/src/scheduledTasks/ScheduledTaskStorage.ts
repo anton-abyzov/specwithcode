@@ -1,4 +1,5 @@
 import {
+  type CardAnswerProvenance,
   ScheduledTask,
   ScheduledTaskBrief,
   ScheduledTaskCheck,
@@ -193,6 +194,12 @@ export const encodeRunPolicyJson = (
     readonly ownThread?: boolean | undefined;
     /** Kept with the rest, so a save never drops the grant a routine runs under. */
     readonly grantedBy?: ScheduledTaskGrantedBy | null | undefined;
+    /**
+     * Who saved this definition and its mode (1550 AC-10), written in the same
+     * statement as the definition, so a run never pairs one save's mode with
+     * another save's saver. Read back by `routineSaverOf`.
+     */
+    readonly modeSetBy?: CardAnswerProvenance | undefined;
   },
   onceGeneration = 0,
 ): string | null =>
@@ -201,6 +208,7 @@ export const encodeRunPolicyJson = (
   !task.brief &&
   !task.ownThread &&
   !task.grantedBy &&
+  task.modeSetBy === undefined &&
   onceGeneration === 0
     ? null
     : JSON.stringify({
@@ -210,6 +218,7 @@ export const encodeRunPolicyJson = (
         ...(task.ownThread ? { ownThread: true } : {}),
         ...(onceGeneration === 0 ? {} : { onceGeneration }),
         ...(task.grantedBy ? { grantedBy: task.grantedBy } : {}),
+        ...(task.modeSetBy === undefined ? {} : { modeSetBy: task.modeSetBy }),
       });
 
 /** The grant recorded on a routine's run policy column, if any (see ScheduledTaskGrantGate). */

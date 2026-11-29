@@ -70,6 +70,8 @@ import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 
 const projectId = ProjectId.make("project:launch-test");
 const otherProjectId = ProjectId.make("project:launch-other");
+// These commands are not card answers, so intake must never resolve who answered (1550).
+const notACardAnswer = Effect.die(new Error("intake resolved answeredBy for a non-answer command"));
 const encodeThreadProjection = Schema.encodeEffect(OrchestrationV2ThreadProjectionJson);
 const modelSelection = {
   instanceId: ProviderInstanceId.make("codex"),
@@ -2821,32 +2823,38 @@ it.effect("shared intake preserves durable attachment bytes after a lost launch 
     }).pipe(Effect.flip);
     assert.equal(missingProject._tag, "ThreadLaunchError");
     assert.equal((yield* claimedFiles).length, 1);
-    const missingThread = yield* ThreadMessageIntake.dispatchCommand({
-      type: "message.dispatch",
-      commandId: CommandId.make("intake-no-thread"),
-      threadId: ThreadId.make("missing-thread"),
-      messageId: MessageId.make("intake-missing"),
-      text: "Missing",
-      attachments: [attachment],
-      dispatchMode: { type: "start_immediately" },
-      createdBy: "user",
-      creationSource: "web",
-    }).pipe(Effect.flip);
+    const missingThread = yield* ThreadMessageIntake.dispatchCommand(
+      {
+        type: "message.dispatch",
+        commandId: CommandId.make("intake-no-thread"),
+        threadId: ThreadId.make("missing-thread"),
+        messageId: MessageId.make("intake-missing"),
+        text: "Missing",
+        attachments: [attachment],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      },
+      notACardAnswer,
+    ).pipe(Effect.flip);
     assert.equal(missingThread._tag, "OrchestratorProjectionError");
     assert.equal((yield* claimedFiles).length, 1);
 
     // Both ordinary command intake (RPC) and send intake (MCP) use the same store.
-    const dispatch = ThreadMessageIntake.dispatchCommand({
-      type: "message.dispatch",
-      commandId: CommandId.make("intake-dispatch"),
-      threadId: input.threadId,
-      messageId: MessageId.make("intake-second"),
-      text: "Second",
-      attachments: [attachment],
-      dispatchMode: { type: "queue_after_active" },
-      createdBy: "user",
-      creationSource: "web",
-    });
+    const dispatch = ThreadMessageIntake.dispatchCommand(
+      {
+        type: "message.dispatch",
+        commandId: CommandId.make("intake-dispatch"),
+        threadId: input.threadId,
+        messageId: MessageId.make("intake-second"),
+        text: "Second",
+        attachments: [attachment],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "user",
+        creationSource: "web",
+      },
+      notACardAnswer,
+    );
     yield* dispatch;
     yield* dispatch;
     const queuedProjection = yield* threads.getThreadProjection(input.threadId);
@@ -2872,14 +2880,17 @@ it.effect("shared intake preserves durable attachment bytes after a lost launch 
     });
     assert.isNotNull(filePath);
     yield* fs.writeFile(filePath, new Uint8Array([5, 6, 7, 8]));
-    const edit = ThreadMessageIntake.dispatchCommand({
-      type: "queued-run.edit",
-      commandId: CommandId.make("intake-edit"),
-      threadId: input.threadId,
-      runId: queuedRun.id,
-      text: "Edited with a file",
-      attachments: [...queuedMessage.attachments, file],
-    });
+    const edit = ThreadMessageIntake.dispatchCommand(
+      {
+        type: "queued-run.edit",
+        commandId: CommandId.make("intake-edit"),
+        threadId: input.threadId,
+        runId: queuedRun.id,
+        text: "Edited with a file",
+        attachments: [...queuedMessage.attachments, file],
+      },
+      notACardAnswer,
+    );
     yield* edit;
     yield* edit;
     const editedProjection = yield* threads.getThreadProjection(input.threadId);
@@ -2898,14 +2909,17 @@ it.effect("shared intake preserves durable attachment bytes after a lost launch 
     assert.deepEqual(yield* fs.readFile(durableFilePath), new Uint8Array([5, 6, 7, 8]));
     assert.deepEqual(yield* fs.readFile(filePath), new Uint8Array([5, 6, 7, 8]));
     const beforeRejectedEdit = (yield* claimedFiles).length;
-    const rejectedEdit = yield* ThreadMessageIntake.dispatchCommand({
-      type: "queued-run.edit",
-      commandId: CommandId.make("intake-edit-rejected"),
-      threadId: input.threadId,
-      runId: queuedRun.id,
-      text: "",
-      attachments: [file],
-    }).pipe(Effect.flip);
+    const rejectedEdit = yield* ThreadMessageIntake.dispatchCommand(
+      {
+        type: "queued-run.edit",
+        commandId: CommandId.make("intake-edit-rejected"),
+        threadId: input.threadId,
+        runId: queuedRun.id,
+        text: "",
+        attachments: [file],
+      },
+      notACardAnswer,
+    ).pipe(Effect.flip);
     assert.equal(rejectedEdit._tag, "OrchestratorCommandRejectedError");
     assert.equal((yield* claimedFiles).length, beforeRejectedEdit);
     assert.deepEqual(yield* fs.readFile(filePath), new Uint8Array([5, 6, 7, 8]));

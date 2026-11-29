@@ -173,6 +173,8 @@ export interface Network {
    * on decode, and its answers name `routine-runner.v1` alone.
    */
   previous?: ReadonlySet<string> | undefined;
+  /** The mode of a thread on a machine, as its own thread service reads it; absent, no thread. */
+  threadMode?: ((machine: string, threadId: string) => RuntimeMode | null) | undefined;
   /** Every request sent, as `from>to:op`. */
   readonly log: Array<string>;
 }
@@ -361,7 +363,11 @@ export const fleet = (
               }),
           }),
           Layer.mock(ThreadManagement.ThreadManagementService)({
-            getThreadShell: () => Effect.succeed(null),
+            getThreadShell: (threadId) =>
+              Effect.sync(() => {
+                const runtimeMode = network.threadMode?.(name, threadId) ?? null;
+                return runtimeMode === null ? null : ({ runtimeMode } as never);
+              }),
             sendToThread: () =>
               Effect.sync(() => {
                 state.sends++;

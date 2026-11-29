@@ -6,6 +6,7 @@ import {
 import * as Schema from "effect/Schema";
 
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { CardAnswerProvenance } from "./cardAnswerProvenance.ts";
 
 export const ProviderApprovalPolicy = Schema.Literals([
   "untrusted",
@@ -84,5 +85,7 @@ export const UserInputAttachmentAnswerPayload = Schema.Struct({
   answeredByThreadId: Schema.optional(Schema.String),
   /** The user replied from the chat composer; the reply is a message in the conversation. */
   answeredInChat: Schema.optional(Schema.Boolean),
+  /** Who answered, as the machine that holds the card derived it (1550); never client-set. */
+  answeredBy: Schema.optional(CardAnswerProvenance),
 });
 export type UserInputAttachmentAnswerPayload = typeof UserInputAttachmentAnswerPayload.Type;

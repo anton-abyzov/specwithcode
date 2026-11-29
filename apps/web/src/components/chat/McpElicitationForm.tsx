@@ -21,6 +21,7 @@ import { renderRich } from "../../i18n/rich";
 import { cn } from "~/lib/utils";
 import { OnActionMachine, type ActionMachine } from "../../studio/actionMachine";
 import { Button } from "../ui/button";
+import { PersonOnlyTailnetNote, usePersonOnlyAcceptBlock } from "./CardAnswerNote";
 import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
 
@@ -72,6 +73,8 @@ export const McpElicitationForm = memo(function McpElicitationForm({
   );
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
   const locked = disabled || isResponding;
+  // Over a fleet-paired tailnet route the machine refuses a submit (1550 AC-06).
+  const acceptBlockedOn = usePersonOnlyAcceptBlock();
   const set = (key: string, value: unknown) => {
     setValues((current) => ({ ...current, [key]: value }));
     setErrors((current) => {
@@ -81,7 +84,7 @@ export const McpElicitationForm = memo(function McpElicitationForm({
     });
   };
   const submit = () => {
-    if (locked || !form.ok) return;
+    if (locked || !form.ok || acceptBlockedOn !== null) return;
     // A datetime-local entry has no zone; servers want RFC 3339 (1493).
     const checked = validateMcpElicitationContent(fields, mcpElicitationSentValues(fields, values));
     if (!checked.ok) {
@@ -274,6 +277,7 @@ export const McpElicitationForm = memo(function McpElicitationForm({
           server: elicitation.serverName,
         })}
       </span>
+      {acceptBlockedOn !== null ? <PersonOnlyTailnetNote machine={acceptBlockedOn} /> : null}
       <div
         data-approval-actions=""
         className="flex w-full min-w-0 flex-wrap-reverse items-center gap-2 @max-[420px]:flex-col-reverse @max-[420px]:flex-nowrap @max-[420px]:items-stretch"
@@ -309,7 +313,7 @@ export const McpElicitationForm = memo(function McpElicitationForm({
           size="sm"
           className={BUTTON_CLASS}
           data-approval-decision="accept"
-          disabled={locked || !form.ok}
+          disabled={locked || !form.ok || acceptBlockedOn !== null}
           onClick={submit}
         >
           {tx("Submit")}

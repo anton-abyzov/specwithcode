@@ -75,6 +75,7 @@ import {
 import { nextRunAt, taskError } from "./ScheduledTaskStorage.ts";
 
 import { definitionHashOf, sameValue } from "./ScheduledTaskDefinitionHash.ts";
+import type { RoutineUpsertOptions } from "./ScheduledTaskForwardedEdit.ts";
 import { makeRunnerReceive } from "./ScheduledTaskRunnerReceive.ts";
 import * as Personal from "./ScheduledTaskPersonalRunner.ts";
 import {
@@ -139,7 +140,7 @@ export interface RoutineRunnerDeps {
   /** The scheduler's own writes, which no runner rule guards. */
   readonly upsert: (
     input: ScheduledTaskUpsertInput,
-    options?: { readonly grantedBy?: ScheduledTaskGrantedBy | null | undefined },
+    options?: RoutineUpsertOptions,
   ) => Effect.Effect<ScheduledTaskMutationResult, ScheduledTaskError>;
   readonly setEnabled: (
     input: ScheduledTaskSetEnabledInput,
@@ -1293,6 +1294,7 @@ export const makeRoutineRunner = (deps: RoutineRunnerDeps) =>
     const guardUpsert = (
       input: ScheduledTaskUpsertInput,
       change: Effect.Effect<ScheduledTaskMutationResult, ScheduledTaskError>,
+      options?: Pick<RoutineUpsertOptions, "savedBy">,
     ) =>
       guard({
         targets: [
@@ -1338,6 +1340,7 @@ export const makeRoutineRunner = (deps: RoutineRunnerDeps) =>
               check: input.check === undefined ? (existing.check ?? null) : input.check,
               brief: input.brief === undefined ? (existing.brief ?? null) : input.brief,
             },
+            ...(options?.savedBy === undefined ? {} : { savedBy: options.savedBy }),
           },
           done: (task) => ({ task: task ?? existing }),
         }),

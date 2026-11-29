@@ -1,6 +1,8 @@
 import * as Schema from "effect/Schema";
 import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 
+import { CardAnswerPresence } from "./cardAnswerProvenance.ts";
+
 import {
   AuthSessionId,
   EnvironmentId,
@@ -528,6 +530,12 @@ export const AuthSessionState = Schema.Struct({
   expiresAt: Schema.optionalKey(Schema.DateTimeUtc),
   /** This session may approve devices as the machine's owner. Absent on older servers. */
   machineOwner: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Who this session counts as when it answers a card (1550 AC-02): only
+   * `person` may accept a person-only card. Lets a window say where to answer
+   * before the press (AC-06). Absent on older servers, which accept as before.
+   */
+  cardAnswerPresence: Schema.optionalKey(CardAnswerPresence),
 });
 export type AuthSessionState = typeof AuthSessionState.Type;
 

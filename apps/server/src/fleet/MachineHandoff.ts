@@ -39,6 +39,7 @@ import {
   ProjectWorkspaceError,
   MessageId,
   ThreadId,
+  type CardAnswerProvenance,
   type MachineHandoffPrepareInput,
   type MachineHandoffReceiveInput,
   type ProjectCoordinatorBinding,
@@ -103,6 +104,8 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectWorkspaceService from "../project/ProjectWorkspaceService.ts";
 import { LinkedMemorySync } from "../project/LinkedMemorySync.ts";
 import * as ProjectCoordinatorService from "../project/ProjectCoordinatorService.ts";
+import { UNKNOWN_ANSWER_PROVENANCE } from "../auth/answerProvenance.ts";
+import { carriedModeFor } from "./handoffCarriedMode.ts";
 import * as ProjectRuntimeAccess from "../project/ProjectRuntimeAccess.ts";
 import * as HandoffGit from "./handoffGit.ts";
 import { validManifest } from "./handoffGitTypes.ts";
@@ -185,6 +188,8 @@ export class MachineHandoff extends Context.Service<
     ) => Effect.Effect<MachineHandoffPrepareResult, MachineHandoffError>;
     readonly receive: (
       input: MachineHandoffReceiveInput,
+      /** The receiving session (1550 AC-10); only a person carries Full access. Unknown when omitted. */
+      receivedBy?: Effect.Effect<CardAnswerProvenance>,
     ) => Effect.Effect<MachineHandoffReceiveResult, MachineHandoffError>;
     /** Runs a person's or agent's memory write, refused while the project moves. */
     readonly guardMemoryWrite: <A, E, R>(
@@ -1142,7 +1147,10 @@ const make = Effect.gen(function* () {
       ? sent.manifest
       : null;
   };
-  const receive: MachineHandoff["Service"]["receive"] = (input) =>
+  const receive: MachineHandoff["Service"]["receive"] = (
+    input,
+    receivedBy = Effect.succeed(UNKNOWN_ANSWER_PROVENANCE),
+  ) =>
     locks.withLock(
       `destination:${input.operationId}`,
       withFolderLocks(
@@ -1547,8 +1555,9 @@ const make = Effect.gen(function* () {
           if (!saved?.configured) {
             const settings = yield* guarded(serverSettings.getSettings, "storage_failed");
             const resolved = resolveProjectSettings(settings, input.projectId, current).settings;
-            // Carried from another machine; this machine's rules decide here.
-            const carriedMode =
+            // Carried from another machine; this machine's rules decide here, and
+            // only a person's session carries Full access (1550 AC-10).
+            const carriedMode = yield* carriedModeFor(
               input.bundle.context.runtimeMode === undefined
                 ? undefined
                 : teamRulesClampToCarried(
@@ -1557,7 +1566,9 @@ const make = Effect.gen(function* () {
                       input.bundle.context.runtimeMode,
                     ),
                     arrivingCarried,
-                  );
+                  ),
+              receivedBy,
+            );
             const patch = {
               projectSettingsOverrides: {
                 [projectId]: destinationModelPolicy(
@@ -1578,7 +1589,9 @@ const make = Effect.gen(function* () {
             yield* guarded(
               carriedMode === undefined
                 ? serverSettings.updateSettings(patch)
-                : runtimeAccess.updateSettings(patch),
+                : // The mode the project already ran in on the sending machine, clamped
+                  // by this machine's rules, saved as the receiving session.
+                  runtimeAccess.updateSettings(patch, receivedBy),
               "storage_failed",
             );
             const settingsNow = Option.isSome(isolated) ? isolated.value.workspaceSettings : null;

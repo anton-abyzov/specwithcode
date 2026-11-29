@@ -11,12 +11,9 @@ import {
 } from "@specweave-studio/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 
-import { normalizeMachineNickname } from "@specweave-studio/shared/machineNicknames";
 import * as ComputerUseBroker from "../computerUse/ComputerUseBroker.ts";
-import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import { thisMachineLabel } from "../environment/thisMachineLabel.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
 import * as AccessRequests from "./AccessRequests.ts";
@@ -108,24 +105,8 @@ export const appSubject = (name: string) =>
     return onThisMachine(subject);
   });
 
-/**
- * This machine as the person knows it: their nickname for it, else its host
- * label. Read without adding a requirement; undefined where neither is known.
- */
-export const thisMachineLabel = Effect.gen(function* () {
-  const environment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
-  if (Option.isNone(environment)) return undefined;
-  const descriptor = yield* environment.value.getDescriptor;
-  const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
-  const read = Option.isSome(settings)
-    ? yield* settings.value.getSettings.pipe(Effect.option)
-    : Option.none();
-  const nickname = Option.isSome(read)
-    ? normalizeMachineNickname(read.value.machineNicknames?.[descriptor.environmentId]?.name ?? "")
-    : "";
-  const label = nickname || descriptor.label.trim();
-  return label === "" ? undefined : label;
-});
+/** This machine as the person knows it; its own module, so AccessRequests reads it without a cycle. */
+export { thisMachineLabel };
 
 /** The grant key of one device on one host. */
 export const deviceGrantKey = (hostId: string, deviceId: string) =>

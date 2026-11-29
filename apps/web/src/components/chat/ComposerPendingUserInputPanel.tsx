@@ -1,6 +1,10 @@
 import { renderRich } from "../../i18n/rich";
 import { useTx } from "../../i18n";
-import { type RuntimeRequestId } from "@specweave-studio/contracts";
+import {
+  isPersonOnlyQuestionCard,
+  isPersonOnlyQuestionDecline,
+  type RuntimeRequestId,
+} from "@specweave-studio/contracts";
 import {
   memo,
   useCallback,
@@ -29,6 +33,7 @@ import { ComposerBanner } from "./ComposerBanner";
 import { Tooltip, TooltipPopup } from "../ui/tooltip";
 import { useQuestionCardCollapsed } from "./questionCardCollapse";
 import { OnActionMachine, type ActionMachine } from "../../studio/actionMachine";
+import { PersonOnlyTailnetNote, usePersonOnlyAcceptBlock } from "./CardAnswerNote";
 import { useQuestionOptionsLayout } from "./questionOptionsLayout";
 import {
   deriveQuestionStep,
@@ -154,6 +159,16 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   // Message-mode requests remain answerable after their provider turn ends.
   const canRespond = prompt.responseCapability !== "not_resumable";
   const responseDisabled = disabled || isResponding || !canRespond;
+  // A project-action or Gmail-send card over a fleet-paired tailnet route: the
+  // machine refuses every answer but the decline (1550 AC-06).
+  const acceptBlockedOn = usePersonOnlyAcceptBlock();
+  const personOnlyBlockedOn =
+    acceptBlockedOn !== null && isPersonOnlyQuestionCard(prompt.requestId) ? acceptBlockedOn : null;
+  const optionBlocked = useCallback(
+    (optionValue: string) =>
+      personOnlyBlockedOn !== null && !isPersonOnlyQuestionDecline(prompt.requestId, optionValue),
+    [personOnlyBlockedOn, prompt.requestId],
+  );
   const progress = derivePendingUserInputProgress(prompt.questions, answers, questionIndex);
   const activeQuestion = progress.activeQuestion;
   const autoAdvanceTimerRef = useRef<number | null>(null);
@@ -290,7 +305,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
 
   const handleOptionSelection = useCallback(
     (questionId: string, optionValue: string) => {
-      if (disabled || isResponding) return;
+      if (disabled || isResponding || optionBlocked(optionValue)) return;
       if (activeQuestion?.multiSelect) {
         onToggleOption(questionId, optionValue);
         return;
@@ -305,7 +320,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         onAdvanceRef.current();
       }, 200);
     },
-    [activeQuestion, disabled, isResponding, onToggleOption],
+    [activeQuestion, disabled, isResponding, onToggleOption, optionBlocked],
   );
 
   // Keyboard shortcuts while focus is outside editable fields: a letter (A, B,
@@ -570,7 +585,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                   isOptimisticallySelected ||
                   (!customAnswerActive && progress.selectedOptionValues.includes(optionValue));
                 const letter = questionOptionLetter(index);
-                const unavailable = disabled || isResponding;
+                const unavailable = disabled || isResponding || optionBlocked(optionValue);
                 const optionKey = `${activeQuestion.id}:${optionValue}`;
                 const hasDescription = Boolean(presented.description);
                 const pinned = pinnedOptionKeys.has(optionKey);
@@ -777,7 +792,16 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                 );
               })}
             </div>
-            {onReplyInChat && activeQuestion.allowCustomAnswer !== false && !showStepFooter ? (
+            {personOnlyBlockedOn !== null ? (
+              <PersonOnlyTailnetNote
+                machine={personOnlyBlockedOn}
+                className="mt-1.5 block px-1.5"
+              />
+            ) : null}
+            {onReplyInChat &&
+            personOnlyBlockedOn === null &&
+            activeQuestion.allowCustomAnswer !== false &&
+            !showStepFooter ? (
               <p className="mt-1.5 px-1.5 text-xs text-muted-foreground">
                 {renderRich(tx("Or just {button}."), {
                   button: (
@@ -813,7 +837,9 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
               >
                 {step.selection}
               </span>
-              {onReplyInChat && activeQuestion.allowCustomAnswer !== false ? (
+              {onReplyInChat &&
+              personOnlyBlockedOn === null &&
+              activeQuestion.allowCustomAnswer !== false ? (
                 // Narrow panels keep the count and the step; the composer below
                 // still takes a typed reply.
                 <span className="min-w-0 truncate whitespace-pre @max-[420px]:hidden">

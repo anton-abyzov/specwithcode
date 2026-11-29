@@ -1766,12 +1766,16 @@ describe("orchestrator MCP toolkit", () => {
             expect(threadShellFromProjection(asked).pendingRuntimeRequest).toMatchObject({
               kind: "user_input",
             });
-            // What the card's Save sends (secrets.answerRequest).
-            yield* secretRequests.answer({
-              threadId: parentThreadId,
-              turnItemId: card.id,
-              answer: { type: "save", secret: "github-webhook-secret" },
-            });
+            // What the card's Save sends (secrets.answerRequest), from this
+            // machine's own app: only a person may save (1550).
+            yield* secretRequests.answer(
+              {
+                threadId: parentThreadId,
+                turnItemId: card.id,
+                answer: { type: "save", secret: "github-webhook-secret" },
+              },
+              { presence: "person", route: "own-app" },
+            );
             const secretCall = yield* Fiber.join(secretFiber);
             expect(secretCall.isError).toBe(false);
             const secretResult = secretCall.structuredContent as {
@@ -1783,6 +1787,16 @@ describe("orchestrator MCP toolkit", () => {
               (yield* orchestrator.getThreadShell(parentThreadId))?.pendingRuntimeRequest ?? null,
             ).toBeNull();
             expect(secretResult.secretRef).toMatch(/^secret-ref:[0-9a-f]{32}$/);
+            // The resolved card keeps who saved it, read back from the store (1550 AC-01).
+            expect(
+              (yield* orchestrator.getThreadProjection(parentThreadId)).turnItems.find(
+                (item) => item.id === card.id,
+              ),
+            ).toMatchObject({
+              type: "secret_request",
+              secretStatus: "saved",
+              answeredBy: { presence: "person", route: "own-app" },
+            });
             // The value appears nowhere in what the agent received.
             const received = [
               ...secretCall.content.map((part) => ("text" in part ? part.text : "")),
@@ -1841,7 +1855,12 @@ describe("orchestrator MCP toolkit", () => {
                   },
                 ],
                 accessStatus,
-                ...(accessStatus === "allowed" ? { accessScope: "machine" as const } : {}),
+                ...(accessStatus === "allowed"
+                  ? {
+                      accessScope: "machine" as const,
+                      answeredBy: { presence: "person" as const, route: "own-app" as const },
+                    }
+                  : {}),
               });
             yield* recordAccess("pending", "pending");
             const accessAsked = yield* orchestrator.getThreadProjection(parentThreadId);
@@ -1870,6 +1889,8 @@ describe("orchestrator MCP toolkit", () => {
               status: "completed",
               accessStatus: "allowed",
               accessScope: "machine",
+              // Who allowed it stays on the card, and a late close does not replace it (1550).
+              answeredBy: { presence: "person", route: "own-app" },
             });
             expect(
               (yield* orchestrator.getThreadShell(parentThreadId))?.pendingRuntimeRequest ?? null,
@@ -1938,6 +1959,7 @@ describe("orchestrator MCP toolkit", () => {
               commandId: CommandId.make("command:test:ask-user-dismiss"),
               threadId: parentThreadId,
               requestId: askResult.requestId as never,
+              answeredBy: { presence: "person", route: "own-app" },
             });
             const afterDismiss = yield* invoke("ask_user", {
               questions: [{ question: "Clear caches?", options: [] }],

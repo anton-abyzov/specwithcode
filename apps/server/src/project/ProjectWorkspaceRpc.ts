@@ -25,6 +25,8 @@ import {
   type AssetResource,
   type WsDesignRpcGroup,
   type WsDesignSystemImportRpcGroup,
+  type CardAnswerProvenance,
+  type MachineHandoffReceiveInput,
 } from "@specweave-studio/contracts";
 import * as Context from "effect/Context";
 import * as Cause from "effect/Cause";
@@ -67,6 +69,16 @@ const importRemoved = (projectId: ProjectId) =>
     detail:
       "Importing a repository list was removed: threads can use every Git repository in the project folder. Update SpecWithCode on this device.",
   });
+/**
+ * `machineHandoff.receive` for one connection: `session` is who it is (1550
+ * AC-10), and a handoff it receives carries Full access only for a person.
+ */
+export const handoffReceiveHandler = (session: Effect.Effect<CardAnswerProvenance>) =>
+  Effect.map(
+    Effect.service(MachineHandoff.MachineHandoff),
+    (handoff) => (input: MachineHandoffReceiveInput) => handoff.receive(input, session),
+  );
+
 export const handlers = Effect.gen(function* () {
   const threadRepositories = yield* ThreadRepositories.makeRpc;
   const handoff = yield* MachineHandoff.MachineHandoff;
@@ -114,7 +126,6 @@ export const handlers = Effect.gen(function* () {
   };
   return {
     [WS_METHODS.machineHandoffPrepare]: withoutCoordinatorMove(handoff.prepare),
-    [WS_METHODS.machineHandoffReceive]: handoff.receive,
     ...(yield* ProjectPlanRpc.handlers),
     ...(yield* ProjectConnectionRpc.handlers),
     [WS_METHODS.projectsEnvironmentRead]: (input: ProjectEnvironmentReadInput) =>

@@ -1,6 +1,7 @@
 import {
   AuthOrchestrationOperateScope,
   type AuthEnvironmentScope,
+  type CardAnswerProvenance,
   type ScheduledTaskDeleteInput,
   type ScheduledTaskGetWebhookDeliveryInput,
   type ScheduledTaskListResult,
@@ -29,8 +30,14 @@ const annotated = <A, E, R>(id: string, effect: Effect.Effect<A, E, R>) =>
  * WebSocket group, whose single `toLayer` is at TypeScript's instantiation
  * limit. A webhook URL starts agent runs, so only sessions that may operate
  * see it; read-only sessions still see the task itself.
+ *
+ * `session` is who this connection is (1550 AC-10): a save and a run carry it,
+ * so code cannot raise a routine's existing thread to Full access.
  */
-export const layerRpcHandlers = (scopes: ReadonlyArray<AuthEnvironmentScope>) => {
+export const layerRpcHandlers = (
+  scopes: ReadonlyArray<AuthEnvironmentScope>,
+  session: Effect.Effect<CardAnswerProvenance>,
+) => {
   const withVisibleWebhookUrls = (result: ScheduledTaskListResult): ScheduledTaskListResult =>
     scopes.includes(AuthOrchestrationOperateScope)
       ? result
@@ -50,7 +57,11 @@ export const layerRpcHandlers = (scopes: ReadonlyArray<AuthEnvironmentScope>) =>
     ),
     ScheduledTaskRpcGroup.toLayerHandler(
       WS_METHODS.scheduledTasksUpsert,
-      Effect.map(service, (tasks) => (input: ScheduledTaskUpsertInput) => tasks.upsert(input)),
+      Effect.map(
+        service,
+        (tasks) => (input: ScheduledTaskUpsertInput) =>
+          Effect.flatMap(session, (savedBy) => tasks.upsert(input, { savedBy })),
+      ),
     ),
     ScheduledTaskRpcGroup.toLayerHandler(
       WS_METHODS.scheduledTasksSetEnabled,
@@ -71,7 +82,11 @@ export const layerRpcHandlers = (scopes: ReadonlyArray<AuthEnvironmentScope>) =>
       WS_METHODS.scheduledTasksRunNow,
       Effect.map(
         service,
-        (tasks) => (input: ScheduledTaskRunNowInput) => annotated(input.id, tasks.runNow(input)),
+        (tasks) => (input: ScheduledTaskRunNowInput) =>
+          annotated(
+            input.id,
+            Effect.flatMap(session, (ranBy) => tasks.runNow(input, { ranBy })),
+          ),
       ),
     ),
     ScheduledTaskRpcGroup.toLayerHandler(

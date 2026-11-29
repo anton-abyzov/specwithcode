@@ -82,11 +82,14 @@ import {
 } from "./mcpClientDevice.ts";
 import { clientDescriptionFacts, sessionClient } from "./sessionClientMetadata.ts";
 import {
+  arrivedFromThisMachine,
   DESKTOP_OWNER_SUBJECT,
   DESKTOP_OWNER_VERIFIER_SECRET,
   desktopOwnerProofMatches,
   machineOwnerNow,
 } from "./deviceApprover.ts";
+import { sessionCardAnswerPresence } from "./answerProvenance.ts";
+import { approvedNameFrom } from "./personDevice.ts";
 
 const DEFAULT_SESSION_SUBJECT = "local-cli-owner";
 export const INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT = "administrative-bootstrap";
@@ -972,9 +975,16 @@ export const make = Effect.gen(function* () {
   const getSessionState: EnvironmentAuth["Service"]["getSessionState"] = (request) =>
     authenticateRequest(request).pipe(
       Effect.flatMap((session) =>
-        machineOwnerNow({ ...session, scopes: new Set(session.scopes) }, startupLinkCounts).pipe(
+        Effect.all([
+          machineOwnerNow({ ...session, scopes: new Set(session.scopes) }, startupLinkCounts),
+          // Who this session is on a card, so a window can say where to answer (1550 AC-06).
+          sessionCardAnswerPresence(session, arrivedFromThisMachine(request), {
+            approvedDevice: approvedNameFrom(deviceTrust),
+            devMode: devAuth !== undefined,
+          }),
+        ]).pipe(
           Effect.map(
-            (machineOwner) =>
+            ([machineOwner, cardAnswerPresence]) =>
               ({
                 authenticated: true,
                 auth: descriptor,
@@ -982,6 +992,7 @@ export const make = Effect.gen(function* () {
                 sessionMethod: session.method,
                 ...(session.expiresAt ? { expiresAt: DateTime.toUtc(session.expiresAt) } : {}),
                 machineOwner,
+                cardAnswerPresence,
               }) satisfies AuthSessionState,
           ),
         ),

@@ -395,6 +395,8 @@ import { ThinkingMark } from "./ThinkingMark";
 import { SecretRequestCard } from "./SecretRequestCard";
 import { AccessRequestCard, accessAgentLabel } from "./AccessRequestCard";
 import { ThreadDecisionCard } from "./ThreadDecisionCard";
+import { CardAnswerLineText } from "./CardAnswerNote";
+import { resolvedCardAnswer } from "./cardAnswerLine";
 import { linkifyQuestionPaths } from "./questionCard.logic";
 
 import { SkillChipIcon, SkillInlineText } from "./SkillInlineText";
@@ -3772,6 +3774,7 @@ function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "event"
       <AccessRequestCard
         item={item}
         visibility={visibility}
+        environmentId={ctx.activeThreadEnvironmentId}
         agentLabel={accessAgentLabel(
           ctx.providerStatuses.find(
             (provider) =>
@@ -7093,6 +7096,10 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     workEntry.questionAnswer && hasQuestionAnswer(workEntry.questionAnswer)
       ? getQuestionAnswerPreview(workEntry.questionAnswer)
       : null;
+  // Who answered a resolved approval, form, link or dismissed question card (1550 AC-09).
+  const resolvedAnswer = resolvedCardAnswer(
+    workEntry.projectedItem?.item ?? workEntry.structuredPayload,
+  );
   const viewedImagePath = workEntryViewedImagePath(workEntry);
   const payload = workEntry.structuredPayload;
   const skill =
@@ -7288,6 +7295,14 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               >
                 {answerPreview}
               </span>
+            ) : null}
+            {resolvedAnswer ? (
+              <CardAnswerLineText
+                answeredBy={resolvedAnswer.answeredBy}
+                accepted={resolvedAnswer.accepted}
+                environmentId={ctx.activeThreadEnvironmentId}
+                className="ms-auto min-w-0 truncate"
+              />
             ) : null}
           </p>
         </div>
