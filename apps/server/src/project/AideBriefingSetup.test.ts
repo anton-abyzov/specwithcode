@@ -105,6 +105,7 @@ describe("briefingSetupStep", () => {
 
 const harness = (tasks: BriefingSetupInput["tasks"], briefingSetUp: string[] = []) => {
   const upserts: unknown[] = [];
+  const upsertOptions: unknown[] = [];
   const deleted: string[] = [];
   const marked: string[] = [];
   const layer = Layer.mergeAll(
@@ -123,9 +124,10 @@ const harness = (tasks: BriefingSetupInput["tasks"], briefingSetUp: string[] = [
     }),
     Layer.mock(ScheduledTaskService)({
       list: () => Effect.succeed({ tasks } as never),
-      upsert: (input) =>
+      upsert: (input, options) =>
         Effect.sync(() => {
           upserts.push(input);
+          upsertOptions.push(options);
           return { task: {} } as never;
         }),
       delete: (input) =>
@@ -135,7 +137,7 @@ const harness = (tasks: BriefingSetupInput["tasks"], briefingSetUp: string[] = [
         }),
     }),
   );
-  return { upserts, deleted, marked, layer };
+  return { upserts, upsertOptions, deleted, marked, layer };
 };
 
 it.effect("creates one daily 08:00 briefing in its own thread, then never again", () => {
@@ -226,6 +228,8 @@ it.effect("replaces the early briefing once, before anything else", () => {
     expect(h.upserts).toEqual([
       expect.objectContaining({ commandId: "aide-briefing:aide", runtimeMode: "full-access" }),
     ]);
+    // The app's own save: it keeps the early thread, and its run's raise names no one (1550).
+    expect(h.upsertOptions).toEqual([{ appOwnSave: true }]);
     expect(h.deleted).toEqual(["scheduled-task:assistant-setup:4c5387ce"]);
   }).pipe(Effect.provide(h.layer));
 });

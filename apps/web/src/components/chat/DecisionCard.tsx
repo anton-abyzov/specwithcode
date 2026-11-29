@@ -55,7 +55,8 @@ export function DecisionCard(props: {
   );
   const answeredAt = item.completedAt ?? item.updatedAt;
   const answeredDate = new Date(DateTime.toEpochMillis(answeredAt));
-  const answeredBy = item.questionAnswer.answeredBy;
+  // The answer carries it, and since 1550 T-10 the item too (a dismissal has no answer).
+  const answeredBy = item.questionAnswer.answeredBy ?? item.answeredBy;
   const answerLine =
     props.answerLine !== undefined
       ? props.answerLine

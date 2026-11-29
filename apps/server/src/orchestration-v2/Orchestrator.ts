@@ -9164,7 +9164,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           occurredAt: now,
           payload: {
             ...approvalTurnItem,
-            ...(approvalTurnItem.type === "approval_request" ? recorded : {}),
+            // On the item whatever the answer, so a dismissal records who too (1550 AC-01).
+            ...(approvalTurnItem.type === "approval_request" ||
+            approvalTurnItem.type === "user_input_request"
+              ? recorded
+              : {}),
             ...(approvalTurnItem.type === "user_input_request" && command.answers !== undefined
               ? {
                   questionAnswer: {

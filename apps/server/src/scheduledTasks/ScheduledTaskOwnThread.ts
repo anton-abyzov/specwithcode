@@ -4,7 +4,6 @@ import {
   isProjectCoordinatorThreadId,
   type ProjectId,
   type ScheduledTask,
-  type ScheduledTaskId,
   type ThreadId,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
@@ -135,46 +134,25 @@ export const bindOwnThread = Effect.fn("ScheduledTaskService.bindOwnThread")(fun
 
 /**
  * Who saved a routine and its mode (1550 AC-10), kept on its run policy as
- * `modeSetBy`. Every save rewrites it, so an edit by code never keeps a
- * person's mark. A save with no session (an agent, a copy, a transfer) clears
- * it, and its scheduled runs then raise its thread as unknown.
+ * `modeSetBy`. `saveTask` writes it in the same statement as the definition
+ * (`encodeRunPolicyJson`), and a run reads it from the same row it runs, so a
+ * run never pairs one save's mode with another save's saver. Every save
+ * rewrites it: an edit by code never keeps a person's mark, and a save with no
+ * session (a copy, a transfer) clears it, so its scheduled runs raise the
+ * thread as no one. Read leniently: a saver this version cannot read is no
+ * saver, and never stops the routine from loading.
  */
-const encodeSaver = Schema.encodeEffect(Schema.fromJsonString(CardAnswerProvenance));
-const decodeSaver = Schema.decodeUnknownEffect(Schema.fromJsonString(CardAnswerProvenance));
+const decodeSaverPolicy = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Struct({ modeSetBy: Schema.optional(CardAnswerProvenance) })),
+);
 
-export const recordRoutineSaver = Effect.fn("ScheduledTaskService.recordRoutineSaver")(function* (
-  taskId: ScheduledTaskId,
-  savedBy: CardAnswerProvenance | undefined,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const saver = savedBy === undefined ? null : yield* encodeSaver(savedBy);
-  yield* sql`
-    UPDATE scheduled_tasks
-    SET run_policy_json = CASE
-      WHEN ${saver} IS NULL THEN json_remove(run_policy_json, '$.modeSetBy')
-      ELSE json_set(COALESCE(run_policy_json, '{}'), '$.modeSetBy', json(${saver}))
-    END
-    WHERE task_id = ${taskId}
-  `;
-});
-
-/** The routine's saver, or undefined when none was recorded or it cannot be read. */
-export const readRoutineSaver = Effect.fn("ScheduledTaskService.readRoutineSaver")(function* (
-  taskId: ScheduledTaskId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ readonly saver: string | null }>`
-    SELECT json_extract(run_policy_json, '$.modeSetBy') AS saver
-    FROM scheduled_tasks
-    WHERE task_id = ${taskId}
-  `.pipe(Effect.orElseSucceed(() => []));
-  const saver = rows[0]?.saver ?? null;
-  if (saver === null) return undefined;
-  return yield* decodeSaver(saver).pipe(
-    Effect.map((provenance): CardAnswerProvenance | undefined => provenance),
-    Effect.orElseSucceed(() => undefined),
-  );
-});
+export const routineSaverOf = (runPolicyJson: string | null | undefined) =>
+  runPolicyJson === null || runPolicyJson === undefined
+    ? Effect.succeed<CardAnswerProvenance | undefined>(undefined)
+    : decodeSaverPolicy(runPolicyJson).pipe(
+        Effect.map((policy): CardAnswerProvenance | undefined => policy.modeSetBy),
+        Effect.orElseSucceed(() => undefined),
+      );
 
 type RoutineThreads = Pick<ThreadManagementServiceShape, "getThreadShell" | "dispatch">;
 
@@ -192,12 +170,15 @@ const raisesOwnThread = (
       );
 
 /**
- * A save or a run from a session that is not a person may not raise the
- * routine's existing thread to Full access (1550 AC-10), with the message a
- * session hears when it sets the mode itself. Lowering stays open, and a new
- * thread is a launch, not a raise. `by` undefined means an in-process caller,
- * judged by its own rules (MCP keeps its mode limits); its raise is recorded
- * as unknown, so it never accepts what already waited there.
+ * A save or a run that is not a person's may not raise the routine's existing
+ * thread to Full access (1550 AC-10), with the message a session hears when it
+ * sets the mode itself. Lowering stays open, and a new thread is a launch, not
+ * a raise. Every session names itself: the socket passes its session's
+ * provenance and MCP its caller's code provenance. A save that names no one
+ * (a routine copy received from the home machine, an app-internal rebind) is
+ * not refused: its raise names no one either, so Full access never accepts a
+ * card that was already waiting (FullAccessRaise), only cards that arrive
+ * after the raise, as for a thread launched in Full access.
  */
 export const refuseOwnThreadRaise = Effect.fn("ScheduledTaskService.refuseOwnThreadRaise")(
   function* (
@@ -217,7 +198,7 @@ export const refuseOwnThreadRaise = Effect.fn("ScheduledTaskService.refuseOwnThr
  * A routine's own thread runs in the routine's saved mode, so changing the
  * routine's mode reaches the thread its later runs continue. A raise records
  * who made it: the person or code that asked for this run, else for a
- * scheduled run the routine's saver (1550 AC-10).
+ * scheduled or webhook run the saver of the definition it runs (1550 AC-10).
  */
 export const syncOwnThreadMode = Effect.fn("ScheduledTaskService.syncOwnThreadMode")(
   function* (input: {

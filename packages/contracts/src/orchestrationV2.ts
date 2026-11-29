@@ -1934,6 +1934,8 @@ export const OrchestrationV2TurnItem = Schema.Union([
     questions: Schema.Array(OrchestrationV2UserInputQuestion),
     questionAnswer: Schema.optional(UserInputAttachmentAnswerPayload),
     responseMode: Schema.optional(Schema.Literal("message")),
+    /** Who answered or dismissed it, as the machine that holds the card derived it (1550). */
+    answeredBy: Schema.optional(CardAnswerProvenance),
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
@@ -2842,6 +2844,8 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     questions: Schema.Array(OrchestrationV2UserInputQuestion),
     questionAnswer: Schema.optional(UserInputAttachmentAnswerPayload),
     responseMode: Schema.optional(Schema.Literal("message")),
+    /** Who answered or dismissed it, as the machine that holds the card derived it (1550). */
+    answeredBy: Schema.optional(CardAnswerProvenance),
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,

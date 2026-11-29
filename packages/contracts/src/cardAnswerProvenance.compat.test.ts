@@ -94,7 +94,10 @@ const TurnItemJson10 = Schema.Union(
     isMember(member, "access_request")
       ? Schema.Struct(withoutAnsweredBy(member.fields))
       : isMember(member, "user_input_request")
-        ? Schema.Struct({ ...member.fields, questionAnswer: Schema.optional(QuestionAnswer10) })
+        ? Schema.Struct({
+            ...withoutAnsweredBy(member.fields),
+            questionAnswer: Schema.optional(QuestionAnswer10),
+          })
         : member,
   ),
 );
@@ -217,6 +220,32 @@ const questionItem = (answeredBy?: CardAnswerProvenance) => ({
   },
 });
 
+/** A question dismissed with no answer: who is on the item itself (1550 round 1). */
+const dismissedQuestionItem = (answeredBy?: CardAnswerProvenance) => ({
+  id: "turn-item:5",
+  type: "turn-item.updated",
+  threadId: "thread-1",
+  occurredAt: at,
+  payload: {
+    ...itemBase,
+    id: "item:dismissed",
+    type: "user_input_request",
+    status: "cancelled",
+    requestId: "ask-user:2",
+    responseMode: "message",
+    questions: [
+      {
+        id: "q1",
+        header: "Layout",
+        question: "Which layout?",
+        options: [{ label: "Compact", description: "One row" }],
+        allowCustomAnswer: false,
+      },
+    ],
+    ...(answeredBy === undefined ? {} : { answeredBy }),
+  },
+});
+
 const secretItem = (answeredBy?: CardAnswerProvenance) => ({
   id: "turn-item:3",
   type: "turn-item.updated",
@@ -298,6 +327,15 @@ describe("a 1.0 reader and events that carry answeredBy", () => {
     expect("answeredBy" in old.payload.questionAnswer).toBe(false);
   });
 
+  it("decodes a dismissed question and keeps it closed", () => {
+    const wire = written(dismissedQuestionItem(fromConnect));
+    expect((wire.payload as Record<string, unknown>).answeredBy).toEqual(fromConnect);
+    const old = decode10(wire) as { readonly payload: Record<string, unknown> };
+    expect(old.payload).toMatchObject({ type: "user_input_request", status: "cancelled" });
+    expect("answeredBy" in old.payload).toBe(false);
+    expect(decode11(wire)).toMatchObject({ payload: { answeredBy: fromConnect } });
+  });
+
   it.each([
     ["a saved secret card", secretItem, "secretStatus", "saved"],
     ["an allowed access card", accessItem, "accessStatus", "allowed"],
@@ -325,6 +363,7 @@ describe("a 1.1 reader and events from before answeredBy", () => {
     ["a resolved request", resolvedRequest()],
     ["an answered approval card", approvalItem()],
     ["an answered question", questionItem()],
+    ["a dismissed question", dismissedQuestionItem()],
     ["a saved secret card", secretItem()],
     ["an allowed access card", accessItem()],
   ])("decodes %s with no answeredBy", (_, event) => {

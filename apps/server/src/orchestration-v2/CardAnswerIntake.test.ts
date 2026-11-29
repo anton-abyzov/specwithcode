@@ -227,7 +227,6 @@ describe("a client command id starting with server:", () => {
     Effect.gen(function* () {
       for (const [tag, refuse] of Object.entries(RESERVED_COMMAND_ID_REFUSALS)) {
         // Each refusal is typed against its own RPC in the table; here they run as one shape.
-        // @effect-diagnostics-next-line unsafeEffectTypeAssertion:off
         const run = refuse as unknown as (
           payload: unknown,
         ) => Effect.Effect<void, { readonly message: string }>;

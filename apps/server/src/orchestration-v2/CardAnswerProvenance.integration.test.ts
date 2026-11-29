@@ -125,9 +125,12 @@ const outcome = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
         readonly cause?: unknown;
         readonly message?: unknown;
         readonly reason?: unknown;
+        readonly refusal?: unknown;
       };
       if (typeof error?.cause === "string") return error.cause;
-      if (typeof error?.reason === "string") return `${error.reason}: ${String(error.message)}`;
+      // A person-only refusal travels under a reason 1.0 knows, marked `refusal`.
+      const reason = typeof error?.refusal === "string" ? error.refusal : error?.reason;
+      if (typeof reason === "string") return `${reason}: ${String(error.message)}`;
       return String(error?.message ?? error);
     }),
   );

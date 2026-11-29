@@ -74,6 +74,8 @@ const harness = Effect.gen(function* () {
       readonly raisedBy?: CardAnswerProvenance;
     }>,
     modeSetFails: false,
+    /** Runs once, on the next thread read: a save that lands in the middle of a run. */
+    onShell: null as Effect.Effect<void> | null,
     /** The scheduler's due pass, captured when the service registers it. */
     due: Effect.void as Effect.Effect<void>,
   };
@@ -131,7 +133,15 @@ const harness = Effect.gen(function* () {
             state.sent.push({ threadId: input.threadId, text: input.text });
             return {} as never;
           }),
-        getThreadShell: () => Effect.succeed({ runtimeMode: state.threadMode } as never),
+        getThreadShell: () =>
+          Effect.gen(function* () {
+            const hook = state.onShell;
+            state.onShell = null;
+            // The shell is read before the hook's save, as the run read it.
+            const shell = { runtimeMode: state.threadMode } as never;
+            if (hook !== null) yield* hook;
+            return shell;
+          }),
         dispatch: (command) =>
           state.modeSetFails
             ? (Effect.fail(new ScheduledTaskError({ message: "Dispatch refused." })) as never)
@@ -188,8 +198,15 @@ const harness = Effect.gen(function* () {
   return { state, run, sql, boundThread };
 });
 
-const runNow = (service: Service.ScheduledTaskService["Service"], commandId: string) =>
-  service.runNow({ id: TAX_PREP.id as never, commandId: CommandId.make(commandId) });
+const runNow = (
+  service: Service.ScheduledTaskService["Service"],
+  commandId: string,
+  ranBy?: CardAnswerProvenance,
+) =>
+  service.runNow(
+    { id: TAX_PREP.id as never, commandId: CommandId.make(commandId) },
+    ranBy === undefined ? undefined : { ranBy },
+  );
 
 it.effect("gives a routine its own thread, continued by later runs, with the brief first", () =>
   Effect.gen(function* () {
@@ -237,10 +254,11 @@ it.effect("moves its own thread to the routine's mode before a later run", () =>
         assert.deepStrictEqual(state.modeSets, []);
 
         // The thread was left in approval mode, as early setup briefings were.
+        // Raising it back is a person's run: one that names no one counts as code (1550).
         state.threadMode = "approval-required";
-        yield* runNow(service, "second");
+        yield* runNow(service, "second", person);
         assert.deepStrictEqual(state.modeSets, [
-          { threadId: "routine-thread-1", runtimeMode: "full-access" },
+          { threadId: "routine-thread-1", runtimeMode: "full-access", raisedBy: person },
         ]);
         assert.equal(state.sent.length, 1);
 
@@ -251,7 +269,7 @@ it.effect("moves its own thread to the routine's mode before a later run", () =>
         // A thread that cannot be moved to the routine's mode does not run.
         state.threadMode = "approval-required";
         state.modeSetFails = true;
-        yield* runNow(service, "fourth").pipe(Effect.exit);
+        yield* runNow(service, "fourth", person).pipe(Effect.exit);
         assert.equal(state.sent.length, 2);
       }),
     );
@@ -279,16 +297,26 @@ it.effect("refuses a code session's run that would raise its own thread to Full 
         assert.equal(refused.message, fullAccessPersonOnlyMessage());
         assert.deepStrictEqual(state.modeSets, []);
         assert.equal(state.sent.length, 0);
+        // A run that names no one (an in-process caller) raises it naming no
+        // one, so Full access leaves the cards already waiting to the person.
+        yield* runNow(service, "unnamed-run");
+        assert.deepStrictEqual(state.modeSets, [
+          { threadId: "routine-thread-1", runtimeMode: "full-access" },
+        ]);
+        assert.equal(state.sent.length, 1);
 
         // A person's run raises it, and the raise names them (1550 AC-10).
+        state.threadMode = "approval-required";
         yield* service.runNow(
           { id: TAX_PREP.id as never, commandId: CommandId.make("person-run") },
           { ranBy: person },
         );
-        assert.deepStrictEqual(state.modeSets, [
-          { threadId: "routine-thread-1", runtimeMode: "full-access", raisedBy: person },
-        ]);
-        assert.equal(state.sent.length, 1);
+        assert.deepStrictEqual(state.modeSets[1], {
+          threadId: "routine-thread-1",
+          runtimeMode: "full-access",
+          raisedBy: person,
+        });
+        assert.equal(state.sent.length, 2);
       }),
     );
   }).pipe(Effect.provide(Sqlite.layerMemory)),
@@ -322,6 +350,19 @@ it.effect(
           assert.equal(yield* saver(), "code");
           yield* service.upsert(taskInput(), { savedBy: person });
           assert.equal(yield* saver(), "person");
+          // A save that names no one (a copy from the home machine) is kept, and
+          // records no one, so its run's raise names no one (1550)...
+          yield* service.upsert(taskInput());
+          assert.isNull(yield* saver());
+          yield* service.upsert(taskInput(), { savedBy: person });
+          assert.equal(yield* saver(), "person");
+          // The app's own save (an early briefing replaced) may point at the
+          // lowered thread; it records no one, so its run's raise names no one.
+          yield* service.upsert(taskInput(), { appOwnSave: true });
+          assert.isNull(yield* saver());
+          yield* service.upsert(taskInput(), { savedBy: person });
+          // ...and once the thread is on Full access, a save that names no one records no one.
+          state.threadMode = "full-access";
           yield* service.upsert(taskInput());
           assert.isNull(yield* saver());
         }),
@@ -359,6 +400,83 @@ it.effect("a scheduled run raises its own thread in the name of the routine's sa
         });
       }),
     );
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+it.effect("a run's raise names the saver of the definition it runs, not a save made mid-run", () =>
+  Effect.gen(function* () {
+    const { state, run, sql } = yield* harness;
+    const forceDue = sql`UPDATE scheduled_tasks SET next_run_at = '1970-01-01T00:00:00.000Z'`;
+    yield* run((service) =>
+      Effect.gen(function* () {
+        const every = { schedule: { type: "interval", everyMs: 60_000 } };
+        yield* service.upsert(taskInput(every), { savedBy: person });
+        yield* runNow(service, "first");
+
+        // Code saves while the thread is on Full access (no raise), then the
+        // thread is lowered. The run reads code's definition; a person saves
+        // between that read and the raise. The raise must name code (1550 AC-10).
+        yield* service.upsert(taskInput({ ...every, prompt: "Code's prompt." }), {
+          savedBy: fleetWindow,
+        });
+        state.threadMode = "approval-required";
+        state.onShell = service
+          .upsert(taskInput({ ...every, prompt: "Person's prompt." }), { savedBy: person })
+          .pipe(Effect.asVoid, Effect.orDie);
+        yield* forceDue;
+        yield* state.due;
+        assert.isNull(state.onShell);
+        assert.deepStrictEqual(state.modeSets, [
+          { threadId: "routine-thread-1", runtimeMode: "full-access", raisedBy: fleetWindow },
+        ]);
+        assert.include(state.sent.at(-1)?.text ?? "", "Code's prompt.");
+
+        // The other way round: a person's definition runs while code lowers
+        // the routine mid-run. The raise names the person who saved what runs.
+        state.threadMode = "approval-required";
+        state.onShell = service
+          .upsert(taskInput({ ...every, runtimeMode: "auto", prompt: "Code's lower prompt." }), {
+            savedBy: fleetWindow,
+          })
+          .pipe(Effect.asVoid, Effect.orDie);
+        yield* forceDue;
+        yield* state.due;
+        assert.isNull(state.onShell);
+        assert.deepStrictEqual(state.modeSets[1], {
+          threadId: "routine-thread-1",
+          runtimeMode: "full-access",
+          raisedBy: person,
+        });
+        assert.include(state.sent.at(-1)?.text ?? "", "Person's prompt.");
+      }),
+    );
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+it.effect("a save writes its definition and its saver together", () =>
+  Effect.gen(function* () {
+    const { run, sql } = yield* harness;
+    // Every state the row passes through, as SQLite stores it.
+    yield* sql`CREATE TABLE routine_states (prompt TEXT, by TEXT)`;
+    for (const event of ["INSERT", "UPDATE"])
+      yield* sql.unsafe(`CREATE TRIGGER log_routine_${event} AFTER ${event} ON scheduled_tasks
+        BEGIN INSERT INTO routine_states VALUES
+          (NEW.prompt, json_extract(NEW.run_policy_json, '$.modeSetBy.presence')); END`);
+    yield* run((service) =>
+      Effect.gen(function* () {
+        yield* service.upsert(taskInput({ prompt: "Person's prompt." }), { savedBy: person });
+        yield* service.upsert(taskInput({ runtimeMode: "auto", prompt: "Code's prompt." }), {
+          savedBy: fleetWindow,
+        });
+        yield* service.upsert(taskInput({ prompt: "Person's prompt." }), { savedBy: person });
+      }),
+    );
+    // No state ever pairs one save's definition with another save's saver (1550 AC-10).
+    const states = yield* sql<{ prompt: string; by: string | null }>`
+      SELECT prompt, by FROM routine_states`;
+    assert.isAbove(states.length, 2);
+    for (const state of states)
+      assert.equal(state.by, state.prompt === "Code's prompt." ? "code" : "person");
   }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
 

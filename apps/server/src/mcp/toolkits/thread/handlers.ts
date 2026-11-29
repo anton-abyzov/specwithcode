@@ -192,8 +192,10 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       }
       const { caller } = context;
       yield* assertPersonalChatBoundary(caller?.projectId, task.projectId);
+      // An agent's or outside client's run is code: it cannot raise the routine's thread (1550).
+      const ranBy = mcpCallerProvenance(context.scope.thread?.threadId, context.scope.client);
       const { task: started } = yield* scheduler
-        .runNow({ id: input.taskId })
+        .runNow({ id: input.taskId }, { ranBy })
         .pipe(Effect.mapError(unavailable));
       return {
         taskId: started.id,

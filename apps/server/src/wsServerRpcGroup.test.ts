@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off -- reads ws.ts as text to check it serves this group.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -13,6 +14,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import type * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcTest from "effect/rpc/RpcTest";
 
 import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
@@ -27,6 +29,20 @@ import {
 import * as ScheduledTaskRpc from "./scheduledTasks/ScheduledTaskRpc.ts";
 import { ScheduledTaskService } from "./scheduledTasks/ScheduledTaskService.ts";
 import { ServerWsRpcGroup } from "./wsServerRpcGroup.ts";
+
+type ServedTag = typeof ServerWsRpcGroup extends RpcGroup.RpcGroup<infer R> ? R["_tag"] : never;
+type RoutineTag = typeof WS_METHODS.scheduledTasksUpsert | typeof WS_METHODS.scheduledTasksRunNow;
+const ROUTINE_TAGS: ReadonlySet<string> = new Set([
+  WS_METHODS.scheduledTasksUpsert,
+  WS_METHODS.scheduledTasksRunNow,
+]);
+// The served group cut down to the two routine calls, middleware and all, so
+// the client needs only their handlers.
+const RoutineCalls = ServerWsRpcGroup.omit(
+  ...([...ServerWsRpcGroup.requests.keys()].filter((tag) => !ROUTINE_TAGS.has(tag)) as Array<
+    Exclude<ServedTag, RoutineTag>
+  >),
+);
 
 describe("the group /ws serves (1550 AC-05)", () => {
   it("is the group ws.ts hands to the RPC server", () => {
@@ -79,7 +95,7 @@ describe("the group /ws serves (1550 AC-05)", () => {
             }),
           ),
         );
-        const client = yield* RpcTest.makeClient(ServerWsRpcGroup).pipe(
+        const client = yield* RpcTest.makeClient(RoutineCalls).pipe(
           Effect.provide(
             Layer.mergeAll(
               handlers,

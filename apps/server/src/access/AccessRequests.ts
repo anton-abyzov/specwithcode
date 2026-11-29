@@ -258,10 +258,7 @@ const make = Effect.gen(function* () {
             const machineLabel = yield* thisMachineLabel.pipe(
               Effect.catchCause(() => Effect.succeed(undefined)),
             );
-            return yield* new AccessRequestError({
-              reason: "person_only",
-              ...(machineLabel === undefined ? {} : { machineLabel }),
-            });
+            return yield* AccessRequestError.personOnly(machineLabel);
           }
           const records = yield* threadManagement
             .getThreadRecords(input.threadId, ["runs", "turnItems"], {

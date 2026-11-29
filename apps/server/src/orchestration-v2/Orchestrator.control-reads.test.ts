@@ -240,6 +240,11 @@ it.effect(
         const response = yield* projections.getRuntimeResponseContext(threadId, requestId);
         assert.equal(response.node?.status, mode === "live" ? "completed" : "cancelled");
         assert.equal(response.item?.status, mode === "live" ? "completed" : "cancelled");
+        // A decision with no answers, and a dismissal, record who on the item too (1550 AC-01).
+        assert.deepEqual(
+          response.item?.type === "user_input_request" ? response.item.answeredBy : undefined,
+          { presence: "person", route: "own-app" },
+        );
       }
       yield* orchestrator.dispatch({
         type: "thread.metadata.update",

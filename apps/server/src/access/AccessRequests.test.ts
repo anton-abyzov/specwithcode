@@ -697,7 +697,9 @@ it.effect(
                 const refused = yield* service
                   .answer({ threadId, turnItemId, answer: { type: "allow", scope } }, answeredBy)
                   .pipe(Effect.flip);
-                assert.equal(refused.reason, "person_only");
+                assert.equal(refused.refusal, "person_only");
+                // A reason 1.0 readers know, so they still decode the refusal (1550 round 1).
+                assert.equal(refused.reason, "grant_failed");
                 // It names the machine that holds the card, never the caller's machine.
                 assert.equal(
                   refused.message,
@@ -763,7 +765,9 @@ it.effect("a refused Allow on a permission card says only you can answer it", ()
               fleetWindow,
             )
             .pipe(Effect.flip);
-          assert.equal(refused.reason, "person_only");
+          assert.equal(refused.refusal, "person_only");
+          // A reason 1.0 readers know, so they still decode the refusal (1550 round 1).
+          assert.equal(refused.reason, "grant_failed");
         }),
       { subjects: [fullDiskAccess] },
     ),

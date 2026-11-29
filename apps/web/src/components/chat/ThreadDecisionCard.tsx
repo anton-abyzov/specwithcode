@@ -21,7 +21,11 @@ export function ThreadDecisionCard(props: {
   );
   const shell = useThreadShell(ref);
   const routing = useProjectMessageRouting();
-  const answerLine = useCardAnswerLine(item.questionAnswer.answeredBy, true, environmentId);
+  const answerLine = useCardAnswerLine(
+    item.questionAnswer.answeredBy ?? item.answeredBy,
+    true,
+    environmentId,
+  );
   return (
     <DecisionCard
       item={item}

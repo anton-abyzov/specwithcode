@@ -465,7 +465,9 @@ it.effect(
               answeredBy,
             )
             .pipe(Effect.flip);
-          assert.equal(refused.reason, "person_only");
+          assert.equal(refused.refusal, "person_only");
+          // A reason 1.0 readers know, so they still decode the refusal (1550 round 1).
+          assert.equal(refused.reason, "store_failed");
           // It names the machine that holds the card, never the caller's machine.
           assert.equal(
             refused.message,

@@ -1170,7 +1170,8 @@ export const make = Effect.gen(function* () {
           brief: task.brief ?? null,
           ...(task.ownThread === undefined ? {} : { ownThread: task.ownThread }),
         });
-        yield* scheduled.upsert(input);
+        // The app's own rebind: the routine's mode is unchanged, and no one is named (1550).
+        yield* scheduled.upsert(input, { appOwnSave: true });
       }).pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("Away could not point a routine at its returned thread", { cause }),

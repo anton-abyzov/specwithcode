@@ -185,7 +185,12 @@ const replaceEarlyBriefings = Effect.gen(function* () {
       teamRulesClampRoutineMode(rules, "full-access"),
     );
     if (step === null) continue;
-    yield* (step.kind === "replace" ? scheduledTasks.upsert(step.input) : Effect.void).pipe(
+    // The app's own replacement keeps the early briefing's thread; its run's raise names no one (1550).
+    yield* (
+      step.kind === "replace"
+        ? scheduledTasks.upsert(step.input, { appOwnSave: true })
+        : Effect.void
+    ).pipe(
       Effect.andThen(
         scheduledTasks.delete({
           id: task.id,

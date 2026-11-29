@@ -117,9 +117,8 @@ import {
   bindOwnThread,
   ownThreadLaunchCommandId,
   readRoutineProject,
-  readRoutineSaver,
-  recordRoutineSaver,
   refuseOwnThreadRaise,
+  routineSaverOf,
   type RoutineProject,
   syncOwnThreadMode as syncRoutineThreadMode,
   withLiveOwnThread,
@@ -194,6 +193,14 @@ export class ScheduledTaskService extends Context.Service<
         readonly grantedBy?: ScheduledTaskGrantedBy | null | undefined;
         /** Server only: the saving session (1550 AC-10); see `refuseOwnThreadRaise`. */
         readonly savedBy?: CardAnswerProvenance | undefined;
+        /**
+         * Server only: a save the app makes for itself that names no one
+         * (replacing an early briefing, rebinding a routine to a thread that
+         * came back). It may point at a thread its runs will raise; that raise
+         * names no one, so nothing that waited there is accepted (AC-10). Any
+         * other save that names no one counts as code.
+         */
+        readonly appOwnSave?: true | undefined;
       },
     ) => Effect.Effect<ScheduledTaskMutationResult, ScheduledTaskError>;
     /** Partial update flipping only the enabled flag; never touches other fields. */
@@ -463,8 +470,14 @@ export const layer = Layer.effect(
         Effect.provideService(ProjectStore.ProjectStoreV2, projects),
       );
 
-    /** Load a task, returning `null` when it does not exist; real load/decode failures propagate. */
-    const findTask = Effect.fn("ScheduledTaskService.findTask")(function* (id: ScheduledTaskId) {
+    /**
+     * Load a task, returning `null` when it does not exist; real load/decode
+     * failures propagate. A run takes the saver too: its definition and that
+     * definition's saver come from one row (1550 AC-10).
+     */
+    const findTaskAndSaver = Effect.fn("ScheduledTaskService.findTaskAndSaver")(function* (
+      id: ScheduledTaskId,
+    ) {
       const rows = yield* getRows(id).pipe(
         Effect.mapError((cause) =>
           taskError("Could not load schedule task.", { taskId: id, cause }),
@@ -472,8 +485,11 @@ export const layer = Layer.effect(
       );
       const row = rows[0];
       if (row === undefined) return null;
-      return yield* decodeRow(row, yield* readWebhookOrigin);
+      const task = yield* decodeRow(row, yield* readWebhookOrigin);
+      return { task, savedBy: yield* routineSaverOf(row.run_policy_json) };
     });
+    const findTask = (id: ScheduledTaskId) =>
+      findTaskAndSaver(id).pipe(Effect.map((found) => found?.task ?? null));
 
     const findWebhookCredentials = (id: ScheduledTaskId) =>
       getRows(id).pipe(
@@ -524,6 +540,8 @@ export const layer = Layer.effect(
       onceGeneration: number,
       /** Undefined keeps the grant the row has; null clears it. */
       grantedBy: ScheduledTaskGrantedBy | null | undefined,
+      /** Who saved this definition; undefined records no one (1550 AC-10). */
+      savedBy: CardAnswerProvenance | undefined,
     ) =>
       sql<{ task_id: string }>`
         INSERT INTO scheduled_tasks (
@@ -574,7 +592,7 @@ export const layer = Layer.effect(
           ${task.runCount},
           ${webhook.token},
           ${webhook.secret},
-          ${encodeRunPolicyJson({ ...task, grantedBy }, onceGeneration)}
+          ${encodeRunPolicyJson({ ...task, grantedBy, modeSetBy: savedBy }, onceGeneration)}
         WHERE ${requireExisting ? 0 : 1} = 1
            OR EXISTS (SELECT 1 FROM scheduled_tasks WHERE task_id = ${task.id})
         ON CONFLICT (task_id)
@@ -832,7 +850,8 @@ export const layer = Layer.effect(
         // The in-memory snapshot may be stale: re-read before touching run
         // state. The task may have been deleted, paused, or postponed since
         // the poll loaded it — none of those may fire.
-        const stored = yield* findTask(task.id);
+        const fresh = yield* findTaskAndSaver(task.id);
+        const stored = fresh?.task ?? null;
         // An own thread that is gone counts as none: this run starts a new one.
         const active =
           stored === null
@@ -1217,16 +1236,14 @@ export const layer = Layer.effect(
           }).pipe(Effect.andThen(Ref.update(stuckFire, (fire) => ({ ...fire, posted: true }))));
 
         // A routine's own thread runs in the routine's saved mode; a raise records
-        // who asked for this run, else for a scheduled one the routine's saver (1550).
+        // who asked for this run, else for a scheduled one the saver of the
+        // definition this run read, from the same row (1550).
         const syncOwnThreadMode = (threadId: ThreadId) =>
           syncRoutineThreadMode({
             task: active,
             threadId,
             commandId,
-            raisedBy:
-              trigger === "manual"
-                ? Effect.succeed(ranBy)
-                : readRoutineSaver(active.id).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+            raisedBy: Effect.succeed(trigger === "manual" ? ranBy : fresh?.savedBy),
             threads: threadManagement,
           }).pipe(
             // Team rules judged the routine's mode: a thread left in another must not run.
@@ -1876,19 +1893,16 @@ export const layer = Layer.effect(
         // the coordinator, gets a thread of its own.
         const task = yield* ownThreadRoutine(saved);
         // Code may not raise the routine's existing thread to Full access (1550 AC-10).
-        yield* refuseOwnThreadRaise(task, options?.savedBy, threadManagement);
+        if (options?.appOwnSave !== true)
+          yield* refuseOwnThreadRaise(task, options?.savedBy, threadManagement);
+        // The saver goes in the same statement as the definition (1550 AC-10).
         yield* saveTask(
           task,
           input.requireExisting === true,
           webhook,
           onceGeneration,
           options?.grantedBy,
-        );
-        yield* recordRoutineSaver(id, options?.savedBy).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.mapError((cause) =>
-            taskError("Could not save schedule task.", { taskId: id, cause }),
-          ),
+          options?.savedBy,
         );
         yield* notifyChanged;
         return { task: (yield* findTask(id)) ?? task };

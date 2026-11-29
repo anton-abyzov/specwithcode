@@ -3235,7 +3235,11 @@ const make = Effect.gen(function* () {
               }),
         };
         const { task } = yield* scheduledTasks
-          .upsert(upsertInput, yield* routineGrantOf(work, limits, modelSelection))
+          .upsert(upsertInput, {
+            ...(yield* routineGrantOf(work, limits, modelSelection)),
+            // An agent's or outside client's save is code (1550 AC-10).
+            savedBy: mcpCallerProvenance(parent?.thread.id, scope.client),
+          })
           .pipe(
             Effect.mapError((error) =>
               failure("orchestration_error", `Could not schedule task: ${error.message}`),
@@ -3347,7 +3351,10 @@ const make = Effect.gen(function* () {
         const grant = yield* routineGrantOf(work, limits, upsertInput.modelSelection);
         // Own-machine work edits the owner's routine as the owner: it keeps whose it is.
         const { task } = yield* scheduledTasks
-          .upsert(upsertInput, work?.grant.kind === "own" ? {} : grant)
+          .upsert(upsertInput, {
+            ...(work?.grant.kind === "own" ? {} : grant),
+            savedBy: mcpCallerProvenance(parent?.thread.id, scope.client),
+          })
           .pipe(
             Effect.mapError((error) =>
               failure("orchestration_error", `Could not update scheduled task: ${error.message}`),

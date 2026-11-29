@@ -30,8 +30,6 @@ const SECRET_REQUEST_FAILURE_MESSAGES = {
     "That secretRef was already used or does not exist. Ask the user again with request_secret.",
   ref_expired: "That secretRef expired. Ask the user again with request_secret.",
   consume_failed: "Could not use that secretRef. Try again.",
-  /** Shown through `personOnlyCardMessage`, which names the machine. */
-  person_only: "Only you can answer this card.",
 } as const;
 
 export const SecretRequestFailureReason = Schema.Literals(
@@ -47,12 +45,27 @@ export class SecretRequestError extends Schema.TaggedError<SecretRequestError>()
   {
     reason: SecretRequestFailureReason,
     cause: Schema.optionalKey(Schema.Defect()),
-    /** For `person_only`: the machine that holds the card, as its owner knows it. */
+    /**
+     * Set when only a person may give this answer (1550 AC-03); `reason` is
+     * then `store_failed`, which 1.0 readers know, so they still decode the refusal.
+     * Read through `personOnlyCardMessage`, which names the machine.
+     */
+    refusal: Schema.optionalKey(Schema.Literal("person_only")),
+    /** For a `person_only` refusal: the machine that holds the card, as its owner knows it. */
     machineLabel: Schema.optionalKey(Schema.String),
   },
 ) {
+  /** A refused accept: only a person may answer this card (1550 AC-03). */
+  static personOnly(machineLabel: string | undefined): SecretRequestError {
+    return new SecretRequestError({
+      reason: "store_failed",
+      refusal: "person_only",
+      ...(machineLabel === undefined ? {} : { machineLabel }),
+    });
+  }
+
   override get message(): string {
-    return this.reason === "person_only"
+    return this.refusal === "person_only"
       ? personOnlyCardMessage(this.machineLabel)
       : SECRET_REQUEST_FAILURE_MESSAGES[this.reason];
   }
