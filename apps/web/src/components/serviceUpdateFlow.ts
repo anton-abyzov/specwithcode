@@ -192,9 +192,11 @@ let renewals = 0;
 // The attempt whose Cancel the desktop could not save: the person meant to end
 // it, so a lapse of its request is shown instead of renewed.
 let cancelNotSavedFor: number | null = null;
-// The failed attempt's request was withdrawn and the work let go when it
-// failed, or left to the window that pressed: closing its toast only ends it.
+// Failure cleanup already ran, or the attempt belongs to the automatic agent
+// or a window renewing its request. Closing the failure toast only ends it.
 let failureDealtWith = false;
+// The window began following this pass without an install request to clean up.
+let automaticAttempt: number | null = null;
 // "Update now" for both: once the service runs the new version, the app installs.
 let followUp: AppFollowUp | null = null;
 let followUpStarted = false;
@@ -331,7 +333,10 @@ function setState(patch: Partial<ServiceUpdateFlowState>) {
   // A failed attempt installs nothing until it is pressed again: a reload must
   // not find the app's install and run it once the agent installs on its own.
   // This window keeps it for Try again, which saves it anew.
-  if (failed) forgetSavedFollowUp();
+  if (failed) {
+    if (automaticAttempt === attempt) failureDealtWith = true;
+    forgetSavedFollowUp();
+  }
   // The agent lacks the release: presses restart only the app until it has
   // it, even once this failure is closed or the window reloads.
   if (failed && patch.progress?.unavailable === true) {
@@ -406,7 +411,8 @@ function updateProgress(
   // The agent gave up on this install: let work start again now instead of
   // keeping the service held until someone closes the notice. Update now
   // holds it again.
-  else if (lastAgentState?.status !== "installing") void abandonFailedAttempt(next);
+  else if (!failureDealtWith && lastAgentState?.status !== "installing")
+    void abandonFailedAttempt(next);
 }
 
 /**
@@ -620,7 +626,10 @@ function checkBlockers(now: number) {
       // It ends so once it was seen held, while it still waits (an install
       // keeps the service held). One this window only follows ends too once
       // the desktop no longer reports it: its hold may have been refused.
-      const followedGone = installOptions === undefined && !isPendingRequestLive(lastAgentState);
+      const followedGone =
+        automaticAttempt !== attempt &&
+        installOptions === undefined &&
+        !isPendingRequestLive(lastAgentState);
       const ended = isWaitingPhase(state.progress) && (hold.seen || followedGone);
       if (checked.held === false && ended) {
         // This window's own hold ran out before the install began, rather than
@@ -1159,6 +1168,7 @@ async function adoptHeldUpdate(
       const now = Date.now();
       lastAgentState = agent;
       lastBlockerCheck = now;
+      if (!hasPendingRequest(agent)) automaticAttempt = attempt;
       const base: ServiceUpdateProgress = {
         ...startServiceUpdateProgress(agent),
         phase: "requesting",
@@ -1303,6 +1313,7 @@ async function followAgentInstall(
   const now = Date.now();
   lastAgentState = agent;
   lastBlockerCheck = now;
+  if (!hasPendingRequest(agent)) automaticAttempt = attempt;
   // The agent writes "installing" as it starts the install: time it from there.
   const since = typeof agent.updatedAt === "string" ? Date.parse(agent.updatedAt) : Number.NaN;
   const base: ServiceUpdateProgress = {
