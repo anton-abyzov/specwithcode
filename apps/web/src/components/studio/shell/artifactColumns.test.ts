@@ -16,8 +16,6 @@ import {
   DEFAULT_ARTIFACT_COLUMN_WIDTHS,
   artifactColumnStyle,
   artifactColumnTemplate,
-  artifactColumnUpperBound,
-  boundArtifactColumnWidth,
   clampArtifactColumnWidth,
   nextArtifactColumnWidth,
   parseArtifactColumnWidths,
@@ -155,44 +153,5 @@ describe("nextArtifactColumnWidth", () => {
     for (const key of ["ArrowUp", "ArrowDown", "Home", "End", "Escape", "a"]) {
       expect(nextArtifactColumnWidth(key, false, "ltr", 150)).toBeNull();
     }
-  });
-});
-
-describe("artifactColumnUpperBound", () => {
-  const unmeasured = { renderedWidth: null, nameWidth: null, rowWidth: null };
-
-  it("is the column maximum when nothing could be measured", () => {
-    expect(artifactColumnUpperBound("thread", unmeasured)).toBe(360);
-  });
-
-  it("stops where Name reaches its minimum", () => {
-    expect(
-      artifactColumnUpperBound("thread", { renderedWidth: 150, nameWidth: 200, rowWidth: null }),
-    ).toBe(190);
-    expect(
-      artifactColumnUpperBound("thread", { renderedWidth: 120, nameWidth: 160, rowWidth: null }),
-    ).toBe(120);
-  });
-
-  it("holds a width past the default to the column's share of the row", () => {
-    expect(
-      artifactColumnUpperBound("thread", { renderedWidth: 150, nameWidth: 900, rowWidth: 1000 }),
-    ).toBe(300);
-    // Never below the default, so the default layout is unchanged in a small pane.
-    expect(
-      artifactColumnUpperBound("thread", { renderedWidth: 150, nameWidth: 400, rowWidth: 300 }),
-    ).toBe(150);
-  });
-
-  it("never drops below the minimum", () => {
-    expect(
-      artifactColumnUpperBound("size", { renderedWidth: 40, nameWidth: 100, rowWidth: 100 }),
-    ).toBe(56);
-  });
-
-  it("bounds a requested width between the minimum and what fits", () => {
-    expect(boundArtifactColumnWidth("thread", 500.4, 220)).toBe(220);
-    expect(boundArtifactColumnWidth("thread", 20, 220)).toBe(96);
-    expect(boundArtifactColumnWidth("thread", 170.6, 220)).toBe(171);
   });
 });

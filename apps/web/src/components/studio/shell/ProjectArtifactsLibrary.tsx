@@ -68,7 +68,6 @@ import {
   ARTIFACT_COLUMN_STORAGE_KEY,
   artifactColumnStyle,
   clampArtifactColumnWidth,
-  artifactColumnUpperBound,
   artifactColumnVar,
   isArtifactResizableColumn,
   nextArtifactColumnWidth,
@@ -242,32 +241,24 @@ function measureColumn(
   };
 }
 
-type DrawnColumns = Readonly<
-  Record<ArtifactResizableColumn, { readonly width: number; readonly max: number }>
->;
+type DrawnColumns = Readonly<Record<ArtifactResizableColumn, { readonly width: number }>>;
 
-/** Every resizable column's drawn width and upper bound, or null when the head has no layout. */
+/** Every resizable column's drawn width, or null when the head has no layout. */
 function measureDrawn(head: HTMLElement): DrawnColumns | null {
-  const out: Partial<Record<ArtifactResizableColumn, { width: number; max: number }>> = {};
+  const out: Partial<Record<ArtifactResizableColumn, { width: number }>> = {};
   for (const column of ARTIFACT_RESIZABLE_COLUMNS) {
     const header = head.querySelector<HTMLElement>(`[data-artifact-column="${column}"]`);
     const layout = measureColumn(head, header);
     // Hidden in the narrow layout, or not laid out at all: report the stored width instead.
     if (layout.renderedWidth === null) return null;
-    out[column] = {
-      width: Math.round(layout.renderedWidth),
-      max: artifactColumnUpperBound(column, layout),
-    };
+    out[column] = { width: Math.round(layout.renderedWidth) };
   }
   return out as DrawnColumns;
 }
 
 function sameDrawn(current: DrawnColumns | null, next: DrawnColumns | null): DrawnColumns | null {
   if (current === null || next === null) return next;
-  return ARTIFACT_RESIZABLE_COLUMNS.every(
-    (column) =>
-      current[column].width === next[column].width && current[column].max === next[column].max,
-  )
+  return ARTIFACT_RESIZABLE_COLUMNS.every((column) => current[column].width === next[column].width)
     ? current
     : next;
 }
@@ -306,7 +297,7 @@ function ArtifactTableHead(props: {
     readonly width: number;
   } | null>(null);
   const headRef = useRef<HTMLDivElement>(null);
-  /** Each column as drawn, and the widest it can be drawn now: what the separator reports. */
+  /** Each column as drawn: what the separator reports. */
   const [drawn, setDrawn] = useState<DrawnColumns | null>(null);
   useLayoutEffect(() => {
     const head = headRef.current;
@@ -490,7 +481,6 @@ function ArtifactTableHead(props: {
     const value =
       drawn?.[column].width ??
       (keyWidth?.column === column ? keyWidth.width : props.widths[column]);
-    const max = drawn?.[column].max ?? spec.max;
     return (
       <span
         role="separator"
@@ -498,7 +488,7 @@ function ArtifactTableHead(props: {
         aria-label={`Resize ${spec.label} column`}
         aria-description="Arrow keys resize, Shift for larger steps, Home resets"
         aria-valuemin={spec.min}
-        aria-valuemax={Math.max(max, value)}
+        aria-valuemax={spec.max}
         aria-valuenow={value}
         aria-valuetext={`${value} pixels`}
         tabIndex={0}

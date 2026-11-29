@@ -695,13 +695,15 @@ describe("resizable artifact columns", () => {
       const size = handle("size");
       await key(size, "keydown", { key: "ArrowRight" });
       expect(size.getAttribute("aria-valuenow")).toBe("64");
+      // Never a maximum the next press would pass.
+      expect(size.getAttribute("aria-valuemax")).toBe("140");
       await key(size, "keydown", { key: "ArrowLeft", repeat: true });
       expect(size.getAttribute("aria-valuenow")).toBe("72");
       await key(size, "keyup", { key: "ArrowLeft" });
       expect(JSON.parse(stored()!)).toEqual({ thread: 360, modified: 240, size: 140 });
     });
 
-    it("reports the drawn width and the room it has", async () => {
+    it("reports the drawn width against the column's own limits", async () => {
       vi.stubGlobal(
         "ResizeObserver",
         class {
@@ -711,7 +713,8 @@ describe("resizable artifact columns", () => {
       );
       await render();
       expect(handle("thread").getAttribute("aria-valuenow")).toBe("210");
-      expect(handle("thread").getAttribute("aria-valuemax")).toBe("210");
+      // The column's own maximum: the grid, not a guess, decides what fits on screen.
+      expect(handle("thread").getAttribute("aria-valuemax")).toBe("360");
       expect(handle("size").getAttribute("aria-valuenow")).toBe("64");
     });
   });

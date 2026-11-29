@@ -156,37 +156,8 @@ export function nextArtifactColumnWidth(
 export interface ArtifactColumnLayout {
   /** The column's width on screen, when it could be measured. */
   readonly renderedWidth: number | null;
-  /** Name's width on screen; what it has over its minimum is all a column can take. */
+  /** Name's width on screen. */
   readonly nameWidth: number | null;
   /** The row's content width, which the CSS share cap is a percentage of. */
   readonly rowWidth: number | null;
-}
-
-/** The widest the column can actually be drawn right now, never below its minimum. */
-export function artifactColumnUpperBound(
-  column: ArtifactResizableColumn,
-  layout: ArtifactColumnLayout,
-): number {
-  const spec = ARTIFACT_COLUMNS[column];
-  let upper = spec.max;
-  if (layout.renderedWidth !== null && layout.nameWidth !== null) {
-    upper = Math.min(
-      upper,
-      layout.renderedWidth + Math.max(0, layout.nameWidth - ARTIFACT_NAME_MIN_WIDTH),
-    );
-  }
-  if (layout.rowWidth !== null) {
-    upper = Math.min(upper, Math.max(spec.defaultWidth, spec.share * layout.rowWidth));
-  }
-  return Math.max(spec.min, Math.floor(upper));
-}
-
-/** Rounds and holds a requested width between the column's minimum and what fits. */
-export function boundArtifactColumnWidth(
-  column: ArtifactResizableColumn,
-  width: number,
-  upper: number,
-): number {
-  const min = ARTIFACT_COLUMNS[column].min;
-  return Math.min(Math.max(min, upper), Math.max(min, Math.round(width)));
 }
