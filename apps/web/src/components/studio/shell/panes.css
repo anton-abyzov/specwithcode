@@ -1536,10 +1536,6 @@ button.sws-subagent-row:focus-visible {
   }
 }
 
-.sws-artifact-table .sws-library-head,
-.sws-artifact-table .sws-library-row {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 150px) 164px 64px 56px;
-}
 .sws-artifact-sort {
   display: inline-flex;
   align-items: center;

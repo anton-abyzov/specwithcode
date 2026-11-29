@@ -211,10 +211,119 @@
   font-variant-numeric: tabular-nums;
   text-align: end;
 }
+/* Thread, Modified and Size take the width a person drags them to; artifactColumns.ts holds the
+   same numbers. Every track has content-free bounds, so the head and each row line up. Name keeps
+   160px and the other columns give way first; a width past its default is also held to a share of
+   the row, so it cannot take a mid-size pane from Name. This rule sits above the narrow one, which
+   must win at 560px and below. */
+.sws-artifact-table {
+  min-width: 488px;
+}
+.sws-artifact-table .sws-library-head,
+.sws-artifact-table .sws-library-row {
+  grid-template-columns:
+    minmax(160px, 1fr)
+    minmax(96px, min(var(--sws-artifact-col-thread, 150px), max(150px, 30%)))
+    minmax(72px, min(var(--sws-artifact-col-modified, 96px), max(96px, 20%)))
+    minmax(56px, min(var(--sws-artifact-col-size, 64px), max(64px, 12%)))
+    56px;
+}
+.sws-artifact-table .sws-library-head {
+  user-select: none;
+}
+/* :where keeps this under the narrow layout's nth-child rules that hide Thread and Size. */
+.sws-artifact-table .sws-library-head > :where([role="columnheader"]:not(.sr-only)) {
+  position: relative;
+  min-width: 0;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+}
+.sws-artifact-table .sws-artifact-sort {
+  max-width: 100%;
+  min-width: 0;
+}
+.sws-artifact-sort-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sws-artifact-sort > svg {
+  flex: none;
+}
+/* The handle fills the 8px gap before its column, clear of the sort buttons on either side. */
+.sws-artifact-col-handle {
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  inset-inline-start: -8px;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.sws-artifact-col-handle::after {
+  content: "";
+  position: absolute;
+  inset-block: 7px;
+  inset-inline-start: 3px;
+  width: 2px;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+.sws-artifact-table .sws-library-head:hover .sws-artifact-col-handle::after {
+  background: var(--border);
+}
+.sws-artifact-table .sws-library-head .sws-artifact-col-handle:hover::after,
+.sws-artifact-table .sws-library-head .sws-artifact-col-handle:active::after,
+.sws-artifact-table .sws-library-head .sws-artifact-col-handle[data-dragging]::after,
+.sws-artifact-table .sws-library-head .sws-artifact-col-handle:focus-visible::after {
+  background: var(--ring);
+}
+.sws-artifact-col-handle:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -1px;
+}
+/* A finger gets a wider target, reaching back into the end of the column before. */
+@media (pointer: coarse) {
+  .sws-artifact-col-handle::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline: -8px 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sws-artifact-col-handle::after {
+    transition: none;
+  }
+}
+/* The Thread column names the thread; the line under the name does so only once it is hidden. */
+.sws-artifact-table .sws-artifact-row-thread {
+  display: none;
+}
 @container (max-width: 560px) {
+  .sws-artifact-table {
+    min-width: 0;
+  }
+  .sws-artifact-table .sws-artifact-row-thread {
+    display: inline;
+  }
+  /* Fixed tracks: stored widths wait here until the pane widens again. */
   .sws-artifact-table .sws-library-head,
   .sws-artifact-table .sws-library-row {
     grid-template-columns: minmax(0, 1fr) 44px 56px;
+  }
+  .sws-artifact-table .sws-artifact-col-handle {
+    display: none;
+  }
+  /* Modified's word runs past its 44px into the empty Actions header, as it always has: the
+     button keeps its own width instead of shrinking into the flex header and ellipsizing. */
+  .sws-artifact-table .sws-artifact-sort {
+    flex: none;
+    max-width: none;
   }
 }
 
