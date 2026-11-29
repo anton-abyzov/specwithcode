@@ -23,4 +23,7 @@ export const accountConnectorsEs: PhraseCatalog = {
     "Tu inicio de sesión no puede leer las herramientas de {machine}.",
   "Connectors: {count}. Need sign-in: {waiting}.":
     "Conectores: {count}. Requieren inicio de sesión: {waiting}.",
+  "Check connectors": "Comprobar conectores",
+  "Checking asks Claude Code on {machine}, which contacts each of its servers.":
+    "Al comprobar se pregunta a Claude Code en {machine}, que contacta con cada uno de sus servidores.",
 };

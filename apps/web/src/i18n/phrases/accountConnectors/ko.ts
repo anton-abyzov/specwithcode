@@ -21,4 +21,7 @@ export const accountConnectorsKo: PhraseCatalog = {
   "Your sign-in cannot read the tools on {machine}.":
     "이 로그인으로는 {machine}의 도구를 읽을 수 없습니다.",
   "Connectors: {count}. Need sign-in: {waiting}.": "커넥터: {count}. 로그인 필요: {waiting}.",
+  "Check connectors": "커넥터 확인",
+  "Checking asks Claude Code on {machine}, which contacts each of its servers.":
+    "확인하면 {machine}의 Claude Code에 요청하며, Claude Code가 각 서버에 연결합니다.",
 };
