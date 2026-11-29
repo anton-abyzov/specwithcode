@@ -576,63 +576,63 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
       ),
     ),
   );
+  // Begins an install; the caller holds `gate`.
+  const startHoldingGate = Effect.gen(function* () {
+    const current = yield* SubscriptionRef.get(state);
+    if (isRunning(current)) return current;
+    if (yield* reuseLocal()) return yield* SubscriptionRef.get(state);
+    if (!asset) {
+      return yield* installationError(
+        "start",
+        `OpenAI does not publish a Codex runtime for ${platform}-${arch}. Use a supported remote environment or a custom executable.`,
+      );
+    }
+    const operationId = yield* crypto.randomUUIDv4;
+    const next: ProviderInstallState = {
+      driver: DRIVER,
+      operationId,
+      phase: "downloading",
+      downloadedBytes: 0,
+      totalBytes: asset.archiveBytes,
+      version: asset.version,
+      installedVersion: current.installedVersion,
+      canRemove: current.canRemove,
+      message: "Downloading Codex.",
+    };
+    yield* SubscriptionRef.set(state, next);
+    const work = install(asset).pipe(
+      Effect.onExit((exit) =>
+        Exit.isFailure(exit)
+          ? SubscriptionRef.update(state, (value) => {
+              if (value.operationId !== operationId || value.phase === "succeeded")
+                return value;
+              const error = Cause.findErrorOption(exit.cause);
+              const cancelled = Cause.hasInterruptsOnly(exit.cause);
+              return {
+                ...value,
+                phase: cancelled ? "cancelled" : "failed",
+                message: cancelled
+                  ? "Installation cancelled. The previous runtime is unchanged."
+                  : Option.isSome(error)
+                    ? error.value.detail
+                    : "Could not finish the Codex installation. Check disk space and directory access.",
+              } satisfies ProviderInstallState;
+            })
+          : Effect.void,
+      ),
+      Effect.ignoreCause,
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (running?.operationId === operationId) running = undefined;
+        }),
+      ),
+    );
+    const fiber = yield* Effect.forkIn(Effect.interruptible(work), serviceScope);
+    running = { operationId, fiber };
+    return next;
+  }).pipe(Effect.uninterruptible);
   const start = gate
-    .withPermit(
-      Effect.gen(function* () {
-        const current = yield* SubscriptionRef.get(state);
-        if (isRunning(current)) return current;
-        if (yield* reuseLocal()) return yield* SubscriptionRef.get(state);
-        if (!asset) {
-          return yield* installationError(
-            "start",
-            `OpenAI does not publish a Codex runtime for ${platform}-${arch}. Use a supported remote environment or a custom executable.`,
-          );
-        }
-        const operationId = yield* crypto.randomUUIDv4;
-        const next: ProviderInstallState = {
-          driver: DRIVER,
-          operationId,
-          phase: "downloading",
-          downloadedBytes: 0,
-          totalBytes: asset.archiveBytes,
-          version: asset.version,
-          installedVersion: current.installedVersion,
-          canRemove: current.canRemove,
-          message: "Downloading Codex.",
-        };
-        yield* SubscriptionRef.set(state, next);
-        const work = install(asset).pipe(
-          Effect.onExit((exit) =>
-            Exit.isFailure(exit)
-              ? SubscriptionRef.update(state, (value) => {
-                  if (value.operationId !== operationId || value.phase === "succeeded")
-                    return value;
-                  const error = Cause.findErrorOption(exit.cause);
-                  const cancelled = Cause.hasInterruptsOnly(exit.cause);
-                  return {
-                    ...value,
-                    phase: cancelled ? "cancelled" : "failed",
-                    message: cancelled
-                      ? "Installation cancelled. The previous runtime is unchanged."
-                      : Option.isSome(error)
-                        ? error.value.detail
-                        : "Could not finish the Codex installation. Check disk space and directory access.",
-                  } satisfies ProviderInstallState;
-                })
-              : Effect.void,
-          ),
-          Effect.ignoreCause,
-          Effect.ensuring(
-            Effect.sync(() => {
-              if (running?.operationId === operationId) running = undefined;
-            }),
-          ),
-        );
-        const fiber = yield* Effect.forkIn(Effect.interruptible(work), serviceScope);
-        running = { operationId, fiber };
-        return next;
-      }).pipe(Effect.uninterruptible),
-    )
+    .withPermit(startHoldingGate)
     .pipe(Effect.mapError(wrapFailure("start", "Could not start the Codex installation.")));
 
   const cancel = Effect.fn("CodexInstallation.cancel")(function* (operationId: string) {
@@ -764,11 +764,18 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
         if (!shouldRetry(yield* settled)) return;
         yield* Effect.sleep(Duration.millis(waitMillis));
         waitMillis = Math.min(waitMillis * 2, maxRetryMillis);
-        // The user may have removed, reinstalled or cancelled during the wait.
-        const current = yield* SubscriptionRef.get(state);
-        if (isRunning(current)) continue;
-        if (!shouldRetry(current)) return;
-        yield* start.pipe(Effect.ignore);
+        // The user may have removed, reinstalled or cancelled during the wait. Decide under
+        // the install gate, so a removal cannot land between the check and the new start.
+        const next = yield* gate.withPermit(
+          Effect.gen(function* () {
+            const current = yield* SubscriptionRef.get(state);
+            if (isRunning(current)) return "wait" as const;
+            if (!shouldRetry(current)) return "stop" as const;
+            yield* startHoldingGate.pipe(Effect.ignore);
+            return "started" as const;
+          }),
+        );
+        if (next === "stop") return;
       }
     });
     yield* Effect.forkIn(moveToPinned, serviceScope);
