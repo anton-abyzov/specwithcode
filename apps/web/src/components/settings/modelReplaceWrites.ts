@@ -320,6 +320,22 @@ export function combineWrites(plans: ReadonlyArray<ReplaceWritePlan | null>): Re
   };
 }
 
+/** `environment` with the settings and catalog its server reported just now. */
+export function withLiveConfig(
+  environment: ReplaceEnvironment,
+  live: { readonly settings: ServerSettings; readonly providers: ReadonlyArray<ServerProvider> },
+): ReplaceEnvironment {
+  if (environment.serverConfig === null) return environment;
+  return {
+    ...environment,
+    serverConfig: {
+      ...environment.serverConfig,
+      settings: live.settings,
+      providers: live.providers,
+    },
+  };
+}
+
 /**
  * What a replace does on each machine: a preview and its writes where this
  * window can write settings now, else the reason it waits.

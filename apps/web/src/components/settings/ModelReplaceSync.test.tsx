@@ -59,7 +59,7 @@ vi.mock("./useScopedSettings", () => ({ useRunScopedPlan: () => state.run }));
 vi.mock("../../state/server", () => ({ serverEnvironment: { getConfig: {} } }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.readConfig }));
 
-import { ModelReplaceSync, RECONNECT_SETTLE_MS } from "./ModelReplaceSync";
+import { ModelReplaceSync, READ_RETRY_MS, RECONNECT_SETTLE_MS } from "./ModelReplaceSync";
 
 const codex: ServerProvider = {
   instanceId: ProviderInstanceId.make("codex"),
@@ -384,5 +384,22 @@ describe("ModelReplaceSync", () => {
     });
     await settle();
     expect(state.run).not.toHaveBeenCalled();
+  });
+
+  it("reads a machine again after a failed read, with nothing else changing", async () => {
+    state.environments = [win("connected")];
+    state.readConfig.mockImplementationOnce(
+      async () => AsyncResult.failure(new Error("timeout")) as never,
+    );
+    await act(async () => {
+      renderer = create(<ModelReplaceSync />);
+    });
+    await settle();
+    expect(state.run).not.toHaveBeenCalled();
+    await act(async () => {
+      vi.advanceTimersByTime(READ_RETRY_MS + 1);
+    });
+    await settle();
+    expect(state.run).toHaveBeenCalledTimes(1);
   });
 });

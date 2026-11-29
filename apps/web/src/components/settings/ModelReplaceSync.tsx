@@ -26,6 +26,7 @@ import {
   settlePendingReplacement,
   undoFeedback,
   undoReplacements,
+  withLiveConfig,
 } from "./modelReplaceWrites";
 import { useNamedEnvironments } from "./useNamedEnvironments";
 import { useRunScopedPlan } from "./useScopedSettings";
@@ -36,6 +37,9 @@ import { useRunScopedPlan } from "./useScopedSettings";
  * itself reads that machine's settings and catalog live, not this window's cached copy.
  */
 export const RECONNECT_SETTLE_MS = 10_000;
+
+/** How long after a failed read of a machine's config it is read again. */
+export const READ_RETRY_MS = 30_000;
 
 type Queue = PendingModelReplacement[];
 
@@ -83,6 +87,8 @@ export function ModelReplaceSync() {
   // Requests a machine could not take yet (a grant it lacks), with the
   // settings and grants that said so: planned again once either changes.
   const blocked = useRef(new Map<string, { settings: unknown; grants: string }>());
+  // Requests whose machine could not be read just now, with when to read it again.
+  const retryAt = useRef(new Map<string, number>());
   // What a running pass reads between writes: the machines as they are by then.
   const latest = useRef({ environments, writable });
   const [tick, setTick] = useState(0);
@@ -113,6 +119,8 @@ export function ModelReplaceSync() {
         written.current.delete(id);
         for (const key of blocked.current.keys())
           if (key.endsWith(`\n${id}`)) blocked.current.delete(key);
+        for (const key of retryAt.current.keys())
+          if (key.endsWith(`\n${id}`)) retryAt.current.delete(key);
         for (const key of tried.current) if (key.endsWith(`\n${id}`)) tried.current.delete(key);
       }
     for (const id of connected)
@@ -153,16 +161,28 @@ export function ModelReplaceSync() {
         .filter((machine) =>
           unblocked(`${request.id}\n${machine.environmentId}`, machine.environmentId),
         )
+        .filter(
+          (machine) => (retryAt.current.get(`${request.id}\n${machine.environmentId}`) ?? 0) <= now,
+        )
         .map((machine) => ({ request, environmentId: machine.environmentId as EnvironmentId })),
     );
     const settled = (id: string) =>
       now - (connectedSince.current.get(id) ?? now) >= RECONNECT_SETTLE_MS;
     const due = waitingOn.filter((item) => settled(item.environmentId));
+    // A read that failed is tried again after a while, even if nothing else changes.
+    const nextRetry = Math.min(...[...retryAt.current.values()].filter((at) => at > now));
+    const retryTimer = Number.isFinite(nextRetry)
+      ? setTimeout(() => setTick((value) => value + 1), nextRetry - now)
+      : undefined;
     if (due.length < waitingOn.length) {
       const timer = setTimeout(() => setTick((value) => value + 1), RECONNECT_SETTLE_MS);
-      if (due.length === 0) return () => clearTimeout(timer);
+      if (due.length === 0)
+        return () => {
+          clearTimeout(timer);
+          clearTimeout(retryTimer);
+        };
     }
-    if (due.length === 0) return;
+    if (due.length === 0) return () => clearTimeout(retryTimer);
     running.current = true;
     let retryLater = false;
     void withDeviceLock(
@@ -203,20 +223,11 @@ export function ModelReplaceSync() {
           // stays, and a model whose billing changed there is judged as it is now.
           const live = await readConfig({ environmentId, input: {} });
           if (!AsyncResult.isSuccess(live)) {
-            blocked.current.set(key, {
-              settings: environment.serverConfig.settings,
-              grants: grantsOf(environmentId),
-            });
+            retryAt.current.set(key, Date.now() + READ_RETRY_MS);
             continue;
           }
-          const current: ReplaceEnvironment = {
-            ...environment,
-            serverConfig: {
-              ...environment.serverConfig,
-              settings: live.value.settings,
-              providers: live.value.providers,
-            },
-          };
+          retryAt.current.delete(key);
+          const current = withLiveConfig(environment, live.value);
           const [machine] = planMachineReplacements({
             environments: [current],
             writable: latest.current.writable,
@@ -259,7 +270,7 @@ export function ModelReplaceSync() {
       if (retryLater) setTimeout(() => setTick((value) => value + 1), RECONNECT_SETTLE_MS);
       else setTick((value) => value + 1);
     });
-    return undefined;
+    return () => clearTimeout(retryTimer);
   }, [connectedIds, environments, operable, pending, readConfig, run, tick, writable]);
 
   return null;

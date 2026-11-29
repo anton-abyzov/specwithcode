@@ -15,6 +15,8 @@ function fixtureStores(): Plugin {
     "../../state/entities": here("./stubs/entities.ts"),
     "../../hooks/useSettings": here("./stubs/settings.ts"),
     "./useScopedSettings": here("./stubs/scopedSettings.ts"),
+    "../../state/server": here("./stubs/server.ts"),
+    "../../state/use-atom-command": here("./stubs/atomCommand.ts"),
   };
   return {
     name: "replace-model-fixture-stores",

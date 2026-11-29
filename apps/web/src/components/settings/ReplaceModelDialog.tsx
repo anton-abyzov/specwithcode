@@ -14,12 +14,15 @@ import {
   type ReplaceModel,
   type ReplaceSkipReason,
 } from "@specweave-studio/shared/modelReplace";
+import { AsyncResult } from "effect/reactivity";
 import { useMemo, useState } from "react";
 
 import { updateStoredClientSetting, useClientSettings } from "../../hooks/useSettings";
 import { type TranslatePhrase, useTx } from "../../i18n";
 import { useProjects } from "../../state/entities";
+import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -40,6 +43,7 @@ import {
   type ReplaceEnvironment,
   undoFeedback,
   undoReplacements,
+  withLiveConfig,
 } from "./modelReplaceWrites";
 import { useNamedEnvironments } from "./useNamedEnvironments";
 import { useRunScopedPlan } from "./useScopedSettings";
@@ -310,6 +314,7 @@ export function ReplaceModelDialog(props: {
   const projects = useProjects();
   const pending = useClientSettings((settings) => settings.pendingModelReplacements);
   const run = useRunScopedPlan();
+  const readConfig = useAtomCommand(serverEnvironment.getConfig, { reportFailure: false });
   const [from, setFrom] = useState<Model | null>(props.initial?.from ?? null);
   const [to, setTo] = useState<Model | null>(props.initial?.to ?? null);
   const [reach, setReach] = useState<"machine" | "every">("every");
@@ -360,34 +365,61 @@ export function ReplaceModelDialog(props: {
         undone = true;
         takeBack();
       };
-      const saved = writes.map((machine) => ({
+      // Each machine is planned again from what it holds right now, so a list
+      // changed there since the preview is kept; one that cannot be read waits.
+      const fresh = await Promise.all(
+        writes.map(async (machine) => {
+          const live = await readConfig({
+            environmentId: machine.environment.environmentId,
+            input: {},
+          });
+          if (!AsyncResult.isSuccess(live)) return { machine, again: null };
+          const [again] = planMachineReplacements({
+            environments: [withLiveConfig(machine.environment, live.value)],
+            writable,
+            from,
+            to,
+            hasScope: readEnvironmentScope,
+          });
+          return { machine, again: again ?? null };
+        }),
+      );
+      const ready = fresh.flatMap(({ again }) =>
+        again?.kind === "ready" && again.write !== null ? [again] : [],
+      );
+      const unread = fresh.flatMap(({ machine, again }) =>
+        again === null || again.kind === "waiting"
+          ? [{ environmentId: machine.environment.environmentId, label: machine.environment.label }]
+          : [],
+      );
+      const saved = ready.map((machine) => ({
         environmentId: machine.environment.environmentId,
         lists: machine.lists,
       }));
       const result =
-        writes.length === 0
+        ready.length === 0
           ? { savedEnvironmentIds: new Set<EnvironmentId>() }
-          : await run(combineWrites(writes.map((machine) => machine.write)), {
+          : await run(combineWrites(ready.map((machine) => machine.write)), {
               title: tx("{to} replaces {from}", { to: to.name, from: from.name }),
               description:
-                waiting.length === 0
+                waiting.length + unread.length === 0
                   ? tx("On {machines}.", {
-                      machines: writes.map((machine) => machine.environment.label).join(", "),
+                      machines: ready.map((machine) => machine.environment.label).join(", "),
                     })
                   : tx("Waiting for {machines}.", {
-                      machines: waiting.map((machine) => machine.label).join(", "),
+                      machines: [...waiting, ...unread].map((machine) => machine.label).join(", "),
                     }),
               undoLater: () => undoFeedback(undoReplacements(saved)),
               onUndone: withdraw,
             });
       // A machine whose write failed waits too, and is tried again when it reconnects.
-      const failed = writes
+      const failed = ready
         .filter((machine) => !result.savedEnvironmentIds.has(machine.environment.environmentId))
         .map((machine) => ({
           environmentId: machine.environment.environmentId,
           label: machine.environment.label,
         }));
-      const toQueue = [...waiting, ...failed];
+      const toQueue = [...waiting, ...unread, ...failed];
       if (toQueue.length > 0)
         // The queue as stored now: a request settled or cancelled meanwhile stays so.
         await updateStoredClientSetting("pendingModelReplacements", (queue) => {

@@ -17,6 +17,21 @@ const state = vi.hoisted(() => ({
   run: vi.fn(),
   persist: vi.fn((_patch: unknown) => Promise.resolve()),
   gate: Promise.resolve() as Promise<void>,
+  // The machine's settings as its server reports them at Replace; by default, the preview's.
+  live: null as unknown,
+  readConfig: vi.fn(async ({ environmentId }: { environmentId: string }) => {
+    const found = (
+      state.environments as Array<{
+        environmentId: string;
+        serverConfig: { settings: unknown; providers: unknown } | null;
+      }>
+    ).find((environment) => environment.environmentId === environmentId);
+    const { AsyncResult } = await import("effect/reactivity");
+    return AsyncResult.success({
+      settings: state.live ?? found?.serverConfig?.settings,
+      providers: found?.serverConfig?.providers,
+    });
+  }),
   Pass: ({ children }: { children?: unknown }) => children as never,
 }));
 vi.mock("./useNamedEnvironments", () => ({
@@ -43,6 +58,8 @@ vi.mock("../../hooks/useSettings", () => ({
   },
 }));
 vi.mock("./useScopedSettings", () => ({ useRunScopedPlan: () => state.run }));
+vi.mock("../../state/server", () => ({ serverEnvironment: { getConfig: {} } }));
+vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.readConfig }));
 vi.mock("../ui/dialog", () => ({
   Dialog: state.Pass,
   DialogDescription: state.Pass,
@@ -143,6 +160,7 @@ beforeEach(() => {
   );
   state.persist.mockClear();
   state.gate = Promise.resolve();
+  state.live = null;
 });
 afterEach(() => {
   act(() => renderer?.unmount());
@@ -333,5 +351,29 @@ describe("Undo of an apply", () => {
       for (let i = 0; i < 10; i += 1) await Promise.resolve();
     });
     expect(state.pending).toEqual([]);
+  });
+
+  it("plans each machine again from its live settings at Replace, keeping a list changed since the preview", async () => {
+    state.live = {
+      ...settings,
+      modelLanes: { routine: [sol61], complex: [{ ...sol61, model: "gpt-6.2-sol" }] },
+    };
+    const root = render(
+      <ReplaceModelDialog
+        open
+        onOpenChange={() => undefined}
+        environmentId={"M5" as EnvironmentId}
+        initial={{ from: SOL_61, to: SOL_62 }}
+      />,
+    );
+    await act(async () => {
+      root
+        .findAll((node) => node.type === "button" && text(node) === "Replace")[0]!
+        .props.onClick();
+    });
+    const [plan] = state.run.mock.calls[0]!;
+    const lanes = plan.serverWrites[0].patch.modelLanes;
+    expect(lanes.routine.map((entry: { model: string }) => entry.model)).toEqual(["gpt-6.2-sol"]);
+    expect(lanes.complex.map((entry: { model: string }) => entry.model)).toEqual(["gpt-6.2-sol"]);
   });
 });
