@@ -32,6 +32,9 @@ import {
   type SetupAction,
 } from "./setupSteps";
 
+/** A long action label wraps inside its row instead of pushing past it. */
+const WRAPS = "max-w-full shrink text-left";
+
 export interface DeviceSetupStepsProps {
   readonly environmentId: EnvironmentId;
   readonly state: DeviceServiceState;
@@ -178,7 +181,8 @@ function PlatformStep({
               />
             ))}
             <Button
-              size="sm"
+              size="sm-multiline"
+              className={WRAPS}
               variant="outline"
               disabled={disabled || checking}
               aria-label={`${tx("Check again")}: ${name}`}
@@ -243,7 +247,7 @@ function StepAction({
         <code className="rounded-sm bg-muted px-1.5 py-0.5 text-xs [overflow-wrap:anywhere]">
           {action.command}
         </code>
-        <Button size="sm" onClick={() => copy(action.command)}>
+        <Button size="sm-multiline" className={WRAPS} onClick={() => copy(action.command)}>
           {copied ? tx("Copied") : tx("Copy command")}
         </Button>
       </>
@@ -252,7 +256,7 @@ function StepAction({
 
   if (action.kind === "add-host") {
     return onAddHost ? (
-      <Button size="sm" disabled={disabled} onClick={onAddHost}>
+      <Button size="sm-multiline" className={WRAPS} disabled={disabled} onClick={onAddHost}>
         {tx("Add a Mac as a device host")}
       </Button>
     ) : null;
@@ -272,7 +276,12 @@ function StepAction({
           ) : null}
           <span className="text-xs font-medium">{tx("Do this on {machine}", { machine })}</span>
           {link ? (
-            <Button size="sm" variant="outline" onClick={() => copy(link)}>
+            <Button
+              size="sm-multiline"
+              className={WRAPS}
+              variant="outline"
+              onClick={() => copy(link)}
+            >
               {copied ? tx("Copied") : tx("Copy link")}
             </Button>
           ) : null}
@@ -283,7 +292,8 @@ function StepAction({
     return (
       <>
         <Button
-          size="sm"
+          size="sm-multiline"
+          className={WRAPS}
           disabled={disabled || pending}
           onClick={() => {
             setPending(true);
@@ -338,7 +348,8 @@ function StepAction({
   return (
     <>
       <Button
-        size="sm"
+        size="sm-multiline"
+        className={WRAPS}
         disabled={disabled || pending}
         onClick={() => {
           // Each opening starts without a folder, so an earlier pick is never saved by mistake.
@@ -362,7 +373,12 @@ function StepAction({
               ? tx("Chosen: {folder}", { folder })
               : tx("Open the folder that holds platform-tools and emulator.")}
           </p>
-          <Button size="sm" disabled={!folder || pending} onClick={save}>
+          <Button
+            size="sm-multiline"
+            className={WRAPS}
+            disabled={!folder || pending}
+            onClick={save}
+          >
             {pending ? tx("Saving…") : tx("Use this folder")}
           </Button>
         </div>

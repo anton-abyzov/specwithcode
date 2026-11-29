@@ -1,20 +1,34 @@
 # Integrations layout gate
 
-A headless check of Settings > Integrations: the four real tabs (Agent access, MCP servers, Devices, Preview and recording) and the guided add after a pasted address.
+A headless check of Settings > Integrations over the app's own tab components.
 
-It runs at 360, 390, 560, 728, 1100 and 1600 px, light and dark, in English, German and Russian, and reports:
+## Views
 
-- an element wider than its container or the window, and sideways scroll
-- a clipped label
-- text under 12 px
-- text contrast under 4.5 to 1
+| View                                     | What is open                                                        |
+| ---------------------------------------- | ------------------------------------------------------------------- |
+| `access`, `mcp`, `devices`, `preview`    | each tab, set up for the machine you sit at                         |
+| `mcp-remote`, `devices-remote`           | the tab set up for another machine, where actions name that machine |
+| `access-view-only`                       | a machine your sign-in may not change                               |
+| `mcp-add`                                | the guided add after a pasted address                               |
+| `mcp-machine-menu`, `devices-limit-list` | one open popup: the machine menu, the simulator limit list          |
+
+Each view runs at 360, 390, 560, 728, 1100 and 1600 px, light and dark, in English, German and Russian: 360 runs.
+
+## What it reports
+
+- an element wider than its container or the window, a placed element wider than the box it is placed in, and sideways scroll
+- a label clipped sideways or from below, and a field whose value or placeholder does not fit
+- text under 12 px, in the page and in fields
+- text contrast under 4.5 to 1, with every fill and every opacity between the text and the page taken into account; text over an image or a gradient is reported as not measurable
 - a button or link under 32 px tall
-- a control Tab never reaches, or one that takes focus without being a control
-- a control marked disabled that still takes focus
+- a control Tab never reaches, a control that takes focus without saying what it is, a control Enter or Space does nothing on, and a group whose arrow keys do not move
+- a control marked disabled that still takes a key
 
-A disabled control is exempt from the contrast and reach checks only when it is really disabled: a native disabled control, an inert region, or a built control with `aria-disabled="true"` that takes no focus.
+Enter and Space are pressed on every control Tab reaches. The click is counted and stopped before the page sees it, so the page does not change while the keys are tried. A link answers to Enter, a tick box to Space, a button to both; a text field and a list are left to the browser.
 
-It also asserts that no tab is taller than 1,800 px in a 560 by 800 window. Before measuring, it plants one defect of each kind and fails if any goes unseen.
+The only exemption is a control that is off: the native disabled state, a control inside an inert region, or a built control with `aria-disabled="true"` that is then proven to take no focus and no key. Such a control and its label skip the contrast and reach checks. Ordinary text in an inert region is measured like any other. Switches, tick boxes and radio buttons are not held to the 32 px height of buttons and links.
+
+The gate also asserts that no tab is taller than 1,800 px in a 560 by 800 window, in both themes and three languages. Before measuring it plants one defect of each kind in a real tab and fails if any goes unseen.
 
 ## Run
 
@@ -23,10 +37,13 @@ node node_modules/vite-plus/bin/vp build --config apps/web/tests/integrations-la
 node apps/web/tests/integrations-layout/verify.mjs /absolute/evidence-dir-outside-the-checkout
 ```
 
-`LAYOUT_ONLY=mcp,devices` limits the run to the named views (`access`, `mcp`, `mcp-add`, `devices`, `preview`).
+It takes about four minutes. `LAYOUT_ONLY=mcp,devices` limits the run to the named views and marks the report `partial`; an unknown name is an error. `LAYOUT_WORKERS` sets how many pages run at once (6 by default).
 
-## Limits
+## Not measured here
 
-- The tabs are the app's own components over fixture data: two machines, one server, device steps for a Mac whose developer tools point away from Xcode and an Android SDK with missing tools. Commands are refused, so states that follow a save, a review or a device check are not measured here; `apps/web/tests/guided-add` covers the guided add's later steps.
-- Contrast is measured against flat fills. Text over a gradient or an image is not judged.
-- The window is a desktop browser. Rows only the desktop app shows read "Only available in the desktop app."
+- The settings window around the tabs: its sidebar, title and search. The tabs fill the browser window instead, so the widths are the window's.
+- Rows only the desktop app switches on. In a browser they read "Only available in the desktop app." and are measured that way.
+- States that follow a command. Commands are refused, so a save, a review, a device check and their errors are not opened; `apps/web/tests/guided-add` covers the guided add's later steps.
+- The keys inside an open menu or list. Popup views measure layout only.
+- Machine states other than the three above: offline, connecting, one machine only. `apps/web/tests/integrations-tabs` opens them without measuring them.
+- Fixture data: two machines, one server per machine, device steps for a Mac whose developer tools point away from Xcode and an Android SDK with missing tools.

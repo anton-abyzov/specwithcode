@@ -8,7 +8,7 @@ import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
-import { auditLayout, tabOrder } from "./audit.mjs";
+import { auditLayout, keyboardAudit } from "./audit.mjs";
 
 process.env.PWDEBUG = "0";
 process.env.PLAYWRIGHT_HTML_OPEN = "never";
@@ -17,13 +17,21 @@ const { chromium } = process.env.STUDIO_PLAYWRIGHT_MODULE
   : NodeModule.createRequire(NodePath.resolve("apps/server/package.json"))("playwright-core");
 
 const root = NodePath.resolve(".artifacts/integrations-layout/site");
-if (!process.argv[2]) throw new Error("Pass an absolute evidence directory outside the checkout.");
+if (!process.argv[2] || !NodePath.isAbsolute(process.argv[2]))
+  throw new Error("Pass an absolute evidence directory outside the checkout.");
 const output = NodePath.resolve(process.argv[2]);
-NodeAssert.ok(
-  !output.startsWith(process.cwd() + NodePath.sep),
-  "Keep evidence outside the checkout",
-);
 await NodeFSP.mkdir(output, { recursive: true });
+{
+  // Compared as real paths, so a link back into the checkout does not pass.
+  const [checkout, evidence] = await Promise.all([
+    NodeFSP.realpath(process.cwd()),
+    NodeFSP.realpath(output),
+  ]);
+  NodeAssert.ok(
+    evidence !== checkout && !evidence.startsWith(checkout + NodePath.sep),
+    "Keep evidence outside the checkout",
+  );
+}
 const MIME = { ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2" };
 const server = NodeHttp.createServer(async (req, res) => {
   try {
@@ -43,10 +51,17 @@ const WIDTHS = [360, 390, 560, 728, 1100, 1600];
 const THEMES = ["light", "dark"];
 const LOCALES = ["en", "de", "ru"];
 const HEIGHT_BUDGET = 1800;
-/** Each view the gate measures: a tab as it opens, and the guided add after a paste. */
+/**
+ * Each view the gate measures. `state` picks the machine the page is set up for
+ * (see the tabs fixture): `other` is a machine you are not sitting at, `viewonly`
+ * one your sign-in may not change. `popup` views open one popup and measure the
+ * layout only; their keys belong to the menu and list components' own tests.
+ */
 const VIEWS = [
   { name: "access", tab: "access" },
+  { name: "access-view-only", tab: "access", state: "viewonly" },
   { name: "mcp", tab: "mcp" },
+  { name: "mcp-remote", tab: "mcp", state: "other" },
   {
     name: "mcp-add",
     tab: "mcp",
@@ -58,11 +73,36 @@ const VIEWS = [
       await card.getByTestId("add-summary").waitFor({ timeout: 5000 });
     },
   },
+  {
+    name: "mcp-machine-menu",
+    tab: "mcp",
+    popup: true,
+    prepare: async (page) => {
+      await page.locator("button[aria-haspopup=menu]").first().click({ timeout: 5000 });
+      await page.getByRole("menu").waitFor({ timeout: 5000 });
+    },
+  },
   { name: "devices", tab: "devices" },
+  { name: "devices-remote", tab: "devices", state: "other" },
+  {
+    name: "devices-limit-list",
+    tab: "devices",
+    popup: true,
+    prepare: async (page) => {
+      await page.locator("[role=tabpanel] [role=combobox]").first().click();
+      await page.getByRole("listbox").waitFor({ timeout: 5000 });
+    },
+  },
   { name: "preview", tab: "preview" },
 ];
 
 const only = process.env.LAYOUT_ONLY?.split(",");
+for (const wanted of only ?? [])
+  if (!VIEWS.some((view) => view.name === wanted))
+    throw new Error(
+      `LAYOUT_ONLY names no view: ${wanted}. Views: ${VIEWS.map((view) => view.name).join(", ")}`,
+    );
+const chosen = VIEWS.filter((view) => !only || only.includes(view.name));
 const failures = [];
 const errors = [];
 let runs = 0;
@@ -80,10 +120,16 @@ try {
     await page.route("**/*", (route) =>
       route.request().url().startsWith(origin) ? route.continue() : route.abort(),
     );
-    await page.goto(`${origin}/?${new URLSearchParams({ tab: view.tab, theme, locale })}`);
-    await page.getByRole("tabpanel").waitFor();
+    const query = { tab: view.tab, theme, locale, state: view.state ?? "ready" };
+    await page.goto(`${origin}/?${new URLSearchParams(query)}`);
+    await page.getByRole("tabpanel").waitFor({ timeout: 10_000 });
     await view.prepare?.(page);
-    await page.evaluate(() => document.fonts.ready);
+    // Measured at rest: fonts in, and every fade and slide run to its end.
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.allSettled(document.getAnimations().map((animation) => animation.finished));
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    });
     return page;
   };
 
@@ -96,32 +142,52 @@ try {
         "beforeend",
         `<div style="width:200px">
            <div style="width:400px">planted wide</div>
+           <div style="position:relative;width:100px;height:20px"><div style="position:absolute;width:300px">planted placed</div></div>
+           <div style="width:20px"><svg aria-label="planted drawing" width="80" height="16"><rect width="80" height="16"/></svg></div>
            <p style="font-size:11px">planted small</p>
            <p style="color:#999;background:#fff">planted faint</p>
+           <div style="opacity:.5"><p style="color:#fff;background:#000">planted faded</p></div>
            <p style="width:60px;overflow:hidden;white-space:nowrap">planted clipped label text</p>
+           <p style="width:60px;height:16px;line-height:16px;overflow:hidden">planted clamped label text that runs on</p>
+           <input style="width:50px;font-size:10px;color:#000;background:#fff" class="placeholder:text-[#ccc]" placeholder="planted placeholder that is long">
            <button style="min-height:0;height:20px">planted short</button>
+           <button style="min-height:0;height:31.75px">planted nearly</button>
            <button aria-disabled="true">planted fake</button>
+           <div role="switch" aria-checked="false" aria-disabled="true" tabindex="-1"><button tabindex="-1" id="planted-inner">planted inner</button></div>
            <div role="button" tabindex="-1">planted unreachable</div>
+           <div role="button" tabindex="0" onclick="void 0">planted deaf</div>
+           <div role="radiogroup" aria-label="planted group"><button role="radio" aria-checked="true">planted one</button><button role="radio" aria-checked="false" tabindex="-1">planted two</button></div>
            <button disabled style="color:#ccc;background:#fff">planted off</button>
          </div>`,
       );
     });
-    const seen = [...(await page.evaluate(auditLayout)), ...(await tabOrder(page))];
+    const seen = [...(await page.evaluate(auditLayout)), ...(await keyboardAudit(page))];
     for (const [defect, pattern] of [
       ["an element wider than its container", /wider than its container: div "planted wide"/],
+      ["a placed element wider than its box", /wider than its container: div "planted placed"/],
+      ["a drawing wider than its container", /wider than its container: svg "planted drawing"/],
       ["text under 12 px", /text at 11 px: p "planted small"/],
       ["low contrast", /contrast 2\.\d+: p "planted faint"/],
+      ["low contrast through a faded group", /contrast [34]\.\d+: p "planted faded"/],
       ["a clipped label", /clipped: p "planted clipped/],
+      ["a label clipped from below", /clipped from below: p "planted clamped/],
+      ["a small placeholder", /text at 10 px: placeholder of input/],
+      ["a faint placeholder", /contrast 1\.\d+: placeholder of input/],
+      ["a clipped placeholder", /clipped: placeholder of input/],
       ["a short button", /20 px tall: button "planted short"/],
+      ["a button a quarter pixel short", /31\.75 px tall: button "planted nearly"/],
       [
         "a control that only looks disabled",
         /marked disabled but still takes keys: button "planted fake"/,
       ],
       ["a control the keyboard cannot reach", /Tab never reaches: div "planted unreachable"/],
+      ["a control that ignores Enter", /Enter does nothing on: div "planted deaf"/],
+      ["a control that ignores Space", /Space does nothing on: div "planted deaf"/],
+      ["a group without arrow keys", /arrow keys do not move inside: div "planted group"/],
     ])
       NodeAssert.ok(
         seen.some((line) => pattern.test(line)),
-        `the gate missed ${defect}`,
+        `the gate missed ${defect}:\n${seen.filter((line) => line.includes("planted")).join("\n")}`,
       );
     NodeAssert.ok(
       !seen.some((line) => line.includes("planted off")),
@@ -130,60 +196,80 @@ try {
     await page.close();
   }
 
-  for (const view of VIEWS) {
-    if (only && !only.includes(view.name)) continue;
-    for (const width of WIDTHS)
-      for (const theme of THEMES)
-        for (const locale of LOCALES) {
-          const label = `${view.name}-${width}-${theme}-${locale}`;
-          let page;
-          try {
-            page = await open(view, { width, theme, locale });
-          } catch (error) {
-            failures.push(`${label}: did not open: ${String(error).split("\n")[0]}`);
-            continue;
-          }
-          const found = await page.evaluate(auditLayout);
-          // The keyboard walk does not depend on the theme, so it runs once per width and language.
-          if (theme === "light") found.push(...(await tabOrder(page)));
-          runs += 1;
-          if (found.length > 0) {
-            failures.push(...found.map((line) => `${label}: ${line}`));
-            await page.screenshot({
-              path: NodePath.join(output, `fail-${label}.png`),
-              fullPage: true,
-            });
-          } else if (locale === "en" && (width === 360 || width === 1100)) {
-            await page.screenshot({ path: NodePath.join(output, `${label}.png`), fullPage: true });
-          }
-          await page.close();
-        }
-  }
+  // Each run has its own page and its own focus, so several go at once.
+  const queue = chosen.flatMap((view) =>
+    WIDTHS.flatMap((width) =>
+      THEMES.flatMap((theme) => LOCALES.map((locale) => ({ view, width, theme, locale }))),
+    ),
+  );
+  const measure = async ({ view, width, theme, locale }) => {
+    const label = `${view.name}-${width}-${theme}-${locale}`;
+    let page;
+    try {
+      page = await open(view, { width, theme, locale });
+    } catch (error) {
+      failures.push(`${label}: did not open: ${String(error).split("\n")[0]}`);
+      return;
+    }
+    const found = await page.evaluate(auditLayout);
+    if (!view.popup) found.push(...(await keyboardAudit(page)));
+    runs += 1;
+    if (found.length > 0) {
+      failures.push(...found.map((line) => `${label}: ${line}`));
+      await page.screenshot({ path: NodePath.join(output, `fail-${label}.png`), fullPage: true });
+    } else if (locale === "en" && (width === 360 || width === 1100)) {
+      await page.screenshot({ path: NodePath.join(output, `${label}.png`), fullPage: true });
+    }
+    await page.close();
+  };
+  const workers = Number(process.env.LAYOUT_WORKERS ?? 6);
+  await Promise.all(
+    Array.from({ length: workers }, async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) await measure(next);
+    }),
+  );
+  failures.sort();
 
   // The height budget: no tab is taller than 1,800 px in a 560 by 800 window.
   const heights = {};
-  for (const view of VIEWS) {
-    if (view.prepare || (only && !only.includes(view.name))) continue;
-    for (const locale of LOCALES) {
-      const page = await open(view, { width: 560, theme: "light", locale });
-      const height = await page.evaluate(() =>
-        Math.max(
-          document.documentElement.scrollHeight,
-          ...Array.from(document.querySelectorAll("*"), (element) =>
-            /auto|scroll/.test(getComputedStyle(element).overflowY) ? element.scrollHeight : 0,
+  for (const view of chosen) {
+    if (view.prepare) continue;
+    for (const theme of THEMES)
+      for (const locale of LOCALES) {
+        let page;
+        try {
+          page = await open(view, { width: 560, theme, locale });
+        } catch (error) {
+          failures.push(
+            `${view.name}-560-${theme}-${locale}: did not open: ${String(error).split("\n")[0]}`,
+          );
+          continue;
+        }
+        const height = await page.evaluate(() =>
+          Math.max(
+            document.documentElement.scrollHeight,
+            ...Array.from(document.querySelectorAll("*"), (element) =>
+              /auto|scroll/.test(getComputedStyle(element).overflowY) ? element.scrollHeight : 0,
+            ),
           ),
-        ),
-      );
-      heights[`${view.name}-${locale}`] = height;
-      if (height > HEIGHT_BUDGET)
-        failures.push(`${view.name}-560-${locale}: ${height} px tall, over ${HEIGHT_BUDGET}`);
-      await page.close();
-    }
+        );
+        heights[`${view.name}-${theme}-${locale}`] = height;
+        if (height > HEIGHT_BUDGET)
+          failures.push(
+            `${view.name}-560-${theme}-${locale}: ${height} px tall, over ${HEIGHT_BUDGET}`,
+          );
+        await page.close();
+      }
   }
+  const expected = chosen.length * WIDTHS.length * THEMES.length * LOCALES.length;
+  if (runs !== expected) failures.push(`runs: ${runs} of ${expected} views were measured`);
 
   const report = {
     ok: failures.length === 0 && errors.length === 0,
     headless: true,
+    // A filtered run proves nothing about the views it left out.
+    partial: chosen.length !== VIEWS.length,
+    views: chosen.map((view) => view.name),
     runs,
     heights,
     failures,
@@ -199,7 +285,15 @@ try {
       );
     for (const line of errors.slice(0, 10)) console.error(`page error: ${line}`);
     process.exitCode = 1;
-  } else console.log(JSON.stringify({ ok: true, runs, heights }));
+  } else
+    console.log(
+      JSON.stringify({
+        ok: true,
+        partial: report.partial,
+        runs,
+        tallest: Math.max(0, ...Object.values(heights)),
+      }),
+    );
 } finally {
   await browser?.close();
   await new Promise((done) => server.close(done));

@@ -1,19 +1,23 @@
 // The measurements of the layout gate. `auditLayout` runs inside the page, so it
-// uses nothing from this module's scope; `tabOrder` drives the keyboard from outside.
+// uses nothing from this module's scope; `keyboardAudit` drives the keys from outside.
 
-/** Returns one line per defect in the open tab panel and the tab strip above it. */
+/** Returns one line per layout defect in the page, popups included. */
 export function auditLayout() {
   const found = [];
-  const scope = document.getElementById("root");
   const name = (element) => {
-    const text = (element.getAttribute("aria-label") ?? element.textContent ?? "")
+    const text = (
+      element.getAttribute("aria-label") ||
+      element.textContent ||
+      element.getAttribute("placeholder") ||
+      ""
+    )
       .trim()
       .replace(/\s+/g, " ")
       .slice(0, 50);
-    const id = element.dataset.testid ? `[${element.dataset.testid}]` : "";
+    const id = element.dataset?.testid ? `[${element.dataset.testid}]` : "";
     return `${element.tagName.toLowerCase()}${id} "${text}"`;
   };
-  const style = (element) => getComputedStyle(element);
+  const style = (element, pseudo) => getComputedStyle(element, pseudo);
   const shown = (element) => {
     if (!element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
     const box = element.getBoundingClientRect();
@@ -21,42 +25,56 @@ export function auditLayout() {
   };
   /** Text kept for screen readers only is not laid out for the eye. */
   const readerOnly = (element) => element.closest(".sr-only") !== null;
+  const CONTROL =
+    "button, a[href], input, select, textarea, summary, [role=button], [role=switch], [role=checkbox], [role=radio], [role=tab], [role=combobox], [role=menuitem], [role=menuitemradio], [role=option]";
   /**
-   * The real disabled state, the only exemption: a native control that is disabled, an
-   * inert region, or a built control that says it is disabled and takes no focus. None
-   * of them can receive Enter or Space.
+   * The only exemption from the contrast check: the text of a control that is off, and
+   * the label of such a control. Off means the native disabled state, `aria-disabled`
+   * on a built control (the keyboard pass proves it takes no key), or a control inside
+   * an inert region. Ordinary text in an inert region is still read, so it is measured.
    */
-  const disabled = (element) => {
-    if (
-      element.closest(
-        "button:disabled, input:disabled, select:disabled, textarea:disabled, fieldset:disabled, [inert]",
-      )
-    )
-      return true;
-    const marked = element.closest("[aria-disabled=true]");
-    return marked !== null && marked.tabIndex < 0;
+  const off = (element) => {
+    const control = element.closest(CONTROL);
+    if (control) {
+      if (control.matches(":disabled") || control.closest("[aria-disabled=true]")) return true;
+      if (control.closest("[inert]")) return true;
+    }
+    const label = element.closest("label");
+    const labelled = label?.control;
+    return Boolean(
+      labelled && (labelled.matches(":disabled") || labelled.closest("[aria-disabled=true]")),
+    );
   };
 
-  // Colours come back in any CSS notation; one canvas pixel turns each into numbers.
+  // Colours come back in any CSS notation. Painting one over black and over white
+  // gives it as three channels already multiplied by its alpha, plus the alpha, with
+  // no loss for a faint tint.
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
   const context = canvas.getContext("2d", { willReadFrequently: true });
   const colours = new Map();
+  const painted = (colour, ground) => {
+    context.fillStyle = ground;
+    context.fillRect(0, 0, 1, 1);
+    context.fillStyle = "rgba(0, 0, 0, 0)";
+    context.fillStyle = colour;
+    context.fillRect(0, 0, 1, 1);
+    return Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3));
+  };
   const rgba = (colour) => {
     if (!colours.has(colour)) {
-      context.clearRect(0, 0, 1, 1);
-      context.fillStyle = "#000";
-      context.fillStyle = colour;
-      context.fillRect(0, 0, 1, 1);
-      const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
-      colours.set(colour, a === 0 ? [0, 0, 0, 0] : [r, g, b, a / 255]);
+      const dark = painted(colour, "#000");
+      const light = painted(colour, "#fff");
+      const alpha = 1 - (light[0] - dark[0] + light[1] - dark[1] + light[2] - dark[2]) / 765;
+      colours.set(colour, [...dark, Math.min(1, Math.max(0, alpha))]);
     }
     return colours.get(colour);
   };
-  const over = (top, bottom) => {
-    const a = top[3];
-    return [0, 1, 2].map((index) => top[index] * a + bottom[index] * (1 - a)).concat(1);
-  };
+  /** One colour, channels already multiplied by its alpha, painted over an opaque one. */
+  const over = (top, bottom) =>
+    [0, 1, 2].map((index) => top[index] + bottom[index] * (1 - top[3])).concat(1);
+  const mix = (from, to, amount) =>
+    [0, 1, 2].map((index) => from[index] * (1 - amount) + to[index] * amount).concat(1);
   const luminance = (colour) => {
     const [r, g, b] = colour.slice(0, 3).map((value) => {
       const channel = value / 255;
@@ -64,24 +82,45 @@ export function auditLayout() {
     });
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
-  /** The colour behind an element: its ancestors' fills, nearest on top, over the page. */
-  const backdrop = (element) => {
-    const layers = [];
-    for (let at = element; at; at = at.parentElement) {
-      const fill = rgba(style(at).backgroundColor);
-      if (fill[3] > 0) layers.push(fill);
-      if (fill[3] === 1) break;
+  /**
+   * What the eye gets at one point of an element: every ancestor paints its fill over
+   * what is behind it, and an ancestor's opacity fades its whole group, fill and text
+   * alike, into what was behind. `ink` is the text colour, or null for the backdrop.
+   * Returns null where a fill is an image or a gradient, which one pixel cannot stand for.
+   */
+  const rendered = (element, ink) => {
+    const chain = [];
+    for (let at = element; at; at = at.parentElement) chain.unshift(at);
+    let pictured = false;
+    const paint = (index, behind) => {
+      const css = style(chain[index]);
+      if (css.backgroundImage !== "none") pictured = true;
+      const fill = over(rgba(css.backgroundColor), behind);
+      const inside =
+        index === chain.length - 1 ? (ink ? over(ink, fill) : fill) : paint(index + 1, fill);
+      return mix(behind, inside, Number(css.opacity));
+    };
+    const colour = paint(0, [255, 255, 255, 1]);
+    return pictured ? null : colour;
+  };
+  const contrast = (element, ink, what) => {
+    const text = rendered(element, ink);
+    const behind = rendered(element, null);
+    if (!text || !behind) {
+      found.push(`contrast not measurable over an image or gradient: ${what}`);
+      return;
     }
-    let colour = [255, 255, 255, 1];
-    for (const layer of layers.reverse()) colour = over(layer, colour);
-    return colour;
+    const [light, dark] = [luminance(text), luminance(behind)].sort((a, b) => b - a);
+    const ratio = (light + 0.05) / (dark + 0.05);
+    if (ratio < 4.5) found.push(`contrast ${ratio.toFixed(2)}: ${what}`);
   };
 
   if (document.documentElement.scrollWidth > window.innerWidth)
     found.push(`the page scrolls sideways (${document.documentElement.scrollWidth} px)`);
 
-  const seenText = new Set();
-  for (const element of scope.querySelectorAll("*")) {
+  for (const element of document.body.querySelectorAll("*")) {
+    // The parts of a drawing are judged by the drawing's own box.
+    if (element.ownerSVGElement || element.matches("script, style, canvas")) continue;
     if (!shown(element) || readerOnly(element)) continue;
     const box = element.getBoundingClientRect();
     const css = style(element);
@@ -89,20 +128,29 @@ export function auditLayout() {
     // Wider than its container: past the window, or past the box that holds it.
     if (box.right > window.innerWidth + 1 || box.left < -1)
       found.push(`wider than the window: ${name(element)}`);
-    const holder = element.parentElement;
-    // An icon may hang over the edge of the box that places it; it carries no text.
+    const placed = css.position === "absolute" || css.position === "fixed";
+    let holder = css.position === "absolute" ? element.offsetParent : element.parentElement;
+    // A slot that only wraps one icon has no room of its own; the icon sits in the
+    // box around the slot.
+    while (
+      holder?.parentElement &&
+      holder.getAttribute("aria-hidden") === "true" &&
+      holder.childElementCount === 1 &&
+      holder.textContent.trim() === ""
+    )
+      holder = holder.parentElement;
     if (
       holder &&
       holder !== document.body &&
-      !element.closest("svg") &&
-      style(holder).overflowX === "visible"
+      css.position !== "fixed" &&
+      (placed || style(holder).overflowX === "visible")
     ) {
       const outer = holder.getBoundingClientRect();
-      if (box.width > outer.width + 1 && css.position !== "absolute" && css.position !== "fixed")
+      if (outer.width > 1 && box.width > outer.width + 1)
         found.push(`wider than its container: ${name(element)}`);
     }
 
-    // A clipped label: text cut by its own box, with or without an ellipsis.
+    // A clipped label: text cut by its own box in either direction, with or without an ellipsis.
     const ownText = Array.from(element.childNodes).some(
       (node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim() !== "",
     );
@@ -112,20 +160,38 @@ export function auditLayout() {
       else if (!element.matches("pre, code, [data-scrolls-sideways]"))
         found.push(`scrolls sideways inside: ${name(element)}`);
     }
+    if (
+      (css.overflowY === "hidden" || css.overflowY === "clip") &&
+      element.scrollHeight > element.clientHeight + 1 &&
+      (ownText || element.querySelector("*") === null || css.webkitLineClamp !== "none")
+    )
+      found.push(`clipped from below: ${name(element)}`);
 
-    if (ownText && !seenText.has(element)) {
-      seenText.add(element);
+    if (ownText) {
       const size = Number.parseFloat(css.fontSize);
-      if (size < 12) found.push(`text at ${size} px: ${name(element)}`);
-      if (!disabled(element)) {
-        let colour = rgba(css.color);
-        let opacity = 1;
-        for (let at = element; at; at = at.parentElement) opacity *= Number(style(at).opacity);
-        const behind = backdrop(element);
-        colour = over([colour[0], colour[1], colour[2], colour[3] * opacity], behind);
-        const [light, dark] = [luminance(colour), luminance(behind)].sort((a, b) => b - a);
-        const ratio = (light + 0.05) / (dark + 0.05);
-        if (ratio < 4.5) found.push(`contrast ${ratio.toFixed(2)}: ${name(element)}`);
+      if (size < 11.99) found.push(`text at ${size} px: ${name(element)}`);
+      if (!off(element)) contrast(element, rgba(css.color), name(element));
+    }
+
+    // What a field shows: its value, or its placeholder while it is empty.
+    if (element.matches("textarea, input:not([type=checkbox], [type=radio], [type=hidden])")) {
+      const typed = element.value !== "";
+      const words = typed ? element.value : (element.getAttribute("placeholder") ?? "");
+      if (words !== "") {
+        const what = `${typed ? "value" : "placeholder"} of ${name(element)}`;
+        const size = Number.parseFloat(css.fontSize);
+        if (size < 11.99) found.push(`text at ${size} px: ${what}`);
+        if (!off(element))
+          contrast(element, rgba(typed ? css.color : style(element, "::placeholder").color), what);
+        if (element.matches("input")) {
+          context.font = css.font;
+          const room =
+            element.clientWidth -
+            Number.parseFloat(css.paddingLeft) -
+            Number.parseFloat(css.paddingRight);
+          if (context.measureText(words).width > room + 1) found.push(`clipped: ${what}`);
+        } else if (!typed && element.scrollHeight > element.clientHeight + 1)
+          found.push(`clipped from below: ${what}`);
       }
     }
 
@@ -133,35 +199,51 @@ export function auditLayout() {
     if (
       element.matches("button, a[href], [role=button]") &&
       !element.matches("[role=switch], [role=checkbox], [role=radio]") &&
-      box.height < 31.5
+      box.height < 31.99
     )
-      found.push(`${Math.round(box.height)} px tall: ${name(element)}`);
-
-    // Looking disabled without being disabled leaves Enter and Space live.
-    if (
-      (element.getAttribute("aria-disabled") === "true" || element.hasAttribute("data-disabled")) &&
-      element.matches("button, a, input, [role=button], [role=switch], [role=checkbox]") &&
-      !disabled(element)
-    )
-      found.push(`marked disabled but still takes keys: ${name(element)}`);
+      found.push(`${Math.round(box.height * 100) / 100} px tall: ${name(element)}`);
   }
   return found;
 }
 
 const CONTROLS =
   "button, a[href], input, select, textarea, summary, [role=button], [role=switch], [role=checkbox], [role=radio], [role=tab], [role=combobox], [tabindex]";
-const NATIVE = "button, a[href], input, select, textarea, summary";
+const GROUPS = "[role=tablist], [role=radiogroup], [role=menu], [role=toolbar], [role=listbox]";
 
-/** Walks the page with Tab and reports each control the keyboard cannot reach or work. */
-export async function tabOrder(page) {
+/**
+ * Walks the page with Tab, then presses Enter and Space on every control it reached.
+ * Clicks are counted and stopped before the page sees them, so nothing changes while
+ * the keys are tried. Reports a control the keys cannot reach, one that ignores them,
+ * and one that says it is disabled and still answers.
+ */
+export async function keyboardAudit(page) {
+  const found = [];
   await page.evaluate((selector) => {
     let next = 0;
     for (const element of document.querySelectorAll(selector))
       element.dataset.layoutControl = String(next++);
     document.activeElement?.blur?.();
+    const keys = { held: false, clicks: 0, handled: 0 };
+    window.layoutKeys = keys;
+    window.addEventListener(
+      "click",
+      (event) => {
+        if (!keys.held) return;
+        keys.clicks += 1;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      },
+      true,
+    );
+    // A control may act on the key itself; a handler that took the key says so.
+    for (const type of ["keydown", "keyup"])
+      window.addEventListener(type, (event) => {
+        if (keys.held && event.defaultPrevented) keys.handled += 1;
+      });
   }, CONTROLS);
+
   // Focus leaves the page once per lap; the walk ends when a lap adds nothing new.
-  const reached = new Set();
+  const reached = [];
   let fresh = 0;
   let laps = 0;
   for (let step = 0; step < 600 && laps < 3; step += 1) {
@@ -169,55 +251,143 @@ export async function tabOrder(page) {
     const at = await page.evaluate(
       () => document.activeElement?.closest("[data-layout-control]")?.dataset.layoutControl ?? null,
     );
-    if (at !== null && !reached.has(at)) {
-      reached.add(at);
+    if (at !== null && !reached.includes(at)) {
+      reached.push(at);
       fresh += 1;
-    } else if (at === null || fresh === 0) {
-      if (at === null) {
-        if (fresh === 0 && laps > 0) break;
-        laps += 1;
-        fresh = 0;
-      }
+    } else if (at === null) {
+      if (fresh === 0 && laps > 0) break;
+      laps += 1;
+      fresh = 0;
     }
   }
-  return page.evaluate(
-    ({ selector, native, reached }) => {
-      const found = [];
+
+  /** Focuses one control and says which keys it has to answer, or null when it is gone. */
+  const aim = (id) =>
+    page.evaluate((id) => {
+      const element = document.querySelector(`[data-layout-control="${id}"]`);
+      if (!element?.isConnected) return null;
+      element.focus();
+      const keys = window.layoutKeys;
+      keys.held = true;
+      keys.clicks = keys.handled = 0;
+      const label = `${element.tagName.toLowerCase()} "${(
+        element.getAttribute("aria-label") ??
+        element.textContent ??
+        ""
+      )
+        .trim()
+        .replace(/\s+/g, " ")
+        .slice(0, 50)}"`;
+      // Fields take typing, and a list opens by its own keys: the browser gives them those.
+      const typed = element.matches(
+        "textarea, select, input:not([type=checkbox], [type=radio], [type=button], [type=submit])",
+      );
+      const wanted = typed
+        ? []
+        : element.matches("a[href]")
+          ? ["Enter"]
+          : element.matches("input")
+            ? ["Space"]
+            : ["Enter", "Space"];
+      return { label, wanted, focused: document.activeElement === element };
+    }, id);
+  const answered = () =>
+    page.evaluate(() => {
+      const keys = window.layoutKeys;
+      const count = keys.clicks + keys.handled;
+      keys.clicks = keys.handled = 0;
+      return count;
+    });
+  const release = () =>
+    page.evaluate(() => {
+      window.layoutKeys.held = false;
+    });
+
+  for (const id of reached) {
+    const target = await aim(id);
+    if (!target) continue;
+    for (const key of target.wanted) {
+      await page.keyboard.press(key);
+      if ((await answered()) === 0) found.push(`${key} does nothing on: ${target.label}`);
+      await aim(id);
+    }
+    await release();
+  }
+
+  // A built control that says it is disabled must take no focus and no key.
+  const marked = await page.evaluate(
+    (selector) =>
+      Array.from(document.querySelectorAll("[aria-disabled=true], [data-disabled]"))
+        .filter(
+          (element) =>
+            element.matches(selector) &&
+            !element.matches(":disabled") &&
+            !element.closest("[inert]") &&
+            element.checkVisibility(),
+        )
+        .map((element) => element.dataset.layoutControl),
+    CONTROLS,
+  );
+  for (const id of marked) {
+    const target = await aim(id);
+    if (!target) continue;
+    let acted = reached.includes(id);
+    if (target.focused)
+      for (const key of ["Enter", "Space"]) {
+        await page.keyboard.press(key);
+        if ((await answered()) > 0) acted = true;
+      }
+    await release();
+    if (acted) found.push(`marked disabled but still takes keys: ${target.label}`);
+  }
+
+  const { missed, groups } = await page.evaluate(
+    ({ selector, groupSelector, reached, marked }) => {
+      const missed = [];
+      const groups = [];
       const name = (element) =>
         `${element.tagName.toLowerCase()} "${(element.getAttribute("aria-label") ?? element.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 50)}"`;
       const got = new Set(reached);
+      const offByMark = new Set(marked);
+      const native = "button, a[href], input, select, textarea, summary";
+      const built =
+        "[role=tab], [role=switch], [role=checkbox], [role=radio], [role=combobox], [role=button]";
       for (const element of document.querySelectorAll(selector)) {
         if (!element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
-        if (element.closest(".sr-only") && !element.matches("input")) continue;
-        // The hidden input behind a built switch or tick box; its visible part is the control.
-        if (element.matches("input[aria-hidden=true], input[tabindex='-1']")) continue;
-        const marked = element.closest("[aria-disabled=true]");
-        if (marked && marked.tabIndex < 0) continue;
-        if (element.matches(":disabled") || element.closest("[inert], fieldset:disabled")) continue;
-        if (element.getAttribute("tabindex") === "-1" && !element.matches(native + ", [role]"))
-          continue;
-        if (got.has(element.dataset.layoutControl)) {
-          // A control built from a plain element has to bring its own keys.
-          if (
-            !element.matches(native) &&
-            !element.matches(
-              "[role=tab], [role=switch], [role=checkbox], [role=radio], [role=combobox], [role=button]",
-            )
-          )
-            found.push(`takes focus but is not a control: ${name(element)}`);
-          continue;
-        }
-        // One stop per group: arrows move inside a tab strip, a radio group or a menu.
-        const group = element.closest(
-          "[role=tablist], [role=radiogroup], [role=menu], [role=toolbar], [role=listbox]",
-        );
+        const box = element.getBoundingClientRect();
+        // The hidden input behind a built switch or tick box: no size, or kept from the eye.
         if (
-          group &&
-          Array.from(group.querySelectorAll("[data-layout-control]")).some((peer) =>
-            got.has(peer.dataset.layoutControl),
-          )
+          element.matches("input") &&
+          (element.getAttribute("aria-hidden") === "true" ||
+            box.width <= 1 ||
+            box.height <= 1 ||
+            element.closest(".sr-only"))
         )
           continue;
+        if (element.closest(".sr-only") && !element.matches("input")) continue;
+        if (element.matches(":disabled") || element.closest("[inert]")) continue;
+        // Proven above to take no key.
+        if (offByMark.has(element.dataset.layoutControl)) continue;
+        if (element.getAttribute("tabindex") === "-1" && !element.matches(`${native}, [role]`))
+          continue;
+        if (got.has(element.dataset.layoutControl)) {
+          // A control built from a plain element has to say what it is.
+          if (!element.matches(native) && !element.matches(built))
+            missed.push(`takes focus but is not a control: ${name(element)}`);
+          continue;
+        }
+        // One stop per group: the arrow keys move inside it, which is tried next.
+        const group = element.closest(groupSelector);
+        const entry =
+          group &&
+          Array.from(group.querySelectorAll("[data-layout-control]")).find((peer) =>
+            got.has(peer.dataset.layoutControl),
+          );
+        if (entry) {
+          if (!groups.some((known) => known.entry === entry.dataset.layoutControl))
+            groups.push({ entry: entry.dataset.layoutControl, label: name(group) });
+          continue;
+        }
         // A wrapper around a control that was reached is reached with it.
         if (
           Array.from(element.querySelectorAll("[data-layout-control]")).some((inner) =>
@@ -225,10 +395,38 @@ export async function tabOrder(page) {
           )
         )
           continue;
-        found.push(`Tab never reaches: ${name(element)}`);
+        missed.push(`Tab never reaches: ${name(element)}`);
       }
-      return found;
+      return { missed, groups };
     },
-    { selector: CONTROLS, native: NATIVE, reached: [...reached] },
+    { selector: CONTROLS, groupSelector: GROUPS, reached, marked },
   );
+  found.push(...missed);
+
+  // Inside a group the arrows must move focus to another member. The tab strip changes
+  // the page as it moves, so groups are tried from the bottom of the page up.
+  for (const group of groups.reverse()) {
+    let moved = false;
+    for (const key of ["ArrowRight", "ArrowDown"]) {
+      const focused = await page.evaluate((id) => {
+        const element = document.querySelector(`[data-layout-control="${id}"]`);
+        element?.focus();
+        return document.activeElement === element;
+      }, group.entry);
+      if (!focused) break;
+      await page.keyboard.press(key);
+      moved = await page.evaluate(
+        ({ id, groupSelector }) => {
+          const entry = document.querySelector(`[data-layout-control="${id}"]`);
+          const now = document.activeElement;
+          const home = entry?.closest(groupSelector);
+          return Boolean(now && now !== entry && home && now.closest(groupSelector) === home);
+        },
+        { id: group.entry, groupSelector: GROUPS },
+      );
+      if (moved) break;
+    }
+    if (!moved) found.push(`arrow keys do not move inside: ${group.label}`);
+  }
+  return found;
 }
