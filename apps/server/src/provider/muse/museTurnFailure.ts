@@ -1,5 +1,7 @@
 import type { TurnOutcome } from "@muse-code/sdk";
 import type { OrchestrationV2ProviderFailure } from "@specweave-studio/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
 import { unwrapProviderErrorMessage } from "@specweave-studio/shared/orchestrationV2ThreadError";
 
 import { makeProviderFailure } from "../../orchestration-v2/ProviderFailure.ts";
@@ -71,8 +73,7 @@ const RESET_IN_TEXT =
 /** ISO time for epoch milliseconds, or null when Muse sent no usable instant. */
 function isoFromMs(ms: unknown): string | null {
   if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) return null;
-  const date = new Date(ms);
-  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+  return Option.match(DateTime.make(ms), { onNone: () => null, onSome: DateTime.formatIso });
 }
 
 function resetFromText(text: string): string | null {
