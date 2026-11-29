@@ -73,6 +73,11 @@ describe("screen sharing has no agent path", () => {
     expect(http.match(/makeSetupHandler\(/g)).toHaveLength(2);
     expect(http).toContain("personDeviceOf(session.value, approvedNameFrom(services.trust))");
     expect(http.indexOf('if ("refusal" in caller) {')).toBeLessThan(http.indexOf("act({"));
+    // An app whose proof no longer holds is dropped before a setup route reads or asks it.
+    expect(http.indexOf("hostChecks(services).dropStaleHost")).toBeGreaterThan(
+      http.indexOf('if ("refusal" in caller) {'),
+    );
+    expect(http.indexOf("hostChecks(services).dropStaleHost")).toBeLessThan(http.indexOf("act({"));
     expect(http.match(/screenShareSocketOf\(/g)).toHaveLength(1);
     expect(http.match(/\.pathname/g)).toHaveLength(1);
     expect(http.indexOf("if (which === null) return notFound;")).toBeGreaterThan(0);

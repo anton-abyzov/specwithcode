@@ -264,10 +264,11 @@ try {
       NodeAssert.equal(steps.length, 2);
       NodeAssert.ok(steps.every((step) => step.startsWith("On Mac Studio: ")));
       const all = await at("card-all").locator("[data-screen-share-steps] li").allInnerTexts();
-      NodeAssert.equal(all.length, 3);
+      NodeAssert.equal(all.length, 4);
       NodeAssert.match(all[0], /turn on Screen sharing/);
       NodeAssert.match(all[1], /Screen & System Audio Recording/);
       NodeAssert.match(all[2], /Device Control and Data Access/);
+      NodeAssert.match(all[3], /turn it off and on again/);
       const ask = control.getByRole("button", { name: "Ask Mac Studio to set up" });
       await ask.click();
       NodeAssert.ok((await page.evaluate(() => window.__calls)).includes("ask-setup"));

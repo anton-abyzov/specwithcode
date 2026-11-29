@@ -5,15 +5,19 @@
  * there. Nothing here can grant or turn anything on: only a person at that
  * Mac can.
  */
-import type { EnvironmentId, ScreenShareMachineReadiness } from "@specweave-studio/contracts";
-import { useCallback, useEffect, useState } from "react";
+import type { EnvironmentId } from "@specweave-studio/contracts";
+import { useEffect, useState } from "react";
 
 import { useTx } from "../../i18n";
 import { useServerConfigs } from "../../state/entities";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { askMachineToSetUp, readMachineReadiness } from "./screenShareBrowser";
-import { askSetupWords, machineReadinessModel } from "./screenShareReadiness.logic";
+import {
+  askSetupWords,
+  machineReadinessModel,
+  type MachineReadinessAnswer,
+} from "./screenShareReadiness.logic";
 
 /** How often the card reads again while the page is visible. */
 const READ_EVERY_MS = 30_000;
@@ -30,8 +34,8 @@ export function MachineScreenReadinessView({
   asking,
   onAsk,
 }: {
-  /** Undefined while the first read is under way; null when the machine did not say. */
-  readonly answer: ScreenShareMachineReadiness | null | undefined;
+  /** Undefined while the first read is under way. */
+  readonly answer: MachineReadinessAnswer | undefined;
   readonly machine: string;
   readonly asking: boolean;
   readonly onAsk: () => void;
@@ -83,26 +87,26 @@ export function MachineScreenReadiness({
   const tx = useTx();
   const configs = useServerConfigs();
   const shares = configs.get(environmentId)?.environment.capabilities.screenShare === true;
-  const [answer, setAnswer] = useState<ScreenShareMachineReadiness | null | undefined>(undefined);
+  const [answer, setAnswer] = useState<MachineReadinessAnswer | undefined>(undefined);
   const [asking, setAsking] = useState(false);
-
-  const read = useCallback(
-    () =>
-      readMachineReadiness(environmentId).then(
-        (next) => next,
-        () => null,
-      ),
-    [environmentId],
-  );
 
   useEffect(() => {
     if (!shares) return;
     let gone = false;
+    let reading = false;
+    let refused = false;
     const refresh = () => {
-      if (document.visibilityState !== "visible") return;
-      void read().then((next) => {
-        if (!gone) setAnswer(next);
-      });
+      // One read at a time, so a slow older answer never replaces a newer one.
+      if (reading || refused || document.visibilityState !== "visible") return;
+      reading = true;
+      void readMachineReadiness(environmentId)
+        .catch((): MachineReadinessAnswer => "unreachable")
+        .then((next) => {
+          reading = false;
+          // A device that machine does not know stays unknown: it is not asked again.
+          refused = next === "refused";
+          if (!gone) setAnswer(next);
+        });
     };
     refresh();
     const timer = setInterval(refresh, READ_EVERY_MS);
@@ -115,7 +119,7 @@ export function MachineScreenReadiness({
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [read, shares]);
+  }, [environmentId, shares]);
 
   if (!shares) return null;
   const ask = () => {

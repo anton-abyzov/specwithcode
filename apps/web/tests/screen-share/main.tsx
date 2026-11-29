@@ -3,13 +3,13 @@
 import {
   SCREEN_SHARE_RECORD,
   type ScreenShareLocalState,
-  type ScreenShareMachineReadiness,
   type ScreenShareSessionState,
 } from "@specweave-studio/contracts";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { MachineScreenReadinessView } from "../../src/components/screenShare/MachineScreenReadiness";
+import type { MachineReadinessAnswer } from "../../src/components/screenShare/screenShareReadiness.logic";
 import { ScreenShareSettingsView } from "../../src/components/screenShare/ScreenShareSettings";
 import {
   ScreenViewerView,
@@ -125,7 +125,7 @@ const NO_ACCESSIBILITY: ScreenShareLocalState = {
 const STALE: ScreenShareLocalState = { ...NO_ACCESSIBILITY, controlWasAllowed: true };
 
 /** Another machine's card line (1519), over a stand-in for its server's answers. */
-function CardLine({ answer }: { answer: ScreenShareMachineReadiness | null }) {
+function CardLine({ answer }: { answer: MachineReadinessAnswer }) {
   const [asking, setAsking] = useState(false);
   return (
     <div className="rounded-lg border border-border p-3" data-card-line="">
@@ -378,7 +378,7 @@ createRoot(document.getElementById("root")!).render(
         <CardLine answer={{ app: "not_running", supported: false, enabled: false }} />
       </Section>
       <Section id="card-old" title="Another machine's card: an older machine">
-        <CardLine answer={null} />
+        <CardLine answer="old" />
       </Section>
       <Section id="elsewhere" title="A browser tab or another machine's page">
         <ScreenShareSettingsView

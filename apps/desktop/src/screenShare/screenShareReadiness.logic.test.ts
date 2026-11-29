@@ -13,7 +13,7 @@ function rig(version = "1.0.470") {
     screenRecording: true,
     control: "accessibility" as ScreenShareControlBlock | null,
     note: null as ReadinessNote | null,
-    writes: [] as Array<ReadinessNote>,
+    writes: [] as Array<ReadinessNote | null>,
     enabled: true,
     notices: 0,
     changes: 0,
@@ -65,9 +65,15 @@ describe("ScreenShareReadinessTracker (1519)", () => {
     await tracker.check();
     expect(state.writes).toEqual([{ allowedOn: "1.0.470" }]);
     expect(tracker.current()?.controlWasAllowed).toBe(false);
-    // Refused on the same version: no hint, macOS took it away or a person did.
+    // Refused on the same version: someone turned it off here. No hint, and the
+    // note goes, so the next update is not blamed for it.
     state.control = "accessibility";
     expect((await tracker.check()).controlWasAllowed).toBe(false);
+    expect(state.note).toBeNull();
+    const updated = rig("1.0.471");
+    updated.state.note = state.note;
+    expect((await updated.tracker.check()).controlWasAllowed).toBe(false);
+    expect(updated.state.notices).toBe(0);
     // Allowed on another version and refused on this one: the switch may be stale.
     const later = rig("1.0.471");
     later.state.note = { allowedOn: "1.0.470" };
@@ -106,6 +112,15 @@ describe("ScreenShareReadinessTracker (1519)", () => {
     await new Promise((resolve) => setImmediate(resolve));
     expect(tracker.current()?.screenRecording).toBe(false);
     expect(state.timers).toHaveLength(2);
+  });
+
+  it("arms no new check after it stopped, and starts one loop only", async () => {
+    const { tracker, state } = rig();
+    tracker.start();
+    tracker.start();
+    tracker.stop();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(state.timers).toHaveLength(0);
   });
 
   it("reads only a well-formed note", () => {

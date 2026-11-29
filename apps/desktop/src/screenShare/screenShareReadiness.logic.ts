@@ -27,7 +27,8 @@ export interface ScreenShareReadinessDeps {
   readonly version: string;
   /** The note kept next to the app's other state; null when there is none. */
   readonly readNote: () => ReadinessNote | null;
-  readonly writeNote: (note: ReadinessNote) => void;
+  /** Writes the note; null removes it. */
+  readonly writeNote: (note: ReadinessNote | null) => void;
   /** Whether sharing is on here: the notice after an update is only for a Mac that shares. */
   readonly enabled: () => boolean;
   /**
@@ -56,6 +57,7 @@ const same = (a: ScreenShareReadiness | undefined, b: ScreenShareReadiness) =>
 export class ScreenShareReadinessTracker {
   private latest: ScreenShareReadiness | undefined;
   private cancel: (() => void) | null = null;
+  private running = false;
   private checking: Promise<ScreenShareReadiness> | null = null;
   private readonly deps: ScreenShareReadinessDeps;
 
@@ -69,8 +71,11 @@ export class ScreenShareReadinessTracker {
   }
 
   start(): void {
-    if (this.cancel !== null) return;
+    if (this.running) return;
+    this.running = true;
     const tick = () => {
+      // A check that was under way when the tracker stopped arms nothing.
+      if (!this.running) return;
       this.cancel = this.deps.after(READINESS_EVERY_MS, () => {
         void this.check().finally(tick);
       });
@@ -79,6 +84,7 @@ export class ScreenShareReadinessTracker {
   }
 
   stop(): void {
+    this.running = false;
     this.cancel?.();
     this.cancel = null;
   }
@@ -101,6 +107,12 @@ export class ScreenShareReadinessTracker {
       if (control === null && note?.allowedOn !== deps.version) {
         note = { allowedOn: deps.version };
         deps.writeNote(note);
+      }
+      // Refused on the version it was allowed on: someone turned it off here, not
+      // an update. Forgotten, so the next update is not blamed for it.
+      if (control === "accessibility" && note?.allowedOn === deps.version) {
+        note = null;
+        deps.writeNote(null);
       }
       lost = control === "accessibility" && note !== null && note.allowedOn !== deps.version;
       if (lost && note !== null && note.noticedOn !== deps.version && deps.enabled()) {

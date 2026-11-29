@@ -766,17 +766,17 @@ describe("the readiness and setup-ask routes (1519)", () => {
           server
             .issue(input)
             .pipe(Effect.map(({ token }) => ({ authorization: `Bearer ${token}` })));
-        const asDevice = (path: string) =>
+        const asDevice = (path: string, by: Device = device) =>
           Effect.gen(function* () {
             const { token } = yield* server.issue({
               subject: ConnectDeviceTrust.CONNECT_SUBJECT,
               method: "dpop-access-token",
-              proofKeyThumbprint: device.thumbprint,
+              proofKeyThumbprint: by.thumbprint,
               scopes: [AuthOrchestrationReadScope],
               client: { deviceType: "desktop", os: "macOS", label: "Work laptop" },
             });
             const proof = yield* Effect.promise(() =>
-              device.jws(
+              by.jws(
                 { typ: "dpop+jwt" },
                 {
                   htm: "POST",
@@ -808,6 +808,14 @@ describe("the readiness and setup-ask routes (1519)", () => {
             client: { label: "worker", deviceType: "bot" },
           }),
         ];
+        // A real device key, signed in through Connect, that no person approved here.
+        const stranger = yield* makeDevice;
+        for (const path of [SCREEN_SHARE_READINESS_PATH, SCREEN_SHARE_ASK_SETUP_PATH]) {
+          const answer = yield* post(path, yield* asDevice(path, stranger));
+          // Sign-in itself refuses a Connect key that is not approved here.
+          assert.include([401, 403], answer.status, `${path} let an unapproved device in`);
+          assert.notInclude(answer.body, "readiness");
+        }
         for (const path of [SCREEN_SHARE_READINESS_PATH, SCREEN_SHARE_ASK_SETUP_PATH])
           for (const headers of refused) {
             const answer = yield* post(path, headers);

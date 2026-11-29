@@ -393,12 +393,15 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
       parseReadinessNote(
         NodeFS.existsSync(allowedFile) ? NodeFS.readFileSync(allowedFile, "utf8") : null,
       ),
-    writeNote: (note) => NodeFS.writeFileSync(allowedFile, JSON.stringify(note), { mode: 0o600 }),
+    writeNote: (note) =>
+      note === null
+        ? NodeFS.rmSync(allowedFile, { force: true })
+        : NodeFS.writeFileSync(allowedFile, JSON.stringify(note), { mode: 0o600 }),
     enabled: () => store.enabled,
     lostAfterUpdate: () =>
       notify(
         "Screen control needs you again",
-        "macOS no longer lets SpecWithCode control this Mac after the update. Open Screen sharing in Settings to fix it.",
+        "Control from your devices worked before this update and macOS refuses it now. If you did not turn it off, open Screen sharing in Settings to fix it.",
       ),
     after,
     changed: () => host.publishStatus(),

@@ -10,6 +10,13 @@ import {
   screenShareControlListName,
 } from "@specweave-studio/contracts";
 
+/** A machine's readiness, or why it did not say (see `readMachineReadiness`). */
+export type MachineReadinessAnswer =
+  | ScreenShareMachineReadiness
+  | "old"
+  | "refused"
+  | "unreachable";
+
 /** Text with `{placeholders}`, for `tx`. */
 export interface ReadinessWords {
   readonly text: string;
@@ -29,12 +36,29 @@ const UPDATE: ReadinessWords = {
 };
 
 export function machineReadinessModel(
-  answer: ScreenShareMachineReadiness | null,
+  answer: MachineReadinessAnswer,
   machine: string,
 ): MachineReadinessModel {
   const at = { machine };
-  if (answer === null)
+  if (answer === "old")
     return { tone: "unknown", summary: { ...UPDATE, params: at }, steps: [], askable: false };
+  if (answer === "refused")
+    return {
+      tone: "unknown",
+      summary: {
+        text: "This device is not on {machine}'s approved list, so it cannot see what screen sharing needs there.",
+        params: at,
+      },
+      steps: [],
+      askable: false,
+    };
+  if (answer === "unreachable")
+    return {
+      tone: "unknown",
+      summary: { text: "Cannot reach {machine} to see what screen sharing needs.", params: at },
+      steps: [],
+      askable: false,
+    };
   if (answer.app === "not_running")
     return {
       tone: "missing",
@@ -77,11 +101,12 @@ export function machineReadinessModel(
       text: "On {machine}: turn on SpecWithCode in System Settings > Privacy & Security > {permission}.",
       params: { machine, permission },
     });
-    if (ready.controlWasAllowed)
-      steps.push({
-        text: "On {machine}: if it already reads as on, the switch is likely left from an earlier version. Turn it off and on again. If control is still refused, click Reset and ask again in Screen sharing settings, or remove SpecWithCode from that list and add it again.",
-        params: at,
-      });
+    steps.push({
+      text: ready.controlWasAllowed
+        ? "On {machine}: if it already reads as on, the switch is likely left from an earlier version. Turn it off and on again. If control is still refused, click Reset and ask again in Screen sharing settings, or remove SpecWithCode from that list and add it again."
+        : "On {machine}: if it already reads as on, turn it off and on again. If control is still refused, click Reset and ask again in Screen sharing settings, or remove SpecWithCode from that list and add it again.",
+      params: at,
+    });
   } else if (ready.control !== null)
     steps.push({ text: "On {machine}: update SpecWithCode.", params: at });
 

@@ -42,6 +42,7 @@ describe("machineReadinessModel (1519)", () => {
     );
     expect(model.steps.map(fill)).toEqual([
       "On Mac Studio: turn on SpecWithCode in System Settings > Privacy & Security > Device Control and Data Access.",
+      "On Mac Studio: if it already reads as on, turn it off and on again. If control is still refused, click Reset and ask again in Screen sharing settings, or remove SpecWithCode from that list and add it again.",
     ]);
     expect(model.askable).toBe(true);
     const older = machineReadinessModel(
@@ -70,9 +71,15 @@ describe("machineReadinessModel (1519)", () => {
   });
 
   it("says what it can when the machine cannot answer fully", () => {
-    expect(fill(machineReadinessModel(null, MACHINE).summary)).toBe(
+    expect(fill(machineReadinessModel("old", MACHINE).summary)).toBe(
       "Update SpecWithCode on Mac Studio to see what screen sharing needs there.",
     );
+    // Not approved there, or out of reach, is not a reason to update.
+    expect(fill(machineReadinessModel("refused", MACHINE).summary)).toContain("approved list");
+    expect(fill(machineReadinessModel("unreachable", MACHINE).summary)).toBe(
+      "Cannot reach Mac Studio to see what screen sharing needs.",
+    );
+    expect(machineReadinessModel("refused", MACHINE).askable).toBe(false);
     expect(fill(machineReadinessModel(attached({}, null), MACHINE).summary)).toContain("Update");
     const closed = machineReadinessModel(
       { app: "not_running", supported: false, enabled: false },
