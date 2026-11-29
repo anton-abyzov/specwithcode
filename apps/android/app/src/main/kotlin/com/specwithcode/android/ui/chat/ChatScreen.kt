@@ -50,6 +50,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.cancellation.CancellationException
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -129,6 +132,10 @@ fun ChatScreen(
         pinning[0]++
         try {
             listState.scrollToItem(tailIndex, scrollOffset = Int.MAX_VALUE / 4)
+        } catch (lost: CancellationException) {
+            // A held drag outranks this scroll and rejects it; only our own cancellation ends
+            // the caller, so the observers stay alive for the next resize or token.
+            currentCoroutineContext().ensureActive()
         } finally {
             pinning[0]--
         }
