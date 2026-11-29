@@ -2,7 +2,14 @@
  * What a screen sharing view (1490) takes from the browser: the way to the
  * machine's server, this device's key, the machine keys saved here, the clock.
  */
-import { SCREEN_SHARE_VIEW_PATH, type EnvironmentId } from "@specweave-studio/contracts";
+import {
+  SCREEN_SHARE_ASK_SETUP_PATH,
+  SCREEN_SHARE_READINESS_PATH,
+  SCREEN_SHARE_VIEW_PATH,
+  ScreenShareAskSetupResult,
+  ScreenShareMachineReadiness,
+  type EnvironmentId,
+} from "@specweave-studio/contracts";
 import {
   CONNECT_MACHINE_LINK_PATH,
   CONNECT_WINDOW_VOUCH_PATH,
@@ -21,6 +28,7 @@ import {
 } from "@specweave-studio/client-runtime/studio";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { Atom, AtomRegistry } from "effect/reactivity";
 
@@ -207,3 +215,24 @@ const viewerDeps = (
     return () => clearInterval(timer);
   },
 });
+
+const decodeReadiness = Schema.decodeUnknownOption(ScreenShareMachineReadiness);
+const decodeAsk = Schema.decodeUnknownOption(ScreenShareAskSetupResult);
+
+/**
+ * What another machine still needs before this device can view and control
+ * it (1519), from that machine's server. Null when it did not say: an older
+ * machine has no such path.
+ */
+export const readMachineReadiness = async (
+  environmentId: EnvironmentId,
+): Promise<ScreenShareMachineReadiness | null> =>
+  Option.getOrNull(
+    decodeReadiness(await postToMachine(environmentId, SCREEN_SHARE_READINESS_PATH, {})),
+  );
+
+/** Asks the person at another machine to finish setting it up (1519): a notice there, nothing more. */
+export const askMachineToSetUp = async (
+  environmentId: EnvironmentId,
+): Promise<ScreenShareAskSetupResult | null> =>
+  Option.getOrNull(decodeAsk(await postToMachine(environmentId, SCREEN_SHARE_ASK_SETUP_PATH, {})));

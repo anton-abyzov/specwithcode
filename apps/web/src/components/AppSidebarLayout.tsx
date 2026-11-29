@@ -309,6 +309,10 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
           void navigate({ to: "/settings" });
         }
       }
+      // A setup notice from screen sharing (1519): its section, on this machine's page.
+      if (action === "open-screen-share-settings") {
+        void navigate({ to: "/settings/machines", hash: "screen-sharing" });
+      }
       const feedbackKind = (Object.keys(DESKTOP_FEEDBACK_ACTIONS) as FeedbackKind[]).find(
         (kind) => DESKTOP_FEEDBACK_ACTIONS[kind] === action,
       );

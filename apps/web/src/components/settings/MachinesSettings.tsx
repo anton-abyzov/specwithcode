@@ -4,6 +4,7 @@ import { CommandLineCard } from "./CommandLineCard";
 import { ConnectionsSettings } from "./ConnectionsSettings";
 import type { FleetMachineCardExtras } from "./StudioFleetConnections";
 import { MachineRemoteControl } from "./MachineRemoteControl";
+import { MachineScreenReadiness } from "../screenShare/MachineScreenReadiness";
 import { ScreenShareSettings } from "../screenShare/ScreenShareSettings";
 import { ViewScreenButton } from "../screenShare/ViewScreenButton";
 import { AuthAccessWriteScope, type EnvironmentId } from "@specweave-studio/contracts";
@@ -241,6 +242,14 @@ export function MachinesSettingsPanel() {
               name={machineName(row.environmentId, row.label)}
             />
           </>
+        )
+      }
+      screenReadiness={
+        row.seen.state === "this-machine" ? null : (
+          <MachineScreenReadiness
+            environmentId={row.environmentId}
+            name={machineName(row.environmentId, row.label)}
+          />
         )
       }
       addForAgents={
@@ -789,6 +798,7 @@ function AccountsLine({ accounts }: { accounts: MachineRowModel["accounts"] }) {
 
 export function MachineRow({
   remoteControl,
+  screenReadiness,
   workersControl,
   actions,
   gone,
@@ -819,6 +829,8 @@ export function MachineRow({
    */
   devices?: ReactNode;
   remoteControl?: ReactNode;
+  /** What this machine still needs before it can be viewed and controlled (1519). */
+  screenReadiness?: ReactNode;
   /** The Allow workers control for agents here; it sits on the first access line. */
   workersControl?: ReactNode;
   /** Stop workers and Remove machine, shown in the header so they need no disclosure. */
@@ -1013,6 +1025,7 @@ export function MachineRow({
       </div>
 
       {gone ? <div className="pl-7">{gone}</div> : null}
+      {screenReadiness ? <div className="pl-7">{screenReadiness}</div> : null}
       {row.connect && row.connectLock ? (
         <div className="pl-7">
           <p className="text-xs text-muted-foreground">{row.connectLock.message}</p>

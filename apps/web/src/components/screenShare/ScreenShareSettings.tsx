@@ -97,6 +97,10 @@ export interface ScreenShareSettingsViewProps {
    * for another build reads as on while this app is still refused.
    */
   onResetAccessibility?: (() => Promise<void>) | undefined;
+  /** Shows macOS's Screen Recording prompt the first time, then its pane (1519). */
+  onOpenScreenRecording?: (() => void) | undefined;
+  /** Quits and reopens the app, which macOS needs before a new Screen Recording grant applies. */
+  onRelaunch?: (() => void) | undefined;
 }
 
 type ResetState =
@@ -111,11 +115,14 @@ type ResetState =
 function ControlReadiness({
   blocked,
   list,
+  wasAllowed,
   onOpenAccessibility,
   onResetAccessibility,
 }: {
   readonly blocked: string | null;
   readonly list: string | undefined;
+  /** Allowed on another version of the app and refused on this one: the switch is likely stale. */
+  readonly wasAllowed: boolean;
   readonly onOpenAccessibility: (() => void) | undefined;
   readonly onResetAccessibility: (() => Promise<void>) | undefined;
 }) {
@@ -170,13 +177,22 @@ function ControlReadiness({
                 )}
         </p>
         {blocked === "accessibility" ? (
-          <p className="mt-1 text-xs text-muted-foreground" data-screen-share-control-stale="">
+          <p
+            className={`mt-1 text-xs ${wasAllowed ? "text-warning-foreground" : "text-muted-foreground"}`}
+            data-screen-share-control-stale={wasAllowed ? "likely" : ""}
+          >
+            {wasAllowed
+              ? tx(
+                  "Control worked here on an earlier version of SpecWithCode, so the switch in {permission} likely still reads as on for that version.",
+                  { permission },
+                )
+              : tx("Already on there?")}{" "}
             {resetNow === undefined
               ? tx(
-                  "Already on there? macOS is keeping that switch for an older copy of SpecWithCode, so it reads as on while this copy is still refused. In the list, select SpecWithCode, remove it with the minus button, then add it again with the plus button.",
+                  "Turn SpecWithCode off and on again in the list. If control is still refused, select SpecWithCode, remove it with the minus button, then add it again with the plus button.",
                 )
               : tx(
-                  "Already on there? macOS is keeping that switch for an older copy of SpecWithCode, so it reads as on while this copy is still refused. Click Reset and ask again, or in the list select SpecWithCode, remove it with the minus button, then add it again with the plus button.",
+                  "Turn SpecWithCode off and on again in the list. If control is still refused, click Reset and ask again, or remove SpecWithCode with the minus button and add it again with the plus button.",
                 )}
           </p>
         ) : null}
@@ -227,6 +243,69 @@ function ControlReadiness({
   );
 }
 
+/**
+ * Whether this Mac lets the app record its screen (1519). macOS applies a new
+ * grant only after the app is reopened. Never advised: removing the entry with
+ * the minus button, which can stop macOS asking again until a restart.
+ */
+function ScreenRecordingReadiness({
+  allowed,
+  onOpen,
+  onRelaunch,
+}: {
+  readonly allowed: boolean;
+  readonly onOpen: (() => void) | undefined;
+  readonly onRelaunch: (() => void) | undefined;
+}) {
+  const tx = useTx();
+  return (
+    <div
+      className={`flex flex-wrap items-start gap-x-4 gap-y-2 ${ROW}`}
+      data-screen-share-recording-ready={allowed ? "ready" : "blocked"}
+    >
+      <div className="min-w-0 flex-1 basis-72">
+        <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
+          {tx("Show this screen")}
+          <Badge variant={allowed ? "success" : "warning"} size="sm">
+            {allowed ? tx("Allowed") : tx("Not allowed in macOS")}
+          </Badge>
+        </p>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          {allowed
+            ? tx("macOS lets SpecWithCode record this screen, so a device can view it.")
+            : tx(
+                "Nothing can be shown until SpecWithCode may record this screen. Turn it on in System Settings > Privacy & Security > Screen & System Audio Recording, then quit and reopen SpecWithCode. Already on? Turn it off and on again, then quit and reopen.",
+              )}
+        </p>
+      </div>
+      {allowed ? null : (
+        <div className="flex shrink-0 flex-wrap gap-2">
+          {onOpen === undefined ? null : (
+            <Button
+              size="compact"
+              variant="outline"
+              onClick={onOpen}
+              data-screen-share-open-recording=""
+            >
+              {tx("Open System Settings")}
+            </Button>
+          )}
+          {onRelaunch === undefined ? null : (
+            <Button
+              size="compact"
+              variant="outline"
+              onClick={onRelaunch}
+              data-screen-share-relaunch=""
+            >
+              {tx("Quit and reopen")}
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ScreenShareSettingsView({
   place,
   state,
@@ -235,6 +314,8 @@ export function ScreenShareSettingsView({
   onRemoveGrant,
   onOpenAccessibility,
   onResetAccessibility,
+  onOpenScreenRecording,
+  onRelaunch,
 }: ScreenShareSettingsViewProps) {
   const tx = useTx();
   if (place === "elsewhere")
@@ -309,12 +390,19 @@ export function ScreenShareSettingsView({
           />
         </div>
 
+        <ScreenRecordingReadiness
+          allowed={state.screenRecording}
+          onOpen={onOpenScreenRecording}
+          onRelaunch={onRelaunch}
+        />
+
         {state.controlBlocked === undefined ? null : (
           <ControlReadiness
             // A new answer from the Mac starts the row afresh: no reset note outlives what it was about.
             key={state.controlBlocked ?? "ready"}
             blocked={state.controlBlocked}
             list={state.controlList}
+            wasAllowed={state.controlWasAllowed === true}
             onOpenAccessibility={onOpenAccessibility}
             onResetAccessibility={onResetAccessibility}
           />
@@ -338,13 +426,6 @@ export function ScreenShareSettingsView({
           <Notice>
             {tx(
               "Another program holds this machine's screen sharing link, so no device can view this screen through SpecWithCode right now. The app tries again every minute. If you did not start that program, turn screen sharing off.",
-            )}
-          </Notice>
-        ) : null}
-        {state.enabled && !state.screenRecording ? (
-          <Notice>
-            {tx(
-              "SpecWithCode is not allowed to record this screen, so nothing can be shown. Allow it in System Settings > Privacy & Security > Screen & System Audio Recording, then quit and reopen SpecWithCode.",
             )}
           </Notice>
         ) : null}
@@ -501,6 +582,10 @@ export function ScreenShareSettings({ otherMachine = false }: { readonly otherMa
     typeof window === "undefined" || otherMachine
       ? undefined
       : window.desktopBridge?.resetComputerUsePermission;
+  const relaunch =
+    typeof window === "undefined" || otherMachine
+      ? undefined
+      : window.desktopBridge?.relaunchForComputerUse;
 
   useEffect(() => {
     if (bridge === undefined) return;
@@ -514,10 +599,20 @@ export function ScreenShareSettings({ otherMachine = false }: { readonly otherMa
       );
     read();
     // Who is viewing and the session list change without this window doing anything.
-    const timer = setInterval(read, 5_000);
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") read();
+    }, 5_000);
+    // Back from System Settings (1519): read at once, so a new grant shows without waiting.
+    const back = () => {
+      if (document.visibilityState === "visible") read();
+    };
+    window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", back);
     return () => {
       gone = true;
       clearInterval(timer);
+      window.removeEventListener("focus", back);
+      document.removeEventListener("visibilitychange", back);
     };
   }, [bridge]);
 
@@ -548,6 +643,12 @@ export function ScreenShareSettings({ otherMachine = false }: { readonly otherMa
       // The app's main process asks the system for Touch ID or the password; the answer says what is true afterwards.
       onSetEnabled={(enabled) => change(bridge.setEnabled(enabled))}
       onRemoveGrant={(thumbprint) => change(bridge.removeGrant(thumbprint))}
+      onOpenScreenRecording={
+        requestPermission === undefined
+          ? undefined
+          : () => void requestPermission("screen-recording").catch(() => undefined)
+      }
+      onRelaunch={relaunch === undefined ? undefined : () => void relaunch().catch(() => undefined)}
       onOpenAccessibility={
         requestPermission === undefined
           ? undefined

@@ -79,16 +79,30 @@ try {
       );
       check(`${tag}: settings show the switch, the allowed device and the sessions`);
 
-      // With things to fix: four notices and who is viewing.
+      // With things to fix: three notices, the Screen Recording row, and who is viewing.
       const notices = at("notices");
-      NodeAssert.equal(await notices.locator("[data-screen-share-notice]").count(), 4);
+      NodeAssert.equal(await notices.locator("[data-screen-share-notice]").count(), 3);
       NodeAssert.match(await notices.innerText(), /could not save a change/);
       NodeAssert.match(
         await notices.innerText(),
         /Another program holds this machine's screen sharing link/,
       );
       NodeAssert.match(await notices.innerText(), /could not be read/);
-      NodeAssert.match(await notices.innerText(), /not allowed to record this screen/);
+      const recording = notices.locator('[data-screen-share-recording-ready="blocked"]');
+      NodeAssert.match(await recording.innerText(), /Show this screen[\s\S]*Not allowed in macOS/);
+      NodeAssert.match(
+        await recording.innerText(),
+        /Screen & System Audio Recording, then quit and reopen/,
+      );
+      NodeAssert.doesNotMatch(await recording.innerText(), /minus|remove/i);
+      await recording.getByRole("button", { name: "Open System Settings" }).click();
+      await recording.getByRole("button", { name: "Quit and reopen" }).click();
+      NodeAssert.ok((await page.evaluate(() => window.__calls)).includes("open-screen-recording"));
+      NodeAssert.ok((await page.evaluate(() => window.__calls)).includes("relaunch"));
+      NodeAssert.equal(
+        await settings.locator('[data-screen-share-recording-ready="ready"]').count(),
+        1,
+      );
       NodeAssert.match(
         await notices.locator("[data-screen-share-active]").innerText(),
         /Work laptop is viewing this screen/,
@@ -184,7 +198,7 @@ try {
       );
       NodeAssert.match(
         await blockedView.locator("[data-screen-control-note]").innerText(),
-        /remove it with the minus button, then add it again with the plus button/,
+        /turn it off and on again\. If control is still refused[\s\S]*remove it with the minus button, then add it again with the plus button/,
       );
       const ready = at("control-ready").locator("[data-screen-request-control]");
       NodeAssert.equal(await ready.isDisabled(), false);
@@ -231,6 +245,46 @@ try {
         `${tag}: control blocked says why on both machines, by the macOS list name; Open System Settings and Reset call the app`,
       );
 
+      // Control worked on an earlier version: the row says the switch is likely stale (1519).
+      const stale = at("control-stale-here").locator('[data-screen-share-control-stale="likely"]');
+      NodeAssert.match(await stale.innerText(), /earlier version of SpecWithCode/);
+      NodeAssert.match(await stale.innerText(), /Turn SpecWithCode off and on again/);
+      NodeAssert.equal(await here.locator('[data-screen-share-control-stale="likely"]').count(), 0);
+      check(`${tag}: a likely stale control switch is named, toggle first`);
+
+      // Another machine's card: the line, the steps on that machine, and the ask (1519).
+      NodeAssert.match(await at("card-ready").innerText(), /Ready to view and control\./);
+      NodeAssert.equal(await at("card-ready").locator("[data-screen-share-ask-setup]").count(), 0);
+      const control = at("card-control");
+      NodeAssert.match(
+        await control.innerText(),
+        /Viewing ready · control needs Device Control and Data Access on Mac Studio/,
+      );
+      const steps = await control.locator("[data-screen-share-steps] li").allInnerTexts();
+      NodeAssert.equal(steps.length, 2);
+      NodeAssert.ok(steps.every((step) => step.startsWith("On Mac Studio: ")));
+      const all = await at("card-all").locator("[data-screen-share-steps] li").allInnerTexts();
+      NodeAssert.equal(all.length, 3);
+      NodeAssert.match(all[0], /turn on Screen sharing/);
+      NodeAssert.match(all[1], /Screen & System Audio Recording/);
+      NodeAssert.match(all[2], /Device Control and Data Access/);
+      const ask = control.getByRole("button", { name: "Ask Mac Studio to set up" });
+      await ask.click();
+      NodeAssert.ok((await page.evaluate(() => window.__calls)).includes("ask-setup"));
+      NodeAssert.equal(await ask.isDisabled(), true);
+      NodeAssert.match(
+        await at("card-closed").innerText(),
+        /SpecWithCode is not open on Mac Studio/,
+      );
+      NodeAssert.match(
+        await at("card-old").innerText(),
+        /Update SpecWithCode on Mac Studio to see what screen sharing needs there/,
+      );
+      NodeAssert.equal(await at("card-old").locator("[data-screen-share-ask-setup]").count(), 0);
+      check(
+        `${tag}: another machine's card says what it needs, each step on that machine, and asks once`,
+      );
+
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth > window.innerWidth,
       );
@@ -249,6 +303,10 @@ try {
         await shoot("screen-share-viewer-code", code);
         await shoot("screen-share-viewer-control-blocked", blockedView);
         await shoot("screen-share-settings-control-not-allowed", at("control-blocked-here"));
+        await shoot("screen-share-settings-needs", at("notices"));
+        await shoot("screen-share-settings-control-stale", at("control-stale-here"));
+        await shoot("screen-share-card-control", control);
+        await shoot("screen-share-card-all", at("card-all"));
       }
 
       // The controls do what they say: Remove drops the device, the switch turns off.
@@ -261,6 +319,9 @@ try {
           (call) =>
             !call.startsWith("forget") &&
             call !== "open-accessibility" &&
+            call !== "open-screen-recording" &&
+            call !== "relaunch" &&
+            call !== "ask-setup" &&
             !call.startsWith("reset-accessibility"),
         ),
         ["remove:thumb-laptop", "enabled:false"],

@@ -772,6 +772,8 @@ export const ScreenShareLocalState = Schema.Struct({
   controlBlocked: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /** 1519: what this Mac's macOS calls that list (`ScreenShareControlList`). */
   controlList: Schema.optionalKey(Schema.String),
+  /** 1519: control was allowed on another version of the app and is refused now (`ScreenShareReadiness`). */
+  controlWasAllowed: Schema.optionalKey(Schema.Boolean),
   audit: Schema.Array(ScreenShareAuditEntry),
   active: Schema.NullOr(
     Schema.Struct({
