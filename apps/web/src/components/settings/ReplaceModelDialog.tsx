@@ -17,7 +17,11 @@ import {
 import { AsyncResult } from "effect/reactivity";
 import { useMemo, useState } from "react";
 
-import { updateStoredClientSetting, useClientSettings } from "../../hooks/useSettings";
+import {
+  updateStoredClientSetting,
+  useClientSettings,
+  withDeviceLock,
+} from "../../hooks/useSettings";
 import { type TranslatePhrase, useTx } from "../../i18n";
 import { useProjects } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
@@ -40,6 +44,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import {
   combineWrites,
   type MachineReplacement,
+  MODEL_REPLACE_LOCK,
   planMachineReplacements,
   type ReplaceEnvironment,
   undoFeedback,
@@ -366,56 +371,70 @@ export function ReplaceModelDialog(props: {
         undone = true;
         takeBack();
       };
-      // Every connected machine in reach is planned again from what it holds
-      // right now: a list changed there since the preview is kept, a machine
-      // that named the model only since then is included, and one that cannot
-      // be read waits.
-      const connected = machines.flatMap((machine) => (machine.kind === "ready" ? [machine] : []));
-      const fresh = await Promise.all(
-        connected.map(async (machine) => {
-          const live = await readConfig({
-            environmentId: machine.environment.environmentId,
-            input: {},
-          });
-          if (!AsyncResult.isSuccess(live)) return { machine, again: null };
-          const [again] = planMachineReplacements({
-            environments: [withLiveConfig(machine.environment, live.value)],
-            writable,
-            from,
-            to,
-            hasScope: readEnvironmentScope,
-          });
-          return { machine, again: again ?? null };
-        }),
-      );
-      const ready = fresh.flatMap(({ again }) =>
-        again?.kind === "ready" && again.write !== null ? [again] : [],
-      );
-      const unread = fresh.flatMap(({ machine, again }) =>
-        again === null || again.kind === "waiting"
-          ? [{ environmentId: machine.environment.environmentId, label: machine.environment.label }]
-          : [],
-      );
-      const saved = ready.map((machine) => ({
-        environmentId: machine.environment.environmentId,
-        lists: machine.lists,
-      }));
-      const result =
-        ready.length === 0
-          ? { savedEnvironmentIds: new Set<EnvironmentId>() }
-          : await run(combineWrites(ready.map((machine) => machine.write)), {
-              title: tx("{to} replaces {from}", { to: to.name, from: from.name }),
-              description:
-                waiting.length + unread.length === 0
-                  ? tx("On {machines}.", {
-                      machines: ready.map((machine) => machine.environment.label).join(", "),
-                    })
-                  : tx("Waiting for {machines}.", {
-                      machines: [...waiting, ...unread].map((machine) => machine.label).join(", "),
-                    }),
-              undoLater: () => undoFeedback(undoReplacements(saved)),
-              onUndone: withdraw,
+      // Read, planned and written while no waiting request is carried out on
+      // this device, so neither writes lists the other has just changed.
+      const { ready, unread, result } = await withDeviceLock(MODEL_REPLACE_LOCK, async () => {
+        // Every connected machine in reach is planned again from what it holds
+        // right now: a list changed there since the preview is kept, a machine
+        // that named the model only since then is included, and one that cannot
+        // be read waits.
+        const connected = machines.flatMap((machine) =>
+          machine.kind === "ready" ? [machine] : [],
+        );
+        const fresh = await Promise.all(
+          connected.map(async (machine) => {
+            const live = await readConfig({
+              environmentId: machine.environment.environmentId,
+              input: {},
             });
+            if (!AsyncResult.isSuccess(live)) return { machine, again: null };
+            const [again] = planMachineReplacements({
+              environments: [withLiveConfig(machine.environment, live.value)],
+              writable,
+              from,
+              to,
+              hasScope: readEnvironmentScope,
+            });
+            return { machine, again: again ?? null };
+          }),
+        );
+        const ready = fresh.flatMap(({ again }) =>
+          again?.kind === "ready" && again.write !== null ? [again] : [],
+        );
+        const unread = fresh.flatMap(({ machine, again }) =>
+          again === null || again.kind === "waiting"
+            ? [
+                {
+                  environmentId: machine.environment.environmentId,
+                  label: machine.environment.label,
+                },
+              ]
+            : [],
+        );
+        const saved = ready.map((machine) => ({
+          environmentId: machine.environment.environmentId,
+          lists: machine.lists,
+        }));
+        const result =
+          ready.length === 0
+            ? { savedEnvironmentIds: new Set<EnvironmentId>() }
+            : await run(combineWrites(ready.map((machine) => machine.write)), {
+                title: tx("{to} replaces {from}", { to: to.name, from: from.name }),
+                description:
+                  waiting.length + unread.length === 0
+                    ? tx("On {machines}.", {
+                        machines: ready.map((machine) => machine.environment.label).join(", "),
+                      })
+                    : tx("Waiting for {machines}.", {
+                        machines: [...waiting, ...unread]
+                          .map((machine) => machine.label)
+                          .join(", "),
+                      }),
+                undoLater: () => undoFeedback(undoReplacements(saved)),
+                onUndone: withdraw,
+              });
+        return { ready, unread, result };
+      });
       // A machine whose write failed waits too, and is tried again when it reconnects.
       const failed = ready
         .filter((machine) => !result.savedEnvironmentIds.has(machine.environment.environmentId))

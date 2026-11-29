@@ -17,9 +17,13 @@ const state = vi.hoisted(() => ({
   run: vi.fn(),
   persist: vi.fn((_patch: unknown) => Promise.resolve()),
   gate: Promise.resolve() as Promise<void>,
+  // The device lock held right now, and what each read and write ran under.
+  held: null as string | null,
+  heldAt: [] as Array<string | null>,
   // The machine's settings as its server reports them at Replace; by default, the preview's.
   live: null as unknown,
   readConfig: vi.fn(async ({ environmentId }: { environmentId: string }) => {
+    state.heldAt.push(state.held);
     const found = (
       state.environments as Array<{
         environmentId: string;
@@ -48,7 +52,14 @@ vi.mock("../../hooks/useSettings", () => ({
   useClientSettings: (select: (settings: { pendingModelReplacements: unknown[] }) => unknown) =>
     select({ pendingModelReplacements: state.pending }),
   getClientSettingsSnapshot: () => ({ pendingModelReplacements: state.pending }),
-  withDeviceLock: (_name: string, work: (held: boolean) => Promise<unknown>) => work(true),
+  withDeviceLock: async (name: string, work: (held: boolean) => Promise<unknown>) => {
+    state.held = name;
+    try {
+      return await work(true);
+    } finally {
+      state.held = null;
+    }
+  },
   updateStoredClientSetting: async (_key: string, change: (queue: unknown[]) => unknown[]) => {
     await state.gate;
     const next = change(state.pending);
@@ -97,6 +108,7 @@ vi.mock("../ui/button", () => ({
 }));
 
 import { queueWaiting, ReplaceModelControls, ReplaceModelDialog } from "./ReplaceModelDialog";
+import { MODEL_REPLACE_LOCK } from "./modelReplaceWrites";
 
 const codex: ServerProvider = {
   instanceId: ProviderInstanceId.make("codex"),
@@ -221,6 +233,29 @@ describe("ReplaceModelDialog", () => {
     expect(patch.pendingModelReplacements[0]?.waiting).toEqual([
       { environmentId: "win", label: "win" },
     ]);
+  });
+
+  it("reads, plans and writes under the lock the reconnect sync takes", async () => {
+    state.heldAt = [];
+    state.run.mockImplementationOnce(async () => {
+      state.heldAt.push(state.held);
+      return { savedEnvironmentIds: new Set(["M5"]), failedLabels: [] };
+    });
+    const root = render(
+      <ReplaceModelDialog
+        open
+        onOpenChange={() => undefined}
+        environmentId={"M5" as EnvironmentId}
+        initial={{ from: SOL_61, to: SOL_62 }}
+      />,
+    );
+    const replace = root.findAll((node) => node.type === "button" && text(node) === "Replace")[0]!;
+    await act(async () => {
+      replace.props.onClick();
+    });
+    expect(state.run).toHaveBeenCalledTimes(1);
+    expect(state.heldAt.length).toBeGreaterThan(1);
+    expect(state.heldAt.every((name) => name === MODEL_REPLACE_LOCK)).toBe(true);
   });
 
   it("keeps a machine whose write failed waiting", async () => {

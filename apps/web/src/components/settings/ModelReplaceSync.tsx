@@ -18,6 +18,7 @@ import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/sess
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
   livePendingReplacements,
+  MODEL_REPLACE_LOCK,
   planMachineReplacements,
   rememberReplaceEnvironments,
   type ReplaceEnvironment,
@@ -50,9 +51,6 @@ function updateQueue(
     (queue) => [...change(queue)] as Queue,
   );
 }
-
-/** Only one window of this device carries out waiting requests at a time. */
-const SYNC_LOCK = "specwithcode:model-replace-sync";
 
 /**
  * Carries out "Replace a model" requests that waited for a machine (1564).
@@ -171,8 +169,9 @@ export function ModelReplaceSync() {
     if (due.length === 0) return () => clearTimeout(retryTimer);
     running.current = true;
     let retryLater = false;
+    // One window of this device at a time, and never beside a manual Replace.
     void withDeviceLock(
-      SYNC_LOCK,
+      MODEL_REPLACE_LOCK,
       async (held) => {
         // Another window is carrying them out; look again after it had time to.
         if (!held) {

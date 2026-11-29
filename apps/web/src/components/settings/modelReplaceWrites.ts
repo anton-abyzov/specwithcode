@@ -369,6 +369,13 @@ export function planMachineReplacements(input: {
 }
 
 /** Waiting requests are dropped after this long. */
+/**
+ * Held while one window of this device reads, plans and writes a replace on
+ * any machine: the reconnect sync and a manual Replace each build whole track
+ * lists from one read, so two at once would undo each other.
+ */
+export const MODEL_REPLACE_LOCK = "specwithcode:model-replace-sync";
+
 export const PENDING_REPLACEMENT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** The queue without expired requests and without requests no machine waits for. */
