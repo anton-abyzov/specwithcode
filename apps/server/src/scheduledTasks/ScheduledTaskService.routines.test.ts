@@ -540,6 +540,71 @@ it.effect("leaves an early briefing resting here for another machine (1550)", ()
   }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
 
+// Review round 4: rows the rewrite cannot replace without losing something.
+it.effect.each([
+  {
+    label: "made under another machine's work grant",
+    prepare: (_service: Service.ScheduledTaskService["Service"], sql: SqlClient.SqlClient) =>
+      sql`UPDATE scheduled_tasks SET run_policy_json = json_set(run_policy_json,
+        '$.grantedBy', json('{"coordinatorEnvironmentId":"env-coordinator"}'))
+        WHERE task_id = ${EARLY_ID}`.pipe(Effect.asVoid),
+  },
+  {
+    label: "with a peer asked to rest its copy and no answer",
+    prepare: (service: Service.ScheduledTaskService["Service"]) =>
+      service.runner!().pipe(
+        Effect.flatMap((runner) =>
+          runner.records.write({
+            taskId: EARLY_ID,
+            state: "settled",
+            runnerEnvironmentId: "env-here",
+            runnerLabel: null,
+            revision: 1,
+            acked: [],
+            asked: ["env-peer"],
+            operationId: null,
+            operation: null,
+          }),
+        ),
+        Effect.asVoid,
+      ),
+  },
+  {
+    label: "with no own thread, in a project coordinated elsewhere",
+    // Saved before routines always ran in their own thread: no flag on the row.
+    prepare: (_service: Service.ScheduledTaskService["Service"], sql: SqlClient.SqlClient) =>
+      sql`UPDATE scheduled_tasks SET run_policy_json = json_remove(run_policy_json, '$.ownThread')
+        WHERE task_id = ${EARLY_ID}`.pipe(Effect.asVoid),
+    transferred: true,
+  },
+])("leaves an early briefing $label (1550)", ({ prepare, transferred }) =>
+  Effect.gen(function* () {
+    const { state, run, sql } = yield* harness;
+    yield* TestClock.setTime(Date.parse("2026-11-28T09:00:00.000Z"));
+    yield* run((service) =>
+      Effect.gen(function* () {
+        yield* service.upsert(earlyInput());
+        yield* sql`UPDATE scheduled_tasks SET created_at = '2026-10-10T12:00:00.000Z',
+          run_policy_json = json_remove(run_policy_json, '$.modeSetBy')
+          WHERE task_id = ${EARLY_ID}`;
+        yield* prepare(service, sql);
+        // The replacement always runs in its own thread, which the gate holds here.
+        if (transferred === true) state.transferred = true;
+        const read = (yield* service.findWithSaver!(EARLY_ID as never))!;
+        const outcome = yield* replaceEarlyBriefingIfUnchanged(read.task, "full-access").pipe(
+          Effect.provideService(Service.ScheduledTaskService, service),
+        );
+        assert.equal(outcome, "left");
+        const { tasks } = yield* service.list();
+        assert.deepEqual(
+          tasks.map((task) => [task.id, task.runtimeMode]),
+          [[EARLY_ID, "approval-required"]],
+        );
+      }),
+    );
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
 it.effect(
   "refuses a code session's save that would raise its own thread; lowering stays open",
   () =>

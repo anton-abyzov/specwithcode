@@ -2106,6 +2106,13 @@ export const layer = Layer.effect(
       runTask: (task, webhook) => runTask(task, "webhook", webhook),
     });
 
+    const readGrant = (id: ScheduledTaskId) =>
+      readRoutineGrant(id).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError((cause) =>
+          taskError("Could not read the routine's work grant.", { taskId: id, cause }),
+        ),
+      );
     const environment = Option.getOrUndefined(
       yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment),
     );
@@ -2130,13 +2137,7 @@ export const layer = Layer.effect(
       upsert,
       setEnabled,
       remove: deleteTask,
-      readGrant: (id) =>
-        readRoutineGrant(id).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.mapError((cause) =>
-            taskError("Could not read the routine's work grant.", { taskId: id, cause }),
-          ),
-        ),
+      readGrant,
       notifyChanged,
       newId: crypto.randomUUIDv4.pipe(Effect.orDie),
     });
@@ -2168,13 +2169,7 @@ export const layer = Layer.effect(
       getWebhookDelivery: webhooks.getWebhookDelivery,
       triggerWebhook: webhooks.triggerWebhook,
       recordTurnFailure,
-      readGrant: (id) =>
-        readRoutineGrant(id).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.mapError((cause) =>
-            taskError("Could not read the routine's work grant.", { taskId: id, cause }),
-          ),
-        ),
+      readGrant,
       routineCopies: () => Effect.succeed(routineCopies),
       runner: () => Effect.succeed(runner),
       findWithSaver: findTaskAndSaver,
@@ -2182,6 +2177,7 @@ export const layer = Layer.effect(
         runner,
         findWithSaver: findTaskAndSaver,
         findTask,
+        readGrant,
         upsert,
         remove: deleteTask,
       }),

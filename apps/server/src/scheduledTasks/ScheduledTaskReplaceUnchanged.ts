@@ -58,6 +58,8 @@ export interface ReplaceUnchangedDeps {
     id: ScheduledTaskId,
   ) => Effect.Effect<RoutineWithSaver | null, ScheduledTaskError>;
   readonly findTask: FindTask;
+  /** The work grant the routine was made or last changed under, if any. */
+  readonly readGrant: (id: ScheduledTaskId) => Effect.Effect<unknown, ScheduledTaskError>;
   /** The scheduler's own save, which takes the app's own save option. */
   readonly upsert: (
     input: ScheduledTaskUpsertInput,
@@ -80,7 +82,13 @@ export const makeReplaceUnchanged =
         const record = yield* records.readStrict(id);
         // Run, moved or copied by the fleet: the delete must reach other
         // machines, so it is not replaced here (it stays as it is).
-        if (record !== null && !(runsHere(record) && record.acked.length === 0)) return "left";
+        // A peer asked to rest its copy whose answer was lost counts too: the
+        // record is what rearms it (review round 4).
+        if (
+          record !== null &&
+          !(runsHere(record) && record.acked.length === 0 && (record.asked ?? []).length === 0)
+        )
+          return "left";
         return yield* records.atomically(
           Effect.gen(function* () {
             const fresh = yield* deps.findWithSaver(id);
@@ -88,10 +96,20 @@ export const makeReplaceUnchanged =
             // Resting here, waiting on a handover or a runner: not this
             // machine's to change, as a guarded save would refuse (review round 3).
             if ((yield* deps.runner.hold(fresh.task)) !== null) return "left" as const;
+            // Made or changed under another machine's work grant: a save here
+            // would drop the grant, and the replacement would run without its
+            // limits (review round 4).
+            if ((yield* deps.readGrant(id)) !== undefined) return "left" as const;
             const step = yield* decide(fresh, deps.findTask);
             if (step === null) return "left" as const;
-            // The replacement keeps the row's project, schedule and own thread,
-            // so the hold just read covers it too.
+            // The replacement keeps the row's project and schedule but always
+            // runs in its own thread, which the coordinator gate may hold where
+            // the row was not: judge it as it will be saved (review round 4).
+            if (
+              step.kind === "replace" &&
+              (yield* deps.runner.hold({ ...fresh.task, ownThread: true })) !== null
+            )
+              return "left" as const;
             if (step.kind === "replace") yield* deps.upsert(step.input, { appOwnSave: true });
             yield* deps.remove({ id });
             // The row, its runner record and its count go together (see guardDelete).
