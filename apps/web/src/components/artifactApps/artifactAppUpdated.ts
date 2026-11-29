@@ -41,3 +41,23 @@ export function artifactAppVersionStorage(): VersionStorage | null {
     return null;
   }
 }
+
+/**
+ * Whether the version's address answers with its page. A frame fires `load`
+ * for an error response too, so the load alone does not show that the version
+ * is on screen. Any failure answers false: a missed notice is harmless.
+ */
+export async function artifactAppPageAnswers(
+  src: string,
+  signal: AbortSignal,
+  request: typeof fetch = fetch,
+): Promise<boolean> {
+  try {
+    // A plain GET, so no preflight; only the status is read and the body is let go.
+    const response = await request(src, { cache: "no-store", signal });
+    void response.body?.cancel().catch(() => undefined);
+    return response.ok;
+  } catch {
+    return false;
+  }
+}

@@ -53,6 +53,7 @@ import {
 } from "./artifactAppPage";
 import {
   ARTIFACT_APP_UPDATED_NOTICE_MS,
+  artifactAppPageAnswers,
   artifactAppVersionStorage,
   noteArtifactAppVersionShown,
 } from "./artifactAppUpdated";
@@ -263,7 +264,18 @@ function InstalledPage(props: {
     };
   }, [attachmentId, onPermissions, src]);
   const { onShown } = props;
-  const onLoad = useCallback(() => onShown(attachmentId), [attachmentId, onShown]);
+  // The frame loads an error page too: the version counts as shown once its address answered.
+  const answerCheck = useRef<AbortController | null>(null);
+  useEffect(() => () => answerCheck.current?.abort(), []);
+  const onLoad = useCallback(() => {
+    if (src === null) return;
+    answerCheck.current?.abort();
+    const controller = new AbortController();
+    answerCheck.current = controller;
+    void artifactAppPageAnswers(src, controller.signal).then((answered) => {
+      if (answered && !controller.signal.aborted) onShown(attachmentId);
+    });
+  }, [attachmentId, onShown, src]);
   if (src !== null && opened) {
     return <InstalledPageDocument src={src} page={props.page} name={props.name} onLoad={onLoad} />;
   }

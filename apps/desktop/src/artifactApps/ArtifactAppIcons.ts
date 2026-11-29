@@ -5,6 +5,7 @@
  * Nothing here touches Electron or the disk.
  */
 
+import { html as parse5Html, parse as parseHtml } from "parse5";
 import { isArtifactAppInstallId } from "./ArtifactAppUrl.ts";
 
 /** The folder under the desktop state folder that holds per-install icons and markers. */
@@ -122,110 +123,36 @@ export function pngDimensions(
   return { width: view.getUint32(16), height: view.getUint32(20) };
 }
 
-// The elements whose text is not markup, so a link written inside them is not an element.
-const RAW_TEXT_ELEMENTS = new Set([
-  "script",
-  "style",
-  "textarea",
-  "title",
-  "xmp",
-  "iframe",
-  "noembed",
-  "noframes",
-  "noscript",
-  "plaintext",
-]);
-const TAG_NAME = /^[a-z][^\s/>]*/i;
-const ATTRIBUTE = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
-
-function attributesOf(body: string): ReadonlyMap<string, string> {
-  const attributes = new Map<string, string>();
-  for (const match of body.matchAll(ATTRIBUTE)) {
-    const name = match[1]?.toLowerCase();
-    if (name === undefined || attributes.has(name)) continue;
-    attributes.set(name, match[2] ?? match[3] ?? match[4] ?? "");
-  }
-  return attributes;
-}
-
-// Where a start tag's ">" is, past any quoted attribute value; -1 when it never closes.
-function tagEnd(html: string, from: number): number {
-  let quote: string | null = null;
-  for (let index = from; index < html.length; index += 1) {
-    const character = html[index];
-    if (quote !== null) {
-      if (character === quote) quote = null;
-    } else if (character === '"' || character === "'") {
-      quote = character;
-    } else if (character === ">") {
-      return index;
-    }
-  }
-  return -1;
-}
-
 /**
- * The attributes of each `<link>` element in the document's head, in order, as a
- * browser would build them: comments, the text of raw-text elements (`<script>`,
- * `<style>`, `<title>`…) and anything inside a `<template>`, at any depth, are
- * not elements. The head ends at `</head>` or `<body>`.
+ * The attributes of each `<link>` element in the document's head, in order,
+ * as the browser that shows the page builds them: parse5 follows the HTML
+ * standard's tokenizer and tree construction, with scripting on as in the
+ * page's frame. So comments, raw text, `<template>` content, character
+ * references and a head the page never closes are read the browser's way.
  */
+const HTML_NAMESPACE: string = parse5Html.NS.HTML;
+
 function headLinks(html: string): Array<ReadonlyMap<string, string>> {
+  const document = parseHtml(html, { scriptingEnabled: true });
+  const root = document.childNodes.find((node) => node.nodeName === "html");
+  const head =
+    root !== undefined && "childNodes" in root
+      ? root.childNodes.find((node) => node.nodeName === "head")
+      : undefined;
+  if (head === undefined || !("childNodes" in head)) return [];
   const links: Array<ReadonlyMap<string, string>> = [];
-  let templates = 0;
-  let index = 0;
-  while (index < html.length) {
-    const open = html.indexOf("<", index);
-    if (open === -1) break;
-    if (html.startsWith("<!--", open)) {
-      // "<!-->" and "<!--->" are whole (empty) comments.
-      const shortEnd = html.startsWith("<!-->", open) ? 5 : html.startsWith("<!--->", open) ? 6 : 0;
-      if (shortEnd > 0) {
-        index = open + shortEnd;
-        continue;
-      }
-      const close = html.indexOf("-->", open + 4);
-      if (close === -1) break;
-      index = close + 3;
-      continue;
-    }
-    const next = html[open + 1];
-    if (next === "!" || next === "?") {
-      const close = html.indexOf(">", open + 2);
-      if (close === -1) break;
-      index = close + 1;
-      continue;
-    }
-    const closing = next === "/";
-    const name = TAG_NAME.exec(html.slice(open + (closing ? 2 : 1), open + 64))?.[0];
-    if (name === undefined) {
-      index = open + 1;
-      continue;
-    }
-    const lower = name.toLowerCase();
-    const end = tagEnd(html, open + 1 + (closing ? 1 : 0) + name.length);
-    if (end === -1) break;
-    if (closing) {
-      if (lower === "template") templates = Math.max(0, templates - 1);
-      else if (lower === "head" && templates === 0) break;
-      index = end + 1;
-      continue;
-    }
-    if (lower === "body" && templates === 0) break;
-    if (lower === "template") {
-      templates += 1;
-    } else if (RAW_TEXT_ELEMENTS.has(lower)) {
-      // The element's text runs to its own end tag; nothing inside it is markup.
-      const close = new RegExp(`</${lower}(?=[\\s/>])`, "i").exec(html.slice(end + 1));
-      if (close === null) break;
-      index = end + 1 + close.index + close[0].length;
-      continue;
-    } else if (lower === "link" && templates === 0) {
-      links.push(attributesOf(html.slice(open + 1 + name.length, end)));
-    }
-    index = end + 1;
+  for (const node of head.childNodes) {
+    if (node.nodeName !== "link" || !("attrs" in node)) continue;
+    if (node.namespaceURI !== HTML_NAMESPACE) continue;
+    // parse5 lowercases names and keeps the first of a repeated attribute, as a browser does.
+    links.push(new Map(node.attrs.map((attribute) => [attribute.name, attribute.value])));
   }
   return links;
+}
+
+// ASCII whitespace and ASCII case only, as the browser's `relList` compares tokens.
+function relTokens(value: string): ReadonlyArray<string> {
+  return value.replace(/[A-Z]/g, (letter) => letter.toLowerCase()).split(/[\t\n\f\r ]+/);
 }
 
 function decodeBase64(text: string): Uint8Array | null {
@@ -248,7 +175,7 @@ function decodeBase64(text: string): Uint8Array | null {
  */
 export function readArtifactAppDeclaredIcon(html: string): Uint8Array | null {
   for (const attributes of headLinks(html.slice(0, DECLARED_ICON_SCAN_CHARS))) {
-    const rel = (attributes.get("rel") ?? "").toLowerCase().split(/\s+/);
+    const rel = relTokens(attributes.get("rel") ?? "");
     if (!rel.includes("apple-touch-icon") || !attributes.has("data-artifact-icon")) continue;
     const href = (attributes.get("href") ?? "").trim();
     const data = /^data:image\/png;base64,(.*)$/is.exec(href);
