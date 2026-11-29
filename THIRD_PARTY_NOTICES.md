@@ -50,6 +50,10 @@ The iPhone, iPad and Android apps bundle the browser build of [Mermaid](https://
 
 The Android app loads pictures in replies with [Coil](https://github.com/coil-kt/coil) `io.coil-kt.coil3:coil-compose` and `coil-network-okhttp` 3.3.0 (Apache License 2.0, Copyright 2025 Coil Contributors). The license text is in the repository's `LICENSE.txt`; the app lists it in Settings, under open-source licenses.
 
+## Android notifications
+
+The Android app bundles [Firebase Cloud Messaging](https://github.com/firebase/firebase-android-sdk) `com.google.firebase:firebase-messaging` 26.0.2 and the Firebase libraries it depends on (Apache License 2.0, Copyright Google LLC), and through them Google Play services (`play-services-base`, `play-services-basement`, `play-services-cloud-messaging`, `play-services-tasks`, `play-services-stats`) and the Google data transport libraries, under the [Android Software Development Kit License](https://developer.android.com/studio/terms). Builds without the owner's Firebase configuration ship these libraries but never start them.
+
 ## Live documents
 
 Live editing of sheets merges changes with [Yjs](https://github.com/yjs/yjs) `yjs` 13.6.33 (MIT License, Copyright (c) 2023 Kevin Jahns and the Yjs contributors), and the packages it depends on: [lib0](https://github.com/dmonad/lib0) 0.2.120 (MIT License, Copyright (c) 2019 Kevin Jahns) and [isomorphic.js](https://github.com/dmonad/isomorphic.js) 0.2.5 (MIT License, Copyright (c) 2020 Kevin Jahns). Each license text is in its repository's `LICENSE` file; the full list of bundled packages and their notices is in Settings, under open source licenses.

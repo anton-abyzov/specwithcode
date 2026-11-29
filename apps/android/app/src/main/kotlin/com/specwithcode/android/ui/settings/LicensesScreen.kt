@@ -41,6 +41,7 @@ val OpenSourceLibraries: List<OpenSourceLibrary> = listOf(
     OpenSourceLibrary("AndroidX (Activity, Core, Lifecycle, Navigation)", "The Android Open Source Project", APACHE, APACHE_URL),
     OpenSourceLibrary("Jetpack Compose and Material 3", "The Android Open Source Project", APACHE, APACHE_URL),
     OpenSourceLibrary("Firebase Cloud Messaging", "Google LLC", APACHE, APACHE_URL),
+    OpenSourceLibrary("Google Play services", "Google LLC", "Android Software Development Kit License", "https://developer.android.com/studio/terms"),
     OpenSourceLibrary("CameraX", "The Android Open Source Project", APACHE, APACHE_URL),
     OpenSourceLibrary("ML Kit Barcode Scanning", "Google LLC", "ML Kit Terms of Service", "https://developers.google.com/ml-kit/terms"),
     OpenSourceLibrary("Kotlin standard library", "JetBrains s.r.o.", APACHE, APACHE_URL),

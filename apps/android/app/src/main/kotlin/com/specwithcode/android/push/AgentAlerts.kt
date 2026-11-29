@@ -93,6 +93,11 @@ object AgentAlerts {
             .setContentTitle("Agent alerts")
             .setGroup(SUMMARY_GROUP)
             .setGroupSummary(true)
+            // Only the alert itself sounds; the summary opens home.
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .setContentIntent(
+                PendingIntent.getActivity(context, SUMMARY_ID, openIntent(context, null), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+            )
             .setAutoCancel(true)
             .build()
         val manager = NotificationManagerCompat.from(context)

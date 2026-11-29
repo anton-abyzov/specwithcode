@@ -140,6 +140,7 @@ class ConnectEngineTest {
     /** A signed-in account whose session JWT names `user_1`. */
     private class FakeAccount : ConnectAccount {
         @Volatile var session = true
+        @Volatile var subject = "user_1"
         val events = CopyOnWriteArrayList<String>()
 
         override fun isSignedIn(): Boolean = session
@@ -153,11 +154,11 @@ class ConnectEngineTest {
             session = false
         }
 
-        override suspend fun sessionToken(refresh: Boolean): String? = if (session) JWT else null
+        override suspend fun sessionToken(refresh: Boolean): String? = if (session) jwt(subject) else null
 
         companion object {
             private fun part(text: String) = Base64.getUrlEncoder().withoutPadding().encodeToString(text.toByteArray())
-            val JWT = part("""{"alg":"RS256"}""") + "." + part("""{"sub":"user_1","aud":"studio-code-relay"}""") + ".sig"
+            fun jwt(sub: String) = part("""{"alg":"RS256"}""") + "." + part("""{"sub":"$sub","aud":"studio-code-relay"}""") + ".sig"
         }
     }
 
@@ -255,6 +256,13 @@ class ConnectEngineTest {
         assertTrue(unregister >= 0)
         assertEquals(listOf("signOut"), account.events)
         assertFalse(account.session)
+        assertNull(live.connect!!.push.userId)
+
+        // Another account signs in: alerts are checked against its id, not the old one.
+        account.subject = "user_2"
+        account.session = true
+        live.connectRegisterThisPhone()
+        assertEquals("user_2", live.connect!!.push.userId)
     }
 
     @Test

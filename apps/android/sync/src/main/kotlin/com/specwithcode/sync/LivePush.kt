@@ -116,6 +116,8 @@ suspend fun LiveEngine.connectBeforeSignOut() {
     val runtime = connect ?: return
     withContext(Dispatchers.IO) {
         runtime.push.lock.withLock {
+            // The next sign-in may be another account: read its id again.
+            runtime.push.userId = null
             if (runtime.push.registered == null) return@withLock
             try {
                 runtime.relay.unregisterDevice(runtime.deviceId)
