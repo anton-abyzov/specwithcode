@@ -20,6 +20,7 @@ import {
   ScreenShareViewStart,
   ScreenShareViewStartResult,
   type ScreenShareHostLink,
+  type ScreenShareViewerDevice,
 } from "@specweave-studio/contracts";
 import { currentScreenShareHostProof } from "@specweave-studio/shared/desktopBootstrapToken";
 import * as Clock from "effect/Clock";
@@ -45,6 +46,10 @@ import { makeScreenCapture, screenRecordingGranted } from "../../screenShare/Scr
 import { makeScreenControlDeps } from "../../screenShare/ScreenControlDeps.ts";
 import { ScreenShareHost, type HostSocket } from "../../screenShare/ScreenShareHost.ts";
 import {
+  parseReadinessNote,
+  ScreenShareReadinessTracker,
+} from "../../screenShare/screenShareReadiness.logic.ts";
+import {
   sealScreenShareStore,
   unsealScreenShareStore,
   type ScreenShareKeyWrap,
@@ -62,10 +67,15 @@ import {
   SCREEN_SHARE_END_VIEW_CHANNEL,
   SCREEN_SHARE_OPEN_VIEWER_CHANNEL,
 } from "../channels.ts";
+import * as DesktopWindow from "../../window/DesktopWindow.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 
 export const SCREEN_SHARE_STORE_FILE = "screen-share.bin";
 export const SCREEN_VIEWER_PLACES_FILE = "screen-viewer-windows.json";
+/** The version on which this app last saw control allowed (1519): a hint at a stale switch. */
+export const SCREEN_CONTROL_ALLOWED_FILE = "screen-control-allowed.json";
+/** What the app's window does when the person here opens a setup ask. */
+export const OPEN_SCREEN_SHARE_SETTINGS_ACTION = "open-screen-share-settings";
 
 export const SCREEN_SHARE_CONTROLLED_REFUSAL =
   "Someone is controlling this Mac's screen from another of your devices right now, so computer use is paused here. It resumes when they stop.";
@@ -225,6 +235,7 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
     return;
   }
 
+  const desktopWindow = yield* DesktopWindow.DesktopWindow;
   const pool = yield* DesktopBackendPool.DesktopBackendPool;
   const localService = yield* DesktopLocalService.DesktopLocalService;
   const localAuth = yield* DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth;
@@ -371,6 +382,62 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
       endedAt: at,
     });
   };
+  // What this Mac still needs (1519): told to its own server with the status.
+  const allowedFile = environment.path.join(environment.stateDir, SCREEN_CONTROL_ALLOWED_FILE);
+  const readiness = new ScreenShareReadinessTracker({
+    screenRecording: screenRecordingGranted,
+    control: () => controlDeps.status(),
+    controlList: controlDeps.list,
+    version: environment.appVersion,
+    readNote: () =>
+      parseReadinessNote(
+        NodeFS.existsSync(allowedFile) ? NodeFS.readFileSync(allowedFile, "utf8") : null,
+      ),
+    writeNote: (note) =>
+      note === null
+        ? NodeFS.rmSync(allowedFile, { force: true })
+        : NodeFS.writeFileSync(allowedFile, JSON.stringify(note), { mode: 0o600 }),
+    enabled: () => store.enabled,
+    lostAfterUpdate: () =>
+      notify(
+        "Screen control needs you again",
+        "Control from your devices worked before this update and macOS refuses it now. If you did not turn it off, open Screen sharing in Settings to fix it.",
+      ),
+    after,
+    changed: () => host.publishStatus(),
+  });
+  // A setup ask from a person's device: one quiet notice that opens Screen sharing
+  // in Settings. It turns nothing on and grants nothing (1490 D-01).
+  const notices = new Set<Electron.Notification>();
+  const openSettings = () =>
+    void runPromise(
+      desktopWindow
+        .dispatchMenuAction(OPEN_SCREEN_SHARE_SETTINGS_ACTION, { reveal: true })
+        .pipe(Effect.ignoreCause),
+    );
+  const notify = (title: string, body: string) => {
+    if (!Electron.Notification.isSupported()) return;
+    const notice = new Electron.Notification({ title, body: dialogReason(body), silent: true });
+    // Kept until clicked or closed: a collected notification reports no click.
+    notices.add(notice);
+    notice.on("click", () => {
+      notices.delete(notice);
+      openSettings();
+    });
+    notice.on("close", () => notices.delete(notice));
+    notice.show();
+  };
+  const askedToSetUp = (device: ScreenShareViewerDevice) => {
+    notify(
+      "Set up screen sharing",
+      `${device.label} wants to view or control this Mac. Open Screen sharing in Settings to see what is missing.`,
+    );
+    void runPromise(
+      Effect.logInfo("A device asked this Mac to set up screen sharing.", {
+        device: device.shortId,
+      }),
+    );
+  };
   const host: ScreenShareHost = new ScreenShareHost({
     target: () => runPromise(target),
     proof: () => runPromise(proof),
@@ -378,6 +445,8 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
     after,
     sessions,
     onLink: recordLink,
+    readiness: () => readiness.current(),
+    onSetupRequest: askedToSetUp,
   });
 
   const state = (): ScreenShareLocalState => ({
@@ -391,6 +460,7 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
     controlGrants: [...store.controlGrants],
     ...(controlDeps.last() === undefined ? {} : { controlBlocked: controlDeps.last() ?? null }),
     controlList: controlDeps.list,
+    controlWasAllowed: readiness.current()?.controlWasAllowed === true,
     audit: [...store.audit].reverse(),
     active: sessions.active(),
   });
@@ -402,7 +472,7 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
       result: ScreenShareLocalState,
       // Settings reads this every few seconds: whether control could work is checked fresh.
       handler: () =>
-        Effect.promise(() => controlDeps.status().catch(() => null)).pipe(Effect.map(state)),
+        Effect.promise(() => readiness.check().catch(() => null)).pipe(Effect.map(state)),
     }),
   );
   yield* ipc.handle(
@@ -433,9 +503,13 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
   );
 
   yield* Effect.acquireRelease(
-    Effect.sync(() => host.start()),
+    Effect.sync(() => {
+      readiness.start();
+      host.start();
+    }),
     () =>
       Effect.promise(async () => {
+        readiness.stop();
         sessions.shutdown();
         // Long enough for the last word to reach the viewer, never a reason to hang the quit.
         await Promise.race([sessions.idle(), new Promise((resolve) => setTimeout(resolve, 500))]);

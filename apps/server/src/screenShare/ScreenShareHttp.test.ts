@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off - serves real WebSocket upgrades from a Node HTTP server on the wall clock: proofs and signed handshakes carry real time.
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off globalFetch:off globalFetchInEffect:off cryptoRandomUUIDInEffect:off - serves real WebSocket upgrades from a Node HTTP server on the wall clock: proofs and signed handshakes carry real time.
 /**
  * The two screen sharing routes over real sockets (1490): a real Node HTTP
  * server, the real sign-in checks, sessions minted through the session store
@@ -22,7 +22,10 @@ import {
   SCREEN_SHARE_CLOSE_REFUSED,
   SCREEN_SHARE_HOST_HELLO_MS,
   SCREEN_SHARE_HOST_PATH,
+  EnvironmentId,
+  SCREEN_SHARE_ASK_SETUP_PATH,
   SCREEN_SHARE_MAX_WAITING,
+  SCREEN_SHARE_READINESS_PATH,
   SCREEN_SHARE_RECORD,
   SCREEN_SHARE_RELAY_OPENS,
   SCREEN_SHARE_ROUTE_PREFIX,
@@ -33,7 +36,11 @@ import {
   currentDesktopBootstrapToken,
   currentScreenShareHostProof,
 } from "@specweave-studio/shared/desktopBootstrapToken";
-import { computeDpopJwkThumbprint, type DpopPublicJwk } from "@specweave-studio/shared/dpop";
+import {
+  computeDpopAccessTokenHash,
+  computeDpopJwkThumbprint,
+  type DpopPublicJwk,
+} from "@specweave-studio/shared/dpop";
 import {
   acceptScreenShareProof,
   answerScreenShareChallenge,
@@ -80,7 +87,12 @@ const makeDevice = Effect.promise(async () => {
     new Uint8Array(
       await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, data),
     );
-  return { jwk, thumbprint: computeDpopJwkThumbprint(jwk), sign };
+  const jws = async (header: Record<string, unknown>, payload: Record<string, unknown>) => {
+    const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    const signed = `${part({ ...header, alg: "ES256", jwk })}.${part(payload)}`;
+    return `${signed}.${Buffer.from(await sign(encoder.encode(signed))).toString("base64url")}`;
+  };
+  return { jwk, thumbprint: computeDpopJwkThumbprint(jwk), sign, jws };
 });
 
 /** Another of the owner's machines, as this machine's fleet list holds it. */
@@ -161,6 +173,7 @@ const startServer = (thumbprint: string) =>
         return (yield* auth.issueWebSocketTicket(issued)).ticket;
       });
     return {
+      issue: sessions.issue,
       http: `http://127.0.0.1:${port}`,
       ws: `ws://127.0.0.1:${port}`,
       environmentId: String(environmentId),
@@ -732,6 +745,135 @@ describe("the viewer socket", () => {
           reason: "protocol_error",
         });
         assert.strictEqual((yield* host.text("closed")).sid, opened.sid);
+      }),
+    ),
+  );
+});
+
+describe("the readiness and setup-ask routes (1519)", () => {
+  it.live("answer a person's approved device, and refuse every other kind of caller", () =>
+    live(
+      Effect.gen(function* () {
+        const device = yield* makeDevice;
+        const server = yield* startServer(device.thumbprint);
+        const post = (path: string, headers: Record<string, string>) =>
+          Effect.promise(async () => {
+            const response = await fetch(`${server.http}${path}`, { method: "POST", headers });
+            const text = await response.text();
+            return { status: response.status, body: text };
+          });
+        const bearer = (input: Parameters<typeof server.issue>[0]) =>
+          server
+            .issue(input)
+            .pipe(Effect.map(({ token }) => ({ authorization: `Bearer ${token}` })));
+        const asDevice = (path: string, by: Device = device) =>
+          Effect.gen(function* () {
+            const { token } = yield* server.issue({
+              subject: ConnectDeviceTrust.CONNECT_SUBJECT,
+              method: "dpop-access-token",
+              proofKeyThumbprint: by.thumbprint,
+              scopes: [AuthOrchestrationReadScope],
+              client: { deviceType: "desktop", os: "macOS", label: "Work laptop" },
+            });
+            const proof = yield* Effect.promise(() =>
+              by.jws(
+                { typ: "dpop+jwt" },
+                {
+                  htm: "POST",
+                  htu: `${server.http}${path}`,
+                  jti: crypto.randomUUID(),
+                  iat: Math.floor(Date.now() / 1000),
+                  ath: computeDpopAccessTokenHash(token),
+                },
+              ),
+            );
+            return { authorization: `DPoP ${token}`, dpop: proof };
+          });
+        const refused = [
+          // No sign-in at all.
+          {},
+          // A paired browser and this machine's own app are no person's approved device.
+          yield* bearer({ method: "bearer-access-token", scopes: [AuthOrchestrationReadScope] }),
+          yield* bearer({
+            subject: DESKTOP_OWNER_SUBJECT,
+            method: "bearer-access-token",
+            scopes: [AuthAccessWriteScope, AuthOrchestrationReadScope],
+          }),
+          // An agent's worker grant, whatever device it names.
+          yield* bearer({
+            principal: { kind: "coordinator", environmentId: EnvironmentId.make(OFFICE) },
+            subject: EnvironmentAuth.MCP_CLIENT_SUBJECT,
+            method: "bearer-access-token",
+            scopes: [AuthOrchestrationReadScope],
+            client: { label: "worker", deviceType: "bot" },
+          }),
+        ];
+        // A real device key, signed in through Connect, that no person approved here.
+        const stranger = yield* makeDevice;
+        for (const path of [SCREEN_SHARE_READINESS_PATH, SCREEN_SHARE_ASK_SETUP_PATH]) {
+          const answer = yield* post(path, yield* asDevice(path, stranger));
+          // Sign-in itself refuses a Connect key that is not approved here.
+          assert.include([401, 403], answer.status, `${path} let an unapproved device in`);
+          assert.notInclude(answer.body, "readiness");
+        }
+        for (const path of [SCREEN_SHARE_READINESS_PATH, SCREEN_SHARE_ASK_SETUP_PATH])
+          for (const headers of refused) {
+            const answer = yield* post(path, headers);
+            assert.include([401, 403], answer.status, `${path} let a caller in`);
+            assert.notInclude(answer.body, "readiness");
+          }
+
+        // A person's device, with no app attached: the machine says so.
+        const none = yield* post(
+          SCREEN_SHARE_READINESS_PATH,
+          yield* asDevice(SCREEN_SHARE_READINESS_PATH),
+        );
+        assert.strictEqual(none.status, 200);
+        assert.deepStrictEqual(JSON.parse(none.body), {
+          app: "not_running",
+          supported: false,
+          enabled: false,
+        });
+
+        // The app reports what is missing; the device reads it and asks once.
+        const host = yield* attachedHost(server);
+        const missing = {
+          screenRecording: true,
+          control: "not_trusted",
+          controlList: "device_control",
+          controlWasAllowed: false,
+        };
+        yield* host.send(
+          JSON.stringify({ t: "status", status: { ...ON.status, readiness: missing } }),
+        );
+        let read: unknown = null;
+        for (let attempt = 0; attempt < 40; attempt += 1) {
+          const answer = yield* post(
+            SCREEN_SHARE_READINESS_PATH,
+            yield* asDevice(SCREEN_SHARE_READINESS_PATH),
+          );
+          read = JSON.parse(answer.body);
+          if ((read as { readiness?: unknown }).readiness !== undefined) break;
+          yield* Effect.sleep("25 millis");
+        }
+        assert.deepStrictEqual(read, {
+          app: "attached",
+          supported: true,
+          enabled: true,
+          readiness: missing,
+        });
+        const asked = yield* post(
+          SCREEN_SHARE_ASK_SETUP_PATH,
+          yield* asDevice(SCREEN_SHARE_ASK_SETUP_PATH),
+        );
+        assert.deepStrictEqual(JSON.parse(asked.body), { asked: true });
+        const request = yield* host.text("setup_request");
+        assert.strictEqual((request.device as { label: string }).label, "Work laptop");
+        const again = yield* post(
+          SCREEN_SHARE_ASK_SETUP_PATH,
+          yield* asDevice(SCREEN_SHARE_ASK_SETUP_PATH),
+        );
+        assert.deepStrictEqual(JSON.parse(again.body), { asked: false, reason: "too_soon" });
       }),
     ),
   );

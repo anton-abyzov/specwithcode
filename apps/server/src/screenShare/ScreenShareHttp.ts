@@ -30,7 +30,12 @@ import {
   SCREEN_SHARE_MAX_WAITING,
   SCREEN_SHARE_ROUTE_PREFIX,
   SCREEN_SHARE_VIEW_PATH,
+  SCREEN_SHARE_ASK_SETUP_PATH,
+  SCREEN_SHARE_READINESS_PATH,
   SCREEN_SHARE_WIRE,
+  type ScreenShareAskSetupResult,
+  type ScreenShareMachineReadiness,
+  type ScreenShareViewerDevice,
   type ScreenShareViewerProve,
 } from "@specweave-studio/contracts";
 import { screenShareKnockHolds } from "@specweave-studio/shared/screenShareChannel";
@@ -45,6 +50,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Socket from "effect/socket/Socket";
 
 import { DESKTOP_OWNER_VERIFIER_SECRET } from "../auth/deviceApprover.ts";
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { authenticateMediaRequest, serveSocketUntilSessionEnds } from "../auth/http.ts";
 import {
   approvedNameFrom,
@@ -150,29 +156,13 @@ interface Services {
   readonly machineOf: (environmentId: string) => Effect.Effect<LinkedMachine | null>;
 }
 
-const makeHandler = ({ relay, trust, environment, secrets, launchSecret, machineOf }: Services) => {
-  /**
-   * Viewer sockets that have not yet answered with their device's key, oldest
-   * first. They hold nothing but a place here; one too many drops the oldest,
-   * never the newcomer, so a crowd of copies cannot keep a real device out.
-   */
-  const waiting: Array<{ readonly drop: () => void }> = [];
-
+/** The app's standing, read against the verifier and the clock now. */
+const hostChecks = ({ relay, secrets }: Pick<Services, "relay" | "secrets">) => {
   /** Read each time: the app writes a new verifier when it starts. Unreadable means no. */
   const verifierNow = secrets.get(DESKTOP_OWNER_VERIFIER_SECRET).pipe(
     Effect.map(Option.getOrNull),
     Effect.orElseSucceed(() => null),
   );
-  /** What to keep of a proof that holds right now, or null. The proof itself is not kept. */
-  const standingOf = (proof: string) =>
-    Effect.gen(function* () {
-      return ownAppStanding({
-        proof,
-        launchSecret,
-        verifier: yield* verifierNow,
-        nowMs: yield* Clock.currentTimeMillis,
-      });
-    });
   const stillHolds = (standing: OwnAppStanding) =>
     Effect.gen(function* () {
       return ownAppStandingHolds(standing, {
@@ -180,7 +170,6 @@ const makeHandler = ({ relay, trust, environment, secrets, launchSecret, machine
         nowMs: yield* Clock.currentTimeMillis,
       });
     });
-
   /**
    * The app that attached may no longer be the app: its latest proof ran out,
    * or the file it is checked against was rewritten since. Then it is dropped,
@@ -192,6 +181,28 @@ const makeHandler = ({ relay, trust, environment, secrets, launchSecret, machine
     yield* Effect.logWarning("Dropped a screen sharing host whose proof no longer holds.");
     relay.dropHost("proof_stale");
   });
+  return { verifierNow, dropStaleHost };
+};
+
+const makeHandler = ({ relay, trust, environment, secrets, launchSecret, machineOf }: Services) => {
+  /**
+   * Viewer sockets that have not yet answered with their device's key, oldest
+   * first. They hold nothing but a place here; one too many drops the oldest,
+   * never the newcomer, so a crowd of copies cannot keep a real device out.
+   */
+  const waiting: Array<{ readonly drop: () => void }> = [];
+
+  const { verifierNow, dropStaleHost } = hostChecks({ relay, secrets });
+  /** What to keep of a proof that holds right now, or null. The proof itself is not kept. */
+  const standingOf = (proof: string) =>
+    Effect.gen(function* () {
+      return ownAppStanding({
+        proof,
+        launchSecret,
+        verifier: yield* verifierNow,
+        nowMs: yield* Clock.currentTimeMillis,
+      });
+    });
 
   return Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
@@ -416,6 +427,44 @@ const makeHandler = ({ relay, trust, environment, secrets, launchSecret, machine
   });
 };
 
+const NO_STORE = { "cache-control": "no-store" } as const;
+
+/**
+ * 1519: readiness and the setup ask, for a person's approved device only
+ * (`personDeviceOf`), as the view socket: agents, worker grants, management
+ * keys and the local command line are refused. Neither opens anything or
+ * reaches the screen; the ask only puts a notice up at the machine.
+ */
+const makeSetupHandler = (
+  services: Pick<Services, "relay" | "trust" | "secrets">,
+  act: (device: ScreenShareViewerDevice) => unknown,
+) =>
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const session = yield* auth.authenticateHttpRequest(request).pipe(Effect.option);
+    if (Option.isNone(session)) return HttpServerResponse.text("Unauthorized", { status: 401 });
+    const caller = yield* personDeviceOf(session.value, approvedNameFrom(services.trust));
+    if ("refusal" in caller) {
+      yield* Effect.logInfo("Refused a screen sharing setup request.", {
+        subject: session.value.subject,
+        reason: caller.refusal,
+      });
+      return forbidden;
+    }
+    const { device } = caller;
+    // An app whose proof no longer holds is not this machine's app: it is told nothing.
+    yield* hostChecks(services).dropStaleHost;
+    const body = act({
+      thumbprint: device.thumbprint,
+      label: device.label,
+      ...(device.claimedLabel === undefined ? {} : { claimedLabel: device.claimedLabel }),
+      shortId: device.shortId,
+      kind: device.kind,
+    });
+    return HttpServerResponse.jsonUnsafe(body, { headers: NO_STORE });
+  }).pipe(Effect.orElseSucceed(() => forbidden));
+
 /** One relay per server: the app's socket and the viewers' sockets meet in it. */
 export const routeLayer = HttpRouter.use((router) =>
   Effect.gen(function* () {
@@ -436,6 +485,20 @@ export const routeLayer = HttpRouter.use((router) =>
         launchSecret: config.desktopBootstrapSecret,
         machineOf: machines.resolve,
       }),
+    );
+    yield* router.add(
+      "POST",
+      SCREEN_SHARE_READINESS_PATH,
+      makeSetupHandler({ relay, trust, secrets }, (): ScreenShareMachineReadiness =>
+        relay.readiness(),
+      ),
+    );
+    yield* router.add(
+      "POST",
+      SCREEN_SHARE_ASK_SETUP_PATH,
+      makeSetupHandler({ relay, trust, secrets }, (device): ScreenShareAskSetupResult =>
+        relay.askSetup(device),
+      ),
     );
   }),
 );

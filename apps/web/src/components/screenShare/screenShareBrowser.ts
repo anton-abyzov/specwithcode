@@ -2,7 +2,14 @@
  * What a screen sharing view (1490) takes from the browser: the way to the
  * machine's server, this device's key, the machine keys saved here, the clock.
  */
-import { SCREEN_SHARE_VIEW_PATH, type EnvironmentId } from "@specweave-studio/contracts";
+import {
+  SCREEN_SHARE_ASK_SETUP_PATH,
+  SCREEN_SHARE_READINESS_PATH,
+  SCREEN_SHARE_VIEW_PATH,
+  ScreenShareAskSetupResult,
+  ScreenShareMachineReadiness,
+  type EnvironmentId,
+} from "@specweave-studio/contracts";
 import {
   CONNECT_MACHINE_LINK_PATH,
   CONNECT_WINDOW_VOUCH_PATH,
@@ -21,6 +28,7 @@ import {
 } from "@specweave-studio/client-runtime/studio";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { Atom, AtomRegistry } from "effect/reactivity";
 
@@ -30,6 +38,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { environmentSession, readPreparedConnection } from "../../state/session";
 import type { ScreenViewerDeps, ScreenViewerSocket } from "./screenShareClient";
+import type { MachineReadinessAnswer } from "./screenShareReadiness.logic";
 import { screenShareMachineKeyStorageKey } from "./screenViewer.logic";
 import { announceViewerMachine, VIEWER_VOUCH_TIMEOUT_MS, vouchOf } from "./viewerVouch.logic";
 
@@ -112,19 +121,24 @@ export const browserMachineKeyPins: ScreenViewerDeps["pins"] & {
   },
 };
 
+/** How a machine answered one request: its status and JSON body, or that it could not be reached. */
+type MachineAnswer =
+  | { readonly status: number; readonly body: unknown }
+  | { readonly status: "unreachable" };
+
 /**
- * One JSON request to a machine over this window's session there. The answer's
- * body when it was 200, else null: an older machine has no such path, and
- * nothing here may read as a failed sign-in (that would renew the credential
- * and hold back the view's own requests).
+ * One JSON request to a machine over this window's session there. Any status
+ * comes back as an answer, never as a failure: nothing here may read as a
+ * failed sign-in (that would renew the credential and hold back the view's
+ * own requests).
  */
-const postToMachine = async (
+const requestMachine = async (
   environmentId: EnvironmentId,
   path: string,
   body: unknown,
-): Promise<unknown> => {
+): Promise<MachineAnswer> => {
   const prepared = readPreparedConnection(environmentId);
-  if (prepared === null) return null;
+  if (prepared === null) return { status: "unreachable" };
   let requestUrl = "";
   const result = await executeAtomQuery(
     appAtomRegistry,
@@ -147,14 +161,28 @@ const postToMachine = async (
                   HttpClientRequest.bodyJsonUnsafe(body),
                 ),
               );
-              return response.status === 200 ? yield* response.json : null;
-            }).pipe(Effect.orElseSucceed((): unknown => null)),
+              const json: unknown =
+                response.status === 200
+                  ? yield* response.json.pipe(Effect.orElseSucceed((): unknown => null))
+                  : null;
+              return { status: response.status, body: json } as MachineAnswer;
+            }).pipe(Effect.orElseSucceed((): MachineAnswer => ({ status: "unreachable" }))),
         });
       }),
     ),
     { reportFailure: false, reportDefect: false },
   );
-  return result._tag === "Failure" ? null : result.value;
+  return result._tag === "Failure" ? { status: "unreachable" } : result.value;
+};
+
+/** The answer's body when it was 200, else null: an older machine has no such path. */
+const postToMachine = async (
+  environmentId: EnvironmentId,
+  path: string,
+  body: unknown,
+): Promise<unknown> => {
+  const answer = await requestMachine(environmentId, path, body);
+  return answer.status === 200 ? answer.body : null;
 };
 
 /**
@@ -207,3 +235,29 @@ const viewerDeps = (
     return () => clearInterval(timer);
   },
 });
+
+const decodeReadiness = Schema.decodeUnknownOption(ScreenShareMachineReadiness);
+const decodeAsk = Schema.decodeUnknownOption(ScreenShareAskSetupResult);
+
+/**
+ * What another machine still needs before this device can view and control
+ * it (1519), from that machine's server, or why it did not say: `old` (no such
+ * path there), `refused` (this device is not on its approved list) or
+ * `unreachable`.
+ */
+export const readMachineReadiness = async (
+  environmentId: EnvironmentId,
+): Promise<MachineReadinessAnswer> => {
+  const answer = await requestMachine(environmentId, SCREEN_SHARE_READINESS_PATH, {});
+  if (answer.status === "unreachable") return "unreachable";
+  if (answer.status === 401 || answer.status === 403) return "refused";
+  if (answer.status !== 200) return answer.status >= 500 ? "unreachable" : "old";
+  // A newer machine's answer this build cannot read is treated as an older one's.
+  return Option.getOrElse(decodeReadiness(answer.body), () => "old" as const);
+};
+
+/** Asks the person at another machine to finish setting it up (1519): a notice there, nothing more. */
+export const askMachineToSetUp = async (
+  environmentId: EnvironmentId,
+): Promise<ScreenShareAskSetupResult | null> =>
+  Option.getOrNull(decodeAsk(await postToMachine(environmentId, SCREEN_SHARE_ASK_SETUP_PATH, {})));

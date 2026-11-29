@@ -568,6 +568,9 @@ describe("control (1519)", () => {
     expect(screenViewerControlBlockWords(model)).toContain(
       "remove it with the minus button, then add it again with the plus button",
     );
+    // Turning it off and on comes first: it is the lighter fix (1519 AC-22).
+    const words = screenViewerControlBlockWords(model) ?? "";
+    expect(words.indexOf("off and on again")).toBeLessThan(words.indexOf("minus button"));
     // A machine that does not say which macOS it runs gets both names.
     expect(screenViewerControlListName(model)).toBe(
       "Device Control and Data Access (Accessibility on older macOS)",

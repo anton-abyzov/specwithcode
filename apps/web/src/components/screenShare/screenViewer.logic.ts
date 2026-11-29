@@ -244,7 +244,7 @@ export const screenViewerControlBlockWords = (model: ScreenViewerModel): string 
     case null:
       return null;
     case "accessibility":
-      return "On {machine}: turn on SpecWithCode in System Settings > Privacy & Security > {permission}. If it already reads as on, macOS is keeping that switch for an older copy: select SpecWithCode there, remove it with the minus button, then add it again with the plus button. Request control comes on by itself once it is allowed.";
+      return "On {machine}: turn on SpecWithCode in System Settings > Privacy & Security > {permission}. If it already reads as on, turn it off and on again. If control is still refused, macOS is keeping that switch for an older copy: select SpecWithCode there, remove it with the minus button, then add it again with the plus button. Request control comes on by itself once it is allowed.";
     case "helper_missing":
       return "On {machine}: update SpecWithCode. This version cannot be controlled from another device.";
     default:

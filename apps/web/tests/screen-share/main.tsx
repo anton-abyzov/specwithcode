@@ -8,6 +8,8 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
+import { MachineScreenReadinessView } from "../../src/components/screenShare/MachineScreenReadiness";
+import type { MachineReadinessAnswer } from "../../src/components/screenShare/screenShareReadiness.logic";
 import { ScreenShareSettingsView } from "../../src/components/screenShare/ScreenShareSettings";
 import {
   ScreenViewerView,
@@ -120,6 +122,33 @@ const NO_ACCESSIBILITY: ScreenShareLocalState = {
   controlList: "device_control",
 };
 
+const STALE: ScreenShareLocalState = { ...NO_ACCESSIBILITY, controlWasAllowed: true };
+
+/** Another machine's card line (1519), over a stand-in for its server's answers. */
+function CardLine({ answer }: { answer: MachineReadinessAnswer }) {
+  const [asking, setAsking] = useState(false);
+  return (
+    <div className="rounded-lg border border-border p-3" data-card-line="">
+      <MachineScreenReadinessView
+        answer={answer}
+        machine={MACHINE}
+        asking={asking}
+        onAsk={() => {
+          calls.push("ask-setup");
+          setAsking(true);
+        }}
+      />
+    </div>
+  );
+}
+
+const READY_PARTS = {
+  screenRecording: true,
+  control: null,
+  controlList: "device_control",
+  controlWasAllowed: false,
+} as const;
+
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
     <section data-case={id} className="space-y-2">
@@ -156,6 +185,8 @@ function Settings({
         }));
       }}
       onOpenAccessibility={() => calls.push("open-accessibility")}
+      onOpenScreenRecording={() => calls.push("open-screen-recording")}
+      onRelaunch={() => calls.push("relaunch")}
       onResetAccessibility={async () => {
         calls.push(`reset-accessibility:${reset}`);
         if (reset === "fails") throw new Error("tccutil exited with 1");
@@ -314,6 +345,40 @@ createRoot(document.getElementById("root")!).render(
       </Section>
       <Section id="control-reset-fixes" title="This machine, Reset then allowed">
         <Settings initial={NO_ACCESSIBILITY} reset="fixes" />
+      </Section>
+      <Section id="control-stale-here" title="This machine, control worked on an earlier version">
+        <Settings initial={STALE} />
+      </Section>
+      <Section id="card-ready" title="Another machine's card: ready">
+        <CardLine
+          answer={{ app: "attached", supported: true, enabled: true, readiness: READY_PARTS }}
+        />
+      </Section>
+      <Section id="card-control" title="Another machine's card: control needs a permission">
+        <CardLine
+          answer={{
+            app: "attached",
+            supported: true,
+            enabled: true,
+            readiness: { ...READY_PARTS, control: "accessibility", controlWasAllowed: true },
+          }}
+        />
+      </Section>
+      <Section id="card-all" title="Another machine's card: sharing off, nothing allowed">
+        <CardLine
+          answer={{
+            app: "attached",
+            supported: true,
+            enabled: false,
+            readiness: { ...READY_PARTS, screenRecording: false, control: "accessibility" },
+          }}
+        />
+      </Section>
+      <Section id="card-closed" title="Another machine's card: the app is not open">
+        <CardLine answer={{ app: "not_running", supported: false, enabled: false }} />
+      </Section>
+      <Section id="card-old" title="Another machine's card: an older machine">
+        <CardLine answer="old" />
       </Section>
       <Section id="elsewhere" title="A browser tab or another machine's page">
         <ScreenShareSettingsView
