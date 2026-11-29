@@ -336,13 +336,15 @@ function ArtifactTableHead(props: {
     if (getComputedStyle(handle).display === "none") return null;
     // An arrow key still held stores first, so the drag starts from it.
     commitPendingKey();
-    const layout = measureColumn(
-      handle.closest<HTMLElement>(".sws-library-head"),
-      handle.parentElement,
-    );
-    // Start where the edge is on screen, not at a stored width the pane cannot show.
-    const start = Math.round(layout.renderedWidth ?? latest.current.widths[column]);
-    const upper = artifactColumnUpperBound(column, layout);
+    const head = handle.closest<HTMLElement>(".sws-library-head");
+    const header = handle.parentElement;
+    const layout = measureColumn(head, header);
+    // Start where the edge is on screen, not at a stored width the pane cannot show. The drawn
+    // width can be fractional (a 30% cap of 702px is 210.6px); `drawnStart` keeps it exact.
+    const drawnStart = layout.renderedWidth ?? latest.current.widths[column];
+    const start = Math.round(drawnStart);
+    // The pane can change under a drag, so the room a column has is measured again each time.
+    const upperNow = () => artifactColumnUpperBound(column, measureColumn(head, header));
     const pointerId = event.pointerId;
     let cancelled = false;
     const onKey = (key: KeyboardEvent) => {
@@ -368,7 +370,7 @@ function ArtifactTableHead(props: {
       width: start,
       edge: layout.direction === "rtl" ? "right" : "left",
       resize: (width) => {
-        const next = cancelled ? start : boundArtifactColumnWidth(column, width, upper);
+        const next = cancelled ? start : boundArtifactColumnWidth(column, width, upperNow());
         setVar(column, next);
         setKeyWidth({ column, width: next });
         return next;
@@ -386,11 +388,13 @@ function ArtifactTableHead(props: {
         // A moved drag, even one Escape cancelled, never sorts: its click may arrive later.
         suppressClickUntil.current = performance.now() + DRAG_CLICK_GUARD_MS;
         if (cancelled) return;
+        // What the pane can draw now, in case it narrowed since the last move.
+        const final = boundArtifactColumnWidth(column, width, upperNow());
         // Held at a limit the whole way (say, a stored width wider than the pane can draw):
         // nothing changed on screen, so the stored preference stays.
-        if (width === start) return;
-        setVar(column, width);
-        latest.current.onCommit(column, width);
+        if (Math.abs(final - drawnStart) < 1) return;
+        setVar(column, final);
+        latest.current.onCommit(column, final);
       },
     };
   });
@@ -409,7 +413,8 @@ function ArtifactTableHead(props: {
       event.currentTarget.parentElement,
     );
     const pending = pendingKey.current?.column === column ? pendingKey.current.width : null;
-    const current = Math.round(layout.renderedWidth ?? pending ?? props.widths[column]);
+    // Exact, as drawn: a fractional cap must not read as room to move.
+    const current = layout.renderedWidth ?? pending ?? props.widths[column];
     const next = nextArtifactColumnWidth(event.key, event.shiftKey, layout.direction, current);
     if (next === null) return;
     event.preventDefault();
@@ -418,8 +423,9 @@ function ArtifactTableHead(props: {
       next,
       artifactColumnUpperBound(column, layout),
     );
-    // At a limit, a press changes nothing, not even the stored preference.
-    if (bounded === current) return;
+    // At a limit, a press changes nothing, not even the stored preference: no change on screen,
+    // or a widening press that the cap would turn into a narrowing (and the reverse).
+    if (Math.abs(bounded - current) < 1 || (bounded - current) * (next - current) < 0) return;
     // Live on the table per press, like a drag, so a held key re-renders only this row; storage
     // once the key comes up.
     setVar(column, bounded);

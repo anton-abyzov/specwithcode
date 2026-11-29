@@ -431,8 +431,11 @@ describe("resizable artifact columns", () => {
 
   describe("in a pane narrower than a stored width", () => {
     /** 700px of row content: the 30% share holds Thread to 210px though 360px is stored. */
-    const drawnWidths: Record<string, number> = { name: 160, thread: 210, modified: 96, size: 64 };
+    let drawnWidths: Record<string, number> = {};
+    let rowWidth = 700;
     beforeEach(() => {
+      drawnWidths = { name: 160, thread: 210, modified: 96, size: 64 };
+      rowWidth = 700;
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
         this: HTMLElement,
       ) {
@@ -451,7 +454,7 @@ describe("resizable artifact columns", () => {
       Object.defineProperty(HTMLElement.prototype, "clientWidth", {
         configurable: true,
         get(this: HTMLElement) {
-          return this.classList.contains("sws-library-head") ? 700 : 0;
+          return this.classList.contains("sws-library-head") ? rowWidth : 0;
         },
       });
       localStorage.setItem(ARTIFACT_COLUMN_STORAGE_KEY, JSON.stringify({ thread: 360 }));
@@ -473,6 +476,47 @@ describe("resizable artifact columns", () => {
       // Still a drag: its click sorts nothing.
       await act(async () => tapClick(sortButton("thread")));
       expect(header("thread").getAttribute("aria-sort")).toBe("none");
+    });
+
+    it("keeps the stored width at a fractional cap, by drag and by key", async () => {
+      // 702px of row content: the 30% cap draws Thread at 210.6px.
+      rowWidth = 702;
+      drawnWidths.thread = 210.6;
+      await render();
+      const thread = handle("thread");
+      await act(async () => {
+        pointer(thread, "pointerdown", 500);
+        pointer(thread, "pointermove", 380);
+        pointer(thread, "pointerup", 380);
+      });
+      expect(JSON.parse(stored()!)).toEqual({ thread: 360 });
+      await press(thread, { key: "ArrowLeft" });
+      expect(JSON.parse(stored()!)).toEqual({ thread: 360 });
+      // Narrowing from there still works, from the drawn width.
+      await press(thread, { key: "ArrowRight" });
+      expect(JSON.parse(stored()!)).toEqual({ thread: 203 });
+    });
+
+    it("holds a drag to the room left when the pane shrinks under it", async () => {
+      localStorage.clear();
+      rowWidth = 1000;
+      drawnWidths = { name: 500, thread: 150, modified: 96, size: 64 };
+      await render();
+      const thread = handle("thread");
+      await act(async () => {
+        pointer(thread, "pointerdown", 500);
+        pointer(thread, "pointermove", 450);
+      });
+      await act(async () => frames.splice(0).forEach((frame) => frame(0)));
+      expect(thread.getAttribute("aria-valuenow")).toBe("200");
+      // The pane narrows mid-drag: 700px of row, Name at its minimum, Thread drawn at its cap.
+      rowWidth = 700;
+      drawnWidths = { name: 160, thread: 210, modified: 96, size: 64 };
+      await act(async () => pointer(thread, "pointermove", 300));
+      await act(async () => frames.splice(0).forEach((frame) => frame(0)));
+      expect(thread.getAttribute("aria-valuenow")).toBe("210");
+      await act(async () => pointer(thread, "pointerup", 300));
+      expect(JSON.parse(stored()!)).toEqual({ thread: 210 });
     });
 
     it("reports the drawn width and the room it has", async () => {
