@@ -51,6 +51,12 @@ interface AppEngine {
 
     suspend fun send(text: String, images: List<OutgoingImage> = emptyList(), target: ChatTarget)
 
+    /**
+     * An absolute URL for a message's attachment on [environmentId]'s machine, signed by it and on
+     * the route in use; null when the machine is not reachable or the engine has no machines.
+     */
+    suspend fun attachmentURL(attachment: TranscriptAttachment, environmentId: String): String? = null
+
     /** Stops the active run and holds the queue. */
     suspend fun stop(target: ChatTarget)
 
@@ -96,7 +102,7 @@ interface AppEngine {
     suspend fun threadLinkMachines(): List<ThreadLinkResolver.Machine>? = null
 
     // Not ported yet from iOS (each keeps its iOS name so the port is a fill-in):
-    // handoffOptions / checkHandoff / continueThread, incrementProgress, attachmentURL,
+    // handoffOptions / checkHandoff / continueThread, incrementProgress,
     // archivedThreadLinkMachines, connectSignIn / connectSignOut / connectPhones and the rest of
     // SpecWithCode Connect, deviceHubAccess.
 }
