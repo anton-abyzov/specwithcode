@@ -86,6 +86,10 @@ data class MachineSummary(
     val teamRules: TeamRulesInfo? = null,
     /** The pairing may change the machine's settings and projects. */
     val canOperate: Boolean = true,
+    /** The code the owner types on this machine to let this phone in, while it waits (1327). */
+    val deviceApprovalCode: String? = null,
+    /** False when the machine waiting with [deviceApprovalCode] did not answer the last attempt. */
+    val approvalReachable: Boolean = true,
 )
 
 // MARK: - Projects

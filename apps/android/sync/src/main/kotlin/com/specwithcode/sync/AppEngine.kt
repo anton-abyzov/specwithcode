@@ -135,6 +135,29 @@ interface AppEngine {
      */
     suspend fun threadLinkMachines(): List<ThreadLinkResolver.Machine>? = null
 
+    // SpecWithCode Connect account, phone approval and push. Engines without Connect keep the defaults.
+
+    /** The phones on the signed-in Connect account, this phone first. */
+    suspend fun connectPhones(): List<ConnectPhone> = emptyList()
+
+    /** Removes a phone from the account; removing this phone signs it out. */
+    suspend fun connectRemovePhone(phoneId: String) {}
+
+    /** Deletes the Connect account, then signs out and forgets the machines reached through it. */
+    suspend fun connectDeleteAccount(): Unit = throw SyncError.SendBlocked("SpecWithCode Connect is not set up in this build.")
+
+    /** Devices waiting for [machineId] to approve them, when this phone may approve there. */
+    suspend fun allowDeviceListing(machineId: String): AllowDeviceListing = AllowDeviceListing.Unavailable
+
+    /** Approves the device showing [code] on [machineId]. The code is never logged or kept. */
+    suspend fun allowDevice(code: String, machineId: String): AllowDeviceOutcome = AllowDeviceOutcome.NoLongerAllowed
+
+    /**
+     * The push token, once the system handed one over and notifications are allowed; null when
+     * they are off. The engine registers this phone with the relay again.
+     */
+    fun setPushToken(token: String?) {}
+
     // Not ported yet from iOS (each keeps its iOS name so the port is a fill-in):
     // archivedThreadLinkMachines, connectSignIn / connectSignOut / connectPhones and the rest of
     // SpecWithCode Connect, deviceHubAccess.

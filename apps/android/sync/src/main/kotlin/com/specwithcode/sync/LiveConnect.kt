@@ -48,9 +48,11 @@ class ConnectRuntime(
     credentials: CredentialStore,
     http: MachineHttp,
     /** Stable per install, so the relay can tell this phone apart and refuse it once removed. */
-    deviceId: String,
+    val deviceId: String,
     clientLabel: String,
     transport: HttpTransport = OkHttpTransport(),
+    /** What the relay is told about this phone for "Your phones" and notifications. */
+    val device: ConnectDevice = ConnectDevice(label = clientLabel),
 ) {
     val relay = RelayClient(config, { account.sessionToken(it) }, keys, transport, deviceId = deviceId)
     val authorizer = ConnectAuthorizer(relay, credentials, http, deviceId, clientLabel)
@@ -67,6 +69,9 @@ class ConnectRuntime(
     internal fun refreshSignedIn() {
         signedIn.value = account.isSignedIn()
     }
+
+    /** Push registration state (`LivePush.kt`); guarded by [registration]. */
+    internal val push = PushRegistrationState()
 }
 
 /** Signs in to Connect, then lists the account's machines and connects to them. */
@@ -89,6 +94,8 @@ suspend fun LiveEngine.connectSignIn() {
  */
 suspend fun LiveEngine.connectSignOut() {
     val runtime = connect ?: return
+    // Stops notifications to this phone while the session can still say so.
+    connectBeforeSignOut()
     val (connectOnly, alsoDirect) = withContext(engineDispatcher) {
         val withConnect = machines.values.filter { it.record.connectRoute != null }
         withConnect.filter { it.viaConnect }.map { it.environmentId } to withConnect.filter { !it.viaConnect }.map { it.environmentId }
@@ -149,6 +156,8 @@ suspend fun LiveEngine.refreshConnect(throwing: Boolean = false) {
         }
     }
     withContext(engineDispatcher) { publish() }
+    // Listed in "Your phones" and, with a token, notified.
+    connectRegisterThisPhone()
 }
 
 private suspend fun LiveEngine.adoptFromConnect(record: MachineRecord) {

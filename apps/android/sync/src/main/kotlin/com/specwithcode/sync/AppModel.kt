@@ -27,6 +27,9 @@ data class AppState(
     val modelChoices: Map<String, List<ModelChoice>> = emptyMap(),
     /** Reply styles by machine id. A machine is missing until its settings arrive. */
     val replyStyles: Map<String, MachineReplyStyles> = emptyMap(),
+    /** This phone as machines name it while they wait to approve it: its name and short ID. */
+    val thisPhoneName: String? = null,
+    val thisPhoneShortId: String? = null,
 ) {
     /** The reply style of a project on its machine, or null while unknown. */
     fun replyStyle(project: ProjectRef): ProjectReplyStyle? {
