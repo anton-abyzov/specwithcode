@@ -11,6 +11,7 @@ import com.specwithcode.transport.MachineRegistry
 import com.specwithcode.transport.MachineRoute
 import com.specwithcode.transport.RetryPolicy
 import com.specwithcode.wire.WireJson
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -83,6 +84,12 @@ class LiveEngineTest {
 
     /** Plain answers by tag, sent as a success value; anything unknown answers `null`. */
     private val values = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** Answers built from the request, by tag; checked before [values]. */
+    private val answerBy = java.util.concurrent.ConcurrentHashMap<String, (JsonObject) -> String>()
+
+    /** Tags whose answer waits until the latch opens, on its own thread. */
+    private val holdOn = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CountDownLatch>()
 
     /** Tags whose request drops the connection instead of answering. */
     private val dropOn: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
@@ -164,7 +171,13 @@ class LiveEngineTest {
                         "server.updateSettings" -> exit(webSocket, id, updatedSettings)
                         // The connection drops before the machine answers, as a sleeping laptop's would.
                         in dropOn -> webSocket.cancel()
-                        else -> answers[tag]?.let { webSocket.send("""{"_tag":"Exit","requestId":"$id","exit":$it}""") } ?: exit(webSocket, id, values[tag] ?: "null")
+                        in holdOn.keys -> {
+                            val answer = values[tag] ?: "null"
+                            val latch = holdOn.getValue(tag)
+                            Thread { latch.await(); exit(webSocket, id, answer) }.start()
+                        }
+                        else -> answers[tag]?.let { webSocket.send("""{"_tag":"Exit","requestId":"$id","exit":$it}""") }
+                            ?: exit(webSocket, id, answerBy[tag]?.invoke(payload) ?: values[tag] ?: "null")
                     }
                 }
             }
@@ -705,5 +718,59 @@ class LiveEngineTest {
     /** Tags whose request drops the connection instead of answering. */
     private val dropOn: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
+    }
+
+    @Test
+    fun twoConfirmationsSendOneHandoff() = runBlocking {
+        val (live, model) = start()
+        eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
+        eventually { payloads("server.getConfig").takeIf { it.isNotEmpty() } }
+        values["handoffMode.preflight"] = """[{"threadId":"thr_1","title":"Fix login","ok":true,"failures":[],"resume":false,"runEnding":"idle"}]"""
+        values["handoffMode.handOff"] = """{"environmentId":"env-1","threadId":"thr_9"}"""
+        val release = java.util.concurrent.CountDownLatch(1)
+        holdOn["handoffMode.preflight"] = release
+        val destination = HandoffDestination("env-1", "Office Mac", usesReplica = false)
+        // Both confirmations pass the journal check and wait on preflight together.
+        val first = async { runCatching { live.continueThread(thread.thread, destination) } }
+        val second = async { runCatching { live.continueThread(thread.thread, destination) } }
+        eventually { payloads("handoffMode.preflight").takeIf { it.size == 2 } }
+        release.countDown()
+        val results = listOf(first.await(), second.await())
+        assertEquals(1, payloads("handoffMode.handOff").size, "Only one handoff leaves the phone")
+        assertTrue(results.any { it.exceptionOrNull() is HandoffUncertain })
+    }
+
+    @Test
+    fun aHandoffReservationIsTakenOncePerThread() = runBlocking {
+        val journal = InMemoryHandoffJournal()
+        val ref = ThreadRef("env-1", "thr_1")
+        assertTrue(journal.reserve(ref, "first"))
+        assertTrue(!journal.reserve(ref, "second"), "A second reservation for one thread is refused")
+        assertEquals("first", journal[ref])
+        journal[ref] = null
+        assertTrue(journal.reserve(ref, "again"))
+    }
+
+    @Test
+    fun withheldOutputIsReadPageByPage() = runBlocking {
+        val (live, _) = start()
+        val item = """{"id":"ti_cmd","threadId":"thr_1","runId":"run_1","ordinal":5,"status":"completed","startedAt":"2026-10-18T06:00:03.000Z","completedAt":"2026-10-18T06:00:05.000Z","updatedAt":"2026-10-18T06:00:05.123Z","type":"command_execution","input":"seq","output":"aaa[truncated]","exitCode":0}"""
+        answerBy["orchestration.getTurnItem"] = { payload ->
+            when (payload["offset"]?.jsonPrimitive?.content) {
+                null -> """{"item":$item,"truncated":[{"field":"output","offset":0,"end":3,"totalLength":6,"nextOffset":3,"revision":"r1"}]}"""
+                "0" -> """{"item":$item,"page":{"field":"output","offset":0,"end":3,"totalLength":6,"nextOffset":3,"revision":"r1","text":"aaa"}}"""
+                else -> """{"item":$item,"page":{"field":"output","offset":3,"end":6,"totalLength":6,"nextOffset":null,"revision":"r1","text":"bbb"}}"""
+            }
+        }
+        assertEquals("aaabbb", live.withheldOutput(thread, WithheldOutput("thr_1", "ti_cmd")))
+        val pages = payloads("orchestration.getTurnItem").drop(1)
+        assertEquals(listOf("output", "output"), pages.map { it["field"]?.jsonPrimitive?.content })
+        // Pages from two revisions never join.
+        answerBy["orchestration.getTurnItem"] = { payload ->
+            if (payload["field"] == null) """{"item":$item,"truncated":[{"field":"output","offset":0,"end":3,"totalLength":6,"nextOffset":3,"revision":"r1"}]}"""
+            else """{"item":$item,"page":{"field":"output","offset":0,"end":3,"totalLength":6,"nextOffset":3,"revision":"r2","text":"aaa"}}"""
+        }
+        assertTrue(runCatching { live.withheldOutput(thread, WithheldOutput("thr_1", "ti_cmd")) }.isFailure)
+        Unit
     }
 }

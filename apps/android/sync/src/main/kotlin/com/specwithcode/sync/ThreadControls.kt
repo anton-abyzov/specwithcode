@@ -55,7 +55,11 @@ data class HandoffCheck(val allowed: Boolean, val messages: List<String>)
  * A handoff may have started and nothing confirms it. The app never retries it on its own and
  * the source stays protected; only the source's own word clears it.
  */
-class HandoffUncertain(val detail: String) : Exception(detail)
+class HandoffUncertain(
+    val detail: String,
+    /** The continued thread the destination returned, when it did; openable though unconfirmed. */
+    val continuation: ThreadRef? = null,
+) : Exception(detail)
 
 /**
  * Handoffs that were dispatched and not confirmed, by thread. Written before the call goes out,
@@ -64,6 +68,12 @@ class HandoffUncertain(val detail: String) : Exception(detail)
 interface HandoffJournal {
     operator fun get(thread: ThreadRef): String?
     operator fun set(thread: ThreadRef, note: String?)
+
+    /**
+     * Saves [note] only if the thread has none, atomically and durably. False when a handoff is
+     * already noted, or the note could not be saved: then nothing may be sent.
+     */
+    fun reserve(thread: ThreadRef, note: String): Boolean
 
     companion object {
         fun key(thread: ThreadRef): String = "${thread.environmentId}\n${thread.threadId}"
@@ -79,6 +89,8 @@ class InMemoryHandoffJournal : HandoffJournal {
     @Synchronized override fun set(thread: ThreadRef, note: String?) {
         if (note == null) entries.remove(HandoffJournal.key(thread)) else entries[HandoffJournal.key(thread)] = note
     }
+
+    @Synchronized override fun reserve(thread: ThreadRef, note: String): Boolean = entries.putIfAbsent(HandoffJournal.key(thread), note) == null
 }
 
 // MARK: - SpecWeave increment

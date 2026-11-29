@@ -130,6 +130,8 @@ fun HandoffSheet(engine: AppEngine, thread: ThreadRef, isSample: Boolean, onCont
     var progress by remember { mutableStateOf("Checking machines") }
     var continued by remember { mutableStateOf<ThreadRef?>(null) }
     var uncertain by remember { mutableStateOf(false) }
+    // A continuation the destination returned that the source has not confirmed.
+    var unconfirmed by remember { mutableStateOf<ThreadRef?>(null) }
 
     fun run(message: String = "Checking machines", action: suspend () -> Unit) {
         if (busy) return
@@ -144,6 +146,7 @@ fun HandoffSheet(engine: AppEngine, thread: ThreadRef, isSample: Boolean, onCont
                 if (failure is HandoffUncertain) {
                     uncertain = true
                     check = null
+                    failure.continuation?.let { unconfirmed = it }
                 }
                 error = failure.readable()
             } finally {
@@ -212,6 +215,14 @@ fun HandoffSheet(engine: AppEngine, thread: ThreadRef, isSample: Boolean, onCont
                     }
                 }
                 Body(message, Modifier.testTag("handoff.error"))
+                unconfirmed?.let { ref ->
+                    val name = selection?.name ?: "the destination"
+                    Body("${name} returned a continued thread. You can open it; the source has not confirmed the move yet.", muted = true)
+                    WideButton("Open thread on $name", "handoff.open-unconfirmed") {
+                        onDismiss()
+                        onContinue(ref)
+                    }
+                }
                 WideButton("Refresh status", "handoff.refresh", enabled = !busy) {
                     run {
                         options = engine.handoffOptions(thread)

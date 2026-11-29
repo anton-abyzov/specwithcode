@@ -327,7 +327,8 @@ class ChatViewModel(
                     it.copy(
                         sending = false,
                         error = error.readable(),
-                        draft = if (it.draft.isEmpty()) text else it.draft,
+                        // What was typed meanwhile stays, after the text that failed to send.
+                        draft = if (it.draft.isEmpty()) text else "$text\n${it.draft}",
                         modelDraft = outgoing?.let { sent -> ComposerModel.restoring(it.modelDraft, sent, sendCount == sendId) } ?: it.modelDraft,
                     )
                 }

@@ -33,7 +33,14 @@ class SettingsHandoffJournal(private val store: SettingsStore) : HandoffJournal 
         val key = HandoffJournal.key(thread)
         val notes = store.handoffNotes.toMutableMap()
         if (note == null) notes.remove(key) else notes[key] = note
-        store.handoffNotes = notes
+        store.saveHandoffNotes(notes)
+    }
+
+    @Synchronized override fun reserve(thread: ThreadRef, note: String): Boolean {
+        val key = HandoffJournal.key(thread)
+        val notes = store.handoffNotes
+        if (key in notes) return false
+        return store.saveHandoffNotes(notes + (key to note))
     }
 
     companion object {

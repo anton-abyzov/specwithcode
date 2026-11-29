@@ -35,7 +35,10 @@ interface SettingsStore {
     var recentModelIds: List<String>
 
     /** Handoffs sent and not confirmed, by [com.specwithcode.sync.HandoffJournal.key]. */
-    var handoffNotes: Map<String, String>
+    val handoffNotes: Map<String, String>
+
+    /** Saves the handoff notes and waits until they are on disk; false when the write failed. */
+    fun saveHandoffNotes(notes: Map<String, String>): Boolean
 }
 
 class InMemorySettingsStore(
@@ -46,7 +49,12 @@ class InMemorySettingsStore(
     override var threadTimelineDetails: List<Pair<String, TimelineDetail>> = emptyList(),
     override var recentModelIds: List<String> = emptyList(),
     override var handoffNotes: Map<String, String> = emptyMap(),
-) : SettingsStore
+) : SettingsStore {
+    override fun saveHandoffNotes(notes: Map<String, String>): Boolean {
+        handoffNotes = notes
+        return true
+    }
+}
 
 class SharedPreferencesSettingsStore(context: Context) : SettingsStore {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -75,9 +83,12 @@ class SharedPreferencesSettingsStore(context: Context) : SettingsStore {
         get() = prefs.getString("recent_models", null).orEmpty().lines().filter { it.isNotBlank() }
         set(value) = prefs.edit { putString("recent_models", value.joinToString("\n")) }
 
-    override var handoffNotes: Map<String, String>
+    override val handoffNotes: Map<String, String>
         get() = SettingsHandoffJournal.decode(prefs.getString("handoff_notes", null))
-        set(value) = prefs.edit { putString("handoff_notes", SettingsHandoffJournal.encode(value)) }
+
+    // Committed, not applied: a handoff is sent only once its note is on disk.
+    override fun saveHandoffNotes(notes: Map<String, String>): Boolean =
+        prefs.edit().putString("handoff_notes", SettingsHandoffJournal.encode(notes)).commit()
 }
 
 /** Which engine fills the app. */

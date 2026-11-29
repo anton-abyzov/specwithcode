@@ -145,6 +145,32 @@ class ThreadControlsTest {
         journal[release] = null
         assertNull(SettingsHandoffJournal(settings)[release])
         assertTrue(SettingsHandoffJournal.decode("not json").isEmpty())
+        // A reservation is taken once, and never when the note cannot be saved.
+        assertTrue(journal.reserve(release, "sent"))
+        assertFalse(journal.reserve(release, "again"))
+        val failing = object : com.specwithcode.android.app.SettingsStore by InMemorySettingsStore() {
+            override val handoffNotes: Map<String, String> = emptyMap()
+            override fun saveHandoffNotes(notes: Map<String, String>): Boolean = false
+        }
+        assertFalse(SettingsHandoffJournal(failing).reserve(release, "sent"))
+    }
+
+    @Test fun aFailedSendKeepsWhatWasTypedMeanwhile() = runTest(dispatcher) {
+        val fixture = FixtureEngine(FixtureScenario.Default, aideEnabled = true, scope = this).apply { latencyMs = 0; streamDelayMs = 0 }
+        val failing = object : com.specwithcode.sync.AppEngine by fixture {
+            override suspend fun send(text: String, images: List<com.specwithcode.sync.OutgoingImage>, target: ChatTarget) {
+                kotlinx.coroutines.delay(10)
+                throw IllegalStateException("The machine did not answer.")
+            }
+        }
+        val model = AppModel(failing)
+        val vm = make(ChatViewModel::class) { ChatViewModel(model, ChatTarget.Thread(release)) }
+        advanceUntilIdle()
+        vm.setDraft("First")
+        vm.send()
+        vm.setDraft("Second")
+        advanceUntilIdle()
+        assertEquals("First\nSecond", vm.ui.value.draft)
     }
 
     @Test fun newThreadSendsThePickedModelsOptions() = runTest(dispatcher) {

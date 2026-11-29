@@ -83,12 +83,14 @@ class NewThreadViewModel(
             ?: projects.firstOrNull { it.machineOnline }
             ?: projects.firstOrNull()
         val models = project?.let { state.modelChoices[it.ref.environmentId] }.orEmpty()
+        val chosen = l.model?.let { picked -> models.firstOrNull { it.id == picked.id } }
         return NewThreadUi(
             projects = projects,
             project = project,
             models = models,
-            model = l.model?.takeIf { it in models },
-            options = if (l.model != null && l.model in models) l.options else emptyList(),
+            // By id: a catalog refresh may change a model's options without changing the model.
+            model = chosen,
+            options = chosen?.let { choice -> l.options.filter { option -> choice.descriptors.any { it.id == option.id } } }.orEmpty(),
             recentModelIds = recent,
             runtimeMode = l.runtimeMode,
             text = l.text,
@@ -103,12 +105,12 @@ class NewThreadViewModel(
     /** Picks the model, or null for the machine's default. Options belong to a model, so they reset. */
     fun selectModel(choice: ModelChoice?) {
         choice?.let { recentModels.remember(it.id) }
-        local.update { if (it.model == choice) it else it.copy(model = choice, options = emptyList()) }
+        local.update { if (it.model?.id == choice?.id) it.copy(model = choice) else it.copy(model = choice, options = emptyList()) }
     }
 
     /** Sets one of the picked model's options; its default value leaves nothing to send. */
     fun setOption(id: String, value: ModelOption.Value) = local.update { l ->
-        val choice = l.model ?: return@update l
+        val choice = l.model?.let { picked -> build(model.value, l, emptyList()).models.firstOrNull { it.id == picked.id } } ?: return@update l
         val chosen = l.options.filter { it.id != id }.toMutableList()
         val default = choice.traits(choice.selection)?.controls?.firstOrNull { it.id == id }?.let { control ->
             when (val kind = control.kind) {

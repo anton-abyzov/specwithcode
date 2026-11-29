@@ -1,5 +1,6 @@
 package com.specwithcode.sync
 
+import com.specwithcode.transport.RpcSocket
 import com.specwithcode.transport.ConnectAuthorizer
 import com.specwithcode.transport.call
 import com.specwithcode.wire.GetTurnItemInput
@@ -92,8 +93,10 @@ private fun LiveEngine.isAideThread(thread: ThreadRef): Boolean {
 }
 
 /** One call, never retried: handoff calls carry no idempotency id, so a retry could move a thread twice. */
-private suspend fun <T> LiveEngine.handoffCall(environmentId: String, tag: String, payload: JsonObject, serializer: KSerializer<T>): T {
-    val socket = sessions.awaitSocket(environmentId)
+private suspend fun <T> LiveEngine.handoffCall(environmentId: String, tag: String, payload: JsonObject, serializer: KSerializer<T>): T =
+    handoffCall(sessions.awaitSocket(environmentId), tag, payload, serializer)
+
+private suspend fun <T> LiveEngine.handoffCall(socket: RpcSocket, tag: String, payload: JsonObject, serializer: KSerializer<T>): T {
     val result = try {
         socket.call(tag, payload)
     } catch (e: CancellationException) {
@@ -249,16 +252,23 @@ internal suspend fun LiveEngine.liveContinueThread(thread: ThreadRef, destinatio
         }
     }
     val socketMachine = if (destination.usesReplica) destination.id else thread.environmentId
-    // Written before the call goes out: an answer that never arrives is not a refusal.
-    handoffJournal[thread] = "A handoff request was dispatched. Source confirmation is pending."
+    // The socket comes first: failing to reach the machine sends nothing, so it is a plain error.
+    val socket = sessions.awaitSocket(socketMachine)
+    // Reserved and saved before the call goes out: an answer that never arrives is not a refusal,
+    // and a second confirmation for this thread (from any sheet) finds the reservation and stops.
+    if (!handoffJournal.reserve(thread, "A handoff request was dispatched. Source confirmation is pending.")) {
+        throw HandoffUncertain(handoffJournal[thread] ?: "A handoff for this thread is already on its way.")
+    }
+    var continuation: ThreadRef? = null
     try {
         val result = handoffCall(
-            socketMachine,
+            socket,
             if (destination.usesReplica) "handoffMode.continueHere" else "handoffMode.handOff",
             payload,
             PhoneHandoffResult.serializer(),
         )
         if (result.environmentId != destination.id) throw SyncError.UnreadableAnswer
+        continuation = ThreadRef(result.environmentId, result.threadId)
         val (moved, sourceOnline) = withContext(engineDispatcher) {
             val source = machines[thread.environmentId]
             source?.thread(thread.threadId)?.movedTo to (source?.online == true)
@@ -283,7 +293,8 @@ internal suspend fun LiveEngine.liveContinueThread(thread: ThreadRef, destinatio
         // message and never retry a mutating request automatically.
         val detail = e.message?.takeIf { it.isNotBlank() } ?: "The handoff did not answer."
         handoffJournal[thread] = detail
-        throw if (e is HandoffUncertain) e else HandoffUncertain(detail)
+        // A continuation the destination returned stays openable, though the source has not confirmed it.
+        throw HandoffUncertain(detail, continuation)
     }
 }
 
@@ -324,8 +335,34 @@ internal suspend fun LiveEngine.liveWithheldOutput(target: ChatTarget, output: W
         socket.call(RpcMethod.GetTurnItem, GetTurnItemInput(output.threadId, output.itemId, output.revision), GetTurnItemInput.serializer(), GetTurnItemResult.serializer())
     }
     val item = result.item ?: throw SyncError.SendBlocked("This step is no longer on the machine.")
-    return outputText(item) ?: "The machine has no output for this step."
+    val cut = result.truncated?.firstOrNull { it.field == "output" }
+        ?: return outputText(item) ?: "The machine has no output for this step."
+    // The detail read cut the output to its first page: read the whole stored text page by page.
+    val text = StringBuilder()
+    var offset: Int? = 0
+    var structured = cut.structured == true
+    while (offset != null) {
+        if (text.length >= WITHHELD_OUTPUT_LIMIT) {
+            text.append("\n\n… Showing the first ${text.length} of ${cut.totalLength} characters. The rest is on the machine; open it in the desktop app.")
+            return text.toString()
+        }
+        val input = GetTurnItemInput(output.threadId, output.itemId, output.revision, field = "output", offset = offset)
+        val read = sessions.withRetry(target.environmentId) { socket ->
+            socket.call(RpcMethod.GetTurnItem, input, GetTurnItemInput.serializer(), GetTurnItemResult.serializer())
+        }
+        // An older machine ignores the field: it has only the bounded item.
+        val page = read.page ?: return outputText(item) ?: "The machine has no output for this step."
+        if (page.revision != cut.revision) throw SyncError.SendBlocked("This output changed while it loaded. Try again.")
+        structured = structured || page.structured == true
+        text.append(page.text.orEmpty())
+        offset = page.nextOffset?.takeIf { it > (offset ?: 0) }
+    }
+    if (!structured) return text.toString()
+    return runCatching { readable(Json.parseToJsonElement(text.toString())) }.getOrDefault(text.toString())
 }
+
+/** How much withheld output the phone reads before pointing at the desktop app. */
+internal const val WITHHELD_OUTPUT_LIMIT = 4_000_000
 
 /** A tool item's output as text: a command's output, or a tool's result pretty-printed. */
 internal fun outputText(item: TurnItem): String? = when (val content = item.content) {
