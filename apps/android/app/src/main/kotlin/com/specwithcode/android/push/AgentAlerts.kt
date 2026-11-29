@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import androidx.core.net.toUri
 import com.specwithcode.android.MainActivity
 import com.specwithcode.android.R
 
@@ -33,7 +34,6 @@ object AgentAlerts {
     private const val SUMMARY_ID = 1
 
     fun ensureChannel(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         if (manager.getNotificationChannel(CHANNEL_ID) != null) return
         manager.createNotificationChannel(
@@ -64,7 +64,7 @@ object AgentAlerts {
     fun openIntent(context: Context, thread: AlertThread?): Intent =
         Intent(context, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
-            thread?.let { data = Uri.parse("specwithcode://thread/${Uri.encode(it.environmentId)}/${Uri.encode(it.threadId)}") }
+            thread?.let { data = "specwithcode://thread/${Uri.encode(it.environmentId)}/${Uri.encode(it.threadId)}".toUri() }
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
 

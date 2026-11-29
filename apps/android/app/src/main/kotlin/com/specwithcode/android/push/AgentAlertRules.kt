@@ -74,5 +74,5 @@ object AgentAlertRules {
     fun remember(seen: List<String>, id: String): List<String> = (seen.filterNot { it == id } + id).takeLast(HISTORY)
 
     private fun decode(part: String): String? =
-        runCatching { URLDecoder.decode(part.replace("+", "%2B"), Charsets.UTF_8) }.getOrNull()?.takeIf { it.isNotBlank() && '/' !in it }
+        runCatching { URLDecoder.decode(part.replace("+", "%2B"), "UTF-8") }.getOrNull()?.takeIf { it.isNotBlank() && '/' !in it }
 }
