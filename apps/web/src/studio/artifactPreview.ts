@@ -72,6 +72,8 @@ export function artifactPreviewFormat(artifact: ProjectArtifact): ArtifactPrevie
   if (artifact.path === null || artifact.missing) return null;
   const size = artifact.byteLength ?? 0;
   if (artifact.kind === "image") return size > IMAGE_MAX_BYTES ? null : "image";
+  // A workbook is a zip, not text: its card wears a Sheets cover, never its bytes.
+  if (/\.(xlsx|xlsm|xls|ods|numbers)$/i.test(artifact.path)) return null;
   if (artifact.kind === "data" || artifact.kind === "code") return "text";
   if (artifact.kind !== "document" && artifact.kind !== "page") return null;
   if (/\.(md|markdown|mdx)$/i.test(artifact.path)) return "markdown";

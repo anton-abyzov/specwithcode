@@ -640,6 +640,22 @@ export const ARTIFACT_KIND_LABELS: Record<ProjectArtifactKind, string> = {
   link: "Link",
 };
 
+/** One artifact's type in a word, as its row and its card say it. */
+export function artifactTypeLabel(artifact: ProjectArtifact): string {
+  const filter = artifactFilterOf(artifact);
+  if (filter === "apps") return "App";
+  if (filter === "sheets") return "Sheet";
+  return ARTIFACT_KIND_LABELS[artifact.kind];
+}
+
+/** The colour family a file wears, from its name alone, for a viewer that has no artifact. */
+export function artifactToneOfPath(path: string): Exclude<ArtifactTypeFilter, "all"> {
+  const kind = artifactKindOfFile(path);
+  return isSpreadsheetPath(path) && (kind === "data" || kind === "document")
+    ? "sheets"
+    : FILTER_OF[kind];
+}
+
 /** The number of cards the shelf shows before View all. */
 export const ARTIFACT_SHELF_LIMIT = 12;
 

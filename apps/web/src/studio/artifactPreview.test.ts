@@ -56,6 +56,10 @@ describe("artifactPreviewFormat", () => {
     expect(artifactPreviewFormat(artifact({ kind: "page", path: "a.html" }))).toBe("html");
     expect(artifactPreviewFormat(artifact({ kind: "data", path: "a.json" }))).toBe("text");
     expect(artifactPreviewFormat(artifact({ kind: "image", path: "a.png" }))).toBe("image");
+    // A workbook is a zip: a cover, not its bytes. A CSV still shows its text.
+    expect(artifactPreviewFormat(artifact({ kind: "data", path: "budget.xlsx" }))).toBeNull();
+    expect(artifactPreviewFormat(artifact({ kind: "document", path: "plan.numbers" }))).toBeNull();
+    expect(artifactPreviewFormat(artifact({ kind: "data", path: "rows.csv" }))).toBe("text");
   });
 
   it("previews a file outside the project and one of any size, from its start", () => {

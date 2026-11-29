@@ -74,7 +74,7 @@ export function ArtifactsPane(props: {
   readonly designs?: Pick<ProjectDesigns, "problems" | "error" | "count"> | undefined;
 }): ReactNode {
   const workspaceRoot = props.artifacts.library?.workspaceRoot ?? props.workspaceRoot;
-  const opener = useArtifactOpener(props.environmentId, workspaceRoot);
+  const opener = useArtifactOpener(props.environmentId, workspaceRoot, "Artifacts");
   const [query, setQuery] = useState("");
   const [type, setType] = useState<ArtifactTypeFilter>("all");
   const [recent, setRecent] = useState(false);

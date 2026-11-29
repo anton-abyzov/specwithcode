@@ -72,3 +72,307 @@
     display: none;
   }
 }
+
+/* One colour per type, shared by the tiles, the chips, the cards and the viewer's badge, so a
+   board, a deck and a sheet read apart at a glance. File-type colours are literal by design
+   (docs/studio/design-guidelines.md); mixing them with the foreground keeps them readable in
+   light and dark alike. */
+[data-artifact-tone] {
+  --artifact-tone: oklch(0.6 0.03 260);
+}
+[data-artifact-tone="whiteboards"] {
+  --artifact-tone: oklch(0.6 0.2 295);
+}
+[data-artifact-tone="slides"] {
+  --artifact-tone: oklch(0.68 0.17 50);
+}
+[data-artifact-tone="sheets"] {
+  --artifact-tone: oklch(0.63 0.16 150);
+}
+[data-artifact-tone="documents"] {
+  --artifact-tone: oklch(0.6 0.16 255);
+}
+[data-artifact-tone="forms"] {
+  --artifact-tone: oklch(0.62 0.19 10);
+}
+[data-artifact-tone="apps"] {
+  --artifact-tone: oklch(0.62 0.12 190);
+}
+[data-artifact-tone="designs"] {
+  --artifact-tone: oklch(0.6 0.21 330);
+}
+[data-artifact-tone="pages"] {
+  --artifact-tone: oklch(0.64 0.13 230);
+}
+[data-artifact-tone="images"] {
+  --artifact-tone: oklch(0.72 0.15 75);
+}
+[data-artifact-tone="links"] {
+  --artifact-tone: oklch(0.64 0.1 210);
+}
+
+/* The tile: the type's icon on a wash of its colour. */
+.sws-artifact-tile {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid color-mix(in oklab, var(--artifact-tone) 22%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in oklab, var(--artifact-tone) 15%, transparent);
+  color: color-mix(in oklab, var(--artifact-tone) 55%, var(--foreground));
+  transition: transform 140ms ease;
+}
+.sws-artifact-tile svg {
+  width: 15px !important;
+  height: 15px !important;
+  color: inherit !important;
+}
+.sws-artifact-tile[data-size="sm"] {
+  width: 18px;
+  height: 18px;
+  align-self: center;
+  border-radius: var(--radius-sm);
+}
+.sws-artifact-tile[data-size="sm"] svg {
+  width: 11px !important;
+  height: 11px !important;
+}
+.sws-artifact-tile[data-size="lg"] {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-xl);
+  background: color-mix(in oklab, var(--artifact-tone) 18%, var(--card));
+  box-shadow: 0 6px 16px -8px color-mix(in oklab, var(--artifact-tone) 60%, transparent);
+}
+.sws-artifact-tile[data-size="lg"] svg {
+  width: 22px !important;
+  height: 22px !important;
+}
+
+/* A list row: the tile, the name over its type, folder and thread, and its age. */
+.sws-artifact-table .sws-library-row {
+  min-height: 48px;
+  transition: background-color 120ms ease;
+}
+.sws-artifact-table .sws-library-name button {
+  height: 48px;
+  gap: 10px;
+}
+.sws-artifact-table .sws-library-row:hover {
+  background: color-mix(in oklab, var(--accent) 80%, transparent);
+}
+.sws-artifact-table .sws-library-row:hover .sws-artifact-tile {
+  transform: scale(1.06);
+}
+.sws-artifact-row-text {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.sws-artifact-row-title {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  font-size: var(--text-compact);
+  font-weight: 500;
+  color: var(--foreground);
+}
+.sws-artifact-row-meta {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  font-size: var(--text-2xs);
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.sws-artifact-row-meta > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sws-artifact-row-meta > span + span::before {
+  content: "·";
+  margin-inline-end: 6px;
+  color: var(--border);
+}
+.sws-artifact-row-meta > [data-artifact-tone] {
+  flex: none;
+  font-weight: 500;
+  color: color-mix(in oklab, var(--artifact-tone) 55%, var(--foreground));
+}
+.sws-artifact-row-age {
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+@container (max-width: 560px) {
+  .sws-artifact-table .sws-library-head,
+  .sws-artifact-table .sws-library-row {
+    grid-template-columns: minmax(0, 1fr) 44px 56px;
+  }
+}
+
+/* A type chip carries its colour as a dot, and its wash when chosen. */
+.sws-artifacts-chip-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--artifact-tone);
+}
+.sws-artifacts-chip[data-artifact-tone][aria-pressed="true"] {
+  border-color: color-mix(in oklab, var(--artifact-tone) 55%, var(--border));
+  background: color-mix(in oklab, var(--artifact-tone) 16%, var(--card));
+  color: var(--foreground);
+}
+.sws-artifacts-chip[data-artifact-tone][aria-pressed="true"] .sws-artifacts-chip-count {
+  opacity: 0.8;
+}
+
+/* A card's colour is its type's, and a file without a page wears a cover, not a blank sheet. */
+.sws-artifact-thumb[data-artifact-tone] {
+  --sws-artifact-tint: var(--artifact-tone);
+}
+.sws-artifact-thumb[data-cover] {
+  background:
+    radial-gradient(
+      120% 90% at 0% 0%,
+      color-mix(in oklab, var(--artifact-tone) 26%, transparent),
+      transparent 70%
+    ),
+    color-mix(in oklab, var(--artifact-tone) 10%, var(--card));
+}
+.sws-artifact-card:not([data-far]) .sws-artifact-thumb[data-cover]::before {
+  display: none;
+}
+.sws-artifact-cover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px;
+  text-align: center;
+}
+.sws-artifact-cover-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  /* Under 50% tone so the label keeps 4.5:1 where the cover's wash is deepest. */
+  color: color-mix(in oklab, var(--artifact-tone) 45%, var(--foreground));
+}
+.sws-artifact-cover-detail {
+  padding: 0 4px;
+  border: 1px solid color-mix(in oklab, var(--artifact-tone) 35%, transparent);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-3xs);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+.sws-artifact-cover-foot {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-3xs);
+  color: var(--muted-foreground);
+}
+.sws-artifact-foot {
+  align-items: center;
+  gap: 6px;
+}
+.sws-artifact-open .sws-artifact-thumb {
+  transition:
+    border-color 120ms ease,
+    transform 160ms ease,
+    box-shadow 160ms ease;
+}
+.sws-artifact-open:hover .sws-artifact-thumb {
+  transform: translateY(-2px);
+  border-color: color-mix(in oklab, var(--sws-artifact-tint) 45%, var(--border));
+  box-shadow: 0 10px 24px -14px color-mix(in oklab, var(--sws-artifact-tint) 70%, transparent);
+}
+.sws-artifact-open:active .sws-artifact-thumb {
+  transform: translateY(0) scale(0.99);
+}
+
+/* Rows and cards settle in once, a beat apart; nothing moves for people who ask for less. */
+@keyframes sws-artifact-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.sws-artifact-table .sws-library-row {
+  animation: sws-artifact-in 220ms ease both;
+  animation-delay: calc(var(--sws-row-index, 0) * 18ms);
+}
+.sws-artifact-grid > .sws-artifact-card {
+  animation: sws-artifact-in 240ms ease both;
+}
+.sws-artifact-grid > .sws-artifact-card:nth-child(2) {
+  animation-delay: 30ms;
+}
+.sws-artifact-grid > .sws-artifact-card:nth-child(3) {
+  animation-delay: 60ms;
+}
+.sws-artifact-grid > .sws-artifact-card:nth-child(4) {
+  animation-delay: 90ms;
+}
+.sws-artifact-grid > .sws-artifact-card:nth-child(n + 5) {
+  animation-delay: 120ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sws-artifact-table .sws-library-row,
+  .sws-artifact-grid > .sws-artifact-card {
+    animation: none;
+  }
+  .sws-artifact-tile,
+  .sws-artifact-open .sws-artifact-thumb {
+    transition: none;
+  }
+  .sws-artifact-open:hover .sws-artifact-thumb,
+  .sws-artifact-open:active .sws-artifact-thumb,
+  .sws-artifact-table .sws-library-row:hover .sws-artifact-tile {
+    transform: none;
+  }
+}
+
+/* The viewer's type badge in the type's colour. */
+.report-reader-badge[data-artifact-tone] {
+  background: color-mix(in oklab, var(--artifact-tone) 16%, transparent);
+  color: color-mix(in oklab, var(--artifact-tone) 55%, var(--foreground));
+}
+
+/* The Library's Artifacts row leads to the tab, with the count the tab has. */
+.sws-library-shortcut-count {
+  flex: none;
+  margin-inline-start: 6px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+.sws-library-shortcut-arrow {
+  width: 13px !important;
+  height: 13px !important;
+  margin-inline-start: 2px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.sws-library-row:hover .sws-library-shortcut-arrow {
+  opacity: 1;
+}

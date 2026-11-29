@@ -109,7 +109,7 @@ afterEach(() => {
   container.remove();
 });
 
-async function render() {
+async function render(artifacts?: { count: number; onShow: () => void }) {
   await act(async () =>
     root.render(
       <LibraryPane
@@ -118,6 +118,8 @@ async function render() {
         workspaceRoot="/repo"
         canChange
         bar={{} as never}
+        artifactCount={artifacts?.count}
+        onShowArtifacts={artifacts?.onShow}
       />,
     ),
   );
@@ -186,5 +188,20 @@ describe("Library Designs group", () => {
     state.designs = [];
     await render();
     expect(labels()).not.toContain("Designs");
+  });
+});
+
+describe("Library Artifacts row", () => {
+  it("counts every artifact the project has and leads to the Artifacts tab", async () => {
+    const onShow = vi.fn();
+    await render({ count: 14, onShow });
+    const row = [...container.querySelectorAll(".sws-library-row")].find(
+      (node) => node.querySelector(".sws-library-label")?.textContent === "Artifacts",
+    )!;
+    // The hub's registered list is only part of them: the row never reads as empty.
+    expect(row.querySelector(".sws-library-shortcut-count")?.textContent).toBe("14");
+    expect(row.getAttribute("aria-expanded")).toBeNull();
+    await act(async () => row.querySelector("button")!.click());
+    expect(onShow).toHaveBeenCalledTimes(1);
   });
 });
