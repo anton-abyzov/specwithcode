@@ -543,6 +543,30 @@ internal class SessionHub(private val engine: LiveEngine) {
         return ThreadRef(env, result.threadId)
     }
 
+    /**
+     * An absolute `media-file` URL for a file a reply names. The machine checks the path
+     * (protected files, allowed types) and signs the URL; the thread only labels the request.
+     */
+    suspend fun hostFileURL(path: String, thumbnail: Boolean, target: ChatTarget): String? {
+        val (entry, threadId) = withContext(engine.engineDispatcher) {
+            val entry = engine.machines[target.environmentId]?.takeIf { it.online } ?: return@withContext null
+            entry to (threadIdFor(target) ?: "artifact")
+        } ?: return null
+        val input = buildMap {
+            put("resource", JsonObject(mapOf("_tag" to JsonPrimitive("media-file"), "threadId" to JsonPrimitive(threadId), "path" to JsonPrimitive(path))))
+            if (thumbnail) put("variant", JsonPrimitive("thumb"))
+        }
+        return withRetry(target.environmentId) { socket ->
+            val result = socket.call(RpcMethod.AssetsCreateUrl.tag, JsonObject(input))
+            val relative = ((result as? JsonObject)?.get("relativeUrl") as? JsonPrimitive)?.takeIf { it.isString }?.content
+                ?: throw SyncError.SendBlocked("The machine could not share that file.")
+            val base = entry.connection.routeOf(socket)?.httpBase ?: throw TransportException.Closed()
+            if (!relative.startsWith("/") || relative.startsWith("//")) throw SyncError.SendBlocked("The machine could not share that file.")
+            // Root-relative, as the iPhone resolves it against the route's base.
+            java.net.URI(base).resolve(relative).toString()
+        }
+    }
+
     // Calls
 
     /** The thread a target's commands address, when it is known. */

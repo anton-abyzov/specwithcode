@@ -39,6 +39,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlin.coroutines.cancellation.CancellationException
+import com.specwithcode.android.ui.components.markdown.MarkdownThreadLink
+import com.specwithcode.sync.ThreadRef
+import com.specwithcode.sync.openThreadLink
 
 /** What the chat screen draws. */
 data class ChatUi(
@@ -353,6 +358,36 @@ class ChatViewModel(
     }
 
     fun reload() = model.engine.reload(session)
+
+    /** A URL this chat's machine signs for a picture a reply names by absolute path. */
+    suspend fun hostFileURL(path: String, thumbnail: Boolean): String? = model.engine.hostFileURL(path, thumbnail, target)
+
+    private var openingLink: Job? = null
+
+    /**
+     * Opens a `studio://thread/...` link from a reply: the thread it names on its machine, then by
+     * title or the link's label in [markdown]. A link that cannot open shows why above the composer.
+     * A new tap replaces one still resolving.
+     */
+    fun openThreadLink(url: String, markdown: String?, onOpen: (ThreadRef) -> Unit) {
+        val route = MarkdownThreadLink.route(url)
+        if (route == null) {
+            local.update { it.copy(error = "This thread link is invalid.") }
+            return
+        }
+        val label = markdown?.let { MarkdownThreadLink.label(url, it) }
+        openingLink?.cancel()
+        openingLink = viewModelScope.launch {
+            try {
+                val ref = model.openThreadLink(route.threadId, route.environmentId, route.threadIds, route.title, label, origin = target.environmentId)
+                onOpen(ref)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                local.update { it.copy(error = error.readable()) }
+            }
+        }
+    }
 
     private fun run(block: suspend () -> Unit) {
         viewModelScope.launch {

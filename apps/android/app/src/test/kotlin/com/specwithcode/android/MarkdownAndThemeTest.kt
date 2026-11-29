@@ -6,6 +6,7 @@ import com.specwithcode.android.ui.chat.thoughtLabel
 import com.specwithcode.android.ui.chat.toolGlyph
 import com.specwithcode.android.ui.components.MarkdownParser
 import com.specwithcode.android.ui.components.MarkdownParser.Block
+import com.specwithcode.android.ui.components.MarkdownParser.ListItem
 import com.specwithcode.android.ui.components.MarkdownParser.Span
 import com.specwithcode.android.ui.components.isSafeLink
 import com.specwithcode.android.ui.theme.WeaveContrast
@@ -25,10 +26,15 @@ class MarkdownAndThemeTest {
             listOf(
                 Block.Heading(1, "Release"),
                 Block.Paragraph("Shipped **3.1.0**."),
-                Block.ListBlock(false, listOf("one", "two")),
-                Block.ListBlock(true, listOf("first", "second"), 1),
+                // As on the iPhone, a list that follows a blank line continues the one before it.
+                Block.ListBlock(
+                    listOf(
+                        ListItem("one", 0, ListItem.Marker.Bullet), ListItem("two", 0, ListItem.Marker.Bullet),
+                        ListItem("first", 0, ListItem.Marker.Number(1)), ListItem("second", 0, ListItem.Marker.Number(2)),
+                    ),
+                ),
                 Block.Code("bash", "npm test"),
-                Block.Quote("note"),
+                Block.Quote(listOf(Block.Paragraph("note"))),
                 Block.Rule,
             ),
             MarkdownParser.parse(md),

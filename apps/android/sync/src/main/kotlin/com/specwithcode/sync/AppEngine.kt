@@ -113,7 +113,20 @@ interface AppEngine {
     suspend fun withheldOutput(target: ChatTarget, output: WithheldOutput): String =
         throw SyncError.SendBlocked("This output can't be loaded from this phone.")
 
-    // Not ported yet from iOS (each keeps its iOS name so the port is a fill-in): attachmentURL,
-    // threadLinkMachines, connectSignIn / connectSignOut / connectPhones and the rest of
+    /**
+     * An absolute URL the conversation's machine signs for a file a reply names by absolute
+     * [path] (`assets.createUrl` with a `media-file` resource). [thumbnail] asks for a downscaled
+     * copy of a picture. Null when the machine cannot serve it; the path never reaches the system.
+     */
+    suspend fun hostFileURL(path: String, thumbnail: Boolean, target: ChatTarget): String? = null
+
+    /**
+     * Each machine's whole thread list (subagents included) for `studio://thread/` links, or null
+     * when the engine cannot say and the drawer's lists stand in.
+     */
+    suspend fun threadLinkMachines(): List<ThreadLinkResolver.Machine>? = null
+
+    // Not ported yet from iOS (each keeps its iOS name so the port is a fill-in):
+    // attachmentURL, archivedThreadLinkMachines, connectSignIn / connectSignOut / connectPhones and the rest of
     // SpecWithCode Connect, deviceHubAccess.
 }

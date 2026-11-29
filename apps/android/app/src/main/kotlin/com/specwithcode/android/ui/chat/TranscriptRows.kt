@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.specwithcode.android.ui.components.Banner
 import com.specwithcode.android.ui.components.COLLAPSE_THRESHOLD
+import com.specwithcode.android.ui.components.MarkdownLinks
 import com.specwithcode.android.ui.components.MarkdownText
 import com.specwithcode.android.ui.components.StatusChip
 import com.specwithcode.android.ui.components.Tone
@@ -83,7 +84,12 @@ class RowActions(
     val onToggleFold: (String) -> Unit = {},
     /** Fetches a tool output the machine withheld, by row id. */
     val onLoadWithheld: (String, com.specwithcode.sync.WithheldOutput) -> Unit = { _, _ -> },
-)
+    /** A `studio://thread/...` link tapped in a message, with that message's text for the link's label. */
+    val onOpenLink: (url: String, markdown: String?) -> Unit = { _, _ -> },
+) {
+    /** Links in [markdown]: thread links open here; host files stay text until the file viewer lands. */
+    fun links(markdown: String): MarkdownLinks = MarkdownLinks(onOpenThread = { onOpenLink(it, markdown) })
+}
 
 /** One transcript row drawn with the matching Weave component. */
 @Composable
@@ -98,9 +104,16 @@ fun TranscriptRowView(
     val inset = Modifier.padding(start = WeaveSpacing.s2, end = WeaveSpacing.s2)
     Box(modifier.fillMaxWidth().testTag("transcript.row.${row.kind.tagName()}")) {
         when (val kind = row.kind) {
-            is Kind.User -> UserBubble(kind)
+            is Kind.User -> UserBubble(kind, actions)
             is Kind.Assistant -> if (kind.markdown.isNotEmpty() || !kind.streaming) {
-                MarkdownText(kind.markdown, inset, collapsible = !kind.streaming && kind.markdown.length > COLLAPSE_THRESHOLD)
+                MarkdownText(
+                    kind.markdown,
+                    inset,
+                    collapsible = !kind.streaming && kind.markdown.length > COLLAPSE_THRESHOLD,
+                    streaming = kind.streaming,
+                    mediaFallback = true,
+                    links = actions.links(kind.markdown),
+                )
             } else {
                 Text("…", style = MaterialTheme.typography.bodyLarge, color = Weave.colors.muted, modifier = inset)
             }
@@ -112,7 +125,7 @@ fun TranscriptRowView(
             is Kind.Plan -> PlanCard(kind.steps)
             is Kind.ProposedPlan -> Card {
                 CardTitle("Proposed plan")
-                MarkdownText(kind.markdown, collapsible = kind.markdown.length > COLLAPSE_THRESHOLD)
+                MarkdownText(kind.markdown, collapsible = kind.markdown.length > COLLAPSE_THRESHOLD, links = actions.links(kind.markdown))
             }
             is Kind.Approval -> ApprovalCard(kind, kind.requestId in busyRequests) { actions.onDecision(kind.requestId, it) }
             is Kind.Question -> QuestionCard(kind)
@@ -156,7 +169,7 @@ internal fun UserMessageState.footnote(): String? = when (this) {
 }
 
 @Composable
-private fun UserBubble(kind: Kind.User) {
+private fun UserBubble(kind: Kind.User, actions: RowActions) {
     val colors = Weave.colors
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         if (kind.attachments.isNotEmpty()) {
@@ -166,7 +179,7 @@ private fun UserBubble(kind: Kind.User) {
         if (kind.text.isNotEmpty()) {
             SelectionContainer {
                 Text(
-                    inlineString(kind.text, colors),
+                    inlineString(kind.text, colors, actions.links(kind.text)),
                     style = MaterialTheme.typography.bodyLarge,
                     color = colors.ink,
                     modifier = Modifier
