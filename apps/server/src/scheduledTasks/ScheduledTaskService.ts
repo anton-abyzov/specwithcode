@@ -110,6 +110,7 @@ import {
   selectExpiredRoutineIds,
 } from "./ScheduledTaskExpiry.ts";
 import { followDispatchedOccurrences } from "./ScheduledTaskFollow.ts";
+import { makeReplaceUnchanged, type ReplaceUnchanged } from "./ScheduledTaskReplaceUnchanged.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
 import {
@@ -248,6 +249,8 @@ export class ScheduledTaskService extends Context.Service<
     readonly findWithSaver?: (
       id: ScheduledTaskId,
     ) => Effect.Effect<RoutineWithSaver | null, ScheduledTaskError>;
+    /** Server only: replace a routine the app saved, if unchanged since read, in one write (1550). */
+    readonly replaceUnchanged?: ReplaceUnchanged;
     /**
      * Verifies, logs and dispatches one webhook request. Returns as soon as the
      * delivery is logged; the run itself continues in the background so senders
@@ -2175,6 +2178,13 @@ export const layer = Layer.effect(
       routineCopies: () => Effect.succeed(routineCopies),
       runner: () => Effect.succeed(runner),
       findWithSaver: findTaskAndSaver,
+      replaceUnchanged: makeReplaceUnchanged({
+        runner,
+        findWithSaver: findTaskAndSaver,
+        findTask,
+        upsert,
+        remove: deleteTask,
+      }),
     });
   }),
 ).pipe(Layer.provide(ProjectAdmission.layer));

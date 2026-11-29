@@ -2,6 +2,7 @@ import { reopensClosedCard, userInputRuntimeRequest } from "./userInputRuntimeRe
 import * as ClaudeForms from "./ClaudeFormResponses.ts";
 import * as CardAnswerGate from "./CardAnswerGate.ts";
 import { withCreationRaise, withRuntimeModeSet } from "./FullAccessRaise.ts";
+import { pendingAtFullAccessRaise } from "./FullAccessRaisePending.ts";
 import { systemAnswerProvenance } from "../auth/answerProvenance.ts";
 import * as InactiveThreadArchiveGuard from "./InactiveThreadArchiveGuard.ts";
 import {
@@ -3830,6 +3831,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             );
           })
         : [];
+    // The cards waiting as the thread enters Full access, in persisted order (1550 AC-10).
+    const pendingAtRaise =
+      command.type !== "thread.runtime-mode.set"
+        ? undefined
+        : yield* pendingAtFullAccessRaise(projectionStore, thread, command.runtimeMode).pipe(
+            Effect.mapError(() => new OrchestratorProjectionError({ threadId: command.threadId })),
+          );
     const updatedThread: OrchestrationV2AppThread = (() => {
       switch (command.type) {
         case "thread.archive":
@@ -4229,7 +4237,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             : thread;
         case "thread.runtime-mode.set":
           // Records the raise, so Full access leaves cards waiting from before a code raise (1550).
-          return withRuntimeModeSet(thread, command.runtimeMode, now, command.raisedBy);
+          return withRuntimeModeSet(
+            thread,
+            command.runtimeMode,
+            now,
+            command.raisedBy,
+            pendingAtRaise,
+          );
         case "thread.interaction-mode.set":
           return { ...thread, interactionMode: command.interactionMode, updatedAt: now };
         case "thread.advisor-mode.set":

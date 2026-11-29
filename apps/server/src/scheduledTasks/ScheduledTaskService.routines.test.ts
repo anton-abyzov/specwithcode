@@ -25,7 +25,10 @@ import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import { RESTING_ROUTINE_CHANGE_REFUSAL } from "./ScheduledTaskCoordinatorGate.ts";
 import { fullAccessPersonOnlyMessage } from "../orchestration-v2/CardAnswerIntake.ts";
-import { earlyBriefingReplacement } from "../project/AideBriefingSetup.ts";
+import {
+  earlyBriefingReplacement,
+  replaceEarlyBriefingIfUnchanged,
+} from "../project/AideBriefingSetup.ts";
 import * as Service from "./ScheduledTaskService.ts";
 import { routineProject } from "./ScheduledTaskService.test-fixtures.ts";
 
@@ -402,6 +405,136 @@ it.effect("only the app's own early briefing qualifies for the briefing rewrite 
           WHERE task_id = 'scheduled-task:assistant-setup:by-code'`;
         const early = yield* step("scheduled-task:assistant-setup:by-code");
         assert.equal(early !== null && early !== "missing" ? early.kind : null, "replace");
+      }),
+    );
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+// Review round 3: the read, the replacement and the delete are one write.
+const EARLY_ID = "scheduled-task:assistant-setup:early";
+const earlyInput = (overrides: Record<string, unknown> = {}) =>
+  taskInput({
+    commandId: "assistant-setup:early",
+    id: undefined,
+    title: "Proactive briefing",
+    prompt: "/proactive-briefing",
+    runtimeMode: "approval-required",
+    schedule: { type: "fixed_time", timeOfDay: "08:00" },
+    brief: null,
+    ...overrides,
+  });
+
+it.effect.each([
+  {
+    label: "an owner's edit",
+    change: (service: Service.ScheduledTaskService["Service"]) =>
+      service.upsert(
+        earlyInput({ id: EARLY_ID, schedule: { type: "fixed_time", timeOfDay: "09:00" } }),
+        { savedBy: person },
+      ),
+  },
+  {
+    label: "an edit that names no one",
+    change: (service: Service.ScheduledTaskService["Service"]) =>
+      service.upsert(
+        earlyInput({ id: EARLY_ID, schedule: { type: "fixed_time", timeOfDay: "09:00" } }),
+      ),
+  },
+  {
+    label: "a disable",
+    change: (service: Service.ScheduledTaskService["Service"]) =>
+      service.setEnabled({ id: EARLY_ID as never, enabled: false }),
+  },
+])("$label between the read and the replace keeps the row and saves nothing (1550)", ({ change }) =>
+  Effect.gen(function* () {
+    const { run, sql } = yield* harness;
+    yield* TestClock.setTime(Date.parse("2026-11-28T09:00:00.000Z"));
+    yield* run((service) =>
+      Effect.gen(function* () {
+        yield* service.upsert(earlyInput());
+        // As an early setup left it: saved before early setups ended, by no session.
+        yield* sql`UPDATE scheduled_tasks SET created_at = '2026-10-10T12:00:00.000Z',
+          run_policy_json = json_remove(run_policy_json, '$.modeSetBy')
+          WHERE task_id = ${EARLY_ID}`;
+        const read = (yield* service.findWithSaver!(EARLY_ID as never))!;
+        assert.equal(
+          earlyBriefingReplacement(read.task, [], "full-access", read.savedBy)?.kind,
+          "replace",
+        );
+        // The test clock does not move: the change lands in the same millisecond.
+        const changed = yield* change(service).pipe(
+          Effect.andThen(service.findWithSaver!(EARLY_ID as never)),
+        );
+        const outcome = yield* replaceEarlyBriefingIfUnchanged(read.task, "full-access").pipe(
+          Effect.provideService(Service.ScheduledTaskService, service),
+        );
+        assert.equal(outcome, "left");
+        const { tasks } = yield* service.list();
+        assert.deepEqual(
+          tasks.map((task) => task.id),
+          [EARLY_ID],
+        );
+        const kept = tasks[0]!;
+        assert.equal(kept.runtimeMode, "approval-required");
+        assert.equal(kept.enabled, changed?.task.enabled);
+        assert.deepEqual(kept.schedule, changed?.task.schedule);
+      }),
+    );
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+it.effect("an untouched early briefing is still replaced in one write (1550)", () =>
+  Effect.gen(function* () {
+    const { run, sql } = yield* harness;
+    yield* TestClock.setTime(Date.parse("2026-11-28T09:00:00.000Z"));
+    yield* run((service) =>
+      Effect.gen(function* () {
+        yield* service.upsert(earlyInput());
+        yield* sql`UPDATE scheduled_tasks SET created_at = '2026-10-10T12:00:00.000Z',
+          run_policy_json = json_remove(run_policy_json, '$.modeSetBy')
+          WHERE task_id = ${EARLY_ID}`;
+        const read = (yield* service.findWithSaver!(EARLY_ID as never))!;
+        const replace = replaceEarlyBriefingIfUnchanged(read.task, "full-access").pipe(
+          Effect.provideService(Service.ScheduledTaskService, service),
+        );
+        assert.equal(yield* replace, "replaced");
+        const { tasks } = yield* service.list();
+        assert.deepEqual(
+          tasks.map((task) => [task.id, task.runtimeMode, task.enabled]),
+          [["scheduled-task:aide-briefing:aide", "full-access", true]],
+        );
+        // The app's own save names no one, so its run's raise names no one.
+        const saved = yield* service.findWithSaver!("scheduled-task:aide-briefing:aide" as never);
+        assert.isUndefined(saved?.savedBy);
+        // Gone, so a later pass has nothing to replace.
+        assert.equal(yield* replace, "left");
+      }),
+    );
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+it.effect("leaves an early briefing resting here for another machine (1550)", () =>
+  Effect.gen(function* () {
+    const { state, run, sql } = yield* harness;
+    yield* TestClock.setTime(Date.parse("2026-11-28T09:00:00.000Z"));
+    yield* run((service) =>
+      Effect.gen(function* () {
+        yield* service.upsert(earlyInput());
+        yield* sql`UPDATE scheduled_tasks SET created_at = '2026-10-10T12:00:00.000Z',
+          run_policy_json = json_remove(run_policy_json, '$.modeSetBy')
+          WHERE task_id = ${EARLY_ID}`;
+        // The project is coordinated elsewhere now: a guarded save here is refused.
+        state.transferred = true;
+        const read = (yield* service.findWithSaver!(EARLY_ID as never))!;
+        const outcome = yield* replaceEarlyBriefingIfUnchanged(read.task, "full-access").pipe(
+          Effect.provideService(Service.ScheduledTaskService, service),
+        );
+        assert.equal(outcome, "left");
+        const { tasks } = yield* service.list();
+        assert.deepEqual(
+          tasks.map((task) => [task.id, task.runtimeMode]),
+          [[EARLY_ID, "approval-required"]],
+        );
       }),
     );
   }).pipe(Effect.provide(Sqlite.layerMemory)),

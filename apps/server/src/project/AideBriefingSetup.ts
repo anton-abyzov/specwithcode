@@ -10,6 +10,7 @@ import {
   type ModelSelection,
   type ProjectId,
   type ScheduledTask,
+  ScheduledTaskId,
   type ScheduledTaskUpsertInput,
 } from "@specweave-studio/contracts";
 import { machineAssistantOf } from "@specweave-studio/shared/personalAssistant";
@@ -25,6 +26,7 @@ import * as Schedule from "effect/Schedule";
 
 import * as Google from "../integrations/google/GoogleAccountService.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import type { RoutineWithSaver } from "../scheduledTasks/ScheduledTaskOwnThread.ts";
 import { ScheduledTaskService } from "../scheduledTasks/ScheduledTaskService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -193,6 +195,53 @@ export function earlyBriefingReplacement(
   };
 }
 
+/**
+ * Whether the early briefing is still as it was read: the same row, saved at
+ * the same moment, on or off as it was, and still the app's own. Any edit,
+ * disable or save by a session since leaves it as the person left it.
+ */
+export function earlyBriefingStillAsRead(read: ScheduledTask, fresh: RoutineWithSaver): boolean {
+  const before = earlyBriefingReplacement(read, [], "full-access", undefined);
+  const now = earlyBriefingReplacement(fresh.task, [], "full-access", fresh.savedBy);
+  return (
+    before !== null &&
+    now !== null &&
+    fresh.task.updatedAt === read.updatedAt &&
+    fresh.task.enabled === read.enabled &&
+    JSON.stringify(now) === JSON.stringify(before)
+  );
+}
+
+/**
+ * Replaces the early briefing `read` showed, in one write: the row is read
+ * again where the replacement is saved, and anything changed since leaves it
+ * as it is and saves nothing (1550 review round 3).
+ */
+export const replaceEarlyBriefingIfUnchanged = (
+  read: ScheduledTask,
+  runtimeMode: ScheduledTaskUpsertInput["runtimeMode"],
+) =>
+  Effect.gen(function* () {
+    const replaceUnchanged = (yield* ScheduledTaskService).replaceUnchanged;
+    // A scheduler that cannot replace in one write replaces none.
+    if (replaceUnchanged === undefined) return "left" as const;
+    return yield* replaceUnchanged(read.id, (fresh, findTask) =>
+      Effect.gen(function* () {
+        if (!earlyBriefingStillAsRead(read, fresh)) return null;
+        // Saved by an earlier pass whose delete did not finish: read in the same write.
+        const today = yield* findTask(
+          ScheduledTaskId.make(`scheduled-task:aide-briefing:${fresh.task.projectId}`),
+        );
+        return earlyBriefingReplacement(
+          fresh.task,
+          today === null ? [] : [today],
+          runtimeMode,
+          fresh.savedBy,
+        );
+      }),
+    );
+  });
+
 const replaceEarlyBriefings = Effect.gen(function* () {
   const scheduledTasks = yield* ScheduledTaskService;
   const { tasks } = yield* scheduledTasks.list();
@@ -200,55 +249,34 @@ const replaceEarlyBriefings = Effect.gen(function* () {
   const findWithSaver = scheduledTasks.findWithSaver;
   // A scheduler that cannot say who saved a routine replaces none.
   if (findWithSaver === undefined) return;
+  const runtimeMode = teamRulesClampRoutineMode(rules, "full-access");
   for (const task of tasks) {
     if (!task.id.startsWith(EARLY_BRIEFING_ID)) continue;
     // The definition and its saver from one row, so a save between two reads cannot pass (1550).
     yield* findWithSaver(task.id).pipe(
-      Effect.flatMap((found) => {
-        const step =
-          found === null
-            ? null
-            : earlyBriefingReplacement(
-                found.task,
-                tasks,
-                teamRulesClampRoutineMode(rules, "full-access"),
-                found.savedBy,
-              );
-        return step === null ? Effect.void : replaceEarlyBriefing(task, step);
-      }),
-      // One routine that cannot be read must not stop setup or the others.
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Could not read an early briefing", { taskId: task.id, cause }),
+      Effect.flatMap((found) =>
+        found === null ||
+        earlyBriefingReplacement(found.task, tasks, runtimeMode, found.savedBy) === null
+          ? Effect.void
+          : replaceEarlyBriefingIfUnchanged(found.task, runtimeMode).pipe(
+              Effect.flatMap((outcome) =>
+                outcome === "left"
+                  ? Effect.logInfo("Left an early briefing changed since it was read", {
+                      taskId: task.id,
+                    })
+                  : Effect.logInfo("Replaced an early briefing that waited on approval", {
+                      taskId: task.id,
+                    }),
+              ),
+            ),
       ),
-    );
-  }
-});
-
-const replaceEarlyBriefing = (task: ScheduledTask, step: EarlyBriefingStep) =>
-  Effect.gen(function* () {
-    const scheduledTasks = yield* ScheduledTaskService;
-    // The app's own replacement keeps the early briefing's thread; its run's raise names no one (1550).
-    yield* (
-      step.kind === "replace"
-        ? scheduledTasks.upsert(step.input, { appOwnSave: true })
-        : Effect.void
-    ).pipe(
-      Effect.andThen(
-        scheduledTasks.delete({
-          id: task.id,
-          // Read just above: a copy another machine runs is deleted as it was listed.
-          ...(task.definitionHash === undefined ? {} : { expectedDefinition: task.definitionHash }),
-        }),
-      ),
-      Effect.andThen(
-        Effect.logInfo("Replaced an early briefing that waited on approval", { taskId: task.id }),
-      ),
-      // One routine that cannot be saved must not stop setup or the others.
+      // One routine that cannot be read or saved must not stop setup or the others.
       Effect.catchCause((cause) =>
         Effect.logWarning("Could not replace an early briefing", { taskId: task.id, cause }),
       ),
     );
-  });
+  }
+});
 
 export const runOnce = Effect.gen(function* () {
   // An update proves scheduled tasks and their receipts unchanged across its restart,

@@ -147,6 +147,24 @@ const harness = (
           deleted.push(input.id);
           return { id: input.id } as never;
         }),
+      // As the scheduler does it in one write: decided on the row as it is now.
+      replaceUnchanged: (id, decide) =>
+        Effect.gen(function* () {
+          const byId = (wanted: string) =>
+            (tasks.find((entry) => (entry as { id?: string }).id === wanted) ?? null) as never;
+          const fresh = byId(id);
+          if (fresh === null) return "left" as const;
+          const step = yield* decide({ task: fresh, savedBy: savers[id] }, (other) =>
+            Effect.succeed(byId(other)),
+          );
+          if (step === null) return "left" as const;
+          if (step.kind === "replace") {
+            upserts.push(step.input);
+            upsertOptions.push({ appOwnSave: true });
+          }
+          deleted.push(id);
+          return step.kind === "replace" ? ("replaced" as const) : ("dropped" as const);
+        }),
     }),
   );
   return { upserts, upsertOptions, deleted, marked, layer };
@@ -327,6 +345,9 @@ it.effect("keeps setting up when the early briefing cannot be saved", () => {
         h.deleted.push(input.id);
         return { id: input.id } as never;
       }),
+    // The replacement's save is refused, so nothing in that one write happens.
+    replaceUnchanged: () =>
+      Effect.fail(new ScheduledTaskError({ message: "Refused by team rules." })),
   });
   return Effect.gen(function* () {
     yield* runOnce;
