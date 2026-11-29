@@ -326,7 +326,10 @@ it.effect("requires an update before running an older activated managed installa
       `${first.installation.managedDirectory}/active.json`,
       '{"version":"0.155.1"}',
     );
-    const restarted = yield* makeHarness({ baseDir: first.baseDir });
+    const restarted = yield* makeHarness({
+      baseDir: first.baseDir,
+      options: { autoUpdate: false },
+    });
     expect((yield* Effect.flip(restarted.installation.resolve())).detail).toContain(
       "outside the supported range",
     );
@@ -393,7 +396,10 @@ it.effect("keeps an activated runtime when a later update fails verification", (
     yield* terminalState(first.installation);
     const update = yield* makeHarness({
       baseDir: first.baseDir,
-      options: { releaseAsset: { ...asset, version: "0.156.2", sha256: "0".repeat(64) } },
+      options: {
+        releaseAsset: { ...asset, version: "0.156.2", sha256: "0".repeat(64) },
+        autoUpdate: false,
+      },
     });
     expect((yield* update.installation.state).executablePath).toBe(
       (yield* first.installation.resolve()).executablePath,
@@ -401,6 +407,44 @@ it.effect("keeps an activated runtime when a later update fails verification", (
     yield* update.installation.start;
     expect((yield* terminalState(update.installation)).phase).toBe("failed");
     expect((yield* update.installation.resolve()).version).toBe("0.156.1");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("updates an older managed install to the pinned release at startup", () =>
+  Effect.gen(function* () {
+    const first = yield* makeHarness();
+    yield* first.installation.start;
+    yield* terminalState(first.installation);
+    const executable = yield* first.installation.resolve();
+    const oldDirectory = `${first.installation.managedDirectory}/0.155.1`;
+    yield* first.fs.rename(executable.managedVersionDirectory!, oldDirectory);
+    for (const name of ["codex-package.json", ".install-complete.json"]) {
+      const file = `${oldDirectory}/${name}`;
+      yield* first.fs.writeFileString(
+        file,
+        (yield* first.fs.readFileString(file)).replaceAll("0.156.1", "0.155.1"),
+      );
+    }
+    yield* first.fs.writeFileString(
+      `${first.installation.managedDirectory}/active.json`,
+      '{"version":"0.155.1"}',
+    );
+    const restarted = yield* makeHarness({ baseDir: first.baseDir });
+    expect((yield* terminalState(restarted.installation)).phase).toBe("succeeded");
+    expect((yield* restarted.installation.resolve()).version).toBe("0.156.1");
+    expect(restarted.downloads()).toBe(1);
+    expect(yield* first.fs.exists(oldDirectory)).toBe(true);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("leaves a managed install on the pinned release alone at startup", () =>
+  Effect.gen(function* () {
+    const first = yield* makeHarness();
+    yield* first.installation.start;
+    yield* terminalState(first.installation);
+    const restarted = yield* makeHarness({ baseDir: first.baseDir });
+    expect((yield* restarted.installation.state).phase).toBe("idle");
+    expect(restarted.downloads()).toBe(0);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

@@ -157,6 +157,8 @@ export interface CodexInstallationOptions {
     executable: CodexExecutable,
     expectedVersion: string,
   ) => Effect.Effect<void, CodexInstallationError, Scope.Scope>;
+  /** Move an existing managed install to the pinned release at startup. Defaults to true. */
+  readonly autoUpdate?: boolean;
 }
 const isRunning = (state: ProviderInstallState) =>
   ["downloading", "extracting", "verifying"].includes(state.phase);
@@ -728,6 +730,18 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
       ),
     ),
   );
+
+  // A new SpecWithCode release can pin a newer Codex, and a signed-in account shows no
+  // Update button. Install it in the background: the current runtime stays active until
+  // the new one verifies, and running sessions keep the binary they started with.
+  const startup = yield* SubscriptionRef.get(state);
+  if (
+    options.autoUpdate !== false &&
+    asset &&
+    startup.source === "managed" &&
+    startup.installedVersion !== asset.version
+  )
+    yield* start.pipe(Effect.ignore);
 
   return CodexInstallation.of({
     managedDirectory,
