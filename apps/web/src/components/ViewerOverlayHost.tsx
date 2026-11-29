@@ -244,7 +244,11 @@ function OverlayHeader(props: {
               <ChevronRightIcon aria-hidden className="viewer-overlay-crumb-sep" />
             ) : null}
             {entry.badge ? (
-              <span className="report-reader-badge" aria-hidden>
+              <span
+                className="report-reader-badge"
+                data-artifact-tone={entry.tone ?? undefined}
+                aria-hidden
+              >
                 {entry.badge}
               </span>
             ) : null}
@@ -412,10 +416,7 @@ export function FocusedFileViewer(): ReactNode {
   });
   if (slots === null || target === null) return null;
   return (
-    <HtmlSourceModeProvider
-      path={target.file.path}
-      initialSource={target.file.line !== undefined}
-    >
+    <HtmlSourceModeProvider path={target.file.path} initialSource={target.file.line !== undefined}>
       {createPortal(<ViewerLinkedPane target={target} actionsSlot={null} />, slots.content)}
       {slots.actions
         ? createPortal(<FocusedFileActions file={target.file} />, slots.actions)

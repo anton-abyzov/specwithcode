@@ -2405,6 +2405,8 @@ export function ProjectWorkspaceSurface({
                   workspaceRoot={project.workspaceRoot}
                   canChange={canOperate && connected}
                   bar={paneBar}
+                  artifactCount={projectArtifacts.artifacts.length}
+                  onShowArtifacts={() => setPaneTab("artifacts")}
                 />
               ) : paneTab === "prs" ? (
                 <PullRequestsPane

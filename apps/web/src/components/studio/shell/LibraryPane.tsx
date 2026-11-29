@@ -17,6 +17,7 @@ import {
 import { squashAtomCommandFailure } from "@specweave-studio/client-runtime/state/runtime";
 import * as Schema from "effect/Schema";
 import {
+  ArrowRightIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   ExternalLinkIcon,
@@ -96,6 +97,8 @@ interface LibraryRow {
   readonly expanded: boolean;
   readonly note?: string;
   readonly design?: DesignSummary;
+  /** A row that leads to another tab, with the count it shows there. */
+  readonly shortcut?: number;
 }
 
 /** What a row's type is read from: an artifact's file, not its title. */
@@ -126,12 +129,18 @@ export function LibraryPane({
   workspaceRoot,
   canChange,
   bar,
+  artifactCount,
+  onShowArtifacts,
 }: {
   environmentId: EnvironmentId;
   projectId: ProjectId;
   workspaceRoot: string;
   canChange: boolean;
   bar: ProjectPaneBarProps;
+  /** Every artifact the project has, as the Artifacts tab counts them. */
+  artifactCount?: number | undefined;
+  /** Shows the Artifacts tab; the Library's Artifacts row leads there. */
+  onShowArtifacts?: (() => void) | undefined;
 }) {
   const library = useEnvironmentQuery(
     projectWorkspace.library({ environmentId, input: { projectId } }),
@@ -227,6 +236,26 @@ export function LibraryPane({
         }
       }
     }
+    if (onShowArtifacts) {
+      // Every project has one, SpecWeave or not. The project's artifacts live in their own tab. The hub's registered list is only part
+      // of them, so listing it here read as "0 artifacts" while the tab had many.
+      const count = artifactCount ?? 0;
+      result.push({
+        id: ARTIFACTS_ROW,
+        name: "Artifacts",
+        kind: "directory",
+        depth: 0,
+        location: null,
+        modifiedAt: undefined,
+        expandable: false,
+        expanded: false,
+        note:
+          count === 1
+            ? "1 artifact, in the Artifacts tab"
+            : `${count} artifacts, in the Artifacts tab`,
+        shortcut: count,
+      });
+    }
     if (!data) return result;
     const usesSpecWeave = data.specweave || data.hub !== null || data.folders.length > 0;
     if (!usesSpecWeave) {
@@ -234,18 +263,19 @@ export function LibraryPane({
       return result;
     }
     const artifactsOpen = expanded.has(ARTIFACTS_ROW);
-    const registered = registeredArtifacts(data.artifacts);
-    result.push({
-      id: ARTIFACTS_ROW,
-      name: "Artifacts",
-      kind: "directory",
-      depth: 0,
-      location: null,
-      modifiedAt: data.hub?.updatedAt ?? undefined,
-      expandable: true,
-      expanded: artifactsOpen,
-      note: `${registered.length} registered`,
-    });
+    const registered = onShowArtifacts ? [] : registeredArtifacts(data.artifacts);
+    if (!onShowArtifacts)
+      result.push({
+        id: ARTIFACTS_ROW,
+        name: "Artifacts",
+        kind: "directory",
+        depth: 0,
+        location: null,
+        modifiedAt: data.hub?.updatedAt ?? undefined,
+        expandable: true,
+        expanded: artifactsOpen,
+        note: `${registered.length} registered`,
+      });
     if (artifactsOpen) {
       for (const artifact of registered) {
         result.push({
@@ -278,7 +308,7 @@ export function LibraryPane({
       if (open) childrenOf(folder.path, 1);
     }
     return result;
-  }, [data, designs.designs, directory.directories, expanded]);
+  }, [artifactCount, data, designs.designs, directory.directories, expanded, onShowArtifacts]);
 
   const needle = query.trim().toLowerCase();
   const visible = rows.filter(
@@ -302,6 +332,7 @@ export function LibraryPane({
 
   const open = (row: LibraryRow) => {
     if (row.design) return openDesign(row.design);
+    if (row.shortcut !== undefined) return onShowArtifacts?.();
     if (row.kind === "directory") return toggle(row);
     if (row.location === null || row.missing) return;
     if (row.kind === "link") {
@@ -545,7 +576,10 @@ export function LibraryPane({
                   <span className="sws-library-tile-icon">
                     <RowIcon row={row} />
                   </span>
-                  <span className="sws-library-tile-name">{row.name}</span>
+                  <span className="sws-library-tile-name">
+                    {row.name}
+                    {row.shortcut !== undefined ? ` (${row.shortcut})` : ""}
+                  </span>
                   <span className="sws-library-tile-meta">
                     {row.missing
                       ? row.kind === "link"
@@ -599,6 +633,12 @@ export function LibraryPane({
                     )}
                     <RowIcon row={row} />
                     <span className="sws-library-label">{row.name}</span>
+                    {row.shortcut !== undefined ? (
+                      <>
+                        <span className="sws-library-shortcut-count">{row.shortcut}</span>
+                        <ArrowRightIcon aria-hidden className="sws-library-shortcut-arrow" />
+                      </>
+                    ) : null}
                     {row.kind === "link" ? (
                       <ExternalLinkIcon aria-hidden className="sws-library-external" />
                     ) : null}

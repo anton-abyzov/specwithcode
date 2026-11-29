@@ -55,7 +55,6 @@ import {
   artifactPreviewFormat,
   artifactPreviewKey,
   artifactPreviewSlots,
-  artifactTintIndex,
   type ArtifactPreview,
   type ArtifactPreviewFormat,
 } from "../../../studio/artifactPreview";
@@ -63,6 +62,7 @@ import { documentPreview, imagePreview } from "../../../studio/artifactPreviewRa
 import {
   artifactAge,
   artifactFilterOf,
+  artifactTypeLabel,
   ARTIFACT_KIND_LABELS,
   ARTIFACT_SHELF_LIMIT,
   shelfArtifacts,
@@ -103,6 +103,25 @@ function extensionOf(artifact: ProjectArtifact): string | null {
   const name = artifact.path.slice(artifact.path.lastIndexOf("/") + 1);
   const dot = name.lastIndexOf(".");
   return dot > 0 ? name.slice(dot + 1, dot + 5).toUpperCase() : null;
+}
+
+/** An artifact's icon on a tile in its type's colour, so kinds read apart at a glance. */
+export function ArtifactTypeTile({
+  artifact,
+  size = "md",
+}: {
+  artifact: ProjectArtifact;
+  size?: "sm" | "md" | "lg";
+}) {
+  return (
+    <span
+      className="sws-artifact-tile"
+      data-artifact-tone={artifactFilterOf(artifact)}
+      data-size={size}
+    >
+      <ArtifactKindIcon artifact={artifact} />
+    </span>
+  );
 }
 
 export function ArtifactKindIcon({ artifact }: { artifact: ProjectArtifact }) {
@@ -414,23 +433,27 @@ function factSheetContent(artifact: ProjectArtifact): {
     };
   }
   return {
-    label: ARTIFACT_KIND_LABELS[artifact.kind],
+    label: artifactTypeLabel(artifact),
     detail: extensionOf(artifact),
     footer: hostOf(artifact.url),
   };
 }
 
+/** No page to draw (a board, a deck, a sheet, a link): a cover in the type's colour. */
 function FactSheet({ artifact }: { artifact: ProjectArtifact }) {
   const { label, detail, footer } = factSheetContent(artifact);
   return (
-    <span className="sws-artifact-sheet sws-artifact-facts" data-kind={artifact.kind}>
-      <span className="sws-artifact-facts-head">
-        <ArtifactKindIcon artifact={artifact} />
-        <span className="sws-artifact-facts-label">{label}</span>
-        {detail ? <span className="sws-artifact-facts-detail">{detail}</span> : null}
+    <span
+      className="sws-artifact-cover"
+      data-kind={artifact.kind}
+      data-artifact-tone={artifactFilterOf(artifact)}
+    >
+      <ArtifactTypeTile artifact={artifact} size="lg" />
+      <span className="sws-artifact-cover-label">
+        {label}
+        {detail ? <span className="sws-artifact-cover-detail">{detail}</span> : null}
       </span>
-      <span className="sws-artifact-facts-title">{artifact.title}</span>
-      {footer ? <span className="sws-artifact-facts-foot">{footer}</span> : null}
+      {footer ? <span className="sws-artifact-cover-foot">{footer}</span> : null}
     </span>
   );
 }
@@ -469,7 +492,12 @@ export function ArtifactThumbnail(props: {
  * app's viewer, a link in the browser. Returns the viewer to
  * render beside the caller.
  */
-export function useArtifactOpener(environmentId: EnvironmentId, workspaceRoot: string) {
+export function useArtifactOpener(
+  environmentId: EnvironmentId,
+  workspaceRoot: string,
+  /** Where the viewer says the file was opened from: "Artifacts" or "Library". */
+  origin?: string,
+) {
   const router = useRouter();
   const openLink = useOpenLink(null);
   const [opened, setOpened] = useState<{
@@ -544,6 +572,7 @@ export function useArtifactOpener(environmentId: EnvironmentId, workspaceRoot: s
         )
       }
       onClose={() => setOpened(null)}
+      origin={origin}
     />
   ) : null;
   return { open, openPath, viewer };
@@ -882,11 +911,8 @@ export function ArtifactCard(props: {
         <span
           className="sws-artifact-thumb"
           data-kind={artifact.kind}
-          data-tint={
-            artifact.kind === "document" || artifact.kind === "page"
-              ? artifactTintIndex(artifact.id)
-              : undefined
-          }
+          data-artifact-tone={artifactFilterOf(artifact)}
+          data-cover={artifactPreviewFormat(artifact) === null || undefined}
         >
           {near ? (
             <ArtifactThumbnail
@@ -898,6 +924,7 @@ export function ArtifactCard(props: {
         </span>
         {near ? (
           <span className="sws-artifact-foot">
+            <ArtifactTypeTile artifact={artifact} size="sm" />
             <span className="sws-artifact-title" title={title}>
               {title}
             </span>

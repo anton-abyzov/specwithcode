@@ -24,6 +24,11 @@ import { WhiteboardFileView } from "../../office/whiteboard/WhiteboardFileView";
 import { isFormPath } from "@specweave-studio/shared/officeForm";
 import { isWhiteboardPath } from "@specweave-studio/shared/officeWhiteboard";
 import { Button } from "../../ui/button";
+import {
+  ARTIFACT_KIND_LABELS,
+  artifactKindOfFile,
+  artifactToneOfPath,
+} from "../../../studio/projectArtifacts";
 import { libraryFileType } from "../../../studio/projectPaneModel";
 import { incrementCopyRoot, pathInside } from "./boardPaths";
 
@@ -111,6 +116,12 @@ function hostPath(workspaceRoot: string, path: string): string {
   return absolute ? path : `${workspaceRoot.replace(/\/+$/, "")}/${path}`;
 }
 
+/** What the header calls a file: its type in a word, as the Artifacts tab says it. */
+function fileKindWord(path: string): string {
+  return artifactToneOfPath(path) === "sheets"
+    ? "Sheet"
+    : ARTIFACT_KIND_LABELS[artifactKindOfFile(path)];
+}
 /**
  * A Library file in the app's viewer overlay, with the Library's other files
  * a step away: markdown as a document, text read-only, and the file's
@@ -125,6 +136,8 @@ export function LibraryFileViewer(props: {
   readonly onClose: () => void;
   /** Which copy the files come from, said when one cannot be read. */
   readonly unreadableWhere?: string | undefined;
+  /** Where the viewer was opened from, for its breadcrumb: "Library" unless said. */
+  readonly origin?: string | undefined;
 }) {
   const [sourceFor, setSourceFor] = useState<string | null>(null);
   const index = Math.max(
@@ -142,10 +155,11 @@ export function LibraryFileViewer(props: {
   const slots = useViewerOverlay({
     open: true,
     title: file.name,
-    kind: "File",
+    kind: fileKindWord(file.path),
     badge: extensionBadge(file.name),
+    tone: artifactToneOfPath(file.path),
     detail: date,
-    origin: "Library",
+    origin: props.origin ?? "Library",
     onClose: props.onClose,
   });
   if (slots === null) return null;

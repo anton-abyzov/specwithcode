@@ -15,6 +15,8 @@ import {
   artifactAge,
   artifactKindOfFile,
   artifactFilterOf,
+  artifactToneOfPath,
+  artifactTypeLabel,
   artifactMatchesType,
   artifactTypeCounts,
   artifactTypesPresent,
@@ -642,5 +644,50 @@ describe("filterProjectArtifacts", () => {
     });
     expect(visible).toHaveLength(0);
     expect(chips).toContainEqual({ filter: "whiteboards", count: 0 });
+  });
+});
+
+describe("an artifact's type word and colour", () => {
+  it("names apps and spreadsheets by what they are", () => {
+    const sheet = collectProjectArtifacts(
+      input({
+        library: library({
+          outputs: [
+            {
+              path: ".specweave/reports/budget.xlsx",
+              byteLength: 1,
+              modifiedAt: "2026-11-28T00:00:00.000Z",
+              increment: null,
+            },
+          ],
+        }),
+      }),
+    )[0]!;
+    expect(artifactTypeLabel(sheet)).toBe("Sheet");
+    expect(artifactTypeLabel({ ...sheet, kind: "whiteboard" })).toBe("Whiteboard");
+    expect(
+      artifactTypeLabel({
+        ...sheet,
+        kind: "page",
+        app: {
+          installId: "i",
+          name: "n",
+          environmentId: "e",
+          threadId: "t",
+          attachmentId: "a",
+          title: "x",
+          installedAt: "",
+        },
+      }),
+    ).toBe("App");
+  });
+
+  it("colours a file in a viewer the way its chip is coloured", () => {
+    expect(artifactToneOfPath("a/flow.excalidraw")).toBe("whiteboards");
+    expect(artifactToneOfPath("deck.pptx")).toBe("slides");
+    expect(artifactToneOfPath("plan.numbers")).toBe("sheets");
+    expect(artifactToneOfPath("rows.csv")).toBe("sheets");
+    expect(artifactToneOfPath("notes.md")).toBe("documents");
+    expect(artifactToneOfPath("shot.png")).toBe("images");
   });
 });

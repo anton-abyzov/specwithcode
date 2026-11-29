@@ -14,10 +14,13 @@ import {
   ListIcon,
   SearchIcon,
 } from "lucide-react";
-import { type ReactNode, type RefObject, useState } from "react";
+import { type CSSProperties, type ReactNode, type RefObject, useState } from "react";
 
 import {
+  artifactAge,
+  artifactFilterOf,
   artifactSubfolder,
+  artifactTypeLabel,
   ARTIFACT_TYPE_FILTER_LABELS,
   DEFAULT_ARTIFACT_SORT,
   filterProjectArtifacts,
@@ -33,9 +36,9 @@ import {
 import { formatLibrarySize } from "../../../studio/projectPaneModel";
 import {
   ArtifactCard,
-  ArtifactKindIcon,
   ArtifactMenu,
   ArtifactPinButton,
+  ArtifactTypeTile,
   canOpenArtifact,
 } from "./ProjectArtifactShelf";
 import { Tip } from "./Tip";
@@ -166,8 +169,10 @@ export function ProjectArtifactsLibrary(props: {
             type="button"
             className="sws-artifacts-chip"
             aria-pressed={props.type === filter}
+            data-artifact-tone={filter === "all" ? undefined : filter}
             onClick={() => props.onTypeChange(props.type === filter ? "all" : filter)}
           >
+            {filter === "all" ? null : <span className="sws-artifacts-chip-dot" aria-hidden />}
             {ARTIFACT_TYPE_FILTER_LABELS[filter]}
             <span className="sws-artifacts-chip-count">{count}</span>
           </button>
@@ -203,19 +208,20 @@ export function ProjectArtifactsLibrary(props: {
           <div className="sws-library-head" role="row">
             <SortHeader column="name" label="Name" sort={sort} onSort={onSort} />
             <SortHeader column="thread" label="Thread" sort={sort} onSort={onSort} />
-            <SortHeader column="modified" label="Date modified" sort={sort} onSort={onSort} />
+            <SortHeader column="modified" label="Modified" sort={sort} onSort={onSort} />
             <SortHeader column="size" label="Size" sort={sort} onSort={onSort} />
             <span role="columnheader" className="sr-only">
               Actions
             </span>
           </div>
-          {visible.map((artifact) => (
+          {visible.map((artifact, index) => (
             <div
               key={artifact.id}
               role="row"
               className="sws-library-row"
               data-pinned={artifact.pinned || undefined}
               data-missing={artifact.missing || undefined}
+              style={{ "--sws-row-index": Math.min(index, 14) } as CSSProperties}
             >
               <span role="gridcell" className="sws-library-name">
                 <button
@@ -224,20 +230,29 @@ export function ProjectArtifactsLibrary(props: {
                   onClick={() => open(artifact, visible)}
                   aria-description={artifact.path ?? artifact.url ?? undefined}
                 >
-                  <span className="sws-library-chevron" aria-hidden />
-                  <ArtifactKindIcon artifact={artifact} />
-                  <span className="sws-library-label">{artifact.title}</span>
-                  {artifactSubfolder(artifact) !== null ? (
-                    <span className="ms-1.5 flex-none truncate text-2xs text-muted-foreground">
-                      {artifactSubfolder(artifact)}
+                  <ArtifactTypeTile artifact={artifact} />
+                  <span className="sws-artifact-row-text">
+                    <span className="sws-artifact-row-title">
+                      <span className="sws-library-label">{artifact.title}</span>
+                      {artifact.missing ? (
+                        <span className="sws-artifact-missing-tag">Missing</span>
+                      ) : null}
+                      {artifact.path === null && artifact.url !== null ? (
+                        <ExternalLinkIcon aria-hidden className="sws-library-external" />
+                      ) : null}
                     </span>
-                  ) : null}
-                  {artifact.missing ? (
-                    <span className="sws-artifact-missing-tag">Missing</span>
-                  ) : null}
-                  {artifact.path === null && artifact.url !== null ? (
-                    <ExternalLinkIcon aria-hidden className="sws-library-external" />
-                  ) : null}
+                    <span className="sws-artifact-row-meta">
+                      <span data-artifact-tone={artifactFilterOf(artifact)}>
+                        {artifactTypeLabel(artifact)}
+                      </span>
+                      {artifactSubfolder(artifact) !== null ? (
+                        <span>{artifactSubfolder(artifact)}</span>
+                      ) : null}
+                      {artifact.thread ? (
+                        <span className="sws-artifact-row-thread">{artifact.thread.title}</span>
+                      ) : null}
+                    </span>
+                  </span>
                 </button>
               </span>
               <span role="gridcell" className="sws-artifact-thread-cell">
@@ -263,7 +278,13 @@ export function ProjectArtifactsLibrary(props: {
                   "--"
                 )}
               </span>
-              <span role="gridcell">{formatArtifactDate(artifact.updatedAt)}</span>
+              <span
+                role="gridcell"
+                className="sws-artifact-row-age"
+                title={formatArtifactDate(artifact.updatedAt)}
+              >
+                {artifact.missing ? "Missing" : artifactAge(artifact.updatedAt, now)}
+              </span>
               <span role="gridcell">
                 {artifact.byteLength === null ? "--" : formatLibrarySize(artifact.byteLength)}
               </span>
