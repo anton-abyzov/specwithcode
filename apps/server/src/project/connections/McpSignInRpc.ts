@@ -35,6 +35,10 @@ import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { currentTeamRules } from "../../teamRules/TeamRules.ts";
 import * as PtyAdapter from "../../terminal/PtyAdapter.ts";
+import {
+  makeAccountConnectorsReader,
+  type AccountConnectorsReader,
+} from "./ClaudeAccountConnectors.ts";
 import { makeMcpSignInFlow, McpSignInRefused, type McpSignInFlow } from "./McpSignInFlow.ts";
 import { checkMcpSignIn, type McpToolRun } from "./McpSignInStatus.ts";
 
@@ -50,6 +54,8 @@ export class McpSignInTools extends Context.Service<
       cwd: string,
     ) => Promise<McpSignInEntry[]>;
     readonly flow: McpSignInFlow;
+    /** The claude.ai connectors Claude Code has on this machine. */
+    readonly accountConnectors: AccountConnectorsReader["read"];
   }
 >()("specweave-studio/project/connections/McpSignInRpc/McpSignInTools") {}
 
@@ -114,6 +120,8 @@ export function ptyCommand(
  * the same for every connection.
  */
 let sharedFlow: McpSignInFlow | undefined;
+/** One reader per server process, for the same reason: its minute of reuse is shared. */
+let sharedConnectors: AccountConnectorsReader | undefined;
 
 /** The tools as this machine runs them, with the provider settings' command paths. */
 export const layerTools = Layer.effect(
@@ -168,7 +176,14 @@ export const layerTools = Layer.effect(
         return entry?.state ?? "unknown";
       },
     }));
-    return McpSignInTools.of({ check, flow });
+    // Run outside any project, so no project's own servers are contacted.
+    const connectors = (sharedConnectors ??= makeAccountConnectorsReader({
+      run: (args) =>
+        runEffect(resolve("claude", args)).then((spawn) =>
+          execTool(spawn.command, spawn.args, spawn.shell, NodeOS.tmpdir(), env),
+        ),
+    }));
+    return McpSignInTools.of({ check, flow, accountConnectors: connectors.read });
   }),
 );
 
@@ -214,6 +229,12 @@ export const layerHandlers = WsMcpSignInRpcGroup.middleware(RpcInstrumentation).
           try: () => tools.flow.submit(input.flowId, input.redirectUrl),
           catch: refusal,
         }),
+      [WS_METHODS.mcpAccountConnectors]: (input) =>
+        Clock.currentTimeMillis.pipe(
+          Effect.flatMap((now) =>
+            Effect.promise(() => tools.accountConnectors(input.fresh === true, now)),
+          ),
+        ),
       [WS_METHODS.mcpSignInCancel]: (input) => Effect.sync(() => tools.flow.cancel(input.flowId)),
     };
   }),

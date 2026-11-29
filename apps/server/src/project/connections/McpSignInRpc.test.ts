@@ -28,6 +28,8 @@ const METHODS = [
   WS_METHODS.mcpSignInStatus,
   WS_METHODS.mcpSignInSubmit,
   WS_METHODS.mcpSignInCancel,
+  // Listing the account's connectors contacts every server Claude Code has there.
+  WS_METHODS.mcpAccountConnectors,
 ] as const;
 
 const IDLE: McpSignInFlowState = {
@@ -45,6 +47,10 @@ const IDLE: McpSignInFlowState = {
 const fakeTools = () => {
   const calls: Array<string> = [];
   const layer = Layer.succeed(McpSignInRpc.McpSignInTools, {
+    accountConnectors: async (fresh) => {
+      calls.push(`connectors ${fresh ? "fresh" : "reused"}`);
+      return { status: "read" as const, checkedAt: 1, connectors: [] };
+    },
     check: async (servers, cwd) => {
       calls.push(`check ${servers.map((s) => `${s.tool}:${s.name}`).join(",")} in ${cwd}`);
       return servers.map((s) => ({ ...s, state: "needs-sign-in" as const }));
@@ -121,6 +127,7 @@ it.effect("refuses every method without the settings scope and never runs a tool
       yield* client[WS_METHODS.mcpSignInSubmit]({ flowId: "f1", redirectUrl: "x" }).pipe(
         Effect.flip,
       ),
+      yield* client[WS_METHODS.mcpAccountConnectors]({ fresh: true }).pipe(Effect.flip),
     ];
     for (const error of refused)
       expect(error).toMatchObject({
@@ -128,6 +135,20 @@ it.effect("refuses every method without the settings scope and never runs a tool
         requiredPermission: AuthSettingsWriteScope,
       });
     expect(tools.calls).toEqual([]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("lists the account's connectors with the settings scope, fresh only when asked", () =>
+  Effect.gen(function* () {
+    const tools = fakeTools();
+    const client = yield* clientFor([AuthSettingsWriteScope], tools.layer);
+    expect(yield* client[WS_METHODS.mcpAccountConnectors]({})).toEqual({
+      status: "read",
+      checkedAt: 1,
+      connectors: [],
+    });
+    yield* client[WS_METHODS.mcpAccountConnectors]({ fresh: true });
+    expect(tools.calls).toEqual(["connectors reused", "connectors fresh"]);
   }).pipe(Effect.scoped),
 );
 

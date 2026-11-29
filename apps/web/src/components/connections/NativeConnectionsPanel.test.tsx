@@ -6,6 +6,8 @@ import { EnvironmentId, ProjectId } from "@specweave-studio/contracts";
 import { NativeConnectionsPanel } from "./NativeConnectionsPanel";
 import { ConnectionsLibrarySettings } from "../settings/ConnectionsLibrarySettings";
 // The sign-in check has its own tests (McpSignIn.test.tsx); here it adds nothing.
+// The claude.ai group asks the machine on its own; AccountConnectors.test.tsx covers it.
+vi.mock("./AccountConnectors", () => ({ AccountConnectors: () => "[claude.ai group]" }));
 vi.mock("./McpSignIn", () => ({ useMcpSignIn: () => ({ bar: null, cell: () => null }) }));
 vi.mock("../../studio/machineNickname", () => ({
   useMachineNickname: (_id: string, label?: string | null) => label ?? "",
@@ -156,6 +158,8 @@ it.each(["offline", "denied"])(
     expect(text()).toContain(
       mode === "offline" ? "Connect this machine" : "Filesystem read access",
     );
+    // The group has a permission of its own, so it stays where only file reading is refused.
+    expect(text().includes("[claude.ai group]")).toBe(mode === "denied");
   },
 );
 it("queries the exact destination and project and exposes refresh", async () => {
@@ -265,9 +269,12 @@ it("hides prior success on failure and distinguishes loading", async () => {
   await renderPanel();
   expect(text()).toContain("Could not inspect");
   expect(text()).not.toContain("No MCP declarations");
+  // The account's group asks the machine on its own, so a failed file read does not hide it.
+  expect(text()).toContain("[claude.ai group]");
   state.query = { ...state.query, error: null, data: null, isPending: true };
   await act(() => renderer.update(<NativeConnectionsPanel environmentId={mac} />));
   expect(text()).toContain("Reading native");
+  expect(text()).toContain("[claude.ai group]");
   expect(renderer.root.findByType("button").props.disabled).toBe(true);
 });
 it("follows the page's machine and never falls back to another one", async () => {

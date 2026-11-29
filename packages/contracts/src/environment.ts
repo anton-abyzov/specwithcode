@@ -300,6 +300,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Server answers mcpSignIn.* (1557): checks and starts Claude Code's and Codex's own sign-in
       to a remote MCP server. Older servers keep the matrix's "Sign-in is not checked". */
   mcpSignIn: Schema.optionalKey(Schema.Boolean),
+  /** Answers mcpSignIn.accountConnectors: the claude.ai connectors Claude Code has there. */
+  mcpAccountConnectors: Schema.optionalKey(Schema.Boolean),
   /** Server answers gitHubCredential.* (shows its GitHub access, copies its sign-in to a fleet
       machine, stores and removes one copied in). Older servers hide the copy option. */
   gitHubCredentialCopy: Schema.optionalKey(Schema.Boolean),

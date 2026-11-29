@@ -24,6 +24,7 @@ import { Button } from "../ui/button";
 import { ConnectionMatrix, toolLabels } from "./ConnectionMatrix";
 import { ChangePreview, ConnectionEditor } from "./ConnectionEditor";
 import { ComputerUseConnectionNote } from "../computerUse/ComputerUsePermissions";
+import { AccountConnectors } from "./AccountConnectors";
 import { AddServerFlow } from "./AddServerFlow";
 import { BuiltInToolsBlock } from "./BuiltInToolsBlock";
 import { ServerList } from "./ServerList";
@@ -256,13 +257,17 @@ export function NativeConnectionsPanel({
         })}
       </p>
     );
+  const machine = environment?.label ?? "";
   if (!permitted)
     return (
-      <p role="status" className="text-sm text-muted-foreground">
-        {tx("Filesystem read access is required to inspect configurations on this machine.")}
-      </p>
+      <div className="space-y-4">
+        <p role="status" className="text-sm text-muted-foreground">
+          {tx("Filesystem read access is required to inspect configurations on this machine.")}
+        </p>
+        {/* Its own permission: a sign-in that may check the tools still sees the account's group. */}
+        <AccountConnectors environmentId={environmentId} machine={machine} />
+      </div>
     );
-  const machine = environment?.label ?? "";
   const rows = query.data ? serverListRows(query.data) : [];
   return (
     <div className="space-y-4">
@@ -458,6 +463,8 @@ export function NativeConnectionsPanel({
           </p>
         )}
       </div>
+      {/* Outside the configuration read: the account's group asks the machine on its own. */}
+      <AccountConnectors environmentId={environmentId} machine={machine} />
     </div>
   );
 }

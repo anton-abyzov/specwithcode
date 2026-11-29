@@ -11,6 +11,7 @@ import { installedPagesEs } from "./installedPages/es";
 import { guidedTourEs } from "./guidedTour/es";
 import { helperChatsEs } from "./helperChats/es";
 import { skillInstallScopeEs } from "./skillInstallScope/es";
+import { accountConnectorsEs } from "./accountConnectors/es";
 import { mcpSignInEs } from "./mcpSignIn/es";
 import { deviceStepsEs } from "./deviceSteps/es";
 import { previewUnreachableEs } from "./previewUnreachable/es";
@@ -20,6 +21,7 @@ import { guidedAddEs } from "./guidedAdd/es";
 export const es: PhraseCatalog = {
   ...syncEs,
   ...skillInstallScopeEs,
+  ...accountConnectorsEs,
   ...mcpSignInEs,
   ...deviceStepsEs,
   ...previewUnreachableEs,

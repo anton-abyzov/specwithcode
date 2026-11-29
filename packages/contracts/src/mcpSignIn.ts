@@ -57,6 +57,33 @@ export const McpSignInCheckResult = Schema.Struct({
 });
 export type McpSignInCheckResult = typeof McpSignInCheckResult.Type;
 
+/**
+ * A server Claude Code gets from the claude.ai account it is signed in to on
+ * that machine. `state` is plain text so a newer machine's state still decodes:
+ * `connected`, `needs_sign_in`, `failed` or `unknown`.
+ */
+export const McpAccountConnector = Schema.Struct({
+  name: bounded(128),
+  /** Scheme and host only: no credentials, path, query or fragment. */
+  address: bounded(500),
+  state: bounded(40),
+});
+export type McpAccountConnector = typeof McpAccountConnector.Type;
+
+export const McpAccountConnectorsInput = Schema.Struct({
+  /** Run the read again instead of reusing an answer under a minute old. */
+  fresh: Schema.optionalKey(Schema.Boolean),
+});
+export type McpAccountConnectorsInput = typeof McpAccountConnectorsInput.Type;
+
+export const McpAccountConnectorsResult = Schema.Struct({
+  /** `unavailable`: Claude Code is missing or did not answer. `signed_out`: no claude.ai sign-in. */
+  status: Schema.Literals(["read", "unavailable", "signed_out"]),
+  checkedAt: Schema.Number,
+  connectors: Schema.Array(McpAccountConnector).check(Schema.isMaxLength(200)),
+});
+export type McpAccountConnectorsResult = typeof McpAccountConnectorsResult.Type;
+
 export const McpSignInPhase = Schema.Literals([
   "idle",
   "starting",
@@ -128,6 +155,7 @@ export const MCP_SIGN_IN_RPC_METHODS = {
   mcpSignInStatus: "mcpSignIn.status",
   mcpSignInSubmit: "mcpSignIn.submit",
   mcpSignInCancel: "mcpSignIn.cancel",
+  mcpAccountConnectors: "mcpSignIn.accountConnectors",
 } as const;
 
 const error = Schema.Union([McpSignInError, EnvironmentAuthorizationError]);
@@ -155,6 +183,11 @@ export const mcpSignInRpcs = [
   Rpc.make(MCP_SIGN_IN_RPC_METHODS.mcpSignInCancel, {
     payload: McpSignInCancelInput,
     success: McpSignInFlowState,
+    error,
+  }),
+  Rpc.make(MCP_SIGN_IN_RPC_METHODS.mcpAccountConnectors, {
+    payload: McpAccountConnectorsInput,
+    success: McpAccountConnectorsResult,
     error,
   }),
 ] as const;

@@ -11,6 +11,7 @@ import { installedPagesFr } from "./installedPages/fr";
 import { guidedTourFr } from "./guidedTour/fr";
 import { helperChatsFr } from "./helperChats/fr";
 import { skillInstallScopeFr } from "./skillInstallScope/fr";
+import { accountConnectorsFr } from "./accountConnectors/fr";
 import { mcpSignInFr } from "./mcpSignIn/fr";
 import { deviceStepsFr } from "./deviceSteps/fr";
 import { previewUnreachableFr } from "./previewUnreachable/fr";
@@ -20,6 +21,7 @@ import { guidedAddFr } from "./guidedAdd/fr";
 export const fr: PhraseCatalog = {
   ...syncFr,
   ...skillInstallScopeFr,
+  ...accountConnectorsFr,
   ...mcpSignInFr,
   ...deviceStepsFr,
   ...previewUnreachableFr,

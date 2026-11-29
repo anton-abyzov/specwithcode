@@ -107,8 +107,25 @@ export const mcpSignIn = {
   status: "mcpSignIn.status",
   submit: "mcpSignIn.submit",
   cancel: "mcpSignIn.cancel",
+  accountConnectors: "mcpSignIn.accountConnectors",
 };
 export const useMcpSignInSupported = () => true;
+export const useMcpAccountConnectorsSupported = () => true;
+/** The claude.ai group (1559): one connector in each state, with fictional servers. */
+const ACCOUNT_CONNECTORS = {
+  status: "read",
+  checkedAt: Date.parse("2026-11-28T21:05:00Z"),
+  connectors: [
+    { name: "Example Images", address: "https://mcp.images.example", state: "connected" },
+    { name: "Example Pay", address: "https://mcp.pay.example", state: "needs_sign_in" },
+    {
+      name: "Marketing Suite Analytics",
+      address: "https://mcp.suite.example",
+      state: "failed",
+    },
+    { name: 'Odd "One"', address: "https://odd.example", state: "needs_sign_in" },
+  ],
+};
 const SIGN_IN_LINK =
   "https://auth.example.com/oauth/authorize?response_type=code&client_id=https%3A%2F%2Fclient.example%2Fmeta&state=fixture&redirect_uri=http%3A%2F%2F127.0.0.1%3A50123%2Fcallback";
 let signInFlow = {
@@ -123,6 +140,7 @@ let signInFlow = {
 };
 /** Sign-in (1557): the check reports every Codex server as needing sign-in, Claude Code's as connected. */
 function signInReply(command: string, request: { input?: Record<string, unknown> }) {
+  if (command === "mcpSignIn.accountConnectors") return ACCOUNT_CONNECTORS;
   if (command === "mcpSignIn.check") {
     const servers = (request.input?.servers ?? []) as Array<{ tool: string; name: string }>;
     return {
