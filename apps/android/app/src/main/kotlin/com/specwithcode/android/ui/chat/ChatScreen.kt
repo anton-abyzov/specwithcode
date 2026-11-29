@@ -540,7 +540,12 @@ fun Composer(
                 }
             }
             FilledIconButton(
-                onClick = onSend,
+                onClick = {
+                    // Empty the field with the send, so a keystroke landing before the view
+                    // model's clear starts a new draft instead of extending the sent one.
+                    if (ui.canSend) field = TextFieldValue("")
+                    onSend()
+                },
                 enabled = ui.canSend,
                 modifier = Modifier.padding(bottom = 4.dp).size(WeaveSize.minTap).testTag("composer.send"),
             ) {

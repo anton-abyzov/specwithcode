@@ -287,7 +287,7 @@ class SpeechDictation(
         deniedMicrophone = false
     }
 
-    /** New words push the automatic stop back; a repeated result or a new request with nothing heard does not. */
+    /** New words push the automatic stop back; a repeated or reformatted result, or a new request with nothing heard, does not. */
     private fun restartSilenceTimer() {
         silenceTimer?.cancel()
         val current = engine ?: return
@@ -353,7 +353,8 @@ class SpeechDictation(
         val next = DictationText.compose(prefix, heard, suffix)
         written = next
         if (next == now) return
-        restartSilenceTimer()
+        // Only new words push the stop back; a final that only fixes case or punctuation does not.
+        if (DictationText.words(next) != DictationText.words(now)) restartSilenceTimer()
         draft.write(next)
     }
 
