@@ -940,8 +940,8 @@ class LiveEngineTest {
         answers["handoffMode.continueHere"] = """{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"HandoffModeError","code":"not_found","message":"This machine holds no checkpoint of that thread."}}]}"""
         assertIs<SyncError.SendBlocked>(runCatching { live.continueThread(thread.thread, destination) }.exceptionOrNull())
         assertTrue(live.checkHandoff(thread.thread, destination).allowed)
-        // `busy` may mean the source has not answered: that stays in doubt.
-        answers["handoffMode.continueHere"] = """{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"HandoffModeError","code":"busy","message":"Office Mac has not answered."}}]}"""
+        // `failed` can be an unresolved transfer the source passed back: that stays in doubt.
+        answers["handoffMode.continueHere"] = """{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"HandoffModeError","code":"failed","message":"The destination did not finish taking over."}}]}"""
         assertIs<HandoffUncertain>(runCatching { live.continueThread(thread.thread, destination) }.exceptionOrNull())
         assertIs<HandoffUncertain>(runCatching { live.checkHandoff(thread.thread, destination) }.exceptionOrNull())
         Unit

@@ -237,10 +237,10 @@ private suspend fun LiveEngine.provenRefusal(thread: ThreadRef, destination: Han
     val server = (error as? SyncError)?.serverError ?: return null
     if (server.kind is ServerError.Kind.Authorization) return server.message
     if (destination.usesReplica) {
-        // Continue here answers `busy` whenever the source may have acted (and for some refusals);
-        // any other handoff error comes before the source hands anything over.
+        // Only "no checkpoint here" is known to come before the source is asked. A source can pass
+        // an unresolved transfer back under other codes, so those stay in doubt.
         val handoffCode = (server.kind as? ServerError.Kind.Other)?.takeIf { it.tag == "HandoffModeError" }?.let { server.raw["code"].stringValue }
-        return server.message.takeIf { handoffCode != null && handoffCode != "busy" }
+        return server.message.takeIf { handoffCode == "not_found" }
     }
     val state = try {
         handoffSnapshot(thread.environmentId).threads.firstOrNull { it.threadId == thread.threadId }

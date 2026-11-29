@@ -81,7 +81,11 @@ class LiveEngine(
     internal val machines = LinkedHashMap<String, MachineEntry>()
     internal val sessions = SessionHub(this)
 
-    /** Handoffs proven refused whose note could not be cleared yet, by [HandoffJournal.key]. */
+    /**
+     * Handoffs proven refused whose note could not be cleared yet, by [HandoffJournal.key]. Kept in
+     * memory only: storage that cannot clear the note cannot record this either, so after a restart
+     * the thread stays in doubt, the safe side.
+     */
     internal val refusedHandoffs: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     internal var isActive = false
     private var started = false

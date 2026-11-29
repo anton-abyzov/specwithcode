@@ -147,10 +147,11 @@ fun HandoffSheet(engine: AppEngine, thread: ThreadRef, isSample: Boolean, onCont
                 unconfirmed = null
                 error = null
             }
-            read.badge == "handing-off" -> if (returned != null) {
+            // In doubt, with or without a returned thread: the status and Refresh stay on screen.
+            read.badge == "handing-off" -> {
                 uncertain = true
                 unconfirmed = returned
-                error = read.notices.joinToString("\n\n")
+                error = read.notices.joinToString("\n\n").ifEmpty { "A handoff of this thread is in progress or unconfirmed." }
             }
             else -> {
                 uncertain = false
