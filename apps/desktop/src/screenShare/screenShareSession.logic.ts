@@ -43,6 +43,7 @@
  */
 import {
   SCREEN_SHARE_CODE_TRIES,
+  SCREEN_SHARE_FAST_LOOKS,
   SCREEN_SHARE_CONTROL_ASKS,
   SCREEN_SHARE_FEATURES,
   SCREEN_SHARE_HELD_SILENCE_MS,
@@ -100,6 +101,9 @@ import {
 import type { ScreenShareStore } from "./ScreenShareStore.ts";
 import { namedViewerOf as who, viewerName } from "./screenShareViewerName.logic.ts";
 
+/** After input is read, the machine looks this soon: long enough for most apps to have drawn it. */
+const INPUT_LOOK_MS = 16;
+
 /** One look at a display. */
 export type ScreenShareGrab =
   | {
@@ -112,6 +116,7 @@ export type ScreenShareGrab =
       readonly digest: string;
       /** 1519: how long the look and the encode took, and the quality it was encoded at. */
       readonly grabMs?: number;
+      readonly prepMs?: number;
       readonly encodeMs?: number;
       readonly quality?: number;
     }
@@ -203,7 +208,7 @@ export interface ScreenShareControlDeps {
   readonly list?: ScreenShareControlList;
   /** Starts the helper for one control session. */
   readonly start: (events: {
-    readonly onBlocked: (blocked: ScreenShareTypingBlock | null) => void;
+    readonly onBlocked: (blocked: ScreenShareTypingBlock | null, holder?: string) => void;
     /** The helper went away on its own. */
     readonly onExit: () => void;
   }) => Promise<ScreenControlStart>;
@@ -236,6 +241,10 @@ interface Control {
   held: HeldInput;
   inputTimes: Array<number>;
   blocked: ScreenShareTypingBlock | null;
+  /** With `secure_input`, the app that turned it on, when the helper named it. */
+  holder?: string;
+  /** 1519: the number of the last input record read, when the viewer numbers them. */
+  lastInput?: number;
   cancelAsk?: () => void;
   cancelHeld?: () => void;
 }
@@ -295,6 +304,8 @@ interface Session {
   cancelStage?: () => void;
   cancelLimit?: () => void;
   cancelTick?: () => void;
+  /** When the next look is due, on `now()`'s clock. */
+  nextTickAt?: number;
   /** Viewer records are handled one after another, in the order they came. */
   inbox: Promise<void>;
 }
@@ -704,6 +715,8 @@ export class ScreenShareSessions {
             session.lastConfirmMs = session.lastHeard - session.unconfirmedAt;
           session.unconfirmed = null;
           session.unconfirmedAt = null;
+          // A picture that is changing is looked at again now, not at the next timer.
+          if (session.fastLooks > 0 && session.viewport !== null) this.lookSoon(session, 0);
         }
         return;
       }
@@ -868,15 +881,19 @@ export class ScreenShareSessions {
       this.applyViewport(session, session.pendingViewport);
       session.pendingViewport = null;
     }
-    session.cancelTick = this.deps.after(
-      nextLookDelay(session.fastLooks, session.viewport?.picture ?? null),
-      () => this.tick(session),
+    const delay = nextLookDelay(
+      session.fastLooks,
+      session.viewport?.picture ?? null,
+      session.control.mode === "on",
     );
+    session.nextTickAt = this.deps.now() + delay;
+    session.cancelTick = this.deps.after(delay, () => this.tick(session));
     // One frame on its way at a time: a slow viewer gets fewer frames, never a queue.
     if (session.unconfirmed !== null || session.grabbing) return;
     session.grabbing = true;
     const displayId = session.displayId;
     const startedAt = this.deps.now();
+    const inputSeen = session.control.lastInput;
     const looked = this.deps.capture
       .grab(displayId, { viewport: session.viewport, previousDigest: session.lastDigest })
       .catch((): ScreenShareGrab => ({ kind: "none" }))
@@ -918,8 +935,10 @@ export class ScreenShareSessions {
                     ? {}
                     : { confirmMs: session.lastConfirmMs }),
                   grabMs: grab.grabMs ?? 0,
+                  ...(grab.prepMs === undefined ? {} : { prepMs: grab.prepMs }),
                   encodeMs: grab.encodeMs ?? 0,
                   quality: grab.quality ?? 0,
+                  ...(inputSeen === undefined ? {} : { input: inputSeen }),
                 },
               };
         this.sendSealed(
@@ -1192,7 +1211,7 @@ export class ScreenShareSessions {
     let started: ScreenControlStart;
     try {
       started = await deps.start({
-        onBlocked: (blocked) => this.controlBlocked(session, blocked),
+        onBlocked: (blocked, holder) => this.controlBlocked(session, blocked, holder),
         onExit: () => this.helperGone(session),
       });
     } catch {
@@ -1214,10 +1233,7 @@ export class ScreenShareSessions {
     // Only control that really started counts as use: a helper that keeps failing
     // does not keep an old grant alive.
     if (outcome === "allowed_by_grant") this.deps.store.touchControlGrant(thumbprint);
-    this.sendControl(session, {
-      mode: "controlling",
-      ...(control.blocked === null ? {} : { blocked: control.blocked }),
-    });
+    this.sendControl(session, this.controllingState(control));
     this.deps.changed();
   }
 
@@ -1238,6 +1254,12 @@ export class ScreenShareSessions {
     const events = toHelperEvents(bounds, record.events);
     control.held.note(events);
     control.link.post(events);
+    if (record.n !== undefined) control.lastInput = record.n;
+    // What the input changes is looked at soon, and the looks after it stay quick.
+    if (session.viewport !== null) {
+      session.fastLooks = SCREEN_SHARE_FAST_LOOKS;
+      this.lookSoon(session, INPUT_LOOK_MS);
+    }
     control.cancelHeld?.();
     delete control.cancelHeld;
     // A viewer that goes quiet with a key down does not leave it down.
@@ -1256,16 +1278,37 @@ export class ScreenShareSessions {
     void this.track(control.link.release(control.held.take()));
   }
 
-  private controlBlocked(session: Session, blocked: ScreenShareTypingBlock | null): void {
+  private controlBlocked(
+    session: Session,
+    blocked: ScreenShareTypingBlock | null,
+    holder?: string,
+  ): void {
     if (this.session !== session) return;
     const control = session.control;
-    if (control.blocked === blocked) return;
+    const named = blocked === "secure_input" ? holder : undefined;
+    if (control.blocked === blocked && control.holder === named) return;
     control.blocked = blocked;
-    if (control.mode === "on")
-      this.sendControl(session, {
-        mode: "controlling",
-        ...(blocked === null ? {} : { blocked }),
-      });
+    if (named === undefined) delete control.holder;
+    else control.holder = named;
+    if (control.mode === "on") this.sendControl(session, this.controllingState(control));
+  }
+
+  private controllingState(control: Control): ScreenShareControlState {
+    return {
+      mode: "controlling",
+      ...(control.blocked === null ? {} : { blocked: control.blocked }),
+      ...(control.holder === undefined ? {} : { holder: control.holder }),
+    };
+  }
+
+  /** The next look in `ms` at the latest: sooner than its timer, never later. */
+  private lookSoon(session: Session, ms: number): void {
+    if (this.session !== session || session.phase !== "live") return;
+    const at = this.deps.now() + ms;
+    if (session.nextTickAt !== undefined && session.nextTickAt <= at) return;
+    session.cancelTick?.();
+    session.nextTickAt = at;
+    session.cancelTick = this.deps.after(ms, () => this.tick(session));
   }
 
   /** The helper went away on its own: a fresh one lets go of what it held, and control ends. */
@@ -1316,6 +1359,7 @@ export class ScreenShareSessions {
       this.deps.control?.releaseOrphaned(held);
     control.mode = "off";
     control.blocked = null;
+    delete control.holder;
     if (control.startedAt !== undefined && control.endedAt === undefined)
       control.endedAt = this.deps.now();
     this.deps.control?.controlled(false);

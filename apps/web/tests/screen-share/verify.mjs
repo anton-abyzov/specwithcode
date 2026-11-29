@@ -333,6 +333,57 @@ try {
       await page.close();
     }
   }
+  // 1519: where keys go while controlling. The real input hook, a page that keeps
+  // re-rendering, and a button outside the picture.
+  {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await page.route("**/*", (route) =>
+      route.request().url().startsWith(origin) ? route.continue() : route.abort(),
+    );
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`${origin}/?case=control-keys`);
+    const area = page.locator("[data-screen-controlling]");
+    await area.waitFor();
+    const keysSent = () =>
+      page.evaluate(() => window.__keys.filter((key) => key.endsWith(":down")));
+    // Control just started: the picture area has the keyboard without a click.
+    await page.keyboard.press("KeyA");
+    await page.waitForTimeout(100);
+    NodeAssert.deepEqual(await keysSent(), ["KeyA:down"]);
+    await page.locator("[data-screen-control-note]").getByText("Keys go to").waitFor();
+    check("control-keys: keys go to the machine as soon as control starts, before any click");
+    // Seconds of re-rendering later, keys still go there.
+    await page.waitForTimeout(1_500);
+    await page.keyboard.press("KeyB");
+    await page.waitForTimeout(100);
+    NodeAssert.deepEqual(await keysSent(), ["KeyA:down", "KeyB:down"]);
+    check("control-keys: keys keep going while the page re-renders, with no click");
+    // A click outside the picture takes the keys back; the note says to click the screen.
+    await page.locator("[data-elsewhere]").click();
+    await page.keyboard.press("KeyC");
+    await page.waitForTimeout(100);
+    NodeAssert.deepEqual(await keysSent(), ["KeyA:down", "KeyB:down"]);
+    await page.locator("[data-screen-control-note]").getByText("Click the screen").waitFor();
+    check("control-keys: a click elsewhere keeps keys here and the note says so");
+    // One click on the picture gives them back, and they stay.
+    await page.locator("[data-screen-picture]").click({ position: { x: 300, y: 200 } });
+    await page.keyboard.type("de");
+    await page.waitForTimeout(1_500);
+    await page.keyboard.press("KeyF");
+    await page.waitForTimeout(100);
+    NodeAssert.deepEqual(await keysSent(), [
+      "KeyA:down",
+      "KeyB:down",
+      "KeyD:down",
+      "KeyE:down",
+      "KeyF:down",
+    ]);
+    check("control-keys: one click on the picture brings keys back for good");
+    NodeAssert.deepEqual(errors, []);
+    await page.close();
+  }
+
   await NodeFSP.writeFile(
     NodePath.join(output, "receipt.json"),
     `${JSON.stringify(receipt, null, 2)}\n`,

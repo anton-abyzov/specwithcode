@@ -12,12 +12,18 @@ import {
   SCREEN_SHARE_FEATURES,
   type EnvironmentId,
   type ScreenSharePicture,
+  type ScreenShareTypingBlock,
+  type ScreenShareViewReceipt,
 } from "@specweave-studio/contracts";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 
 import { useTx } from "../../i18n";
 import { Button } from "../ui/button";
-import { browserMachineKeyPins, browserScreenViewerDeps } from "./screenShareBrowser";
+import {
+  browserMachineKeyPins,
+  browserScreenViewerDeps,
+  screenShareRouteOf,
+} from "./screenShareBrowser";
 import { ScreenViewerSession } from "./screenShareClient";
 import { ScreenViewerView, clearScreenFrame, paintScreenFrame } from "./ScreenViewer";
 import { useScreenControlInput } from "./useScreenControlInput";
@@ -27,6 +33,10 @@ import {
   type ScreenViewerModel,
   type ScreenViewerStats,
 } from "./screenViewer.logic";
+import { ScreenViewerMeasure } from "./screenViewerMeasure.logic";
+
+/** Builds what the view measured, when the view ends (1519). */
+type ReceiptRef = MutableRefObject<(() => ScreenShareViewReceipt) | null>;
 
 const PICTURE_STORAGE_KEY = "specwithcode:screen-share:picture";
 
@@ -44,7 +54,7 @@ const newViewToken = (): string => `view-${crypto.getRandomValues(new Uint32Arra
 type Claim = "asking" | "ok" | "elsewhere";
 
 /** Asks the main process for this view; a browser tab has nobody to ask and always may. */
-function useViewClaim(environmentId: EnvironmentId): Claim {
+function useViewClaim(environmentId: EnvironmentId, receiptRef: ReceiptRef): Claim {
   const [claim, setClaim] = useState<Claim>(() =>
     window.desktopBridge?.screenShare?.beginView === undefined ? "ok" : "asking",
   );
@@ -63,7 +73,13 @@ function useViewClaim(environmentId: EnvironmentId): Claim {
     );
     return () => {
       live = false;
-      void bridge.endView?.(token);
+      let receipt: ScreenShareViewReceipt | undefined;
+      try {
+        receipt = receiptRef.current?.() ?? undefined;
+      } catch {
+        receipt = undefined;
+      }
+      void bridge.endView?.(token, receipt);
     };
   }, [environmentId]);
   return claim;
@@ -74,11 +90,13 @@ function ScreenViewerSessionRun({
   machine,
   onClose,
   onRetry,
+  receiptRef,
 }: {
   environmentId: EnvironmentId;
   machine: string;
   onClose: () => void;
   onRetry: () => void;
+  receiptRef: ReceiptRef;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const areaRef = useRef<HTMLDivElement | null>(null);
@@ -89,15 +107,27 @@ function ScreenViewerSessionRun({
   const [picture, setPicture] = useState<ScreenSharePicture>(readPicture);
   const [showStats, setShowStats] = useState(false);
   const [statsLine, setStatsLine] = useState("");
+  const [route] = useState(() => screenShareRouteOf(environmentId));
+  // One per view: View again is a new instance of this component.
+  const [measure] = useState(() => new ScreenViewerMeasure(performance.now()));
+  const pictureRef = useRef(picture);
+  pictureRef.current = picture;
+  const blockedRef = useRef<ScreenShareTypingBlock | undefined>(undefined);
+  blockedRef.current = model.control.mode === "controlling" ? model.control.blocked : undefined;
+  useEffect(() => {
+    receiptRef.current = () => measure.receipt(route, pictureRef.current, performance.now());
+  }, [measure, receiptRef, route]);
 
   useEffect(() => {
     const session = new ScreenViewerSession({
       ...browserScreenViewerDeps(environmentId),
       onModel: setModel,
       draw: async (header, jpeg) => {
+        const arrived = performance.now();
         await paintScreenFrame(canvasRef.current, header, jpeg);
         const stats = statsRef.current;
         const at = performance.now();
+        measure.frame(header, jpeg.length, at - arrived, at);
         stats.drawnAt = [...stats.drawnAt.filter((then) => at - then < 5_000), at];
         stats.bytes = jpeg.length;
         stats.header = header;
@@ -110,7 +140,7 @@ function ScreenViewerSessionRun({
       sessionRef.current = null;
       session.dispose();
     };
-  }, [environmentId]);
+  }, [environmentId, measure]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 15_000);
@@ -120,11 +150,17 @@ function ScreenViewerSessionRun({
   useEffect(() => {
     if (!showStats) return;
     const timer = setInterval(
-      () => setStatsLine(screenViewerStatsLine(statsRef.current, performance.now())),
+      () =>
+        setStatsLine(
+          screenViewerStatsLine(statsRef.current, performance.now(), {
+            route,
+            input: measure.inputTimes(),
+          }),
+        ),
       1_000,
     );
     return () => clearInterval(timer);
-  }, [showStats]);
+  }, [showStats, route, measure]);
 
   // The picture area in device pixels, so the machine sends a picture that fits it.
   useEffect(() => {
@@ -157,7 +193,10 @@ function ScreenViewerSessionRun({
     focusRef: areaRef,
     displayId: live?.displayId ?? null,
     gestures: live?.features.includes(SCREEN_SHARE_FEATURES.gestures) === true,
-    send: (displayId, events) => sessionRef.current?.sendInput(displayId, events),
+    send: (displayId, events) => {
+      const n = measure.input(events, blockedRef.current, performance.now());
+      sessionRef.current?.sendInput(displayId, events, n);
+    },
     onKeyboard: setKeyboardHere,
   });
 
@@ -203,8 +242,9 @@ function ScreenViewerClaimed(props: {
   onRetry: () => void;
 }) {
   const tx = useTx();
-  const claim = useViewClaim(props.environmentId);
-  if (claim === "ok") return <ScreenViewerSessionRun {...props} />;
+  const receiptRef: ReceiptRef = useRef(null);
+  const claim = useViewClaim(props.environmentId, receiptRef);
+  if (claim === "ok") return <ScreenViewerSessionRun {...props} receiptRef={receiptRef} />;
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center bg-muted p-6">
       <div

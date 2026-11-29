@@ -91,15 +91,24 @@ export const takeViewportTurn = (times: Array<number>, now: number): boolean => 
   return true;
 };
 
+/** While a viewer controls the machine, the quick looks come this often. */
+export const CONTROL_FRAME_FAST_MS = 50;
+
 /**
  * How long until the next look. After a changed picture the machine looks
- * again soon; after a few unchanged looks it goes back to its slow pace. A
- * viewer that has not sent its viewport (slice 1) and "classic" keep slice
- * 1's pace exactly.
+ * again soon (sooner while it is controlled); after a few unchanged looks it
+ * goes back to its slow pace. A viewer that has not sent its viewport (slice
+ * 1) and "classic" keep slice 1's pace exactly.
  */
-export const nextLookDelay = (fastLooksLeft: number, picture: ScreenSharePicture | null): number =>
+export const nextLookDelay = (
+  fastLooksLeft: number,
+  picture: ScreenSharePicture | null,
+  controlled = false,
+): number =>
   picture !== null && picture !== "classic" && fastLooksLeft > 0
-    ? SCREEN_SHARE_FRAME_FAST_MS
+    ? controlled
+      ? CONTROL_FRAME_FAST_MS
+      : SCREEN_SHARE_FRAME_FAST_MS
     : SCREEN_SHARE_FRAME_MIN_MS;
 
 /** Fast looks left after one look: back to the full count on a change, one fewer on none. */

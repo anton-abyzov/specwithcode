@@ -35,6 +35,7 @@ import {
   type ScreenShareControlReason,
   type ScreenShareDisplay,
   type ScreenShareInputEvent,
+  type ScreenShareTimes,
   type ScreenShareTypingBlock,
   type ScreenShareFrameHeader,
   type ScreenSharePicture,
@@ -131,6 +132,8 @@ export interface ScreenViewerControl {
   readonly requested: boolean;
   /** While controlling: why typing is off on the machine. */
   readonly blocked?: ScreenShareTypingBlock;
+  /** With `secure_input`: the app on the machine that turned it on, when it was named. */
+  readonly holder?: string;
   /** Back to viewing: why. */
   readonly reason?: ScreenShareControlReason;
 }
@@ -168,6 +171,8 @@ export type ScreenViewerEvent =
       readonly t: "input";
       readonly displayId: string;
       readonly events: ReadonlyArray<ScreenShareInputEvent>;
+      /** 1519: the record's number in this view, for timing input to picture. */
+      readonly n?: number;
     }
   | { readonly t: "end_here" }
   | {
@@ -438,6 +443,9 @@ function onRecord(
               mode: "controlling",
               requested: true,
               ...(state.blocked === undefined ? {} : { blocked: state.blocked }),
+              ...(state.blocked === "secure_input" && state.holder !== undefined
+                ? { holder: state.holder.slice(0, 80) }
+                : {}),
             }
           : {
               mode: "viewing",
@@ -592,7 +600,11 @@ export function reduceScreenViewer(
               {
                 t: "send",
                 type: SCREEN_SHARE_RECORD.input,
-                body: { displayId: event.displayId, events: event.events },
+                body: {
+                  displayId: event.displayId,
+                  events: event.events,
+                  ...(event.n === undefined ? {} : { n: event.n }),
+                },
               },
             ],
           }
@@ -779,9 +791,15 @@ export interface ScreenViewerStats {
 /**
  * "4.8 fps · 212 KB · 140 ms": frames drawn per second over the last 5
  * seconds, the last frame's size, and the machine's capture-to-confirm time
- * for the frame before it, on the machine's own clock.
+ * for the frame before it, on the machine's own clock. 1519 adds the time
+ * spent preparing the picture, input to picture (middle and slow end, this
+ * device's clock) and the way to the machine.
  */
-export const screenViewerStatsLine = (stats: ScreenViewerStats, now: number): string => {
+export const screenViewerStatsLine = (
+  stats: ScreenViewerStats,
+  now: number,
+  extra: { readonly route?: string; readonly input?: ScreenShareTimes | undefined } = {},
+): string => {
   const recent = stats.drawnAt.filter((at) => now - at < 5_000);
   const fps = recent.length / 5;
   const parts = [`${fps.toFixed(1)} fps`, `${Math.round(stats.bytes / 1024)} KB`];
@@ -791,9 +809,13 @@ export const screenViewerStatsLine = (stats: ScreenViewerStats, now: number): st
   if (machine !== undefined)
     parts.push(
       `capture ${machine.grabMs} ms`,
+      ...(machine.prepMs === undefined ? [] : [`prepare ${machine.prepMs} ms`]),
       `encode ${machine.encodeMs} ms`,
       `q${machine.quality}`,
     );
+  if (extra.input !== undefined)
+    parts.push(`input ${Math.round(extra.input.p50)}/${Math.round(extra.input.p95)} ms`);
+  if (extra.route !== undefined) parts.push(extra.route);
   return parts.join(" · ");
 };
 
@@ -804,7 +826,9 @@ export const screenViewerControlWords = (control: ScreenViewerControl): string |
   if (control.mode === "controlling")
     switch (control.blocked) {
       case "secure_input":
-        return "Typing is off: a password field has focus on {machine}.";
+        return control.holder === undefined
+          ? "Typing is off: a password field has focus on {machine}."
+          : "Typing is off: {holder} on {machine} has turned on macOS secure input (a password field, or Secure Keyboard Entry), which stops typing into every app there.";
       case "system_prompt":
         return "Typing and clicks are off: a system prompt is open on {machine}. Answer it at the machine.";
       case "browser":

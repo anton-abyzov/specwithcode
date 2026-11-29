@@ -70,6 +70,11 @@ export class ScreenViewingRegistry {
     return { kind: "ok" };
   }
 
+  /** Whether this window began this view and has not ended it. */
+  holds(owner: number, token: unknown): boolean {
+    return isScreenViewToken(token) && this.views.get(owner)?.has(token) === true;
+  }
+
   end(owner: number, token: unknown): void {
     if (!isScreenViewToken(token)) return;
     const tokens = this.views.get(owner);

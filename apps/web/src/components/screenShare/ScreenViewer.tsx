@@ -326,7 +326,7 @@ export function ScreenViewerView({
           aria-live="polite"
           data-screen-control-note=""
         >
-          {tx(controlWords, { machine, permission })}
+          {tx(controlWords, { machine, permission, holder: control.holder ?? "" })}
         </p>
       ) : null}
       {statsLine != null ? (

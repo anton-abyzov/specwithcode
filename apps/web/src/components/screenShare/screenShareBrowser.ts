@@ -9,12 +9,18 @@ import {
   ScreenShareAskSetupResult,
   ScreenShareMachineReadiness,
   type EnvironmentId,
+  type ScreenShareRoute,
 } from "@specweave-studio/contracts";
 import {
   CONNECT_MACHINE_LINK_PATH,
   CONNECT_WINDOW_VOUCH_PATH,
 } from "@specweave-studio/contracts/connectDevices";
 import { ManagedRelay } from "@specweave-studio/client-runtime/relay";
+import {
+  isLocalLoopbackHost,
+  isPrivateNetworkHost,
+  isTailnetHost,
+} from "@specweave-studio/shared/hostClassification";
 import {
   type DeviceHubAccess,
   resolveDeviceHubAccess,
@@ -119,6 +125,23 @@ export const browserMachineKeyPins: ScreenViewerDeps["pins"] & {
       // Nothing was kept.
     }
   },
+};
+
+/** Which way this window reaches the machine now (1519), for the view's numbers. */
+export const screenShareRouteOf = (environmentId: EnvironmentId): ScreenShareRoute => {
+  const prepared = readPreparedConnection(environmentId);
+  if (prepared === null) return "unknown";
+  if (prepared.target._tag === "RelayConnectionTarget") return "relay";
+  let host: string;
+  try {
+    host = new URL(prepared.httpBaseUrl).hostname;
+  } catch {
+    return "unknown";
+  }
+  if (isLocalLoopbackHost(host)) return "loopback";
+  if (isTailnetHost(host)) return "tailnet";
+  if (isPrivateNetworkHost(host)) return "lan";
+  return "public";
 };
 
 /** How a machine answered one request: its status and JSON body, or that it could not be reached. */

@@ -172,8 +172,13 @@ export class ScreenViewerSession {
   }
 
   /** Pointer, scroll and key events while controlling; dropped otherwise. */
-  sendInput(displayId: string, events: ReadonlyArray<ScreenShareInputEvent>): void {
-    this.enqueue(() => this.apply({ t: "input", displayId, events }));
+  /** `n`: the record's number in this view (1519), for timing input to picture. */
+  sendInput(displayId: string, events: ReadonlyArray<ScreenShareInputEvent>, n?: number): void {
+    this.enqueue(() =>
+      this.apply(
+        n === undefined ? { t: "input", displayId, events } : { t: "input", displayId, events, n },
+      ),
+    );
   }
 
   end(): void {

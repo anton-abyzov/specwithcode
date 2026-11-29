@@ -35,7 +35,8 @@ const defaultSpawn: Spawn = (path) =>
 
 export function startScreenControlHelper(input: {
   readonly path: string;
-  readonly onBlocked: (blocked: ScreenShareTypingBlock | null) => void;
+  /** `holder`: with `secure_input`, the app that turned it on, when the helper could name it. */
+  readonly onBlocked: (blocked: ScreenShareTypingBlock | null, holder?: string) => void;
   /** The helper went away without `stop`. */
   readonly onExit: () => void;
   readonly spawn?: Spawn;
@@ -129,11 +130,11 @@ export function startScreenControlHelper(input: {
           write({ t: "config", browsers: CONTROL_BROWSER_BUNDLE_IDS });
           resolve({ kind: "ok", link });
         } else if (message.t === "gate" && started && !stopped) {
-          input.onBlocked(
+          const blocked =
             message.blocked !== null && BLOCKS.has(message.blocked)
               ? (message.blocked as ScreenShareTypingBlock)
-              : null,
-          );
+              : null;
+          input.onBlocked(blocked, blocked === "secure_input" ? message.holder : undefined);
         } else if (message.t === "released") {
           unanswered.shift()?.settle();
         }

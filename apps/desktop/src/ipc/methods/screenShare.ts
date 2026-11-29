@@ -56,6 +56,7 @@ import {
 } from "../../screenShare/screenShareSeal.ts";
 import { ScreenShareSessions } from "../../screenShare/screenShareSession.logic.ts";
 import { ScreenShareStore } from "../../screenShare/ScreenShareStore.ts";
+import { appendReceipt } from "../../screenShare/screenShareReceipt.ts";
 import { ScreenShareWindows } from "../../screenShare/ScreenShareWindows.ts";
 import { ScreenViewerWindows } from "../../screenShare/ScreenViewerWindows.ts";
 import { screenViewing } from "../../screenShare/screenViewing.logic.ts";
@@ -192,11 +193,20 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
   yield* ipc.handle(
     DesktopIpc.makeIpcMethod({
       channel: SCREEN_SHARE_END_VIEW_CHANNEL,
-      payload: Schema.String,
+      // 1519: the token alone, or the token with what the view measured.
+      payload: Schema.Union([
+        Schema.String,
+        Schema.Struct({ token: Schema.String, receipt: Schema.Unknown }),
+      ]),
       result: Schema.Void,
-      handler: (token, event) =>
+      handler: (input, event) =>
         Effect.sync(() => {
-          if (event !== undefined) screenViewing.end(event.sender.id, token);
+          if (event === undefined) return;
+          const token = typeof input === "string" ? input : input.token;
+          // Only a view this window began leaves a receipt.
+          if (typeof input !== "string" && screenViewing.holds(event.sender.id, token))
+            appendReceipt(environment.logDir, input.receipt);
+          screenViewing.end(event.sender.id, token);
         }),
     }),
   );

@@ -28,6 +28,8 @@
 // Replies (helper to app):
 //   {"t":"ready","trusted":true}
 //   {"t":"gate","blocked":null|"secure_input"|"system_prompt"|"browser"|"locked"}  (when it changes)
+//     With "secure_input" it may add "holder":"Terminal": the app that turned secure
+//     input on. macOS keeps it on for every app while any one app has it.
 //   {"t":"released"}
 
 import AppKit
@@ -77,6 +79,7 @@ var browsers: Set<String> = []
 var heldKeys: Set<String> = []
 var heldButtons: Set<String> = []
 var lastGate: String? = "unset"
+var lastHolder: String? = nil
 var lastCommand = Date()
 var lastPoint = CGPoint.zero
 var clickCount: Int64 = 1
@@ -111,15 +114,40 @@ func currentBlock() -> String? {
   return nil
 }
 
+/// The app that holds macOS secure input, by the process id the window server keeps for it.
+func secureInputHolder() -> String? {
+  let root = IORegistryGetRootEntry(kIOMainPortDefault)
+  guard
+    let users = IORegistryEntryCreateCFProperty(root, "IOConsoleUsers" as CFString, kCFAllocatorDefault, 0)?
+      .takeRetainedValue() as? [[String: Any]]
+  else { return nil }
+  for user in users {
+    guard let pid = (user["kCGSSessionSecureInputPID"] as? NSNumber)?.int32Value, pid > 0 else { continue }
+    if let name = NSRunningApplication(processIdentifier: pid)?.localizedName, !name.isEmpty {
+      return String(name.prefix(80))
+    }
+    var buffer = [CChar](repeating: 0, count: 256)
+    if proc_name(pid, &buffer, UInt32(buffer.count)) > 0 {
+      let name = String(cString: buffer)
+      if !name.isEmpty { return String(name.prefix(80)) }
+    }
+  }
+  return nil
+}
+
 func block(fresh: Bool) -> String? {
   if !fresh, let cached = cachedBlock, Date().timeIntervalSince(cached.at) < 0.1 {
     return cached.value
   }
   let value = currentBlock()
   cachedBlock = (Date(), value)
-  if value != lastGate {
+  let holder = value == "secure_input" ? secureInputHolder() : nil
+  if value != lastGate || holder != lastHolder {
     lastGate = value
-    say(["t": "gate", "blocked": value.map { $0 as Any } ?? NSNull()])
+    lastHolder = holder
+    var gate: [String: Any] = ["t": "gate", "blocked": value.map { $0 as Any } ?? NSNull()]
+    if let holder { gate["holder"] = holder }
+    say(gate)
   }
   return value
 }
