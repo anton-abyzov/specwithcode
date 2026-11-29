@@ -34,6 +34,7 @@ vi.mock("../../hooks/useSettings", () => ({
   getClientSettingsSnapshot: () => ({ pendingModelReplacements: state.pending }),
   withDeviceLock: (_name: string, work: (held: boolean) => Promise<unknown>) => work(true),
   updateStoredClientSetting: async (_key: string, change: (queue: unknown[]) => unknown[]) => {
+    await state.gate;
     const next = change(state.pending);
     state.pending = next;
     await state.persist({ pendingModelReplacements: next });
@@ -140,6 +141,7 @@ beforeEach(() => {
     Promise.resolve({ savedEnvironmentIds: new Set(["M5"]), failedLabels: [] }),
   );
   state.persist.mockClear();
+  state.gate = Promise.resolve();
 });
 afterEach(() => {
   act(() => renderer?.unmount());
@@ -264,6 +266,8 @@ describe("queueWaiting", () => {
     );
     expect(second).toHaveLength(1);
     expect(second[0]?.waiting.map((machine) => machine.environmentId)).toEqual(["win", "m3"]);
+    // m3 joined now, so the request's 30 days start again.
+    expect(second[0]?.createdAt).toBe(new Date(1).toISOString());
   });
 });
 
@@ -300,5 +304,33 @@ describe("Undo of an apply", () => {
         (machine) => machine.environmentId,
       ),
     ).toEqual(["win"]);
+  });
+
+  it("takes back the queued machines when Undo is pressed before the queue write lands", async () => {
+    let open: () => void = () => undefined;
+    state.gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const root = render(
+      <ReplaceModelDialog
+        open
+        onOpenChange={() => undefined}
+        environmentId={"M5" as EnvironmentId}
+        initial={{ from: SOL_61, to: SOL_62 }}
+      />,
+    );
+    await act(async () => {
+      root
+        .findAll((node) => node.type === "button" && text(node) === "Replace")[0]!
+        .props.onClick();
+    });
+    const [, feedback] = state.run.mock.calls[0]!;
+    feedback.onUndone();
+    state.gate = Promise.resolve();
+    await act(async () => {
+      open();
+      for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    });
+    expect(state.pending).toEqual([]);
   });
 });

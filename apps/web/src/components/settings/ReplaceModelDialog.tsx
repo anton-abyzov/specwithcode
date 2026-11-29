@@ -261,18 +261,18 @@ export function queueWaiting(
         createdAt: now.toISOString(),
       },
     ];
+  const added = waiting.filter(
+    (machine) => !same.waiting.some((known) => known.environmentId === machine.environmentId),
+  );
+  if (added.length === 0) return pending;
   return pending.map((request) =>
     request !== same
       ? request
       : {
           ...request,
-          waiting: [
-            ...request.waiting,
-            ...waiting.filter(
-              (machine) =>
-                !request.waiting.some((known) => known.environmentId === machine.environmentId),
-            ),
-          ],
+          // A machine added now gets the full 30 days.
+          createdAt: now.toISOString(),
+          waiting: [...request.waiting, ...added],
         },
   );
 }
@@ -347,12 +347,18 @@ export function ReplaceModelDialog(props: {
     try {
       // Machines this request leaves waiting; Undo takes them back off the queue.
       let queuedHere: PendingModelReplacement["waiting"] = [];
-      const withdraw = () => {
+      // Undo can be pressed before the queue write lands; it is carried out once it has.
+      let undone = false;
+      const takeBack = () => {
         const ids = new Set(queuedHere.map((machine) => machine.environmentId));
         if (ids.size === 0) return;
         void updateStoredClientSetting("pendingModelReplacements", (queue) =>
           withdrawWaiting(queue, from, to, ids),
         );
+      };
+      const withdraw = () => {
+        undone = true;
+        takeBack();
       };
       const saved = writes.map((machine) => ({
         environmentId: machine.environment.environmentId,
@@ -397,6 +403,7 @@ export function ReplaceModelDialog(props: {
           );
           return [...queueWaiting(queue, from, to, toQueue, new Date())];
         });
+      if (undone) takeBack();
       props.onOpenChange(false);
     } finally {
       setBusy(false);
