@@ -309,3 +309,20 @@ it.each(["link-to-thread", "unlink-from-thread"])(
     });
   },
 );
+
+it("copies a workspace file's relative path", async () => {
+  state.choose.mockResolvedValue("copy-relative");
+  await renderMarkdown("[Readme](docs/readme.md)");
+  await openContextMenu();
+  expect(offeredActions()).toEqual(expect.arrayContaining(["copy-relative", "copy-full"]));
+  expect(state.copy).toHaveBeenCalledWith("work/docs/readme.md");
+});
+
+it("offers only the full path for a file outside the workspace", async () => {
+  state.choose.mockResolvedValue("copy-full");
+  await renderMarkdown("[Notes](/elsewhere/Downloads/notes.txt)");
+  await openContextMenu();
+  expect(offeredActions()).not.toContain("copy-relative");
+  expect(offeredActions()).toContain("copy-full");
+  expect(state.copy).toHaveBeenCalledWith("/elsewhere/Downloads/notes.txt");
+});
