@@ -532,7 +532,7 @@ export function clientRpcRequiredScopes(
         : [AuthFilesystemReadScope, AuthSourceControlWriteScope, AuthTerminalOperateScope];
   // Writes another tool's configuration, which that tool then runs as commands.
   if (method === WS_METHODS.nativeConnectionApply)
-    return [AuthFilesystemWriteScope, AuthTerminalOperateScope];
+    return [AuthFilesystemReadScope, AuthFilesystemWriteScope, AuthTerminalOperateScope];
   // The device helpers run tools from the chosen SDK folder.
   if (
     method === WS_METHODS.deviceConfigure &&

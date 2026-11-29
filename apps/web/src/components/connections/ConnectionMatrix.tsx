@@ -1,13 +1,14 @@
 import { renderRich } from "../../i18n/rich";
 import { useTx } from "../../i18n";
 import { Fragment, useId, useState, type ReactNode } from "react";
-import type {
-  NativeConnection,
-  NativeConnectionApplyInput,
-  NativeConnectionsSnapshot,
-  NativeOtherTool,
-  NativeOtherToolInventory,
-  NativeTool,
+import {
+  nativeListedTools,
+  type NativeConnection,
+  type NativeConnectionApplyInput,
+  type NativeConnectionsSnapshot,
+  type NativeListedTool as NativeOtherTool,
+  type NativeListedToolInventory as NativeOtherToolInventory,
+  type NativeTool,
 } from "@specweave-studio/contracts";
 import {
   CheckIcon,
@@ -28,7 +29,9 @@ import {
   type CellTone,
   type StatusFilter,
 } from "./connectionFilters";
+import { otherToolNames, toolLabels } from "./toolLabels";
 import "./connections.css";
+export { toolLabels };
 
 const providers = ["codex", "claude"] as const;
 type Provider = (typeof providers)[number];
@@ -56,14 +59,6 @@ const sourceFiles: Record<string, string> = {
   "claude-all-projects": "~/.claude.json",
   "claude-project": ".mcp.json",
 };
-const otherToolNames: Record<NativeOtherTool, string> = {
-  "claude-desktop": "Claude Desktop",
-  gemini: "Gemini CLI",
-  copilot: "Copilot CLI",
-  cursor: "Cursor",
-  opencode: "OpenCode",
-  windsurf: "Windsurf",
-};
 const otherToolFiles: Record<NativeOtherTool, string> = {
   "claude-desktop": "claude_desktop_config.json",
   gemini: "~/.gemini/settings.json",
@@ -71,11 +66,7 @@ const otherToolFiles: Record<NativeOtherTool, string> = {
   cursor: "~/.cursor/mcp.json",
   opencode: "opencode.json",
   windsurf: "mcp_config.json",
-};
-export const toolLabels: Record<NativeTool, string> = {
-  codex: "Codex",
-  claude: "Claude Code",
-  ...otherToolNames,
+  antigravity: "~/.gemini/antigravity/mcp_config.json",
 };
 const toolName = (provider: Provider) => (provider === "codex" ? "Codex" : "Claude Code");
 const sourceName = (id: string) => sourceNames[id] ?? "Native configuration";
@@ -259,7 +250,7 @@ export function ConnectionMatrix({
   const uid = useId();
   const detailed = density === "detailed";
   // A tool gets a column once its configuration exists on this machine.
-  const others = (snapshot.otherTools ?? []).filter((t) => t.status !== "missing");
+  const others = nativeListedTools(snapshot).filter((t) => t.status !== "missing");
   const allColumns: ReadonlyArray<Column> = [
     ...providers.map((provider) => ({ id: provider, label: toolName(provider) })),
     ...others.map((t) => ({ id: t.tool, label: otherToolNames[t.tool], inventory: t })),
@@ -1124,7 +1115,7 @@ export function ConnectionMatrix({
               {tx(sourceName(s.id))} · {s.status.replaceAll("_", " ")}
             </li>
           ))}
-          {(snapshot.otherTools ?? []).map((t) => (
+          {nativeListedTools(snapshot).map((t) => (
             <li key={t.tool}>
               {otherToolNames[t.tool]} {otherToolFiles[t.tool]} · {t.status.replaceAll("_", " ")}
             </li>

@@ -1,4 +1,6 @@
+import { NativeTool, nativeToolAccepts } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
+import { EDITABLE_TOOLS } from "./NativeConnectionManage.ts";
 import {
   disableCodexServer,
   editableCodexSkills,
@@ -10,6 +12,7 @@ import {
   setJsonServer,
   toolDeclaration,
   toolEntry,
+  toolServers,
 } from "./NativeConnectionEdit.ts";
 
 const CODEX = `# mine
@@ -69,7 +72,15 @@ describe("per-tool declaration edits", () => {
       env: { K: "v" },
     } as const;
     const http = { transport: "http", url: "https://x.test/mcp", headers: { A: "b" } } as const;
-    for (const tool of ["claude", "gemini", "copilot", "cursor", "opencode", "windsurf"] as const) {
+    for (const tool of [
+      "claude",
+      "gemini",
+      "copilot",
+      "cursor",
+      "opencode",
+      "windsurf",
+      "antigravity",
+    ] as const) {
       expect(toolDeclaration(tool, toolEntry(tool, stdio))).toEqual(stdio);
       expect(toolDeclaration(tool, toolEntry(tool, http))).toEqual(http);
     }
@@ -83,8 +94,60 @@ describe("per-tool declaration edits", () => {
       serverUrl: "https://x.test/mcp",
       headers: { A: "b" },
     });
+    expect(toolEntry("antigravity", http)).toEqual({
+      serverUrl: "https://x.test/mcp",
+      headers: { A: "b" },
+    });
     expect(toolEntry("claude-desktop", http)).toBeNull();
     expect(toolDeclaration("gemini", { url: "https://x.test/sse" })).toBeNull();
+  });
+  it("adds, reads back and removes an Antigravity server without touching the file's other keys", () => {
+    const before = `${JSON.stringify(
+      {
+        theme: "dark",
+        mcpServers: { existing: { command: "npx", args: ["-y", "kept-mcp"] } },
+        nested: { keep: [1, 2] },
+      },
+      null,
+      2,
+    )}\n`;
+    const entry = toolEntry("antigravity", {
+      transport: "http",
+      url: "https://x.test/mcp",
+      headers: { A: "b" },
+    })!;
+    const added = setJsonServer("antigravity", before, "higgsfield", entry)!;
+    expect(JSON.parse(added)).toEqual({
+      theme: "dark",
+      mcpServers: {
+        existing: { command: "npx", args: ["-y", "kept-mcp"] },
+        higgsfield: { serverUrl: "https://x.test/mcp", headers: { A: "b" } },
+      },
+      nested: { keep: [1, 2] },
+    });
+    expect(toolDeclaration("antigravity", toolServers("antigravity", added)!.higgsfield)).toEqual(
+      toolDeclaration("antigravity", entry),
+    );
+    // A second add under the same name is refused; removing restores the file as it was.
+    expect(setJsonServer("antigravity", added, "higgsfield", entry)).toBeNull();
+    expect(setJsonServer("antigravity", added, "higgsfield", undefined)).toBe(before);
+    // A file that does not exist yet gets only the server.
+    expect(JSON.parse(setJsonServer("antigravity", null, "higgsfield", entry)!)).toEqual({
+      mcpServers: { higgsfield: { serverUrl: "https://x.test/mcp", headers: { A: "b" } } },
+    });
+  });
+  it("writes exactly the kinds the client offers each tool", () => {
+    const launches = {
+      stdio: { transport: "stdio", command: "npx", args: [], env: {} },
+      http: { transport: "http", url: "https://x.test/mcp", headers: {} },
+    } as const;
+    for (const tool of EDITABLE_TOOLS)
+      for (const kind of ["stdio", "http"] as const)
+        expect(toolEntry(tool, launches[kind]) !== null, `${tool} ${kind}`).toBe(
+          nativeToolAccepts(tool, kind),
+        );
+    // The contract's tool list and the writer's are one list.
+    expect([...EDITABLE_TOOLS].toSorted()).toEqual([...NativeTool.literals].toSorted());
   });
   it("adds, refuses a taken name, and deletes JSON servers keeping other keys", () => {
     const added = setJsonServer("opencode", '{"theme":"x"}', "a", { type: "remote", url: "u" })!;
@@ -128,6 +191,10 @@ describe("per-tool declaration edits", () => {
         /abc123secret|mysecretvalue1|secret123|ghx|tok_short|s3cr3t/,
       );
     expect(maskedEntry({ args: ["-e", "GITHUB_TOKEN=v"] })).toContain("GITHUB_TOKEN=••••");
+    expect(maskedEntry({ args: ["--license", "demo123"] })).not.toContain("demo123");
+    const address = maskedEntry({ url: "https://example.invalid/mcp/a1b2c3d4e5f6g7" });
+    expect(address).toContain("https://example.invalid/mcp/••••");
+    expect(maskedEntry({ url: "https://example.invalid/mcp/v1" })).toContain("/mcp/v1");
   });
 });
 

@@ -1,8 +1,9 @@
-import type {
-  NativeConnection,
-  NativeConnectionApplyInput,
-  NativeConnectionsSnapshot,
-  NativeTool,
+import {
+  nativeListedTools,
+  type NativeConnection,
+  type NativeConnectionApplyInput,
+  type NativeConnectionsSnapshot,
+  type NativeTool,
 } from "@specweave-studio/contracts";
 
 /**
@@ -61,7 +62,7 @@ function originOf(connection: NativeConnection): ServerOrigin {
 
 /** One row per server name, each with the entry every tool actually uses. */
 export function serverListRows(snapshot: NativeConnectionsSnapshot): ReadonlyArray<ServerListRow> {
-  const others = (snapshot.otherTools ?? []).filter((tool) => tool.status !== "missing");
+  const others = nativeListedTools(snapshot).filter((tool) => tool.status !== "missing");
   const names = [
     ...new Set([
       ...snapshot.connections.map((connection) => connection.name),
@@ -156,7 +157,7 @@ export function snapshotIncomplete(snapshot: NativeConnectionsSnapshot): boolean
   return (
     snapshot.truncated ||
     snapshot.sources.some((source) => source.status !== "read" && source.status !== "missing") ||
-    (snapshot.otherTools ?? []).some((tool) => tool.status !== "read" && tool.status !== "missing")
+    nativeListedTools(snapshot).some((tool) => tool.status !== "read" && tool.status !== "missing")
   );
 }
 

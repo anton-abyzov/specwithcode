@@ -14,6 +14,7 @@ import { skillInstallScopeZh } from "./skillInstallScope/zh";
 import { mcpSignInZh } from "./mcpSignIn/zh";
 import { deviceStepsZh } from "./deviceSteps/zh";
 import { previewUnreachableZh } from "./previewUnreachable/zh";
+import { guidedAddZh } from "./guidedAdd/zh";
 
 /** Simplified Chinese Settings titles and labels. "会话" for thread, as in the message catalog. */
 export const zh: PhraseCatalog = {
@@ -22,6 +23,7 @@ export const zh: PhraseCatalog = {
   ...mcpSignInZh,
   ...deviceStepsZh,
   ...previewUnreachableZh,
+  ...guidedAddZh,
   ...handoffZh,
   ...iphoneZh,
   ...machineLabelsZh,
@@ -5766,7 +5768,6 @@ export const zh: PhraseCatalog = {
   "{tool}: only in the folder {folder}": "{tool}：仅在文件夹 {folder} 中",
   "{tool}: from this project's folder": "{tool}：来自此项目的文件夹",
   "No MCP servers on {machine} yet": "{machine} 上还没有 MCP 服务器",
-  "Add one with “Enter details by hand”.": "通过“手动输入详细信息”添加一个。",
   "Turn it on in {tool}.": "在 {tool} 中启用它。",
   "Search servers": "搜索服务器",
   "No server matches the search.": "没有符合搜索的服务器。",

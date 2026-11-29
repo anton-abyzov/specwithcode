@@ -187,6 +187,9 @@ it("edits directly without preview on a machine that predates managing servers",
   };
   await renderPanel();
   expect(text()).not.toContain("Enter details by hand");
+  // It gets no add box either: the page says to update that machine first.
+  expect(byTestId("add-server")).toEqual([]);
+  expect(text()).toContain("Update SpecWithCode on Mac to add servers from here.");
   // An older machine cannot preview, so the list offers no edits of its own.
   expect(labelled("Turn on: docs")).toBeUndefined();
   await compare();
@@ -480,4 +483,16 @@ it.each(["mayWrite", "mayOperate"] as const)("needs %s for server list edits", a
   expect(byTestId("server-row")).toHaveLength(1);
   expect(labelled("Remove: linear")).toBeUndefined();
   expect(named("Enter details by hand")).toBeUndefined();
+  expect(byTestId("add-server")).toEqual([]);
+  expect(byTestId("add-server-update")).toEqual([]);
+});
+it("offers the guided add, with the by-hand form behind it, where the machine can preview", async () => {
+  state.query.data = { ...snapshot, plugins: [], connections: [entry("codex", "linear")] };
+  await renderTab();
+  expect(byTestId("add-server").length).toBeGreaterThan(0);
+  expect(text()).toContain("Popular servers");
+  expect(text()).toContain("Added");
+  await act(() => named("Enter details by hand").props.onClick());
+  expect(byTestId("connection-editor").length).toBeGreaterThan(0);
+  expect(byTestId("add-server")).toEqual([]);
 });

@@ -7,7 +7,8 @@ import {
   type NativeConnectionApplyInput,
   NativeConnectionsError,
   type NativeConnectionsSnapshot,
-  type NativeOtherTool,
+  type NativeListedTool,
+  type NativeListedToolInventory,
   type NativeOtherToolInventory,
   type NativePlugin,
 } from "@specweave-studio/contracts";
@@ -70,6 +71,8 @@ const object = (v: unknown): ObjectValue => (isObject(v) ? v : {});
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_ENTRIES = 200;
 const MAX_BACKUPS = 20;
+/** A backup holds every changed file twice, before and after, so it outgrows one file's limit. */
+const MAX_BACKUP_BYTES = 32 * MAX_BYTES;
 const PARKED_FILE = NodePath.join("connections", "parked.json");
 const digest = (name: string) =>
   NodeCrypto.createHash("sha256").update(name).digest("hex").slice(0, 24);
@@ -87,7 +90,7 @@ const strings = (v: unknown): string[] =>
 const text = (v: unknown) => typeof v === "string" && v.trim().length > 0;
 
 export interface OtherToolFile {
-  readonly tool: NativeOtherTool;
+  readonly tool: NativeListedTool;
   readonly path: string;
 }
 
@@ -125,11 +128,12 @@ export function otherToolFiles(
     { tool: "cursor", path: path.join(home, ".cursor", "mcp.json") },
     { tool: "opencode", path: path.join(xdg, "opencode", "opencode.json") },
     { tool: "windsurf", path: path.join(home, ".codeium", "windsurf", "mcp_config.json") },
+    { tool: "antigravity", path: path.join(home, ".gemini", "antigravity", "mcp_config.json") },
   ];
 }
 
 /** The server table of another tool's configuration. OpenCode keys it `mcp`. */
-export const otherToolServers = (tool: NativeOtherTool, data: ObjectValue): unknown =>
+export const otherToolServers = (tool: NativeListedTool, data: ObjectValue): unknown =>
   tool === "opencode" ? data.mcp : data.mcpServers;
 
 /**
@@ -256,23 +260,23 @@ const make = Effect.gen(function* () {
   const paths = yield* NativeConnectionPaths;
   type Status = Source["status"];
   // Open regular files only, cap reads even if the file grows after stat, close every handle.
-  const bounded = (path: string, toml = false) =>
+  const bounded = (path: string, toml = false, limit = MAX_BYTES) =>
     Effect.scoped(
       Effect.gen(function* () {
         const none = (status: Status) => ({ status, data: {} as ObjectValue });
         const info = yield* fs.stat(path);
         if (info.type !== "File") return none("unreadable");
-        if (Number(info.size) > MAX_BYTES) return none("too_large");
+        if (Number(info.size) > limit) return none("too_large");
         const handle = yield* fs.open(path, { flag: "r" });
         const chunks: Uint8Array[] = [];
         let length = 0;
-        while (length <= MAX_BYTES) {
-          const part = yield* handle.readAlloc(Math.min(65536, MAX_BYTES + 1 - length));
+        while (length <= limit) {
+          const part = yield* handle.readAlloc(Math.min(65536, limit + 1 - length));
           if (Option.isNone(part) || part.value.length === 0) break;
           length += part.value.length;
           chunks.push(part.value);
         }
-        if (length > MAX_BYTES) return none("too_large");
+        if (length > limit) return none("too_large");
         let data: unknown;
         try {
           const text = Buffer.concat(chunks).toString("utf8");
@@ -733,12 +737,16 @@ const make = Effect.gen(function* () {
         { id: "claude-plugins", provider: "claude", scope: "user", status: pluginStatus.claude },
       );
       const otherTools: NativeOtherToolInventory[] = [];
+      // Older clients reject a tool name they do not know, so newer tools go in their own key.
+      const moreTools: NativeListedToolInventory[] = [];
       for (const { tool, path } of paths.otherTools) {
         const config = yield* bounded(path);
         const servers = object(otherToolServers(tool, config.data));
         const names = Object.keys(servers);
         if (names.length > MAX_ENTRIES) truncated = true;
-        otherTools.push({
+        const inventory: NativeListedToolInventory[] =
+          tool === "antigravity" ? moreTools : (otherTools as NativeListedToolInventory[]);
+        inventory.push({
           tool,
           status: config.status,
           connections: [
@@ -792,19 +800,42 @@ const make = Effect.gen(function* () {
         runtime: "unverified" as const,
         otherTools,
         plugins,
+        moreTools,
       };
     });
   const failure = (code: NativeConnectionsError["code"]) => new NativeConnectionsError({ code });
   /** The real file behind a possibly symlinked config, its text and mode; null when absent. */
   const readConfig = (path: string) =>
     Effect.gen(function* () {
-      if (!(yield* fs.exists(path))) return null;
+      if (!(yield* fs.exists(path))) {
+        // A link to a file that is not there reads as absent; writing would replace the link.
+        const link = yield* Effect.result(fs.readLink(path));
+        return link._tag === "Success" ? yield* failure("write_failed") : null;
+      }
       const real = yield* fs.realPath(path);
       const info = yield* fs.stat(real);
       if (info.type !== "File" || Number(info.size) > MAX_BYTES)
         return yield* failure("write_failed");
       return { path: real, mode: info.mode & 0o777, text: yield* fs.readFileString(real) };
     }).pipe(Effect.catchTags({ PlatformError: () => Effect.fail(failure("unavailable")) }));
+  /**
+   * Where a file that does not exist yet would land: its nearest folder that exists, as the
+   * real folder it is, then the parts still to create. A link moved anywhere above changes it.
+   */
+  const realTarget = (path: string) =>
+    Effect.gen(function* () {
+      const rest: string[] = [];
+      let folder = path;
+      for (;;) {
+        const parent = NodePath.dirname(folder);
+        // Not even the root resolves, as on a drive that is gone: nothing can be promised.
+        if (parent === folder) return yield* failure("unavailable");
+        rest.unshift(NodePath.basename(folder));
+        folder = parent;
+        const real = yield* Effect.result(fs.realPath(folder));
+        if (real._tag === "Success") return NodePath.join(real.success, ...rest);
+      }
+    });
   /** Replace the file only if nobody wrote it since it was read; the rename keeps readers whole. */
   const writeConfig = (
     path: string,
@@ -891,7 +922,7 @@ const make = Effect.gen(function* () {
       if (!paths.stateDir || !/^\d{13}-[0-9a-f]{8}$/.test(changeId))
         return yield* failure("undo_unavailable");
       const backupPath = NodePath.join(backupsDir(), `${changeId}.json`);
-      const backup = yield* bounded(backupPath);
+      const backup = yield* bounded(backupPath, false, MAX_BACKUP_BYTES);
       const files = Array.isArray(backup.data.files) ? backup.data.files.filter(isObject) : [];
       if (backup.status !== "read" || files.length === 0) return yield* failure("undo_unavailable");
       const changes = files.flatMap((f) =>
@@ -981,7 +1012,24 @@ const make = Effect.gen(function* () {
         path: display(f.path),
         lines: [...f.lines],
       }));
-      if (input.preview) return { ...(yield* read()), change: { preview: true, files: summary } };
+      // What a review showed: the real files, their text then and the text to write. A save that
+      // carries it is refused when any of the three differs, so nothing unreviewed is written.
+      // A text the tool's own file limit would refuse to read back could never be undone.
+      if (planned.files.some((file) => Buffer.byteLength(file.after) > MAX_BYTES))
+        return yield* failure("write_failed");
+      const reviewHash = NodeCrypto.createHash("sha256");
+      for (const file of planned.files) {
+        // A file that does not exist yet is named by its real folder, so a folder that now
+        // points somewhere else is a different file.
+        const target = records.get(file.path)?.path ?? (yield* realTarget(file.path));
+        // Each part goes in with its length, so no two lists of parts hash alike.
+        for (const part of [target, file.before, file.after])
+          reviewHash.update(part === null ? "-;" : `${part.length}:${part};`);
+      }
+      const review = reviewHash.digest("hex").slice(0, 40);
+      if (input.preview)
+        return { ...(yield* read()), change: { preview: true, files: summary, review } };
+      if (input.review !== undefined && input.review !== review) return yield* failure("changed");
       let id: string | undefined;
       if (paths.stateDir) {
         // The backup holds the full texts, secrets included, so it stays owner-only.

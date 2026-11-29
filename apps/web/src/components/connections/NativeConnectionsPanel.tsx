@@ -5,6 +5,7 @@ import {
   AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
   AuthTerminalOperateScope,
+  nativeListedTools,
   type EnvironmentId,
   type NativeConnectionApplyInput,
   type NativeConnectionChange,
@@ -23,6 +24,7 @@ import { Button } from "../ui/button";
 import { ConnectionMatrix, toolLabels } from "./ConnectionMatrix";
 import { ChangePreview, ConnectionEditor } from "./ConnectionEditor";
 import { ComputerUseConnectionNote } from "../computerUse/ComputerUsePermissions";
+import { AddServerFlow } from "./AddServerFlow";
 import { BuiltInToolsBlock } from "./BuiltInToolsBlock";
 import { ServerList } from "./ServerList";
 import { useMcpSignIn } from "./McpSignIn";
@@ -238,7 +240,11 @@ export function NativeConnectionsPanel({
   /** Tools the Add form offers: Codex, Claude Code, and the others installed here. */
   const addTools = (data: NativeConnectionsSnapshot) =>
     (["codex", "claude"] as ReadonlyArray<NativeTool>)
-      .concat((data.otherTools ?? []).filter((t) => t.status !== "missing").map((t) => t.tool))
+      .concat(
+        nativeListedTools(data)
+          .filter((t) => t.status !== "missing")
+          .map((t) => t.tool),
+      )
       .map((tool) => ({ tool, label: toolLabels[tool] }));
   if (!connected)
     return (
@@ -280,11 +286,6 @@ export function NativeConnectionsPanel({
                 onClick={() => setView(view === "compare" ? "list" : "compare")}
               >
                 {tx("Compare by AI tool")}
-              </Button>
-            ) : null}
-            {canEdit && query.data && !legacy && !adding ? (
-              <Button variant="outline" size="xs" onClick={() => setAdding(true)}>
-                {tx("Enter details by hand")}
               </Button>
             ) : null}
             <Button variant="outline" size="xs" disabled={query.isPending} onClick={query.refresh}>
@@ -396,6 +397,36 @@ export function NativeConnectionsPanel({
                 />
               </>
             )}
+            {canEdit && legacy ? (
+              <div
+                role="status"
+                className="space-y-1 rounded-lg border border-border px-4 py-3"
+                data-testid="add-server-update"
+              >
+                <p className="text-sm font-medium">
+                  {tx("Update SpecWithCode on {machine} to add servers from here.", { machine })}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {tx(
+                    "{machine} runs a version that cannot show you a change before it is written. After the update, this page shows the add box.",
+                    { machine },
+                  )}
+                </p>
+              </div>
+            ) : canEdit && !adding && !proposal && !batch ? (
+              <AddServerFlow
+                environmentId={environmentId}
+                machine={machine}
+                snapshot={query.data}
+                existing={rows.map((row) => row.name)}
+                onChanged={query.refresh}
+                onByHand={() => {
+                  setSaved(null);
+                  setResults(null);
+                  setAdding(true);
+                }}
+              />
+            ) : null}
             <details className="text-xs text-muted-foreground" data-testid="server-list-about">
               <summary className="cursor-pointer text-sm text-foreground">
                 {tx("About this list: sources and limits")}
