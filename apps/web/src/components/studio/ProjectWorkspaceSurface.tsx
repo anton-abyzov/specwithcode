@@ -2406,7 +2406,15 @@ export function ProjectWorkspaceSurface({
                   canChange={canOperate && connected}
                   bar={paneBar}
                   artifactCount={projectArtifacts.artifacts.length}
-                  onShowArtifacts={() => setPaneTab("artifacts")}
+                  onShowArtifacts={() => {
+                    setPaneTab("artifacts");
+                    // The row that was focused goes with the Library; focus the tab's search.
+                    requestAnimationFrame(() =>
+                      document
+                        .querySelector<HTMLInputElement>("#sws-pane-artifacts input[type='search']")
+                        ?.focus(),
+                    );
+                  }}
                 />
               ) : paneTab === "prs" ? (
                 <PullRequestsPane

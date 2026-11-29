@@ -39,7 +39,9 @@ export interface LibraryViewerFile {
   readonly modifiedAt?: string | undefined;
 }
 
-function extensionBadge(name: string): string {
+function extensionBadge(path: string): string {
+  // The file's own name: a registered artifact's title ("Budget.v2") is not its type.
+  const name = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
   const dot = name.lastIndexOf(".");
   return dot > 0 ? name.slice(dot + 1, dot + 5).toUpperCase() : "FILE";
 }
@@ -156,7 +158,7 @@ export function LibraryFileViewer(props: {
     open: true,
     title: file.name,
     kind: fileKindWord(file.path),
-    badge: extensionBadge(file.name),
+    badge: extensionBadge(file.path),
     tone: artifactToneOfPath(file.path),
     detail: date,
     origin: props.origin ?? "Library",

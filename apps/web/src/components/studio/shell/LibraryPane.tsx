@@ -524,6 +524,8 @@ export function LibraryPane({
               setAdding(false);
               setExpanded((current) => new Set(current).add(ARTIFACTS_ROW));
               library.refresh();
+              // Artifacts live in their own tab: show the one just added there.
+              onShowArtifacts?.();
               return null;
             }}
           />
@@ -581,11 +583,13 @@ export function LibraryPane({
                     {row.shortcut !== undefined ? ` (${row.shortcut})` : ""}
                   </span>
                   <span className="sws-library-tile-meta">
-                    {row.missing
-                      ? row.kind === "link"
-                        ? "Unsafe link"
-                        : "Missing"
-                      : libraryKindLabel(typed(row))}
+                    {row.shortcut !== undefined
+                      ? "Opens the Artifacts tab"
+                      : row.missing
+                        ? row.kind === "link"
+                          ? "Unsafe link"
+                          : "Missing"
+                        : libraryKindLabel(typed(row))}
                   </span>
                 </button>
               </li>
@@ -656,11 +660,13 @@ export function LibraryPane({
                     : formatLibrarySize(row.byteLength)}
                 </span>
                 <span role="gridcell">
-                  {row.missing
-                    ? row.kind === "link"
-                      ? "Unsafe link"
-                      : "Missing"
-                    : libraryKindLabel(typed(row))}
+                  {row.shortcut !== undefined
+                    ? "Artifacts tab"
+                    : row.missing
+                      ? row.kind === "link"
+                        ? "Unsafe link"
+                        : "Missing"
+                      : libraryKindLabel(typed(row))}
                 </span>
               </div>
             ))}

@@ -196,6 +196,7 @@ function OverlayHeader(props: {
   const entry: ViewerOverlayEntry = linkedHeader
     ? {
         ...props.entry,
+        tone: null,
         ...linkedHeader,
         trail: [...props.entry.trail, { kind: props.entry.kind, title: props.entry.title }],
         onBack: props.onCloseLinked,

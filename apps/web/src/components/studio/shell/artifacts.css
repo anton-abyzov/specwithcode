@@ -121,7 +121,7 @@
   border: 1px solid color-mix(in oklab, var(--artifact-tone) 22%, transparent);
   border-radius: var(--radius-md);
   background: color-mix(in oklab, var(--artifact-tone) 15%, transparent);
-  color: color-mix(in oklab, var(--artifact-tone) 78%, var(--foreground));
+  color: color-mix(in oklab, var(--artifact-tone) 55%, var(--foreground));
   transition: transform 140ms ease;
 }
 .sws-artifact-tile svg {
@@ -204,7 +204,7 @@
 .sws-artifact-row-meta > [data-artifact-tone] {
   flex: none;
   font-weight: 500;
-  color: color-mix(in oklab, var(--artifact-tone) 72%, var(--foreground));
+  color: color-mix(in oklab, var(--artifact-tone) 55%, var(--foreground));
 }
 .sws-artifact-row-age {
   font-size: var(--text-xs);
@@ -268,7 +268,7 @@
   gap: 6px;
   font-size: var(--text-2xs);
   font-weight: 600;
-  color: color-mix(in oklab, var(--artifact-tone) 70%, var(--foreground));
+  color: color-mix(in oklab, var(--artifact-tone) 55%, var(--foreground));
 }
 .sws-artifact-cover-detail {
   padding: 0 5px;
@@ -341,6 +341,7 @@
     transition: none;
   }
   .sws-artifact-open:hover .sws-artifact-thumb,
+  .sws-artifact-open:active .sws-artifact-thumb,
   .sws-artifact-table .sws-library-row:hover .sws-artifact-tile {
     transform: none;
   }
@@ -349,7 +350,7 @@
 /* The viewer's type badge in the type's colour. */
 .report-reader-badge[data-artifact-tone] {
   background: color-mix(in oklab, var(--artifact-tone) 16%, transparent);
-  color: color-mix(in oklab, var(--artifact-tone) 75%, var(--foreground));
+  color: color-mix(in oklab, var(--artifact-tone) 55%, var(--foreground));
 }
 
 /* The Library's Artifacts row leads to the tab, with the count the tab has. */
