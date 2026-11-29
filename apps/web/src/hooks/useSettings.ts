@@ -196,8 +196,39 @@ async function hydrateClientSettings(): Promise<void> {
   return clientSettingsHydrationPromise;
 }
 
-const defaultClientSettingsPersistence = (settings: ClientSettings): Promise<void> =>
+/** Held while a client-settings save reads and writes the store, across this device's windows. */
+const CLIENT_SETTINGS_LOCK = "specwithcode:client-settings";
+
+/**
+ * Settings only `updateStoredClientSetting` changes. Every other save keeps
+ * them as stored, so a window or tab holding an older copy never puts back a
+ * request another one queued or cancelled.
+ */
+const STORED_OWNED_KEYS = ["pendingModelReplacements"] as const satisfies ReadonlyArray<
+  keyof ClientSettings
+>;
+
+function storedOwned(stored: Partial<ClientSettings>): Partial<ClientSettings> {
+  const owned: Record<string, unknown> = {};
+  for (const key of STORED_OWNED_KEYS) if (stored[key] !== undefined) owned[key] = stored[key];
+  return owned as Partial<ClientSettings>;
+}
+
+const writeClientSettings = (settings: ClientSettings): Promise<void> =>
   ensureLocalApi().persistence.setClientSettings(settings);
+
+const defaultClientSettingsPersistence = (settings: ClientSettings): Promise<void> =>
+  withDeviceLock(CLIENT_SETTINGS_LOCK, async () => {
+    const stored = await ensureLocalApi()
+      .persistence.getClientSettings()
+      .catch(() => null);
+    const owned = stored === null ? {} : storedOwned(stored);
+    await writeClientSettings({ ...settings, ...owned });
+    // This window's copy takes the stored values, so it stops showing an old queue.
+    const current = getClientSettingsSnapshot();
+    if (STORED_OWNED_KEYS.some((key) => key in owned && current[key] !== owned[key]))
+      replaceClientSettingsSnapshot({ ...current, ...owned });
+  });
 
 function enqueueClientSettingsPersistence<A>(work: () => Promise<A>): Promise<A> {
   const result = clientSettingsPersistenceQueue.then(work);
@@ -310,11 +341,12 @@ export async function readStoredClientSetting<K extends keyof ClientSettings>(
 export function updateStoredClientSetting<K extends keyof ClientSettings>(
   key: K,
   change: (current: ClientSettings[K]) => ClientSettings[K],
-  persist: (settings: ClientSettings) => Promise<void> = defaultClientSettingsPersistence,
+  persist: (settings: ClientSettings) => Promise<void> = writeClientSettings,
 ): Promise<ClientSettings[K]> {
-  return withDeviceLock(`specwithcode:client-settings`, () =>
-    enqueueClientSettingsPersistence(async () => {
-      if (clientSettingsHydrationStatus !== "ready") await hydrateClientSettings();
+  // This window's queue first, then the device lock, like every other save.
+  return enqueueClientSettingsPersistence(async () => {
+    if (clientSettingsHydrationStatus !== "ready") await hydrateClientSettings();
+    return withDeviceLock(CLIENT_SETTINGS_LOCK, async () => {
       const before = getClientSettingsSnapshot();
       const stored = await ensureLocalApi()
         .persistence.getClientSettings()
@@ -329,8 +361,8 @@ export function updateStoredClientSetting<K extends keyof ClientSettings>(
         current === before ? { ...base, [key]: value } : { ...current, [key]: value },
       );
       return value;
-    }),
-  );
+    });
+  });
 }
 
 // ── Key sets for routing patches ─────────────────────────────────────

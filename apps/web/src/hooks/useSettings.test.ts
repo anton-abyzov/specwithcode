@@ -60,14 +60,16 @@ describe("client settings hydration", () => {
     const completedSettings = { ...savedSettings, onboardingCompletedAt };
     await expect(persistClientSettingsUpdate(complete)).resolves.toEqual(completedSettings);
     expect(persistenceMocks.setClientSettings).toHaveBeenCalledExactlyOnceWith(completedSettings);
-    expect(persistenceMocks.getClientSettings).toHaveBeenCalledTimes(2);
+    // Two hydration reads, then the save's read of the stored queue.
+    expect(persistenceMocks.getClientSettings).toHaveBeenCalledTimes(3);
   });
 
   it("uses defaults only after storage confirms no saved settings exist", async () => {
     const completedSettings = { ...DEFAULT_CLIENT_SETTINGS, onboardingCompletedAt };
 
     await expect(persistClientSettingsUpdate(complete)).resolves.toEqual(completedSettings);
-    expect(persistenceMocks.getClientSettings).toHaveBeenCalledOnce();
+    // One hydration read, then the save's read of the stored queue.
+    expect(persistenceMocks.getClientSettings).toHaveBeenCalledTimes(2);
     expect(persistenceMocks.setClientSettings).toHaveBeenCalledExactlyOnceWith(completedSettings);
   });
 
@@ -93,7 +95,8 @@ describe("client settings hydration", () => {
     finishRead(savedSettings);
     await hydration;
     await expect(persisted).resolves.toEqual({ ...savedSettings, wordWrap: false });
-    expect(persistenceMocks.getClientSettings).toHaveBeenCalledOnce();
+    // One hydration read, then the save's read of the stored queue.
+    expect(persistenceMocks.getClientSettings).toHaveBeenCalledTimes(2);
   });
 
   it("handles failed patch reads without writing and retries with the saved preferences", async () => {
@@ -569,5 +572,18 @@ describe("updateStoredClientSetting", () => {
     ]);
     const saved = persistenceMocks.setClientSettings.mock.calls.at(-1)?.[0];
     expect(saved?.wordWrap).toBe(!DEFAULT_CLIENT_SETTINGS.wordWrap);
+  });
+
+  it("keeps the stored queue when another tab with an older copy saves something else", async () => {
+    await ensureClientSettingsHydrated();
+    persistenceMocks.getClientSettings.mockResolvedValue({
+      ...DEFAULT_CLIENT_SETTINGS,
+      pendingModelReplacements: [request("r4")],
+    });
+    await persistClientSettingsPatch({ wordWrap: !DEFAULT_CLIENT_SETTINGS.wordWrap });
+    const saved = persistenceMocks.setClientSettings.mock.calls.at(-1)?.[0];
+    expect(saved?.pendingModelReplacements.map((entry) => entry.id)).toEqual(["r4"]);
+    expect(saved?.wordWrap).toBe(!DEFAULT_CLIENT_SETTINGS.wordWrap);
+    expect(getClientSettings().pendingModelReplacements.map((entry) => entry.id)).toEqual(["r4"]);
   });
 });

@@ -1,4 +1,5 @@
 import {
+  AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
   type EnvironmentId,
   type PendingModelReplacement,
@@ -65,6 +66,8 @@ export function ModelReplaceSync() {
   const pending = useClientSettings((settings) => settings.pendingModelReplacements);
   const { environments } = useNamedEnvironments();
   const writable = useEnvironmentsWithScope(environments, AuthSettingsWriteScope);
+  // A legacy server's whole-entry write can carry saved scripts, which need this grant.
+  const operable = useEnvironmentsWithScope(environments, AuthOrchestrationOperateScope);
   const run = useRunScopedPlan();
   const running = useRef(false);
   // When each machine was first seen connected in this run of the window.
@@ -75,8 +78,8 @@ export function ModelReplaceSync() {
   // hold them, nothing more is planned there.
   const written = useRef(new Map<string, ReadonlyArray<ReplacedList>>());
   // Requests a machine could not take yet (a grant it lacks), with the
-  // settings that said so: planned again once those settings change.
-  const blocked = useRef(new Map<string, unknown>());
+  // settings and grants that said so: planned again once either changes.
+  const blocked = useRef(new Map<string, { settings: unknown; grants: string }>());
   // What a running pass reads between writes: the machines as they are by then.
   const latest = useRef({ environments, writable });
   const [tick, setTick] = useState(0);
@@ -118,6 +121,8 @@ export function ModelReplaceSync() {
       void updateQueue((queue) => livePendingReplacements(queue, now));
       return;
     }
+    const grantsOf = (id: string) =>
+      `${writable.has(id as EnvironmentId)}|${operable.has(id as EnvironmentId)}`;
     const environmentOf = (id: string) =>
       environments.find((environment) => environment.environmentId === id) as unknown as
         | ReplaceEnvironment
@@ -129,9 +134,14 @@ export function ModelReplaceSync() {
       written.current.delete(id);
       return true;
     };
-    const unblocked = (key: string, id: string) =>
-      !blocked.current.has(key) ||
-      blocked.current.get(key) !== environmentOf(id)?.serverConfig?.settings;
+    const unblocked = (key: string, id: string) => {
+      const block = blocked.current.get(key);
+      return (
+        block === undefined ||
+        block.settings !== environmentOf(id)?.serverConfig?.settings ||
+        block.grants !== grantsOf(id)
+      );
+    };
     const waitingOn = live.flatMap((request) =>
       request.waiting
         .filter((machine) => connected.has(machine.environmentId))
@@ -193,7 +203,10 @@ export function ModelReplaceSync() {
             hasScope: readEnvironmentScope,
           });
           if (machine?.kind !== "ready") {
-            blocked.current.set(key, environment.serverConfig?.settings);
+            blocked.current.set(key, {
+              settings: environment.serverConfig?.settings,
+              grants: grantsOf(environmentId),
+            });
             continue;
           }
           if (machine.write !== null) {
@@ -225,7 +238,7 @@ export function ModelReplaceSync() {
       else setTick((value) => value + 1);
     });
     return undefined;
-  }, [connectedIds, environments, pending, run, tick, writable]);
+  }, [connectedIds, environments, operable, pending, run, tick, writable]);
 
   return null;
 }

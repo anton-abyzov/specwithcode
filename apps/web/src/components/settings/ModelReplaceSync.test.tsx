@@ -20,7 +20,10 @@ vi.mock("./useNamedEnvironments", () => ({
   useNamedEnvironments: () => ({ environments: state.environments }),
 }));
 vi.mock("../../state/session", () => ({
-  useEnvironmentsWithScope: () => state.writable,
+  useEnvironmentsWithScope: (_environments: unknown, scope: string) =>
+    scope === "orchestration:operate"
+      ? new Set([...state.writable].filter(() => state.scopes.has(scope)))
+      : state.writable,
   readEnvironmentScope: (_id: string, scope: string) => state.scopes.has(scope),
 }));
 vi.mock("../../hooks/useSettings", () => ({
@@ -288,6 +291,33 @@ describe("ModelReplaceSync", () => {
     await settle();
     expect(state.run).not.toHaveBeenCalled();
     state.environments = [legacy(false)];
+    await act(async () => {
+      renderer!.update(<ModelReplaceSync />);
+    });
+    await settle();
+    expect(state.run).toHaveBeenCalledTimes(1);
+  });
+
+  it("plans a request that needed a grant again once the grant arrives", async () => {
+    state.scopes = new Set(["settings:write"]);
+    const base = win("connected") as ReturnType<typeof win> & {
+      serverConfig: { settings: Record<string, unknown> };
+    };
+    base.serverConfig.settings = {
+      ...base.serverConfig.settings,
+      modelLanes: { routine: [], complex: [] },
+      projectSettingsOverrides: {
+        p1: { modelLanes: { routine: [codexSel("gpt-6.1-sol")] }, defaultProjectScripts: [] },
+      } as never,
+    };
+    state.environments = [base];
+    await act(async () => {
+      renderer = create(<ModelReplaceSync />);
+    });
+    await settle();
+    expect(state.run).not.toHaveBeenCalled();
+    // Same settings object; only the grant changes.
+    state.scopes = new Set(["settings:write", "orchestration:operate"]);
     await act(async () => {
       renderer!.update(<ModelReplaceSync />);
     });
