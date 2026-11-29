@@ -97,6 +97,17 @@ class LiveEngine(
     /** Machines removed this run; a roster link in flight for one of them is dropped. */
     internal val fleetRemoved = mutableSetOf<String>()
 
+    /**
+     * Bumped per machine by Remove and by pairing by hand. A roster pairing remembers the value
+     * from when it picked the machine and is refused if it changed, so it never overwrites a
+     * newer choice.
+     */
+    internal val pairingGeneration = mutableMapOf<String, Int>()
+
+    internal fun bumpPairingGeneration(environmentId: String) {
+        pairingGeneration[environmentId] = (pairingGeneration[environmentId] ?: 0) + 1
+    }
+
     /** Serializes Remove and the writes of every pairing (by hand or from a roster), per machine. */
     private val machineLocks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
 
@@ -246,6 +257,7 @@ class LiveEngine(
             MachinePairing(http, credentials, registry).pair(link, clientLabel, expectedEnvironmentId) { id, write ->
                 // Pairing by hand undoes a removal, saved together with the pairing itself.
                 machineLock(id).withLock {
+                    bumpPairingGeneration(id)
                     undismiss(id)
                     write().also { adopt(it, resumeConnection = true) }
                 }
@@ -261,9 +273,12 @@ class LiveEngine(
 
     override fun removeMachine(id: String) {
         scope.launch {
-            // The removal is saved first, so a roster pairing that commits later is refused.
-            dismissFromFleet(id)
+            // At once, so a roster pairing already in flight is refused at its commit.
+            bumpPairingGeneration(id)
             machineLock(id).withLock {
+                // The removal is saved in the same step as the deletion, so a pairing by hand
+                // queued earlier cannot clear it in between.
+                dismissFromFleet(id)
                 machines.remove(id)?.close()
                 runCatching { registry.remove(id) }
                 runCatching { credentials.remove(id) }

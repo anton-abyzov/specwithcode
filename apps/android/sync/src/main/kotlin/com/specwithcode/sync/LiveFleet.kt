@@ -151,6 +151,8 @@ internal suspend fun LiveEngine.linkFleet(entry: LiveEngine.MachineEntry, socket
         val dismissed = withContext(Dispatchers.IO) { cache.dismissed() } + fleetRemoved
         val wanted = roster.machines.filter { needsLink(it, roster.hub.environmentId, dismissed) }.map { it.environmentId }
         if (wanted.isEmpty()) return
+        // What each machine's pairing looked like when it was picked; any change refuses the commit.
+        val generations = wanted.associateWith { pairingGeneration[it] ?: 0 }
         val minted = try {
             http.phoneRoster(auth, route.httpBase, mint = wanted)
         } catch (e: CancellationException) {
@@ -167,7 +169,7 @@ internal suspend fun LiveEngine.linkFleet(entry: LiveEngine.MachineEntry, socket
                 syncLog.log(Level.INFO, "${machine.label} not linked: ${machine.problem ?: "no code"}")
                 continue
             }
-            if (redeem(machine, pairing.code)) linked = true
+            if (redeem(machine, pairing.code, generations.getValue(machine.environmentId))) linked = true
         }
         if (linked) {
             // Machines just linked are known now, so a Tailscale one becomes home at once.
@@ -189,14 +191,14 @@ internal fun LiveEngine.needsLink(machine: PhoneRoster.Machine, hub: String, dis
     return runCatching { credentials.bestCredential(entry.record) }.getOrNull() == null && entry.record.connectRoute == null
 }
 
-/** A roster pairing refused at commit: its machine was removed meanwhile. */
+/** A roster pairing refused at commit: its machine was removed or paired by hand meanwhile. */
 private class RosterLinkRefused(environmentId: String) : Exception("Removed while linking: $environmentId")
 
 /**
  * Spends a code on the first route that answers as that machine; the descriptor is checked
  * first, so an unreachable route leaves the code usable.
  */
-internal suspend fun LiveEngine.redeem(machine: PhoneRoster.Machine, code: String): Boolean {
+internal suspend fun LiveEngine.redeem(machine: PhoneRoster.Machine, code: String, generation: Int): Boolean {
     val pairing = MachinePairing(http, credentials, registry)
     for (route in machine.routes) {
         val (httpBase, wsBase) = runCatching { PairingLink.origin(route.httpBaseUrl) }.getOrNull() ?: continue
@@ -208,14 +210,15 @@ internal suspend fun LiveEngine.redeem(machine: PhoneRoster.Machine, code: Strin
                 // Checked again under the machine's lock, before anything is saved: a machine
                 // removed while the code was being spent stays removed.
                 machineLock(id).withLock {
+                    val changed = (pairingGeneration[id] ?: 0) != generation
                     val dismissed = id in fleetRemoved || fleetCache?.let { cache -> withContext(Dispatchers.IO) { id in cache.dismissed() } } == true
-                    if (dismissed) throw RosterLinkRefused(id)
+                    if (changed || dismissed) throw RosterLinkRefused(id)
                     write().also { adopt(it, resumeConnection = false) }
                 }
             }
             true
         } catch (e: RosterLinkRefused) {
-            syncLog.log(Level.INFO, "${machine.label} was removed while linking; not saved")
+            syncLog.log(Level.INFO, "${machine.label} was removed or paired again while linking; not saved")
             false
         } catch (e: CancellationException) {
             throw e

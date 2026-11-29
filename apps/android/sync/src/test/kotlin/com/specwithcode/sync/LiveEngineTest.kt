@@ -9,6 +9,7 @@ import com.specwithcode.transport.MachineConnection
 import com.specwithcode.transport.MachineCredential
 import com.specwithcode.transport.MachineRegistry
 import com.specwithcode.transport.MachineRoute
+import com.specwithcode.transport.PairingLink
 import com.specwithcode.transport.RetryPolicy
 import com.specwithcode.wire.WireJson
 import kotlinx.coroutines.delay
@@ -671,5 +672,58 @@ class LiveEngineTest {
         eventually { model.value.takeIf { !it.isLoading } }
         assertTrue(model.value.machines.isEmpty())
         assertNull(registry.machine("env-1"))
+    }
+
+    @Test
+    fun aStaleRosterExchangeNeverOverwritesAPairingByHand() = runBlocking {
+        val other = MockWebServer()
+        val tokenAsked = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val tokens = java.util.concurrent.atomic.AtomicInteger()
+        other.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.requestUrl?.encodedPath) {
+                "/.well-known/studio/environment" -> json(
+                    """{"environmentId":"env-2","label":"Minis","platform":{"os":"darwin","arch":"arm64"},"serverVersion":"1.0.0","orchestrationProtocolVersion":2,"capabilities":{}}""",
+                )
+                "/oauth/token" -> if (tokens.getAndIncrement() == 0) {
+                    // The roster's exchange: held until the person has removed and paired again.
+                    tokenAsked.countDown()
+                    release.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                    json("""{"access_token":"roster-token","token_type":"Bearer","expires_in":2592000,"scope":"orchestration:read"}""")
+                } else {
+                    json("""{"access_token":"manual-token","token_type":"Bearer","expires_in":2592000,"scope":"orchestration:read orchestration:operate"}""")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        other.start()
+        try {
+            val otherBase = other.url("/").toString().trimEnd('/')
+            val minis = """{"environmentId":"env-2","label":"Minis","routes":[{"kind":"lan","httpBaseUrl":"$otherBase"}]"""
+            roster = { body ->
+                if ("mint" in body) {
+                    """{"hub":{"environmentId":"env-1","label":"M4"},"machines":[$minis,"pairing":{"code":"ABCDEFGHJKLM","expiresAt":"2099-01-01T00:00:00.000Z"}}]}"""
+                } else {
+                    """{"hub":{"environmentId":"env-1","label":"M4"},"machines":[$minis}]}"""
+                }
+            }
+            val cache = FleetCache(File(dir, "fleet"))
+            val (live, model) = start(fleetCache = cache)
+            assertTrue(tokenAsked.await(10, java.util.concurrent.TimeUnit.SECONDS), "the roster link starts")
+            live.removeMachine("env-2")
+            eventually { "env-2".takeIf { it in cache.dismissed() } }
+            val link = "$otherBase/#token=MNPQRSTUVWXY"
+            live.pair(link, null)
+            release.countDown()
+            eventually { live.takeIf { !it.fleetLinking } }
+            val route = PairingLink.parse(link).route
+            assertEquals("manual-token", credentials.credential(route, "env-2")?.token)
+            assertNotNull(registry.machine("env-2"))
+            assertTrue(model.value.machines.any { it.id == "env-2" })
+            assertFalse("env-2" in cache.dismissed())
+        } finally {
+            release.countDown()
+            other.shutdown()
+        }
     }
 }
