@@ -46,21 +46,56 @@ export function findMuseTurnFailure(cause: unknown): MuseTurnFailure | undefined
 
 // Muse's own refusal wording when the typed quota is missing (an older host):
 // "API error 429 […]: Subscription quota exhausted. Your usage window resets at
-// 2026-11-30T00:00:00Z. (rate_limit_error)".
-const QUOTA_TEXT =
-  /\b(?:quota (?:exhausted|exceeded)|usage limit|rate[_ ]limit(?:_error|ed)?|tier[_ ]limit|429)\b/iu;
-const QUOTA_KIND = /(?:quota|rate[_ ]?limit|tier[_ ]?limit|usage[_ ]?limit)/iu;
+// 2026-11-30T00:00:00Z. (rate_limit_error)". Read only on a model error (or a
+// failure with no kind): a config or MCP error that mentions a limit or an HTTP
+// 429 from a tool is not Muse's own quota, and a false limit holds the provider.
+const QUOTA_TEXT = /\bquota (?:exhausted|exceeded)\b|\brate_limit_error\b/iu;
+const TEXT_QUOTA_KINDS: ReadonlySet<string> = new Set(["modelError"]);
+/** Kinds that name a quota by themselves; matched whole, never as a substring. */
+const QUOTA_KINDS: ReadonlySet<string> = new Set([
+  "quota",
+  "quotaExhausted",
+  "quotaExceeded",
+  "rateLimit",
+  "rateLimited",
+  "tierLimit",
+  "usageLimit",
+]);
 const RESET_IN_TEXT =
   /\bresets? at (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2}))/iu;
 
-const isoFromMs = (ms: number): string | null =>
-  Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : null;
+/** ISO time for epoch milliseconds, or null when Muse sent no usable instant. */
+function isoFromMs(ms: unknown): string | null {
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) return null;
+  const date = new Date(ms);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+}
 
 function resetFromText(text: string): string | null {
   const match = RESET_IN_TEXT.exec(text);
   if (match?.[1] === undefined) return null;
-  const ms = Date.parse(match[1]);
-  return isoFromMs(ms);
+  return isoFromMs(Date.parse(match[1]));
+}
+
+// Muse diagnostics can name local files and quote a credential in prose
+// ("invalid API key abc…"), which makeProviderFailure's key=value redaction
+// does not catch. Home folders become "~", and a key-shaped word after a
+// credential name is hidden, before the text is stored or shown. A plain word
+// ("token expired") is not key-shaped and stays.
+const HOME_PATH = /(?:\/Users|\/home)\/[^/\s"'`]+|[A-Za-z]:\\Users\\[^\\\s"'`]+/gu;
+const CREDENTIAL_IN_PROSE =
+  /\b(api[ _-]?key|access[ _-]?token|auth(?:orization)?[ _-]?token|secret|password|token)(\s+(?:is\s+|was\s+)?)(["'`]?)([A-Za-z0-9._~+/=-]{6,})\3/giu;
+const keyShaped = (value: string): boolean =>
+  /\d/u.test(value) || value.length >= 16 || (value.length >= 8 && value === value.toUpperCase());
+
+export function sanitizeMuseDiagnostic(text: string): string {
+  return text
+    .replace(HOME_PATH, "~")
+    .replace(
+      CREDENTIAL_IN_PROSE,
+      (match, name: string, gap: string, _quote: string, value: string) =>
+        keyShaped(value) ? `${name}${gap}[REDACTED]` : match,
+    );
 }
 
 /**
@@ -77,7 +112,7 @@ export function museTurnProviderFailure(
   const turn = findMuseTurnFailure(cause);
   if (turn === undefined) return undefined;
   const error = turn.turnError;
-  const message = turn.message;
+  const message = sanitizeMuseDiagnostic(turn.message);
   const quota = error?.quota;
   const kind = typeof error?.kind === "string" && error.kind.trim() ? error.kind.trim() : null;
   if (quota !== undefined) {
@@ -89,7 +124,8 @@ export function museTurnProviderFailure(
       resetAt: isoFromMs(quota.resetsAtMs) ?? resetFromText(message),
     });
   }
-  if (QUOTA_TEXT.test(message) || (kind !== null && QUOTA_KIND.test(kind))) {
+  const textCanName = kind === null || TEXT_QUOTA_KINDS.has(kind);
+  if ((kind !== null && QUOTA_KINDS.has(kind)) || (textCanName && QUOTA_TEXT.test(message))) {
     return makeProviderFailure({
       message,
       code: kind,
