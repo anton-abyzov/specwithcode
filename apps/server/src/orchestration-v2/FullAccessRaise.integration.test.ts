@@ -25,13 +25,17 @@ import {
 } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+
+import { systemAnswerProvenance } from "../auth/answerProvenance.ts";
 
 import * as ServerConfig from "../config.ts";
 import { fixtureProjectDatabase } from "../project/ProjectWorkspace.testkit.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as FullAccessApprovals from "./FullAccessApprovals.ts";
+import { FULL_ACCESS_NO_LONGER_COVERS } from "./FullAccessCommit.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -352,6 +356,68 @@ describe("Full access judges waiting cards by persisted order (review round 3)",
       yield* sweep;
       assert.equal(yield* statusOf(childThreadId, waiting), "pending");
       assert.equal(yield* statusOf(childThreadId, later), "resolved");
+    }).pipe(Effect.provide(layerReactor)),
+  );
+});
+
+/** The accept the Full access sweep sends, applied whenever it reaches the orchestrator. */
+const acceptAsTheApp = (threadId: ThreadId, requestId: RuntimeRequestId, tag: string) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    return yield* Effect.exit(
+      orchestrator.dispatch({
+        type: "runtime-request.respond",
+        commandId: CommandId.make(`server:full-access-accept:${requestId}:${tag}`),
+        threadId,
+        requestId,
+        decision: "accept",
+        answeredBy: systemAnswerProvenance(),
+      }),
+    );
+  });
+
+const lower = (threadId: ThreadId, tag: string) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch({
+      type: "thread.runtime-mode.set",
+      commandId: CommandId.make(`lower:${threadId}:${tag}`),
+      threadId,
+      runtimeMode: "approval-required",
+      raisedBy: PERSON,
+    });
+  });
+
+describe("Full access is judged again when its accept is applied (review round 5)", () => {
+  it.effect("an accept that lands after the person lowered the thread is refused", () =>
+    Effect.gen(function* () {
+      const thread = yield* openThread;
+      yield* raise(thread.threadId, PERSON, "person");
+      const card = yield* addCard(thread, `${thread.name}-card`, yield* DateTime.now);
+      // The sweep read Full access; the person lowers before its accept lands.
+      yield* lower(thread.threadId, "lowered");
+      const exit = yield* acceptAsTheApp(thread.threadId, card, "late");
+      assert.isTrue(Exit.isFailure(exit));
+      assert.include(String(Exit.isFailure(exit) ? exit.cause : ""), FULL_ACCESS_NO_LONGER_COVERS);
+      assert.equal(yield* statusOf(thread.threadId, card), "pending");
+    }).pipe(Effect.provide(layerReactor)),
+  );
+
+  it.effect("an accept that lands after a code raise listed the card as waiting is refused", () =>
+    Effect.gen(function* () {
+      const thread = yield* openThread;
+      yield* raise(thread.threadId, PERSON, "person");
+      const card = yield* addCard(thread, `${thread.name}-card`, yield* DateTime.now);
+      yield* lower(thread.threadId, "lowered");
+      yield* raise(thread.threadId, CODE, "code");
+      assert.deepEqual((yield* raiseOf(thread.threadId))?.pendingAtRaise, [card]);
+      const exit = yield* acceptAsTheApp(thread.threadId, card, "late");
+      assert.isTrue(Exit.isFailure(exit));
+      assert.equal(yield* statusOf(thread.threadId, card), "pending");
+      // A card that came after the code raise is still the app's to accept.
+      const later = yield* addCard(thread, `${thread.name}-later`, yield* DateTime.now);
+      assert.isTrue(Exit.isSuccess(yield* acceptAsTheApp(thread.threadId, later, "later")));
+      assert.equal(yield* statusOf(thread.threadId, later), "resolved");
     }).pipe(Effect.provide(layerReactor)),
   );
 });

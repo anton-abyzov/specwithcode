@@ -1,6 +1,7 @@
 import { reopensClosedCard, userInputRuntimeRequest } from "./userInputRuntimeRequest.ts";
 import * as ClaudeForms from "./ClaudeFormResponses.ts";
 import * as CardAnswerGate from "./CardAnswerGate.ts";
+import * as FullAccessCommit from "./FullAccessCommit.ts";
 import { withCreationRaise, withRuntimeModeSet } from "./FullAccessRaise.ts";
 import { pendingAtFullAccessRaise } from "./FullAccessRaisePending.ts";
 import { systemAnswerProvenance } from "../auth/answerProvenance.ts";
@@ -9082,6 +9083,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandId: command.commandId,
           commandType: command.type,
           cause: yield* cardAnswerRefusalText,
+        });
+      }
+      // Full access answers as the app only if it still may, now (1550 review round 5).
+      if (
+        form === undefined &&
+        runtimeRequest.status === "pending" &&
+        !(yield* FullAccessCommit.systemAcceptStillAllowed(
+          projectionStore,
+          command.threadId,
+          { request: runtimeRequest, item: context.item },
+          command,
+          answeredBy,
+        ).pipe(
+          Effect.mapError(() => new OrchestratorProjectionError({ threadId: command.threadId })),
+        ))
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: FullAccessCommit.FULL_ACCESS_NO_LONGER_COVERS,
         });
       }
       const storedAnswers = form === undefined ? command.answers : form.storedAnswers;

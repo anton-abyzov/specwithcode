@@ -12,14 +12,14 @@
  *
  * @module ScheduledTaskReplaceUnchanged
  */
-import type {
-  ScheduledTask,
-  ScheduledTaskDeleteInput,
-  ScheduledTaskDeleteResult,
-  ScheduledTaskError,
+import {
+  type ScheduledTask,
+  type ScheduledTaskDeleteInput,
+  type ScheduledTaskDeleteResult,
+  type ScheduledTaskError,
   ScheduledTaskId,
-  ScheduledTaskMutationResult,
-  ScheduledTaskUpsertInput,
+  type ScheduledTaskMutationResult,
+  type ScheduledTaskUpsertInput,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 
@@ -71,6 +71,10 @@ export interface ReplaceUnchangedDeps {
   ) => Effect.Effect<ScheduledTaskDeleteResult, ScheduledTaskError>;
 }
 
+/** The id `upsert` saves the input under, or null when it would make a new one. */
+const replacementIdOf = (input: ScheduledTaskUpsertInput): ScheduledTaskId | null =>
+  input.id ?? (input.commandId ? ScheduledTaskId.make(`scheduled-task:${input.commandId}`) : null);
+
 export const makeReplaceUnchanged =
   (deps: ReplaceUnchangedDeps): ReplaceUnchanged =>
   (id, decide) =>
@@ -102,15 +106,20 @@ export const makeReplaceUnchanged =
             if ((yield* deps.readGrant(id)) !== undefined) return "left" as const;
             const step = yield* decide(fresh, deps.findTask);
             if (step === null) return "left" as const;
-            // The replacement keeps the row's project and schedule but always
-            // runs in its own thread, which the coordinator gate may hold where
-            // the row was not: judge it as it will be saved (review round 4).
-            if (
-              step.kind === "replace" &&
-              (yield* deps.runner.hold({ ...fresh.task, ownThread: true })) !== null
-            )
-              return "left" as const;
-            if (step.kind === "replace") yield* deps.upsert(step.input, { appOwnSave: true });
+            if (step.kind === "replace") {
+              // The replacement is saved under its own id, which a peer may
+              // already rest a copy of before its row arrives: any fleet
+              // record there leaves both as they are (review round 5).
+              const savedId = replacementIdOf(step.input);
+              if (savedId !== null && (yield* records.readStrict(savedId)) !== null)
+                return "left" as const;
+              // It keeps the row's project and schedule but always runs in its
+              // own thread, which the coordinator gate may hold where the row
+              // was not: judge it as it will be saved (review round 4).
+              const asSaved = { ...fresh.task, ownThread: true, id: savedId ?? fresh.task.id };
+              if ((yield* deps.runner.hold(asSaved)) !== null) return "left" as const;
+              yield* deps.upsert(step.input, { appOwnSave: true });
+            }
             yield* deps.remove({ id });
             // The row, its runner record and its count go together (see guardDelete).
             yield* records.remove(id);

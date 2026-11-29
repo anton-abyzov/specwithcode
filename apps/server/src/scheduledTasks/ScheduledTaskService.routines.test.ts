@@ -570,6 +570,26 @@ it.effect.each([
       ),
   },
   {
+    label: "whose replacement a peer's copy already rests here",
+    // Review round 5: the record for today's briefing id arrived before its row.
+    prepare: (service: Service.ScheduledTaskService["Service"]) =>
+      service.runner!().pipe(
+        Effect.flatMap((runner) =>
+          runner.records.write({
+            taskId: "scheduled-task:aide-briefing:aide",
+            state: "disarmed",
+            runnerEnvironmentId: "env-peer",
+            runnerLabel: "peer",
+            revision: 1,
+            acked: [],
+            operationId: null,
+            operation: null,
+          }),
+        ),
+        Effect.asVoid,
+      ),
+  },
+  {
     label: "with no own thread, in a project coordinated elsewhere",
     // Saved before routines always ran in their own thread: no flag on the row.
     prepare: (_service: Service.ScheduledTaskService["Service"], sql: SqlClient.SqlClient) =>
