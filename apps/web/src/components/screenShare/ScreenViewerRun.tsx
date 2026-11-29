@@ -99,7 +99,7 @@ function useViewClaim(
       void bridge.endView?.(token, measured());
     };
     finishRef.current = finish;
-    void bridge.beginView({ token, environmentId }).then(
+    void bridge.beginView({ token, environmentId, picture: readPicture() }).then(
       (answer) => {
         if (live) setClaim(answer === "ok" ? "ok" : "elsewhere");
       },

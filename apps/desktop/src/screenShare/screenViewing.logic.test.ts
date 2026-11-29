@@ -102,4 +102,37 @@ describe("ScreenViewingRegistry", () => {
     expect(kept).toEqual([{ frames: 4 }]);
     expect(registry.note(1, A, { frames: 5 })).toBe(false);
   });
+
+  it("keeps a receipt from the moment a view is accepted, whichever of end and teardown comes first", () => {
+    const seed = { frames: 0 };
+    // Teardown before the page noted anything, and an end that comes after it.
+    const kept: Array<unknown> = [];
+    const registry = new ScreenViewingRegistry();
+    registry.keepReceipts((receipt) => kept.push(receipt));
+    expect(registry.begin(1, A, "mac-a", seed).kind).toBe("ok");
+    registry.release(1);
+    expect(registry.holds(1, A)).toBe(false);
+    expect(registry.end(1, A)).toBeUndefined();
+    expect(kept).toEqual([seed]);
+    // An end first: the seed comes back to be written, and teardown writes nothing more.
+    expect(registry.begin(2, B, "mac-b", seed).kind).toBe("ok");
+    expect(registry.end(2, B)).toEqual(seed);
+    registry.release(2);
+    expect(kept).toEqual([seed]);
+    // A note replaces the seed.
+    expect(registry.begin(3, A, "mac-a", seed).kind).toBe("ok");
+    registry.note(3, A, { frames: 8 });
+    registry.dropViews(3);
+    expect(kept).toEqual([seed, { frames: 8 }]);
+  });
+
+  it("keeps no seed for a view it did not accept", () => {
+    const kept: Array<unknown> = [];
+    const registry = new ScreenViewingRegistry();
+    registry.keepReceipts((receipt) => kept.push(receipt));
+    registry.begin(1, A, "mac-a");
+    expect(registry.begin(2, B, "mac-a", { frames: 0 }).kind).toBe("elsewhere");
+    registry.release(2);
+    expect(kept).toEqual([]);
+  });
 });

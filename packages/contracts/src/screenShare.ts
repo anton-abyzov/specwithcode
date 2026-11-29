@@ -810,6 +810,8 @@ export const ScreenShareViewStart = Schema.Struct({
   /** Chosen by the page, one per view: starting or ending it twice changes nothing. */
   token: Schema.String,
   environmentId: Schema.String,
+  /** 1519: the picture setting the view starts with, for the receipt the app keeps from the start. */
+  picture: Schema.optionalKey(ScreenSharePicture),
 });
 export type ScreenShareViewStart = typeof ScreenShareViewStart.Type;
 

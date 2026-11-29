@@ -11,7 +11,6 @@ import { useEffect, useRef, type RefObject } from "react";
 import {
   CONTROL_SEND_MS,
   ControlInput,
-  holdsPress,
   isControlKey,
   pointerButton,
   pointerFraction,
@@ -47,18 +46,12 @@ export function useScreenControlInput(input: {
     const area = focusRef.current;
     if (!enabled || canvas === null || area === null || displayId === null) return;
     const pending = new ControlInput();
-    // When the first press waiting to be sent happened, so input to picture counts the wait.
-    let pressedAt: number | undefined;
-    const pressed = () => {
-      pressedAt ??= performance.now();
-    };
     const flush = () => {
       pending.tick(performance.now());
-      for (let events = pending.take(); events.length > 0; events = pending.take()) {
-        // A flush can make several records: the press time goes with the first one holding a press.
-        const press = holdsPress(events);
-        sendRef.current(displayId, events, press ? pressedAt : undefined);
-        if (press) pressedAt = undefined;
+      // Each record goes with the time of its first press, so input to picture counts the wait.
+      for (let record = pending.takeRecord(); record.events.length > 0;) {
+        sendRef.current(displayId, record.events, record.pressedAt);
+        record = pending.takeRecord();
       }
     };
     const timer = setInterval(flush, CONTROL_SEND_MS);
@@ -76,8 +69,7 @@ export function useScreenControlInput(input: {
       event.preventDefault();
       area.focus({ preventScroll: true });
       canvas.setPointerCapture(event.pointerId);
-      pressed();
-      pending.push({ t: "button", button, down: true, ...place });
+      pending.push({ t: "button", button, down: true, ...place }, performance.now());
     };
     const onPointerUp = (event: PointerEvent) => {
       const button = pointerButton(event.button);
@@ -118,8 +110,7 @@ export function useScreenControlInput(input: {
       // The key is the other machine's now, not this window's shortcut.
       event.preventDefault();
       event.stopPropagation();
-      if (down) pressed();
-      pending.push({ t: "key", code: event.code, down });
+      pending.push({ t: "key", code: event.code, down }, performance.now());
     };
     const onKeyDown = key(true);
     const onKeyUp = key(false);

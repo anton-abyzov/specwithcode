@@ -78,7 +78,11 @@ export class ScreenViewingRegistry {
     return undefined;
   }
 
-  begin(owner: number, token: unknown, environmentId: unknown): ScreenViewBegin {
+  /**
+   * `seed` (1519) is the receipt kept from the moment the view is accepted, so
+   * a view that goes away before its page noted anything still leaves a line.
+   */
+  begin(owner: number, token: unknown, environmentId: unknown, seed?: unknown): ScreenViewBegin {
     if (!isScreenViewToken(token) || !isScreenViewEnvironmentId(environmentId))
       return { kind: "invalid" };
     const tokens = this.views.get(owner);
@@ -92,6 +96,7 @@ export class ScreenViewingRegistry {
     const next = tokens ?? new Map<string, string>();
     next.set(token, environmentId);
     this.views.set(owner, next);
+    if (seed !== undefined) this.note(owner, token, seed);
     return { kind: "ok" };
   }
 

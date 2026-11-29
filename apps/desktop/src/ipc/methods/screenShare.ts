@@ -184,7 +184,27 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
             event === undefined ? undefined : Electron.webContents.fromId(event.sender.id);
           if (contents === undefined) return "invalid" as const;
           watch(contents);
-          const begun = screenViewing.begin(contents.id, input.token, input.environmentId);
+          // The receipt kept from the start: replaced by what the page notes as the view goes on.
+          const seed =
+            input.picture === undefined
+              ? undefined
+              : {
+                  v: 1,
+                  route: "unknown",
+                  picture: input.picture,
+                  seconds: 0,
+                  frames: 0,
+                  fps: 0,
+                  controlled: false,
+                  keys: 0,
+                  keysBlocked: {},
+                };
+          const begun = screenViewing.begin(
+            contents.id,
+            input.token,
+            input.environmentId,
+            seed !== undefined && isKeptReceipt(seed) ? seed : undefined,
+          );
           if (begun.kind !== "elsewhere") return begun.kind;
           viewerWindows.revealOwner(begun.owner);
           return "elsewhere" as const;

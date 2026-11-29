@@ -119,9 +119,9 @@ When a view ends, the desktop app on the viewing machine writes one line to
 `logs/screen-share-sessions.ndjson` in its data folder: the route, frame rate, frame sizes, the
 capture, prepare, encode, confirm, draw and input-to-picture times (middle and slow end), how many
 keys were pressed, and how many while the machine said typing was off, by why. Numbers and states
-only: no picture, no typed text, no names. The viewer also hands the app its numbers so far every
-2 seconds, so a window closed before its last word arrives still leaves its line, at most 2 seconds
-short. The file is capped at 512 KB; the older one is kept as `.1`.
+only: no picture, no typed text, no names. The app keeps a line for each view from the moment it accepts it, and the viewer hands it its
+numbers so far every 2 seconds, so a window that closes or crashes before its last word arrives
+still leaves its line, at most 2 seconds short. The file is capped at 512 KB; the older one is kept as `.1`.
 
 An older viewer or an older machine gets what 1.0.443 gave: up to 1920 pixels, at most one picture
 every 330 ms. The machine says what it supports inside the sealed session, and neither end sends

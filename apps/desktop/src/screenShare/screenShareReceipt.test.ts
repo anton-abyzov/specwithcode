@@ -43,6 +43,20 @@ describe("what a view measured is kept on the viewing machine (1519)", () => {
     expect(receiptLine(undefined, AT)).toBeNull();
     expect(isKeptReceipt(RECEIPT)).toBe(true);
     expect(isKeptReceipt({ ...RECEIPT, frames: 1.5 })).toBe(false);
+    // The receipt the app keeps from the moment it accepts a view.
+    expect(
+      isKeptReceipt({
+        v: 1,
+        route: "unknown",
+        picture: "auto",
+        seconds: 0,
+        frames: 0,
+        fps: 0,
+        controlled: false,
+        keys: 0,
+        keysBlocked: {},
+      }),
+    ).toBe(true);
   });
 
   it("appends to the log and starts a new file past the cap", () => {
