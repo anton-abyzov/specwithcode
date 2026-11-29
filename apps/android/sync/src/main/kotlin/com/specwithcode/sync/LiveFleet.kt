@@ -100,7 +100,8 @@ internal fun LiveEngine.saveFleetCache() {
 
 /** Lists the machine's projects, as the desktop app lists its own machine's. */
 internal suspend fun LiveEngine.markHome(environmentId: String) {
-    if (environmentId in fleetHome || machines[environmentId] == null) return
+    // A machine being removed keeps its live entry until its cache cleanup ends; never list it again.
+    if (environmentId in fleetHome || environmentId in fleetRemoved || machines[environmentId] == null) return
     fleetHome += environmentId
     fleetCache?.let { cache -> withContext(Dispatchers.IO) { cache.addHome(environmentId) } }
     publish()

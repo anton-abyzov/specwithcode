@@ -882,4 +882,35 @@ class LiveEngineTest {
             other.shutdown()
         }
     }
+    @Test
+    fun aRosterReplyDuringARemovalNeverListsTheMachineAgain(): Unit = runBlocking {
+        val rosterAsked = java.util.concurrent.CountDownLatch(1)
+        val releaseRoster = java.util.concurrent.CountDownLatch(1)
+        roster = {
+            rosterAsked.countDown()
+            releaseRoster.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            """{"hub":{"environmentId":"env-1","label":"M4"},"machines":[]}"""
+        }
+        val cache = FleetCache(File(dir, "fleet"))
+        val (live, model) = start(fleetCache = cache)
+        try {
+            assertTrue(rosterAsked.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            eventually { model.value.takeIf { !it.isLoading && it.machines.size == 1 } }
+            val monitor = FleetCache::class.java.getDeclaredField("lock").apply { isAccessible = true }.get(cache)
+            synchronized(monitor) {
+                // Remove is paused at its cache cleanup, with the live entry still present.
+                live.removeMachine("env-1")
+                runBlocking { withTimeout(10_000) { while (withContext(live.engineDispatcher) { "env-1" !in live.fleetRemoved }) delay(10) } }
+                releaseRoster.countDown()
+                // A negative check: given time, the roster reply does not list the machine again.
+                val listed = runBlocking { withTimeoutOrNull(1_000) { while (withContext(live.engineDispatcher) { "env-1" !in live.fleetHome }) delay(10) } }
+                assertNull(listed)
+            }
+            eventually { model.value.takeIf { it.machines.isEmpty() } }
+            assertTrue("env-1" in registry.removedIds())
+            assertEquals(emptySet(), withContext(live.engineDispatcher) { live.fleetHome.toSet() })
+        } finally {
+            releaseRoster.countDown()
+        }
+    }
 }
