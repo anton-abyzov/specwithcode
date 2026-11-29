@@ -367,7 +367,7 @@ internal class SessionHub(private val engine: LiveEngine) {
 
     // Commands
 
-    suspend fun send(text: String, images: List<OutgoingImage>, target: ChatTarget) {
+    suspend fun send(text: String, images: List<OutgoingImage>, target: ChatTarget, modelSelection: ModelSelection? = null) {
         val clean = text.trim()
         if (clean.isEmpty() && images.isEmpty()) throw SyncError.EmptyMessage
         if (images.isNotEmpty()) throw SyncError.SendBlocked("Pictures can't be sent from this phone yet.")
@@ -406,6 +406,7 @@ internal class SessionHub(private val engine: LiveEngine) {
                     // (client-runtime commands.ts); older servers get the local guess.
                     dispatchMode = if (running && !serverResolves) DispatchMode.QueueAfterActive else DispatchMode.StartImmediately,
                     deliveryIntent = if (serverResolves) DeliveryIntent.Auto else null,
+                    modelSelection = modelSelection,
                 )
                 dispatch(OrchestrationCommand.MessageDispatch(command), target.environmentId)
             } else {
@@ -521,7 +522,7 @@ internal class SessionHub(private val engine: LiveEngine) {
             val entry = engine.machines[env] ?: throw SyncError.UnknownMachine
             blockedReason(ChatTarget.Project(request.project))?.let { throw SyncError.SendBlocked(it) }
             val project = entry.project(request.project.projectId) ?: throw SyncError.ProjectNotFound
-            request.model?.let { ModelSelection(it.instanceId, it.model) }
+            request.model?.let { ModelSelection(it.instanceId, it.model, request.options.ifEmpty { null }) }
                 ?: project.defaultModelSelection
                 ?: entry.settings?.defaultModelSelection
                 ?: throw SyncError.SendBlocked("Choose a model for the new thread.")
@@ -585,7 +586,7 @@ internal class SessionHub(private val engine: LiveEngine) {
         }
     }
 
-    private suspend fun awaitSocket(environmentId: String): RpcSocket {
+    internal suspend fun awaitSocket(environmentId: String): RpcSocket {
         val entry = withContext(engine.engineDispatcher) { engine.machines[environmentId] } ?: throw SyncError.UnknownMachine
         entry.connection.socket.value?.let { return it }
         if (!entry.record.enabled) throw SyncError.MachineOffline(MachineNickname.shortName(entry.label))

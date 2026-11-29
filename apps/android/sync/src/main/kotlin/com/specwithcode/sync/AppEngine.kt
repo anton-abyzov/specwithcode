@@ -1,5 +1,7 @@
 package com.specwithcode.sync
 
+import com.specwithcode.wire.ModelSelection
+
 /**
  * Everything that talks to machines. Suspending methods throw [SyncError] or other
  * exceptions whose `message` the UI can show as is.
@@ -82,8 +84,36 @@ interface AppEngine {
     suspend fun setReplyStyle(style: ReplyStyle, project: ProjectRef): Unit =
         throw SyncError.SendBlocked("Change how agents reply in SpecWithCode on your computer.")
 
-    // Not ported yet from iOS (each keeps its iOS name so the port is a fill-in):
-    // handoffOptions / checkHandoff / continueThread, incrementProgress, attachmentURL,
+    /**
+     * Sends a message that also switches the thread to [modelSelection] (another model, or the
+     * same model with other options) from this message on. Null sends as [send] does.
+     */
+    suspend fun send(text: String, images: List<OutgoingImage>, target: ChatTarget, modelSelection: ModelSelection?) {
+        if (modelSelection != null) throw SyncError.SendBlocked("Switching models from this phone isn't available here.")
+        send(text, images, target)
+    }
+
+    /** Machines the thread can move to and why others cannot. Reading moves nothing. */
+    suspend fun handoffOptions(thread: ThreadRef): HandoffOptions =
+        throw SyncError.SendBlocked("Handoff is unavailable on this machine.")
+
+    /** Checks one destination before continuing. It may prepare a checkpoint; it never moves the thread. */
+    suspend fun checkHandoff(thread: ThreadRef, destination: HandoffDestination): HandoffCheck =
+        throw SyncError.SendBlocked("Handoff is unavailable on this machine.")
+
+    /** Hands the thread off and returns the continued thread. Throws [HandoffUncertain] when completion is unconfirmed. */
+    suspend fun continueThread(thread: ThreadRef, destination: HandoffDestination): ThreadRef =
+        throw SyncError.SendBlocked("Handoff is unavailable on this machine.")
+
+    /** The SpecWeave increment bound to a chat's thread, from its machine's ledger. */
+    suspend fun incrementProgress(target: ChatTarget): IncrementRead =
+        IncrementRead.Unavailable("SpecWeave increment progress is unavailable in this connection.")
+
+    /** The full output the machine withheld from a tool row, with `orchestration.getTurnItem`. */
+    suspend fun withheldOutput(target: ChatTarget, output: WithheldOutput): String =
+        throw SyncError.SendBlocked("This output can't be loaded from this phone.")
+
+    // Not ported yet from iOS (each keeps its iOS name so the port is a fill-in): attachmentURL,
     // threadLinkMachines, connectSignIn / connectSignOut / connectPhones and the rest of
     // SpecWithCode Connect, deviceHubAccess.
 }

@@ -81,6 +81,12 @@ class LiveEngineTest {
     /** Answers to RPC tags the fake does not know otherwise: the raw `exit` object. */
     private val answers = java.util.concurrent.ConcurrentHashMap<String, String>()
 
+    /** Plain answers by tag, sent as a success value; anything unknown answers `null`. */
+    private val values = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** Tags whose request drops the connection instead of answering. */
+    private val dropOn: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     /** Open `subscribeShell` streams: the peer and the request id. */
     private val shellStreams = CopyOnWriteArrayList<Pair<FakeMachineSocket, String>>()
 
@@ -156,7 +162,9 @@ class LiveEngineTest {
                         "orchestration.subscribeThread" -> chunk(webSocket, id, TestData.text("threadEvents.json"))
                         "orchestration.dispatchCommand" -> exit(webSocket, id, """{"sequence":300}""")
                         "server.updateSettings" -> exit(webSocket, id, updatedSettings)
-                        else -> answers[tag]?.let { webSocket.send("""{"_tag":"Exit","requestId":"$id","exit":$it}""") } ?: exit(webSocket, id, "null")
+                        // The connection drops before the machine answers, as a sleeping laptop's would.
+                        in dropOn -> webSocket.cancel()
+                        else -> answers[tag]?.let { webSocket.send("""{"_tag":"Exit","requestId":"$id","exit":$it}""") } ?: exit(webSocket, id, values[tag] ?: "null")
                     }
                 }
             }
@@ -540,6 +548,37 @@ class LiveEngineTest {
         assertEquals(listOf(RuntimeModeChoice.ApprovalRequired, RuntimeModeChoice.AutoAcceptEdits), machine.teamRules?.allowedModes)
         // The nickname names the machine's threads too.
         eventually { model.value.recentThreads.firstOrNull()?.takeIf { it.placement.owner == "Studio" } }
+
+    // Thread controls
+
+    private val thread = ChatTarget.Thread(ThreadRef("env-1", "thr_1"))
+
+    @Test
+    fun aMessageCarriesTheModelAndOptionsPickedOnThePhone() = runBlocking {
+        val (live, model) = start()
+        eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
+        val selection = com.specwithcode.wire.ModelSelection(
+            "codex", "gpt-6.2-sol",
+            listOf(com.specwithcode.wire.ModelOption("reasoningEffort", com.specwithcode.wire.ModelOption.Value.Text("xhigh"))),
+        )
+        live.send("Switch over", emptyList(), thread, selection)
+        val dispatch = eventually { payloads("orchestration.dispatchCommand").firstOrNull { (it["type"] as? JsonPrimitive)?.content == "message.dispatch" } }
+        val sent = dispatch["modelSelection"]?.jsonObject
+        assertEquals("codex", sent?.get("instanceId")?.jsonPrimitive?.content)
+        assertEquals("gpt-6.2-sol", sent?.get("model")?.jsonPrimitive?.content)
+        assertEquals("""[{"id":"reasoningEffort","value":"xhigh"}]""", sent?.get("options").toString())
+        // A plain send names no model, so the thread keeps its own.
+        live.send("And this", target = thread)
+        val plain = eventually { payloads("orchestration.dispatchCommand").filter { (it["type"] as? JsonPrimitive)?.content == "message.dispatch" }.getOrNull(1) }
+        assertNull(plain["modelSelection"])
+    }
+
+    @Test
+    fun theThreadSummaryCarriesItsModelAndRuntimeMode() = runBlocking {
+        val (_, model) = start()
+        val summary = eventually { model.value.recentThreads.firstOrNull() }
+        assertNotNull(summary.modelSelection)
+        assertNotNull(summary.runtimeMode)
         Unit
     }
 
@@ -660,5 +699,11 @@ class LiveEngineTest {
             release.countDown()
             other.shutdown()
         }
+    /** Plain answers by tag, sent as a success value; anything unknown answers `null`. */
+    private val values = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** Tags whose request drops the connection instead of answering. */
+    private val dropOn: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     }
 }

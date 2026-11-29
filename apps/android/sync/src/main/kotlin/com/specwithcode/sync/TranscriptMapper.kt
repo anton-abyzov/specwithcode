@@ -34,7 +34,7 @@ object TranscriptMapper {
     fun rows(projection: ThreadProjection, environmentId: String): List<TranscriptRow> {
         val requests = projection.runtimeRequests.associateBy { it.id }
         val timeline = projection.visibleTurnItems.sortedBy { it.position }.mapNotNull { row ->
-            kind(row.item, requests, environmentId)?.let { TranscriptRow(row.id, placed(it, row.visibility)) }
+            kind(row.item, requests, environmentId)?.let { TranscriptRow(row.id, withheld(placed(it, row.visibility), row)) }
         }
         return timeline + queuedRows(projection)
     }

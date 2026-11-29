@@ -1,15 +1,13 @@
 package com.specwithcode.sync
 
 import com.specwithcode.sync.TranscriptRow.Kind
+import com.specwithcode.wire.ModelOption
+import com.specwithcode.wire.ModelSelection
 import java.time.Instant
 
 /** Sample machines, projects, threads and transcripts for [FixtureEngine]. Shared with the iOS app. */
 internal object FixtureSample {
-    val modelChoices: List<ModelChoice> = listOf(
-        ModelChoice("claudeAgent", "claude-opus-4-5", "Claude Opus 4.5"),
-        ModelChoice("claudeAgent", "claude-sonnet-4-5", "Claude Sonnet 4.5"),
-        ModelChoice("codex", "gpt-5-codex", "GPT-5 Codex"),
-    )
+    val modelChoices: List<ModelChoice> get() = FixtureModels.choices
 
     const val STUDIO = "env-studio-mac"
     const val BUILD_BOX = "env-build-box"
@@ -64,6 +62,11 @@ internal object FixtureSample {
                 "t-ledger" -> ThreadIdentity("GitHub Copilot", "Opus 5.5", "copilot", "claude")
                 else -> claude
             }
+            val selection = when (id) {
+                "t-handoff" -> ModelSelection("codex", "gpt-6.1-sol")
+                "t-ledger" -> ModelSelection("acpRegistry_copilot", "claude-opus-5-5")
+                else -> ModelSelection("claudeAgent", "claude-opus-5-5", listOf(ModelOption("effort", ModelOption.Value.Text("high"))))
+            }
             val summary = ThreadSummary(
                 ref = ThreadRef(project.environmentId, id),
                 projectRef = project,
@@ -81,6 +84,9 @@ internal object FixtureSample {
                 planProgress = plan?.let { PlanProgress(it.first, it.second) },
                 identity = identity,
                 isDone = activity == ThreadActivity.Idle,
+                modelSelection = selection,
+                runtimeMode = RuntimeModeChoice.ApprovalRequired,
+                latestRunStartedAt = started?.let(::ago),
             )
             // Handed to the build box, so the project's threads span two machines.
             return if (id == "t-flaky") summary.copy(placement = summary.placement.copy(runsOn = "Build box")) else summary
@@ -190,7 +196,7 @@ internal object FixtureSample {
                 TodoStep("r5", "Open the release pull request", TodoStep.Status.Pending),
             ),
         ),
-        Kind.Tool("Ran npm test", "1,482 passed · 0 failed · 41.2s", "terminal", ToolStatus.Completed),
+        Kind.Tool("Ran npm test", "1,482 passed · 0 failed · 41.2s", "terminal", ToolStatus.Completed, WithheldOutput("t-release", "item-npm-test")),
         Kind.Tool("Edited CHANGELOG.md", "+38 −2", "pencil", ToolStatus.Completed),
         Kind.Tool("Ran npm version 3.1.0", "--no-git-tag-version", "terminal", ToolStatus.Completed),
         Kind.Subagent("Checked the docs for old version numbers", ThreadRef(STUDIO, "t-changelog")),
