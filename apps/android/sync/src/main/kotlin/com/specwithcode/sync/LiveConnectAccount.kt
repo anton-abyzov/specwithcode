@@ -4,6 +4,7 @@ import com.specwithcode.transport.ConnectError
 import com.specwithcode.transport.TransportException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.util.logging.Level
@@ -90,21 +91,27 @@ suspend fun LiveEngine.connectDeleteThisAccount() {
  * iPhone's `forgetConnect`.
  */
 internal suspend fun LiveEngine.connectForgetAccountMachines() {
-    val withConnect = runCatching { registry.all() }.getOrDefault(emptyList()).filter { it.connectRoute != null }
+    val ids = runCatching { registry.all() }.getOrDefault(emptyList()).filter { it.connectRoute != null }.map { it.environmentId }
     withContext(engineDispatcher) {
-        for (record in withConnect) {
-            val id = record.environmentId
-            if (record.routes.isEmpty()) {
-                machines.remove(id)?.close()
-                runCatching { registry.remove(id) }
-                runCatching { credentials.remove(id) }
-                sessions.machineRemoved(id)
-                continue
-            }
-            val saved = runCatching { registry.update(id) { it.copy(connectRoute = null) } }.getOrNull() ?: continue
-            machines[id]?.let { entry ->
-                entry.record = saved.copy(enabled = entry.record.enabled)
-                entry.connection.update(entry.record)
+        for (id in ids) {
+            // The same per-machine order as Remove and pairing; no removal mark is left, so a
+            // later account can link this computer again.
+            bumpPairingGeneration(id)
+            machineLock(id).withLock {
+                val record = runCatching { registry.machine(id) }.getOrNull() ?: return@withLock
+                if (record.connectRoute == null) return@withLock
+                if (record.routes.isEmpty()) {
+                    machines.remove(id)?.close()
+                    runCatching { registry.remove(id) }
+                    runCatching { credentials.remove(id) }
+                    sessions.machineRemoved(id)
+                    return@withLock
+                }
+                val saved = runCatching { registry.update(id) { it.copy(connectRoute = null) } }.getOrNull() ?: return@withLock
+                machines[id]?.let { entry ->
+                    entry.record = saved.copy(enabled = entry.record.enabled)
+                    entry.connection.update(entry.record)
+                }
             }
         }
         publish()
