@@ -478,72 +478,100 @@ export async function keyboardAudit(page) {
 const ITEMS = "[role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=option]";
 
 /**
- * The keys of one open menu or list: the arrows must reach every row that is not
- * off, and Enter must act on a row. The choice is stopped before the page sees it.
+ * The keys of one open menu or list. The arrows must reach every row that is not off;
+ * every such row must have a handler of its own and answer Enter. The choice is stopped
+ * before the page sees it; where Enter closes the popup anyway, `reopen` opens it again
+ * for the next row.
  */
-export async function popupAudit(page) {
+export async function popupAudit(page, reopen) {
   const found = [];
-  const rows = await page.evaluate((items) => {
-    const keys = { held: true, clicks: 0, handled: 0 };
-    window.layoutKeys = keys;
-    window.addEventListener(
-      "click",
-      (event) => {
-        keys.clicks += 1;
-        event.preventDefault();
-        event.stopImmediatePropagation();
-      },
-      true,
-    );
-    window.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" && event.defaultPrevented) keys.handled += 1;
-    });
-    const popup = document.querySelector("[role=menu], [role=listbox]");
-    let next = 0;
-    for (const row of popup?.querySelectorAll(items) ?? []) row.dataset.layoutRow = String(next++);
-    return next;
-  }, ITEMS);
-  if (rows === 0) return ["the popup has no rows"];
-  // A list opens on its chosen row and may not wrap, so the walk goes down, then up.
-  const visited = new Set();
+  const mark = () =>
+    page.evaluate((items) => {
+      if (!window.layoutKeys) {
+        const keys = { held: true, clicks: 0, handled: 0 };
+        window.layoutKeys = keys;
+        window.addEventListener(
+          "click",
+          (event) => {
+            if (!keys.held) return;
+            keys.clicks += 1;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+          },
+          true,
+        );
+        window.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" && event.defaultPrevented) keys.handled += 1;
+        });
+      }
+      const popup = document.querySelector("[role=menu], [role=listbox]");
+      return Array.from(popup?.querySelectorAll(items) ?? [], (row, index) => {
+        row.dataset.layoutRow = String(index);
+        const props = row[Object.keys(row).find((key) => key.startsWith("__reactProps$"))];
+        return {
+          id: String(index),
+          label: `"${(row.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 50)}"`,
+          off: row.getAttribute("aria-disabled") === "true" || row.hasAttribute("data-disabled"),
+          wired:
+            typeof row.onclick === "function" ||
+            Object.entries(props ?? {}).some(
+              ([prop, value]) =>
+                /^on(Click|MouseUp|MouseDown|PointerUp|PointerDown|KeyDown|KeyUp)$/.test(prop) &&
+                typeof value === "function",
+            ),
+        };
+      });
+    }, ITEMS);
+  // The highlight follows a key a frame or two later.
   const where = () =>
-    page.evaluate(() => {
+    page.evaluate(async () => {
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
       const row =
         document.activeElement?.closest("[data-layout-row]") ??
         document.querySelector("[data-layout-row][data-highlighted]");
       return row?.dataset.layoutRow ?? null;
     });
-  const note = async () => {
-    const at = await where();
-    if (at !== null) visited.add(at);
+  /** Moves to one row with the arrows: down from where the popup opened, then up. */
+  const reach = async (id, count) => {
+    if ((await where()) === id) return true;
+    for (const key of ["ArrowDown", "ArrowUp"])
+      for (let step = 0; step <= count; step += 1) {
+        await page.keyboard.press(key);
+        if ((await where()) === id) return true;
+      }
+    return false;
   };
-  await note();
-  for (const key of ["ArrowDown", "ArrowUp"])
-    for (let step = 0; step <= rows; step += 1) {
-      await page.keyboard.press(key);
-      await note();
+
+  let rows = await mark();
+  if (rows.length === 0) return ["the popup has no rows"];
+  for (const row of rows.filter((entry) => !entry.off)) {
+    if (!row.wired) found.push(`nothing listens on the row: ${row.label}`);
+    if (!(await reach(row.id, rows.length))) {
+      found.push(`arrow keys never reach the row: ${row.label}`);
+      continue;
     }
-  found.push(
-    ...(await page.evaluate(
-      (seen) =>
-        Array.from(document.querySelectorAll("[data-layout-row]"))
-          .filter(
-            (row) =>
-              !seen.includes(row.dataset.layoutRow) &&
-              row.getAttribute("aria-disabled") !== "true" &&
-              !row.hasAttribute("data-disabled"),
-          )
-          .map(
-            (row) =>
-              `arrow keys never reach the row: "${(row.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 50)}"`,
-          ),
-      [...visited],
-    )),
-  );
-  if (visited.size > 0) {
+    await page.evaluate(() => {
+      window.layoutKeys.clicks = window.layoutKeys.handled = 0;
+    });
     await page.keyboard.press("Enter");
     const acted = await page.evaluate(() => window.layoutKeys.clicks + window.layoutKeys.handled);
-    if (acted === 0) found.push("Enter does nothing on a row of the popup");
+    if (acted === 0) found.push(`Enter does nothing on the row: ${row.label}`);
+    // Enter may have closed the popup on its own key; the next row needs it open.
+    await page.evaluate(async () => {
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      await Promise.allSettled(document.getAnimations().map((animation) => animation.finished));
+    });
+    if ((await page.locator("[role=menu], [role=listbox]").count()) === 0) {
+      await page.evaluate(() => {
+        window.layoutKeys.held = false;
+      });
+      await reopen(page);
+      await page.evaluate(async () => {
+        window.layoutKeys.held = true;
+        await Promise.allSettled(document.getAnimations().map((animation) => animation.finished));
+      });
+      rows = await mark();
+    }
   }
   return found;
 }

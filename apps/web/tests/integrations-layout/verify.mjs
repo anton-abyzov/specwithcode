@@ -203,6 +203,31 @@ try {
     );
     await page.close();
   }
+  {
+    // The same for a popup: a row with no handler and a row the arrows cannot reach.
+    const page = await open(VIEWS[0], { width: 560, theme: "light", locale: "en" });
+    await page.evaluate(() => {
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        `<div role="menu" tabindex="-1" onkeydown="if (event.key.startsWith('Arrow')) this.children[0].focus()">
+           <div role="menuitem" tabindex="-1">planted idle row</div>
+           <div role="menuitem" tabindex="-1" onclick="void 0">planted far row</div>
+         </div>`,
+      );
+      document.querySelector("body > [role=menu]").focus();
+    });
+    const seen = await popupAudit(page, async () => {});
+    for (const [defect, pattern] of [
+      ["a popup row nothing listens on", /nothing listens on the row: "planted idle row"/],
+      ["a popup row that ignores Enter", /Enter does nothing on the row: "planted idle row"/],
+      ["a popup row the arrows skip", /arrow keys never reach the row: "planted far row"/],
+    ])
+      NodeAssert.ok(
+        seen.some((line) => pattern.test(line)),
+        `the gate missed ${defect}:\n${seen.join("\n")}`,
+      );
+    await page.close();
+  }
 
   // Each run has its own page and its own focus, so several go at once.
   const queue = chosen.flatMap((view) =>
@@ -220,7 +245,7 @@ try {
       return;
     }
     const found = await page.evaluate(auditLayout);
-    found.push(...(await (view.popup ? popupAudit(page) : keyboardAudit(page))));
+    found.push(...(await (view.popup ? popupAudit(page, view.prepare) : keyboardAudit(page))));
     runs += 1;
     if (found.length > 0) {
       failures.push(...found.map((line) => `${label}: ${line}`));

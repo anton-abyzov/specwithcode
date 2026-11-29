@@ -22,7 +22,7 @@ Each view runs at 360, 390, 560, 728, 1100 and 1600 px, light and dark, in Engli
 - text contrast under 4.5 to 1, with every fill and every opacity between the text and the page taken into account; text over an image or a gradient is reported as not measurable
 - a button or link under 32 px tall
 - a control Tab never reaches, a control that takes focus without saying what it is, a control nothing listens on, a control Enter or Space does nothing on, and a group member the arrow keys never reach
-- in an open menu or list, a row the arrow keys never reach, and Enter doing nothing on a row
+- in an open menu or list, a row the arrow keys never reach, a row nothing listens on, and a row Enter does nothing on
 - a control marked disabled that still takes a key
 
 Enter and Space are pressed on every control Tab reaches. The click is counted and stopped before the page sees it, so the page does not change while the keys are tried. Because the click is stopped, the gate also requires that the control has a handler of its own; it does not follow what the handler then does. A link answers to Enter, a tick box to Space, a button to both; a text field and a list are left to the browser.
@@ -45,6 +45,6 @@ It takes about five minutes. `LAYOUT_ONLY=mcp,devices` limits the run to the nam
 - The settings window around the tabs: its sidebar, title and search. The tabs fill the browser window instead, so the widths are the window's.
 - What the desktop app itself answers. `preview-desktop` switches its rows on over fixture settings; the browser profiles list and the permission checks have no desktop app behind them.
 - What a control does once it is used. Commands are refused and clicks are stopped, so a save, a review, a device check and their errors are not opened; `apps/web/tests/guided-add` covers the guided add's later steps.
-- Popups other than the two above, and Tab order inside a popup.
+- Popups other than the two above. Inside a popup the arrows and Enter are tried on every row; Tab is not, because it closes a menu.
 - Machine states other than the three above: offline, connecting, one machine only. `apps/web/tests/integrations-tabs` opens them without measuring them.
 - Fixture data: two machines, one server per machine, device steps for a Mac whose developer tools point away from Xcode and an Android SDK with missing tools.
