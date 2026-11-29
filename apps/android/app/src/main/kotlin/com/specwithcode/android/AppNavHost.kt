@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -24,6 +25,9 @@ import androidx.navigation.toRoute
 import com.specwithcode.android.app.AndroidSpeechEngine
 import com.specwithcode.android.app.AppViewModel
 import com.specwithcode.android.app.DeepLink
+import com.specwithcode.android.push.AlertThread
+import com.specwithcode.android.push.ForegroundThread
+import com.specwithcode.android.push.NotificationPermissionRequest
 import com.specwithcode.android.ui.chat.ChatScreen
 import com.specwithcode.android.ui.connect.AllowDeviceCard
 import com.specwithcode.android.ui.connect.ApprovalCodesBlock
@@ -103,10 +107,11 @@ import kotlinx.serialization.Serializable
 
 /** Every screen, driven by the current session's [com.specwithcode.sync.AppModel]. */
 @Composable
-fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int) {
+fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int, onPushPermission: () -> Unit = {}) {
     val session by app.session.collectAsStateWithLifecycle()
     val prefs by app.prefs.collectAsStateWithLifecycle()
     val signIn by app.signIn.collectAsStateWithLifecycle()
+    NotificationPermissionRequest(enabled = signIn.signedIn && !session.isSample, onResult = onPushPermission)
     val details by app.timelineDetail.state.collectAsStateWithLifecycle()
     // The first screen depends on the saved sign-in, read off the main thread: wait for it.
     if (!signIn.known && !session.isSample) {
@@ -229,6 +234,11 @@ fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int) {
             composable<ChatRoute> { entry ->
                 val route = entry.toRoute<ChatRoute>()
                 val target = remember(route) { route.target() }
+                // Alerts for the thread on screen are not shown.
+                DisposableEffect(target) {
+                    ForegroundThread.thread = (target as? ChatTarget.Thread)?.let { AlertThread(it.thread.environmentId, it.thread.threadId) }
+                    onDispose { ForegroundThread.thread = null }
+                }
                 val appContext = LocalContext.current.applicationContext
                 val vm = viewModel { ChatViewModel(model, target, app.timelineDetail, app.recentModels, speech = { AndroidSpeechEngine(appContext) }) }
                 ChatScreen(

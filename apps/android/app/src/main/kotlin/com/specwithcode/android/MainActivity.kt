@@ -27,6 +27,10 @@ import com.specwithcode.android.app.secure.KeystoreCredentialStore
 import com.specwithcode.android.app.secure.KeystoreDpopKeyStore
 import com.specwithcode.android.app.secure.KeystoreSecretBox
 import com.specwithcode.android.app.secure.SecureValues
+import com.specwithcode.android.push.AgentAlerts
+import com.specwithcode.android.push.FirebasePush
+import com.specwithcode.android.push.ForegroundThread
+import com.specwithcode.sync.ConnectDevice
 import com.specwithcode.sync.ConnectRuntime
 import com.specwithcode.sync.LiveEngine
 import com.specwithcode.transport.ConnectConfig
@@ -93,6 +97,15 @@ class AppGraph(context: Context) {
                 http = http,
                 deviceId = deviceId(appContext),
                 clientLabel = clientLabel,
+                device = ConnectDevice(
+                    label = clientLabel,
+                    androidApiLevel = Build.VERSION.SDK_INT,
+                    appVersion = BuildConfig.VERSION_NAME,
+                    bundleId = BuildConfig.APPLICATION_ID,
+                    model = listOfNotNull(Build.MANUFACTURER?.replaceFirstChar { it.uppercase() }, Build.MODEL)
+                        .filter { it.isNotBlank() }.distinct().joinToString(" ").ifBlank { null },
+                    canReceivePushes = FirebasePush.configured,
+                ),
             ),
         )
     }
@@ -123,6 +136,8 @@ class SpecWithCodeApp : Application() {
         graph = AppGraph(this)
         graph.warmUp()
         graph.network.start()
+        AgentAlerts.ensureChannel(this)
+        FirebasePush.start(this)
     }
 }
 
@@ -150,7 +165,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val prefs by app.prefs.collectAsStateWithLifecycle()
             WeaveTheme(appearance = prefs.appearance, dynamicColor = prefs.dynamicColor) {
-                AppNavHost(app, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
+                AppNavHost(app, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, onPushPermission = ::refreshPush)
             }
         }
     }
@@ -169,6 +184,18 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         ConnectAuthFlow.appResumed()
+        ForegroundThread.resumed = true
+        // Notifications may have been switched on or off in system settings meanwhile.
+        refreshPush()
+    }
+
+    override fun onPause() {
+        ForegroundThread.resumed = false
+        super.onPause()
+    }
+
+    private fun refreshPush() {
+        if (FirebasePush.configured) FirebasePush.refresh(this, graph.liveEngine)
     }
 
     override fun onStop() {

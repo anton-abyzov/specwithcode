@@ -118,6 +118,8 @@ class PairingInputTest {
         val real = "https://m4.example.ts.net/pair#token=$code"
         assertEquals(DeepLink.Pair(real), DeepLink.parse("studio://pair?pairingUrl=" + java.net.URLEncoder.encode(real, "UTF-8")))
         assertEquals(DeepLink.Thread("env-studio-mac", "t-release"), DeepLink.parse("specwithcode://thread/env-studio-mac/t-release"))
+        // Notification taps percent-encode the ids (Uri.encode); a plus stays a plus.
+        assertEquals(DeepLink.Thread("env 1", "t+1"), DeepLink.parse("specwithcode://thread/env%201/t+1"))
         assertNull(DeepLink.parse("https://example.com"))
         assertNull(DeepLink.parse("studio://somewhere"))
         assertNull(DeepLink.parse(null))

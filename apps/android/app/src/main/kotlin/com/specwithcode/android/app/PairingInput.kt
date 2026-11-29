@@ -135,9 +135,17 @@ sealed interface DeepLink {
             if (scheme !in setOf("studio", "studio-dev", "specwithcode")) return null
             val rest = value.substringAfter("://", "").substringBefore('?').substringBefore('#')
             val parts = rest.split('/').filter { it.isNotEmpty() }
-            if (parts.size == 3 && parts[0] == "thread") return Thread(parts[1], parts[2])
+            if (parts.size == 3 && parts[0] == "thread") {
+                // Notifications percent-encode the ids; links from the desktop app do not need to.
+                val env = decodePart(parts[1]) ?: return null
+                val id = decodePart(parts[2]) ?: return null
+                return Thread(env, id)
+            }
             val link = PairingInput.unwrap(value)
             return if (link != value) Pair(link) else null
         }
+
+        private fun decodePart(part: String): String? =
+            runCatching { URLDecoder.decode(part.replace("+", "%2B"), "UTF-8") }.getOrNull()?.takeIf { it.isNotBlank() }
     }
 }

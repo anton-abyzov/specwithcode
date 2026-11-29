@@ -71,7 +71,7 @@ class ConnectRuntime(
     }
 
     /** Push registration state (`LivePush.kt`); guarded by [registration]. */
-    internal val push = PushRegistrationState()
+    val push = PushRegistrationState()
 }
 
 /** Signs in to Connect, then lists the account's machines and connects to them. */
