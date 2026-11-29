@@ -1,18 +1,21 @@
-import type { ScreenShareMachineReadiness } from "@specweave-studio/contracts";
+import type {
+  ScreenShareMachineReadiness,
+  ScreenShareReadiness,
+} from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { askSetupWords, machineReadinessModel } from "./screenShareReadiness.logic";
 
 const MACHINE = "Mac Studio";
-const ready = {
+const ready: ScreenShareReadiness = {
   screenRecording: true,
   control: null,
   controlList: "device_control",
   controlWasAllowed: false,
-} as const;
+};
 const attached = (
   over: Partial<ScreenShareMachineReadiness> = {},
-  readiness: Partial<typeof ready> | null = {},
+  readiness: Partial<ScreenShareReadiness> | null = {},
 ): ScreenShareMachineReadiness => ({
   app: "attached",
   supported: true,
