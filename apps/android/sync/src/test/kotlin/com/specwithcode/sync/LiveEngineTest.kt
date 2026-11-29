@@ -75,6 +75,12 @@ class LiveEngineTest {
     /** The pairing was revoked on the machine: authenticated HTTP calls are refused. */
     @Volatile private var revoked = false
 
+    /** What the machine answers to `POST /api/studio/fleet/phone`, given the request body; null answers 404. */
+    @Volatile private var roster: ((String) -> String)? = null
+
+    /** Answers to RPC tags the fake does not know otherwise: the raw `exit` object. */
+    private val answers = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     /** Open `subscribeShell` streams: the peer and the request id. */
     private val shellStreams = CopyOnWriteArrayList<Pair<FakeMachineSocket, String>>()
 
@@ -97,6 +103,7 @@ class LiveEngineTest {
                     "/api/orchestration/shell" -> json(TestData.json("shellStreamItem.snapshot.json").jsonObject.getValue("snapshot").toString())
                     "/api/orchestration/threads/thr_1" -> json(TestData.text("threadStreamItem.snapshot.json"))
                     "/ws" -> MockResponse().withWebSocketUpgrade(FakeMachineSocket().also { peers += it })
+                    "/api/studio/fleet/phone" -> roster?.let { json(it(request.body.readUtf8())) } ?: MockResponse().setResponseCode(404)
                     else -> MockResponse().setResponseCode(404)
                 }
             }
@@ -149,7 +156,7 @@ class LiveEngineTest {
                         "orchestration.subscribeThread" -> chunk(webSocket, id, TestData.text("threadEvents.json"))
                         "orchestration.dispatchCommand" -> exit(webSocket, id, """{"sequence":300}""")
                         "server.updateSettings" -> exit(webSocket, id, updatedSettings)
-                        else -> exit(webSocket, id, "null")
+                        else -> answers[tag]?.let { webSocket.send("""{"_tag":"Exit","requestId":"$id","exit":$it}""") } ?: exit(webSocket, id, "null")
                     }
                 }
             }
@@ -215,9 +222,11 @@ class LiveEngineTest {
         direct: Boolean = true,
         viaConnect: Boolean = false,
         account: ConnectAccount? = null,
+        fleetCache: FleetCache? = null,
+        route: MachineRoute? = null,
     ): Pair<LiveEngine, AppModel> = runBlocking {
         registry = MachineRegistry(File(dir, "machines.json"))
-        val route = directRoute
+        val route = route ?: directRoute
         if (direct) registry.recordPairing("env-1", "M4", route)
         if (viaConnect) registry.recordConnect("env-1", "M4", connectRoute)
         credentials = InMemoryCredentialStore().apply {
@@ -228,7 +237,7 @@ class LiveEngineTest {
         val connect = account?.let {
             ConnectRuntime(ConnectConfig("pk_test_x", base.trimEnd('/')), it, InMemoryDpopKeyStore(), credentials, http, "device-1", "Test phone")
         }
-        val live = LiveEngine(registry, credentials, "Test phone", http = http, configuration = configuration, connect = connect)
+        val live = LiveEngine(registry, credentials, "Test phone", http = http, configuration = configuration, connect = connect, fleetCache = fleetCache)
         engine = live
         val model = AppModel(live)
         live.setActive(true)
@@ -443,5 +452,168 @@ class LiveEngineTest {
         val machine = eventually { model.value.machines.singleOrNull()?.takeIf { it.needsSignIn } }
         assertEquals(true, machine.viaConnect)
         assertEquals(false, live.connect!!.isSignedIn())
+    }
+
+    private fun success(value: String) = """{"_tag":"Success","value":$value}"""
+
+    private val firstProject: String
+        get() = TestData.json("shellStreamItem.snapshot.json").jsonObject.getValue("snapshot").jsonObject.getValue("projects").let {
+            (it as kotlinx.serialization.json.JsonArray).first().toString()
+        }
+
+    @Test
+    fun projectSettingsLoadAndSaveThroughWorkspaceReadAndMutate() = runBlocking {
+        answers["projects.workspaceRead"] = success("""{"settings":{"revision":7,"goal":"Ship 1.0","instructions":"Small PRs","paused":false,"archived":false}}""")
+        answers["projects.mutate"] = success(firstProject)
+        val (live, model) = start()
+        eventually { model.value.takeIf { it.projects.isNotEmpty() } }
+        val project = ProjectRef("env-1", "proj_1")
+        val draft = live.loadProjectSettings(project)
+        assertEquals("SpecWeave", draft.title)
+        assertEquals("Ship 1.0", draft.goal)
+        assertEquals(7, draft.revision)
+        assertEquals("proj_1", payloads("projects.workspaceRead").single()["projectId"]?.jsonPrimitive?.content)
+
+        live.saveProjectSettings(draft.copy(goal = "Ship 1.0 on Android", paused = true), project)
+        val command = payloads("projects.mutate").single()
+        assertEquals("project.update", command["type"]?.jsonPrimitive?.content)
+        assertEquals("proj_1", command["projectId"]?.jsonPrimitive?.content)
+        // An unchanged name is not sent.
+        assertNull(command["title"])
+        val patch = command.getValue("workspaceSettings").jsonObject
+        assertEquals(7, patch["expectedRevision"].int())
+        assertEquals("Ship 1.0 on Android", patch["goal"]?.jsonPrimitive?.content)
+        assertEquals("true", patch["paused"].toString())
+        assertNull(patch["coordinatorModelSelection"])
+    }
+
+    @Test
+    fun aStaleRevisionReportsTheLatestSettingsInsteadOfOverwriting() = runBlocking {
+        answers["projects.workspaceRead"] = success("""{"settings":{"revision":8,"goal":"Newer goal"}}""")
+        answers["projects.mutate"] = """{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"ProjectWorkspaceError","code":"conflict"}}]}"""
+        val (live, model) = start()
+        eventually { model.value.takeIf { it.projects.isNotEmpty() } }
+        val project = ProjectRef("env-1", "proj_1")
+        val stale = ProjectSettingsDraft("SpecWeave", "Old goal", "", paused = false, archived = false, coordinatorModel = null, revision = 7)
+        val error = runCatching { live.saveProjectSettings(stale, project) }.exceptionOrNull()
+        val conflict = assertNotNull(error as? SyncError.ProjectConflict)
+        assertEquals(8, conflict.latest?.revision)
+        assertEquals("Newer goal", conflict.latest?.goal)
+        Unit
+    }
+
+    @Test
+    fun aReadOnlyPairingCannotChangeProjectSettings() = runBlocking {
+        tokenPermissions = listOf("orchestration:read")
+        val (live, model) = start()
+        eventually { model.value.machines.singleOrNull()?.takeIf { it.status == MachineStatus.Connected } }
+        assertFalse(model.value.machines.single().canOperate)
+        val draft = ProjectSettingsDraft("SpecWeave", "", "", paused = false, archived = false, coordinatorModel = null, revision = 1)
+        val error = runCatching { live.saveProjectSettings(draft, ProjectRef("env-1", "proj_1")) }.exceptionOrNull()
+        assertEquals(READ_ONLY_REASON, error?.message)
+        assertTrue(payloads("projects.mutate").isEmpty())
+    }
+
+    @Test
+    fun machineSettingsAreReadWithGetSettingsAndSavedWithUpdateSettings() = runBlocking {
+        answers["server.getSettings"] = success("""{"defaultRuntimeMode":"auto-accept-edits"}""")
+        updatedSettings = """{"defaultRuntimeMode":"approval-required"}"""
+        val (live, model) = start()
+        eventually { model.value.machines.singleOrNull()?.takeIf { it.status == MachineStatus.Connected } }
+        val settings = live.loadMachineSettings("env-1")
+        assertEquals(RuntimeModeChoice.AutoAcceptEdits, settings.defaultRuntimeMode)
+        assertEquals(1, payloads("server.getSettings").size)
+        live.saveMachineSettings(MachineSettings(RuntimeModeChoice.ApprovalRequired, null), "env-1")
+        assertEquals(
+            WireJson.parseToJsonElement("""{"patch":{"defaultRuntimeMode":"approval-required"}}"""),
+            payloads("server.updateSettings").single(),
+        )
+    }
+
+    @Test
+    fun teamRulesAndNicknamesFromTheConfigReachTheMachineRow() = runBlocking {
+        configExtra = ""","teamRules":{"status":"active","owner":"Acme IT","ceiling":"auto-accept-edits"},""" +
+            """"settings":{"machineNicknames":{"env-1":{"name":"Studio","updatedAt":"2026-11-01T00:00:00.000Z"}}}"""
+        val (_, model) = start()
+        val machine = eventually { model.value.machines.singleOrNull()?.takeIf { it.teamRules != null && it.displayName == "Studio" } }
+        assertEquals("Set by Acme IT", machine.teamRules?.setByLabel)
+        assertEquals(listOf(RuntimeModeChoice.ApprovalRequired, RuntimeModeChoice.AutoAcceptEdits), machine.teamRules?.allowedModes)
+        // The nickname names the machine's threads too.
+        eventually { model.value.recentThreads.firstOrNull()?.takeIf { it.placement.owner == "Studio" } }
+        Unit
+    }
+
+    @Test
+    fun aMachinesThreadListSurvivesARestartWhileItIsUnreachable() = runBlocking {
+        val cacheDir = File(dir, "fleet")
+        val (first, model) = start(fleetCache = FleetCache(cacheDir))
+        eventually { model.value.takeIf { it.projects.isNotEmpty() && it.recentThreads.isNotEmpty() } }
+        // Leaving the foreground saves the live list.
+        first.setActive(false)
+        eventually { File(cacheDir, "shells").listFiles()?.isNotEmpty()?.takeIf { it } }
+        first.shutdown()
+        engine = null
+
+        // Next launch: the machine's saved address no longer answers.
+        val gone = MachineRoute("http://127.0.0.1:9/", "ws://127.0.0.1:9/")
+        val (_, again) = start(fleetCache = FleetCache(cacheDir), route = gone)
+        val state = eventually { again.value.takeIf { it.projects.isNotEmpty() && it.recentThreads.isNotEmpty() } }
+        assertEquals("SpecWeave", state.projects.single().title)
+        val thread = state.recentThreads.first()
+        assertNotNull(thread.placement.unknown, "an unreachable machine's thread is unknown, not idle")
+        assertNotNull(thread.placement.unknown?.lastSeenAt)
+        Unit
+    }
+
+    @Test
+    fun removingAMachineKeepsItFromComingBackThroughTheFleet() = runBlocking {
+        val cache = FleetCache(File(dir, "fleet"))
+        val (live, model) = start(fleetCache = cache)
+        eventually { model.value.machines.singleOrNull() }
+        live.removeMachine("env-1")
+        eventually { "env-1".takeIf { it in cache.dismissed() } }
+        assertTrue(model.value.machines.isEmpty())
+    }
+
+    @Test
+    fun aRosterLinksTheFleetsOtherMachinesButNeverARemovedOne() = runBlocking {
+        val other = MockWebServer()
+        val otherRequests = CopyOnWriteArrayList<String>()
+        other.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                otherRequests += "${request.method} ${request.requestUrl?.encodedPath}"
+                return when (request.requestUrl?.encodedPath) {
+                    "/.well-known/studio/environment" -> json(
+                        """{"environmentId":"env-2","label":"Minis","platform":{"os":"darwin","arch":"arm64"},"serverVersion":"1.0.0","orchestrationProtocolVersion":2,"capabilities":{}}""",
+                    )
+                    "/oauth/token" -> json("""{"access_token":"tok-2","token_type":"Bearer","expires_in":2592000,"scope":"orchestration:read orchestration:operate"}""")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        other.start()
+        try {
+            val otherBase = other.url("/").toString().trimEnd('/')
+            val minis = """{"environmentId":"env-3","label":"Removed box","routes":[{"kind":"lan","httpBaseUrl":"$otherBase"}]},""" +
+                """{"environmentId":"env-2","label":"Minis","routes":[{"kind":"lan","httpBaseUrl":"$otherBase"}]"""
+            roster = { body ->
+                if ("mint" in body) {
+                    """{"hub":{"environmentId":"env-1","label":"M4"},"machines":[$minis,"pairing":{"code":"ABCDEFGHJKLM","expiresAt":"2099-01-01T00:00:00.000Z"}}]}"""
+                } else {
+                    """{"hub":{"environmentId":"env-1","label":"M4"},"machines":[$minis}]}"""
+                }
+            }
+            val cache = FleetCache(File(dir, "fleet")).apply { dismiss("env-3") }
+            val (_, model) = start(fleetCache = cache)
+            val linked = eventually { model.value.machines.firstOrNull { it.id == "env-2" } }
+            assertEquals("Minis", linked.label)
+            assertNotNull(registry.machine("env-2"))
+            assertTrue("POST /oauth/token" in otherRequests)
+            // Only machines the phone cannot reach yet ask for a code; a removed one never does.
+            assertTrue(model.value.machines.none { it.id == "env-3" })
+            assertEquals(setOf("env-1"), cache.home())
+        } finally {
+            other.shutdown()
+        }
     }
 }
