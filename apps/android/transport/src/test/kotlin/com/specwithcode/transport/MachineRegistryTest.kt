@@ -103,4 +103,24 @@ class MachineRegistryTest {
         val file = File.createTempFile("machines", ".json").apply { writeText("{not json"); deleteOnExit() }
         assertTrue(MachineRegistry(file).all().isEmpty())
     }
+
+    @Test
+    fun aRemovalMarkHidesTheMachineUntilItIsPairedAgain() = runBlocking {
+        val dir = Files.createTempDirectory("registry").toFile()
+        try {
+            val registry = MachineRegistry(File(dir, "machines.json"))
+            registry.recordPairing("env-1", "M4", route("http://192.168.1.20:8319"))
+            registry.markRemoved("env-1")
+            val reopened = MachineRegistry(File(dir, "machines.json"))
+            assertTrue(reopened.all().isEmpty())
+            assertNull(reopened.machine("env-1"))
+            assertEquals(setOf("env-1"), reopened.removedIds())
+            assertNull(reopened.update("env-1") { it.copy(label = "x") }, "a removed machine takes no changes")
+            val again = reopened.recordPairing("env-1", "M4", route("http://192.168.1.30:8319"))
+            assertEquals(listOf("http://192.168.1.30:8319"), again.routes.map { it.address }, "old routes stay gone")
+            assertTrue(MachineRegistry(File(dir, "machines.json")).removedIds().isEmpty())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

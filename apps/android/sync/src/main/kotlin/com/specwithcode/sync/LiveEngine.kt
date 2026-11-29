@@ -213,22 +213,7 @@ class LiveEngine(
                 syncLog.log(Level.WARNING, "Could not read paired machines: ${it.message}")
                 emptyList()
             }
-            // A removal saved just before the app stopped wins over a pairing committed beside it.
-            val removed = runCatching { fleetCache?.let { cache -> withContext(Dispatchers.IO) { cache.dismissed() } } }.getOrNull().orEmpty()
-            val repairing = runCatching { fleetCache?.let { cache -> withContext(Dispatchers.IO) { cache.repairing() } } }.getOrNull().orEmpty()
-            for (record in records) {
-                if (record.environmentId in repairing) {
-                    // A pairing by hand was saved and the app stopped before it undid the removal.
-                    runCatching { fleetCache?.let { cache -> withContext(Dispatchers.IO) { cache.undismiss(record.environmentId) } } }
-                } else if (record.environmentId in removed) {
-                    runCatching { registry.remove(record.environmentId) }
-                    runCatching { credentials.remove(record.environmentId) }
-                    continue
-                }
-                addMachine(record)
-            }
-            // A pairing by hand that never saved leaves its removal in place.
-            runCatching { fleetCache?.let { cache -> withContext(Dispatchers.IO) { cache.repairing().forEach(cache::endRepairing) } } }
+            for (record in records) addMachine(record)
             runCatching { loadFleetCache() }.onFailure { syncLog.log(Level.WARNING, "Could not read the fleet cache: ${it.message}") }
             started = true
             publish()
@@ -264,20 +249,11 @@ class LiveEngine(
                 // Pairing by hand undoes a removal, saved together with the pairing itself.
                 machineLock(id).withLock {
                     bumpPairingGeneration(id)
-                    // A removal is undone only once the pairing is saved, so a failed save keeps
-                    // the machine removed. The in-progress mark lets the next start keep a
-                    // pairing saved just before the app stopped.
-                    val cache = fleetCache
-                    cache?.let { withContext(Dispatchers.IO) { it.beginRepairing(id) } }
-                    val saved = try {
-                        write()
-                    } catch (e: Exception) {
-                        cache?.let { withContext(Dispatchers.IO) { it.endRepairing(id) } }
-                        throw e
+                    // The registry write that saves the pairing also clears a removal mark.
+                    write().also {
+                        undismiss(id)
+                        adopt(it, resumeConnection = true)
                     }
-                    undismiss(id)
-                    adopt(saved, resumeConnection = true)
-                    saved
                 }
             }
         } catch (e: Exception) {
@@ -294,11 +270,16 @@ class LiveEngine(
             // At once, so a roster pairing already in flight is refused at its commit.
             bumpPairingGeneration(id)
             machineLock(id).withLock {
-                // The removal is saved in the same step as the deletion, so a pairing by hand
-                // queued earlier cannot clear it in between.
+                // One registry write drops the pairing and leaves the removal mark; if it fails,
+                // nothing was removed and the machine stays listed.
+                try {
+                    registry.markRemoved(id, machines[id]?.label.orEmpty())
+                } catch (e: Exception) {
+                    syncLog.log(Level.WARNING, "Could not remove $id: ${e.message}")
+                    return@withLock
+                }
                 dismissFromFleet(id)
                 machines.remove(id)?.close()
-                runCatching { registry.remove(id) }
                 runCatching { credentials.remove(id) }
                 sessions.machineRemoved(id)
             }

@@ -101,19 +101,22 @@ internal suspend fun LiveEngine.markHome(environmentId: String) {
     publish()
 }
 
-/** A machine removed by the person never comes back from another machine's roster. */
+/**
+ * Forgets a removed machine's cached state. The removal itself is the registry's mark, so a
+ * failed cache write here only leaves stale cache, never brings the machine back.
+ */
 internal suspend fun LiveEngine.dismissFromFleet(environmentId: String) {
     fleetRemoved += environmentId
     fleetHome -= environmentId
     fleetLinkedAt.remove(environmentId)
     val cache = fleetCache ?: return
-    withContext(Dispatchers.IO) { cache.dismiss(environmentId) }
+    runCatching { withContext(Dispatchers.IO) { cache.dismiss(environmentId) } }
 }
 
-/** Undoes a removal: called under the machine's lock, before a pairing by hand is saved. */
+/** Clears a removal's cached state, after a pairing by hand saved (which cleared the registry's mark). */
 internal suspend fun LiveEngine.undismiss(environmentId: String) {
     fleetRemoved -= environmentId
-    fleetCache?.let { cache -> withContext(Dispatchers.IO) { cache.undismiss(environmentId) } }
+    fleetCache?.let { cache -> runCatching { withContext(Dispatchers.IO) { cache.undismiss(environmentId) } } }
 }
 
 /** A new machine paired by hand lists its projects. */
@@ -148,7 +151,7 @@ internal suspend fun LiveEngine.linkFleet(entry: LiveEngine.MachineEntry, socket
             return
         }
         rememberRoster(roster)
-        val dismissed = withContext(Dispatchers.IO) { cache.dismissed() } + fleetRemoved
+        val dismissed = withContext(Dispatchers.IO) { cache.dismissed() } + fleetRemoved + registry.removedIds()
         val wanted = roster.machines.filter { needsLink(it, roster.hub.environmentId, dismissed) }.map { it.environmentId }
         if (wanted.isEmpty()) return
         // What each machine's pairing looked like when it was picked; any change refuses the commit.
@@ -211,7 +214,7 @@ internal suspend fun LiveEngine.redeem(machine: PhoneRoster.Machine, code: Strin
                 // removed while the code was being spent stays removed.
                 machineLock(id).withLock {
                     val changed = (pairingGeneration[id] ?: 0) != generation
-                    val dismissed = id in fleetRemoved || fleetCache?.let { cache -> withContext(Dispatchers.IO) { id in cache.dismissed() } } == true
+                    val dismissed = id in fleetRemoved || id in registry.removedIds()
                     if (changed || dismissed) throw RosterLinkRefused(id)
                     write().also { adopt(it, resumeConnection = false) }
                 }

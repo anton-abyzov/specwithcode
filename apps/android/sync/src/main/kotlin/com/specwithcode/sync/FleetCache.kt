@@ -40,8 +40,6 @@ class FleetCache(val directory: File) {
         val home: Set<String>? = null,
         /** Each machine's last known `aideEnabled`. */
         val aide: Map<String, Boolean> = emptyMap(),
-        /** Removed machines being paired again by hand right now; a pairing found at start for one of them was completed. */
-        val repairing: Set<String> = emptySet(),
     )
 
     private val lock = Any()
@@ -90,16 +88,7 @@ class FleetCache(val directory: File) {
     }
 
     /** Pairing a machine by hand undoes its removal. */
-    fun undismiss(environmentId: String) = synchronized(lock) {
-        change { it.copy(dismissed = it.dismissed - environmentId, repairing = it.repairing - environmentId) }
-    }
-
-    /** Marks a pairing by hand in progress, before its writes; cleared by [undismiss] or [endRepairing]. */
-    fun beginRepairing(environmentId: String) = synchronized(lock) { change { it.copy(repairing = it.repairing + environmentId) } }
-
-    fun endRepairing(environmentId: String) = synchronized(lock) { change { it.copy(repairing = it.repairing - environmentId) } }
-
-    fun repairing(): Set<String> = synchronized(lock) { load().repairing }
+    fun undismiss(environmentId: String) = synchronized(lock) { change { it.copy(dismissed = it.dismissed - environmentId) } }
 
     // Last seen and thread lists
 

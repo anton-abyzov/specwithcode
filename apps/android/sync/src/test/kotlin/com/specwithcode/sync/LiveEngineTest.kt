@@ -665,16 +665,6 @@ class LiveEngineTest {
     }
 
     @Test
-    fun aMachineRemovedJustBeforeTheAppStoppedStaysRemovedAtStart() = runBlocking {
-        // The removal was saved, but the process died before its pairing record was deleted.
-        val cache = FleetCache(File(dir, "fleet")).apply { dismiss("env-1") }
-        val (_, model) = start(fleetCache = cache)
-        eventually { model.value.takeIf { !it.isLoading } }
-        assertTrue(model.value.machines.isEmpty())
-        assertNull(registry.machine("env-1"))
-    }
-
-    @Test
     fun aStaleRosterExchangeNeverOverwritesAPairingByHand() = runBlocking {
         val other = MockWebServer()
         val tokenAsked = java.util.concurrent.CountDownLatch(1)
@@ -727,29 +717,60 @@ class LiveEngineTest {
         }
     }
 
-    @Test
-    fun aFailedPairingByHandKeepsTheMachineRemoved() = runBlocking {
-        val other = MockWebServer()
-        other.dispatcher = object : Dispatcher() {
+
+    private fun minisServer(token: String = "manual-token"): MockWebServer = MockWebServer().apply {
+        dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.requestUrl?.encodedPath) {
                 "/.well-known/studio/environment" -> json(
                     """{"environmentId":"env-2","label":"Minis","platform":{"os":"darwin","arch":"arm64"},"serverVersion":"1.0.0","orchestrationProtocolVersion":2,"capabilities":{}}""",
                 )
-                "/oauth/token" -> json("""{"access_token":"manual-token","token_type":"Bearer","expires_in":2592000,"scope":"orchestration:read"}""")
+                "/oauth/token" -> json("""{"access_token":"$token","token_type":"Bearer","expires_in":2592000,"scope":"orchestration:read"}""")
                 else -> MockResponse().setResponseCode(404)
             }
         }
-        other.start()
+        start()
+    }
+
+    @Test
+    fun aRemovalIsOneRegistryWriteThatSurvivesARestart() = runBlocking {
+        val cache = FleetCache(File(dir, "fleet"))
+        val (live, model) = start(fleetCache = cache)
+        eventually { model.value.machines.singleOrNull() }
+        live.removeMachine("env-1")
+        eventually { model.value.takeIf { it.machines.isEmpty() } }
+        val reopened = MachineRegistry(File(dir, "machines.json"))
+        assertTrue(reopened.all().isEmpty())
+        assertEquals(setOf("env-1"), reopened.removedIds())
+    }
+
+    @Test
+    fun aRemovalThatCannotBeSavedLeavesTheMachineListed() = runBlocking {
+        val (live, model) = start()
+        eventually { model.value.machines.singleOrNull() }
+        File(dir, "machines.json.tmp").mkdirs()
         try {
-            val cache = FleetCache(File(dir, "fleet")).apply { dismiss("env-2") }
-            val (live, model) = start(fleetCache = cache)
+            live.removeMachine("env-1")
+            eventually { live.takeIf { !it.machineLock("env-1").isLocked } }
+            assertEquals(listOf("env-1"), model.value.machines.map { it.id })
+            assertTrue(MachineRegistry(File(dir, "machines.json")).removedIds().isEmpty())
+        } finally {
+            File(dir, "machines.json.tmp").deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aFailedPairingByHandKeepsTheMachineRemoved() = runBlocking {
+        val other = minisServer()
+        try {
+            val (live, model) = start()
             eventually { model.value.takeIf { !it.isLoading } }
+            registry.markRemoved("env-2", "Minis")
             // The registry cannot be written: its temporary file's place is taken by a folder.
             File(dir, "machines.json.tmp").mkdirs()
             val failed = runCatching { live.pair("${other.url("/").toString().trimEnd('/')}/#token=MNPQRSTUVWXY", null) }
             assertTrue(failed.isFailure)
-            assertTrue("env-2" in cache.dismissed(), "the removal stays")
-            assertTrue(cache.repairing().isEmpty())
+            File(dir, "machines.json.tmp").deleteRecursively()
+            assertEquals(setOf("env-2"), MachineRegistry(File(dir, "machines.json")).removedIds(), "the removal stays")
         } finally {
             File(dir, "machines.json.tmp").deleteRecursively()
             other.shutdown()
@@ -757,16 +778,21 @@ class LiveEngineTest {
     }
 
     @Test
-    fun aPairingByHandSavedJustBeforeTheAppStoppedIsKept() = runBlocking {
-        // Removed earlier, then paired again by hand; the app stopped before undoing the removal.
-        val cache = FleetCache(File(dir, "fleet")).apply {
-            dismiss("env-1")
-            beginRepairing("env-1")
+    fun aPairingByHandSurvivesAFleetCacheThatCannotBeWritten() = runBlocking {
+        val other = minisServer()
+        try {
+            val cache = FleetCache(File(dir, "fleet"))
+            val (live, model) = start(fleetCache = cache)
+            eventually { model.value.takeIf { !it.isLoading } }
+            registry.markRemoved("env-2", "Minis")
+            File(dir, "fleet/fleet.json.tmp").mkdirs()
+            live.pair("${other.url("/").toString().trimEnd('/')}/#token=MNPQRSTUVWXY", null)
+            val reopened = MachineRegistry(File(dir, "machines.json"))
+            assertNotNull(reopened.machine("env-2"), "saved, and listed after a restart")
+            assertTrue(reopened.removedIds().isEmpty())
+        } finally {
+            File(dir, "fleet/fleet.json.tmp").deleteRecursively()
+            other.shutdown()
         }
-        val (_, model) = start(fleetCache = cache)
-        eventually { model.value.machines.singleOrNull() }
-        assertNotNull(registry.machine("env-1"))
-        assertFalse("env-1" in cache.dismissed())
-        assertTrue(cache.repairing().isEmpty())
     }
 }
