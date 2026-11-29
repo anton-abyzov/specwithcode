@@ -3,6 +3,7 @@ import {
   assistantGroupHint,
   assistantGroupsOf,
   assistantMembersOf,
+  assistantReturnSearch,
   assistantRowLabel,
   isLinkedAssistantGroup,
   ownSeatOfLinkedAssistant,
@@ -144,6 +145,28 @@ describe("assistantEntries", () => {
     expect(ownSeatOfLinkedAssistant([there, here], null)).toBeUndefined();
     const apart = makeMember({ id: "p-c", environmentId: "env-a", logicalId: null });
     expect(ownSeatOfLinkedAssistant([apart], "env-a")).toBeUndefined();
+  });
+
+  it("never returns a linked Percy row to a machine this window has not loaded", () => {
+    const here = makeMember({ id: "p-m4", environmentId: "env-m4", logicalId: "lp-percy" });
+    const there = makeMember({ id: "p-m1", environmentId: "env-m1", logicalId: "lp-percy" });
+    const keyOf = (member: { environmentId: string; id: string }) =>
+      `${member.environmentId}:${member.id}`;
+    // Remembered on M5, which this window no longer loads (signed out of Connect).
+    const onM5 = {
+      checkout: "env-m5:p-m5",
+      thread: "thread-on-m5",
+      threadEnvironment: "env-m5",
+      restoreThread: true,
+    };
+    expect(assistantReturnSearch(onM5, [there, here], "env-m4", keyOf)).toEqual({
+      checkout: "env-m4:p-m4",
+    });
+    // A loaded machine, no checkout, or a project without an own seat keeps its destination.
+    const onM1 = { checkout: "env-m1:p-m1", thread: "t1" };
+    expect(assistantReturnSearch(onM1, [there, here], "env-m4", keyOf)).toBe(onM1);
+    expect(assistantReturnSearch({}, [there, here], "env-m4", keyOf)).toEqual({});
+    expect(assistantReturnSearch(onM5, [there, here], "env-z", keyOf)).toBe(onM5);
   });
 
   it("excludes linked seats from distinct icon assignment while keeping unlinked seats distinct", () => {

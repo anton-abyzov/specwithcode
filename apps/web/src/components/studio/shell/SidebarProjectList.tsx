@@ -1,6 +1,7 @@
 import { useTx } from "../../../i18n";
 import { needsYouLabel } from "@specweave-studio/client-runtime/state/projectAttention";
 import { useProjectReturnSearch } from "../../../studio/projectReturnNavigation";
+import { assistantReturnSearch } from "../assistantEntries";
 /**
  * The sidebar's Projects list: pinned projects, a divider, then the rest. A
  * project is dragged to a new place the way a Finder sidebar item is: it lifts
@@ -611,11 +612,18 @@ export function ProjectRow(props: {
   // The group keeps repository identity; its visible name and icon belong to
   // the checkout the workspace opens, including an explicit remote checkout.
   const project = props.displayedProject ?? group;
-  const returnSearch = useProjectReturnSearch(
+  const rememberedSearch = useProjectReturnSearch(
     group.projectKey,
     props.displayedProject && !props.displayedProject.workspaceSettings?.logicalProject
       ? coordinatorMachineKey(props.displayedProject)
       : undefined,
+  );
+  // A linked Percy never returns to a machine this window has not loaded.
+  const returnSearch = assistantReturnSearch(
+    rememberedSearch,
+    group.memberProjects,
+    usePrimaryEnvironmentId(),
+    coordinatorMachineKey,
   );
   const displayName = displayNameOf(group, props.displayedProject);
   const personal = isPersonalGroup(group);
