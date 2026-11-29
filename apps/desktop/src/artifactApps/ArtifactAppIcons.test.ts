@@ -125,6 +125,11 @@ describe("readArtifactAppDeclaredIcon", () => {
     ["a script", (link: string) => `<script>const s = '${link}';</script>`],
     ["a template", (link: string) => `<template>${link}</template>`],
     ["the title", (link: string) => `<title>${link}</title>`],
+    [
+      "a template inside a template",
+      (link: string) => `<template><template></template>${link}</template>`,
+    ],
+    ["a style", (link: string) => `<style>/* ${link} */</style>`],
   ])("ignores a link inside %s", (_label, wrap) => {
     expect(readArtifactAppDeclaredIcon(page(wrap(declared(dataUrl(icon)))))).toBeNull();
   });
@@ -133,6 +138,17 @@ describe("readArtifactAppDeclaredIcon", () => {
     const other = fakePng(64, 64);
     const html = page(`<!-- ${declared(dataUrl(other))} -->${declared(dataUrl(icon))}`);
     expect(readArtifactAppDeclaredIcon(html)).toEqual(icon);
+  });
+
+  it.each([
+    ["a script holding a comment opener", '<script>const marker = "<!--";</script>'],
+    ["a script holding a head end tag", "<script>const end = '</head>';</script>"],
+    ["a closed template", "<template><p>x</p></template>"],
+    ["an empty comment", "<!---->"],
+    ["a short comment", "<!-->"],
+    ["an attribute holding a >", '<meta name="note" content="a > b">'],
+  ])("still takes the link after %s", (_label, before) => {
+    expect(readArtifactAppDeclaredIcon(page(before + declared(dataUrl(icon))))).toEqual(icon);
   });
 
   it("ignores a link in the body", () => {
@@ -162,6 +178,8 @@ describe("artifactAppIconScript", () => {
     expect(script.startsWith("(async function (input)")).toBe(true);
     expect(script).toContain(JSON.stringify('"</script>'));
     expect(script).not.toMatch(/\b(require|import|fetch|XMLHttpRequest)\b/);
+    // decode() never settles in the detached view the shell draws in (1.0.473 timed out on it).
+    expect(script).not.toMatch(/\.decode\(/);
   });
 });
 

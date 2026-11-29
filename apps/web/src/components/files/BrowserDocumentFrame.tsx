@@ -213,6 +213,8 @@ export function HtmlRenderDocument(props: {
   /** Receives the page's content height whenever it changes, so an inline frame can fit it. */
   readonly onContentHeight?: ((height: number) => void) | undefined;
   readonly onEscape?: (() => void) | undefined;
+  /** Called each time the page's document has loaded in the frame. */
+  readonly onLoad?: (() => void) | undefined;
   /** Lets the page's evidence links open and copy files; without it they are refused. */
   readonly fileTarget?: HtmlRenderFileTarget | undefined;
   /** For a frame inline in the chat: the page's `scrollIntoView` moves only the page, never the thread. */
@@ -386,6 +388,7 @@ export function HtmlRenderDocument(props: {
         // Covers a theme change that landed while the page was loading.
         postTheme();
         if (props.autoFocus) frameRef.current?.focus({ preventScroll: true });
+        props.onLoad?.();
       }}
       // A frame whose color scheme differs from its document's paints an opaque
       // canvas, so the blank document a frame starts with would flash white in

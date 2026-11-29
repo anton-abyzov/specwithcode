@@ -122,18 +122,110 @@ export function pngDimensions(
   return { width: view.getUint32(16), height: view.getUint32(20) };
 }
 
-const LINK_TAG = /<link\b[^>]*>/gi;
+// The elements whose text is not markup, so a link written inside them is not an element.
+const RAW_TEXT_ELEMENTS = new Set([
+  "script",
+  "style",
+  "textarea",
+  "title",
+  "xmp",
+  "iframe",
+  "noembed",
+  "noframes",
+  "noscript",
+  "plaintext",
+]);
+const TAG_NAME = /^[a-z][^\s/>]*/i;
 const ATTRIBUTE = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 
-function attributesOf(tag: string): ReadonlyMap<string, string> {
+function attributesOf(body: string): ReadonlyMap<string, string> {
   const attributes = new Map<string, string>();
-  const body = tag.replace(/^<link\b/i, "").replace(/\/?>$/, "");
   for (const match of body.matchAll(ATTRIBUTE)) {
     const name = match[1]?.toLowerCase();
     if (name === undefined || attributes.has(name)) continue;
     attributes.set(name, match[2] ?? match[3] ?? match[4] ?? "");
   }
   return attributes;
+}
+
+// Where a start tag's ">" is, past any quoted attribute value; -1 when it never closes.
+function tagEnd(html: string, from: number): number {
+  let quote: string | null = null;
+  for (let index = from; index < html.length; index += 1) {
+    const character = html[index];
+    if (quote !== null) {
+      if (character === quote) quote = null;
+    } else if (character === '"' || character === "'") {
+      quote = character;
+    } else if (character === ">") {
+      return index;
+    }
+  }
+  return -1;
+}
+
+/**
+ * The attributes of each `<link>` element in the document's head, in order, as a
+ * browser would build them: comments, the text of raw-text elements (`<script>`,
+ * `<style>`, `<title>`…) and anything inside a `<template>`, at any depth, are
+ * not elements. The head ends at `</head>` or `<body>`.
+ */
+function headLinks(html: string): Array<ReadonlyMap<string, string>> {
+  const links: Array<ReadonlyMap<string, string>> = [];
+  let templates = 0;
+  let index = 0;
+  while (index < html.length) {
+    const open = html.indexOf("<", index);
+    if (open === -1) break;
+    if (html.startsWith("<!--", open)) {
+      // "<!-->" and "<!--->" are whole (empty) comments.
+      const shortEnd = html.startsWith("<!-->", open) ? 5 : html.startsWith("<!--->", open) ? 6 : 0;
+      if (shortEnd > 0) {
+        index = open + shortEnd;
+        continue;
+      }
+      const close = html.indexOf("-->", open + 4);
+      if (close === -1) break;
+      index = close + 3;
+      continue;
+    }
+    const next = html[open + 1];
+    if (next === "!" || next === "?") {
+      const close = html.indexOf(">", open + 2);
+      if (close === -1) break;
+      index = close + 1;
+      continue;
+    }
+    const closing = next === "/";
+    const name = TAG_NAME.exec(html.slice(open + (closing ? 2 : 1), open + 64))?.[0];
+    if (name === undefined) {
+      index = open + 1;
+      continue;
+    }
+    const lower = name.toLowerCase();
+    const end = tagEnd(html, open + 1 + (closing ? 1 : 0) + name.length);
+    if (end === -1) break;
+    if (closing) {
+      if (lower === "template") templates = Math.max(0, templates - 1);
+      else if (lower === "head" && templates === 0) break;
+      index = end + 1;
+      continue;
+    }
+    if (lower === "body" && templates === 0) break;
+    if (lower === "template") {
+      templates += 1;
+    } else if (RAW_TEXT_ELEMENTS.has(lower)) {
+      // The element's text runs to its own end tag; nothing inside it is markup.
+      const close = new RegExp(`</${lower}(?=[\\s/>])`, "i").exec(html.slice(end + 1));
+      if (close === null) break;
+      index = end + 1 + close.index + close[0].length;
+      continue;
+    } else if (lower === "link" && templates === 0) {
+      links.push(attributesOf(html.slice(open + 1 + name.length, end)));
+    }
+    index = end + 1;
+  }
+  return links;
 }
 
 function decodeBase64(text: string): Uint8Array | null {
@@ -155,18 +247,7 @@ function decodeBase64(text: string): Uint8Array | null {
  * size) declares nothing, and the page gets a drawn icon.
  */
 export function readArtifactAppDeclaredIcon(html: string): Uint8Array | null {
-  // Comments and the text of raw-text elements are not elements, so a link in them never counts.
-  const start = html
-    .slice(0, DECLARED_ICON_SCAN_CHARS)
-    .replace(/<!--[\s\S]*?(?:-->|$)/g, "")
-    .replace(
-      /<(script|style|template|noscript|textarea|title|xmp|iframe|noembed|noframes)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,
-      "",
-    );
-  const headEnd = start.search(/<\/head\s*>|<body\b/i);
-  const head = headEnd === -1 ? start : start.slice(0, headEnd);
-  for (const match of head.matchAll(LINK_TAG)) {
-    const attributes = attributesOf(match[0]);
+  for (const attributes of headLinks(html.slice(0, DECLARED_ICON_SCAN_CHARS))) {
     const rel = (attributes.get("rel") ?? "").toLowerCase().split(/\s+/);
     if (!rel.includes("apple-touch-icon") || !attributes.has("data-artifact-icon")) continue;
     const href = (attributes.get("href") ?? "").trim();
@@ -257,8 +338,14 @@ const DRAW_ICON_SOURCE = String.raw`async function (input) {
   context.clip(outline);
   if (input.image !== null) {
     const image = new Image();
-    image.src = input.image;
-    await image.decode();
+    // Waits for load, not the image's decode method: that never settles in a view that is not on screen.
+    await new Promise(function (resolve, reject) {
+      image.onload = resolve;
+      image.onerror = function () {
+        reject(new Error("the declared icon could not be read"));
+      };
+      image.src = input.image;
+    });
     context.fillStyle = "#fff";
     context.fillRect(inset, inset, side, side);
     context.imageSmoothingQuality = "high";
