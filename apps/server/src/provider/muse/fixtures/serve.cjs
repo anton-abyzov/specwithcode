@@ -32,6 +32,9 @@ const FAILED_TERMINALS = {
     error: { kind: "configError", message: "Muse could not read its profile.", retryable: true },
   },
   "fail-crash": { reason: "crash" },
+  "fail-mcp-rate": {
+    error: { kind: "mcpLinkError", message: "rate limit exceeded", retryable: true },
+  },
 };
 const item = (turnId, text, status = "inProgress", revision = 1) => ({
   itemId: "reply-" + turnId,

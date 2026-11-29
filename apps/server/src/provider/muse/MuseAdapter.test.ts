@@ -233,6 +233,10 @@ describe("Muse turns in SpecWithCode threads", () => {
       assert.equal(failure.code, "configError");
       assert.equal(failure.retryable, true);
       assert.notInclude(failure.message, "sent no details");
+      // The adapter's own limit-text guess never overrules Muse's typed kind.
+      const mcp = yield* failedTurn("fail-mcp-rate");
+      assert.equal(mcp.class, "provider_error");
+      assert.equal(mcp.code, "mcpLinkError");
       const crash = yield* failedTurn("fail-crash");
       assert.equal(crash.class, "provider_error");
       assert.equal(crash.message, "crash");

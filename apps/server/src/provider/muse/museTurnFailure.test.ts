@@ -128,6 +128,31 @@ describe("museTurnProviderFailure never invents a quota stop", () => {
     ).toBe("provider_error");
   });
 
+  it("ignores a quota phrase quoted inside another error", () => {
+    expect(
+      museTurnProviderFailure(
+        new MuseTurnFailure({
+          error: {
+            kind: "modelError",
+            message: "API error 400: Invalid tool definition: unknown enum value 'quota exceeded'",
+            retryable: false,
+          },
+        }),
+      )?.class,
+    ).toBe("provider_error");
+    expect(
+      museTurnProviderFailure(
+        new MuseTurnFailure({
+          error: {
+            kind: "modelError",
+            message: "API error 429: unknown enum value 'quota exceeded'",
+            retryable: false,
+          },
+        }),
+      )?.class,
+    ).toBe("provider_error");
+  });
+
   it("settles with no reset when Muse sends an out-of-range or missing instant", () => {
     for (const resetsAtMs of [8.64e15 + 1, Number.NaN, -1, 0]) {
       const failure = museTurnProviderFailure(
@@ -158,6 +183,18 @@ describe("sanitizeMuseDiagnostic", () => {
       }),
     );
     expect(failure?.message).toBe("invalid API key [REDACTED] in ~/.config/muse/profile.toml");
+    const wrappedEnvelope = museTurnProviderFailure(
+      new MuseTurnFailure({
+        error: {
+          kind: "configError",
+          message: JSON.stringify({
+            error: { message: 'invalid API key "SAMPLEKEY99" in C:\\Users\\someone\\muse.toml' },
+          }),
+          retryable: false,
+        },
+      }),
+    );
+    expect(wrappedEnvelope?.message).toBe("invalid API key [REDACTED] in ~\\muse.toml");
     expect(sanitizeMuseDiagnostic("token abc123def456 rejected")).toBe("token [REDACTED] rejected");
     expect(sanitizeMuseDiagnostic("Your access token expired")).toBe("Your access token expired");
     expect(sanitizeMuseDiagnostic("C:\\Users\\someone\\muse.log")).toBe("~\\muse.log");

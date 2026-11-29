@@ -1,5 +1,6 @@
 import type { TurnOutcome } from "@muse-code/sdk";
 import type { OrchestrationV2ProviderFailure } from "@specweave-studio/contracts";
+import { unwrapProviderErrorMessage } from "@specweave-studio/shared/orchestrationV2ThreadError";
 
 import { makeProviderFailure } from "../../orchestration-v2/ProviderFailure.ts";
 
@@ -49,7 +50,10 @@ export function findMuseTurnFailure(cause: unknown): MuseTurnFailure | undefined
 // 2026-11-30T00:00:00Z. (rate_limit_error)". Read only on a model error (or a
 // failure with no kind): a config or MCP error that mentions a limit or an HTTP
 // 429 from a tool is not Muse's own quota, and a false limit holds the provider.
-const QUOTA_TEXT = /\bquota (?:exhausted|exceeded)\b|\brate_limit_error\b/iu;
+// The refusal line itself: a 429 status first, then the quota phrase in Muse's
+// own words, not inside a quoted value ("unknown enum value 'quota exceeded'").
+const QUOTA_TEXT =
+  /^(?:API error |HTTP |Error: )*429\b[^:\n]*:\s*[^'"`\n]*?\b(?:subscription |usage )?quota (?:exhausted|exceeded)\b/iu;
 const TEXT_QUOTA_KINDS: ReadonlySet<string> = new Set(["modelError"]);
 /** Kinds that name a quota by themselves; matched whole, never as a substring. */
 const QUOTA_KINDS: ReadonlySet<string> = new Set([
@@ -112,7 +116,9 @@ export function museTurnProviderFailure(
   const turn = findMuseTurnFailure(cause);
   if (turn === undefined) return undefined;
   const error = turn.turnError;
-  const message = sanitizeMuseDiagnostic(turn.message);
+  // A JSON error envelope is unwrapped first, so the sanitizer reads the real
+  // text instead of escaped quotes and doubled backslashes.
+  const message = sanitizeMuseDiagnostic(unwrapProviderErrorMessage(turn.message));
   const quota = error?.quota;
   const kind = typeof error?.kind === "string" && error.kind.trim() ? error.kind.trim() : null;
   if (quota !== undefined) {

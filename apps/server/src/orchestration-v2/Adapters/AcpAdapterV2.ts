@@ -278,6 +278,11 @@ export interface AcpAdapterV2ExtensionContext {
 export interface AcpAdapterV2Flavor {
   /** Interprets provider-specific prompt errors before they cross into orchestration. */
   readonly promptFailure?: (cause: unknown) => OrchestrationV2ProviderFailure;
+  /**
+   * The provider classified this failure itself (Muse's typed turn terminal),
+   * so the adapter's text-based usage-limit guess must not overrule it.
+   */
+  readonly promptFailureIsTyped?: (cause: unknown) => boolean;
   readonly driver: ProviderDriverKind;
   /** SpecWeave's tool slug for SPECWEAVE_TOOL; the driver kind when omitted. */
   readonly specweaveTool?: string;
@@ -7941,7 +7946,8 @@ export function makeAcpAdapterV2(
                         ? DateTime.toEpochMillis(yield* DateTime.now)
                         : null;
                     const limitError =
-                      failure.class === "provider_error"
+                      failure.class === "provider_error" &&
+                      flavor.promptFailureIsTyped?.(promptCause) !== true
                         ? (usageLimitErrorFailure(failure.message, limitNowMs) ??
                           usageLimitErrorFailure(promptCauseMessage, limitNowMs))
                         : null;

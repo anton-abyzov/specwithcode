@@ -40,7 +40,7 @@ import { museCatalogDownloadArgs, museCliAccount, museReadiness } from "../muse/
 import { museModels, museUsage, museFullEntitled } from "../muse/MuseDiscovery.ts";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { makeMuseRuntime } from "../muse/MuseRuntime.ts";
-import { museTurnProviderFailure } from "../muse/museTurnFailure.ts";
+import { findMuseTurnFailure, museTurnProviderFailure } from "../muse/museTurnFailure.ts";
 import { makeMuseTextGeneration } from "../../textGeneration/MuseTextGeneration.ts";
 import { makeMetaTextGeneration, metaApiKey } from "../../textGeneration/MetaTextGeneration.ts";
 import type { BackgroundPolicy } from "../../background/BackgroundPolicy.ts";
@@ -88,6 +88,8 @@ export const museAdapterFlavor = (
   // anything else keeps Muse's message. Other causes keep the generic mapping.
   promptFailure: (cause) =>
     museTurnProviderFailure(cause) ?? makeProviderFailure({ cause, class: "provider_error" }),
+  // A typed Muse terminal already says whether it was a quota refusal.
+  promptFailureIsTyped: (cause) => findMuseTurnFailure(cause) !== undefined,
   preferResumeSession: true,
   supportsImagePrompts: false,
   supportsCompaction: false,
