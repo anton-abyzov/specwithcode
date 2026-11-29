@@ -4,6 +4,7 @@ import {
   ProviderInstanceId,
   type ServerProvider,
 } from "@specweave-studio/contracts";
+import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { act } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
@@ -389,7 +390,7 @@ describe("ModelReplaceSync", () => {
   it("reads a machine again after a failed read, with nothing else changing", async () => {
     state.environments = [win("connected")];
     state.readConfig.mockImplementationOnce(
-      async () => AsyncResult.failure(new Error("timeout")) as never,
+      async () => AsyncResult.failure(Cause.fail(new Error("timeout"))) as never,
     );
     await act(async () => {
       renderer = create(<ModelReplaceSync />);
