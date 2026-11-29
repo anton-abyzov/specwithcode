@@ -572,7 +572,8 @@ class LiveEngineTest {
         eventually { model.value.machines.singleOrNull() }
         live.removeMachine("env-1")
         eventually { "env-1".takeIf { it in cache.dismissed() } }
-        assertTrue(model.value.machines.isEmpty())
+        eventually { model.value.takeIf { it.machines.isEmpty() } }
+        assertNull(registry.machine("env-1"))
     }
 
     @Test
@@ -654,11 +655,21 @@ class LiveEngineTest {
             eventually { "env-2".takeIf { it in cache.dismissed() } }
             release.countDown()
             eventually { live.takeIf { !it.fleetLinking } }
-            assertNull(registry.machine("env-2"), "the pairing the exchange saved is forgotten")
+            assertNull(registry.machine("env-2"), "nothing from the stale exchange is saved")
             assertTrue(model.value.machines.none { it.id == "env-2" })
         } finally {
             release.countDown()
             other.shutdown()
         }
+    }
+
+    @Test
+    fun aMachineRemovedJustBeforeTheAppStoppedStaysRemovedAtStart() = runBlocking {
+        // The removal was saved, but the process died before its pairing record was deleted.
+        val cache = FleetCache(File(dir, "fleet")).apply { dismiss("env-1") }
+        val (_, model) = start(fleetCache = cache)
+        eventually { model.value.takeIf { !it.isLoading } }
+        assertTrue(model.value.machines.isEmpty())
+        assertNull(registry.machine("env-1"))
     }
 }

@@ -21,6 +21,7 @@ import com.specwithcode.wire.ProjectTakeoverResult
 import com.specwithcode.wire.WireJson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.net.URI
 import java.time.Instant
@@ -109,10 +110,14 @@ internal suspend fun LiveEngine.dismissFromFleet(environmentId: String) {
     withContext(Dispatchers.IO) { cache.dismiss(environmentId) }
 }
 
-/** Pairing by hand undoes a removal; a new machine paired by hand lists its projects. */
-internal suspend fun LiveEngine.pairedByHand(environmentId: String, isNew: Boolean) {
+/** Undoes a removal: called under the machine's lock, before a pairing by hand is saved. */
+internal suspend fun LiveEngine.undismiss(environmentId: String) {
     fleetRemoved -= environmentId
     fleetCache?.let { cache -> withContext(Dispatchers.IO) { cache.undismiss(environmentId) } }
+}
+
+/** A new machine paired by hand lists its projects. */
+internal suspend fun LiveEngine.pairedByHand(environmentId: String, isNew: Boolean) {
     if (isNew) markHome(environmentId)
 }
 
@@ -184,6 +189,9 @@ internal fun LiveEngine.needsLink(machine: PhoneRoster.Machine, hub: String, dis
     return runCatching { credentials.bestCredential(entry.record) }.getOrNull() == null && entry.record.connectRoute == null
 }
 
+/** A roster pairing refused at commit: its machine was removed meanwhile. */
+private class RosterLinkRefused(environmentId: String) : Exception("Removed while linking: $environmentId")
+
 /**
  * Spends a code on the first route that answers as that machine; the descriptor is checked
  * first, so an unreachable route leaves the code usable.
@@ -196,15 +204,19 @@ internal suspend fun LiveEngine.redeem(machine: PhoneRoster.Machine, code: Strin
         if (!answers) continue
         if (machine.environmentId in fleetRemoved) return false
         return try {
-            val result = pairing.pair(PairingTarget(code, httpBase, wsBase), clientLabel, machine.environmentId, resumeConnection = false)
-            // Removed while the code was being spent: forget the pairing it just saved.
-            if (machine.environmentId in fleetRemoved) {
-                runCatching { registry.remove(machine.environmentId) }
-                runCatching { credentials.remove(machine.environmentId) }
-                return false
+            pairing.pair(PairingTarget(code, httpBase, wsBase), clientLabel, machine.environmentId, resumeConnection = false) { id, write ->
+                // Checked again under the machine's lock, before anything is saved: a machine
+                // removed while the code was being spent stays removed.
+                machineLock(id).withLock {
+                    val dismissed = id in fleetRemoved || fleetCache?.let { cache -> withContext(Dispatchers.IO) { id in cache.dismissed() } } == true
+                    if (dismissed) throw RosterLinkRefused(id)
+                    write().also { adopt(it, resumeConnection = false) }
+                }
             }
-            adopt(result, resumeConnection = false)
             true
+        } catch (e: RosterLinkRefused) {
+            syncLog.log(Level.INFO, "${machine.label} was removed while linking; not saved")
+            false
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

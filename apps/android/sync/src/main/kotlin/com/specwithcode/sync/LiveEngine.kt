@@ -45,6 +45,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
@@ -95,6 +96,12 @@ class LiveEngine(
 
     /** Machines removed this run; a roster link in flight for one of them is dropped. */
     internal val fleetRemoved = mutableSetOf<String>()
+
+    /** Serializes Remove and the writes of every pairing (by hand or from a roster), per machine. */
+    private val machineLocks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+
+    internal fun machineLock(environmentId: String): kotlinx.coroutines.sync.Mutex =
+        machineLocks.getOrPut(environmentId) { kotlinx.coroutines.sync.Mutex() }
 
     /** Each machine as linked-project screens read it, rebuilt on the engine lane at every publish. */
     @Volatile internal var linkedMachines: Map<String, LinkedMachineView> = emptyMap()
@@ -195,7 +202,16 @@ class LiveEngine(
                 syncLog.log(Level.WARNING, "Could not read paired machines: ${it.message}")
                 emptyList()
             }
-            for (record in records) addMachine(record)
+            // A removal saved just before the app stopped wins over a pairing committed beside it.
+            val removed = runCatching { fleetCache?.let { cache -> withContext(Dispatchers.IO) { cache.dismissed() } } }.getOrNull().orEmpty()
+            for (record in records) {
+                if (record.environmentId in removed) {
+                    runCatching { registry.remove(record.environmentId) }
+                    runCatching { credentials.remove(record.environmentId) }
+                    continue
+                }
+                addMachine(record)
+            }
             runCatching { loadFleetCache() }.onFailure { syncLog.log(Level.WARNING, "Could not read the fleet cache: ${it.message}") }
             started = true
             publish()
@@ -227,11 +243,16 @@ class LiveEngine(
 
     override suspend fun pair(link: String, expectedEnvironmentId: String?): MachineSummary = withContext(engineDispatcher) {
         val result = try {
-            MachinePairing(http, credentials, registry).pair(link, clientLabel, expectedEnvironmentId)
+            MachinePairing(http, credentials, registry).pair(link, clientLabel, expectedEnvironmentId) { id, write ->
+                // Pairing by hand undoes a removal, saved together with the pairing itself.
+                machineLock(id).withLock {
+                    undismiss(id)
+                    write().also { adopt(it, resumeConnection = true) }
+                }
+            }
         } catch (e: Exception) {
             throw SyncError.wrap(e)
         }
-        adopt(result, resumeConnection = true)
         // A new machine paired by hand lists its projects; pairing a known one again keeps its place.
         pairedByHand(result.record.environmentId, isNew = expectedEnvironmentId == null)
         publish()
@@ -240,12 +261,14 @@ class LiveEngine(
 
     override fun removeMachine(id: String) {
         scope.launch {
-            machines.remove(id)?.close()
-            // The removal is saved before anything else, so a roster link in flight cannot undo it.
+            // The removal is saved first, so a roster pairing that commits later is refused.
             dismissFromFleet(id)
-            runCatching { registry.remove(id) }
-            runCatching { credentials.remove(id) }
-            sessions.machineRemoved(id)
+            machineLock(id).withLock {
+                machines.remove(id)?.close()
+                runCatching { registry.remove(id) }
+                runCatching { credentials.remove(id) }
+                sessions.machineRemoved(id)
+            }
             publish()
         }
     }
