@@ -25,6 +25,7 @@ import {
 } from "../../pairingUrl";
 
 import { PrimaryEnvironmentHttpClient } from "./httpClient";
+import { DESKTOP_LOGIN_UNAVAILABLE } from "./httpLayer";
 import { runPrimaryHttp } from "../../lib/runtime";
 
 const PrimaryEnvironmentRequestOperation = Schema.Literals([
@@ -316,6 +317,27 @@ function waitForBootstrapRetry(delayMs: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, delayMs);
   });
+}
+
+/**
+ * The local service did not answer (no HTTP response from a transport
+ * failure, or a 502-504 from a proxy in front of it): it is starting or
+ * restarting, as after an update. The window waits for it instead of showing
+ * an error. An actual rejection or server error is not a startup error.
+ */
+export function isPrimaryEnvironmentStartupError(error: unknown): boolean {
+  return isPrimaryEnvironmentRequestError(error) && isTransientBootstrapError(error);
+}
+
+/** A startup failure where the service may be up but the desktop app gave no login. */
+export function isPrimaryEnvironmentDesktopLoginError(error: unknown): boolean {
+  if (!isPrimaryEnvironmentStartupError(error)) return false;
+  const cause = (error as PrimaryEnvironmentRequestError).cause;
+  return (
+    HttpClientError.isHttpClientError(cause) &&
+    cause.reason._tag === "TransportError" &&
+    cause.reason.description === DESKTOP_LOGIN_UNAVAILABLE
+  );
 }
 
 function isTransientBootstrapError(error: unknown): boolean {

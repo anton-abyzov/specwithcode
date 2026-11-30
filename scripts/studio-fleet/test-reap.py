@@ -493,6 +493,10 @@ class UpdateReapMode(unittest.TestCase):
             'asked again': lambda: self.settings(**dict(settings, installRequestedAt='2026-10-12T20:03:00.000Z')),
             'not forced': lambda: self.settings(**dict(settings, installMode='normal')),
             'request before the hold': lambda: self.hold(**dict(hold, startedAt='2026-10-12T20:01:30.000Z')),
+            # An idle app restart's lease admits the restarted app's login (1568): never an install's proof.
+            'app restart lease': lambda: self.hold(**dict(hold, reason='app-restart')),
+            'app restart lease as the service writes it': lambda: self.hold(
+                **dict(hold, reason='app-restart', schemaVersion=2)),
         }
         for name, change in cases.items():
             with self.subTest(case=name):
@@ -724,7 +728,8 @@ class UpdateReapMode(unittest.TestCase):
     def test_the_hold_file_the_server_writes_is_the_one_the_helper_reads(self):
         source = (HERE.parent.parent / 'apps/server/src/serviceUpdate/ServiceUpdateHold.ts').read_text()
         self.assertIn('export const HOLD_MARKER_FILE = "hold.json";', source)
-        for key in ('schemaVersion: 1', 'pid,', 'startedAt:', 'expiresAt:'):
+        # Schema 1 for an install's hold; an app restart's lease writes 2, which no helper accepts.
+        for key in ('schemaVersion: hold.reason === "app-restart" ? 2 : 1,', 'pid,', 'startedAt:', 'expiresAt:'):
             self.assertIn(key, source)
 
 

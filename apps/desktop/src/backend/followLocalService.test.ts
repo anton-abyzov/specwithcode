@@ -81,7 +81,19 @@ describe("checkAttachedLocalService", () => {
       const h = harness({ answers: true, moved: null });
       const missed = yield* runChecks(h.follow, FOLLOW_LOCAL_SERVICE_MISSES + 2);
       assert.strictEqual(missed, 0);
-      assert.strictEqual(h.relocations(), 0);
+      // Its home is read on each check, and names the same process.
+      assert.strictEqual(h.reattached.length, 0);
+    }),
+  );
+
+  it.effect("attaches to a service that restarted on the same port between two checks", () =>
+    Effect.gen(function* () {
+      // Same address, new process: the exited pid's command line can no longer mint a login.
+      const restarted = service("http://127.0.0.1:36465", 300);
+      const h = harness({ answers: true, moved: restarted });
+      const missed = yield* checkAttachedLocalService(h.follow, 0);
+      assert.strictEqual(missed, 0);
+      assert.deepStrictEqual(h.reattached, [restarted]);
     }),
   );
 
@@ -107,6 +119,36 @@ describe("checkAttachedLocalService", () => {
         FOLLOW_LOCAL_SERVICE_MISSES - 1,
       ).pipe(Effect.result);
       assert.strictEqual(result._tag, "Failure");
+    }),
+  );
+
+  it.effect("tells windows when a service that missed checks answers again on the same port", () =>
+    Effect.gen(function* () {
+      let answering = false;
+      const recovered: AttachedLocalService[] = [];
+      const attached = service("http://127.0.0.1:36465", 100);
+      const follow: FollowLocalServiceInput = {
+        attached: Effect.succeed(Option.some(attached)),
+        answers: () => Effect.sync(() => answering),
+        // Same port: its home names the address the app already uses.
+        relocate: () => Effect.succeed(Option.none()),
+        reattach: () => Effect.die("not reattached"),
+        recovered: (current) => Effect.sync(() => void recovered.push(current)),
+      };
+
+      let missed = yield* checkAttachedLocalService(follow, 0);
+      missed = yield* checkAttachedLocalService(follow, missed);
+      assert.strictEqual(missed, 2);
+      assert.strictEqual(recovered.length, 0);
+
+      answering = true;
+      missed = yield* checkAttachedLocalService(follow, missed);
+      assert.strictEqual(missed, 0);
+      assert.deepStrictEqual(recovered, [attached]);
+
+      // A service that never went away is not announced on every check.
+      missed = yield* checkAttachedLocalService(follow, missed);
+      assert.strictEqual(recovered.length, 1);
     }),
   );
 });

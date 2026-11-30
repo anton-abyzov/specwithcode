@@ -1105,7 +1105,7 @@ export const makePartsWithTimings = (
           const owner = hold.value;
           return yield* Effect.acquireUseRelease(
             input.holdToken === undefined
-              ? owner.acquireIfUnheld(IF_IDLE_HOLD_TTL_MS)
+              ? owner.acquireIfUnheld(IF_IDLE_HOLD_TTL_MS, reason)
               : owner.confirmLease(input.holdToken, IF_IDLE_HOLD_TTL_MS),
             (lease) =>
               Effect.gen(function* () {

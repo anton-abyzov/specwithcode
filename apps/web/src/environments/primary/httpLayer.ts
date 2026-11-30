@@ -18,6 +18,9 @@ function isSameOriginBrowserPrimary(): boolean {
   return new URL(resolvePrimaryEnvironmentHttpUrl("/")).origin === window.location.origin;
 }
 
+/** The transport failure a request reports when the desktop gave it no login. */
+export const DESKTOP_LOGIN_UNAVAILABLE = "the desktop app could not provide the service login";
+
 function withPrimaryBearerToken(client: HttpClient.HttpClient): HttpClient.HttpClient {
   return client.pipe(
     HttpClient.mapRequestEffect((request) =>
@@ -31,7 +34,7 @@ function withPrimaryBearerToken(client: HttpClient.HttpClient): HttpClient.HttpC
             reason: new HttpClientError.TransportError({
               request,
               cause,
-              description: "the desktop app could not provide the service login",
+              description: DESKTOP_LOGIN_UNAVAILABLE,
             }),
           }),
       }).pipe(

@@ -77,6 +77,8 @@ def assert_held(service, request, now=None):
     began, ends, launched = _utc(hold.get('startedAt')), _utc(hold.get('expiresAt')), _utc(runtime.get('startedAt'))
     requested, cancelled = _utc(request), config.get('installCancelledAt')
     assert hold.get('schemaVersion') == 1 and type(hold.get('pid')) is int and hold['pid'] == runtime['pid'], HOLD_REFUSAL
+    # An app restart's lease lets the restarted app sign in (a guarded pairing row): never this proof.
+    assert hold.get('reason') != 'app-restart', HOLD_REFUSAL
     assert None not in (began, ends, launched, requested) and began <= now < ends, HOLD_REFUSAL
     assert config.get('installMode') == 'force' and config.get('installRequestedAt') == request, HOLD_REFUSAL
     assert cancelled is None or (_utc(cancelled) is not None and _utc(cancelled) <= requested), HOLD_REFUSAL

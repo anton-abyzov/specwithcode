@@ -31,7 +31,7 @@ import {
 } from "./DesktopHandoffSleep.ts";
 import * as DesktopApplicationMenu from "../window/DesktopApplicationMenu.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
-import { broadcastSystemResume } from "../window/systemResume.ts";
+import { broadcastBackendReady, broadcastSystemResume } from "../window/systemResume.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopLocalEnvironmentAuth from "../backend/DesktopLocalEnvironmentAuth.ts";
 import * as DesktopLocalService from "../backend/DesktopLocalService.ts";
@@ -408,6 +408,14 @@ const bootstrap = Effect.gen(function* () {
           attached: localService.attached,
           answers: localService.answers,
           relocate: localService.relocate,
+          recovered: (service) =>
+            logBootstrapInfo("the Studio server answers again", {
+              origin: service.httpBaseUrl.href,
+            }).pipe(
+              Effect.andThen(
+                Effect.sync(() => broadcastBackendReady(Electron.BrowserWindow.getAllWindows())),
+              ),
+            ),
           reattach: (service) =>
             Effect.gen(function* () {
               if (yield* Ref.get(state.quitting)) return;
@@ -420,7 +428,12 @@ const bootstrap = Effect.gen(function* () {
               });
               // Windows read the address again on their next topology poll; this
               // wakes their reconnect now. No reload, so drafts and files stay.
-              yield* desktopWindow.handleBackendReady(service.httpBaseUrl);
+              // Every open window hears it, installed pages included, and none
+              // is opened: after the last window closed the app runs on, and a
+              // routine restart must not bring a window back.
+              yield* Effect.sync(() =>
+                broadcastBackendReady(Electron.BrowserWindow.getAllWindows()),
+              );
             }).pipe(
               // Logged, then failed again, so the next check retries it.
               Effect.catchCause((cause) =>

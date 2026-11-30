@@ -688,6 +688,34 @@ it.live("keeps only the time limit when the agent state is missing or unreadable
 );
 
 it.live(
+  "marks an app restart's lease in the helper's record, so it never proves an install hold",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "service-update-hold-app-restart-" });
+      const hold = yield* holdAt(path.join(dir, "state.json"));
+      const markerPath = path.join(dir, Hold.HOLD_MARKER_FILE);
+      const lease = yield* hold.acquireIfUnheld(120_000, "app-restart");
+      assert.isTrue(Option.isSome(lease));
+      const marker = JSON.parse(yield* fs.readFileString(markerPath));
+      assert.equal(marker.reason, "app-restart");
+      // Older helpers check only the schema: version 2 fails their proof too.
+      assert.equal(marker.schemaVersion, 2);
+      // Confirming the lease rewrites the record and keeps the reason.
+      yield* hold.confirmLease(lease.pipe(Option.getOrThrow).leaseToken!, 120_000);
+      assert.equal(JSON.parse(yield* fs.readFileString(markerPath)).reason, "app-restart");
+      yield* hold.releaseLease(lease.pipe(Option.getOrThrow).leaseToken!, "done");
+
+      // An install's lease writes the record the helper has always read.
+      yield* hold.acquireIfUnheld(120_000);
+      const installMarker = JSON.parse(yield* fs.readFileString(markerPath));
+      assert.notProperty(installMarker, "reason");
+      assert.equal(installMarker.schemaVersion, 1);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live(
   "records the held process for the update helper and removes the record when the hold ends",
   () =>
     Effect.gen(function* () {
@@ -1437,6 +1465,48 @@ describe("conditional restart ownership and admission", () => {
       assert.isFalse(yield* hold.releaseLease(token, "aborted"));
       assert.isTrue(yield* hold.isHeld);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "lets the restarted app sign in during an app restart's lease, never an install's",
+    () =>
+      Effect.gen(function* () {
+        const hold = yield* holdAt(missingStatePath);
+        // The old app took this lease before quitting for an app-only update (m4,
+        // November 30, 2026): the new app's login waited out all 120 seconds.
+        const lease = yield* hold.acquireIfUnheld(120_000, "app-restart");
+        assert.isTrue(Option.isSome(lease));
+        assert.equal(
+          lease.pipe(
+            Option.map((value) => value.reason),
+            Option.getOrUndefined,
+          ),
+          "app-restart",
+        );
+        assert.equal(
+          yield* hold.withAdmission("auth.pairingCredential", Effect.succeed("minted")),
+          "minted",
+        );
+        // Work still waits for the restart.
+        const work = yield* Effect.flip(hold.withAdmission("message.dispatch", Effect.void));
+        assert.equal(work._tag, "ServiceUpdateInProgressError");
+        assert.isTrue(yield* hold.isHeld);
+
+        // An install's lease keeps the login out: its helper compares pairing rows.
+        yield* hold.releaseLease(lease.pipe(Option.getOrThrow).leaseToken!, "done");
+        const install = yield* hold.acquireIfUnheld(120_000);
+        assert.equal(
+          install.pipe(
+            Option.map((value) => value.reason),
+            Option.getOrUndefined,
+          ),
+          "install",
+        );
+        const login = yield* Effect.flip(
+          hold.withAdmission("auth.pairingCredential", Effect.succeed("minted")),
+        );
+        assert.equal(login._tag, "ServiceUpdateInProgressError");
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.effect("refuses to revive an expired lease", () =>
