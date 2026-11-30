@@ -284,6 +284,11 @@ export class HeldInput {
 export interface ScreenControlLink {
   readonly post: (events: ReadonlyArray<HelperEvent>) => void;
   /**
+   * The viewer is still there (a ping while it holds something): renews the helper's idle
+   * deadline, so a long hold does not end control. It says nothing about what is held.
+   */
+  readonly keep?: () => void;
+  /**
    * Lets go of everything this helper holds; resolves once it said so, or after a short wait.
    * `rescue`: a fresh helper letting go of what another one pressed before it went away; only
    * then does it also release the named keys and buttons it never pressed itself.

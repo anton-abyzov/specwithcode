@@ -193,16 +193,24 @@ pad's Clear, F20, the Japanese and Korean input keys, the context menu key), kee
 on the viewing device, marks a held key's repeats as repeats, and sets left and right modifier bits
 the way a real keyboard does. Letting go of the last Command lets go of the keys pressed while it
 was held (macOS gives no key-up for the C of Cmd+C); a key held from before Command stays held, on
-the viewer and in the Mac's helper alike. Only the viewing device can tell a held key from a key-up
+the viewer and in the Mac's helper alike. A browser cannot tell Cmd+C let go in that order from
+Command let go first with C still held, so in the second case C goes up with Command (a known
+limit). Only the viewing device can tell a held key from a key-up
 it missed, so it decides: with anything held and nothing else to send, it sends an empty record
-every 2 seconds and the Mac keeps holding it (a letter with key repeat off, a long drag). The
+every 2 seconds and the Mac keeps holding it (a letter with key repeat off, a long drag); each such
+record also keeps the Mac's helper from ending for want of commands. The
 viewer lets go of what it holds when the window or page loses focus, when the picture loses the
 pointer, and of any modifier or button the browser reports as up on a key, pointer or wheel event,
-before that event's own input. If the viewer goes quiet for 5 seconds, the Mac lets go of
-everything. While this device controls the Mac, the viewer window's own menu shortcuts (Cmd+Q,
-Cmd+W, Cmd+H, Cmd+M) stand aside, and input is sent only once the app confirmed it, so they reach
-the Mac instead of closing or quitting anything on the viewing device; the window gets them back
-when control ends, when the page reloads or goes to another page, or when its renderer crashes. A
+before that event's own input. A browser says nothing about whether a letter is still down, so a
+letter whose key-up the browser lost (focus staying on the picture) stays down on the Mac until
+that key is pressed again, the picture loses focus, or the keys are let go (a known limit; the Mac
+does not repeat it). If the viewer goes quiet for 5 seconds, the Mac lets go of everything. From
+asking for control until control ends, the viewer window's own menu shortcuts (Cmd+Q, Cmd+W,
+Cmd+H, Cmd+M) stand aside; control shows as started, and input is sent, only once the app confirmed
+it, so they reach the Mac instead of closing or quitting anything on the viewing device. If the app
+could not set them aside, input is sent anyway and the viewer says Cmd+Q and Cmd+W still act on
+it. The window gets them back when control ends, when the page reloads or goes to another page, or
+when its renderer crashes. A
 viewer sends the newer keys and fields only to a Mac that announces them (`keys2`).
 
 ## How it is protected

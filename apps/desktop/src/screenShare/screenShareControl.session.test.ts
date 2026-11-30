@@ -463,6 +463,8 @@ describe("every end of control lets go of what is held (AC-14)", () => {
     }
     // Only the viewer can tell a hold from a missed key-up: nothing is let go while it pings.
     expect(r.control.releases).toEqual([]);
+    // Each ping renews the helper's idle deadline, so a long hold does not end control.
+    expect(r.control.keeps).toBe(5);
     expect(r.control.posted.flat().filter((event) => event.t === "key" && !event.down)).toEqual([]);
     // The viewer went quiet: everything goes.
     await r.advance(SCREEN_SHARE_HELD_SILENCE_MS);

@@ -24,6 +24,7 @@
 //     or "unit":"line" (a notched wheel: dx and dy in steps). Pixels keep their
 //     fractions: what is not a whole pixel yet is added to the next event.
 //     {"t":"zoom","phase":"begin"|"change"|"end","scale":0.05,"x":0,"y":0}  (a trackpad pinch)
+//   {"t":"keep"}   (the viewer is still there: renews the idle deadline, nothing else)
 //   {"t":"release","keys":["ShiftLeft"],"buttons":["left"]}   (keys and buttons optional)
 //     Lets go of what this helper holds. With "rescue":true (a fresh helper started after
 //     another went away) it also lets go of the named keys and buttons.
@@ -441,6 +442,9 @@ func handle(_ data: Data, stale: Bool) {
     if let events = command["events"] as? [[String: Any]] {
       handleInput(Array(events.prefix(64)), stale: stale)
     }
+  case "keep":
+    // Any line renews the idle deadline (above); a keep line does nothing else.
+    return
   case "release":
     // Normally only what this helper pressed is let go of. A rescue line, to a fresh helper,
     // names keys and buttons another helper pressed before it went away: those too.
