@@ -37,7 +37,7 @@ import {
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { CoordinatorReplyWaiter, type CoordinatorReplySnapshot } from "../../studio/voiceCallReply";
-import { openCallMicrophone, playCallAudio } from "../../studio/voiceCallAudio";
+import { measureCallAudio, openCallMicrophone, playCallAudio } from "../../studio/voiceCallAudio";
 import { canHostVoiceCall, isLinuxVoiceHost, voiceHostName } from "../../studio/voiceCallSupport";
 import {
   AlertDialog,
@@ -64,7 +64,7 @@ type VoiceBridge = Required<
     | "openMicrophoneSettings"
   >
 > &
-  Pick<DesktopBridge, "getSystemLocale">;
+  Pick<DesktopBridge, "getSystemLocale" | "recordVoiceReply">;
 
 function voiceBridge(): VoiceBridge | null {
   const bridge = typeof window === "undefined" ? undefined : window.desktopBridge;
@@ -116,14 +116,42 @@ async function speakReply(
     });
   }
   if (environmentId === null) throw new Error("Voice settings are not available yet.");
+  const started = performance.now();
   const result = await runAtomCommand(
     appAtomRegistry,
     synthesizeOnServer,
     { environmentId, input: { text, ...labelled } },
     { reportFailure: false, reportDefect: false },
   );
-  if (result._tag !== "Success") throw squashAtomCommandFailure(result);
-  return Uint8Array.from(atob(result.value.audio), (char) => char.charCodeAt(0));
+  const engineMs = performance.now() - started;
+  const record = (fields: { audioMs?: number; peak?: number; outcome: "audio" | "error" }) =>
+    void bridge
+      .recordVoiceReply?.({
+        engine: "elevenlabs",
+        ...labelled,
+        characters: text.length,
+        engineMs: Math.min(engineMs, 3_600_000),
+        ...fields,
+      })
+      .catch(() => undefined);
+  if (result._tag !== "Success") {
+    record({ outcome: "error" });
+    throw squashAtomCommandFailure(result);
+  }
+  const audio = Uint8Array.from(atob(result.value.audio), (char) => char.charCodeAt(0));
+  // Measured off the reply's path, so playback never waits on the trace.
+  void measureCallAudio(audio).then((measured) =>
+    record({
+      ...(measured === null
+        ? {}
+        : {
+            audioMs: Math.min(Math.round(measured.seconds * 1000), 3_600_000),
+            peak: measured.peak,
+          }),
+      outcome: "audio",
+    }),
+  );
+  return audio;
 }
 
 /**

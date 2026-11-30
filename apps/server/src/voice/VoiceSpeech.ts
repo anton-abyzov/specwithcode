@@ -1,6 +1,11 @@
 import { teamRulesProviderAllowed } from "@specweave-studio/shared/teamRules";
 import { currentTeamRules } from "../teamRules/TeamRules.ts";
-import { VoiceSpeechError, WS_METHODS, WsVoiceRpcGroup } from "@specweave-studio/contracts";
+import {
+  VoiceSpeechError,
+  voiceTraceLanguage,
+  WS_METHODS,
+  WsVoiceRpcGroup,
+} from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 
@@ -54,8 +59,9 @@ export const synthesizeVoiceReply = (
 /**
  * The reply's span in the trace, like the desktop's for an on-device voice:
  * engine, language, audio length, engine time and outcome. The words and the
- * audio are never written. The audio is 128 kb/s MP3, so its length comes from
- * its size; its level would need a decoder here and is not recorded.
+ * audio are never written. The audio is 128 kb/s MP3, so its length here comes
+ * from its size; the renderer that plays it decodes it and records length and
+ * level on the desktop span (`recordVoiceReply`).
  */
 export function elevenLabsReplyTrace(input: {
   readonly text: string;
@@ -63,9 +69,10 @@ export function elevenLabsReplyTrace(input: {
   readonly engineMs: number;
   readonly result: Result.Result<{ readonly audio: string }, VoiceSpeechError>;
 }): Record<string, string | number> {
+  const language = voiceTraceLanguage(input.language);
   const base = {
     "voice.engine": "elevenlabs",
-    ...(input.language ? { "voice.language": input.language } : {}),
+    ...(language === undefined ? {} : { "voice.language": language }),
     "voice.characters": input.text.length,
     "voice.engineMs": Math.round(input.engineMs),
   };

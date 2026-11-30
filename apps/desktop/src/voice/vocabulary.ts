@@ -330,12 +330,38 @@ const OTHER_SCRIPTS: Readonly<Record<string, ReadonlyArray<string>>> = {
   ko: ["Hangul", "Han"],
 };
 
+/**
+ * Languages written in more than one script, where Whisper's bare code cannot
+ * say which (`pa-PK` reaches it as `pa`): Punjabi in Shahmukhi, Sindhi in
+ * Devanagari, Uzbek and Bosnian in Cyrillic, and so on. All count as their own.
+ */
+const SECOND_SCRIPTS: Readonly<Record<string, ReadonlyArray<string>>> = {
+  pa: ["Arabic"],
+  sd: ["Devanagari"],
+  uz: ["Cyrillic", "Arabic"],
+  az: ["Cyrillic", "Arabic"],
+  bs: ["Cyrillic"],
+  tk: ["Cyrillic", "Arabic"],
+  ms: ["Arabic"],
+  ha: ["Arabic"],
+  so: ["Arabic"],
+  sw: ["Arabic"],
+  mn: ["Mongolian"],
+  tg: ["Arabic"],
+  kk: ["Arabic"],
+  tt: ["Arabic"],
+  ba: ["Arabic"],
+};
+
 /** The letters a language is written in, Latin included; null when it is not known. */
 function ownScript(code: string): RegExp | null {
-  if (LATIN_LANGUAGES.has(code)) return /\p{Script=Latin}/u;
-  if (CYRILLIC_LANGUAGES.has(code)) return /[\p{Script=Latin}\p{Script=Cyrillic}]/u;
-  const scripts = OTHER_SCRIPTS[code];
-  if (scripts === undefined) return null;
+  const first = LATIN_LANGUAGES.has(code)
+    ? []
+    : CYRILLIC_LANGUAGES.has(code)
+      ? ["Cyrillic"]
+      : OTHER_SCRIPTS[code];
+  if (first === undefined) return null;
+  const scripts = [...first, ...(SECOND_SCRIPTS[code] ?? [])];
   return new RegExp(
     `[\\p{Script=Latin}${scripts.map((script) => `\\p{Script_Extensions=${script}}`).join("")}]`,
     "u",
@@ -355,7 +381,72 @@ function inForeignScript(text: string, language: string | undefined): boolean {
   return foreign * 2 > letters.length;
 }
 
+export interface WavInfo {
+  readonly seconds: number;
+  /** Highest absolute sample, 1.0 at full scale. */
+  readonly peak: number;
+}
+
+/**
+ * Length and peak of a WAV file, read from its RIFF chunks: 8, 16, 24 and 32-bit
+ * integer PCM and 32 or 64-bit float, plain or WAVE_FORMAT_EXTENSIBLE. The
+ * renderer's recordings have a 44-byte header; Core Audio's AVAudioFile puts
+ * other chunks first. Null when the file is not one of those.
+ */
+export function wavInfo(wav: Uint8Array): WavInfo | null {
+  const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+  const tag = (offset: number) =>
+    String.fromCharCode(...wav.subarray(offset, Math.min(offset + 4, wav.byteLength)));
+  if (wav.byteLength < 12 || tag(0) !== "RIFF" || tag(8) !== "WAVE") return null;
+  let format: { code: number; channels: number; rate: number; bits: number } | null = null;
+  let data: { offset: number; size: number } | null = null;
+  for (let offset = 12; offset + 8 <= wav.byteLength && data === null; ) {
+    const id = tag(offset);
+    const size = view.getUint32(offset + 4, true);
+    const body = offset + 8;
+    if (id === "fmt " && size >= 16 && body + 16 <= wav.byteLength) {
+      let code = view.getUint16(body, true);
+      // WAVE_FORMAT_EXTENSIBLE keeps the real format in its sub-format GUID.
+      if (code === 0xfffe && size >= 40 && body + 26 <= wav.byteLength)
+        code = view.getUint16(body + 24, true);
+      format = {
+        code,
+        channels: view.getUint16(body + 2, true),
+        rate: view.getUint32(body + 4, true),
+        bits: view.getUint16(body + 14, true),
+      };
+    } else if (id === "data") {
+      data = { offset: body, size: Math.min(size, wav.byteLength - body) };
+    }
+    offset = body + size + (size % 2);
+  }
+  if (format === null || data === null || format.channels === 0 || format.rate === 0) return null;
+  const bytes = format.bits / 8;
+  const integer = format.code === 1 && [1, 2, 3, 4].includes(bytes);
+  const float = format.code === 3 && (bytes === 4 || bytes === 8);
+  if (!integer && !float) return null;
+  const samples = Math.floor(data.size / bytes);
+  let peak = 0;
+  for (let index = 0; index < samples; index += 1) {
+    const at = data.offset + index * bytes;
+    let value: number;
+    if (float) value = bytes === 4 ? view.getFloat32(at, true) : view.getFloat64(at, true);
+    else if (bytes === 1) value = (view.getUint8(at) - 128) / 128;
+    else if (bytes === 2) value = view.getInt16(at, true) / 0x8000;
+    else if (bytes === 3) {
+      const low = view.getUint8(at) | (view.getUint8(at + 1) << 8);
+      value = (low | (view.getInt8(at + 2) << 16)) / 0x800000;
+    }
+    else value = view.getInt32(at, true) / 0x80000000;
+    if (Number.isFinite(value)) peak = Math.max(peak, Math.min(1, Math.abs(value)));
+  }
+  return { seconds: samples / format.channels / format.rate, peak };
+}
+
+/** Peak of a recording; without a readable header, of 16-bit samples after 44 bytes. */
 export function wavPeak(wav: Uint8Array): number {
+  const info = wavInfo(wav);
+  if (info !== null) return info.peak;
   const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
   let peak = 0;
   for (let offset = 44; offset + 1 < wav.byteLength; offset += 2) {
@@ -364,8 +455,10 @@ export function wavPeak(wav: Uint8Array): number {
   return peak / 0x8000;
 }
 
-/** Length of the 16-bit PCM recording the renderer sends, from its own header. */
+/** Length of a recording; without a readable header, by its byte rate after 44 bytes. */
 export function wavSeconds(wav: Uint8Array): number {
+  const info = wavInfo(wav);
+  if (info !== null) return info.seconds;
   if (wav.byteLength <= 44) return 0;
   const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
   const bytesPerSecond = view.getUint32(28, true);

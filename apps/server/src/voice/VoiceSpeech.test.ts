@@ -87,4 +87,12 @@ it("records an ElevenLabs reply's span without its words or audio", () => {
   NodeAssert.equal(failed["voice.outcome"], "error");
   NodeAssert.equal(failed["voice.error"], "ElevenLabs is not selected in Voice settings.");
   NodeAssert.ok(!("voice.language" in failed));
+  // Only a language and region reach the trace, never other text in the field.
+  const smuggled = elevenLabsReplyTrace({
+    text: "x",
+    language: "Keep the blue branch",
+    engineMs: 1,
+    result: Result.succeed({ audio }),
+  });
+  NodeAssert.ok(!("voice.language" in smuggled));
 });

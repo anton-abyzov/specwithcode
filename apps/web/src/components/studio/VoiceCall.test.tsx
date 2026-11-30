@@ -31,6 +31,7 @@ vi.mock("@specweave-studio/client-runtime/state/runtime", () => ({
 vi.mock("../../studio/voiceCallAudio", () => ({
   openCallMicrophone: (...args: unknown[]) => state.openMicrophone(...args),
   playCallAudio: vi.fn(),
+  measureCallAudio: vi.fn(() => Promise.resolve(null)),
 }));
 vi.mock("./VoiceSettings", () => ({ VoiceSettings: () => <span>Voice settings</span> }));
 import { useVoiceCall, VoiceCallButton, VoiceCallBar, type VoiceCall } from "./VoiceCall";

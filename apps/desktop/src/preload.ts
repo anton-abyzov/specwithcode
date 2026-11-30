@@ -266,6 +266,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
             throw new Error(result?.error ?? "Could not read the reply aloud.");
           return result.audio;
         },
+        recordVoiceReply: (input) =>
+          ipcRenderer.invoke(IpcChannels.VOICE_RECORD_REPLY_CHANNEL, input),
         openMicrophoneSettings: () =>
           ipcRenderer.invoke(IpcChannels.VOICE_OPEN_MICROPHONE_SETTINGS_CHANNEL),
       }
