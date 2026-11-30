@@ -9,13 +9,13 @@
 // It exits when stdin closes, on SIGTERM, or after two minutes without a
 // command. Before it exits it lets go of every key and button it pressed.
 //
-// Before each key or button it checks, fresh, what is on screen: no key while
-// secure input is on, a system prompt is up, a browser is in front or the
-// machine is locked; no click while a system prompt is up or it is locked.
-// A key or button it pressed can always be let go.
+// Every key and click reaches this Mac, into browsers, password fields and system
+// prompts too (the owner removed 1490 D-04 on November 30, 2026). Before each key
+// or button it checks, fresh, only whether the Mac is locked: nothing is posted to
+// a locked Mac (D-02). A key or button it pressed can always be let go.
 //
 // Commands (app to helper):
-//   {"t":"config","browsers":["com.google.Chrome", ...]}
+//   {"t":"config"}   (asks for the gate; anything else on the line is ignored)
 //   {"t":"input","events":[{"t":"move","x":0,"y":0}, {"t":"button","button":"left","down":true,"x":0,"y":0},
 //                          {"t":"scroll","dx":0,"dy":-120,"x":0,"y":0}, {"t":"key","code":"KeyA","down":true}]}
 //     (x and y are global display points)
@@ -29,11 +29,7 @@
 //     another went away) it also lets go of the named keys and buttons.
 // Replies (helper to app):
 //   {"t":"ready","trusted":true}
-//   {"t":"gate","blocked":null|"secure_input"|"system_prompt"|"browser"|"locked"}  (when it changes)
-//     With "secure_input" it may add "holder":"Terminal": the app the window server last
-//     recorded turning secure input on. That record is not cleared when secure input goes
-//     off, so it names the likely holder, not a proven one. macOS keeps secure input on
-//     for every app while any one app has it.
+//   {"t":"gate","blocked":null|"locked"}  (when it changes)
 //   {"t":"released"}
 
 import AppKit
@@ -77,13 +73,10 @@ let modifierFlags: [String: CGEventFlags] = [
 ]
 
 let systemPromptOwners: Set<String> = ["SecurityAgent", "coreautha"]
-let systemPromptApps: Set<String> = ["com.apple.SecurityAgent", "com.apple.coreautha"]
 
-var browsers: Set<String> = []
 var heldKeys: Set<String> = []
 var heldButtons: Set<String> = []
 var lastGate: String? = "unset"
-var lastHolder: String? = nil
 var lastCommand = Date()
 var lastPoint = CGPoint.zero
 var clickCount: Int64 = 1
@@ -98,47 +91,25 @@ func say(_ object: [String: Any]) {
   FileHandle.standardOutput.write((line + "\n").data(using: .utf8)!)
 }
 
-/// What stops typing right now, read fresh: nil when nothing does.
-func currentBlock() -> String? {
-  // What cannot be read blocks: the moments it is missing are lock and prompt changes.
-  guard let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier else { return "locked" }
-  if front == "com.apple.loginwindow" { return "locked" }
-  if systemPromptApps.contains(front) { return "system_prompt" }
-  guard
-    let windows =
-      CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-      as? [[String: Any]]
-  else { return "system_prompt" }
-  for window in windows {
-    let owner = window[kCGWindowOwnerName as String] as? String ?? ""
-    if systemPromptOwners.contains(owner) { return "system_prompt" }
-  }
-  if IsSecureEventInputEnabled() { return "secure_input" }
-  if browsers.contains(front) { return "browser" }
-  return nil
+/// What is on screen right now, for the gate (Gate.swift decides what it means).
+func screenFacts() -> ScreenFacts {
+  let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+  let windows =
+    CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+    as? [[String: Any]] ?? []
+  let prompts = windows.compactMap { $0[kCGWindowOwnerName as String] as? String }
+    .filter { systemPromptOwners.contains($0) }
+  return ScreenFacts(
+    sessionReadable: session != nil,
+    screenLocked: (session?["CGSSessionScreenIsLocked"] as? NSNumber)?.boolValue ?? false,
+    onConsole: (session?[kCGSessionOnConsoleKey as String] as? NSNumber)?.boolValue ?? false,
+    front: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+    secureInput: IsSecureEventInputEnabled(),
+    promptWindows: prompts)
 }
 
-/// The app the window server last recorded turning secure input on: the likely holder.
-func secureInputHolder() -> String? {
-  let root = IORegistryGetRootEntry(kIOMainPortDefault)
-  defer { IOObjectRelease(root) }
-  guard
-    let users = IORegistryEntryCreateCFProperty(root, "IOConsoleUsers" as CFString, kCFAllocatorDefault, 0)?
-      .takeRetainedValue() as? [[String: Any]]
-  else { return nil }
-  for user in users {
-    guard let pid = (user["kCGSSessionSecureInputPID"] as? NSNumber)?.int32Value, pid > 0 else { continue }
-    if let name = NSRunningApplication(processIdentifier: pid)?.localizedName, !name.isEmpty {
-      return String(name.prefix(80))
-    }
-    var buffer = [CChar](repeating: 0, count: 256)
-    if proc_name(pid, &buffer, UInt32(buffer.count)) > 0 {
-      let name = String(cString: buffer)
-      if !name.isEmpty { return String(name.prefix(80)) }
-    }
-  }
-  return nil
-}
+/// What stops input right now, read fresh: "locked", or nil when nothing does.
+func currentBlock() -> String? { screenBlock(screenFacts()) }
 
 func block(fresh: Bool) -> String? {
   if !fresh, let cached = cachedBlock, Date().timeIntervalSince(cached.at) < 0.1 {
@@ -146,13 +117,9 @@ func block(fresh: Bool) -> String? {
   }
   let value = currentBlock()
   cachedBlock = (Date(), value)
-  let holder = value == "secure_input" ? secureInputHolder() : nil
-  if value != lastGate || holder != lastHolder {
+  if value != lastGate {
     lastGate = value
-    lastHolder = holder
-    var gate: [String: Any] = ["t": "gate", "blocked": value.map { $0 as Any } ?? NSNull()]
-    if let holder { gate["holder"] = holder }
-    say(gate)
+    say(["t": "gate", "blocked": value.map { $0 as Any } ?? NSNull()])
   }
   return value
 }
@@ -435,7 +402,6 @@ func handle(_ data: Data, stale: Bool) {
   lastCommand = Date()
   switch command["t"] as? String {
   case "config":
-    if let list = command["browsers"] as? [String] { browsers = Set(list.prefix(200)) }
     _ = block(fresh: true)
   case "input":
     if let events = command["events"] as? [[String: Any]] {

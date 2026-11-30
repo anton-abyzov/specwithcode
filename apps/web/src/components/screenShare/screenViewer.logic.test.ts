@@ -544,7 +544,11 @@ describe("control (1519)", () => {
     const on = run([handshake(true), state(offered), { t: "request_control" }]).model;
     const blocked = run([control({ mode: "controlling", blocked: "browser" })], on).model;
     expect(blocked.control).toEqual({ mode: "controlling", requested: true, blocked: "browser" });
+    // Only an older host blocks a browser now; the words say so and how to end it.
     expect(screenViewerControlWords(blocked.control)).toContain("browser");
+    expect(screenViewerControlWords(blocked.control)).toContain(
+      "Update SpecWithCode on {machine} to type anywhere.",
+    );
     const denied = run([control({ mode: "viewing", reason: "denied" })], on).model;
     expect(screenViewerControlWords(denied.control)).toBe("Control was not allowed at {machine}.");
     expect(screenViewerCanRequestControl(denied)).toBe(true);
@@ -552,7 +556,7 @@ describe("control (1519)", () => {
     expect(screenViewerControlWords(ended.control)).toBeNull();
   });
 
-  it("names the app that holds secure input, and only with that block (1519)", () => {
+  it("keeps an older host's secure input holder only with that block (1519)", () => {
     const on = run([handshake(true), state(offered), { t: "request_control" }]).model;
     const held = run(
       [control({ mode: "controlling", blocked: "secure_input", holder: "Terminal" })],
@@ -564,10 +568,10 @@ describe("control (1519)", () => {
       blocked: "secure_input",
       holder: "Terminal",
     });
-    expect(screenViewerControlWords(held.control)).toContain("most likely from {holder}");
-    const unnamed = run([control({ mode: "controlling", blocked: "secure_input" })], on).model;
-    expect(screenViewerControlWords(unnamed.control)).toBe(
-      "Typing is off: a password field has focus on {machine}.",
+    expect(screenViewerControlWords(held.control)).toContain("its older SpecWithCode");
+    const locked = run([control({ mode: "controlling", blocked: "locked" })], on).model;
+    expect(screenViewerControlWords(locked.control)).toBe(
+      "{machine} is locked. Unlock it at the machine.",
     );
     const browser = run(
       [control({ mode: "controlling", blocked: "browser", holder: "Terminal" })],

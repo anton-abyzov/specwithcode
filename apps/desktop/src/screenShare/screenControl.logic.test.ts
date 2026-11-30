@@ -9,7 +9,6 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  CONTROL_BROWSER_BUNDLE_IDS,
   CONTROL_KEY_CODES,
   HeldInput,
   parseHelperLine,
@@ -158,28 +157,12 @@ describe("screen control rules", () => {
     expect(parseHelperLine('{"t":"ready"}')).toEqual({ t: "ready", trusted: false });
     expect(parseHelperLine('{"t":"gate","blocked":null}')).toEqual({ t: "gate", blocked: null });
     expect(parseHelperLine('{"t":"gate","blocked":7}')).toBeNull();
-    // 1519: the app that holds secure input, cut to 80 characters; an empty name is no name.
-    expect(parseHelperLine('{"t":"gate","blocked":"secure_input","holder":"Terminal"}')).toEqual({
+    // 1519: a host before November 30, 2026 named the app holding secure input; that is not read now.
+    expect(parseHelperLine('{"t":"gate","blocked":"locked","holder":"Terminal"}')).toEqual({
       t: "gate",
-      blocked: "secure_input",
-      holder: "Terminal",
-    });
-    expect(
-      parseHelperLine(
-        JSON.stringify({ t: "gate", blocked: "secure_input", holder: "x".repeat(200) }),
-      ),
-    ).toEqual({ t: "gate", blocked: "secure_input", holder: "x".repeat(80) });
-    expect(parseHelperLine('{"t":"gate","blocked":"secure_input","holder":""}')).toEqual({
-      t: "gate",
-      blocked: "secure_input",
+      blocked: "locked",
     });
     expect(parseHelperLine('{"t":"released"}')).toEqual({ t: "released" });
     expect(parseHelperLine("not json")).toBeNull();
-  });
-
-  it("lists browsers by bundle identifier", () => {
-    expect(CONTROL_BROWSER_BUNDLE_IDS).toContain("com.google.Chrome");
-    expect(CONTROL_BROWSER_BUNDLE_IDS).toContain("com.apple.Safari");
-    for (const id of CONTROL_BROWSER_BUNDLE_IDS) expect(id).toMatch(/^[A-Za-z0-9.-]+$/);
   });
 });

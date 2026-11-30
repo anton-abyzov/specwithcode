@@ -213,7 +213,7 @@ export interface ScreenShareControlDeps {
   readonly list?: ScreenShareControlList;
   /** Starts the helper for one control session. */
   readonly start: (events: {
-    readonly onBlocked: (blocked: ScreenShareTypingBlock | null, holder?: string) => void;
+    readonly onBlocked: (blocked: ScreenShareTypingBlock | null) => void;
     /** The helper went away on its own. */
     readonly onExit: () => void;
   }) => Promise<ScreenControlStart>;
@@ -246,8 +246,6 @@ interface Control {
   held: HeldInput;
   inputTimes: Array<number>;
   blocked: ScreenShareTypingBlock | null;
-  /** With `secure_input`, the app that turned it on, when the helper named it. */
-  holder?: string;
   /** 1519: the number of the last input record read, when the viewer numbers them. */
   lastInput?: number;
   cancelAsk?: () => void;
@@ -1229,7 +1227,7 @@ export class ScreenShareSessions {
     let started: ScreenControlStart;
     try {
       started = await deps.start({
-        onBlocked: (blocked, holder) => this.controlBlocked(session, blocked, holder),
+        onBlocked: (blocked) => this.controlBlocked(session, blocked),
         onExit: () => this.helperGone(session),
       });
     } catch {
@@ -1296,18 +1294,11 @@ export class ScreenShareSessions {
     void this.track(control.link.release(control.held.take()));
   }
 
-  private controlBlocked(
-    session: Session,
-    blocked: ScreenShareTypingBlock | null,
-    holder?: string,
-  ): void {
+  private controlBlocked(session: Session, blocked: ScreenShareTypingBlock | null): void {
     if (this.session !== session) return;
     const control = session.control;
-    const named = blocked === "secure_input" ? holder : undefined;
-    if (control.blocked === blocked && control.holder === named) return;
+    if (control.blocked === blocked) return;
     control.blocked = blocked;
-    if (named === undefined) delete control.holder;
-    else control.holder = named;
     if (control.mode === "on") this.sendControl(session, this.controllingState(control));
   }
 
@@ -1315,7 +1306,6 @@ export class ScreenShareSessions {
     return {
       mode: "controlling",
       ...(control.blocked === null ? {} : { blocked: control.blocked }),
-      ...(control.holder === undefined ? {} : { holder: control.holder }),
     };
   }
 
@@ -1377,7 +1367,6 @@ export class ScreenShareSessions {
       this.deps.control?.releaseOrphaned(held);
     control.mode = "off";
     control.blocked = null;
-    delete control.holder;
     if (control.startedAt !== undefined && control.endedAt === undefined)
       control.endedAt = this.deps.now();
     this.deps.control?.controlled(false);

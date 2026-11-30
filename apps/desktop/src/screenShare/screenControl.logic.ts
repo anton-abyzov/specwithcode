@@ -19,41 +19,6 @@ import {
 /** Physical keys the helper can press; the same list is the helper's key table (a test compares them). */
 export const CONTROL_KEY_CODES: ReadonlySet<string> = SCREEN_SHARE_KEY_CODES;
 
-/**
- * Apps in front of which nothing is typed (1490 D-04): a web page's password
- * field does not turn macOS secure input on, so a browser cannot be told from
- * one. Clicks and scroll still work. Listed in `docs/studio/screen-sharing.md`.
- */
-export const CONTROL_BROWSER_BUNDLE_IDS: ReadonlyArray<string> = [
-  "com.apple.Safari",
-  "com.apple.SafariTechnologyPreview",
-  "com.google.Chrome",
-  "com.google.Chrome.beta",
-  "com.google.Chrome.dev",
-  "com.google.Chrome.canary",
-  "org.chromium.Chromium",
-  "org.mozilla.firefox",
-  "org.mozilla.firefoxdeveloperedition",
-  "org.mozilla.nightly",
-  "com.microsoft.edgemac",
-  "com.microsoft.edgemac.Beta",
-  "com.microsoft.edgemac.Dev",
-  "com.brave.Browser",
-  "com.brave.Browser.beta",
-  "company.thebrowser.Browser",
-  "com.operasoftware.Opera",
-  "com.vivaldi.Vivaldi",
-  "app.zen-browser.zen",
-  "org.torproject.torbrowser",
-  "com.kagi.kagimacOS",
-  "ai.perplexity.comet",
-  "com.openai.atlas",
-  "com.duckduckgo.macos.browser",
-  "company.thebrowser.dia",
-  "net.waterfox.waterfox",
-  "org.mozilla.librewolf",
-];
-
 export interface DisplayBounds {
   readonly x: number;
   readonly y: number;
@@ -300,7 +265,7 @@ export const parseHelperLine = (
   line: string,
 ):
   | { readonly t: "ready"; readonly trusted: boolean }
-  | { readonly t: "gate"; readonly blocked: string | null; readonly holder?: string }
+  | { readonly t: "gate"; readonly blocked: string | null }
   | { readonly t: "released" }
   | null => {
   let value: unknown;
@@ -314,9 +279,7 @@ export const parseHelperLine = (
   if (message.t === "ready") return { t: "ready", trusted: message.trusted === true };
   if (message.t === "released") return { t: "released" };
   if (message.t === "gate" && (message.blocked === null || typeof message.blocked === "string"))
-    return typeof message.holder === "string" && message.holder.length > 0
-      ? { t: "gate", blocked: message.blocked, holder: message.holder.slice(0, 80) }
-      : { t: "gate", blocked: message.blocked };
+    return { t: "gate", blocked: message.blocked };
   return null;
 };
 

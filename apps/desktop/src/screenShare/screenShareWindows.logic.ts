@@ -135,7 +135,7 @@ const controlPromptHtml = (view: ScreenSharePromptView, who: string, claimed: st
     PROMPT_STYLE,
     `<main id="panel" role="alertdialog" aria-labelledby="title">
 <h1 id="title">${who} wants to control this Mac</h1>
-<p class="soft">It could click, scroll and press keys here, now and later, with nobody at this Mac. No typing in browsers, password fields or system prompts. A banner stays on screen while it controls, with Stop.</p>
+<p class="soft">It could click, scroll and press keys here, now and later, with nobody at this Mac. It can type anywhere, password fields included. A banner stays on screen while it controls, with Stop.</p>
 ${claimed}<div id="actions"><button id="deny">Deny</button><span class="gap"></span><button id="always" class="primary">Always allow control</button></div>
 <p class="soft small">Allowing asks for Touch ID or your password. <span id="left"></span></p>
 </main>`,

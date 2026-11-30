@@ -1,8 +1,9 @@
 name: Screen control helper on macOS
 
 # The screen control helper (native/screen-control) is Swift and builds only on macOS. Its input
-# gate (D-04: no typing into secure fields or browsers) has tests that run here, so a change that
-# breaks the gate or the helper's build fails the pull request instead of a release.
+# gate has tests that run here: keys and clicks reach a browser, a password field and a system
+# prompt, and nothing reaches a locked Mac. A change that breaks the gate or the helper's build
+# fails the pull request instead of a release.
 
 on:
   pull_request:

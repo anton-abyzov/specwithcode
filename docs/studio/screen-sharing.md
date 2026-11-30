@@ -148,14 +148,11 @@ While a device controls the Mac:
   keyboard back to this window, so Tab reaches the buttons again. **Stop control** goes back to
   viewing, and a grant that crosses it on the way does not bring control back.
 - Computer use on the Mac pauses, so an agent and a person never move the same pointer.
-- Nothing is typed on the Mac while a password field has focus there (macOS secure input), while a
-  system prompt is open (SecurityAgent, the Touch ID dialog), while a browser is the front app, or
-  while the Mac is locked. Clicks stop too while a system prompt is open or the Mac is locked. The
-  viewer says why typing is off. Clicks and scrolling still work in a browser. macOS keeps secure
-  input on for every app while any one app has it (a focused password field, or Secure Keyboard
-  Entry in Terminal or iTerm), so from 1.1 the viewer names the app most likely holding it: the one
-  the Mac's window server last recorded turning it on. macOS does not clear that record, so the name
-  is a strong hint, not proof.
+- Every key and click reaches the Mac: browsers, password fields on web pages and in apps, macOS
+  secure input and system prompts included (the owner's decision of November 30, 2026, which
+  replaced 1490 D-04). Nothing is sent while the Mac is locked, and the viewer then says so; the
+  lock screen is never shown (D-02). A Mac on an app from before that decision still stops typing
+  in browsers, password fields and system prompts, and the viewer says to update it.
 - Every key and button held is let go when control ends, the view ends, the viewer leaves or goes
   quiet for 5 seconds, the picture moves to another display, or the window loses focus.
 - Scrolling behaves like a trackpad on the Mac. The page sees no trackpad phases, so the viewer
@@ -189,13 +186,6 @@ on the Mac has **Open System Settings** and **Reset and ask again**, which clear
 entry and asks macOS again. Keys are sent as physical keys
 and typed with the Mac's own keyboard layout.
 
-Browsers in front of which nothing is typed, by bundle identifier: Safari and Safari Technology
-Preview, Chrome (stable, beta, dev, canary), Chromium, Firefox (stable, developer, nightly), Edge
-(stable, beta, dev), Brave (stable, beta), Arc, Dia, Opera, Vivaldi, Zen, Tor Browser, Orion, Comet,
-ChatGPT Atlas, DuckDuckGo, Waterfox and LibreWolf (`CONTROL_BROWSER_BUNDLE_IDS` in `apps/desktop/src/screenShare/screenControl.logic.ts`).
-A password field on a web page does not turn macOS secure input on, so a browser cannot be told
-apart from one.
-
 ## How it is protected
 
 - **The app at the machine decides.** The switch, the list of devices always allowed, the
@@ -228,8 +218,8 @@ apart from one.
   machine that offers it, with its own prompt and its own grant. The banner says "is controlling"
   and the session list records it before the first event is posted. The input helper
   (`native/screen-control/main.swift`) runs only during control, takes commands only over the pipe
-  the app started it with, checks secure input, system prompts and the front app before each key,
-  click, scroll and drag, and blocks when it cannot read them. Input that waited more than a second
+  the app started it with, checks whether the Mac is locked before each key, click, scroll and
+  drag, and blocks when it cannot read that (`native/screen-control/Gate.swift`). Input that waited more than a second
   is dropped, except what lets go of a key or button, and at most 256 lines wait at once. It exits
   when the pipe closes or after 2 minutes without a command, and the app kills it 2 seconds after
   the session ends at the latest.
@@ -247,9 +237,10 @@ apart from one.
 - **A person who authenticates without reading.** A synthetic click can press Allow so that the
   system's dialog appears. The dialog names the device and the choice; approving it with Touch ID
   is the decision.
-- **Typing into a web page's password field while a non-browser app is in front.** An app that
-  draws its own web content (an Electron app, for example) is not on the browser list, and its
-  password fields do not turn secure input on.
+- **Passwords typed from the viewing device.** Keys typed under control reach any field on the
+  Mac, password fields included. They travel inside the sealed session like every other input
+  record, but the viewing device itself (its keyboard, its other apps) sees them as it would any
+  typing there.
 - **An older copy of the app's file put back by a local program.** A grant you removed could
   return that way. Sealing stops the file being edited by something that cannot run code as the
   app; it does not stop an earlier copy being put back.

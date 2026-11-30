@@ -832,14 +832,14 @@ export const screenViewerControlWords = (control: ScreenViewerControl): string |
     return "Waiting for a person at {machine} to allow control…";
   if (control.mode === "controlling")
     switch (control.blocked) {
+      // Only a host before November 30, 2026 stops typing or clicks for these: since then every
+      // key and click reaches the machine (1490 D-04 removed). Updating that machine ends them.
       case "secure_input":
-        return control.holder === undefined
-          ? "Typing is off: a password field has focus on {machine}."
-          : "Typing is off: macOS secure input is on at {machine}, most likely from {holder} (a focused password field or Secure Keyboard Entry). While any app holds it, nothing can be typed into any app there.";
+        return "Typing is off: a password field has focus on {machine}, and its older SpecWithCode stops typing there. Update SpecWithCode on {machine} to type anywhere.";
       case "system_prompt":
-        return "Typing and clicks are off: a system prompt is open on {machine}. Answer it at the machine.";
+        return "Typing and clicks are off: a system prompt is open on {machine}, and its older SpecWithCode stops input there. Update SpecWithCode on {machine} to answer it from here.";
       case "browser":
-        return "Typing is off while a browser is in front on {machine}. Clicks and scrolling still work.";
+        return "Typing is off while a browser is in front on {machine}: its older SpecWithCode stops it. Update SpecWithCode on {machine} to type anywhere.";
       case "locked":
         return "{machine} is locked. Unlock it at the machine.";
       default:

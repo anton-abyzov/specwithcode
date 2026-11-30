@@ -146,23 +146,3 @@ describe("the next look does not wait for the timer (1519)", () => {
     expect(r.closes).toEqual([]);
   });
 });
-
-describe("the app holding secure input is named (1519)", () => {
-  it("says which app turned secure input on, and drops the name with any other block", async () => {
-    const r = rig({ control: true });
-    r.state.grabs.push(frame("a"), frame("b"));
-    const viewer = await controlling(r);
-    r.control.onBlocked?.("secure_input", "Terminal");
-    r.control.onBlocked?.("secure_input", "Terminal");
-    r.control.onBlocked?.("secure_input", "1Password");
-    r.control.onBlocked?.("browser", "Terminal");
-    r.control.onBlocked?.(null);
-    await viewer.drain();
-    expect(viewer.controls.slice(-4)).toEqual([
-      { mode: "controlling", blocked: "secure_input", holder: "Terminal" },
-      { mode: "controlling", blocked: "secure_input", holder: "1Password" },
-      { mode: "controlling", blocked: "browser" },
-      { mode: "controlling" },
-    ]);
-  });
-});

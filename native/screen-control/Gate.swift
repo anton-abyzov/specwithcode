@@ -1,9 +1,38 @@
-// The screen control helper's input gate (1519, D-04), kept free of AppKit and
-// event posting so `GateTests.swift` can run it with the blocks stubbed.
+// The screen control helper's input gate (1519), kept free of AppKit and event
+// posting so `GateTests.swift` can run it with what is on screen stubbed.
 //
-// What blocks input is one of "secure_input", "system_prompt", "browser" or
-// "locked", or nil when nothing does. It is read by `currentBlock()` in
-// main.swift; here it comes in as a closure, read only when the event needs it.
+// Under control every key and click reaches this Mac: a browser in front, a
+// password field, macOS secure input and a system prompt stop nothing (the
+// owner removed 1490 D-04 on November 30, 2026). Only a locked Mac stops
+// input (D-02: the lock screen is never sent, and it is not unlocked remotely).
+
+/// What is on screen, read by `screenFacts()` in main.swift.
+struct ScreenFacts: Equatable {
+  /// The login session could be read. When it cannot, the Mac counts as locked.
+  let sessionReadable: Bool
+  /// The session says its screen is locked (`CGSSessionScreenIsLocked`).
+  let screenLocked: Bool
+  /// The session is the one on the console (false while another user is switched in).
+  let onConsole: Bool
+  /// The front app's bundle identifier, when one can be read.
+  let front: String?
+  /// `IsSecureEventInputEnabled()`: a password field or Secure Keyboard Entry has it on.
+  let secureInput: Bool
+  /// Owner names of system prompt windows on screen (SecurityAgent, coreautha).
+  let promptWindows: [String]
+}
+
+/// What stops input right now: "locked", or nil when nothing does.
+///
+/// A browser, secure input and a system prompt are read but block nothing. The login window in
+/// front with no system prompt on screen counts as locked even when the session says otherwise,
+/// so a lock is never missed; an administrator prompt also puts the login window in front, but
+/// with a SecurityAgent window up, and is typed into like any other window.
+func screenBlock(_ facts: ScreenFacts) -> String? {
+  if !facts.sessionReadable || facts.screenLocked || !facts.onConsole { return "locked" }
+  if facts.front == "com.apple.loginwindow" && facts.promptWindows.isEmpty { return "locked" }
+  return nil
+}
 
 /// One input event, as the gate sees it.
 enum GateEvent: Equatable {
@@ -32,10 +61,8 @@ struct GateDecision: Equatable {
 /// - A key or button the helper pressed can always be let go, and a gesture can always end,
 ///   whatever blocks input and however long the event waited.
 /// - Anything else that waited too long (`stale`) is dropped without reading the block.
-/// - A key press needs nothing blocking, read fresh: secure input, a system prompt, a browser
-///   in front and a locked machine all stop it.
-/// - A button press, a drag and a gesture step need no system prompt and no lock, read fresh.
-/// - A plain move needs no lock; a recent reading is enough.
+/// - A key press, a button press, a drag and a gesture step need the Mac unlocked, read fresh.
+/// - A plain move needs it unlocked too; a recent reading is enough.
 func gateDecision(_ event: GateEvent, stale: Bool, block: (_ fresh: Bool) -> String?) -> GateDecision {
   switch event {
   case .keyUp(let held), .buttonUp(let held):
@@ -47,15 +74,10 @@ func gateDecision(_ event: GateEvent, stale: Bool, block: (_ fresh: Bool) -> Str
   }
   if stale { return GateDecision(allowed: false, readFresh: nil) }
   switch event {
-  case .keyDown:
-    return GateDecision(allowed: block(true) == nil, readFresh: true)
-  case .buttonDown, .gestureStep:
-    let now = block(true)
-    return GateDecision(allowed: now != "system_prompt" && now != "locked", readFresh: true)
+  case .keyDown, .buttonDown, .gestureStep:
+    return GateDecision(allowed: block(true) != "locked", readFresh: true)
   case .move(let dragging):
-    let now = block(dragging)
-    let allowed = now != "locked" && !(dragging && now == "system_prompt")
-    return GateDecision(allowed: allowed, readFresh: dragging)
+    return GateDecision(allowed: block(dragging) != "locked", readFresh: dragging)
   default:
     return GateDecision(allowed: false, readFresh: nil)
   }

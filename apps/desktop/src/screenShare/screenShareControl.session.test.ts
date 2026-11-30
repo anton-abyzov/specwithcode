@@ -373,15 +373,15 @@ describe("input while controlling (AC-13)", () => {
     expect(r.control.controlled).toBe(false);
   });
 
-  it("tells the viewer why typing is off, and when it is back", async () => {
+  it("tells the viewer when the machine locks, and when it is back", async () => {
     const r = rig({ control: true });
     const viewer = await controlling(r, await makeDevice());
-    r.control.onBlocked?.("browser");
-    r.control.onBlocked?.("browser");
+    r.control.onBlocked?.("locked");
+    r.control.onBlocked?.("locked");
     r.control.onBlocked?.(null);
     await viewer.drain();
     expect(viewer.controls.slice(-2)).toEqual([
-      { mode: "controlling", blocked: "browser" },
+      { mode: "controlling", blocked: "locked" },
       { mode: "controlling" },
     ]);
   });

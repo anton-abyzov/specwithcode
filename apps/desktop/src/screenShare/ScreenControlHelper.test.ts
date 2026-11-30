@@ -45,6 +45,24 @@ const fakeHelper = (options: { answerRelease: boolean; answerFirst?: number }) =
 };
 
 describe("screen control helper", () => {
+  it("sends no browser list, and passes on only a lock from the helper (D-04 removed)", async () => {
+    const helper = fakeHelper({ answerRelease: true });
+    const blocked: Array<string | null> = [];
+    const started = await startScreenControlHelper({
+      path: "/helper",
+      onBlocked: (value) => blocked.push(value),
+      onExit: () => {},
+      spawn: () => helper.child as never,
+    });
+    expect(started.kind).toBe("ok");
+    expect(helper.lines).toContainEqual({ t: "config" });
+    // An older helper's typing blocks are read as nothing blocking; a lock still stops input.
+    for (const value of ["browser", "secure_input", "system_prompt", "locked", null])
+      helper.child.stdout.write(`${JSON.stringify({ t: "gate", blocked: value })}\n`);
+    await vi.waitFor(() => expect(blocked).toEqual([null, null, null, "locked", null]));
+    if (started.kind === "ok") started.link.stop();
+  });
+
   it("a helper that never let go and had to be killed: a fresh one lets go of what it held", async () => {
     vi.useFakeTimers();
     try {

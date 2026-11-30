@@ -11,7 +11,6 @@ import * as NodeChildProcess from "node:child_process";
 import type { ScreenShareTypingBlock } from "@specweave-studio/contracts";
 
 import {
-  CONTROL_BROWSER_BUNDLE_IDS,
   parseHelperLine,
   type HelperEvent,
   type ScreenControlLink,
@@ -26,7 +25,8 @@ const RELEASE_MS = 500;
 /** After stdin closes, how long before the helper is killed. */
 const EXIT_MS = 1_000;
 
-const BLOCKS: ReadonlySet<string> = new Set(["secure_input", "system_prompt", "browser", "locked"]);
+/** Only a lock stops input now (D-02); the owner removed the typing blocks of 1490 D-04 on November 30, 2026. */
+const BLOCKS: ReadonlySet<string> = new Set(["locked"]);
 
 type Spawn = (path: string) => NodeChildProcess.ChildProcessWithoutNullStreams;
 
@@ -35,8 +35,7 @@ const defaultSpawn: Spawn = (path) =>
 
 export function startScreenControlHelper(input: {
   readonly path: string;
-  /** `holder`: with `secure_input`, the app that turned it on, when the helper could name it. */
-  readonly onBlocked: (blocked: ScreenShareTypingBlock | null, holder?: string) => void;
+  readonly onBlocked: (blocked: ScreenShareTypingBlock | null) => void;
   /** The helper went away without `stop`. */
   readonly onExit: () => void;
   readonly spawn?: Spawn;
@@ -132,14 +131,14 @@ export function startScreenControlHelper(input: {
             resolve({ kind: "no_permission" });
             continue;
           }
-          write({ t: "config", browsers: CONTROL_BROWSER_BUNDLE_IDS });
+          write({ t: "config" });
           resolve({ kind: "ok", link });
         } else if (message.t === "gate" && started && !stopped) {
           const blocked =
             message.blocked !== null && BLOCKS.has(message.blocked)
               ? (message.blocked as ScreenShareTypingBlock)
               : null;
-          input.onBlocked(blocked, blocked === "secure_input" ? message.holder : undefined);
+          input.onBlocked(blocked);
         } else if (message.t === "released") {
           unanswered.shift()?.settle();
         }
