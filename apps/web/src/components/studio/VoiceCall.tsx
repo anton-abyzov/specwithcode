@@ -16,6 +16,7 @@ import {
 import {
   WS_METHODS,
   type DesktopBridge,
+  type DesktopVoiceReplyRecord,
   type DesktopVoiceStatus,
   type EnvironmentId,
   type VoiceSettings as VoiceSettingsValue,
@@ -98,6 +99,26 @@ const synthesizeOnServer = createEnvironmentRpcCommand(connectionAtomRuntime, {
  * Speaks a reply with the voice saved in the primary server's settings: the
  * server calls ElevenLabs with the key it keeps, or this Mac speaks it.
  */
+/**
+ * The cause of a failed ElevenLabs reply as one fixed code, read from the
+ * server's own messages (apps/server/src/voice), so no free text reaches the trace.
+ */
+export function elevenLabsFailureCause(failure: unknown): NonNullable<
+  DesktopVoiceReplyRecord["error"]
+> {
+  const detail = (failure as { readonly detail?: unknown } | null)?.detail;
+  const text = typeof detail === "string" ? detail : "";
+  if (/not selected|Add your ElevenLabs|valid ElevenLabs voice ID|voice settings/i.test(text))
+    return "not-configured";
+  if (/team's rules/i.test(text)) return "team-rules";
+  if (/access was refused/i.test(text)) return "refused";
+  if (/usage or request limit/i.test(text)) return "limit";
+  if (/voice was not found/i.test(text)) return "voice-not-found";
+  if (/could not be reached|Voice call ended/i.test(text)) return "unreachable";
+  if (/interrupted|too large|invalid audio|no audio/i.test(text)) return "interrupted";
+  return "failed";
+}
+
 async function speakReply(
   bridge: VoiceBridge,
   environmentId: EnvironmentId | null,
@@ -128,7 +149,7 @@ async function speakReply(
     audioMs?: number;
     peak?: number;
     outcome: "audio" | "error";
-    error?: string;
+    error?: DesktopVoiceReplyRecord["error"];
   }) =>
     void bridge
       .recordVoiceReply?.({
@@ -142,14 +163,7 @@ async function speakReply(
   if (result._tag !== "Success") {
     const failure = squashAtomCommandFailure(result);
     // The server's own fixed messages; a provider's body never reaches here.
-    const detail = (failure as { readonly detail?: unknown } | null)?.detail;
-    const cause =
-      typeof detail === "string"
-        ? detail
-        : failure instanceof Error && failure.message
-          ? failure.message
-          : "Could not read the reply aloud.";
-    record({ outcome: "error", error: cause.slice(0, 200) });
+    record({ outcome: "error", error: elevenLabsFailureCause(failure) });
     throw failure;
   }
   const audio = Uint8Array.from(atob(result.value.audio), (char) => char.charCodeAt(0));
@@ -157,7 +171,7 @@ async function speakReply(
   void measureCallAudio(audio).then((measured) =>
     record(
       measured === "undecodable"
-        ? { outcome: "error", error: "The reply audio could not be decoded." }
+        ? { outcome: "error", error: "undecodable" }
         : {
             ...(measured === null
               ? {}

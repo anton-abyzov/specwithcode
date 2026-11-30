@@ -143,8 +143,20 @@ export const DesktopVoiceReplyRecordSchema = Schema.Struct({
   peak: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
   engineMs: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 3_600_000 })),
   outcome: Schema.Literals(["audio", "error"]),
-  /** On failure: the app's own message (never a command line or provider body). */
-  error: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
+  /** On failure: one of a closed set of causes, never free text. */
+  error: Schema.optionalKey(
+    Schema.Literals([
+      "not-configured",
+      "team-rules",
+      "refused",
+      "limit",
+      "voice-not-found",
+      "unreachable",
+      "interrupted",
+      "undecodable",
+      "failed",
+    ]),
+  ),
 });
 export type DesktopVoiceReplyRecord = typeof DesktopVoiceReplyRecordSchema.Type;
 
