@@ -291,4 +291,38 @@ describe("MachineReportBuilder", () => {
       expect.objectContaining({ accountKey: A.accountKey, requests: 3 }),
     ]);
   });
+
+  it("keeps the account a sign-in names at the time, even against the session's owner", () => {
+    const report = builder();
+    const heldB: ResolvedAccount = { accountKey: B.accountKey, rule: "recorded", strong: true };
+    const unknown: ResolvedAccount = { accountKey: "claudeAgent:unknown", rule: "unknown" };
+    report.setSource(0, {
+      key: "claude",
+      provider: "claude",
+      ownedBySession: true,
+      // Started before sign-ins were kept, resumed after a switch to B.
+      resolve: (at) => (at < noon ? unknown : heldB),
+    });
+    report.addRecord(
+      { timestampMs: noon - HOUR, sessionId: "s", totals: totals(1, 0) },
+      0,
+      "m",
+      1,
+      false,
+    );
+    report.addRecord(
+      { timestampMs: noon + HOUR, sessionId: "s", totals: totals(1, 0) },
+      0,
+      "m",
+      2,
+      false,
+    );
+    // The owner is A: it charges what no sign-in named, and never what one did.
+    const built = report.finish(() => A.accountKey);
+    expect(built.cells.map((cell) => [cell.accountKey, cell.costUsd])).toEqual([
+      [A.accountKey, 1],
+      [B.accountKey, 2],
+    ]);
+    expect(built.hourly.map((hour) => hour.accountKey)).toEqual([A.accountKey, B.accountKey]);
+  });
 });

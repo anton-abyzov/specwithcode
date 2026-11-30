@@ -112,6 +112,8 @@ interface MutableCell {
   rule: UsageAccountIdentityRule;
   /** The session, for a folder whose sessions name their owner; else null. */
   readonly session: string | null;
+  /** A sign-in seen at the time named the account: it outranks the session's owner. */
+  readonly held: boolean;
   /** Requests whose account a sign-in or a nearby reading named. */
   strongRequests: number;
   readonly model: string;
@@ -130,6 +132,7 @@ interface MutableHour {
   readonly accountKey: string;
   rule: UsageAccountIdentityRule;
   readonly session: string | null;
+  readonly held: boolean;
   readonly origin: UsageMachineOrigin;
   readonly source: number | null;
   tokens: number;
@@ -215,6 +218,8 @@ export class MachineReportBuilder {
     readonly sessionKey: string;
   }): void {
     const { accountKey, rule } = input.account;
+    // Only deferred sessions need it; elsewhere the account is already final.
+    const held = input.session !== null && rule === "recorded" && input.account.strong === true;
     const day = this.#toDay(input.atMs);
     const inDays = day >= this.#options.sinceDay && day <= this.#options.untilDay;
     const inHours = input.atMs >= this.#options.hourlySinceMs;
@@ -230,6 +235,7 @@ export class MachineReportBuilder {
         input.projectId ?? "",
         input.source ?? "",
         input.session ?? "",
+        held ? "held" : "",
       ].join("\u0000");
       let cell = this.#lastCell?.key === key ? this.#lastCell.cell : this.#cells.get(key);
       if (cell === undefined) {
@@ -238,6 +244,7 @@ export class MachineReportBuilder {
           accountKey,
           rule,
           session: input.session,
+          held,
           strongRequests: 0,
           model: input.model,
           origin: input.origin,
@@ -269,6 +276,7 @@ export class MachineReportBuilder {
         input.origin,
         input.source ?? "",
         input.session ?? "",
+        held ? "held" : "",
       ].join("\u0000");
       let hour = this.#hours.get(key);
       if (hour === undefined) {
@@ -277,6 +285,7 @@ export class MachineReportBuilder {
           accountKey,
           rule,
           session: input.session,
+          held,
           origin: input.origin,
           source: input.source,
           tokens: 0,
@@ -324,8 +333,9 @@ export class MachineReportBuilder {
   }
 
   /**
-   * The report. A session whose owner `ownerOf` names is charged to that
-   * account by the `recorded` rule; any other keeps what `resolve` said.
+   * The report. A record a sign-in seen at its time names keeps that account;
+   * any other record of a session whose owner `ownerOf` names is charged to
+   * that account by the `recorded` rule; the rest keep what `resolve` said.
    */
   finish(ownerOf: SessionOwnerLookup = () => null): MachineReportResult {
     const identities = new Map<string, UsageAccountIdentityRule>();
@@ -334,8 +344,10 @@ export class MachineReportBuilder {
       rule: UsageAccountIdentityRule,
       source: number | null,
       session: string | null,
+      held: boolean,
     ) => {
-      const owned = source === null || session === null ? null : ownerOf(source, session);
+      // A sign-in seen at the time wins: a session resumed after a switch runs on the new account.
+      const owned = source === null || session === null || held ? null : ownerOf(source, session);
       const settled =
         owned === null ? { accountKey, rule } : { accountKey: owned, rule: "recorded" as const };
       const known = identities.get(settled.accountKey);
@@ -350,7 +362,7 @@ export class MachineReportBuilder {
     const cellsByKey = new Map<string, MutableCell>();
     const sessionsByKey = new Map<string, Set<string>>();
     for (const cell of this.#cells.values()) {
-      const accountKey = settle(cell.accountKey, cell.rule, cell.source, cell.session);
+      const accountKey = settle(cell.accountKey, cell.rule, cell.source, cell.session, cell.held);
       const key = [
         cell.day,
         accountKey,
@@ -361,7 +373,7 @@ export class MachineReportBuilder {
       ].join("\u0000");
       const merged = cellsByKey.get(key);
       if (merged === undefined) {
-        cellsByKey.set(key, { ...cell, accountKey, session: null });
+        cellsByKey.set(key, { ...cell, accountKey, session: null, held: false });
         sessionsByKey.set(key, new Set(cell.sessions));
         continue;
       }
@@ -374,11 +386,11 @@ export class MachineReportBuilder {
     }
     const hoursByKey = new Map<string, MutableHour>();
     for (const hour of this.#hours.values()) {
-      const accountKey = settle(hour.accountKey, hour.rule, hour.source, hour.session);
+      const accountKey = settle(hour.accountKey, hour.rule, hour.source, hour.session, hour.held);
       const key = [hour.hourStartMs, accountKey, hour.origin, hour.source ?? ""].join("\u0000");
       const merged = hoursByKey.get(key);
       if (merged === undefined) {
-        hoursByKey.set(key, { ...hour, accountKey, session: null });
+        hoursByKey.set(key, { ...hour, accountKey, session: null, held: false });
         continue;
       }
       merged.tokens += hour.tokens;
