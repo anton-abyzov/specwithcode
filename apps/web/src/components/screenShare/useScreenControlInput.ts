@@ -1,16 +1,24 @@
 /**
  * While this device controls another machine (1519): the pointer, wheel and
- * keys over the picture go to that machine, batched a few dozen times a
- * second. Keys go only while the picture area has focus, so typing elsewhere
- * in the app stays here. Leaving the picture area, the window or the view lets
- * go of whatever is held.
+ * keys over the picture go to that machine. Pointer and wheel input is batched
+ * a few dozen times a second; a key or a button goes at once, after the moves
+ * queued before it. Keys go only while the picture area has focus, so typing
+ * elsewhere in the app stays here. Leaving the picture area, the window or the
+ * view lets go of whatever is held.
+ *
+ * The picture area is not editable, so this Mac's own input method never
+ * composes there: the physical key goes, and the controlled Mac's input method
+ * makes the characters.
  */
 import type { ScreenShareInputEvent } from "@specweave-studio/contracts";
 import { useEffect, useRef, type RefObject } from "react";
 
 import {
+  characterOf,
   CONTROL_SEND_MS,
   ControlInput,
+  ControlSendPacer,
+  drainControlInput,
   EDGE_PUSH_MS,
   EDGE_PUSH_Y,
   isControlKey,
@@ -20,6 +28,16 @@ import {
 } from "./screenControlInput.logic";
 import { isMacPlatform } from "@specweave-studio/shared/keybindings";
 import { randomUUID } from "../../lib/utils";
+
+/** Events that compose or insert text: none of them act while the picture area holds the keys. */
+const TEXT_EVENTS = [
+  "keypress",
+  "beforeinput",
+  "input",
+  "compositionstart",
+  "compositionupdate",
+  "compositionend",
+] as const;
 
 export function useScreenControlInput(input: {
   readonly token: string;
@@ -41,12 +59,20 @@ export function useScreenControlInput(input: {
    * (an auto-hidden Dock shows): the pointer below the picture, on this window, pushes.
    */
   readonly edge?: boolean;
+  /**
+   * 1519 `text`: type as characters. A key that types a character on this device's layout, with
+   * no Command or Control held, goes as that text; shortcuts and keys that type no character go
+   * as keys. Only for a machine that announced `text`.
+   */
+  readonly characters?: boolean;
   /** `pressedAt`: when the first key or button press in these events happened (`performance.now()`). */
   readonly send: (
     displayId: string,
     events: ReadonlyArray<ScreenShareInputEvent>,
     pressedAt?: number,
   ) => void;
+  /** An earlier record has not gone yet: what is queued here waits, in order, for the next tick. */
+  readonly busy?: () => boolean;
   /** Whether keys go to the other machine now: the picture area has focus. */
   readonly onKeyboard?: (here: boolean) => void;
   /** 1519: a key was pressed for the other machine, now, before it waits to be sent. */
@@ -61,8 +87,11 @@ export function useScreenControlInput(input: {
   const gestures = input.gestures === true;
   const keys2 = input.keys2 === true;
   const edge = input.edge === true;
+  const characters = input.characters === true;
   const sendRef = useRef(input.send);
   sendRef.current = input.send;
+  const busyRef = useRef(input.busy);
+  busyRef.current = input.busy;
   const keyboardRef = useRef(input.onKeyboard);
   keyboardRef.current = input.onKeyboard;
   const keyPressRef = useRef(input.onKeyPress);
@@ -75,23 +104,36 @@ export function useScreenControlInput(input: {
     const area = focusRef.current;
     if (!enabled || canvas === null || area === null || displayId === null) return;
     const pending = new ControlInput({ keys2, capsEachEdge: isMacPlatform(navigator.platform) });
+    const pacer = new ControlSendPacer();
     let sentAt = performance.now();
-    const flush = () => {
+    // `force`: control ends or the view goes away, so what is queued goes past the pacer.
+    const flush = (force = false) => {
       const now = performance.now();
       pending.tick(now);
+      const busy = busyRef.current?.() === true;
       // Each record goes with the time of its first press, so input to picture counts the wait.
-      for (let record = pending.takeRecord(); record.events.length > 0;) {
+      for (const record of drainControlInput(pending, pacer, now, force, busy)) {
         sendRef.current(displayId, record.events, record.pressedAt);
         sentAt = now;
-        record = pending.takeRecord();
       }
       // Something held with nothing else to send: an empty record keeps the machine holding it.
       // Only this side can tell a hold (key repeat off, a long drag) from a missed key-up, and it
       // lets go of what the browser says is up, on blur, on a hidden page and on capture loss.
-      if (pending.held && now - sentAt >= KEEP_HELD_MS) {
+      if (
+        pending.held &&
+        !pending.pending &&
+        !busy &&
+        now - sentAt >= KEEP_HELD_MS &&
+        (force || pacer.take(now))
+      ) {
         sendRef.current(displayId, []);
         sentAt = now;
       }
+    };
+    // A key or button goes now, not at the next tick: the moves queued before it go first, in
+    // the same record. Past the pacer's limit it waits for the next tick, still in order.
+    const sendNow = () => {
+      if (pending.urgent) flush();
     };
     const timer = setInterval(flush, CONTROL_SEND_MS);
     const at = (event: { clientX: number; clientY: number }) =>
@@ -114,6 +156,8 @@ export function useScreenControlInput(input: {
       reconcile(event);
       const place = at(event);
       if (place !== null) pending.push({ t: "move", ...place });
+      // A modifier or button found up goes now; a plain move waits for the tick.
+      sendNow();
     };
     // Leaving the picture through an edge puts the machine's pointer on that edge.
     const onPointerLeave = (event: PointerEvent) => {
@@ -142,6 +186,7 @@ export function useScreenControlInput(input: {
       area.focus({ preventScroll: true });
       canvas.setPointerCapture(event.pointerId);
       pending.push({ t: "button", button, down: true, ...place }, performance.now());
+      sendNow();
     };
     const onPointerUp = (event: PointerEvent) => {
       const button = pointerButton(event.button);
@@ -149,10 +194,14 @@ export function useScreenControlInput(input: {
       const place = at(event);
       if (button === null || place === null) return;
       pending.push({ t: "button", button, down: false, ...place });
+      sendNow();
     };
     // The picture lost the pointer: its mouse-up may come where this page never hears it, so the
     // buttons go up now rather than being kept held there.
-    const onLostCapture = () => pending.releaseButtons();
+    const onLostCapture = () => {
+      pending.releaseButtons();
+      sendNow();
+    };
     const onWheel = (event: WheelEvent) => {
       reconcile(event);
       const place = at(event);
@@ -194,7 +243,10 @@ export function useScreenControlInput(input: {
           .catch(() => {});
     };
     const startCapture = () => {
-      if (!sendShortcuts || !bridge?.captureKeys || !pictureFocused() || focus) return;
+      // 1519: keys typed as characters need this device's layout, which only the picture's own
+      // key events carry; the capture tap sends physical keys, so it stays off in that mode.
+      if (!sendShortcuts || characters || !bridge?.captureKeys || !pictureFocused() || focus)
+        return;
       focus = randomUUID();
       pulse();
     };
@@ -256,8 +308,42 @@ export function useScreenControlInput(input: {
       if (bridge?.captureKeys && event.code === "KeyK" && event.ctrlKey && event.altKey) {
         event.preventDefault();
         event.stopPropagation();
-        if (down && !event.repeat) toggleRef.current();
+        // As characters the capture is off and its switch disabled: the chord changes nothing,
+        // so a later switch back to keys finds the setting the person left.
+        if (down && !event.repeat && !characters) toggleRef.current();
         return;
+      }
+      // What the browser says is held now comes first: an Option let go while this window did
+      // not hear it ends an Option+Tab chord here and there before the key is looked at, so the
+      // chord's Command does not make a plain key a shortcut.
+      if (characters && down) reconcile(event, event.code);
+      // A Command held on the machine (an Option+Tab chord holds one there) makes this key a
+      // shortcut there: it goes as a key, as Command+key does here.
+      const command = event.metaKey || pending.commandThere;
+      if (characters && down) {
+        // A dead key here starts this layout's accent: it goes nowhere, and the next key brings
+        // the accented letter, if the browser composed one.
+        if (event.key === "Dead" && !command && !event.ctrlKey) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        const character = characterOf({
+          key: event.key,
+          metaKey: command,
+          ctrlKey: event.ctrlKey,
+          isComposing: event.isComposing,
+        });
+        if (character !== null) {
+          // The character goes as text; nothing is held for it, so its key-up is not sent.
+          event.preventDefault();
+          event.stopPropagation();
+          keyPressRef.current?.();
+          reconcile(event);
+          pending.text(character, performance.now());
+          sendNow();
+          return;
+        }
       }
       if (!isControlKey(event.code, keys2)) {
         // A key the machine cannot take does not act on this window either (a context menu
@@ -266,6 +352,7 @@ export function useScreenControlInput(input: {
         event.stopPropagation();
         if (down && !event.repeat) unsentRef.current?.();
         reconcile(event);
+        sendNow();
         return;
       }
       // The key is the other machine's now, not this window's shortcut.
@@ -282,14 +369,28 @@ export function useScreenControlInput(input: {
         },
         performance.now(),
       );
+      sendNow();
     };
     const onKeyDown = key(true);
     const onKeyUp = key(false);
     const letGo = () => {
       pending.releaseAll();
-      flush();
+      flush(true);
+    };
+    // Nothing that composes or inserts text gets past the picture area: it is not editable, so
+    // this Mac's input method has nothing to compose into, and what still comes stops here.
+    const swallowText = (event: Event) => {
+      if (event.cancelable) event.preventDefault();
+      event.stopPropagation();
+    };
+    // A text field this page focused before keeps the page's selection after focus moves here,
+    // and an input method that composes against the selection would write into it: the
+    // selection goes, so nothing on this page is a place to compose into.
+    const dropSelection = () => {
+      if (document.activeElement === area) document.getSelection()?.removeAllRanges();
     };
     const onAreaFocus = () => {
+      dropSelection();
       keyboardRef.current?.(true);
       startCapture();
     };
@@ -313,6 +414,7 @@ export function useScreenControlInput(input: {
     canvas.addEventListener("contextmenu", onContextMenu);
     area.addEventListener("keydown", onKeyDown);
     area.addEventListener("keyup", onKeyUp);
+    for (const type of TEXT_EVENTS) area.addEventListener(type, swallowText);
     area.addEventListener("focus", onAreaFocus);
     area.addEventListener("blur", onAreaBlur);
     window.addEventListener("blur", onAreaBlur);
@@ -322,6 +424,7 @@ export function useScreenControlInput(input: {
     window.addEventListener("focus", windowFocused);
     document.addEventListener("visibilitychange", onVisibility);
     area.focus({ preventScroll: true });
+    dropSelection();
     // Already focused (a new display, the same area): no focus event comes, so say it here.
     keyboardRef.current?.(document.activeElement === area);
     startCapture();
@@ -337,6 +440,7 @@ export function useScreenControlInput(input: {
       canvas.removeEventListener("contextmenu", onContextMenu);
       area.removeEventListener("keydown", onKeyDown);
       area.removeEventListener("keyup", onKeyUp);
+      for (const type of TEXT_EVENTS) area.removeEventListener(type, swallowText);
       area.removeEventListener("focus", onAreaFocus);
       area.removeEventListener("blur", onAreaBlur);
       window.removeEventListener("blur", onAreaBlur);
@@ -357,6 +461,7 @@ export function useScreenControlInput(input: {
     gestures,
     keys2,
     edge,
+    characters,
     token,
     sendShortcuts,
     onCapture,

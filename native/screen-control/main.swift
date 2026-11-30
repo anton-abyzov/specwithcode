@@ -24,6 +24,9 @@
 //     or "unit":"line" (a notched wheel: dx and dy in steps). Pixels keep their
 //     fractions: what is not a whole pixel yet is added to the next event.
 //     {"t":"zoom","phase":"begin"|"change"|"end","scale":0.05,"x":0,"y":0}  (a trackpad pinch)
+//     {"t":"text","text":"й"}  (1519 `text`: 1 to 20 UTF-16 units, no control character; posted
+//     as one key-down and key-up pair with the characters set and no key code, refused on a
+//     locked Mac like a key press, the lock read for each)
 //   {"t":"action","name":"show_dock"|"spotlight"|...,"bundleId":"com.apple.Notes"}  (1519 `actions`,
 //     names in Actions.swift; bundleId with "activate" only, and only an app now open)
 //     A move may carry "push":true: the pointer went past the bottom edge (posted as a push).
@@ -32,8 +35,10 @@
 //     Lets go of what this helper holds. With "rescue":true (a fresh helper started after
 //     another went away) it also lets go of the named keys and buttons.
 // Replies (helper to app):
-//   {"t":"ready","trusted":true,"gate":2,"actions":true}   (gate 2: only a lock stops input;
-//                                                          actions: runs named actions)
+//   {"t":"ready","trusted":true,"gate":2,"actions":true,"text":true}   (gate 2: only a lock stops
+//                                       input; actions: runs named actions; text: posts text)
+//   {"t":"input_source","name":"ABC","keys":["q","w",...]}  (at start and when it changes: the
+//     input source's name as macOS shows it, and what the layout types on each sampled key)
 //   {"t":"gate","blocked":null|"locked"}  (when it changes)
 //   {"t":"released"}
 //   {"t":"action_done","name":"show_dock","ok":true,"bundleId":...}
@@ -42,6 +47,7 @@
 
 import AppKit
 import ApplicationServices
+import Carbon
 import Foundation
 
 let silenceSeconds: Double = 120
@@ -136,6 +142,12 @@ func block(fresh: Bool) -> String? {
   }
   let value = hostGate >= 2 ? currentBlock() : "locked"
   cachedBlock = (commandNumber, value)
+  // 1519 `text`: a lock seen takes back every "Type text…" command waiting here.
+  if value == "locked" && hostGate >= 2 {
+    queueLock.lock()
+    typedCutoff.lockSeen()
+    queueLock.unlock()
+  }
   if value != lastGate {
     lastGate = value
     say(["t": "gate", "blocked": value.map { $0 as Any } ?? NSNull()])
@@ -374,6 +386,63 @@ func postKey(_ code: String, down: Bool, repeating: Bool = false) {
   }
 }
 
+/// Characters as typed text: one key-down and key-up pair with the characters set and no key code
+/// (as Chrome Remote Desktop posts text), so this Mac's keyboard layout does not change them. No
+/// modifier flags: the viewer's Shift or Option already made the characters.
+func postText(_ units: [UInt16]) {
+  for down in [true, false] {
+    guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down) else { return }
+    units.withUnsafeBufferPointer {
+      event.keyboardSetUnicodeString(stringLength: $0.count, unicodeString: $0.baseAddress)
+    }
+    event.flags = []
+    event.post(tap: .cghidEventTap)
+  }
+}
+
+/// The input source this Mac types with, as macOS names it in its own language.
+func inputSourceName() -> String? {
+  guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+    let raw = TISGetInputSourceProperty(source, kTISPropertyLocalizedName)
+  else { return nil }
+  return Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String
+}
+
+/// What the keyboard layout in use types on each sampled key with no modifier (a dead key gives
+/// its own mark); nil for a key it could not read. An input method (Japanese, Pinyin) types with
+/// the layout under it.
+func layoutCharacters() -> [String?] {
+  guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+    let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
+  else { return [] }
+  let data = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
+  return data.withUnsafeBytes { buffer -> [String?] in
+    guard let layout = buffer.baseAddress?.assumingMemoryBound(to: UCKeyboardLayout.self) else { return [] }
+    return layoutSampleCodes.map { code -> String? in
+      guard let virtual = keyCodes[code] else { return nil }
+      var dead: UInt32 = 0
+      var length = 0
+      var chars = [UniChar](repeating: 0, count: 4)
+      let status = UCKeyTranslate(
+        layout, virtual, UInt16(kUCKeyActionDisplay), 0, UInt32(LMGetKbdType()),
+        OptionBits(kUCKeyTranslateNoDeadKeysMask), &dead, chars.count, &length, &chars)
+      return status == noErr ? String(utf16CodeUnits: chars, count: length) : nil
+    }
+  }
+}
+
+var lastInputSource: String? = nil
+
+/// Tells the input source when it changed since last told (looked at every second).
+func tellInputSource() {
+  guard let report = inputSourceReport(name: inputSourceName(), keys: layoutCharacters()),
+    let data = try? JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]),
+    let line = String(data: data, encoding: .utf8), line != lastInputSource
+  else { return }
+  lastInputSource = line
+  say(report)
+}
+
 func releaseAll() {
   endScroll()
   endZoom()
@@ -392,10 +461,20 @@ func number(_ value: Any?) -> Double? {
 /// Input that waited too long is not acted on: only what lets go of a key or button runs.
 let staleSeconds = 1.0
 
-func handleInput(_ events: [[String: Any]], stale: Bool) {
+/// The numbered command being handled ("Type text…"), if it is one.
+var typedCommand: TypedCommand? = nil
+
+func handleInput(_ events: [[String: Any]], stale: Bool, line: Int = 0) {
   // The gate decides (Gate.swift); what is read and posted stays here.
   func allows(_ event: GateEvent) -> Bool {
-    gateDecision(event, stale: stale, block: { fresh in block(fresh: fresh) }).allowed
+    let allowed = gateDecision(event, stale: stale, block: { fresh in block(fresh: fresh) }).allowed
+    guard typedCommand != nil else { return allowed }
+    // 1519 `text`: the cutoff is read again for each event; a `typing_stop` read while this
+    // command runs stops the rest of it.
+    queueLock.lock()
+    let takenBack = typedCutoff.refused(line)
+    queueLock.unlock()
+    return typedCommand!.take(event, allowed: allowed, takenBack: takenBack)
   }
   for event in events {
     if stopping.value { return }
@@ -455,17 +534,28 @@ func handleInput(_ events: [[String: Any]], stale: Bool) {
     case "key":
       guard let code = event["code"] as? String, keyCodes[code] != nil,
         let down = event["down"] as? Bool
-      else { continue }
+      else {
+        typedCommand?.refuse()
+        continue
+      }
       guard allows(down ? .keyDown : .keyUp(held: heldKeys.contains(code))) else { continue }
       if let caps = event["caps"] as? Bool { capsOn = caps }
       postKey(code, down: down, repeating: down && event["repeat"] as? Bool == true)
+    case "text":
+      // Gated like a key press: the lock is read fresh for each text event, and stale text is dropped.
+      guard let units = textUnits(event["text"]) else {
+        typedCommand?.refuse()
+        continue
+      }
+      guard allows(.text) else { continue }
+      postText(units)
     default:
       continue
     }
   }
 }
 
-func handle(_ data: Data, stale: Bool) {
+func handle(_ data: Data, stale: Bool, line: Int = 0) {
   guard let command = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
   else { return }
   lastCommand = Date()
@@ -476,9 +566,28 @@ func handle(_ data: Data, stale: Bool) {
     _ = block(fresh: true)
   case "input":
     pushGeneration += 1
+    // 1519 `text`: a numbered command is answered, typed whole or not; one that waited too long
+    // is refused like any other text, and the app hears so instead of nothing.
+    let number = command["k"] as? Int
+    typedCommand = number == nil ? nil : TypedCommand()
+    // Taken back by a lock seen since it arrived: refused whole, even on an unlocked Mac now.
+    queueLock.lock()
+    let takenBack = typedCutoff.refused(line)
+    queueLock.unlock()
+    if takenBack { typedCommand?.refuse() }
     if let events = command["events"] as? [[String: Any]] {
-      handleInput(Array(events.prefix(64)), stale: stale)
+      if number != nil && events.count > 64 { typedCommand?.refuse() }
+      handleInput(Array(events.prefix(64)), stale: stale, line: line)
+    } else {
+      typedCommand?.refuse()
     }
+    if let number = number {
+      say([
+        "t": "input_done", "k": number, "ok": typedCommand?.ok == true,
+        "posted": typedCommand?.posted ?? 0,
+      ])
+    }
+    typedCommand = nil
   case "action":
     pushGeneration += 1
     guard let name = command["name"] as? String, actionNames.contains(name) else { return }
@@ -669,7 +778,9 @@ func finish() -> Never {
 let queueLimit = 256
 let letGoLimit = 1_024
 let queueLock = NSLock()
-var queued: [(at: Date, data: Data, input: Bool, action: Bool, keep: Bool)] = []
+var queued: [(at: Date, data: Data, input: Bool, action: Bool, keep: Bool, line: Int)] = []
+/// 1519 `text`: numbered commands a lock took back (under `queueLock`).
+var typedCutoff = TypedCutoff()
 var draining = false
 
 /// Named actions waiting at once, at most; a second request for the open apps is not queued.
@@ -680,6 +791,14 @@ func enqueue(_ data: Data) {
   let action = data.range(of: Data("\"t\":\"action\"".utf8)) != nil
   let keep = data.range(of: Data("\"t\":\"keep\"".utf8)) != nil
   queueLock.lock()
+  let line = typedCutoff.arrived()
+  // 1519 `text`: the app saw the Mac lock; everything that arrived before this line is taken
+  // back. Read here, as it arrives, so it is not queued behind the commands it takes back.
+  if data.range(of: Data("\"t\":\"typing_stop\"".utf8)) != nil {
+    typedCutoff.lockSeen()
+    queueLock.unlock()
+    return
+  }
   // One keep line waiting is enough: more would only take room a release needs.
   if keep && queued.contains(where: { $0.keep }) {
     queueLock.unlock()
@@ -706,7 +825,7 @@ func enqueue(_ data: Data) {
     queueLock.unlock()
     return
   }
-  queued.append((Date(), data, input, action, keep))
+  queued.append((Date(), data, input, action, keep, line))
   let start = !draining
   draining = true
   queueLock.unlock()
@@ -725,7 +844,7 @@ func drain() {
     }
     let next = queued.removeFirst()
     queueLock.unlock()
-    handle(next.data, stale: Date().timeIntervalSince(next.at) > staleSeconds)
+    handle(next.data, stale: Date().timeIntervalSince(next.at) > staleSeconds, line: next.line)
   }
   DispatchQueue.main.async { drain() }
 }
@@ -747,6 +866,7 @@ silence.setEventHandler {
   if Date().timeIntervalSince(lastCommand) > silenceSeconds { finish() }
   // The viewer learns why typing is off before it types.
   _ = block(fresh: true)
+  tellInputSource()
 }
 silence.resume()
 
@@ -795,5 +915,6 @@ Thread.detachNewThread {
 }
 
 // `gate: 2`: only a lock stops input here (D-17); an older helper also stopped typing itself.
-say(["t": "ready", "trusted": AXIsProcessTrusted(), "gate": 2, "actions": true])
+say(["t": "ready", "trusted": AXIsProcessTrusted(), "gate": 2, "actions": true, "text": true])
+tellInputSource()
 RunLoop.main.run()

@@ -2,7 +2,11 @@ import { SCREEN_SHARE_INPUT_MAX_EVENTS } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  characterOf,
+  CONTROL_RECORDS_PER_SECOND,
   ControlInput,
+  ControlSendPacer,
+  drainControlInput,
   EDGE_PUSH_MS,
   EDGE_PUSH_Y,
   GESTURE_QUIET_MS,
@@ -588,6 +592,230 @@ describe("control input on the viewer (1519)", () => {
         { t: "scroll", dx: 0, dy: 3, ...at },
         { t: "scroll", dx: 0, dy: 100, ...at },
       ]);
+    });
+  });
+
+  describe("key order and latency (1519)", () => {
+    const moves = (input: ControlInput, count: number) => {
+      for (let index = 0; index < count; index += 1)
+        input.push({ t: "move", x: index / 100, y: 0.5 });
+    };
+
+    it("sends a key after many moves now, in one record after the latest move", () => {
+      const input = new ControlInput();
+      moves(input, 50);
+      expect(input.urgent).toBe(false);
+      input.key({ code: "KeyA", down: true }, 7);
+      expect(input.urgent).toBe(true);
+      const records = drainControlInput(input, new ControlSendPacer(), 0);
+      expect(records).toEqual([
+        {
+          events: [
+            { t: "move", x: 0.49, y: 0.5 },
+            { t: "key", code: "KeyA", down: true },
+          ],
+          pressedAt: 7,
+        },
+      ]);
+      expect(input.pending).toBe(false);
+    });
+
+    it("never folds or reorders two keys", () => {
+      const input = new ControlInput();
+      input.key({ code: "KeyA", down: true });
+      input.key({ code: "KeyB", down: true });
+      input.key({ code: "KeyA", down: false });
+      input.key({ code: "KeyA", down: true });
+      input.key({ code: "KeyB", down: false });
+      expect(input.take()).toEqual([
+        { t: "key", code: "KeyA", down: true },
+        { t: "key", code: "KeyB", down: true },
+        { t: "key", code: "KeyA", down: false },
+        { t: "key", code: "KeyA", down: true },
+        { t: "key", code: "KeyB", down: false },
+      ]);
+    });
+
+    it("sends the moves queued before a button or a key-up first, in the same record", () => {
+      const input = new ControlInput();
+      input.push({ t: "button", button: "left", down: true, x: 0.1, y: 0.1 });
+      drainControlInput(input, new ControlSendPacer(), 0);
+      moves(input, 3);
+      input.push({ t: "button", button: "left", down: false, x: 0.2, y: 0.2 });
+      expect(input.urgent).toBe(true);
+      expect(input.take()).toEqual([
+        { t: "move", x: 0.02, y: 0.5 },
+        { t: "button", button: "left", down: false, x: 0.2, y: 0.2 },
+      ]);
+      input.key({ code: "KeyC", down: true });
+      input.take();
+      moves(input, 2);
+      input.key({ code: "KeyC", down: false });
+      expect(input.urgent).toBe(true);
+      expect(input.take()).toEqual([
+        { t: "move", x: 0.01, y: 0.5 },
+        { t: "key", code: "KeyC", down: false },
+      ]);
+    });
+
+    it("keeps a move after a key apart from the moves before it", () => {
+      const input = new ControlInput();
+      moves(input, 2);
+      input.key({ code: "KeyA", down: true });
+      moves(input, 2);
+      expect(input.take()).toEqual([
+        { t: "move", x: 0.01, y: 0.5 },
+        { t: "key", code: "KeyA", down: true },
+        { t: "move", x: 0.01, y: 0.5 },
+      ]);
+    });
+
+    it("holds everything while an earlier record is still on its way, except when control ends", () => {
+      const input = new ControlInput();
+      const pacer = new ControlSendPacer();
+      input.key({ code: "KeyA", down: true });
+      input.key({ code: "KeyA", down: false });
+      // A picture draw holds the last record: nothing more goes, nothing is lost or counted.
+      expect(drainControlInput(input, pacer, 0, false, true)).toEqual([]);
+      expect(input.urgent).toBe(true);
+      expect(drainControlInput(input, pacer, 5)).toHaveLength(1);
+      input.key({ code: "KeyB", down: true });
+      // Control ends: what lets go goes whatever is on its way.
+      expect(drainControlInput(input, pacer, 10, true, true)).toHaveLength(1);
+    });
+
+    it("keeps under the machine's record limit and holds the rest, in order, for the next tick", () => {
+      expect(CONTROL_RECORDS_PER_SECOND).toBeLessThan(120);
+      const input = new ControlInput();
+      const pacer = new ControlSendPacer(2);
+      input.key({ code: "KeyA", down: true });
+      expect(drainControlInput(input, pacer, 0)).toHaveLength(1);
+      input.key({ code: "KeyA", down: false });
+      expect(drainControlInput(input, pacer, 10)).toHaveLength(1);
+      input.key({ code: "KeyB", down: true });
+      input.key({ code: "KeyB", down: false });
+      // Over the limit: nothing is dropped, the record waits.
+      expect(drainControlInput(input, pacer, 20)).toEqual([]);
+      expect(input.urgent).toBe(true);
+      expect(drainControlInput(input, pacer, 1_000)).toEqual([
+        {
+          events: [
+            { t: "key", code: "KeyB", down: true },
+            { t: "key", code: "KeyB", down: false },
+          ],
+        },
+      ]);
+    });
+
+    it("sends everything past the limit when control ends", () => {
+      const input = new ControlInput();
+      const pacer = new ControlSendPacer(1);
+      input.key({ code: "KeyA", down: true });
+      drainControlInput(input, pacer, 0);
+      input.releaseAll();
+      expect(drainControlInput(input, pacer, 1, true)).toEqual([
+        { events: [{ t: "key", code: "KeyA", down: false }] },
+      ]);
+    });
+  });
+
+  describe("typing as characters (1519 text)", () => {
+    const plain = { metaKey: false, ctrlKey: false };
+
+    it("sends a letter the browser composed with its marks as one character", () => {
+      // U+1E0D U+0307: one character, two code points, already NFC (the UI Events example).
+      const composed = "\u1e0d\u0307";
+      expect(composed.normalize("NFC")).toBe(composed);
+      expect(characterOf({ key: composed, ...plain })).toBe(composed);
+      expect(characterOf({ key: "e\u0301", ...plain })).toBe("e\u0301");
+      expect(characterOf({ key: "👍🏽", ...plain })).toBe("👍🏽");
+      // Two characters are not one key's character, and nothing past the wire limit goes.
+      expect(characterOf({ key: "ab", ...plain })).toBeNull();
+      expect(characterOf({ key: "a" + "\u0301".repeat(20), ...plain })).toBeNull();
+      expect(characterOf({ key: composed, metaKey: true, ctrlKey: false })).toBeNull();
+    });
+
+    it("says Command is held on the machine while an Option+Tab chord holds it there", () => {
+      const input = new ControlInput({ keys2: true });
+      expect(input.commandThere).toBe(false);
+      input.key({ code: "AltLeft", down: true });
+      expect(input.commandThere).toBe(false);
+      input.key({ code: "Tab", down: true });
+      input.key({ code: "Tab", down: false });
+      // The browser says Option, not Command; the machine holds Command for the chord.
+      expect(input.commandThere).toBe(true);
+      input.key({ code: "AltLeft", down: false });
+      expect(input.commandThere).toBe(false);
+      input.key({ code: "MetaLeft", down: true });
+      expect(input.commandThere).toBe(true);
+    });
+
+    it("ends a chord whose Option-up was missed once the browser says Option is up", () => {
+      const input = new ControlInput({ keys2: true });
+      input.key({ code: "AltLeft", down: true });
+      input.key({ code: "Tab", down: true });
+      input.key({ code: "Tab", down: false });
+      input.take();
+      // The next key says nothing is held: the chord ends there before the key is looked at.
+      input.reconcile({ shiftKey: false, ctrlKey: false, altKey: false, metaKey: false }, "KeyQ");
+      expect(input.commandThere).toBe(false);
+      expect(input.take()).toEqual([{ t: "key", code: "MetaLeft", down: false }]);
+    });
+
+    it("sends the character a key typed here, and keys for shortcuts and keys that type none", () => {
+      for (const key of ["a", "A", "й", "Й", "é", "™", "1", "!", "😀"])
+        expect(characterOf({ key, ...plain }), key).toBe(key);
+      for (const key of [
+        " ",
+        "Enter",
+        "Tab",
+        "Backspace",
+        "Delete",
+        "Escape",
+        "ArrowLeft",
+        "F5",
+        "Dead",
+        "Process",
+        "Unidentified",
+        "Shift",
+        "",
+      ])
+        expect(characterOf({ key, ...plain }), key).toBeNull();
+      expect(characterOf({ key: "c", metaKey: true, ctrlKey: false })).toBeNull();
+      expect(characterOf({ key: "c", metaKey: false, ctrlKey: true })).toBeNull();
+      expect(characterOf({ key: "a", ...plain, isComposing: true })).toBeNull();
+    });
+
+    it("sends text at once, holds nothing for it, and never sends its key-up", () => {
+      const input = new ControlInput({ keys2: true });
+      input.push({ t: "move", x: 0.2, y: 0.2 });
+      input.key({ code: "ShiftLeft", down: true }, 1);
+      input.text("Й", 2);
+      expect(input.urgent).toBe(true);
+      input.key({ code: "KeyQ", down: false });
+      input.key({ code: "ShiftLeft", down: false });
+      expect(input.takeRecord()).toEqual({
+        events: [
+          { t: "move", x: 0.2, y: 0.2 },
+          { t: "key", code: "ShiftLeft", down: true },
+          { t: "text", text: "Й" },
+          { t: "key", code: "ShiftLeft", down: false },
+        ],
+        pressedAt: 1,
+      });
+      expect(input.held).toBe(false);
+      // The next record's first press keeps its own time: text was counted as a press.
+      input.text("b", 9);
+      expect(input.takeRecord()).toEqual({ events: [{ t: "text", text: "b" }], pressedAt: 9 });
+      expect(holdsPress([{ t: "text", text: "b" }])).toBe(true);
+    });
+
+    it("refuses text that cannot go as one event", () => {
+      const input = new ControlInput();
+      input.text("x".repeat(21));
+      input.text("\n");
+      input.text("");
+      expect(input.take()).toEqual([]);
     });
   });
 });

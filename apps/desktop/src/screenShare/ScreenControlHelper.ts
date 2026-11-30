@@ -11,6 +11,7 @@ import * as NodeChildProcess from "node:child_process";
 import type {
   ScreenShareActionResult,
   ScreenShareApp,
+  ScreenShareInputSource,
   ScreenShareTypingBlock,
 } from "@specweave-studio/contracts";
 
@@ -20,6 +21,7 @@ import {
   type ScreenControlLink,
   type ScreenControlStart,
 } from "./screenControl.logic.ts";
+import { withoutText } from "./screenShareText.logic.ts";
 
 export const SCREEN_CONTROL_HELPER_NAME = "studio-screen-control";
 /** How long the helper may take to say it is ready. */
@@ -57,6 +59,10 @@ export function startScreenControlHelper(input: {
   readonly onApps?: (apps: ReadonlyArray<ScreenShareApp>) => void;
   /** 1519 `actions`: how one action went. */
   readonly onActionDone?: (result: ScreenShareActionResult) => void;
+  /** 1519 `text`: the input source this Mac types with, at start and whenever it changes. */
+  readonly onInputSource?: (source: ScreenShareInputSource) => void;
+  /** 1519 `text`: how a numbered input command ("Type text…") went. */
+  readonly onInputDone?: (id: number, ok: boolean, posted?: number) => void;
   readonly spawn?: Spawn;
   /** Off for the helper that itself lets go of an earlier one's keys. */
   readonly rescue?: boolean;
@@ -110,13 +116,27 @@ export function startScreenControlHelper(input: {
     }, READY_MS);
     // Set from the ready line, before the link is handed out.
     let actions = false;
+    let text = false;
     const link: ScreenControlLink = {
       get actions() {
         return actions;
       },
+      get text() {
+        return text;
+      },
       // An empty command is sent too: the helper drops an edge push's remaining moves on it.
-      post: (events: ReadonlyArray<HelperEvent>) => write({ t: "input", events }),
+      // A helper built before `text` (a mixed development build) is never sent a text event.
+      post: (events: ReadonlyArray<HelperEvent>, id?: number) =>
+        write({
+          t: "input",
+          events: withoutText(events, text),
+          ...(id === undefined ? {} : { k: id }),
+        }),
       keep: () => write({ t: "keep" }),
+      // Numbered input still waiting in the helper is refused there, not posted after an unlock.
+      stopTyping: () => {
+        if (text) write({ t: "typing_stop" });
+      },
       release: (held, options) =>
         new Promise<void>((done) => {
           if (stopped) return done();
@@ -160,6 +180,7 @@ export function startScreenControlHelper(input: {
           }
           blocks = (message.gate ?? 1) >= 2 ? BLOCKS : OLDER_HELPER_BLOCKS;
           actions = message.actions === true;
+          text = message.text === true;
           // `gate` 2: this host runs D-17; a new helper refuses presses from an older one.
           write({ t: "config", gate: 2 });
           resolve({ kind: "ok", link });
@@ -175,6 +196,10 @@ export function startScreenControlHelper(input: {
           input.onApps?.(message.apps);
         } else if (message.t === "action_done" && started && !stopped) {
           input.onActionDone?.(message.result);
+        } else if (message.t === "input_source" && started && !stopped) {
+          input.onInputSource?.(message.source);
+        } else if (message.t === "input_done" && started && !stopped) {
+          input.onInputDone?.(message.id, message.ok, message.posted);
         }
       }
     });

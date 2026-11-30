@@ -188,6 +188,88 @@ on the Mac has **Open System Settings** and **Reset and ask again**, which clear
 entry and asks macOS again. Keys are sent as physical keys
 and typed with the Mac's own keyboard layout.
 
+A key or a mouse button goes to the Mac at once, in the order it was pressed: it never waits for the
+next send and is never folded into another key. Pointer moves are sent about 30 times a second and
+folded between sends, and the moves waiting when a key or button comes go first, in the same record,
+so a click lands where the pointer was. The viewer sends at most 96 records a second, below the 120
+the Mac reads; past that a key waits for the next send, still in order, instead of being dropped at
+the Mac. While the picture area holds the keys, the viewing Mac's own input method (Japanese,
+Chinese, Korean, dead keys) has nothing to compose into: the area is not editable, the page's text
+selection is dropped when it takes focus (a text field focused earlier would otherwise keep it), and
+composition and text events stop there. The physical key goes, and the controlled Mac's input
+method composes. The headless fixture checks this with Chromium's own composition and text calls.
+
+### Typing as characters, and Type text…
+
+A Mac on the app from November 30, 2026 also announces `text`. Against such a Mac the **Keys** menu
+has a choice, kept per viewer: **As keys, with {machine}'s layout** (the default) or **As
+characters, with this device's layout**. As characters, a key that types one character on the
+viewing device's layout (one character as a person sees it, even when the browser composed it from
+several code points, such as U+1E0D U+0307), with no Command or Control held, goes as that text,
+and the Mac posts it
+with `CGEventKeyboardSetUnicodeString` as one key-down and key-up pair with no key code and no
+modifier flags, whatever its own layout. Everything else still goes as a key: shortcuts with
+Command or Control, Space, Return, Tab, Delete, Escape, arrows, F keys, and Option chords that type
+no character. While an Option+Tab chord holds Command on the Mac, keys go as keys under it, so Q
+quits the app picked in the switcher. If the Option release was missed (the window lost focus),
+the next key's own modifier flags end the chord first, so that key goes as its character. Shift and Option themselves go as keys, so Shift+arrow still
+selects. Characters come
+from the browser's `key` value, so the viewing device's dead keys work as the browser composes them
+(Option+E then E gives é where the browser reports é). The viewing device's own input method
+(Japanese, Chinese, Korean) cannot compose there: the picture area is not editable, so composed text
+is never available. For those, type as keys and let the Mac's input method compose.
+
+As characters, the desktop app's Mac shortcut capture stays off, and its switch says so: the
+capture tap sees physical keys only, so it would send this device's keys by position and type the
+Mac's layout instead. Command+Tab and Command+Space then act on the viewing Mac; send them with the
+**Keys** menu or Option+Tab, or switch back to keys.
+
+**Type text…** in the same menu opens a box. Text written or pasted there is typed on the Mac as
+characters when **Type** is clicked, as Jump Desktop's "Paste as keystrokes" does. It is not
+clipboard sharing: the clipboard is never read, and only what is in the box is sent. While the box
+is open the window's own shortcuts come back, so Command+V pastes into it, and no key goes to the
+Mac. Line breaks go as Return and tabs as Tab; other control characters are dropped. The text goes
+in records of at most 4 events, each text event at most 20 UTF-16 code units and never splitting a
+character. One record is out at a time: each carries its run and place (`typing`), the Mac answers
+each with `typed` once its helper typed it whole or refused it, and the next goes only after a
+typed answer, at least 50 ms after the last and never while other input waits in the viewer's
+queue. Progress counts only what the Mac confirmed, and the run is done only once it confirmed the
+last record. The Mac types a record whole or stops at its first refused event, so the text never
+has a hole: a record past its 120 records a second, out of order, after a lock seen during the run,
+or one its helper dropped for waiting over a second is refused out loud, never in silence. A
+refusal, a record the viewer could not send, or no answer within 5 seconds stops the run and says
+so. **Stop**, closing the box, the end of control or a lock stops the rest for good, including a
+record still waiting in the viewer's queue (behind a picture being drawn): it is not typed after
+an unlock. A record still being encrypted when Stop is clicked is taken back too: an empty input
+record goes in its place under the same record number, so the records after it still open in
+order, and the text never leaves the viewer. On the Mac, the helper drops every numbered record
+it holds once it reads the Mac locked, or once the app tells it the run stopped for a lock, so a
+record queued before a lock is never typed after the unlock. A record that waited through a lock
+is never answered as typed. A refusal says how many of the record's events were posted
+(`posted`), so the viewer reports the characters the Mac confirmed; when it does not say, the
+viewer says that part of the last few may have been typed. At most 10,000 code units are typed at once.
+
+Text is gated like a key press. The Mac refuses it while locked, reading the lock for each posted
+event (D-02), and drops it when it waited over a second. A `text` event holds 1 to 20 UTF-16 code
+units (`SCREEN_SHARE_TEXT_MAX`; macOS takes at most 20 in one key event), well formed, with no
+control character. Anything else ends the session, as any malformed record does. A viewer sends
+text only to a Mac that announced `text` and whose controlling state says `text`, which the Mac
+sets only while the helper running there said in its ready line that it posts text. It drops text
+from a record for any other: an older Mac ends the session on an event it does not know, and a
+helper built before `text` (a mixed development build) would lose it. Against an older Mac both menu items are disabled
+and the menu says to update SpecWithCode there. An older viewer never sends text and ignores the
+newer fields.
+
+The Mac's helper tells its input source when control starts and whenever it changes: the name its
+macOS shows (`TISCopyCurrentKeyboardInputSource`, in the Mac's own language) and what its keyboard
+layout types on 16 sampled keys with no modifier (`UCKeyTranslate`). Each controlling state carries
+both. The viewer reads its own layout for the same keys with `navigator.keyboard.getLayoutMap()`
+where the browser has it. While typing as keys, when the same keys type other characters on the two
+sides, a line under the Keys bar says so, for example "Mac Studio types with ABC: these keys type
+qwerty there and йцукен here.", with **Switch to characters**. Names are never compared: ABC and
+U.S. type the same and say nothing. When the viewing device's layout cannot be read, the line names
+only the Mac's input source.
+
 A Mac on the app from November 30, 2026 also takes the keys older ones lacked (Help, the numeric
 pad's Clear, F20, the Japanese and Korean input keys, the context menu key), keeps Caps Lock as it is
 on the viewing device (one tap there per lock change, also from a Windows or Linux viewer), marks a held key's repeats as repeats, and sets left and right modifier bits
@@ -301,6 +383,15 @@ display is added or removed on the Mac, the viewer's display list follows within
 
 ## Not verified yet
 
+- Text typed as characters on a real Mac: `CGEventKeyboardSetUnicodeString` into native apps,
+  browsers, terminals, password fields and system prompts. Measured only through the helper's
+  build, its gate tests and the headless fixture. An app that reads the key code instead of the
+  characters would see key code 0.
+- Dead keys and the viewing Mac's own input method in characters mode, and Command+V into the
+  Type text box in the desktop app (the fixture runs in a browser).
+- The input source read from the helper, which runs with no window, after the Mac switches
+  layouts during control. A start read from a helper with no window returned the name and all 16
+  keys.
 - Capture on an installed, signed release. The capture path was measured with a development
   build; the first real check is turning the switch on at a Mac with a released build.
 - The banner's Stop on an installed build. It depends on a small file packaged beside the app's

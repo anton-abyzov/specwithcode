@@ -1,24 +1,30 @@
 // @effect-diagnostics nodeBuiltinImport:off -- A fake child process needs plain streams.
-import { EventEmitter } from "node:events";
-import { PassThrough } from "node:stream";
+import * as NodeEvents from "node:events";
+import * as NodeStream from "node:stream";
 
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { startScreenControlHelper } from "./ScreenControlHelper.ts";
 
 /** A helper process that answers as the real one does, and records what it was told. */
-const fakeHelper = (options: { answerRelease: boolean; answerFirst?: number; gate?: number }) => {
+const fakeHelper = (options: {
+  answerRelease: boolean;
+  answerFirst?: number;
+  gate?: number;
+  /** 1519: the ready line says the helper posts `text` events. */
+  text?: boolean;
+}) => {
   let answered = 0;
-  const child = new EventEmitter() as EventEmitter & {
-    stdin: PassThrough;
-    stdout: PassThrough;
-    stderr: PassThrough;
+  const child = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
+    stdin: NodeStream.PassThrough;
+    stdout: NodeStream.PassThrough;
+    stderr: NodeStream.PassThrough;
     kill: (signal: string) => boolean;
   };
   const lines: Array<Record<string, unknown>> = [];
-  child.stdin = new PassThrough();
-  child.stdout = new PassThrough();
-  child.stderr = new PassThrough();
+  child.stdin = new NodeStream.PassThrough();
+  child.stdout = new NodeStream.PassThrough();
+  child.stderr = new NodeStream.PassThrough();
   child.stdin.setEncoding("utf8");
   child.stdin.on("data", (chunk: string) => {
     for (const line of chunk.split("\n").filter((text) => text !== "")) {
@@ -42,13 +48,104 @@ const fakeHelper = (options: { answerRelease: boolean; answerFirst?: number; gat
   };
   queueMicrotask(() =>
     child.stdout.write(
-      `${JSON.stringify({ t: "ready", trusted: true, ...(options.gate === undefined ? {} : { gate: options.gate }) })}\n`,
+      `${JSON.stringify({ t: "ready", trusted: true, ...(options.gate === undefined ? {} : { gate: options.gate }), ...(options.text === true ? { text: true } : {}) })}\n`,
     ),
   );
   return { child, lines };
 };
 
 describe("screen control helper", () => {
+  it("1519 text: posts text only to a helper that said it can, and passes on its input source", async () => {
+    const events = [
+      { t: "key" as const, code: "ShiftLeft", down: true },
+      { t: "text" as const, text: "Й" },
+      { t: "key" as const, code: "ShiftLeft", down: false },
+    ];
+    const sources: Array<unknown> = [];
+    const newer = fakeHelper({ answerRelease: true, gate: 2, text: true });
+    const started = await startScreenControlHelper({
+      path: "/helper",
+      onBlocked: () => {},
+      onExit: () => {},
+      onInputSource: (source) => sources.push(source),
+      spawn: () => newer.child as never,
+    });
+    if (started.kind !== "ok") throw new Error("not started");
+    expect(started.link.text).toBe(true);
+    started.link.post(events);
+    newer.child.stdout.write(
+      `${JSON.stringify({ t: "input_source", name: "Russian", keys: ["й"] })}\n`,
+    );
+    await vi.waitFor(() => expect(sources).toEqual([{ name: "Russian" }]));
+    await vi.waitFor(() => expect(newer.lines).toContainEqual({ t: "input", events }));
+    started.link.stop();
+    // A helper from before `text`: the keys go, the text event never reaches it.
+    const older = fakeHelper({ answerRelease: true, gate: 2 });
+    const before = await startScreenControlHelper({
+      path: "/helper",
+      onBlocked: () => {},
+      onExit: () => {},
+      spawn: () => older.child as never,
+    });
+    if (before.kind !== "ok") throw new Error("not started");
+    expect(before.link.text).toBe(false);
+    before.link.post(events);
+    await vi.waitFor(() =>
+      expect(older.lines).toContainEqual({ t: "input", events: [events[0], events[2]] }),
+    );
+    before.link.stop();
+  });
+
+  it("1519 text: numbers Type text input, passes on how it went, and asks a text helper to drop it on a lock", async () => {
+    const done: Array<unknown> = [];
+    const newer = fakeHelper({ answerRelease: true, gate: 2, text: true });
+    const started = await startScreenControlHelper({
+      path: "/helper",
+      onBlocked: () => {},
+      onExit: () => {},
+      onInputDone: (id, ok, posted) => done.push({ id, ok, posted }),
+      spawn: () => newer.child as never,
+    });
+    if (started.kind !== "ok") throw new Error("not started");
+    const text = [{ t: "text" as const, text: "hi" }];
+    started.link.post(text, 7);
+    started.link.stopTyping?.();
+    for (const line of [
+      { t: "input_done", k: 7, ok: false, posted: 1 },
+      { t: "input_done", k: 8, ok: true },
+      { t: "input_done", k: 9, ok: false, posted: -1 },
+    ])
+      newer.child.stdout.write(`${JSON.stringify(line)}\n`);
+    await vi.waitFor(() =>
+      expect(done).toEqual([
+        { id: 7, ok: false, posted: 1 },
+        { id: 8, ok: true, posted: undefined },
+        { id: 9, ok: false, posted: undefined },
+      ]),
+    );
+    await vi.waitFor(() =>
+      expect(newer.lines.slice(-2)).toEqual([
+        { t: "input", events: text, k: 7 },
+        { t: "typing_stop" },
+      ]),
+    );
+    started.link.stop();
+    // A helper from before `text` is never told to drop what it was never sent.
+    const older = fakeHelper({ answerRelease: true, gate: 2 });
+    const before = await startScreenControlHelper({
+      path: "/helper",
+      onBlocked: () => {},
+      onExit: () => {},
+      spawn: () => older.child as never,
+    });
+    if (before.kind !== "ok") throw new Error("not started");
+    before.link.stopTyping?.();
+    before.link.keep?.();
+    await vi.waitFor(() => expect(older.lines.at(-1)).toEqual({ t: "keep" }));
+    expect(older.lines).not.toContainEqual({ t: "typing_stop" });
+    before.link.stop();
+  });
+
   it("sends no browser list, and passes on only a lock from the helper (D-04 removed)", async () => {
     const helper = fakeHelper({ answerRelease: true, gate: 2 });
     const blocked: Array<string | null> = [];

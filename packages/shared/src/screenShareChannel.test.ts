@@ -652,6 +652,34 @@ describe("screen share records", () => {
     await expect(opener.open(first)).rejects.toThrow("out of order");
   });
 
+  it("seals a revocable record, or what replaces it, under the same counter, and the order holds", async () => {
+    const sealer = makeScreenShareSealer(key, SID);
+    const opener = makeScreenShareOpener(key, SID);
+    const kept = await sealer.sealRevocable(22, bytes("text"), () => false, {
+      type: 22,
+      data: bytes("ping"),
+    });
+    expect(kept.revoked).toBe(false);
+    // Taken back while it was being sealed: the replacement leaves, the first never does.
+    let asked = 0;
+    const taken = sealer.sealRevocable(22, bytes("secret"), () => (asked += 1) > 1, {
+      type: 22,
+      data: bytes("ping"),
+    });
+    const before = await sealer.sealRevocable(22, bytes("gone"), () => true, {
+      type: 22,
+      data: bytes("ping"),
+    });
+    const after = await sealer.seal(2, bytes("next"));
+    const replaced = await taken;
+    expect([replaced.revoked, before.revoked, asked]).toEqual([true, true, 2]);
+    expect(Buffer.from(replaced.record).includes(Buffer.from("secret"))).toBe(false);
+    expect(await opener.open(kept.record)).toEqual({ type: 22, data: bytes("text") });
+    expect(await opener.open(replaced.record)).toEqual({ type: 22, data: bytes("ping") });
+    expect(await opener.open(before.record)).toEqual({ type: 22, data: bytes("ping") });
+    expect(await opener.open(after)).toEqual({ type: 2, data: bytes("next") });
+  });
+
   it("refuses two records swapped, and a skipped one", async () => {
     const sealer = makeScreenShareSealer(key, SID);
     const first = await sealer.seal(2, bytes("one"));

@@ -89,7 +89,9 @@ describe("screen control rules", () => {
       { displayId: "1", events: [{ t: "button", button: "back", down: true, x: 0, y: 0 }] },
       { displayId: "1", events: [{ t: "scroll", dx: 1e9, dy: 0, x: 0, y: 0 }] },
       { displayId: "1", events: [{ t: "key", code: "Power", down: true }] },
-      { displayId: "1", events: [{ t: "text", text: "hello" }] },
+      // 1519 `text`: text is read now, but never with a key code or over its limit.
+      { displayId: "1", events: [{ t: "text", text: "hello", code: "KeyH" }] },
+      { displayId: "1", events: [{ t: "text", text: "x".repeat(21) }] },
       {
         displayId: "1",
         events: Array.from({ length: SCREEN_SHARE_INPUT_MAX_EVENTS + 1 }, () => ({

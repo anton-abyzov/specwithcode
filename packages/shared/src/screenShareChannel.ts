@@ -678,6 +678,20 @@ export interface ScreenShareSealer {
    * counter is spent, so the other side could never open what follows.
    */
   readonly seal: (type: number, data: Uint8Array) => Promise<Uint8Array<ArrayBuffer>>;
+  /**
+   * Seals one record that may be taken back until it is ready to send (1519 `text`, Stop in
+   * "Type text…"). Once it is sealed, `revoked()` is asked: when it says yes, `instead` is
+   * sealed in its place under the same counter, and the first is dropped here, never returned.
+   * Exactly one of the two ever leaves this function, so the counter's nonce protects one
+   * record on the wire, as for `seal`. The caller sends the result at once, in the same task:
+   * nothing can take it back after the answer.
+   */
+  readonly sealRevocable: (
+    type: number,
+    data: Uint8Array,
+    revoked: () => boolean,
+    instead: { readonly type: number; readonly data: Uint8Array },
+  ) => Promise<{ readonly record: Uint8Array<ArrayBuffer>; readonly revoked: boolean }>;
 }
 
 export const makeScreenShareSealer = (key: Uint8Array, sessionId: string): ScreenShareSealer => {
@@ -685,37 +699,62 @@ export const makeScreenShareSealer = (key: Uint8Array, sessionId: string): Scree
   let counter = 0n;
   let broken = false;
   let tail: Promise<unknown> = Promise.resolve();
+  const check = (type: number, data: Uint8Array): ScreenShareRecordError | null =>
+    !Number.isInteger(type) || type < 0 || type > 255
+      ? new ScreenShareRecordError("Bad record type.")
+      : data.length + RECORD_HEADER_BYTES + GCM_TAG_BYTES > SCREEN_SHARE_MAX_RECORD_BYTES
+        ? new ScreenShareRecordError("Record too large.")
+        : null;
+  const encrypt = async (type: number, data: Uint8Array, mine: bigint) => {
+    const body = new Uint8Array(
+      await crypto.subtle.encrypt(
+        {
+          name: "AES-GCM",
+          iv: recordNonce(mine),
+          additionalData: recordAad(sessionId, type, mine),
+        },
+        await aes,
+        new Uint8Array(data),
+      ),
+    );
+    const out = new Uint8Array(RECORD_HEADER_BYTES + body.length);
+    out[0] = type;
+    new DataView(out.buffer).setBigUint64(1, mine);
+    out.set(body, RECORD_HEADER_BYTES);
+    return out;
+  };
+  /** Takes the next counter and runs `work` with it in turn, after every earlier record. */
+  const next = <T>(work: (mine: bigint) => Promise<T>): Promise<T> => {
+    const mine = counter;
+    counter += 1n;
+    const sealed = tail.then(async () => {
+      if (broken) throw new ScreenShareRecordError("The session already failed.");
+      return work(mine);
+    });
+    tail = sealed.catch(() => {
+      broken = true;
+    });
+    return sealed;
+  };
   return {
     seal: (type, data) => {
-      if (!Number.isInteger(type) || type < 0 || type > 255)
-        return Promise.reject(new ScreenShareRecordError("Bad record type."));
-      if (data.length + RECORD_HEADER_BYTES + GCM_TAG_BYTES > SCREEN_SHARE_MAX_RECORD_BYTES)
-        return Promise.reject(new ScreenShareRecordError("Record too large."));
-      const mine = counter;
-      counter += 1n;
-      const sealed = tail.then(async () => {
-        if (broken) throw new ScreenShareRecordError("The session already failed.");
-        const body = new Uint8Array(
-          await crypto.subtle.encrypt(
-            {
-              name: "AES-GCM",
-              iv: recordNonce(mine),
-              additionalData: recordAad(sessionId, type, mine),
-            },
-            await aes,
-            new Uint8Array(data),
-          ),
-        );
-        const out = new Uint8Array(RECORD_HEADER_BYTES + body.length);
-        out[0] = type;
-        new DataView(out.buffer).setBigUint64(1, mine);
-        out.set(body, RECORD_HEADER_BYTES);
-        return out;
+      const bad = check(type, data);
+      if (bad !== null) return Promise.reject(bad);
+      return next((mine) => encrypt(type, data, mine));
+    },
+    sealRevocable: (type, data, revoked, instead) => {
+      const bad = check(type, data) ?? check(instead.type, instead.data);
+      if (bad !== null) return Promise.reject(bad);
+      return next(async (mine) => {
+        // Taken back before it was sealed: only `instead` is sealed under this counter.
+        if (revoked())
+          return { record: await encrypt(instead.type, instead.data, mine), revoked: true };
+        const record = await encrypt(type, data, mine);
+        // Taken back while it was sealed: it is dropped here, and `instead` goes in its place.
+        if (!revoked()) return { record, revoked: false };
+        record.fill(0);
+        return { record: await encrypt(instead.type, instead.data, mine), revoked: true };
       });
-      tail = sealed.catch(() => {
-        broken = true;
-      });
-      return sealed;
     },
   };
 };

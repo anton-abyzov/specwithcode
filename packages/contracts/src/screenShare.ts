@@ -133,6 +133,11 @@ export const SCREEN_SHARE_RECORD = {
   apps: 35,
   /** Machine to viewer, 1519 `actions`: how an `action` went (`ScreenShareActionResult`). */
   actionResult: 36,
+  /**
+   * Machine to viewer, 1519 `text`: how one "Type text…" record went (`ScreenShareTyped`), only
+   * for a record that carried `typing`. An older viewer never sends one, so never gets this.
+   */
+  typed: 37,
 } as const;
 
 /**
@@ -169,6 +174,14 @@ export const SCREEN_SHARE_FEATURES = {
    * auto-hidden Dock shows). A viewer sends `action` only to a machine that names this.
    */
   actions: "actions",
+  /**
+   * 1519, November 30, 2026: the machine reads `text` input events (characters typed as text,
+   * not as keys) and `typing` records ("Type text…", each answered with `typed`), and says which
+   * input source it types with (`inputSource` in its controlling state). A viewer sends `text`
+   * only to a machine that names this and whose controlling state says `text` (the helper running
+   * there posts it): an older machine ends the session on an event it does not know.
+   */
+  text: "text",
 } as const;
 
 /**
@@ -288,6 +301,80 @@ export const SCREEN_SHARE_KEY_CODES_2: ReadonlySet<string> = new Set([
   "ContextMenu",
 ]);
 
+/**
+ * 1519 `text`: the most UTF-16 code units one `text` event carries. macOS takes at most 20 in one
+ * key event (`CGEventKeyboardSetUnicodeString`), so each event is one posted key-down and key-up
+ * pair, its lock read fresh. Longer text goes as several events.
+ */
+export const SCREEN_SHARE_TEXT_MAX = 20;
+
+/** C0 and C1 control characters and DEL: Return, Tab and the rest go as keys, never as text. */
+// oxlint-disable-next-line no-control-regex -- control characters are what this refuses
+const SCREEN_SHARE_TEXT_CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+/** A high surrogate with no low one after it, or a low one with no high one before it. */
+const SCREEN_SHARE_LONE_SURROGATE =
+  /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+
+/** Whether `text` is well formed UTF-16: no lone surrogate (`String.prototype.isWellFormed`). */
+export const isWellFormedText = (text: string): boolean => !SCREEN_SHARE_LONE_SURROGATE.test(text);
+
+/**
+ * Whether `text` may go as one `text` event: 1 to `SCREEN_SHARE_TEXT_MAX` UTF-16 code units,
+ * well formed (no lone surrogate), and no control character. A machine ends the session on any
+ * other.
+ */
+export const isScreenShareText = (text: unknown): text is string =>
+  typeof text === "string" &&
+  text.length > 0 &&
+  text.length <= SCREEN_SHARE_TEXT_MAX &&
+  isWellFormedText(text) &&
+  !SCREEN_SHARE_TEXT_CONTROL.test(text);
+
+/**
+ * 1519 `text`: the physical keys whose characters a machine and a viewer compare, to tell whether
+ * the same key types the same letter on both (`inputSource.keys`, in this order).
+ */
+export const SCREEN_SHARE_LAYOUT_SAMPLE_CODES = [
+  "KeyQ",
+  "KeyW",
+  "KeyE",
+  "KeyR",
+  "KeyT",
+  "KeyY",
+  "KeyA",
+  "KeyS",
+  "KeyZ",
+  "KeyM",
+  "Semicolon",
+  "Quote",
+  "BracketLeft",
+  "Comma",
+  "Period",
+  "Slash",
+] as const;
+
+/** The longest input source name a machine sends; a longer one is cut. */
+export const SCREEN_SHARE_INPUT_SOURCE_NAME_MAX = 64;
+
+/**
+ * 1519 `text`: the input source the controlled Mac types with, as its macOS names it in its own
+ * language ("ABC", "Russian", "Русская"), and what its keyboard layout types on each key of
+ * `SCREEN_SHARE_LAYOUT_SAMPLE_CODES` with no modifier ("" when the key types nothing). The name
+ * is for display only: the keys are what is compared.
+ */
+export const ScreenShareInputSource = Schema.Struct({
+  name: Schema.String.check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(SCREEN_SHARE_INPUT_SOURCE_NAME_MAX),
+  ),
+  keys: Schema.optionalKey(
+    Schema.Array(Schema.String.check(Schema.isMaxLength(4))).check(
+      Schema.isMaxLength(SCREEN_SHARE_LAYOUT_SAMPLE_CODES.length),
+    ),
+  ),
+});
+export type ScreenShareInputSource = typeof ScreenShareInputSource.Type;
+
 /** Where a trackpad gesture is: its first movement, more of it, or the fingers lifted. */
 export const ScreenShareGesturePhase = Schema.Literals(["begin", "change", "end"]);
 export type ScreenShareGesturePhase = typeof ScreenShareGesturePhase.Type;
@@ -296,7 +383,8 @@ export type ScreenShareGesturePhase = typeof ScreenShareGesturePhase.Type;
  * One input event, viewer to machine. Pointer places are fractions (0 to 1) of
  * the frame, so a picture sized to the viewer's window maps the same way; the
  * machine maps them onto its own display. Keys are physical key codes
- * (`KeyboardEvent.code`), never text.
+ * (`KeyboardEvent.code`), never text. Text goes only as a `text` event, to a
+ * machine that announced `text`.
  */
 export const ScreenShareInputEvent = Schema.Union([
   Schema.Struct({ t: Schema.Literal("move"), x: Schema.Number, y: Schema.Number }),
@@ -332,6 +420,21 @@ export const ScreenShareInputEvent = Schema.Union([
     repeat: Schema.optionalKey(Schema.Literal(true)),
     /** `keys2` only: whether Caps Lock is on at the viewer, so letters on the machine follow it. */
     caps: Schema.optionalKey(Schema.Boolean),
+  }),
+  /**
+   * `text` only: characters, posted on the machine as typed text with no key code, whatever its
+   * keyboard layout. 1 to `SCREEN_SHARE_TEXT_MAX` UTF-16 code units, no control characters
+   * (`isScreenShareText`); Return and Tab go as keys. Refused, like a key press, while the
+   * machine is locked.
+   */
+  Schema.Struct({
+    t: Schema.Literal("text"),
+    text: Schema.String.check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(SCREEN_SHARE_TEXT_MAX),
+      // oxlint-disable-next-line no-control-regex -- control characters are what this refuses
+      Schema.isPattern(/^[^\u0000-\u001f\u007f-\u009f]+$/),
+    ),
   }),
   /** `gestures` only: a trackpad pinch; `scale` is the change since the last event (0.1 is 10% bigger). */
   Schema.Struct({
@@ -418,6 +521,28 @@ export const ScreenShareActionResult = Schema.Struct({
 });
 export type ScreenShareActionResult = typeof ScreenShareActionResult.Type;
 
+/** 1519 `text`: which "Type text…" run a record is from, and its place in it. */
+export const ScreenShareTyping = Schema.Struct({
+  run: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  seq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+});
+export type ScreenShareTyping = typeof ScreenShareTyping.Type;
+
+/**
+ * Machine to viewer (`SCREEN_SHARE_RECORD.typed`): whether the helper typed the whole record.
+ * `ok: false` when it was refused (locked, over the input rate, out of order, a run already
+ * stopped, waited too long, a lock seen while it waited) or typed only in part; the viewer stops
+ * the run. `posted`: how many of the record's events, from its first, were posted before the
+ * refusal (0 when none was); what follows the first refused event never is.
+ */
+export const ScreenShareTyped = Schema.Struct({
+  run: Schema.Int,
+  seq: Schema.Int,
+  ok: Schema.Boolean,
+  posted: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+});
+export type ScreenShareTyped = typeof ScreenShareTyped.Type;
+
 export const ScreenShareInputRecord = Schema.Struct({
   /** The display the events are on; events for another display than the one shown are dropped. */
   displayId: Schema.String,
@@ -429,6 +554,12 @@ export const ScreenShareInputRecord = Schema.Struct({
    * An older machine ignores it.
    */
   n: Schema.optionalKey(Schema.Int),
+  /**
+   * 1519 `text`: one "Type text…" record, numbered in its run (`seq` from 0). The machine answers
+   * each with `SCREEN_SHARE_RECORD.typed`, and types nothing more of a run after a refusal or a
+   * lock. Sent only while the controlling state says `text`.
+   */
+  typing: Schema.optionalKey(ScreenShareTyping),
 });
 export type ScreenShareInputRecord = typeof ScreenShareInputRecord.Type;
 
@@ -471,6 +602,13 @@ export const ScreenShareControlState = Schema.Union([
      * machines never send it.
      */
     holder: Schema.optionalKey(Schema.String),
+    /** 1519 `text`: the input source the machine types with, in every controlling state once known. */
+    inputSource: Schema.optionalKey(ScreenShareInputSource),
+    /**
+     * 1519 `text`: the helper running now posts `text` events (its ready line said so). Absent
+     * while a helper built before `text` runs: the viewer then sends keys, never text.
+     */
+    text: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.Struct({
     mode: Schema.Literal("viewing"),

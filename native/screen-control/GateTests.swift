@@ -230,6 +230,86 @@ struct GateTests {
       expect(actionApps(name)?.allSatisfy { $0.hasPrefix("/System/Applications/") } == true, "\(name) opens a system app")
     }
 
+    // 1519 `text`: refused on a locked Mac like a key press, the lock read fresh for each post;
+    // dropped when it waited too long; never a way to let go of anything.
+    for block in blocks {
+      let (decision, reads) = decide(.text, block: block)
+      expect(decision.allowed == (block != "locked"), "text with \(block ?? "nothing") in the way")
+      expect(reads == [true], "text reads the lock fresh")
+    }
+    let (staleText, staleReads) = decide(.text, stale: true, block: nil)
+    expect(!staleText.allowed && staleReads.isEmpty, "stale text is dropped without a read")
+
+    // Text events: 1 to 20 UTF-16 code units, no control character; emoji count as their units.
+    expect(textUnits("Привет") == Array("Привет".utf16), "Cyrillic goes as text")
+    expect(textUnits("ü") == Array("ü".utf16), "an accented letter goes as text")
+    expect(textUnits(String(repeating: "a", count: 20))?.count == 20, "20 units fit")
+    expect(textUnits(String(repeating: "a", count: 21)) == nil, "21 units are refused")
+    expect(textUnits(String(repeating: "😀", count: 10))?.count == 20, "10 emoji are 20 units")
+    expect(textUnits(String(repeating: "😀", count: 11)) == nil, "11 emoji are 22 units: refused")
+    expect(textUnits("") == nil, "empty text is refused")
+    expect(textUnits("a\nb") == nil && textUnits("\t") == nil && textUnits("\r") == nil, "Return and Tab go as keys")
+    expect(textUnits("\u{7F}") == nil && textUnits("\u{85}") == nil, "DEL and C1 controls are refused")
+    expect(textUnits(42) == nil && textUnits(nil) == nil, "only a string is text")
+
+    // A "Type text…" command goes whole or stops at its first refused press; a held key still
+    // goes up after it, and the app hears it was not typed whole.
+    var whole = TypedCommand()
+    expect(whole.take(.text, allowed: true) && whole.take(.keyDown, allowed: true), "allowed events go")
+    expect(whole.take(.keyUp(held: true), allowed: true) && whole.ok, "a whole command is ok")
+    var cut = TypedCommand()
+    expect(cut.take(.keyDown, allowed: true), "Return goes down")
+    expect(!cut.take(.text, allowed: false) && !cut.ok, "locked text stops the command")
+    expect(cut.take(.keyUp(held: true), allowed: true), "the held Return still goes up")
+    expect(!cut.take(.text, allowed: true), "no text goes after the hole")
+    expect(!cut.take(.keyDown, allowed: true) && !cut.ok, "no key goes after the hole either")
+    var stale = TypedCommand()
+    let (staleDecision, _) = decide(.text, stale: true, block: nil)
+    expect(!stale.take(.text, allowed: staleDecision.allowed) && !stale.ok, "stale text is a refusal the app hears")
+    var counted = TypedCommand()
+    expect(counted.take(.text, allowed: true) && counted.take(.keyDown, allowed: true), "two go")
+    expect(counted.take(.keyUp(held: true), allowed: true), "the Return goes up")
+    expect(!counted.take(.text, allowed: false) && !counted.take(.text, allowed: true), "then a hole")
+    expect(counted.posted == 3 && !counted.ok, "three events went before the hole")
+    var none = TypedCommand()
+    expect(!none.take(.text, allowed: false) && none.posted == 0, "nothing went")
+
+    // A lock seen takes back every numbered command that arrived before it, handled later or not.
+    var cutoff = TypedCutoff()
+    let first = cutoff.arrived()
+    let second = cutoff.arrived()
+    expect(!cutoff.refused(first) && !cutoff.refused(second), "nothing taken back before a lock")
+    cutoff.lockSeen()
+    let third = cutoff.arrived()
+    expect(cutoff.refused(first) && cutoff.refused(second), "queued before the lock: refused after an unlock too")
+    expect(!cutoff.refused(third), "arrived after the lock was seen: the app sent it knowing")
+    cutoff.lockSeen()
+    expect(cutoff.refused(third), "a second lock takes that one back too")
+
+    // A lock seen while a command is already running stops the rest of it, even unlocked again.
+    var running = TypedCutoff()
+    let runningLine = running.arrived()
+    var midway = TypedCommand()
+    expect(midway.take(.keyDown, allowed: true, takenBack: running.refused(runningLine)), "the first press goes")
+    _ = running.arrived()
+    running.lockSeen()
+    expect(!midway.take(.text, allowed: true, takenBack: running.refused(runningLine)), "text after the stop does not go, though unlocked")
+    expect(midway.take(.keyUp(held: true), allowed: true, takenBack: running.refused(runningLine)), "the pressed key still goes up")
+    expect(!midway.ok && midway.posted == 1, "the app hears the prefix that went, not the whole")
+
+    var unread = TypedCommand()
+    unread.refuse()
+    expect(!unread.ok && !unread.take(.text, allowed: true), "an event that cannot be read stops the command")
+
+    // The input source: a name, and the sampled keys only when all of them were read.
+    let keys16: [String?] = layoutSampleCodes.map { _ in "q" }
+    expect(inputSourceReport(name: "ABC", keys: keys16)?["keys"] as? [String] == keys16.compactMap { $0 }, "all keys read")
+    var missing = keys16
+    missing[3] = nil
+    expect(inputSourceReport(name: "Russian", keys: missing)?["keys"] == nil, "a key not read: no keys")
+    expect(inputSourceReport(name: "  ", keys: keys16) == nil, "no name: nothing to tell")
+    expect((inputSourceReport(name: String(repeating: "x", count: 99), keys: [])?["name"] as? String)?.count == 64, "a long name is cut")
+
     print("gate tests: \(checks - failures) of \(checks) passed")
     exit(failures == 0 ? 0 : 1)
   }

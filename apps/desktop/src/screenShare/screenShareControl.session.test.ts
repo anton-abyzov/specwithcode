@@ -3,6 +3,7 @@ import {
   SCREEN_SHARE_CONTROL_ASKS,
   SCREEN_SHARE_GRANT_IDLE_MS,
   SCREEN_SHARE_HELD_SILENCE_MS,
+  SCREEN_SHARE_INPUT_PER_SECOND,
   SCREEN_SHARE_PROMPT_MS,
   SCREEN_SHARE_RECORD,
 } from "@specweave-studio/contracts";
@@ -56,6 +57,7 @@ describe("control is announced only where it can work (AC-15)", () => {
       "gestures",
       "keys2",
       "actions",
+      "text",
     ]);
     expect(blockedOf(viewer)).toBeUndefined();
     // The viewer names the macOS list as this machine shows it.
@@ -76,6 +78,7 @@ describe("control is announced only where it can work (AC-15)", () => {
       "gestures",
       "keys2",
       "actions",
+      "text",
     ]);
     expect(blockedOf(viewer)).toBe("accessibility");
   });
@@ -107,6 +110,7 @@ describe("control is announced only where it can work (AC-15)", () => {
       "gestures",
       "keys2",
       "actions",
+      "text",
     ]);
     expect(blockedOf(viewer)).toBeUndefined();
   });
@@ -125,6 +129,7 @@ describe("control is announced only where it can work (AC-15)", () => {
       "gestures",
       "keys2",
       "actions",
+      "text",
     ]);
     expect(blockedOf(viewer)).toBe("accessibility");
     await viewer.tell(SCREEN_SHARE_RECORD.controlRequest, {});
@@ -137,7 +142,7 @@ describe("control is announced only where it can work (AC-15)", () => {
   it("Accessibility turned off during control ends control and says why", async () => {
     const r = rig({ control: true });
     const viewer = await controlling(r, await makeDevice());
-    expect(viewer.controls.at(-1)).toEqual({ mode: "controlling" });
+    expect(viewer.controls.at(-1)).toEqual({ mode: "controlling", text: true });
     r.control.available = false;
     await r.advance(SCREEN_SHARE_CONTROL_RECHECK_MS);
     await viewer.drain();
@@ -204,7 +209,7 @@ describe("the control grant (AC-10, D-05)", () => {
     expect(r.control.controlled).toBe(true);
     expect(r.control.starts).toBe(1);
     expect(r.state.promptVisible).toBe(false);
-    expect(viewer.controls.at(-1)).toEqual({ mode: "controlling" });
+    expect(viewer.controls.at(-1)).toEqual({ mode: "controlling", text: true });
     expect(r.sessions.active()).toMatchObject({ controlling: true });
   });
 
@@ -226,7 +231,7 @@ describe("the control grant (AC-10, D-05)", () => {
     const viewer = await live(r, device);
     await viewer.tell(SCREEN_SHARE_RECORD.controlRequest, {});
     expect(r.prompts.filter((prompt) => prompt.kind === "control")).toEqual([]);
-    expect(viewer.controls.at(-1)).toEqual({ mode: "controlling" });
+    expect(viewer.controls.at(-1)).toEqual({ mode: "controlling", text: true });
     expect(r.store.audit.at(-1)?.control?.outcome).toBe("allowed_by_grant");
     await r.advance(120_000);
     expect(r.store.hasControlGrant(device.device.thumbprint)).toBe(true);
@@ -409,8 +414,8 @@ describe("input while controlling (AC-13)", () => {
     r.control.onBlocked?.(null);
     await viewer.drain();
     expect(viewer.controls.slice(-2)).toEqual([
-      { mode: "controlling", blocked: "locked" },
-      { mode: "controlling" },
+      { mode: "controlling", blocked: "locked", text: true },
+      { mode: "controlling", text: true },
     ]);
   });
 });
@@ -480,6 +485,50 @@ describe("every end of control lets go of what is held (AC-14)", () => {
     await r.advance(SCREEN_SHARE_HELD_SILENCE_MS);
     expect(r.control.releases).toEqual([{ keys: ["KeyB", "ShiftLeft", "KeyA"], buttons: [] }]);
     expect(r.control.controlled).toBe(true);
+  });
+
+  it("past the input rate only key-ups and button-ups of what is held still go", async () => {
+    const r = rig({ control: true });
+    const viewer = await controlling(r, await makeDevice());
+    await viewer.tell(SCREEN_SHARE_RECORD.input, {
+      displayId: "1",
+      events: [
+        { t: "key", code: "KeyA", down: true },
+        { t: "button", button: "left", down: true, x: 0.2, y: 0.2 },
+      ],
+    });
+    // A burst fills the second's rate (one record already went).
+    for (let i = 1; i < SCREEN_SHARE_INPUT_PER_SECOND; i += 1)
+      await viewer.tell(SCREEN_SHARE_RECORD.input, {
+        displayId: "1",
+        events: [{ t: "move", x: 0.3, y: 0.3 }],
+      });
+    const before = r.control.posted.length;
+    // Over the rate: the press of B and the move are dropped, the lets-go of A and left go.
+    await viewer.tell(SCREEN_SHARE_RECORD.input, {
+      displayId: "1",
+      events: [
+        { t: "key", code: "KeyB", down: true },
+        { t: "move", x: 0.4, y: 0.4 },
+        { t: "key", code: "KeyA", down: false },
+        { t: "button", button: "left", down: false, x: 0.4, y: 0.4 },
+        { t: "key", code: "KeyC", down: false },
+      ],
+    });
+    const after = r.control.posted.slice(before).flat();
+    expect(
+      after.map((event) =>
+        event.t === "key"
+          ? `${event.code}:${event.down}`
+          : `${event.t}:${"down" in event ? event.down : ""}`,
+      ),
+    ).toEqual(["KeyA:false", "button:false"]);
+    // Over the rate with nothing to let go: nothing is written.
+    await viewer.tell(SCREEN_SHARE_RECORD.input, {
+      displayId: "1",
+      events: [{ t: "key", code: "KeyD", down: true }],
+    });
+    expect(r.control.posted.length).toBe(before + 1);
   });
 
   it("an empty record with nothing held writes nothing to the helper", async () => {

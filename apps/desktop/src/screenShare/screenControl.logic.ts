@@ -17,9 +17,12 @@ import {
   type ScreenShareGesturePhase,
   type ScreenShareInputEvent,
   type ScreenShareInputRecord,
+  type ScreenShareInputSource,
 } from "@specweave-studio/contracts";
 
 import { parseHelperActionDone, parseHelperApps } from "./screenShareActions.logic.ts";
+import { parseHelperInputSource, parseTextEvent } from "./screenShareText.logic.ts";
+import { parseTyping } from "./screenShareTyping.logic.ts";
 
 /** Physical keys the helper can press; the same list is the helper's key table (a test compares them). */
 export const CONTROL_KEY_CODES: ReadonlySet<string> = SCREEN_SHARE_KEY_CODES_2;
@@ -89,7 +92,9 @@ export type HelperEvent =
       readonly scale: number;
       readonly x: number;
       readonly y: number;
-    };
+    }
+  /** 1519 `text`: characters, posted with no key code (`screenShareText.logic.ts`). */
+  | { readonly t: "text"; readonly text: string };
 
 const SCROLL_MAX = 10_000;
 /** A pointer a hair outside the picture (a drag past its edge) lands on the edge. */
@@ -179,6 +184,8 @@ const parseEvent = (value: unknown): ScreenShareInputEvent | null => {
         ...(event.repeat === true ? { repeat: true as const } : {}),
         ...(typeof event.caps === "boolean" ? { caps: event.caps } : {}),
       };
+    case "text":
+      return parseTextEvent(event);
     default:
       return null;
   }
@@ -199,9 +206,15 @@ export const parseInputRecord = (value: unknown): ScreenShareInputRecord | null 
   }
   // 1519: the record's number; anything but a positive whole number is not a number here.
   const n = record.n;
-  return typeof n === "number" && Number.isSafeInteger(n) && n > 0
-    ? { displayId: record.displayId, events, n }
-    : { displayId: record.displayId, events };
+  // 1519 `text`: a "Type text…" record's run and place; anything else there is not a viewer's.
+  const typing = parseTyping(record.typing);
+  if (typing === null) return null;
+  return {
+    displayId: record.displayId,
+    events,
+    ...(typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? { n } : {}),
+    ...(typing === undefined ? {} : { typing }),
+  };
 };
 
 /** True when another input record may be read now; `times` is the session's own list. */
@@ -230,7 +243,7 @@ export const toHelperEvents = (
   events: ReadonlyArray<ScreenShareInputEvent>,
 ): Array<HelperEvent> =>
   events.map((event): HelperEvent => {
-    if (event.t === "key") return event;
+    if (event.t === "key" || event.t === "text") return event;
     const point = toDisplayPoint(bounds, event.x, event.y);
     if (event.t === "move")
       return event.y > 1 ? { t: "move", ...point, push: true } : { t: "move", ...point };
@@ -278,6 +291,15 @@ export class HeldInput {
     return this.keys.size > 0 || this.buttons.size > 0;
   }
 
+  /** Of these events, only those that let go of a key or button held here, in order. */
+  releasesIn(events: ReadonlyArray<HelperEvent>): Array<HelperEvent> {
+    return events.filter(
+      (event) =>
+        (event.t === "key" && !event.down && this.keys.has(event.code)) ||
+        (event.t === "button" && !event.down && this.buttons.has(event.button)),
+    );
+  }
+
   /** What is held, then nothing. */
   take(): { readonly keys: ReadonlyArray<string>; readonly buttons: ReadonlyArray<string> } {
     const held = { keys: [...this.keys], buttons: [...this.buttons] };
@@ -289,12 +311,21 @@ export class HeldInput {
 
 /** One running helper, for one control session. */
 export interface ScreenControlLink {
-  readonly post: (events: ReadonlyArray<HelperEvent>) => void;
+  /**
+   * `id`, 1519 `text`: a "Type text…" record. The helper types it whole or stops at its first
+   * refused event, and answers `input_done` with the id (`onInputDone`).
+   */
+  readonly post: (events: ReadonlyArray<HelperEvent>, id?: number) => void;
   /**
    * The viewer is still there (a ping while it holds something): renews the helper's idle
    * deadline, so a long hold does not end control. It says nothing about what is held.
    */
   readonly keep?: () => void;
+  /**
+   * 1519 `text`: the Mac locked. Every numbered command ("Type text…") the helper has not handled
+   * yet is answered refused, with nothing of it posted, even when the Mac is unlocked by then.
+   */
+  readonly stopTyping?: () => void;
   /**
    * Lets go of everything this helper holds; resolves once it said so, or after a short wait.
    * `rescue`: a fresh helper letting go of what another one pressed before it went away; only
@@ -311,6 +342,8 @@ export interface ScreenControlLink {
   readonly action: (action: ScreenShareAction) => void;
   /** The helper said it runs actions (its ready line); an older one does not. */
   readonly actions?: boolean;
+  /** 1519: the helper said it posts `text` events (its ready line); an older one does not. */
+  readonly text?: boolean;
   /** Ends the helper. It lets go of anything still held as it exits. */
   readonly stop: () => void;
 }
@@ -331,11 +364,19 @@ export const parseHelperLine = (
       readonly trusted: boolean;
       readonly gate?: number;
       readonly actions?: true;
+      readonly text?: true;
     }
   | { readonly t: "gate"; readonly blocked: string | null }
   | { readonly t: "released" }
   | { readonly t: "apps"; readonly apps: Array<ScreenShareApp> }
   | { readonly t: "action_done"; readonly result: ScreenShareActionResult }
+  | { readonly t: "input_source"; readonly source: ScreenShareInputSource }
+  | {
+      readonly t: "input_done";
+      readonly id: number;
+      readonly ok: boolean;
+      readonly posted?: number;
+    }
   | null => {
   let value: unknown;
   try {
@@ -353,6 +394,7 @@ export const parseHelperLine = (
         ? { gate: message.gate }
         : {}),
       ...(message.actions === true ? { actions: true as const } : {}),
+      ...(message.text === true ? { text: true as const } : {}),
     };
   if (message.t === "released") return { t: "released" };
   if (message.t === "apps") {
@@ -363,6 +405,23 @@ export const parseHelperLine = (
     const result = parseHelperActionDone(message);
     return result === null ? null : { t: "action_done", result };
   }
+  if (message.t === "input_source") {
+    const source = parseHelperInputSource(message);
+    return source === null ? null : { t: "input_source", source };
+  }
+  if (
+    message.t === "input_done" &&
+    Number.isSafeInteger(message.k) &&
+    typeof message.ok === "boolean"
+  )
+    return {
+      t: "input_done",
+      id: message.k as number,
+      ok: message.ok,
+      ...(Number.isSafeInteger(message.posted) && (message.posted as number) >= 0
+        ? { posted: message.posted as number }
+        : {}),
+    };
   if (message.t === "gate" && (message.blocked === null || typeof message.blocked === "string"))
     return { t: "gate", blocked: message.blocked };
   return null;

@@ -15,7 +15,7 @@ import {
   type ScreenShareTypingBlock,
   type ScreenShareViewReceipt,
 } from "@specweave-studio/contracts";
-import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 
 import { useTx } from "../../i18n";
 import { Button } from "../ui/button";
@@ -34,6 +34,14 @@ import {
   type ScreenViewerStats,
 } from "./screenViewer.logic";
 import { ScreenViewerMeasure } from "./screenViewerMeasure.logic";
+import {
+  readKeysMode,
+  readLayoutKeys,
+  writeKeysMode,
+  type LayoutKeyboard,
+  type ScreenViewerKeysMode,
+  type TypeTextLink,
+} from "./screenViewerText.logic";
 
 /** Builds what the view measured, when the view ends (1519). */
 type ReceiptRef = MutableRefObject<(() => ScreenShareViewReceipt) | null>;
@@ -68,6 +76,44 @@ const UNSENT_KEY_MS = 3_000;
 
 /** How often a view's numbers so far go to the app. */
 const NOTE_VIEW_MS = 2_000;
+
+/** How often this device's keyboard layout is read again while controlling (1519 `text`). */
+const LAYOUT_READ_MS = 5_000;
+
+const localStore = (): Storage | undefined => {
+  try {
+    return localStorage;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * What this device's layout types on the sampled keys while `on`: read at once, when the window
+ * comes forward, and every few seconds (the owner may switch layouts); null when it cannot be read.
+ */
+function useOwnLayout(on: boolean): ReadonlyArray<string> | null {
+  const [keys, setKeys] = useState<ReadonlyArray<string> | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    let current = true;
+    const read = () =>
+      void readLayoutKeys((navigator as Navigator & { keyboard?: LayoutKeyboard }).keyboard).then(
+        (next) => {
+          if (current) setKeys((before) => (before?.join("") === next?.join("") ? before : next));
+        },
+      );
+    read();
+    const timer = setInterval(read, LAYOUT_READ_MS);
+    window.addEventListener("focus", read);
+    return () => {
+      current = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", read);
+    };
+  }, [on]);
+  return keys;
+}
 
 function useViewClaim(
   environmentId: EnvironmentId,
@@ -269,7 +315,10 @@ function ScreenViewerSessionRun({
   // input goes there, only once the app said they are: the first Cmd+Q can never quit or close
   // anything here. If the app could not set them aside, input goes anyway and the viewer says
   // they still act here. Outside the desktop app there are no such shortcuts to move.
-  const wantsControl = live !== null && model.control.mode !== "viewing";
+  // 1519 `text`: while "Type text…" is open, its text box is this window's: the window gets its
+  // shortcuts back (Cmd+V pastes there) and no key goes to the machine.
+  const [typeTextOpen, setTypeTextOpen] = useState(false);
+  const wantsControl = live !== null && model.control.mode !== "viewing" && !typeTextOpen;
   const controlling = live !== null && model.control.mode === "controlling";
   const [shortcuts, setShortcuts] = useState<"here" | "aside" | "failed">("here");
   useEffect(() => {
@@ -290,12 +339,44 @@ function ScreenViewerSessionRun({
       void bridge.keysToMachine?.(false).catch(() => {});
     };
   }, [wantsControl]);
+  // 1519 `text`: as characters only while the helper running on the machine posts text.
+  const text =
+    live?.features.includes(SCREEN_SHARE_FEATURES.text) === true && model.control.text === true;
+  const [keysMode, setKeysMode] = useState<ScreenViewerKeysMode>(() => readKeysMode(localStore()));
+  const ownLayout = useOwnLayout(controlling && text);
+  const displayRef = useRef<string | null>(null);
+  const displayId = live?.displayId ?? null;
+  useEffect(() => {
+    displayRef.current = displayId;
+  }, [displayId]);
+  const typeText = useMemo(
+    (): TypeTextLink => ({
+      start: () => sessionRef.current?.startTyping() ?? 0,
+      busy: () => sessionRef.current?.inputBusy === true,
+      stop: (run) => sessionRef.current?.stopTyping(run),
+      send: (typing, events, done) => {
+        const displayId = displayRef.current;
+        const session = sessionRef.current;
+        if (displayId === null || session === null || session === undefined) return done("unsent");
+        const n = measure.input(events, performance.now());
+        session.typeText(displayId, events, n, typing, (outcome, posted) => {
+          // A record that never went is not timed.
+          if (outcome === "unsent") measure.dropped(n);
+          done(outcome, posted);
+        });
+      },
+    }),
+    [measure, sessionRef],
+  );
+  // 1519: as characters, Mac shortcuts stay here (the capture tap sends physical keys only).
+  const characters = text && keysMode === "characters";
   useScreenControlInput({
     token,
     sendShortcuts,
     onCapture: setCaptured,
     onToggleCapture: toggleShortcuts,
-    enabled: controlling && shortcuts !== "here" && !live.locked,
+    enabled: controlling && shortcuts !== "here" && !live.locked && !typeTextOpen,
+    characters,
     canvasRef,
     focusRef: areaRef,
     displayId: live?.displayId ?? null,
@@ -307,6 +388,7 @@ function ScreenViewerSessionRun({
       // A record dropped unsent (control, the lock or the display changed first) is not timed.
       sessionRef.current?.sendInput(displayId, events, n, () => measure.dropped(n));
     },
+    busy: () => sessionRef.current?.inputBusy === true,
     onKeyboard: (here) => {
       setKeyboardHere(here);
       // Keys no longer go there: the note about an unsent key no longer applies.
@@ -332,13 +414,14 @@ function ScreenViewerSessionRun({
           ? {
               captured: captured === "armed",
               needsAccess: captured === "needsAccess",
-              send: sendShortcuts,
+              send: sendShortcuts && !characters,
+              asCharacters: characters,
               toggle: toggleShortcuts,
             }
           : undefined
       }
       unsentKey={unsentKey}
-      controlStarting={controlling && shortcuts === "here"}
+      controlStarting={controlling && shortcuts === "here" && !typeTextOpen}
       shortcutsHere={controlling && shortcuts === "failed"}
       picture={picture}
       onPicture={(next) => {
@@ -357,6 +440,14 @@ function ScreenViewerSessionRun({
         sessionRef.current?.stopControl();
       }}
       onAction={(action) => sessionRef.current?.action(action)}
+      keysMode={keysMode}
+      onKeysMode={(mode) => {
+        setKeysMode(mode);
+        writeKeysMode(localStore(), mode);
+      }}
+      ownLayout={ownLayout}
+      typeText={typeText}
+      onTypeTextOpen={setTypeTextOpen}
       onTypedCode={(code) => sessionRef.current?.typedCode(code)}
       onChooseDisplay={(displayId) => sessionRef.current?.chooseDisplay(displayId)}
       onEnd={() => {

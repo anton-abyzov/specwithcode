@@ -5,7 +5,7 @@ import {
   type ScreenShareLocalState,
   type ScreenShareSessionState,
 } from "@specweave-studio/contracts";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { MachineScreenReadinessView } from "../../src/components/screenShare/MachineScreenReadiness";
@@ -22,6 +22,12 @@ import {
   type ScreenViewerModel,
 } from "../../src/components/screenShare/screenViewer.logic";
 import { useScreenControlInput } from "../../src/components/screenShare/useScreenControlInput";
+import {
+  readKeysMode,
+  writeKeysMode,
+  type ScreenViewerKeysMode,
+  type TypeTextLink,
+} from "../../src/components/screenShare/screenViewerText.logic";
 import { TooltipProvider } from "../../src/components/ui/tooltip";
 import { applyThemePalette } from "../../src/themePalette";
 import "./fixture.css";
@@ -39,7 +45,22 @@ const sent: Array<Record<string, unknown>> = [];
 const keys: string[] = [];
 /** 1519 `actions`: the moves the input hook would send, and the actions clicked. */
 const moves: Array<{ x: number; y: number }> = [];
-Object.assign(window, { __calls: calls, __sent: sent, __keys: keys, __moves: moves });
+/** 1519: each record the input hook sent, as its events ("move", "KeyA:down"), in order. */
+const records: Array<Array<string>> = [];
+/** 1519: text and composition events a handler on this page heard, by type and target. */
+const textEvents: Array<string> = [];
+for (const type of ["beforeinput", "input", "compositionstart", "compositionend", "keypress"])
+  document.addEventListener(type, (event) =>
+    textEvents.push(`${type}:${(event.target as Element | null)?.tagName ?? "?"}`),
+  );
+Object.assign(window, {
+  __calls: calls,
+  __sent: sent,
+  __keys: keys,
+  __moves: moves,
+  __records: records,
+  __textEvents: textEvents,
+});
 
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
 
@@ -378,6 +399,11 @@ function ControlKeys() {
     focusRef: areaRef,
     displayId: "1",
     send: (_displayId, events) => {
+      records.push(
+        events.map((event) =>
+          event.t === "key" ? `${event.code}:${event.down ? "down" : "up"}` : event.t,
+        ),
+      );
       for (const event of events)
         if (event.t === "key") keys.push(`${event.code}:${event.down ? "down" : "up"}`);
     },
@@ -387,9 +413,16 @@ function ControlKeys() {
   });
   return (
     <div className="space-y-2" data-ticks={ticks}>
-      <button type="button" className="rounded border px-2 py-1 text-xs" data-elsewhere="">
-        Elsewhere
-      </button>
+      <div className="flex gap-2">
+        <button type="button" className="rounded border px-2 py-1 text-xs" data-elsewhere="">
+          Elsewhere
+        </button>
+        <input
+          className="rounded border px-2 py-1 text-xs"
+          placeholder="A text field elsewhere"
+          data-ime-input=""
+        />
+      </div>
       <div className="flex h-[440px] flex-col overflow-hidden rounded-xl border border-border bg-background">
         <ScreenViewerView
           machine={MACHINE}
@@ -522,10 +555,202 @@ function ControlApps() {
   );
 }
 
+/** 1519 `text`: each "Type text…" record, with when it was sent (`performance.now()`). */
+const typed: Array<{ at: number; events: Array<string>; run: number; seq: number }> = [];
+/**
+ * 1519 `text`: the view's session as "Type text…" sees it. `hold()` keeps records waiting, as a
+ * picture being drawn does in the session's queue; `release()` lets them go in order. The
+ * machine confirms each record shortly after, or refuses the one numbered `refuse`.
+ */
+const typeTextSession = {
+  holding: false,
+  waiting: [] as Array<() => void>,
+  refuse: -1,
+  stopped: 0,
+  runs: 0,
+  hold() {
+    this.holding = true;
+  },
+  release() {
+    this.holding = false;
+    for (const go of this.waiting.splice(0)) go();
+  },
+};
+Object.assign(window, { __typed: typed, __typeTextSession: typeTextSession });
+const QWERTY = ["q", "w", "e", "r", "t", "y", "a", "s", "z", "m", ";", "'", "[", ",", ".", "/"];
+const RUSSIAN = ["й", "ц", "у", "к", "е", "н", "ф", "ы", "я", "ь", "ж", "э", "х", "б", "ю", "."];
+const eventWords = (
+  events: ReadonlyArray<{ t: string; code?: string; down?: boolean; text?: string }>,
+) =>
+  events.map((event) =>
+    event.t === "key"
+      ? `${event.code}:${event.down ? "down" : "up"}`
+      : event.t === "text"
+        ? `text:${event.text}`
+        : event.t,
+  );
+
+/**
+ * 1519 `text`: controlling a Mac that types with ABC, from a device whose layout is Russian (or
+ * cannot be read, `layout=none`), a Mac from before `text` (`old=1`), or one whose helper
+ * predates it (`old=helper`). The real input hook, the Keys menu, the layout hint and "Type
+ * text…". This device's layout is given here: the reader itself is unit-tested.
+ */
+function ControlText() {
+  const params = new URLSearchParams(location.search);
+  const old = params.get("old") === "1";
+  // A Mac that reads text whose running helper was built before it (a mixed build).
+  const oldHelper = params.get("old") === "helper";
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const areaRef = useRef<HTMLDivElement | null>(null);
+  const [model, setModel] = useState(() =>
+    through([
+      known,
+      state({
+        ...LIVE,
+        features: [
+          "viewport",
+          "control",
+          "control_status",
+          "gestures",
+          "keys2",
+          "actions",
+          ...(old ? [] : ["text"]),
+        ],
+      }),
+      { t: "request_control" },
+      controlRecord(
+        old
+          ? { mode: "controlling" }
+          : {
+              mode: "controlling",
+              inputSource: { name: "ABC", keys: QWERTY },
+              ...(oldHelper ? {} : { text: true }),
+            },
+      ),
+      {
+        t: "record",
+        type: SCREEN_SHARE_RECORD.apps,
+        data: encoder.encode(JSON.stringify({ apps: [] })),
+        now: NOW,
+      },
+    ]),
+  );
+  const [here, setHere] = useState(false);
+  const [mode, setMode] = useState<ScreenViewerKeysMode>(() => readKeysMode(localStorage));
+  const [typing, setTyping] = useState(false);
+  const live = model.phase.kind === "live" ? model.phase : null;
+  const text = live?.features.includes("text") === true && model.control.text === true;
+  const modelRef = useRef(model);
+  useEffect(() => {
+    modelRef.current = model;
+  }, [model]);
+  const typeText = useMemo(
+    (): TypeTextLink => ({
+      start: () => (typeTextSession.runs += 1),
+      busy: () => typeTextSession.waiting.length > 0,
+      stop: (run) => {
+        typeTextSession.stopped = Math.max(typeTextSession.stopped, run);
+      },
+      send: (typing, events, done) => {
+        // As the session does: a stopped run sends nothing, even a record already waiting, and
+        // nothing is sent unless controlling an unlocked Mac.
+        const go = () => {
+          if (typing.run <= typeTextSession.stopped) return done("unsent");
+          const step = reduceScreenViewer(modelRef.current, {
+            t: "input",
+            displayId: "1",
+            events: [...events],
+            typing,
+          });
+          if (!step.effects.some((effect) => effect.t === "send")) return done("unsent");
+          typed.push({ at: performance.now(), events: eventWords(events), ...typing });
+          // A refused record here had none of it posted, as when the Mac locked before it.
+          setTimeout(
+            () => (typing.seq === typeTextSession.refuse ? done("refused", 0) : done("typed")),
+            5,
+          );
+        };
+        if (typeTextSession.holding) typeTextSession.waiting.push(go);
+        else go();
+      },
+    }),
+    [],
+  );
+  const controlling = live !== null && !live.locked && model.control.mode === "controlling";
+  useEffect(() => {
+    if (canvasRef.current) drawTestPicture(canvasRef.current);
+  }, []);
+  useScreenControlInput({
+    enabled: controlling && !typing,
+    canvasRef,
+    focusRef: areaRef,
+    displayId: "1",
+    keys2: true,
+    edge: true,
+    characters: text && mode === "characters",
+    send: (_displayId, events) => {
+      records.push(eventWords(events));
+      for (const event of events)
+        if (event.t === "key") keys.push(`${event.code}:${event.down ? "down" : "up"}`);
+    },
+    onKeyboard: setHere,
+  });
+  return (
+    <div className="space-y-2">
+      <button
+        type="button"
+        className="rounded border px-2 py-1 text-xs"
+        onClick={() =>
+          setModel((current) => reduceScreenViewer(current, state({ phase: "locked" })).model)
+        }
+        data-fixture-lock=""
+      >
+        Lock the Mac
+      </button>
+      <div className="flex h-[520px] flex-col overflow-hidden rounded-xl border border-border bg-background">
+        <ScreenViewerView
+          machine={MACHINE}
+          model={{ ...model, hasPicture: true }}
+          now={NOW}
+          canvasRef={canvasRef}
+          areaRef={areaRef}
+          keyboardHere={here}
+          onTypedCode={() => {}}
+          onChooseDisplay={() => {}}
+          onRequestControl={() => {}}
+          onStopControl={() => calls.push("stop-control")}
+          onAction={(action) => sent.push({ type: SCREEN_SHARE_RECORD.action, ...action })}
+          keysMode={mode}
+          onKeysMode={(next) => {
+            setMode(next);
+            writeKeysMode(localStorage, next);
+          }}
+          ownLayout={params.get("layout") === "none" ? null : RUSSIAN}
+          typeText={typeText}
+          onTypeTextOpen={setTyping}
+          onEnd={() => calls.push("end")}
+          onClose={() => calls.push("close")}
+          onRetry={() => calls.push("retry")}
+          onForgetKey={() => calls.push("forget-key")}
+        />
+      </div>
+    </div>
+  );
+}
+
 const only = new URLSearchParams(location.search).get("case");
 
 createRoot(document.getElementById("root")!).render(
-  only === "control-apps" ? (
+  only === "control-text" ? (
+    <TooltipProvider>
+      <main className="mx-auto max-w-4xl space-y-8 p-4">
+        <Section id="control-text" title="Viewer: controlling, typing as characters and Type text">
+          <ControlText />
+        </Section>
+      </main>
+    </TooltipProvider>
+  ) : only === "control-apps" ? (
     <TooltipProvider>
       <main className="mx-auto max-w-4xl space-y-8 p-4">
         <Section id="control-apps" title="Viewer: controlling, Keys bar and open apps">
