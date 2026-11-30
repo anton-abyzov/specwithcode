@@ -68,7 +68,7 @@ struct DrawerSearchView: View {
               ForEach(results.projects) { project in
                 // Beside a linked Percy, assistants are named as their rows are.
                 let named = project.isLinkedAide || project.aideNotJoined
-                WeaveRow(named ? project.aideRowTitle : project.title, subtitle: named ? project.aideRowSubtitle : project.machineLabel, titleLineLimit: 1, subtitleLineLimit: 1, action: { open(project) }) {
+                WeaveRow(named ? project.aideRowTitle : project.title, subtitle: named ? project.aideRowSubtitle : project.machineLabel, styledSubtitle: named ? nil : MachineMark.text(project.machineLabel, model.machineColors[project.ref.environmentId]), titleLineLimit: 1, subtitleLineLimit: 1, action: { open(project) }) {
                   ProjectAvatar(icon: project.icon.avatarIcon, title: project.title, size: 24, style: .plain)
                     .frame(width: 28)
                     .accessibilityHidden(true)
@@ -81,7 +81,7 @@ struct DrawerSearchView: View {
             if !results.threads.isEmpty {
               DrawerSectionLabel("Threads")
               ForEach(results.threads) { thread in
-                WeaveRow(thread.title, subtitle: [thread.identity.label, thread.projectTitle, thread.placement.subtitle()].compactMap { $0 }.joined(separator: " · "), titleLineLimit: 1, subtitleLineLimit: 2, action: { router.open(.thread(thread.ref)) }) {
+                WeaveRow(thread.title, subtitle: [thread.identity.label, thread.projectTitle, thread.placement.subtitle()].compactMap { $0 }.joined(separator: " · "), styledSubtitle: MachineMark.joined([Text(thread.identity.label), thread.projectTitle.map { Text($0) }, MachineMark.subtitle(thread.placement)]), titleLineLimit: 1, subtitleLineLimit: 2, action: { router.open(.thread(thread.ref)) }) {
                   ThreadIdentityMarks(identity: thread.identity)
                 } trailing: {
                   RecentThreadGlyph(thread: thread)

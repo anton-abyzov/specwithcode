@@ -427,11 +427,44 @@ public struct ActiveWork: Codable, Hashable, Sendable {
   public var startedAt: Date
   /// The thread a wait is on.
   public var waitThreadId: String?
+  /// What the step is; nil from a machine that does not send it, or for a kind
+  /// this build does not know.
+  public var kind: Kind?
 
-  public init(label: String, startedAt: Date, waitThreadId: String? = nil) {
+  public enum Kind: String, Codable, Hashable, Sendable {
+    case command, tool, subagent, thread, task
+  }
+
+  public init(label: String, startedAt: Date, waitThreadId: String? = nil, kind: Kind? = nil) {
     self.label = label
     self.startedAt = startedAt
     self.waitThreadId = waitThreadId
+    self.kind = kind
+  }
+
+  enum CodingKeys: String, CodingKey { case label, startedAt, waitThreadId, kind }
+
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    label = try c.decode(String.self, forKey: .label)
+    startedAt = try c.decode(Date.self, forKey: .startedAt)
+    waitThreadId = try c.decodeIfPresent(String.self, forKey: .waitThreadId)
+    kind = try? c.decodeIfPresent(Kind.self, forKey: .kind)
+  }
+
+  /// The step in plain words: "Running a command". The label is a command line
+  /// or a prompt, never shown on a row. Mirrors the shared `activeWorkPhrase`:
+  /// an older machine's fixed labels still name their kind.
+  public var phrase: String {
+    let fixed: [String: Kind] = ["another thread": .thread, "a delegated task": .task, "a subagent": .subagent, "a tool": .tool]
+    return switch kind ?? fixed[label] {
+    case .command: "Running a command"
+    case .tool: "Using a tool"
+    case .subagent: "Waiting on a subagent"
+    case .thread: "Waiting on another thread"
+    case .task: "Waiting on a delegated task"
+    case nil: "Running a step"
+    }
   }
 }
 

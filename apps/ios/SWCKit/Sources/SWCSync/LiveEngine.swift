@@ -119,7 +119,10 @@ public final class LiveEngine: AppEngine {
   let summaryCache = ShellSummaries.Cache()
   /// The user's machine nicknames, merged from every machine's settings.
   var fleetNicknames: [String: String] {
-    MachineNickname.merge(machineOrder.compactMap { machines[$0]?.settings?.machineNicknames })
+    fleetNicknameEntries.mapValues(\.name)
+  }
+  var fleetNicknameEntries: [String: MachineNicknameEntry] {
+    MachineNickname.mergeEntries(machineOrder.compactMap { machines[$0]?.settings?.machineNicknames })
   }
   var fleetLinking = false
   var connectionChanges: Set<String> = []
@@ -532,9 +535,16 @@ public final class LiveEngine: AppEngine {
   func publish() {
     guard let model else { return }
     let entries = machineOrder.compactMap { machines[$0] }
-    let nicknames = fleetNicknames
+    let nicknameEntries = fleetNicknameEntries
+    let nicknames = nicknameEntries.mapValues(\.name)
+    let colors = MachineNickname.colors(of: machineOrder + fleetNames.keys, entries: nicknameEntries)
     let now = options.now()
-    assign(model, \.machines, entries.map { summary($0, nicknames: nicknames, now: now) })
+    assign(model, \.machines, entries.map { entry in
+      var machine = summary(entry, nicknames: nicknames, now: now)
+      machine.color = colors[entry.environmentId]
+      return machine
+    })
+    assign(model, \.machineColors, colors)
     // The name machines list for this phone: Connect's, frozen when it started.
     assign(model, \.thisPhoneName, connect?.clientLabel ?? options.clientLabel())
     assign(model, \.thisPhoneShortID, connect?.shortID)
@@ -548,7 +558,7 @@ public final class LiveEngine: AppEngine {
     let output = ShellSummaries.build(entries.map { entry in
       // A live list replaces the saved one wholesale, so a reconnect never doubles rows.
       ShellSummaries.Machine(environmentId: entry.environmentId, label: entry.label, online: entry.isOnline, canOperate: entry.canOperate, settling: entry.isSettling(at: now), snapshot: entry.snapshot ?? entry.cachedSnapshot, projectOrder: entry.settings?.sidebarProjectOrder, scratchWorkspaceRoot: entry.config?.scratchWorkspaceRoot, lastSeenAt: entry.lastSeenAt, providers: entry.config?.providers ?? [])
-    }, names: fleetNames, nicknames: nicknames, home: fleetHome, includeAide: aideEnabled, cache: summaryCache)
+    }, names: fleetNames, nicknames: nicknames, colors: colors, home: fleetHome, includeAide: aideEnabled, cache: summaryCache)
     assign(model, \.aide, output.aide)
     assign(model, \.aideSeats, output.aideSeats)
     assign(model, \.projects, output.projects)

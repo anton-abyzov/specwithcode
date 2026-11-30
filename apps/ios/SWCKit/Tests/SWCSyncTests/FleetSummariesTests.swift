@@ -289,6 +289,44 @@ import SWCWire
     #expect(MachineNickname.merge([["a": entry("Real", "2026-10-20T09:00:00.000Z")], ["a": entry("Zed", "garbage")]])["a"] == "Real")
   }
 
+  @Test func colorsMatchTheDesktopsAssignment() {
+    func entry(_ color: MachineColor? = nil) -> MachineNicknameEntry { MachineNicknameEntry(name: "x", updatedAt: "2026-10-20T10:00:00.000Z", color: color) }
+    // What the shared `assignMachineColors` gives for the same ids and entries.
+    let colors = MachineNickname.colors(of: ["env-1", "env-2", "env-3", "env-4", "zed"], entries: ["env-2": entry(.teal), "named": entry()])
+    #expect(colors == ["env-2": .teal, "named": .orange, "env-1": .slate, "env-3": .violet, "env-4": .green, "zed": .blue])
+  }
+
+  @Test func mergeNeverDropsAChosenColor() {
+    let chosen = ["a": MachineNicknameEntry(name: "Old", updatedAt: "2026-10-20T10:00:00.000Z", color: .rose)]
+    let renamed = ["a": MachineNicknameEntry(name: "New", updatedAt: "2026-10-20T11:00:00.000Z")]
+    for maps in [[chosen, renamed], [renamed, chosen]] {
+      let merged = MachineNickname.mergeEntries(maps)["a"]
+      #expect(merged?.name == "New")
+      #expect(merged?.color == .rose)
+    }
+  }
+
+  @Test func settingsCarryColorsAndSkipUnknownOnes() throws {
+    let json = #"{"machineNicknames":{"a":{"name":"A","updatedAt":"2026-10-20T21:00:00.000Z","color":"teal"},"b":{"name":"B","updatedAt":"2026-10-20T21:00:00.000Z","color":"plaid"},"c":{"name":"C","updatedAt":"2026-10-20T21:00:00.000Z"}}}"#
+    let settings = try WireCoding.decoder.decode(ServerSettings.self, from: Data(json.utf8))
+    #expect(settings.machineNicknames["a"]?.color == .teal)
+    #expect(settings.machineNicknames["b"] == MachineNicknameEntry(name: "B", updatedAt: "2026-10-20T21:00:00.000Z"))
+    #expect(settings.machineNicknames["c"]?.color == nil)
+  }
+
+  @Test func rowsCarryTheColorOfEachMachineTheyName() throws {
+    var thread = try TestData.thread()
+    thread.executionMachineId = "minis"
+    let machine = ShellSummaries.Machine(environmentId: "m4", label: "M4", online: true, snapshot: nil)
+    let directory = ShellSummaries.Directory(machines: [machine], names: ["minis": "Minis"], colors: ["m4": .violet, "minis": .teal])
+    thread.ownerMachineId = "m4"
+    let placement = ShellSummaries.placement(thread, on: machine, directory: directory)
+    #expect(placement.ownerColor == .violet)
+    #expect(placement.runsOnColor == .teal)
+    thread.executionMachineId = nil
+    #expect(ShellSummaries.placement(thread, on: machine, directory: directory).runsOnColor == nil)
+  }
+
   @Test func settingsCarryNicknamesAndSkipBadEntries() throws {
     let json = #"{"defaultRuntimeMode":"auto","providerInstances":{},"machineNicknames":{"env-1":{"name":"Office","updatedAt":"2026-10-20T21:00:00.000Z"},"env-2":{"name":7},"env-3":"Minis"}}"#
     let settings = try WireCoding.decoder.decode(ServerSettings.self, from: Data(json.utf8))

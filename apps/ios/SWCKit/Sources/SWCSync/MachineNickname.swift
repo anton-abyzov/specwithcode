@@ -13,21 +13,62 @@ public enum MachineNickname {
   /// knows. Mirrors the shared `mergeMachineNicknames`: the newest stamp wins,
   /// and equal stamps keep the greater name so every device agrees.
   public static func merge(_ maps: [[String: MachineNicknameEntry]]) -> [String: String] {
+    mergeEntries(maps).mapValues(\.name)
+  }
+
+  /// `merge` with each machine's whole entry, its color included.
+  public static func mergeEntries(_ maps: [[String: MachineNicknameEntry]]) -> [String: MachineNicknameEntry] {
     var merged: [String: MachineNicknameEntry] = [:]
     for map in maps {
       for (environmentId, entry) in map {
         merged[environmentId] = newer(merged[environmentId], entry)
       }
     }
-    return merged.mapValues(\.name)
+    return merged
   }
 
+  /// The winner keeps its own color and takes the other's where it states
+  /// none, so a rename made on an older build never loses the color.
   static func newer(_ current: MachineNicknameEntry?, _ incoming: MachineNicknameEntry) -> MachineNicknameEntry {
     guard let current else { return incoming }
     let difference = stamp(incoming) - stamp(current)
-    if difference != 0 { return difference > 0 ? incoming : current }
-    // JavaScript compares strings by UTF-16 code unit.
-    return current.name.utf16.lexicographicallyPrecedes(incoming.name.utf16) ? incoming : current
+    let incomingWins: Bool
+    if difference != 0 {
+      incomingWins = difference > 0
+    } else if incoming.name != current.name {
+      // JavaScript compares strings by UTF-16 code unit.
+      incomingWins = current.name.utf16.lexicographicallyPrecedes(incoming.name.utf16)
+    } else {
+      incomingWins = (incoming.color?.rawValue ?? "") > (current.color?.rawValue ?? "")
+    }
+    var winner = incomingWins ? incoming : current
+    winner.color = winner.color ?? (incomingWins ? current : incoming).color
+    return winner
+  }
+
+  /// Every known machine's color: the one picked for it, else a default from
+  /// its id, stepping past colors already taken. Machines with an entry settle
+  /// first, from the synced entries alone. Mirrors the shared
+  /// `assignMachineColors`, so phone and desktop show one machine in one color.
+  public static func colors(of environmentIds: some Sequence<String>, entries: [String: MachineNicknameEntry]) -> [String: MachineColor] {
+    func sorted(_ ids: some Sequence<String>) -> [String] { ids.sorted { $0.utf16.lexicographicallyPrecedes($1.utf16) } }
+    let named = sorted(entries.keys)
+    let others = sorted(Set(environmentIds).subtracting(entries.keys))
+    var colors = entries.compactMapValues(\.color)
+    var taken = Set(colors.values)
+    let all = MachineColor.allCases
+    for id in named + others where colors[id] == nil {
+      let start = Int(hash(id) % UInt32(all.count))
+      let color = all.indices.map { all[(start + $0) % all.count] }.first { !taken.contains($0) } ?? all[start]
+      colors[id] = color
+      taken.insert(color)
+    }
+    return colors
+  }
+
+  /// FNV-1a over UTF-16 units, as the web hashes a machine id.
+  private static func hash(_ id: String) -> UInt32 {
+    id.utf16.reduce(0x811c_9dc5) { ($0 ^ UInt32($1)) &* 0x0100_0193 }
   }
 
   /// Milliseconds, as `Date.parse`; an unreadable stamp loses to any real one.
@@ -80,6 +121,8 @@ public struct ThreadPlacement: Hashable, Sendable {
   public var owner: String
   /// The machine it runs on, when that is another machine.
   public var runsOn: String?
+  public var ownerColor: MachineColor?
+  public var runsOnColor: MachineColor?
   /// Set when the machine that answers for the thread is unreachable: its
   /// state is unknown, never idle or missing.
   public var unknown: Unknown?

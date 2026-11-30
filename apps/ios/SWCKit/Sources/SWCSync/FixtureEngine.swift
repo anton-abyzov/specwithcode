@@ -187,7 +187,12 @@ public final class FixtureEngine: AppEngine {
     guard scenario != .empty, scenario != .connectWelcome else { return }
     let now = Date()
     if scenario.isFleet {
-      model.machines = FixtureFleet.machines
+      model.machineColors = FixtureFleet.colors
+      model.machines = FixtureFleet.machines.map { machine in
+        var machine = machine
+        machine.color = FixtureFleet.colors[machine.id]
+        return machine
+      }
       model.projects = [FixtureFleet.project]
       if ProcessInfo.processInfo.arguments.contains("-SWCCoordinatorAsleep") {
         model.machines[0].status = .offline
