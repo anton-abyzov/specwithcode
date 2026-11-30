@@ -190,6 +190,12 @@ export function ThreadsPane({
   remoteWorkerCount?: number;
   /** Active remote workers shown as cards above the groups; not represented in `threads`. */
   remoteWorkers?: readonly StudioFleetRemoteWorker[];
+  /**
+   * Every remote worker of the project, including ones whose thread already has a row here
+   * (that row may be a stale cached copy that does not say it waits). Only the machine
+   * chips' waiting dots read it; defaults to `remoteWorkers`.
+   */
+  waitingRemoteWorkers?: readonly StudioFleetRemoteWorker[];
   /** The project's design each agent thread is bound to, by thread id. */
   designsByThread?: ReadonlyMap<string, DesignSummary>;
   bar: ProjectPaneBarProps;
@@ -544,7 +550,7 @@ export function ThreadsPane({
       countedWaitingByMachineAndThread.add(`${facts.machine}:${key}`);
       waiting.set(facts.machine, (waiting.get(facts.machine) ?? 0) + 1);
     }
-    for (const worker of props.remoteWorkers ?? []) {
+    for (const worker of props.waitingRemoteWorkers ?? props.remoteWorkers ?? []) {
       if (remoteWorkerCardStatus(worker).tone !== "waiting") continue;
       if (
         worker.remoteThreadId !== null &&
@@ -567,6 +573,7 @@ export function ThreadsPane({
   }, [
     allThreads,
     props.remoteWorkers,
+    props.waitingRemoteWorkers,
     sortBy,
     props.runningSubagents,
     props.attention,

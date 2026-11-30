@@ -97,6 +97,7 @@ const render = (
       | "resolveBlockedReason"
       | "machineLabels"
       | "remoteWorkers"
+      | "waitingRemoteWorkers"
       | "remoteWorkerCount"
       | "renderNotice"
     >
@@ -347,6 +348,33 @@ describe("ThreadsPane machine filter with remote workers", () => {
     );
     expect(chips).toEqual(["All", "m11", "m41"]);
 
+    const m1Button = machineBar.querySelector<HTMLButtonElement>('[data-machine-choice="env-m1"]')!;
+    await act(async () => m1Button.click());
+
+    const m4Button = machineBar.querySelector<HTMLButtonElement>('[data-machine-choice="env-m4"]')!;
+    expect(m4Button.querySelector('.sws-dot[data-tone="waiting"]')).not.toBeNull();
+  });
+
+  it("shows the waiting dot for a worker that needs you while its thread's cached row here does not say so", async () => {
+    const m1Thread = {
+      ...thread("t1", "M1 thread"),
+      environmentId: "env-m1",
+    } as EnvironmentThreadShell;
+    // A stale cached row for the worker's thread on m4: it says nothing about waiting.
+    const staleM4Row = {
+      ...thread("remote-thread-w1", "Cached row on m4"),
+      environmentId: "env-m4",
+    } as EnvironmentThreadShell;
+    const worker = remoteWorker("w1", { lastStatus: "waiting_on_you" });
+    // The surface leaves a represented worker out of the cards, but hands it to the dots.
+    await render(false, [m1Thread, staleM4Row], false, {
+      machineLabels,
+      remoteWorkers: [],
+      remoteWorkerCount: 0,
+      waitingRemoteWorkers: [worker],
+    });
+
+    const machineBar = container.querySelector('[role="group"][aria-label="Show threads on"]')!;
     const m1Button = machineBar.querySelector<HTMLButtonElement>('[data-machine-choice="env-m1"]')!;
     await act(async () => m1Button.click());
 
