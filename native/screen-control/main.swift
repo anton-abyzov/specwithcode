@@ -135,6 +135,8 @@ func block(fresh: Bool) -> String? {
   return value
 }
 
+let ownKeyFlags: CGEventFlags = [.maskNumericPad, .maskSecondaryFn, .maskNonCoalesced]
+
 func flags() -> CGEventFlags {
   var out = CGEventFlags()
   for key in heldKeys { if let flag = modifierFlags[key] { out.insert(flag) } }
@@ -317,8 +319,9 @@ func postKey(_ code: String, down: Bool, repeating: Bool = false) {
   guard let virtual = keyCodes[code] else { return }
   if down { heldKeys.insert(code) } else { heldKeys.remove(code) }
   guard let event = CGEvent(keyboardEventSource: nil, virtualKey: virtual, keyDown: down) else { return }
-  // The event's own flags (numeric pad on arrows, Fn on F keys) stay; the held modifiers are added.
-  event.flags = event.flags.union(flags())
+  // Only the key's own bits stay (numeric pad on arrows, Fn on F keys, non-coalesced); nothing
+  // else a fresh event may carry, so no state on this Mac leaks in. The held modifiers are added.
+  event.flags = event.flags.intersection(ownKeyFlags).union(flags())
   if repeating { event.setIntegerValueField(.keyboardEventAutorepeat, value: 1) }
   event.post(tap: .cghidEventTap)
   // macOS sends no key-up for a key pressed with Command held: letting go of Command lets go of it.
