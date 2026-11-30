@@ -1,0 +1,78 @@
+name: Release daily
+run-name: Release daily${{ inputs.dry_run && ' (dry run)' || '' }}
+
+# The daily cadence (docs/studio/release-train.md): once a day this asks for a release of main,
+# the same way a person or an agent session does (scripts/release/request-release.sh), when main
+# holds commits that are not released yet and no Release macOS run is queued or running. Anything
+# that cannot wait a day is a plain request-release.sh at any time; there is no rate limit.
+#
+#   schedule   15:00 UTC every day
+#   dry_run    print the decision only
+
+on:
+  schedule:
+    - cron: "0 15 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Print the decision only
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-daily
+  cancel-in-progress: false
+
+jobs:
+  request:
+    name: Request today's release
+    if: github.repository == 'anton-abyzov/specwithcode'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+      pull-requests: read
+    steps:
+      - name: Checkout the release scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/release
+
+      - name: Decide and request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_REPO: ${{ github.repository }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          say() { echo "$1" >> "$GITHUB_STEP_SUMMARY"; echo "::notice::$1"; }
+          # What a release run started now would decide (release_plan.py): "release" only when
+          # main holds something the newest release does not. Its own step outputs and summary
+          # line are kept out of this step's.
+          plan="$(GITHUB_OUTPUT=/dev/null GITHUB_STEP_SUMMARY=/dev/null bash scripts/release/request-release.sh --dry-run | tail -n 1)" ||
+            { say "Release daily: the release plan refused; see the log. Nothing requested."; exit 1; }
+          action="$(jq -r .action <<< "$plan")"
+          if [ "$action" != release ]; then
+            say "Release daily: nothing to release. $(jq -r .reason <<< "$plan")."
+            exit 0
+          fi
+          # A run that is queued or going releases what main holds, or is followed by a request
+          # of its own session; a second one here would only wait behind it.
+          busy="$(gh run list -R "$RELEASE_REPO" --workflow release-macos.yml --limit 30 --json status \
+            --jq '[.[] | select(.status != "completed")] | length')"
+          if [ "$busy" != 0 ]; then
+            say "Release daily: a Release macOS run is queued or running; not asking for another."
+            exit 0
+          fi
+          if [ "${INPUT_DRY_RUN:-false}" = true ]; then
+            say "Release daily (dry run): would request $(jq -r .version <<< "$plan"). $(jq -r .reason <<< "$plan")."
+            exit 0
+          fi
+          bash scripts/release/request-release.sh --by "daily" | tee -a "$GITHUB_STEP_SUMMARY"

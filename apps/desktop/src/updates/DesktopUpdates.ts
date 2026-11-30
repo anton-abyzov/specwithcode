@@ -60,6 +60,7 @@ import {
   DesktopUpdateUnexpectedActionError,
 } from "./desktopUpdateErrors.ts";
 import {
+  isDowngrade,
   isNewerRelease,
   newestRelease,
   readPendingAppDownload,
@@ -73,7 +74,10 @@ import { getAutoUpdateDisabledReason, isUpstreamUpdateFeed } from "./updateFeedG
 import { normalizeDesktopUpdateReleaseNotes } from "./releaseNotes.ts";
 import { runningInstallReplaced } from "./replacedInstall.ts";
 import { markRestartStep, markRestartStepFromNow } from "./restartTrace.ts";
-import { resolveDefaultDesktopUpdateChannel } from "./updateChannels.ts";
+import {
+  resolveDefaultDesktopUpdateChannel,
+  resolveDesktopUpdateChannel,
+} from "./updateChannels.ts";
 import {
   describeUpdateNotice,
   type DesktopUpdateNotice,
@@ -475,17 +479,16 @@ export const make = Effect.gen(function* () {
     channel: DesktopUpdateChannel,
   ) {
     yield* Effect.annotateCurrentSpan({ channel });
+    // One release channel: `nightly` is a developer build only, and nothing ever downgrades.
     const allowsPrerelease = channel === "nightly";
-    // Insiders builds ship `latest` manifests (docs/studio/release-train.md); the track only
-    // decides which releases count, through allowPrerelease and resolveUpdateFeed.
     yield* electronUpdater.setChannel("latest");
     yield* electronUpdater.setAllowPrerelease(allowsPrerelease);
-    yield* electronUpdater.setAllowDowngrade(allowsPrerelease);
+    yield* electronUpdater.setAllowDowngrade(false);
     yield* electronUpdater.setFullChangelog(allowsPrerelease);
     yield* logUpdaterInfo("using update channel", {
       channel,
       allowPrerelease: allowsPrerelease,
-      allowDowngrade: allowsPrerelease,
+      allowDowngrade: false,
       fullChangelog: allowsPrerelease,
     });
   });
@@ -502,14 +505,12 @@ export const make = Effect.gen(function* () {
     const { provider, owner, repo } = appUpdateYmlConfig.value;
     if (provider !== "github" || !owner || !repo) return;
     const token = isDebPackage ? null : yield* Effect.promise(() => updateTokenResolver.resolve());
-    const { channel } = yield* Ref.get(updateStateRef);
     const { platform, runtimeInfo } = environment;
     const { feed, fallbackTag } = yield* Effect.promise(() =>
       resolveUpdateFeed({
         owner,
         repo,
         token,
-        channel,
         platform,
         arch: runtimeInfo.appArch,
         isDebPackage,
@@ -1323,8 +1324,9 @@ export const make = Effect.gen(function* () {
         Effect.fn("desktop.updates.applyUpdateAvailable")(function* (info) {
           yield* markCheckSucceeded;
           const state = yield* Ref.get(updateStateRef);
-          if (resolveDefaultDesktopUpdateChannel(info.version) !== state.channel) {
-            yield* logUpdaterInfo("ignoring update that does not match selected channel", {
+          const older = isDowngrade(info.version, environment.appVersion);
+          if (older || resolveDefaultDesktopUpdateChannel(info.version) !== state.channel) {
+            yield* logUpdaterInfo("ignoring update that is older or on another channel", {
               version: info.version,
               channel: state.channel,
             });
@@ -1557,14 +1559,15 @@ export const make = Effect.gen(function* () {
       yield* startUpdatePollers;
     }).pipe(Effect.withSpan("desktop.updates.configure")),
     setChannel: Effect.fn("desktop.updates.setChannel")(function* (
-      nextChannel: DesktopUpdateChannel,
+      requestedChannel: DesktopUpdateChannel,
     ) {
+      const nextChannel = resolveDesktopUpdateChannel(environment.appVersion, requestedChannel);
       yield* Effect.annotateCurrentSpan({ channel: nextChannel });
       const activeAction = yield* tryStartChannelChange;
       if (Option.isSome(activeAction)) {
         return yield* new DesktopUpdateActionInProgressError({
           action: activeAction.value === "install-recovery" ? "install" : activeAction.value,
-          requestedChannel: nextChannel,
+          requestedChannel,
         });
       }
 
@@ -1590,11 +1593,7 @@ export const make = Effect.gen(function* () {
         }
 
         yield* applyAutoUpdaterChannel(nextChannel);
-        const allowDowngrade = yield* electronUpdater.allowDowngrade;
-        yield* electronUpdater.setAllowDowngrade(true);
-        yield* checkForUpdates("channel-change", "held").pipe(
-          Effect.ensuring(electronUpdater.setAllowDowngrade(allowDowngrade).pipe(Effect.ignore)),
-        );
+        yield* checkForUpdates("channel-change", "held");
         return yield* Ref.get(updateStateRef);
       }).pipe(Effect.ensuring(finishUpdateAction("channel")));
     }),

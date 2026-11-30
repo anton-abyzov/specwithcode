@@ -64,28 +64,6 @@ export function selectFeedRelease(
   return newestWithFeed;
 }
 
-/**
- * The Insiders track's release: the newest plain release, prerelease or not, that carries
- * `manifestName`. electron-updater's github provider only finds prereleases by a version suffix,
- * so Insiders always reads the chosen release through the generic provider.
- */
-export function selectInsidersFeedRelease(
-  releases: ReadonlyArray<GitHubRelease>,
-  manifestName: string,
-): { readonly tagName: string; readonly version: string } | null {
-  let newest: { readonly tagName: string; readonly version: string } | null = null;
-  for (const release of releases) {
-    if (release.draft) continue;
-    const version = versionFromTag(release.tagName);
-    if (version === null || version.includes("-")) continue;
-    if (!release.assets.some((asset) => asset.name === manifestName)) continue;
-    if (newest === null || compareSemverVersions(version, newest.version) > 0) {
-      newest = { tagName: release.tagName, version };
-    }
-  }
-  return newest;
-}
-
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 /**
@@ -99,7 +77,6 @@ export async function resolveUpdateFeed(input: {
   readonly token: string | null;
   readonly platform: string;
   readonly arch: string;
-  readonly channel: string;
   /**
    * electron-updater's private provider serves files as /releases/assets/<id>, with no extension,
    * so DebUpdater finds no .deb, takes the AppImage and dpkg refuses it. A .deb reads without the
@@ -120,9 +97,9 @@ export async function resolveUpdateFeed(input: {
     } as ElectronUpdaterFeedUrl,
     fallbackTag: null,
   };
-  // Both tracks read electron-builder's `latest` manifests: Insiders builds are plain versions
-  // published as prereleases (docs/studio/release-train.md), not `nightly`-suffixed builds.
-  const insiders = input.channel === "nightly";
+  // There is one channel: electron-builder's `latest` manifests on a release that is not a
+  // prerelease. A build stays a prerelease until every platform's files are attached
+  // (docs/studio/release-train.md), and selectFeedRelease never picks one.
   const manifestName = platformManifestName(input.platform, input.arch, "latest");
   if (manifestName === null) return github;
   const anonymous: GitHubFeed = { owner, repo, token: null };
@@ -131,12 +108,7 @@ export async function resolveUpdateFeed(input: {
     input.fetchImpl,
     input.cache ? { cache: input.cache } : {},
   ).catch(() => null);
-  const selected =
-    releases === null
-      ? null
-      : insiders
-        ? selectInsidersFeedRelease(releases, manifestName)
-        : selectFeedRelease(releases, manifestName);
+  const selected = releases === null ? null : selectFeedRelease(releases, manifestName);
   if (selected === null) return github;
   return {
     feed: {

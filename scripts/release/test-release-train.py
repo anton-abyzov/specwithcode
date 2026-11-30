@@ -29,85 +29,74 @@ def stable(version, hours_ago=100, promoted=None):
 
 
 class Decide(unittest.TestCase):
-    def test_promotes_the_newest_build_that_soaked(self):
-        releases = [release('1.1.3', 2), release('1.1.2', 30), release('1.1.1', 40), stable('1.1.0', 80, 60)]
-        result = release_train.decide(releases, NOW)
-        self.assertEqual((result['action'], result['version']), ('promote', '1.1.2'))
-        self.assertEqual(result['included'], ['1.1.2', '1.1.1'])
+    def test_promotes_the_newest_complete_build_at_once(self):
+        releases = [release('1.1.3', 0.1), release('1.1.2', 30), release('1.1.1', 40), stable('1.1.0', 80, 60)]
+        result = release_train.decide(releases)
+        self.assertEqual((result['action'], result['version']), ('promote', '1.1.3'))
+        self.assertEqual(result['included'], ['1.1.3', '1.1.2', '1.1.1'])
 
-    def test_nothing_soaked_is_a_green_noop(self):
-        result = release_train.decide([release('1.1.3', 2), stable('1.1.0', 80, 60)], NOW)
+    def test_no_daily_limit(self):
+        releases = [release('1.1.2', 0.5), stable('1.1.1', 2, promoted=1)]
+        self.assertEqual(release_train.decide(releases)['version'], '1.1.2')
+
+    def test_a_build_without_every_manifest_waits(self):
+        releases = [release('1.1.3', 0.2, assets=['latest-mac.yml']), stable('1.1.2', 3, 2)]
+        result = release_train.decide(releases)
         self.assertEqual(result['action'], 'noop')
-        self.assertIn('soaking', result['reason'])
-
-    def test_one_promotion_a_day(self):
-        releases = [release('1.1.2', 30), stable('1.1.1', 50, promoted=5)]
-        self.assertEqual(release_train.decide(releases, NOW)['action'], 'noop')
+        self.assertIn('missing latest.yml', result['reason'])
 
     def test_held_and_incomplete_builds_are_skipped(self):
-        held = '<!-- release-train: hold: breaks login -->\n**Held from stable:** breaks login\n'
+        held = '<!-- release-train: hold: breaks login -->\n**Held:** breaks login\n'
         releases = [release('1.1.3', 30, body=held), release('1.1.2', 30, assets=['latest-mac.yml']),
                     release('1.1.1', 40), stable('1.1.0', 80, 60)]
-        result = release_train.decide(releases, NOW)
+        result = release_train.decide(releases)
         self.assertEqual(result['version'], '1.1.1')
 
-    def test_1_0_builds_never_ride_the_train(self):
+    def test_a_hold_written_by_the_old_train_still_holds(self):
+        old = '<!-- release-train: hold: breaks login -->\n**Held from stable:** breaks login\nnotes'
+        self.assertEqual(release_train.held({'body': old}), 'breaks login')
+        self.assertEqual(release_train.HOLD_RE.sub('', old), 'notes')
+
+    def test_never_moves_latest_back(self):
+        releases = [release('1.1.2', 30), stable('1.1.5', 50, 40)]
+        self.assertEqual(release_train.decide(releases)['action'], 'noop')
+        self.assertEqual(release_train.decide(releases, requested='1.1.2')['action'], 'refuse')
+
+    def test_1_0_builds_are_never_promoted(self):
         releases = [release('1.0.280', 40), stable('1.0.276')]
-        self.assertEqual(release_train.decide(releases, NOW)['action'], 'noop')
+        self.assertEqual(release_train.decide(releases)['action'], 'noop')
 
     def test_first_promotion_of_1_1_0_over_the_frozen_1_0_line(self):
         releases = [release('1.1.0', 30), stable('1.0.276')]
-        result = release_train.decide(releases, NOW)
+        result = release_train.decide(releases)
         self.assertEqual((result['action'], result['version']), ('promote', '1.1.0'))
         notes = release_train.stable_notes('1.1.0', releases[0], releases, result['included'], NOW)
-        self.assertIn('first stable release', notes)
+        self.assertIn('starts the 1.1 line', notes)
         self.assertIn('frozen at 1.0.276', notes)
+        self.assertNotIn('Insiders', notes)
 
-    def test_a_named_version_still_needs_its_soak(self):
-        releases = [release('1.1.3', 2), release('1.1.2', 30), stable('1.1.0', 80, 60)]
-        self.assertEqual(release_train.decide(releases, NOW, requested='1.1.3')['action'], 'refuse')
-        self.assertEqual(release_train.decide(releases, NOW, requested='1.1.2')['version'], '1.1.2')
-        self.assertEqual(release_train.decide(releases, NOW, requested='1.1.0')['action'], 'refuse')
-
-    def hotfix(self, merged=True, labels=('hotfix',), contains=('1.1.3',)):
-        return {'number': 42, 'merged': merged, 'labels': list(labels), 'contains': set(contains)}
-
-    def test_a_labelled_hotfix_skips_soak_and_interval(self):
-        releases = [release('1.1.3', 1), release('1.1.2', 30), stable('1.1.1', 50, promoted=2)]
-        result = release_train.decide(releases, NOW, hotfix=self.hotfix())
-        self.assertEqual((result['action'], result['version']), ('promote', '1.1.3'))
-
-    def test_an_unlabelled_or_unmerged_hotfix_is_refused(self):
-        releases = [release('1.1.3', 1), stable('1.1.1', 50, 30)]
-        for hotfix in (self.hotfix(labels=()), self.hotfix(merged=False)):
-            self.assertEqual(release_train.decide(releases, NOW, hotfix=hotfix)['action'], 'refuse')
-
-    def test_a_hotfix_waits_for_a_build_that_holds_it(self):
-        releases = [release('1.1.3', 1), stable('1.1.1', 50, 30)]
-        result = release_train.decide(releases, NOW, hotfix=self.hotfix(contains=()))
-        self.assertEqual(result['action'], 'refuse')
-        self.assertIn('request a release first', result['reason'])
+    def test_a_named_version_must_be_complete_and_unheld(self):
+        releases = [release('1.1.3', 2, assets=['latest-mac.yml']), release('1.1.2', 1), stable('1.1.0', 80, 60)]
+        self.assertEqual(release_train.decide(releases, requested='1.1.3')['action'], 'refuse')
+        self.assertEqual(release_train.decide(releases, requested='1.1.2')['version'], '1.1.2')
+        self.assertEqual(release_train.decide(releases, requested='1.1.0')['action'], 'refuse')
 
 
 class Commands(unittest.TestCase):
-    def fake(self, releases, pull=None):
+    def fake(self, releases):
         calls = []
 
         def run(*args, stdin=None):
             calls.append(args)
             if args[:2] == ('api', '--paginate'):
                 return json.dumps([releases])
-            if args[0] == 'api' and '/pulls/' in args[1]:
-                return json.dumps(pull)
-            if args[0] == 'api' and '/compare/' in args[1]:
-                return 'ahead\n'
             if args[:2] == ('release', 'view'):
                 return json.dumps({'isPrerelease': False, 'isDraft': False})
             return ''
         return run, calls
 
-    def test_promote_edits_the_release_to_stable_latest(self):
-        run, calls = self.fake([release('1.1.2', 30), stable('1.1.0', 80, 60)])
+    def test_promote_edits_the_release_to_latest(self):
+        run, calls = self.fake([release('1.1.2', 0.1), stable('1.1.0', 80, 60)])
         self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run, now=NOW), 0)
         edit = [call for call in calls if call[:2] == ('release', 'edit')]
         self.assertEqual(len(edit), 1)
@@ -117,15 +106,9 @@ class Commands(unittest.TestCase):
     def test_dry_run_and_noop_edit_nothing(self):
         run, calls = self.fake([release('1.1.2', 30), stable('1.1.0', 80, 60)])
         self.assertEqual(release_train.main(['promote', '--repo', 'o/r', '--dry-run'], run=run, now=NOW), 0)
-        run2, calls2 = self.fake([release('1.1.2', 3), stable('1.1.0', 80, 60)])
+        run2, calls2 = self.fake([release('1.1.2', 3, assets=['latest-mac.yml']), stable('1.1.0', 80, 60)])
         self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run2, now=NOW), 0)
         self.assertFalse([call for call in calls + calls2 if call[:2] == ('release', 'edit')])
-
-    def test_hotfix_reads_the_pull_request(self):
-        pull = {'merged': True, 'merge_commit_sha': 'a' * 40, 'labels': [{'name': 'hotfix'}]}
-        run, calls = self.fake([release('1.1.3', 1), stable('1.1.1', 50, 2)], pull)
-        self.assertEqual(release_train.main(['promote', '--repo', 'o/r', '--hotfix-pr', '42'], run=run, now=NOW), 0)
-        self.assertTrue([call for call in calls if call[:2] == ('release', 'edit')])
 
     def test_hold_and_unhold_mark_the_release_body(self):
         run, calls = self.fake([release('1.1.2', 30, body='notes')])

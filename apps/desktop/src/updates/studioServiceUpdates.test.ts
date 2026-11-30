@@ -164,7 +164,8 @@ describe("studioServiceUpdates", () => {
       checkAutomatically: true,
       downloadInBackground: true,
       installAutomatically: false,
-      channel: "preview",
+      // A desktop that saved Insiders still tells the agent Stable.
+      channel: "stable",
       quietMinutes: 25,
       installRequestedAt: "2026-10-10T01:00:00.000Z",
       checkRequestedAt: "2026-10-10T02:00:00.000Z",
