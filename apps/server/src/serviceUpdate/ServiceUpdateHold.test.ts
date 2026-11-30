@@ -1439,6 +1439,48 @@ describe("conditional restart ownership and admission", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.effect(
+    "lets the restarted app sign in during an app restart's lease, never an install's",
+    () =>
+      Effect.gen(function* () {
+        const hold = yield* holdAt(missingStatePath);
+        // The old app took this lease before quitting for an app-only update (m4,
+        // November 30, 2026): the new app's login waited out all 120 seconds.
+        const lease = yield* hold.acquireIfUnheld(120_000, "app-restart");
+        assert.isTrue(Option.isSome(lease));
+        assert.equal(
+          lease.pipe(
+            Option.map((value) => value.reason),
+            Option.getOrUndefined,
+          ),
+          "app-restart",
+        );
+        assert.equal(
+          yield* hold.withAdmission("auth.pairingCredential", Effect.succeed("minted")),
+          "minted",
+        );
+        // Work still waits for the restart.
+        const work = yield* Effect.flip(hold.withAdmission("message.dispatch", Effect.void));
+        assert.equal(work._tag, "ServiceUpdateInProgressError");
+        assert.isTrue(yield* hold.isHeld);
+
+        // An install's lease keeps the login out: its helper compares pairing rows.
+        yield* hold.releaseLease(lease.pipe(Option.getOrThrow).leaseToken!, "done");
+        const install = yield* hold.acquireIfUnheld(120_000);
+        assert.equal(
+          install.pipe(
+            Option.map((value) => value.reason),
+            Option.getOrUndefined,
+          ),
+          "install",
+        );
+        const login = yield* Effect.flip(
+          hold.withAdmission("auth.pairingCredential", Effect.succeed("minted")),
+        );
+        assert.equal(login._tag, "ServiceUpdateInProgressError");
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("refuses to revive an expired lease", () =>
     Effect.gen(function* () {
       const hold = yield* holdAt(missingStatePath);

@@ -764,6 +764,31 @@ it.live("a failed drain lets work start again", () =>
 const noAgentHold = () =>
   Hold.makeWithOptions({ agentStatePath: "/nonexistent/specweave-studio-test/updates/state.json" });
 
+it.live("an idle app restart's lease says so, so the restarted app can still sign in", () =>
+  Effect.gen(function* () {
+    const hold = yield* noAgentHold();
+    const fixture = newFixture(false, { hold });
+    yield* run(
+      fixture,
+      Effect.gen(function* () {
+        const preparation = yield* Preparation.ServiceUpdatePreparation;
+        const result = yield* preparation.prepare({
+          stopWork: false,
+          hold: true,
+          ifIdle: true,
+          reason: "app-restart",
+        });
+        assert.isTrue(result.held);
+        assert.equal(result.holdReason, "app-restart");
+        assert.equal(
+          yield* hold.withAdmission("auth.pairingCredential", Effect.succeed("minted")),
+          "minted",
+        );
+      }),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.live("an if-idle hold holds an idle service, stopping nothing, without an update agent", () =>
   Effect.gen(function* () {
     const hold = yield* noAgentHold();
