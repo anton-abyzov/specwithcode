@@ -131,17 +131,58 @@ function environmentValue(environment: NodeJS.ProcessEnv, name: string): string 
   return undefined;
 }
 
+/** A variable as the registry holds it; only `REG_EXPAND_SZ` has its references filled in. */
+interface RegistryValue {
+  readonly text: string;
+  readonly expand: boolean;
+}
+type RegistryValues = Readonly<Record<string, RegistryValue>>;
+
+/** The variables in one `reg query` answer, under their upper-case names. */
+function parseRegistryValues(output: string): RegistryValues {
+  const values: Record<string, RegistryValue> = {};
+  const line = /^[ \t]+(\S.*?)[ \t]+REG_(EXPAND_)?SZ[ \t]+(.*?)[ \t]*\r?$/gm;
+  for (const match of output.matchAll(line)) {
+    values[match[1]!.toUpperCase()] = { text: match[3]!, expand: match[2] !== undefined };
+  }
+  return values;
+}
+
 /**
- * The `Path` value in one `reg query ... /v Path` answer, with `%NAME%`
- * references filled in from the environment as Windows does for a new process.
+ * One `reg query` answer with `%NAME%` references filled in as Windows does for
+ * a new process: from the key's own variables, then the machine's, already
+ * filled in (an installer can add one after this server started), then the
+ * environment.
  */
-export function parseRegistryPath(output: string, environment: NodeJS.ProcessEnv) {
-  const value = /^\s*Path\s+REG_(?:EXPAND_)?SZ\s+(.*?)\s*$/im.exec(output)?.[1];
-  if (!value) return undefined;
-  return value.replace(
-    /%([^%;]+)%/g,
-    (whole, name: string) => environmentValue(environment, name) ?? whole,
+function fillRegistryValues(
+  output: string,
+  environment: NodeJS.ProcessEnv,
+  machine: RegistryValues = {},
+): RegistryValues {
+  const own = parseRegistryValues(output);
+  const registry: RegistryValues = { ...machine, ...own };
+  const fill = (value: RegistryValue, self: string, depth: number): string =>
+    value.expand
+      ? value.text.replace(/%([^%;]+)%/g, (whole, name: string) => {
+          const key = name.toUpperCase();
+          // PATH itself is what is being read: a reference to it adds nothing new.
+          // A variable that names itself means the machine's one.
+          const held = key === "PATH" ? undefined : (key === self ? machine : registry)[key];
+          if (held === undefined) return environmentValue(environment, name) ?? whole;
+          return depth > 0 ? fill(held, key, depth - 1) : held.text;
+        })
+      : value.text;
+  return Object.fromEntries(
+    Object.entries(own).map(([name, value]) => [
+      name,
+      { text: fill(value, name, 2), expand: false },
+    ]),
   );
+}
+
+/** The `Path` value in one `reg query` answer, filled in. */
+export function parseRegistryPath(output: string, environment: NodeJS.ProcessEnv) {
+  return fillRegistryValues(output, environment).PATH?.text || undefined;
 }
 
 const REGISTRY_PATH_KEYS = [
@@ -156,19 +197,20 @@ export async function readWindowsRegistryPath(
   limitMs = PATH_READ_LIMIT_MS,
 ): Promise<string | undefined> {
   const parts: string[] = [];
+  let machineValues: RegistryValues = {};
   const deadline = performance.now() + limitMs;
   for (const key of REGISTRY_PATH_KEYS) {
     // Whole milliseconds: a child process refuses a fractional limit.
     const left = Math.floor(deadline - performance.now());
     if (left <= 0) break;
     try {
-      const value = parseRegistryPath(
-        await run(windowsSystem32Path("reg.exe", environment), ["query", key, "/v", "Path"], {
-          timeout: left,
-        }),
-        environment,
-      );
-      if (value) parts.push(value);
+      // The whole key, not `/v Path` alone: Path can name a variable kept beside it.
+      const output = await run(windowsSystem32Path("reg.exe", environment), ["query", key], {
+        timeout: left,
+      });
+      const values = fillRegistryValues(output, environment, machineValues);
+      machineValues = { ...machineValues, ...values };
+      if (values.PATH?.text) parts.push(values.PATH.text);
     } catch {
       // A key that cannot be read leaves the other one, and the PATH already held.
     }

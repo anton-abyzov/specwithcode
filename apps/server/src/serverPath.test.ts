@@ -279,6 +279,43 @@ describe("Windows registry PATH", () => {
     assert.strictEqual(parseRegistryPath("ERROR: The system was unable to find", {}), undefined);
   });
 
+  it("fills in a variable an installer added to the registry after the server started", async () => {
+    const query = (key: string) =>
+      [
+        "",
+        key,
+        ...(key.startsWith("HKLM")
+          ? [
+              "    NVM_HOME    REG_SZ    C:\\nvm",
+              "    NODE_ROOT    REG_SZ    C:\\Node22",
+              "    NODE_BIN    REG_EXPAND_SZ    %NODE_ROOT%\\bin",
+              "    NVM_SYMLINK    REG_EXPAND_SZ    %SystemDrive%\\nvm4w\\nodejs",
+              "    Path    REG_EXPAND_SZ    %SystemRoot%\\system32;%NVM_HOME%;%NVM_SYMLINK%",
+            ]
+          : [
+              "    LOOP    REG_EXPAND_SZ    %LOOP%",
+              "    PLAIN    REG_SZ    C:\\p\\%NVM_HOME%",
+              "    Path    REG_EXPAND_SZ    %NVM_HOME%\\extra;%LOOP%\\x;%Path%;%PLAIN%;%NODE_BIN%",
+              "    NODE_ROOT    REG_SZ    D:\\Workspace",
+              "    NVM_HOME    REG_EXPAND_SZ    %NVM_HOME%\\own",
+            ]),
+        "",
+      ].join("\r\n");
+    const asked: string[] = [];
+    const path = await readWindowsRegistryPath(
+      { SystemRoot: "C:\\Windows", SystemDrive: "C:", NVM_HOME: "C:\\stale" },
+      async (_file, args) => {
+        asked.push(args.join(" "));
+        return query(args[1]!);
+      },
+    );
+    assert.strictEqual(
+      path,
+      "C:\\Windows\\system32;C:\\nvm;C:\\nvm4w\\nodejs;C:\\nvm\\own\\extra;%LOOP%\\x;%Path%;C:\\p\\%NVM_HOME%;C:\\Node22\\bin",
+    );
+    assert.isTrue(asked.every((args) => !args.includes("/v")));
+  });
+
   it("reads the machine's folders, then the person's, and survives a key it cannot read", async () => {
     const asked: string[] = [];
     const path = await readWindowsRegistryPath(environment, async (file, args) => {

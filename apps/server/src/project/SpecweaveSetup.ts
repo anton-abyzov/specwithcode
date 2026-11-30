@@ -34,7 +34,7 @@ import { vskillSearchDirs } from "../fleet/fleetSkills.ts";
 import { expandHomePath } from "../pathExpansion.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { refreshServerPath } from "../serverPath.ts";
-import { nodeToolDirs } from "./nodeToolDirs.ts";
+import { dropNvmFallbacks, nodeToolDirs } from "./nodeToolDirs.ts";
 import { hasAnySpecweaveConfig, hasSpecweaveConfig } from "./ThreadIncrementProgress.ts";
 
 /** Non-interactive, never `--force`: an existing `.specweave` is left alone. */
@@ -145,11 +145,11 @@ const make = Effect.gen(function* () {
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, path),
     );
-    // The server's PATH may list every nvm version newest first (fixPath's known
-    // folders); nvm's own order, the default alias first, decides among them.
-    const managed = new Set(managerDirs);
-    const usualDirs = vskillSearchDirs({ home, pathEnv, platform, appData }).filter(
-      (dir) => !(managed.has(dir) && /[\\/]versions[\\/]node[\\/]/.test(dir)),
+    // The Node a login shell puts first stays ahead of the system's; the nvm versions
+    // the server added itself are searched last, nvm's default alias first.
+    const usualDirs = dropNvmFallbacks(
+      vskillSearchDirs({ home, pathEnv, platform, appData }),
+      managerDirs,
     );
     return { pathExt, managerDirs, usualDirs };
   });
