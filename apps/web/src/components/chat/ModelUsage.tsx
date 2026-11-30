@@ -222,9 +222,12 @@ function useSharedAccountReadings(
   const signature = [...readings]
     .map(([instanceId, reading]) => `${instanceId}\u0001${sharedReadingSignature(reading)}`)
     .join("\u0002");
-  // Only a changed reading gives a new map; the readings themselves are its source.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => readings, [signature]);
+  // Only a changed reading gives a new map, so the picker's callbacks keep their identity.
+  const [stable, setStable] = useState(() => ({ signature, readings }));
+  useEffect(() => {
+    if (stable.signature !== signature) setStable({ signature, readings });
+  }, [readings, signature, stable.signature]);
+  return stable.signature === signature ? stable.readings : readings;
 }
 
 /** When each instance was last asked for a fresh read, by `${environmentId}\0${instanceId}`. */
