@@ -7,7 +7,7 @@ time. This page is the decision and the runbook. The mechanics of a single relea
 
 ## Why
 
-From 1.1.0 (November 13, 2026) every build went to an Insiders channel first and reached everyone
+From 1.1.0, by a decision of November 13, 2026, every build went to an Insiders channel first and reached everyone
 else a day later, through a daily train with a 24-hour soak and a hotfix path. Few people used
 Insiders, and every fix waited a day. The owner decided on November 30, 2026 to drop the second
 channel: everything is released as soon as it is ready, once a day by default and faster when

@@ -151,6 +151,7 @@ describe("studioServiceUpdates", () => {
   it("writes preferences and keeps requests and the quiet period from before", () => {
     const config = buildServiceAgentConfig({
       previous: {
+        channel: "preview",
         quietMinutes: 25,
         installRequestedAt: "2026-10-10T01:00:00.000Z",
         repository: "acme/studio",

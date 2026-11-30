@@ -15,7 +15,8 @@ Database verification remains fail-closed. A small local cache can reuse a table
 | Check for updates automatically | On      | The app checks about 15 seconds after launch, then once a minute whenever its last successful check is over 10 minutes old; the service agent checks every hour. Off stops all background checks.                          |
 | Download in the background      | On      | A found release downloads and is verified right away.                                                                                                                                                                      |
 | Install automatically           | On      | The app installs the next time you quit it. The service installs once no session has worked for 10 minutes; a thread that is only waiting on a usage limit does not count as working. Off means you install from Settings. |
-| Update track                    | Stable  | Stable takes plain versions such as `0.2.1`, even when GitHub marks the release as a prerelease. Nightly takes `-nightly` builds.                                                                                          |
+
+There is one release channel and no track setting: the app and the service take GitHub's Latest release and never install an older build ([release channel](./release-train.md)).
 
 The SpecWithCode service row shows the installed version, what the agent is doing and a **Check now** or **Install now** button. Install now and the sidebar's **Update now** do the same thing: they do not wait for quiet.
 

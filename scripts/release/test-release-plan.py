@@ -588,6 +588,15 @@ class RequestHelper(unittest.TestCase):
         self.assertNotIn('version=', dispatch[0])
         self.assertRegex(dispatch[0], r'requested_by=thread x id  \d{6}-\d+$')
 
+    def test_hotfix_is_a_plain_request_now(self):
+        code, said, calls = self.run_helper('--hotfix', '123', '--by', 'x')
+        self.assertEqual(code, 0, said)
+        self.assertIn('--hotfix does nothing now', said)
+        dispatch = [call for call in calls if call.startswith('workflow run')]
+        self.assertEqual(len(dispatch), 1)
+        self.assertIn('release-macos.yml', dispatch[0])
+        self.assertNotIn('hotfix_pr', dispatch[0])
+
     def dispatched(self, calls):
         return sum(call.startswith('workflow run') for call in calls)
 
