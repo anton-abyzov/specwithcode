@@ -8849,6 +8849,13 @@ export function makeClaudeAdapterV2(
                 hooks: subagentLaunchHooks(
                   turnInput.threadId,
                   projectContextHooks.hooks(nativeThreadId, queryOptions.hooks),
+                  // The run a launch belongs to, for the per-run subagent cap.
+                  () => {
+                    const turn = Effect.runSync(Ref.get(activeTurn));
+                    return turn?.input.threadId === turnInput.threadId
+                      ? turn.input.runId
+                      : undefined;
+                  },
                 ),
               },
             })

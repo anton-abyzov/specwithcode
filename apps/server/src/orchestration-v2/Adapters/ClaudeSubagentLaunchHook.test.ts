@@ -4,7 +4,11 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vite-plus/test";
 
-import { makeSubagentLaunchHooks } from "./ClaudeSubagentLaunchHook.ts";
+import {
+  MAX_SUBAGENTS_PER_RUN,
+  makeSubagentLaunchHooks,
+  subagentCapReason,
+} from "./ClaudeSubagentLaunchHook.ts";
 
 // The adapter suite cannot load here (pptxgenjs is missing), so the hook the
 // adapter installs is tested on its own.
@@ -148,5 +152,46 @@ describe("Claude subagent launch checkpoint", () => {
     const pending = stopped.call(preToolUse("Agent", "toolu_stop"), stop.signal);
     stop.abort();
     expect(await pending).toEqual({});
+  });
+});
+
+describe("Claude subagent cap per run", () => {
+  const capped = (runId: { current: string | undefined }) => {
+    const hooks = makeSubagentLaunchHooks(() => Effect.void)(
+      parent,
+      undefined,
+      () => runId.current,
+    );
+    const hook = hooks.PreToolUse!.at(-1)!.hooks[0]!;
+    return (toolUseId: string) =>
+      hook(preToolUse("Agent", toolUseId), toolUseId, { signal: new AbortController().signal });
+  };
+  const denied = {
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: subagentCapReason(),
+    },
+  };
+
+  it("denies the eleventh launch of a run, forks included, and counts a repeat once", async () => {
+    const run = { current: "run:1" as string | undefined };
+    const call = capped(run);
+    for (let index = 0; index < MAX_SUBAGENTS_PER_RUN; index++)
+      expect(await call(`toolu_${index}`)).toEqual({});
+    // A repeated hook call for a launch already counted is not a new launch.
+    expect(await call("toolu_0")).toEqual({});
+    expect(await call("toolu_extra")).toEqual(denied);
+    // Asking again for the denied launch is still denied, and not counted.
+    expect(await call("toolu_extra")).toEqual(denied);
+    // The next run starts a new count.
+    run.current = "run:2";
+    expect(await call("toolu_next")).toEqual({});
+  });
+
+  it("applies no cap when the run is unknown", async () => {
+    const call = capped({ current: undefined });
+    for (let index = 0; index < MAX_SUBAGENTS_PER_RUN + 2; index++)
+      expect(await call(`toolu_${index}`)).toEqual({});
   });
 });
