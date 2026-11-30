@@ -11,6 +11,16 @@ on:
     paths:
       - apps/android/**
       - .github/workflows/android.yml
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: versionName for the release bundle (blank keeps the build default)
+        required: false
+        default: ""
+      version_code:
+        description: versionCode for the release bundle (blank keeps the build default)
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -24,7 +34,7 @@ defaults:
     working-directory: apps/android
 
 env:
-  # CI never has the upload key, so release builds are unsigned.
+  # Builds are unsigned unless the release bundle step below has the upload-key secrets.
   SWC_ANDROID_SIGNING_PROPERTIES: /nonexistent/specwithcode-android-upload.properties
   GRADLE_OPTS: -Dorg.gradle.daemon=false
 
@@ -57,8 +67,42 @@ jobs:
       - name: Debug APK
         run: ./gradlew --console=plain :app:assembleDebug
 
-      - name: Release bundle (unsigned)
-        run: ./gradlew --console=plain :app:bundleRelease
+      # Signed with the upload key when the four ANDROID_UPLOAD_* secrets exist (never on forks), unsigned
+      # otherwise. Nothing is uploaded to Google Play; apps/android/docs/RELEASE.md has the release steps.
+      - name: Release bundle
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          SWC_VERSION_NAME: ${{ inputs.version_name }}
+          SWC_VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          bundle=app/build/outputs/bundle/release/app-release.aab
+          if [ -n "$UPLOAD_KEYSTORE_BASE64" ] && [ -n "$UPLOAD_STORE_PASSWORD" ] && [ -n "$UPLOAD_KEY_ALIAS" ] && [ -n "$UPLOAD_KEY_PASSWORD" ]; then
+            key_dir="$RUNNER_TEMP/specwithcode-upload-key"
+            mkdir -p "$key_dir"
+            chmod 700 "$key_dir"
+            trap 'rm -rf "$key_dir"' EXIT
+            printf '%s' "$UPLOAD_KEYSTORE_BASE64" | base64 -d > "$key_dir/upload.jks"
+            escape() { printf '%s' "$1" | sed 's/\\/\\\\/g'; }
+            {
+              echo "storeFile=$key_dir/upload.jks"
+              echo "storePassword=$(escape "$UPLOAD_STORE_PASSWORD")"
+              echo "keyAlias=$(escape "$UPLOAD_KEY_ALIAS")"
+              echo "keyPassword=$(escape "$UPLOAD_KEY_PASSWORD")"
+            } > "$key_dir/upload.properties"
+            chmod 600 "$key_dir/upload.jks" "$key_dir/upload.properties"
+            SWC_ANDROID_SIGNING_PROPERTIES="$key_dir/upload.properties" ./gradlew --console=plain :app:bundleRelease
+            if ! jarsigner -verify "$bundle" | grep -q "jar verified"; then
+              echo "::error::The upload-key secrets are set but the release bundle is not signed."
+              exit 1
+            fi
+            echo "Release bundle signed with the upload key."
+          else
+            ./gradlew --console=plain :app:bundleRelease
+            echo "No upload-key secrets: the release bundle is unsigned."
+          fi
 
       - name: Upload reports
         if: always()
