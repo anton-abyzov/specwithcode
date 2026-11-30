@@ -34,7 +34,7 @@ import { vskillSearchDirs } from "../fleet/fleetSkills.ts";
 import { expandHomePath } from "../pathExpansion.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { refreshServerPath } from "../serverPath.ts";
-import { nodeToolDirs, dropNvmFallbacks } from "./nodeToolDirs.ts";
+import { dropNvmFallbacks, nodeToolDirs } from "./nodeToolDirs.ts";
 import { hasAnySpecweaveConfig, hasSpecweaveConfig } from "./ThreadIncrementProgress.ts";
 
 /** Non-interactive, never `--force`: an existing `.specweave` is left alone. */

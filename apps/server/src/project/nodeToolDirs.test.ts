@@ -20,12 +20,16 @@ const tempHome = () => NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "node-tool
 describe("dropNvmFallbacks", () => {
   const v = (version: string) => `/home/dev/.nvm/versions/node/${version}/bin`;
   const drop = (dirs: ReadonlyArray<string>) =>
-    dropNvmFallbacks(dirs, [v("v22.1.0"), v("v24.0.0")]);
+    dropNvmFallbacks(dirs, [v("v22.1.0"), v("v24.0.0"), v("v20.11.1"), v("v20.12.0")]);
 
   it("keeps the versions a login shell puts ahead of the system's, in its order (1452)", () => {
     const dirs = [v("v24.0.0"), v("v22.1.0"), "/usr/bin"];
     expect(drop(dirs)).toEqual(dirs);
     expect(drop([v("v24.0.0"), "/usr/bin", v("v22.1.0")])).toEqual([v("v24.0.0"), "/usr/bin"]);
+  });
+
+  it("leaves a version too old for SpecWeave behind the system's", () => {
+    expect(drop([v("v20.11.1"), v("v20.12.0"), "/usr/bin"])).toEqual([v("v20.12.0"), "/usr/bin"]);
   });
 
   it.each(["/usr/bin", "/bin", "/usr/bin/"])(
