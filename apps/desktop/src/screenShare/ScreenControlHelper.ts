@@ -11,7 +11,6 @@ import * as NodeChildProcess from "node:child_process";
 import type { ScreenShareTypingBlock } from "@specweave-studio/contracts";
 
 import {
-  CONTROL_BROWSER_BUNDLE_IDS,
   parseHelperLine,
   type HelperEvent,
   type ScreenControlLink,
@@ -26,7 +25,19 @@ const RELEASE_MS = 500;
 /** After stdin closes, how long before the helper is killed. */
 const EXIT_MS = 1_000;
 
-const BLOCKS: ReadonlySet<string> = new Set(["secure_input", "system_prompt", "browser", "locked"]);
+/** Only a lock stops input now (D-02); the owner removed the typing blocks of 1490 D-04 on November 30, 2026. */
+/** What a helper that lets every key through (`gate` 2, D-17) can report: only a lock. */
+const BLOCKS: ReadonlySet<string> = new Set(["locked"]);
+/**
+ * An older helper (no `gate`) still drops typing at a browser, secure input or a prompt itself.
+ * Its reasons are passed on, so the viewer says why a key did nothing (a mixed install).
+ */
+const OLDER_HELPER_BLOCKS: ReadonlySet<string> = new Set([
+  "locked",
+  "browser",
+  "secure_input",
+  "system_prompt",
+]);
 
 type Spawn = (path: string) => NodeChildProcess.ChildProcessWithoutNullStreams;
 
@@ -35,8 +46,7 @@ const defaultSpawn: Spawn = (path) =>
 
 export function startScreenControlHelper(input: {
   readonly path: string;
-  /** `holder`: with `secure_input`, the app that turned it on, when the helper could name it. */
-  readonly onBlocked: (blocked: ScreenShareTypingBlock | null, holder?: string) => void;
+  readonly onBlocked: (blocked: ScreenShareTypingBlock | null) => void;
   /** The helper went away without `stop`. */
   readonly onExit: () => void;
   readonly spawn?: Spawn;
@@ -51,6 +61,7 @@ export function startScreenControlHelper(input: {
       return resolve({ kind: "unavailable" });
     }
     let started = false;
+    let blocks = BLOCKS;
     let stopped = false;
     let buffered = "";
     let releaseWaiters: Array<() => void> = [];
@@ -132,14 +143,16 @@ export function startScreenControlHelper(input: {
             resolve({ kind: "no_permission" });
             continue;
           }
-          write({ t: "config", browsers: CONTROL_BROWSER_BUNDLE_IDS });
+          blocks = (message.gate ?? 1) >= 2 ? BLOCKS : OLDER_HELPER_BLOCKS;
+          // `gate` 2: this host runs D-17; a new helper refuses presses from an older one.
+          write({ t: "config", gate: 2 });
           resolve({ kind: "ok", link });
         } else if (message.t === "gate" && started && !stopped) {
           const blocked =
-            message.blocked !== null && BLOCKS.has(message.blocked)
+            message.blocked !== null && blocks.has(message.blocked)
               ? (message.blocked as ScreenShareTypingBlock)
               : null;
-          input.onBlocked(blocked, blocked === "secure_input" ? message.holder : undefined);
+          input.onBlocked(blocked);
         } else if (message.t === "released") {
           unanswered.shift()?.settle();
         }

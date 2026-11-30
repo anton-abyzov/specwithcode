@@ -1,9 +1,72 @@
-// The screen control helper's input gate (1519, D-04), kept free of AppKit and
-// event posting so `GateTests.swift` can run it with the blocks stubbed.
+// The screen control helper's input gate (1519), kept free of AppKit and event
+// posting so `GateTests.swift` can run it with what is on screen stubbed.
 //
-// What blocks input is one of "secure_input", "system_prompt", "browser" or
-// "locked", or nil when nothing does. It is read by `currentBlock()` in
-// main.swift; here it comes in as a closure, read only when the event needs it.
+// Under control every key and click reaches this Mac: a browser in front, a
+// password field, macOS secure input and a system prompt stop nothing (the
+// owner removed 1490 D-04 on November 30, 2026). Only a locked Mac stops
+// input (D-02: the lock screen is never sent, and it is not unlocked remotely).
+
+import Foundation
+
+/// What is on screen, read by `screenFacts()` in main.swift through `screenFactsFrom`.
+struct ScreenFacts: Equatable {
+  /// The login session could be read. When it cannot, the Mac counts as locked.
+  let sessionReadable: Bool
+  /// The session's `CGSSessionScreenIsLocked`: false when the key is absent (macOS leaves it out
+  /// while unlocked, measured on macOS 27), nil when it is there but not a number.
+  let screenLocked: Bool?
+  /// The session is the one on the console (false while another user is switched in).
+  let onConsole: Bool
+  /// The session finished logging in (`kCGSessionLoginDoneKey`).
+  let loginDone: Bool
+  /// The front app's bundle identifier, when one can be read.
+  let front: String?
+  /// Whether macOS secure input is on. Not looked up by the helper: it blocks nothing (D-17).
+  let secureInput: Bool
+  /// Owner names of system prompt windows on screen. Not looked up by the helper: they block nothing.
+  let promptWindows: [String]
+}
+
+/// The session's facts from `CGSessionCopyCurrentDictionary()` and what else is on screen.
+/// A missing console or login-done key reads as false; a lock key that is not a number, as unknown.
+func screenFactsFrom(
+  session: [String: Any]?, front: String?, secureInput: Bool, promptWindows: [String]
+) -> ScreenFacts {
+  let flag = { (key: String) -> Bool in (session?[key] as? NSNumber)?.boolValue ?? false }
+  let lockValue = session?["CGSSessionScreenIsLocked"]
+  return ScreenFacts(
+    sessionReadable: session != nil,
+    screenLocked: lockValue == nil ? false : (lockValue as? NSNumber)?.boolValue,
+    onConsole: flag("kCGSSessionOnConsoleKey"),
+    loginDone: flag("kCGSessionLoginDoneKey"),
+    front: front,
+    secureInput: secureInput,
+    promptWindows: promptWindows)
+}
+
+
+/// Front apps that mean the user's desktop is not what is shown: the login window (the lock
+/// screen, also with a prompt over it) and any screen saver. The picture side counts a running
+/// screen saver as locked too (Electron's idle state), so a saver is woken at the machine.
+func lockScreenApp(_ front: String) -> Bool {
+  front == "com.apple.loginwindow" || front.hasPrefix("com.apple.ScreenSaver.")
+}
+
+/// What stops input right now: "locked", or nil when nothing does.
+///
+/// Input needs positive evidence of an unlocked desktop: the session read, its lock key absent or
+/// false, on the console, logged in, and a front app that is read and is not the login window (the
+/// lock screen, also with a prompt over it) or a screen saver. Anything else counts as locked, so
+/// a lock in transition is never missed. A browser, secure input and a system prompt block
+/// nothing (the helper does not even look them up): on an unlocked desktop
+/// an administrator prompt puts SecurityAgent in front (measured on macOS 27), and is typed into
+/// like any other window. A prompt never stands in for an unlocked session.
+func screenBlock(_ facts: ScreenFacts) -> String? {
+  guard facts.sessionReadable, facts.screenLocked == false, facts.onConsole, facts.loginDone,
+    let front = facts.front, !lockScreenApp(front)
+  else { return "locked" }
+  return nil
+}
 
 /// One input event, as the gate sees it.
 enum GateEvent: Equatable {
@@ -32,10 +95,8 @@ struct GateDecision: Equatable {
 /// - A key or button the helper pressed can always be let go, and a gesture can always end,
 ///   whatever blocks input and however long the event waited.
 /// - Anything else that waited too long (`stale`) is dropped without reading the block.
-/// - A key press needs nothing blocking, read fresh: secure input, a system prompt, a browser
-///   in front and a locked machine all stop it.
-/// - A button press, a drag and a gesture step need no system prompt and no lock, read fresh.
-/// - A plain move needs no lock; a recent reading is enough.
+/// - A key press, a button press, a drag and a gesture step need the Mac unlocked, read fresh.
+/// - A plain move needs it unlocked too; a recent reading is enough.
 func gateDecision(_ event: GateEvent, stale: Bool, block: (_ fresh: Bool) -> String?) -> GateDecision {
   switch event {
   case .keyUp(let held), .buttonUp(let held):
@@ -47,15 +108,10 @@ func gateDecision(_ event: GateEvent, stale: Bool, block: (_ fresh: Bool) -> Str
   }
   if stale { return GateDecision(allowed: false, readFresh: nil) }
   switch event {
-  case .keyDown:
-    return GateDecision(allowed: block(true) == nil, readFresh: true)
-  case .buttonDown, .gestureStep:
-    let now = block(true)
-    return GateDecision(allowed: now != "system_prompt" && now != "locked", readFresh: true)
+  case .keyDown, .buttonDown, .gestureStep:
+    return GateDecision(allowed: block(true) != "locked", readFresh: true)
   case .move(let dragging):
-    let now = block(dragging)
-    let allowed = now != "locked" && !(dragging && now == "system_prompt")
-    return GateDecision(allowed: allowed, readFresh: dragging)
+    return GateDecision(allowed: block(dragging) != "locked", readFresh: dragging)
   default:
     return GateDecision(allowed: false, readFresh: nil)
   }

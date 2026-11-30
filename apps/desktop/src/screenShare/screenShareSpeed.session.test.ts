@@ -2,7 +2,8 @@
 /**
  * 1519 speed: the next look comes as soon as a changing picture was received
  * or input was read, not at the next timer; frames say which input the look
- * had seen; and the app that holds macOS secure input is named to the viewer.
+ * had seen. (The secure input holder is no longer looked up: since D-17 secure input stops
+ * nothing, November 30, 2026.)
  */
 import {
   SCREEN_SHARE_FRAME_FAST_MS,
@@ -144,25 +145,5 @@ describe("the next look does not wait for the timer (1519)", () => {
     await viewer.drain();
     expect(viewer.frames.at(-1)!.header.stats).not.toHaveProperty("input");
     expect(r.closes).toEqual([]);
-  });
-});
-
-describe("the app holding secure input is named (1519)", () => {
-  it("says which app turned secure input on, and drops the name with any other block", async () => {
-    const r = rig({ control: true });
-    r.state.grabs.push(frame("a"), frame("b"));
-    const viewer = await controlling(r);
-    r.control.onBlocked?.("secure_input", "Terminal");
-    r.control.onBlocked?.("secure_input", "Terminal");
-    r.control.onBlocked?.("secure_input", "1Password");
-    r.control.onBlocked?.("browser", "Terminal");
-    r.control.onBlocked?.(null);
-    await viewer.drain();
-    expect(viewer.controls.slice(-4)).toEqual([
-      { mode: "controlling", blocked: "secure_input", holder: "Terminal" },
-      { mode: "controlling", blocked: "secure_input", holder: "1Password" },
-      { mode: "controlling", blocked: "browser" },
-      { mode: "controlling" },
-    ]);
   });
 });

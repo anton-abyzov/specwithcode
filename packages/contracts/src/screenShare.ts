@@ -309,9 +309,11 @@ export const ScreenShareInputRecord = Schema.Struct({
 export type ScreenShareInputRecord = typeof ScreenShareInputRecord.Type;
 
 /**
- * Why typing is off while controlling: macOS secure input (a password field
- * has focus), a system prompt is up, a browser is the front app (1490 D-04),
- * or the machine is locked. `system_prompt` and `locked` stop clicks too.
+ * Why input is off while controlling. A machine on the app from November 30,
+ * 2026 sends only `locked` (keys and clicks stop while it is locked). Older
+ * machines also stopped typing for macOS secure input, a system prompt and a
+ * browser in front (1490 D-04, since removed), and clicks at a system prompt;
+ * viewers still read those values from them.
  */
 export const ScreenShareTypingBlock = Schema.Literals([
   "secure_input",
@@ -340,9 +342,9 @@ export const ScreenShareControlState = Schema.Union([
     /** Present while typing (and for some, clicks) is off on the machine. */
     blocked: Schema.optionalKey(ScreenShareTypingBlock),
     /**
-     * 1519: with `secure_input`, the app the machine's window server last
-     * recorded turning secure input on: the likely holder, not a proven one.
-     * macOS keeps secure input on for every app while any one app has it.
+     * 1519: with `secure_input`, from a machine before November 30, 2026: the
+     * app its window server last recorded turning secure input on. Newer
+     * machines never send it.
      */
     holder: Schema.optionalKey(Schema.String),
   }),
