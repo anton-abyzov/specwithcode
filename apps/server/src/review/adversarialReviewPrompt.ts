@@ -26,6 +26,8 @@ export interface AdversarialReviewPromptInput {
   readonly pullRequestUrl: string | null;
   /** What started the review, for the reader. */
   readonly trigger: "manual" | "feature-complete";
+  /** Earlier rounds' lines (`reviewDeltaLines`): a re-review reads only the change since. */
+  readonly earlierRounds?: ReadonlyArray<string> | undefined;
 }
 
 export function adversarialReviewPrompt(input: AdversarialReviewPromptInput): string {
@@ -46,6 +48,9 @@ export function adversarialReviewPrompt(input: AdversarialReviewPromptInput): st
     "A different model family did this work. Find what is wrong with it. Do not approve it by default.",
     "",
     ...scope,
+    ...(input.earlierRounds === undefined || input.earlierRounds.length === 0
+      ? []
+      : ["", ...input.earlierRounds]),
     "",
     "Steps:",
     `1. Find the change: the pull request diff, else \`git diff origin/main...${input.branch ?? "HEAD"}\` (three dots diff from the merge base), else \`git diff\`. ${input.branch === null ? "" : "Do not check out the branch; this checkout may be shared. Read its files with `git show <branch>:<path>` when HEAD is elsewhere. "}Read every changed file around each hunk, and the callers and tests of changed functions.`,

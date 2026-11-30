@@ -43,6 +43,8 @@ import * as ThreadIncrementProgressService from "../project/ThreadIncrementProgr
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { adversarialReviewPrompt } from "./adversarialReviewPrompt.ts";
+import { readIncrementReviewRounds } from "./incrementReview.ts";
+import { reviewDeltaLines } from "./reviewRounds.ts";
 
 /**
  * Every review thread's title starts with this (shared, so the composer can
@@ -213,6 +215,12 @@ const make = Effect.gen(function* () {
     }
     const reviewer = resolution.reviewer;
     const increment = yield* sourceIncrement(source);
+    const earlierRounds =
+      increment?.specPath == null
+        ? []
+        : reviewDeltaLines(
+            yield* Effect.promise(() => readIncrementReviewRounds(increment.specPath!)),
+          );
     const pullRequestUrl = source.linkedPullRequest?.url ?? source.branchPullRequest?.url ?? null;
     const launched = yield* launches
       .launch({
@@ -259,6 +267,7 @@ const make = Effect.gen(function* () {
             specPath: increment?.specPath ?? null,
             pullRequestUrl,
             trigger: input.trigger,
+            earlierRounds,
           }),
           attachments: [],
         },

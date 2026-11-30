@@ -200,6 +200,8 @@ export function reviewDelegationBrief(input: {
   readonly decision: Extract<ReviewDelegationDecision, { kind: "pick" | "named" }>;
   readonly authorLabel: string;
   readonly policy: IncrementReviewPolicy | null;
+  /** Earlier rounds' lines (`reviewDeltaLines`): a re-review reads only the change since. */
+  readonly earlierRounds?: ReadonlyArray<string> | undefined;
 }): string {
   const { decision, policy } = input;
   const lines = [
@@ -209,6 +211,7 @@ export function reviewDelegationBrief(input: {
     lines.push(
       `The increment's review policy: ${policy.family === "cross-family" ? "another family than the author" : familyLabel(policy.family)}${policy.model ? ` (${policy.model})` : ""}, ${policy.depth ?? "standard"} depth${policy.required ? ", required to close" : ""}.`,
     );
+  lines.push(...(input.earlierRounds ?? []));
   lines.push(
     `Write the report in the sw-review shape (second line \`Verdict: ship\` or \`Verdict: fix first\`), then record it from the reviewed repository: \`specweave review --record <report.md> --model ${decision.selection.model} --head <reviewed commit sha>\`. Report the reviewed commit in your answer.`,
   );
