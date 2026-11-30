@@ -93,12 +93,12 @@ export class ScreenViewerMeasure {
   }
 
   /**
-   * Forgets the presses waiting for a picture. Called when control, the lock or the display
-   * changes: the viewer may have dropped a record it had numbered, and a later frame that read
-   * a higher number would otherwise time a press the machine never got.
+   * Forgets record `n`: the viewer numbered it, then dropped it unsent (control, the lock or the
+   * display changed first). A later frame that read a higher number would otherwise time a
+   * press the machine never got. Records that were sent keep their times.
    */
-  forgetWaiting(): void {
-    this.waiting.clear();
+  dropped(n: number): void {
+    this.waiting.delete(n);
   }
 
   /** One frame drawn: `drawMs` from its arrival to the end of its painting. */

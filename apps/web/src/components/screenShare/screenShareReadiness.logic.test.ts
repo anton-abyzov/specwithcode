@@ -111,10 +111,7 @@ describe("askSetupWords (1519)", () => {
       "10 minutes",
     );
     expect(askSetupWords(null, MACHINE).kind).toBe("error");
-    expect(fill(askSetupWords({ asked: false, reason: "unsupported" }, MACHINE).title)).toBe(
-      `${MACHINE} cannot share its screen.`,
-    );
-    for (const reason of ["not_running", "old_app", "nothing_missing", "unsupported"] as const)
+    for (const reason of ["not_running", "old_app", "nothing_missing"] as const)
       expect(askSetupWords({ asked: false, reason }, MACHINE).kind).toBe("info");
   });
 });

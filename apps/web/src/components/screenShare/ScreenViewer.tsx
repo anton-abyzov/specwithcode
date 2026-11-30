@@ -216,7 +216,7 @@ export function ScreenViewerView({
       screenViewerControlWords(control) ??
       (!controlling
         ? null
-        : unsentKey
+        : unsentKey && keyboardHere
           ? "That key cannot be sent to {machine}."
           : keyboardHere
             ? "Keys go to {machine}. Control+Option+Escape gives them back to this window."

@@ -186,7 +186,5 @@ export function askSetupWords(
       };
     case "nothing_missing":
       return { kind: "info", title: { text: "{machine} is already set up.", params: at } };
-    case "unsupported":
-      return { kind: "info", title: { text: "{machine} cannot share its screen.", params: at } };
   }
 }

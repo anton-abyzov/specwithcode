@@ -42,16 +42,22 @@ describe("what a view measures (1519)", () => {
     expect(measure.inputTimes()?.count).toBe(2);
   });
 
-  it("times no press the viewer dropped when control, the lock or the display changed", () => {
+  it("times no press the viewer dropped unsent, and keeps the ones it sent", () => {
     const measure = new ScreenViewerMeasure(0);
-    // Record 1 is numbered, then control ends before it goes out: the viewer drops it.
+    // Record 1 is sent; then control ends before the next picture.
     expect(measure.input(keyDown, 100)).toBe(1);
-    measure.forgetWaiting();
-    // Control comes back; record 2 is sent and read.
-    expect(measure.input(keyDown, 2_000)).toBe(2);
-    measure.frame(header(1, { input: 2 }), 1024, 5, 2_100);
-    // Only record 2 is timed, not 2 s for the dropped one.
-    expect(measure.inputTimes()).toEqual({ p50: 100, p95: 100, count: 1 });
+    // Record 2 is numbered after control ended: the viewer drops it unsent.
+    expect(measure.input(keyDown, 120)).toBe(2);
+    measure.dropped(2);
+    // Control comes back; record 3 is sent.
+    expect(measure.input(keyDown, 2_000)).toBe(3);
+    // The first frame after control stopped had read record 1: it is timed, 50 ms.
+    measure.frame(header(1, { input: 1 }), 1024, 5, 150);
+    expect(measure.inputTimes()).toEqual({ p50: 50, p95: 50, count: 1 });
+    // A frame that read record 3 times it, and never the 2 s for the dropped record 2.
+    measure.frame(header(2, { input: 3 }), 1024, 5, 2_100);
+    expect(measure.inputTimes()?.count).toBe(2);
+    expect(measure.inputTimes()?.p95).toBe(100);
   });
 
   it("counts keys, and keys pressed while the machine said typing was off, by why at the press", () => {

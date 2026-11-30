@@ -113,7 +113,7 @@ describe("ScreenShareRelay readiness (1519)", () => {
   it("does not ask a machine that cannot share its screen", () => {
     const { relay, host, hostIn } = attached();
     hostIn.text(status({ enabled: false, supported: false, busy: false, readiness: missing }));
-    expect(relay.askSetup(DEVICE)).toEqual({ asked: false, reason: "unsupported" });
+    expect(relay.askSetup(DEVICE)).toEqual({ asked: false, reason: "nothing_missing" });
     expect(host.json().some((message) => message.t === "setup_request")).toBe(false);
   });
 });

@@ -105,7 +105,9 @@ function useViewClaim(
     finishRef.current = finish;
     void bridge.beginView({ token, environmentId, picture: readPicture() }).then(
       (answer) => {
-        if (live) setClaim(answer === "ok" ? "ok" : "elsewhere");
+        // Only "elsewhere" means another window has it; anything else is a failed open.
+        if (live)
+          setClaim(answer === "ok" ? "ok" : answer === "elsewhere" ? "elsewhere" : "failed");
       },
       () => {
         if (live) setClaim("failed");
@@ -233,14 +235,6 @@ function ScreenViewerSessionRun({
   }, [picture]);
 
   const live = model.phase.kind === "live" ? model.phase : null;
-  // A record numbered for timing can be dropped when control, the lock or the display
-  // changes: what waited for a picture is forgotten then, so no dropped press is timed.
-  const controlMode = model.control.mode;
-  const locked = live?.locked === true;
-  const displayId = live?.displayId ?? null;
-  useEffect(() => {
-    measure.forgetWaiting();
-  }, [measure, controlMode, locked, displayId]);
   const [keyboardHere, setKeyboardHere] = useState(false);
   // A key the machine cannot take: one quiet line for a few seconds.
   const [unsentKey, setUnsentKey] = useState(false);
@@ -257,9 +251,14 @@ function ScreenViewerSessionRun({
     gestures: live?.features.includes(SCREEN_SHARE_FEATURES.gestures) === true,
     send: (displayId, events, pressedAt) => {
       const n = measure.input(events, pressedAt ?? performance.now());
-      sessionRef.current?.sendInput(displayId, events, n);
+      // A record dropped unsent (control, the lock or the display changed first) is not timed.
+      sessionRef.current?.sendInput(displayId, events, n, () => measure.dropped(n));
     },
-    onKeyboard: setKeyboardHere,
+    onKeyboard: (here) => {
+      setKeyboardHere(here);
+      // Keys no longer go there: the note about an unsent key no longer applies.
+      if (!here) setUnsentKey(false);
+    },
     onKeyPress: () => {
       setUnsentKey(false);
       measure.keyPressed(blockedRef.current);

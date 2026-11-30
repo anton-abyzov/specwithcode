@@ -554,17 +554,8 @@ export const ScreenShareAskSetupResult = Schema.Union([
   Schema.Struct({ asked: Schema.Literal(true) }),
   Schema.Struct({
     asked: Schema.Literal(false),
-    /**
-     * `too_soon`: this device asked within `SCREEN_SHARE_ASK_SETUP_EVERY_MS`. `old_app`: the app
-     * predates asking. `unsupported`: this machine cannot share its screen, so setup cannot help.
-     */
-    reason: Schema.Literals([
-      "too_soon",
-      "not_running",
-      "old_app",
-      "nothing_missing",
-      "unsupported",
-    ]),
+    /** `too_soon`: this device asked within `SCREEN_SHARE_ASK_SETUP_EVERY_MS`. `old_app`: the app predates asking. */
+    reason: Schema.Literals(["too_soon", "not_running", "old_app", "nothing_missing"]),
   }),
 ]);
 export type ScreenShareAskSetupResult = typeof ScreenShareAskSetupResult.Type;
