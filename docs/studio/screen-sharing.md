@@ -247,7 +247,7 @@ only the Mac's input source.
 
 A Mac on the app from November 30, 2026 also takes the keys older ones lacked (Help, the numeric
 pad's Clear, F20, the Japanese and Korean input keys, the context menu key), keeps Caps Lock as it is
-on the viewing device, marks a held key's repeats as repeats, and sets left and right modifier bits
+on the viewing device (one tap there per lock change, also from a Windows or Linux viewer), marks a held key's repeats as repeats, and sets left and right modifier bits
 the way a real keyboard does. Letting go of the last Command lets go of the keys pressed while it
 was held (macOS gives no key-up for the C of Cmd+C); a key held from before Command stays held, on
 the viewer and in the Mac's helper alike. A browser cannot tell Cmd+C let go in that order from
@@ -272,8 +272,8 @@ viewer sends the newer keys and fields only to a Mac that announces them (`keys2
 
 Command+Tab and Command+Space typed on a viewing Mac act on that Mac: macOS handles them before any
 window sees them. To reach the controlled Mac's switcher, hold Option and press Tab there (Option+Tab
-is sent as Command+Tab, Shift+Tab goes back, letting go of Option picks the app; a Command still held
-then stays held there), or use the Keys bar.
+is sent as Command+Tab, Shift+Tab goes back, letting go of Option sends the Command-up that picks the
+app, and a Command still held then goes down there again), or use the Keys bar.
 While controlling a Mac that announces `actions`, the bar under the header has Dock, Mission Control,
 Apps, Spotlight and Desktop, a **Keys** menu (switch app, Force Quit, Screenshot, the menu bar,
 Control+Option+Escape, Lock screen, let go of all keys), and the Mac's open apps as icons, the front

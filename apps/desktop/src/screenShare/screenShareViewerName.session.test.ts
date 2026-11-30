@@ -135,6 +135,18 @@ describe("a session from a device linked to one of the owner's machines", () => 
     expect(r.store.controlGrants).toMatchObject([{ label: "A Mac", machine: M5 }]);
   });
 
+  it("adds the claim to an unlinked banner only for an approved stand-in", async () => {
+    const base = unlinked(await linkedDevice());
+    for (const standIn of [true, false]) {
+      const r = rig();
+      await live(r, {
+        ...base,
+        device: { ...base.device, ...(standIn ? { standIn: true as const } : {}) },
+      });
+      expect(r.banners.at(-1)?.claimedLabel).toBe(standIn ? base.device.claimedLabel : undefined);
+    }
+  });
+
   it("gives a grant made under the stand-in the machine's name on the next view, with no new prompt", async () => {
     const r = rig();
     const device = await linkedDevice();

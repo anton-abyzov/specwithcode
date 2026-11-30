@@ -167,6 +167,7 @@ export interface ScreenSharePromptView {
 }
 
 export interface ScreenShareBannerView {
+  readonly claimedLabel?: string;
   readonly label: string;
   readonly shortId: string;
   readonly machine?: ScreenShareViewerMachine;
@@ -793,10 +794,10 @@ export class ScreenShareSessions {
     prompt.hide();
     const displays = capture.displays();
     if (displays.length === 0) return this.end(session, "no_permission");
-    const startedAt = this.deps.now();
+    const view = this.bannerView(session, false);
+    const { startedAt } = view;
     // The banner goes up first. If it cannot, nothing is shown to anyone.
-    if (!banner.show({ ...who(session.device), startedAt }))
-      return this.end(session, "banner_lost");
+    if (!banner.show(view)) return this.end(session, "banner_lost");
     // The list of sessions is the record of who saw this screen. One that cannot
     // be written is one that would not be on it, so it does not start.
     if (
@@ -1127,6 +1128,9 @@ export class ScreenShareSessions {
   private bannerView(session: Session, controlling: boolean): ScreenShareBannerView {
     return {
       ...who(session.device),
+      ...(session.device.standIn && !session.device.machine && session.device.claimedLabel
+        ? { claimedLabel: session.device.claimedLabel }
+        : {}),
       startedAt: session.startedAt ?? this.deps.now(),
       ...(controlling ? { controlling: true } : {}),
     };
@@ -1307,7 +1311,7 @@ export class ScreenShareSessions {
     control.held.note(events);
     // A ping (no events) only says the viewer is there: the helper's idle deadline is renewed.
     if (events.length > 0) control.link.post(events);
-    else control.link.keep?.();
+    else if (control.held.any) control.link.keep?.();
     if (record.n !== undefined) control.lastInput = record.n;
     // What the input changes is looked at soon, and the looks after it stay quick.
     if (quickLooks(session)) {

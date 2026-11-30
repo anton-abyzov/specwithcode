@@ -573,29 +573,37 @@ func handle(_ data: Data, stale: Bool) {
 
 // MARK: Named actions and open apps (1519 `actions`)
 
-/// Presses a fixed shortcut with its own flags: it does not touch what the viewer holds. Each
-/// press reads the lock fresh: a Mac locked midway gets no more presses, and only the keys that
-/// went down are let go. Whether every key went down.
+/// Presses a fixed shortcut with its own flags. A key of it the viewer already holds (Command for
+/// Spotlight while Command is down) stays as it is: no second down and no up here, and its flag
+/// stays on every event. Each press reads the lock fresh: a Mac locked midway gets no more
+/// presses, and only the keys that went down are let go. Whether every key went down.
 func postChord(_ keys: [String]) -> Bool {
   var flags = CGEventFlags()
-  var pressed: [(CGKeyCode, CGEventFlags)] = []
+  var kept = CGEventFlags()
+  var pressed: [(virtual: CGKeyCode, flags: CGEventFlags, own: Bool)] = []
   for key in keys {
     guard let virtual = keyCodes[key] else { return false }
-    if let flag = modifierFlags[key] { flags.insert(flag) }
-    pressed.append((virtual, flags))
+    let own = !heldKeys.contains(key)
+    if let flag = modifierFlags[key] {
+      flags.insert(flag)
+      if !own { kept.insert(flag) }
+    }
+    pressed.append((virtual, flags, own))
   }
   var down = 0
-  for (virtual, flags) in pressed {
+  for entry in pressed {
     guard block(fresh: true) == nil else { break }
-    guard let event = CGEvent(keyboardEventSource: nil, virtualKey: virtual, keyDown: true) else { break }
-    event.flags = event.flags.intersection(ownKeyFlags).union(flags)
-    event.post(tap: .cghidEventTap)
+    if entry.own {
+      guard let event = CGEvent(keyboardEventSource: nil, virtualKey: entry.virtual, keyDown: true) else { break }
+      event.flags = event.flags.intersection(ownKeyFlags).union(entry.flags)
+      event.post(tap: .cghidEventTap)
+    }
     down += 1
   }
-  // Let go in reverse, each modifier's flag gone as it goes up.
-  for (index, (virtual, _)) in pressed.prefix(down).enumerated().reversed() {
-    let flags = index > 0 ? pressed[index - 1].1 : CGEventFlags()
-    guard let event = CGEvent(keyboardEventSource: nil, virtualKey: virtual, keyDown: false) else { continue }
+  // Let go in reverse, each modifier's flag gone as it goes up; a held key's flag stays.
+  for (index, entry) in pressed.prefix(down).enumerated().reversed() where entry.own {
+    let flags = (index > 0 ? pressed[index - 1].flags : CGEventFlags()).union(kept)
+    guard let event = CGEvent(keyboardEventSource: nil, virtualKey: entry.virtual, keyDown: false) else { continue }
     event.flags = event.flags.intersection(ownKeyFlags).union(flags)
     event.post(tap: .cghidEventTap)
   }
@@ -626,6 +634,8 @@ func runAction(_ name: String, bundleId: String?, stale: Bool) {
     guard let path = paths.first(where: { FileManager.default.fileExists(atPath: $0) }) else {
       return actionDone(name, ok: false)
     }
+    // The lock is read again right before the launch, as a key press does.
+    guard block(fresh: true) == nil else { return actionDone(name, ok: false) }
     // Done when macOS says the app opened, not when it was asked to.
     NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: NSWorkspace.OpenConfiguration()) {
       _, error in
@@ -721,11 +731,12 @@ func finish() -> Never {
 
 /// Lines waiting for the main queue. Past `queueLimit` new input is dropped.
 /// Input lines that let go of a key or button, or end a gesture, have room up to `letGoLimit`,
-/// so what was pressed is let go; release and config lines are never dropped. Each line keeps when it arrived.
+/// so what was pressed is let go; release and config lines are never dropped, and at most one keep
+/// line waits. Each line keeps when it arrived.
 let queueLimit = 256
 let letGoLimit = 1_024
 let queueLock = NSLock()
-var queued: [(at: Date, data: Data, input: Bool, action: Bool)] = []
+var queued: [(at: Date, data: Data, input: Bool, action: Bool, keep: Bool)] = []
 var draining = false
 
 /// Named actions waiting at once, at most; a second request for the open apps is not queued.
@@ -734,7 +745,13 @@ let actionLimit = 8
 func enqueue(_ data: Data) {
   let input = data.range(of: Data("\"t\":\"input\"".utf8)) != nil
   let action = data.range(of: Data("\"t\":\"action\"".utf8)) != nil
+  let keep = data.range(of: Data("\"t\":\"keep\"".utf8)) != nil
   queueLock.lock()
+  // One keep line waiting is enough: more would only take room a release needs.
+  if keep && queued.contains(where: { $0.keep }) {
+    queueLock.unlock()
+    return
+  }
   if action {
     let actions = queued.filter { $0.action }
     let apps = data.range(of: Data("\"name\":\"apps\"".utf8)) != nil
@@ -750,11 +767,13 @@ func enqueue(_ data: Data) {
     input
     && (data.range(of: Data("\"down\":false".utf8)) != nil
       || data.range(of: Data("\"phase\":\"end\"".utf8)) != nil)
-  if input && queued.count >= (letsGo ? letGoLimit : queueLimit) {
+  // A waiting keep line takes no room from input.
+  let room = queued.count - (queued.contains(where: { $0.keep }) ? 1 : 0)
+  if input && room >= (letsGo ? letGoLimit : queueLimit) {
     queueLock.unlock()
     return
   }
-  queued.append((Date(), data, input, action))
+  queued.append((Date(), data, input, action, keep))
   let start = !draining
   draining = true
   queueLock.unlock()
