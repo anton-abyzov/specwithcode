@@ -3,7 +3,7 @@ import { formatDateTimeShort } from "@specweave-studio/shared/usageFormat";
 import { cn } from "../../../lib/utils";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../ui/table";
 import { type ShareIdentityOf, ShareSwatch, formatMeasure } from "./UsageMachinesCharts";
-import type { AccountGrid, GridAccount, GridCell } from "./machineAccountGridModel";
+import type { AccountGrid, GridAccount, GridCell, GridUse } from "./machineAccountGridModel";
 import "./usage-machines.css";
 
 const SIGN_IN_LABEL: Record<GridAccount["signIn"], string> = {
@@ -34,7 +34,7 @@ function AccountLine({ account }: { readonly account: GridAccount }) {
           "min-w-0 truncate",
           account.signIn === "out" ? "text-muted-foreground" : "text-foreground",
         )}
-        title={account.instance ?? undefined}
+        title={[account.email, account.instance].filter(Boolean).join(" · ") || undefined}
       >
         {name}
       </span>
@@ -42,25 +42,33 @@ function AccountLine({ account }: { readonly account: GridAccount }) {
   );
 }
 
+function formatUse(use: GridUse): string | null {
+  if (use.costUsd > 0) return formatMeasure(use.costUsd, "cost");
+  if (use.tokens > 0) return `${formatMeasure(use.tokens, "tokens")} tokens`;
+  return null;
+}
+
 function CellBody({ cell }: { readonly cell: GridCell }) {
   const plans = [...new Set(cell.accounts.flatMap((account) => account.plan ?? []))];
-  const usage =
-    cell.usage === null
-      ? "no report"
-      : cell.usage.costUsd > 0
-        ? formatMeasure(cell.usage.costUsd, "cost")
-        : cell.usage.tokens > 0
-          ? `${formatMeasure(cell.usage.tokens, "tokens")} tokens`
-          : "no use";
+  const own = cell.usage === null ? "no report" : (formatUse(cell.usage) ?? "no use");
+  const other = cell.otherUsage === null ? null : formatUse(cell.otherUsage);
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       {cell.accounts.map((account, index) => (
         <AccountLine key={index} account={account} />
       ))}
-      <span className="truncate text-muted-foreground">
-        {plans.length > 0 ? `${plans.join(", ")} · ` : ""}
-        <span className="tabular-nums">{usage}</span>
-      </span>
+      {plans.length > 0 ? (
+        <span className="truncate text-muted-foreground">{plans.join(", ")}</span>
+      ) : null}
+      <span className="truncate text-muted-foreground tabular-nums">{own}</span>
+      {other === null ? null : (
+        <span
+          className="truncate text-muted-foreground tabular-nums"
+          title={`${other} of this provider was charged to other accounts on this machine`}
+        >
+          + {other} other accounts
+        </span>
+      )}
     </div>
   );
 }
@@ -88,15 +96,15 @@ export function MachineAccountGrid({
       <header className="flex flex-wrap items-baseline gap-x-3">
         <h3 className="text-sm font-medium text-foreground">Accounts by machine</h3>
         <span className="text-xs text-muted-foreground">
-          Who each machine is signed in to, and what it used, {rangeLabel}
+          Who each machine is signed in to, and its use of each account, {rangeLabel}
         </span>
       </header>
-      <Table className="text-xs" data-account-grid-table>
+      <Table className="table-fixed text-xs" data-account-grid-table>
         <TableHeader>
           <TableRow>
-            <TableHead className="h-7 w-36">Machine</TableHead>
+            <TableHead className="h-7 w-28">Machine</TableHead>
             {grid.columns.map((column) => (
-              <TableHead key={column.key} className="h-7">
+              <TableHead key={column.key} className="h-7 truncate" title={column.label}>
                 {column.label}
               </TableHead>
             ))}
@@ -105,10 +113,10 @@ export function MachineAccountGrid({
         <TableBody>
           {grid.rows.map((row) => (
             <TableRow key={row.machineId} data-account-grid-machine={row.machineId}>
-              <TableCell className="py-1.5 align-top">
-                <span className="flex items-center gap-1.5">
+              <TableCell className="py-1.5 align-top whitespace-normal">
+                <span className="flex min-w-0 items-center gap-1.5">
                   <ShareSwatch kind="app" machineId={row.machineId} identityOf={identityOf} />
-                  <span className="font-medium text-foreground">{row.name}</span>
+                  <span className="truncate font-medium text-foreground">{row.name}</span>
                 </span>
                 {row.online ? null : (
                   <span className="block text-muted-foreground">
@@ -119,7 +127,7 @@ export function MachineAccountGrid({
                 )}
               </TableCell>
               {row.cells.map((cell, index) => (
-                <TableCell key={grid.columns[index]!.key} className="max-w-56 py-1.5 align-top">
+                <TableCell key={grid.columns[index]!.key} className="py-1.5 align-top">
                   {cell === null ? (
                     <span className="text-muted-foreground">—</span>
                   ) : (

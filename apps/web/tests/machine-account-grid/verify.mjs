@@ -34,9 +34,10 @@ const browser = await chromium.launch({ headless: true });
 const receipt = { headless: true, checks: [], screenshots: [] };
 try {
   for (const [name, query, viewport] of [
-    ["light-laptop", "", { width: 1280, height: 800 }],
-    ["dark-laptop", "?theme=dark", { width: 1280, height: 800 }],
-    ["claude-only", "?driver=claudeAgent", { width: 1280, height: 800 }],
+    // The Usage sheet's content is about 1,050 px wide on a 1,440 px window.
+    ["light-laptop", "", { width: 1100, height: 800 }],
+    ["dark-laptop", "?theme=dark", { width: 1100, height: 800 }],
+    ["claude-only", "?driver=claudeAgent", { width: 1100, height: 800 }],
   ]) {
     const page = await browser.newPage({ viewport });
     await page.goto(`${origin}/${query}`);
@@ -47,12 +48,27 @@ try {
     const box = await grid.boundingBox();
     // Six machines fit a laptop screen with room for the page's toolbar above.
     assert.ok(box.y + box.height <= viewport.height - 200, `${name}: fits (${box.height}px)`);
-    const scrolls = await grid.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+    const scrolls = await page
+      .locator("[data-account-grid] [data-slot='table-container']")
+      .evaluate((el) => el.scrollWidth > el.clientWidth + 1);
     assert.equal(scrolls, false, `${name}: no sideways scroll`);
     const text = await grid.innerText();
     assert.match(text, /out of reach, read/, `${name}: offline machine says when it was read`);
     assert.match(text, /a••••n@example\.com/, `${name}: masked account email`);
-    if (name === "claude-only") assert.doesNotMatch(text, /Codex/, "filter keeps one column");
+    const columns = await page.locator("[data-account-grid-table] thead th").count();
+    if (name === "claude-only") {
+      assert.equal(columns, 2, "filter keeps one provider column");
+    } else {
+      // Six providers with an account; OpenCode, Devin and Muse name none and are left out.
+      assert.equal(columns, 7, `${name}: six provider columns`);
+      assert.doesNotMatch(text, /OpenCode|Devin|Muse/, `${name}: agents with no account left out`);
+      assert.match(text, /other accounts/, `${name}: use on earlier accounts is shown apart`);
+      assert.match(
+        text,
+        /\$1,027\.03/,
+        `${name}: an offline machine's use is its last known account's`,
+      );
+    }
     const file = NodePath.join(output, `${name}.png`);
     await grid.screenshot({ path: file });
     receipt.checks.push({ name, rows, height: Math.round(box.height) });

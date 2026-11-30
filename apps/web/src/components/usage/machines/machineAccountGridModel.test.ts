@@ -71,12 +71,15 @@ describe("buildAccountGrid", () => {
       accounts: [
         { email: "a••••n@easychamp.com", plan: "Claude Max", signIn: "in", instance: null },
       ],
-      usage: { costUsd: 13, tokens: 300 },
+      // The signed-in account's own use, and what earlier or unnamed accounts used here.
+      usage: { costUsd: 7, tokens: 100 },
+      otherUsage: { costUsd: 6, tokens: 200 },
     });
     expect(grid.rows[0]!.cells[1]!.usage).toEqual({ costUsd: 2, tokens: 100 });
     expect(grid.rows[1]!.cells[0]!.accounts[0]!.email).toBe("an••••ov@olympus.com");
     // No report: the account still shows, the use is unknown rather than zero.
     expect(grid.rows[1]!.cells[0]!.usage).toBeNull();
+    expect(grid.rows[1]!.cells[0]!.otherUsage).toBeNull();
     expect(grid.rows[1]!.cells[1]).toBeNull();
   });
 
@@ -148,6 +151,64 @@ describe("buildAccountGrid", () => {
       { email: "a••••@example.com", plan: null, signIn: "in", instance: "Claude" },
       { email: null, plan: null, signIn: "out", instance: "Claude work" },
     ]);
+  });
+
+  it("leaves out a provider no machine is signed in to or used", () => {
+    const grid = buildAccountGrid({
+      machines: [
+        {
+          machineId: "m4",
+          name: "m4",
+          online: true,
+          providers: [
+            claude("a@example.com"),
+            provider({ instanceId: "muse", driver: "muse", displayName: "Muse" } as never),
+          ],
+          report: report([]),
+        },
+      ],
+      ...range,
+    });
+    expect(grid.columns.map((column) => column.key)).toEqual(["claudeAgent"]);
+  });
+
+  it("names an unseen machine's accounts from its kept report", () => {
+    const grid = buildAccountGrid({
+      machines: [
+        {
+          machineId: "win",
+          name: "win",
+          online: false,
+          providers: [],
+          report: {
+            readAt: "2026-11-28T09:00:00.000Z",
+            accounts: [
+              { accountKey: "claudeAgent:a@example.com", driver: "claudeAgent", signedIn: true },
+              { accountKey: "codex:old@example.com", driver: "codex", signedIn: false },
+            ],
+            cells: [
+              {
+                accountKey: "claudeAgent:a@example.com",
+                day: "2026-11-20",
+                costUsd: 4,
+                tokens: 10,
+              },
+            ],
+          } as unknown as ShareReport,
+        },
+      ],
+      ...range,
+    });
+    expect(grid.columns.map((column) => column.label)).toEqual(["Claude"]);
+    expect(grid.rows[0]).toMatchObject({
+      readAt: "2026-11-28T09:00:00.000Z",
+      cells: [
+        {
+          accounts: [{ email: "a••••@example.com", signIn: "in" }],
+          usage: { costUsd: 4, tokens: 10 },
+        },
+      ],
+    });
   });
 
   it("gives each hosted agent its own column and only its own use", () => {

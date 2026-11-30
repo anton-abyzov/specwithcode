@@ -45,6 +45,26 @@ const copilot = (login: string) =>
     },
   );
 
+const grok = (email: string) => provider("grok", { email, label: "SuperGrok" });
+const cursor = (email: string) => provider("cursor", { email, label: "Cursor Ultra" });
+const antigravity = (email: string) => provider("antigravity", { email, label: "Google AI Ultra" });
+const opencode = () => provider("opencode", { status: "unauthenticated" });
+// Agents with no account to show: left out of the grid.
+const devin = () =>
+  provider("acpRegistry", {}, { instanceId: "acpRegistry_devin", displayName: "Devin" });
+const muse = () => provider("muse", {}, { displayName: "Muse" });
+const all = (claudeAccount: ServerProvider) => [
+  claudeAccount,
+  codex("owner@example.com"),
+  grok("owner@example.com"),
+  cursor("owner@example.com"),
+  antigravity("owner@example.com"),
+  copilot("alexrivers"),
+  opencode(),
+  devin(),
+  muse(),
+];
+
 function report(rows: ReadonlyArray<readonly [string, number]>): ShareReport {
   return {
     cells: rows.map(([accountKey, costUsd]) => ({
@@ -67,9 +87,11 @@ const grid = buildAccountGrid({
       machineId: "m4",
       name: "m4",
       online: true,
-      providers: [claude("admin@example.com"), codex("owner@example.com"), copilot("alexrivers")],
+      providers: all(claude("admin@example.com")),
       report: report([
         ["claudeAgent:admin@example.com", 9_120.4],
+        ["claudeAgent:marketing@example.com", 1_210.11],
+        ["grok:owner@example.com", 61.2],
         ["claudeAgent:unknown", 3_651.25],
         ["codex:owner@example.com", 412.08],
         ["acpRegistry:login:alexrivers", 38.5],
@@ -79,7 +101,7 @@ const grid = buildAccountGrid({
       machineId: "m5",
       name: "M5",
       online: true,
-      providers: [claude("owner.name@example.org", "Claude Ultra"), codex("owner@example.com")],
+      providers: all(claude("owner.name@example.org", "Claude Ultra")),
       report: report([
         ["claudeAgent:owner.name@example.org", 6_836.43],
         ["codex:owner@example.com", 235.51],
@@ -144,7 +166,7 @@ const identityOf = (machineId: string) =>
   ({ name: machineId, color: COLORS[machineId] ?? "slate" }) as never;
 
 createRoot(document.getElementById("root")!).render(
-  <div style={{ padding: 24, maxWidth: 1100 }}>
+  <div style={{ padding: 24 }}>
     <MachineAccountGrid grid={grid} identityOf={identityOf} rangeLabel="Nov 1 to Nov 30" />
   </div>,
 );
