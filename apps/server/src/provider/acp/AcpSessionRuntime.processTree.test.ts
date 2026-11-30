@@ -309,7 +309,9 @@ describe("terminatePosixOwnedProcessTree", () => {
       // Undefined PATH uses Node's default search path (/usr/bin:/bin), not cwd alone
       // (bareGrok lives only in cwd / PATH=scratch).
       expect(resolveLinuxCgroupTargetCommand("grok", scratch, { PATH: undefined })).toBeUndefined();
-      expect(resolveLinuxCgroupTargetCommand("node", scratch, { PATH: undefined })).toBeDefined();
+      // Only where Node sits on that default path (fnm and nvm hosts keep it elsewhere).
+      if (["/usr/bin/node", "/bin/node"].some((path) => NodeFS.existsSync(path)))
+        expect(resolveLinuxCgroupTargetCommand("node", scratch, { PATH: undefined })).toBeDefined();
       expect(resolveLinuxCgroupTargetCommand("grok", scratch, { PATH: "relative-bin" })).toBe(
         NodePath.join(relativeBin, "grok"),
       );
