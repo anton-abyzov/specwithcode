@@ -85,7 +85,7 @@ function addModel(out: Model[], model: Model) {
 }
 
 /** Models saved on any track row of the connected machines, and the models their sources list. */
-function replaceChoices(environments: ReadonlyArray<ReplaceEnvironment>): {
+export function replaceChoices(environments: ReadonlyArray<ReplaceEnvironment>): {
   readonly saved: ReadonlyArray<Model>;
   readonly listed: ReadonlyArray<Model>;
 } {
@@ -104,7 +104,8 @@ function replaceChoices(environments: ReadonlyArray<ReplaceEnvironment>): {
       }
     for (const provider of config.providers)
       for (const model of provider.models)
-        if (!model.isCustom) addModel(listed, { slug: model.slug, name: model.name });
+        // A model the person added is a target too; the planner holds it without billing evidence.
+        addModel(listed, { slug: model.slug, name: model.name });
   }
   const byName = (a: Model, b: Model) => a.name.localeCompare(b.name);
   return { saved: [...saved].sort(byName), listed: [...listed].sort(byName) };
@@ -373,9 +374,16 @@ export function ReplaceModelDialog(props: {
           withdrawWaiting(queue, from, to, ids),
         );
       };
+      // The machines this apply leaves waiting, as Undo names them.
+      let waitingLabels = waiting.map((machine) => machine.label);
       const withdraw = () => {
         undone = true;
         takeBack();
+        return waitingLabels.length === 0
+          ? undefined
+          : tx("{machines} will not take it when they reconnect.", {
+              machines: waitingLabels.join(", "),
+            });
       };
       // Read, planned and written while no waiting request is carried out on
       // this device, so neither writes lists the other has just changed.
@@ -450,6 +458,7 @@ export function ReplaceModelDialog(props: {
           label: machine.environment.label,
         }));
       const toQueue = [...waiting, ...unread, ...failed];
+      waitingLabels = toQueue.map((machine) => machine.label);
       if (toQueue.length > 0)
         // The queue as stored now: a request settled or cancelled meanwhile stays so.
         await updateStoredClientSetting("pendingModelReplacements", (queue) => {

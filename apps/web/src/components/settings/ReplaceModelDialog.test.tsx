@@ -107,7 +107,12 @@ vi.mock("../ui/button", () => ({
   ),
 }));
 
-import { queueWaiting, ReplaceModelControls, ReplaceModelDialog } from "./ReplaceModelDialog";
+import {
+  queueWaiting,
+  replaceChoices,
+  ReplaceModelControls,
+  ReplaceModelDialog,
+} from "./ReplaceModelDialog";
 import { MODEL_REPLACE_LOCK } from "./modelReplaceWrites";
 
 const codex: ServerProvider = {
@@ -227,6 +232,8 @@ describe("ReplaceModelDialog", () => {
     expect(feedback.title).toBe("GPT-6.2 Sol replaces GPT-6.1 Sol");
     expect(typeof feedback.undoLater).toBe("function");
     expect(typeof feedback.onUndone).toBe("function");
+    // Undo says which waiting machines it took back, even when no saved list could be restored.
+    expect(feedback.onUndone()).toBe("win will not take it when they reconnect.");
     const [patch] = state.persist.mock.calls[0] as unknown as [
       { pendingModelReplacements: Array<{ waiting: unknown }> },
     ];
@@ -441,5 +448,22 @@ describe("Undo of an apply", () => {
     expect(state.run).toHaveBeenCalledTimes(1);
     const [plan] = state.run.mock.calls[0]!;
     expect(plan.serverWrites[0].patch.modelLanes.routine[0].model).toBe("gpt-6.2-sol");
+  });
+});
+
+describe("replaceChoices", () => {
+  it("offers a model the person added as a target", () => {
+    const custom = {
+      ...codex,
+      models: [
+        ...codex.models,
+        { slug: "my-sol", name: "My Sol", isCustom: true, capabilities: null },
+      ],
+    };
+    const environment = connected("M5");
+    const choices = replaceChoices([
+      { ...environment, serverConfig: { ...environment.serverConfig, providers: [custom] } },
+    ] as never);
+    expect(choices.listed.map((model) => model.slug)).toContain("my-sol");
   });
 });

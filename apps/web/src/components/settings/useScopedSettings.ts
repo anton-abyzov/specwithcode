@@ -75,7 +75,7 @@ export interface ScopedPlanFeedback {
   /** Restricted to the environments that saved before it runs; Undo is offered only when set. */
   readonly undo?: ScopedPlan;
   /** Called when the toast's Undo runs, so a caller's own marker can clear. */
-  readonly onUndone?: () => void;
+  readonly onUndone?: () => string | void;
   /**
    * Builds the undo when Undo is pressed, against the settings as they are
    * then, instead of `undo`; `description` says what it left as it is.
@@ -142,24 +142,27 @@ export function useRunScopedPlan() {
               children: "Undo",
               onClick: () => {
                 toastManager.close(id());
-                feedback?.onUndone?.();
+                // What the caller took back itself, such as machines still waiting for the change.
+                const alsoUndone = feedback?.onUndone?.() || undefined;
                 const undoNow = async () => {
                   const later = await undoLater();
                   const plan =
                     later.plan === null
                       ? null
                       : restrictPlanToEnvironments(later.plan, savedEnvironmentIds);
+                  const description =
+                    [alsoUndone, later.description].filter(Boolean).join(" ") || undefined;
                   if (plan === null || plan.serverWrites.length === 0) {
                     toastManager.add({
                       type: "info",
-                      title: "Nothing undone",
-                      ...(later.description ? { description: later.description } : {}),
+                      title: alsoUndone ? "Change undone where it was waiting" : "Nothing undone",
+                      ...(description ? { description } : {}),
                     });
                     return;
                   }
                   await run(plan, {
                     title: "Change undone",
-                    ...(later.description ? { description: later.description } : {}),
+                    ...(description ? { description } : {}),
                   });
                 };
                 const lock = feedback?.undoLock;
