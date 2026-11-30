@@ -4,7 +4,7 @@ import {
   ProviderInstanceId,
 } from "@specweave-studio/contracts";
 import * as Schema from "effect/Schema";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import { ProviderAdapterV2RuntimePolicy } from "../ProviderAdapter.ts";
 import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";

@@ -7,13 +7,14 @@ import {
   type CoordinatorIdleRestartInput,
 } from "./coordinatorIdleRestart.ts";
 
-const LAST_REQUEST = Date.parse("2026-11-30T10:00:00Z");
+const LAST_REQUEST_AT = "2026-11-30T10:00:00.000Z";
+const LAST_REQUEST = Date.parse(LAST_REQUEST_AT);
 
 const idle = (over: Partial<CoordinatorIdleRestartInput> = {}) =>
   coordinatorIdleRestart({
     isCoordinator: true,
     driver: "claudeAgent",
-    usage: { usedTokens: 250_000, reportedAt: new Date(LAST_REQUEST).toISOString() },
+    usage: { usedTokens: 250_000, reportedAt: LAST_REQUEST_AT },
     pendingNativeWork: 0,
     nowMs: LAST_REQUEST + COORDINATOR_IDLE_RESTART_AFTER_MS,
     ...over,
@@ -33,7 +34,7 @@ describe("coordinatorIdleRestart", () => {
       idle({
         usage: {
           usedTokens: COORDINATOR_IDLE_RESTART_MIN_TOKENS - 1,
-          reportedAt: new Date(LAST_REQUEST).toISOString(),
+          reportedAt: LAST_REQUEST_AT,
         },
       }),
     ).toBe(false);
