@@ -49,7 +49,7 @@ import {
 } from "./EffortGlyph";
 import { useComposerMenuState } from "./useComposerMenuState";
 import { getTraitsSpeedDisplay, TraitsSpeedIcon } from "./TraitsSpeed";
-import { CodexSpeedAvailability } from "./CodexSpeedAvailability";
+import { CodexSpeedAvailability, CodexUnavailableSpeedSection } from "./CodexSpeedAvailability";
 import type { ModelPickerEffort } from "./ModelPickerEffortStrip";
 
 // Loaded on first open: the row reads thread and machine state, and a static
@@ -508,6 +508,10 @@ export const TraitsMenuContent = memo(function TraitsMenuContentImpl({
     planModeEnabled,
   });
   const effortDescriptorId = findEffortDescriptor(selectDescriptors)?.id ?? null;
+  const unavailableSpeed =
+    provider === "codex"
+      ? models.find(({ slug }) => slug === model)?.capabilities?.unavailableSpeed
+      : undefined;
   const updateDescriptors = (nextDescriptors: ReadonlyArray<ProviderOptionDescriptor>) => {
     updateModelOptions(buildProviderOptionSelectionsFromDescriptors(nextDescriptors));
   };
@@ -746,7 +750,14 @@ export const TraitsMenuContent = memo(function TraitsMenuContentImpl({
       {provider === "codex" &&
       models.some(({ slug }) => slug === model) &&
       !selectDescriptors.some(({ id }) => id === "serviceTier") ? (
-        <CodexSpeedAvailability className="px-2 py-1.5 text-muted-foreground text-xs" />
+        unavailableSpeed ? (
+          <CodexUnavailableSpeedSection
+            speed={unavailableSpeed}
+            separated={selectDescriptors.length > 0}
+          />
+        ) : (
+          <CodexSpeedAvailability className="px-2 py-1.5 text-muted-foreground text-xs" />
+        )
       ) : null}
       {threadRef ? (
         <Suspense fallback={null}>

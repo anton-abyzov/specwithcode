@@ -445,9 +445,13 @@ describe("OrchestratorMcpService task routing", () => {
     const astra = { instanceId: codex, model: "gpt-6.2-astra" };
     const ultrafast = { id: "serviceTier", value: "ultrafast" };
     const standard = { id: "serviceTier", value: "default" };
+    // Terra stands for a model whose catalog gives no speed choice here, as on a
+    // managed sign-in, where tiers are listed only as unavailable.
+    const terra = { instanceId: codex, model: "gpt-6.2-terra" };
     const source = provider(codex, "codex", [
       [sol.model, "Sol"],
       [astra.model, "Astra"],
+      [terra.model, "Terra"],
     ]);
     const options = {
       tracks: true,
@@ -457,20 +461,25 @@ describe("OrchestratorMcpService task routing", () => {
           ...source,
           models: source.models.map((model) => ({
             ...model,
-            capabilities: {
-              optionDescriptors: [
-                {
-                  id: "serviceTier",
-                  type: "select" as const,
-                  label: "Speed",
-                  options: [
-                    { id: "default", label: "Standard" },
-                    { id: "priority", label: "Fast" },
-                    ...(model.slug === sol.model ? [{ id: "ultrafast", label: "Ultrafast" }] : []),
-                  ],
-                },
-              ],
-            },
+            capabilities:
+              model.slug === terra.model
+                ? { optionDescriptors: [] }
+                : {
+                    optionDescriptors: [
+                      {
+                        id: "serviceTier",
+                        type: "select" as const,
+                        label: "Speed",
+                        options: [
+                          { id: "default", label: "Standard" },
+                          { id: "priority", label: "Fast" },
+                          ...(model.slug === sol.model
+                            ? [{ id: "ultrafast", label: "Ultrafast" }]
+                            : []),
+                        ],
+                      },
+                    ],
+                  },
           })),
         },
       ],
@@ -528,6 +537,29 @@ describe("OrchestratorMcpService task routing", () => {
           assert.include(
             failure.message,
             'Codex speed "ultrafast" is unavailable for gpt-6.2-astra',
+          );
+
+          // No speed descriptor at all: an explicit Ultrafast is refused, not dropped.
+          const unconfirmed = yield* service
+            .delegateTask(scope, {
+              task: "Fix a typo.",
+              target: { providerInstanceId: codex, model: terra.model, options: [ultrafast] },
+              mode: "async",
+            })
+            .pipe(Effect.flip);
+          assert.equal(unconfirmed.code, "invalid_request");
+          assert.include(
+            unconfirmed.message,
+            'Codex speed "ultrafast" is unavailable for gpt-6.2-terra',
+          );
+          // Explicit Standard on that model still launches.
+          launchedOrThrow(
+            yield* service.delegateTask(scope, {
+              task: "Fix a typo.",
+              target: { providerInstanceId: codex, model: terra.model, options: [standard] },
+              mode: "async",
+              clientRequestId: "speed-terra-standard",
+            }),
           );
         }),
       ),

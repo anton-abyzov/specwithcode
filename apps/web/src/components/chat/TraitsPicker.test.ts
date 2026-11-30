@@ -205,6 +205,31 @@ describe("buildTraitsTriggerDisplay", () => {
     expect(send("gpt-6.2-sol", [EFFORT])).toBeUndefined();
   });
 
+  it("never dispatches a speed a managed sign-in lists only as unavailable", () => {
+    const dispatch = getComposerProviderState({
+      provider: CODEX,
+      model: "gpt-6.2-sol",
+      models: [
+        {
+          slug: "gpt-6.2-sol",
+          name: "GPT-6.2-Sol",
+          isCustom: false,
+          capabilities: {
+            optionDescriptors: [EFFORT],
+            unavailableSpeed: {
+              options: serviceTierDescriptor("default").options,
+              reason: "Standard only on this sign-in.",
+              fix: "Use the Codex CLI sign-in.",
+            },
+          },
+        },
+      ],
+      modelOptions: [{ id: "serviceTier", value: "ultrafast" }],
+      planModeEnabled: true,
+    }).modelOptionsForDispatch;
+    expect(dispatch?.some(({ id }) => id === "serviceTier") ?? false).toBe(false);
+  });
+
   it("keeps Codex Ultrafast distinct from Fast", () => {
     expect(display([EFFORT, serviceTierDescriptor("ultrafast")])).toEqual({
       label: "High Ultrafast",

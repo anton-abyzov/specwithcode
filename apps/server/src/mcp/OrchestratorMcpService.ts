@@ -1243,6 +1243,7 @@ import { upgradeLegacyUltracodeEffort } from "@specweave-studio/shared/model";
 import {
   fitCodexSpeed,
   requestedCodexSpeedUnavailable,
+  withoutUnlistedCodexStandard,
   withTrackEntryCodexSpeed,
 } from "@specweave-studio/shared/codexSpeed";
 import { withTrackEntryUltracode } from "@specweave-studio/shared/modelTracks";
@@ -2163,10 +2164,16 @@ const make = Effect.gen(function* () {
       const descriptors = provider.models.find((candidate) => candidate.slug === model)
         ?.capabilities?.optionDescriptors;
       // Callers written when Ultracode was an effort level keep working.
-      const requestedOptions =
+      const upgradedOptions =
         input.target?.options === undefined || descriptors === undefined
           ? input.target?.options
           : (upgradeLegacyUltracodeEffort(descriptors, input.target.options) ?? undefined);
+      // Standard runs on every Codex model; where the catalog offers no speed
+      // choice an explicit Standard is simply dropped, never refused (1570).
+      const requestedOptions =
+        provider.driver === "codex"
+          ? withoutUnlistedCodexStandard(upgradedOptions, descriptors)
+          : upgradedOptions;
       const unsupportedSpeed =
         provider.driver === "codex"
           ? requestedCodexSpeedUnavailable(requestedOptions, descriptors)

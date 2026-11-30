@@ -36,6 +36,17 @@ export function TrackCodexSpeed({
     ? saved
     : getProviderOptionCurrentValue(speed);
   if (!speed || typeof value !== "string") {
+    const unavailable = model?.capabilities?.unavailableSpeed;
+    if (unavailable)
+      return (
+        <span
+          className="text-xs text-muted-foreground"
+          title={`${tx(unavailable.reason)} ${tx(unavailable.fix)}`}
+          aria-label={`${tx("Speed for")} ${name}: ${tx("Standard")}. ${tx(unavailable.reason)}`}
+        >
+          {tx("Standard")}
+        </span>
+      );
     return <CodexSpeedAvailability className="max-w-32 text-xs text-muted-foreground" />;
   }
   return (

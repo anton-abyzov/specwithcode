@@ -43,6 +43,21 @@ export function requestedCodexSpeedUnavailable(
     : tier;
 }
 
+/** `options` without a `serviceTier: "default"` the model's catalog does not list. */
+export function withoutUnlistedCodexStandard(
+  options: ReadonlyArray<ProviderOptionSelection> | undefined,
+  descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined,
+): ReadonlyArray<ProviderOptionSelection> | undefined {
+  if (
+    options === undefined ||
+    !options.some(({ id, value }) => id === "serviceTier" && value === "default") ||
+    codexSpeedDescriptor(descriptors)?.options.some(({ id }) => id === "default")
+  )
+    return options;
+  const rest = options.filter(({ id }) => id !== "serviceTier");
+  return rest.length === 0 ? undefined : rest;
+}
+
 /** An explicit speed above Standard in `options`, the one a launch must not silently drop. */
 export function requestedCodexSpeed(
   options: ReadonlyArray<ProviderOptionSelection> | undefined,
