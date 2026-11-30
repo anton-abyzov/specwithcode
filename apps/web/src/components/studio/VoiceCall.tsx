@@ -103,15 +103,23 @@ async function speakReply(
   environmentId: EnvironmentId | null,
   voice: VoiceSettingsValue,
   text: string,
+  language: string | undefined,
 ): Promise<Uint8Array> {
+  // The language only labels the reply's trace span; it never picks the voice.
+  const labelled = language ? { language } : {};
   if (voice.provider !== "elevenlabs") {
-    return bridge.synthesizeVoice({ text, voiceId: voice.localVoiceId, rate: voice.rate });
+    return bridge.synthesizeVoice({
+      text,
+      voiceId: voice.localVoiceId,
+      rate: voice.rate,
+      ...labelled,
+    });
   }
   if (environmentId === null) throw new Error("Voice settings are not available yet.");
   const result = await runAtomCommand(
     appAtomRegistry,
     synthesizeOnServer,
-    { environmentId, input: { text } },
+    { environmentId, input: { text, ...labelled } },
     { reportFailure: false, reportDefect: false },
   );
   if (result._tag !== "Success") throw squashAtomCommandFailure(result);
@@ -336,7 +344,13 @@ export function useVoiceCall(
       },
       ask: (text, signal) => askRef.current(text, signal),
       synthesize: (text) =>
-        speakReply(bridge, voiceRef.current.environmentId, voiceRef.current.voice, text),
+        speakReply(
+          bridge,
+          voiceRef.current.environmentId,
+          voiceRef.current.voice,
+          text,
+          languageRef.current || locale,
+        ),
       play: playCallAudio,
       onStateChange: (next) => {
         setState(next);

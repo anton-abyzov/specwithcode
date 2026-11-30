@@ -62,6 +62,8 @@ export const DesktopVoiceSynthesizeInputSchema = Schema.Struct({
   text: SpokenText,
   voiceId: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
   rate: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 0.35, maximum: 0.6 }))),
+  /** The call's language (BCP 47), recorded on the reply's trace span only. */
+  language: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(35))),
 });
 
 /**
@@ -78,7 +80,11 @@ export const DesktopLegacyVoicePreferencesSchema = Schema.Struct({
 export type DesktopLegacyVoicePreferences = typeof DesktopLegacyVoicePreferencesSchema.Type;
 
 /** A reply spoken by the server's cloud voice (ElevenLabs), with the key it keeps. */
-export const VoiceSpeechInput = Schema.Struct({ text: SpokenText });
+export const VoiceSpeechInput = Schema.Struct({
+  text: SpokenText,
+  /** The call's language (BCP 47), recorded on the reply's trace span only. */
+  language: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(35))),
+});
 export const VoiceSpeechResult = Schema.Struct({
   /** Base64 MP3. */
   audio: Schema.String,

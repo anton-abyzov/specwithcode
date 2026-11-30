@@ -293,17 +293,62 @@ const LATIN_LANGUAGES = new Set(
 );
 const CYRILLIC_LANGUAGES = new Set("ru uk be bg sr mk kk mn tg ba tt".split(" "));
 
+/** Whisper's other languages, by the scripts they are written in (Script_Extensions names). */
+const OTHER_SCRIPTS: Readonly<Record<string, ReadonlyArray<string>>> = {
+  el: ["Greek"],
+  hy: ["Armenian"],
+  ka: ["Georgian"],
+  he: ["Hebrew"],
+  yi: ["Hebrew"],
+  ar: ["Arabic"],
+  fa: ["Arabic"],
+  ur: ["Arabic"],
+  ps: ["Arabic"],
+  sd: ["Arabic"],
+  hi: ["Devanagari"],
+  mr: ["Devanagari"],
+  ne: ["Devanagari"],
+  sa: ["Devanagari"],
+  bn: ["Bengali"],
+  as: ["Bengali"],
+  pa: ["Gurmukhi"],
+  gu: ["Gujarati"],
+  ta: ["Tamil"],
+  te: ["Telugu"],
+  kn: ["Kannada"],
+  ml: ["Malayalam"],
+  si: ["Sinhala"],
+  th: ["Thai"],
+  lo: ["Lao"],
+  km: ["Khmer"],
+  my: ["Myanmar"],
+  bo: ["Tibetan"],
+  am: ["Ethiopic"],
+  zh: ["Han"],
+  yue: ["Han"],
+  ja: ["Han", "Hiragana", "Katakana"],
+  ko: ["Hangul", "Han"],
+};
+
+/** The letters a language is written in, Latin included; null when it is not known. */
+function ownScript(code: string): RegExp | null {
+  if (LATIN_LANGUAGES.has(code)) return /\p{Script=Latin}/u;
+  if (CYRILLIC_LANGUAGES.has(code)) return /[\p{Script=Latin}\p{Script=Cyrillic}]/u;
+  const scripts = OTHER_SCRIPTS[code];
+  if (scripts === undefined) return null;
+  return new RegExp(
+    `[\\p{Script=Latin}${scripts.map((script) => `\\p{Script_Extensions=${script}}`).join("")}]`,
+    "u",
+  );
+}
+
 /**
  * Noise heard in a pinned language can still come back in another alphabet. Latin
  * is allowed everywhere, because names and code words are written in it.
  */
 function inForeignScript(text: string, language: string | undefined): boolean {
   const code = language?.split(/[-_]/)[0]?.toLowerCase() ?? "";
-  const own = LATIN_LANGUAGES.has(code)
-    ? /\p{Script=Latin}/u
-    : CYRILLIC_LANGUAGES.has(code)
-      ? /[\p{Script=Latin}\p{Script=Cyrillic}]/u
-      : null;
+  const own = ownScript(code);
   if (own === null) return false;
   const letters = text.match(/\p{L}/gu) ?? [];
   const foreign = letters.filter((letter) => !own.test(letter)).length;

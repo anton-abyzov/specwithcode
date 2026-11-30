@@ -333,6 +333,25 @@ describe("silence", () => {
     );
   });
 
+  it("drops another alphabet in every language Whisper writes in its own script", () => {
+    const heard = (text: string, language: string) =>
+      judgeTranscript(text, { prompt: "", peak: 0.5, language });
+    // Greek pinned, Cyrillic heard: the case that used to pass.
+    expect(heard("Привет как дела", "el").dropped).toBe("script");
+    expect(heard("Καλημέρα σας", "el").text).toBe("Καλημέρα σας");
+    expect(heard("שלום עולם", "he").text).toBe("שלום עולם");
+    expect(heard("Привет как дела", "he").dropped).toBe("script");
+    expect(heard("مرحبا بالعالم", "ar").text).toBe("مرحبا بالعالم");
+    expect(heard("नमस्ते दुनिया", "hi").text).toBe("नमस्ते दुनिया");
+    expect(heard("नमस्ते दुनिया", "ar").dropped).toBe("script");
+    expect(heard("안녕하세요", "ko").text).toBe("안녕하세요");
+    expect(heard("こんにちは", "ko").dropped).toBe("script");
+    expect(heard("你好世界", "zh").text).toBe("你好世界");
+    expect(heard("スーパー", "ja").text).toBe("スーパー");
+    // Latin names and code words stay allowed everywhere.
+    expect(heard("SpecWeave verify", "el").text).toBe("SpecWeave verify");
+  });
+
   it("keeps a soft voice that Apple's recognizer heard", () => {
     const soft = { engine: "apple", prompt: "", peak: 0.01 } as const;
     expect(judgeTranscript("Merge it after the checks pass.", soft)).toEqual({

@@ -3,7 +3,10 @@ import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
 import * as ServerSettings from "../serverSettings.ts";
-import { synthesizeVoiceReply } from "./VoiceSpeech.ts";
+import { VoiceSpeechError } from "@specweave-studio/contracts";
+import * as Result from "effect/Result";
+
+import { elevenLabsReplyTrace, synthesizeVoiceReply } from "./VoiceSpeech.ts";
 
 const elevenLabs = {
   voice: {
@@ -56,3 +59,32 @@ it.effect("never returns the key or the provider's body in an error", () =>
     NodeAssert.doesNotMatch(JSON.stringify(error), /xi-server-key/);
   }).pipe(Effect.provide(ServerSettings.layerTest(elevenLabs))),
 );
+
+it("records an ElevenLabs reply's span without its words or audio", () => {
+  const audio = Buffer.alloc(16_000).toString("base64");
+  const trace = elevenLabsReplyTrace({
+    text: "Merged and released.",
+    language: "en-US",
+    engineMs: 812.4,
+    result: Result.succeed({ audio }),
+  });
+  NodeAssert.deepEqual(trace, {
+    "voice.engine": "elevenlabs",
+    "voice.language": "en-US",
+    "voice.characters": 20,
+    "voice.engineMs": 812,
+    // 16,000 bytes of 128 kb/s MP3 is one second.
+    "voice.audioMs": 1000,
+    "voice.outcome": "audio",
+  });
+  NodeAssert.ok(!Object.values(trace).includes("Merged and released."));
+  const failed = elevenLabsReplyTrace({
+    text: "Merged.",
+    language: undefined,
+    engineMs: 5,
+    result: Result.fail(new VoiceSpeechError({ detail: "ElevenLabs is not selected in Voice settings." })),
+  });
+  NodeAssert.equal(failed["voice.outcome"], "error");
+  NodeAssert.equal(failed["voice.error"], "ElevenLabs is not selected in Voice settings.");
+  NodeAssert.ok(!("voice.language" in failed));
+});

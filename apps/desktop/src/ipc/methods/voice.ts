@@ -452,7 +452,8 @@ export const installVoice = Effect.fn("desktop.ipc.installVoice")(function* () {
     if (linux !== null && peak < SPEECH_PEAK) {
       return {
         result: { ok: true as const, text: "" },
-        trace: { ...trace, "voice.outcome": "quiet" },
+        // The engine was never asked, so it took no time.
+        trace: { ...trace, "voice.engineMs": 0, "voice.outcome": "quiet" },
       };
     }
     const started = performance.now();
@@ -527,7 +528,7 @@ export const installVoice = Effect.fn("desktop.ipc.installVoice")(function* () {
       channel: VOICE_SYNTHESIZE_CHANNEL,
       payload: DesktopVoiceSynthesizeInputSchema,
       result: VoiceAudioResult,
-      handler: ({ text, voiceId, rate }, event) =>
+      handler: ({ text, voiceId, rate, language }, event) =>
         Effect.gen(function* () {
           const started = performance.now();
           const outcome: { failure: string | null } = { failure: null };
@@ -575,6 +576,13 @@ export const installVoice = Effect.fn("desktop.ipc.installVoice")(function* () {
           });
           yield* Effect.annotateCurrentSpan({
             "voice.engine": linux !== null ? "piper" : "apple",
+            "voice.language": language ?? defaultLocale(),
+            ...(result.ok
+              ? {
+                  "voice.audioMs": Math.round(wavSeconds(result.audio) * 1000),
+                  "voice.peak": Math.round(wavPeak(result.audio) * 1000) / 1000,
+                }
+              : {}),
             "voice.characters": text.length,
             "voice.engineMs": Math.round(performance.now() - started),
             "voice.outcome": result.ok ? "audio" : outcome.failure === null ? "refused" : "error",
