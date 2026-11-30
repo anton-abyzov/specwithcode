@@ -56,11 +56,13 @@ fun HostFileWebView(page: HostPage, onFailure: (String) -> Unit, onLoaded: () ->
                         // `loadDataWithBaseURL(null, …)` gives the page an opaque origin at about:blank.
                         is HostPage.Inline -> "about:blank"
                     }
+                    // The page itself: its URL, or for a sample page the data the app loaded.
+                    fun isPage(url: String) = HostPageRules.sameDocument(url, start) || (page is HostPage.Inline && url.startsWith("data:text/html"))
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                             if (!request.isForMainFrame) return false
                             val url = request.url?.toString().orEmpty()
-                            if (HostPageRules.sameDocument(url, start)) return false
+                            if (isPage(url)) return false
                             if (HostPageRules.opensOutside(url, start, request.hasGesture())) {
                                 runCatching {
                                     context.startActivity(
@@ -78,7 +80,7 @@ fun HostFileWebView(page: HostPage, onFailure: (String) -> Unit, onLoaded: () ->
                         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                             if (!request.isForMainFrame) return null
                             val url = request.url?.toString().orEmpty()
-                            return if (HostPageRules.sameDocument(url, start)) null else blocked()
+                            return if (isPage(url)) null else blocked()
                         }
 
                         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
@@ -86,7 +88,7 @@ fun HostFileWebView(page: HostPage, onFailure: (String) -> Unit, onLoaded: () ->
                         }
 
                         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                            if (request.isForMainFrame && HostPageRules.sameDocument(request.url?.toString().orEmpty(), start)) {
+                            if (request.isForMainFrame && isPage(request.url?.toString().orEmpty())) {
                                 failure("This file couldn't be opened: ${error.description}")
                             }
                         }

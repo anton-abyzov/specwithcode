@@ -47,6 +47,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -279,7 +280,8 @@ private fun Content(
         }
         is HostFileState.Page -> {
             var loaded by remember(state) { mutableStateOf(false) }
-            Box(Modifier.fillMaxSize()) {
+            // A web view can draw past its bounds; the header stays on top.
+            Box(Modifier.fillMaxSize().clipToBounds()) {
                 HostFileWebView(state.page, onFailure = onFailure, onLoaded = { loaded = true }, modifier = Modifier.fillMaxSize().testTag("hostFile.page"))
                 if (loaded) Box(Modifier.size(1.dp).testTag("hostFile.page.loaded"))
             }
@@ -289,6 +291,7 @@ private fun Content(
             zoomable = true,
             modifier = Modifier
                 .fillMaxSize()
+                .clipToBounds()
                 .padding(bottom = bottom)
                 .semantics { contentDescription = "$name, pinch to zoom" }
                 
