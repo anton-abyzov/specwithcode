@@ -27,6 +27,30 @@ describe("desktop primary auth", () => {
     expect(getLocalEnvironmentBearerToken).toHaveBeenCalledTimes(1);
   });
 
+  it("asks the desktop again once it says the service is back", async () => {
+    let backendReady: (() => void) | undefined;
+    const getLocalEnvironmentBearerToken = vi
+      .fn()
+      .mockResolvedValueOnce("bearer-before-restart")
+      .mockResolvedValue("bearer-after-restart");
+    window.desktopBridge = {
+      getLocalEnvironmentBearerToken,
+      onBackendReady: (listener: () => void) => {
+        backendReady = listener;
+        return () => {
+          backendReady = undefined;
+        };
+      },
+    } as unknown as DesktopBridge;
+
+    await expect(readDesktopPrimaryBearerToken()).resolves.toBe("bearer-before-restart");
+    await expect(readDesktopPrimaryBearerToken()).resolves.toBe("bearer-before-restart");
+    // The desktop attached to the restarted service and minted a new login.
+    backendReady?.();
+    await expect(readDesktopPrimaryBearerToken()).resolves.toBe("bearer-after-restart");
+    expect(getLocalEnvironmentBearerToken).toHaveBeenCalledTimes(2);
+  });
+
   it("does not require desktop auth in a browser", async () => {
     await expect(readDesktopPrimaryBearerToken()).resolves.toBeNull();
   });

@@ -428,7 +428,12 @@ const bootstrap = Effect.gen(function* () {
               });
               // Windows read the address again on their next topology poll; this
               // wakes their reconnect now. No reload, so drafts and files stay.
-              yield* desktopWindow.handleBackendReady(service.httpBaseUrl);
+              // Every open window hears it, installed pages included, and none
+              // is opened: after the last window closed the app runs on, and a
+              // routine restart must not bring a window back.
+              yield* Effect.sync(() =>
+                broadcastBackendReady(Electron.BrowserWindow.getAllWindows()),
+              );
             }).pipe(
               // Logged, then failed again, so the next check retries it.
               Effect.catchCause((cause) =>
