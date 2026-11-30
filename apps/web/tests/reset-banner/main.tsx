@@ -33,9 +33,7 @@ const after = resetBannerModel({
 })!;
 const spent = params.get("spent") === "1";
 const model = spent ? after : before;
-const status = spent
-  ? spentNote({ before: before.rows, after: after.rows, exactId: "c1", now: clock.now })
-  : null;
+const status = spent ? spentNote({ before: before.rows, exactId: "c1" }) : null;
 
 function Fixture() {
   const [confirming, setConfirming] = useState(params.get("confirm") === "1");

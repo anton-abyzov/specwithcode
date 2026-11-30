@@ -214,27 +214,19 @@ export function resetBannerModel(input: {
 }
 
 /**
- * What the banner says once a reset was used: which one, and when it would
- * have expired. When Codex picked, the reset that left the list is named if
- * exactly one did; otherwise it says Codex chose.
+ * What the banner says once a reset was used. It names the reset only when
+ * the request pinned it; when Codex picked, a later reading cannot prove which
+ * one went, so it says Codex chose. A host warning follows it.
  */
 export function spentNote(input: {
-  readonly before: readonly Pick<ResetBannerRow, "creditId" | "when" | "expiresAt">[];
-  readonly after: readonly Pick<ResetBannerRow, "creditId">[];
+  readonly before: readonly Pick<ResetBannerRow, "creditId" | "when">[];
   readonly exactId: string | null;
-  readonly now: number;
+  readonly warning?: string | null;
 }): string {
-  const remaining = new Set(input.after.map((row) => row.creditId));
-  const gone = input.before.filter(
-    (row) => !remaining.has(row.creditId) && row.expiresAt > input.now,
-  );
   const spent =
-    input.exactId === null
-      ? gone.length === 1
-        ? gone[0]
-        : undefined
-      : input.before.find((row) => row.creditId === input.exactId);
-  return spent
+    input.exactId === null ? undefined : input.before.find((row) => row.creditId === input.exactId);
+  const note = spent
     ? `Used the reset that would have expired ${spent.when}. Your weekly limit is back to 100%.`
     : "Used 1 reset; Codex chose which. Your weekly limit is back to 100%.";
+  return input.warning ? `${note} ${input.warning}` : note;
 }

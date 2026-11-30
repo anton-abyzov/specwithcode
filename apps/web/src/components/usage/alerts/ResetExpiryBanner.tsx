@@ -86,7 +86,9 @@ export function ResetExpiryBannerView({
                   {busy ? "Using…" : model.useLabel}
                 </Button>
               ) : (
-                <span className="text-xs text-muted-foreground">Stays banked</span>
+                <span className="text-xs text-muted-foreground">
+                  {model.exact ? "Stays banked" : "Banked"}
+                </span>
               )}
             </span>
           </li>
@@ -166,7 +168,7 @@ export function ResetExpiryBanner({
     readonly exactId: string | null;
   } | null>(null);
   const live = frozen?.route ?? route;
-  const { canManageProviders, confirming, setConfirming, busy, status, outcome, redeem } =
+  const { canManageProviders, confirming, setConfirming, busy, status, outcome, warning, redeem } =
     useResetCredit(live.environmentId, live.input);
   const target = frozen?.model.rows[0];
   const stale =
@@ -184,9 +186,8 @@ export function ResetExpiryBanner({
     outcome === "reset" && sent !== null
       ? spentNote({
           before: sent.before,
-          after: current?.rows ?? [],
           exactId: sent.exactId,
-          now: clock,
+          warning,
         })
       : status;
   if (current === null) return done ? <p className="mb-4 text-sm">{done}</p> : null;

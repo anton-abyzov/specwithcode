@@ -70,18 +70,13 @@ describe("reset banner", () => {
     });
   });
 
-  it("names the reset that was used, or says Codex chose", () => {
+  it("names the reset that was used only when it was pinned, and keeps a host warning", () => {
     const before = model().rows;
-    expect(spentNote({ before, after: [before[1]!], exactId: "c1", now })).toBe(
+    expect(spentNote({ before, exactId: "c1" })).toBe(
       "Used the reset that would have expired Mon, Nov 30 at 3:15 PM EST. Your weekly limit is back to 100%.",
     );
-    // Codex picked: the one that left the list is the one used.
-    expect(spentNote({ before, after: [before[0]!], exactId: null, now })).toBe(
-      "Used the reset that would have expired Tue, Dec 1 at 5:44 PM EST. Your weekly limit is back to 100%.",
-    );
-    // Nothing visibly left the list (the used one was banked further out).
-    expect(spentNote({ before, after: before, exactId: null, now })).toBe(
-      "Used 1 reset; Codex chose which. Your weekly limit is back to 100%.",
+    expect(spentNote({ before, exactId: null, warning: "Routing may skip this account." })).toBe(
+      "Used 1 reset; Codex chose which. Your weekly limit is back to 100%. Routing may skip this account.",
     );
   });
 
