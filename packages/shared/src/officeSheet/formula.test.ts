@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { collectFormulaReferences, evaluateSheet, isSheetError, overDeepFormula } from "./formula.ts";
+import {
+  collectFormulaReferences,
+  evaluateSheet,
+  isSheetError,
+  overDeepFormula,
+} from "./formula.ts";
 import {
   type SheetCellInput,
   type SheetDocument,
@@ -456,6 +461,17 @@ describe("sheet limits and validation", () => {
     expect(error).toContain("64 level limit");
     expect(overDeepFormula(tabs(`=${"-".repeat(80)}1`))).not.toBeNull();
     expect(overDeepFormula(tabs(deep(SHEET_LIMITS.formulaDepth)))).toBeNull();
+    // Another error in the formula never hides its depth, and percent signs nest too.
+    expect(overDeepFormula(tabs(`=${"(".repeat(65)}A100001${")".repeat(65)}`))).not.toBeNull();
+    expect(overDeepFormula(tabs(`=1 2+${deep(65).slice(1)}`))).not.toBeNull();
+    expect(overDeepFormula(tabs(`=${"(".repeat(65)}`))).not.toBeNull();
+    expect(overDeepFormula(tabs(`=1${"%".repeat(65)}`))).not.toBeNull();
+    expect(overDeepFormula(tabs(`=(1${"%".repeat(40)})${"%".repeat(40)}`))).not.toBeNull();
+    expect(overDeepFormula(tabs(`=1${"%".repeat(64)}`))).toBeNull();
+    expect(overDeepFormula(tabs(`=1%${"+1%".repeat(100)}`))).toBeNull();
+    expect(overDeepFormula(tabs(`=1${"*-1".repeat(100)}`))).toBeNull();
+    expect(overDeepFormula(tabs(`="${"(".repeat(80)}"&"a""${"(".repeat(80)}"`))).toBeNull();
+    expect(overDeepFormula(tabs(`=SUM(${"(1)+".repeat(80)}1)`))).toBeNull();
     // Long but flat, and text that only looks deep.
     expect(overDeepFormula(tabs(`=1${"+1".repeat(200)}`))).toBeNull();
     expect(overDeepFormula(tabs(`'${deep(80)}`))).toBeNull();
