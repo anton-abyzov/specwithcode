@@ -455,6 +455,7 @@ const makeSetupHandler = (
     const caller = yield* personDeviceOf(session.value, approvedNameFrom(services.trust));
     if ("refusal" in caller) {
       yield* Effect.logInfo("Refused a screen sharing setup request.", {
+        route,
         subject: session.value.subject,
         reason: caller.refusal,
       });

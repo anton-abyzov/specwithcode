@@ -203,6 +203,8 @@ export class ScreenShareRelay<Standing = unknown> {
   askSetup(device: ScreenShareViewerDevice): ScreenShareAskSetupResult {
     const host = this.host;
     if (host === null || host.status === null) return { asked: false, reason: "not_running" };
+    // A machine that cannot share its screen has nothing setup could fix.
+    if (!host.status.supported) return { asked: false, reason: "unsupported" };
     const readiness = host.status.readiness;
     // An app from before 1519 would drop the ask, so it is not sent.
     if (readiness === undefined) return { asked: false, reason: "old_app" };

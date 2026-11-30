@@ -856,6 +856,13 @@ describe("the readiness and setup-ask routes (1519)", () => {
           assert.strictEqual(refusalLines.length, before + 1, `${path} left no refusal line`);
           assert.include(refusalLines.at(-1), path);
           assert.notInclude(refusalLines.at(-1), "MARKER-SECRET");
+          // A signed-in caller that is no person's device: its line names the route and why.
+          const signedIn = yield* post(`${path}?token=MARKER-SECRET`, refused[1]!);
+          assert.strictEqual(signedIn.status, 403);
+          assert.strictEqual(refusalLines.length, before + 2, `${path} left no line for a device`);
+          assert.include(refusalLines.at(-1), `"route":"${path}"`);
+          assert.include(refusalLines.at(-1), '"reason":');
+          assert.notInclude(refusalLines.at(-1), "MARKER-SECRET");
         }
 
         // A person's device, with no app attached: the machine says so.
