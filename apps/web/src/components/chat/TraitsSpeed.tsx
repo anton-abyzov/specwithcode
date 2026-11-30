@@ -21,7 +21,7 @@ export function getTraitsSpeedDisplay(
   }
   const currentValue = getProviderOptionCurrentValue(descriptor);
   const fastTier = descriptor.options.find(({ label }) => label === "Fast");
-  const ultrafastTier = descriptor.options.find(({ label }) => label === "Ultrafast");
+  const ultrafastTier = descriptor.options.find(({ id }) => id === "ultrafast");
   if (
     ((fastTier || ultrafastTier) && currentValue === "default") ||
     (fastTier && currentValue === fastTier.id) ||

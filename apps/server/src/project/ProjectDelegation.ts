@@ -6,7 +6,7 @@ import type {
   ServerSettings,
   ThreadId,
 } from "@specweave-studio/contracts";
-import { isHeldSource, withTrackRowUltracode } from "@specweave-studio/shared/modelTracks";
+import { isHeldSource, withTrackRowOptions } from "@specweave-studio/shared/modelTracks";
 import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
 import { liveQuotaBoosts } from "@specweave-studio/shared/quotaBoost";
 import { limitAccountKey } from "@specweave-studio/shared/usageLimits";
@@ -104,11 +104,10 @@ export function projectUsesTracks(
 }
 
 /**
- * A launch on a Tracks project that named its model takes the Ultracode of
- * the Daily or Complex row it matches, as an unnamed one does; a named
- * `ultracode` either way wins (1506). Any other project keeps `selection`.
+ * A named model on a Tracks project inherits speed and Ultracode from the
+ * matching Daily or Complex row. Explicit options win.
  */
-export function withProjectTrackRowUltracode(
+export function withProjectTrackRowOptions(
   settings: ServerSettings,
   project: Pick<Project, "id" | "defaultModelSelection">,
   selection: ModelSelection,
@@ -116,7 +115,7 @@ export function withProjectTrackRowUltracode(
 ): ModelSelection {
   const resolved = resolveProjectSettings(settings, project.id, project).settings;
   if (resolved.threadModelMode !== "tracks") return selection;
-  return withTrackRowUltracode(
+  return withTrackRowOptions(
     selection,
     resolved.modelLanes,
     providers,

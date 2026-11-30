@@ -1,3 +1,4 @@
+import { TrackCodexSpeed } from "./TrackCodexSpeed";
 import { projectThreadModel } from "@specweave-studio/shared/projectSettings";
 import {
   DndContext,
@@ -685,6 +686,14 @@ function TrackCard(props: {
               sources={row.sources}
               providers={providers}
               label={`${tx("Effort for")} ${row.name}`}
+              disabled={props.mixed}
+              onChange={(selection) => saveRow(row, index, selection)}
+            />
+            <TrackCodexSpeed
+              selection={row.selection}
+              providers={providers}
+              sources={row.sources}
+              name={row.name}
               disabled={props.mixed}
               onChange={(selection) => saveRow(row, index, selection)}
             />

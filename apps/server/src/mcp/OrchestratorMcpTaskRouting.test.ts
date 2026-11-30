@@ -439,6 +439,101 @@ describe("OrchestratorMcpService task routing", () => {
     );
   });
 
+  describe("Codex speed on a Tracks project", () => {
+    const codex = ProviderInstanceId.make("codex");
+    const sol = { instanceId: codex, model: "gpt-6.2-sol" };
+    const astra = { instanceId: codex, model: "gpt-6.2-astra" };
+    const ultrafast = { id: "serviceTier", value: "ultrafast" };
+    const standard = { id: "serviceTier", value: "default" };
+    const source = provider(codex, "codex", [
+      [sol.model, "Sol"],
+      [astra.model, "Astra"],
+    ]);
+    const options = {
+      tracks: true,
+      providers: [
+        ...providers,
+        {
+          ...source,
+          models: source.models.map((model) => ({
+            ...model,
+            capabilities: {
+              optionDescriptors: [
+                {
+                  id: "serviceTier",
+                  type: "select" as const,
+                  label: "Speed",
+                  options: [
+                    { id: "default", label: "Standard" },
+                    { id: "priority", label: "Fast" },
+                    ...(model.slug === sol.model ? [{ id: "ultrafast", label: "Ultrafast" }] : []),
+                  ],
+                },
+              ],
+            },
+          })),
+        },
+      ],
+      modelLanes: { routine: [{ ...sol, options: [ultrafast] }], complex: [astra] },
+    } as const;
+
+    it.effect("dispatches saved speed with an unnamed or matching named launch", () =>
+      run(options, (service, dispatched) =>
+        Effect.gen(function* () {
+          for (const target of [undefined, { providerInstanceId: codex, model: sol.model }]) {
+            launchedOrThrow(
+              yield* service.delegateTask(scope, {
+                task: "Fix a typo.",
+                ...(target === undefined ? {} : { target }),
+                taskLane: "routine",
+                mode: "async",
+                clientRequestId: target === undefined ? "speed-track" : "speed-named",
+              }),
+            );
+          }
+          const calls = (yield* Ref.get(dispatched)).filter(
+            (command) => command.type === "delegated_task.request",
+          );
+          assert.lengthOf(calls, 2);
+          for (const request of calls)
+            assert.deepInclude(request.modelSelection?.options ?? [], ultrafast);
+        }),
+      ),
+    );
+
+    it.effect("honors explicit Standard and rejects Ultrafast for Astra", () =>
+      run(options, (service, dispatched) =>
+        Effect.gen(function* () {
+          launchedOrThrow(
+            yield* service.delegateTask(scope, {
+              task: "Fix a typo.",
+              target: { providerInstanceId: codex, model: sol.model, options: [standard] },
+              mode: "async",
+              clientRequestId: "speed-standard",
+            }),
+          );
+          assert.deepInclude(
+            (yield* delegated(dispatched)).modelSelection?.options ?? [],
+            standard,
+          );
+
+          const failure = yield* service
+            .delegateTask(scope, {
+              task: "Fix a typo.",
+              target: { providerInstanceId: codex, model: astra.model, options: [ultrafast] },
+              mode: "async",
+            })
+            .pipe(Effect.flip);
+          assert.equal(failure.code, "invalid_request");
+          assert.include(
+            failure.message,
+            'Codex speed "ultrafast" is unavailable for gpt-6.2-astra',
+          );
+        }),
+      ),
+    );
+  });
+
   it.effect("keeps code and review work on the baseline and says so", () =>
     run({ policy: { mode: "auto" } }, (service, dispatched) =>
       Effect.gen(function* () {
