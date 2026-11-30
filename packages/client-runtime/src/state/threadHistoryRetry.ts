@@ -40,12 +40,16 @@ function isTransportFailure(error: unknown): boolean {
   for (let depth = 0; current !== undefined && current !== null && depth < 6; depth += 1) {
     if (HttpClientError.isHttpClientError(current)) return true;
     if (tagOf(current) === "ConnectionTransientError") {
-      // The relay or network gave no answer. "remote-unavailable" covers a
-      // machine that answered, such as one waiting to approve this device.
-      const reason = (current as { readonly reason?: unknown }).reason;
+      // Only a relay or network that gave no answer. A status the relay sent
+      // (a 429 from a proxy, a refusal) or a machine waiting to approve this
+      // device answered, and asking again soon changes nothing.
+      const transient = current as {
+        readonly reason?: unknown;
+        readonly relayUnreachable?: unknown;
+      };
       return (
-        typeof reason === "string" &&
-        RELAY_UNREACHABLE_REASONS.has(reason) &&
+        ((typeof transient.reason === "string" && NO_ANSWER_REASONS.has(transient.reason)) ||
+          transient.relayUnreachable === true) &&
         (current as { readonly deviceApprovalCode?: unknown }).deviceApprovalCode === undefined
       );
     }
@@ -57,12 +61,7 @@ function isTransportFailure(error: unknown): boolean {
   return false;
 }
 
-const RELAY_UNREACHABLE_REASONS: ReadonlySet<string> = new Set([
-  "network",
-  "timeout",
-  "transport",
-  "relay-unavailable",
-]);
+const NO_ANSWER_REASONS: ReadonlySet<string> = new Set(["network", "timeout", "transport"]);
 
 function tagOf(error: unknown): string | undefined {
   if (typeof error !== "object" || error === null || !("_tag" in error)) return undefined;

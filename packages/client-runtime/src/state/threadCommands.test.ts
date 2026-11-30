@@ -198,27 +198,6 @@ describe("history loading", () => {
       expect(results.map((value) => value._tag)).toEqual(["Success", "Success", "Success"]);
     }),
   );
-
-  it.effect("a second click while a page is on its way shares that request (1582)", () =>
-    Effect.gen(function* () {
-      let calls = 0;
-      const historyReply =
-        yield* Deferred.make<ThreadHistoryController.ThreadHistoryLoadEarlierResult>();
-      const h = yield* makeHarness({
-        loadEarlier: () =>
-          Effect.sync(() => {
-            calls += 1;
-          }).pipe(Effect.andThen(Deferred.await(historyReply))),
-      });
-      const input = { environmentId: ENVIRONMENT_ID, input: { threadId: THREAD_ID } };
-      const first = h.commands.loadEarlierHistory.run(h.registry, input);
-      const second = h.commands.loadEarlierHistory.run(h.registry, input);
-      yield* Deferred.succeed(historyReply, { _tag: "error", message: "Late" });
-      const results = yield* Effect.promise(() => Promise.all([first, second]));
-      expect(calls).toBe(1);
-      expect(results[0]).toBe(results[1]);
-    }),
-  );
 });
 
 describe("remote thread lifecycle commands", () => {

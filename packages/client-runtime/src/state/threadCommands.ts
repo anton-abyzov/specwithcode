@@ -434,14 +434,10 @@ export function createThreadEnvironmentAtoms<R, E>(
           );
         }),
       scheduler,
-      concurrency: {
-        // A second click while a page is on its way shares that request rather
-        // than starting another retry cycle after it ends.
-        mode: "singleFlight",
-        // Its own key, so loading history never queues a send on the same thread.
-        key: ({ environmentId, input }) =>
-          `history:${JSON.stringify([environmentId, input.threadId])}`,
-      },
+      // Runs at once, never queued behind a send: a second click while a page
+      // is on its way joins that request inside the thread state, which knows
+      // the current cursor.
+      concurrency: { mode: "parallel" },
     }),
     uploadFeedback: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:commands:thread:upload-feedback",

@@ -338,6 +338,55 @@ describe("remote thread history on a slow machine", () => {
     }),
   );
 
+  it.effect("a second click while a page is on its way joins it", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeSlowHarness(["hang", "page"]);
+      const first = yield* harness.loadEarlier().pipe(Effect.forkChild);
+      yield* settle;
+      const second = yield* harness.loadEarlier().pipe(Effect.forkChild);
+      yield* settle;
+      expect(yield* harness.requests).toBe(1);
+      yield* TestClock.adjust(
+        THREAD_HISTORY_ATTEMPT_TIMEOUTS_MS[0] + THREAD_HISTORY_RETRY_DELAYS_MS[0],
+      );
+      expect(yield* Fiber.join(first)).toEqual({ _tag: "loaded" });
+      expect(yield* Fiber.join(second)).toEqual({ _tag: "loaded" });
+      expect(yield* harness.requests).toBe(2);
+    }),
+  );
+
+  it.effect("a click after a new window arrives asks for the new cursor", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeSlowHarness(["hang", "page"]);
+      const first = yield* harness.loadEarlier().pipe(Effect.forkChild);
+      yield* settle;
+      yield* Queue.offer(harness.inputs, {
+        kind: "snapshot",
+        snapshotSequence: CACHED_SEQUENCE + 2,
+        projection: PROJECTION,
+        historyCursor: "newer-window-cursor",
+        hasMoreHistory: true,
+      } as OrchestrationV2ThreadStreamItem);
+      yield* SubscriptionRef.changes(harness.threadState).pipe(
+        Stream.filter((state) => state.history.historyCursor === "newer-window-cursor"),
+        Stream.runHead,
+      );
+      expect(yield* harness.loadEarlier()).toEqual({ _tag: "loaded" });
+      expect(yield* harness.requests).toBe(2);
+      expect((yield* current(harness.threadState)).history).toMatchObject({
+        loading: false,
+        error: null,
+        hasMoreHistory: false,
+      });
+      // The old request times out, sees it no longer owns the history, and stops.
+      yield* TestClock.adjust(
+        THREAD_HISTORY_ATTEMPT_TIMEOUTS_MS[0] + THREAD_HISTORY_RETRY_DELAYS_MS[0],
+      );
+      expect(yield* Fiber.join(first)).toEqual({ _tag: "noop" });
+      expect(yield* harness.requests).toBe(2);
+    }),
+  );
+
   it.effect("stops retrying once a new window reinstalls the same cursor", () =>
     Effect.gen(function* () {
       const harness = yield* makeSlowHarness(["gateway"]);
@@ -421,6 +470,22 @@ describe("threadHistoryRetry", () => {
       cause: { _tag: "ConnectionTransientError", reason: "rate-limited", detail: "Slow down" },
     });
     expect(isRetryableThreadHistoryError(rateLimited)).toBe(false);
+    // A status the relay sent, such as a proxy's 429, means it answered.
+    const relayAnswered = new RpcHttp.RemoteEnvironmentAuthFetchError({
+      message: "Could not authorize the environment request.",
+      cause: { _tag: "ConnectionTransientError", reason: "relay-unavailable", detail: "429" },
+    });
+    expect(isRetryableThreadHistoryError(relayAnswered)).toBe(false);
+    const relaySilent = new RpcHttp.RemoteEnvironmentAuthFetchError({
+      message: "Could not authorize the environment request.",
+      cause: {
+        _tag: "ConnectionTransientError",
+        reason: "relay-unavailable",
+        detail: "fetch failed",
+        relayUnreachable: true,
+      },
+    });
+    expect(isRetryableThreadHistoryError(relaySilent)).toBe(true);
     // A machine waiting to approve this device answered; asking again changes nothing.
     const awaitingApproval = new RpcHttp.RemoteEnvironmentAuthFetchError({
       message: "Could not authorize the environment request.",

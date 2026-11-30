@@ -9,6 +9,7 @@ import {
 } from "@specweave-studio/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Scope from "effect/Scope";
@@ -700,6 +701,13 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   // same cursor clears `loading`; a click after that starts a new request on
   // that cursor, and the older one must stop retrying and stay silent.
   let latestHistoryRequest = 0;
+  // The newest request's outcome, so a second click while it runs shares it.
+  let historyRequestInFlight:
+    | {
+        readonly id: number;
+        readonly done: Deferred.Deferred<ThreadHistoryController.ThreadHistoryLoadEarlierResult>;
+      }
+    | undefined;
 
   const loadEarlier = Effect.fn("EnvironmentThreadState.loadEarlier")(function* () {
     const current = yield* SubscriptionRef.get(state);
@@ -712,6 +720,10 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       return { _tag: "noop" } satisfies ThreadHistoryController.ThreadHistoryLoadEarlierResult;
     }
     if (current.history.loading) {
+      const running = historyRequestInFlight;
+      if (running !== undefined && running.id === latestHistoryRequest) {
+        return yield* Deferred.await(running.done);
+      }
       return { _tag: "busy" } satisfies ThreadHistoryController.ThreadHistoryLoadEarlierResult;
     }
 
@@ -720,6 +732,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     const requestCursor = current.history.historyCursor;
     latestHistoryRequest += 1;
     const requestId = latestHistoryRequest;
+    const done = yield* Deferred.make<ThreadHistoryController.ThreadHistoryLoadEarlierResult>();
+    historyRequestInFlight = { id: requestId, done };
     /** Whether this request still owns the history's loading state. */
     const ownsHistory = (history: ThreadHistoryMeta) =>
       requestId === latestHistoryRequest &&
@@ -848,7 +862,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
             // Stale page: socket/full snapshot or newer bounded install changed the
             // progressive cursor while this request was in flight. Never mutate the
             // replacement meta (including deleted/empty installs).
-            if (!isActiveHistoryRequestCursor(requestCursor, latest.history)) {
+            if (!ownsHistory(latest.history)) {
               return [{ _tag: "noop" }, latest];
             }
             if (Option.isNone(latest.data) || latest.status === "deleted") {
@@ -891,6 +905,15 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     // On Effect interruption only: clear loading when this request cursor is
     // still active. Never mutate stream status/error from the interrupt path.
     return yield* runLoad.pipe(
+      Effect.onExit((exit) =>
+        Deferred.done(done, exit).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              if (historyRequestInFlight?.id === requestId) historyRequestInFlight = undefined;
+            }),
+          ),
+        ),
+      ),
       Effect.onInterrupt(() =>
         SubscriptionRef.update(state, (latest) =>
           requestId === latestHistoryRequest
