@@ -2487,6 +2487,7 @@ export function ProjectWorkspaceSurface({
                   }
                   remoteWorkerCount={remoteWorkerCount}
                   remoteWorkers={unrepresentedRemoteWorkers}
+                  waitingRemoteWorkers={remoteWorkers}
                   designsByThread={designs.byThreadId}
                   shelf={
                     <ProjectArtifactShelf
