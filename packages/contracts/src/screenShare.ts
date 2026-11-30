@@ -176,9 +176,10 @@ export const SCREEN_SHARE_FEATURES = {
   actions: "actions",
   /**
    * 1519, November 30, 2026: the machine reads `text` input events (characters typed as text,
-   * not as keys) and says which input source it types with (`inputSource` in its controlling
-   * state). A viewer sends `text` only to a machine that names this: an older one ends the
-   * session on an event it does not know.
+   * not as keys) and `typing` records ("Type text…", each answered with `typed`), and says which
+   * input source it types with (`inputSource` in its controlling state). A viewer sends `text`
+   * only to a machine that names this and whose controlling state says `text` (the helper running
+   * there posts it): an older machine ends the session on an event it does not know.
    */
   text: "text",
 } as const;

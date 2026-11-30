@@ -99,6 +99,40 @@ describe("Type text on the machine (1519 text)", () => {
     expect(r.control.typedIds).toHaveLength(1);
   });
 
+  it("ends the session on a Type text record with a key left down, or other input in it", async () => {
+    for (const events of [
+      [{ t: "key", code: "ShiftLeft", down: true }],
+      [
+        { t: "key", code: "Enter", down: true },
+        { t: "text", text: "a" },
+        { t: "key", code: "Enter", down: false },
+      ],
+      [{ t: "key", code: "Enter", down: false }],
+      [{ t: "move", x: 0.5, y: 0.5 }],
+    ]) {
+      const r = rig({ control: true });
+      const viewer = await controlling(r);
+      await viewer.tell(SCREEN_SHARE_RECORD.input, record(1, 0, events));
+      expect(r.closes.at(-1)?.reason, JSON.stringify(events)).toBe("protocol_error");
+      expect(r.control.typedIds).toEqual([]);
+    }
+    // Text with Return and Tab, each pressed and let go at once, is what the dialog sends.
+    const r = rig({ control: true });
+    const viewer = await controlling(r);
+    await viewer.tell(
+      SCREEN_SHARE_RECORD.input,
+      record(1, 0, [
+        { t: "text", text: "a" },
+        { t: "key", code: "Enter", down: true },
+        { t: "key", code: "Enter", down: false },
+        { t: "key", code: "Tab", down: true },
+        { t: "key", code: "Tab", down: false },
+      ]),
+    );
+    expect(r.control.typedIds).toHaveLength(1);
+    expect(r.closes).toEqual([]);
+  });
+
   it("ends the session on a typing field a viewer never sends", async () => {
     for (const typing of [{ run: 0, seq: 0 }, { run: 1, seq: -1 }, { run: "1", seq: 0 }, 7]) {
       const r = rig({ control: true });
@@ -164,7 +198,11 @@ describe("text and the helper that runs (1519 text, mixed builds)", () => {
     // A Type text record to it is refused out loud, and nothing of it reaches the helper.
     await older.viewer.tell(
       SCREEN_SHARE_RECORD.input,
-      record(1, 0, [...hello, { t: "key", code: "Enter", down: true }]),
+      record(1, 0, [
+        ...hello,
+        { t: "key", code: "Enter", down: true },
+        { t: "key", code: "Enter", down: false },
+      ]),
     );
     expect(older.viewer.typed).toEqual([{ run: 1, seq: 0, ok: false }]);
     expect(older.helper.lines.filter((line) => line.t === "input")).toEqual([]);

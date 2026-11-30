@@ -47,6 +47,25 @@ export const parseTyping = (value: unknown): ScreenShareTyping | null | undefine
     : null;
 };
 
+/**
+ * Whether a "Type text…" record carries only what the dialog sends: text, and keys pressed and
+ * let go at once (Return, Tab). It is typed past the held-key tracking of other input, so a key
+ * left down there would stay down; anything else ends the session.
+ */
+export const isTypingEvents = (
+  events: ReadonlyArray<{ readonly t: string; readonly code?: string; readonly down?: boolean }>,
+): boolean => {
+  for (let index = 0; index < events.length; index += 1) {
+    const event = events[index]!;
+    if (event.t === "text") continue;
+    const up = events[index + 1];
+    if (event.t !== "key" || event.down !== true) return false;
+    if (up?.t !== "key" || up.down !== false || up.code !== event.code) return false;
+    index += 1;
+  }
+  return true;
+};
+
 /** The "Type text…" runs of one control session on the machine. */
 export class HostTyping {
   private run = 0;

@@ -110,7 +110,7 @@ import {
 } from "./screenShareActions.logic.ts";
 import { namedViewerOf as who, viewerName } from "./screenShareViewerName.logic.ts";
 import { controllingStateOf, sameInputSource } from "./screenShareText.logic.ts";
-import { HostTyping, liveFeatures } from "./screenShareTyping.logic.ts";
+import { HostTyping, isTypingEvents, liveFeatures } from "./screenShareTyping.logic.ts";
 
 /** After input is read, the machine looks this soon: long enough for most apps to have drawn it. */
 const INPUT_LOOK_MS = 16;
@@ -1187,7 +1187,10 @@ export class ScreenShareSessions {
     session.lastHeard = now;
     // Events that crossed the end of control on the way are dropped, not an error.
     if (control.mode !== "on" || control.link === undefined) return;
-    if (record.typing !== undefined) return this.typed(session, record, record.typing, now);
+    if (record.typing !== undefined)
+      return isTypingEvents(record.events)
+        ? this.typed(session, record, record.typing, now)
+        : this.end(session, "protocol_error");
     const overRate = !takeInputTurn(control.inputTimes, now);
     if (session.showingLocked || record.displayId !== session.displayId) return;
     const bounds = this.deps.control?.bounds(record.displayId) ?? null;
