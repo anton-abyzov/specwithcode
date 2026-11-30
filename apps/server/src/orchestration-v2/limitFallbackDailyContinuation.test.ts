@@ -195,6 +195,34 @@ describe("a Fable-only limit on a Tracks project (1579)", () => {
       [window("seven_day", 58), window("seven_day_opus", 20, { modelScope: "opus" })],
     );
     expect(limitFallbackReturnCommand(onOpus as never, origin, [opusOnly], now)).toBeNull();
+    // An expired Fable window is no reading of Fable now.
+    const expiredFable = source(
+      claudeId,
+      "claudeAgent",
+      [OPUS, FABLE, SONNET],
+      [
+        window("seven_day", 58),
+        window("seven_day_fable", 3, {
+          modelScope: "fable",
+          resetsAt: iso(now - 60_000),
+        }),
+      ],
+    );
+    expect(limitFallbackReturnCommand(onOpus as never, origin, [expiredFable], now)).toBeNull();
+    // Continued on another provider: a Claude read without Fable's window
+    // still proves nothing before Fable's recorded reset.
+    const onSol = {
+      ...onOpus,
+      providerInstanceId: codexId,
+      modelSelection: { instanceId: codexId, model: "gpt-6.2-sol" },
+    };
+    const accountOnly = source(
+      claudeId,
+      "claudeAgent",
+      [OPUS, FABLE, SONNET],
+      [window("seven_day", 58)],
+    );
+    expect(limitFallbackReturnCommand(onSol as never, origin, [accountOnly], now)).toBeNull();
     // Fable's recorded reset passing is enough on its own.
     expect(
       limitFallbackReturnCommand(onOpus as never, origin, [opusOnly], Date.parse(fableReset) + 1),
@@ -209,6 +237,10 @@ describe("a Fable-only limit on a Tracks project (1579)", () => {
     expect(limitFallbackReturnCommand(onOpus as never, origin, [fableBack], now)).toMatchObject({
       type: "thread.model-selection.set",
       modelSelection: { instanceId: claudeId, model: FABLE },
+    });
+    // With Fable read and back, the thread on Sol goes home too.
+    expect(limitFallbackReturnCommand(onSol as never, origin, [fableBack], now)).toMatchObject({
+      modelSelection: { model: FABLE },
     });
     // A person's pick of Opus is theirs: no origin, so no way back.
     const picked = [run("r1", 1, FABLE, "message:delegated-task:t1"), run("r2", 2, OPUS, "m2")];

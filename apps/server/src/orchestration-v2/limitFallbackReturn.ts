@@ -20,7 +20,11 @@ import {
 } from "@specweave-studio/shared/providerFallback";
 import { preswitchReturnBlock } from "@specweave-studio/shared/preswitchReturn";
 import { LIMIT_PRESWITCH_COMMAND_PREFIX } from "@specweave-studio/shared/threadModelIdentity";
-import { windowAppliesToModel, windowModelScope } from "@specweave-studio/shared/usageWindows";
+import {
+  isLiveWindow,
+  windowAppliesToModel,
+  windowModelScope,
+} from "@specweave-studio/shared/usageWindows";
 import { type ApiCreditOrigin, epochMs, LIMIT_STOP_MAX_AGE_MS } from "./providerOpenFailure.ts";
 import {
   type FallbackThread,
@@ -263,16 +267,21 @@ export function limitFallbackReturnCommand(
   )
     return null;
   const limits = home.usageLimits;
-  // A move to another model on the same account means only that model's own
-  // window was spent: a read with room proves nothing unless it reads that
-  // window (a read of the stand-in's windows alone would send it back to a
-  // model still out) (1579).
+  const resetMs = Date.parse(origin.resetAt ?? "");
+  // Before the stop's recorded reset, a read proves room for the home model
+  // only when it reads that model's own window, live, wherever the stand-in
+  // runs: a move on the same account means only that model's window was
+  // spent, and a Claude read can carry the account's windows without the
+  // spent model's own (Fable's weekly), so room there proves nothing (1579).
   const sameAccountMove = origin.modelSelection.instanceId === thread.providerInstanceId;
+  const resetAhead = Number.isFinite(resetMs) && resetMs > nowMs;
+  const needsModelWindow = sameAccountMove || (resetAhead && home.driver === "claudeAgent");
   const readsHomeModel =
-    !sameAccountMove ||
+    !needsModelWindow ||
     (limits?.windows.some(
       (window) =>
         windowModelScope(window) !== null &&
+        isLiveWindow(window, nowMs) &&
         windowAppliesToModel(window, origin.modelSelection.model),
     ) ??
       false);
@@ -282,7 +291,6 @@ export function limitFallbackReturnCommand(
     limits.windows.length > 0 &&
     readsHomeModel &&
     reachedLimitWindow(home, nowMs, origin.modelSelection.model) === null;
-  const resetMs = Date.parse(origin.resetAt ?? "");
   if (!readShowsNoLimit && !(Number.isFinite(resetMs) && resetMs <= nowMs)) return null;
   const suffix = attempt === 0 ? "" : `:${attempt}`;
   const failedAtMs = epochMs(thread.latestRunCompletedAt);
