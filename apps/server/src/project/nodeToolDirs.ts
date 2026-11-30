@@ -83,21 +83,21 @@ export function orderNvmVersions(
 }
 
 /**
- * PATH's folders, where the nvm versions after the system's `/usr/bin` take the
- * order `managerDirs` has them in: the server adds those itself, newest first
- * (fixPath's known folders). What a login shell puts ahead keeps its order.
+ * PATH's folders without the nvm versions that come after the system's own: the
+ * server adds those itself, newest first (fixPath's known folders), and they are
+ * searched last, in nvm's order. What a login shell puts ahead keeps its place.
  */
-export function orderNvmFallbacks(
+export function dropNvmFallbacks(
   dirs: ReadonlyArray<string>,
   managerDirs: ReadonlyArray<string>,
 ): ReadonlyArray<string> {
-  const system = dirs.indexOf("/usr/bin");
+  const system = dirs.findIndex((dir) => dir === "/usr/bin" || dir === "/bin");
   if (system === -1) return dirs;
-  const isNvm = (dir: string) =>
-    /[\\/]versions[\\/]node[\\/]/.test(dir) && managerDirs.includes(dir);
-  const fallbacks = new Set(dirs.slice(system).filter(isNvm));
-  const ordered = managerDirs.filter((dir) => fallbacks.has(dir));
-  return dirs.map((dir, index) => (index > system && isNvm(dir) ? ordered.shift()! : dir));
+  const managed = new Set(managerDirs);
+  return dirs.filter(
+    (dir, index) =>
+      index < system || !(managed.has(dir) && /[\\/]versions[\\/]node[\\/]/.test(dir)),
+  );
 }
 
 const NVM_ALIAS_HOPS = 4;

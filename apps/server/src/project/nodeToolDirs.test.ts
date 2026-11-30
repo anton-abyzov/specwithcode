@@ -10,37 +10,32 @@ import * as NodePath from "node:path";
 import { NODE_VERSION } from "../provision/manifest.ts";
 import {
   nodeToolDirs,
-  orderNvmFallbacks,
+  dropNvmFallbacks,
   orderNvmVersions,
   pickNvmVersion,
 } from "./nodeToolDirs.ts";
 
 const tempHome = () => NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "node-tool-dirs-"));
 
-describe("orderNvmFallbacks", () => {
+describe("dropNvmFallbacks", () => {
   const v = (version: string) => `/home/dev/.nvm/versions/node/${version}/bin`;
   const managers = ["/home/dev/.local/share/fnm/aliases/default/bin", v("v22.1.0"), v("v24.0.0")];
 
   it("keeps the version a login shell puts first ahead of the system's (1452)", () => {
-    expect(orderNvmFallbacks([v("v24.0.0"), "/usr/bin", v("v22.1.0")], managers)).toEqual([
+    expect(dropNvmFallbacks([v("v24.0.0"), "/usr/bin", v("v22.1.0")], managers)).toEqual([
       v("v24.0.0"),
       "/usr/bin",
-      v("v22.1.0"),
     ]);
   });
 
   it("keeps a login shell's own order of several versions", () => {
     const dirs = [v("v24.0.0"), v("v22.1.0"), "/usr/bin"];
-    expect(orderNvmFallbacks(dirs, managers)).toEqual(dirs);
+    expect(dropNvmFallbacks(dirs, managers)).toEqual(dirs);
   });
 
-  it("puts the versions after the system's folders in nvm's order", () => {
-    expect(orderNvmFallbacks(["/usr/bin", v("v24.0.0"), v("v22.1.0"), "/x"], managers)).toEqual([
-      "/usr/bin",
-      v("v22.1.0"),
-      v("v24.0.0"),
-      "/x",
-    ]);
+  it.each(["/usr/bin", "/bin"])("leaves the versions after %s to the fallbacks", (system) => {
+    const dirs = [system, v("v24.0.0"), v("v22.1.0"), "/opt/homebrew/bin"];
+    expect(dropNvmFallbacks(dirs, managers)).toEqual([system, "/opt/homebrew/bin"]);
   });
 });
 
