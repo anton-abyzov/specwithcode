@@ -196,9 +196,13 @@ public final class LiveEngine: AppEngine {
   }
 
   func bootstrap() async {
-    for record in await registry.all() where machines[record.environmentId] == nil {
+    for record in await registry.all() {
+      // Read before the machine connects: its first answer builds on these.
+      let nicknames = await fleetCache?.cached(record.environmentId).nicknames
+      guard machines[record.environmentId] == nil else { continue }
       adoptLegacyCredential(record)
       addMachine(record, credential: credentials.bestCredential(for: record))
+      machines[record.environmentId]?.cachedNicknames = nicknames
     }
     await loadFleetCache()
     publishNow()

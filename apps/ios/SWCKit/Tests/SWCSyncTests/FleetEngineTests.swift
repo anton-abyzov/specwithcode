@@ -287,6 +287,46 @@ final class SwitchedConnector: WebSocketConnector {
     #expect(entry.settings?.machineNicknames[env]?.name == "Old Office")
   }
 
+  @Test func aReconnectOrColdStartKeepsTheColorAColorlessRenameLeft() async throws {
+    let h = try await harness()
+    try #require(await until { h.model.machines.first?.status == .connected })
+    let entry = try #require(h.engine.machines[env])
+    func settings(_ nickname: MachineNicknameEntry?) throws -> ServerSettings {
+      var settings = try #require(entry.settings)
+      settings.machineNicknames = nickname.map { [env: $0] } ?? [:]
+      return settings
+    }
+    let teal = try settings(MachineNicknameEntry(name: "Office", updatedAt: "2026-10-20T11:00:00.000Z", color: .teal))
+    let plain = try settings(MachineNicknameEntry(name: "New Office", updatedAt: "2026-10-20T12:00:00.000Z"))
+    // What another machine still says.
+    let rose = [env: MachineNicknameEntry(name: "Office", updatedAt: "2026-10-20T10:00:00.000Z", color: .rose)]
+    func expectTeal() async {
+      let fleet = MachineNickname.mergeEntries([entry.settings?.machineNicknames ?? [:], rose])[env]
+      #expect(fleet?.name == "New Office")
+      #expect(fleet?.color == .teal)
+      #expect(await untilAsync { await h.cache.cached(env).nicknames?[env] == entry.settings?.machineNicknames[env] })
+    }
+    entry.settingsAreLive = false
+    for value in [teal, plain] { h.engine.settingsChanged(entry, value) }
+    await expectTeal()
+    // Two reconnects in a row, each starting from the colorless entry.
+    for _ in 0..<2 {
+      entry.settingsAreLive = false
+      h.engine.settingsChanged(entry, plain)
+      await expectTeal()
+    }
+    // A cold start has only what the phone saved.
+    entry.cachedNicknames = await h.cache.cached(env).nicknames
+    entry.settings = nil
+    entry.settingsAreLive = false
+    h.engine.settingsChanged(entry, plain)
+    await expectTeal()
+    // A machine its settings no longer name is gone.
+    entry.settingsAreLive = false
+    h.engine.settingsChanged(entry, try settings(nil))
+    #expect(entry.settings?.machineNicknames[env] == nil)
+  }
+
   @Test func aLateConfigReplyNeverReplacesNewerMachineNames() async throws {
     let old = FakeMachine.config.replacingOccurrences(of: #""settings":{"#, with: #""settings":{"machineNicknames":{"env-1":{"name":"Old Office","color":"rose","updatedAt":"2026-10-20T10:00:00.000Z"}},"#)
     let h = try await harness(config: old)

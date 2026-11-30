@@ -28,6 +28,17 @@ public enum MachineNickname {
     return merged
   }
 
+  /// `entries` as they are, each that states no color taking the one `known`
+  /// holds for its machine, at the stamp it was chosen.
+  static func keepingColors(of known: [String: MachineNicknameEntry], in entries: [String: MachineNicknameEntry]) -> [String: MachineNicknameEntry] {
+    entries.reduce(into: entries) { kept, item in
+      guard item.value.color == nil, let last = known[item.key], let color = last.color else { return }
+      let chosenAt = last.colorUpdatedAt ?? last.updatedAt
+      kept[item.key]?.color = color
+      kept[item.key]?.colorUpdatedAt = chosenAt == item.value.updatedAt ? nil : chosenAt
+    }
+  }
+
   private static func joined(_ a: MachineNicknameEntry, _ b: MachineNicknameEntry) -> MachineNicknameEntry {
     var entry = nameWins(b, over: a) ? b : a
     let chosen = a.color == nil || (b.color != nil && colorWins(b, over: a)) ? b : a

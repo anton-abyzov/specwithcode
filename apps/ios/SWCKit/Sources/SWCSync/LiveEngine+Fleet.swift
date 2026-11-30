@@ -24,7 +24,6 @@ extension LiveEngine {
       if entry.snapshot == nil { entry.cachedSnapshot = cached.snapshot }
       if entry.lastSeenAt == nil { entry.lastSeenAt = cached.lastSeenAt }
       entry.cachedAideEnabled = cached.aideEnabled
-      entry.cachedNicknames = cached.nicknames
     }
   }
 
