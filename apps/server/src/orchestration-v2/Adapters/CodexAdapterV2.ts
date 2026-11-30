@@ -1062,20 +1062,26 @@ const countTerminalTurnsAfterBoundary = (
 export const nativeTurnIdsAfterTarget = (
   providerTurns: ReadonlyArray<OrchestrationV2ProviderTurn>,
   target: ProviderAdapterV2RollbackThreadInput["target"],
-): ReadonlyArray<string> => {
-  const boundaryOrdinal =
+): ReadonlyArray<string> =>
+  nativeTurnIdsAfterOrdinal(
+    providerTurns,
     target.type === "thread_start"
       ? null
       : (providerTurns.find((turn) => turn.id === target.providerTurn.id)?.ordinal ??
-        target.providerTurn.ordinal);
-  return providerTurns.flatMap((turn) =>
+          target.providerTurn.ordinal),
+  );
+
+const nativeTurnIdsAfterOrdinal = (
+  providerTurns: ReadonlyArray<OrchestrationV2ProviderTurn>,
+  boundaryOrdinal: number | null,
+): ReadonlyArray<string> =>
+  providerTurns.flatMap((turn) =>
     isTerminalProviderTurn(turn) &&
     (boundaryOrdinal === null || turn.ordinal > boundaryOrdinal) &&
     typeof turn.nativeTurnRef?.nativeId === "string"
       ? [turn.nativeTurnRef.nativeId]
       : [],
   );
-};
 
 const resolveCodexForkRollbackTurnCount = Effect.fn("CodexAdapterV2.resolveForkRollbackTurnCount")(
   function* (input: ProviderAdapterV2ForkThreadInput) {
@@ -8663,9 +8669,33 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
                     cause: `Cannot fork Codex thread ${threadId} at provider turn ${threadInput.providerTurnId}: the source turn has no native Codex turn reference, and the forked thread uses legacy history which Codex 0.156 cannot revert.`,
                   });
                 }
+                // On a managed sign-in a history repair can have removed source
+                // turns, so the turns after the boundary are named by id (1570).
+                const sourceTurns =
+                  threadInput.sourceProviderTurns === undefined
+                    ? []
+                    : providerTurnsForThread(
+                        threadInput.sourceProviderTurns,
+                        threadInput.sourceProviderThread,
+                      );
+                const boundaryOrdinal = sourceTurns.find(
+                  (turn) => turn.id === threadInput.providerTurnId,
+                )?.ordinal;
+                const forkBoundary: CodexRevertBoundary | undefined =
+                  adapterOptions.resolveRuntime === undefined || boundaryOrdinal === undefined
+                    ? undefined
+                    : {
+                        removeTurnIds: nativeTurnIdsAfterOrdinal(sourceTurns, boundaryOrdinal),
+                        requireAny: true,
+                      };
                 forkedThread = (yield* ensureInitialized.pipe(
                   Effect.andThen(
-                    revertCodexThread(client, response.thread.id, boundary.rollbackTurnCount),
+                    revertCodexThread(
+                      client,
+                      response.thread.id,
+                      boundary.rollbackTurnCount,
+                      forkBoundary,
+                    ),
                   ),
                   Effect.mapError(
                     (cause) =>

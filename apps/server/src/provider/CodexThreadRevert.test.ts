@@ -183,4 +183,16 @@ describe("revertCodexThread", () => {
       assert.isFalse(calls.some(({ method }) => method === "thread/revert"));
     }),
   );
+
+  it.effect("refuses a fork when none of the turns to remove are found", () =>
+    Effect.gen(function* () {
+      const calls: Array<{ method: string; params: unknown }> = [];
+      const failure = yield* revertCodexThread(client(calls), "thread", 2, {
+        removeTurnIds: ["C", "D"],
+        requireAny: true,
+      }).pipe(Effect.flip);
+      assert.include(failure.message, "boundary cannot be found safely");
+      assert.isFalse(calls.some(({ method }) => method === "thread/revert"));
+    }),
+  );
 });

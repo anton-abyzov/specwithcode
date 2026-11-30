@@ -79,8 +79,11 @@ const unsafeBoundary = (message: string) =>
 export type CodexRevertBoundary =
   /** Keep this native turn and everything before it. */
   | { readonly keepTurnId: string; readonly required: boolean }
-  /** Remove exactly these native turns, the newest suffix of history. */
-  | { readonly removeTurnIds: ReadonlyArray<string> };
+  /**
+   * Remove exactly these native turns, the newest suffix of history. With
+   * `requireAny`, finding none of them refuses instead of changing nothing.
+   */
+  | { readonly removeTurnIds: ReadonlyArray<string>; readonly requireAny?: boolean };
 
 export const revertCodexThread = Effect.fn("revertCodexThread")(function* (
   client: RevertClient,
@@ -98,6 +101,10 @@ export const revertCodexThread = Effect.fn("revertCodexThread")(function* (
     if (history.slice(suffix).some((id) => remove.has(id)))
       return yield* unsafeBoundary(
         "The Codex session's history has turns this thread does not know between its own, so it cannot be restored safely.",
+      );
+    if (suffix === 0 && keep.requireAny === true && remove.size > 0)
+      return yield* unsafeBoundary(
+        "None of the turns to remove are in the Codex session's history, so the boundary cannot be found safely.",
       );
     const beforeTurnId = suffix === 0 ? undefined : history[suffix - 1];
     return beforeTurnId === undefined
