@@ -44,23 +44,20 @@ func screenFactsFrom(
     promptWindows: promptWindows)
 }
 
-/// Front apps that mean the user's desktop is not what is shown: the login window (the lock
-/// screen, also with a prompt over it) and the screen saver.
-func lockScreenApp(_ front: String) -> Bool {
-  front == "com.apple.loginwindow" || front.hasPrefix("com.apple.ScreenSaver.")
-}
 
 /// What stops input right now: "locked", or nil when nothing does.
 ///
 /// Input needs positive evidence of an unlocked desktop: the session read, its lock key absent or
-/// false, on the console, logged in, and a front app that is read and is not the login window or
-/// the screen saver. Anything else counts as locked, so a lock in transition is never missed. A
+/// false, on the console, logged in, and a front app that is read and is not the login window (the
+/// lock screen, also with a prompt over it). Anything else counts as locked, so a lock in
+/// transition is never missed. A screen saver is not a lock by itself: a password-protected one
+/// sets the lock key, and a move must still wake one that is not (moves are gated too). A
 /// browser, secure input and a system prompt are read but block nothing: on an unlocked desktop
 /// an administrator prompt puts SecurityAgent in front (measured on macOS 27), and is typed into
 /// like any other window. A prompt never stands in for an unlocked session.
 func screenBlock(_ facts: ScreenFacts) -> String? {
   guard facts.sessionReadable, facts.screenLocked == false, facts.onConsole, facts.loginDone,
-    let front = facts.front, !lockScreenApp(front)
+    let front = facts.front, front != "com.apple.loginwindow"
   else { return "locked" }
   return nil
 }
