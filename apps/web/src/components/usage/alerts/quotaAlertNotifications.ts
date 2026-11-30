@@ -15,7 +15,9 @@ function readNotified(): Record<string, number> {
     const saved: unknown = JSON.parse(localStorage.getItem(NOTIFIED_KEY) ?? "{}");
     if (saved === null || typeof saved !== "object" || Array.isArray(saved)) return {};
     return Object.fromEntries(
-      Object.entries(saved).filter((entry): entry is [string, number] => typeof entry[1] === "number"),
+      Object.entries(saved).filter(
+        (entry): entry is [string, number] => typeof entry[1] === "number",
+      ),
     );
   } catch {
     return {};

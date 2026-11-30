@@ -91,3 +91,56 @@ it("offers one reset, confirms what it spends, and spends only that reset", asyn
     vi.useRealTimers();
   }
 });
+
+it("spends the reset the dialog names after the first one expires on an open page", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  // 3:20 PM EST: reset c1 expired at 3:15 PM, but the page still pins it.
+  const later = Date.parse("2026-11-30T20:20:00.000Z");
+  vi.useFakeTimers({ now: later, toFake: ["Date"] });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const environmentId = EnvironmentId.make("studio-host");
+  const credits = [
+    { id: "c1", expiresAt: "2026-11-30T20:15:00.000Z" },
+    { id: "c2", expiresAt: "2026-12-01T22:44:00.000Z" },
+  ];
+  try {
+    await act(async () =>
+      root.render(
+        <ResetExpiryBanner
+          environmentId={environmentId}
+          input={{ instanceId: ProviderInstanceId.make("codex"), creditId: "c1" }}
+          label="Codex Pro"
+          now={now}
+          model={(at) =>
+            resetBannerModel({
+              expiring: credits.filter((credit) => Date.parse(credit.expiresAt) > at),
+              available: 3,
+              laterExpiresAt: null,
+              weekly: null,
+              clock: { now: at, timeZone: "America/New_York", locale: "en-US" },
+            })
+          }
+        />,
+      ),
+    );
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[data-testid="reset-expiry-use"]')!.click(),
+    );
+    expect(document.querySelector('[data-testid="reset-expiry-confirm"]')?.textContent).toContain(
+      "which expires Tue, Dec 1 at 5:44 PM EST",
+    );
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="reset-expiry-confirm-use"]')!
+        .click(),
+    );
+    expect(consume).toHaveBeenCalledWith({
+      environmentId,
+      input: { instanceId: "codex", creditId: "c2" },
+    });
+  } finally {
+    await act(async () => root.unmount());
+    vi.useRealTimers();
+  }
+});

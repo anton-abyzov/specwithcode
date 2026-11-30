@@ -140,9 +140,13 @@ export function ResetExpiryBanner({
 }) {
   const clock = useMinuteClock(now);
   const current = model(clock);
+  // Spend exactly the reset the dialog names, even when the page's own clock
+  // has not yet dropped one that just expired.
+  const next = current?.rows[0]?.creditId;
+  const pinned = next && "creditId" in input ? { ...input, creditId: next } : input;
   const { canManageProviders, confirming, setConfirming, busy, status, redeem } = useResetCredit(
     environmentId,
-    input,
+    pinned,
   );
   if (current === null && status === null && !busy) return null;
   if (current === null) return status ? <p className="mb-4 text-sm">{status}</p> : null;
