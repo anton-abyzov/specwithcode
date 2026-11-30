@@ -271,7 +271,10 @@ describe("ScreenViewerSession", () => {
     const dropped: Array<number> = [];
     // Viewing, not controlling: the record is not sent, and the caller hears so.
     r.session.sendInput("1", [{ t: "key", code: "KeyA", down: true }], 7, () => dropped.push(7));
+    // Handed over and not through the queue yet: the sender holds the next record.
+    expect(r.session.inputBusy).toBe(true);
     await r.session.idle();
+    expect(r.session.inputBusy).toBe(false);
     expect(dropped).toEqual([7]);
     expect(await machine.heard()).toEqual([]);
   });

@@ -647,6 +647,20 @@ describe("control input on the viewer (1519)", () => {
       ]);
     });
 
+    it("holds everything while an earlier record is still on its way, except when control ends", () => {
+      const input = new ControlInput();
+      const pacer = new ControlSendPacer();
+      input.key({ code: "KeyA", down: true });
+      input.key({ code: "KeyA", down: false });
+      // A picture draw holds the last record: nothing more goes, nothing is lost or counted.
+      expect(drainControlInput(input, pacer, 0, false, true)).toEqual([]);
+      expect(input.urgent).toBe(true);
+      expect(drainControlInput(input, pacer, 5)).toHaveLength(1);
+      input.key({ code: "KeyB", down: true });
+      // Control ends: what lets go goes whatever is on its way.
+      expect(drainControlInput(input, pacer, 10, true, true)).toHaveLength(1);
+    });
+
     it("keeps under the machine's record limit and holds the rest, in order, for the next tick", () => {
       expect(CONTROL_RECORDS_PER_SECOND).toBeLessThan(120);
       const input = new ControlInput();
