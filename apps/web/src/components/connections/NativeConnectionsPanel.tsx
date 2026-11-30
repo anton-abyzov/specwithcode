@@ -116,6 +116,17 @@ export function NativeConnectionsPanel({
     readonly name: string;
     readonly rows: ReadonlyArray<RowResult>;
   } | null>(null);
+  /**
+   * The save of what the person reviewed: it carries the preview's review token, so the
+   * machine refuses it when a file changed since (another tool rewrote a declaration under
+   * the same name) instead of writing what nobody saw.
+   */
+  function reviewed(
+    input: NativeConnectionApplyInput,
+    change: NativeConnectionChange,
+  ): NativeConnectionApplyInput {
+    return change.review === undefined ? input : { ...input, review: change.review };
+  }
   async function run(
     input: NativeConnectionApplyInput,
     keepBatchError = false,
@@ -155,7 +166,7 @@ export function NativeConnectionsPanel({
   async function confirm() {
     if (!proposal || pendingId !== null) return;
     setPendingId("confirm");
-    const result = await run(proposal.input);
+    const result = await run(reviewed(proposal.input, proposal.change));
     setPendingId(null);
     if (result) {
       setProposal(null);
@@ -198,7 +209,7 @@ export function NativeConnectionsPanel({
     setApplyError(null);
     const rows: RowResult[] = [];
     for (const step of batch.steps) {
-      const result = await run(step.input, true);
+      const result = await run(reviewed(step.input, step.change), true);
       rows.push({
         tool: step.tool,
         action: batch.action,

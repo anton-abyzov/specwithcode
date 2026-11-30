@@ -216,6 +216,7 @@ it("previews a change, saves it after review, and offers Undo", async () => {
   const change = {
     preview: true,
     files: [{ tool: "Cursor", path: "~/.cursor/mcp.json", lines: ["Remove docs"] }],
+    review: "review-cursor",
   };
   state.apply
     .mockResolvedValueOnce({ _tag: "Success", value: { ...snapshot, change } })
@@ -252,9 +253,10 @@ it("previews a change, saves it after review, and offers Undo", async () => {
       .findAllByType("button")
       .find((b) => JSON.stringify(b.props.children) === JSON.stringify(label))!;
   await act(() => button("Save").props.onClick());
+  // The save carries the review, so a file changed since the preview is refused.
   expect(state.apply).toHaveBeenLastCalledWith({
     environmentId: mac,
-    input: { action: "remove", connectionId: "cursor:abc" },
+    input: { action: "remove", connectionId: "cursor:abc", review: "review-cursor" },
   });
   expect(text()).toContain("Saved to 1 file.");
   await act(() => button("Undo").props.onClick());
@@ -374,7 +376,10 @@ it("turns a server off in two tools with one review and an Undo per tool", async
   const file = (tool: string, path: string) => ({ tool, path, lines: ["Turn off linear"] });
   const preview = (tool: string, path: string) => ({
     _tag: "Success",
-    value: { ...snapshot, change: { preview: true, files: [file(tool, path)] } },
+    value: {
+      ...snapshot,
+      change: { preview: true, files: [file(tool, path)], review: `review-${tool}` },
+    },
   });
   const saved = (tool: string, path: string, id: string) => ({
     _tag: "Success",
@@ -402,9 +407,14 @@ it("turns a server off in two tools with one review and an Undo per tool", async
   expect(text()).toContain("~/.codex/config.toml");
   expect(text()).toContain("~/.claude.json");
   await act(() => named("Save").props.onClick());
+  // Each tool's save carries its own preview's review.
   expect(state.apply.mock.calls.slice(2).map((call) => call[0].input)).toEqual([
-    { action: "disable", connectionId: "codex:codex-user:linear" },
-    { action: "disable", connectionId: "claude:claude-user:linear" },
+    { action: "disable", connectionId: "codex:codex-user:linear", review: "review-Codex" },
+    {
+      action: "disable",
+      connectionId: "claude:claude-user:linear",
+      review: "review-Claude Code",
+    },
   ]);
   expect(byTestId("change-preview")).toEqual([]);
   expect(labelled("Undo: Codex")).toBeDefined();
