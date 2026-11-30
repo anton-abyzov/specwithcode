@@ -436,6 +436,8 @@ const NO_STORE = { "cache-control": "no-store" } as const;
  * reaches the screen; the ask only puts a notice up at the machine.
  */
 const makeSetupHandler = (
+  /** The registered route, for refusal lines: never anything taken from the request. */
+  route: string,
   services: Pick<Services, "relay" | "trust" | "secrets">,
   act: (device: ScreenShareViewerDevice) => unknown,
 ) =>
@@ -443,7 +445,13 @@ const makeSetupHandler = (
     const request = yield* HttpServerRequest.HttpServerRequest;
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
     const session = yield* auth.authenticateHttpRequest(request).pipe(Effect.option);
-    if (Option.isNone(session)) return HttpServerResponse.text("Unauthorized", { status: 401 });
+    if (Option.isNone(session)) {
+      // Every refusal leaves a line (AC-18): the path only, nothing from the credential.
+      yield* Effect.logInfo("Refused a screen sharing setup request: not signed in.", {
+        route,
+      });
+      return HttpServerResponse.text("Unauthorized", { status: 401 });
+    }
     const caller = yield* personDeviceOf(session.value, approvedNameFrom(services.trust));
     if ("refusal" in caller) {
       yield* Effect.logInfo("Refused a screen sharing setup request.", {
@@ -463,7 +471,13 @@ const makeSetupHandler = (
       kind: device.kind,
     });
     return HttpServerResponse.jsonUnsafe(body, { headers: NO_STORE });
-  }).pipe(Effect.orElseSucceed(() => forbidden));
+  }).pipe(
+    Effect.catchCause(() =>
+      Effect.logInfo("Refused a screen sharing setup request: it failed.", { route }).pipe(
+        Effect.as(forbidden),
+      ),
+    ),
+  );
 
 /** One relay per server: the app's socket and the viewers' sockets meet in it. */
 export const routeLayer = HttpRouter.use((router) =>
@@ -489,15 +503,19 @@ export const routeLayer = HttpRouter.use((router) =>
     yield* router.add(
       "POST",
       SCREEN_SHARE_READINESS_PATH,
-      makeSetupHandler({ relay, trust, secrets }, (): ScreenShareMachineReadiness =>
-        relay.readiness(),
+      makeSetupHandler(
+        SCREEN_SHARE_READINESS_PATH,
+        { relay, trust, secrets },
+        (): ScreenShareMachineReadiness => relay.readiness(),
       ),
     );
     yield* router.add(
       "POST",
       SCREEN_SHARE_ASK_SETUP_PATH,
-      makeSetupHandler({ relay, trust, secrets }, (device): ScreenShareAskSetupResult =>
-        relay.askSetup(device),
+      makeSetupHandler(
+        SCREEN_SHARE_ASK_SETUP_PATH,
+        { relay, trust, secrets },
+        (device): ScreenShareAskSetupResult => relay.askSetup(device),
       ),
     );
   }),

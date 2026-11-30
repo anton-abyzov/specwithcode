@@ -464,6 +464,17 @@ createRoot(document.getElementById("root")!).render(
         <Section id="card-old" title="Another machine's card: an older machine">
           <CardLine answer="old" />
         </Section>
+        <Section id="card-unsupported" title="Another machine's card: Windows or Linux">
+          <CardLine answer="unsupported" />
+        </Section>
+        <Section
+          id="recording-pending"
+          title="This machine, Screen Recording allowed since it started"
+        >
+          <Settings
+            initial={{ ...SHARING, screenRecording: false, screenRecordingPending: true }}
+          />
+        </Section>
         <Section id="elsewhere" title="A browser tab or another machine's page">
           <ScreenShareSettingsView
             place="elsewhere"
