@@ -400,6 +400,71 @@ try {
       "KeyF:down",
     ]);
     check("control-keys: one click on the picture brings keys back for good");
+    // Every key sent down was let go, in order: nothing is left stuck on the machine.
+    const allKeys = () => page.evaluate(() => [...window.__keys]);
+    NodeAssert.deepEqual(await allKeys(), [
+      "KeyA:down",
+      "KeyA:up",
+      "KeyB:down",
+      "KeyB:up",
+      "KeyD:down",
+      "KeyD:up",
+      "KeyE:down",
+      "KeyE:up",
+      "KeyF:down",
+      "KeyF:up",
+    ]);
+    check("control-keys: each key sent down is let go, and no key-up goes out on its own");
+    const since = async (from) => (await allKeys()).slice(from);
+    // A modifier chord: Shift held around a letter, let go in order.
+    let from = (await allKeys()).length;
+    await page.keyboard.down("Shift");
+    await page.keyboard.press("KeyG");
+    await page.keyboard.up("Shift");
+    await page.waitForTimeout(100);
+    NodeAssert.deepEqual(await since(from), [
+      "ShiftLeft:down",
+      "KeyG:down",
+      "KeyG:up",
+      "ShiftLeft:up",
+    ]);
+    check("control-keys: a Shift chord goes down and up in order");
+    // A key held when the window loses focus is let go then, once, not again when it lifts.
+    from = (await allKeys()).length;
+    await page.keyboard.down("KeyH");
+    await page.waitForTimeout(100);
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await page.waitForTimeout(100);
+    NodeAssert.deepEqual(await since(from), ["KeyH:down", "KeyH:up"]);
+    await page.keyboard.up("KeyH");
+    await page.waitForTimeout(100);
+    NodeAssert.deepEqual(await since(from), ["KeyH:down", "KeyH:up"]);
+    check("control-keys: a key held when the window loses focus is let go once");
+    // Control+Option+Escape gives the keys back: Escape is never sent, Control and Option are let go.
+    await page.locator("[data-screen-picture]").click({ position: { x: 300, y: 200 } });
+    from = (await allKeys()).length;
+    await page.keyboard.down("Control");
+    await page.keyboard.down("Alt");
+    await page.keyboard.press("Escape");
+    await page.keyboard.up("Alt");
+    await page.keyboard.up("Control");
+    await page.waitForTimeout(100);
+    NodeAssert.deepEqual(await since(from), [
+      "ControlLeft:down",
+      "AltLeft:down",
+      "ControlLeft:up",
+      "AltLeft:up",
+    ]);
+    await page.locator("[data-screen-control-note]").getByText("Click the screen").waitFor();
+    check("control-keys: Control+Option+Escape gives the keys back and leaves nothing held");
+    // A key the machine cannot take is not sent, and the viewer says so once.
+    await page.locator("[data-screen-picture]").click({ position: { x: 300, y: 200 } });
+    from = (await allKeys()).length;
+    await page.keyboard.press("ContextMenu");
+    await page.waitForTimeout(100);
+    NodeAssert.deepEqual(await since(from), []);
+    await page.locator("[data-screen-control-note]").getByText("cannot be sent").waitFor();
+    check("control-keys: a key the machine cannot take is not sent, and the note says so");
     NodeAssert.deepEqual(errors, []);
     await page.close();
   }

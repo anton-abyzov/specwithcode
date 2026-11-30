@@ -42,6 +42,18 @@ describe("what a view measures (1519)", () => {
     expect(measure.inputTimes()?.count).toBe(2);
   });
 
+  it("times no press the viewer dropped when control, the lock or the display changed", () => {
+    const measure = new ScreenViewerMeasure(0);
+    // Record 1 is numbered, then control ends before it goes out: the viewer drops it.
+    expect(measure.input(keyDown, 100)).toBe(1);
+    measure.forgetWaiting();
+    // Control comes back; record 2 is sent and read.
+    expect(measure.input(keyDown, 2_000)).toBe(2);
+    measure.frame(header(1, { input: 2 }), 1024, 5, 2_100);
+    // Only record 2 is timed, not 2 s for the dropped one.
+    expect(measure.inputTimes()).toEqual({ p50: 100, p95: 100, count: 1 });
+  });
+
   it("counts keys, and keys pressed while the machine said typing was off, by why at the press", () => {
     const measure = new ScreenViewerMeasure(0);
     measure.keyPressed(undefined);

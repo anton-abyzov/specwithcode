@@ -156,6 +156,8 @@ export interface ScreenViewerViewProps {
   areaRef?: RefObject<HTMLDivElement | null>;
   /** While controlling: keys go to the machine because the picture area has focus. */
   keyboardHere?: boolean;
+  /** While controlling: a key the machine cannot take was just pressed. */
+  unsentKey?: boolean;
   picture?: ScreenSharePicture;
   onPicture?: (picture: ScreenSharePicture) => void;
   /** Frames per second, size and delay, when the person asked to see them; null otherwise. */
@@ -181,6 +183,7 @@ export function ScreenViewerView({
   canvasRef,
   areaRef,
   keyboardHere = false,
+  unsentKey = false,
   picture,
   onPicture,
   statsLine,
@@ -213,9 +216,11 @@ export function ScreenViewerView({
       screenViewerControlWords(control) ??
       (!controlling
         ? null
-        : keyboardHere
-          ? "Keys go to {machine}. Control+Option+Escape gives them back to this window."
-          : "Click the screen to type on {machine}."));
+        : unsentKey
+          ? "That key cannot be sent to {machine}."
+          : keyboardHere
+            ? "Keys go to {machine}. Control+Option+Escape gives them back to this window."
+            : "Click the screen to type on {machine}."));
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-screen-viewer={phase.kind}>

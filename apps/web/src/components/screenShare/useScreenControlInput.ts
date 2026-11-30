@@ -35,6 +35,8 @@ export function useScreenControlInput(input: {
   readonly onKeyboard?: (here: boolean) => void;
   /** 1519: a key was pressed for the other machine, now, before it waits to be sent. */
   readonly onKeyPress?: () => void;
+  /** 1519: a key the other machine cannot take was pressed; it did nothing here either. */
+  readonly onUnsentKey?: () => void;
 }): void {
   const { enabled, canvasRef, focusRef, displayId } = input;
   const gestures = input.gestures === true;
@@ -44,6 +46,8 @@ export function useScreenControlInput(input: {
   keyboardRef.current = input.onKeyboard;
   const keyPressRef = useRef(input.onKeyPress);
   keyPressRef.current = input.onKeyPress;
+  const unsentRef = useRef(input.onUnsentKey);
+  unsentRef.current = input.onUnsentKey;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -110,7 +114,14 @@ export function useScreenControlInput(input: {
         if (down) area.blur();
         return;
       }
-      if (!isControlKey(event.code)) return;
+      if (!isControlKey(event.code)) {
+        // A key the machine cannot take does not act on this window either (a context menu
+        // key, a media key): the person hears once that it was not sent.
+        event.preventDefault();
+        event.stopPropagation();
+        if (down && !event.repeat) unsentRef.current?.();
+        return;
+      }
       // The key is the other machine's now, not this window's shortcut.
       event.preventDefault();
       event.stopPropagation();

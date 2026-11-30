@@ -92,6 +92,15 @@ export class ScreenViewerMeasure {
     return n;
   }
 
+  /**
+   * Forgets the presses waiting for a picture. Called when control, the lock or the display
+   * changes: the viewer may have dropped a record it had numbered, and a later frame that read
+   * a higher number would otherwise time a press the machine never got.
+   */
+  forgetWaiting(): void {
+    this.waiting.clear();
+  }
+
   /** One frame drawn: `drawMs` from its arrival to the end of its painting. */
   frame(header: ScreenShareFrameHeader, bytes: number, drawMs: number, now: number): void {
     this.frames += 1;
