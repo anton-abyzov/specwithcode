@@ -816,6 +816,9 @@ describe("lsofListsFileInside", () => {
     const escaped = ["p9", "f3", "tREG", "n/private/tmp/caf\\xc3\\xa9/held.txt"].join("\n");
     assert.isTrue(lsofListsFileInside(escaped, ["/private/tmp/café"], false));
     assert.isFalse(lsofListsFileInside(escaped, ["/private/tmp/cafe"], false));
+    // Control characters: "\\n" and "^A" stand for a newline and byte 1.
+    const control = ["p9", "f3", "tREG", "n/tmp/a\\nb/c^Ad/held.txt"].join("\n");
+    assert.isTrue(lsofListsFileInside(control, ["/tmp/a\nb/c\u0001d"], false));
   });
 
   it("cannot say while any Unix socket is bound by a relative name", () => {
@@ -826,14 +829,16 @@ describe("lsofListsFileInside", () => {
       "n->0x1a2b3c4d5e6f",
       "f5",
       "tunix",
-      "n0xabcdef123456",
+      "n->(none)",
       "f6",
       "tunix",
       "n/tmp/absolute.sock",
     ].join("\n");
     assert.isFalse(lsofListsFileInside(sockets, ["/Users/dev/scratch/repo"], false));
-    const relative = `${sockets}\nf7\ntunix\nnlistener.sock`;
-    assert.isNull(lsofListsFileInside(relative, ["/Users/dev/scratch/repo"], false));
+    for (const name of ["listener.sock", "->listener.sock", "0x123abc"]) {
+      const relative = `${sockets}\nf7\ntunix\nn${name}`;
+      assert.isNull(lsofListsFileInside(relative, ["/Users/dev/scratch/repo"], false), name);
+    }
     // A TCP name is not a path.
     assert.isFalse(
       lsofListsFileInside("p8\nf9\ntIPv4\nn127.0.0.1:8319", ["/Users/dev/scratch/repo"], false),

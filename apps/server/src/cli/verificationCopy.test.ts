@@ -152,6 +152,12 @@ describe("verification copy", () => {
     };
     const port2222 = make("p2222", "ssh://git@example.com:2222/acme/widgets.git");
     const port2223 = make("p2223", "ssh://git@example.com:2223/acme/widgets.git");
+    const ipv6a = make("v6a", "ssh://git@[::1]:2222/acme/widgets.git");
+    const ipv6b = make("v6b", "ssh://git@[::1]:2223/acme/widgets.git");
+    assert.notStrictEqual(
+      ensureVerificationCopy({ source: ipv6a, home, env }).path,
+      ensureVerificationCopy({ source: ipv6b, home, env }).path,
+    );
     const a = ensureVerificationCopy({ source: port2222, home, env });
     const b = ensureVerificationCopy({ source: port2223, home, env });
     assert.notStrictEqual(a.path, first.path);

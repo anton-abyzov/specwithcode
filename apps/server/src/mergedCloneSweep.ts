@@ -313,15 +313,31 @@ export const ghMergedPullRequest: MergedPullRequestLookup = async ({ clone, bran
   }
 };
 
-/** lsof in the C locale writes each byte outside printable ASCII as `\xHH`; this undoes it. */
+const LSOF_ESCAPES: Readonly<Record<string, number>> = { b: 8, f: 12, n: 10, r: 13, t: 9 };
+
+/**
+ * Undoes lsof's escapes in the C locale: `\xHH` for each byte outside
+ * printable ASCII, `\b \f \n \r \t`, and `^X` for other control characters.
+ * Callers compare the raw name too, since a real `\` or `^` stays as it is.
+ */
 function decodeLsofName(name: string): string {
-  if (!name.includes("\\x")) return name;
+  if (!/[\\^]/.test(name)) return name;
   const bytes: Array<number> = [];
   for (let index = 0; index < name.length; ) {
-    const escape = /^\\x([0-9a-fA-F]{2})/.exec(name.slice(index));
-    if (escape !== null) {
-      bytes.push(Number.parseInt(escape[1]!, 16));
+    const rest = name.slice(index);
+    const hex = /^\\x([0-9a-fA-F]{2})/.exec(rest);
+    const named = /^\\([bfnrt])/.exec(rest);
+    const control = /^\^([@A-Z[\\\]^_?])/.exec(rest);
+    if (hex !== null) {
+      bytes.push(Number.parseInt(hex[1]!, 16));
       index += 4;
+    } else if (named !== null) {
+      bytes.push(LSOF_ESCAPES[named[1]!]!);
+      index += 2;
+    } else if (control !== null) {
+      const code = control[1]!.charCodeAt(0);
+      bytes.push(code === 63 ? 127 : code - 64);
+      index += 2;
     } else {
       for (const byte of Buffer.from(name[index]!, "utf8")) bytes.push(byte);
       index += 1;
@@ -333,8 +349,9 @@ function decodeLsofName(name: string): string {
 /**
  * Whether lsof's `-Ftn` listing shows a file open inside `folder` (or one of
  * its spellings), at any depth: true, false, or null when it cannot say. A
- * Unix socket bound by a relative name may sit in any folder its process
- * ever worked in, so one anywhere makes the answer null.
+ * Unix socket named by anything but an absolute path, a peer's kernel address
+ * (`->0x…`) or no peer (`->(none)`) may be a relative name in any folder its
+ * process ever worked in, so one anywhere makes the answer null.
  */
 export function lsofListsFileInside(
   stdout: string,
@@ -352,12 +369,8 @@ export function lsofListsFileInside(
         const names = [raw, decodeLsofName(raw)];
         if (names.some((name) => folders.some((folder) => pathInside(folder, name, foldCase))))
           return true;
-      } else if (
-        type === "unix" &&
-        raw.length > 0 &&
-        !raw.startsWith("->") &&
-        !/^0x[0-9a-f]+$/i.test(raw)
-      ) {
+      } else if (type === "unix" && !/^->(?:0x[0-9a-f]+|\(none\))$/i.test(raw)) {
+        // Only a peer's kernel address or no peer is known to name no file.
         unknown = true;
       }
     }

@@ -133,10 +133,17 @@ export function repositoryName(urlOrPath: string): string {
  * case aside) plus the port, which it drops but which can name another server.
  */
 function originIdentity(url: string): string {
-  const port = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/(?:[^@/]+@)?[^/:]+:(\d+)(?:\/|$)/.exec(
-    url.trim(),
-  );
-  return `${normalizeRemoteUrl(url)}${port === null ? "" : `#${port[1]}`}`;
+  let port = "";
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(url.trim())) {
+    try {
+      // URL reads bracketed IPv6 hosts too; it drops a scheme's default port.
+      const parsed = new URL(url.trim());
+      port = parsed.port;
+    } catch {
+      return url.trim();
+    }
+  }
+  return `${normalizeRemoteUrl(url)}${port === "" ? "" : `#${port}`}`;
 }
 
 /**
