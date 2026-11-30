@@ -5,7 +5,10 @@ import {
   type TaskClass,
   OrchestratorMcpFailure,
 } from "@specweave-studio/contracts";
-import { requestedCodexSpeedUnavailable } from "@specweave-studio/shared/codexSpeed";
+import {
+  requestedCodexSpeed,
+  requestedCodexSpeedUnavailable,
+} from "@specweave-studio/shared/codexSpeed";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -18,8 +21,9 @@ import { withProjectTrackRowOptions } from "./ProjectDelegation.ts";
  * matches (`withProjectTrackRowOptions`), for `studio_thread_launch` and a
  * launch on another machine. A review launch takes only its model and effort,
  * as an unnamed one does (1441). Fails only when the launch names a Codex
- * speed this machine's catalog says the model lacks; without settings or
- * providers, or on a read error, the selection is kept as named.
+ * speed above Standard that this machine's catalog does not confirm for the
+ * model, including when the providers cannot be read (1570 AC-03). Any other
+ * launch is kept as named when settings or providers are missing or unreadable.
  */
 export const namedLaunchOnTrackRow = Effect.fn("project.namedLaunchOnTrackRow")(function* (input: {
   readonly project: Pick<Project, "id" | "defaultModelSelection"> | undefined;
@@ -30,11 +34,19 @@ export const namedLaunchOnTrackRow = Effect.fn("project.namedLaunchOnTrackRow")(
   if (selection === undefined) return selection;
   const settingsService = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const registry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
-  if (Option.isNone(registry)) return selection;
-  const providers = yield* registry.value.getProviders.pipe(
-    Effect.orElseSucceed((): ReadonlyArray<ServerProvider> => []),
-  );
-  if (providers.length === 0) return selection;
+  const providers = Option.isNone(registry)
+    ? []
+    : yield* registry.value.getProviders.pipe(
+        Effect.orElseSucceed((): ReadonlyArray<ServerProvider> => []),
+      );
+  if (providers.length === 0) {
+    const tier = requestedCodexSpeed(selection.options);
+    if (tier === undefined) return selection;
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: `Codex speed "${tier}" could not be confirmed for ${selection.model}: this machine's model list is unavailable. Launch with Standard or try again.`,
+    });
+  }
   const provider = providers.find(({ instanceId }) => instanceId === selection.instanceId);
   if (provider?.driver === "codex") {
     const descriptors = provider.models.find(({ slug }) => slug === selection.model)?.capabilities

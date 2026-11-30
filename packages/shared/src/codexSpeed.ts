@@ -6,31 +6,49 @@ import type {
 } from "@specweave-studio/contracts";
 import { getModelSelectionStringOptionValue } from "./model.ts";
 
-export function codexSpeedDescriptor(descriptors?: ReadonlyArray<ProviderOptionDescriptor>) {
+type SelectDescriptor = Extract<ProviderOptionDescriptor, { readonly type: "select" }>;
+
+/** The Codex speed choice (`serviceTier`) a model's catalog lists, if any. */
+export function codexSpeedDescriptor(
+  descriptors?: ReadonlyArray<ProviderOptionDescriptor> | undefined,
+): SelectDescriptor | undefined {
   return descriptors?.find(
-    (descriptor) => descriptor.id === "serviceTier" && descriptor.type === "select",
+    (descriptor): descriptor is SelectDescriptor =>
+      descriptor.id === "serviceTier" && descriptor.type === "select",
   );
 }
 
-export function supportsCodexUltrafast(descriptors?: ReadonlyArray<ProviderOptionDescriptor>) {
+export function supportsCodexUltrafast(
+  descriptors?: ReadonlyArray<ProviderOptionDescriptor> | undefined,
+) {
   return codexSpeedDescriptor(descriptors)?.options.some(({ id }) => id === "ultrafast") === true;
 }
 
 /**
- * The speed a launch named that this model and sign-in do not offer, so the
- * launch can be refused instead of quietly running slower. Standard is never
- * refused: every model runs it, listed or not. A model whose catalog is not
- * known here is not judged; `fitCodexSpeed` drops what it cannot confirm.
+ * The speed a launch named explicitly that the catalog does not confirm for
+ * this model and sign-in, so the launch is refused instead of quietly running
+ * slower. Standard is never refused: every model runs it, listed or not. A
+ * model missing from the catalog, or with no speed choice, confirms nothing,
+ * so an explicit Fast or Ultrafast is refused there too (1570 AC-03). Saved or
+ * inherited speeds are fitted with `fitCodexSpeed` instead.
  */
 export function requestedCodexSpeedUnavailable(
   options: ReadonlyArray<ProviderOptionSelection> | undefined,
   descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined,
 ): string | undefined {
-  const tier = options?.find(({ id }) => id === "serviceTier")?.value;
-  if (typeof tier !== "string" || tier === "default" || descriptors === undefined) return undefined;
+  const tier = requestedCodexSpeed(options);
+  if (tier === undefined) return undefined;
   return codexSpeedDescriptor(descriptors)?.options.some(({ id }) => id === tier)
     ? undefined
     : tier;
+}
+
+/** An explicit speed above Standard in `options`, the one a launch must not silently drop. */
+export function requestedCodexSpeed(
+  options: ReadonlyArray<ProviderOptionSelection> | undefined,
+): string | undefined {
+  const tier = options?.find(({ id }) => id === "serviceTier")?.value;
+  return typeof tier === "string" && tier !== "default" ? tier : undefined;
 }
 
 /** A caller's explicit speed wins. A row contributes speed only to an eligible model. */
