@@ -84,8 +84,8 @@ const grid = buildAccountGrid({
   untilDay: "2026-11-30",
   machines: [
     {
-      machineId: "m4",
-      name: "m4",
+      machineId: "studio",
+      name: "studio",
       online: true,
       providers: all(claude("admin@example.com")),
       report: report([
@@ -98,8 +98,8 @@ const grid = buildAccountGrid({
       ]),
     },
     {
-      machineId: "m5",
-      name: "M5",
+      machineId: "laptop",
+      name: "Laptop",
       online: true,
       providers: all(claude("owner.name@example.org", "Claude Ultra")),
       report: report([
@@ -108,8 +108,8 @@ const grid = buildAccountGrid({
       ]),
     },
     {
-      machineId: "m1",
-      name: "m1",
+      machineId: "lab",
+      name: "lab",
       online: true,
       providers: [
         claude("marketing@example.com"),
@@ -118,15 +118,15 @@ const grid = buildAccountGrid({
       report: report([["claudeAgent:marketing@example.com", 693]]),
     },
     {
-      machineId: "m3",
-      name: "m3",
+      machineId: "desk",
+      name: "desk",
       online: true,
       providers: [claude("admin@example.com"), codex("owner@example.com"), copilot("alexrivers")],
       report: report([["claudeAgent:admin@example.com", 204.78]]),
     },
     {
-      machineId: "linux-mini",
-      name: "linux-mini",
+      machineId: "linux-box",
+      name: "linux-box",
       online: false,
       providers: [
         provider(
@@ -155,11 +155,11 @@ const grid = buildAccountGrid({
 });
 
 const COLORS: Record<string, string> = {
-  m4: "rose",
-  m5: "violet",
-  m1: "orange",
-  m3: "slate",
-  "linux-mini": "blue",
+  studio: "rose",
+  laptop: "violet",
+  lab: "orange",
+  desk: "slate",
+  "linux-box": "blue",
   win: "teal",
 };
 const identityOf = (machineId: string) =>

@@ -65,10 +65,14 @@ import {
   encodeSessionOwnersFile,
   learnOwnersFromVotes,
   learnSignedInOwner,
-  ownerAccountOf,
   parseSessionOwner,
   signedInOwnerOf,
 } from "./claudeSessionOwners.ts";
+import {
+  CLAUDE_SHARED_OWNERS_FILE,
+  decodeSharedOwnersFile,
+  resolveOwnerAccount,
+} from "./claudeSharedOwners.ts";
 import {
   type AccountReading,
   type AccountSpan,
@@ -584,8 +588,14 @@ export const make = Effect.gen(function* () {
       );
     }
 
+    // What the owner's other machines saw signed in (ClaudeOwnerSync keeps it).
+    const sharedOwners = decodeSharedOwnersFile(
+      yield* fs
+        .readFileString(path.join(config.stateDir, CLAUDE_SHARED_OWNERS_FILE))
+        .pipe(Effect.orElseSucceed(() => "")),
+    );
     const built = builder.finish((index, sessionId) =>
-      ownerAccountOf(sessionOwners, ownerBySession.get(index)?.get(sessionId)),
+      resolveOwnerAccount(sessionOwners, sharedOwners, ownerBySession.get(index)?.get(sessionId)),
     );
 
     const accounts = new Map<string, UsageMachineAccount>();
