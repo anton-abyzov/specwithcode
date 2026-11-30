@@ -68,8 +68,9 @@ export function useScreenControlInput(input: {
         sentAt = now;
         record = pending.takeRecord();
       }
-      // A key held with nothing else to send: an empty record keeps the machine holding it.
-      if (pending.held && now - sentAt >= KEEP_HELD_MS) {
+      // A modifier or button held with nothing else to send: an empty record keeps the machine
+      // holding it. A held letter repeats instead, so a letter whose key-up was missed is not kept.
+      if (pending.heldSilently && now - sentAt >= KEEP_HELD_MS) {
         sendRef.current(displayId, []);
         sentAt = now;
       }

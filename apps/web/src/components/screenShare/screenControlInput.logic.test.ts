@@ -159,6 +159,18 @@ describe("control input on the viewer (1519)", () => {
     expect(input.takeRecord().pressedAt).toBeUndefined();
   });
 
+  it("keeps only modifiers and buttons held by pinging; a letter keeps itself held by repeating", () => {
+    const input = new ControlInput({ keys2: true });
+    input.key({ code: "KeyA", down: true });
+    expect(input.held).toBe(true);
+    expect(input.heldSilently).toBe(false);
+    input.key({ code: "ShiftLeft", down: true });
+    expect(input.heldSilently).toBe(true);
+    input.key({ code: "ShiftLeft", down: false });
+    input.push({ t: "button", button: "left", down: true, x: 0.5, y: 0.5 });
+    expect(input.heldSilently).toBe(true);
+  });
+
   describe("scrolling and gestures (machine reads gestures)", () => {
     const at = { x: 0.5, y: 0.5 };
     // Chromium on a Mac: a trackpad's wheelDelta is -3 times its delta; a notch is 120.

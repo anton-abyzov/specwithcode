@@ -41,6 +41,7 @@ import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
+import { viewerMenuShortcuts } from "../screenShare/screenViewerKeys.logic.ts";
 
 const TITLEBAR_HEIGHT = 40;
 // Matches --workspace-topbar-height in apps/web/src/styles/base.css. Native macOS
@@ -1019,6 +1020,9 @@ export const make = Effect.gen(function* () {
       },
     });
     window.webContents.on("before-input-event", (event, input) => {
+      // 1519: a screen viewer in this window has the keys: Cmd+Q and Cmd+W are the other
+      // machine's, so nothing here quits or closes (the menu shortcuts stand aside too).
+      if (viewerMenuShortcuts.keysAway(window.webContents.id)) return;
       quitShortcutHandler(event, input);
       if (input.type !== "keyDown" || !input.isAutoRepeat) return;
       const modifier = environment.platform === "darwin" ? input.meta : input.control;

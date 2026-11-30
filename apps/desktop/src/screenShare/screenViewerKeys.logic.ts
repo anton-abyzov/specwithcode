@@ -20,6 +20,14 @@ export class ViewerMenuShortcuts {
   /** Windows whose shortcuts stand aside now, by WebContents id. */
   private readonly away = new Set<number>();
 
+  /**
+   * Whether this window's keys go to a machine now. The app window's own Cmd+Q hold handler
+   * reads it: it runs before the menu, so ignoring menu shortcuts alone would not stop it.
+   */
+  keysAway(id: number): boolean {
+    return this.away.has(id);
+  }
+
   /** `on`: keys go to the machine now. */
   set(contents: MenuShortcutContents, on: boolean): void {
     if (contents.isDestroyed()) return;
@@ -39,3 +47,6 @@ export class ViewerMenuShortcuts {
     contents.once("render-process-gone", back);
   }
 }
+
+/** The one record for the app: the IPC handler writes it, app windows read it. */
+export const viewerMenuShortcuts = new ViewerMenuShortcuts();

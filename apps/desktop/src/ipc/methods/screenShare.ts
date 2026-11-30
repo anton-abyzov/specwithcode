@@ -62,7 +62,7 @@ import { appendReceipt, isKeptReceipt } from "../../screenShare/screenShareRecei
 import { ScreenShareWindows } from "../../screenShare/ScreenShareWindows.ts";
 import { ScreenViewerWindows } from "../../screenShare/ScreenViewerWindows.ts";
 import { screenViewing } from "../../screenShare/screenViewing.logic.ts";
-import { ViewerMenuShortcuts } from "../../screenShare/screenViewerKeys.logic.ts";
+import { viewerMenuShortcuts } from "../../screenShare/screenViewerKeys.logic.ts";
 import {
   SCREEN_SHARE_GET_STATE_CHANNEL,
   SCREEN_SHARE_REMOVE_GRANT_CHANNEL,
@@ -262,7 +262,6 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
           : Effect.promise(() => viewerWindows.open(input.environmentId, input.name)),
     }),
   );
-  const viewerMenuShortcuts = new ViewerMenuShortcuts();
   yield* ipc.handle(
     DesktopIpc.makeIpcMethod({
       channel: SCREEN_SHARE_KEYS_TO_MACHINE_CHANNEL,
