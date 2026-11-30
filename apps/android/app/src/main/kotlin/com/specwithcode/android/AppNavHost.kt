@@ -37,6 +37,9 @@ import com.specwithcode.android.ui.connect.ConnectPhonesCard
 import com.specwithcode.sync.machinesAwaitingApproval
 import com.specwithcode.sync.thisPhoneLine
 import com.specwithcode.android.ui.chat.ChatViewModel
+import com.specwithcode.android.ui.devices.DeviceViewerScreen
+import com.specwithcode.android.ui.devices.MachineDevicesCard
+import com.specwithcode.android.ui.devices.ThreadDeviceButton
 import com.specwithcode.android.ui.home.AdaptiveLayout
 import com.specwithcode.android.ui.home.HomeScreen
 import com.specwithcode.android.ui.home.ProjectOverviewScreen
@@ -117,6 +120,9 @@ import kotlinx.serialization.Serializable
 @Serializable data class ProjectSettingsRoute(val environmentId: String, val projectId: String)
 
 /** A project's threads, grouped by what they need. */
+/** A machine's simulator or emulator, by its `DeviceSessionSummary.id`, streamed full screen. */
+@Serializable data class DeviceViewerRoute(val machineId: String, val key: String)
+
 @Serializable data class ProjectThreadsRoute(val environmentId: String, val projectId: String)
 
 /** Every screen, driven by the current session's [com.specwithcode.sync.AppModel]. */
@@ -170,7 +176,7 @@ fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int, onPushP
         val host = remember(model) { RowActionHost(model.engine, app.viewModelScope) }
         val entry by nav.currentBackStackEntryAsState()
         val destination = entry?.destination
-        val showsSidebar = destination != null && !destination.hasRoute<WelcomeRoute>() && !destination.hasRoute<PairRoute>()
+        val showsSidebar = destination != null && !destination.hasRoute<WelcomeRoute>() && !destination.hasRoute<PairRoute>() && !destination.hasRoute<DeviceViewerRoute>()
         // A sidebar tap replaces what the detail shows, on top of Home.
         // The sidebar replaces the screen beside it. A new thread's unsent words are kept by
         // project in `newThreadDrafts`, so replacing its screen loses nothing. A new thread for
@@ -252,7 +258,10 @@ fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int, onPushP
                     onPair = { nav.navigate(PairRoute(machineId = it)) },
                     onMachines = { nav.popBackStack() },
                     onAccount = { nav.navigate(SettingsRoute) },
-                    extra = { machine -> if (!session.isSample) AllowDeviceCard(machine, model.engine) },
+                    extra = { machine ->
+                        if (!session.isSample) AllowDeviceCard(machine, model.engine)
+                        MachineDevicesCard(machine, state) { nav.navigate(DeviceViewerRoute(machine.id, it.id)) }
+                    },
                 )
             }
             composable<AddDeviceRoute> {
@@ -291,6 +300,9 @@ fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int, onPushP
                     onBack = { nav.popBackStack() },
                     onOpenThread = { nav.navigate(ChatRoute.of(ChatTarget.Thread(it))) },
                     extraActions = {
+                        (target as? ChatTarget.Thread)?.thread?.let { ref ->
+                            ThreadDeviceButton(state.deviceSessions(ref)) { nav.navigate(DeviceViewerRoute(ref.environmentId, it.id)) }
+                        }
                         val project = (target as? ChatTarget.Project)?.project ?: (target as? ChatTarget.Aide)?.project
                         if (target is ChatTarget.Project) {
                             OrchestratorSwitcher(target.project, state) { member ->
@@ -376,6 +388,10 @@ fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int, onPushP
                 )
             }
             composable<LicensesRoute> { LicensesScreen(onBack = { nav.popBackStack() }) }
+            composable<DeviceViewerRoute> { entry ->
+                val route = entry.toRoute<DeviceViewerRoute>()
+                DeviceViewerScreen(route.machineId, route.key, state, model.engine, onClose = { nav.popBackStack() })
+            }
             composable<ProjectThreadsRoute> { entry ->
                 val route = entry.toRoute<ProjectThreadsRoute>()
                 ProjectOverviewScreen(
