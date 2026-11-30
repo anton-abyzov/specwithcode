@@ -32,6 +32,9 @@ data class ThreadHistoryMeta(
     }
 }
 
+/** One older-page request: the cursor it asked for and the snapshot it was asked against. */
+data class HistoryRequest(val cursor: String, val generation: Int)
+
 object ThreadHistory {
     fun key(row: ProjectedTurnItem): String = "${row.sourceThreadId}:${row.sourceItemId}"
 
@@ -60,7 +63,8 @@ object ThreadHistory {
     /**
      * Merges an older page into the live projection: deduplicated by source thread and item,
      * older first, newer live rows kept. A live item hidden while the page was on its way is not
-     * brought back, except a retained interrupt request that is visible again.
+     * brought back, except a retained interrupt request that is visible again, and a row of a run
+     * rolled back meanwhile stays hidden.
      */
     fun mergeOlder(projection: ThreadProjection, older: List<ProjectedTurnItem>, windowTurnStartKey: String? = null): ThreadProjection {
         if (older.isEmpty()) return projection
@@ -85,6 +89,10 @@ object ThreadHistory {
                     if (current.type != "run_interrupt_request") continue
                     if (!ThreadReducer.isVisible(current, projection.runs)) continue
                     row = row.copy(item = current)
+                } else if (!ThreadReducer.isVisible(row.item, projection.runs)) {
+                    // A rollback that reached the stream after the page was read hides the page's
+                    // copy too; client-runtime checks only items it already holds.
+                    continue
                 }
             }
             existing += key

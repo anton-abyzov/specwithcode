@@ -125,7 +125,7 @@ The chat lays out the newest 150 rows (`TranscriptWindow`); "Show earlier messag
 
 ## Not done yet
 
-- Push delivery (alerts and the activity card) to a real phone has not been tried; it needs the owner's Firebase project. The status bar chip of a promoted live update needs `androidx.core` 1.17, which this build does not use yet.
+- Push delivery (alerts and the activity card) to a real phone has not been tried; it needs the owner's Firebase project. The promoted card and its status bar chip are requested through notification extras (this build uses `androidx.core` 1.16); whether Android 16 promotes it is unverified on a device.
 - The iOS sidebar layout for wide screens.
 - Features not ported to `AppEngine` yet: device hub access.
 - The file viewer for host files (`.md`, `.html`, `.csv`, PDF): links to them stay text until it lands; pass `MarkdownLinks(onOpenFile = ...)` to turn them on.

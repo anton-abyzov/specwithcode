@@ -91,6 +91,9 @@ internal class SessionHub(private val engine: LiveEngine) {
         var renderedShellThread: ThreadShell? = null
         var renderedShellKnown = false
 
+        /** The coordinator model a coordinator or Percy chat last showed, from its project's settings. */
+        var renderedCoordinatorSelection: ModelSelection? = null
+
         /** What [render] derived from the projection last time, reused while it is the same object. */
         var derived: Derived? = null
     }
@@ -267,18 +270,18 @@ internal class SessionHub(private val engine: LiveEngine) {
             val threadId = controller.threadId ?: return@launch
             val entry = engine.machines[controller.environmentId] ?: return@launch
             val cursor = controller.sync.history.historyCursor ?: return@launch
-            if (!controller.sync.beginHistoryPage(threadId, cursor)) return@launch
+            val request = controller.sync.beginHistoryPage(threadId, cursor) ?: return@launch
             render(controller)
             try {
                 val (route, auth) = entry.connection.currentAuth()
                 val page = engine.http.threadHistoryPage(auth, route.httpBase, threadId, cursor)
-                controller.sync.applyHistoryPage(threadId, cursor, page)
+                controller.sync.applyHistoryPage(threadId, request, page)
             } catch (e: CancellationException) {
-                controller.sync.failHistoryPage(threadId, cursor, "Earlier messages did not load.")
+                controller.sync.failHistoryPage(threadId, request, "Earlier messages did not load.")
                 throw e
             } catch (e: Exception) {
                 syncLog.log(Level.INFO, "History page failed for $threadId: ${e.message}")
-                controller.sync.failHistoryPage(threadId, cursor, "Earlier messages did not load. ${SyncError.wrap(e).message}".trim())
+                controller.sync.failHistoryPage(threadId, request, "Earlier messages did not load. ${SyncError.wrap(e).message}".trim())
             }
             render(controller)
         }
@@ -319,7 +322,11 @@ internal class SessionHub(private val engine: LiveEngine) {
             if (controller.threadId == null && !controller.waitingForFirstSend) controller.restart.value += 1
             // A chat reads only its own thread's shell row; other threads' changes leave it as is.
             val threadId = controller.threadId
-            if (threadId != null && controller.renderedShellKnown && entry?.thread(threadId) === controller.renderedShellThread) continue
+            if (threadId != null && controller.renderedShellKnown && entry?.thread(threadId) === controller.renderedShellThread &&
+                coordinatorSelection(controller, entry) == controller.renderedCoordinatorSelection
+            ) {
+                continue
+            }
             render(controller)
         }
     }
@@ -338,6 +345,15 @@ internal class SessionHub(private val engine: LiveEngine) {
 
     // Rendering
 
+    /** A coordinator or Percy chat's saved coordinator model, from its project's settings. */
+    private fun coordinatorSelection(controller: Controller, entry: LiveEngine.MachineEntry?): ModelSelection? {
+        if (entry == null) return null
+        val projectId = (controller.target as? ChatTarget.Aide)?.project?.projectId
+            ?: (controller.target as? ChatTarget.Project)?.project?.projectId
+            ?: return null
+        return entry.project(projectId)?.workspaceSettings?.coordinatorModelSelection
+    }
+
     private fun render(controller: Controller) {
         val entry = engine.machines[controller.environmentId]
         val projection = controller.sync.projection
@@ -353,12 +369,12 @@ internal class SessionHub(private val engine: LiveEngine) {
         val loaded = projection != null || controller.waitingForFirstSend || controller.loadError != null
         val history = controller.sync.history
         // A coordinator's model: the project's saved choice, else the model its thread runs.
+        val projectSelection = coordinatorSelection(controller, entry)
+        controller.renderedCoordinatorSelection = projectSelection
         val coordinatorModel = if (controller.target is ChatTarget.Thread || entry == null) {
             null
         } else {
-            val projectId = (controller.target as? ChatTarget.Aide)?.project?.projectId ?: (controller.target as? ChatTarget.Project)?.project?.projectId
-            val selection = projectId?.let { entry.project(it) }?.workspaceSettings?.coordinatorModelSelection ?: shellThread?.modelSelection
-            selection?.let { engine.modelName(it, entry) }
+            (projectSelection ?: shellThread?.modelSelection)?.let { engine.modelName(it, entry) }
         }
         controller.session.update { state ->
             state.copy(

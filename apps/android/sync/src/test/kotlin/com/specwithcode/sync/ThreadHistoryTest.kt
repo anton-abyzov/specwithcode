@@ -1,6 +1,7 @@
 package com.specwithcode.sync
 
 import com.specwithcode.wire.ProjectedTurnItem
+import com.specwithcode.wire.RunStatus
 import com.specwithcode.wire.ThreadHistoryPage
 import com.specwithcode.wire.ThreadProjection
 import com.specwithcode.wire.ThreadSnapshot
@@ -9,6 +10,7 @@ import com.specwithcode.wire.ThreadStreamItemSerializer
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -41,6 +43,15 @@ class ThreadHistoryTest {
         // "b" is held (a live event hid its row while the page was on its way).
         val live = window(row("c", 3)).let { it.copy(turnItems = it.turnItems + row("b", 2).item) }
         val merged = ThreadHistory.mergeOlder(live, listOf(row("a", 1), row("b", 2)))
+        assertEquals(listOf("a", "c"), ids(merged))
+    }
+
+    @Test
+    fun aRowOfARunRolledBackWhileThePageWasOutStaysHidden() {
+        val run = base.runs.first()
+        val live = window(row("c", 3)).let { it.copy(runs = it.runs.map { r -> if (r.id == run.id) r.copy(status = RunStatus.RolledBack) else r }) }
+        val rolledBack = row("b", 2).let { it.copy(item = it.item.copy(runId = run.id)) }
+        val merged = ThreadHistory.mergeOlder(live, listOf(row("a", 1).let { it.copy(item = it.item.copy(runId = null)) }, rolledBack))
         assertEquals(listOf("a", "c"), ids(merged))
     }
 
@@ -82,23 +93,41 @@ class ThreadHistoryTest {
     fun aPageForACursorANewerSnapshotReplacedIsDropped() {
         val state = ThreadState()
         state.seed(snapshot.copy(projection = window(row("c", 3)), historyCursor = "c1", hasMoreHistory = true))
-        assertTrue(state.beginHistoryPage("c1"))
+        val first = assertNotNull(state.beginHistoryPage("c1"))
         // One request at a time.
-        assertFalse(state.beginHistoryPage("c1"))
+        assertNull(state.beginHistoryPage("c1"))
         val sequence = state.sequence
         // A reconnect brings a fresh window with its own cursor while the page is out.
         state.seed(snapshot.copy(projection = window(row("d", 4)), historyCursor = "c2", hasMoreHistory = true))
-        assertFalse(state.applyHistoryPage("c1", ThreadHistoryPage(1, listOf(row("a", 1)), null, false)))
-        assertFalse(state.failHistoryPage("c1", "late"))
+        assertFalse(state.applyHistoryPage(first, ThreadHistoryPage(1, listOf(row("a", 1)), null, false)))
+        assertFalse(state.failHistoryPage(first, "late"))
         assertEquals(listOf("d"), ids(state.projection!!))
         assertEquals("c2", state.history.historyCursor)
         assertFalse(state.history.loading)
         // A page never moves the event sequence.
-        assertTrue(state.beginHistoryPage("c2"))
-        assertTrue(state.applyHistoryPage("c2", ThreadHistoryPage(1, listOf(row("a", 1)), null, false)))
+        val second = assertNotNull(state.beginHistoryPage("c2"))
+        assertTrue(state.applyHistoryPage(second, ThreadHistoryPage(1, listOf(row("a", 1)), null, false)))
         assertEquals(sequence, state.sequence)
         assertEquals(listOf("a", "d"), ids(state.projection!!))
         assertFalse(state.history.canLoadEarlier)
+    }
+
+    @Test
+    fun aReconnectThatKeepsTheCursorStillDropsTheEarlierRequest() {
+        val state = ThreadState()
+        val bounded = snapshot.copy(projection = window(row("c", 3)), historyCursor = "c1", hasMoreHistory = true)
+        state.seed(bounded)
+        val before = assertNotNull(state.beginHistoryPage("c1"))
+        // The same window and cursor again, then a new request for it.
+        state.seed(bounded)
+        val after = assertNotNull(state.beginHistoryPage("c1"))
+        // The first answer lands neither its rows nor its failure on the new request.
+        assertFalse(state.applyHistoryPage(before, ThreadHistoryPage(1, listOf(row("a", 1)), null, false)))
+        assertFalse(state.failHistoryPage(before, "late"))
+        assertTrue(state.history.loading)
+        assertEquals(listOf("c"), ids(state.projection!!))
+        assertTrue(state.applyHistoryPage(after, ThreadHistoryPage(1, listOf(row("b", 2)), null, false)))
+        assertEquals(listOf("b", "c"), ids(state.projection!!))
     }
 
     @Test
@@ -106,6 +135,6 @@ class ThreadHistoryTest {
         val state = ThreadState()
         state.seed(snapshot)
         assertFalse(state.history.canLoadEarlier)
-        assertFalse(state.beginHistoryPage("anything"))
+        assertNull(state.beginHistoryPage("anything"))
     }
 }

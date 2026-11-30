@@ -231,6 +231,11 @@ class LiveEngineTest {
             }
         }
 
+        /** Sends stream items on an open subscription. */
+        fun push(id: String, values: String) {
+            socket?.let { chunk(it, id, values) }
+        }
+
         /** Ends a request with the server's authorization failure. */
         fun failAuthorization(id: String) {
             socket?.send(
@@ -1517,6 +1522,17 @@ class LiveEngineTest {
         val selection = payloads("projects.mutate").single().getValue("workspaceSettings").jsonObject.getValue("coordinatorModelSelection").jsonObject
         assertEquals("claude-sonnet-5-5", selection["model"]?.jsonPrimitive?.content)
         assertEquals("claudeAgent", selection["instanceId"]?.jsonPrimitive?.content)
+
+        // The machine announces the project with its new coordinator model; the thread row is
+        // unchanged, and the open chat follows anyway.
+        val updated = WireJson.parseToJsonElement(shellWithCoordinatorModel()).jsonObject.getValue("projects")
+            .let { it as kotlinx.serialization.json.JsonArray }.first { it.jsonObject["id"]?.jsonPrimitive?.content == "proj_1" }.jsonObject
+        val settings = updated.getValue("workspaceSettings").jsonObject +
+            ("coordinatorModelSelection" to WireJson.parseToJsonElement("""{"instanceId":"claudeAgent","model":"claude-sonnet-5-5"}"""))
+        val event = JsonObject(mapOf("kind" to JsonPrimitive("project.updated"), "sequence" to JsonPrimitive(43), "project" to JsonObject(updated + ("workspaceSettings" to JsonObject(settings)))))
+        val (peer, id) = eventually { shellStreams.lastOrNull() }
+        peer.push(id, "[$event]")
+        eventually { session.value.takeIf { it.coordinatorModel?.startsWith("claude-sonnet-5-5") == true } }
         model.closeSession(session)
     }
 

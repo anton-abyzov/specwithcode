@@ -160,6 +160,8 @@ fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int, onPushP
                 )
             }
             composable<HomeRoute> {
+                // Lives as long as home does, so a Percy setup outlasts the row that started it.
+                val homeScope = androidx.compose.runtime.rememberCoroutineScope()
                 HomeScreen(
                     state = state,
                     isSample = session.isSample,
@@ -175,7 +177,7 @@ fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int, onPushP
                             onStopAsking = { ids -> app.stopAsking(ids) },
                             stillWaiting = { machinesAwaitingApproval(model.value.machines).map { it.id }.toSet() },
                         )
-                        com.specwithcode.android.ui.home.PercySetupRow(state, model.engine) { nav.navigate(ChatRoute.of(it)) }
+                        com.specwithcode.android.ui.home.PercySetupRow(state, model.engine, homeScope) { nav.navigate(ChatRoute.of(it)) }
                     },
                 )
             }

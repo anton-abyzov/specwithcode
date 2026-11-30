@@ -5,7 +5,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -15,6 +14,7 @@ import com.specwithcode.android.ui.theme.WeaveSpacing
 import com.specwithcode.sync.AppEngine
 import com.specwithcode.sync.AppState
 import com.specwithcode.sync.ChatTarget
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -27,11 +27,12 @@ fun offersPercySetup(state: AppState): Boolean =
  * picks (the lowest environment id with Percy on); a refusal says why.
  */
 @Composable
-fun PercySetupRow(state: AppState, engine: AppEngine, onOpen: (ChatTarget) -> Unit) {
-    if (!offersPercySetup(state)) return
-    val scope = rememberCoroutineScope()
+fun PercySetupRow(state: AppState, engine: AppEngine, scope: CoroutineScope, onOpen: (ChatTarget) -> Unit) {
+    // [scope] is the home screen's, not this row's: the row hides once the shell announces Percy,
+    // which can happen before setupAide() answers, and the setup must still open Percy.
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    if (!offersPercySetup(state) && !working) return
     val machine = state.machines.minByOrNull { it.id }?.displayName ?: "your machine"
     Banner(
         error ?: "Percy is your personal assistant. It answers questions and starts work in your projects on $machine.",

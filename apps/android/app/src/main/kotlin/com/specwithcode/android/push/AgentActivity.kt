@@ -29,12 +29,20 @@ object AgentActivity {
     private const val ID = 73001
     private const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
 
+    /** `Notification.EXTRA_SHORT_CRITICAL_TEXT`: the status bar chip of a promoted card. */
+    private const val EXTRA_SHORT_CRITICAL_TEXT = "android.shortCriticalText"
+
     /** Whether the person wants the card (Settings). On by default, as in the Expo app. */
     fun enabled(context: Context): Boolean = prefs(context).getBoolean("enabled", true)
 
+    /**
+     * Turns the card on or off. Under the same lock as [handle], so a push in flight never posts
+     * after the switch went off; switching it on again forgets an earlier dismissal.
+     */
+    @Synchronized
     fun setEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit { putBoolean("enabled", enabled) }
-        if (!enabled) cancel(context)
+        prefs(context).edit(commit = true) { putBoolean("enabled", enabled) }
+        if (enabled) save(context, memory(context).copy(dismissed = false)) else cancel(context)
     }
 
     fun ensureChannel(context: Context) {
@@ -105,9 +113,14 @@ object AgentActivity {
             .setTimeoutAfter(remainingMillis)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             // Live updates stay uncolorized so Android 16 may promote an active card
-            // (`Notification.EXTRA_REQUEST_PROMOTED_ONGOING`, set as an extra on this core version).
+            // (`Notification.EXTRA_REQUEST_PROMOTED_ONGOING` and the chip text, set as extras on this core version).
             .setColorized(false)
-            .addExtras(android.os.Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, card.active) })
+            .addExtras(
+                android.os.Bundle().apply {
+                    putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, card.active)
+                    card.chip?.let { putString(EXTRA_SHORT_CRITICAL_TEXT, it) }
+                },
+            )
             .setContentIntent(open)
             .setDeleteIntent(dismiss)
         if (tint != null) builder.setColor(tint)

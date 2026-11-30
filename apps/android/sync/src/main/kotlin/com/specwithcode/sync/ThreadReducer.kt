@@ -219,7 +219,9 @@ class ThreadState {
         // threads.ts); a complete window applies every item.
         partialTimeline = snapshot.hasMoreHistory == true || snapshot.historyCursor != null
         latestLocalTurnOrdinal = snapshot.latestLocalTurnOrdinal
-        // A new snapshot replaces any older pages, so its cursor starts over with it.
+        // A new snapshot replaces any older pages, so its cursor starts over with it, and a page
+        // asked for before it is dropped even when the machine hands back the same cursor.
+        historyGeneration += 1
         history = ThreadHistoryMeta(
             historyCursor = snapshot.historyCursor,
             hasMoreHistory = snapshot.hasMoreHistory == true && snapshot.historyCursor != null,
@@ -231,19 +233,28 @@ class ThreadState {
     var history: ThreadHistoryMeta = ThreadHistoryMeta.EMPTY
         private set
 
-    /** Marks a page request for [cursor]. False when no page is due or one is already on its way. */
-    fun beginHistoryPage(cursor: String): Boolean {
-        if (projection == null || history.loading || history.historyCursor != cursor) return false
-        history = history.copy(loading = true, error = null)
-        return true
-    }
+    /** Bumped by every snapshot, so a page asked for before it never lands on it. */
+    private var historyGeneration = 0
 
     /**
-     * Merges an older page asked for with [requestCursor]. A page whose cursor a newer snapshot
-     * replaced meanwhile is dropped. The event sequence never moves: pages are older history.
+     * Marks a page request for [cursor]. Null when no page is due or one is already on its way;
+     * otherwise the request to hand back with its result.
      */
-    fun applyHistoryPage(requestCursor: String, page: ThreadHistoryPage): Boolean {
-        if (history.historyCursor != requestCursor) return false
+    fun beginHistoryPage(cursor: String): HistoryRequest? {
+        if (projection == null || history.loading || history.historyCursor != cursor) return null
+        history = history.copy(loading = true, error = null)
+        return HistoryRequest(cursor, historyGeneration)
+    }
+
+    private fun isCurrent(request: HistoryRequest): Boolean =
+        request.generation == historyGeneration && history.loading && history.historyCursor == request.cursor
+
+    /**
+     * Merges an older page asked for with [request]. A page a newer snapshot replaced meanwhile is
+     * dropped. The event sequence never moves: pages are older history.
+     */
+    fun applyHistoryPage(request: HistoryRequest, page: ThreadHistoryPage): Boolean {
+        if (!isCurrent(request)) return false
         val current = projection ?: run {
             history = ThreadHistoryMeta.EMPTY
             return false
@@ -258,9 +269,9 @@ class ThreadState {
         return true
     }
 
-    /** A page request for [requestCursor] failed; kept only while that cursor is current. */
-    fun failHistoryPage(requestCursor: String, message: String): Boolean {
-        if (history.historyCursor != requestCursor || !history.loading) return false
+    /** [request] failed; kept only while it is still the one on its way. */
+    fun failHistoryPage(request: HistoryRequest, message: String): Boolean {
+        if (!isCurrent(request)) return false
         history = history.copy(loading = false, error = message)
         return true
     }

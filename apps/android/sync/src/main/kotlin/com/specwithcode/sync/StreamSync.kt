@@ -124,15 +124,15 @@ class ThreadSync {
 
     /** Marks a page request for [cursor] on [threadId]; false when none is due. */
     @Synchronized
-    fun beginHistoryPage(threadId: String, cursor: String): Boolean = this.threadId == threadId && state.beginHistoryPage(cursor)
+    fun beginHistoryPage(threadId: String, cursor: String): HistoryRequest? = if (this.threadId == threadId) state.beginHistoryPage(cursor) else null
 
     @Synchronized
-    fun applyHistoryPage(threadId: String, cursor: String, page: ThreadHistoryPage): Boolean =
-        this.threadId == threadId && state.applyHistoryPage(cursor, page)
+    fun applyHistoryPage(threadId: String, request: HistoryRequest, page: ThreadHistoryPage): Boolean =
+        this.threadId == threadId && state.applyHistoryPage(request, page)
 
     @Synchronized
-    fun failHistoryPage(threadId: String, cursor: String, message: String): Boolean =
-        this.threadId == threadId && state.failHistoryPage(cursor, message)
+    fun failHistoryPage(threadId: String, request: HistoryRequest, message: String): Boolean =
+        this.threadId == threadId && state.failHistoryPage(request, message)
 
     /** Throws [StreamDivergedException] when a known item could not be read. */
     @Synchronized
