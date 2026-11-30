@@ -15,7 +15,7 @@ export function PrimaryServiceStarting({
 }: {
   readonly details?: string;
   /** Why the last attempt failed, in words, when it is more than "no answer". */
-  readonly reason?: string;
+  readonly reason?: string | undefined;
 }) {
   const slow = useStartupWaitIsSlow();
   // A retry shows the pending view, which has no error of its own: keep the
