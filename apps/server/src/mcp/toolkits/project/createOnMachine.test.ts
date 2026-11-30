@@ -159,6 +159,7 @@ const setup = (
         ),
     }),
     Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+      isScratch: () => Effect.succeed(false),
       namedProjectsRoot: "/projects",
       createNamedProject: (input) =>
         Effect.sync(() => {

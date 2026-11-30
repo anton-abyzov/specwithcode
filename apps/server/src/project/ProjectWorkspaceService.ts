@@ -581,7 +581,8 @@ const make = Effect.gen(function* () {
     }).pipe(mapProjectFailure(projectId, "memory.read"));
   const readMemoryFiles = ({ projectId }: { projectId: ProjectId }) =>
     Effect.gen(function* () {
-      yield* requireProject(projectId);
+      if (isChatProject(yield* requireProject(projectId)))
+        return yield* refuseChatMemory(projectId);
       return yield* sql<ProjectMemoryFile>`SELECT name, content, revision, updated_at AS "updatedAt", byte_length AS "byteLength" FROM project_memory WHERE project_id = ${projectId} ORDER BY name`;
     }).pipe(mapProjectFailure(projectId, "memory.read"));
   const writeMemory = (input: ProjectMemoryWriteInput) =>

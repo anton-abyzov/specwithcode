@@ -99,6 +99,7 @@ const ProjectListTool = Tool.make("studio_project_list", {
   .annotate(Tool.Destructive, false);
 const ProjectReadTool = Tool.make("studio_project_read", {
   ...shared,
+  dependencies: [...shared.dependencies, ManagedProjectFolders.ManagedProjectFolders],
   description:
     "Read a registered project in this environment, including its workspace and saved scripts. specweaveState says whether SpecWeave is on, unfinished (plans written before setup) or off; for a plan in a project that is not on, call request_specweave_setup.",
   parameters: Schema.Struct({ projectId: ProjectId }),
@@ -148,6 +149,7 @@ const ProjectCreateTool = Tool.make("studio_project_create", {
 }).annotate(Tool.Destructive, true);
 const ProjectUpdateTool = Tool.make("studio_project_update", {
   ...shared,
+  dependencies: [...shared.dependencies, ManagedProjectFolders.ManagedProjectFolders],
   description:
     "Update a registered project's settings. Omitted fields are preserved. Uses the same project service as the app. Project instructions, pause, auto-resume and the worker machine are the user's to change. So are its saved models: defaultModelSelection (the model new threads start on) and workspaceSettings.coordinatorModelSelection can be set here only while none is saved, in the project or in its Project settings; replacing or clearing a saved one is refused. To replace a saved model (action change_model), move a project to another folder, add an approved folder (action add_folder), or archive, restore or delete it, use studio_project_request: the user approves those.",
   parameters: Schema.Struct({ projectId: ProjectId, ...ProjectUpdatePayload.fields }),
@@ -552,7 +554,11 @@ const RouteTargetsTool = Tool.make("studio_route_targets", {
       Schema.Struct({ projectId: ProjectId, title: Schema.String, reason: Schema.String }),
     ),
   }),
-  dependencies: [...shared.dependencies, FileSystem.FileSystem],
+  dependencies: [
+    ...shared.dependencies,
+    FileSystem.FileSystem,
+    ManagedProjectFolders.ManagedProjectFolders,
+  ],
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);

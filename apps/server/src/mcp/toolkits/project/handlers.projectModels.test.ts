@@ -138,7 +138,10 @@ it.effect("an agent cannot replace a project's saved models, only ask the user",
           return Effect.succeed({ requestId: RuntimeRequestId.make("project-action:1") });
         },
       }),
-      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/projects" }),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        isScratch: () => Effect.succeed(false),
+        namedProjectsRoot: "/projects",
+      }),
       Layer.mock(GitVcsDriver.GitVcsDriver)({}),
       Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed(catalog) }),
       NodeServices.layer,

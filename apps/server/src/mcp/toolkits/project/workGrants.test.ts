@@ -95,7 +95,15 @@ const projects = new Map([
   ],
   [
     otherProject as string,
-    projectFixture(otherProject, { title: "Private", defaultModelSelection: selection(codex) }),
+    projectFixture(otherProject, {
+      title: "Private",
+      defaultModelSelection: selection(codex),
+      workspaceSettings: {
+        ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+        goal: "A goal saved for every chat",
+        instructions: "Instructions saved for every chat",
+      },
+    }),
   ],
   [
     householdProject as string,
@@ -935,6 +943,21 @@ describe("a personal assistant here, seen by another machine's work", () => {
       }).pipe(Effect.provide(world.layer));
     },
   );
+
+  it.live("shows no chat's goal or instructions when listing or reading No project", () => {
+    const world = setup({ prefix: "studio-work-grant-chat-context-", legacy: [M4] });
+    const chat = ThreadId.make("one-chat");
+    world.addThread(chat, otherProject, codex);
+    return Effect.gen(function* () {
+      for (const scope of [localScope, world.threadScope(chat)]) {
+        const listed = yield* world.call("studio_project_list", scope, {});
+        expect(listed).toMatchObject({ scratchProjectId: otherProject });
+        const read = yield* world.call("studio_project_read", scope, { projectId: otherProject });
+        expect(read).toMatchObject({ id: otherProject, title: "Private" });
+        expect(JSON.stringify([listed, read])).not.toContain("saved for every chat");
+      }
+    }).pipe(Effect.provide(world.layer));
+  });
 
   it.live("leaves it out of a project thread's list and shows it to its own threads", () => {
     const world = setup({ prefix: "studio-work-grant-personal-list-", legacy: [M4] });

@@ -14,6 +14,8 @@ import type { ProjectOwnershipUpdate } from "../orchestration-v2/ProjectCommands
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import { replacesProjectModelOverride } from "./ProjectDelegation.ts";
+import { CHAT_FOLDER_REFUSAL, isScratchWorkspaceRoot } from "./scratchProject.ts";
+import * as ServerConfig from "../config.ts";
 import { normalizeProjectEnvironment } from "./ProjectEnvironmentPaths.ts";
 import {
   CommandId,
@@ -407,6 +409,7 @@ export class ProjectService extends Context.Service<
 export const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const serverConfig = yield* Effect.serviceOption(ServerConfig.ServerConfig);
   const admission = yield* ProjectAdmission.ProjectAdmission;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
@@ -813,6 +816,17 @@ export const make = Effect.gen(function* () {
         existing.value.workspaceSettings?.environment ??
         DEFAULT_PROJECT_WORKSPACE_SETTINGS.environment;
       const changedRoot = workspaceRoot !== previousRoot;
+      const chats =
+        Option.isSome(serverConfig) &&
+        isScratchWorkspaceRoot(serverConfig.value.baseDir, previousRoot);
+      // Moving the folder every chat lives in would turn "No project" into an ordinary
+      // project whose goal, instructions and memory all its chats read.
+      if (chats && changedRoot)
+        return yield* new ProjectFolderChangeError({
+          projectId: input.projectId,
+          reason: "folder_protected",
+          detail: CHAT_FOLDER_REFUSAL,
+        });
       // Settings sends the whole form, so an unchanged environment means "not edited": it must
       // not re-check folder access when only the goal or another field changed.
       const suppliedEnvironment =
@@ -825,6 +839,8 @@ export const make = Effect.gen(function* () {
         existing.value.workspaceSettings?.environment ??
         DEFAULT_PROJECT_WORKSPACE_SETTINGS.environment;
       if (
+        // Scratch keeps the path it is known by, also when that is a link onto another disk.
+        !chats &&
         (suppliedEnvironment !== undefined || input.workspaceRoot !== undefined) &&
         (requestedEnvironment.additionalFolders.length > 0 ||
           requestedEnvironment.repositories.length > 0 ||

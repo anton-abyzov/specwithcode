@@ -20,6 +20,7 @@ import * as Stream from "effect/Stream";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as GitWorkflow from "../../../git/GitWorkflowService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import { ProjectOperationError } from "../../../project/ProjectService.ts";
 import { projectFixture } from "../../../project/ProjectWorkspace.testkit.ts";
@@ -369,6 +370,10 @@ describe("project and worktree tools guard the personal assistant", () => {
     const callerShell = "thread" in caller ? shells[caller.thread]! : undefined;
     const layer = Layer.mergeAll(
       projectsLayer,
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        namedProjectsRoot: "/projects",
+        isScratch: () => Effect.succeed(false),
+      }),
       Layer.succeed(McpInvocationContext.McpInvocationContext, {
         environmentId,
         requestNamespace: "session",

@@ -66,6 +66,8 @@ import {
   normalizeProjectEnvironment,
 } from "./ProjectEnvironmentPaths.ts";
 import * as ProjectService from "./ProjectService.ts";
+import { CHAT_FOLDER_REFUSAL, isScratchWorkspaceRoot } from "./scratchProject.ts";
+import * as ServerConfig from "../config.ts";
 import * as RepositoryIdentityResolver from "./RepositoryIdentityResolver.ts";
 
 export interface ProjectFolderChangeInput {
@@ -267,6 +269,8 @@ export const make = Effect.gen(function* () {
           yield* ProjectStore.make.pipe(Effect.provideService(SqlClient.SqlClient, sql.value)),
         )
       : Option.none<ProjectStore.ProjectStoreV2["Service"]>();
+
+  const serverConfig = yield* Effect.serviceOption(ServerConfig.ServerConfig);
 
   const checkFailure = (message: string) => new ProjectFolderCheckError({ message });
 
@@ -549,6 +553,13 @@ export const make = Effect.gen(function* () {
               detail: `${normalized.root} is a protected folder: the home folder, the filesystem root, or a folder that holds them or holds credentials or app data. Choose the project's own folder.`,
             }
           : undefined;
+      // Every chat's folder lives in Scratch, and its path is what keeps chats apart.
+      if (
+        !unchanged &&
+        Option.isSome(serverConfig) &&
+        isScratchWorkspaceRoot(serverConfig.value.baseDir, currentRoot)
+      )
+        refusal = { reason: "folder_protected", detail: CHAT_FOLDER_REFUSAL };
       // Only a folder the project may use is read further.
       const usable = normalized.exists && refusal === undefined;
       const shells = yield* projectThreads(project.id);

@@ -111,7 +111,7 @@ import {
   worktreeSetNotice,
   WORKTREE_OFF_NOTICE,
 } from "./launchWorkspace.ts";
-import { modelPreference, projectFailure, updateProject } from "./projectSettings.ts";
+import { chatSafe, modelPreference, projectFailure, updateProject } from "./projectSettings.ts";
 import { ProjectToolkit } from "./tools.ts";
 import * as ServerConfig from "../../../config.ts";
 import { specweaveState as readSpecweaveState } from "../../../project/ThreadIncrementProgress.ts";
@@ -1172,7 +1172,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
       const scratch = yield* Effect.findFirst(page, (project) => folders.isScratch(project.id));
       return {
-        projects: page,
+        projects: yield* Effect.forEach(page, chatSafe),
         nextCursor: end < rows.length ? end : null,
         ...(Option.isSome(scratch) ? { scratchProjectId: scratch.value.id } : {}),
       };
@@ -1208,9 +1208,10 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           personal: result.value.workspaceSettings?.kind === "personal",
         }),
       ).pipe(Effect.timeoutOption("3 seconds"));
-      return Option.isSome(specweaveState)
-        ? { ...result.value, specweaveState: specweaveState.value }
-        : result.value;
+      return {
+        ...(yield* chatSafe(result.value)),
+        ...(Option.isSome(specweaveState) ? { specweaveState: specweaveState.value } : {}),
+      };
     }),
   ),
   studio_project_create: McpToolAccess.writesEnvironment(
@@ -1354,7 +1355,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             needsNode: created.specweaveNeedsNode,
           });
           return {
-            ...project,
+            ...(yield* chatSafe(project)),
             ...(specweaveNote === undefined ? {} : { specweave: specweaveNote }),
             ...(created.commitError === undefined ? {} : { commitError: created.commitError }),
             ...(created.existing === true ? { existing: true } : {}),
@@ -1410,7 +1411,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
                         existing,
                       )))
                     ? Effect.fail(projectFailure(error))
-                    : Effect.succeed({ ...existing, existing: true }),
+                    : chatSafe({ ...existing, existing: true as const }),
                 ),
               ),
             ),

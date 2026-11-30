@@ -97,6 +97,8 @@ import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { readConnectOrigin } from "../cloud/config.ts";
+import * as ServerConfig from "../config.ts";
+import { isScratchWorkspaceRoot } from "../project/scratchProject.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectAdmission from "../project/ProjectAdmission.ts";
@@ -297,6 +299,7 @@ export class MachineHandoff extends Context.Service<
 >()("specweave-studio/fleet/MachineHandoff") {}
 
 const make = Effect.gen(function* () {
+  const serverConfig = yield* Effect.serviceOption(ServerConfig.ServerConfig);
   const projects = yield* ProjectService.ProjectService;
   const admission = yield* ProjectAdmission.ProjectAdmission;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -410,7 +413,11 @@ const make = Effect.gen(function* () {
               .defaultRuntimeMode,
           carried,
         );
-        const { goal, instructions } = metadata.settings;
+        // A chat carries its own conversation, never what Scratch holds for every chat.
+        const chats =
+          Option.isSome(serverConfig) &&
+          isScratchWorkspaceRoot(serverConfig.value.baseDir, current.workspaceRoot);
+        const { goal, instructions } = chats ? { goal: "", instructions: "" } : metadata.settings;
         const base = {
           goal,
           instructions,

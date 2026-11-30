@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the fixture names paths only; nothing reads or writes them.
+// @effect-diagnostics nodeBuiltinImport:off -- the link test makes two temporary folders; the rest names paths only.
 import { assert, it } from "@effect/vitest";
 import {
   DEFAULT_PROJECT_WORKSPACE_SETTINGS,
@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
@@ -21,6 +22,7 @@ import {
   CHAT_CONTEXT_ROLE,
   CHAT_MEMORY_REFUSAL,
   isScratchWorkspaceRoot,
+  withoutChatContext,
 } from "./scratchProject.ts";
 
 // A data folder that does not exist: nothing here reads or writes it.
@@ -80,6 +82,35 @@ it("recognizes the data folder's Scratch folder and nothing else", () => {
   assert.isFalse(isScratchWorkspaceRoot(baseDir, NodePath.join(NodeOS.tmpdir(), "scratch")));
 });
 
+it("recognizes Scratch through a link, by the link and by its target", () => {
+  const base = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "chat-linked-scratch-"));
+  const disk = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "chat-other-disk-"));
+  try {
+    NodeFS.symlinkSync(disk, NodePath.join(base, "scratch"));
+    assert.isTrue(isScratchWorkspaceRoot(base, NodePath.join(base, "scratch")));
+    assert.isTrue(isScratchWorkspaceRoot(base, disk));
+    assert.isTrue(isScratchWorkspaceRoot(base, NodeFS.realpathSync.native(disk)));
+    assert.isFalse(isScratchWorkspaceRoot(base, NodePath.join(disk, "a-chat")));
+    assert.isFalse(isScratchWorkspaceRoot(base, base));
+  } finally {
+    NodeFS.rmSync(base, { recursive: true, force: true });
+    NodeFS.rmSync(disk, { recursive: true, force: true });
+  }
+});
+
+it("shows a chat project without its goal and instructions, and keeps the rest", () => {
+  const workspaceSettings = {
+    ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+    goal: "secret goal",
+    instructions: "secret instructions",
+  };
+  const shown = withoutChatContext({ id: chats, workspaceSettings });
+  assert.equal(shown.workspaceSettings.goal, "");
+  assert.equal(shown.workspaceSettings.instructions, "");
+  assert.equal(shown.workspaceSettings.kind, workspaceSettings.kind);
+  assert.equal(workspaceSettings.goal, "secret goal");
+});
+
 it.layer(layer)("ProjectWorkspaceService for chats without a project", (it) => {
   it.effect("sends a chat no shared goal, instructions or memory, and a project all of them", () =>
     Effect.gen(function* () {
@@ -110,6 +141,8 @@ it.layer(layer)("ProjectWorkspaceService for chats without a project", (it) => {
       assert.deepEqual(workspace.memory.files, []);
       const read = yield* Effect.exit(service.readMemory({ projectId: chats, name: "MEMORY.md" }));
       assert.isTrue(Exit.isFailure(read));
+      const bulk = yield* Effect.flip(service.readMemoryFiles({ projectId: chats }));
+      assert.equal(bulk.message, CHAT_MEMORY_REFUSAL);
       const left = yield* sql<{
         n: number;
       }>`SELECT count(*) AS n FROM project_memory WHERE project_id = ${chats}`;

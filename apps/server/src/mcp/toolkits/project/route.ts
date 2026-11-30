@@ -27,6 +27,7 @@ import {
 import { resolveAttachmentRelativePath } from "../../../attachmentPaths.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as ProjectCoordinator from "../../../project/ProjectCoordinatorService.ts";
+import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import {
   assistantFolders,
@@ -129,6 +130,7 @@ export const routeTargets = Effect.fn("mcp.route.targets")(function* () {
   const turnMessage = yield* turnMessageId(context.threads, caller.id, caller.activeRunId);
   const snapshot = yield* projects.snapshot.pipe(Effect.mapError(unavailable));
   const folders = yield* realFolders(assistant);
+  const managed = yield* ManagedProjectFolders.ManagedProjectFolders;
   const rows = yield* Effect.forEach(
     snapshot.projects.filter(
       (project) => project.deletedAt === null && project.id !== assistant.id,
@@ -158,7 +160,7 @@ export const routeTargets = Effect.fn("mcp.route.targets")(function* () {
             status: shell.status,
             threadLink: formatStudioThreadLink(shell.id, shell.title),
           }));
-        const goal = settings?.goal ?? "";
+        const goal = (yield* managed.isScratch(project.id)) ? "" : (settings?.goal ?? "");
         return {
           projectId: project.id,
           title: project.title,
