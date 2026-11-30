@@ -43,6 +43,7 @@ import * as ElectronSafeStorage from "../../electron/ElectronSafeStorage.ts";
 import * as ElectronShell from "../../electron/ElectronShell.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import { currentPermissions } from "../../computerUse/MacComputerUse.ts";
+import { coalescedProbe } from "../../screenShare/coalescedProbe.ts";
 import { makeScreenCapture, screenRecordingGranted } from "../../screenShare/ScreenCapture.ts";
 import { makeScreenControlDeps } from "../../screenShare/ScreenControlDeps.ts";
 import { ScreenShareHost, type HostSocket } from "../../screenShare/ScreenShareHost.ts";
@@ -499,21 +500,18 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
 
   // The app's own reading of Screen Recording holds until it restarts; a fresh process tells
   // whether it was allowed since, so Settings says "quit and reopen" instead of "not allowed".
-  // One probe at a time: reads that overlap share it, so an older answer never replaces a newer one.
+  // One probe at a time, so an older answer never replaces a newer one, and a read asked for
+  // while a probe runs gets a probe that starts after it, so a grant made meanwhile is seen.
   let recordingPending = false;
-  let probing: Promise<void> | null = null;
-  const readRecordingPending = (): Promise<void> =>
-    (probing ??= (async () => {
-      recordingPending =
-        process.platform === "darwin" &&
-        !screenRecordingGranted() &&
-        (await currentPermissions().then(
-          (fresh) => fresh.screenRecording,
-          () => false,
-        ));
-    })().finally(() => {
-      probing = null;
-    }));
+  const readRecordingPending = coalescedProbe(async () => {
+    recordingPending =
+      process.platform === "darwin" &&
+      !screenRecordingGranted() &&
+      (await currentPermissions().then(
+        (fresh) => fresh.screenRecording,
+        () => false,
+      ));
+  });
   const state = (): ScreenShareLocalState => ({
     supported: sessions.status().supported,
     enabled: store.enabled,
