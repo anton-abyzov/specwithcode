@@ -817,7 +817,11 @@ export class ScreenShareSessions {
         SCREEN_SHARE_FEATURES.viewport,
         ...(session.controlAvailable ? [SCREEN_SHARE_FEATURES.control] : []),
         ...(canControl
-          ? [SCREEN_SHARE_FEATURES.controlStatus, SCREEN_SHARE_FEATURES.gestures]
+          ? [
+              SCREEN_SHARE_FEATURES.controlStatus,
+              SCREEN_SHARE_FEATURES.gestures,
+              SCREEN_SHARE_FEATURES.keys2,
+            ]
           : []),
       ],
       ...(canControl && blocked !== null ? { controlBlocked: blocked } : {}),

@@ -12,6 +12,7 @@ import {
   CONTROL_SEND_MS,
   ControlInput,
   isControlKey,
+  KEEP_HELD_MS,
   pointerButton,
   pointerFraction,
 } from "./screenControlInput.logic";
@@ -25,6 +26,8 @@ export function useScreenControlInput(input: {
   readonly displayId: string | null;
   /** The machine reads scroll phases, wheel steps and pinch (`gestures`). */
   readonly gestures?: boolean;
+  /** The machine reads newer keys, repeats and Caps Lock (`keys2`). */
+  readonly keys2?: boolean;
   /** `pressedAt`: when the first key or button press in these events happened (`performance.now()`). */
   readonly send: (
     displayId: string,
@@ -40,6 +43,7 @@ export function useScreenControlInput(input: {
 }): void {
   const { enabled, canvasRef, focusRef, displayId } = input;
   const gestures = input.gestures === true;
+  const keys2 = input.keys2 === true;
   const sendRef = useRef(input.send);
   sendRef.current = input.send;
   const keyboardRef = useRef(input.onKeyboard);
@@ -53,13 +57,21 @@ export function useScreenControlInput(input: {
     const canvas = canvasRef.current;
     const area = focusRef.current;
     if (!enabled || canvas === null || area === null || displayId === null) return;
-    const pending = new ControlInput();
+    const pending = new ControlInput({ keys2 });
+    let sentAt = performance.now();
     const flush = () => {
-      pending.tick(performance.now());
+      const now = performance.now();
+      pending.tick(now);
       // Each record goes with the time of its first press, so input to picture counts the wait.
       for (let record = pending.takeRecord(); record.events.length > 0;) {
         sendRef.current(displayId, record.events, record.pressedAt);
+        sentAt = now;
         record = pending.takeRecord();
+      }
+      // A key held with nothing else to send: an empty record keeps the machine holding it.
+      if (pending.held && now - sentAt >= KEEP_HELD_MS) {
+        sendRef.current(displayId, []);
+        sentAt = now;
       }
     };
     const timer = setInterval(flush, CONTROL_SEND_MS);
@@ -114,7 +126,7 @@ export function useScreenControlInput(input: {
         if (down) area.blur();
         return;
       }
-      if (!isControlKey(event.code)) {
+      if (!isControlKey(event.code, keys2)) {
         // A key the machine cannot take does not act on this window either (a context menu
         // key, a media key): the person hears once that it was not sent.
         event.preventDefault();
@@ -126,7 +138,15 @@ export function useScreenControlInput(input: {
       event.preventDefault();
       event.stopPropagation();
       if (down) keyPressRef.current?.();
-      pending.push({ t: "key", code: event.code, down }, performance.now());
+      pending.key(
+        {
+          code: event.code,
+          down,
+          repeat: event.repeat,
+          caps: event.getModifierState("CapsLock"),
+        },
+        performance.now(),
+      );
     };
     const onKeyDown = key(true);
     const onKeyUp = key(false);
@@ -175,5 +195,5 @@ export function useScreenControlInput(input: {
       clearInterval(timer);
       keyboardRef.current?.(false);
     };
-  }, [enabled, canvasRef, focusRef, displayId, gestures]);
+  }, [enabled, canvasRef, focusRef, displayId, gestures, keys2]);
 }

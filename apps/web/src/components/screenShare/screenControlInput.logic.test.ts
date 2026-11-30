@@ -35,6 +35,64 @@ describe("control input on the viewer (1519)", () => {
     expect(isControlKey("MediaPlayPause")).toBe(false);
   });
 
+  it("sends the newer keys, a repeat and Caps Lock only to a keys2 machine", () => {
+    expect(isControlKey("ContextMenu")).toBe(false);
+    expect(isControlKey("ContextMenu", true)).toBe(true);
+    const old = new ControlInput();
+    old.key({ code: "ContextMenu", down: true });
+    old.key({ code: "KeyA", down: true, caps: true });
+    old.key({ code: "KeyA", down: true, repeat: true, caps: true });
+    expect(old.take()).toEqual([
+      { t: "key", code: "KeyA", down: true },
+      { t: "key", code: "KeyA", down: true },
+    ]);
+    const now = new ControlInput({ keys2: true });
+    now.key({ code: "ContextMenu", down: true, caps: false });
+    now.key({ code: "KeyA", down: true, caps: true });
+    now.key({ code: "KeyA", down: true, repeat: true, caps: true });
+    now.key({ code: "KeyA", down: false, repeat: true, caps: true });
+    expect(now.take()).toEqual([
+      { t: "key", code: "ContextMenu", down: true, caps: false },
+      { t: "key", code: "KeyA", down: true, caps: true },
+      { t: "key", code: "KeyA", down: true, repeat: true, caps: true },
+      { t: "key", code: "KeyA", down: false, caps: true },
+    ]);
+  });
+
+  it("sends Caps Lock to a keys2 machine as a press and release, never held", () => {
+    const input = new ControlInput({ keys2: true });
+    // The browser says the lock went on with a keydown, and off with a keyup.
+    input.key({ code: "CapsLock", down: true, caps: true });
+    input.key({ code: "CapsLock", down: false, caps: false });
+    expect(input.take()).toEqual([
+      { t: "key", code: "CapsLock", down: true, caps: true },
+      { t: "key", code: "CapsLock", down: false, caps: true },
+      { t: "key", code: "CapsLock", down: true, caps: false },
+      { t: "key", code: "CapsLock", down: false, caps: false },
+    ]);
+    expect(input.held).toBe(false);
+  });
+
+  it("lets go of a key pressed with Command when Command is let go (AC-40)", () => {
+    for (const keys2 of [false, true]) {
+      const input = new ControlInput({ keys2 });
+      input.key({ code: "MetaLeft", down: true });
+      input.key({ code: "ShiftLeft", down: true });
+      input.key({ code: "KeyC", down: true });
+      // macOS gives the page no keyup for C while Command is held.
+      input.key({ code: "MetaLeft", down: false });
+      expect(input.take()).toEqual([
+        { t: "key", code: "MetaLeft", down: true },
+        { t: "key", code: "ShiftLeft", down: true },
+        { t: "key", code: "KeyC", down: true },
+        { t: "key", code: "KeyC", down: false },
+        { t: "key", code: "MetaLeft", down: false },
+      ]);
+      input.releaseAll();
+      expect(input.take()).toEqual([{ t: "key", code: "ShiftLeft", down: false }]);
+    }
+  });
+
   it("folds moves together, keeps order, and lets go of everything held", () => {
     const input = new ControlInput();
     input.push({ t: "move", x: 0.1, y: 0.1 });

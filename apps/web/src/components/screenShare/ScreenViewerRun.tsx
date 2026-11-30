@@ -243,12 +243,21 @@ function ScreenViewerSessionRun({
     const timer = setTimeout(() => setUnsentKey(false), UNSENT_KEY_MS);
     return () => clearTimeout(timer);
   }, [unsentKey]);
+  // Keys go to the machine: this window's menu shortcuts stand aside until they come back.
+  const keysThere = keyboardHere && live !== null && model.control.mode === "controlling";
+  useEffect(() => {
+    const bridge = window.desktopBridge?.screenShare;
+    if (!keysThere || bridge?.keysToMachine === undefined) return;
+    void bridge.keysToMachine(true).catch(() => {});
+    return () => void bridge.keysToMachine?.(false).catch(() => {});
+  }, [keysThere]);
   useScreenControlInput({
     enabled: live !== null && !live.locked && model.control.mode === "controlling",
     canvasRef,
     focusRef: areaRef,
     displayId: live?.displayId ?? null,
     gestures: live?.features.includes(SCREEN_SHARE_FEATURES.gestures) === true,
+    keys2: live?.features.includes(SCREEN_SHARE_FEATURES.keys2) === true,
     send: (displayId, events, pressedAt) => {
       const n = measure.input(events, pressedAt ?? performance.now());
       // A record dropped unsent (control, the lock or the display changed first) is not timed.

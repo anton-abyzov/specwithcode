@@ -193,5 +193,6 @@ export const SCREEN_SHARE_BEGIN_VIEW_CHANNEL = "desktop:screen-share-begin-view"
 export const SCREEN_SHARE_END_VIEW_CHANNEL = "desktop:screen-share-end-view";
 export const SCREEN_SHARE_NOTE_VIEW_CHANNEL = "desktop:screen-share-note-view";
 export const SCREEN_SHARE_OPEN_VIEWER_CHANNEL = "desktop:screen-share-open-viewer";
+export const SCREEN_SHARE_KEYS_TO_MACHINE_CHANNEL = "desktop:screen-share-keys-to-machine";
 /** From the prompt and banner windows only; never exposed on the app's bridge. */
 export const SCREEN_SHARE_WINDOW_CHANNEL = "desktop:screen-share-window";

@@ -19,6 +19,7 @@
 import {
   SCREEN_SHARE_INPUT_MAX_EVENTS,
   SCREEN_SHARE_KEY_CODES,
+  SCREEN_SHARE_KEY_CODES_2,
   type ScreenShareGesturePhase,
   type ScreenShareInputEvent,
 } from "@specweave-studio/contracts";
@@ -59,7 +60,34 @@ export const wheelPixels = (delta: number, deltaMode: number): number => {
   return Number.isFinite(pixels) ? clamp(Math.round(pixels), -SCROLL_MAX, SCROLL_MAX) : 0;
 };
 
-export const isControlKey = (code: string): boolean => SCREEN_SHARE_KEY_CODES.has(code);
+/** Whether a key can go to the machine: `keys2` machines take a few more. */
+export const isControlKey = (code: string, keys2 = false): boolean =>
+  (keys2 ? SCREEN_SHARE_KEY_CODES_2 : SCREEN_SHARE_KEY_CODES).has(code);
+
+/** With a key held and nothing else to send, a record this often keeps the machine holding it. */
+export const KEEP_HELD_MS = 2_000;
+
+const MODIFIER_CODES: ReadonlySet<string> = new Set([
+  "ShiftLeft",
+  "ShiftRight",
+  "ControlLeft",
+  "ControlRight",
+  "AltLeft",
+  "AltRight",
+  "MetaLeft",
+  "MetaRight",
+  "CapsLock",
+]);
+
+/** How a key event is told to `ControlInput.key`, as the browser gave it. */
+export interface KeySample {
+  readonly code: string;
+  readonly down: boolean;
+  /** The browser repeats a held key. */
+  readonly repeat?: boolean;
+  /** Caps Lock is on here. */
+  readonly caps?: boolean;
+}
 
 /** Whether a record holds a key or button press: those are timed to the picture (1519). */
 export const holdsPress = (events: ReadonlyArray<ScreenShareInputEvent>): boolean =>
@@ -138,6 +166,9 @@ export const pinchScale = (deltaY: number): number =>
 
 /** Input waiting to be sent, and what is held down. */
 export class ControlInput {
+  /** `keys2`: the machine reads the newer keys, `repeat` and `caps` (November 30, 2026). */
+  constructor(private readonly options: { readonly keys2?: boolean } = {}) {}
+
   private queue: Array<ScreenShareInputEvent> = [];
   /** When each press in the queue happened, in queue order (NaN when not told). Presses never fold. */
   private pressTimes: Array<number> = [];
@@ -236,10 +267,36 @@ export class ControlInput {
     this.push({ t: "zoom", phase: "end", scale: 0, ...this.last });
   }
 
+  /**
+   * One key as the browser told it. For a `keys2` machine a repeat says so and every key says
+   * whether Caps Lock is on, and Caps Lock itself goes as a press and a release, never held (the
+   * browser tells a lock change, not the key). Letting go of Command lets go first of every other
+   * key still held: macOS gives no key-up for a key pressed with Command held (Cmd+C).
+   */
+  key(sample: KeySample, at?: number): void {
+    const keys2 = this.options.keys2 === true;
+    if (!isControlKey(sample.code, keys2)) return;
+    const extra = {
+      ...(keys2 && sample.down && sample.repeat === true ? { repeat: true as const } : {}),
+      ...(keys2 && sample.caps !== undefined ? { caps: sample.caps } : {}),
+    };
+    if (keys2 && sample.code === "CapsLock") {
+      if (this.keys.has("CapsLock"))
+        this.push({ t: "key", code: "CapsLock", down: false, ...extra });
+      this.push({ t: "key", code: "CapsLock", down: true, ...extra }, at);
+      this.push({ t: "key", code: "CapsLock", down: false, ...extra });
+      return;
+    }
+    if (!sample.down && (sample.code === "MetaLeft" || sample.code === "MetaRight"))
+      for (const code of [...this.keys])
+        if (!MODIFIER_CODES.has(code)) this.push({ t: "key", code, down: false, ...extra });
+    this.push({ t: "key", code: sample.code, down: sample.down, ...extra }, at);
+  }
+
   /** Queues one event; `at` is when it happened, kept for a press (1519). */
   push(event: ScreenShareInputEvent, at?: number): void {
     if (event.t === "key") {
-      if (!isControlKey(event.code)) return;
+      if (!isControlKey(event.code, this.options.keys2 === true)) return;
       // A key let go that was never pressed here is not sent.
       if (!event.down && !this.keys.has(event.code)) return;
       if (event.down) this.keys.add(event.code);

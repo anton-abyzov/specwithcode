@@ -143,6 +143,14 @@ export const SCREEN_SHARE_FEATURES = {
    * machine ends the session on an event it does not know.
    */
   gestures: "gestures",
+  /**
+   * 1519, November 30, 2026: the machine reads the keys in
+   * `SCREEN_SHARE_KEY_CODES_2`, `repeat` and `caps` on key events, and lets go
+   * of keys still held when Command is let go. A viewer sends those only to a
+   * machine that names this: an older one ends the session on a key it does
+   * not know.
+   */
+  keys2: "keys2",
 } as const;
 
 /**
@@ -246,6 +254,22 @@ export const SCREEN_SHARE_KEY_CODES: ReadonlySet<string> = new Set([
   "NumpadEqual",
 ]);
 
+/**
+ * 1519 `keys2`: the keys every machine before it lacked. Sent only to a machine
+ * that announced `keys2`; the macOS helper's key table holds all of them.
+ */
+export const SCREEN_SHARE_KEY_CODES_2: ReadonlySet<string> = new Set([
+  ...SCREEN_SHARE_KEY_CODES,
+  "NumpadClear",
+  "Help",
+  "F20",
+  "IntlYen",
+  "IntlRo",
+  "Lang1",
+  "Lang2",
+  "ContextMenu",
+]);
+
 /** Where a trackpad gesture is: its first movement, more of it, or the fingers lifted. */
 export const ScreenShareGesturePhase = Schema.Literals(["begin", "change", "end"]);
 export type ScreenShareGesturePhase = typeof ScreenShareGesturePhase.Type;
@@ -282,7 +306,15 @@ export const ScreenShareInputEvent = Schema.Union([
      */
     phase: Schema.optionalKey(ScreenShareGesturePhase),
   }),
-  Schema.Struct({ t: Schema.Literal("key"), code: Schema.String, down: Schema.Boolean }),
+  Schema.Struct({
+    t: Schema.Literal("key"),
+    code: Schema.String,
+    down: Schema.Boolean,
+    /** `keys2` only: a press the viewer's system repeats because the key is held. */
+    repeat: Schema.optionalKey(Schema.Literal(true)),
+    /** `keys2` only: whether Caps Lock is on at the viewer, so letters on the machine follow it. */
+    caps: Schema.optionalKey(Schema.Boolean),
+  }),
   /** `gestures` only: a trackpad pinch; `scale` is the change since the last event (0.1 is 10% bigger). */
   Schema.Struct({
     t: Schema.Literal("zoom"),
@@ -922,4 +954,9 @@ export interface ScreenShareBridge {
   readonly noteView?: (token: string, receipt: ScreenShareViewReceipt) => Promise<void>;
   /** Opens the machine's screen in a window of its own, or brings forward the one that shows it. */
   readonly openViewer?: (input: ScreenShareOpenViewer) => Promise<ScreenShareOpenViewerResult>;
+  /**
+   * 1519: keys go to the machine being controlled (`true`) or stay here. While they go there,
+   * this window's menu shortcuts (Cmd+Q, Cmd+W, Cmd+H, Cmd+M) do nothing here and reach it.
+   */
+  readonly keysToMachine?: (on: boolean) => Promise<void>;
 }

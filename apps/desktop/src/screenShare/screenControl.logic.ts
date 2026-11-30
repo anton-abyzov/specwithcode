@@ -4,12 +4,12 @@
  * many a second are read, where a pointer lands on this machine's display, and
  * which keys and buttons are held so they can be let go.
  *
- * The helper (`native/screen-control/main.swift`) checks secure input, system
- * prompts and the front app itself, right before each event it posts.
+ * The helper (`native/screen-control/main.swift`) checks whether this machine is
+ * locked itself, right before each event it posts; nothing else stops input (D-17).
  */
 import {
   SCREEN_SHARE_INPUT_MAX_EVENTS,
-  SCREEN_SHARE_KEY_CODES,
+  SCREEN_SHARE_KEY_CODES_2,
   SCREEN_SHARE_INPUT_PER_SECOND,
   type ScreenShareGesturePhase,
   type ScreenShareInputEvent,
@@ -17,7 +17,30 @@ import {
 } from "@specweave-studio/contracts";
 
 /** Physical keys the helper can press; the same list is the helper's key table (a test compares them). */
-export const CONTROL_KEY_CODES: ReadonlySet<string> = SCREEN_SHARE_KEY_CODES;
+export const CONTROL_KEY_CODES: ReadonlySet<string> = SCREEN_SHARE_KEY_CODES_2;
+
+/** Keys that change other keys. Letting go of Command lets go of every other key still held. */
+export const CONTROL_MODIFIER_CODES: ReadonlySet<string> = new Set([
+  "ShiftLeft",
+  "ShiftRight",
+  "ControlLeft",
+  "ControlRight",
+  "AltLeft",
+  "AltRight",
+  "MetaLeft",
+  "MetaRight",
+  "CapsLock",
+]);
+
+/**
+ * What else is let go with a Command key let go (`keys2`): macOS sends no key-up for a key
+ * pressed with Command held (Cmd+C), so it would stay held on the machine. Every held key that
+ * is not a modifier is let go with it, here as in the helper.
+ */
+export const keysLetGoWithCommand = (code: string, held: Iterable<string>): Array<string> =>
+  code === "MetaLeft" || code === "MetaRight"
+    ? [...held].filter((key) => !CONTROL_MODIFIER_CODES.has(key))
+    : [];
 
 export interface DisplayBounds {
   readonly x: number;
@@ -47,7 +70,13 @@ export type HelperEvent =
       /** A trackpad scroll's phase; absent for a wheel. */
       readonly phase?: ScreenShareGesturePhase;
     }
-  | { readonly t: "key"; readonly code: string; readonly down: boolean }
+  | {
+      readonly t: "key";
+      readonly code: string;
+      readonly down: boolean;
+      readonly repeat?: true;
+      readonly caps?: boolean;
+    }
   | {
       readonly t: "zoom";
       readonly phase: ScreenShareGesturePhase;
@@ -129,11 +158,21 @@ const parseEvent = (value: unknown): ScreenShareInputEvent | null => {
         ? { t: "zoom", phase: event.phase, scale: event.scale, x: event.x, y: event.y }
         : null;
     case "key":
-      return typeof event.code === "string" &&
-        CONTROL_KEY_CODES.has(event.code) &&
-        typeof event.down === "boolean"
-        ? { t: "key", code: event.code, down: event.down }
-        : null;
+      if (
+        typeof event.code !== "string" ||
+        !CONTROL_KEY_CODES.has(event.code) ||
+        typeof event.down !== "boolean" ||
+        (event.repeat !== undefined && event.repeat !== true) ||
+        (event.caps !== undefined && typeof event.caps !== "boolean")
+      )
+        return null;
+      return {
+        t: "key",
+        code: event.code,
+        down: event.down,
+        ...(event.repeat === true ? { repeat: true as const } : {}),
+        ...(typeof event.caps === "boolean" ? { caps: event.caps } : {}),
+      };
     default:
       return null;
   }
@@ -214,7 +253,10 @@ export class HeldInput {
     for (const event of events) {
       if (event.t === "key") {
         if (event.down) this.keys.add(event.code);
-        else this.keys.delete(event.code);
+        else {
+          this.keys.delete(event.code);
+          for (const key of keysLetGoWithCommand(event.code, this.keys)) this.keys.delete(key);
+        }
       } else if (event.t === "button") {
         if (event.down) this.buttons.add(event.button);
         else this.buttons.delete(event.button);

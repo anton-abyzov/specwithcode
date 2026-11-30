@@ -12,6 +12,7 @@ import {
   CONTROL_KEY_CODES,
   HeldInput,
   parseHelperLine,
+  keysLetGoWithCommand,
   parseInputRecord,
   takeInputTurn,
   toDisplayPoint,
@@ -150,6 +151,42 @@ describe("screen control rules", () => {
     expect(held.take()).toEqual({ keys: ["ShiftLeft"], buttons: ["left"] });
     expect(held.any).toBe(false);
     expect(held.take()).toEqual({ keys: [], buttons: [] });
+  });
+
+  it("reads keys2: new keys, a repeat and Caps Lock, and nothing else in their place", () => {
+    const keys = (events: ReadonlyArray<unknown>) => parseInputRecord({ displayId: "1", events });
+    expect(
+      keys([
+        { t: "key", code: "ContextMenu", down: true },
+        { t: "key", code: "KeyA", down: true, repeat: true, caps: true },
+        { t: "key", code: "KeyA", down: false, caps: false },
+      ])?.events,
+    ).toEqual([
+      { t: "key", code: "ContextMenu", down: true },
+      { t: "key", code: "KeyA", down: true, repeat: true, caps: true },
+      { t: "key", code: "KeyA", down: false, caps: false },
+    ]);
+    expect(keys([{ t: "key", code: "KeyA", down: true, repeat: false }])).toBeNull();
+    expect(keys([{ t: "key", code: "KeyA", down: true, caps: "on" }])).toBeNull();
+    expect(keys([{ t: "key", code: "Fn", down: true }])).toBeNull();
+    // A ping: no events, only word that the viewer is still there.
+    expect(keys([])).toEqual({ displayId: "1", events: [] });
+  });
+
+  it("lets go of keys pressed with Command when Command is let go (keys2)", () => {
+    expect(keysLetGoWithCommand("MetaLeft", ["KeyC", "ShiftLeft", "KeyV"])).toEqual([
+      "KeyC",
+      "KeyV",
+    ]);
+    expect(keysLetGoWithCommand("ShiftLeft", ["KeyC"])).toEqual([]);
+    const held = new HeldInput();
+    held.note([
+      { t: "key", code: "MetaLeft", down: true },
+      { t: "key", code: "ShiftLeft", down: true },
+      { t: "key", code: "KeyC", down: true },
+      { t: "key", code: "MetaLeft", down: false },
+    ]);
+    expect(held.take()).toEqual({ keys: ["ShiftLeft"], buttons: [] });
   });
 
   it("reads only the helper's own replies", () => {
