@@ -1,4 +1,4 @@
-import { SYSTEM_RESUME_CHANNEL } from "../ipc/channels.ts";
+import { BACKEND_READY_CHANNEL, SYSTEM_RESUME_CHANNEL } from "../ipc/channels.ts";
 
 /** The part of a window the broadcast needs; a BrowserWindow fits. */
 export interface ResumeTarget {
@@ -22,6 +22,24 @@ export function broadcastSystemResume(windows: ReadonlyArray<ResumeTarget>): num
       sent += 1;
     } catch {
       // Same as above: that window reconnects when it loads.
+    }
+  }
+  return sent;
+}
+
+/**
+ * Tells every window the local service answers again, so a window waiting for
+ * it (the startup gate after an update) tries now instead of at its next retry.
+ */
+export function broadcastBackendReady(windows: ReadonlyArray<ResumeTarget>): number {
+  let sent = 0;
+  for (const window of windows) {
+    try {
+      if (window.isDestroyed()) continue;
+      window.webContents.send(BACKEND_READY_CHANNEL);
+      sent += 1;
+    } catch {
+      // That window checks the service when it loads again.
     }
   }
   return sent;

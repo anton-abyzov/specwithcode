@@ -109,4 +109,34 @@ describe("checkAttachedLocalService", () => {
       assert.strictEqual(result._tag, "Failure");
     }),
   );
+
+  it.effect("tells windows when a service that missed checks answers again on the same port", () =>
+    Effect.gen(function* () {
+      let answering = false;
+      const recovered: AttachedLocalService[] = [];
+      const attached = service("http://127.0.0.1:36465", 100);
+      const follow: FollowLocalServiceInput = {
+        attached: Effect.succeed(Option.some(attached)),
+        answers: () => Effect.sync(() => answering),
+        // Same port: its home names the address the app already uses.
+        relocate: () => Effect.succeed(Option.none()),
+        reattach: () => Effect.die("not reattached"),
+        recovered: (current) => Effect.sync(() => void recovered.push(current)),
+      };
+
+      let missed = yield* checkAttachedLocalService(follow, 0);
+      missed = yield* checkAttachedLocalService(follow, missed);
+      assert.strictEqual(missed, 2);
+      assert.strictEqual(recovered.length, 0);
+
+      answering = true;
+      missed = yield* checkAttachedLocalService(follow, missed);
+      assert.strictEqual(missed, 0);
+      assert.deepStrictEqual(recovered, [attached]);
+
+      // A service that never went away is not announced on every check.
+      missed = yield* checkAttachedLocalService(follow, missed);
+      assert.strictEqual(recovered.length, 1);
+    }),
+  );
 });

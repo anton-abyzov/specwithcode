@@ -21,6 +21,11 @@ export interface FollowLocalServiceInput {
   readonly reattach: (
     service: AttachedLocalService,
   ) => Effect.Effect<void, { readonly _tag: string }>;
+  /**
+   * The service answers again at the same address after missed checks, as
+   * when it restarted on its own port. Windows that lost it are told now.
+   */
+  readonly recovered?: (service: AttachedLocalService) => Effect.Effect<void>;
 }
 
 /**
@@ -38,7 +43,12 @@ export const checkAttachedLocalService = Effect.fn("desktop.localService.checkAt
 ) {
   const attached = yield* input.attached;
   if (Option.isNone(attached)) return 0;
-  if (yield* input.answers(attached.value.httpBaseUrl.href)) return 0;
+  if (yield* input.answers(attached.value.httpBaseUrl.href)) {
+    // A restart on the same port never reaches `reattach`; without this, a
+    // window that failed to reach it while it was down heard nothing.
+    if (missed > 0 && input.recovered) yield* input.recovered(attached.value);
+    return 0;
+  }
   const misses = missed + 1;
   if (misses < FOLLOW_LOCAL_SERVICE_MISSES) return misses;
   const moved = yield* input.relocate(attached.value);
