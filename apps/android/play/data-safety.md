@@ -37,22 +37,23 @@ The phone registration (`ConnectDeviceRegistration`) sends: a random device id m
 | Personal info | Name | Yes | No | Yes | No | Account management (the sign-in service keeps the Google or GitHub profile name) |
 | Personal info | User IDs | Yes | No | Yes | No | Account management, App functionality |
 | Device or other IDs | Device or other IDs | Yes | No | No (Firebase and ML Kit identifiers) | No | App functionality, Analytics (ML Kit diagnostics) |
-| Messages | Other in-app messages (chat messages, approvals, answers) | Yes | No | No | Yes | App functionality |
-| Photos and videos | Photos (with their file names) | Yes | No | Yes | Yes | App functionality |
-| Audio | Voice or sound recordings | Yes | No | Yes | Yes | App functionality (dictation; see below) |
+| Messages | Other in-app messages (chat messages, approvals, answers) | Yes | No | No | No | App functionality |
+| Photos and videos | Photos (with their file names) | Yes | No | Yes | No | App functionality |
+| Files and docs | Files and docs (paths of files on the user's machine that the phone opens, such as pictures in a reply) | Yes | No | Yes | No | App functionality |
+| Audio | Voice or sound recordings | Yes | No | Yes | No | App functionality (dictation; see below) |
 | App info and performance | Diagnostics | Yes | No | No | No | Analytics (ML Kit's SDK diagnostics, collected by Google) |
 
-Messages and photos are declared because they leave the phone: through the relay when a machine is reached with Connect, or directly to the user's machine. "Processed ephemerally" describes the developer's side: the relay forwards them and does not store them. They are kept on the user's own machine, which the developer does not run or have access to; if Play review reads that as storage by the app, change "Processed ephemerally" to No for those rows.
+Messages and photos are declared because they leave the phone: through the relay when a machine is reached with Connect, or directly to the user's machine. They are not marked ephemeral: the relay only forwards them, but the user's machine keeps them in its threads, beyond the request that carried them. Opening a picture or file that lives on the machine sends its path to that machine, hence the Files and docs row.
 
-Audio is declared because dictation can stream it off the phone: the app asks for the on-device recognizer, but where that is missing Android's speech service may use a network recognizer. The app itself never stores or sends audio, only the resulting text.
+Audio is declared because dictation can stream it off the phone: the app asks for the on-device recognizer, but where that is missing Android's speech service may use a network recognizer, run by the phone's maker or Google under their own terms. The app cannot see how long that service keeps audio, so the row is not marked ephemeral. The app itself never stores or sends audio, only the resulting text.
 
-Not collected: location, financial info, health, contacts, calendar, SMS or call logs, files and docs (beyond the photo file names above), web history, installed apps.
+Not collected: location, financial info, health, contacts, calendar, SMS or call logs, files and docs beyond those paths and photo names, web history, installed apps.
 
 Shared: none. Service providers acting for the developer (the sign-in service, Firebase Cloud Messaging, the relay's host) do not count as sharing under Play's definitions. ML Kit's diagnostics go to Google under its own terms; Google's disclosure page says to declare them as collected, which the table does.
 
 ### Owner decision: content through the relay
 
-The table declares messages, photos and voice as collected and ephemeral. If the Connect tunnel is end-to-end encrypted to the machine (the relay cannot read it) and direct pairing moves to HTTPS only, those rows and the "No" on encryption can change. Until then the table above is the honest answer.
+The table declares messages, photos and voice as collected and not ephemeral. If the Connect tunnel is end-to-end encrypted to the machine (the relay cannot read it) and direct pairing moves to HTTPS only, those rows and the "No" on encryption can change. Until then the table above is the honest answer.
 
 Direct pairing never involves the developer: everything goes to the user's own machine.
 
