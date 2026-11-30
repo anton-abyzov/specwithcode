@@ -307,8 +307,8 @@ extension LiveEngine {
   /// Takes the machine's settings from this socket. `getConfig`, the settings
   /// stream and its first snapshot can arrive out of order, so machine names
   /// and colors each keep their newest by their own stamps. The first answer on
-  /// a socket replaces what an earlier one or the last launch left, except the
-  /// color of a machine it still names without one.
+  /// a socket replaces what an earlier one or the last launch left, except a
+  /// newer color of a machine it still names.
   func adopt(_ settings: ServerSettings, for entry: MachineEntry) {
     var settings = settings
     if entry.settingsAreLive, let current = entry.settings {

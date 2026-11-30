@@ -270,14 +270,14 @@ final class SwitchedConnector: WebSocketConnector {
       #expect(await until { h.model.machines.first?.displayName == "New Office" && h.model.machineColors[env] == .teal })
       #expect(await untilAsync { await h.cache.cached(env).nicknames?[env]?.color == .teal })
     }
-    // A rename without a color never lifts the older color to its stamp, where
-    // it would beat a newer choice another machine holds.
+    // A rename without a color never lifts the color to its stamp, where it
+    // would beat a newer choice another machine holds.
     entry.settingsAreLive = false
     h.engine.settingsChanged(entry, old)
     var plain = old
     plain.machineNicknames[env] = MachineNicknameEntry(name: "Renamed", updatedAt: "2026-10-20T12:00:00.000Z")
     h.engine.settingsChanged(entry, plain)
-    #expect(entry.settings?.machineNicknames[env]?.colorUpdatedAt == "2026-10-20T10:00:00.000Z")
+    #expect(entry.settings?.machineNicknames[env]?.colorUpdatedAt == "2026-10-20T11:00:00.000Z")
     let fleet = MachineNickname.mergeEntries([try #require(entry.settings).machineNicknames, new.machineNicknames])[env]
     #expect(fleet?.name == "Renamed")
     #expect(fleet?.color == .teal)
@@ -291,6 +291,7 @@ final class SwitchedConnector: WebSocketConnector {
     let h = try await harness()
     try #require(await until { h.model.machines.first?.status == .connected })
     let entry = try #require(h.engine.machines[env])
+    try #require(await until { entry.settings != nil })
     func settings(_ nickname: MachineNicknameEntry?) throws -> ServerSettings {
       var settings = try #require(entry.settings)
       settings.machineNicknames = nickname.map { [env: $0] } ?? [:]
@@ -321,6 +322,20 @@ final class SwitchedConnector: WebSocketConnector {
     entry.settingsAreLive = false
     h.engine.settingsChanged(entry, plain)
     await expectTeal()
+    // A stale copy with an older color and the rename answer in either order,
+    // after a reconnect and after a cold start.
+    let stale = try settings(rose[env])
+    for cold in [false, true] {
+      for order in [[stale, plain], [plain, stale]] {
+        if cold {
+          entry.cachedNicknames = await h.cache.cached(env).nicknames
+          entry.settings = nil
+        }
+        entry.settingsAreLive = false
+        for value in order { h.engine.settingsChanged(entry, value) }
+        await expectTeal()
+      }
+    }
     // A machine its settings no longer name is gone.
     entry.settingsAreLive = false
     h.engine.settingsChanged(entry, try settings(nil))

@@ -28,19 +28,18 @@ public enum MachineNickname {
     return merged
   }
 
-  /// `entries` as they are, each that states no color taking the one `known`
-  /// holds for its machine, at the stamp it was chosen.
+  /// `entries` by name as they are, each with the newer of its own color and
+  /// the one `known` holds for its machine.
   static func keepingColors(of known: [String: MachineNicknameEntry], in entries: [String: MachineNicknameEntry]) -> [String: MachineNicknameEntry] {
-    entries.reduce(into: entries) { kept, item in
-      guard item.value.color == nil, let last = known[item.key], let color = last.color else { return }
-      let chosenAt = last.colorUpdatedAt ?? last.updatedAt
-      kept[item.key]?.color = color
-      kept[item.key]?.colorUpdatedAt = chosenAt == item.value.updatedAt ? nil : chosenAt
-    }
+    entries.merging(known.filter { entries[$0.key] != nil }) { withNewestColor($0, of: $0, $1) }
   }
 
   private static func joined(_ a: MachineNicknameEntry, _ b: MachineNicknameEntry) -> MachineNicknameEntry {
-    var entry = nameWins(b, over: a) ? b : a
+    withNewestColor(nameWins(b, over: a) ? b : a, of: a, b)
+  }
+
+  private static func withNewestColor(_ named: MachineNicknameEntry, of a: MachineNicknameEntry, _ b: MachineNicknameEntry) -> MachineNicknameEntry {
+    var entry = named
     let chosen = a.color == nil || (b.color != nil && colorWins(b, over: a)) ? b : a
     entry.color = chosen.color
     let chosenAt = chosen.colorUpdatedAt ?? chosen.updatedAt
