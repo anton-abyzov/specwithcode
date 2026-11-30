@@ -6189,6 +6189,44 @@ const GITLAB_REFERENCE = {
   number: 1,
 };
 
+it.effect("pins a Forgejo merge to the checked head", () =>
+  Effect.gen(function* () {
+    const sent: Array<ForgejoCli.ForgejoApiInput> = [];
+    const provider = yield* ForgejoPullRequestProvider.make.pipe(
+      Effect.provide(
+        Layer.mock(ForgejoCli.ForgejoCli)({
+          api: (input) => {
+            sent.push(input);
+            return Effect.succeed({
+              exitCode: ChildProcessSpawner.ExitCode(0),
+              stdout: "",
+              stderr: "",
+              stdoutTruncated: false,
+              stderrTruncated: false,
+            });
+          },
+        }),
+      ),
+    );
+    const target = {
+      cwd: "/forgejo",
+      repository: "reviewer/project",
+      host: "forge.example:3000",
+      number: 1,
+      action: "merge" as const,
+    };
+    yield* provider.runAction({ ...target, mergeMethod: "squash", expectedHeadSha: "abc123" });
+    yield* provider.runAction(target);
+    assert.deepStrictEqual(
+      sent.map((input) => [input.path, input.body]),
+      [
+        ["repos/reviewer/project/pulls/1/merge", { Do: "squash", head_commit_id: "abc123" }],
+        ["repos/reviewer/project/pulls/1/merge", { Do: "merge" }],
+      ],
+    );
+  }),
+);
+
 it.effect("tracks Forgejo viewed files through its diff and refuses truncated baselines", () =>
   Effect.gen(function* () {
     let alpha = "b485fe5";
