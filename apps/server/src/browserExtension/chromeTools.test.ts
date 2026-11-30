@@ -206,6 +206,17 @@ describe("ChromeTools", () => {
       run(clearUploadScript("first"));
       run(setFilesScript("second", {}, [{ name: "b.txt", type: "text/plain", size: 1 }], href));
       expect(await input.files[0]?.text()).toBe("b");
+      // The page swapped in a one-file input while two files were on their way.
+      run(appendChunkScript("pair", 0, "YQ==", href));
+      run(appendChunkScript("pair", 1, "Yg==", href));
+      const pair = [
+        { name: "a.txt", type: "text/plain", size: 1 },
+        { name: "b.txt", type: "text/plain", size: 1 },
+      ];
+      expect(run(setFilesScript("pair", {}, pair, href))).toMatchObject({
+        error: expect.stringContaining("takes one file"),
+      });
+      expect(await input.files[0]?.text()).toBe("b");
     });
 
     it("streams every file in chunks, then sets them on the input in order", async () => {
@@ -243,6 +254,41 @@ describe("ChromeTools", () => {
       NodeFS.closeSync(NodeFS.openSync(big, "w"));
       NodeFS.truncateSync(big, 100 * 1024 * 1024 + 1);
       await expect(tools.upload("t1", { paths: [big] })).rejects.toThrow("100 MiB");
+    });
+
+    it("refuses a file that grows after the checks, without sending past its checked size", async () => {
+      const { extension, token } = setup();
+      const fake = connectFake(extension, token);
+      const tools = new ChromeTools(extension.hub);
+      await tools.open("t1", { url: "https://example.com" });
+      const growing = NodePath.join(scratch, "growing.jpg");
+      NodeFS.writeFileSync(growing, Buffer.alloc(1_500_000, 1));
+      // The file grows once the page is asked about its input, after the size check.
+      const call = extension.hub.call.bind(extension.hub);
+      let grown = false;
+      extension.hub.call = ((...args: Parameters<typeof call>) => {
+        const expression = (args[2] as unknown[] | undefined)?.[2] as
+          | { expression?: string }
+          | undefined;
+        if (!grown && typeof expression?.expression === "string") {
+          grown = true;
+          NodeFS.appendFileSync(growing, Buffer.alloc(1_000_000, 2));
+        }
+        return call(...args);
+      }) as typeof call;
+      await expect(tools.upload("t1", { paths: [growing] })).rejects.toThrow(
+        "changed while it was being uploaded",
+      );
+      const sent = scripts(fake);
+      const bytes = sent
+        .filter((s) => s.includes("atob("))
+        .reduce(
+          (total, s) =>
+            total + Buffer.from(/atob\("([A-Za-z0-9+/=]+)"\)/.exec(s)![1]!, "base64").length,
+          0,
+        );
+      expect(bytes).toBe(1_500_000);
+      expect(sent.some((s) => s.includes("new DataTransfer"))).toBe(false);
     });
   });
 
