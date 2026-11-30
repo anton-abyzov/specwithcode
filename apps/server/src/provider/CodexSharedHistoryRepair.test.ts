@@ -1,5 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
+import * as CodexSchema from "@specweave-studio/effect-codex-app-server/schema";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+
+import fixture from "./CodexSharedHistoryRepair.fixture.json" with { type: "json" };
 
 import {
   poisonedTurnsOf,
@@ -121,6 +125,36 @@ describe("repairing a Codex thread a managed sign-in rejects (1570)", () => {
       });
       assert.isNull(recap);
       assert.deepEqual(reverted, []);
+    }),
+  );
+});
+
+describe("the real poisoned thread (rollout 01a22da7, text redacted)", () => {
+  it.effect("decodes with the generated schema and reverts before the planning turn", () =>
+    Effect.gen(function* () {
+      const page = yield* Schema.decodeUnknownEffect(CodexSchema.V2ThreadTurnsListResponse)(
+        fixture,
+      );
+      const reverted: Array<string> = [];
+      const client = {
+        request: ((_method: string, params: { readonly limit?: number }) =>
+          Effect.succeed(
+            params.limit === 1
+              ? { data: [page.data[page.data.length - 1]], nextCursor: null }
+              : page,
+          )) as never,
+      };
+      const recap = yield* repairSharedSubscriptionHistory({
+        client,
+        threadId: "01a22da7-c755-7630-8734-4b61037f1520",
+        revert: (beforeTurnId) => Effect.sync(() => reverted.push(beforeTurnId)),
+      });
+      // The planning turn ran /root/picker and /root/tracks; it and the four
+      // failed turns after it (Continue, the switch to Sol, "complete the job")
+      // are reverted, and the first, interrupted turn is kept.
+      assert.deepEqual(reverted, ["01a22da8-5974-7653-853d-308ae2eed9c8"]);
+      assert.strictEqual(page.data.length, 6);
+      assert.isNotNull(recap);
     }),
   );
 });
