@@ -13,7 +13,7 @@ Stay in control
 Send a message, a picture or a dictated note, stop a run, or start a new thread on the machine and project you choose. Talk to each project's coordinator, or ask Percy what needs you today. Pin, rename, resolve and archive threads.
 
 Private by design
-The app has no ads and no tracking. It talks only to your own machines, directly or through Connect, and your machines pass your messages to the coding tools you set up there. Pairing credentials are sealed with the Android Keystore on this phone and are left out of backups.
+The app has no ads and no tracking. Your messages go to your own machines, directly or through Connect, and your machines pass them to the coding tools you set up there. Pairing credentials are sealed with the Android Keystore on this phone and are left out of backups.
 
 Try it before you connect
 Tap Explore with sample data on the welcome screen to look around with made-up machines and projects.

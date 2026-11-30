@@ -4,7 +4,7 @@
 # Run from apps/android. It installs the debug build and its tests, resizes the emulator's screen
 # for each Play device type, puts the status bar in demo mode (9:41, full battery), runs
 # PlayScreenshots and pulls its 24-bit PNGs (no alpha) to play/listing/en-US/images/. The screen
-# size, density, animations and status bar are restored afterwards.
+# size, density, animation scales and demo setting are put back as they were.
 set -euo pipefail
 
 : "${ANDROID_SERIAL:?Set ANDROID_SERIAL to the emulator to use, e.g. emulator-5554}"
@@ -22,19 +22,30 @@ devices=(
   "tenInchScreenshots 1600x2560 280"
 )
 
+# The emulator's own settings, put back afterwards rather than reset to defaults.
+scales=(window_animation_scale transition_animation_scale animator_duration_scale)
+saved_scales=()
+for scale in "${scales[@]}"; do saved_scales+=("$("$adb" shell settings get global "$scale" | tr -d '\r')"); done
+saved_size="$("$adb" shell wm size | sed -n 's/^Override size: //p' | tr -d '\r')"
+saved_density="$("$adb" shell wm density | sed -n 's/^Override density: //p' | tr -d '\r')"
+saved_demo="$("$adb" shell settings get global sysui_demo_allowed | tr -d '\r')"
+
+put_setting() {
+  if [ "$2" = "null" ] || [ -z "$2" ]; then "$adb" shell settings delete global "$1"; else "$adb" shell settings put global "$1" "$2"; fi
+}
+
 restore() {
-  "$adb" shell wm size reset >/dev/null 2>&1 || true
-  "$adb" shell wm density reset >/dev/null 2>&1 || true
   "$adb" shell am broadcast -a com.android.systemui.demo -e command exit >/dev/null 2>&1 || true
-  for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
-    "$adb" shell settings put global "$scale" 1 >/dev/null 2>&1 || true
-  done
+  if [ -n "$saved_size" ]; then "$adb" shell wm size "$saved_size"; else "$adb" shell wm size reset; fi >/dev/null 2>&1 || true
+  if [ -n "$saved_density" ]; then "$adb" shell wm density "$saved_density"; else "$adb" shell wm density reset; fi >/dev/null 2>&1 || true
+  for i in "${!scales[@]}"; do put_setting "${scales[$i]}" "${saved_scales[$i]}" >/dev/null 2>&1 || true; done
+  put_setting sysui_demo_allowed "$saved_demo" >/dev/null 2>&1 || true
 }
 trap restore EXIT
 
 ./gradlew --console=plain -q :app:installDebug :app:installDebugAndroidTest
 
-for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
+for scale in "${scales[@]}"; do
   "$adb" shell settings put global "$scale" 0
 done
 "$adb" shell settings put global sysui_demo_allowed 1
