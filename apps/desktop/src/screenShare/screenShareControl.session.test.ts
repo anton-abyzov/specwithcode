@@ -455,16 +455,14 @@ describe("every end of control lets go of what is held (AC-14)", () => {
     expect(r.control.controlled).toBe(true);
   });
 
-  it("pings keep Shift held for ten seconds, but not a letter whose key-up was missed (AC-41)", async () => {
+  it("pings keep everything the viewer holds, even a letter with key repeat off; silence lets go (AC-41)", async () => {
     const r = rig({ control: true });
     const viewer = await controlling(r, await makeDevice());
     await viewer.tell(SCREEN_SHARE_RECORD.input, {
       displayId: "1",
       events: [
-        // This viewer's keyboard repeats (a repeat seen earlier in the session).
-        { t: "key", code: "KeyZ", down: true },
-        { t: "key", code: "KeyZ", down: true, repeat: true },
-        { t: "key", code: "KeyZ", down: false },
+        { t: "key", code: "KeyB", down: true },
+        { t: "key", code: "KeyB", down: true, repeat: true },
         { t: "key", code: "ShiftLeft", down: true },
         { t: "key", code: "KeyA", down: true },
       ],
@@ -473,58 +471,13 @@ describe("every end of control lets go of what is held (AC-14)", () => {
       await r.advance(2_000);
       await viewer.tell(SCREEN_SHARE_RECORD.input, { displayId: "1", events: [] });
     }
+    // Only the viewer can tell a hold from a missed key-up: nothing is let go while it pings.
     expect(r.control.releases).toEqual([]);
-    // A is let go on its own once it stopped repeating; Shift is still held.
-    const posted = r.control.posted.flat();
-    expect(posted).toContainEqual({ t: "key", code: "KeyA", down: false });
-    expect(posted).not.toContainEqual({ t: "key", code: "ShiftLeft", down: false });
+    expect(r.control.posted.flat().filter((event) => event.t === "key" && !event.down)).toEqual([]);
+    // The viewer went quiet: everything goes.
+    await r.advance(SCREEN_SHARE_HELD_SILENCE_MS);
+    expect(r.control.releases).toEqual([{ keys: ["KeyB", "ShiftLeft", "KeyA"], buttons: [] }]);
     expect(r.control.controlled).toBe(true);
-  });
-
-  it("with key repeat off a held letter stays held while Shift is pinged", async () => {
-    const r = rig({ control: true });
-    const viewer = await controlling(r, await makeDevice());
-    await viewer.tell(SCREEN_SHARE_RECORD.input, {
-      displayId: "1",
-      events: [
-        { t: "key", code: "ShiftLeft", down: true },
-        { t: "key", code: "KeyA", down: true },
-      ],
-    });
-    for (let second = 2; second <= 6; second += 2) {
-      await r.advance(2_000);
-      await viewer.tell(SCREEN_SHARE_RECORD.input, { displayId: "1", events: [] });
-    }
-    expect(r.control.posted.flat()).not.toContainEqual({ t: "key", code: "KeyA", down: false });
-  });
-
-  it("a stale key-up never pushes a full record past the helper's limit", async () => {
-    const r = rig({ control: true });
-    const viewer = await controlling(r, await makeDevice());
-    await viewer.tell(SCREEN_SHARE_RECORD.input, {
-      displayId: "1",
-      events: [
-        { t: "key", code: "KeyA", down: true },
-        { t: "key", code: "KeyA", down: true, repeat: true },
-      ],
-    });
-    await r.advance(SCREEN_SHARE_HELD_SILENCE_MS - 1);
-    await viewer.tell(SCREEN_SHARE_RECORD.input, {
-      displayId: "1",
-      events: [
-        { t: "button", button: "left", down: true, x: 0.5, y: 0.5 },
-        ...Array.from({ length: 62 }, () => ({ t: "move", x: 0.5, y: 0.5 })),
-        { t: "button", button: "left", down: false, x: 0.5, y: 0.5 },
-      ],
-    });
-    await r.advance(2);
-    await viewer.tell(SCREEN_SHARE_RECORD.input, {
-      displayId: "1",
-      events: Array.from({ length: 64 }, () => ({ t: "move", x: 0.4, y: 0.4 })),
-    });
-    for (const batch of r.control.posted) expect(batch.length).toBeLessThanOrEqual(64);
-    await viewer.tell(SCREEN_SHARE_RECORD.input, { displayId: "1", events: [] });
-    expect(r.control.posted.at(-1)).toEqual([{ t: "key", code: "KeyA", down: false }]);
   });
 
   it("showing another display lets go first", async () => {

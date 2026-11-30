@@ -471,6 +471,12 @@ export class ControlInput {
         this.push({ t: "button", button, down: false, ...this.last });
   }
 
+  /** Lets go of every mouse button held here: the picture lost the pointer (1519). */
+  releaseButtons(): void {
+    for (const button of [...this.buttons])
+      this.push({ t: "button", button, down: false, ...this.last });
+  }
+
   /** Lets go of everything held here: queued as key and button ups, and gesture ends. */
   releaseAll(): void {
     this.chord = null;
@@ -483,14 +489,6 @@ export class ControlInput {
 
   get buttonsHeld(): boolean {
     return this.buttons.size > 0;
-  }
-
-  /**
-   * Whether something held sends nothing while held: a modifier or a mouse button. A held letter
-   * repeats, and its repeats keep it held; one whose key-up was missed is let go by the machine.
-   */
-  get heldSilently(): boolean {
-    return this.buttons.size > 0 || [...this.keys].some((code) => MODIFIER_CODES.has(code));
   }
 
   get held(): boolean {

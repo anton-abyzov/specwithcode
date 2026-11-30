@@ -8,7 +8,6 @@
  * locked itself, right before each event it posts; nothing else stops input (D-17).
  */
 import {
-  SCREEN_SHARE_HELD_SILENCE_MS,
   SCREEN_SHARE_INPUT_MAX_EVENTS,
   SCREEN_SHARE_KEY_CODES_2,
   SCREEN_SHARE_INPUT_PER_SECOND,
@@ -254,25 +253,19 @@ export const toHelperEvents = (
  * when the helper is gone.
  */
 export class HeldInput {
-  /** Each held key, with when it was last pressed, repeated or kept held. */
-  private readonly keys = new Map<string, number>();
+  private readonly keys = new Set<string>();
   private readonly buttons = new Set<"left" | "right" | "middle">();
-  /**
-   * Whether the viewer's keyboard was seen repeating a held key. Only then does a letter with no
-   * repeat for a while mean its key-up was missed: with key repeat off, a long hold sends nothing.
-   */
-  private repeats = false;
 
   /**
    * What the helper was sent. A key pressed with Command stays here after Command is let go,
    * though the helper lets go of it then: it is a rescue target until a release is answered,
-   * so a helper that dies before posting that key-up never leaves it down.
+   * so a helper that dies before posting that key-up never leaves it down. Only the viewer can
+   * tell a hold from a missed key-up, so nothing held is let go here while records keep coming.
    */
-  note(events: ReadonlyArray<HelperEvent>, now = 0): void {
+  note(events: ReadonlyArray<HelperEvent>): void {
     for (const event of events) {
       if (event.t === "key") {
-        if (event.down && event.repeat === true) this.repeats = true;
-        if (event.down) this.keys.set(event.code, now);
+        if (event.down) this.keys.add(event.code);
         else this.keys.delete(event.code);
       } else if (event.t === "button") {
         if (event.down) this.buttons.add(event.button);
@@ -281,51 +274,13 @@ export class HeldInput {
     }
   }
 
-  /**
-   * An empty record from the viewer: what sends nothing while held (a modifier; buttons are
-   * kept by any record) stays held. A held letter is kept only by its own repeats.
-   */
-  keepSilent(now: number): void {
-    for (const code of this.keys.keys())
-      if (CONTROL_MODIFIER_CODES.has(code)) this.keys.set(code, now);
-  }
-
-  /**
-   * Keys not pressed, repeated or kept for `ms`: let go of them one by one, the rest stay. A
-   * letter whose key-up was missed goes after `ms` though a button or modifier is still held.
-   * Only once the keyboard was seen repeating, and at most `max`, so the batch stays in bounds.
-   */
-  takeStale(now: number, ms: number, max = Number.POSITIVE_INFINITY): Array<string> {
-    if (!this.repeats || max <= 0) return [];
-    const stale = [...this.keys]
-      .filter(([, at]) => now - at >= ms)
-      .map(([code]) => code)
-      .slice(0, max);
-    for (const code of stale) this.keys.delete(code);
-    return stale;
-  }
-
-  /**
-   * Key-ups for the letters whose key-up was missed (no press or repeat for
-   * SCREEN_SHARE_HELD_SILENCE_MS on a keyboard seen repeating), at most `room` of them: the helper
-   * reads at most SCREEN_SHARE_INPUT_MAX_EVENTS a command, so a release that does not fit waits.
-   * Any record keeps modifiers held; the viewer lets go of one its own events say is up.
-   */
-  staleReleases(now: number, room: number): Array<HelperEvent> {
-    return this.takeStale(now, SCREEN_SHARE_HELD_SILENCE_MS, room).map((code) => ({
-      t: "key" as const,
-      code,
-      down: false,
-    }));
-  }
-
   get any(): boolean {
     return this.keys.size > 0 || this.buttons.size > 0;
   }
 
   /** What is held, then nothing. */
   take(): { readonly keys: ReadonlyArray<string>; readonly buttons: ReadonlyArray<string> } {
-    const held = { keys: [...this.keys.keys()], buttons: [...this.buttons] };
+    const held = { keys: [...this.keys], buttons: [...this.buttons] };
     this.keys.clear();
     this.buttons.clear();
     return held;

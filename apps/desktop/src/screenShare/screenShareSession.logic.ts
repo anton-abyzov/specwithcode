@@ -48,7 +48,6 @@ import {
   SCREEN_SHARE_CONTROL_ASKS,
   SCREEN_SHARE_FEATURES,
   SCREEN_SHARE_HELD_SILENCE_MS,
-  SCREEN_SHARE_INPUT_MAX_EVENTS,
   SCREEN_SHARE_HANDSHAKE_MS,
   SCREEN_SHARE_PROMPT_MS,
   SCREEN_SHARE_RECORD,
@@ -1295,14 +1294,10 @@ export class ScreenShareSessions {
     if (session.showingLocked || record.displayId !== session.displayId) return;
     const bounds = this.deps.control?.bounds(record.displayId) ?? null;
     if (bounds === null) return;
-    // Letters whose key-up was missed go first, in the room the helper's batch has (HeldInput).
-    const room = SCREEN_SHARE_INPUT_MAX_EVENTS - record.events.length;
-    const events = [
-      ...control.held.staleReleases(now, room),
-      ...toHelperEvents(bounds, record.events),
-    ];
-    control.held.keepSilent(now);
-    control.held.note(events, now);
+    // The viewer says what is held: any record keeps it held, and the viewer lets go of what its
+    // own events say is up. Only silence (the viewer gone) lets go here.
+    const events = toHelperEvents(bounds, record.events);
+    control.held.note(events);
     control.link.post(events);
     if (record.n !== undefined) control.lastInput = record.n;
     // What the input changes is looked at soon, and the looks after it stay quick.
