@@ -9166,6 +9166,9 @@ export function makeClaudeAdapterV2(
                 ? yield* makeUserMessage(promptUuid, querySession.openedPromptEffort)
                 : selectedUserMessage;
             yield* Ref.set(activeTurn, context);
+            // Agent launches made before this turn attached (a wake turn's
+            // first frames) count toward this run's subagent cap.
+            subagentLaunchHooks.attachRun(context.input.threadId, context.input.runId);
             yield* emitProviderEvent({
               type: "provider_turn.updated",
               driver: CLAUDE_PROVIDER,
@@ -9671,6 +9674,19 @@ export function makeClaudeAdapterV2(
                 return false;
               }
               return yield* liveProcessRunsBackgroundWork(live);
+            }),
+          hasUndeliveredWakeOutputForThread: (providerThread) =>
+            Effect.gen(function* () {
+              const nativeThreadId = providerThread.nativeThreadRef?.nativeId;
+              if (nativeThreadId === undefined || nativeThreadId === null) {
+                return false;
+              }
+              // Any buffered frame, even a lone task notification Claude has
+              // not begun its wake turn for, or a wake already offered.
+              return (
+                ((yield* Ref.get(wakeBuffers)).get(nativeThreadId)?.messages.length ?? 0) > 0 ||
+                (yield* Ref.get(requestedContinuations)).has(nativeThreadId)
+              );
             }),
           hasPendingBackgroundWorkForThread: (providerThread) =>
             Effect.gen(function* () {

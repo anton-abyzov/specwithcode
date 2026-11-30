@@ -898,7 +898,23 @@ function reviewRouting(
   policy: IncrementReviewPolicy | null,
   decidedAt: string,
 ): TaskRoutingDecision | null {
-  if (review.reviewerFamily === "other") return routed;
+  // A reviewer of no known family still runs a review: the round count reads it.
+  if (review.reviewerFamily === "other")
+    return routed !== null
+      ? { ...routed, taskClass: "review" }
+      : {
+          taskClass: "review",
+          confidence: "high",
+          moved: false,
+          tier: null,
+          selection: review.selection,
+          baseline: author,
+          escalation: null,
+          billing: "unknown",
+          reason: `Review by ${review.label}.`,
+          signals: [],
+          decidedAt,
+        };
   // A policy that pins a model keeps the review on it, not just on its family.
   const pinned =
     policy?.model !== undefined && sameReviewModel(review.selection.model, policy.model)
@@ -3947,12 +3963,14 @@ const make = Effect.gen(function* () {
           return yield* Effect.promise(() => specweaveNeededLaunch(setupTarget));
         if (increment.raiseSetupCard === true && setupTarget !== null)
           yield* Effect.promise(() => raiseSetupCardBeside(setupTarget));
-        if (increment.increment !== undefined) {
-          const seeded = increment.increment;
-          yield* Effect.promise(() =>
-            writeLaunchBinding(deriveDelegatedTaskThread({ commandId }), seeded),
-          );
-        }
+        // The child's increment binding, written only once the child will be
+        // created (after the review round gate) and before it starts.
+        const seedBinding =
+          increment.increment === undefined
+            ? Effect.void
+            : Effect.promise(() =>
+                writeLaunchBinding(deriveDelegatedTaskThread({ commandId }), increment.increment!),
+              );
         const incrementFields = {
           ...launchIncrementFields(increment),
           ...(review === null || review.kind === "none"
@@ -3977,11 +3995,18 @@ const make = Effect.gen(function* () {
         // retry of a round that already created its child is not a new round.
         const reviewRoundGate = Effect.gen(function* () {
           if (!reviewTask) return;
+          // The thread's current tasks or nothing: a stale snapshot could let
+          // two calls share the last automatic round.
           const subagents = yield* threadManagement
             .getThreadRecords(parent.thread.id, ["subagents"])
             .pipe(
               Effect.map((records) => records.subagents),
-              Effect.orElseSucceed(() => parent.subagents),
+              Effect.mapError(() =>
+                failure(
+                  "orchestration_error",
+                  "Could not read this thread's earlier reviews to count rounds. Nothing was started; try again.",
+                ),
+              ),
             );
           if (subagents.some((task) => task.childThreadId === retriedChildThreadId)) return;
           const startMessage = parent.messages?.find(
@@ -4040,9 +4065,9 @@ const make = Effect.gen(function* () {
         const result = reviewTask
           ? yield* withReviewStartLock(
               parent.thread.id,
-              reviewRoundGate.pipe(Effect.andThen(dispatchChild)),
+              reviewRoundGate.pipe(Effect.andThen(seedBinding), Effect.andThen(dispatchChild)),
             )
-          : yield* dispatchChild;
+          : yield* seedBinding.pipe(Effect.andThen(dispatchChild));
         const taskEvent = result.storedEvents.find(
           (stored) =>
             stored.event.type === "subagent.updated" && stored.event.payload.origin === "app_owned",

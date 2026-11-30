@@ -10135,6 +10135,10 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           let quietYields = 0;
           yield* awaitUntil(() => quietYields++ >= 50, "notification-only quiet window");
           assert.lengthOf(continuationRequests, 0);
+          // The generic probe misses a lone notification; the per-thread one
+          // does, so an idle coordinator restart keeps this session (1577).
+          assert.isFalse(yield* hasPendingBackgroundWork);
+          assert.isTrue(yield* runtime.hasUndeliveredWakeOutputForThread!(providerThread));
 
           // User turn changes model, replacing the query while the wake buffer
           // stays queued for the later provider continuation.
@@ -10217,6 +10221,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             ),
           );
           assert.isFalse(yield* hasPendingBackgroundWork);
+          // Delivered: nothing holds the session any more.
+          assert.isFalse(yield* runtime.hasUndeliveredWakeOutputForThread!(providerThread));
         }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
       ),
   );

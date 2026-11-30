@@ -627,6 +627,15 @@ export interface ProviderAdapterV2SessionRuntime {
     providerThread: OrchestrationV2ProviderThread,
   ) => Effect.Effect<boolean>;
   /**
+   * Whether this provider thread's native session holds output no turn has
+   * delivered yet (for example a Claude background task that finished while
+   * the thread was idle, waiting for its wake turn). Replacing the native
+   * session before it is delivered would drop it.
+   */
+  readonly hasUndeliveredWakeOutputForThread?: (
+    providerThread: OrchestrationV2ProviderThread,
+  ) => Effect.Effect<boolean>;
+  /**
    * Whether a live provider process still runs background work (subagents,
    * shells) for this provider thread. False once that process is gone, or
    * when only work no process will report on is left. Reconcilers settle a

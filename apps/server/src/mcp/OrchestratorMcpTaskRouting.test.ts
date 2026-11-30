@@ -188,6 +188,8 @@ interface Harness {
     readonly messages?: ReadonlyArray<unknown>;
     readonly turnItems?: ReadonlyArray<unknown>;
     readonly userMessageId?: string;
+    /** Re-reading the thread's tasks for the review round count fails. */
+    readonly failTaskRefresh?: boolean;
   };
   /** Settings > Adversarial review order. */
   readonly reviewers?: ReadonlyArray<{
@@ -238,18 +240,23 @@ const run = <A, E>(
     const layer = Layer.mergeAll(
       NodeServices.layer,
       Layer.mock(ThreadManagementService.ThreadManagementService)({
-        getThreadRecords: (threadId) =>
-          Effect.succeed(
-            threadId === parentThreadId
-              ? withParentRecords(
-                  parentProjection(
-                    [...(harness.parent?.subagents ?? []), ...(task === null ? [] : [task])],
-                    harness.parentModel,
-                  ),
-                  harness.parent,
-                )
-              : childProjection,
-          ),
+        getThreadRecords: (threadId, fields) =>
+          harness.parent?.failTaskRefresh === true &&
+          threadId === parentThreadId &&
+          fields.length === 1 &&
+          fields[0] === "subagents"
+            ? Effect.fail(new Error("projection busy") as never)
+            : Effect.succeed(
+                threadId === parentThreadId
+                  ? withParentRecords(
+                      parentProjection(
+                        [...(harness.parent?.subagents ?? []), ...(task === null ? [] : [task])],
+                        harness.parentModel,
+                      ),
+                      harness.parent,
+                    )
+                  : childProjection,
+              ),
         dispatch: (command) =>
           Effect.gen(function* () {
             yield* Ref.update(dispatched, (commands) => [...commands, command as Dispatched]);
@@ -1279,4 +1286,51 @@ describe("OrchestratorMcpService review rounds", () => {
         }),
     ),
   );
+});
+
+describe("OrchestratorMcpService review round count inputs", () => {
+  it.effect("starts nothing when the thread's earlier reviews cannot be re-read", () =>
+    run({ parent: { failTaskRefresh: true } }, (service, dispatched) =>
+      Effect.gen(function* () {
+        const result = yield* service
+          .delegateTask(scope, {
+            task: "Review PR 1099.",
+            title: "PR #1099 review",
+            taskClass: "review",
+            target: { providerInstanceId: claude, model: "claude-sonnet-5-5" },
+            mode: "async",
+            clientRequestId: "refresh-fails",
+          })
+          .pipe(Effect.result);
+        assert.isTrue(Result.isFailure(result));
+        assert.include(JSON.stringify(result), "count rounds");
+        assert.isUndefined(
+          (yield* Ref.get(dispatched)).find((command) => command.type === "delegated_task.request"),
+        );
+      }),
+    ),
+  );
+
+  it.effect("marks a review on a model of no known family as a review", () => {
+    const local = ProviderInstanceId.make("opencode");
+    return run(
+      {
+        providers: [...providers, provider(local, "opencode", [["mystery-reviewer-1", "Mystery"]])],
+      },
+      (service, dispatched) =>
+        Effect.gen(function* () {
+          yield* service.delegateTask(scope, {
+            task: "Review PR 1099.",
+            title: "PR #1099 review",
+            taskClass: "review",
+            target: { providerInstanceId: local, model: "mystery-reviewer-1" },
+            mode: "async",
+            clientRequestId: "other-family",
+          });
+          const request = yield* delegated(dispatched);
+          assert.equal(request.modelSelection?.model, "mystery-reviewer-1");
+          assert.equal(request.routing?.taskClass, "review");
+        }),
+    );
+  });
 });

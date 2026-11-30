@@ -1133,7 +1133,10 @@ export const layer: Layer.Layer<
                     queued.id === other.userMessageId && queued.creationSource === "provider",
                 ),
             ) ||
-            (yield* session.hasPendingBackgroundWork ?? Effect.succeed(false)),
+            (yield* session.hasPendingBackgroundWork ?? Effect.succeed(false)) ||
+            (yield* (
+              session.hasUndeliveredWakeOutputForThread?.(providerThread) ?? Effect.succeed(false)
+            )),
           nowMs: yield* Clock.currentTimeMillis,
         });
         const resumed = yield* Effect.result(
