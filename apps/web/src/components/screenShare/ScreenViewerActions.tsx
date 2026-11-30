@@ -39,7 +39,7 @@ export function ScreenViewerActions({
         <Button
           key={button.name}
           size="compact"
-          variant="ghost"
+          variant="outline"
           onClick={() => onAction({ name: button.name })}
           data-screen-action={button.name}
         >
