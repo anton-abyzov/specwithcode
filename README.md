@@ -70,7 +70,7 @@ A project keeps its goal, instructions and memory in one place. The coordinator 
 
 ### Keep working when a plan hits its limit
 
-Usage › Limits shows the usage and reset times your providers report. For each project you choose what happens near a limit: switch to another provider you are signed in to that has room, offer the switch, or wait for the reset. The default threshold is 99% used; a reset due within 30 minutes makes the thread wait instead. When it switches, the thread continues with its recent conversation.
+Usage › Limits shows the usage and reset times your providers report. For each project you choose what happens near a limit: switch to another provider you are signed in to that has room, offer the switch, or wait for the reset. The default threshold is 99% used, and by default a thread waits instead when every full limit resets within 30 minutes. When it switches, the thread continues with its recent conversation.
 
 [When a provider runs out](docs/user/usage.md#when-a-provider-runs-out) · [Watch a real run, 15 s](assets/readme/demo.gif)
 
