@@ -128,10 +128,13 @@ export function withSharedReading(
     previousAccountReadAt: null,
   });
   switch (state.kind) {
+    // A limit that reset since that machine's read says nothing here, and this
+    // machine can't read it again: the unknown ring is the honest answer.
+    case "stale":
+      return state.resetSinceRead && !state.wasExhausted ? own : { ...state, readOn: shared.readOn };
     case "room":
     case "exhausted":
     case "denied":
-    case "stale":
       return { ...state, readOn: shared.readOn };
     default:
       return own;

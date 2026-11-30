@@ -16,6 +16,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { deriveProviderInstanceEntries } from "../../providerInstances";
+import type { ModelAvailability } from "../../studio/modelAvailability";
+import { ModelPickerUsageBand } from "./ModelUsage";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 
 // The atom keeps its first value, so tests change this one array in place.
@@ -157,3 +159,49 @@ describe.each(["thread", "coordinator"] as const)(
     });
   },
 );
+
+describe("usage popover band behind the ring", () => {
+  const entry = deriveProviderInstanceEntries([managed()])[0]!;
+  const band = (state: ModelAvailability, shared: ServerProvider["usageLimits"] | null) =>
+    renderToStaticMarkup(
+      <ModelPickerUsageBand
+        entry={entry}
+        usage={{
+          connected: true,
+          environmentId: "env-m5",
+          machineLabel: "M5",
+          running: null,
+          nowMs: Date.now(),
+          availability: () => state,
+          text: () => ({ short: "", label: "", long: "LONG", tone: "muted" }),
+          warningReason: () => null,
+          formatAt: (ms) => new Date(ms).toISOString(),
+          sharedLimits: () => shared ?? null,
+        }}
+      />,
+    );
+
+  it("draws the borrowed reading's bars and names where it was read", () => {
+    const peer = nativeOnM4().usageLimits!;
+    const markup = band(
+      {
+        kind: "room",
+        leftPercent: 32,
+        tone: "ok",
+        binding: { label: "Weekly", name: "weekly", scope: "account", family: null, resetsAt: null },
+        checkedAt: Date.parse(peer.checkedAt),
+        readOn: "m4",
+      },
+      peer,
+    );
+    expect(markup).toContain("Codex on M5 · read on m4");
+    expect(markup).toContain("Weekly");
+  });
+
+  it("says why without bars when no machine reads the account", () => {
+    const markup = band({ kind: "unreported", message: "x" }, null);
+    expect(markup).toContain('data-model-picker-usage-band="unreported"');
+    expect(markup).toContain("LONG");
+    expect(markup).not.toContain("read on");
+  });
+});

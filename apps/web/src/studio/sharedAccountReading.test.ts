@@ -224,6 +224,18 @@ describe("withSharedReading", () => {
     });
   });
 
+  it("leaves the unknown ring when that machine's limit reset since its read", () => {
+    const own = modelAvailability(input);
+    const reset = {
+      limits: {
+        checkedAt: iso(now - 6 * HOUR),
+        windows: [{ ...weekly(40), id: "primary", kind: "session", resetsAt: iso(now - HOUR) }],
+      } as ServerProviderUsageLimits,
+      readOn: "m4",
+    };
+    expect(withSharedReading(own, input, reset)).toBe(own);
+  });
+
   it("gives the same signature for an unchanged reading and a new one when it moves", () => {
     const a = { limits: reading(68), readOn: "m4" };
     expect(sharedReadingSignature(a)).toBe(sharedReadingSignature({ ...a }));

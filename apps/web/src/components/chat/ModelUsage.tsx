@@ -6,7 +6,11 @@ import { useTx } from "../../i18n";
  * windows at the top of the picker. Everything reads the provider snapshots
  * the picker already holds, so showing it asks no provider for anything.
  */
-import type { ProviderInstanceId, ServerProviderUsageWindow } from "@specweave-studio/contracts";
+import type {
+  ProviderInstanceId,
+  ServerProviderUsageLimits,
+  ServerProviderUsageWindow,
+} from "@specweave-studio/contracts";
 import { formatDuration } from "@specweave-studio/shared/usageLimits";
 import {
   blockingWindow,
@@ -89,6 +93,8 @@ export interface ModelPickerUsage extends ModelPickerUsageConfig {
   text(instanceId: ProviderInstanceId, availability: ModelAvailability): AvailabilityText;
   /** Advisory usage warning; deliberate model selection remains available. */
   warningReason(instanceId: ProviderInstanceId, model: string): string | null;
+  /** The same account's reading on another machine or hub, when the instance borrows one. */
+  sharedLimits?(instanceId: ProviderInstanceId): ServerProviderUsageLimits | null;
   formatAt(ms: number): string;
 }
 
@@ -185,9 +191,16 @@ export function useModelPickerUsage(
     },
     [availability, text],
   );
+  const sharedLimits = useCallback(
+    (instanceId: ProviderInstanceId) => shared.get(instanceId)?.limits ?? null,
+    [shared],
+  );
   return useMemo(
-    () => (config ? { ...config, nowMs, availability, text, warningReason, formatAt } : undefined),
-    [availability, warningReason, config, formatAt, nowMs, text],
+    () =>
+      config
+        ? { ...config, nowMs, availability, text, warningReason, formatAt, sharedLimits }
+        : undefined,
+    [availability, warningReason, config, formatAt, nowMs, sharedLimits, text],
   );
 }
 
@@ -815,7 +828,10 @@ export function ModelPickerUsageBand({
 }) {
   const tx = useTx();
   const state = usage.availability(entry.instanceId, null);
-  const limits = entry.snapshot.usageLimits;
+  // A reading borrowed from another machine draws its bars, as the ring does.
+  const readOn = "readOn" in state ? state.readOn : undefined;
+  const limits =
+    (readOn ? usage.sharedLimits?.(entry.instanceId) : null) ?? entry.snapshot.usageLimits;
   const all = limits?.windows ?? [];
   const windows = all.filter((window) => isLiveWindow(window, usage.nowMs));
   const resetSinceRead = all.filter((window) => !isLiveWindow(window, usage.nowMs));
@@ -826,7 +842,9 @@ export function ModelPickerUsageBand({
     state.kind !== "offline" &&
     state.kind !== "perToken" &&
     state.kind !== "switching";
-  const heading = `${entry.displayName}${usage.machineLabel ? ` on ${usage.machineLabel}` : ""}`;
+  const heading = `${entry.displayName}${usage.machineLabel ? ` on ${usage.machineLabel}` : ""}${
+    readOn ? ` · read on ${readOn}` : ""
+  }`;
   const accountLine = accountEmailLine(entry.displayName, entry.snapshot);
   const switchAccount =
     accountLine !== null && codexSignInCanSwitch(entry.snapshot) ? onSwitchAccount : undefined;
