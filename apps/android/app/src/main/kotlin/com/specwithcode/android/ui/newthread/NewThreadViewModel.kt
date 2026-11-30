@@ -15,12 +15,17 @@ import com.specwithcode.sync.ProjectRef
 import com.specwithcode.sync.ProjectSummary
 import com.specwithcode.sync.RuntimeModeChoice
 import com.specwithcode.sync.ThreadRef
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 data class NewThreadUi(
@@ -55,11 +60,70 @@ data class NewThreadUi(
         }
 }
 
+/**
+ * Unsent first messages of new threads, by the project the screen was opened for, kept while the
+ * app runs. The screen itself can be replaced at any time (a sidebar tap, Back); its words stay,
+ * and an open screen follows them, so words a failed start puts back show up there.
+ */
+class NewThreadDrafts {
+    /**
+     * A project's unsent words, and why the last start failed if it did. [restored] words came
+     * back from a failed start and were not edited since.
+     */
+    data class Draft(val text: String = "", val error: String? = null, val restored: Boolean = false)
+
+    private val drafts = MutableStateFlow<Map<String, Draft>>(emptyMap())
+
+    /** Bumped by [clear]; a start sent before a clear never puts words back after it. */
+    @Volatile var generation = 0
+        private set
+
+    private fun key(project: ProjectRef?) = project?.let { "${it.environmentId}\n${it.projectId}" } ?: ""
+
+    fun draft(project: ProjectRef?): Draft = drafts.value[key(project)] ?: Draft()
+
+    fun flow(project: ProjectRef?): Flow<Draft> = drafts.map { it[key(project)] ?: Draft() }.distinctUntilChanged()
+
+    fun text(project: ProjectRef?): String = draft(project).text
+
+    /** Forgets every draft, e.g. when the app switches between live and sample data or signs out. */
+    @Synchronized
+    fun clear() {
+        generation += 1
+        drafts.value = emptyMap()
+    }
+
+    /** New words; they replace any earlier failure. */
+    fun set(project: ProjectRef?, text: String) = drafts.update {
+        if (text.isEmpty()) it - key(project) else it + (key(project) to Draft(text))
+    }
+
+    /**
+     * Puts back words whose start failed or never ran, with why, unless the person typed newer
+     * words or the drafts were cleared since the start was sent ([since] is the [generation] then).
+     * Words an earlier failure put back give way: the later message is the newer one.
+     */
+    @Synchronized
+    fun restore(project: ProjectRef?, text: String, error: String?, since: Int) {
+        if (generation != since) return
+        drafts.update {
+            val current = it[key(project)]
+            if (current == null || current.text.isEmpty() || current.restored) it + (key(project) to Draft(text, error, restored = true)) else it
+        }
+    }
+}
+
 /** Starts a thread: pick a project, a model and how much it may do on its own, then the first message. */
 class NewThreadViewModel(
     private val model: AppModel,
-    initialProject: ProjectRef? = null,
+    private val initialProject: ProjectRef? = null,
     private val recentModels: RecentModels = RecentModels(InMemorySettingsStore()),
+    private val drafts: NewThreadDrafts = NewThreadDrafts(),
+    /**
+     * Where a start runs. The app passes a scope that outlives this screen, so leaving it while a
+     * start waits for a connection never cancels the start; null uses this screen's own scope.
+     */
+    private val startScope: CoroutineScope? = null,
 ) : ViewModel() {
     private data class Local(
         val project: ProjectRef?,
@@ -74,10 +138,13 @@ class NewThreadViewModel(
 
     private val local = MutableStateFlow(Local(initialProject))
 
-    val ui: StateFlow<NewThreadUi> = combine(model.state, local, recentModels.ids, ::build)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, build(model.value, local.value, recentModels.ids.value))
+    // The words live in [drafts], so a failed start's words reach whichever screen is open.
+    val ui: StateFlow<NewThreadUi> = combine(model.state, local, recentModels.ids, drafts.flow(initialProject)) { state, l, recent, draft ->
+        build(state, l, recent, draft)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, build(model.value, local.value, recentModels.ids.value, drafts.draft(initialProject)))
 
-    private fun build(state: AppState, l: Local, recent: List<String>): NewThreadUi {
+    private fun build(state: AppState, local: Local, recent: List<String>, draft: NewThreadDrafts.Draft): NewThreadUi {
+        val l = local.copy(text = draft.text, error = local.error ?: draft.error)
         val projects = state.projects.filter { !it.archived && !it.isAutomated }
         val project = l.project?.let { ref -> projects.firstOrNull { it.contains(ref) } }
             ?: projects.firstOrNull { it.machineOnline }
@@ -111,7 +178,7 @@ class NewThreadViewModel(
 
     /** Sets one of the picked model's options; its default value leaves nothing to send. */
     fun setOption(id: String, value: ModelOption.Value) = local.update { l ->
-        val choice = l.model?.let { picked -> build(model.value, l, emptyList()).models.firstOrNull { it.id == picked.id } } ?: return@update l
+        val choice = l.model?.let { picked -> build(model.value, l, emptyList(), drafts.draft(initialProject)).models.firstOrNull { it.id == picked.id } } ?: return@update l
         val chosen = l.options.filter { it.id != id }.toMutableList()
         val default = choice.traits(choice.selection)?.controls?.firstOrNull { it.id == id }?.let { control ->
             when (val kind = control.kind) {
@@ -124,20 +191,33 @@ class NewThreadViewModel(
     }
 
     fun selectRuntimeMode(mode: RuntimeModeChoice) = local.update { it.copy(runtimeMode = mode) }
-    fun setText(text: String) = local.update { it.copy(text = text, error = null) }
+    fun setText(text: String) {
+        local.update { it.copy(error = null) }
+        drafts.set(initialProject, text)
+    }
 
     fun start() {
-        val current = build(model.value, local.value, recentModels.ids.value)
+        val current = build(model.value, local.value, recentModels.ids.value, drafts.draft(initialProject))
         val project = current.project ?: return
         if (!current.canStart) return
         local.update { it.copy(starting = true, error = null) }
-        viewModelScope.launch {
+        // Sent words leave the drafts now: a screen opened while the start is pending must not
+        // offer them again. A failure puts them back if nothing newer was typed.
+        val since = drafts.generation
+        drafts.set(initialProject, "")
+        (startScope ?: viewModelScope).launch {
             try {
                 val ref = model.engine.startThread(NewThreadRequest(project.ref, current.text.trim(), current.model, current.runtimeMode, current.options))
                 local.update { it.copy(starting = false, created = ref) }
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Exception) {
+                drafts.restore(initialProject, current.text, error.readable(), since)
                 local.update { it.copy(starting = false, error = error.readable()) }
             }
+        }.invokeOnCompletion { cause ->
+            // Cancelled before it was sent, even before it ran: the words go back unless newer ones were typed.
+            if (cause is CancellationException) drafts.restore(initialProject, current.text, null, since)
         }
     }
 }

@@ -16,6 +16,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.specwithcode.android.app.AppSessionHolder
 import com.specwithcode.android.app.AppViewModel
+import com.specwithcode.android.app.DeviceLabel
 import com.specwithcode.android.app.SettingsHandoffJournal
 import com.specwithcode.android.app.ConnectSignIn
 import com.specwithcode.android.app.ConnectivityWatcher
@@ -70,7 +71,8 @@ class AppGraph(context: Context) {
         BuildConfig.CONNECT_OAUTH_PROVIDERS,
     )
 
-    private val clientLabel: String = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android phone"
+    /** The name computers list this phone by: the one chosen in Settings, else the model. */
+    private val clientLabel: String = DeviceLabel.resolve(settings.deviceName, Build.MODEL)
 
     val account = ClerkConnectAccount(
         config = connectConfig,
