@@ -1438,7 +1438,8 @@ class LiveEngineTest {
         eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
         val session = model.session(ChatTarget.Thread(ThreadRef("env-1", "thr_1")))
         model.openSession(session)
-        eventually { session.value.takeIf { it.hasMoreHistory } }
+        // The window and its live events first, so the rows below are only the window's.
+        eventually { session.value.takeIf { it.hasMoreHistory && it.rows.map { r -> r.id } == listOf("thr_1/ti_asst") } }
         live.loadEarlier(session)
         val failed = eventually { session.value.takeIf { it.earlierError != null } }
         assertTrue(failed.hasMoreHistory)
