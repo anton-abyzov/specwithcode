@@ -68,6 +68,9 @@ class PushRegistrationState {
     /** Whether the relay may hold a push token for this phone; null when this process doesn't know. */
     @Volatile internal var tokenOnRelay: Boolean? = null
 
+    /** The person wants the ongoing agent activity card; the relay sends it only when asked. */
+    @Volatile internal var activityEnabled: Boolean = true
+
     /** The FCM token, once the system handed one over and notifications are allowed. */
     @Volatile internal var token: String? = null
 
@@ -99,8 +102,19 @@ internal object ConnectJwt {
  * The account and push token state of a registration; a new token, or the first one, registers
  * again.
  */
-internal fun registrationKey(userId: String, pushToken: String?): String =
-    "$userId|" + (pushToken?.let { "push:$it" } ?: "none")
+internal fun registrationKey(userId: String, pushToken: String?, activity: Boolean = false): String =
+    "$userId|" + (pushToken?.let { "push:$it" } ?: "none") + if (pushToken != null && activity) "|activity" else ""
+
+/**
+ * Whether the relay sends the ongoing agent activity card (`liveActivitiesEnabled`). Off keeps
+ * alerts; a change registers again.
+ */
+fun LiveEngine.connectSetActivityEnabled(enabled: Boolean) {
+    val runtime = connect ?: return
+    if (runtime.push.activityEnabled == enabled) return
+    runtime.push.activityEnabled = enabled
+    scope.launch { connectRegisterThisPhone() }
+}
 
 /** The push token from the system, or null when notifications are off. Registers again. */
 fun LiveEngine.connectSetPushToken(token: String?) {
@@ -131,7 +145,8 @@ suspend fun LiveEngine.connectRegisterThisPhone() {
                 ?: return@withLock
             val device = runtime.device
             val token = runtime.push.token?.takeIf { device.canReceivePushes }
-            val key = registrationKey(userId, token)
+            val activity = token != null && runtime.push.activityEnabled
+            val key = registrationKey(userId, token, activity)
             // The relay keeps an earlier token when a registration carries none. After the app
             // said notifications are off, a phone that may have one there (sent before, maybe by
             // an earlier process, maybe with its answer lost) is removed first. While the token
@@ -155,7 +170,7 @@ suspend fun LiveEngine.connectRegisterThisPhone() {
                 deviceId = runtime.deviceId,
                 label = device.label,
                 androidApiLevel = device.androidApiLevel,
-                preferences = ConnectDeviceRegistration.Preferences(notificationsEnabled = token != null),
+                preferences = ConnectDeviceRegistration.Preferences(notificationsEnabled = token != null, liveActivitiesEnabled = activity),
                 appVersion = device.appVersion,
                 pushToken = token,
                 model = device.model,

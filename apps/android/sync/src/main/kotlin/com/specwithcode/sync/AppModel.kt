@@ -180,6 +180,16 @@ data class ChatState(
     val lastError: String? = null,
     /** The conversation could not be loaded; [AppEngine.reload] tries again. */
     val loadError: String? = null,
+    /** The machine holds older history than the chat has; [AppEngine.loadEarlier] asks for it. */
+    val hasMoreHistory: Boolean = false,
+    /** An older page is on its way. */
+    val loadingEarlier: Boolean = false,
+    /** The last older page could not be read; asking again retries it. */
+    val earlierError: String? = null,
+    /** A project coordinator's or Percy's model, by its name on the machine. */
+    val coordinatorModel: String? = null,
+    /** The coordinator's model may be changed from this phone: its machine is online and may be operated. */
+    val canEditCoordinatorModel: Boolean = false,
 )
 
 /** One open conversation. The engine keeps it current while a screen shows it. */

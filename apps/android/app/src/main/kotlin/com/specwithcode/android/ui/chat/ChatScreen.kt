@@ -127,7 +127,7 @@ fun ChatScreen(
     val rows = ui.rows
     val window = TranscriptWindow.shown(rows, rowLimit)
     // "Show earlier messages" sits above the rows while any are hidden.
-    val leading = if (window.hidden > 0) 1 else 0
+    val leading = if (window.hidden > 0 || chat.hasMoreHistory) 1 else 0
     val lastRow = rows.lastOrNull()
     // Follow the tail only while the reader is at it (as on iPhone). Any scroll the screen did
     // not make itself (a drag, a fling, TalkBack, "Show earlier") stops following once it leaves
@@ -212,12 +212,14 @@ fun ChatScreen(
                             contentPadding = PaddingValues(horizontal = WeaveSpacing.gutter, vertical = WeaveSpacing.s4),
                             verticalArrangement = Arrangement.spacedBy(WeaveSpacing.s3),
                         ) {
-                            if (window.hidden > 0) {
+                            if (window.hidden > 0 || chat.hasMoreHistory) {
                                 item(key = "chat.showEarlier") {
-                                    ShowEarlierButton(window.hidden) {
+                                    // Rows held on the phone first, then older pages from the machine.
+                                    ShowEarlierButton(window.hidden, loading = chat.loadingEarlier, error = chat.earlierError) {
                                         following = false
                                         keepInPlace = window.rows.firstOrNull()?.id
                                         rowLimit += TranscriptWindow.STEP
+                                        if (window.hidden == 0) viewModel.loadEarlier()
                                     }
                                 }
                             }
@@ -251,13 +253,17 @@ fun ChatScreen(
 }
 
 /** The sheets a thread opens over its chat. */
-enum class ChatSheet { ModelPicker, ModelOptions, Handoff, Increment, Info }
+enum class ChatSheet { ModelPicker, ModelOptions, Handoff, Increment, Info, CoordinatorModel }
 
 /** The increment pill and the model chip, above the message box. */
 @Composable
 private fun RowScope.ComposerControls(ui: ChatUi, onSheet: (ChatSheet) -> Unit) {
     ui.increment?.let { progress ->
         IncrementPill(progress.settledCount, progress.tasks.size, onClick = { onSheet(ChatSheet.Increment) })
+    }
+    // A coordinator or Percy chat shows its model; changing it saves the project's coordinator model.
+    ui.chat.coordinatorModel?.takeIf { ui.composer == null }?.let { name ->
+        CoordinatorModelChip(name, canChoose = ui.chat.canEditCoordinatorModel && ui.chat.machineOnline) { onSheet(ChatSheet.CoordinatorModel) }
     }
     val composer = ui.composer
     if (composer != null && ui.showsModelOptions) {
@@ -306,6 +312,7 @@ private fun ChatSheets(
             onAccess = viewModel::setAccess,
             onDismiss = onDismiss,
         ) else onDismiss()
+        ChatSheet.CoordinatorModel -> CoordinatorModelSheet(viewModel, ui.chat.machineLabel.ifEmpty { null }, onDismiss)
         ChatSheet.Handoff -> if (ref != null) HandoffSheet(viewModel.engine, ref, viewModel.isSample, onOpenThread, onDismiss) else onDismiss()
         ChatSheet.Increment -> IncrementSheet(viewModel.engine, viewModel.target, ui.chat.machineLabel.ifEmpty { null }, onDismiss)
         ChatSheet.Info -> if (ref != null) ThreadInfoSheet(
@@ -323,16 +330,20 @@ private fun ChatSheets(
 }
 
 @Composable
-private fun ShowEarlierButton(hidden: Int, onClick: () -> Unit) {
-    TextButton(
-        onClick = onClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = WeaveSize.minTap)
-            .semantics { stateDescription = "$hidden earlier messages" }
-            .testTag("chat.showEarlier"),
-    ) {
-        Text("Show earlier messages", style = MaterialTheme.typography.bodyMedium, color = Weave.colors.muted)
+private fun ShowEarlierButton(hidden: Int, loading: Boolean = false, error: String? = null, onClick: () -> Unit) {
+    androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth()) {
+        error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Weave.colors.muted, modifier = Modifier.testTag("chat.earlierError")) }
+        TextButton(
+            onClick = onClick,
+            enabled = !loading,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = WeaveSize.minTap)
+                .semantics { stateDescription = if (hidden > 0) "$hidden earlier messages" else "Older messages on the machine" }
+                .testTag("chat.showEarlier"),
+        ) {
+            Text(if (loading) "Loading earlier messages…" else "Show earlier messages", style = MaterialTheme.typography.bodyMedium, color = Weave.colors.muted)
+        }
     }
 }
 

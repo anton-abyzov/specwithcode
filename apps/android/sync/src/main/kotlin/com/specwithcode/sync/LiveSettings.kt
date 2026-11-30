@@ -144,6 +144,9 @@ internal suspend fun LiveEngine.createAide(): ProjectRef {
     return ProjectRef(environmentId, result.projectId)
 }
 
+/** A model's name as the machine labels it, for a coordinator chat's header. */
+internal fun LiveEngine.modelName(selection: ModelSelection, entry: LiveEngine.MachineEntry): String = choice(selection, entry).label
+
 /** The model a selection names, as the machine labels it. */
 private fun choice(selection: ModelSelection, entry: LiveEngine.MachineEntry): ModelChoice {
     val provider = entry.config?.provider(selection.instanceId)

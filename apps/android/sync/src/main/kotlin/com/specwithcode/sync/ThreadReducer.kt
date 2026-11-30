@@ -5,6 +5,7 @@ import com.specwithcode.wire.ProjectedTurnItem
 import com.specwithcode.wire.Run
 import com.specwithcode.wire.RunStatus
 import com.specwithcode.wire.ThreadProjection
+import com.specwithcode.wire.ThreadHistoryPage
 import com.specwithcode.wire.ThreadSnapshot
 import com.specwithcode.wire.ThreadStreamItem
 import com.specwithcode.wire.TurnItem
@@ -209,7 +210,8 @@ class ThreadState {
      * is the thread as it is now, so it counts as synchronized at once.
      */
     fun seed(snapshot: ThreadSnapshot) {
-        projection = snapshot.projection
+        val (windowed, turnStartKey) = ThreadHistory.withWindowTurnStart(snapshot.projection, snapshot.windowTurnStart)
+        projection = windowed
         sequence = snapshot.snapshotSequence
         cursorValid = true
         isSynchronized = true
@@ -217,6 +219,61 @@ class ThreadState {
         // threads.ts); a complete window applies every item.
         partialTimeline = snapshot.hasMoreHistory == true || snapshot.historyCursor != null
         latestLocalTurnOrdinal = snapshot.latestLocalTurnOrdinal
+        // A new snapshot replaces any older pages, so its cursor starts over with it, and a page
+        // asked for before it is dropped even when the machine hands back the same cursor.
+        historyGeneration += 1
+        history = ThreadHistoryMeta(
+            historyCursor = snapshot.historyCursor,
+            hasMoreHistory = snapshot.hasMoreHistory == true && snapshot.historyCursor != null,
+            windowTurnStartKey = turnStartKey,
+        )
+    }
+
+    /** Older history paged from the machine: its cursor, and whether a page is on its way. */
+    var history: ThreadHistoryMeta = ThreadHistoryMeta.EMPTY
+        private set
+
+    /** Bumped by every snapshot, so a page asked for before it never lands on it. */
+    private var historyGeneration = 0
+
+    /**
+     * Marks a page request for [cursor]. Null when no page is due or one is already on its way;
+     * otherwise the request to hand back with its result.
+     */
+    fun beginHistoryPage(cursor: String): HistoryRequest? {
+        if (projection == null || history.loading || history.historyCursor != cursor) return null
+        history = history.copy(loading = true, error = null)
+        return HistoryRequest(cursor, historyGeneration)
+    }
+
+    private fun isCurrent(request: HistoryRequest): Boolean =
+        request.generation == historyGeneration && history.loading && history.historyCursor == request.cursor
+
+    /**
+     * Merges an older page asked for with [request]. A page a newer snapshot replaced meanwhile is
+     * dropped. The event sequence never moves: pages are older history.
+     */
+    fun applyHistoryPage(request: HistoryRequest, page: ThreadHistoryPage): Boolean {
+        if (!isCurrent(request)) return false
+        val current = projection ?: run {
+            history = ThreadHistoryMeta.EMPTY
+            return false
+        }
+        projection = ThreadHistory.mergeOlderMessages(
+            ThreadHistory.mergeOlder(current, page.items, history.windowTurnStartKey),
+            page.messages,
+        )
+        history = ThreadHistory.afterPage(history, page)
+        // Every older row is held now, so live events apply in full again.
+        if (!history.hasMoreHistory) partialTimeline = false
+        return true
+    }
+
+    /** [request] failed; kept only while it is still the one on its way. */
+    fun failHistoryPage(request: HistoryRequest, message: String): Boolean {
+        if (!isCurrent(request)) return false
+        history = history.copy(loading = false, error = message)
+        return true
     }
 
     private fun applyEvent(eventSequence: Int, event: DomainEvent): Boolean {

@@ -91,6 +91,9 @@ internal class SessionHub(private val engine: LiveEngine) {
         var renderedShellThread: ThreadShell? = null
         var renderedShellKnown = false
 
+        /** The coordinator model a coordinator or Percy chat last showed, from its project's settings. */
+        var renderedCoordinatorSelection: ModelSelection? = null
+
         /** What [render] derived from the projection last time, reused while it is the same object. */
         var derived: Derived? = null
     }
@@ -201,11 +204,14 @@ internal class SessionHub(private val engine: LiveEngine) {
         var failures = 0
         while (true) {
             try {
-                // No acceptBoundedSnapshot: the app has no history paging, so it asks for the full snapshot.
+                // A bounded snapshot is fine: older history is paged with loadEarlier.
                 val input = SubscribeThreadInput(
                     threadId,
                     afterSequence = controller.sync.resumeSequence,
                     requestCompletionMarker = marker.takeIf { it },
+                    acceptBoundedSnapshot = true,
+                    // One long turn is windowed too, as on the web; older rows page in below its start.
+                    boundLongTurns = true,
                 )
                 socket.stream(RpcMethod.SubscribeThread.tag, WireJson.encodeToJsonElement(SubscribeThreadInputSerializer, input)).collect { values ->
                     if (controller.sync.apply(values) != null) {
@@ -237,7 +243,13 @@ internal class SessionHub(private val engine: LiveEngine) {
         try {
             withTimeoutOrNull(5_000) { entry.connection.status.first { it.state == MachineConnection.State.CONNECTED } } ?: return
             val (route, auth) = entry.connection.currentAuth()
-            val snapshot = engine.http.threadSnapshot(auth, route.httpBase, threadId)
+            // The recent window first, with a cursor for older pages; an older machine without
+            // the route sends the whole thread.
+            val snapshot = when (val bounded = engine.http.threadBoundedSnapshot(auth, route.httpBase, threadId)) {
+                is com.specwithcode.transport.MachineHttp.BoundedThread.Present -> bounded.snapshot
+                com.specwithcode.transport.MachineHttp.BoundedThread.Missing -> null
+                com.specwithcode.transport.MachineHttp.BoundedThread.Unsupported -> engine.http.threadSnapshot(auth, route.httpBase, threadId)
+            }
             if (snapshot != null) {
                 controller.sync.seed(snapshot)
                 controller.loadError = null
@@ -253,6 +265,58 @@ internal class SessionHub(private val engine: LiveEngine) {
         }
     }
 
+    /** Fetches the open chat's next older page, once at a time, and merges it into what is held. */
+    fun loadEarlier(session: ChatSession) {
+        engine.scope.launch {
+            val controller = controllers[session.id]?.takeIf { it.session === session } ?: return@launch
+            val threadId = controller.threadId ?: return@launch
+            val entry = engine.machines[controller.environmentId] ?: return@launch
+            val cursor = controller.sync.history.historyCursor ?: return@launch
+            val request = controller.sync.beginHistoryPage(threadId, cursor) ?: return@launch
+            render(controller)
+            try {
+                val (route, auth) = entry.connection.currentAuth()
+                val page = engine.http.threadHistoryPage(auth, route.httpBase, threadId, cursor)
+                controller.sync.applyHistoryPage(threadId, request, page)
+            } catch (e: CancellationException) {
+                controller.sync.failHistoryPage(threadId, request, "Earlier messages did not load.")
+                throw e
+            } catch (e: Exception) {
+                syncLog.log(Level.INFO, "History page failed for $threadId: ${e.message}")
+                controller.sync.failHistoryPage(threadId, request, "Earlier messages did not load. ${SyncError.wrap(e).message}".trim())
+            }
+            render(controller)
+        }
+    }
+
+    /** Each online machine's archived threads, for links the live lists do not hold. */
+    suspend fun archivedThreadLinkMachines(): List<ThreadLinkResolver.Machine> {
+        val online = withContext(engine.engineDispatcher) { engine.machines.values.filter { it.online }.map { it.environmentId } }
+        val result = mutableListOf<ThreadLinkResolver.Machine>()
+        for (environmentId in online) {
+            val archived = try {
+                withRetry(environmentId) { socket ->
+                    socket.call(
+                        RpcMethod.OrchestrationGetArchivedShellSnapshot,
+                        com.specwithcode.wire.EmptyInput(),
+                        com.specwithcode.wire.EmptyInput.serializer(),
+                        com.specwithcode.wire.ArchivedShellSnapshot.serializer(),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                syncLog.log(Level.INFO, "Archived threads unavailable on $environmentId: ${e.message}")
+                continue
+            }
+            result += ThreadLinkResolver.Machine(
+                environmentId,
+                archived.threads.map { ThreadLinkResolver.Thread(it.id, it.title, isDeleted = it.deletedAt != null) },
+            )
+        }
+        return result
+    }
+
     fun shellChanged(environmentId: String) {
         val entry = engine.machines[environmentId]
         for (controller in controllers.values) {
@@ -260,7 +324,11 @@ internal class SessionHub(private val engine: LiveEngine) {
             if (controller.threadId == null && !controller.waitingForFirstSend) controller.restart.value += 1
             // A chat reads only its own thread's shell row; other threads' changes leave it as is.
             val threadId = controller.threadId
-            if (threadId != null && controller.renderedShellKnown && entry?.thread(threadId) === controller.renderedShellThread) continue
+            if (threadId != null && controller.renderedShellKnown && entry?.thread(threadId) === controller.renderedShellThread &&
+                coordinatorSelection(controller, entry) == controller.renderedCoordinatorSelection
+            ) {
+                continue
+            }
             render(controller)
         }
     }
@@ -279,6 +347,15 @@ internal class SessionHub(private val engine: LiveEngine) {
 
     // Rendering
 
+    /** A coordinator or Percy chat's saved coordinator model, from its project's settings. */
+    private fun coordinatorSelection(controller: Controller, entry: LiveEngine.MachineEntry?): ModelSelection? {
+        if (entry == null) return null
+        val projectId = (controller.target as? ChatTarget.Aide)?.project?.projectId
+            ?: (controller.target as? ChatTarget.Project)?.project?.projectId
+            ?: return null
+        return entry.project(projectId)?.workspaceSettings?.coordinatorModelSelection
+    }
+
     private fun render(controller: Controller) {
         val entry = engine.machines[controller.environmentId]
         val projection = controller.sync.projection
@@ -292,6 +369,15 @@ internal class SessionHub(private val engine: LiveEngine) {
         controller.renderedShellThread = shellThread
         controller.renderedShellKnown = controller.threadId != null
         val loaded = projection != null || controller.waitingForFirstSend || controller.loadError != null
+        val history = controller.sync.history
+        // A coordinator's model: the project's saved choice, else the model its thread runs.
+        val projectSelection = coordinatorSelection(controller, entry)
+        controller.renderedCoordinatorSelection = projectSelection
+        val coordinatorModel = if (controller.target is ChatTarget.Thread || entry == null) {
+            null
+        } else {
+            (projectSelection ?: shellThread?.modelSelection)?.let { engine.modelName(it, entry) }
+        }
         controller.session.update { state ->
             state.copy(
                 title = if (controller.target is ChatTarget.Thread) {
@@ -310,6 +396,11 @@ internal class SessionHub(private val engine: LiveEngine) {
                 machineOnline = online,
                 sendBlockedReason = blockedReason(controller.target),
                 loadError = if (projection != null) null else controller.loadError,
+                hasMoreHistory = projection != null && history.canLoadEarlier,
+                loadingEarlier = history.loading,
+                earlierError = history.error,
+                coordinatorModel = coordinatorModel,
+                canEditCoordinatorModel = controller.target !is ChatTarget.Thread && entry != null && online && engine.canOperate(entry),
             )
         }
         markVisited(controller, entry)

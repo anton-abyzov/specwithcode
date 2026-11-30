@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Agent alerts; asked on Android 13 and later only after Connect sign-in. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Lets Android 16 show the agent activity card as a live update; asks the person nothing. -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
     <uses-feature
         android:name="android.hardware.camera"
@@ -67,6 +69,10 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+        <!-- Dismiss on the agent activity card, and a swipe of it. -->
+        <receiver
+            android:name=".push.AgentActivityDismissReceiver"
+            android:exported="false" />
         <!-- No token before the person allows notifications; the app asks for one itself. -->
         <meta-data
             android:name="firebase_messaging_auto_init_enabled"

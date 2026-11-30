@@ -75,6 +75,7 @@ object AgentAlerts {
     @Synchronized
     fun clearAll(context: Context) {
         NotificationManagerCompat.from(context).cancelAll()
+        AgentActivity.reset(context)
     }
 
     /** The intent a tap sends: the app's own thread link, or the app's home. */

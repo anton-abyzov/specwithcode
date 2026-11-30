@@ -647,7 +647,13 @@ class FixtureEngine(
                 is ChatTarget.Aide, is ChatTarget.Project -> {
                     val ref = if (target is ChatTarget.Aide) target.project else (target as ChatTarget.Project).project
                     model.project(ref)?.let { next = next.copy(title = it.title) }
-                    next = next.copy(subtitle = "Coordinator · ${short ?: "machine"}")
+                    // The coordinator's model as its settings name it, else the sample's first model.
+                    val coordinator = projectSettings[ref]?.selectedCoordinator?.label ?: FixtureSample.modelChoices.firstOrNull()?.label
+                    next = next.copy(
+                        subtitle = "Coordinator · ${short ?: "machine"}",
+                        coordinatorModel = coordinator,
+                        canEditCoordinatorModel = online,
+                    )
                 }
                 is ChatTarget.Thread -> model.thread(target.thread)?.let { thread ->
                     val personal = thread.projectRef?.let { model.project(it) }?.kind == ProjectKind.Personal

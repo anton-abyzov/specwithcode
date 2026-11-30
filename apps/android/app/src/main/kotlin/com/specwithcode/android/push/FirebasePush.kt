@@ -6,6 +6,7 @@ import com.google.firebase.FirebaseOptions
 import com.google.firebase.messaging.FirebaseMessaging
 import com.specwithcode.android.BuildConfig
 import com.specwithcode.sync.LiveEngine
+import com.specwithcode.sync.connectSetActivityEnabled
 import com.specwithcode.sync.connectSetPushToken
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -41,6 +42,8 @@ object FirebasePush {
      */
     fun refresh(context: Context, engine: LiveEngine) {
         AgentAlerts.ensureChannel(context)
+        AgentActivity.ensureChannel(context)
+        engine.connectSetActivityEnabled(AgentActivity.enabled(context))
         if (!AgentAlerts.allowed(context) || !start(context)) {
             engine.connectSetPushToken(null)
             return

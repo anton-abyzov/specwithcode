@@ -118,11 +118,14 @@ data class SubscribeThreadInput(
     val requestCompletionMarker: Boolean? = null,
     /** Allow a bounded snapshot with pageable history. */
     val acceptBoundedSnapshot: Boolean? = null,
+    /** Also window inside one long turn (the window then carries `windowTurnStart`). */
+    val boundLongTurns: Boolean? = null,
 )
 
 object SubscribeThreadInputSerializer : ObjectSerializer<SubscribeThreadInput>("SubscribeThreadInput") {
     override fun JsonReader.read() = SubscribeThreadInput(
         string("threadId"), optInt("afterSequence"), optBool("requestCompletionMarker"), optBool("acceptBoundedSnapshot"),
+        optBool("boundLongTurns"),
     )
 
     override fun JsonWriter.write(value: SubscribeThreadInput) {
@@ -130,6 +133,7 @@ object SubscribeThreadInputSerializer : ObjectSerializer<SubscribeThreadInput>("
         put("afterSequence", value.afterSequence)
         put("requestCompletionMarker", value.requestCompletionMarker)
         put("acceptBoundedSnapshot", value.acceptBoundedSnapshot)
+        put("boundLongTurns", value.boundLongTurns)
     }
 }
 

@@ -106,6 +106,20 @@ fun ModelOptionsChip(
                 Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = colors.muted, modifier = Modifier.size(14.dp))
             }
             if (hasOptions) Box(Modifier.width(0.5.dp).height(16.dp).background(colors.line))
+        } else if (!hasOptions) {
+            // Nothing to open: the model's name alone, so the capsule is never empty.
+            Row(
+                Modifier
+                    .widthIn(max = 260.dp)
+                    .semantics(mergeDescendants = true) { contentDescription = "Model, $model" }
+                    .testTag("chat.model-readonly")
+                    .padding(horizontal = WeaveSpacing.s3),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(WeaveSpacing.s1),
+            ) {
+                ProviderMark(brand, size = 14.dp)
+                Text(model, style = MaterialTheme.typography.labelMedium, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         if (hasOptions) {
             Row(

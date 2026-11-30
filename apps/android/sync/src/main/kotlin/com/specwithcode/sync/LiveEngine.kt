@@ -372,10 +372,14 @@ class LiveEngine(
         machines.values.map { entry ->
             ThreadLinkResolver.Machine(
                 entry.environmentId,
-                entry.snapshot?.threads?.map { ThreadLinkResolver.Thread(it.id, it.title, isDeleted = it.deletedAt != null) },
+                (entry.snapshot ?: entry.cachedSnapshot)?.threads?.map { ThreadLinkResolver.Thread(it.id, it.title, isDeleted = it.deletedAt != null) },
             )
         }
     }
+
+    override suspend fun archivedThreadLinkMachines(): List<ThreadLinkResolver.Machine> = sessions.archivedThreadLinkMachines()
+
+    override fun loadEarlier(session: ChatSession) = sessions.loadEarlier(session)
 
     override suspend fun connectPhones(): List<ConnectPhone> = connectPhonesOnAccount()
 

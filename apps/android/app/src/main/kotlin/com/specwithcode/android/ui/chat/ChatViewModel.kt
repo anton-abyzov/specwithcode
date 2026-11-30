@@ -463,6 +463,27 @@ class ChatViewModel(
 
     fun reload() = model.engine.reload(session)
 
+    /** Asks the machine for the next older page once every held row is shown. */
+    fun loadEarlier() = model.engine.loadEarlier(session)
+
+    /** The project a coordinator or Percy chat talks to; null for a thread. */
+    val coordinatorProject: com.specwithcode.sync.ProjectRef? get() = when (val t = target) {
+        is ChatTarget.Aide -> t.project
+        is ChatTarget.Project -> t.project
+        is ChatTarget.Thread -> null
+    }
+
+    /** The coordinator's saved model and the models it may switch to, read fresh from its machine. */
+    suspend fun coordinatorSettings(): com.specwithcode.sync.ProjectSettingsDraft? =
+        coordinatorProject?.let { model.engine.loadProjectSettings(it) }
+
+    /** Saves another coordinator model through the project's settings; a failure shows above the composer. */
+    fun setCoordinatorModel(settings: com.specwithcode.sync.ProjectSettingsDraft, choice: ModelChoice) {
+        val project = coordinatorProject ?: return
+        if (settings.selectedCoordinator == choice) return
+        run { model.engine.saveProjectSettings(settings.copy(pickedCoordinator = choice), project) }
+    }
+
     /** A URL this chat's machine signs for a picture a reply names by absolute path. */
     suspend fun hostFileURL(path: String, thumbnail: Boolean): String? = model.engine.hostFileURL(path, thumbnail, target)
 
