@@ -4,7 +4,11 @@ import type {
 } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { askSetupWords, machineReadinessModel } from "./screenShareReadiness.logic";
+import {
+  askSetupWords,
+  machineReadinessModel,
+  readinessWithoutAsking,
+} from "./screenShareReadiness.logic";
 
 const MACHINE = "Mac Studio";
 const ready: ScreenShareReadiness = {
@@ -109,5 +113,21 @@ describe("askSetupWords (1519)", () => {
     expect(askSetupWords(null, MACHINE).kind).toBe("error");
     for (const reason of ["not_running", "old_app", "nothing_missing"] as const)
       expect(askSetupWords({ asked: false, reason }, MACHINE).kind).toBe("info");
+  });
+});
+
+describe("readinessWithoutAsking", () => {
+  it("says Windows and Linux cannot share, even from an app older than the capability", () => {
+    for (const os of ["windows", "linux"]) {
+      expect(readinessWithoutAsking({ platform: { os }, capabilities: {} })).toBe("unsupported");
+      expect(
+        readinessWithoutAsking({ platform: { os }, capabilities: { screenShare: false } }),
+      ).toBe("unsupported");
+    }
+  });
+
+  it("tells a Mac without the capability to update", () => {
+    expect(readinessWithoutAsking({ platform: { os: "darwin" }, capabilities: {} })).toBe("old");
+    expect(readinessWithoutAsking({ platform: { os: "darwin" } })).toBe("old");
   });
 });

@@ -825,6 +825,13 @@ describe("the readiness and setup-ask routes (1519)", () => {
             scopes: [AuthOrchestrationReadScope],
             client: { label: "worker", deviceType: "bot" },
           }),
+          // The management key a fleet invitation hands another machine's coordinator.
+          yield* bearer({
+            principal: { kind: "coordinator", environmentId: EnvironmentId.make(OFFICE) },
+            subject: EnvironmentAuth.FLEET_INVITATION_SUBJECT,
+            method: "bearer-access-token",
+            scopes: [AuthAccessWriteScope, AuthOrchestrationReadScope],
+          }),
         ];
         // A real device key, signed in through Connect, that no person approved here.
         const stranger = yield* makeDevice;
