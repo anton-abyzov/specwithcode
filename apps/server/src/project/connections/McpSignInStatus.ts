@@ -39,6 +39,7 @@ const clean = (text: string) =>
     .trim();
 
 export const HIDDEN_DETAIL = "Details hidden because they may contain a sign-in.";
+export const STOPPED_DETAIL = "The tool was stopped before it finished, so its details are hidden.";
 
 /**
  * One line, short, with anything that looks like a secret or an address query removed.
@@ -97,14 +98,18 @@ export function readClaudeGetStatus(run: McpToolRun): {
   const text = clean(`${run.stdout}\n${run.stderr}`);
   if (/No MCP server found/iu.test(text))
     return { state: "unknown", detail: "Claude Code has no server by this name here." };
+  // A run that was stopped (time limit, output limit) left part of its output: an address cut
+  // before its "@" would pass the check in safeLine, so none of that text is shown.
+  const shown = (line: string, fallback: string) =>
+    run.exitCode === null ? STOPPED_DETAIL : safeLine(line, 200, text) || fallback;
   const status = /^\s*Status:\s*(.+)$/mu.exec(text)?.[1]?.trim();
   if (status === undefined)
-    return { state: "unknown", detail: safeLine(text) || "Claude Code did not report a status." };
+    return { state: "unknown", detail: shown(text, "Claude Code did not report a status.") };
   if (/needs auth/iu.test(status)) return { state: "needs-sign-in" };
   if (/\bconnected\b/iu.test(status) && !/fail|not connected|disconnected/iu.test(status))
     return { state: "signed-in" };
-  if (/fail|error/iu.test(status)) return { state: "failed", detail: safeLine(status, 200, text) };
-  return { state: "unknown", detail: safeLine(status, 200, text) };
+  if (/fail|error/iu.test(status)) return { state: "failed", detail: shown(status, "") };
+  return { state: "unknown", detail: shown(status, "") };
 }
 
 const notInstalled = (tool: McpSignInTool) =>
@@ -146,7 +151,10 @@ export async function checkMcpSignIn(
         ? { states }
         : {
             states: null,
-            detail: safeLine(run.stderr) || "Codex did not list its servers.",
+            detail:
+              run.exitCode === null
+                ? STOPPED_DETAIL
+                : safeLine(run.stderr) || "Codex did not list its servers.",
           };
     }
   }

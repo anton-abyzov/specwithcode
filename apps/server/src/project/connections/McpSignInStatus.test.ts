@@ -5,6 +5,7 @@ import {
   readClaudeGetStatus,
   readCodexAuthStatuses,
   HIDDEN_DETAIL,
+  STOPPED_DETAIL,
   safeLine,
   type McpToolRun,
 } from "./McpSignInStatus.ts";
@@ -116,6 +117,24 @@ describe("safeLine", () => {
       ),
     ).toBe(HIDDEN_DETAIL);
     expect(safeLine("failed at https://mcp.example/mcp")).toBe("failed at https://mcp.example/mcp");
+  });
+});
+
+describe("a stopped run", () => {
+  it("shows none of the output it left, which may end before an address's @", async () => {
+    const cut: McpToolRun = {
+      exitCode: null,
+      stdout: "",
+      stderr: "Error: could not open https://user:private-pass",
+    };
+    expect(
+      readClaudeGetStatus({ ...cut, stdout: "Status: failed https://user:private-pass" }),
+    ).toEqual({ state: "failed", detail: STOPPED_DETAIL });
+    expect(readClaudeGetStatus(cut)).toEqual({ state: "unknown", detail: STOPPED_DETAIL });
+    const [entry] = await checkMcpSignIn({ run: async () => cut }, [
+      { tool: "codex", name: "remote" },
+    ]);
+    expect(entry).toMatchObject({ state: "failed", detail: STOPPED_DETAIL });
   });
 });
 
