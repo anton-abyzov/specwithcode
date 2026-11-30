@@ -820,6 +820,22 @@ it("scheduleTask gives a coordinator's routines their own thread and binds a wor
       updatedAt: now,
     }) as unknown as OrchestrationV2ThreadProjection;
   const saved: Array<ScheduledTaskUpsertInput> = [];
+  // A coordinator's routine with a thread of its own, which a worker later takes over.
+  const ownRoutine = {
+    id: ScheduledTaskId.make("task-own"),
+    projectId,
+    title: "Watch",
+    prompt: "Check",
+    enabled: true,
+    schedule: { type: "interval", everyMs: 3_600_000 },
+    threadId: ThreadId.make("thread-routine-own"),
+    ownThread: true,
+    workspaceStrategy: { type: "root" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    nextRunAt: null,
+    lastRunStatus: "never",
+  };
   const layer = OrchestratorMcpService.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -844,6 +860,7 @@ it("scheduleTask gives a coordinator's routines their own thread and binds a wor
         }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(ScheduledTaskService.ScheduledTaskService)({
+          list: () => Effect.succeed({ tasks: [ownRoutine] } as never),
           upsert: (input) =>
             Effect.sync(() => {
               saved.push(input);
@@ -893,6 +910,20 @@ it("scheduleTask gives a coordinator's routines their own thread and binds a wor
     expect(saved.at(-1)?.ownThread).toBeUndefined();
     // A worker that asks for its own thread gets one.
     yield* service.scheduleTask(scopeFor(workerThreadId), { ...watch, bindToCurrentThread: false });
+    expect(saved.at(-1)?.threadId).toBeNull();
+    expect(saved.at(-1)?.ownThread).toBe(true);
+    // A worker that binds an own-thread routine to itself makes it the worker's.
+    yield* service.updateScheduledTask(scopeFor(workerThreadId), {
+      scheduledTaskId: ownRoutine.id,
+      bindToCurrentThread: true,
+    });
+    expect(saved.at(-1)?.threadId).toBe(workerThreadId);
+    expect(saved.at(-1)?.ownThread).toBe(false);
+    // Unbinding it again gives it a thread of its own.
+    yield* service.updateScheduledTask(scopeFor(workerThreadId), {
+      scheduledTaskId: ownRoutine.id,
+      bindToCurrentThread: false,
+    });
     expect(saved.at(-1)?.threadId).toBeNull();
     expect(saved.at(-1)?.ownThread).toBe(true);
   }).pipe(Effect.provide(layer), Effect.runPromise);
