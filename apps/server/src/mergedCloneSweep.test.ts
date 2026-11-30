@@ -784,7 +784,14 @@ function bindingOf(path: string) {
 }
 
 describe("lsofListsFileInside", () => {
-  const listing = ["p123", "fcwd", "n/Users/dev/other", "p456", "f12", "n/Users/dev/scratch/repo/apps/web/node_modules/vite/dist/index.js"].join("\n");
+  const listing = [
+    "p123",
+    "fcwd",
+    "n/Users/dev/other",
+    "p456",
+    "f12",
+    "n/Users/dev/scratch/repo/apps/web/node_modules/vite/dist/index.js",
+  ].join("\n");
 
   it("finds a file open deep inside the folder, not only at its top", () => {
     assert.isTrue(lsofListsFileInside(listing, ["/Users/dev/scratch/repo"], false));
@@ -802,5 +809,34 @@ describe("lsofListsFileInside", () => {
     );
     assert.isFalse(lsofListsFileInside(listing, ["/Users/dev/Scratch/Repo"], false));
     assert.isTrue(lsofListsFileInside(listing, ["/Users/dev/Scratch/Repo"], true));
+  });
+
+  it("reads the bytes lsof escapes in a name outside ASCII", () => {
+    // Seen on macOS: a file held open under "café" in the C locale.
+    const escaped = ["p9", "f3", "tREG", "n/private/tmp/caf\\xc3\\xa9/held.txt"].join("\n");
+    assert.isTrue(lsofListsFileInside(escaped, ["/private/tmp/café"], false));
+    assert.isFalse(lsofListsFileInside(escaped, ["/private/tmp/cafe"], false));
+  });
+
+  it("cannot say while any Unix socket is bound by a relative name", () => {
+    const sockets = [
+      "p7",
+      "f4",
+      "tunix",
+      "n->0x1a2b3c4d5e6f",
+      "f5",
+      "tunix",
+      "n0xabcdef123456",
+      "f6",
+      "tunix",
+      "n/tmp/absolute.sock",
+    ].join("\n");
+    assert.isFalse(lsofListsFileInside(sockets, ["/Users/dev/scratch/repo"], false));
+    const relative = `${sockets}\nf7\ntunix\nnlistener.sock`;
+    assert.isNull(lsofListsFileInside(relative, ["/Users/dev/scratch/repo"], false));
+    // A TCP name is not a path.
+    assert.isFalse(
+      lsofListsFileInside("p8\nf9\ntIPv4\nn127.0.0.1:8319", ["/Users/dev/scratch/repo"], false),
+    );
   });
 });

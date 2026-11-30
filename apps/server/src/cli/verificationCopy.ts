@@ -129,11 +129,24 @@ export function repositoryName(urlOrPath: string): string {
 }
 
 /**
+ * One spelling of an origin: `normalizeRemoteUrl` (host and path, `.git` and
+ * case aside) plus the port, which it drops but which can name another server.
+ */
+function originIdentity(url: string): string {
+  const port = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/(?:[^@/]+@)?[^/:]+:(\d+)(?:\/|$)/.exec(
+    url.trim(),
+  );
+  return `${normalizeRemoteUrl(url)}${port === null ? "" : `#${port[1]}`}`;
+}
+
+/**
  * The folder for a repository's copy. The first repository with a name keeps
  * `<home>/verify/<name>`, so existing copies never move. Another repository
  * with the same name (`org-a/tool` after `org-b/tool`) gets
- * `<name>-<hash of its origin>` instead of repointing the first copy's remote.
- * `identity` is the origin URL, or the local path of a source without one.
+ * `<name>-<hash of its origin>` instead of repointing the first copy's remote,
+ * and a longer hash when that folder holds yet another repository. Every
+ * folder is reused only for the same origin. `identity` is the origin URL, or
+ * the local path of a source without one.
  */
 export function verificationCopyPath(
   home: string,
@@ -141,17 +154,31 @@ export function verificationCopyPath(
   env?: NodeJS.ProcessEnv,
 ): string {
   const name = repositoryName(identity);
-  const plain = NodePath.join(home, "verify", name);
-  if (!NodeFS.existsSync(NodePath.join(plain, ".git"))) return plain;
-  const held =
-    gitOrNull(plain, ["remote", "get-url", "origin"], env) ??
-    gitOrNull(plain, ["remote", "get-url", "source"], env);
-  if (held !== null && normalizeRemoteUrl(held) === normalizeRemoteUrl(identity)) return plain;
-  const hash = NodeCrypto.createHash("sha256")
-    .update(normalizeRemoteUrl(identity))
-    .digest("hex")
-    .slice(0, 8);
-  return NodePath.join(home, "verify", `${name}-${hash}`);
+  const wanted = originIdentity(identity);
+  const hash = NodeCrypto.createHash("sha256").update(wanted).digest("hex");
+  const candidates = [
+    name,
+    `${name}-${hash.slice(0, 8)}`,
+    `${name}-${hash.slice(0, 16)}`,
+    `${name}-${hash}`,
+  ];
+  for (const [index, candidate] of candidates.entries()) {
+    const folder = NodePath.join(home, "verify", candidate);
+    if (!NodeFS.existsSync(folder)) return folder;
+    if (!NodeFS.existsSync(NodePath.join(folder, ".git"))) {
+      // The plain folder keeps its old refusal ("exists and is not a git checkout").
+      if (index === 0) return folder;
+      continue;
+    }
+    const held =
+      gitOrNull(folder, ["remote", "get-url", "origin"], env) ??
+      gitOrNull(folder, ["remote", "get-url", "source"], env);
+    if (held !== null && originIdentity(held) === wanted) return folder;
+  }
+  throw new VerificationCopyError(
+    "failed",
+    `Every verification copy folder for ${name} under ${NodePath.join(home, "verify")} holds another repository.`,
+  );
 }
 
 const isLocalPath = (source: string) =>

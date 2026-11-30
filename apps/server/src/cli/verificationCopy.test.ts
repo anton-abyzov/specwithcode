@@ -138,6 +138,41 @@ describe("verification copy", () => {
     assert.strictEqual(ensureVerificationCopy({ source: other, home, env }).path, second.path);
   });
 
+  it("tells origins apart by port and never reuses a hashed folder of another origin", () => {
+    const first = copyOf();
+    const make = (folder: string, origin: string) => {
+      const path = NodePath.join(root, folder, "widgets");
+      NodeFS.mkdirSync(path, { recursive: true });
+      git(path, "init", "--quiet", "--initial-branch=main");
+      git(path, "remote", "add", "origin", origin);
+      NodeFS.writeFileSync(NodePath.join(path, "readme.md"), `${folder}\n`);
+      git(path, "add", "-A");
+      git(path, "commit", "--quiet", "-m", folder);
+      return path;
+    };
+    const port2222 = make("p2222", "ssh://git@example.com:2222/acme/widgets.git");
+    const port2223 = make("p2223", "ssh://git@example.com:2223/acme/widgets.git");
+    const a = ensureVerificationCopy({ source: port2222, home, env });
+    const b = ensureVerificationCopy({ source: port2223, home, env });
+    assert.notStrictEqual(a.path, first.path);
+    assert.notStrictEqual(b.path, a.path);
+    assert.notStrictEqual(b.path, first.path);
+    assert.strictEqual(
+      git(a.path, "remote", "get-url", "origin"),
+      "ssh://git@example.com:2222/acme/widgets.git",
+    );
+    // A stranger squatting the hashed folder pushes the next call to a longer hash.
+    const squatted = ensureVerificationCopy({ source: port2223, home, env }).path;
+    assert.strictEqual(squatted, b.path);
+    git(b.path, "remote", "set-url", "origin", "https://example.com/other/widgets.git");
+    const moved = ensureVerificationCopy({ source: port2223, home, env });
+    assert.notStrictEqual(moved.path, b.path);
+    assert.strictEqual(
+      git(b.path, "remote", "get-url", "origin"),
+      "https://example.com/other/widgets.git",
+    );
+  });
+
   it("keeps using the plain copy when the same origin is spelled another way", () => {
     const first = copyOf();
     git(source, "remote", "set-url", "origin", "git@example.com:acme/widgets");

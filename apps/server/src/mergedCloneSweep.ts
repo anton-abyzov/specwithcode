@@ -313,22 +313,56 @@ export const ghMergedPullRequest: MergedPullRequestLookup = async ({ clone, bran
   }
 };
 
+/** lsof in the C locale writes each byte outside printable ASCII as `\xHH`; this undoes it. */
+function decodeLsofName(name: string): string {
+  if (!name.includes("\\x")) return name;
+  const bytes: Array<number> = [];
+  for (let index = 0; index < name.length; ) {
+    const escape = /^\\x([0-9a-fA-F]{2})/.exec(name.slice(index));
+    if (escape !== null) {
+      bytes.push(Number.parseInt(escape[1]!, 16));
+      index += 4;
+    } else {
+      for (const byte of Buffer.from(name[index]!, "utf8")) bytes.push(byte);
+      index += 1;
+    }
+  }
+  return Buffer.from(bytes).toString("utf8");
+}
+
 /**
- * Whether one of lsof's `-Fn` name lines lies inside `folder` (or one of its
- * spellings), at any depth.
+ * Whether lsof's `-Ftn` listing shows a file open inside `folder` (or one of
+ * its spellings), at any depth: true, false, or null when it cannot say. A
+ * Unix socket bound by a relative name may sit in any folder its process
+ * ever worked in, so one anywhere makes the answer null.
  */
 export function lsofListsFileInside(
   stdout: string,
   folders: ReadonlyArray<string>,
   foldCase: boolean,
-): boolean {
-  return stdout
-    .split("\n")
-    .some(
-      (line) =>
-        line.startsWith("n/") &&
-        folders.some((folder) => pathInside(folder, line.slice(1), foldCase)),
-    );
+): boolean | null {
+  let type = "";
+  let unknown = false;
+  for (const line of stdout.split("\n")) {
+    if (line.startsWith("p")) type = "";
+    else if (line.startsWith("t")) type = line.slice(1);
+    else if (line.startsWith("n")) {
+      const raw = line.slice(1);
+      if (raw.startsWith("/")) {
+        const names = [raw, decodeLsofName(raw)];
+        if (names.some((name) => folders.some((folder) => pathInside(folder, name, foldCase))))
+          return true;
+      } else if (
+        type === "unix" &&
+        raw.length > 0 &&
+        !raw.startsWith("->") &&
+        !/^0x[0-9a-f]+$/i.test(raw)
+      ) {
+        unknown = true;
+      }
+    }
+  }
+  return unknown ? null : false;
 }
 
 /**
@@ -339,7 +373,7 @@ export function lsofListsFileInside(
  * timeout or oversized listing is null, which keeps the folder.
  */
 export async function hasOpenFilesIn(folder: string): Promise<boolean | null> {
-  const result = await run("lsof", ["-n", "-P", "-w", "-Fn"], undefined, 256 * 1024 * 1024);
+  const result = await run("lsof", ["-n", "-P", "-w", "-Ftn"], undefined, 256 * 1024 * 1024);
   if (result.code !== 0 || result.stdout.length === 0) return null;
   const folders = [folder];
   try {
