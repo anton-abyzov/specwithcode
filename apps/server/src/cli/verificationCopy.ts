@@ -128,17 +128,30 @@ export function repositoryName(urlOrPath: string): string {
   return name.length === 0 || name === "." || name === ".." ? "repository" : name;
 }
 
+/** Ports a scheme uses when none is written; naming one changes nothing. */
+const DEFAULT_PORTS: Readonly<Record<string, string>> = {
+  http: "80",
+  https: "443",
+  ssh: "22",
+  "git+ssh": "22",
+  git: "9418",
+};
+
 /**
- * One spelling of an origin: `normalizeRemoteUrl` (host and path, `.git` and
- * case aside) plus the port, which it drops but which can name another server.
+ * One spelling of an origin: `normalizeRemoteUrl` (host and path, `.git`, case
+ * and scheme aside, as git hosts serve one repository over HTTPS and SSH) plus
+ * a port other than the scheme's default, which names another server. The
+ * port is read as written: URL would also drop it, but only for http and https.
  */
 function originIdentity(url: string): string {
   const trimmed = url.trim();
-  // The port as written, read from the authority by hand: URL drops 80 and 443.
+  const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):\/\//.exec(trimmed)?.[1]?.toLowerCase() ?? "";
   const authority = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/([^/]*)/.exec(trimmed)?.[1] ?? "";
   const host = authority.slice(authority.lastIndexOf("@") + 1);
-  const port = /(?:^\[[^\]]*\]|^[^:[\]]*):(\d+)$/.exec(host)?.[1] ?? "";
-  return `${normalizeRemoteUrl(trimmed)}${port === "" ? "" : `#${port}`}`;
+  const written = /(?:^\[[^\]]*\]|^[^:[\]]*):(\d+)$/.exec(host)?.[1] ?? "";
+  const port = written === "" ? "" : String(Number(written));
+  const named = port !== "" && port !== DEFAULT_PORTS[scheme];
+  return `${normalizeRemoteUrl(trimmed)}${named ? `#${port}` : ""}`;
 }
 
 /**

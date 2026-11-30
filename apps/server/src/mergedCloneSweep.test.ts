@@ -824,6 +824,11 @@ describe("lsofListsFileInside", () => {
     assert.isTrue(lsofListsFileInside(mixed, ["/tmp/café\u0001"], false));
     const control = ["p9", "f3", "n/tmp/a\\nb/held.txt"].join("\n");
     assert.isTrue(lsofListsFileInside(control, ["/tmp/a\nb"], false));
+    // macOS writes DEL as \x7f; ^? is accepted too.
+    const del = ["p9", "f3", "n/tmp/a\\x7fb/held.txt"].join("\n");
+    assert.isTrue(lsofListsFileInside(del, ["/tmp/a\u007fb"], false));
+    const caretDel = ["p9", "f3", "n/tmp/a^?b/held.txt"].join("\n");
+    assert.isTrue(lsofListsFileInside(caretDel, ["/tmp/a\u007fb"], false));
   });
 
   it("counts a socket file anywhere in the folder as open", async () => {

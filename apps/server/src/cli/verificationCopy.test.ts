@@ -152,12 +152,6 @@ describe("verification copy", () => {
     };
     const port2222 = make("p2222", "ssh://git@example.com:2222/acme/widgets.git");
     const port2223 = make("p2223", "ssh://git@example.com:2223/acme/widgets.git");
-    const http80 = make("h80", "http://example.com:80/acme/widgets.git");
-    const https443 = make("h443", "https://example.com:443/acme/widgets.git");
-    assert.notStrictEqual(
-      ensureVerificationCopy({ source: http80, home, env }).path,
-      ensureVerificationCopy({ source: https443, home, env }).path,
-    );
     const ipv6a = make("v6a", "ssh://git@[::1]:2222/acme/widgets.git");
     const ipv6b = make("v6b", "ssh://git@[::1]:2223/acme/widgets.git");
     assert.notStrictEqual(
@@ -188,6 +182,11 @@ describe("verification copy", () => {
   it("keeps using the plain copy when the same origin is spelled another way", () => {
     const first = copyOf();
     git(source, "remote", "set-url", "origin", "git@example.com:acme/widgets");
+    assert.strictEqual(copyOf().path, first.path);
+    // A scheme's own port, written or not, is the same server.
+    git(source, "remote", "set-url", "origin", "https://example.com:443/acme/widgets.git");
+    assert.strictEqual(copyOf().path, first.path);
+    git(source, "remote", "set-url", "origin", "ssh://git@example.com:22/acme/widgets.git");
     assert.strictEqual(copyOf().path, first.path);
   });
 

@@ -314,25 +314,36 @@ export const ghMergedPullRequest: MergedPullRequestLookup = async ({ clone, bran
 };
 
 /**
- * A path as lsof writes it in the C locale: each byte outside printable ASCII
- * as `\xHH`, `\b \f \n \r \t`, and `^X` for other control bytes. Two paths
- * can share a spelling (a real `^A` and byte 1); that only makes the check keep
- * more, never less.
+ * The ways lsof may write a path in the C locale: bytes from 0x80 as `\xHH`;
+ * control bytes as `\b \f \n \r \t`, as `^X`, or as `\xHH`; DEL as `\x7f`
+ * (seen on macOS) or `^?`. Collisions between spellings only make the check
+ * keep more, never less.
  */
-export function lsofSpelling(path: string): string {
-  let out = "";
-  for (const byte of Buffer.from(path, "utf8")) {
-    if (byte === 8) out += "\\b";
-    else if (byte === 12) out += "\\f";
-    else if (byte === 10) out += "\\n";
-    else if (byte === 13) out += "\\r";
-    else if (byte === 9) out += "\\t";
-    else if (byte < 0x20) out += `^${String.fromCharCode(byte + 64)}`;
-    else if (byte === 0x7f) out += "^?";
-    else if (byte >= 0x80) out += `\\x${byte.toString(16).padStart(2, "0")}`;
-    else out += String.fromCharCode(byte);
-  }
-  return out;
+export function lsofSpellings(path: string): ReadonlyArray<string> {
+  const named: Readonly<Record<number, string>> = { 8: "b", 12: "f", 10: "n", 13: "r", 9: "t" };
+  const hex = (byte: number) => `\\x${byte.toString(16).padStart(2, "0")}`;
+  const styles: ReadonlyArray<(byte: number) => string> = [
+    (byte) =>
+      named[byte] !== undefined
+        ? `\\${named[byte]}`
+        : byte < 0x20
+          ? `^${String.fromCharCode(byte + 64)}`
+          : hex(byte),
+    (byte) => (named[byte] !== undefined ? `\\${named[byte]}` : byte === 0x7f ? "^?" : hex(byte)),
+    hex,
+  ];
+  const bytes = [...Buffer.from(path, "utf8")];
+  return [
+    ...new Set(
+      styles.map((style) =>
+        bytes
+          .map((byte) =>
+            byte >= 0x20 && byte < 0x7f ? String.fromCharCode(byte) : style(byte),
+          )
+          .join(""),
+      ),
+    ),
+  ];
 }
 
 /**
@@ -344,7 +355,7 @@ export function lsofListsFileInside(
   folders: ReadonlyArray<string>,
   foldCase: boolean,
 ): boolean {
-  const spelled = [...new Set(folders.flatMap((folder) => [folder, lsofSpelling(folder)]))];
+  const spelled = [...new Set(folders.flatMap((folder) => [folder, ...lsofSpellings(folder)]))];
   return stdout
     .split("\n")
     .some(
