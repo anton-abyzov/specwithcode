@@ -1300,7 +1300,7 @@ export class ScreenShareSessions {
     control.held.note(events);
     // A ping (no events) only says the viewer is there: the helper's idle deadline is renewed.
     if (events.length > 0) control.link.post(events);
-    else control.link.keep?.();
+    else if (control.held.any) control.link.keep?.();
     if (record.n !== undefined) control.lastInput = record.n;
     // What the input changes is looked at soon, and the looks after it stay quick.
     if (quickLooks(session)) {

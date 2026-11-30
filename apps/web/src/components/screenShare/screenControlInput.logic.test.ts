@@ -222,9 +222,8 @@ describe("control input on the viewer (1519)", () => {
       const flags = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: true };
       input.reconcile(flags, "AltLeft");
       input.key({ code: "AltLeft", down: false });
-      expect(input.take()).toEqual(
-        side === "MetaLeft" ? [] : [k("MetaRight", true), k("MetaLeft", false)],
-      );
+      // The chord's Command goes up (that picks the app there), then the held one goes down.
+      expect(input.take()).toEqual([k("MetaLeft", false), k(side, true)]);
       // The next shortcut still goes under Command, and that Command's key-up lets go of it.
       input.reconcile(flags, "KeyC");
       input.key({ code: "KeyC", down: true });
@@ -234,6 +233,38 @@ describe("control input on the viewer (1519)", () => {
       expect(input.take()).toEqual([k("KeyC", false), k(side, false)]);
       expect(input.held).toBe(false);
     }
+  });
+
+  it("lets go of both Options when Option+Tab starts with both held", () => {
+    const input = new ControlInput({ keys2: true });
+    input.key({ code: "AltLeft", down: true });
+    input.key({ code: "AltRight", down: true });
+    input.take();
+    input.key({ code: "Tab", down: true });
+    expect(input.take()).toEqual([
+      { t: "key", code: "AltLeft", down: false },
+      { t: "key", code: "AltRight", down: false },
+      { t: "key", code: "MetaLeft", down: true },
+      { t: "key", code: "Tab", down: true },
+    ]);
+  });
+
+  it("sends one Caps Lock tap for a browser that gives both edges of one press", () => {
+    const tap = (input: ControlInput, caps: boolean) => {
+      input.key({ code: "CapsLock", down: true, caps });
+      input.key({ code: "CapsLock", down: false, caps });
+      return input.take().filter((event) => event.t === "key" && event.down).length;
+    };
+    // Windows or Linux: down and up for each press, only the down is a change.
+    const elsewhere = new ControlInput({ keys2: true, capsEachEdge: false });
+    expect(tap(elsewhere, true)).toBe(1);
+    expect(tap(elsewhere, false)).toBe(1);
+    // A Mac gives the down turning it on and the up turning it off: each is one tap there.
+    const mac = new ControlInput({ keys2: true });
+    mac.key({ code: "CapsLock", down: true, caps: true });
+    expect(mac.take().filter((event) => event.t === "key" && event.down)).toHaveLength(1);
+    mac.key({ code: "CapsLock", down: false, caps: false });
+    expect(mac.take().filter((event) => event.t === "key" && event.down)).toHaveLength(1);
   });
 
   it("does not keep a Command whose key-up was lost during the chord", () => {

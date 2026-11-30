@@ -196,7 +196,16 @@ export class ControlInput {
    * on this Mac, which the page never sees, so this is how the machine's app switcher is reached.
    */
   constructor(
-    private readonly options: { readonly keys2?: boolean; readonly chords?: boolean } = {},
+    private readonly options: {
+      readonly keys2?: boolean;
+      readonly chords?: boolean;
+      /**
+       * Each Caps Lock edge the browser gives is one lock change (a Mac: down turning it on, up
+       * turning it off). Elsewhere a tap gives a down and an up, and only the down changes it.
+       * Default on.
+       */
+      readonly capsEachEdge?: boolean;
+    } = {},
   ) {}
 
   /** The Option key whose Tab became Command+Tab, while it is held; null otherwise. */
@@ -319,6 +328,7 @@ export class ControlInput {
     };
     if (this.chordKey(sample, at)) return;
     if (keys2 && sample.code === "CapsLock") {
+      if (!sample.down && this.options.capsEachEdge === false) return;
       if (this.keys.has("CapsLock"))
         this.push({ t: "key", code: "CapsLock", down: false, ...extra });
       this.push({ t: "key", code: "CapsLock", down: true, ...extra }, at);
@@ -379,24 +389,25 @@ export class ControlInput {
         : null;
     if (option === null || this.keys.has("MetaLeft") || this.keys.has("MetaRight")) return false;
     this.chord = option;
-    this.push({ t: "key", code: option, down: false });
+    // Both Options held: both go up there, so the Tab goes under Command alone.
+    this.push({ t: "key", code: "AltLeft", down: false });
+    this.push({ t: "key", code: "AltRight", down: false });
     this.push({ t: "key", code: "MetaLeft", down: true }, at);
     return false;
   }
 
   /**
-   * Option let go: the chord's Command goes up and picks the app. A physical Command still held
-   * here stays held there instead (pressed before its own Command-up), with the keys pressed
-   * under Command, so the next shortcut still has its Command.
+   * Option let go: the chord's Command goes up, which picks the app there (with the keys pressed
+   * under it, as the machine's helper does). A physical Command still held here then goes down
+   * there again, so the next shortcut still has its Command.
    */
   private endChord(): void {
     this.chord = null;
     const kept = [...this.chordMeta];
     this.chordMeta.clear();
-    for (const code of kept) if (code !== "MetaLeft") this.push({ t: "key", code, down: true });
-    if (kept.includes("MetaLeft")) return;
-    if (kept.length === 0) this.letGoUnderCommand();
+    this.letGoUnderCommand();
     this.push({ t: "key", code: "MetaLeft", down: false });
+    for (const code of kept) this.push({ t: "key", code, down: true });
   }
 
   /** Queues one event; `at` is when it happened, kept for a press (1519). */

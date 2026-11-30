@@ -18,6 +18,7 @@ import {
   pointerButton,
   pointerFraction,
 } from "./screenControlInput.logic";
+import { isMacPlatform } from "@specweave-studio/shared/keybindings";
 
 export function useScreenControlInput(input: {
   readonly enabled: boolean;
@@ -65,7 +66,7 @@ export function useScreenControlInput(input: {
     const canvas = canvasRef.current;
     const area = focusRef.current;
     if (!enabled || canvas === null || area === null || displayId === null) return;
-    const pending = new ControlInput({ keys2 });
+    const pending = new ControlInput({ keys2, capsEachEdge: isMacPlatform(navigator.platform) });
     let sentAt = performance.now();
     const flush = () => {
       const now = performance.now();
