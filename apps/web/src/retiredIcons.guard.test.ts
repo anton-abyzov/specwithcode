@@ -100,6 +100,8 @@ const NON_ICON_NAMES = new Set([
 const ALLOWED: ReadonlyArray<{ readonly file: string; readonly text: string }> = [
   // Firefox's profile lock file, not an icon.
   { file: "apps/desktop/src/preview/BrowserImport/Sources.ts", text: '"lock"' },
+  // Remote control's "Lock screen" action, a name on the wire, never drawn as an icon.
+  { file: "apps/web/src/components/screenShare/screenViewer.logic.ts", text: '"lock"' },
   // The update check's reason after an Electron "unlock-screen" event.
   { file: "apps/desktop/src/app/DesktopApp.ts", text: '"unlock"' },
   // Saved project icon names, drawn as a lightbulb, a CPU and a shield.
