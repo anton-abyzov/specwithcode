@@ -443,13 +443,101 @@ class Parser {
   }
 }
 
+/**
+ * How many levels a formula nests: brackets, calls, signs and percent signs, as the parser
+ * counts them. Read from the text alone, so another error in the formula never hides its depth.
+ */
+function formulaNesting(source: string): number {
+  // Each open bracket's signs so far and the deepest finished operand inside it.
+  let frame = { signs: 0, deepest: 0 };
+  const open: Array<typeof frame> = [];
+  let operand = 0;
+  let expectsOperand = true;
+  const endOperand = () => {
+    frame = { signs: 0, deepest: Math.max(frame.deepest, operand + frame.signs) };
+    operand = 0;
+  };
+  const closeBracket = () => {
+    endOperand();
+    operand = frame.deepest + 1;
+    frame = open.pop()!;
+  };
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index]!;
+    if (char === '"' || char === "'") {
+      // A doubled quote inside ends one literal and starts the next, with the same result.
+      const end = source.indexOf(char, index + 1);
+      if (end === -1) break;
+      index = end;
+      expectsOperand = false;
+    } else if (char === "(") {
+      open.push(frame);
+      frame = { signs: 0, deepest: 0 };
+      expectsOperand = true;
+    } else if (char === ")") {
+      if (open.length > 0) closeBracket();
+      expectsOperand = false;
+    } else if (char === "%") {
+      operand += 1;
+      expectsOperand = false;
+    } else if ((char === "-" || char === "+") && expectsOperand) {
+      frame.signs += 1;
+    } else if ("-+*/^&=<>,;".includes(char)) {
+      endOperand();
+      expectsOperand = true;
+    } else if (char.trim() !== "") {
+      // A whole number or name, so the sign of an exponent (1e-2) is not read as an operator.
+      const rest = source.slice(index);
+      const word = NUMBER_PATTERN.exec(rest) ?? NAME_PATTERN.exec(rest);
+      if (word) index += word[0].length - 1;
+      expectsOperand = false;
+    }
+  }
+  while (open.length > 0) closeBracket();
+  endOperand();
+  return frame.deepest;
+}
+
+const nestsTooDeep = (source: string): boolean =>
+  // Each level takes at least one character, so most formulas need no scan.
+  source.length > SHEET_LIMITS.formulaDepth && formulaNesting(source) > SHEET_LIMITS.formulaDepth;
+
 export function parseFormula(source: string): FormulaNode {
+  if (nestsTooDeep(source)) return { k: "err", code: "#LIMIT!" };
   try {
     return new Parser(tokenize(source)).parse();
   } catch (cause) {
     if (cause instanceof FormulaSyntaxError) return { k: "err", code: cause.code };
     return { k: "err", code: "#ERROR!" };
   }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * The first formula of a sheet being written that nests deeper than
+ * `SHEET_LIMITS.formulaDepth`, in words its writer can act on; null when none does. The
+ * input is untrusted and checked here only for depth. A file that already holds such a
+ * formula stays readable and shows `#LIMIT!` in that cell.
+ */
+export function overDeepFormula(sheet: unknown): string | null {
+  if (!isRecord(sheet) || !Array.isArray(sheet.tabs)) return null;
+  for (const tab of sheet.tabs) {
+    if (!isRecord(tab) || !isRecord(tab.cells)) continue;
+    for (const [cell, input] of Object.entries(tab.cells)) {
+      // A formula over the length limit is refused for that instead.
+      if (
+        typeof input !== "string" ||
+        !input.startsWith("=") ||
+        input.length > SHEET_LIMITS.formulaChars
+      )
+        continue;
+      if (nestsTooDeep(input.slice(1)))
+        return `Tab "${String(tab.name)}": the formula in ${cell} nests deeper than the ${SHEET_LIMITS.formulaDepth} level limit. Split it across cells.`;
+    }
+  }
+  return null;
 }
 
 /**
@@ -459,7 +547,8 @@ export function parseFormula(source: string): FormulaNode {
  */
 export function isFormulaSupported(formula: string): boolean {
   const source = formula.startsWith("=") ? formula.slice(1) : formula;
-  if (source.length === 0 || source.length > SHEET_LIMITS.formulaChars) return false;
+  if (source.length === 0 || source.length > SHEET_LIMITS.formulaChars || nestsTooDeep(source))
+    return false;
   let ast: FormulaNode;
   try {
     ast = new Parser(tokenize(source)).parse();

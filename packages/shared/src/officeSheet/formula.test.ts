@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { collectFormulaReferences, evaluateSheet, isSheetError } from "./formula.ts";
+import {
+  collectFormulaReferences,
+  evaluateSheet,
+  isSheetError,
+  overDeepFormula,
+} from "./formula.ts";
 import {
   type SheetCellInput,
   type SheetDocument,
@@ -446,6 +451,35 @@ describe("sheet limits and validation", () => {
   it("stops a formula nested deeper than the limit", () => {
     const deep = `=${"(".repeat(80)}1${")".repeat(80)}`;
     expect(value(sheet({ A: { A1: deep } }), "A1")).toEqual({ error: "#LIMIT!" });
+  });
+
+  it("names the cell and the limit of a formula nested too deep to save", () => {
+    const deep = (levels: number) => `=${"(".repeat(levels)}1${")".repeat(levels)}`;
+    const tabs = (cell: string) => ({ tabs: [{ name: "Plan", cells: { A1: 1, B2: cell } }] });
+    const error = overDeepFormula(tabs(deep(SHEET_LIMITS.formulaDepth + 1)));
+    expect(error).toContain("B2");
+    expect(error).toContain("64 level limit");
+    expect(overDeepFormula(tabs(`=${"-".repeat(80)}1`))).not.toBeNull();
+    expect(overDeepFormula(tabs(deep(SHEET_LIMITS.formulaDepth)))).toBeNull();
+    // Another error in the formula never hides its depth, and percent signs nest too.
+    expect(overDeepFormula(tabs(`=${"(".repeat(65)}A100001${")".repeat(65)}`))).not.toBeNull();
+    expect(overDeepFormula(tabs(`=1 2+${deep(65).slice(1)}`))).not.toBeNull();
+    expect(overDeepFormula(tabs(`=${"(".repeat(65)}`))).not.toBeNull();
+    expect(overDeepFormula(tabs(`=1${"%".repeat(65)}`))).not.toBeNull();
+    expect(overDeepFormula(tabs(`=(1${"%".repeat(40)})${"%".repeat(40)}`))).not.toBeNull();
+    for (const number of ["1e-2", "1E+2", ".5e-1", "2.e-1"])
+      expect(overDeepFormula(tabs(`=${"+".repeat(64)}${number}%`))).not.toBeNull();
+    expect(overDeepFormula(tabs(`=${"+".repeat(64)}1-2%`))).toBeNull();
+    expect(overDeepFormula(tabs(`=${"+".repeat(64)}A1E-2%`))).toBeNull();
+    expect(overDeepFormula(tabs(`=1${"%".repeat(64)}`))).toBeNull();
+    expect(overDeepFormula(tabs(`=1%${"+1%".repeat(100)}`))).toBeNull();
+    expect(overDeepFormula(tabs(`=1${"*-1".repeat(100)}`))).toBeNull();
+    expect(overDeepFormula(tabs(`="${"(".repeat(80)}"&"a""${"(".repeat(80)}"`))).toBeNull();
+    expect(overDeepFormula(tabs(`=SUM(${"(1)+".repeat(80)}1)`))).toBeNull();
+    // Long but flat, and text that only looks deep.
+    expect(overDeepFormula(tabs(`=1${"+1".repeat(200)}`))).toBeNull();
+    expect(overDeepFormula(tabs(`'${deep(80)}`))).toBeNull();
+    expect(overDeepFormula({ tabs: "none" })).toBeNull();
   });
 
   it("ends within the step budget when every cell sums a huge range", () => {
