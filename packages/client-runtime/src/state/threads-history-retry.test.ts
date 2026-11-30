@@ -355,6 +355,22 @@ describe("remote thread history on a slow machine", () => {
     }),
   );
 
+  it.effect("two callers at the same moment send one request", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeSlowHarness(["hang", "page"]);
+      const both = yield* Effect.all([harness.loadEarlier(), harness.loadEarlier()], {
+        concurrency: "unbounded",
+      }).pipe(Effect.forkChild);
+      yield* settle;
+      expect(yield* harness.requests).toBe(1);
+      yield* TestClock.adjust(
+        THREAD_HISTORY_ATTEMPT_TIMEOUTS_MS[0] + THREAD_HISTORY_RETRY_DELAYS_MS[0],
+      );
+      expect(yield* Fiber.join(both)).toEqual([{ _tag: "loaded" }, { _tag: "loaded" }]);
+      expect(yield* harness.requests).toBe(2);
+    }),
+  );
+
   it.effect("a click after a new window arrives asks for the new cursor", () =>
     Effect.gen(function* () {
       const harness = yield* makeSlowHarness(["hang", "page"]);

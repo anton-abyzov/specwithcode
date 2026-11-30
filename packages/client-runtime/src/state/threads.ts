@@ -42,6 +42,7 @@ import { fetchEnvironmentThreadHistoryPage } from "./threadHistoryHttp.ts";
 import {
   isRetryableThreadHistoryError,
   THREAD_HISTORY_ATTEMPT_TIMEOUTS_MS,
+  THREAD_HISTORY_FAILED_MESSAGE,
   THREAD_HISTORY_RETRY_DELAYS_MS,
   THREAD_HISTORY_SLOW_AFTER_MS,
   threadHistoryErrorMessage,
@@ -709,41 +710,61 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       }
     | undefined;
 
+  type HistoryClaim =
+    | { readonly _tag: "noop" }
+    | { readonly _tag: "busy" }
+    | {
+        readonly _tag: "join";
+        readonly done: Deferred.Deferred<ThreadHistoryController.ThreadHistoryLoadEarlierResult>;
+      }
+    | { readonly _tag: "start"; readonly id: number; readonly cursor: string };
+
   const loadEarlier = Effect.fn("EnvironmentThreadState.loadEarlier")(function* () {
-    const current = yield* SubscriptionRef.get(state);
-    if (
-      current.status === "deleted" ||
-      Option.isNone(current.data) ||
-      !current.history.hasMoreHistory ||
-      current.history.historyCursor === null
-    ) {
+    const done = yield* Deferred.make<ThreadHistoryController.ThreadHistoryLoadEarlierResult>();
+    // Check and claim in one state update, so two callers can never both see
+    // `loading: false` and ask for the same cursor.
+    const claim = yield* SubscriptionRef.modify(
+      state,
+      (current): readonly [HistoryClaim, EnvironmentThreadState] => {
+        if (
+          current.status === "deleted" ||
+          Option.isNone(current.data) ||
+          !current.history.hasMoreHistory ||
+          current.history.historyCursor === null
+        ) {
+          return [{ _tag: "noop" }, current];
+        }
+        if (current.history.loading) {
+          const running = historyRequestInFlight;
+          return running !== undefined && running.id === latestHistoryRequest
+            ? [{ _tag: "join", done: running.done }, current]
+            : [{ _tag: "busy" }, current];
+        }
+        latestHistoryRequest += 1;
+        historyRequestInFlight = { id: latestHistoryRequest, done };
+        return [
+          { _tag: "start", id: latestHistoryRequest, cursor: current.history.historyCursor },
+          { ...current, history: { ...current.history, loading: true, error: null } },
+        ];
+      },
+    );
+    if (claim._tag === "noop") {
       return { _tag: "noop" } satisfies ThreadHistoryController.ThreadHistoryLoadEarlierResult;
     }
-    if (current.history.loading) {
-      const running = historyRequestInFlight;
-      if (running !== undefined && running.id === latestHistoryRequest) {
-        return yield* Deferred.await(running.done);
-      }
+    if (claim._tag === "busy") {
       return { _tag: "busy" } satisfies ThreadHistoryController.ThreadHistoryLoadEarlierResult;
     }
+    if (claim._tag === "join") return yield* Deferred.await(claim.done);
 
-    // Capture the cursor that initiated this request. Completions/failures must
-    // no-op if a socket or new bounded snapshot replaced progressive meta mid-flight.
-    const requestCursor = current.history.historyCursor;
-    latestHistoryRequest += 1;
-    const requestId = latestHistoryRequest;
-    const done = yield* Deferred.make<ThreadHistoryController.ThreadHistoryLoadEarlierResult>();
-    historyRequestInFlight = { id: requestId, done };
+    // Completions/failures must no-op if a socket or new bounded snapshot
+    // replaced progressive meta mid-flight, or a newer request took over.
+    const requestCursor = claim.cursor;
+    const requestId = claim.id;
     /** Whether this request still owns the history's loading state. */
     const ownsHistory = (history: ThreadHistoryMeta) =>
       requestId === latestHistoryRequest &&
       isActiveHistoryRequestCursor(requestCursor, history) &&
       history.loading;
-    yield* patchHistoryMeta((history) =>
-      isActiveHistoryRequestCursor(requestCursor, history)
-        ? { ...history, loading: true, error: null }
-        : history,
-    );
 
     const runLoad = Effect.gen(function* () {
       const preparedOption = yield* SubscriptionRef.get(supervisor.prepared);
@@ -905,20 +926,27 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     // On Effect interruption only: clear loading when this request cursor is
     // still active. Never mutate stream status/error from the interrupt path.
     return yield* runLoad.pipe(
+      // Whatever ends the request (an answer, an interrupt or a defect), a
+      // request that still owns the history never leaves it loading.
       Effect.onExit((exit) =>
-        Deferred.done(done, exit).pipe(
+        SubscriptionRef.update(state, (latest) => {
+          if (requestId !== latestHistoryRequest) return latest;
+          const cleared = clearActiveHistoryLoading(requestCursor, latest.history);
+          if (cleared === latest.history) return latest;
+          return {
+            ...latest,
+            history:
+              exit._tag === "Failure" && !Cause.hasInterruptsOnly(exit.cause)
+                ? { ...cleared, error: THREAD_HISTORY_FAILED_MESSAGE }
+                : cleared,
+          };
+        }).pipe(
+          Effect.andThen(Deferred.done(done, exit)),
           Effect.andThen(
             Effect.sync(() => {
               if (historyRequestInFlight?.id === requestId) historyRequestInFlight = undefined;
             }),
           ),
-        ),
-      ),
-      Effect.onInterrupt(() =>
-        SubscriptionRef.update(state, (latest) =>
-          requestId === latestHistoryRequest
-            ? { ...latest, history: clearActiveHistoryLoading(requestCursor, latest.history) }
-            : latest,
         ),
       ),
     );
