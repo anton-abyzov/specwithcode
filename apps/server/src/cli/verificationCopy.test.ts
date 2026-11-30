@@ -183,11 +183,20 @@ describe("verification copy", () => {
     const first = copyOf();
     git(source, "remote", "set-url", "origin", "git@example.com:acme/widgets");
     assert.strictEqual(copyOf().path, first.path);
-    // A scheme's own port, written or not, is the same server.
+    // HTTPS always means 443, written or not.
     git(source, "remote", "set-url", "origin", "https://example.com:443/acme/widgets.git");
     assert.strictEqual(copyOf().path, first.path);
+  });
+
+  it("gives a written SSH port its own copy, since ssh_config may set another", () => {
+    const first = copyOf();
     git(source, "remote", "set-url", "origin", "ssh://git@example.com:22/acme/widgets.git");
-    assert.strictEqual(copyOf().path, first.path);
+    const explicit = copyOf();
+    assert.notStrictEqual(explicit.path, first.path);
+    assert.strictEqual(
+      git(first.path, "remote", "get-url", "origin"),
+      "https://example.com/acme/widgets.git",
+    );
   });
 
   it("moves to a new commit without reinstalling while the lockfile is unchanged", () => {

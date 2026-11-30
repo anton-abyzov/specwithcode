@@ -128,20 +128,24 @@ export function repositoryName(urlOrPath: string): string {
   return name.length === 0 || name === "." || name === ".." ? "repository" : name;
 }
 
-/** Ports a scheme uses when none is written; naming one changes nothing. */
+/**
+ * Ports a scheme always uses when none is written, so naming one changes
+ * nothing. SSH is absent: without a written port it takes the `Port` from
+ * ssh_config, so a written `:22` may reach another server than none, and a
+ * separate copy is the safe answer.
+ */
 const DEFAULT_PORTS: Readonly<Record<string, string>> = {
   http: "80",
   https: "443",
-  ssh: "22",
-  "git+ssh": "22",
   git: "9418",
 };
 
 /**
  * One spelling of an origin: `normalizeRemoteUrl` (host and path, `.git`, case
  * and scheme aside, as git hosts serve one repository over HTTPS and SSH) plus
- * a port other than the scheme's default, which names another server. The
- * port is read as written: URL would also drop it, but only for http and https.
+ * any written port but the scheme's fixed default, which may name another
+ * server. The port is read as written: URL would also drop it, but only for
+ * http and https.
  */
 function originIdentity(url: string): string {
   const trimmed = url.trim();
