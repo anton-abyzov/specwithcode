@@ -46,12 +46,64 @@ const nativeTurnAfter = Effect.fn("revertCodexThread.nativeTurnAfter")(function*
  * in native history, `keep.required` refuses instead of counting; otherwise
  * the count is used, as before.
  */
+/** The native turn ids of a thread, newest first. */
+const nativeTurnIds = Effect.fn("revertCodexThread.nativeTurnIds")(function* (
+  client: RevertClient,
+  threadId: string,
+) {
+  const ids: Array<string> = [];
+  let cursor: string | null = null;
+  const visited = new Set<string | null>();
+  do {
+    if (visited.has(cursor)) break;
+    visited.add(cursor);
+    const page: CodexSchema.V2ThreadTurnsListResponse = yield* client.request("thread/turns/list", {
+      threadId,
+      cursor,
+      limit: 100,
+      sortDirection: "desc",
+      itemsView: "notLoaded",
+    });
+    ids.push(...page.data.map(({ id }) => id));
+    cursor = page.nextCursor ?? null;
+  } while (cursor !== null);
+  return ids;
+});
+
+const unsafeBoundary = (message: string) =>
+  CodexErrors.CodexAppServerRequestError.internalError(message, undefined, {
+    method: "thread/turns/list",
+    operation: "decode-payload",
+  });
+
+export type CodexRevertBoundary =
+  /** Keep this native turn and everything before it. */
+  | { readonly keepTurnId: string; readonly required: boolean }
+  /** Remove exactly these native turns, the newest suffix of history. */
+  | { readonly removeTurnIds: ReadonlyArray<string> };
+
 export const revertCodexThread = Effect.fn("revertCodexThread")(function* (
   client: RevertClient,
   threadId: string,
   numTurns: number,
-  keep?: { readonly keepTurnId: string; readonly required: boolean },
+  keep?: CodexRevertBoundary,
 ) {
+  // A thread's own turns, by id: a fork's inherited turns are never counted
+  // and turns a repair already removed are skipped (1570).
+  if (keep !== undefined && "removeTurnIds" in keep) {
+    const remove = new Set(keep.removeTurnIds);
+    const history = yield* nativeTurnIds(client, threadId);
+    let suffix = 0;
+    while (suffix < history.length && remove.has(history[suffix]!)) suffix++;
+    if (history.slice(suffix).some((id) => remove.has(id)))
+      return yield* unsafeBoundary(
+        "The Codex session's history has turns this thread does not know between its own, so it cannot be restored safely.",
+      );
+    const beforeTurnId = suffix === 0 ? undefined : history[suffix - 1];
+    return beforeTurnId === undefined
+      ? yield* client.request("thread/read", { threadId, includeTurns: false })
+      : yield* client.request("thread/revert", { threadId, beforeTurnId });
+  }
   if (keep !== undefined) {
     const after = yield* nativeTurnAfter(client, threadId, keep.keepTurnId);
     if (after.found)
@@ -59,10 +111,8 @@ export const revertCodexThread = Effect.fn("revertCodexThread")(function* (
         ? yield* client.request("thread/read", { threadId, includeTurns: false })
         : yield* client.request("thread/revert", { threadId, beforeTurnId: after.beforeTurnId });
     if (keep.required)
-      return yield* CodexErrors.CodexAppServerRequestError.internalError(
+      return yield* unsafeBoundary(
         "This checkpoint's turn is no longer in the Codex session's history, so it cannot be restored safely.",
-        undefined,
-        { method: "thread/turns/list", operation: "decode-payload" },
       );
   }
   let remaining = numTurns;

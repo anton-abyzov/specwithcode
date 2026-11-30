@@ -44,7 +44,7 @@ const turns: ReadonlyArray<RepairTurn> = [
 
 const paginated = {
   historyMode: Effect.succeed("paginated"),
-  keepRecap: () => {},
+  keepPending: () => {},
 };
 
 const fakeClient = (history: ReadonlyArray<RepairTurn>, calls: Array<string>) => ({
@@ -139,31 +139,73 @@ describe("repairing a Codex thread a managed sign-in rejects (1570)", () => {
     }),
   );
 
-  it.effect("keeps the recap before reverting, so a failed revert or turn start keeps it", () =>
+  it.effect("sends no recap when Codex refused the revert and the turns remain", () =>
     Effect.gen(function* () {
-      const kept: Array<string> = [];
-      const failed = yield* repairSharedSubscriptionHistory({
+      const kept: Array<unknown> = [];
+      const recap = yield* repairSharedSubscriptionHistory({
         client: fakeClient(turns, []),
         threadId: "thread",
         historyMode: Effect.succeed("paginated"),
-        keepRecap: (recap) => kept.push(recap),
+        keepPending: (pending) => kept.push(pending),
         revert: () => Effect.fail("revert refused"),
-      }).pipe(Effect.flip);
-      assert.equal(failed, "revert refused");
-      assert.lengthOf(kept, 1);
-      assert.include(kept[0] ?? "", "Complete the job.");
+      });
+      // t2 is still in history, so nothing claims it was removed.
+      assert.isNull(recap);
+      assert.isUndefined(kept.at(-1));
     }),
   );
 
-  it.effect("returns a kept recap once its revert is done and the thread is clean", () =>
+  it.effect("sends the recap when Codex removed the turns but answered with an error", () =>
     Effect.gen(function* () {
-      const healthy = [turns[0]!];
+      let history: ReadonlyArray<RepairTurn> = turns;
+      const kept: Array<{ readonly confirmed: boolean } | undefined> = [];
+      const client = {
+        request: ((_method: string, params: { readonly limit?: number }) =>
+          Effect.sync(() =>
+            params.limit === 1
+              ? { data: [{ ...history[history.length - 1], items: [] }], nextCursor: null }
+              : { data: history, nextCursor: null },
+          )) as never,
+      };
       const recap = yield* repairSharedSubscriptionHistory({
-        client: fakeClient(healthy, []),
+        client,
         threadId: "thread",
-        pending: "kept recap",
         historyMode: Effect.succeed("paginated"),
-        keepRecap: () => {},
+        keepPending: (pending) => kept.push(pending),
+        revert: () =>
+          Effect.sync(() => {
+            history = turns.slice(0, 1);
+          }).pipe(Effect.andThen(Effect.fail("reload failed"))),
+      });
+      assert.include(recap ?? "", "Complete the job.");
+      assert.isTrue(kept.at(-1)?.confirmed);
+    }),
+  );
+
+  it.effect("sends a confirmed recap kept from an earlier start without reading", () =>
+    Effect.gen(function* () {
+      const calls: Array<string> = [];
+      const recap = yield* repairSharedSubscriptionHistory({
+        client: fakeClient(turns, calls),
+        threadId: "thread",
+        pending: { recap: "kept recap", beforeTurnId: "t2", confirmed: true },
+        historyMode: Effect.succeed("paginated"),
+        keepPending: () => {},
+        revert: () => Effect.die("must not revert"),
+      });
+      assert.equal(recap, "kept recap");
+      assert.deepEqual(calls, []);
+    }),
+  );
+
+  it.effect("confirms an unacknowledged revert on the next start", () =>
+    Effect.gen(function* () {
+      const recap = yield* repairSharedSubscriptionHistory({
+        client: fakeClient([turns[0]!], []),
+        threadId: "thread",
+        pending: { recap: "kept recap", beforeTurnId: "t2", confirmed: false },
+        historyMode: Effect.succeed("paginated"),
+        keepPending: () => {},
         revert: () => Effect.die("must not revert"),
       });
       assert.equal(recap, "kept recap");
@@ -177,7 +219,7 @@ describe("repairing a Codex thread a managed sign-in rejects (1570)", () => {
         client: fakeClient(turns, calls),
         threadId: "thread",
         historyMode: Effect.succeed("legacy"),
-        keepRecap: () => {},
+        keepPending: () => {},
         revert: () => Effect.die("must not revert"),
       });
       assert.isNull(recap);
@@ -191,7 +233,7 @@ describe("repairing a Codex thread a managed sign-in rejects (1570)", () => {
         client: { request: (() => Effect.never) as never },
         threadId: "thread",
         historyMode: Effect.succeed("paginated"),
-        keepRecap: () => {},
+        keepPending: () => {},
         revert: () => Effect.die("must not revert"),
       }).pipe(Effect.forkChild);
       yield* TestClock.adjust("9 seconds");

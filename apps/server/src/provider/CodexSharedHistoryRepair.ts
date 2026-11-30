@@ -174,21 +174,55 @@ const planRepair = Effect.fn("CodexSharedHistoryRepair.plan")(function* (
   return { beforeTurnId: poisoned[0].id, poisoned };
 });
 
+/** A recap waiting for the next accepted turn, and the revert it describes. */
+export interface SharedHistoryRepairPending {
+  readonly recap: string;
+  readonly beforeTurnId: string;
+  /** True once Codex removed the turns: a reply to the revert, or a read without them. */
+  readonly confirmed: boolean;
+}
+
+/** Whether `turnId` is still in the thread's native history. */
+const nativeTurnPresent = Effect.fn("CodexSharedHistoryRepair.nativeTurnPresent")(function* (
+  client: TurnsClient,
+  threadId: string,
+  turnId: string,
+) {
+  const visited = new Set<string | null>();
+  let cursor: string | null = null;
+  do {
+    if (visited.has(cursor)) break;
+    visited.add(cursor);
+    const page: CodexSchema.V2ThreadTurnsListResponse = yield* client.request("thread/turns/list", {
+      threadId,
+      cursor,
+      limit: 100,
+      sortDirection: "desc",
+      itemsView: "notLoaded",
+    });
+    if (page.data.some(({ id }) => id === turnId)) return true;
+    cursor = page.nextCursor ?? null;
+  } while (cursor !== null);
+  return false;
+});
+
 /**
- * Checks the thread before a managed turn. Unless the latest turn failed with
- * the subscription-sharing rejection it changes nothing; then it reverts the
- * poisoned turns through `revert` and returns the recap for the next turn.
+ * Checks the thread before a managed turn and returns the recap to send with
+ * it, or null. Unless the latest turn failed with the subscription-sharing
+ * rejection it changes nothing; then it reverts the poisoned turns through
+ * `revert`.
  *
+ * - The recap says turns were removed, so it is sent only once that is
+ *   confirmed: `revert` succeeded, or a read no longer finds the first
+ *   reverted turn. Codex can commit a revert and still answer with an error,
+ *   and can refuse one before changing anything. An unconfirmed revert is
+ *   kept in `pending` and checked on the next turn.
+ * - The caller clears `pending` once a turn start succeeds; a confirmed
+ *   `pending` is returned as is, without reads.
  * - Only paginated history can be reverted (Codex 0.172.0 refuses legacy), so
- *   a legacy thread is left alone without reading its turns, which would
- *   replay its whole rollout.
- * - The reads give up after `REPAIR_PROBE_DEADLINE`, so a stalled read never
- *   holds a healthy turn.
- * - `keepRecap` receives the recap before the revert: the revert cannot be
- *   undone, and Codex can commit it and still answer with an error, so the
- *   caller keeps the recap until a turn start succeeds and passes it back as
- *   `pending`. With nothing to repair, `pending` is returned: its revert
- *   already happened.
+ *   a legacy thread is left alone without reading its turns.
+ * - Reads give up after `REPAIR_PROBE_DEADLINE`, so a stalled read never holds
+ *   a healthy turn.
  * - Concurrent starts on one native thread are not guarded here; the app runs
  *   one turn per thread at a time.
  */
@@ -197,32 +231,64 @@ export const repairSharedSubscriptionHistory = Effect.fn("repairSharedSubscripti
     readonly client: TurnsClient;
     readonly threadId: string;
     readonly historyMode: Effect.Effect<string | undefined, H>;
-    readonly keepRecap: (recap: string) => void;
-    /** A recap kept from an earlier repair whose turn has not started yet. */
-    readonly pending?: string | undefined;
+    readonly pending?: SharedHistoryRepairPending | undefined;
+    readonly keepPending: (pending: SharedHistoryRepairPending | undefined) => void;
     /** `thread/revert`, run on a loaded thread. */
     readonly revert: (beforeTurnId: string) => Effect.Effect<unknown, E>;
   }) {
+    const { client, threadId } = input;
+    const confirm = (pending: SharedHistoryRepairPending) => {
+      const confirmed = { ...pending, confirmed: true };
+      input.keepPending(confirmed);
+      return confirmed.recap;
+    };
+    /** Confirmed when the first reverted turn is gone; null when it is not, or unknown. */
+    const confirmByRead = (pending: SharedHistoryRepairPending) =>
+      nativeTurnPresent(client, threadId, pending.beforeTurnId).pipe(
+        Effect.timeoutOption(REPAIR_PROBE_DEADLINE),
+        Effect.map((present) => {
+          if (Option.isNone(present)) return null;
+          if (present.value) {
+            input.keepPending(undefined);
+            return null;
+          }
+          return confirm(pending);
+        }),
+        Effect.orElseSucceed(() => null),
+      );
+
+    if (input.pending?.confirmed) return input.pending.recap;
+    if (input.pending !== undefined) {
+      const recap = yield* confirmByRead(input.pending);
+      if (recap !== null) return recap;
+    }
+
     const plan = yield* Effect.gen(function* () {
       const mode = yield* input.historyMode;
-      return mode === "paginated" ? yield* planRepair(input.client, input.threadId) : null;
+      return mode === "paginated" ? yield* planRepair(client, threadId) : null;
     }).pipe(Effect.timeoutOption(REPAIR_PROBE_DEADLINE));
     if (Option.isNone(plan)) {
-      yield* Effect.logWarning("codex.shared-history-repair.probe-timed-out", {
-        threadId: input.threadId,
-      });
-      return input.pending ?? null;
+      yield* Effect.logWarning("codex.shared-history-repair.probe-timed-out", { threadId });
+      return null;
     }
-    if (plan.value === null) return input.pending ?? null;
+    if (plan.value === null) return null;
     const { beforeTurnId, poisoned } = plan.value;
-    const recap = recapOfRevertedTurns(poisoned);
-    input.keepRecap(recap);
-    yield* input.revert(beforeTurnId);
+    const pending: SharedHistoryRepairPending = {
+      recap: recapOfRevertedTurns(poisoned),
+      beforeTurnId,
+      confirmed: false,
+    };
+    input.keepPending(pending);
+    const reverted = yield* input.revert(beforeTurnId).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
     yield* Effect.logInfo("codex.shared-history-repair.reverted", {
-      threadId: input.threadId,
+      threadId,
       beforeTurnId,
       turns: poisoned.length,
+      acknowledged: reverted,
     });
-    return recap;
+    return reverted ? confirm(pending) : yield* confirmByRead(pending);
   },
 );

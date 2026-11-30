@@ -151,4 +151,36 @@ describe("revertCodexThread", () => {
       });
     }),
   );
+
+  it.effect("restores a fork to its start without cutting inherited turns", () =>
+    Effect.gen(function* () {
+      // Native: E (the fork's own), B and A (inherited). The fork also
+      // remembers C and D, which a repair removed.
+      const calls: Array<{ method: string; params: unknown }> = [];
+      yield* revertCodexThread(client(calls), "thread", 3, { removeTurnIds: ["C", "D", "E"] });
+      assert.deepEqual(calls.at(-1), {
+        method: "thread/revert",
+        params: { threadId: "thread", beforeTurnId: "E" },
+      });
+    }),
+  );
+
+  it.effect("reverts nothing when none of the thread's own turns remain", () =>
+    Effect.gen(function* () {
+      const calls: Array<{ method: string; params: unknown }> = [];
+      yield* revertCodexThread(client(calls), "thread", 2, { removeTurnIds: ["C", "D"] });
+      assert.equal(calls.at(-1)?.method, "thread/read");
+    }),
+  );
+
+  it.effect("refuses when an unknown turn sits between the thread's own", () =>
+    Effect.gen(function* () {
+      const calls: Array<{ method: string; params: unknown }> = [];
+      const failure = yield* revertCodexThread(client(calls), "thread", 2, {
+        removeTurnIds: ["E", "A"],
+      }).pipe(Effect.flip);
+      assert.include(failure.message, "cannot be restored safely");
+      assert.isFalse(calls.some(({ method }) => method === "thread/revert"));
+    }),
+  );
 });
