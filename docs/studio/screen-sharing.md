@@ -231,8 +231,8 @@ newer keys and fields only to a Mac that announces them (`keys2`).
   (`native/screen-control/main.swift`) runs only during control, takes commands only over the pipe
   the app started it with, checks whether the Mac is locked before each key, click, scroll and
   drag, and blocks unless it reads an unlocked desktop: the session readable, not locked, on the
-  console and logged in, and a front app that is read and is not the login window or the screen
-  saver (`native/screen-control/Gate.swift`). A system prompt never stands in for that. Input that waited more than a second
+  console and logged in, and a front app that is read and is not the login window
+  (`native/screen-control/Gate.swift`). A system prompt never stands in for that. Input that waited more than a second
   is dropped, except what lets go of a key or button, and at most 256 lines wait at once. It exits
   when the pipe closes or after 2 minutes without a command, and the app kills it 2 seconds after
   the session ends at the latest.
