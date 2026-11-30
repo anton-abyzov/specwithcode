@@ -48,6 +48,8 @@ Free and open source under MIT. If it saves you time, a ⭐ helps other develope
 
 ## What you get
 
+The four drawings illustrate real screens in the app. [The real app](#the-real-app) is below them.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/feature-coordinator-dark.webp" />
   <img align="right" width="460" src="assets/readme/feature-coordinator-light.webp" alt="Illustration. On the left, the same project context pasted into six chats. On the right, a project keeps its goal, instructions and memory once, and the coordinator runs three threads on Claude Code, Codex and GitHub Copilot: one resolved, one working, one that needs you." />
