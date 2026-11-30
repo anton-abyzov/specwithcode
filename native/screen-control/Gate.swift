@@ -6,14 +6,19 @@
 // owner removed 1490 D-04 on November 30, 2026). Only a locked Mac stops
 // input (D-02: the lock screen is never sent, and it is not unlocked remotely).
 
-/// What is on screen, read by `screenFacts()` in main.swift.
+import Foundation
+
+/// What is on screen, read by `screenFacts()` in main.swift through `screenFactsFrom`.
 struct ScreenFacts: Equatable {
   /// The login session could be read. When it cannot, the Mac counts as locked.
   let sessionReadable: Bool
-  /// The session says its screen is locked (`CGSSessionScreenIsLocked`).
-  let screenLocked: Bool
+  /// The session's `CGSSessionScreenIsLocked`: false when the key is absent (macOS leaves it out
+  /// while unlocked, measured on macOS 27), nil when it is there but not a number.
+  let screenLocked: Bool?
   /// The session is the one on the console (false while another user is switched in).
   let onConsole: Bool
+  /// The session finished logging in (`kCGSessionLoginDoneKey`).
+  let loginDone: Bool
   /// The front app's bundle identifier, when one can be read.
   let front: String?
   /// `IsSecureEventInputEnabled()`: a password field or Secure Keyboard Entry has it on.
@@ -22,15 +27,41 @@ struct ScreenFacts: Equatable {
   let promptWindows: [String]
 }
 
+/// The session's facts from `CGSessionCopyCurrentDictionary()` and what else is on screen.
+/// A missing console or login-done key reads as false; a lock key that is not a number, as unknown.
+func screenFactsFrom(
+  session: [String: Any]?, front: String?, secureInput: Bool, promptWindows: [String]
+) -> ScreenFacts {
+  let flag = { (key: String) -> Bool in (session?[key] as? NSNumber)?.boolValue ?? false }
+  let lockValue = session?["CGSSessionScreenIsLocked"]
+  return ScreenFacts(
+    sessionReadable: session != nil,
+    screenLocked: lockValue == nil ? false : (lockValue as? NSNumber)?.boolValue,
+    onConsole: flag("kCGSSessionOnConsoleKey"),
+    loginDone: flag("kCGSessionLoginDoneKey"),
+    front: front,
+    secureInput: secureInput,
+    promptWindows: promptWindows)
+}
+
+/// Front apps that mean the user's desktop is not what is shown: the login window (the lock
+/// screen, also with a prompt over it) and the screen saver.
+func lockScreenApp(_ front: String) -> Bool {
+  front == "com.apple.loginwindow" || front.hasPrefix("com.apple.ScreenSaver.")
+}
+
 /// What stops input right now: "locked", or nil when nothing does.
 ///
-/// A browser, secure input and a system prompt are read but block nothing. The login window in
-/// front with no system prompt on screen counts as locked even when the session says otherwise,
-/// so a lock is never missed; an administrator prompt also puts the login window in front, but
-/// with a SecurityAgent window up, and is typed into like any other window.
+/// Input needs positive evidence of an unlocked desktop: the session read, its lock key absent or
+/// false, on the console, logged in, and a front app that is read and is not the login window or
+/// the screen saver. Anything else counts as locked, so a lock in transition is never missed. A
+/// browser, secure input and a system prompt are read but block nothing: on an unlocked desktop
+/// an administrator prompt puts SecurityAgent in front (measured on macOS 27), and is typed into
+/// like any other window. A prompt never stands in for an unlocked session.
 func screenBlock(_ facts: ScreenFacts) -> String? {
-  if !facts.sessionReadable || facts.screenLocked || !facts.onConsole { return "locked" }
-  if facts.front == "com.apple.loginwindow" && facts.promptWindows.isEmpty { return "locked" }
+  guard facts.sessionReadable, facts.screenLocked == false, facts.onConsole, facts.loginDone,
+    let front = facts.front, !lockScreenApp(front)
+  else { return "locked" }
   return nil
 }
 

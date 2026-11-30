@@ -2,7 +2,8 @@
 /**
  * 1519 speed: the next look comes as soon as a changing picture was received
  * or input was read, not at the next timer; frames say which input the look
- * had seen; and the app that holds macOS secure input is named to the viewer.
+ * had seen. (The secure input holder is no longer looked up: since D-17 secure input stops
+ * nothing, November 30, 2026.)
  */
 import {
   SCREEN_SHARE_FRAME_FAST_MS,

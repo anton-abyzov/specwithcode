@@ -28,7 +28,7 @@
 //     Lets go of what this helper holds. With "rescue":true (a fresh helper started after
 //     another went away) it also lets go of the named keys and buttons.
 // Replies (helper to app):
-//   {"t":"ready","trusted":true}
+//   {"t":"ready","trusted":true,"gate":2}   (gate 2: only a lock stops input)
 //   {"t":"gate","blocked":null|"locked"}  (when it changes)
 //   {"t":"released"}
 
@@ -99,10 +99,8 @@ func screenFacts() -> ScreenFacts {
     as? [[String: Any]] ?? []
   let prompts = windows.compactMap { $0[kCGWindowOwnerName as String] as? String }
     .filter { systemPromptOwners.contains($0) }
-  return ScreenFacts(
-    sessionReadable: session != nil,
-    screenLocked: (session?["CGSSessionScreenIsLocked"] as? NSNumber)?.boolValue ?? false,
-    onConsole: (session?[kCGSessionOnConsoleKey as String] as? NSNumber)?.boolValue ?? false,
+  return screenFactsFrom(
+    session: session,
     front: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
     secureInput: IsSecureEventInputEnabled(),
     promptWindows: prompts)
@@ -541,5 +539,6 @@ Thread.detachNewThread {
   DispatchQueue.main.async { finish() }
 }
 
-say(["t": "ready", "trusted": AXIsProcessTrusted()])
+// `gate: 2`: only a lock stops input here (D-17); an older helper also stopped typing itself.
+say(["t": "ready", "trusted": AXIsProcessTrusted(), "gate": 2])
 RunLoop.main.run()

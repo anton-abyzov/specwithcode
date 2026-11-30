@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { startScreenControlHelper } from "./ScreenControlHelper.ts";
 
 /** A helper process that answers as the real one does, and records what it was told. */
-const fakeHelper = (options: { answerRelease: boolean; answerFirst?: number }) => {
+const fakeHelper = (options: { answerRelease: boolean; answerFirst?: number; gate?: number }) => {
   let answered = 0;
   const child = new EventEmitter() as EventEmitter & {
     stdin: PassThrough;
@@ -40,13 +40,17 @@ const fakeHelper = (options: { answerRelease: boolean; answerFirst?: number }) =
     if (signal === "SIGKILL") child.emit("exit", null, "SIGKILL");
     return true;
   };
-  queueMicrotask(() => child.stdout.write(`${JSON.stringify({ t: "ready", trusted: true })}\n`));
+  queueMicrotask(() =>
+    child.stdout.write(
+      `${JSON.stringify({ t: "ready", trusted: true, ...(options.gate === undefined ? {} : { gate: options.gate }) })}\n`,
+    ),
+  );
   return { child, lines };
 };
 
 describe("screen control helper", () => {
   it("sends no browser list, and passes on only a lock from the helper (D-04 removed)", async () => {
-    const helper = fakeHelper({ answerRelease: true });
+    const helper = fakeHelper({ answerRelease: true, gate: 2 });
     const blocked: Array<string | null> = [];
     const started = await startScreenControlHelper({
       path: "/helper",
@@ -56,10 +60,29 @@ describe("screen control helper", () => {
     });
     expect(started.kind).toBe("ok");
     expect(helper.lines).toContainEqual({ t: "config" });
-    // An older helper's typing blocks are read as nothing blocking; a lock still stops input.
+    // A gate-2 helper never drops typing itself: anything but a lock is read as nothing blocking.
     for (const value of ["browser", "secure_input", "system_prompt", "locked", null])
       helper.child.stdout.write(`${JSON.stringify({ t: "gate", blocked: value })}\n`);
     await vi.waitFor(() => expect(blocked).toEqual([null, null, null, "locked", null]));
+    if (started.kind === "ok") started.link.stop();
+  });
+
+  it("passes on an older helper's own typing blocks, so a dropped key is explained", async () => {
+    // A mixed install: this host with a helper from before D-17, which still drops keys itself.
+    const helper = fakeHelper({ answerRelease: true });
+    const blocked: Array<string | null> = [];
+    const started = await startScreenControlHelper({
+      path: "/helper",
+      onBlocked: (value) => blocked.push(value),
+      onExit: () => {},
+      spawn: () => helper.child as never,
+    });
+    expect(started.kind).toBe("ok");
+    for (const value of ["browser", "secure_input", "system_prompt", "locked", "other", null])
+      helper.child.stdout.write(`${JSON.stringify({ t: "gate", blocked: value })}\n`);
+    await vi.waitFor(() =>
+      expect(blocked).toEqual(["browser", "secure_input", "system_prompt", "locked", null, null]),
+    );
     if (started.kind === "ok") started.link.stop();
   });
 
