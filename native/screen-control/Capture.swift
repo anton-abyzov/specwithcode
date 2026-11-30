@@ -29,6 +29,13 @@ final class ViewerCapture {
       retried = true
       say(["t": "reset"])
       CGEvent.tapEnable(tap: tap, enable: true)
+      // The viewer let go of everything; what the person still holds goes down again.
+      let held = CGEventSource.flagsState(.hidSystemState)
+      for (code, flag) in [("ShiftLeft", CGEventFlags.maskShift), ("ControlLeft", .maskControl),
+                           ("AltLeft", .maskAlternate), ("MetaLeft", .maskCommand)]
+      where held.contains(flag) {
+        say(["t": "key", "code": code, "down": true, "caps": held.contains(.maskAlphaShift), "repeat": false])
+      }
       return pass
     }
     guard allowed() else { CGEvent.tapEnable(tap: tap, enable: false); return pass }
@@ -36,6 +43,11 @@ final class ViewerCapture {
     guard let code = codes[virtual] else { return pass }
     let flags = event.flags
     if (code == "Escape" || code == "KeyK") && flags.contains([.maskControl, .maskAlternate]) {
+      // Only a fresh press acts: the key-up or a repeat of the press that turned capture on
+      // must not turn it straight off. Those are swallowed, so they reach neither side.
+      guard type == .keyDown && event.getIntegerValueField(.keyboardEventAutorepeat) == 0 else {
+        return nil
+      }
       CGEvent.tapEnable(tap: tap, enable: false)
       say(["t": code == "Escape" ? "escape" : "toggle"])
       // Return nil before exiting so the escape chord never reaches the peer.

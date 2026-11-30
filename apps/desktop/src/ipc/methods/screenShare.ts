@@ -308,7 +308,9 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
           const eligible = (heartbeat: number) =>
             canCaptureKeys(
               {
-                live: screenViewing.holds(id, lease.token),
+                // A view this window holds, with its shortcuts aside: set only once control was
+                // asked for, and reset on navigation, a crash or the window going away.
+                live: screenViewing.holds(id, lease.token) && viewerMenuShortcuts.keysAway(id),
                 keyWindow: !!win && !win.isDestroyed() && win.isFocused(),
                 pictureFocused: lease.on,
                 heartbeat,

@@ -176,10 +176,17 @@ export function useScreenControlInput(input: {
     const onContextMenu = (event: Event) => event.preventDefault();
     let armed = false;
     let focus: string | null = null;
+    // A helper that went away on its own is started again after this, while the picture has focus.
+    let retryAt = Number.POSITIVE_INFINITY;
     const bridge = window.desktopBridge?.screenShare;
     const pictureFocused = () =>
       document.activeElement === area && document.hasFocus() && !document.hidden;
     const pulse = () => {
+      if (focus === null && Date.now() >= retryAt) {
+        retryAt = Number.POSITIVE_INFINITY;
+        startCapture();
+        return;
+      }
       if (focus && pictureFocused())
         void bridge
           ?.captureKeys?.({ token, focus, on: true, heartbeat: Date.now() })
@@ -196,8 +203,10 @@ export function useScreenControlInput(input: {
           ?.captureKeys?.({ token, focus, on: false, heartbeat: Date.now() })
           .catch(() => {});
       focus = null;
+      retryAt = Number.POSITIVE_INFINITY;
       const wasArmed = armed;
       armed = false;
+      pending.setCaptured(false);
       if (wasArmed) onCapture("disarmed");
     };
     const unsubscribe = bridge?.onCaptureKey?.((origin, message) => {
@@ -213,10 +222,19 @@ export function useScreenControlInput(input: {
       } else if (message.t === "escape") area.blur();
       else if (message.t === "toggle") toggleRef.current();
       else {
+        // A tap reset lets go here (keys may have gone up unseen); the tap then sends the
+        // modifiers still down again.
         letGo();
         if (message.t !== "reset") {
           armed = message.t === "armed";
+          pending.setCaptured(armed);
           onCapture(message.t);
+          // The helper went away on its own (a stall, the lease, secure input here): a fresh
+          // one starts after 2 seconds while the picture still has focus.
+          if (message.t === "disarmed") {
+            focus = null;
+            retryAt = Date.now() + 2_000;
+          }
         }
       }
     });

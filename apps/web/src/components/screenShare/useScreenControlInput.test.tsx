@@ -8,6 +8,7 @@ import { useScreenControlInput } from "./useScreenControlInput";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 it("takes keys only from the armed, focused picture and restores DOM input after capture ends", () => {
+  vi.useFakeTimers();
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   let focus = "";
@@ -67,6 +68,10 @@ it("takes keys only from the armed, focused picture and restores DOM input after
     onEvent(focus, { t: "disarmed" });
     dom("KeyB", true);
     dom("KeyB", false);
+    // A helper that ended on its own is started again, under a fresh focus, after 2 seconds.
+    const ended = focus;
+    act(() => vi.advanceTimersByTime(2_300));
+    expect(focus).not.toBe(ended);
     onEvent(focus, { t: "armed" });
     onEvent(focus, { t: "escape" });
     expect(document.activeElement).not.toBe(host.firstChild);
@@ -84,5 +89,6 @@ it("takes keys only from the armed, focused picture and restores DOM input after
     act(() => root.unmount());
     host.remove();
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   }
 });
