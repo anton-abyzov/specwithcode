@@ -991,7 +991,12 @@ export const make = Effect.gen(function* () {
           }),
         mint: mintBearer(service),
       });
-      yield* Ref.set(tokenRef, Option.some(token));
+      // Cached only for the service it came from: a reattach while this lookup
+      // ran cleared the cache for the new service, and must not be undone.
+      const still = yield* Ref.get(attachedRef);
+      if (Option.isSome(still) && still.value === service) {
+        yield* Ref.set(tokenRef, Option.some(token));
+      }
       return token;
     }),
   );
