@@ -192,6 +192,9 @@ describe("screen control rules", () => {
 
   it("lets a letter go stale when it stops repeating, while records keep modifiers held", () => {
     const held = new HeldInput();
+    // This keyboard repeats: a letter that stops repeating had its key-up missed.
+    held.note([{ t: "key", code: "KeyZ", down: true, repeat: true }], 0);
+    held.note([{ t: "key", code: "KeyZ", down: false }], 0);
     held.note(
       [
         { t: "key", code: "ShiftLeft", down: true },
@@ -210,6 +213,25 @@ describe("screen control rules", () => {
     held.keepSilent(15_000);
     expect(held.takeStale(16_000, 5_000)).toEqual([]);
     expect(held.take()).toEqual({ keys: ["ShiftLeft", "KeyB"], buttons: [] });
+  });
+
+  it("keeps a letter held with key repeat off, and lets go of at most what fits the batch", () => {
+    const held = new HeldInput();
+    held.note(
+      [
+        { t: "key", code: "ShiftLeft", down: true },
+        { t: "key", code: "KeyA", down: true },
+        { t: "key", code: "KeyB", down: true },
+      ],
+      0,
+    );
+    // No repeat seen yet: a long hold with key repeat off is still a hold.
+    held.keepSilent(6_000);
+    expect(held.takeStale(6_000, 5_000)).toEqual([]);
+    held.note([{ t: "key", code: "KeyC", down: true, repeat: true }], 6_000);
+    expect(held.takeStale(6_000, 5_000, 0)).toEqual([]);
+    expect(held.takeStale(6_000, 5_000, 1)).toEqual(["KeyA"]);
+    expect(held.takeStale(6_000, 5_000, 1)).toEqual(["KeyB"]);
   });
 
   it("reads only the helper's own replies", () => {

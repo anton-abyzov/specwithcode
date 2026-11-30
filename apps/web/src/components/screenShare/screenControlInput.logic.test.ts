@@ -167,6 +167,41 @@ describe("control input on the viewer (1519)", () => {
     expect(input.held).toBe(true);
   });
 
+  it("Command's key-up lets go only of keys pressed under it, and only when no Command is left", () => {
+    const k = (code: string, down: boolean) => ({ t: "key", code, down });
+    const input = new ControlInput({ keys2: true });
+    input.key({ code: "KeyA", down: true });
+    input.key({ code: "MetaLeft", down: true });
+    input.key({ code: "MetaRight", down: true });
+    input.key({ code: "KeyA", down: true, repeat: true });
+    input.key({ code: "KeyC", down: true });
+    input.take();
+    // One Command is still down: nothing else is let go.
+    input.key({ code: "MetaLeft", down: false });
+    expect(input.take()).toEqual([k("MetaLeft", false)]);
+    // The last one: C (pressed under Command) goes, A (held before Command) stays.
+    input.key({ code: "MetaRight", down: false });
+    expect(input.take()).toEqual([k("KeyC", false), k("MetaRight", false)]);
+    expect(input.held).toBe(true);
+  });
+
+  it("keeps the event's own key or button out of reconciling", () => {
+    const none = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
+    const input = new ControlInput({ keys2: true });
+    input.key({ code: "ShiftLeft", down: true });
+    input.push({ t: "button", button: "left", down: true, x: 0.1, y: 0.1 });
+    input.take();
+    // Shift's own key-up and the left button's own mouse-up stay theirs.
+    input.reconcile({ ...none, buttons: 1 }, "ShiftLeft");
+    input.reconcile({ ...none, buttons: 0 }, "left");
+    input.key({ code: "ShiftLeft", down: false });
+    input.push({ t: "button", button: "left", down: false, x: 0.7, y: 0.8 });
+    expect(input.take()).toEqual([
+      { t: "key", code: "ShiftLeft", down: false },
+      { t: "button", button: "left", down: false, x: 0.7, y: 0.8 },
+    ]);
+  });
+
   it("lets go of a modifier or button the browser says is up (1519 PR 1098 review)", () => {
     const none = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
     const input = new ControlInput({ keys2: true });

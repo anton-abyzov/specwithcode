@@ -193,6 +193,8 @@ export class ControlInput {
   /** When each press in the queue happened, in queue order (NaN when not told). Presses never fold. */
   private pressTimes: Array<number> = [];
   private readonly keys = new Set<string>();
+  /** Keys pressed while Command was held: Command's key-up lets go of these (Cmd+C), no others. */
+  private readonly underCommand = new Set<string>();
   private readonly buttons = new Set<"left" | "middle" | "right">();
   private last = { x: 0.5, y: 0.5 };
   /** When the trackpad scroll or pinch under way last moved; null when none is. */
@@ -307,14 +309,27 @@ export class ControlInput {
       this.push({ t: "key", code: "CapsLock", down: false, ...extra });
       return;
     }
+    const meta = sample.code === "MetaLeft" || sample.code === "MetaRight";
     if (
-      !sample.down &&
-      (sample.code === "MetaLeft" || sample.code === "MetaRight") &&
-      this.keys.has(sample.code)
+      sample.down &&
+      !meta &&
+      !MODIFIER_CODES.has(sample.code) &&
+      !this.keys.has(sample.code) &&
+      this.commandHeld
     )
-      for (const code of [...this.keys])
-        if (!MODIFIER_CODES.has(code)) this.push({ t: "key", code, down: false, ...extra });
+      this.underCommand.add(sample.code);
+    // The last Command let go: the keys pressed with it get no key-up of their own.
+    if (!sample.down && meta && this.keys.has(sample.code)) {
+      const other = sample.code === "MetaLeft" ? "MetaRight" : "MetaLeft";
+      if (!this.keys.has(other))
+        for (const code of [...this.underCommand])
+          this.push({ t: "key", code, down: false, ...extra });
+    }
     this.push({ t: "key", code: sample.code, down: sample.down, ...extra }, at);
+  }
+
+  private get commandHeld(): boolean {
+    return this.keys.has("MetaLeft") || this.keys.has("MetaRight");
   }
 
   /** Queues one event; `at` is when it happened, kept for a press (1519). */
@@ -324,7 +339,10 @@ export class ControlInput {
       // A key let go that was never pressed here is not sent.
       if (!event.down && !this.keys.has(event.code)) return;
       if (event.down) this.keys.add(event.code);
-      else this.keys.delete(event.code);
+      else {
+        this.keys.delete(event.code);
+        this.underCommand.delete(event.code);
+      }
       if (event.down) this.pressTimes.push(at ?? Number.NaN);
     } else {
       this.last = { x: event.x, y: event.y };
@@ -383,16 +401,19 @@ export class ControlInput {
 
   /**
    * Lets go of a modifier or button held here that the browser says is up: its key-up or
-   * button-up went to another window or was lost, so no ping keeps it held there (1519).
+   * button-up went to another window or was lost, so no ping keeps it held there (1519). Called
+   * before the event's own input is queued, so that input is not sent under a stale modifier or
+   * as a drag; `except` is the event's own key or button, which keeps its own transition.
    */
-  reconcile(flags: HeldFlags): void {
+  reconcile(flags: HeldFlags, except?: string): void {
     for (const [flag, codes] of FLAG_CODES) {
       if (flags[flag]) continue;
-      for (const code of codes) if (this.keys.has(code)) this.key({ code, down: false });
+      for (const code of codes)
+        if (code !== except && this.keys.has(code)) this.key({ code, down: false });
     }
     if (flags.buttons === undefined) return;
     for (const button of [...this.buttons])
-      if ((flags.buttons & BUTTON_BITS[button]) === 0)
+      if (button !== except && (flags.buttons & BUTTON_BITS[button]) === 0)
         this.push({ t: "button", button, down: false, ...this.last });
   }
 

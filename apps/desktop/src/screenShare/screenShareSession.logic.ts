@@ -48,6 +48,7 @@ import {
   SCREEN_SHARE_CONTROL_ASKS,
   SCREEN_SHARE_FEATURES,
   SCREEN_SHARE_HELD_SILENCE_MS,
+  SCREEN_SHARE_INPUT_MAX_EVENTS,
   SCREEN_SHARE_HANDSHAKE_MS,
   SCREEN_SHARE_PROMPT_MS,
   SCREEN_SHARE_RECORD,
@@ -1273,7 +1274,12 @@ export class ScreenShareSessions {
     if (bounds === null) return;
     // A letter not pressed or repeated for a while had its key-up missed: it is let go first.
     // Any record keeps modifiers held; the viewer lets go of one its own events say is up.
-    const stale = control.held.takeStale(now, SCREEN_SHARE_HELD_SILENCE_MS);
+    // The helper reads at most SCREEN_SHARE_INPUT_MAX_EVENTS: a release that does not fit waits.
+    const stale = control.held.takeStale(
+      now,
+      SCREEN_SHARE_HELD_SILENCE_MS,
+      SCREEN_SHARE_INPUT_MAX_EVENTS - record.events.length,
+    );
     const events = [
       ...stale.map((code) => ({ t: "key" as const, code, down: false })),
       ...toHelperEvents(bounds, record.events),

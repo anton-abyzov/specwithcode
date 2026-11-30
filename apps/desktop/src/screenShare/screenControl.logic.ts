@@ -249,6 +249,11 @@ export class HeldInput {
   /** Each held key, with when it was last pressed, repeated or kept held. */
   private readonly keys = new Map<string, number>();
   private readonly buttons = new Set<"left" | "right" | "middle">();
+  /**
+   * Whether the viewer's keyboard was seen repeating a held key. Only then does a letter with no
+   * repeat for a while mean its key-up was missed: with key repeat off, a long hold sends nothing.
+   */
+  private repeats = false;
 
   /**
    * What the helper was sent. A key pressed with Command stays here after Command is let go,
@@ -258,6 +263,7 @@ export class HeldInput {
   note(events: ReadonlyArray<HelperEvent>, now = 0): void {
     for (const event of events) {
       if (event.t === "key") {
+        if (event.down && event.repeat === true) this.repeats = true;
         if (event.down) this.keys.set(event.code, now);
         else this.keys.delete(event.code);
       } else if (event.t === "button") {
@@ -279,9 +285,14 @@ export class HeldInput {
   /**
    * Keys not pressed, repeated or kept for `ms`: let go of them one by one, the rest stay. A
    * letter whose key-up was missed goes after `ms` though a button or modifier is still held.
+   * Only once the keyboard was seen repeating, and at most `max`, so the batch stays in bounds.
    */
-  takeStale(now: number, ms: number): Array<string> {
-    const stale = [...this.keys].filter(([, at]) => now - at >= ms).map(([code]) => code);
+  takeStale(now: number, ms: number, max = Number.POSITIVE_INFINITY): Array<string> {
+    if (!this.repeats || max <= 0) return [];
+    const stale = [...this.keys]
+      .filter(([, at]) => now - at >= ms)
+      .map(([code]) => code)
+      .slice(0, max);
     for (const code of stale) this.keys.delete(code);
     return stale;
   }

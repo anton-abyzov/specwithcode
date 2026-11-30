@@ -80,37 +80,44 @@ export function useScreenControlInput(input: {
       pointerFraction(event.clientX, event.clientY, canvas.getBoundingClientRect());
 
     // A modifier or button the browser says is up is let go there too: its release was lost.
-    const reconcile = (event: MouseEvent | KeyboardEvent) =>
-      pending.reconcile({
-        shiftKey: event.shiftKey,
-        ctrlKey: event.ctrlKey,
-        altKey: event.altKey,
-        metaKey: event.metaKey,
-        ...("buttons" in event ? { buttons: event.buttons } : {}),
-      });
+    // Runs before the event's own input is queued; `except` is that event's own key or button.
+    const reconcile = (event: MouseEvent | KeyboardEvent, except?: string) =>
+      pending.reconcile(
+        {
+          shiftKey: event.shiftKey,
+          ctrlKey: event.ctrlKey,
+          altKey: event.altKey,
+          metaKey: event.metaKey,
+          ...("buttons" in event ? { buttons: event.buttons } : {}),
+        },
+        except,
+      );
     const onPointerMove = (event: PointerEvent) => {
+      reconcile(event);
       const place = at(event);
       if (place !== null) pending.push({ t: "move", ...place });
-      reconcile(event);
     };
     const onPointerDown = (event: PointerEvent) => {
       const button = pointerButton(event.button);
+      reconcile(event, button ?? undefined);
       const place = at(event);
       if (button === null || place === null) return;
       event.preventDefault();
       area.focus({ preventScroll: true });
       canvas.setPointerCapture(event.pointerId);
       pending.push({ t: "button", button, down: true, ...place }, performance.now());
-      reconcile(event);
     };
     const onPointerUp = (event: PointerEvent) => {
       const button = pointerButton(event.button);
+      reconcile(event, button ?? undefined);
       const place = at(event);
       if (button === null || place === null) return;
       pending.push({ t: "button", button, down: false, ...place });
-      reconcile(event);
     };
+    // The picture lost the pointer (its mouse-up went elsewhere): what the browser says is up goes up.
+    const onLostCapture = (event: PointerEvent) => reconcile(event);
     const onWheel = (event: WheelEvent) => {
+      reconcile(event);
       const place = at(event);
       if (place === null) return;
       event.preventDefault();
@@ -129,7 +136,6 @@ export function useScreenControlInput(input: {
         performance.now(),
         gestures,
       );
-      reconcile(event);
     };
     const onContextMenu = (event: Event) => event.preventDefault();
     const key = (down: boolean) => (event: KeyboardEvent) => {
@@ -153,6 +159,7 @@ export function useScreenControlInput(input: {
       event.preventDefault();
       event.stopPropagation();
       if (down) keyPressRef.current?.();
+      reconcile(event, event.code);
       pending.key(
         {
           code: event.code,
@@ -162,7 +169,6 @@ export function useScreenControlInput(input: {
         },
         performance.now(),
       );
-      reconcile(event);
     };
     const onKeyDown = key(true);
     const onKeyUp = key(false);
@@ -183,6 +189,7 @@ export function useScreenControlInput(input: {
     canvas.addEventListener("pointerdown", onPointerDown);
     canvas.addEventListener("pointerup", onPointerUp);
     canvas.addEventListener("pointercancel", letGo);
+    canvas.addEventListener("lostpointercapture", onLostCapture);
     canvas.addEventListener("wheel", onWheel, { passive: false });
     canvas.addEventListener("contextmenu", onContextMenu);
     area.addEventListener("keydown", onKeyDown);
@@ -199,6 +206,7 @@ export function useScreenControlInput(input: {
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointerup", onPointerUp);
       canvas.removeEventListener("pointercancel", letGo);
+      canvas.removeEventListener("lostpointercapture", onLostCapture);
       canvas.removeEventListener("wheel", onWheel);
       canvas.removeEventListener("contextmenu", onContextMenu);
       area.removeEventListener("keydown", onKeyDown);

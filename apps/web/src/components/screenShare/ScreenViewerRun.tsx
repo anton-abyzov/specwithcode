@@ -264,6 +264,9 @@ function ScreenViewerSessionRun({
       sessionRef.current?.sendInput(displayId, events, n, () => measure.dropped(n));
     },
     onKeyboard: (here) => {
+      // Said at once, not after the next render: Cmd+Q right after focus must already stand aside.
+      if (model.control.mode === "controlling")
+        void window.desktopBridge?.screenShare?.keysToMachine?.(here).catch(() => {});
       setKeyboardHere(here);
       // Keys no longer go there: the note about an unsent key no longer applies.
       if (!here) setUnsentKey(false);
