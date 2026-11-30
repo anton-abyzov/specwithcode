@@ -113,7 +113,7 @@ describe("revertCodexThread", () => {
   it.effect("rolls back to the native turn it names, whatever the app's count says", () =>
     Effect.gen(function* () {
       const calls: Array<{ method: string; params: unknown }> = [];
-      yield* revertCodexThread(client(calls), "thread", 3, "B");
+      yield* revertCodexThread(client(calls), "thread", 3, { keepTurnId: "B", required: true });
       assert.deepEqual(calls.at(-1), {
         method: "thread/revert",
         params: { threadId: "thread", beforeTurnId: "E" },
@@ -124,15 +124,27 @@ describe("revertCodexThread", () => {
   it.effect("reverts nothing when the named turn is the newest", () =>
     Effect.gen(function* () {
       const calls: Array<{ method: string; params: unknown }> = [];
-      yield* revertCodexThread(client(calls), "thread", 2, "E");
+      yield* revertCodexThread(client(calls), "thread", 2, { keepTurnId: "E", required: true });
       assert.equal(calls.at(-1)?.method, "thread/read");
     }),
   );
 
-  it.effect("counts turns when the named turn is not in native history", () =>
+  it.effect("refuses when a required turn was removed, instead of counting past it", () =>
     Effect.gen(function* () {
       const calls: Array<{ method: string; params: unknown }> = [];
-      yield* revertCodexThread(client(calls), "thread", 2, "C");
+      const failure = yield* revertCodexThread(client(calls), "thread", 2, {
+        keepTurnId: "C",
+        required: true,
+      }).pipe(Effect.flip);
+      assert.include(failure.message, "no longer in the Codex session's history");
+      assert.isFalse(calls.some(({ method }) => method === "thread/revert"));
+    }),
+  );
+
+  it.effect("counts turns when an optional turn is not in native history", () =>
+    Effect.gen(function* () {
+      const calls: Array<{ method: string; params: unknown }> = [];
+      yield* revertCodexThread(client(calls), "thread", 2, { keepTurnId: "C", required: false });
       assert.deepEqual(calls.at(-1), {
         method: "thread/revert",
         params: { threadId: "thread", beforeTurnId: "B" },

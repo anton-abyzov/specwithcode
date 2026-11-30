@@ -2304,6 +2304,15 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
         const turnTokenUsageByThread = new Map<string, CodexTurnTokenUsageState>();
         // A recap of turns reverted for a managed sign-in, until a turn carries it (1570).
         const pendingSharedHistoryRecaps = new Map<string, string>();
+        // A native thread's history mode never changes, so it is read once (1570).
+        const historyModeByThread = new Map<string, string | undefined>();
+        const cachedHistoryMode = (threadId: string) =>
+          historyModeByThread.has(threadId)
+            ? Effect.succeed(historyModeByThread.get(threadId))
+            : readCodexThreadHistoryMetadata(client.raw, threadId).pipe(
+                Effect.map(({ historyMode }) => historyMode),
+                Effect.tap((mode) => Effect.sync(() => historyModeByThread.set(threadId, mode))),
+              );
         const usageStateForThread = (nativeThreadId: string) => {
           let state = turnTokenUsageByThread.get(nativeThreadId);
           if (!state) {
@@ -7026,45 +7035,38 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
               projectContextByNativeThread.set(threadId, turnInput.projectContext);
             // A managed sign-in cannot replay native subagent messages; a thread
             // poisoned by them is reverted to before them, with a recap (1570).
-            // The recap is kept until Codex accepts a turn: the revert is done
-            // by then, so a failed start must not lose it.
-            const pendingRecap = pendingSharedHistoryRecaps.get(threadId);
+            // The recap is kept until Codex accepts a turn: Codex can commit a
+            // revert and still answer with an error, and a failed start must
+            // not lose it either.
             const sharedHistoryRecap =
               adapterOptions.resolveRuntime === undefined
                 ? null
-                : pendingRecap !== undefined
-                  ? pendingRecap
-                  : yield* repairSharedSubscriptionHistory({
-                      client,
-                      threadId,
-                      historyMode: readCodexThreadHistoryMetadata(client.raw, threadId).pipe(
-                        Effect.map(({ historyMode }) => historyMode),
-                      ),
-                      keepRecap: (recap) => pendingSharedHistoryRecaps.set(threadId, recap),
-                      revert: (beforeTurnId) =>
-                        onLoadedNativeThread(
-                          threadId,
-                          turnInput.providerThread.appThreadId ?? null,
-                          client.request("thread/revert", { threadId, beforeTurnId }),
-                          turnInput,
-                        ).pipe(
-                          Effect.tap(() =>
-                            Effect.sync(() => turnTokenUsageByThread.delete(threadId)),
-                          ),
-                        ),
-                    }).pipe(
-                      Effect.tapError((cause) =>
-                        Effect.sync(() => pendingSharedHistoryRecaps.delete(threadId)).pipe(
-                          Effect.andThen(
-                            Effect.logWarning(
-                              "orchestration-v2.codex.shared-history-repair-failed",
-                              { threadId, cause: normalizeCodexCause(cause) },
-                            ),
-                          ),
+                : yield* repairSharedSubscriptionHistory({
+                    client,
+                    threadId,
+                    pending: pendingSharedHistoryRecaps.get(threadId),
+                    historyMode: cachedHistoryMode(threadId),
+                    keepRecap: (recap) => pendingSharedHistoryRecaps.set(threadId, recap),
+                    revert: (beforeTurnId) =>
+                      onLoadedNativeThread(
+                        threadId,
+                        turnInput.providerThread.appThreadId ?? null,
+                        client.request("thread/revert", { threadId, beforeTurnId }),
+                        turnInput,
+                      ).pipe(
+                        Effect.tap(() =>
+                          Effect.sync(() => turnTokenUsageByThread.delete(threadId)),
                         ),
                       ),
-                      Effect.orElseSucceed(() => null),
-                    );
+                  }).pipe(
+                    Effect.tapError((cause) =>
+                      Effect.logWarning("orchestration-v2.codex.shared-history-repair-failed", {
+                        threadId,
+                        cause: normalizeCodexCause(cause),
+                      }),
+                    ),
+                    Effect.orElseSucceed(() => pendingSharedHistoryRecaps.get(threadId) ?? null),
+                  );
             const mcpSession = McpProviderSession.readMcpProviderSession(turnInput.threadId);
             const baseTurnStartParams = yield* buildCodexTurnStartParams({
               nativeThreadId: threadId,
@@ -8481,24 +8483,31 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
                 threadInput.target.type === "provider_turn"
                   ? threadInput.target.providerTurn.nativeTurnRef
                   : null;
-              if (numTurns === 0) {
-                return {
-                  providerThread: {
-                    ...threadInput.providerThread,
-                    nativeConversationHeadRef,
-                    status: "idle" as const,
-                  },
-                  providerTurns: [],
-                  messages: [],
-                  runtimeRequests: [],
-                };
-              }
+              const unchanged = {
+                providerThread: {
+                  ...threadInput.providerThread,
+                  nativeConversationHeadRef,
+                  status: "idle" as const,
+                },
+                providerTurns: [],
+                messages: [],
+                runtimeRequests: [],
+              };
+              // On a managed sign-in the app's turn count can include turns a
+              // history repair removed from Codex (1570), so the target is
+              // found in native history itself, even when the count is zero.
+              const keepTurnId =
+                adapterOptions.resolveRuntime === undefined
+                  ? undefined
+                  : (nativeConversationHeadRef?.nativeId ?? undefined);
+              if (numTurns === 0 && keepTurnId === undefined) return unchanged;
               // Codex 0.156 can revert paginated history at a turn boundary.
               // Legacy history no longer has a rollback endpoint.
               const { historyMode, loaded } = yield* ensureInitialized.pipe(
                 Effect.andThen(readCodexThreadHistoryMetadata(client.raw, threadId)),
               );
               if (historyMode !== "paginated") {
+                if (numTurns === 0) return unchanged;
                 return yield* new ProviderAdapterRollbackThreadError({
                   driver: CODEX_PROVIDER,
                   providerThreadId: threadInput.providerThread.id,
@@ -8526,7 +8535,7 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
                     client,
                     threadId,
                     numTurns,
-                    nativeConversationHeadRef?.nativeId ?? undefined,
+                    keepTurnId === undefined ? undefined : { keepTurnId, required: true },
                   ),
                 ),
               );

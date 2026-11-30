@@ -185,8 +185,12 @@ const planRepair = Effect.fn("CodexSharedHistoryRepair.plan")(function* (
  * - The reads give up after `REPAIR_PROBE_DEADLINE`, so a stalled read never
  *   holds a healthy turn.
  * - `keepRecap` receives the recap before the revert: the revert cannot be
- *   undone, and the caller must still deliver the recap if the turn start
- *   that follows fails.
+ *   undone, and Codex can commit it and still answer with an error, so the
+ *   caller keeps the recap until a turn start succeeds and passes it back as
+ *   `pending`. With nothing to repair, `pending` is returned: its revert
+ *   already happened.
+ * - Concurrent starts on one native thread are not guarded here; the app runs
+ *   one turn per thread at a time.
  */
 export const repairSharedSubscriptionHistory = Effect.fn("repairSharedSubscriptionHistory")(
   function* <E, H>(input: {
@@ -194,6 +198,8 @@ export const repairSharedSubscriptionHistory = Effect.fn("repairSharedSubscripti
     readonly threadId: string;
     readonly historyMode: Effect.Effect<string | undefined, H>;
     readonly keepRecap: (recap: string) => void;
+    /** A recap kept from an earlier repair whose turn has not started yet. */
+    readonly pending?: string | undefined;
     /** `thread/revert`, run on a loaded thread. */
     readonly revert: (beforeTurnId: string) => Effect.Effect<unknown, E>;
   }) {
@@ -205,9 +211,9 @@ export const repairSharedSubscriptionHistory = Effect.fn("repairSharedSubscripti
       yield* Effect.logWarning("codex.shared-history-repair.probe-timed-out", {
         threadId: input.threadId,
       });
-      return null;
+      return input.pending ?? null;
     }
-    if (plan.value === null) return null;
+    if (plan.value === null) return input.pending ?? null;
     const { beforeTurnId, poisoned } = plan.value;
     const recap = recapOfRevertedTurns(poisoned);
     input.keepRecap(recap);

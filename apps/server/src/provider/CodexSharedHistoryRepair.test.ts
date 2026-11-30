@@ -155,6 +155,21 @@ describe("repairing a Codex thread a managed sign-in rejects (1570)", () => {
     }),
   );
 
+  it.effect("returns a kept recap once its revert is done and the thread is clean", () =>
+    Effect.gen(function* () {
+      const healthy = [turns[0]!];
+      const recap = yield* repairSharedSubscriptionHistory({
+        client: fakeClient(healthy, []),
+        threadId: "thread",
+        pending: "kept recap",
+        historyMode: Effect.succeed("paginated"),
+        keepRecap: () => {},
+        revert: () => Effect.die("must not revert"),
+      });
+      assert.equal(recap, "kept recap");
+    }),
+  );
+
   it.effect("leaves a legacy-history thread alone without reading its turns", () =>
     Effect.gen(function* () {
       const calls: Array<string> = [];

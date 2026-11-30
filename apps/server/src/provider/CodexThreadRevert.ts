@@ -39,24 +39,31 @@ const nativeTurnAfter = Effect.fn("revertCodexThread.nativeTurnAfter")(function*
 /**
  * Codex 0.156 replaces count-based rollback with a boundary in paginated history.
  *
- * With `keepTurnId` (the native id of the turn to roll back to) the boundary
- * comes from native history itself. The app's turn count can include turns
- * Codex no longer holds, such as those a managed-sign-in repair reverted
- * (1570), and counting them would cut past the target. The count is used
- * only when that turn is not in native history.
+ * With `keep.keepTurnId` (the native id of the turn to roll back to) the
+ * boundary comes from native history itself. The app's turn count can include
+ * turns Codex no longer holds, such as those a managed-sign-in repair reverted
+ * (1570), and counting them would cut past the target. When that turn is not
+ * in native history, `keep.required` refuses instead of counting; otherwise
+ * the count is used, as before.
  */
 export const revertCodexThread = Effect.fn("revertCodexThread")(function* (
   client: RevertClient,
   threadId: string,
   numTurns: number,
-  keepTurnId?: string,
+  keep?: { readonly keepTurnId: string; readonly required: boolean },
 ) {
-  if (keepTurnId !== undefined) {
-    const after = yield* nativeTurnAfter(client, threadId, keepTurnId);
+  if (keep !== undefined) {
+    const after = yield* nativeTurnAfter(client, threadId, keep.keepTurnId);
     if (after.found)
       return after.beforeTurnId === undefined
         ? yield* client.request("thread/read", { threadId, includeTurns: false })
         : yield* client.request("thread/revert", { threadId, beforeTurnId: after.beforeTurnId });
+    if (keep.required)
+      return yield* CodexErrors.CodexAppServerRequestError.internalError(
+        "This checkpoint's turn is no longer in the Codex session's history, so it cannot be restored safely.",
+        undefined,
+        { method: "thread/turns/list", operation: "decode-payload" },
+      );
   }
   let remaining = numTurns;
   let beforeTurnId: string | undefined;
