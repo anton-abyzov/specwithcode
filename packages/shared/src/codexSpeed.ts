@@ -4,7 +4,16 @@ import type {
   ServerProvider,
   ProviderOptionSelection,
 } from "@specweave-studio/contracts";
-import { getModelSelectionStringOptionValue } from "./model.ts";
+
+// Type-only imports keep this module free of runtime contracts code, so tests
+// that mock `@specweave-studio/contracts` can still load what imports it.
+const getModelSelectionStringOptionValue = (
+  selection: ModelSelection,
+  id: string,
+): string | undefined => {
+  const value = selection.options?.find((option) => option.id === id)?.value;
+  return typeof value === "string" ? value : undefined;
+};
 
 type SelectDescriptor = Extract<ProviderOptionDescriptor, { readonly type: "select" }>;
 
