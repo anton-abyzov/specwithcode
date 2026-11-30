@@ -115,23 +115,35 @@ export function prepareWorktreeSetFolder(input: Parameters<typeof worktreeSetFol
       path,
     );
     if (checked === null) return null;
+    // The project and branch folders below it must not lead elsewhere: an
+    // existing symlink there would move the set out of the checked location.
+    const canonicalParent = yield* canonicalFuturePath(parent, fs, path);
+    const expected = path.join(
+      canonicalParent,
+      path.basename(path.dirname(folder)),
+      path.basename(folder),
+    );
+    if ((yield* canonicalFuturePath(folder, fs, path)) !== expected) return null;
     const mode = resolveWorktreeLocationMode({
       worktreesDirectory: input.setting,
       worktreeLocationMode: input.mode,
     });
     if (mode === "project") {
       const result = yield* Effect.tryPromise(() =>
-        runGit(input.projectRoot, ["rev-parse", "--git-path", "info/exclude"], {
+        runGit(input.projectRoot, ["rev-parse", "--show-toplevel", "--git-path", "info/exclude"], {
           allowFailure: true,
         }),
       );
-      // A project folder that is not a repository has no status to keep clean.
-      if (result.code === 0 && result.stdout.trim() !== "")
-        yield* ignoreProjectWorktrees(
-          path.resolve(input.projectRoot, result.stdout.trim()),
-          fs,
-          path,
-        );
+      const [toplevel, exclude] = result.stdout.split("\n").map((line) => line.trim());
+      // Only the project's own repository: a project folder that is not one has
+      // no status to keep clean, and an enclosing checkout is not the project's.
+      if (
+        result.code === 0 &&
+        toplevel &&
+        exclude &&
+        (yield* fs.realPath(toplevel)) === (yield* fs.realPath(input.projectRoot))
+      )
+        yield* ignoreProjectWorktrees(path.resolve(input.projectRoot, exclude), fs, path);
     }
     return folder;
   });

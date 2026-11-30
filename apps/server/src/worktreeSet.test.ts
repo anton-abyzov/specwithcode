@@ -139,4 +139,49 @@ describe("worktree set folder", () => {
       expect(exclude).toContain("/.specwithcode/worktrees/");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
+
+  it.effect("refuses a symlink below the location that leads into the project", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "set-link-" });
+      const projectRoot = path.join(root, "umbrella");
+      const storage = path.join(root, "storage");
+      yield* fs.makeDirectory(projectRoot);
+      yield* fs.makeDirectory(storage);
+      yield* fs.symlink(projectRoot, path.join(storage, "umbrella"));
+      expect(
+        yield* prepareWorktreeSetFolder({
+          setting: storage,
+          mode: "custom",
+          defaultDir: path.join(root, "unused"),
+          projectRoot,
+          branch: "feat/x",
+          path,
+        }),
+      ).toBeNull();
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("inside a project that is not a repository, leaves an enclosing checkout alone", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const fs = yield* FileSystem.FileSystem;
+      const outer = yield* fs.makeTempDirectoryScoped({ prefix: "set-outer-" });
+      NodeChildProcess.execFileSync("git", ["init", "-q", outer]);
+      const projectRoot = path.join(outer, "umbrella");
+      yield* fs.makeDirectory(projectRoot);
+      const folder = yield* prepareWorktreeSetFolder({
+        setting: "",
+        mode: "project",
+        defaultDir: path.join(outer, "unused"),
+        projectRoot,
+        branch: "feat/x",
+        path,
+      });
+      expect(folder).not.toBeNull();
+      const exclude = yield* fs.readFileString(path.join(outer, ".git", "info", "exclude"));
+      expect(exclude).not.toContain("/.specwithcode/worktrees/");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 });
