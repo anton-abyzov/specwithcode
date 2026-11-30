@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { collectFormulaReferences, evaluateSheet, isSheetError } from "./formula.ts";
+import { collectFormulaReferences, evaluateSheet, isSheetError, overDeepFormula } from "./formula.ts";
 import {
   type SheetCellInput,
   type SheetDocument,
   SHEET_LIMITS,
-  overDeepFormula,
   SHEET_NAME_PATTERN,
   mergeSheetInput,
   parseCellAddress,
