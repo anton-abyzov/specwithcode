@@ -38,7 +38,7 @@ const clean = (text: string) =>
     .replace(/[^\P{C}\n]/gu, "")
     .trim();
 
-/** One line, short, with anything that looks like a secret or an address query removed. */
+/** One line, short, with anything that looks like a secret, address credentials or an address query removed. */
 export function safeLine(text: string, max = 200): string {
   const line =
     clean(text)
@@ -46,6 +46,7 @@ export function safeLine(text: string, max = 200): string {
       .map((l) => l.trim())
       .find((l) => l.length > 0) ?? "";
   return line
+    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@]*@/giu, "$1")
     .replace(/(https?:\/\/[^\s?#]+)[?#]\S*/gu, "$1")
     .replace(/\b(authorization)\s*:\s*.*$/giu, "$1: [hidden]")
     .replace(/\b(?:bearer|basic)\s+\S+/giu, "[hidden]")

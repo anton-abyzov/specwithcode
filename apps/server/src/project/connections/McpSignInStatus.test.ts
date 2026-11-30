@@ -93,6 +93,18 @@ describe("safeLine", () => {
     );
     expect(safeLine("sent Authorization: Basic dXNlcjpwYXNz")).toBe("sent Authorization: [hidden]");
   });
+
+  it("drops credentials written into an address", () => {
+    expect(safeLine("Error: could not open https://user:private-pass@mcp.example/mcp")).toBe(
+      "Error: could not open https://mcp.example/mcp",
+    );
+    expect(safeLine("dial wss://only-token@mcp.example:8443/ws?x=1 failed")).toBe(
+      "dial wss://mcp.example:8443/ws?x=1 failed",
+    );
+    expect(safeLine("contact ops@example.com at https://mcp.example/mcp")).toBe(
+      "contact ops@example.com at https://mcp.example/mcp",
+    );
+  });
 });
 
 describe("checkMcpSignIn", () => {
