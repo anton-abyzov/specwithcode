@@ -14,7 +14,7 @@ import {
   screenShareKnockHolds,
   startScreenShareTarget,
 } from "@specweave-studio/shared/screenShareChannel";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   ScreenViewerSession,
@@ -533,6 +533,58 @@ describe("Type text through the view's session (1519 text)", () => {
     await r.session.idle();
     expect(outcomes).toEqual([`${run}:0:unsent`]);
     expect(await inputs()).toEqual([]);
+  });
+
+  it("Stop while a record is being sealed takes it back: a ping goes in its place, in order", async () => {
+    const { r, machine, outcomes, send } = await typing();
+    const realEncrypt = crypto.subtle.encrypt.bind(crypto.subtle);
+    let started: () => void = () => {};
+    const sealing = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let finish: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const spy = vi.spyOn(crypto.subtle, "encrypt").mockImplementationOnce(async (...args) => {
+      started();
+      await held;
+      return realEncrypt(...args);
+    });
+    try {
+      const run = r.session.startTyping();
+      send(run, 0, "after Stop");
+      await sealing;
+      // Nothing is on the socket yet when Stop is clicked.
+      const before = r.sent.length;
+      r.session.stopTyping(run);
+      expect(r.sent.length).toBe(before);
+      finish();
+      await r.session.idle();
+      // A record after it still opens: the order holds.
+      r.session.stopControl();
+      await r.session.idle();
+      const heard = await machine.heard();
+      expect(heard).toEqual([
+        { type: SCREEN_SHARE_RECORD.input, body: { displayId: "1", events: [] } },
+        { type: SCREEN_SHARE_RECORD.controlEnd, body: {} },
+      ]);
+      expect(outcomes).toEqual([`${run}:0:unsent`]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("counts what the machine posted of a record it refused", async () => {
+    const { r, machine } = await typing();
+    const posted: Array<number | undefined> = [];
+    const run = r.session.startTyping();
+    r.session.typeText("1", [{ t: "text", text: "ab" }], undefined, { run, seq: 0 }, (_o, n) =>
+      posted.push(n),
+    );
+    await r.session.idle();
+    await machine.say(SCREEN_SHARE_RECORD.typed, { run, seq: 0, ok: false, posted: 1 });
+    expect(posted).toEqual([1]);
   });
 
   it("stops the run as the Mac locks, before a record queued behind it, and after the unlock too", async () => {

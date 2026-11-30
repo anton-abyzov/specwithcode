@@ -168,7 +168,9 @@ export function rig(options?: {
     helperText: true,
     /** The numbers "Type text…" records went to the helper with, in order. */
     typedIds: [] as Array<number>,
-    onInputDone: null as ((id: number, ok: boolean) => void) | null,
+    onInputDone: null as ((id: number, ok: boolean, posted?: number) => void) | null,
+    /** Times the session told the helper to drop the Type text records it still has. */
+    typingStops: 0,
   };
   const sessions = new ScreenShareSessions({
     store,
@@ -269,6 +271,9 @@ export function rig(options?: {
                   },
                   actions: control.helperActions,
                   text: control.helperText,
+                  stopTyping: () => {
+                    control.typingStops += 1;
+                  },
                   stop: () => {
                     control.stops += 1;
                   },

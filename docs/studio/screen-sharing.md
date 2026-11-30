@@ -211,7 +211,8 @@ with `CGEventKeyboardSetUnicodeString` as one key-down and key-up pair with no k
 modifier flags, whatever its own layout. Everything else still goes as a key: shortcuts with
 Command or Control, Space, Return, Tab, Delete, Escape, arrows, F keys, and Option chords that type
 no character. While an Option+Tab chord holds Command on the Mac, keys go as keys under it, so Q
-quits the app picked in the switcher. Shift and Option themselves go as keys, so Shift+arrow still
+quits the app picked in the switcher. If the Option release was missed (the window lost focus),
+the next key's own modifier flags end the chord first, so that key goes as its character. Shift and Option themselves go as keys, so Shift+arrow still
 selects. Characters come
 from the browser's `key` value, so the viewing device's dead keys work as the browser composes them
 (Option+E then E gives é where the browser reports é). The viewing device's own input method
@@ -234,7 +235,14 @@ or one its helper dropped for waiting over a second is refused out loud, never i
 refusal, a record the viewer could not send, or no answer within 5 seconds stops the run and says
 so. **Stop**, closing the box, the end of control or a lock stops the rest for good, including a
 record still waiting in the viewer's queue (behind a picture being drawn): it is not typed after
-an unlock. At most 10,000 code units are typed at once.
+an unlock. A record still being encrypted when Stop is clicked is taken back too: an empty input
+record goes in its place under the same record number, so the records after it still open in
+order, and the text never leaves the viewer. On the Mac, the helper drops every numbered record
+it holds once it reads the Mac locked, or once the app tells it the run stopped for a lock, so a
+record queued before a lock is never typed after the unlock. A record that waited through a lock
+is never answered as typed. A refusal says how many of the record's events were posted
+(`posted`), so the viewer reports the characters the Mac confirmed; when it does not say, the
+viewer says that part of the last few may have been typed. At most 10,000 code units are typed at once.
 
 Text is gated like a key press. The Mac refuses it while locked, reading the lock for each posted
 event (D-02), and drops it when it waited over a second. A `text` event holds 1 to 20 UTF-16 code

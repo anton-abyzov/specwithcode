@@ -48,7 +48,7 @@ describe("Type text on the machine (1519 text)", () => {
     ]);
     // The helper refused one: the run types nothing more.
     await viewer.tell(SCREEN_SHARE_RECORD.input, record(1, 2));
-    expect(viewer.typed.at(-1)).toEqual({ run: 1, seq: 2, ok: false });
+    expect(viewer.typed.at(-1)).toEqual({ run: 1, seq: 2, ok: false, posted: 0 });
     expect(r.control.typedIds).toHaveLength(2);
   });
 
@@ -58,12 +58,12 @@ describe("Type text on the machine (1519 text)", () => {
     for (let index = 0; index < SCREEN_SHARE_INPUT_PER_SECOND; index += 1)
       await viewer.tell(SCREEN_SHARE_RECORD.input, { displayId: "1", events: [] });
     await viewer.tell(SCREEN_SHARE_RECORD.input, record(1, 0));
-    expect(viewer.typed).toEqual([{ run: 1, seq: 0, ok: false }]);
+    expect(viewer.typed).toEqual([{ run: 1, seq: 0, ok: false, posted: 0 }]);
     expect(r.control.typedIds).toEqual([]);
     await r.advance(1_000);
     // In the rate again, but the run stopped: its next record is refused too.
     await viewer.tell(SCREEN_SHARE_RECORD.input, record(1, 1));
-    expect(viewer.typed.at(-1)).toEqual({ run: 1, seq: 1, ok: false });
+    expect(viewer.typed.at(-1)).toEqual({ run: 1, seq: 1, ok: false, posted: 0 });
     // A new run types.
     await viewer.tell(SCREEN_SHARE_RECORD.input, record(2, 0));
     expect(r.control.typedIds).toHaveLength(1);
@@ -80,11 +80,45 @@ describe("Type text on the machine (1519 text)", () => {
     await viewer.tell(SCREEN_SHARE_RECORD.input, record(1, 2));
     expect(r.control.typedIds).toHaveLength(1);
     expect(viewer.typed).toEqual([
-      { run: 1, seq: 1, ok: false },
-      { run: 1, seq: 2, ok: false },
+      { run: 1, seq: 1, ok: false, posted: 0 },
+      { run: 1, seq: 2, ok: false, posted: 0 },
     ]);
     await viewer.tell(SCREEN_SHARE_RECORD.input, record(2, 0));
     expect(r.control.typedIds).toHaveLength(2);
+  });
+
+  it("never tells a record that waited through a lock as typed, and has the helper drop it", async () => {
+    for (const lock of ["helper", "picture"] as const) {
+      const r = rig({ control: true });
+      const viewer = await controlling(r);
+      await viewer.tell(SCREEN_SHARE_RECORD.input, record(1, 0));
+      if (lock === "helper") {
+        r.control.onBlocked?.("locked");
+        r.control.onBlocked?.(null);
+      } else {
+        r.state.grabs.push({ kind: "locked" });
+        await r.advance(400);
+      }
+      expect(r.control.typingStops, lock).toBe(1);
+      // The helper answers it typed anyway (it posted before it saw the lock): the viewer hears
+      // it was not typed whole, with how much was posted, and the run is over.
+      r.control.onInputDone?.(r.control.typedIds[0]!, true, 1);
+      await viewer.drain();
+      expect(viewer.typed, lock).toEqual([{ run: 1, seq: 0, ok: false, posted: 1 }]);
+      // Taken back in the helper: refused, nothing posted.
+      const s = rig({ control: true });
+      const other = await controlling(s);
+      await other.tell(SCREEN_SHARE_RECORD.input, record(1, 0));
+      s.control.onBlocked?.("locked");
+      s.control.onInputDone?.(s.control.typedIds[0]!, false, 0);
+      await other.drain();
+      expect(other.typed).toEqual([{ run: 1, seq: 0, ok: false, posted: 0 }]);
+    }
+    // Nothing with the helper when it locks: nothing to drop there.
+    const t = rig({ control: true });
+    await controlling(t);
+    t.control.onBlocked?.("locked");
+    expect(t.control.typingStops).toBe(0);
   });
 
   it("refuses a record out of order, or a run joined in the middle", async () => {
@@ -204,7 +238,7 @@ describe("text and the helper that runs (1519 text, mixed builds)", () => {
         { t: "key", code: "Enter", down: false },
       ]),
     );
-    expect(older.viewer.typed).toEqual([{ run: 1, seq: 0, ok: false }]);
+    expect(older.viewer.typed).toEqual([{ run: 1, seq: 0, ok: false, posted: 0 }]);
     expect(older.helper.lines.filter((line) => line.t === "input")).toEqual([]);
 
     const newer = await withHelper(true);

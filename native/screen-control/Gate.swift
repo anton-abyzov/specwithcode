@@ -124,22 +124,47 @@ func gateDecision(_ event: GateEvent, stale: Bool, block: (_ fresh: Bool) -> Str
 /// key still goes. The app is told whether the whole command went (`input_done`).
 struct TypedCommand {
   private(set) var ok = true
+  /// How many events, from the first, went before the first refused one: the app counts the
+  /// characters of those as typed (`posted` in `input_done`).
+  private(set) var posted = 0
 
   /// Whether this event goes, given what the gate decided for it.
   mutating func take(_ event: GateEvent, allowed: Bool) -> Bool {
     switch event {
     case .keyUp, .buttonUp, .gestureEnd:
+      if ok && allowed { posted += 1 }
       return allowed
     default:
       break
     }
     if !ok { return false }
     if !allowed { ok = false }
+    if ok { posted += 1 }
     return ok
   }
 
   /// An event the helper could not read at all: the command is not typed whole.
   mutating func refuse() { ok = false }
+}
+
+/// 1519 `text`: which numbered commands ("Type text…") a lock took back. Each line read gets a
+/// number as it arrives; a lock the helper sees, or the app's `typing_stop`, refuses every
+/// numbered command that arrived before it, even when it is handled after an unlock.
+struct TypedCutoff {
+  private(set) var lines = 0
+  private var cutoff = 0
+
+  /// A line arrived: its number.
+  mutating func arrived() -> Int {
+    lines += 1
+    return lines
+  }
+
+  /// A lock was seen (or the app said so): everything that arrived until now is refused.
+  mutating func lockSeen() { cutoff = lines }
+
+  /// Whether the numbered command that arrived as line `line` was taken back.
+  func refused(_ line: Int) -> Bool { line <= cutoff }
 }
 
 let modifierCodes: Set<String> = [

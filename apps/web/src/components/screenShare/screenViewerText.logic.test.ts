@@ -203,7 +203,7 @@ describe("Type text… (1519 text)", () => {
       run.take(0);
       run.settle(0, "typed");
       run.take(100);
-      run.settle(1, outcome);
+      run.settle(1, outcome, outcome === "refused" ? 0 : undefined);
       expect([run.state, run.reason, run.typed]).toEqual(["stopped", outcome, 80]);
       expect(run.take(10_000)).toBeNull();
     }
@@ -216,6 +216,37 @@ describe("Type text… (1519 text)", () => {
     // An answer after that is not counted: whether it was typed was already reported unknown.
     silent.settle(0, "typed");
     expect(silent.typed).toBe(0);
+  });
+
+  it("counts what the machine posted of a record it refused, and says when it did not say", () => {
+    // "ab" + Return + "cd": four events; characters done after each are 2, 3, 3, 5.
+    const records = typeTextRecords("ab\ncd");
+    expect(records).toHaveLength(1);
+    expect(records[0]!.upTo).toEqual([2, 3, 3, 5]);
+    for (const [posted, typed] of [
+      [0, 0],
+      [1, 2],
+      [2, 3],
+      [3, 3],
+      [4, 5],
+    ] as const) {
+      const run = new TypeTextRun(records, 1);
+      run.take(0);
+      run.settle(0, "refused", posted);
+      expect([run.state, run.reason, run.typed], String(posted)).toEqual([
+        "stopped",
+        "refused",
+        typed,
+      ]);
+    }
+    // No count from the machine: only what it confirmed counts, and the last may be partly typed.
+    const unsure = new TypeTextRun(records, 1);
+    unsure.take(0);
+    unsure.settle(0, "refused");
+    expect([unsure.reason, unsure.typed]).toEqual(["refused_partly", 0]);
+    // A character split over events counts with its last part.
+    const long = typeTextRecords("👨‍👩‍👧‍👦".repeat(1) + "x".repeat(19));
+    expect(long[0]!.upTo.at(-1)).toBe(long[0]!.characters);
   });
 
   it("Stop sends nothing more, and counts a record already on its way once it is confirmed", () => {

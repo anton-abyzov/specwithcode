@@ -777,6 +777,21 @@ try {
     check(
       "control-text: a composed letter goes as one character; under an Option+Tab chord's Command, Q goes as a key, not as text",
     );
+    // Option's key-up after Option+Tab never reached this window: the next key, which says no
+    // Option is held, ends the chord first and goes as its character.
+    from = await page.evaluate(() => window.__records.length);
+    await page.keyboard.down("Alt");
+    await page.keyboard.press("Tab");
+    await cyrillicKey(cdp, "KeyQ", "й");
+    await page.waitForTimeout(150);
+    const missed = (await recordsSince(page, from)).flat();
+    await page.keyboard.up("Alt");
+    NodeAssert.ok(missed.includes("text:й"), JSON.stringify(missed));
+    NodeAssert.ok(!missed.includes("KeyQ:down"), JSON.stringify(missed));
+    NodeAssert.ok(missed.indexOf("MetaLeft:up") < missed.indexOf("text:й"), JSON.stringify(missed));
+    check(
+      "control-text: a missed Option-up after Option+Tab ends the chord, and the next key goes as its character",
+    );
 
     // "Type text…": the text box is this window's while it is open; Type sends paced, bounded records.
     await keysMenu(page);

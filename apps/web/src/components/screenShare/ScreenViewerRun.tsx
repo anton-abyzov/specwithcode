@@ -340,10 +340,10 @@ function ScreenViewerSessionRun({
         const session = sessionRef.current;
         if (displayId === null || session === null || session === undefined) return done("unsent");
         const n = measure.input(events, performance.now());
-        session.typeText(displayId, events, n, typing, (outcome) => {
+        session.typeText(displayId, events, n, typing, (outcome, posted) => {
           // A record that never went is not timed.
           if (outcome === "unsent") measure.dropped(n);
-          done(outcome);
+          done(outcome, posted);
         });
       },
     }),

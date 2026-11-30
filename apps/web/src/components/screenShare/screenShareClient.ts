@@ -86,6 +86,14 @@ export interface ScreenViewerDeps {
 }
 
 const encoder = new TextEncoder();
+
+/** A "Type text…" record's run, when the body is one. */
+const typingOf = (body: Record<string, unknown>): { readonly run: number } | null => {
+  const typing = body.typing as { readonly run?: unknown } | undefined;
+  return typeof typing === "object" && typing !== null && typeof typing.run === "number"
+    ? { run: typing.run }
+    : null;
+};
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
 const wire = (type: number, body: Uint8Array): Uint8Array<ArrayBuffer> => {
@@ -120,9 +128,14 @@ export class ScreenViewerSession {
   private typingRun = 0;
   private typingStopped = 0;
   /** Records sent and not yet answered, by `run:seq`. */
-  private readonly typingWaiting = new Map<string, (outcome: TypeTextOutcome) => void>();
+  private readonly typingWaiting = new Map<
+    string,
+    (outcome: TypeTextOutcome, posted?: number) => void
+  >();
   /** Whether the socket took the last record sent. */
   private lastSendTaken = false;
+  /** 1519 `text`: the last "Type text…" record was taken back as it was sealed (Stop, Close). */
+  private lastSendRevoked = false;
   private readonly deps: ScreenViewerDeps;
 
   constructor(deps: ScreenViewerDeps) {
@@ -238,13 +251,15 @@ export class ScreenViewerSession {
     events: ReadonlyArray<ScreenShareInputEvent>,
     n: number | undefined,
     typing: { readonly run: number; readonly seq: number },
-    done: (outcome: TypeTextOutcome) => void,
+    /** `posted`, with `refused`: how many of its events the machine posted before refusing. */
+    done: (outcome: TypeTextOutcome, posted?: number) => void,
   ): void {
     this.inputWaiting += 1;
     this.enqueue(async () => {
       try {
         if (typing.run <= this.typingStopped) return done("unsent");
         this.lastSendTaken = false;
+        this.lastSendRevoked = false;
         const effects = await this.step({
           t: "input",
           displayId,
@@ -254,6 +269,7 @@ export class ScreenViewerSession {
         });
         const sent =
           this.lastSendTaken &&
+          !this.lastSendRevoked &&
           effects.some(
             (effect) => effect.t === "send" && effect.type === SCREEN_SHARE_RECORD.input,
           );
@@ -348,7 +364,7 @@ export class ScreenViewerSession {
         const done = this.typingWaiting.get(key);
         this.typingWaiting.delete(key);
         if (!effect.typed.ok) this.typingStopped = Math.max(this.typingStopped, effect.typed.run);
-        return done?.(effect.typed.ok ? "typed" : "refused");
+        return done?.(effect.typed.ok ? "typed" : "refused", effect.typed.posted);
       }
       case "draw":
         // A picture that cannot be drawn is not confirmed as seen.
@@ -363,10 +379,28 @@ export class ScreenViewerSession {
         return this.socket?.close();
       case "send": {
         if (this.sealer === null || this.socket === null) return;
-        const record = await this.sealer.seal(
-          effect.type,
-          encoder.encode(JSON.stringify(effect.body)),
-        );
+        const typing = typingOf(effect.body);
+        let record: Uint8Array<ArrayBuffer>;
+        if (typing === null)
+          record = await this.sealer.seal(effect.type, encoder.encode(JSON.stringify(effect.body)));
+        else {
+          // 1519 `text`: Stop or Close while this record is being sealed takes it back: an empty
+          // input record (a ping the machine only reads as "still here") goes under its counter
+          // instead, so the records stay in order. It is sent in the same task as that answer.
+          const sealed = await this.sealer.sealRevocable(
+            effect.type,
+            encoder.encode(JSON.stringify(effect.body)),
+            () => typing.run <= this.typingStopped,
+            {
+              type: effect.type,
+              data: encoder.encode(
+                JSON.stringify({ displayId: effect.body.displayId, events: [] }),
+              ),
+            },
+          );
+          record = sealed.record;
+          this.lastSendRevoked = sealed.revoked;
+        }
         const message = wire(SCREEN_SHARE_WIRE.sealed, record);
         // The server ends a session on a larger one; nothing this device says is that long.
         if (message.length <= SCREEN_SHARE_MAX_VIEWER_RECORD_BYTES)

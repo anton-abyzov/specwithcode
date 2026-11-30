@@ -73,15 +73,21 @@ export class HostTyping {
   /** The run in progress types no more: a record was refused, or the machine locked. */
   private stopped = false;
   private nextId = 1;
-  /** Records with the helper, by the number the helper answers with. */
-  private readonly waiting = new Map<number, ScreenShareTyping>();
+  /**
+   * Records with the helper, by the number the helper answers with: whether a lock was seen
+   * while each waited, and how many events it has.
+   */
+  private readonly waiting = new Map<
+    number,
+    { readonly typing: ScreenShareTyping; readonly events: number; lockSeen: boolean }
+  >();
 
   /**
    * Takes one record: the number to give the helper with it, or null when it is refused. `allowed`
    * says whether the machine could take input now (controlling, unlocked, the display shown, in
    * the rate, a helper that posts text). A refusal stops its run.
    */
-  admit(typing: ScreenShareTyping, allowed: boolean): number | null {
+  admit(typing: ScreenShareTyping, allowed: boolean, events = 0): number | null {
     if (typing.run !== this.run) {
       // A run starts at its first record; an older run, or one joined in the middle, is refused.
       if (typing.run < this.run || typing.seq !== 0) return null;
@@ -95,22 +101,42 @@ export class HostTyping {
     }
     this.next += 1;
     const id = this.nextId++;
-    this.waiting.set(id, typing);
+    this.waiting.set(id, { typing, events, lockSeen: false });
     return id;
   }
 
-  /** The helper answered: what to tell the viewer, or null for a number it was not given here. */
-  done(id: number, ok: boolean): ScreenShareTyped | null {
-    const typing = this.waiting.get(id);
-    if (typing === undefined) return null;
+  /**
+   * The helper answered: what to tell the viewer, or null for a number it was not given here.
+   * `posted`: how many events it posted, from the first, before it refused one. A record that
+   * waited through a lock is never told as typed: its run stopped there, and the viewer hears
+   * how much of it was posted.
+   */
+  done(id: number, ok: boolean, posted?: number): ScreenShareTyped | null {
+    const entry = this.waiting.get(id);
+    if (entry === undefined) return null;
     this.waiting.delete(id);
-    if (!ok && typing.run === this.run) this.stopped = true;
-    return { run: typing.run, seq: typing.seq, ok };
+    const { typing } = entry;
+    const whole = ok && !entry.lockSeen;
+    if (!whole && typing.run === this.run) this.stopped = true;
+    if (whole) return { run: typing.run, seq: typing.seq, ok: true };
+    const count = ok ? entry.events : posted;
+    return {
+      run: typing.run,
+      seq: typing.seq,
+      ok: false,
+      ...(count === undefined ? {} : { posted: Math.min(Math.max(0, count), entry.events) }),
+    };
   }
 
-  /** The machine locked: the run in progress types nothing more, now or after an unlock. */
-  locked(): void {
+  /**
+   * The machine locked: the run in progress types nothing more, now or after an unlock, and no
+   * record still with the helper is told as typed. Whether any was with the helper (it is then
+   * told to drop them).
+   */
+  locked(): boolean {
     this.stopped = true;
+    for (const entry of this.waiting.values()) entry.lockSeen = true;
+    return this.waiting.size > 0;
   }
 
   /** Control ended: what was with the helper is not answered (the viewer is told control ended). */

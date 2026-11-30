@@ -142,6 +142,12 @@ func block(fresh: Bool) -> String? {
   }
   let value = hostGate >= 2 ? currentBlock() : "locked"
   cachedBlock = (commandNumber, value)
+  // 1519 `text`: a lock seen takes back every "Type text…" command waiting here.
+  if value == "locked" && hostGate >= 2 {
+    queueLock.lock()
+    typedCutoff.lockSeen()
+    queueLock.unlock()
+  }
   if value != lastGate {
     lastGate = value
     say(["t": "gate", "blocked": value.map { $0 as Any } ?? NSNull()])
@@ -543,7 +549,7 @@ func handleInput(_ events: [[String: Any]], stale: Bool) {
   }
 }
 
-func handle(_ data: Data, stale: Bool) {
+func handle(_ data: Data, stale: Bool, line: Int = 0) {
   guard let command = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
   else { return }
   lastCommand = Date()
@@ -558,13 +564,23 @@ func handle(_ data: Data, stale: Bool) {
     // is refused like any other text, and the app hears so instead of nothing.
     let number = command["k"] as? Int
     typedCommand = number == nil ? nil : TypedCommand()
+    // Taken back by a lock seen since it arrived: refused whole, even on an unlocked Mac now.
+    queueLock.lock()
+    let takenBack = typedCutoff.refused(line)
+    queueLock.unlock()
+    if takenBack { typedCommand?.refuse() }
     if let events = command["events"] as? [[String: Any]] {
       if number != nil && events.count > 64 { typedCommand?.refuse() }
       handleInput(Array(events.prefix(64)), stale: stale)
     } else {
       typedCommand?.refuse()
     }
-    if let number = number { say(["t": "input_done", "k": number, "ok": typedCommand?.ok == true]) }
+    if let number = number {
+      say([
+        "t": "input_done", "k": number, "ok": typedCommand?.ok == true,
+        "posted": typedCommand?.posted ?? 0,
+      ])
+    }
     typedCommand = nil
   case "action":
     pushGeneration += 1
@@ -756,7 +772,9 @@ func finish() -> Never {
 let queueLimit = 256
 let letGoLimit = 1_024
 let queueLock = NSLock()
-var queued: [(at: Date, data: Data, input: Bool, action: Bool, keep: Bool)] = []
+var queued: [(at: Date, data: Data, input: Bool, action: Bool, keep: Bool, line: Int)] = []
+/// 1519 `text`: numbered commands a lock took back (under `queueLock`).
+var typedCutoff = TypedCutoff()
 var draining = false
 
 /// Named actions waiting at once, at most; a second request for the open apps is not queued.
@@ -767,6 +785,14 @@ func enqueue(_ data: Data) {
   let action = data.range(of: Data("\"t\":\"action\"".utf8)) != nil
   let keep = data.range(of: Data("\"t\":\"keep\"".utf8)) != nil
   queueLock.lock()
+  let line = typedCutoff.arrived()
+  // 1519 `text`: the app saw the Mac lock; everything that arrived before this line is taken
+  // back. Read here, as it arrives, so it is not queued behind the commands it takes back.
+  if data.range(of: Data("\"t\":\"typing_stop\"".utf8)) != nil {
+    typedCutoff.lockSeen()
+    queueLock.unlock()
+    return
+  }
   // One keep line waiting is enough: more would only take room a release needs.
   if keep && queued.contains(where: { $0.keep }) {
     queueLock.unlock()
@@ -793,7 +819,7 @@ func enqueue(_ data: Data) {
     queueLock.unlock()
     return
   }
-  queued.append((Date(), data, input, action, keep))
+  queued.append((Date(), data, input, action, keep, line))
   let start = !draining
   draining = true
   queueLock.unlock()
@@ -812,7 +838,7 @@ func drain() {
     }
     let next = queued.removeFirst()
     queueLock.unlock()
-    handle(next.data, stale: Date().timeIntervalSince(next.at) > staleSeconds)
+    handle(next.data, stale: Date().timeIntervalSince(next.at) > staleSeconds, line: next.line)
   }
   DispatchQueue.main.async { drain() }
 }

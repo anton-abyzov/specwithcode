@@ -531,12 +531,15 @@ export type ScreenShareTyping = typeof ScreenShareTyping.Type;
 /**
  * Machine to viewer (`SCREEN_SHARE_RECORD.typed`): whether the helper typed the whole record.
  * `ok: false` when it was refused (locked, over the input rate, out of order, a run already
- * stopped, waited too long) or typed only in part; the viewer stops the run.
+ * stopped, waited too long, a lock seen while it waited) or typed only in part; the viewer stops
+ * the run. `posted`: how many of the record's events, from its first, were posted before the
+ * refusal (0 when none was); what follows the first refused event never is.
  */
 export const ScreenShareTyped = Schema.Struct({
   run: Schema.Int,
   seq: Schema.Int,
   ok: Schema.Boolean,
+  posted: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 });
 export type ScreenShareTyped = typeof ScreenShareTyped.Type;
 

@@ -130,7 +130,7 @@ export interface ScreenShareControlDeps {
     readonly onApps?: (apps: ReadonlyArray<ScreenShareApp>) => void;
     readonly onActionDone?: (result: ScreenShareActionResult) => void;
     readonly onInputSource?: (source: ScreenShareInputSource) => void;
-    readonly onInputDone?: (id: number, ok: boolean) => void;
+    readonly onInputDone?: (id: number, ok: boolean, posted?: number) => void;
   }) => Promise<ScreenControlStart>;
   /** A display's place in global points, or null when it is gone. */
   readonly bounds: (displayId: string) => DisplayBounds | null;

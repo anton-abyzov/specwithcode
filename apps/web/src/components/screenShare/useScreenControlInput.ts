@@ -224,6 +224,10 @@ export function useScreenControlInput(input: {
         if (down) area.blur();
         return;
       }
+      // What the browser says is held now comes first: an Option let go while this window did
+      // not hear it ends an Option+Tab chord here and there before the key is looked at, so the
+      // chord's Command does not make a plain key a shortcut.
+      if (characters && down) reconcile(event, event.code);
       // A Command held on the machine (an Option+Tab chord holds one there) makes this key a
       // shortcut there: it goes as a key, as Command+key does here.
       const command = event.metaKey || pending.commandThere;

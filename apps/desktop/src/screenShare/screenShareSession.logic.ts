@@ -836,7 +836,7 @@ export class ScreenShareSessions {
           session.fastLooks = fastLooksAfter(session.fastLooks, false);
           if (!session.showingLocked) {
             session.showingLocked = true;
-            session.control.typing.locked();
+            this.typingLocked(session);
             this.releaseHeld(session);
             session.lastDigest = null;
             this.sendState(session, { phase: "locked" });
@@ -1152,7 +1152,8 @@ export class ScreenShareSessions {
         onActionDone: (result) =>
           this.controlReply(session, SCREEN_SHARE_RECORD.actionResult, result),
         onInputSource: (source) => this.inputSourceChanged(session, source),
-        onInputDone: (id, ok) => this.sendTyped(session, control.typing.done(id, ok)),
+        onInputDone: (id, ok, posted) =>
+          this.sendTyped(session, control.typing.done(id, ok, posted)),
       });
     } catch {
       started = { kind: "unavailable" };
@@ -1240,8 +1241,9 @@ export class ScreenShareSessions {
       record.displayId === session.displayId &&
       bounds !== null &&
       link.text === true;
-    const id = control.typing.admit(typing, allowed);
-    if (id === null || bounds === null) return this.sendTyped(session, { ...typing, ok: false });
+    const id = control.typing.admit(typing, allowed, record.events.length);
+    if (id === null || bounds === null)
+      return this.sendTyped(session, { ...typing, ok: false, posted: 0 });
     link.post(toHelperEvents(bounds, record.events), id);
     if (record.n !== undefined) control.lastInput = record.n;
     if (quickLooks(session)) {
@@ -1322,8 +1324,13 @@ export class ScreenShareSessions {
     if (control.blocked === blocked) return;
     control.blocked = blocked;
     // A "Type text…" run types nothing more once the machine locked, even after an unlock.
-    if (blocked === "locked") control.typing.locked();
+    if (blocked === "locked") this.typingLocked(session);
     if (control.mode === "on") this.sendControl(session, controllingStateOf(control));
+  }
+
+  /** 1519 `text`: the Mac locked; Type text records still with the helper are dropped there. */
+  private typingLocked(session: Session): void {
+    if (session.control.typing.locked()) session.control.link?.stopTyping?.();
   }
 
   /** 1519 `text`: the helper's input source, told to the viewer when it changed. */

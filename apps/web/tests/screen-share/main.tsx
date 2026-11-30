@@ -659,7 +659,11 @@ function ControlText() {
           });
           if (!step.effects.some((effect) => effect.t === "send")) return done("unsent");
           typed.push({ at: performance.now(), events: eventWords(events), ...typing });
-          setTimeout(() => done(typing.seq === typeTextSession.refuse ? "refused" : "typed"), 5);
+          // A refused record here had none of it posted, as when the Mac locked before it.
+          setTimeout(
+            () => (typing.seq === typeTextSession.refuse ? done("refused", 0) : done("typed")),
+            5,
+          );
         };
         if (typeTextSession.holding) typeTextSession.waiting.push(go);
         else go();

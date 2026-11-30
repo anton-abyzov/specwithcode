@@ -322,6 +322,11 @@ export interface ScreenControlLink {
    */
   readonly keep?: () => void;
   /**
+   * 1519 `text`: the Mac locked. Every numbered command ("Type text…") the helper has not handled
+   * yet is answered refused, with nothing of it posted, even when the Mac is unlocked by then.
+   */
+  readonly stopTyping?: () => void;
+  /**
    * Lets go of everything this helper holds; resolves once it said so, or after a short wait.
    * `rescue`: a fresh helper letting go of what another one pressed before it went away; only
    * then does it also release the named keys and buttons it never pressed itself.
@@ -366,7 +371,12 @@ export const parseHelperLine = (
   | { readonly t: "apps"; readonly apps: Array<ScreenShareApp> }
   | { readonly t: "action_done"; readonly result: ScreenShareActionResult }
   | { readonly t: "input_source"; readonly source: ScreenShareInputSource }
-  | { readonly t: "input_done"; readonly id: number; readonly ok: boolean }
+  | {
+      readonly t: "input_done";
+      readonly id: number;
+      readonly ok: boolean;
+      readonly posted?: number;
+    }
   | null => {
   let value: unknown;
   try {
@@ -404,7 +414,14 @@ export const parseHelperLine = (
     Number.isSafeInteger(message.k) &&
     typeof message.ok === "boolean"
   )
-    return { t: "input_done", id: message.k as number, ok: message.ok };
+    return {
+      t: "input_done",
+      id: message.k as number,
+      ok: message.ok,
+      ...(Number.isSafeInteger(message.posted) && (message.posted as number) >= 0
+        ? { posted: message.posted as number }
+        : {}),
+    };
   if (message.t === "gate" && (message.blocked === null || typeof message.blocked === "string"))
     return { t: "gate", blocked: message.blocked };
   return null;

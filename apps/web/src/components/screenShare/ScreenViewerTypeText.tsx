@@ -69,8 +69,8 @@ export function ScreenViewerTypeText({
       // One record at a time, each once the last was typed, and never behind other input.
       const next = link.busy() ? null : run.take(now);
       if (next !== null)
-        link.send({ run: run.run, seq: next.seq }, next.events, (outcome) => {
-          run.settle(next.seq, outcome);
+        link.send({ run: run.run, seq: next.seq }, next.events, (outcome, posted) => {
+          run.settle(next.seq, outcome, posted);
           bump();
         });
       if (run.state !== "typing") {
@@ -119,15 +119,20 @@ export function ScreenViewerTypeText({
                 "{machine} typed {typed} of {total} characters and refused the rest: it locked, or input came too fast.",
                 { typed: run.typed, total: run.total, machine },
               )
-            : run.reason === "unsent" || run.reason === "no_answer"
+            : run.reason === "refused_partly"
               ? tx(
-                  "Stopped after {typed} of {total} characters: {machine} did not confirm the rest.",
+                  "{machine} confirmed {typed} of {total} characters and refused the rest. Part of the last few may have been typed.",
                   { typed: run.typed, total: run.total, machine },
                 )
-              : tx("Stopped after {typed} of {total} characters.", {
-                  typed: run.typed,
-                  total: run.total,
-                });
+              : run.reason === "unsent" || run.reason === "no_answer"
+                ? tx(
+                    "Stopped after {typed} of {total} characters: {machine} did not confirm the rest.",
+                    { typed: run.typed, total: run.total, machine },
+                  )
+                : tx("Stopped after {typed} of {total} characters.", {
+                    typed: run.typed,
+                    total: run.total,
+                  });
 
   return (
     <Dialog open={open} onOpenChange={openChange}>

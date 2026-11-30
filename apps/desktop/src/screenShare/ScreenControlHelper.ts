@@ -62,7 +62,7 @@ export function startScreenControlHelper(input: {
   /** 1519 `text`: the input source this Mac types with, at start and whenever it changes. */
   readonly onInputSource?: (source: ScreenShareInputSource) => void;
   /** 1519 `text`: how a numbered input command ("Type text…") went. */
-  readonly onInputDone?: (id: number, ok: boolean) => void;
+  readonly onInputDone?: (id: number, ok: boolean, posted?: number) => void;
   readonly spawn?: Spawn;
   /** Off for the helper that itself lets go of an earlier one's keys. */
   readonly rescue?: boolean;
@@ -133,6 +133,10 @@ export function startScreenControlHelper(input: {
           ...(id === undefined ? {} : { k: id }),
         }),
       keep: () => write({ t: "keep" }),
+      // Numbered input still waiting in the helper is refused there, not posted after an unlock.
+      stopTyping: () => {
+        if (text) write({ t: "typing_stop" });
+      },
       release: (held, options) =>
         new Promise<void>((done) => {
           if (stopped) return done();
@@ -195,7 +199,7 @@ export function startScreenControlHelper(input: {
         } else if (message.t === "input_source" && started && !stopped) {
           input.onInputSource?.(message.source);
         } else if (message.t === "input_done" && started && !stopped) {
-          input.onInputDone?.(message.id, message.ok);
+          input.onInputDone?.(message.id, message.ok, message.posted);
         }
       }
     });

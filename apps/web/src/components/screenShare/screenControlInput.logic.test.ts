@@ -727,6 +727,18 @@ describe("control input on the viewer (1519)", () => {
       expect(input.commandThere).toBe(true);
     });
 
+    it("ends a chord whose Option-up was missed once the browser says Option is up", () => {
+      const input = new ControlInput({ keys2: true });
+      input.key({ code: "AltLeft", down: true });
+      input.key({ code: "Tab", down: true });
+      input.key({ code: "Tab", down: false });
+      input.take();
+      // The next key says nothing is held: the chord ends there before the key is looked at.
+      input.reconcile({ shiftKey: false, ctrlKey: false, altKey: false, metaKey: false }, "KeyQ");
+      expect(input.commandThere).toBe(false);
+      expect(input.take()).toEqual([{ t: "key", code: "MetaLeft", down: false }]);
+    });
+
     it("sends the character a key typed here, and keys for shortcuts and keys that type none", () => {
       for (const key of ["a", "A", "й", "Й", "é", "™", "1", "!", "😀"])
         expect(characterOf({ key, ...plain }), key).toBe(key);

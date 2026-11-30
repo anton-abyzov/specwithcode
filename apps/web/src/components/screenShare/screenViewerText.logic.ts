@@ -124,6 +124,11 @@ export const TYPE_TEXT_EVENTS_PER_RECORD = 4;
 export interface TypeTextRecord {
   readonly events: ReadonlyArray<ScreenShareInputEvent>;
   readonly characters: number;
+  /**
+   * The characters typed once each event, from the first, was posted: a character split over
+   * events counts with its last part, and Return or Tab with its key-down.
+   */
+  readonly upTo: ReadonlyArray<number>;
 }
 
 const graphemes = (text: string): Array<string> =>
@@ -186,17 +191,21 @@ export const typeTextRecords = (text: string): Array<TypeTextRecord> => {
   flush();
   const records: Array<TypeTextRecord> = [];
   let events: Array<ScreenShareInputEvent> = [];
+  let upTo: Array<number> = [];
   let characters = 0;
   for (const unit of units) {
     if (events.length + unit.events.length > TYPE_TEXT_EVENTS_PER_RECORD) {
-      records.push({ events, characters });
+      records.push({ events, characters, upTo });
       events = [];
+      upTo = [];
       characters = 0;
     }
     events.push(...unit.events);
+    // A text event carries its characters; a key press types its one with the key-down.
     characters += unit.characters;
+    for (const _event of unit.events) upTo.push(characters);
   }
-  if (events.length > 0) records.push({ events, characters });
+  if (events.length > 0) records.push({ events, characters, upTo });
   return records;
 };
 
@@ -209,8 +218,17 @@ export type TypeTextState = "typing" | "done" | "stopped";
  */
 export type TypeTextOutcome = "typed" | "refused" | "unsent";
 
-/** Why a run stopped before the end. */
-export type TypeTextStop = "stopped" | "refused" | "unsent" | "no_answer" | "ended";
+/**
+ * Why a run stopped before the end. `refused`: the machine refused a record and said how much of
+ * it was posted first; `refused_partly`: it did not say, so the last record may be partly typed.
+ */
+export type TypeTextStop =
+  | "stopped"
+  | "refused"
+  | "refused_partly"
+  | "unsent"
+  | "no_answer"
+  | "ended";
 
 /**
  * A record with no answer from the machine for this long stops the run: whether it was typed is
@@ -225,11 +243,14 @@ export interface TypeTextLink {
   readonly start: () => number;
   /** An earlier input record has not gone yet: the next one waits (it never piles up). */
   readonly busy: () => boolean;
-  /** Sends one record; `done` is told once how it went. */
+  /**
+   * Sends one record; `done` is told once how it went, with a refusal how many of its events the
+   * machine posted first.
+   */
   readonly send: (
     typing: { readonly run: number; readonly seq: number },
     events: ReadonlyArray<ScreenShareInputEvent>,
-    done: (outcome: TypeTextOutcome) => void,
+    done: (outcome: TypeTextOutcome, posted?: number) => void,
   ) => void;
   /** Nothing more of the run is sent, including a record still waiting to go. */
   readonly stop: (run: number) => void;
@@ -290,13 +311,23 @@ export class TypeTextRun {
 
   /**
    * How record `seq` went. Typed: its characters count, even when Stop came after it was sent.
-   * Anything else stops the run.
+   * Refused: the characters of the events the machine posted before it refused count. Anything
+   * but typed stops the run.
    */
-  settle(seq: number, outcome: TypeTextOutcome): void {
+  settle(seq: number, outcome: TypeTextOutcome, posted?: number): void {
     if (this.waiting?.seq !== seq) return;
     this.waiting = null;
+    const record = this.records[seq]!;
+    if (outcome === "refused") {
+      if (posted !== undefined && posted > 0)
+        this.typedCharacters += record.upTo[Math.min(posted, record.upTo.length) - 1]!;
+      this.stop(posted === undefined ? "refused_partly" : "refused");
+      // Stopped already (Stop came first): the reason still says a part may be typed.
+      if (posted === undefined && this.stopReason === "stopped") this.stopReason = "refused_partly";
+      return;
+    }
     if (outcome !== "typed") return this.stop(outcome);
-    this.typedCharacters += this.records[seq]!.characters;
+    this.typedCharacters += record.characters;
     if (this.current === "typing" && this.nextIndex >= this.records.length) this.current = "done";
   }
 

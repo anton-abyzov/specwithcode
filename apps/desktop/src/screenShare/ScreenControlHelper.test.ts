@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- A fake child process needs plain streams.
-import { EventEmitter } from "node:events";
-import { PassThrough } from "node:stream";
+import * as NodeEvents from "node:events";
+import * as NodeStream from "node:stream";
 
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -15,16 +15,16 @@ const fakeHelper = (options: {
   text?: boolean;
 }) => {
   let answered = 0;
-  const child = new EventEmitter() as EventEmitter & {
-    stdin: PassThrough;
-    stdout: PassThrough;
-    stderr: PassThrough;
+  const child = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
+    stdin: NodeStream.PassThrough;
+    stdout: NodeStream.PassThrough;
+    stderr: NodeStream.PassThrough;
     kill: (signal: string) => boolean;
   };
   const lines: Array<Record<string, unknown>> = [];
-  child.stdin = new PassThrough();
-  child.stdout = new PassThrough();
-  child.stderr = new PassThrough();
+  child.stdin = new NodeStream.PassThrough();
+  child.stdout = new NodeStream.PassThrough();
+  child.stderr = new NodeStream.PassThrough();
   child.stdin.setEncoding("utf8");
   child.stdin.on("data", (chunk: string) => {
     for (const line of chunk.split("\n").filter((text) => text !== "")) {
@@ -93,6 +93,56 @@ describe("screen control helper", () => {
     await vi.waitFor(() =>
       expect(older.lines).toContainEqual({ t: "input", events: [events[0], events[2]] }),
     );
+    before.link.stop();
+  });
+
+  it("1519 text: numbers Type text input, passes on how it went, and asks a text helper to drop it on a lock", async () => {
+    const done: Array<unknown> = [];
+    const newer = fakeHelper({ answerRelease: true, gate: 2, text: true });
+    const started = await startScreenControlHelper({
+      path: "/helper",
+      onBlocked: () => {},
+      onExit: () => {},
+      onInputDone: (id, ok, posted) => done.push({ id, ok, posted }),
+      spawn: () => newer.child as never,
+    });
+    if (started.kind !== "ok") throw new Error("not started");
+    const text = [{ t: "text" as const, text: "hi" }];
+    started.link.post(text, 7);
+    started.link.stopTyping?.();
+    for (const line of [
+      { t: "input_done", k: 7, ok: false, posted: 1 },
+      { t: "input_done", k: 8, ok: true },
+      { t: "input_done", k: 9, ok: false, posted: -1 },
+    ])
+      newer.child.stdout.write(`${JSON.stringify(line)}\n`);
+    await vi.waitFor(() =>
+      expect(done).toEqual([
+        { id: 7, ok: false, posted: 1 },
+        { id: 8, ok: true, posted: undefined },
+        { id: 9, ok: false, posted: undefined },
+      ]),
+    );
+    await vi.waitFor(() =>
+      expect(newer.lines.slice(-2)).toEqual([
+        { t: "input", events: text, k: 7 },
+        { t: "typing_stop" },
+      ]),
+    );
+    started.link.stop();
+    // A helper from before `text` is never told to drop what it was never sent.
+    const older = fakeHelper({ answerRelease: true, gate: 2 });
+    const before = await startScreenControlHelper({
+      path: "/helper",
+      onBlocked: () => {},
+      onExit: () => {},
+      spawn: () => older.child as never,
+    });
+    if (before.kind !== "ok") throw new Error("not started");
+    before.link.stopTyping?.();
+    before.link.keep?.();
+    await vi.waitFor(() => expect(older.lines.at(-1)).toEqual({ t: "keep" }));
+    expect(older.lines).not.toContainEqual({ t: "typing_stop" });
     before.link.stop();
   });
 
