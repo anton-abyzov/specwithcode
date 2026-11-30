@@ -108,14 +108,18 @@ import { UsageEnvironmentFilter } from "./UsageEnvironmentFilter";
 import { UsageRangeControl } from "./UsageRangeControl";
 import { UsageDeliveredSection } from "./delivered/UsageDeliveredSection";
 import {
-  driverLabel as PROVIDER_LABEL,
   driverOfUsageKind,
   driversWithoutCost,
   notAppliedNotes,
-  sortDrivers,
   usageKindOfDriver,
   usageKindsOfDrivers,
 } from "./usageScope";
+import {
+  providerFilterCatalog,
+  providerFilterOptions,
+  providerKeyLabel,
+  sortProviderKeys,
+} from "./usageProviderFilter";
 import { UsageModelTable } from "./UsageModelTable";
 import { UsageOutlook } from "./UsageOutlook";
 import { forecastUsage } from "./usageForecast";
@@ -269,21 +273,28 @@ export function UsagePage({
     ],
   );
   const [projectOptions, setProjectOptions] = useState<readonly string[]>([]);
-  const driverOptions = useMemo(
+  // Each registry agent is its own provider here, never one "ACP Registry" entry (1571).
+  const providerCatalog = useMemo(
     () =>
-      sortDrivers([
-        ...providersWithUsage(fullMerged.providers).map(driverOfUsageKind),
-        ...[...presentations].flatMap(([id, presentation]) =>
+      providerFilterCatalog(
+        [...presentations].flatMap(([id, presentation]) =>
           selectedEnvironmentIds !== null && !selectedEnvironmentIds.has(id)
             ? []
-            : (presentation.serverConfig?.providers ?? []).map((provider) =>
-                String(provider.driver),
-              ),
+            : (presentation.serverConfig?.providers ?? []),
         ),
-        ...filters.drivers,
-      ]),
-    [fullMerged.providers, presentations, selectedEnvironmentIds, filters.drivers],
+      ),
+    [presentations, selectedEnvironmentIds],
   );
+  const driverOptions = useMemo(
+    () =>
+      providerFilterOptions({
+        catalog: providerCatalog,
+        used: providersWithUsage(fullMerged.providers).map(driverOfUsageKind),
+        selected: filters.drivers,
+      }),
+    [providerCatalog, fullMerged.providers, filters.drivers],
+  );
+  const providerLabel = (key: string) => providerCatalog.get(key)?.label ?? providerKeyLabel(key);
   const rangeLabel =
     range.kind === "custom"
       ? formatUsageRange(range.sinceDay, range.untilDay, today)
@@ -306,7 +317,7 @@ export function UsagePage({
     ...(metric === "cost" || metric === "tokens"
       ? driversWithoutCost(filters.drivers, providersWithUsage(fullMerged.providers)).map(
           (driver) =>
-            `No measured ${metric === "cost" ? "cost" : "tokens"} for ${PROVIDER_LABEL(driver)} in this range${usageKindOfDriver(driver) === null ? ": it keeps no readable token history here" : ""}.`,
+            `No measured ${metric === "cost" ? "cost" : "tokens"} for ${providerLabel(driver)} in this range${usageKindOfDriver(driver) === null ? ": it keeps no readable token history here" : ""}.`,
         )
       : []),
     ...(rangeIsPast && !showingLimits
@@ -730,7 +741,11 @@ export function UsagePage({
                 filters={filters}
                 filterLabels={[
                   ...(filters.drivers.size > 0
-                    ? [`Providers: ${sortDrivers(filters.drivers).map(PROVIDER_LABEL).join(", ")}`]
+                    ? [
+                        `Providers: ${sortProviderKeys(filters.drivers, providerLabel)
+                          .map(providerLabel)
+                          .join(", ")}`,
+                      ]
                     : []),
                   ...(filters.modelQuery.trim() !== ""
                     ? [`Model: ${filters.modelQuery.trim()}`]

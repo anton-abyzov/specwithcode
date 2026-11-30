@@ -23,6 +23,7 @@ import { SubscriptionsDashboard } from "./SubscriptionsDashboard";
 import { SubscriptionRow, formatDay } from "./SubscriptionRow";
 import type { EfficiencyPeriod } from "./efficiency";
 import { REGISTRY_DRIVER, groupResolver, providerGroupOf } from "./providerGroups";
+import { accountProviderKeyResolver } from "../usageProviderFilter";
 import { resetReport, resetReportMarkdown, tokensLostAtReset } from "./resetReportModel";
 import { NoReadingRow } from "./NoReadingRow";
 import {
@@ -102,7 +103,7 @@ export function SubscriptionsView({
   readonly now: number;
   /** Provider names the page's filter keeps, for the copied report's header. */
   readonly providerFilter?: readonly string[];
-  /** Driver kinds the page's provider filter keeps; empty keeps every provider. */
+  /** Provider keys the page's provider filter keeps; empty keeps every provider. */
   readonly drivers?: ReadonlySet<string>;
 }) {
   const [copied, setCopied] = useState(false);
@@ -125,8 +126,14 @@ export function SubscriptionsView({
   const usage = useUsage(usageWindow, null);
 
   // The page's provider filter narrows the resets too, not only the rows.
+  // Keyed by provider, so a registry agent's resets never count under another agent (1571).
+  const providerKeyOfAccount = accountProviderKeyResolver(
+    [...presentations.values()].flatMap(
+      (presentation) => presentation.serverConfig?.providers ?? [],
+    ),
+  );
   const periods: readonly UsageResetPeriod[] = (ledger?.periods ?? []).filter(
-    (period) => drivers.size === 0 || drivers.has(period.driver),
+    (period) => drivers.size === 0 || drivers.has(providerKeyOfAccount(period.accountKey)),
   );
   const nameOf = (environmentId: string) => nickname(environmentId);
   const sourcesText =

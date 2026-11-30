@@ -32,6 +32,8 @@ import { useMachineNicknames } from "../../studio/machineNickname";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
+import { driverOfProviderKey, providerFilterKeyOf, providerKeyLabel } from "./usageProviderFilter";
+import { providerGroupOf } from "./subscriptions/providerGroups";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { getDriverOption } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
@@ -470,6 +472,8 @@ function accountsWorth(pool: LimitPoolWindow): string {
 
 function PoolSection({
   driver,
+  label,
+  iconUrl,
   pool,
   unreported,
   recent,
@@ -477,6 +481,9 @@ function PoolSection({
   now,
 }: {
   readonly driver: LimitAccount["driver"];
+  /** The provider's name: the driver's, or the registry agent's (1571). */
+  readonly label: string;
+  readonly iconUrl: string | null;
   readonly pool: LimitPool | null;
   readonly unreported: readonly UnreportedLimitAccount[];
   readonly recent: readonly RecentLimitAccount[];
@@ -484,7 +491,6 @@ function PoolSection({
   readonly now: number;
 }) {
   const color = barColor(driver);
-  const label = getDriverOption(driver)?.label ?? String(driver);
   const census = accountCensus(pool, unreported);
   const windows = pool ? displayLimitWindows(pool) : [];
   // A pooled window is spent once every account in it is; it then caps the rest.
@@ -514,6 +520,7 @@ function PoolSection({
         <ProviderInstanceIcon
           driverKind={driver}
           displayName={label}
+          {...(iconUrl ? { acpRegistryIconUrl: iconUrl } : {})}
           indicatorBackground="var(--background)"
           className="size-5"
           iconClassName="size-4 text-foreground/80"
@@ -559,7 +566,20 @@ export function UsageLimitsPooled({
 }) {
   const nickname = useMachineNicknames();
   const accounts = collectLimitAccounts(presentations, { machineName: nickname });
-  const pools = collectLimitPools(accounts, now);
+  // Registry agents pool apart: Copilot's limits never add up with Gemini's (1571).
+  const accountsByProvider = new Map<string, LimitAccount[]>();
+  for (const account of accounts) {
+    const key = providerFilterKeyOf(account);
+    accountsByProvider.set(key, [...(accountsByProvider.get(key) ?? []), account]);
+  }
+  const pools = [...accountsByProvider].flatMap(([key, members]) =>
+    collectLimitPools(members, now).map((pool) => ({
+      ...pool,
+      key,
+      label: members[0] ? providerGroupOf(members[0]).label : String(pool.driver),
+      iconUrl: members.find((member) => member.iconUrl)?.iconUrl ?? null,
+    })),
+  );
   const unreported = collectUnreportedLimitAccounts(presentations, accounts, {
     machineName: nickname,
   });
@@ -585,19 +605,38 @@ export function UsageLimitsPooled({
   );
   const recent = history ? recentLimitAccounts(history, reported) : [];
   // A provider shows when it has pooled accounts, or only accounts it cannot pool.
-  const drivers = [
-    ...new Set<LimitAccount["driver"]>([
-      ...pools.map((pool) => pool.driver),
-      ...unreported.map((entry) => entry.driver),
-      ...recent.map((entry) => entry.driver as LimitAccount["driver"]),
+  const keyOfEntry = (entry: {
+    readonly driver: string;
+    readonly displayName?: string | undefined;
+  }) =>
+    providerFilterKeyOf({
+      driver: entry.driver as LimitAccount["driver"],
+      displayName: entry.displayName ?? null,
+    });
+  const keys = [
+    ...new Set<string>([
+      ...pools.map((pool) => pool.key),
+      ...unreported.map(keyOfEntry),
+      ...recent.map(keyOfEntry),
     ]),
   ];
-  const sections = drivers.map((driver) => ({
-    driver,
-    pool: pools.find((pool) => pool.driver === driver) ?? null,
-    unreported: unreported.filter((entry) => entry.driver === driver),
-    recent: recent.filter((entry) => entry.driver === driver),
-  }));
+  const sections = keys.map((key) => {
+    const pool = pools.find((entry) => entry.key === key) ?? null;
+    const driver = (pool?.driver ?? driverOfProviderKey(key)) as LimitAccount["driver"];
+    return {
+      key,
+      driver,
+      label:
+        pool?.label ??
+        (driver === "acpRegistry"
+          ? providerKeyLabel(key)
+          : (getDriverOption(driver)?.label ?? String(driver))),
+      iconUrl: pool?.iconUrl ?? null,
+      pool,
+      unreported: unreported.filter((entry) => keyOfEntry(entry) === key),
+      recent: recent.filter((entry) => keyOfEntry(entry) === key),
+    };
+  });
   const externalLinks = collectExternalUsageLinks(presentations);
   const cursorPromptAt =
     Math.max(
@@ -615,7 +654,7 @@ export function UsageLimitsPooled({
         </p>
       ) : null}
       {sections.map((section, index) => (
-        <Fragment key={section.driver}>
+        <Fragment key={section.key}>
           {index === cursorPromptAt ? cursorPrompt : null}
           <PoolSection {...section} history={history} now={now} />
         </Fragment>

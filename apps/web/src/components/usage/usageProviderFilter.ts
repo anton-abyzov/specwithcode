@@ -1,0 +1,204 @@
+/**
+ * The Usage page's Providers filter (1571). Its keys are provider groups, not
+ * driver kinds: a built-in driver is its own key, and each ACP Registry agent
+ * (GitHub Copilot, Gemini CLI, ...) gets its own `acpRegistry:<brand>` key from
+ * `providerGroupOf`, so the filter never shows one "ACP Registry" entry that
+ * stands for several agents. Every tab maps its rows onto the same keys.
+ */
+import type { ServerProvider } from "@specweave-studio/contracts";
+import { usageAccountKey, usageAccountKeyDriver } from "@specweave-studio/shared/usageAccountKey";
+
+import {
+  type ProviderGroupSource,
+  REGISTRY_DRIVER,
+  providerGroupOf,
+} from "./subscriptions/providerGroups";
+import { driverLabel, usageKindOfDriver } from "./usageScope";
+import { PROVIDER_ORDER } from "./usageProviders";
+
+/** Why a provider is listed but cannot run: switched off, or its program is missing. */
+export type ProviderAvailabilityMark = "Off" | "Not installed";
+
+export interface ProviderFilterOption {
+  readonly key: string;
+  readonly label: string;
+  readonly driver: string;
+  /** A registry icon URL naming the agent, for its mark; null for built-in drivers. */
+  readonly iconUrl: string | null;
+  readonly mark: ProviderAvailabilityMark | null;
+}
+
+/** A provider instance as a machine reports it, enough to group, name and mark it. */
+export type ProviderFilterInstance = ProviderGroupSource & {
+  readonly enabled?: boolean | undefined;
+  readonly installed?: boolean | undefined;
+};
+
+/** The filter key a provider instance, account or row counts under. */
+export function providerFilterKeyOf(source: ProviderGroupSource): string {
+  return providerGroupOf(source).key;
+}
+
+/** A provider's name as the Usage page reads it: Cost's label, or the registry agent's. */
+export function providerSourceLabel(source: ProviderGroupSource): string {
+  const group = providerGroupOf(source);
+  return group.driver === REGISTRY_DRIVER ? group.label : driverLabel(String(source.driver));
+}
+
+/** Empty selection keeps everything. */
+export function keepsProviderKey(selected: ReadonlySet<string>, key: string): boolean {
+  return selected.size === 0 || selected.has(key);
+}
+
+export function keepsProviderSource(
+  selected: ReadonlySet<string>,
+  source: ProviderGroupSource,
+): boolean {
+  return selected.size === 0 || selected.has(providerFilterKeyOf(source));
+}
+
+/**
+ * "Off" when every instance of a provider is switched off, "Not installed"
+ * when none that is on has its program; null when one can run. Uses the
+ * words of Settings > Providers.
+ */
+export function providerAvailabilityMark(
+  instances: ReadonlyArray<{
+    readonly enabled?: boolean | undefined;
+    readonly installed?: boolean | undefined;
+  }>,
+): ProviderAvailabilityMark | null {
+  if (instances.length === 0) return null;
+  const on = instances.filter((instance) => instance.enabled !== false);
+  if (on.length === 0) return "Off";
+  return on.some((instance) => instance.installed !== false) ? null : "Not installed";
+}
+
+/** What a key reads as when no instance names it: the driver's label, or the agent's. */
+export function providerKeyLabel(key: string): string {
+  if (!key.startsWith(`${REGISTRY_DRIVER}:`)) {
+    return key === REGISTRY_DRIVER ? "Other registry agents" : driverLabel(key);
+  }
+  const rest = key.slice(REGISTRY_DRIVER.length + 1);
+  if (rest.startsWith("agent:")) return rest.slice("agent:".length);
+  if (rest.startsWith("name:")) return rest.slice("name:".length);
+  return providerGroupOf({ driver: REGISTRY_DRIVER as ServerProvider["driver"], displayName: rest })
+    .label;
+}
+
+/** The driver a key belongs to. */
+export function driverOfProviderKey(key: string): string {
+  const colon = key.indexOf(":");
+  return colon === -1 ? key : key.slice(0, colon);
+}
+
+/** Keys in a stable order: Cost's provider order, then the others by label. */
+export function sortProviderKeys(
+  keys: Iterable<string>,
+  labelOf: (key: string) => string = providerKeyLabel,
+): string[] {
+  const unique = [...new Set(keys)];
+  const rank = (key: string) => {
+    const kind = usageKindOfDriver(key);
+    return kind === null ? PROVIDER_ORDER.length : PROVIDER_ORDER.indexOf(kind);
+  };
+  return unique.toSorted(
+    (left, right) => rank(left) - rank(right) || labelOf(left).localeCompare(labelOf(right)),
+  );
+}
+
+/**
+ * Every provider the machines report, one option per key, with the mark from
+ * all its instances together: a provider on anywhere is not marked.
+ */
+export function providerFilterCatalog(
+  instances: Iterable<ProviderFilterInstance>,
+): ReadonlyMap<string, ProviderFilterOption> {
+  const grouped = new Map<
+    string,
+    { label: string; driver: string; iconUrl: string | null; members: ProviderFilterInstance[] }
+  >();
+  for (const instance of instances) {
+    const group = providerGroupOf(instance);
+    const entry = grouped.get(group.key);
+    if (entry === undefined) {
+      grouped.set(group.key, {
+        label: providerSourceLabel(instance),
+        driver: String(group.driver),
+        iconUrl: group.iconUrl,
+        members: [instance],
+      });
+    } else {
+      entry.members.push(instance);
+      entry.iconUrl ??= group.iconUrl;
+    }
+  }
+  return new Map(
+    [...grouped].map(([key, entry]) => [
+      key,
+      {
+        key,
+        label: entry.label,
+        driver: entry.driver,
+        iconUrl: entry.iconUrl,
+        mark: providerAvailabilityMark(entry.members),
+      },
+    ]),
+  );
+}
+
+/**
+ * The filter's options: every provider with use in the range or one that can
+ * run, plus anything selected. A provider that is off or not installed and
+ * has no use is left out; one with use keeps its mark.
+ */
+export function providerFilterOptions(input: {
+  readonly catalog: ReadonlyMap<string, ProviderFilterOption>;
+  /** Keys with measured use in the range. */
+  readonly used: Iterable<string>;
+  readonly selected: ReadonlySet<string>;
+}): readonly ProviderFilterOption[] {
+  const used = new Set(input.used);
+  const keys = new Set<string>();
+  for (const [key, option] of input.catalog) {
+    if (option.mark === null || used.has(key) || input.selected.has(key)) keys.add(key);
+  }
+  for (const key of used) keys.add(key);
+  for (const key of input.selected) keys.add(key);
+  const optionOf = (key: string): ProviderFilterOption =>
+    input.catalog.get(key) ?? {
+      key,
+      label: providerKeyLabel(key),
+      driver: driverOfProviderKey(key),
+      iconUrl: null,
+      mark: null,
+    };
+  return sortProviderKeys(keys, (key) => optionOf(key).label).map(optionOf);
+}
+
+/** A provider instance with what its account key is made of. */
+export type ProviderAccountInstance = ProviderGroupSource & Parameters<typeof usageAccountKey>[0];
+
+/**
+ * The filter key of an account key, from every machine's providers; for an
+ * account no machine reports now, its driver, or the agent its name points to.
+ */
+export function accountProviderKeyResolver(
+  instances: Iterable<ProviderAccountInstance>,
+): (accountKey: string, fallbackName?: string | null) => string {
+  const byAccount = new Map<string, string>();
+  for (const instance of instances) {
+    const accountKey = usageAccountKey(instance);
+    const key = providerFilterKeyOf(instance);
+    // A named agent beats the catch-all when two machines describe one account.
+    if (!byAccount.has(accountKey) || byAccount.get(accountKey) === REGISTRY_DRIVER) {
+      byAccount.set(accountKey, key);
+    }
+  }
+  return (accountKey, fallbackName) =>
+    byAccount.get(accountKey) ??
+    providerFilterKeyOf({
+      driver: usageAccountKeyDriver(accountKey) as ServerProvider["driver"],
+      displayName: fallbackName ?? null,
+    });
+}
