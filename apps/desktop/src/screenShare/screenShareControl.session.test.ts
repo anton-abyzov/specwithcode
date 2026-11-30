@@ -3,6 +3,7 @@ import {
   SCREEN_SHARE_CONTROL_ASKS,
   SCREEN_SHARE_GRANT_IDLE_MS,
   SCREEN_SHARE_HELD_SILENCE_MS,
+  SCREEN_SHARE_INPUT_PER_SECOND,
   SCREEN_SHARE_PROMPT_MS,
   SCREEN_SHARE_RECORD,
 } from "@specweave-studio/contracts";
@@ -480,6 +481,50 @@ describe("every end of control lets go of what is held (AC-14)", () => {
     await r.advance(SCREEN_SHARE_HELD_SILENCE_MS);
     expect(r.control.releases).toEqual([{ keys: ["KeyB", "ShiftLeft", "KeyA"], buttons: [] }]);
     expect(r.control.controlled).toBe(true);
+  });
+
+  it("past the input rate only key-ups and button-ups of what is held still go", async () => {
+    const r = rig({ control: true });
+    const viewer = await controlling(r, await makeDevice());
+    await viewer.tell(SCREEN_SHARE_RECORD.input, {
+      displayId: "1",
+      events: [
+        { t: "key", code: "KeyA", down: true },
+        { t: "button", button: "left", down: true, x: 0.2, y: 0.2 },
+      ],
+    });
+    // A burst fills the second's rate (one record already went).
+    for (let i = 1; i < SCREEN_SHARE_INPUT_PER_SECOND; i += 1)
+      await viewer.tell(SCREEN_SHARE_RECORD.input, {
+        displayId: "1",
+        events: [{ t: "move", x: 0.3, y: 0.3 }],
+      });
+    const before = r.control.posted.length;
+    // Over the rate: the press of B and the move are dropped, the lets-go of A and left go.
+    await viewer.tell(SCREEN_SHARE_RECORD.input, {
+      displayId: "1",
+      events: [
+        { t: "key", code: "KeyB", down: true },
+        { t: "move", x: 0.4, y: 0.4 },
+        { t: "key", code: "KeyA", down: false },
+        { t: "button", button: "left", down: false, x: 0.4, y: 0.4 },
+        { t: "key", code: "KeyC", down: false },
+      ],
+    });
+    const after = r.control.posted.slice(before).flat();
+    expect(
+      after.map((event) =>
+        event.t === "key"
+          ? `${event.code}:${event.down}`
+          : `${event.t}:${"down" in event ? event.down : ""}`,
+      ),
+    ).toEqual(["KeyA:false", "button:false"]);
+    // Over the rate with nothing to let go: nothing is written.
+    await viewer.tell(SCREEN_SHARE_RECORD.input, {
+      displayId: "1",
+      events: [{ t: "key", code: "KeyD", down: true }],
+    });
+    expect(r.control.posted.length).toBe(before + 1);
   });
 
   it("an empty record with nothing held writes nothing to the helper", async () => {

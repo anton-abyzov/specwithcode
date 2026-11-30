@@ -278,6 +278,15 @@ export class HeldInput {
     return this.keys.size > 0 || this.buttons.size > 0;
   }
 
+  /** Of these events, only those that let go of a key or button held here, in order. */
+  releasesIn(events: ReadonlyArray<HelperEvent>): Array<HelperEvent> {
+    return events.filter(
+      (event) =>
+        (event.t === "key" && !event.down && this.keys.has(event.code)) ||
+        (event.t === "button" && !event.down && this.buttons.has(event.button)),
+    );
+  }
+
   /** What is held, then nothing. */
   take(): { readonly keys: ReadonlyArray<string>; readonly buttons: ReadonlyArray<string> } {
     const held = { keys: [...this.keys], buttons: [...this.buttons] };

@@ -1294,13 +1294,16 @@ export class ScreenShareSessions {
     session.lastHeard = now;
     // Events that crossed the end of control on the way are dropped, not an error.
     if (control.mode !== "on" || control.link === undefined) return;
-    if (!takeInputTurn(control.inputTimes, now)) return;
+    const overRate = !takeInputTurn(control.inputTimes, now);
     if (session.showingLocked || record.displayId !== session.displayId) return;
     const bounds = this.deps.control?.bounds(record.displayId) ?? null;
     if (bounds === null) return;
     // The viewer says what is held: any record keeps it held, and the viewer lets go of what its
-    // own events say is up. Only silence (the viewer gone) lets go here.
-    const events = toHelperEvents(bounds, record.events);
+    // own events say is up. Only silence (the viewer gone) lets go here. Past the rate only what
+    // lets go of something held goes: a dropped key-up would leave the key down.
+    const all = toHelperEvents(bounds, record.events);
+    const events = overRate ? control.held.releasesIn(all) : all;
+    if (overRate && events.length === 0) return;
     control.held.note(events);
     // A ping (no events) only says the viewer is there: the helper's idle deadline is renewed.
     if (events.length > 0) control.link.post(events);
