@@ -79,6 +79,39 @@ function provider(
   };
 }
 
+it("fits a saved Codex speed separately for each account on a track", () => {
+  const model = "gpt-6.2-sol";
+  const account = (id: string, tiers: string[]) => {
+    const source = provider(id, "codex", [model], null);
+    return {
+      ...source,
+      models: source.models.map((entry) => ({
+        ...entry,
+        capabilities: {
+          optionDescriptors: [
+            {
+              id: "serviceTier",
+              type: "select" as const,
+              label: "Speed",
+              options: tiers.map((id) => ({ id, label: id })),
+            },
+          ],
+        },
+      })),
+    };
+  };
+  const native = account("codex-native", ["default", "ultrafast"]);
+  const managed = account("codex-managed", []);
+  const selection = {
+    instanceId: native.instanceId,
+    model,
+    options: [{ id: "serviceTier", value: "ultrafast" }],
+  };
+  const lanes = launchTrackLanes({ routine: [selection], complex: [] }, [native, managed]);
+  expect(lanes.routine).toContainEqual(selection);
+  expect(lanes.routine).toContainEqual({ instanceId: managed.instanceId, model });
+});
+
 const sel = (instanceId: string, model: string): ModelSelection => ({
   instanceId: ProviderInstanceId.make(instanceId),
   model,

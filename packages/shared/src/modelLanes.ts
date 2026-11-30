@@ -18,6 +18,7 @@
  *
  * @module modelLanes
  */
+import { fitCodexSpeed, withTrackEntryCodexSpeed } from "./codexSpeed.ts";
 import {
   type LearnedModelPreference,
   type ModelLane,
@@ -575,19 +576,29 @@ export function resolveLaneRouting(input: ResolveLaneRoutingInput): LaneRoutingR
     ...common,
     moved,
     tier: model ? modelTier(model) : modelTier({ slug: chosen.model }),
-    // The entry's options (its effort, its Ultracode) go with it: the Models page
-    // shows them. A baseline the lane picked keeps its own options and takes
-    // only the row's Ultracode, where it set none itself.
+    // A moved launch uses the row's options. An unchanged model keeps its own
+    // settings and takes saved speed and Ultracode where neither was selected.
     selection: moved
       ? withRunnableTrackUltracode(
-          {
-            instanceId: chosen.instanceId,
-            model: model?.slug ?? chosen.model,
-            ...(chosen.options === undefined ? {} : { options: chosen.options }),
-          },
+          fitCodexSpeed(
+            {
+              instanceId: chosen.instanceId,
+              model: model?.slug ?? chosen.model,
+              ...(chosen.options === undefined ? {} : { options: chosen.options }),
+            },
+            input.providers,
+          ),
           input.providers,
         )
-      : withTrackEntryUltracode(input.baseline, chosen, input.providers),
+      : withTrackEntryCodexSpeed(
+          withTrackEntryUltracode(
+            fitCodexSpeed(input.baseline, input.providers),
+            chosen,
+            input.providers,
+          ),
+          chosen,
+          input.providers,
+        ),
     escalation: moved && input.policy.escalate ? (eligible[1] ?? null) : null,
     billing: taskRoutingBilling(detail),
     modelBilling: detail,

@@ -84,6 +84,10 @@
       "types": "./src/projectIconLegacy.ts",
       "import": "./src/projectIconLegacy.ts"
     },
+    "./codexSpeed": {
+      "types": "./src/codexSpeed.ts",
+      "import": "./src/codexSpeed.ts"
+    },
     "./effortLevel": {
       "types": "./src/effortLevel.ts",
       "import": "./src/effortLevel.ts"

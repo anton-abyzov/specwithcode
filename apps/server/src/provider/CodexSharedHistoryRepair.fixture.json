@@ -1,0 +1,404 @@
+{
+  "data": [
+    {
+      "id": "01a22da7-cb9a-70c0-a751-5e177aef8e51",
+      "rootTurnId": "redacted",
+      "items": [
+        {
+          "type": "userMessage",
+          "id": "01a22da7-cea9-7551-bccc-3ad3fe89d3c7",
+          "clientId": null,
+          "content": [
+            {
+              "type": "text",
+              "text": "redacted",
+              "text_elements": []
+            }
+          ],
+          "startedAtMs": 1796062301865,
+          "completedAtMs": 1796062301865
+        },
+        {
+          "type": "agentMessage",
+          "moderation": null,
+          "id": "id",
+          "text": "redacted",
+          "phase": "commentary",
+          "memoryCitation": null,
+          "delivery": null,
+          "questions": null,
+          "startedAtMs": 1796062304218,
+          "completedAtMs": 1796062306177
+        },
+        {
+          "type": "commandExecution",
+          "id": "id",
+          "pluginId": null,
+          "scriptPath": null,
+          "command": "redacted",
+          "cwd": "redacted",
+          "processId": "redacted",
+          "source": "unifiedExecStartup",
+          "status": "completed",
+          "commandActions": [
+            {
+              "type": "unknown",
+              "command": "redacted"
+            }
+          ],
+          "aggregatedOutput": "redacted",
+          "exitCode": 0,
+          "durationMs": 0,
+          "startedAtMs": 1796062308600,
+          "completedAtMs": 1796062308600
+        },
+        {
+          "type": "mcpToolCall",
+          "id": "id",
+          "server": "redacted",
+          "environmentId": null,
+          "tool": "advisor",
+          "status": "completed",
+          "arguments": {
+            "focus": "redacted"
+          },
+          "appContext": null,
+          "mcpAppUi": null,
+          "pluginId": null,
+          "readOnlyHint": true,
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "redacted"
+              }
+            ],
+            "structuredContent": {
+              "status": "refused",
+              "message": "redacted",
+              "refusal": "redacted"
+            },
+            "_meta": null
+          },
+          "error": null,
+          "durationMs": 30,
+          "startedAtMs": 1796062321386,
+          "completedAtMs": 1796062321417
+        },
+        {
+          "type": "reasoning",
+          "id": "id",
+          "summary": ["redacted"],
+          "content": [],
+          "startedAtMs": 1796062328912,
+          "completedAtMs": 1796062331369
+        },
+        {
+          "type": "agentMessage",
+          "moderation": null,
+          "id": "id",
+          "text": "redacted",
+          "phase": "commentary",
+          "memoryCitation": null,
+          "delivery": null,
+          "questions": null,
+          "startedAtMs": 1796062331370,
+          "completedAtMs": 1796062331404
+        }
+      ],
+      "itemsView": "full",
+      "status": "interrupted",
+      "error": null,
+      "startedAt": 1796062301,
+      "completedAt": 1796062336,
+      "durationMs": 35785
+    },
+    {
+      "id": "01a22da8-5974-7653-853d-308ae2eed9c8",
+      "rootTurnId": "redacted",
+      "items": [
+        {
+          "type": "userMessage",
+          "id": "01a22da8-5ef6-7570-bccd-e2e8759ddd5b",
+          "clientId": null,
+          "content": [
+            {
+              "type": "text",
+              "text": "redacted",
+              "text_elements": []
+            }
+          ],
+          "startedAtMs": 1796062338806,
+          "completedAtMs": 1796062338806
+        },
+        {
+          "type": "agentMessage",
+          "moderation": null,
+          "id": "id",
+          "text": "redacted",
+          "phase": "commentary",
+          "memoryCitation": null,
+          "delivery": null,
+          "questions": null,
+          "startedAtMs": 1796062341373,
+          "completedAtMs": 1796062342047
+        },
+        {
+          "type": "mcpToolCall",
+          "id": "id",
+          "server": "redacted",
+          "environmentId": null,
+          "tool": "studio_worktree_add_repository",
+          "status": "completed",
+          "arguments": {
+            "repository": "redacted"
+          },
+          "appContext": null,
+          "mcpAppUi": null,
+          "pluginId": null,
+          "readOnlyHint": false,
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "redacted"
+              }
+            ],
+            "structuredContent": {
+              "worktreePath": "redacted",
+              "repositoryPath": "redacted",
+              "branch": "redacted",
+              "members": [
+                {
+                  "repository": "redacted",
+                  "path": "redacted"
+                },
+                {
+                  "repository": "redacted",
+                  "path": "redacted"
+                }
+              ],
+              "baseRef": "redacted",
+              "dependencies": "redacted",
+              "alreadyMember": false,
+              "note": "redacted"
+            },
+            "_meta": null
+          },
+          "error": null,
+          "durationMs": 3615,
+          "startedAtMs": 1796062342590,
+          "completedAtMs": 1796062346206
+        },
+        {
+          "type": "commandExecution",
+          "id": "id",
+          "pluginId": null,
+          "scriptPath": null,
+          "command": "redacted",
+          "cwd": "redacted",
+          "processId": "redacted",
+          "source": "unifiedExecStartup",
+          "status": "completed",
+          "commandActions": [
+            {
+              "type": "unknown",
+              "command": "redacted"
+            }
+          ],
+          "aggregatedOutput": "redacted",
+          "exitCode": 0,
+          "durationMs": 2276,
+          "startedAtMs": 1796062352991,
+          "completedAtMs": 1796062355267
+        },
+        {
+          "type": "reasoning",
+          "id": "id",
+          "summary": ["redacted"],
+          "content": [],
+          "startedAtMs": 1796062390271,
+          "completedAtMs": 1796062394942
+        },
+        {
+          "type": "reasoning",
+          "id": "id",
+          "summary": ["redacted"],
+          "content": [],
+          "startedAtMs": 1796062400268,
+          "completedAtMs": 1796062404450
+        },
+        {
+          "type": "agentMessage",
+          "moderation": null,
+          "id": "id",
+          "text": "redacted",
+          "phase": "commentary",
+          "memoryCitation": null,
+          "delivery": null,
+          "questions": null,
+          "startedAtMs": 1796062421546,
+          "completedAtMs": 1796062423907
+        },
+        {
+          "type": "subAgentActivity",
+          "model": "redacted",
+          "reasoningEffort": "redacted",
+          "id": "id",
+          "kind": "started",
+          "agentThreadId": "redacted",
+          "agentPath": "/root/picker",
+          "startedAtMs": 1796062427714,
+          "completedAtMs": 1796062427714
+        },
+        {
+          "type": "subAgentActivity",
+          "model": "redacted",
+          "reasoningEffort": "redacted",
+          "id": "id",
+          "kind": "started",
+          "agentThreadId": "redacted",
+          "agentPath": "/root/tracks",
+          "startedAtMs": 1796062432948,
+          "completedAtMs": 1796062432948
+        }
+      ],
+      "itemsView": "full",
+      "status": "failed",
+      "error": {
+        "message": "{\"error\":{\"code\":\"subscription_sharing_unsupported_capability\"}}",
+        "codexErrorInfo": "other",
+        "additionalDetails": null,
+        "misalignment": null
+      },
+      "startedAt": 1796062337,
+      "completedAt": 1796062433,
+      "durationMs": 96003
+    },
+    {
+      "id": "01a22dc0-472b-7e90-b088-d995ddc04cc0",
+      "rootTurnId": "redacted",
+      "items": [
+        {
+          "type": "userMessage",
+          "id": "01a22dc0-4c5f-7662-88a2-121ad3c6e1b7",
+          "clientId": null,
+          "content": [
+            {
+              "type": "text",
+              "text": "redacted",
+              "text_elements": []
+            }
+          ],
+          "startedAtMs": 1796063906913,
+          "completedAtMs": 1796063906914
+        }
+      ],
+      "itemsView": "full",
+      "status": "failed",
+      "error": {
+        "message": "{\"error\":{\"code\":\"subscription_sharing_unsupported_capability\"}}",
+        "codexErrorInfo": "other",
+        "additionalDetails": null,
+        "misalignment": null
+      },
+      "startedAt": 1796063905,
+      "completedAt": 1796063907,
+      "durationMs": 2036
+    },
+    {
+      "id": "01a22dc1-f2be-7621-b10e-8dcf7e19fc90",
+      "rootTurnId": "redacted",
+      "items": [
+        {
+          "type": "userMessage",
+          "id": "01a22dc1-f35a-7b81-bdb7-0de617d073cc",
+          "clientId": null,
+          "content": [
+            {
+              "type": "text",
+              "text": "redacted",
+              "text_elements": []
+            }
+          ],
+          "startedAtMs": 1796064015195,
+          "completedAtMs": 1796064015195
+        }
+      ],
+      "itemsView": "full",
+      "status": "failed",
+      "error": {
+        "message": "{\"error\":{\"code\":\"subscription_sharing_unsupported_capability\"}}",
+        "codexErrorInfo": "other",
+        "additionalDetails": null,
+        "misalignment": null
+      },
+      "startedAt": 1796064015,
+      "completedAt": 1796064015,
+      "durationMs": 870
+    },
+    {
+      "id": "01a22dc2-bec0-7ef3-891b-a6bd0d7f70d4",
+      "rootTurnId": "redacted",
+      "items": [
+        {
+          "type": "userMessage",
+          "id": "01a22dc2-c059-7240-89e4-0fa59772b50a",
+          "clientId": null,
+          "content": [
+            {
+              "type": "text",
+              "text": "redacted",
+              "text_elements": []
+            }
+          ],
+          "startedAtMs": 1796064067674,
+          "completedAtMs": 1796064067674
+        }
+      ],
+      "itemsView": "full",
+      "status": "failed",
+      "error": {
+        "message": "{\"error\":{\"code\":\"subscription_sharing_unsupported_capability\"}}",
+        "codexErrorInfo": "other",
+        "additionalDetails": null,
+        "misalignment": null
+      },
+      "startedAt": 1796064067,
+      "completedAt": 1796064068,
+      "durationMs": 732
+    },
+    {
+      "id": "01a22dcb-44a9-7193-9cd8-75cb3ca3fb2d",
+      "rootTurnId": "redacted",
+      "items": [
+        {
+          "type": "userMessage",
+          "id": "01a22dcb-44b9-72e3-8da1-1f058c42293f",
+          "clientId": null,
+          "content": [
+            {
+              "type": "text",
+              "text": "redacted",
+              "text_elements": []
+            }
+          ],
+          "startedAtMs": 1796064625850,
+          "completedAtMs": 1796064625850
+        }
+      ],
+      "itemsView": "full",
+      "status": "failed",
+      "error": {
+        "message": "{\"error\":{\"code\":\"subscription_sharing_unsupported_capability\"}}",
+        "codexErrorInfo": "other",
+        "additionalDetails": null,
+        "misalignment": null
+      },
+      "startedAt": 1796064625,
+      "completedAt": 1796064625,
+      "durationMs": 30
+    }
+  ],
+  "nextCursor": null
+}

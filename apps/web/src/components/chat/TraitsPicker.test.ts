@@ -4,6 +4,8 @@ import {
   ProviderDriverKind,
   type ProviderOptionDescriptor,
 } from "@specweave-studio/contracts";
+import { supportsCodexUltrafast } from "@specweave-studio/shared/codexSpeed";
+import { getComposerProviderState } from "./composerProviderState";
 import { COORDINATOR_RECOMMENDED_TRAITS } from "../../studio/shellModel";
 import {
   buildTraitsTriggerDisplay,
@@ -173,6 +175,59 @@ describe("buildTraitsTriggerDisplay", () => {
   it("treats Codex standard and fast service tiers as fast mode states", () => {
     expect(display([EFFORT, serviceTierDescriptor("default")])).toEqual({ label: "High" });
     expect(display([EFFORT, serviceTierDescriptor("priority")])).toEqual({ label: "High Fast" });
+  });
+
+  it("does not send a stale Ultrafast selection for Astra or a managed sign-in", () => {
+    const sol = serviceTierDescriptor("default");
+    const astra = { ...sol, options: sol.options.filter(({ id }) => id !== "ultrafast") };
+    expect(supportsCodexUltrafast([sol])).toBe(true);
+    expect(supportsCodexUltrafast([astra])).toBe(false);
+    expect(supportsCodexUltrafast([EFFORT])).toBe(false);
+    const send = (model: string, descriptors: ReadonlyArray<ProviderOptionDescriptor>) =>
+      getComposerProviderState({
+        provider: CODEX,
+        model,
+        models: [
+          {
+            slug: model,
+            name: model,
+            isCustom: false,
+            capabilities: { optionDescriptors: descriptors },
+          },
+        ],
+        modelOptions: [{ id: "serviceTier", value: "ultrafast" }],
+        planModeEnabled: true,
+      }).modelOptionsForDispatch;
+    expect(send("gpt-6.2-sol", [EFFORT, sol])).toEqual([{ id: "serviceTier", value: "ultrafast" }]);
+    expect(send("gpt-6.2-astra", [EFFORT, astra])).toEqual([
+      { id: "serviceTier", value: "default" },
+    ]);
+    expect(send("gpt-6.2-sol", [EFFORT])).toBeUndefined();
+  });
+
+  it("never dispatches a speed a managed sign-in lists only as unavailable", () => {
+    const dispatch = getComposerProviderState({
+      provider: CODEX,
+      model: "gpt-6.2-sol",
+      models: [
+        {
+          slug: "gpt-6.2-sol",
+          name: "GPT-6.2-Sol",
+          isCustom: false,
+          capabilities: {
+            optionDescriptors: [EFFORT],
+            unavailableSpeed: {
+              options: serviceTierDescriptor("default").options,
+              reason: "Standard only on this sign-in.",
+              fix: "Use the Codex CLI sign-in.",
+            },
+          },
+        },
+      ],
+      modelOptions: [{ id: "serviceTier", value: "ultrafast" }],
+      planModeEnabled: true,
+    }).modelOptionsForDispatch;
+    expect(dispatch?.some(({ id }) => id === "serviceTier") ?? false).toBe(false);
   });
 
   it("keeps Codex Ultrafast distinct from Fast", () => {

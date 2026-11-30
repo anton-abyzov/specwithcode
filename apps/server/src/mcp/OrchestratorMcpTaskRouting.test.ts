@@ -439,6 +439,133 @@ describe("OrchestratorMcpService task routing", () => {
     );
   });
 
+  describe("Codex speed on a Tracks project", () => {
+    const codex = ProviderInstanceId.make("codex");
+    const sol = { instanceId: codex, model: "gpt-6.2-sol" };
+    const astra = { instanceId: codex, model: "gpt-6.2-astra" };
+    const ultrafast = { id: "serviceTier", value: "ultrafast" };
+    const standard = { id: "serviceTier", value: "default" };
+    // Terra stands for a model whose catalog gives no speed choice here, as on a
+    // managed sign-in, where tiers are listed only as unavailable.
+    const terra = { instanceId: codex, model: "gpt-6.2-terra" };
+    const source = provider(codex, "codex", [
+      [sol.model, "Sol"],
+      [astra.model, "Astra"],
+      [terra.model, "Terra"],
+    ]);
+    const options = {
+      tracks: true,
+      providers: [
+        ...providers,
+        {
+          ...source,
+          models: source.models.map((model) => ({
+            ...model,
+            capabilities:
+              model.slug === terra.model
+                ? { optionDescriptors: [] }
+                : {
+                    optionDescriptors: [
+                      {
+                        id: "serviceTier",
+                        type: "select" as const,
+                        label: "Speed",
+                        options: [
+                          { id: "default", label: "Standard" },
+                          { id: "priority", label: "Fast" },
+                          ...(model.slug === sol.model
+                            ? [{ id: "ultrafast", label: "Ultrafast" }]
+                            : []),
+                        ],
+                      },
+                    ],
+                  },
+          })),
+        },
+      ],
+      modelLanes: { routine: [{ ...sol, options: [ultrafast] }], complex: [astra] },
+    } as const;
+
+    it.effect("dispatches saved speed with an unnamed or matching named launch", () =>
+      run(options, (service, dispatched) =>
+        Effect.gen(function* () {
+          for (const target of [undefined, { providerInstanceId: codex, model: sol.model }]) {
+            launchedOrThrow(
+              yield* service.delegateTask(scope, {
+                task: "Fix a typo.",
+                ...(target === undefined ? {} : { target }),
+                taskLane: "routine",
+                mode: "async",
+                clientRequestId: target === undefined ? "speed-track" : "speed-named",
+              }),
+            );
+          }
+          const calls = (yield* Ref.get(dispatched)).filter(
+            (command) => command.type === "delegated_task.request",
+          );
+          assert.lengthOf(calls, 2);
+          for (const request of calls)
+            assert.deepInclude(request.modelSelection?.options ?? [], ultrafast);
+        }),
+      ),
+    );
+
+    it.effect("honors explicit Standard and rejects Ultrafast for Astra", () =>
+      run(options, (service, dispatched) =>
+        Effect.gen(function* () {
+          launchedOrThrow(
+            yield* service.delegateTask(scope, {
+              task: "Fix a typo.",
+              target: { providerInstanceId: codex, model: sol.model, options: [standard] },
+              mode: "async",
+              clientRequestId: "speed-standard",
+            }),
+          );
+          assert.deepInclude(
+            (yield* delegated(dispatched)).modelSelection?.options ?? [],
+            standard,
+          );
+
+          const failure = yield* service
+            .delegateTask(scope, {
+              task: "Fix a typo.",
+              target: { providerInstanceId: codex, model: astra.model, options: [ultrafast] },
+              mode: "async",
+            })
+            .pipe(Effect.flip);
+          assert.equal(failure.code, "invalid_request");
+          assert.include(
+            failure.message,
+            'Codex speed "ultrafast" is unavailable for gpt-6.2-astra',
+          );
+
+          // No speed descriptor at all: an explicit Ultrafast is refused, not dropped.
+          const unconfirmed = yield* service
+            .delegateTask(scope, {
+              task: "Fix a typo.",
+              target: { providerInstanceId: codex, model: terra.model, options: [ultrafast] },
+              mode: "async",
+            })
+            .pipe(Effect.flip);
+          assert.equal(unconfirmed.code, "invalid_request");
+          assert.include(
+            unconfirmed.message,
+            'Codex speed "ultrafast" is unavailable for gpt-6.2-terra',
+          );
+          // Explicit Standard on that model still launches.
+          launchedOrThrow(
+            yield* service.delegateTask(scope, {
+              task: "Fix a typo.",
+              target: { providerInstanceId: codex, model: terra.model, options: [standard] },
+              mode: "async",
+              clientRequestId: "speed-terra-standard",
+            }),
+          );
+        }),
+      ),
+    );
+  });
+
   it.effect("keeps code and review work on the baseline and says so", () =>
     run({ policy: { mode: "auto" } }, (service, dispatched) =>
       Effect.gen(function* () {
@@ -965,6 +1092,46 @@ describe("OrchestratorMcpService review delegation", () => {
         assert.include(failure.message, "GPT-6.1 Sol on codex is usage full");
         assert.include(failure.message, "Nothing was started");
         assert.isUndefined(yield* delegated(dispatched));
+      }),
+    ),
+  );
+
+  it.effect("refuses an explicit Ultrafast the policy's reviewer does not list (1570)", () =>
+    run({ providers: withCodex(3), reviewers }, (service, dispatched) =>
+      Effect.gen(function* () {
+        const failure = yield* service
+          .delegateTask(scope, {
+            task: "Review PR 345.",
+            taskClass: "review",
+            mode: "async",
+            clientRequestId: "review-ultrafast",
+            target: { options: [{ id: "serviceTier", value: "ultrafast" }] },
+          })
+          .pipe(Effect.flip);
+        assert.equal(failure.code, "invalid_request");
+        assert.include(failure.message, 'Codex speed "ultrafast" is unavailable for gpt-6.1-sol');
+        assert.isUndefined(yield* delegated(dispatched));
+      }),
+    ),
+  );
+
+  it.effect("launches the policy's reviewer on an explicit Standard (1570)", () =>
+    run({ providers: withCodex(3), reviewers }, (service, dispatched) =>
+      Effect.gen(function* () {
+        launchedOrThrow(
+          yield* service.delegateTask(scope, {
+            task: "Review PR 345.",
+            taskClass: "review",
+            mode: "async",
+            clientRequestId: "review-standard",
+            target: { options: [{ id: "serviceTier", value: "default" }] },
+          }),
+        );
+        const request = yield* delegated(dispatched);
+        assert.equal(request.modelSelection?.model, "gpt-6.1-sol");
+        const options = (request.modelSelection as { options?: ReadonlyArray<{ id: string }> })
+          .options;
+        assert.isFalse(options?.some(({ id }) => id === "serviceTier") ?? false);
       }),
     ),
   );

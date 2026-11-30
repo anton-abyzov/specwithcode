@@ -122,8 +122,21 @@ function canonicalSelectionsToLegacyObject(
   return out;
 }
 
+/**
+ * Speed tiers the model's catalog lists that this sign-in cannot use, shown
+ * disabled with why and how to get them (1570). Never part of
+ * `optionDescriptors`, so nothing can select, save or send them.
+ */
+export const UnavailableModelSpeed = Schema.Struct({
+  options: Schema.Array(ProviderOptionChoice),
+  reason: Schema.String,
+  fix: Schema.String,
+});
+export type UnavailableModelSpeed = typeof UnavailableModelSpeed.Type;
+
 export const ModelCapabilities = Schema.Struct({
   optionDescriptors: Schema.optional(Schema.Array(ProviderOptionDescriptor)),
+  unavailableSpeed: Schema.optional(UnavailableModelSpeed),
 });
 export type ModelCapabilities = typeof ModelCapabilities.Type;
 

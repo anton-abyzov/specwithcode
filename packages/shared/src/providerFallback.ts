@@ -38,7 +38,7 @@ import {
   namedFallbackOrder,
 } from "./modelTiers.ts";
 import { namedReviewSourceKeys, reviewerChain, usageNeverRead } from "./adversarialReview.ts";
-import { isHeldSource, trackEntryOffersUltracode, withTrackRowUltracode } from "./modelTracks.ts";
+import { isHeldSource, trackEntryOffersUltracode, withTrackRowOptions } from "./modelTracks.ts";
 import { providerSetupProblem } from "./providerSetup.ts";
 import {
   denialSparesModel,
@@ -906,7 +906,7 @@ function withMovedRowUltracode(
   if (input.rule.threadModelMode !== "tracks" || input.review === true) return target;
   if (input.currentOptions?.some((option) => option.id === "ultracode" && option.value === false))
     return withKeptUltracodeOff(target, input);
-  return withTrackRowUltracode(
+  return withTrackRowOptions(
     target,
     input.rule.modelLanes,
     input.providers,

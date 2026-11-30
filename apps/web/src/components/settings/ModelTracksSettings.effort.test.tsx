@@ -134,9 +134,24 @@ const claude = provider("claudeAgent", "claudeAgent", [
   },
   { slug: "claude-fable-5-2", name: "Claude Fable 5.2", capabilities: null },
 ]);
+const codexSpeedLevels = (ultrafast: boolean) => ({
+  optionDescriptors: [
+    ...CODEX_LEVELS.optionDescriptors,
+    {
+      id: "serviceTier",
+      label: "Speed",
+      type: "select" as const,
+      options: [
+        { id: "default", label: "Standard", isDefault: true },
+        { id: "priority", label: "Fast" },
+        ...(ultrafast ? [{ id: "ultrafast", label: "Ultrafast" }] : []),
+      ],
+    },
+  ],
+});
 const codex = provider("codex", "codex", [
-  { slug: "gpt-6.1-sol", name: "GPT-6.1-Sol", capabilities: CODEX_LEVELS },
-  { slug: "gpt-6-astra", name: "GPT-6-Astra", capabilities: CODEX_LEVELS },
+  { slug: "gpt-6.1-sol", name: "GPT-6.1-Sol", capabilities: codexSpeedLevels(true) },
+  { slug: "gpt-6-astra", name: "GPT-6-Astra", capabilities: codexSpeedLevels(false) },
 ]);
 // Muse Code 1.4 labels each model with its bare id.
 const muse = provider("muse", "muse", [
@@ -187,6 +202,37 @@ describe("ModelTracksSettings effort", () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = null;
+  });
+
+  it("saves Codex speed beside effort and restores it only for models that offer it", () => {
+    const speedPicker = (root: ReactTestInstance, name: string, trackName: string) =>
+      track(root, trackName).find(
+        (node) =>
+          node.type === "div" &&
+          node.props["data-on-change"] !== undefined &&
+          node.findAll((child) => child.props["aria-label"] === `Speed for ${name}`).length > 0,
+      );
+    const root = render();
+    const sol = speedPicker(root, "GPT-6.1-Sol", "Daily");
+    const astra = speedPicker(root, "GPT-6-Astra", "Complex");
+    expect(levelIds(sol)).toEqual(["default", "priority", "ultrafast"]);
+    expect(levelIds(astra)).toEqual(["default", "priority"]);
+    expect(sol.props["data-effort-value"]).toBe("default");
+    act(() => sol.props["data-on-change"]("ultrafast"));
+    const saved = state.update.mock.lastCall?.[0].modelLanes;
+    expect(saved.routine).toContainEqual({
+      instanceId: codex.instanceId,
+      model: "gpt-6.2-sol",
+      options: [
+        { id: "reasoningEffort", value: "medium" },
+        { id: "serviceTier", value: "ultrafast" },
+      ],
+    });
+    state.settings = { ...state.settings, modelLanes: saved };
+    act(() => renderer?.unmount());
+    expect(speedPicker(render(), "GPT-6.1-Sol", "Daily").props["data-effort-value"]).toBe(
+      "ultrafast",
+    );
   });
 
   it("keeps Muse off built-in tracks and starts Review with Neon and Sol", () => {
@@ -369,7 +415,7 @@ describe("ModelTracksSettings effort", () => {
     ]);
     // Codex on a ChatGPT account here does not list Sol.
     const codexWithoutSol = provider("codex", "codex", [
-      { slug: "gpt-6-astra", name: "GPT-6-Astra", capabilities: CODEX_LEVELS },
+      { slug: "gpt-6-astra", name: "GPT-6-Astra", capabilities: codexSpeedLevels(false) },
     ]);
     state.providers = [claude, codexWithoutSol, copilot];
     state.settings = {

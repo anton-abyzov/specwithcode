@@ -1226,7 +1226,7 @@ import {
   withProjectWorkerModel,
   workerModelUnderGrant,
   needsExplicitWorkerTarget,
-  withProjectTrackRowUltracode,
+  withProjectTrackRowOptions,
 } from "../project/ProjectDelegation.ts";
 import { type WorkerLaunch, workerLaunchWithRoom } from "../project/WorkerLaunchRoom.ts";
 import {
@@ -1247,6 +1247,13 @@ import {
   withEffortSelection,
 } from "@specweave-studio/shared/effortLevel";
 import { upgradeLegacyUltracodeEffort } from "@specweave-studio/shared/model";
+import {
+  fitCodexSpeed,
+  requestedCodexSpeed,
+  requestedCodexSpeedUnavailable,
+  withoutUnlistedCodexStandard,
+  withTrackEntryCodexSpeed,
+} from "@specweave-studio/shared/codexSpeed";
 import { withTrackEntryUltracode } from "@specweave-studio/shared/modelTracks";
 import { workerFollowUpText } from "../project/workerFollowUp.ts";
 import {
@@ -2165,10 +2172,25 @@ const make = Effect.gen(function* () {
       const descriptors = provider.models.find((candidate) => candidate.slug === model)
         ?.capabilities?.optionDescriptors;
       // Callers written when Ultracode was an effort level keep working.
-      const requestedOptions =
+      const upgradedOptions =
         input.target?.options === undefined || descriptors === undefined
           ? input.target?.options
           : (upgradeLegacyUltracodeEffort(descriptors, input.target.options) ?? undefined);
+      // Standard runs on every Codex model; where the catalog offers no speed
+      // choice an explicit Standard is simply dropped, never refused (1570).
+      const requestedOptions =
+        provider.driver === "codex"
+          ? withoutUnlistedCodexStandard(upgradedOptions, descriptors)
+          : upgradedOptions;
+      const unsupportedSpeed =
+        provider.driver === "codex"
+          ? requestedCodexSpeedUnavailable(requestedOptions, descriptors)
+          : undefined;
+      if (unsupportedSpeed !== undefined)
+        return yield* failure(
+          "invalid_request",
+          `Codex speed "${unsupportedSpeed}" is unavailable for ${model} on ${instanceId}.`,
+        );
       if (requestedOptions !== undefined) {
         const invalid = invalidOptionSelections(requestedOptions, descriptors);
         if (invalid.length > 0) {
@@ -2209,13 +2231,12 @@ const make = Effect.gen(function* () {
               input.parent.thread.launchFallbackFrom,
             )?.original as ModelSelection | undefined) ?? null)
           : null;
+      const selection =
+        sameModelAsParent && options === undefined
+          ? inheritedSelection
+          : { instanceId, model, ...(options === undefined ? {} : { options }) };
       return {
-        modelSelection:
-          sameModelAsParent && options === undefined
-            ? inheritedSelection
-            : options === undefined
-              ? { instanceId, model }
-              : { instanceId, model, options },
+        modelSelection: fitCodexSpeed(selection, input.providers),
         ...(parentStandsInFor === null ? {} : { launchFallbackFrom: parentStandsInFor }),
       };
     });
@@ -2271,9 +2292,29 @@ const make = Effect.gen(function* () {
     readonly selection: ModelSelection;
     readonly effort: string | undefined;
     readonly deep: boolean;
+    /** The caller's own options; only an explicit speed is taken from them (1570). */
+    readonly requested?: ReadonlyArray<ProviderOptionSelection> | undefined;
   }) => {
     // The entry's own options (its saved effort) travel with it; a named effort replaces them.
-    const saved = input.selection.options?.length ? input.selection.options : undefined;
+    const fitted = fitCodexSpeed(input.selection, input.providers).options;
+    // An explicit speed replaces the row's and is validated against the picked
+    // reviewer, so a policy pick never drops or silently downgrades it.
+    const requestedSpeed = input.requested?.find(({ id }) => id === "serviceTier");
+    const codexReviewer = input.providers.some(
+      ({ instanceId, driver }) => instanceId === input.selection.instanceId && driver === "codex",
+    );
+    const fasterTier = requestedCodexSpeed(input.requested);
+    if (!codexReviewer && fasterTier !== undefined)
+      return Effect.fail(
+        failure(
+          "invalid_request",
+          `Codex speed "${fasterTier}" is unavailable for ${input.selection.model} on ${input.selection.instanceId}.`,
+        ),
+      );
+    const saved =
+      requestedSpeed === undefined || !codexReviewer
+        ? fitted
+        : [...(fitted ?? []).filter(({ id }) => id !== "serviceTier"), requestedSpeed];
     const base = {
       providerInstanceId: input.selection.instanceId,
       model: input.selection.model,
@@ -2309,15 +2350,15 @@ const make = Effect.gen(function* () {
     );
   };
 
-  /** A named model on a Tracks project takes the Ultracode of the row it matches (1506). */
+  /** A named model on a Tracks project takes options from the row it matches. */
   const namedOnTrackRow = (
-    settings: Parameters<typeof withProjectTrackRowUltracode>[0],
-    project: Parameters<typeof withProjectTrackRowUltracode>[1],
+    settings: Parameters<typeof withProjectTrackRowOptions>[0],
+    project: Parameters<typeof withProjectTrackRowOptions>[1],
     baseline: ResolvedTarget,
     providers: ReadonlyArray<ServerProvider>,
     unrouted: { readonly target: ResolvedTarget; readonly routing: TaskRoutingDecision | null },
   ) => {
-    const modelSelection = withProjectTrackRowUltracode(
+    const modelSelection = withProjectTrackRowOptions(
       settings,
       project,
       baseline.modelSelection,
@@ -2398,8 +2439,7 @@ const make = Effect.gen(function* () {
         settings: serverSettings,
       });
       if (decision === null) return unrouted;
-      // The track picked the model the worker already had: it keeps its own
-      // options and takes the row's Ultracode where it set none.
+      // The worker keeps its own options when it stays on the baseline model.
       if (!decision.moved)
         return {
           target:
@@ -2430,11 +2470,13 @@ const make = Effect.gen(function* () {
           },
         };
       }
-      // Target resolution passes the model and effort only; the entry's
-      // Ultracode goes on here, unless the caller named the option.
       const modelSelection = routedSelection(
         decision,
-        withTrackEntryUltracode(moved.value.modelSelection, decision.selection, input.providers),
+        withTrackEntryCodexSpeed(
+          withTrackEntryUltracode(moved.value.modelSelection, decision.selection, input.providers),
+          decision.selection,
+          input.providers,
+        ),
         input.providers,
       );
       return {
@@ -3803,6 +3845,7 @@ const make = Effect.gen(function* () {
                   selection: reviewPick.selection,
                   effort: input.target?.effort,
                   deep: reviewPolicy?.depth === "deep",
+                  requested: input.target?.options,
                 }),
                 routing: null,
               }
