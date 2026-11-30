@@ -12,7 +12,10 @@ import {
 } from "../../providerInstances";
 import { useEnvironments } from "../../state/environments";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
+import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { providerIconIdentity } from "../chat/providerIconIdentity";
 import { Button } from "../ui/button";
+import { providerAvailabilityMark } from "../usage/usageProviderFilter";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingResetButton, SettingsRow } from "./settingsLayout";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
@@ -107,9 +110,21 @@ export function RecommendedModelProviders({ model }: { readonly model: ModelSele
             <span className="w-5 shrink-0 text-right text-xs text-muted-foreground">
               {index + 1}.
             </span>
+            <ProviderInstanceIcon
+              driverKind={choice.entry.driverKind}
+              displayName={choice.entry.displayName}
+              {...providerIconIdentity(choice.entry)}
+              className="size-4"
+              iconClassName="size-4"
+            />
             <span className="min-w-0 flex-1 truncate">
               {choice.entry.displayName}
               <span className="ml-2 text-xs text-muted-foreground">{choice.slug}</span>
+              {providerAvailabilityMark([choice.entry]) ? (
+                <span className="ml-2 text-xs text-muted-foreground" data-provider-mark="">
+                  {tx(providerAvailabilityMark([choice.entry])!)}
+                </span>
+              ) : null}
             </span>
             {index > 0 ? (
               <Button

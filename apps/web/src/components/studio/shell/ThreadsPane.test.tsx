@@ -33,10 +33,14 @@ vi.mock("../../handoff/HandoffBadge", () => ({
   HandoffRowBadge: () => null,
 }));
 vi.mock("./ModelBadge", () => ({
+  ModelBadgeMark: (props: { instanceId: string; provider: string }) => (
+    <span data-agent-mark={props.provider} data-instance={props.instanceId} />
+  ),
   ThreadModelBadge: () => null,
   useProviderEntriesByEnvironment: () => new Map(),
 }));
 
+import { modelLabel } from "../../../studio/shellModel";
 import { toastManager } from "../../ui/toast";
 import { ThreadsPane } from "./ThreadsPane";
 
@@ -291,7 +295,9 @@ describe("ThreadsPane machine filter with remote workers", () => {
     expect(chips).toEqual(["All", "m11", "m42"]);
 
     // Clicking the remote-worker-only machine filters out m1 threads and does not show the empty state.
-    const m4Button = machineBar!.querySelector<HTMLButtonElement>('[data-machine-choice="env-m4"]')!;
+    const m4Button = machineBar!.querySelector<HTMLButtonElement>(
+      '[data-machine-choice="env-m4"]',
+    )!;
     await act(async () => m4Button.click());
 
     expect(seenFilters.at(-1)).toBe("env-m4");
@@ -387,7 +393,9 @@ describe("ThreadsPane machine filter with remote workers", () => {
       expect(container.querySelector('[data-testid="worker-card"]')).toBeNull();
 
       const machineBar = container.querySelector('[role="group"][aria-label="Show threads on"]')!;
-      const m4Button = machineBar.querySelector<HTMLButtonElement>('[data-machine-choice="env-m4"]')!;
+      const m4Button = machineBar.querySelector<HTMLButtonElement>(
+        '[data-machine-choice="env-m4"]',
+      )!;
       expect(m4Button.textContent?.replace(/\s+/g, " ").trim()).toBe("m40");
       await act(async () => m4Button.click());
       expect(container.querySelector("[data-thread-filter-empty]")).not.toBeNull();
@@ -438,7 +446,9 @@ describe("ThreadsPane machine filter with remote workers", () => {
       });
 
       const machineBar = container.querySelector('[role="group"][aria-label="Show threads on"]')!;
-      const m4Button = machineBar.querySelector<HTMLButtonElement>('[data-machine-choice="env-m4"]')!;
+      const m4Button = machineBar.querySelector<HTMLButtonElement>(
+        '[data-machine-choice="env-m4"]',
+      )!;
       expect(m4Button.querySelector('.sws-dot[data-tone="waiting"]')).not.toBeNull();
     } finally {
       localStorage.removeItem("studio:project-threads-filters:v1");
@@ -475,15 +485,58 @@ describe("ThreadsPane machine filter with remote workers", () => {
       });
 
       const machineBar = container.querySelector('[role="group"][aria-label="Show threads on"]')!;
-      const m4Button = machineBar.querySelector<HTMLButtonElement>('[data-machine-choice="env-m4"]');
+      const m4Button = machineBar.querySelector<HTMLButtonElement>(
+        '[data-machine-choice="env-m4"]',
+      );
       expect(m4Button).not.toBeNull();
 
-      const m1Button = machineBar.querySelector<HTMLButtonElement>('[data-machine-choice="env-m1"]')!;
+      const m1Button = machineBar.querySelector<HTMLButtonElement>(
+        '[data-machine-choice="env-m1"]',
+      )!;
       await act(async () => m1Button.click());
 
       expect(m4Button!.querySelector('.sws-dot[data-tone="waiting"]')).not.toBeNull();
     } finally {
       localStorage.removeItem("studio:project-threads-machine:v1");
+    }
+  });
+});
+
+describe("the Agent filter", () => {
+  const onModel = (id: string, instanceId: string) =>
+    ({
+      ...thread(id, `Thread ${id}`),
+      modelSelection: { instanceId, model: "model" },
+    }) as unknown as EnvironmentThreadShell;
+  const threads = [onModel("a", "claudeAgent"), onModel("b", "codex"), onModel("c", "copilot")];
+  const agentOf = (instanceId: string) => modelLabel(null, instanceId, "model").provider;
+
+  it("draws each agent's mark in the menu and on the active filter's chip", async () => {
+    localStorage.setItem(
+      "studio:project-threads-filters:v1",
+      JSON.stringify({ "host:aide": { agent: agentOf("codex"), openPullRequest: false } }),
+    );
+    try {
+      await render(false, threads);
+      const chip = container.querySelector('[data-filter-chip="agent"]')!;
+      expect(chip.querySelector("[data-agent-mark]")?.getAttribute("data-instance")).toBe("codex");
+
+      const menu = container.querySelector<HTMLButtonElement>("[data-thread-filter-menu]")!;
+      await act(async () => {
+        menu.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+        menu.click();
+      });
+      const options = [...document.querySelectorAll("[data-agent-filter]")];
+      expect(options.length).toBe(4);
+      for (const option of options) {
+        const agent = option.getAttribute("data-agent-filter");
+        const mark = option.querySelector("[data-agent-mark]");
+        // "All agents" has no single mark; every agent has its own.
+        if (agent === "all") expect(mark).toBeNull();
+        else expect(mark?.getAttribute("data-agent-mark")).toBe(agent);
+      }
+    } finally {
+      localStorage.removeItem("studio:project-threads-filters:v1");
     }
   });
 });

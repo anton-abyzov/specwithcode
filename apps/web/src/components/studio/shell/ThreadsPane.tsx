@@ -93,7 +93,7 @@ import {
 import { Button } from "../../ui/button";
 import { toastManager } from "../../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
-import { ThreadModelBadge, useProviderEntriesByEnvironment } from "./ModelBadge";
+import { ModelBadgeMark, ThreadModelBadge, useProviderEntriesByEnvironment } from "./ModelBadge";
 import { PlanProgressChip } from "../PlanProgressChip";
 import { compactThreadPlan } from "../../../studio/threadPlanProgress";
 import { useProjectThreadIncrementProgress } from "../../../studio/useThreadIncrementProgress";
@@ -106,6 +106,7 @@ import { HandoffRowAction, HandoffRowBadge } from "../../handoff/HandoffBadge";
 import { designRoute } from "../../design/gallery/designLinks";
 import { SignedOutBanner } from "./SignedOutBanner";
 import { useTx } from "../../../i18n";
+import type { ProviderInstanceEntry } from "../../../providerInstances";
 import {
   useHostReachStates,
   useHostDownNotes,
@@ -286,8 +287,7 @@ export function ThreadsPane({
           worker.remoteThreadId === null ||
           !allThreads.some(
             (thread) =>
-              thread.environmentId === worker.environmentId &&
-              thread.id === worker.remoteThreadId,
+              thread.environmentId === worker.environmentId && thread.id === worker.remoteThreadId,
           ),
       ),
     [props.remoteWorkers, allThreads],
@@ -379,17 +379,35 @@ export function ThreadsPane({
     }
     return facts;
   }, [allThreads, machineNames, unreachable, entriesByEnvironment]);
+  // Each agent's mark for the Agent filter: the instance of the first thread that names it.
+  const agentMarks = useMemo(() => {
+    const marks = new Map<
+      string,
+      { readonly entry: ProviderInstanceEntry | null; readonly instanceId: string }
+    >();
+    for (const thread of allThreads) {
+      const current = thread.modelIdentity?.current ?? thread.modelSelection;
+      const entry = entriesByEnvironment.get(thread.environmentId)?.get(current.instanceId) ?? null;
+      const agent = modelLabel(entry, current.instanceId, current.model).provider;
+      if (!marks.has(agent)) marks.set(agent, { entry, instanceId: current.instanceId });
+    }
+    return marks;
+  }, [allThreads, entriesByEnvironment]);
+  const agentMark = (agent: string) => {
+    const mark = agentMarks.get(agent);
+    return mark === undefined ? null : (
+      <ModelBadgeMark entry={mark.entry} instanceId={mark.instanceId} provider={agent} />
+    );
+  };
   const allFacts = useMemo(
     () => [
       ...threadFacts.values(),
-      ...extraRemoteWorkers.map(
-        (worker): ThreadPaneFacts => ({
-          machine: worker.environmentId,
-          agent: "",
-          openPullRequest: false,
-          open: true,
-        }),
-      ),
+      ...extraRemoteWorkers.map((worker): ThreadPaneFacts => ({
+        machine: worker.environmentId,
+        agent: "",
+        openPullRequest: false,
+        open: true,
+      })),
     ],
     [threadFacts, extraRemoteWorkers],
   );
@@ -517,8 +535,7 @@ export function ThreadsPane({
       unreachable,
       props.attention,
     );
-    const needsYouThreads =
-      unsearched.find((entry) => entry.group === "Needs you")?.threads ?? [];
+    const needsYouThreads = unsearched.find((entry) => entry.group === "Needs you")?.threads ?? [];
     const countedWaitingByMachineAndThread = new Set<string>();
     for (const thread of needsYouThreads) {
       const key = `${thread.environmentId}:${thread.id}`;
@@ -864,6 +881,7 @@ export function ThreadsPane({
                   aria-label={say(`Showing ${agentFilter} threads. Remove this filter`)}
                   onClick={() => updatePaneFilters({ agent: null })}
                 >
+                  {agentMark(agentFilter)}
                   {agentFilter}
                   <XIcon aria-hidden />
                 </button>
@@ -924,7 +942,8 @@ export function ThreadsPane({
                                 data-agent-filter={option.agent || "all"}
                               >
                                 <span className="flex items-center justify-between gap-6">
-                                  <span>
+                                  <span className="flex items-center gap-1.5">
+                                    {option.agent ? agentMark(option.agent) : null}
                                     {option.agent || "All agents"}
                                     {option.count === null ? null : (
                                       <span className="text-muted-foreground"> {option.count}</span>
