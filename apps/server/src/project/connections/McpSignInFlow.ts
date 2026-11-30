@@ -116,7 +116,7 @@ export function mcpLoginFailure(tool: McpSignInTool, transcript: string): string
         ),
     );
   const reported = lines.findLast((line) => /^error\b/iu.test(line))?.replace(/^error:?\s*/iu, "");
-  const detail = safeLine(reported ?? lines.at(-1) ?? "");
+  const detail = safeLine(reported ?? lines.at(-1) ?? "", 200, text);
   return detail
     ? `${toolLabel(tool)} could not finish signing in: ${detail}`
     : `${toolLabel(tool)} could not finish signing in. Start again.`;

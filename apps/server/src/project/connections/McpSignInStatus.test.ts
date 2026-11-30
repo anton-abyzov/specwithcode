@@ -95,31 +95,27 @@ describe("safeLine", () => {
     expect(safeLine("sent Authorization: Basic dXNlcjpwYXNz")).toBe("sent Authorization: [hidden]");
   });
 
-  it("drops credentials written into an address", () => {
-    expect(safeLine("Error: could not open https://user:private-pass@mcp.example/mcp")).toBe(
-      "Error: could not open https://mcp.example/mcp",
-    );
-    expect(safeLine("dial wss://only-token@mcp.example:8443/ws?x=1 failed")).toBe(
-      "dial wss://mcp.example:8443/ws?x=1 failed",
-    );
-    expect(safeLine("open https://user:dummy@tail@mcp.example/mcp")).toBe(
-      "open https://mcp.example/mcp",
-    );
-    expect(safeLine("open https://user:dummy pass@mcp.example/mcp")).toBe(
-      "open https://mcp.example/mcp",
-    );
-    expect(safeLine("OPEN HTTPS://USER:PASS WORD@MCP.EXAMPLE/MCP?CODE=1")).toBe(
-      "OPEN HTTPS://MCP.EXAMPLE/MCP",
-    );
-    for (const odd of [
-      "Error: could not open https:user:dummy@mcp.example/mcp",
-      "Error: could not open https:/user:dummy@mcp.example/mcp",
+  it("shows nothing of output that has an @ anywhere, since an address may carry a sign-in", () => {
+    for (const text of [
+      "Error: could not open https://user:private-pass@mcp.example/mcp",
+      "dial wss://only-token@mcp.example:8443/ws?x=1 failed",
+      "open https://user:dummy pass@mcp.example/mcp",
       "Error: could not open https:///user:dummy@mcp.example/mcp",
+      "Error: dial https:/demo:sample bearer @mcp.example/mcp",
+      // The "@" on a later line still counts: only the first line would be shown.
+      "Error: dial https:/demo:sample\n@mcp.example/mcp",
+      "contact ops@example.com",
     ])
-      expect(safeLine(odd)).toBe(HIDDEN_DETAIL);
-    expect(safeLine("contact ops@example.com at https://mcp.example/mcp")).toBe(
-      "contact ops@example.com at https://mcp.example/mcp",
-    );
+      expect(safeLine(text)).toBe(HIDDEN_DETAIL);
+    // A line picked out of longer output is judged by the whole output.
+    expect(
+      safeLine(
+        "Error: dial https:/demo:sample",
+        200,
+        "Error: dial https:/demo:sample\n@mcp.example/mcp",
+      ),
+    ).toBe(HIDDEN_DETAIL);
+    expect(safeLine("failed at https://mcp.example/mcp")).toBe("failed at https://mcp.example/mcp");
   });
 });
 

@@ -40,25 +40,26 @@ const clean = (text: string) =>
 
 export const HIDDEN_DETAIL = "Details hidden because they may contain a sign-in.";
 
-/** One line, short, with anything that looks like a secret, address credentials or an address query removed. */
-export function safeLine(text: string, max = 200): string {
+/**
+ * One line, short, with anything that looks like a secret or an address query removed.
+ * An address can carry a sign-in as "user:pass@" in more spellings than a pattern can
+ * follow, split across lines or next to other text, so when `source` (the whole output the
+ * line came from, `text` itself by default) has an "@" anywhere, nothing of it is shown.
+ */
+export function safeLine(text: string, max = 200, source: string = text): string {
+  if (clean(source).includes("@") || clean(text).includes("@")) return HIDDEN_DETAIL;
   const line =
     clean(text)
       .split(/\r?\n/u)
       .map((l) => l.trim())
       .find((l) => l.length > 0) ?? "";
-  const scrubbed = line
-    // Up to the last "@" before the path, so spaces or "@" inside a password go too.
-    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/giu, "$1")
+  return line
     .replace(/(https?:\/\/[^\s?#]+)[?#]\S*/giu, "$1")
     .replace(/\b(authorization)\s*:\s*.*$/giu, "$1: [hidden]")
     .replace(/\b(?:bearer|basic)\s+\S+/giu, "[hidden]")
     .replace(/\b(?:bearer|token|key|secret|code)\s*[:=]\s*\S+/giu, "[hidden]")
-    .replace(/\b[A-Za-z0-9_-]{32,}\b/gu, "[hidden]");
-  // Address spellings parsers accept (no, one or three slashes) can still carry "user:pass@".
-  // Rather than chase each one, a line that still has "@" after a ":" is not shown at all.
-  if (/:[^@]*@/u.test(scrubbed)) return HIDDEN_DETAIL;
-  return scrubbed.slice(0, max);
+    .replace(/\b[A-Za-z0-9_-]{32,}\b/gu, "[hidden]")
+    .slice(0, max);
 }
 
 const CODEX_STATES: Record<string, McpSignInState> = {
@@ -102,8 +103,8 @@ export function readClaudeGetStatus(run: McpToolRun): {
   if (/needs auth/iu.test(status)) return { state: "needs-sign-in" };
   if (/\bconnected\b/iu.test(status) && !/fail|not connected|disconnected/iu.test(status))
     return { state: "signed-in" };
-  if (/fail|error/iu.test(status)) return { state: "failed", detail: safeLine(status) };
-  return { state: "unknown", detail: safeLine(status) };
+  if (/fail|error/iu.test(status)) return { state: "failed", detail: safeLine(status, 200, text) };
+  return { state: "unknown", detail: safeLine(status, 200, text) };
 }
 
 const notInstalled = (tool: McpSignInTool) =>
