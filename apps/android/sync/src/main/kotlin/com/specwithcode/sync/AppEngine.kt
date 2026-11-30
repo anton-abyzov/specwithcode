@@ -135,6 +135,18 @@ interface AppEngine {
      */
     suspend fun threadLinkMachines(): List<ThreadLinkResolver.Machine>? = null
 
+    /**
+     * Each online machine's archived threads, read only when a link names a thread the live lists
+     * do not hold. A machine that cannot answer is left out.
+     */
+    suspend fun archivedThreadLinkMachines(): List<ThreadLinkResolver.Machine> = emptyList()
+
+    /**
+     * Asks the machine for the open chat's next older page of history, when [ChatState.hasMoreHistory]
+     * says it has one. Engines that hold the whole thread do nothing.
+     */
+    fun loadEarlier(session: ChatSession) {}
+
     // SpecWithCode Connect account, phone approval and push. Engines without Connect keep the defaults.
 
     /** The phones on the signed-in Connect account, this phone first. */

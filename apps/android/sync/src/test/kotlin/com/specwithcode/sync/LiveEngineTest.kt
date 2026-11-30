@@ -105,6 +105,15 @@ class LiveEngineTest {
     /** Photo bytes posted to signed upload URLs: path and body. */
     private val uploads = CopyOnWriteArrayList<Pair<String, ByteArray>>()
 
+    /** The shell the machine serves over HTTP; null serves the recorded fixture. */
+    @Volatile private var shellJson: String? = null
+
+    /** What `/api/orchestration/threads/thr_1/bounded` answers; null plays an older machine without the route. */
+    @Volatile private var boundedThread: String? = null
+
+    /** Older pages of thr_1 by cursor; a cursor not listed answers 500. */
+    private val historyPages = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     /** `attachments.createUploadUrl` fails with the server's error. */
     @Volatile private var refuseUploads = false
 
@@ -124,8 +133,15 @@ class LiveEngineTest {
                         json("""{"ticket":"tk.sig","expiresAt":"2099-01-01T00:00:00.000Z"}""")
                     }
                     "/api/auth/session" -> json(if (revoked) """{"authenticated":false}""" else """{"authenticated":true,"scopes":[]}""")
-                    "/api/orchestration/shell" -> json(TestData.json("shellStreamItem.snapshot.json").jsonObject.getValue("snapshot").toString())
+                    "/api/orchestration/shell" -> json(shellJson ?: TestData.json("shellStreamItem.snapshot.json").jsonObject.getValue("snapshot").toString())
                     "/api/orchestration/threads/thr_1" -> json(TestData.text("threadStreamItem.snapshot.json"))
+                    "/api/orchestration/threads/thr_1/bounded" -> boundedThread?.let { json(it) } ?: MockResponse().setResponseCode(404)
+                    "/api/orchestration/threads/thr_gone/bounded" ->
+                        json("""{"_tag":"EnvironmentResourceNotFoundError","message":"Thread not found."}""").setResponseCode(404)
+                    "/api/orchestration/threads/thr_1/history" -> {
+                        requests += "history ${request.requestUrl?.queryParameter("cursor")}"
+                        historyPages[request.requestUrl?.queryParameter("cursor")]?.let { json(it) } ?: MockResponse().setResponseCode(500)
+                    }
                     "/api/attachments/upload/tok.sig" -> {
                         uploads += request.requestUrl!!.encodedPath to request.body.readByteArray()
                         json("{}")
@@ -186,7 +202,12 @@ class LiveEngineTest {
                             shellStreams += this to id
                             chunk(webSocket, id, """[{"kind":"synchronized"}]""")
                         }
-                        "orchestration.subscribeThread" -> chunk(webSocket, id, TestData.text("threadEvents.json"))
+                        // A deleted thread has no stream, as the server refuses it.
+                        "orchestration.subscribeThread" -> if (payload["threadId"]?.jsonPrimitive?.content == "thr_gone") {
+                            fail(webSocket, id, "Thread not found.")
+                        } else {
+                            chunk(webSocket, id, TestData.text("threadEvents.json"))
+                        }
                         "orchestration.dispatchCommand" -> exit(webSocket, id, """{"sequence":300}""")
                         "server.updateSettings" -> exit(webSocket, id, updatedSettings)
                         // The connection drops before the machine answers, as a sleeping laptop's would.
@@ -336,8 +357,12 @@ class LiveEngineTest {
         val subscribe = eventually { payloads("orchestration.subscribeThread").firstOrNull() }
         assertEquals("thr_1", (subscribe["threadId"] as JsonPrimitive).content)
         assertEquals(99, subscribe["afterSequence"].int())
-        // No history paging in the app: the full snapshot, never a bounded window.
-        assertNull(subscribe["acceptBoundedSnapshot"])
+        // Older history pages in on demand, so a bounded window is fine.
+        assertEquals("true", subscribe["acceptBoundedSnapshot"].toString())
+        // A machine without the bounded route sends the whole thread instead.
+        assertTrue("GET /api/orchestration/threads/thr_1/bounded" in requests)
+        assertTrue("GET /api/orchestration/threads/thr_1" in requests)
+        assertFalse(chat.hasMoreHistory)
         assertNull(subscribe["requestCompletionMarker"])
 
         live.send("Ship it", target = target)
@@ -1352,5 +1377,184 @@ class LiveEngineTest {
         assertNull(resolveRelative("https://t.example/", "//evil.example/x"))
         assertNull(resolveRelative("https://t.example/", "https://evil.example/x"))
         assertNull(resolveRelative("https://t.example/", "/\\evil.example/x"))
+    }
+
+    // Older history, archived links, coordinator models and Percy
+
+    private val threadFixture: JsonObject get() = TestData.json("threadStreamItem.snapshot.json").jsonObject
+    private val firstRow: JsonElement get() = (threadFixture.getValue("projection").jsonObject.getValue("visibleTurnItems") as kotlinx.serialization.json.JsonArray).first()
+
+    /** thr_1 with its first row left out of the window and a cursor for it. */
+    private fun boundedWithoutFirstRow(): String {
+        val projection = threadFixture.getValue("projection").jsonObject
+        val window = JsonObject(projection + mapOf("visibleTurnItems" to kotlinx.serialization.json.JsonArray(emptyList()), "turnItems" to kotlinx.serialization.json.JsonArray(emptyList())))
+        return JsonObject(
+            mapOf(
+                "snapshotSequence" to JsonPrimitive(99),
+                "projection" to window,
+                "historyCursor" to JsonPrimitive("c1"),
+                "hasMoreHistory" to JsonPrimitive(true),
+                "latestLocalTurnOrdinal" to kotlinx.serialization.json.JsonNull,
+            ),
+        ).toString()
+    }
+
+    private val lastPage: String get() = """{"snapshotSequence":99,"items":[$firstRow],"nextCursor":null,"hasMoreHistory":false}"""
+
+    @Test
+    fun aBoundedThreadPagesItsOlderHistoryFromTheMachine() = runBlocking {
+        boundedThread = boundedWithoutFirstRow()
+        historyPages["c1"] = lastPage
+        val (live, model) = start()
+        eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
+        val session = model.session(ChatTarget.Thread(ThreadRef("env-1", "thr_1")))
+        model.openSession(session)
+        // The window and the live events, without the older row; the machine has more.
+        val window = eventually { session.value.takeIf { it.isLoaded && it.rows.map { r -> r.id } == listOf("thr_1/ti_asst") } }
+        assertTrue(window.hasMoreHistory)
+        assertFalse("GET /api/orchestration/threads/thr_1" in requests)
+
+        live.loadEarlier(session)
+        val full = eventually { session.value.takeIf { it.rows.map { r -> r.id } == listOf("thr_1/ti_1", "thr_1/ti_asst") } }
+        assertFalse(full.hasMoreHistory)
+        assertFalse(full.loadingEarlier)
+        assertEquals(listOf("history c1"), requests.filter { it.startsWith("history") })
+        // Nothing more to ask for: a second tap sends nothing.
+        live.loadEarlier(session)
+        delay(200)
+        assertEquals(1, requests.count { it.startsWith("history") })
+        model.closeSession(session)
+    }
+
+    @Test
+    fun aFailedHistoryPageCanBeAskedForAgain() = runBlocking {
+        boundedThread = boundedWithoutFirstRow()
+        val (live, model) = start()
+        eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
+        val session = model.session(ChatTarget.Thread(ThreadRef("env-1", "thr_1")))
+        model.openSession(session)
+        eventually { session.value.takeIf { it.hasMoreHistory } }
+        live.loadEarlier(session)
+        val failed = eventually { session.value.takeIf { it.earlierError != null } }
+        assertTrue(failed.hasMoreHistory)
+        assertEquals(listOf("thr_1/ti_asst"), failed.rows.map { it.id })
+
+        historyPages["c1"] = lastPage
+        live.loadEarlier(session)
+        val loaded = eventually { session.value.takeIf { it.rows.size == 2 } }
+        assertNull(loaded.earlierError)
+        assertEquals(listOf("history c1", "history c1"), requests.filter { it.startsWith("history") })
+        model.closeSession(session)
+    }
+
+    @Test
+    fun theMachinesOwnNotFoundMeansTheThreadIsGone() = runBlocking {
+        val (_, model) = start()
+        eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
+        val session = model.session(ChatTarget.Thread(ThreadRef("env-1", "thr_gone")))
+        model.openSession(session)
+        eventually { session.value.takeIf { it.loadError != null && it.rows.isEmpty() } }
+        eventually { requests.takeIf { "GET /api/orchestration/threads/thr_gone/bounded" in it } }
+        // A structured not-found never falls back to the full snapshot.
+        assertFalse("GET /api/orchestration/threads/thr_gone" in requests)
+        model.closeSession(session)
+    }
+
+    private val archivedThread: String
+        get() {
+            val shell = TestData.json("shellStreamItem.snapshot.json").jsonObject.getValue("snapshot").jsonObject
+            val thread = (shell.getValue("threads") as kotlinx.serialization.json.JsonArray).first().jsonObject
+            return JsonObject(thread + mapOf("id" to JsonPrimitive("thr_old"), "title" to JsonPrimitive("Old release notes"), "archivedAt" to JsonPrimitive("2026-10-19T06:00:00.000Z"))).toString()
+        }
+
+    @Test
+    fun aLinkToAnArchivedThreadOpensItAfterTheLiveListsMissIt() = runBlocking {
+        answers["orchestration.getArchivedShellSnapshot"] =
+            """{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"OrchestrationGetSnapshotError","message":"Not now."}}]}"""
+        val (_, model) = start()
+        eventually { model.value.takeIf { it.recentThreads.isNotEmpty() && !it.isLoading } }
+        // A machine that cannot answer is skipped and the link stays honest.
+        val error = runCatching { model.openThreadLink("thr_old", "env-1", origin = "env-1") }.exceptionOrNull()
+        assertIs<SyncError.SendBlocked>(error)
+
+        answers.remove("orchestration.getArchivedShellSnapshot")
+        values["orchestration.getArchivedShellSnapshot"] = """{"schemaVersion":2,"snapshotSequence":43,"projects":[],"threads":[$archivedThread]}"""
+        assertEquals(ThreadRef("env-1", "thr_old"), model.openThreadLink("thr_old", "env-1", origin = "env-1"))
+        // A thread the live list holds never asks for the archived ones.
+        val asked = payloads("orchestration.getArchivedShellSnapshot").size
+        assertEquals(ThreadRef("env-1", "thr_1"), model.openThreadLink("thr_1", null, origin = "env-1"))
+        assertEquals(asked, payloads("orchestration.getArchivedShellSnapshot").size)
+    }
+
+    /** The fixture shell with the project's coordinator on a saved model. */
+    private fun shellWithCoordinatorModel(): String {
+        val snapshot = TestData.json("shellStreamItem.snapshot.json").jsonObject.getValue("snapshot").jsonObject
+        val projects = (snapshot.getValue("projects") as kotlinx.serialization.json.JsonArray).map { element ->
+            val project = element.jsonObject
+            val settings = project["workspaceSettings"] as? JsonObject ?: JsonObject(emptyMap())
+            val selection = WireJson.parseToJsonElement("""{"instanceId":"claudeAgent","model":"claude-opus-5-5"}""")
+            JsonObject(project + ("workspaceSettings" to JsonObject(settings + ("coordinatorModelSelection" to selection))))
+        }
+        return JsonObject(snapshot + ("projects" to kotlinx.serialization.json.JsonArray(projects))).toString()
+    }
+
+    @Test
+    fun aCoordinatorChatShowsItsModelAndChangesItThroughProjectSettings() = runBlocking {
+        shellJson = shellWithCoordinatorModel()
+        answers["projects.workspaceRead"] = success("""{"settings":{"revision":3,"coordinatorModelSelection":{"instanceId":"claudeAgent","model":"claude-opus-5-5"}}}""")
+        answers["projects.mutate"] = success(firstProject)
+        val (live, model) = start()
+        eventually { model.value.takeIf { it.projects.isNotEmpty() } }
+        val project = ProjectRef("env-1", "proj_1")
+        val session = model.session(ChatTarget.Project(project))
+        model.openSession(session, startingCoordinator = false)
+        val chat = eventually { session.value.takeIf { it.coordinatorModel != null && it.canEditCoordinatorModel } }
+        assertTrue(chat.coordinatorModel!!.startsWith("claude-opus-5-5"))
+
+        val draft = live.loadProjectSettings(project)
+        val sonnet = ModelChoice("claudeAgent", "Claude Code", "claude-sonnet-5-5", "Sonnet 5.5")
+        live.saveProjectSettings(draft.copy(pickedCoordinator = sonnet), project)
+        val selection = payloads("projects.mutate").single().getValue("workspaceSettings").jsonObject.getValue("coordinatorModelSelection").jsonObject
+        assertEquals("claude-sonnet-5-5", selection["model"]?.jsonPrimitive?.content)
+        assertEquals("claudeAgent", selection["instanceId"]?.jsonPrimitive?.content)
+        model.closeSession(session)
+    }
+
+    @Test
+    fun aReadOnlyPairingShowsTheCoordinatorModelWithoutAPicker() = runBlocking {
+        tokenPermissions = listOf("orchestration:read")
+        shellJson = shellWithCoordinatorModel()
+        val (_, model) = start()
+        eventually { model.value.takeIf { it.projects.isNotEmpty() } }
+        val session = model.session(ChatTarget.Project(ProjectRef("env-1", "proj_1")))
+        model.openSession(session, startingCoordinator = false)
+        val chat = eventually { session.value.takeIf { it.coordinatorModel != null && it.machineOnline } }
+        assertFalse(chat.canEditCoordinatorModel)
+        model.closeSession(session)
+    }
+
+    @Test
+    fun percyIsSetUpOnTheMachineOnceEveryMachineHasAnswered() = runBlocking {
+        configExtra = ""","settings":{"aideEnabled":true}"""
+        values["projects.createNew"] = """{"projectId":"proj_percy","workspaceRoot":"/tmp/percy"}"""
+        val (live, model) = start()
+        eventually { model.value.takeIf { it.projects.isNotEmpty() && it.aideEnabled && !it.isLoading } }
+        val ref = live.setupAide()
+        assertEquals(ProjectRef("env-1", "proj_percy"), ref)
+        val input = payloads("projects.createNew").single()
+        assertEquals("Percy", input["name"]?.jsonPrimitive?.content)
+        assertEquals("personal", input["kind"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun percyIsNotSetUpWhileNoMachineIsOnline() = runBlocking {
+        configExtra = ""","settings":{"aideEnabled":true}"""
+        // The pairing was revoked, so the machine never comes online and may still hold Percy.
+        revoked = true
+        val (live, model) = start()
+        eventually { model.value.machines.singleOrNull()?.takeIf { it.status == MachineStatus.NeedsRepair } }
+        val error = runCatching { live.setupAide() }.exceptionOrNull()
+        assertIs<SyncError.NoMachineConnected>(error)
+        assertTrue(payloads("projects.createNew").isEmpty())
     }
 }

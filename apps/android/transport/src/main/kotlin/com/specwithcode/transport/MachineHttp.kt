@@ -3,6 +3,7 @@ package com.specwithcode.transport
 import com.specwithcode.wire.EnvironmentDescriptor
 import com.specwithcode.wire.OrchestrationProtocol
 import com.specwithcode.wire.ShellSnapshot
+import com.specwithcode.wire.ThreadHistoryPage
 import com.specwithcode.wire.ThreadSnapshot
 import com.specwithcode.wire.WireDates
 import com.specwithcode.wire.WireJson
@@ -123,6 +124,9 @@ class MachineHttp(
         /** The server's refusal while the phone waits for its owner's approval (1327). */
         const val DEVICE_NOT_APPROVED = "device_not_approved"
 
+        /** The machine's own 404 for a thread it does not hold. */
+        internal const val NOT_FOUND_TAG = "EnvironmentResourceNotFoundError"
+
         const val TOKEN_EXCHANGE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:token-exchange"
         const val BOOTSTRAP_TOKEN_TYPE = "urn:specweave-studio:params:oauth:token-type:environment-bootstrap"
         const val ACCESS_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:access_token"
@@ -242,6 +246,51 @@ class MachineHttp(
         }
         return decode(ThreadSnapshot.serializer(), data)
     }
+
+    /** What `GET /api/orchestration/threads/{id}/bounded` answered. */
+    sealed interface BoundedThread {
+        data class Present(val snapshot: ThreadSnapshot) : BoundedThread
+
+        /** The machine said the thread is gone. */
+        data object Missing : BoundedThread
+
+        /** An older machine without the route, or a body this build cannot read: use the full snapshot. */
+        data object Unsupported : BoundedThread
+    }
+
+    /**
+     * The recent window of a thread with a cursor for older history, as client-runtime's
+     * `boundedThreadSnapshotHttp.ts` reads it. A 404 is "deleted" only when the machine's own
+     * not-found error says so; any other 404 means the route is missing on an older server.
+     */
+    suspend fun threadBoundedSnapshot(auth: MachineAuth, httpBase: String, threadId: String): BoundedThread {
+        val request = authorized(auth, "GET", threadUrl(httpBase, threadId, "bounded"), null, orchestration = true)
+        val response = try {
+            transport.send(request, snapshotTimeoutMillis)
+        } catch (e: IOException) {
+            throw TransportException.fromIo(e)
+        }
+        if (response.status == 404) {
+            val tag = runCatching {
+                (WireJson.parseToJsonElement(response.body.decodeToString()).jsonObject["_tag"] as? JsonPrimitive)?.content
+            }.getOrNull()
+            return if (tag == NOT_FOUND_TAG) BoundedThread.Missing else BoundedThread.Unsupported
+        }
+        if (!response.isSuccessful) throw errorFor(response, authenticated = true)
+        val snapshot = runCatching { WireJson.decodeFromString(ThreadSnapshot.serializer(), response.body.decodeToString()) }.getOrNull()
+        return if (snapshot != null) BoundedThread.Present(snapshot) else BoundedThread.Unsupported
+    }
+
+    /** `GET /api/orchestration/threads/{id}/history?cursor=`: the page older than [cursor]. */
+    suspend fun threadHistoryPage(auth: MachineAuth, httpBase: String, threadId: String, cursor: String): ThreadHistoryPage {
+        val url = threadUrl(httpBase, threadId, "history").newBuilder().addQueryParameter("cursor", cursor).build()
+        val request = authorized(auth, "GET", url, null, orchestration = true)
+        return decode(ThreadHistoryPage.serializer(), perform(request, snapshotTimeoutMillis, authenticated = true))
+    }
+
+    private fun threadUrl(httpBase: String, threadId: String, suffix: String): HttpUrl =
+        httpBase.toHttpBase().newBuilder().encodedPath("/").addPathSegments("api/orchestration/threads")
+            .addPathSegment(threadId).addPathSegment(suffix).query(null).fragment(null).build()
 
     /**
      * Posts bytes to a signed URL the machine issued. The token in the path is the credential,

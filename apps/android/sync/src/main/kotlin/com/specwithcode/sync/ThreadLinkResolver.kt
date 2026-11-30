@@ -93,6 +93,12 @@ object ThreadLinkResolver {
     private fun open(candidates: List<String>, machine: Machine): Resolution =
         candidates.firstOrNull()?.let { Resolution.Found(ThreadRef(machine.environmentId, it)) } ?: Resolution.Missing
 
+    /** [machines] with each machine's archived threads added. */
+    fun merging(archived: List<Machine>, machines: List<Machine>): List<Machine> = machines.map { machine ->
+        val extra = archived.firstOrNull { it.environmentId == machine.environmentId }?.threads
+        if (extra.isNullOrEmpty()) machine else machine.copy(threads = machine.threads.orEmpty() + extra)
+    }
+
     private fun looksLikeEnvironmentId(value: String): Boolean = runCatching { UUID.fromString(value) }.isSuccess && value.length == 36
 
     /** The sentence the chat shows when a link cannot open. */
@@ -124,8 +130,16 @@ suspend fun AppModel.openThreadLink(
         ThreadLinkResolver.Machine(machine.id, listed.distinctBy { it.ref }.map { ThreadLinkResolver.Thread(it.ref.threadId, it.title, isDeleted = false) })
     }
     val candidates = threadIds.ifEmpty { listOf(threadId) }
+    // The live lists by ID first; only a link they cannot place asks each machine for its
+    // archived threads, then titles count too.
+    val live = ThreadLinkResolver.resolve(candidates, environmentId, emptyList(), origin, machines, openUnloadedOrigin = false)
+    if (live !is ThreadLinkResolver.Resolution.Missing && live !is ThreadLinkResolver.Resolution.StillLoading) {
+        if (live is ThreadLinkResolver.Resolution.Found) return live.ref
+        throw SyncError.SendBlocked(ThreadLinkResolver.message(live) ?: "This thread link is invalid.")
+    }
+    val archived = runCatching { engine.archivedThreadLinkMachines() }.getOrDefault(emptyList())
     val titles = listOfNotNull(title) + candidates + listOfNotNull(label)
-    val resolution = ThreadLinkResolver.resolve(candidates, environmentId, titles, origin, machines)
+    val resolution = ThreadLinkResolver.resolve(candidates, environmentId, titles, origin, ThreadLinkResolver.merging(archived, machines))
     if (resolution is ThreadLinkResolver.Resolution.Found) return resolution.ref
     throw SyncError.SendBlocked(ThreadLinkResolver.message(resolution) ?: "This thread link is invalid.")
 }

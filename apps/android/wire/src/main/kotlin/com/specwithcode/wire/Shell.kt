@@ -35,6 +35,13 @@ object ShellSnapshotSerializer : ObjectSerializer<ShellSnapshot>("ShellSnapshot"
     }
 }
 
+/** `orchestration.getArchivedShellSnapshot`: the archived threads the live shell leaves out. */
+@Serializable
+data class ArchivedShellSnapshot(
+    val snapshotSequence: Int = 0,
+    val threads: List<ThreadShell> = emptyList(),
+)
+
 /** One value of the `orchestration.subscribeShell` stream. */
 @Serializable(with = ShellStreamItemSerializer::class)
 sealed interface ShellStreamItem {

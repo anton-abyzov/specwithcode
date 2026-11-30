@@ -175,6 +175,7 @@ fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int, onPushP
                             onStopAsking = { ids -> app.stopAsking(ids) },
                             stillWaiting = { machinesAwaitingApproval(model.value.machines).map { it.id }.toSet() },
                         )
+                        com.specwithcode.android.ui.home.PercySetupRow(state, model.engine) { nav.navigate(ChatRoute.of(it)) }
                     },
                 )
             }
@@ -324,6 +325,7 @@ fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int, onPushP
                         if (signIn.signedIn && !session.isSample) {
                             ConnectAccountCard(signIn.accountLabel, signIn.busy, onDelete = app::deleteAccount)
                             ConnectPhonesCard(model.engine, onThisPhoneRemoved = app::refreshSignIn)
+                            (model.engine as? com.specwithcode.sync.LiveEngine)?.let { com.specwithcode.android.ui.settings.AgentActivityCard(it) }
                         }
                     },
                 )

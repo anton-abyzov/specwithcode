@@ -177,7 +177,7 @@ Tags are in `packages/contracts/src/rpc.ts:430-700` and `orchestrationV2.ts:3870
 | Approve / answer | `dispatchCommand` `runtime-request.respond` | see below | `{sequence}` |
 | Stop | `dispatchCommand` `run.interrupt` | see below | `{sequence}` |
 
-Older history pages are available at `GET /api/orchestration/threads/{id}/history?cursor=<historyCursor>` (`environmentHttp.ts:861,910`). They are not needed for the MVP.
+The app opens a chat with `GET /api/orchestration/threads/{id}/bounded` (the recent window, `historyCursor`, `hasMoreHistory` and an optional `windowTurnStart`); a plain 404 without the machine's `EnvironmentResourceNotFoundError` body means an older machine, which gets the full `GET /api/orchestration/threads/{id}`. Older pages come from `GET /api/orchestration/threads/{id}/history?cursor=<historyCursor>` and merge as client-runtime's `threadHistoryMerge.ts` does (`sync/ThreadHistory.kt`); `subscribeThread` sends `acceptBoundedSnapshot: true`.
 
 **Applying stream updates.** Upsert by `id`. Skip anything with `sequence <= lastSequence`.
 
@@ -264,7 +264,7 @@ An active run is the last run whose status is in `{preparing, starting, running,
 5. **Thread.** Streamed `visibleTurnItems` with markdown and code blocks, approval and question cards, and a composer with send and stop.
 6. **Settings.** Appearance, About, privacy policy and legal links (required by Play), and open-source licenses.
 
-Since built: Connect sign-in and FCM agent alerts (`POST /v1/mobile/devices` with `platform:"android"`, `androidApiLevel`, `bundleId` and the FCM `pushToken`; see the README for the Firebase configuration). Deferred: the ongoing agent activity card, diffs, files, attachments, share target, terminal, previews, widgets, and voice.
+Since built: Connect sign-in and FCM agent alerts (`POST /v1/mobile/devices` with `platform:"android"`, `androidApiLevel`, `bundleId` and the FCM `pushToken`; see the README for the Firebase configuration). Since built as well: the ongoing agent activity card (`activity_*` keys, `liveActivitiesEnabled` in the registration). Deferred: diffs, files, attachments, share target, terminal, previews, widgets, and voice.
 
 **Android config:**
 - package `com.specwithcode.android`

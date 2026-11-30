@@ -149,6 +149,22 @@ data class ThreadSnapshot(
     val hasMoreHistory: Boolean? = null,
     val latestLocalTurnOrdinal: Int? = null,
     val payloadBudgetExceeded: Boolean? = null,
+    /**
+     * Set on a bounded snapshot whose window opens inside one long user turn: that turn's start,
+     * which leads the timeline until an older page brings it again.
+     */
+    val windowTurnStart: ProjectedTurnItem? = null,
+)
+
+/** `GET /api/orchestration/threads/{id}/history?cursor=`: an older page, rows in time order. */
+@Serializable
+data class ThreadHistoryPage(
+    val snapshotSequence: Int,
+    val items: List<ProjectedTurnItem> = emptyList(),
+    val nextCursor: String? = null,
+    val hasMoreHistory: Boolean = false,
+    /** The messages the page's rows show; older servers leave it out. */
+    val messages: List<ConversationMessage>? = null,
 )
 
 /** One value of the `orchestration.subscribeThread` stream. */
