@@ -486,6 +486,10 @@ function formulaNesting(source: string): number {
       endOperand();
       expectsOperand = true;
     } else if (char.trim() !== "") {
+      // A whole number or name, so the sign of an exponent (1e-2) is not read as an operator.
+      const rest = source.slice(index);
+      const word = NUMBER_PATTERN.exec(rest) ?? NAME_PATTERN.exec(rest);
+      if (word) index += word[0].length - 1;
       expectsOperand = false;
     }
   }

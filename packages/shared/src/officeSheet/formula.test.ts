@@ -467,6 +467,10 @@ describe("sheet limits and validation", () => {
     expect(overDeepFormula(tabs(`=${"(".repeat(65)}`))).not.toBeNull();
     expect(overDeepFormula(tabs(`=1${"%".repeat(65)}`))).not.toBeNull();
     expect(overDeepFormula(tabs(`=(1${"%".repeat(40)})${"%".repeat(40)}`))).not.toBeNull();
+    for (const number of ["1e-2", "1E+2", ".5e-1", "2.e-1"])
+      expect(overDeepFormula(tabs(`=${"+".repeat(64)}${number}%`))).not.toBeNull();
+    expect(overDeepFormula(tabs(`=${"+".repeat(64)}1-2%`))).toBeNull();
+    expect(overDeepFormula(tabs(`=${"+".repeat(64)}A1E-2%`))).toBeNull();
     expect(overDeepFormula(tabs(`=1${"%".repeat(64)}`))).toBeNull();
     expect(overDeepFormula(tabs(`=1%${"+1%".repeat(100)}`))).toBeNull();
     expect(overDeepFormula(tabs(`=1${"*-1".repeat(100)}`))).toBeNull();
