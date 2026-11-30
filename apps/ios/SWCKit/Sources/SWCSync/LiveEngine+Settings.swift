@@ -305,14 +305,13 @@ extension LiveEngine {
   }
 
   /// Takes the machine's settings from this socket. `getConfig`, the settings
-  /// stream and its first snapshot can arrive out of order, so each machine
-  /// keeps the entry with the newest stamp, whole: a color is never moved to a
-  /// stamp it was not chosen at. The first answer on a socket replaces what an
+  /// stream and its first snapshot can arrive out of order, so machine names
+  /// and colors each keep their newest by their own stamps. The first answer on a socket replaces what an
   /// earlier one left.
   func adopt(_ settings: ServerSettings, for entry: MachineEntry) {
     var settings = settings
     if entry.settingsAreLive, let current = entry.settings {
-      settings.machineNicknames = MachineNickname.newestEntries(current.machineNicknames, settings.machineNicknames)
+      settings.machineNicknames = MachineNickname.mergeEntries([current.machineNicknames, settings.machineNicknames])
     }
     entry.settings = settings
     entry.settingsAreLive = true

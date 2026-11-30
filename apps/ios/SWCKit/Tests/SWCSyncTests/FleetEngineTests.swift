@@ -277,7 +277,7 @@ final class SwitchedConnector: WebSocketConnector {
     var plain = old
     plain.machineNicknames[env] = MachineNicknameEntry(name: "Renamed", updatedAt: "2026-10-20T12:00:00.000Z")
     h.engine.settingsChanged(entry, plain)
-    #expect(entry.settings?.machineNicknames[env] == plain.machineNicknames[env])
+    #expect(entry.settings?.machineNicknames[env]?.colorUpdatedAt == "2026-10-20T10:00:00.000Z")
     let fleet = MachineNickname.mergeEntries([try #require(entry.settings).machineNicknames, new.machineNicknames])[env]
     #expect(fleet?.name == "Renamed")
     #expect(fleet?.color == .teal)

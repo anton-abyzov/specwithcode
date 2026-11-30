@@ -130,20 +130,26 @@ public struct MachineNicknameEntry: Codable, Hashable, Sendable {
   /// The color picked for the machine; nil until someone picks one, or for a
   /// color this build does not know.
   public var color: MachineColor?
+  /// When the color was chosen, where a merge carried it onto a newer entry
+  /// that states none. The phone's own; machines never send it. Nil means
+  /// `updatedAt`.
+  public var colorUpdatedAt: String?
 
-  public init(name: String, updatedAt: String, color: MachineColor? = nil) {
+  public init(name: String, updatedAt: String, color: MachineColor? = nil, colorUpdatedAt: String? = nil) {
     self.name = name
     self.updatedAt = updatedAt
     self.color = color
+    self.colorUpdatedAt = colorUpdatedAt
   }
 
-  enum CodingKeys: String, CodingKey { case name, updatedAt, color }
+  enum CodingKeys: String, CodingKey { case name, updatedAt, color, colorUpdatedAt }
 
   public init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     name = try c.decode(String.self, forKey: .name)
     updatedAt = try c.decode(String.self, forKey: .updatedAt)
     color = try? c.decodeIfPresent(MachineColor.self, forKey: .color)
+    colorUpdatedAt = try? c.decodeIfPresent(String.self, forKey: .colorUpdatedAt)
   }
 }
 
