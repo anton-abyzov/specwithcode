@@ -1,10 +1,10 @@
 // The composer's options menu for Codex speed (1570), over fictional data:
-//   ?model=managed-sol  GPT-6.2 Sol on a managed sign-in: Speed shown disabled with the fix
+//   ?model=unavailable-sol  GPT-6.2 Sol on a sign-in that cannot use speed tiers: shown disabled with the fix
 //   ?model=sol          GPT-6.2 Sol on the Codex CLI sign-in: Standard, Fast, Ultrafast
 //   ?model=astra        GPT-6.2 Astra on the Codex CLI sign-in: Standard and Fast, with a note
 //   ?theme=light|dark
 // Speed rows and their descriptions are the 0.172.0 catalog's, mapped as the
-// server maps them (CodexProvider, then CodexManagedSpeed for a managed sign-in).
+// server maps them (CodexProvider). Managed and Codex CLI sign-ins both offer them (1570 follow-up).
 import {
   ProviderDriverKind,
   ProviderInstanceId,
@@ -13,7 +13,6 @@ import {
 } from "@specweave-studio/contracts";
 import { createRoot } from "react-dom/client";
 
-import { withManagedSpeedUnavailable } from "../../../server/src/provider/CodexManagedSpeed";
 import { TraitsPicker } from "~/components/chat/TraitsPicker";
 import { TooltipProvider } from "~/components/ui/tooltip";
 import { ENVIRONMENT_ID } from "../advisor/mocks";
@@ -21,7 +20,7 @@ import "./fixture.css";
 
 const params = new URLSearchParams(location.search);
 document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
-const which = params.get("model") ?? "managed-sol";
+const which = params.get("model") ?? "unavailable-sol";
 
 const effort: ProviderOptionDescriptor = {
   id: "reasoningEffort",
@@ -63,12 +62,29 @@ const model = (slug: string, name: string, ultrafast: boolean): ServerProviderMo
   capabilities: { optionDescriptors: [effort, speed(ultrafast)] },
 });
 
+// A sign-in that cannot use speed tiers: they move out of the options, shown disabled.
+function withSpeedUnavailable(entry: ServerProviderModel): ServerProviderModel {
+  const descriptors = entry.capabilities?.optionDescriptors ?? [];
+  const tier = descriptors.find((descriptor) => descriptor.id === "serviceTier");
+  return {
+    ...entry,
+    capabilities: {
+      optionDescriptors: descriptors.filter((descriptor) => descriptor.id !== "serviceTier"),
+      unavailableSpeed: {
+        options: tier?.type === "select" ? tier.options : [],
+        reason: "This sign-in runs every turn at Standard speed.",
+        fix: "To use Fast or Ultrafast, run `codex login` in a terminal on this machine.",
+      },
+    },
+  };
+}
+
 const models: Record<string, ServerProviderModel> = {
-  "managed-sol": withManagedSpeedUnavailable(model("gpt-6.2-sol", "GPT-6.2-Sol", true)),
+  "unavailable-sol": withSpeedUnavailable(model("gpt-6.2-sol", "GPT-6.2-Sol", true)),
   sol: model("gpt-6.2-sol", "GPT-6.2-Sol", true),
   astra: model("gpt-6.2-astra", "GPT-6.2-Astra", false),
 };
-const chosen = models[which] ?? models["managed-sol"]!;
+const chosen = models[which] ?? models["unavailable-sol"]!;
 
 function Composer() {
   return (

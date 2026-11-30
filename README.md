@@ -92,7 +92,7 @@ Free, no account, bring your own subscriptions or API keys. SpecWithCode sells n
 
 SpecWithCode is not a cloud service: work runs on the machine you choose and stops when it sleeps.
 
-Codex thread options and model tracks show the speeds listed by the model's native Codex sign-in. A managed Codex sign-in runs at Standard and shows the other tiers disabled, with how to enable them.
+Codex thread options and model tracks show the speeds listed by the model's native Codex sign-in. Managed Codex sign-ins offer the same speeds.
 
 ## Built with itself
 
