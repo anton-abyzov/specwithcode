@@ -6,6 +6,7 @@ import {
 } from "@specweave-studio/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { usageAccountKey } from "@specweave-studio/shared/usageAccountKey";
+import { formatDayShort } from "@specweave-studio/shared/usageFormat";
 import {
   type ShareMachineInput,
   shareMachineInput,
@@ -18,7 +19,9 @@ import { useEnvironmentsWithScope } from "../../../state/session";
 import type { EnvironmentUsageStatus } from "../../../state/usage";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { useMachineIdentities } from "../../../studio/machineIdentity";
+import { MachineAccountGrid } from "./MachineAccountGrid";
 import { UsageMachines } from "./UsageMachines";
+import { buildAccountGrid } from "./machineAccountGridModel";
 import { readMachineReportCache, saveMachineReports } from "./machineReportCache";
 import { type SharePeriod, VIEWER_TIME_ZONE, reportRange } from "./machineShareView";
 import { keptCoversStart } from "./keptReport";
@@ -239,19 +242,46 @@ export function UsageMachinesSection({
     [presentations],
   );
 
+  const grid = useMemo(
+    () =>
+      buildAccountGrid({
+        machines: inputs.map((input) => {
+          const presentation = presentations.get(input.machineId as EnvironmentId);
+          return {
+            machineId: input.machineId,
+            name: input.name,
+            online: presentation?.connection.phase === "connected",
+            providers: presentation?.serverConfig?.providers ?? [],
+            report: input.report,
+          };
+        }),
+        drivers,
+        sinceDay: range.sinceDay,
+        untilDay: range.untilDay,
+      }),
+    [inputs, presentations, drivers, range.sinceDay, range.untilDay],
+  );
+
   return (
-    <UsageMachines
-      inputs={inputs}
-      providerKeyOf={providerKeyOf}
-      histories={histories}
-      scopedWindowIds={scopedWindowIds}
-      identityOf={identities}
-      now={now}
-      period={period}
-      pageRangeLabel={rangeLabel}
-      onFollowResetChange={setFollowReset}
-      drivers={drivers}
-      loading={asked.size > 0 && answers === null}
-    />
+    <div className="flex flex-col gap-4">
+      <MachineAccountGrid
+        grid={grid}
+        identityOf={identities}
+        rangeLabel={`${formatDayShort(range.sinceDay)} to ${formatDayShort(range.untilDay)}`}
+      />
+      <UsageMachines
+        inputs={inputs}
+        providerKeyOf={providerKeyOf}
+        histories={histories}
+        scopedWindowIds={scopedWindowIds}
+        identityOf={identities}
+        now={now}
+        period={period}
+        pageRangeLabel={rangeLabel}
+        onFollowResetChange={setFollowReset}
+        drivers={drivers}
+        loading={asked.size > 0 && answers === null}
+      />
+    </div>
   );
 }

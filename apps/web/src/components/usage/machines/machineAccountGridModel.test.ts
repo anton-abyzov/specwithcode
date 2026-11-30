@@ -1,0 +1,185 @@
+import type { ServerProvider } from "@specweave-studio/contracts";
+import type { ShareReport } from "@specweave-studio/shared/usageMachineShare";
+import { describe, expect, it } from "vite-plus/test";
+
+import { buildAccountGrid, type GridMachineSource } from "./machineAccountGridModel";
+
+function provider(
+  overrides: Partial<Omit<ServerProvider, "auth">> & {
+    readonly auth?: Partial<ServerProvider["auth"]>;
+  },
+): ServerProvider {
+  const { auth, ...rest } = overrides;
+  return {
+    instanceId: "claudeAgent",
+    driver: "claudeAgent",
+    enabled: true,
+    installed: true,
+    version: "1",
+    status: "ready",
+    checkedAt: "2026-11-30T12:00:00.000Z",
+    models: [],
+    ...rest,
+    auth: { status: "authenticated", ...auth },
+  } as unknown as ServerProvider;
+}
+
+function report(cells: ReadonlyArray<{ accountKey: string; day: string; costUsd: number }>) {
+  return {
+    cells: cells.map((cell) => ({ ...cell, tokens: 100, model: "m", origin: "app" })),
+  } as unknown as ShareReport;
+}
+
+const claude = (email: string, label = "Claude Max") => provider({ auth: { email, label } });
+const codex = (email: string) =>
+  provider({
+    instanceId: "codex",
+    driver: "codex",
+    auth: { email, label: "ChatGPT Pro" },
+  } as never);
+
+const range = { drivers: new Set<string>(), sinceDay: "2026-11-01", untilDay: "2026-11-30" };
+
+describe("buildAccountGrid", () => {
+  it("lays machines against providers with account, plan, sign-in and the period's use", () => {
+    const machines: GridMachineSource[] = [
+      {
+        machineId: "m4",
+        name: "m4",
+        online: true,
+        providers: [claude("admin@easychamp.com"), codex("anton@example.com")],
+        report: report([
+          // Use charged to an earlier account of the same provider still counts here.
+          { accountKey: "claudeAgent:marketing@easychamp.com", day: "2026-11-20", costUsd: 5 },
+          { accountKey: "claudeAgent:admin@easychamp.com", day: "2026-11-29", costUsd: 7 },
+          { accountKey: "claudeAgent:unknown", day: "2026-11-02", costUsd: 1 },
+          { accountKey: "claudeAgent:admin@easychamp.com", day: "2026-10-31", costUsd: 100 },
+          { accountKey: "codex:anton@example.com", day: "2026-11-29", costUsd: 2 },
+        ]),
+      },
+      {
+        machineId: "m5",
+        name: "M5",
+        online: true,
+        providers: [claude("anton.abyzov@olympus.com")],
+        report: null,
+      },
+    ];
+    const grid = buildAccountGrid({ machines, ...range });
+    expect(grid.columns.map((column) => column.label)).toEqual(["Claude", "Codex"]);
+    expect(grid.rows[0]!.cells[0]).toEqual({
+      accounts: [
+        { email: "a••••n@easychamp.com", plan: "Claude Max", signIn: "in", instance: null },
+      ],
+      usage: { costUsd: 13, tokens: 300 },
+    });
+    expect(grid.rows[0]!.cells[1]!.usage).toEqual({ costUsd: 2, tokens: 100 });
+    expect(grid.rows[1]!.cells[0]!.accounts[0]!.email).toBe("an••••ov@olympus.com");
+    // No report: the account still shows, the use is unknown rather than zero.
+    expect(grid.rows[1]!.cells[0]!.usage).toBeNull();
+    expect(grid.rows[1]!.cells[1]).toBeNull();
+  });
+
+  it("keeps one column when the provider filter is set", () => {
+    const grid = buildAccountGrid({
+      machines: [
+        {
+          machineId: "m4",
+          name: "m4",
+          online: true,
+          providers: [claude("a@example.com"), codex("b@example.com")],
+          report: null,
+        },
+      ],
+      ...range,
+      drivers: new Set(["codex"]),
+    });
+    expect(grid.columns).toEqual([{ key: "codex", label: "Codex" }]);
+  });
+
+  it("shows an offline machine's last known account and when it was read", () => {
+    const grid = buildAccountGrid({
+      machines: [
+        {
+          machineId: "linux",
+          name: "linux-mini",
+          online: false,
+          providers: [
+            provider({
+              checkedAt: "2026-11-27T15:00:00.000Z",
+              auth: { status: "unknown" },
+              lastKnownAuth: { status: "authenticated", email: "admin@easychamp.com" },
+            } as never),
+          ],
+          report: null,
+        },
+      ],
+      ...range,
+    });
+    expect(grid.rows[0]).toMatchObject({
+      online: false,
+      readAt: "2026-11-27T15:00:00.000Z",
+      cells: [{ accounts: [{ email: "a••••n@easychamp.com", signIn: "in" }] }],
+    });
+  });
+
+  it("lists every account of a provider a machine has twice, signed-in first, and skips disabled ones", () => {
+    const grid = buildAccountGrid({
+      machines: [
+        {
+          machineId: "m1",
+          name: "m1",
+          online: true,
+          providers: [
+            provider({
+              instanceId: "claude_two",
+              displayName: "Claude work",
+              auth: { status: "unauthenticated" },
+            } as never),
+            provider({ displayName: "Claude", auth: { email: "a@example.com" } } as never),
+            provider({ instanceId: "claude_off", enabled: false } as never),
+          ],
+          report: null,
+        },
+      ],
+      ...range,
+    });
+    expect(grid.rows[0]!.cells[0]!.accounts).toEqual([
+      { email: "a••••@example.com", plan: null, signIn: "in", instance: "Claude" },
+      { email: null, plan: null, signIn: "out", instance: "Claude work" },
+    ]);
+  });
+
+  it("gives each hosted agent its own column and only its own use", () => {
+    const copilot = provider({
+      instanceId: "acpRegistry_copilot",
+      driver: "acpRegistry",
+      displayName: "GitHub Copilot",
+      auth: { login: "alexrivers" },
+    } as never);
+    const devin = provider({
+      instanceId: "acpRegistry_devin",
+      driver: "acpRegistry",
+      displayName: "Devin",
+      auth: { status: "unauthenticated" },
+    } as never);
+    const grid = buildAccountGrid({
+      machines: [
+        {
+          machineId: "m4",
+          name: "m4",
+          online: true,
+          providers: [copilot, devin],
+          report: report([
+            { accountKey: "acpRegistry:login:alexrivers", day: "2026-11-20", costUsd: 3 },
+            { accountKey: "acpRegistry:instance:acpRegistry_devin", day: "2026-11-20", costUsd: 4 },
+          ]),
+        },
+      ],
+      ...range,
+    });
+    expect(grid.columns.map((column) => column.label)).toEqual(["Devin", "GitHub Copilot"]);
+    expect(grid.rows[0]!.cells.map((cell) => cell!.usage!.costUsd)).toEqual([4, 3]);
+    expect(grid.rows[0]!.cells[1]!.accounts[0]!.email).toBe("alexrivers");
+  });
+});
