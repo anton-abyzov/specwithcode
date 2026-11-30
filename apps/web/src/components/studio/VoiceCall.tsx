@@ -124,7 +124,12 @@ async function speakReply(
     { reportFailure: false, reportDefect: false },
   );
   const engineMs = performance.now() - started;
-  const record = (fields: { audioMs?: number; peak?: number; outcome: "audio" | "error" }) =>
+  const record = (fields: {
+    audioMs?: number;
+    peak?: number;
+    outcome: "audio" | "error";
+    error?: string;
+  }) =>
     void bridge
       .recordVoiceReply?.({
         engine: "elevenlabs",
@@ -135,21 +140,34 @@ async function speakReply(
       })
       .catch(() => undefined);
   if (result._tag !== "Success") {
-    record({ outcome: "error" });
-    throw squashAtomCommandFailure(result);
+    const failure = squashAtomCommandFailure(result);
+    // The server's own fixed messages; a provider's body never reaches here.
+    const detail = (failure as { readonly detail?: unknown } | null)?.detail;
+    const cause =
+      typeof detail === "string"
+        ? detail
+        : failure instanceof Error && failure.message
+          ? failure.message
+          : "Could not read the reply aloud.";
+    record({ outcome: "error", error: cause.slice(0, 200) });
+    throw failure;
   }
   const audio = Uint8Array.from(atob(result.value.audio), (char) => char.charCodeAt(0));
   // Measured off the reply's path, so playback never waits on the trace.
   void measureCallAudio(audio).then((measured) =>
-    record({
-      ...(measured === null
-        ? {}
+    record(
+      measured === "undecodable"
+        ? { outcome: "error", error: "The reply audio could not be decoded." }
         : {
-            audioMs: Math.min(Math.round(measured.seconds * 1000), 3_600_000),
-            peak: measured.peak,
-          }),
-      outcome: "audio",
-    }),
+            ...(measured === null
+              ? {}
+              : {
+                  audioMs: Math.min(Math.round(measured.seconds * 1000), 3_600_000),
+                  peak: measured.peak,
+                }),
+            outcome: "audio",
+          },
+    ),
   );
   return audio;
 }

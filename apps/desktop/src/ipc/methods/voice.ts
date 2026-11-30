@@ -621,6 +621,9 @@ export const installVoice = Effect.fn("desktop.ipc.installVoice")(function* () {
             ? {}
             : { "voice.peak": Math.round(record.peak * 1000) / 1000 }),
           "voice.outcome": record.outcome,
+          ...(record.outcome === "error" && record.error !== undefined
+            ? { "voice.error": record.error }
+            : {}),
         });
       },
     }),

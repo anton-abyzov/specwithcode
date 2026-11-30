@@ -115,11 +115,12 @@ export async function playCallAudio(audio: Uint8Array, signal: AbortSignal): Pro
 
 /**
  * Length and peak of encoded reply audio (MP3 from ElevenLabs), for its span in
- * the desktop trace. Null when this window cannot decode it.
+ * the desktop trace. "undecodable" when the audio cannot be decoded (playback
+ * fails on it too); null when this window has no audio decoder at all.
  */
 export async function measureCallAudio(
   audio: Uint8Array,
-): Promise<{ readonly seconds: number; readonly peak: number } | null> {
+): Promise<{ readonly seconds: number; readonly peak: number } | "undecodable" | null> {
   if (typeof OfflineAudioContext === "undefined") return null;
   try {
     // Decoding resamples to the context's rate; the length and peak survive that.
@@ -134,6 +135,6 @@ export async function measureCallAudio(
     }
     return { seconds: buffer.duration, peak: Math.min(1, peak) };
   } catch {
-    return null;
+    return "undecodable";
   }
 }
