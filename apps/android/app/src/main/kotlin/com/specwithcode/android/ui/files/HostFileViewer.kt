@@ -33,9 +33,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -67,9 +68,7 @@ import coil3.compose.SubcomposeAsyncImage
 import com.specwithcode.android.ui.components.MarkdownLinks
 import com.specwithcode.android.ui.components.markdown.HostFileLink
 import com.specwithcode.android.ui.components.markdown.LocalMarkdownImageLoader
-import com.specwithcode.android.ui.components.markdown.MarkdownDocument
 import com.specwithcode.android.ui.components.markdown.MarkdownDocumentView
-import com.specwithcode.android.ui.components.markdown.MarkdownProperty
 import com.specwithcode.android.ui.components.markdown.MarkdownImageLoader
 import com.specwithcode.android.ui.components.markdown.MermaidSvgView
 import com.specwithcode.android.ui.components.markdown.copyText
@@ -78,6 +77,7 @@ import com.specwithcode.android.ui.theme.WeaveCodeStyle
 import com.specwithcode.android.ui.theme.WeaveSpacing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
@@ -114,7 +114,7 @@ fun HostFileViewerHost(
     imageLoader: MarkdownImageLoader?,
     onPush: (String) -> Unit,
     onPop: () -> Unit,
-    onOpenThread: (url: String, markdown: String?) -> Unit,
+    onOpenThread: (url: String, label: String?) -> Unit,
 ) {
     if (stack.isEmpty()) return
     Dialog(onDismissRequest = onPop, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -135,8 +135,12 @@ fun HostFileViewerHost(
                                     if (index == stack.lastIndex) {
                                         Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
                                     } else {
-                                        // Hidden from TalkBack too, so nothing underneath can be activated.
-                                        Modifier.clearAndSetSemantics {}
+                                        // Hidden from TalkBack and closed to keyboard focus too, so
+                                        // nothing underneath can be activated.
+                                        Modifier
+                                            .clearAndSetSemantics {}
+                                            .focusProperties { onEnter = { cancelFocusChange() } }
+                                            .focusGroup()
                                     },
                                 ),
                         )
@@ -172,8 +176,8 @@ fun HostFileViewer(
     source: HostFileSource,
     onClose: () -> Unit,
     onOpenFile: (String) -> Unit,
-    /** A thread link, with the Markdown it sits in so its label can name the thread. */
-    onOpenThread: (url: String, markdown: String?) -> Unit,
+    /** A thread link, with the label the reader tapped so it can name the thread. */
+    onOpenThread: (url: String, label: String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = Weave.colors
@@ -181,17 +185,19 @@ fun HostFileViewer(
     var state by remember(path) { mutableStateOf<HostFileState>(HostFileState.Loading) }
     LaunchedEffect(path, attempt) {
         state = HostFileState.Loading
-        state = load(path, source)
-    }
-    // A downloaded PDF lives only while it is shown.
-    val current = state
-    if (current is HostFileState.Pdf) {
-        DisposableEffect(current) {
-            onDispose {
-                PdfCleanup.close(current.document, current.file)
+        val loaded = load(path, source)
+        state = loaded
+        // A downloaded PDF lives only while it is shown: this effect owns it from the moment it
+        // loads, so a viewer closed before it ever draws still closes it.
+        if (loaded is HostFileState.Pdf) {
+            try {
+                awaitCancellation()
+            } finally {
+                PdfCleanup.close(loaded.document, loaded.file)
             }
         }
     }
+    val current = state
     Column(modifier.background(colors.canvas).testTag("hostFile.viewer")) {
         Header(path, onClose)
         HorizontalDivider(color = colors.line)
@@ -271,7 +277,7 @@ private fun Content(
     onRetry: () -> Unit,
     onFailure: (String) -> Unit,
     onOpenFile: (String) -> Unit,
-    onOpenThread: (url: String, markdown: String?) -> Unit,
+    onOpenThread: (url: String, label: String?) -> Unit,
 ) {
     val colors = Weave.colors
     // Scrolling content runs to the bottom edge, its last line clear of the navigation bar.
@@ -317,12 +323,7 @@ private fun Content(
             Modifier.fillMaxSize(),
         )
         is HostFileState.Markdown -> {
-            // A link's label is the last resort for a stale thread ID: give it the text it sits in.
-            val labels = remember(state.text) {
-                val document = MarkdownDocument.page(state.text)
-                (document.properties.mapNotNull { (it.value as? MarkdownProperty.Value.Text)?.markdown } + document.body).joinToString("\n")
-            }
-            val links = remember(onOpenFile, onOpenThread, labels) { MarkdownLinks(onOpenThread = { onOpenThread(it, labels) }, onOpenFile = onOpenFile) }
+            val links = remember(onOpenFile, onOpenThread) { MarkdownLinks(onOpenThread = onOpenThread, onOpenFile = onOpenFile) }
             MarkdownDocumentView(
                 state.text,
                 links,
@@ -399,14 +400,15 @@ internal suspend fun load(path: String, source: HostFileSource): HostFileState {
             HostFileLink.Kind.Pdf -> {
                 val folder = File(source.cacheFolder, "host-files").apply { mkdirs() }
                 val file = File(folder, "${UUID.randomUUID()}.pdf")
-                try {
+                // A download that fails, a file that is not a PDF and a viewer closed meanwhile
+                // all leave nothing behind.
+                val document = try {
                     source.fetch.download(url, file)
+                    PdfDocument.open(file)
                 } catch (error: Throwable) {
                     file.delete()
                     throw error
                 }
-                // Opening never stops halfway; a viewer closed meanwhile closes what it opened.
-                val document = PdfDocument.open(file)
                 if (!currentCoroutineContext().isActive) {
                     PdfCleanup.close(document, file)
                     throw CancellationException("The viewer closed.")

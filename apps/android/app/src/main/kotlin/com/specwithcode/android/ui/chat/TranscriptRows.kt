@@ -85,12 +85,12 @@ class RowActions(
     /** Fetches a tool output the machine withheld, by row id. */
     val onLoadWithheld: (String, com.specwithcode.sync.WithheldOutput) -> Unit = { _, _ -> },
     /** A `studio://thread/...` link tapped in a message, with that message's text for the link's label. */
-    val onOpenLink: (url: String, markdown: String?) -> Unit = { _, _ -> },
+    val onOpenLink: (url: String, label: String?) -> Unit = { _, _ -> },
     /** A file on the conversation's machine a message links to, by absolute path; null leaves such links as text. */
     val onOpenFile: ((String) -> Unit)? = null,
 ) {
     /** Links in [markdown]: thread links and host files open here. */
-    fun links(markdown: String): MarkdownLinks = MarkdownLinks(onOpenThread = { onOpenLink(it, markdown) }, onOpenFile = onOpenFile)
+    fun links(markdown: String): MarkdownLinks = MarkdownLinks(onOpenThread = onOpenLink, onOpenFile = onOpenFile)
 }
 
 /** One transcript row drawn with the matching Weave component. */

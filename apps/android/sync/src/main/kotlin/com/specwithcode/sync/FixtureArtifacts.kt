@@ -176,7 +176,7 @@ object FixtureArtifacts {
         ---
         title: "Android rendering review"
         thread: "thread:sample-review-1563"
-        threadTitle: "Review Android rendering"
+        threadTitle: "Release 3.1 checklist"
         savedAt: "2026-11-28T14:05:00.000Z"
         reviewer: Sample reviewer
         date: 2026-11-28

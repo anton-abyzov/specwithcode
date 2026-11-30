@@ -220,7 +220,7 @@ class HostFileViewerTest {
         val document = MarkdownDocument.page(FixtureArtifacts.REPORT, us, utc)
         assertEquals("Android rendering review", document.title)
         assertEquals(listOf("Thread", "Saved at", "Reviewer", "Date", "Status", "Areas"), document.properties.map { it.label })
-        assertEquals(Text("[Review Android rendering](studio://thread/thread%3Asample-review-1563)"), document.properties[0].value)
+        assertEquals(Text("[Release 3.1 checklist](studio://thread/thread%3Asample-review-1563)"), document.properties[0].value)
         assertEquals(Text("November 28, 2026"), document.properties[3].value)
         val notes = MarkdownDocument.page(FixtureArtifacts.NOTES)
         assertEquals("Notes", notes.title)
@@ -268,6 +268,23 @@ class HostFileViewerTest {
         // A linked file opens too; a relative one stays text.
         val linked = inlineString("[r](/Users/me/report.md) and [x](notes.md)", WeaveColors.Light, links)
         assertEquals(1, linked.getLinkAnnotations(0, linked.length).size)
+    }
+
+    @Test fun aThreadLinkCarriesTheLabelTheReaderTapped() {
+        val opened = mutableListOf<Pair<String, String?>>()
+        val links = MarkdownLinks(onOpenThread = { url, label -> opened += url to label })
+        // A titled link and a stale ID used twice: each tap names its own label.
+        val text = "[First](studio://thread/old \"A title\") then [Second](studio://thread/old) and <studio://thread/old>"
+        val styled = inlineString(text, WeaveColors.Light, links)
+        styled.getLinkAnnotations(0, styled.length).forEach { range ->
+            val clickable = assertIs<LinkAnnotation.Clickable>(range.item)
+            clickable.linkInteractionListener!!.onClick(clickable)
+        }
+        assertEquals("First", opened.first().second)
+        assertEquals("studio://thread/old", opened.first().first)
+        assertEquals("Second", opened[1].second)
+        // A bare link has no label of its own.
+        if (opened.size > 2) assertEquals(null, opened[2].second)
     }
 
     // Sheets
@@ -456,12 +473,23 @@ class HostFileViewerTest {
         assertTrue(HostPageRules.opensOutside("https://example.com/release", "about:blank", gesture = true))
     }
 
-    @Test fun aPageLoadsItsOwnPicturesButNoFramesOrPosts() {
-        assertTrue(HostPageRules.allowsSubresource("GET", mapOf("Accept" to "image/webp,*/*")))
-        assertTrue(HostPageRules.allowsSubresource("GET", null))
-        assertFalse(HostPageRules.allowsSubresource("POST", mapOf("Accept" to "*/*")))
-        assertFalse(HostPageRules.allowsSubresource("GET", mapOf("Accept" to "text/html,application/xhtml+xml")))
-        assertFalse(HostPageRules.allowsSubresource("GET", mapOf("Sec-Fetch-Dest" to "iframe")))
+    @Test fun aPageLoadsOnlyItsOwnHostsPicturesAndNoFramesOrPosts() {
+        val start = "https://machine.example:3773/media/abc?sig=1"
+        val own = "https://machine.example:3773/media/logo.png"
+        assertTrue(HostPageRules.allowsSubresource(own, start, "GET", mapOf("Accept" to "image/webp,*/*")))
+        assertTrue(HostPageRules.allowsSubresource(own, start, "GET", null))
+        assertTrue(HostPageRules.allowsSubresource("data:image/png;base64,AA==", start, "GET", null))
+        // A script's background fetch to another host: empty destination, accepts anything.
+        assertFalse(HostPageRules.allowsSubresource("https://tracker.example/beacon", start, "GET", mapOf("Accept" to "*/*")))
+        assertFalse(HostPageRules.allowsSubresource("https://machine.example:9999/x.png", start, "GET", null))
+        assertFalse(HostPageRules.allowsSubresource("http://machine.example:3773/x.png", start, "GET", null))
+        // A sample page loaded as data has no host: nothing from the network.
+        assertFalse(HostPageRules.allowsSubresource("https://example.com/x.png", "about:blank", "GET", null))
+        assertFalse(HostPageRules.allowsSubresource(own, start, "POST", mapOf("Accept" to "*/*")))
+        assertFalse(HostPageRules.allowsSubresource(own, start, "GET", mapOf("Accept" to "text/html,application/xhtml+xml")))
+        assertFalse(HostPageRules.allowsSubresource(own, start, "GET", mapOf("Sec-Fetch-Dest" to "iframe")))
+        assertTrue(HostPageRules.sameOrigin("https://Machine.example/a", "https://machine.example:443/b"))
+        assertFalse(HostPageRules.sameOrigin("file:///etc/hosts", "file:///etc/x"))
     }
 
     @Test fun headerAndTextHelpers() {
