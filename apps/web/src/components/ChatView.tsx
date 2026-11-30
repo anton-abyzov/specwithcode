@@ -62,6 +62,11 @@ import {
   usageLimitRecoveryBannerItem,
 } from "./chat/UsageLimitRecoveryBanner";
 import {
+  limitCardOrder,
+  limitRecommendedChoice,
+  recommendedLimitChoice,
+} from "./chat/limitCardChoices";
+import {
   accountChangeAutoContinues,
   accountChangedBannerItem,
   accountChangedWithRoom,
@@ -9671,26 +9676,34 @@ function useChatViewActions(
           belowPercent: 100,
           anyReady: true,
           proven: provenFallbackSelection(activeThreadShell, activeCoordinatorShell),
+          lane: activeThreadShell.routing?.lane,
         })
       : null;
   // The rest of the user's fallback order for the banner's menu, each with
   // the reason it cannot take the thread now. A person may pick one whose
   // usage was not read: the start's own admission check still applies.
+  // A Complex thread on Tracks lists the Daily track too (1579).
   const limitFallbackOrder =
     serverRuntime?.status === "failed" &&
     serverRuntime.lastErrorClass === "usage_limit" &&
     activeThreadShell &&
     resumableRunId !== null &&
     supportsProviderSwitchingViaHandoff
-      ? describeFallbackOrder({
+      ? limitCardOrder({
           providers: providerStatuses,
           currentInstanceId: activeThreadShell.providerInstanceId,
           currentModel: activeThreadShell.modelSelection.model,
+          lane: activeThreadShell.routing?.lane,
           rule: activeProjectSettings.settings,
           nowMs: renderNowMs,
           belowPercent: 100,
         })
       : [];
+  // With no automatic fallback the card still preselects one: never a silent wait (1579).
+  const limitFallbackRecommended =
+    limitFallbackSelection === null
+      ? (recommendedLimitChoice(limitFallbackOrder, canSelectManualFallback)?.selection ?? null)
+      : null;
   const limitFallbackProvider =
     limitFallbackSelection === null
       ? undefined
@@ -9832,6 +9845,7 @@ function useChatViewActions(
     limitDeviceTarget,
     limitFallbackOrder,
     limitFallbackProvider,
+    limitFallbackRecommended,
     limitFallbackSelection,
     limitRestart,
     limitRule,
@@ -10414,6 +10428,7 @@ export default function ChatView(props: ChatViewProps) {
     limitDeviceTarget,
     limitFallbackOrder,
     limitFallbackProvider,
+    limitFallbackRecommended,
     limitFallbackSelection,
     limitRestart,
     limitRule,
@@ -10794,11 +10809,12 @@ export default function ChatView(props: ChatViewProps) {
   };
   const limitFallbackChoices: ReadonlyArray<FallbackChoice> = limitFallbackOrder.flatMap(
     (entry) => {
+      const primary = limitFallbackSelection ?? limitFallbackRecommended;
       if (
         entry.unavailable === "current" ||
-        (limitFallbackSelection !== null &&
-          entry.selection.instanceId === limitFallbackSelection.instanceId &&
-          entry.selection.model === limitFallbackSelection.model)
+        (primary !== null &&
+          entry.selection.instanceId === primary.instanceId &&
+          entry.selection.model === primary.model)
       )
         return [];
       const label = entry.provider
@@ -10922,7 +10938,9 @@ export default function ChatView(props: ChatViewProps) {
                   automatic: activeProjectSettings.settings.providerLimitAction === "switch",
                   onContinue: () => continueLimitedOn(limitFallbackSelection),
                 }
-              : null,
+              : limitRecommendedChoice(limitFallbackRecommended, providerStatuses, (selection) =>
+                  continueLimitedOn(selection),
+                ),
           fallbackChoices: limitFallbackChoices,
           waiting: limitWaiting,
           device:

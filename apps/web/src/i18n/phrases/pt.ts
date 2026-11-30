@@ -3575,6 +3575,8 @@ export const pt: PhraseCatalog = {
   "Interrupt requested": "Interrupção solicitada",
   "Run interrupted": "Execução interrompida",
   "Switched model": "Modelo trocado",
+  "{model} limit": "Limite do {model}",
+  "{model} limit until {date}": "Limite do {model} até {date}",
   "Forked from conversation": "Fork da conversa",
   "Conversation fork": "Fork de conversa",
   "Open source conversation": "Abrir conversa de origem",

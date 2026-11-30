@@ -1,0 +1,219 @@
+/**
+ * The November 30, 2026 stop on M5 (1579), end to end through the sweep's
+ * pure rules: a worker on Claude Fable 5.2 stops on Fable's own weekly limit
+ * while the Claude account still has room. The switch rule continues it on
+ * Opus 5.5, the way back goes home to Fable once Fable resets (Opus room on
+ * the same login is no reason to go back), and the track still reads as out
+ * here, so a machine that has Complex takes the thread first.
+ */
+import {
+  type ModelSelection,
+  ProviderInstanceId,
+  RunId,
+  type ServerProvider,
+  type ServerProviderUsageWindow,
+  ThreadId,
+} from "@specweave-studio/contracts";
+import * as DateTime from "effect/DateTime";
+import { describe, expect, it } from "vite-plus/test";
+
+import { provider } from "../studio/fixtures.ts";
+import { limitHandoffTrackState } from "./limitHandoffTrack.ts";
+import {
+  apiCreditOrigin,
+  LIMIT_FALLBACK_MESSAGE_PREFIX,
+  limitFallbackReturnCommand,
+  providerFallbackCommand,
+} from "./ProviderFallbackWorker.ts";
+
+const now = Date.parse("2026-11-30T19:26:00.000Z");
+const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
+const fableReset = "2026-12-05T13:00:00.000Z";
+const claudeId = ProviderInstanceId.make("claudeAgent");
+const codexId = ProviderInstanceId.make("codex");
+const FABLE = "claude-fable-5-2";
+const OPUS = "claude-opus-5-5";
+const SONNET = "claude-sonnet-5-5";
+
+const window = (
+  id: string,
+  usedPercent: number,
+  extra: Partial<ServerProviderUsageWindow> = {},
+): ServerProviderUsageWindow => ({
+  id,
+  kind: "weekly",
+  label: id,
+  usedPercent,
+  resetsAt: fableReset,
+  ...extra,
+});
+
+function source(
+  id: ProviderInstanceId,
+  driver: string,
+  models: ReadonlyArray<string>,
+  windows: ReadonlyArray<ServerProviderUsageWindow>,
+  readAt = now,
+  extraLimits: Record<string, unknown> = {},
+): ServerProvider {
+  const base = provider(id, driver, now);
+  return {
+    ...base,
+    models: models.map((slug, index) => ({
+      slug,
+      name: slug,
+      isCustom: false,
+      isDefault: index === 0,
+      capabilities: null,
+    })),
+    usageLimits: {
+      ...base.usageLimits!,
+      checkedAt: iso(readAt),
+      windows: [...windows],
+      ...extraLimits,
+    },
+  } as ServerProvider;
+}
+
+// The Claude read at the stop: the account weekly at 58%, Fable's own spent,
+// and the denial the rejection wrote provider-wide.
+const claudeAtStop = source(
+  claudeId,
+  "claudeAgent",
+  [OPUS, FABLE, SONNET],
+  [window("seven_day", 58), window("seven_day_fable", 100, { modelScope: "fable" })],
+  now,
+  { ordinaryUsageAllowed: false, rateLimitReachedType: "seven_day_fable" },
+);
+// Codex lists GPT-6.2 Astra but its last read is an hour old.
+const codexUnread = source(
+  codexId,
+  "codex",
+  ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6-luna"],
+  [window("five_hour", 10, { kind: "session" })],
+  now - 60 * 60_000,
+);
+const providers = [claudeAtStop, codexUnread];
+
+const opus: ModelSelection = { instanceId: claudeId, model: OPUS };
+const rule = {
+  threadModelMode: "tracks" as const,
+  providerLimitAction: "switch" as const,
+  providerLimitFallbackModelSelection: null,
+  providerLimitFallbackModels: [],
+  providerLimitSwitchAtPercent: null,
+  defaultModelSelection: opus,
+  modelLanes: {
+    routine: [
+      { ...opus, options: [{ id: "effort", value: "medium" }] },
+      { instanceId: codexId, model: "gpt-6.2-sol" },
+      { instanceId: claudeId, model: SONNET },
+      { instanceId: codexId, model: "gpt-6-luna" },
+    ],
+  },
+  adversarialReview: { reviewers: [] },
+};
+
+const stopped = {
+  id: ThreadId.make("t1"),
+  providerInstanceId: claudeId,
+  modelSelection: {
+    instanceId: claudeId,
+    model: FABLE,
+    options: [{ id: "effort", value: "high" }],
+  },
+  status: "failed" as const,
+  lastErrorClass: "usage_limit" as const,
+  latestRunId: RunId.make("r1"),
+  activeRunId: null,
+  pendingRuntimeRequest: null,
+  settledOverride: null,
+  usageLimitResetAt: fableReset,
+  latestRunCompletedAt: DateTime.makeUnsafe(now),
+};
+
+describe("a Fable-only limit on a Tracks project (1579)", () => {
+  it("continues the stopped turn on Opus on the same Claude login", () => {
+    const command = providerFallbackCommand(stopped as never, providers, rule as never, now);
+    expect(command).toMatchObject({
+      type: "message.dispatch",
+      commandId: "limit-fallback:t1:r1",
+      manualContinuationOfRunId: "r1",
+      // A Daily row that names its own level keeps it.
+      modelSelection: {
+        instanceId: claudeId,
+        model: OPUS,
+        options: [{ id: "effort", value: "medium" }],
+      },
+    });
+  });
+
+  it("goes home to Fable once Fable resets, and not before", () => {
+    const onOpus = {
+      ...stopped,
+      modelSelection: opus,
+      status: "completed" as const,
+      lastErrorClass: null,
+      latestRunId: RunId.make("r2"),
+    };
+    const run = (id: string, ordinal: number, model: string, message: string) => ({
+      id: RunId.make(id),
+      ordinal,
+      providerInstanceId: claudeId,
+      modelSelection: { instanceId: claudeId, model },
+      userMessageId: message as never,
+    });
+    const runs = [
+      run("r1", 1, FABLE, "message:delegated-task:t1"),
+      run("r2", 2, OPUS, `${LIMIT_FALLBACK_MESSAGE_PREFIX}t1:r1`),
+    ];
+    const found = apiCreditOrigin(onOpus, runs as never, LIMIT_FALLBACK_MESSAGE_PREFIX);
+    expect(found).toMatchObject({
+      stoppedRunId: "r1",
+      continuedByRunId: "r2",
+      modelSelection: { instanceId: claudeId, model: FABLE },
+    });
+    const origin = { ...found!, resetAt: fableReset };
+    // Opus has room on the same login: that is no reason to go back yet.
+    const opusRoom = source(
+      claudeId,
+      "claudeAgent",
+      [OPUS, FABLE, SONNET],
+      [window("seven_day", 60), window("seven_day_fable", 100, { modelScope: "fable" })],
+    );
+    expect(limitFallbackReturnCommand(onOpus as never, origin, [opusRoom], now)).toBeNull();
+    // Fable's window reads as reset: the idle thread's next turn is Fable again.
+    const fableBack = source(
+      claudeId,
+      "claudeAgent",
+      [OPUS, FABLE, SONNET],
+      [window("seven_day", 60), window("seven_day_fable", 3, { modelScope: "fable" })],
+    );
+    expect(limitFallbackReturnCommand(onOpus as never, origin, [fableBack], now)).toMatchObject({
+      type: "thread.model-selection.set",
+      modelSelection: { instanceId: claudeId, model: FABLE },
+    });
+    // A person's pick of Opus is theirs: no origin, so no way back.
+    const picked = [run("r1", 1, FABLE, "message:delegated-task:t1"), run("r2", 2, OPUS, "m2")];
+    expect(apiCreditOrigin(onOpus, picked as never, LIMIT_FALLBACK_MESSAGE_PREFIX)).toBeNull();
+    // Without the thread's model the old instance-only reading holds.
+    expect(
+      apiCreditOrigin(
+        { id: onOpus.id, providerInstanceId: claudeId },
+        runs as never,
+        LIMIT_FALLBACK_MESSAGE_PREFIX,
+      ),
+    ).toBeNull();
+  });
+
+  it("still counts Complex as out here, so another machine with Complex goes first", () => {
+    expect(
+      limitHandoffTrackState({
+        thread: stopped as never,
+        rule: { ...rule, defaultModelProviders: [], providerLimitExcludedModels: [] } as never,
+        providers,
+        nowMs: now,
+      }),
+    ).toMatchObject({ kind: "track", track: "complex", outHere: true });
+  });
+});

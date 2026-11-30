@@ -9,6 +9,7 @@ import {
   type OrchestrationV2TurnItem,
 } from "@specweave-studio/contracts";
 import { latestRootProviderFailure } from "@specweave-studio/shared/orchestrationV2ThreadError";
+import { sameRunModel } from "@specweave-studio/shared/threadModelIdentity";
 import * as DateTime from "effect/DateTime";
 
 /** A stop with no reset time counts as a live limit for one session window. */
@@ -192,7 +193,14 @@ export function apiCreditOrigin(
       const earlier = continuedRun(started(stopped), prefix)?.runId;
       stopped = runs.find((candidate) => candidate.id === earlier);
     }
-    if (stopped === undefined || stopped.providerInstanceId === thread.providerInstanceId)
+    // A move to another model on the same account is a move too (Fable to
+    // Opus on one Claude login, 1579); only the same model there is none.
+    if (
+      stopped === undefined ||
+      (stopped.providerInstanceId === thread.providerInstanceId &&
+        (model === undefined ||
+          sameRunModel(stopped.modelSelection, { instanceId: thread.providerInstanceId, model })))
+    )
       return null;
     // The stopped run can itself be on an API account the rule moved the
     // thread to before that account ran out of credits: the way back leads

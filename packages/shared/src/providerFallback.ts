@@ -27,6 +27,7 @@ import {
   withEffortForModel,
   withEffortSelection,
 } from "./effortLevel.ts";
+import { crossesToDaily, dailyEntryTakesComplexWork } from "./dailyContinuation.ts";
 import { describeModel, isSameModel, sameModelOn } from "./modelIdentity.ts";
 import {
   chainNamedByPerson,
@@ -1004,12 +1005,15 @@ function resolveProviderFallbackPass(input: {
     const provider = input.providers.find((entry) => entry.instanceId === selection.instanceId);
     return provider !== undefined && reportsNoUsage(provider);
   };
-  const firstAvailable = (allow: (selection: ModelSelection) => boolean = () => true) =>
+  const firstAvailable = (
+    allow: (selection: ModelSelection) => boolean = () => true,
+    lane: ModelLane | undefined = input.lane,
+  ) =>
     describeFallbackOrder({
       providers: input.providers,
       currentInstanceId: input.currentInstanceId,
       currentModel: input.currentModel,
-      lane: input.lane,
+      lane,
       rule: input.rule,
       nowMs: input.nowMs,
       belowPercent: input.belowPercent,
@@ -1077,10 +1081,27 @@ function resolveProviderFallbackPass(input: {
       );
     }
     const reserved = reviewOnlyModel({ adversarialReview: input.rule.adversarialReview });
-    return (
+    const own =
       firstAvailable((selection) => !reserved(selection)) ??
-      (input.allowLastResort ? firstAvailable((selection) => !reviewOnly(selection)) : undefined) ??
-      null
+      (input.allowLastResort ? firstAvailable((selection) => !reviewOnly(selection)) : undefined);
+    if (own !== undefined) return own;
+    // Complex work out of room here goes on along Daily before it waits (1579).
+    if (
+      !crossesToDaily({
+        threadModelMode: input.rule.threadModelMode,
+        modelLanes: input.rule.modelLanes,
+        review: input.review,
+        lane: input.lane,
+        currentModel: input.currentModel,
+      })
+    )
+      return null;
+    return (
+      firstAvailable(
+        (selection) =>
+          !reserved(selection) && dailyEntryTakesComplexWork(selection, input.providers),
+        "routine",
+      ) ?? null
     );
   }
   const home = (allowUnreported = !verifiedOnly) => {

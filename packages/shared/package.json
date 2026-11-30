@@ -288,6 +288,10 @@
       "types": "./src/usageLimitReply.ts",
       "import": "./src/usageLimitReply.ts"
     },
+    "./dailyContinuation": {
+      "types": "./src/dailyContinuation.ts",
+      "import": "./src/dailyContinuation.ts"
+    },
     "./providerFallback": {
       "types": "./src/providerFallback.ts",
       "import": "./src/providerFallback.ts"

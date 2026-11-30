@@ -1,6 +1,7 @@
 import { ProviderInstanceId, RunId } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  limitSwitchReason,
   resolveHandoffEndpoints,
   sameProviderModelChanges,
   type HandoffTimelineRun,
@@ -114,5 +115,56 @@ describe("sameProviderModelChanges", () => {
         onRun(4, to, "sonnet", { status: "queued" }),
       ]),
     ).toEqual([]);
+  });
+});
+
+describe("why the server switched a thread's model (1579)", () => {
+  const claude = ProviderInstanceId.make("claudeAgent");
+  const now = Date.parse("2026-11-30T19:26:00.000Z");
+  const reset = "2026-12-05T13:00:00.000Z";
+  const providers = [
+    {
+      instanceId: claude,
+      usageLimits: {
+        checkedAt: "2026-11-30T19:26:00.000Z",
+        windows: [
+          { id: "seven_day", kind: "weekly", label: "Weekly", usedPercent: 58, resetsAt: reset },
+          {
+            id: "seven_day_fable",
+            kind: "weekly",
+            label: "Weekly · Fable",
+            usedPercent: 100,
+            resetsAt: reset,
+            modelScope: "fable",
+          },
+        ],
+      },
+    },
+  ] as never;
+  const from = { instanceId: claude, model: "claude-fable-5-2" };
+
+  it("names the limit and its reset for a limit fallback", () => {
+    expect(
+      limitSwitchReason({ messageId: "limit-fallback:t1:r1", from, providers, nowMs: now }),
+    ).toEqual({ resetAt: Date.parse(reset) });
+    // Opus was never limited: no reset for it.
+    expect(
+      limitSwitchReason({
+        messageId: "limit-fallback:t1:r1",
+        from: { instanceId: claude, model: "claude-opus-5-5" },
+        providers,
+        nowMs: now,
+      }),
+    ).toEqual({ resetAt: null });
+  });
+
+  it("says nothing for a person's pick or another kind of move", () => {
+    for (const messageId of [
+      undefined,
+      "message:abc",
+      "limit-return:t1:r2",
+      "provider-fallback:t1:r1",
+    ])
+      expect(limitSwitchReason({ messageId, from, providers, nowMs: now })).toBeNull();
   });
 });
