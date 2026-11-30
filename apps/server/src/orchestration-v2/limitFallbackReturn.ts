@@ -20,7 +20,11 @@ import {
 } from "@specweave-studio/shared/providerFallback";
 import { preswitchReturnBlock } from "@specweave-studio/shared/preswitchReturn";
 import { LIMIT_PRESWITCH_COMMAND_PREFIX } from "@specweave-studio/shared/threadModelIdentity";
-import { windowAppliesToModel } from "@specweave-studio/shared/usageWindows";
+import {
+  isLiveWindow,
+  windowAppliesToModel,
+  windowModelScope,
+} from "@specweave-studio/shared/usageWindows";
 import { type ApiCreditOrigin, epochMs, LIMIT_STOP_MAX_AGE_MS } from "./providerOpenFailure.ts";
 import {
   type FallbackThread,
@@ -263,12 +267,51 @@ export function limitFallbackReturnCommand(
   )
     return null;
   const limits = home.usageLimits;
+  const resetMs = Date.parse(origin.resetAt ?? "");
+  // Before the stop's recorded reset, a read proves room for the home model
+  // only when it reads that model's own window, live, wherever the stand-in
+  // runs: a move on the same account means only that model's window was
+  // spent, and a Claude read can carry the account's windows without the
+  // spent model's own (Fable's weekly), so room there proves nothing (1579).
+  const sameAccountMove = origin.modelSelection.instanceId === thread.providerInstanceId;
+  const resetAhead = Number.isFinite(resetMs) && resetMs > nowMs;
+  // A way back that already hit the limit again proved an account reading
+  // wrong: from then on only the home model's own window, or the recorded
+  // reset, sends the thread home, so a read that omits the spent window
+  // cannot loop it (1579).
+  const needsModelWindow =
+    sameAccountMove ||
+    origin.stoppedOnWayBack === true ||
+    (resetAhead && home.driver === "claudeAgent");
+  const readsHomeModel =
+    !needsModelWindow ||
+    (limits?.windows.some(
+      (window) =>
+        windowModelScope(window) !== null &&
+        isLiveWindow(window, nowMs) &&
+        windowAppliesToModel(window, origin.modelSelection.model),
+    ) ??
+      false);
+  // After a way back hit the limit again, the reading that sent it home was
+  // wrong, and a later snapshot can still carry that window unchanged (a
+  // sparse update keeps it and moves only the snapshot's time). Windows carry
+  // no time of their own, so a reading counts only when it was taken after
+  // that stop and a session window has passed since: a wrong reading costs at
+  // most one turn per five hours, and a model that recovers still gets the
+  // thread back (1579).
+  const wayBackStoppedAtMs = origin.wayBackStoppedAtMs ?? Number.NaN;
+  const readAfterWayBack =
+    origin.stoppedOnWayBack !== true ||
+    !Number.isFinite(wayBackStoppedAtMs) ||
+    (Date.parse(limits?.checkedAt ?? "") > wayBackStoppedAtMs &&
+      nowMs - wayBackStoppedAtMs >= LIMIT_STOP_MAX_AGE_MS);
   const readShowsNoLimit =
+    readAfterWayBack &&
     limits !== undefined &&
     limits.unavailable === undefined &&
     limits.windows.length > 0 &&
+    readsHomeModel &&
     reachedLimitWindow(home, nowMs, origin.modelSelection.model) === null;
-  const resetMs = Date.parse(origin.resetAt ?? "");
   if (!readShowsNoLimit && !(Number.isFinite(resetMs) && resetMs <= nowMs)) return null;
   const suffix = attempt === 0 ? "" : `:${attempt}`;
   const failedAtMs = epochMs(thread.latestRunCompletedAt);
@@ -277,7 +320,12 @@ export function limitFallbackReturnCommand(
     thread.latestRunId !== null &&
     (thread.latestRunId === origin.continuedByRunId ||
       nowMs - failedAtMs < LIMIT_STOP_MAX_AGE_MS ||
-      (Number.isFinite(resetMs) && failedAtMs < resetMs))
+      (Number.isFinite(resetMs) && failedAtMs < resetMs) ||
+      // The cooldown after a failed way back is what kept it waiting: a turn
+      // that failed since then still has its turn to finish (1579).
+      (origin.stoppedOnWayBack === true &&
+        Number.isFinite(wayBackStoppedAtMs) &&
+        failedAtMs > wayBackStoppedAtMs))
   ) {
     // The orchestrator continues only an interrupted or usage-limited latest
     // run, so anything else is a plain turn; the sweep resends a request
@@ -444,7 +492,8 @@ export function launchReturnCommand(
     limits !== undefined &&
     limits.unavailable === undefined &&
     providerUsedPercent(provider, nowMs, home.model) !== null;
-  if (!read && (!launchPickReportsNoUsage(provider) || !canTakeTurn(provider, home.model))) return null;
+  if (!read && (!launchPickReportsNoUsage(provider) || !canTakeTurn(provider, home.model)))
+    return null;
   if (
     (read && reachedLimitWindow(provider, nowMs, home.model) !== null) ||
     usageDeniesTurn(provider, home.model) ||

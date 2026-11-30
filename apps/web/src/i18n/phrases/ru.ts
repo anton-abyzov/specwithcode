@@ -3563,6 +3563,8 @@ export const ru: PhraseCatalog = {
   "Interrupt requested": "Запрошено прерывание",
   "Run interrupted": "Запуск прерван",
   "Switched model": "Модель сменена",
+  "{model} limit": "Лимит {model}",
+  "{model} limit until {date}": "Лимит {model} до {date}",
   "Forked from conversation": "Ответвлено от разговора",
   "Conversation fork": "Ответвление разговора",
   "Open source conversation": "Открыть исходный разговор",

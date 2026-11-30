@@ -2,7 +2,10 @@ import type {
   OrchestrationV2Run,
   OrchestrationV2TurnItem,
   ProviderInstanceId,
+  ServerProvider,
 } from "@specweave-studio/contracts";
+import { usageResetAt } from "@specweave-studio/shared/providerFallback";
+import { limitContinuationKind } from "@specweave-studio/shared/threadModelIdentity";
 
 /**
  * The subset of a projection run that handoff rows read. Kept minimal so the
@@ -79,7 +82,8 @@ export interface SameProviderModelChange {
  */
 export function sameProviderModelChanges(
   runs: ReadonlyArray<
-    HandoffTimelineRun & Partial<Pick<OrchestrationV2Run, "status" | "startedAt" | "userMessageId">>
+    HandoffTimelineRun &
+      Partial<Pick<OrchestrationV2Run, "status" | "startedAt" | "userMessageId" | "startMessageId">>
   >,
 ): ReadonlyArray<SameProviderModelChange> {
   const changes: Array<SameProviderModelChange> = [];
@@ -94,7 +98,8 @@ export function sameProviderModelChanges(
     ) {
       changes.push({
         runId: run.id,
-        messageId: run.userMessageId,
+        // A steer replaces the run's message; the one that started it names the move.
+        messageId: run.startMessageId ?? run.userMessageId,
         instanceId: run.providerInstanceId,
         fromModel: previous.modelSelection.model,
         toModel: run.modelSelection.model,
@@ -103,4 +108,26 @@ export function sameProviderModelChanges(
     previous = run;
   }
   return changes;
+}
+
+/**
+ * Why the server moved a thread off `from`: its usage limit, when the run on
+ * the new model was started by a limit fallback (`limit-fallback:`), and when
+ * that limit resets by the live read of `from`'s windows (null when the read
+ * names no time or shows room again). Null for any other move, a person's
+ * pick included (1579).
+ */
+export function limitSwitchReason(input: {
+  readonly messageId: string | undefined;
+  readonly from: { readonly instanceId: ProviderInstanceId; readonly model?: string | undefined };
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly nowMs: number;
+}): { readonly resetAt: number | null } | null {
+  if (input.messageId === undefined || limitContinuationKind(input.messageId) !== "fallback")
+    return null;
+  // A later hop (`limit-fallback:<thread>:hop-N:<run>`) moved on because the
+  // stand-in could not open or ran out of context, not because of its limit.
+  if (/:hop-\d+:/.test(input.messageId)) return null;
+  const provider = input.providers.find((entry) => entry.instanceId === input.from.instanceId);
+  return { resetAt: usageResetAt(provider, 100, input.nowMs, input.from.model) };
 }

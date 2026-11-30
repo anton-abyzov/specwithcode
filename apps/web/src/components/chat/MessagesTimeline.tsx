@@ -472,7 +472,7 @@ interface TimelineRowSharedState {
   /** Provider snapshots for resolving handoff endpoints to icons + model names. */
   providerStatuses: ReadonlyArray<ServerProvider>;
   /** Projection runs, for recovering handoff models on legacy items. */
-  runs: ReadonlyArray<HandoffTimelineRun>;
+  runs: ReadonlyArray<HandoffRowRun>;
   /** Same-provider model changes, each shown before the message that started it. */
   modelChanges: ReadonlyArray<SameProviderModelChange>;
   activeThreadEnvironmentId: EnvironmentId;
@@ -654,7 +654,11 @@ const TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH = {
 
 /** A run as the timeline reads it; its status, when given, disables Open diff while it is live. */
 export type TimelineRun = HandoffTimelineRun &
-  Partial<Pick<OrchestrationV2Run, "status" | "startedAt" | "userMessageId">>;
+  Partial<Pick<OrchestrationV2Run, "status" | "startedAt" | "userMessageId" | "startMessageId">>;
+
+/** A run as the handoff rows read it: the message that started it names a limit move (1579). */
+type HandoffRowRun = HandoffTimelineRun &
+  Partial<Pick<OrchestrationV2Run, "userMessageId" | "startMessageId">>;
 
 export type TimelineProviderSession = Pick<
   OrchestrationV2ProviderSession,
@@ -3610,9 +3614,7 @@ function AssistantCopyButton({
     return null;
   }
 
-  return (
-    <MessageCopyButton text={assistantCopyState.text ?? ""} copyQuotedReply variant="ghost" />
-  );
+  return <MessageCopyButton text={assistantCopyState.text ?? ""} copyQuotedReply variant="ghost" />;
 }
 
 function ProposedPlanTimelineRow({
@@ -6170,18 +6172,16 @@ function useTimelineRowsProjection(
  *  array is rebuilt on every projection event (status/timestamp churn), but
  *  the returned reference only changes when a run's identity-relevant fields
  *  (id, ordinal, instance, model) do — keeping TimelineRowCtx stable. */
-function useStableHandoffRuns(
-  runs: ReadonlyArray<HandoffTimelineRun>,
-): ReadonlyArray<HandoffTimelineRun> {
+function useStableHandoffRuns(runs: ReadonlyArray<TimelineRun>): ReadonlyArray<HandoffRowRun> {
   const prev = useRef<{
     signature: string;
-    value: ReadonlyArray<HandoffTimelineRun>;
+    value: ReadonlyArray<HandoffRowRun>;
   }>({ signature: "", value: EMPTY_TIMELINE_RUNS });
   return useMemo(() => {
     const signature = runs
       .map(
         (run) =>
-          `${run.id}\0${run.providerInstanceId}\0${run.ordinal}\0${run.modelSelection.instanceId}\0${run.modelSelection.model}`,
+          `${run.id}\0${run.providerInstanceId}\0${run.ordinal}\0${run.modelSelection.instanceId}\0${run.modelSelection.model}\0${run.startMessageId ?? ""}\0${run.userMessageId ?? ""}`,
       )
       .join("\n");
     if (signature === prev.current.signature) {
@@ -6192,6 +6192,9 @@ function useStableHandoffRuns(
       ordinal: run.ordinal,
       providerInstanceId: run.providerInstanceId,
       modelSelection: run.modelSelection,
+      // The switch row's limit note reads the message that started the run.
+      ...(run.userMessageId === undefined ? {} : { userMessageId: run.userMessageId }),
+      ...(run.startMessageId === undefined ? {} : { startMessageId: run.startMessageId }),
     }));
     prev.current = { signature, value };
     return value;
