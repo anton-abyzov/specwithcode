@@ -273,11 +273,18 @@ export class HeldInput {
 /** One running helper, for one control session. */
 export interface ScreenControlLink {
   readonly post: (events: ReadonlyArray<HelperEvent>) => void;
-  /** Lets go of everything held; resolves once the helper said so, or after a short wait. */
-  readonly release: (held: {
-    readonly keys: ReadonlyArray<string>;
-    readonly buttons: ReadonlyArray<string>;
-  }) => Promise<void>;
+  /**
+   * Lets go of everything this helper holds; resolves once it said so, or after a short wait.
+   * `rescue`: a fresh helper letting go of what another one pressed before it went away; only
+   * then does it also release the named keys and buttons it never pressed itself.
+   */
+  readonly release: (
+    held: {
+      readonly keys: ReadonlyArray<string>;
+      readonly buttons: ReadonlyArray<string>;
+    },
+    options?: { readonly rescue?: boolean },
+  ) => Promise<void>;
   /** Ends the helper. It lets go of anything still held as it exits. */
   readonly stop: () => void;
 }
