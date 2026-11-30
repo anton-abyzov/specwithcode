@@ -28,13 +28,26 @@ export const THREAD_HISTORY_UNREACHABLE_MESSAGE =
 export const THREAD_HISTORY_FAILED_MESSAGE = "Could not load earlier steps.";
 
 /**
- * A request that never got an HTTP answer. Authorization failures share the
- * same error class but carry no HTTP client error, and a retry cannot fix them.
+ * A request that never got an HTTP answer, or whose relay credential could not
+ * be renewed because the relay itself was unreachable. Other authorization
+ * failures share the error class, and a retry cannot fix them.
  */
 function isTransportFailure(error: unknown): boolean {
   if (tagOf(error) !== "RemoteEnvironmentAuthFetchError") return false;
-  const cause = (error as { readonly cause?: unknown }).cause;
-  return HttpClientError.isHttpClientError(cause);
+  // Authorization wraps a relay that dropped or timed out before minting a
+  // credential in a transient connection error; a rate limit is not transient here.
+  let current = (error as { readonly cause?: unknown }).cause;
+  for (let depth = 0; current !== undefined && current !== null && depth < 6; depth += 1) {
+    if (HttpClientError.isHttpClientError(current)) return true;
+    if (tagOf(current) === "ConnectionTransientError") {
+      return (current as { readonly reason?: unknown }).reason !== "rate-limited";
+    }
+    current =
+      typeof current === "object" && "cause" in current
+        ? (current as { readonly cause?: unknown }).cause
+        : undefined;
+  }
+  return false;
 }
 
 function tagOf(error: unknown): string | undefined {

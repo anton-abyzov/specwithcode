@@ -169,7 +169,8 @@ function InstalledPageWindow({ app }: { readonly app: DesktopArtifactApp }) {
     threadStatus,
     pageFound: page !== null,
     olderHistoryPending: canPageBack || (page === null && history.loading),
-    waitedTooLong,
+    // A slow machine retries an older page for up to about 90 s; wait it out.
+    waitedTooLong: waitedTooLong && !history.loading,
   });
   // What the shell says the version in this window may do; null until it has answered.
   const [permissions, setPermissions] = useState<DesktopArtifactAppPermissions | null>(null);

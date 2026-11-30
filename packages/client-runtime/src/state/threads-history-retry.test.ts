@@ -231,6 +231,7 @@ const makeSlowHarness = Effect.fn("TestThreadHistoryRetry.makeHarness")(function
   );
   return {
     threadState,
+    inputs,
     requests: Effect.sync(() => requests.count),
     loadEarlier: () => historyController.loadEarlier(TARGET.environmentId, v2ThreadId),
   };
@@ -337,6 +338,33 @@ describe("remote thread history on a slow machine", () => {
     }),
   );
 
+  it.effect("stops retrying once a new window reinstalls the same cursor", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeSlowHarness(["gateway"]);
+      const load = yield* harness.loadEarlier().pipe(Effect.forkChild);
+      yield* settle;
+      expect(yield* harness.requests).toBe(1);
+      // During the pause a bounded snapshot installs the same cursor and clears loading.
+      yield* Queue.offer(harness.inputs, {
+        kind: "snapshot",
+        snapshotSequence: CACHED_SEQUENCE + 2,
+        projection: PROJECTION,
+        historyCursor: "window-cursor",
+        hasMoreHistory: true,
+      } as OrchestrationV2ThreadStreamItem);
+      yield* SubscriptionRef.changes(harness.threadState).pipe(
+        Stream.filter((state) => !state.history.loading),
+        Stream.runHead,
+      );
+      yield* TestClock.adjust(THREAD_HISTORY_RETRY_DELAYS_MS.reduce((sum, ms) => sum + ms, 0));
+      expect(yield* Fiber.join(load)).toEqual({ _tag: "noop" });
+      expect(yield* harness.requests).toBe(1);
+      const state = yield* current(harness.threadState);
+      expect(state.history).toMatchObject({ loading: false, error: null });
+      expect(state.history.slow).toBeUndefined();
+    }),
+  );
+
   it.effect.each([
     ["gateway", THREAD_HISTORY_FAILED_MESSAGE],
     ["offline", THREAD_HISTORY_UNREACHABLE_MESSAGE],
@@ -381,6 +409,18 @@ describe("threadHistoryRetry", () => {
       cause: new Error("relay refused"),
     });
     expect(isRetryableThreadHistoryError(authorization)).toBe(false);
+    // A relay that dropped before a credential was minted is worth another try.
+    const relayDropped = new RpcHttp.RemoteEnvironmentAuthFetchError({
+      message: "Could not authorize the environment request.",
+      cause: { _tag: "ConnectionTransientError", reason: "timeout", detail: "Timed out" },
+    });
+    expect(isRetryableThreadHistoryError(relayDropped)).toBe(true);
+    expect(threadHistoryErrorMessage(relayDropped)).toBe(THREAD_HISTORY_UNREACHABLE_MESSAGE);
+    const rateLimited = new RpcHttp.RemoteEnvironmentAuthFetchError({
+      message: "Could not authorize the environment request.",
+      cause: { _tag: "ConnectionTransientError", reason: "rate-limited", detail: "Slow down" },
+    });
+    expect(isRetryableThreadHistoryError(rateLimited)).toBe(false);
     expect(threadHistoryErrorMessage(authorization)).toBe(
       "Could not authorize the environment request.",
     );

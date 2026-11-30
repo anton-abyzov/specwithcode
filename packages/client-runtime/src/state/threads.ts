@@ -190,7 +190,7 @@ function cachedThreadState(value: EnvironmentThreadState): EnvironmentThreadStat
         ? value.status
         : statusWithoutLiveData(value.data),
     error: Option.none(),
-    history: { ...value.history, loading: false, error: null },
+    history: { ...withoutSlowHistory(value.history), loading: false, error: null },
   };
 }
 
@@ -696,6 +696,11 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     );
   });
 
+  // The newest load-earlier request. A bounded snapshot that reinstalls the
+  // same cursor clears `loading`; a click after that starts a new request on
+  // that cursor, and the older one must stop retrying and stay silent.
+  let latestHistoryRequest = 0;
+
   const loadEarlier = Effect.fn("EnvironmentThreadState.loadEarlier")(function* () {
     const current = yield* SubscriptionRef.get(state);
     if (
@@ -713,6 +718,13 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     // Capture the cursor that initiated this request. Completions/failures must
     // no-op if a socket or new bounded snapshot replaced progressive meta mid-flight.
     const requestCursor = current.history.historyCursor;
+    latestHistoryRequest += 1;
+    const requestId = latestHistoryRequest;
+    /** Whether this request still owns the history's loading state. */
+    const ownsHistory = (history: ThreadHistoryMeta) =>
+      requestId === latestHistoryRequest &&
+      isActiveHistoryRequestCursor(requestCursor, history) &&
+      history.loading;
     yield* patchHistoryMeta((history) =>
       isActiveHistoryRequestCursor(requestCursor, history)
         ? { ...history, loading: true, error: null }
@@ -764,9 +776,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       // Past the slow threshold, or on a retry, the timeline keeps its rows
       // and says the machine is slow instead of failing.
       const markSlow = SubscriptionRef.update(state, (latest) =>
-        isActiveHistoryRequestCursor(requestCursor, latest.history) &&
-        latest.history.loading &&
-        latest.history.slow !== true
+        ownsHistory(latest.history) && latest.history.slow !== true
           ? { ...latest, history: { ...latest.history, slow: true } }
           : latest,
       );
@@ -786,7 +796,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         yield* markSlow;
         yield* Effect.sleep(THREAD_HISTORY_RETRY_DELAYS_MS[attempt - 1] ?? 0);
         const latest = yield* SubscriptionRef.get(state);
-        if (!isActiveHistoryRequestCursor(requestCursor, latest.history)) {
+        if (!ownsHistory(latest.history)) {
           yield* Fiber.interrupt(slowTimer);
           return { _tag: "noop" } satisfies ThreadHistoryController.ThreadHistoryLoadEarlierResult;
         }
@@ -796,12 +806,12 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
 
       if (Result.isFailure(pageResult)) {
         const message = threadHistoryErrorMessage(pageResult.failure);
-        // Only mark error when this request's cursor is still active. Leave
+        // Only mark error while this request still owns the history. Leave
         // stream/status/error alone so concurrent live updates stay intact.
         const stillCurrent = yield* SubscriptionRef.modify(
           state,
           (latest): readonly [boolean, EnvironmentThreadState] => {
-            if (!isActiveHistoryRequestCursor(requestCursor, latest.history)) {
+            if (!ownsHistory(latest.history)) {
               return [false, latest];
             }
             return [
@@ -882,10 +892,11 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     // still active. Never mutate stream status/error from the interrupt path.
     return yield* runLoad.pipe(
       Effect.onInterrupt(() =>
-        SubscriptionRef.update(state, (latest) => ({
-          ...latest,
-          history: clearActiveHistoryLoading(requestCursor, latest.history),
-        })),
+        SubscriptionRef.update(state, (latest) =>
+          requestId === latestHistoryRequest
+            ? { ...latest, history: clearActiveHistoryLoading(requestCursor, latest.history) }
+            : latest,
+        ),
       ),
     );
   });
