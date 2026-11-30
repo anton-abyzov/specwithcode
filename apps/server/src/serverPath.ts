@@ -149,17 +149,18 @@ function parseRegistryValues(output: string): RegistryValues {
 }
 
 /**
- * The `Path` value in one `reg query` answer, with `%NAME%` references filled
- * in as Windows does for a new process: from the variables the registry holds
- * (an installer can add one after this server started), then the environment.
+ * One `reg query` answer with `%NAME%` references filled in as Windows does for
+ * a new process: from the key's own variables, then the machine's, already
+ * filled in (an installer can add one after this server started), then the
+ * environment.
  */
-export function parseRegistryPath(
+function fillRegistryValues(
   output: string,
   environment: NodeJS.ProcessEnv,
-  machineValues: RegistryValues = {},
-) {
+  machine: RegistryValues = {},
+): RegistryValues {
   const own = parseRegistryValues(output);
-  const registry: RegistryValues = { ...machineValues, ...own };
+  const registry: RegistryValues = { ...machine, ...own };
   const fill = (value: RegistryValue, depth: number): string =>
     value.expand
       ? value.text.replace(/%([^%;]+)%/g, (whole, name: string) => {
@@ -170,7 +171,14 @@ export function parseRegistryPath(
           return depth > 0 ? fill(held, depth - 1) : held.text;
         })
       : value.text;
-  return own.PATH?.text ? fill(own.PATH, 2) : undefined;
+  return Object.fromEntries(
+    Object.entries(own).map(([name, value]) => [name, { text: fill(value, 2), expand: false }]),
+  );
+}
+
+/** The `Path` value in one `reg query` answer, filled in. */
+export function parseRegistryPath(output: string, environment: NodeJS.ProcessEnv) {
+  return fillRegistryValues(output, environment).PATH?.text || undefined;
 }
 
 const REGISTRY_PATH_KEYS = [
@@ -196,9 +204,9 @@ export async function readWindowsRegistryPath(
       const output = await run(windowsSystem32Path("reg.exe", environment), ["query", key], {
         timeout: left,
       });
-      const value = parseRegistryPath(output, environment, machineValues);
-      machineValues = { ...machineValues, ...parseRegistryValues(output) };
-      if (value) parts.push(value);
+      const values = fillRegistryValues(output, environment, machineValues);
+      machineValues = { ...machineValues, ...values };
+      if (values.PATH?.text) parts.push(values.PATH.text);
     } catch {
       // A key that cannot be read leaves the other one, and the PATH already held.
     }
