@@ -247,6 +247,27 @@ describe("control input on the viewer (1519)", () => {
       { t: "key", code: "MetaLeft", down: true },
       { t: "key", code: "Tab", down: true },
     ]);
+    // Left Option let go first: Command goes up (picks the app), the held Right Option goes down.
+    input.key({ code: "Tab", down: false });
+    input.take();
+    const flags = { shiftKey: false, ctrlKey: false, altKey: true, metaKey: false };
+    input.reconcile(flags, "AltLeft");
+    input.key({ code: "AltLeft", down: false });
+    expect(input.take()).toEqual([
+      { t: "key", code: "MetaLeft", down: false },
+      { t: "key", code: "AltRight", down: true },
+    ]);
+    // The next key goes under that Option, and its own key-up lets go of it.
+    input.reconcile(flags, "KeyA");
+    input.key({ code: "KeyA", down: true });
+    input.key({ code: "KeyA", down: false });
+    input.key({ code: "AltRight", down: false });
+    expect(input.take()).toEqual([
+      { t: "key", code: "KeyA", down: true },
+      { t: "key", code: "KeyA", down: false },
+      { t: "key", code: "AltRight", down: false },
+    ]);
+    expect(input.held).toBe(false);
   });
 
   it("sends one Caps Lock tap for a browser that gives both edges of one press", () => {

@@ -700,7 +700,9 @@ func enqueue(_ data: Data) {
     input
     && (data.range(of: Data("\"down\":false".utf8)) != nil
       || data.range(of: Data("\"phase\":\"end\"".utf8)) != nil)
-  if input && queued.count >= (letsGo ? letGoLimit : queueLimit) {
+  // A waiting keep line takes no room from input.
+  let room = queued.count - (queued.contains(where: { $0.keep }) ? 1 : 0)
+  if input && room >= (letsGo ? letGoLimit : queueLimit) {
     queueLock.unlock()
     return
   }
