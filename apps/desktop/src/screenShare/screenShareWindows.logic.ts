@@ -29,10 +29,14 @@ export const displayName = (value: string): string => {
  * the machine's colour, then "M5 (Office Mac, ID Q4MX)" for a device linked to
  * one of the owner's machines, or "Name (ID Q4MX)" as it was approved.
  */
-export const viewerHtml = (viewer: NamedViewer): string => {
+export const viewerHtml = (viewer: NamedViewer, bannerClaim?: string): string => {
   const id = `ID ${escapeHtml(viewer.shortId)}`;
   const machine = viewer.machine;
-  if (machine === undefined) return `${escapeHtml(displayName(viewer.label))} (${id})`;
+  if (machine === undefined) {
+    const claim =
+      bannerClaim === undefined ? "" : `, calls itself "${escapeHtml(displayName(bannerClaim))}"`;
+    return `${escapeHtml(displayName(viewer.label))}${claim} (${id})`;
+  }
   const hex = machineColorHex(machine.color);
   const dot = hex === undefined ? "" : `<span class="dot" style="background:${hex}"></span>`;
   const detail = machine.detail === undefined ? "" : `${escapeHtml(displayName(machine.detail))}, `;
@@ -153,7 +157,7 @@ export const bannerHtml = (view: ScreenShareBannerView): string =>
 #stop { background: #fff; color: #1a1a1a; font-weight: 600; padding: 4px 14px; -webkit-app-region: no-drag; }
 ${DOT_STYLE}`,
     `<main id="bar" role="status">
-<span id="who">${viewerHtml(view)} is ${view.controlling === true ? "controlling" : "viewing"} this screen</span>
+<span id="who">${viewerHtml(view, view.claimedLabel)} is ${view.controlling === true ? "controlling" : "viewing"} this screen</span>
 <span id="elapsed">00:00</span><span class="gap"></span><button id="stop">Stop</button>
 </main>`,
     { window: "banner", started: String(view.startedAt) },

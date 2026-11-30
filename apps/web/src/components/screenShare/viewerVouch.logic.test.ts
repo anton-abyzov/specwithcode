@@ -1,9 +1,11 @@
+import { Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   announceViewerMachine,
   VIEWER_VOUCH_TIMEOUT_MS,
   vouchOf,
+  waitForViewerValue,
   type ViewerVouchSteps,
 } from "./viewerVouch.logic";
 
@@ -15,17 +17,18 @@ function steps(over: Partial<ViewerVouchSteps> = {}) {
   const calls: Array<string> = [];
   const timers: Array<{ ms: number; run: () => void; cancelled: boolean }> = [];
   const all: ViewerVouchSteps = {
+    primary: async () => "env-own",
     windowKey: () => {
       calls.push("windowKey");
       return Promise.resolve(WINDOW);
     },
-    sign: (input) => {
+    sign: (_own, input) => {
       calls.push(`sign:${input.window}:${input.aud}`);
       return Promise.resolve("header.payload.signature");
     },
     deliver: (vouch) => {
       calls.push(`deliver:${vouch}`);
-      return Promise.resolve({ linked: true });
+      return Promise.resolve(true);
     },
     after: (ms, run) => {
       const timer = { ms, run, cancelled: false };
@@ -42,7 +45,10 @@ function steps(over: Partial<ViewerVouchSteps> = {}) {
 describe("announcing this window's machine before a view", () => {
   it("asks its own machine to sign for this window's key and that machine, then hands it over", async () => {
     const { all, calls, timers } = steps();
-    await expect(announceViewerMachine(TARGET, all)).resolves.toBe("delivered");
+    await expect(announceViewerMachine(TARGET, all)).resolves.toEqual({
+      outcome: "linked",
+      step: "deliver",
+    });
     expect(calls).toEqual([
       "windowKey",
       `sign:${WINDOW}:${TARGET}`,
@@ -51,63 +57,96 @@ describe("announcing this window's machine before a view", () => {
     // One bounded wait, put away once the answer came.
     expect(timers).toHaveLength(1);
     expect(timers[0]).toMatchObject({ ms: VIEWER_VOUCH_TIMEOUT_MS, cancelled: true });
-    expect(VIEWER_VOUCH_TIMEOUT_MS).toBeLessThanOrEqual(3_000);
+    expect(VIEWER_VOUCH_TIMEOUT_MS).toBe(6_000);
   });
 
-  it("delivers whatever the machine answers: what came of it is that machine's business", async () => {
-    for (const answer of [{ linked: false }, null, undefined, "not found"]) {
-      const { all } = steps({ deliver: () => Promise.resolve(answer) });
-      await expect(announceViewerMachine(TARGET, all)).resolves.toBe("delivered");
-    }
-  });
-
-  it("skips, and never rejects, when a step has nothing or fails", async () => {
-    const cases: ReadonlyArray<Partial<ViewerVouchSteps>> = [
-      { windowKey: () => Promise.resolve(null) },
-      { windowKey: () => Promise.reject(new Error("no key store")) },
-      { sign: () => Promise.resolve(null) },
-      { sign: () => Promise.resolve("") },
-      { sign: () => Promise.reject(new Error("an older build")) },
-      { deliver: () => Promise.reject(new Error("404")) },
-      {
-        deliver: () => {
-          throw new Error("thrown at once");
-        },
+  it("links after the primary ID and both connections arrive in a fresh window", async () => {
+    const registry = AtomRegistry.make();
+    const primary = Atom.make<string | null>(null);
+    const local = Atom.make<string | null>(null);
+    const remote = Atom.make<string | null>(null);
+    const signing = Promise.withResolvers<void>();
+    const delivering = Promise.withResolvers<void>();
+    const { all } = steps({
+      primary: (signal) => waitForViewerValue(registry, primary, signal),
+      sign: (_own, _input, signal) => {
+        signing.resolve();
+        return waitForViewerValue(registry, local, signal);
       },
-    ];
-    for (const over of cases) {
-      const { all, calls } = steps(over);
-      await expect(announceViewerMachine(TARGET, all)).resolves.toBe("skipped");
-      // Nothing is handed over that was never signed.
-      if (over.deliver === undefined) expect(calls.join()).not.toContain("deliver");
+      deliver: async (_vouch, signal) => {
+        delivering.resolve();
+        return (await waitForViewerValue(registry, remote, signal)) === TARGET;
+      },
+    });
+    const outcome = announceViewerMachine(TARGET, all);
+    registry.set(primary, "env-own");
+    await signing.promise;
+    registry.set(local, "signed");
+    await delivering.promise;
+    registry.set(remote, TARGET);
+    await expect(outcome).resolves.toEqual({ outcome: "linked", step: "deliver" });
+    registry.dispose();
+  });
+
+  it("distinguishes a negative link response from a failed request", async () => {
+    const { all } = steps({ deliver: async () => false });
+    await expect(announceViewerMachine(TARGET, all)).resolves.toEqual({
+      outcome: "unlinked",
+      step: "deliver",
+    });
+  });
+
+  it("skips a local view and stops at a missing key or signature", async () => {
+    const local = steps({ primary: async () => TARGET });
+    await expect(announceViewerMachine(TARGET, local.all)).resolves.toEqual({
+      outcome: "skipped",
+      step: "primary",
+    });
+    expect(local.calls).toEqual([]);
+    for (const step of ["windowKey", "sign"] as const) {
+      const missing = steps({ [step]: async () => null });
+      await expect(announceViewerMachine(TARGET, missing.all)).resolves.toEqual({
+        outcome: "failed",
+        step,
+      });
+      expect(missing.calls.join()).not.toContain("deliver");
     }
   });
 
-  it("gives up after its few seconds, whichever step is still out", async () => {
-    const never = new Promise<never>(() => undefined);
-    for (const over of [
-      { windowKey: () => never },
-      { sign: () => never },
-      { deliver: () => never },
-    ] satisfies ReadonlyArray<Partial<ViewerVouchSteps>>) {
-      const { all, timers } = steps(over);
-      const outcome = announceViewerMachine(TARGET, all);
-      await Promise.resolve();
-      expect(timers).toHaveLength(1);
-      timers[0]!.run();
-      await expect(outcome).resolves.toBe("timed_out");
+  it("identifies each failed step", async () => {
+    for (const failed of ["primary", "windowKey", "sign", "deliver"] as const) {
+      const { all } = steps({
+        [failed]: async () => {
+          throw new Error("unavailable");
+        },
+      });
+      await expect(announceViewerMachine(TARGET, all)).resolves.toEqual({
+        outcome: "failed",
+        step: failed,
+      });
     }
-    // A step that fails after the wait ran out changes nothing and throws nowhere.
-    let fail: (error: Error) => void = () => undefined;
-    const late = steps({
-      deliver: () => new Promise((_resolve, reject) => void (fail = reject)),
+  });
+
+  it("times out during signing and never delivers a late signature", async () => {
+    let finish!: (vouch: string) => void;
+    let signing!: () => void;
+    const started = new Promise<void>((resolve) => {
+      signing = resolve;
     });
-    const outcome = announceViewerMachine(TARGET, late.all);
-    for (let turn = 0; turn < 5; turn += 1) await Promise.resolve();
-    late.timers[0]!.run();
-    await expect(outcome).resolves.toBe("timed_out");
-    fail(new Error("too late"));
+    const { all, timers, calls } = steps({
+      sign: () =>
+        new Promise((resolve) => {
+          finish = resolve;
+          signing();
+        }),
+    });
+    const outcome = announceViewerMachine(TARGET, all);
+    await started;
+    timers[0]!.run();
+    await expect(outcome).resolves.toEqual({ outcome: "timed_out", step: "sign" });
+    finish("late");
     await Promise.resolve();
+    expect(calls).toEqual(["windowKey"]);
   });
 
   it("takes a vouch from its machine's answer only when it is one short string", () => {

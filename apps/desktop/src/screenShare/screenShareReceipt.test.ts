@@ -16,6 +16,7 @@ import {
 const RECEIPT = {
   v: 1,
   route: "relay",
+  announce: { outcome: "failed", step: "sign" },
   picture: "auto",
   seconds: 61.2,
   frames: 140,

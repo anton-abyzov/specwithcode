@@ -367,6 +367,7 @@ const makeHandler = ({ relay, trust, environment, secrets, launchSecret, machine
                 {
                   thumbprint: viewer.thumbprint,
                   label: viewer.label,
+                  ...(viewer.standIn ? { standIn: true as const } : {}),
                   ...(claimedLabel === undefined ? {} : { claimedLabel }),
                   shortId: viewer.shortId,
                   kind: viewer.kind,

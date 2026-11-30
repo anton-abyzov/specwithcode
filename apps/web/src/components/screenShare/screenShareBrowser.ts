@@ -10,6 +10,7 @@ import {
   ScreenShareMachineReadiness,
   type EnvironmentId,
   type ScreenShareRoute,
+  type ScreenShareViewerAnnounce,
 } from "@specweave-studio/contracts";
 import {
   CONNECT_MACHINE_LINK_PATH,
@@ -46,7 +47,12 @@ import { environmentSession, readPreparedConnection } from "../../state/session"
 import type { ScreenViewerDeps, ScreenViewerSocket } from "./screenShareClient";
 import type { MachineReadinessAnswer } from "./screenShareReadiness.logic";
 import { screenShareMachineKeyStorageKey } from "./screenViewer.logic";
-import { announceViewerMachine, VIEWER_VOUCH_TIMEOUT_MS, vouchOf } from "./viewerVouch.logic";
+import {
+  announceViewerMachine,
+  VIEWER_VOUCH_TIMEOUT_MS,
+  waitForViewerValue,
+  vouchOf,
+} from "./viewerVouch.logic";
 
 // A ticket is for one connection: every view asks for a new one.
 const screenShareAccessAtom = Atom.family((environmentId: EnvironmentId) =>
@@ -177,8 +183,14 @@ const requestMachine = async (
   environmentId: EnvironmentId,
   path: string,
   body: unknown,
+  signal?: AbortSignal,
 ): Promise<MachineAnswer> => {
-  const prepared = readPreparedConnection(environmentId);
+  const source = environmentSession.preparedConnectionValueAtom(environmentId);
+  const prepared = await waitForViewerValue(
+    appAtomRegistry,
+    Atom.make((get) => Option.getOrNull(get(source))),
+    signal,
+  );
   if (prepared === null) return { status: "unreachable" };
   let requestUrl = "";
   const result = await executeAtomQuery(
@@ -211,7 +223,7 @@ const requestMachine = async (
         });
       }),
     ),
-    { reportFailure: false, reportDefect: false },
+    { reportFailure: false, reportDefect: false, ...(signal && { signal }) },
   );
   return result._tag === "Failure" ? { status: "unreachable" } : result.value;
 };
@@ -230,28 +242,53 @@ const postToMachine = async (
  * Only the desktop app has a machine of its own to vouch for it, and only for
  * a view of another machine. A browser tab or a phone announces nothing.
  */
-const announceFrom = (environmentId: EnvironmentId): ScreenViewerDeps["announce"] => {
+const announceFrom = (
+  environmentId: EnvironmentId,
+  onAnnounce?: (result: ScreenShareViewerAnnounce) => void,
+): ScreenViewerDeps["announce"] => {
   if (typeof window === "undefined" || window.desktopBridge === undefined) return undefined;
-  return () => {
-    const own = appAtomRegistry.get(primaryEnvironmentIdAtom);
-    if (own === null || own === environmentId) return Promise.resolve("skipped");
-    return announceViewerMachine(environmentId, {
+  return async () => {
+    const result = await announceViewerMachine<EnvironmentId>(environmentId, {
+      primary: (signal) => waitForViewerValue(appAtomRegistry, primaryEnvironmentIdAtom, signal),
       windowKey: async () =>
         (await Effect.runPromise(readStoredBrowserDpopKey()))?.thumbprint ?? null,
-      sign: async (input) => vouchOf(await postToMachine(own, CONNECT_WINDOW_VOUCH_PATH, input)),
-      deliver: (vouch) => postToMachine(environmentId, CONNECT_MACHINE_LINK_PATH, { vouch }),
+      sign: async (own, input, signal) => {
+        const answer = await requestMachine(own, CONNECT_WINDOW_VOUCH_PATH, input, signal);
+        return answer.status === 200 ? vouchOf(answer.body) : null;
+      },
+      deliver: async (vouch, signal) => {
+        const answer = await requestMachine(
+          environmentId,
+          CONNECT_MACHINE_LINK_PATH,
+          { vouch },
+          signal,
+        );
+        if (
+          answer.status !== 200 ||
+          !answer.body ||
+          typeof answer.body !== "object" ||
+          !("linked" in answer.body) ||
+          typeof answer.body.linked !== "boolean"
+        )
+          throw new Error("Invalid machine link response");
+        return answer.body.linked;
+      },
     });
+    console.info("Screen sharing viewer announcement", result);
+    onAnnounce?.(result);
+    return result;
   };
 };
 
 /** What a view needs from this browser: the way to the machine, this device's key, the saved keys, the clock. */
 export const browserScreenViewerDeps = (
   environmentId: EnvironmentId,
+  onAnnounce?: (result: ScreenShareViewerAnnounce) => void,
 ): Pick<
   ScreenViewerDeps,
   "environmentId" | "open" | "deviceKey" | "announce" | "pins" | "now" | "every"
 > => {
-  const announce = announceFrom(environmentId);
+  const announce = announceFrom(environmentId, onAnnounce);
   return { ...(announce === undefined ? {} : { announce }), ...viewerDeps(environmentId) };
 };
 
