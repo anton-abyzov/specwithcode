@@ -54,6 +54,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -66,7 +67,9 @@ import coil3.compose.SubcomposeAsyncImage
 import com.specwithcode.android.ui.components.MarkdownLinks
 import com.specwithcode.android.ui.components.markdown.HostFileLink
 import com.specwithcode.android.ui.components.markdown.LocalMarkdownImageLoader
+import com.specwithcode.android.ui.components.markdown.MarkdownDocument
 import com.specwithcode.android.ui.components.markdown.MarkdownDocumentView
+import com.specwithcode.android.ui.components.markdown.MarkdownProperty
 import com.specwithcode.android.ui.components.markdown.MarkdownImageLoader
 import com.specwithcode.android.ui.components.markdown.MermaidSvgView
 import com.specwithcode.android.ui.components.markdown.copyText
@@ -76,6 +79,8 @@ import com.specwithcode.android.ui.theme.WeaveSpacing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -109,7 +114,7 @@ fun HostFileViewerHost(
     imageLoader: MarkdownImageLoader?,
     onPush: (String) -> Unit,
     onPop: () -> Unit,
-    onOpenThread: (String) -> Unit,
+    onOpenThread: (url: String, markdown: String?) -> Unit,
 ) {
     if (stack.isEmpty()) return
     Dialog(onDismissRequest = onPop, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -126,7 +131,14 @@ fun HostFileViewerHost(
                             onOpenThread = onOpenThread,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .then(if (index == stack.lastIndex) Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } } else Modifier),
+                                .then(
+                                    if (index == stack.lastIndex) {
+                                        Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
+                                    } else {
+                                        // Hidden from TalkBack too, so nothing underneath can be activated.
+                                        Modifier.clearAndSetSemantics {}
+                                    },
+                                ),
                         )
                     }
                 }
@@ -160,7 +172,8 @@ fun HostFileViewer(
     source: HostFileSource,
     onClose: () -> Unit,
     onOpenFile: (String) -> Unit,
-    onOpenThread: (String) -> Unit,
+    /** A thread link, with the Markdown it sits in so its label can name the thread. */
+    onOpenThread: (url: String, markdown: String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = Weave.colors
@@ -258,7 +271,7 @@ private fun Content(
     onRetry: () -> Unit,
     onFailure: (String) -> Unit,
     onOpenFile: (String) -> Unit,
-    onOpenThread: (String) -> Unit,
+    onOpenThread: (url: String, markdown: String?) -> Unit,
 ) {
     val colors = Weave.colors
     // Scrolling content runs to the bottom edge, its last line clear of the navigation bar.
@@ -294,7 +307,7 @@ private fun Content(
                 .clipToBounds()
                 .padding(bottom = bottom)
                 .semantics { contentDescription = "$name, pinch to zoom" }
-                
+
                 .testTag("hostFile.svg"),
         )
         is HostFileState.Picture -> ZoomablePicture(state.url, name, onFailure)
@@ -304,7 +317,12 @@ private fun Content(
             Modifier.fillMaxSize(),
         )
         is HostFileState.Markdown -> {
-            val links = remember(onOpenFile, onOpenThread) { MarkdownLinks(onOpenThread = onOpenThread, onOpenFile = onOpenFile) }
+            // A link's label is the last resort for a stale thread ID: give it the text it sits in.
+            val labels = remember(state.text) {
+                val document = MarkdownDocument.page(state.text)
+                (document.properties.mapNotNull { (it.value as? MarkdownProperty.Value.Text)?.markdown } + document.body).joinToString("\n")
+            }
+            val links = remember(onOpenFile, onOpenThread, labels) { MarkdownLinks(onOpenThread = { onOpenThread(it, labels) }, onOpenFile = onOpenFile) }
             MarkdownDocumentView(
                 state.text,
                 links,
@@ -323,7 +341,7 @@ private fun Content(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .horizontalScroll(rememberScrollState())
-                
+
                 .testTag("hostFile.text"),
         ) {
             Text(state.text, style = WeaveCodeStyle, color = colors.ink, softWrap = false, modifier = Modifier.padding(start = WeaveSpacing.s4, end = WeaveSpacing.s4, top = WeaveSpacing.s4, bottom = WeaveSpacing.s4 + bottom))
@@ -383,11 +401,17 @@ internal suspend fun load(path: String, source: HostFileSource): HostFileState {
                 val file = File(folder, "${UUID.randomUUID()}.pdf")
                 try {
                     source.fetch.download(url, file)
-                    HostFileState.Pdf(PdfDocument.open(file), file)
                 } catch (error: Throwable) {
                     file.delete()
                     throw error
                 }
+                // Opening never stops halfway; a viewer closed meanwhile closes what it opened.
+                val document = PdfDocument.open(file)
+                if (!currentCoroutineContext().isActive) {
+                    PdfCleanup.close(document, file)
+                    throw CancellationException("The viewer closed.")
+                }
+                HostFileState.Pdf(document, file)
             }
             HostFileLink.Kind.Markdown -> HostFileState.Markdown(HostFileLink.resolvingRelativeLinks(source.fetch.text(url), path))
             HostFileLink.Kind.Text -> HostFileState.PlainText(readable(source.fetch.text(url), path))

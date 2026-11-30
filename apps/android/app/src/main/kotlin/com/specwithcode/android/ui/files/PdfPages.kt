@@ -35,6 +35,7 @@ import com.specwithcode.android.ui.theme.WeaveRadius
 import com.specwithcode.android.ui.theme.WeaveSpacing
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -83,7 +84,7 @@ class PdfDocument private constructor(private val descriptor: ParcelFileDescript
         private val pdfThread = Dispatchers.IO.limitedParallelism(1)
 
         /** Opens [file]; throws when it is not a PDF the platform can read. */
-        suspend fun open(file: File): PdfDocument = withContext(pdfThread) {
+        suspend fun open(file: File): PdfDocument = withContext(pdfThread + NonCancellable) {
             val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
             try {
                 PdfDocument(descriptor, PdfRenderer(descriptor))

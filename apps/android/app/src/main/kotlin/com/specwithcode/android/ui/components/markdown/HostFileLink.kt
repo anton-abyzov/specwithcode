@@ -132,7 +132,11 @@ object HostFileLink {
             path = path.substring(0, hash)
         }
         if (path.isEmpty() || kind(percentDecode(path) ?: path) == null) return null
-        val parts = folder.split('/').filter { it.isNotEmpty() }.toMutableList()
+        // Folder names arrive literal and target names percent-encoded; encode the folder's own
+        // names, only as far as a link needs, before the target's names join them.
+        val parts = folder.split('/').filter { it.isNotEmpty() }
+            .map { it.replace("%", "%25").replace(" ", "%20").replace("(", "%28").replace(")", "%29") }
+            .toMutableList()
         for (component in path.split('/').filter { it.isNotEmpty() }) {
             when (component) {
                 "." -> continue
@@ -143,8 +147,6 @@ object HostFileLink {
                 else -> parts += component
             }
         }
-        // Folder names arrive literal and target names percent-encoded; encode only what would end the link.
-        val encoded = parts.map { it.replace(" ", "%20").replace("(", "%28").replace(")", "%29") }
-        return "/" + encoded.joinToString("/") + suffix
+        return "/" + parts.joinToString("/") + suffix
     }
 }

@@ -60,7 +60,8 @@ fun HostFileWebView(page: HostPage, onFailure: (String) -> Unit, onLoaded: () ->
                     fun isPage(url: String) = HostPageRules.sameDocument(url, start) || (page is HostPage.Inline && url.startsWith("data:text/html"))
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                            if (!request.isForMainFrame) return false
+                            // A frame inside the page never navigates on its own.
+                            if (!request.isForMainFrame) return true
                             val url = request.url?.toString().orEmpty()
                             if (isPage(url)) return false
                             if (HostPageRules.opensOutside(url, start, request.hasGesture())) {
@@ -76,11 +77,12 @@ fun HostFileWebView(page: HostPage, onFailure: (String) -> Unit, onLoaded: () ->
                         }
 
                         // A form post or a script's navigation skips the call above: the main frame
-                        // gets nothing but the page itself.
+                        // gets nothing but the page itself. The page's own pictures, styles and
+                        // scripts load as they do on the iPhone; frames and posts do not.
                         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                            if (!request.isForMainFrame) return null
                             val url = request.url?.toString().orEmpty()
-                            return if (isPage(url)) null else blocked()
+                            if (request.isForMainFrame) return if (isPage(url)) null else blocked()
+                            return if (HostPageRules.allowsSubresource(request.method, request.requestHeaders)) null else blocked()
                         }
 
                         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
@@ -147,7 +149,21 @@ object HostPageRules {
     /** The file itself, or a jump to an anchor within it. */
     fun sameDocument(url: String, start: String): Boolean = url.substringBefore('#') == start.substringBefore('#')
 
-    /** A link the reader tapped to a web, mail or phone address on another host opens in the system. */
+    /**
+     * A request the page makes for itself: a GET for a picture, style, script or font. A form post
+     * and a frame's document are refused, so opening a page cannot submit anything or embed another site.
+     */
+    fun allowsSubresource(method: String?, headers: Map<String, String>?): Boolean {
+        if (!method.equals("GET", ignoreCase = true)) return false
+        val lower = headers.orEmpty().mapKeys { it.key.lowercase() }
+        if (lower["sec-fetch-dest"]?.lowercase() in setOf("iframe", "frame", "document", "embed", "object")) return false
+        return lower["accept"]?.lowercase()?.startsWith("text/html") != true
+    }
+
+    /**
+     * A link the reader tapped. Android cannot tell a link tap from a script run by a tap, so only
+     * web, mail and phone addresses on another host leave, and only to a browsable app.
+     */
     fun opensOutside(url: String, start: String, gesture: Boolean): Boolean {
         if (!gesture) return false
         val target = runCatching { java.net.URI(url) }.getOrNull() ?: return false

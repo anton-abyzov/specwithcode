@@ -16,6 +16,9 @@ data class CsvTable(val header: List<String>, val rows: List<List<String>>, val 
     companion object {
         const val MAX_ROWS = 2_000
 
+        /** At most this many columns are kept, so one ragged row cannot make every row huge. */
+        const val MAX_COLUMNS = 200
+
         // What Swift's `Double(_:)` accepts: no padding, no `d`/`f` suffix, no hex.
         private val number = Regex("^[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?$|^[+-]?(?:inf|infinity|nan)$", RegexOption.IGNORE_CASE)
 
@@ -30,7 +33,8 @@ data class CsvTable(val header: List<String>, val rows: List<List<String>>, val 
             val source = if (text.startsWith("﻿")) text.substring(1) else text
 
             fun endField() {
-                record.add(field.toString())
+                // Cells past the column limit are dropped as they are read.
+                if (record.size > MAX_COLUMNS) truncated = true else record.add(field.toString())
                 field.setLength(0)
             }
             fun endRecord() {
@@ -79,8 +83,10 @@ data class CsvTable(val header: List<String>, val rows: List<List<String>>, val 
                 kept = kept.take(maxRows + 1)
                 truncated = true
             }
-            val width = kept.maxOfOrNull { it.size } ?: 0
-            fun padded(row: List<String>) = row + List(maxOf(0, width - row.size)) { "" }
+            val widest = kept.maxOfOrNull { it.size } ?: 0
+            if (widest > MAX_COLUMNS) truncated = true
+            val width = minOf(widest, MAX_COLUMNS)
+            fun padded(row: List<String>) = row.take(width) + List(maxOf(0, width - row.size)) { "" }
             return CsvTable(padded(kept.firstOrNull() ?: emptyList()), kept.drop(1).map(::padded), truncated)
         }
     }

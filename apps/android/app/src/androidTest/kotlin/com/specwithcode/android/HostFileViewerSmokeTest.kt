@@ -105,16 +105,20 @@ class HostFileViewerSmokeTest {
             compose.onNodeWithTag("markdown.document.title", useUnmergedTree = true).assertIsDisplayed()
             screenshot("report")
             tapLinkInViewer("Ship it.", "release-checks.csv")
-            compose.waitUntil(15_000) { compose.onAllNodesWithTag("hostFile.viewer").fetchSemanticsNodes().size == 2 && compose.has("hostFile.sheet") }
+            // The report underneath stays composed but hidden from touch and TalkBack.
+            compose.waitUntil(15_000) { compose.has("hostFile.sheet") }
+            assertEquals(1, compose.onAllNodesWithTag("hostFile.viewer").fetchSemanticsNodes().size)
             screenshot("report-linked-sheet")
-            compose.onAllNodesWithTag("hostFile.close")[1].performClick()
-            compose.waitUntil(5_000) { compose.onAllNodesWithTag("hostFile.viewer").fetchSemanticsNodes().size == 1 }
+            compose.onNodeWithTag("hostFile.close").performClick()
+            compose.waitUntil(5_000) { !compose.has("hostFile.sheet") && compose.has("markdown.properties") }
             compose.onNodeWithTag("markdown.properties", useUnmergedTree = true).assertIsDisplayed()
 
             // A thread link in the report closes the viewer and opens the thread.
             tapLinkInViewer("Ship it.", "studio://thread/t-release")
             compose.waitUntilDoesNotExist(hasTestTag("hostFile.viewer"), timeoutMillis = 5_000)
             compose.waitUntilExactlyOneExists(hasTestTag("chat.transcript"), timeoutMillis = 10_000)
+            // The thread the link names, not the one the report came from.
+            compose.waitUntil(10_000) { exists(hasText("Release 3.1 checklist")) && !exists(hasText("Add verify gate to CI")) }
         }
     }
 

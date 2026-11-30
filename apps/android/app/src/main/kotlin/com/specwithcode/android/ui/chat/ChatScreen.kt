@@ -251,7 +251,7 @@ fun ChatScreen(
         }
     }
     ChatSheets(sheet, ui, viewModel, thread, onOpenThread, context) { sheet = null }
-    ChatHostFiles(viewModel, hostFiles, imageLoader, onChange = { hostFiles = it }) { url -> viewModel.openThreadLink(url, null, onOpenThread) }
+    ChatHostFiles(viewModel, hostFiles, imageLoader, onChange = { hostFiles = it }) { url, markdown -> viewModel.openThreadLink(url, markdown, onOpenThread) }
 }
 
 /** The sheets a thread opens over its chat. */

@@ -248,6 +248,9 @@ class HostFileViewerTest {
         assertContains(resolved, "[above root](../../../../../../x.md)")
         assertContains(resolved, "[folder](/Users/me/work/.specweave/reports/My%20Notes/plan.md)")
         assertContains(resolved, "[titled](/Users/me/work/.specweave/reports/notes.md \"Notes\")")
+        // A folder name with a literal percent sign keeps it.
+        assertEquals("[n](/tmp/100%25 done/notes.md)".replace(" ", "%20"), HostFileLink.resolvingRelativeLinks("[n](notes.md)", "/tmp/100% done/r.md"))
+        assertEquals("/tmp/100% done/notes.md", HostFileLink.pathForTarget("/tmp/100%25%20done/notes.md"))
         assertEquals("/Users/me/work/.specweave/reports/My Notes/plan.md", HostFileLink.pathForTarget("/Users/me/work/.specweave/reports/My%20Notes/plan.md"))
     }
 
@@ -289,6 +292,14 @@ class HostFileViewerTest {
         for (value in listOf("12d", "5f", " 7", "0x1F", "1.2.3", "Passed")) {
             assertFalse(CsvTable(listOf("n"), listOf(listOf(value)), false).isNumeric(0), value)
         }
+    }
+
+    @Test fun oneRaggedRowCannotWidenEveryRow() {
+        val wide = (1..5_000).joinToString(",") { "c$it" }
+        val table = CsvTable.parse("a,b\n$wide\n1,2\n")
+        assertEquals(CsvTable.MAX_COLUMNS, table.header.size)
+        assertTrue(table.rows.all { it.size == CsvTable.MAX_COLUMNS })
+        assertTrue(table.truncated)
     }
 
     @Test fun csvKeepsAtMostTheRowLimit() {
@@ -442,6 +453,14 @@ class HostFileViewerTest {
         // Another file on the machine needs its own signed URL; the page cannot open it.
         assertFalse(HostPageRules.opensOutside("https://machine.example:3773/media/other", start, gesture = true))
         assertTrue(HostPageRules.opensOutside("https://example.com/release", "about:blank", gesture = true))
+    }
+
+    @Test fun aPageLoadsItsOwnPicturesButNoFramesOrPosts() {
+        assertTrue(HostPageRules.allowsSubresource("GET", mapOf("Accept" to "image/webp,*/*")))
+        assertTrue(HostPageRules.allowsSubresource("GET", null))
+        assertFalse(HostPageRules.allowsSubresource("POST", mapOf("Accept" to "*/*")))
+        assertFalse(HostPageRules.allowsSubresource("GET", mapOf("Accept" to "text/html,application/xhtml+xml")))
+        assertFalse(HostPageRules.allowsSubresource("GET", mapOf("Sec-Fetch-Dest" to "iframe")))
     }
 
     @Test fun headerAndTextHelpers() {
