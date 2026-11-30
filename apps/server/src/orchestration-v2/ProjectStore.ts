@@ -18,7 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
 import * as ServerConfig from "../config.ts";
-import { storedScratchRootMatcher } from "../project/scratchProject.ts";
+import { storedScratchRootMatcher, withoutChatContext } from "../project/scratchProject.ts";
 
 export class ProjectStoreV2Error extends Schema.TaggedError<ProjectStoreV2Error>()(
   "ProjectStoreV2Error",
@@ -304,7 +304,10 @@ export const make = Effect.gen(function* () {
     const isScratch = Option.isSome(serverConfig)
       ? storedScratchRootMatcher(serverConfig.value.baseDir)
       : () => false;
-    return rows.map((row) => toShell(row, isScratch(row.workspaceRoot)));
+    return rows.map((row) => {
+      const scratch = isScratch(row.workspaceRoot);
+      return scratch ? withoutChatContext(toShell(row, scratch)) : toShell(row, scratch);
+    });
   };
 
   return ProjectStoreV2.of({

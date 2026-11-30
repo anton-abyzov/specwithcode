@@ -9,6 +9,7 @@ import {
   type OrchestrationV2TurnItem,
 } from "@specweave-studio/contracts";
 import { latestRootProviderFailure } from "@specweave-studio/shared/orchestrationV2ThreadError";
+import { sameRunModel } from "@specweave-studio/shared/threadModelIdentity";
 import * as DateTime from "effect/DateTime";
 
 /** A stop with no reset time counts as a live limit for one session window. */
@@ -127,6 +128,9 @@ export function previousRunOnInstance(
   return previous;
 }
 
+/** The message id prefix of the way back's continuation home (`limitFallbackReturnCommand`). */
+export const LIMIT_RETURN_MESSAGE_PREFIX = "limit-return:";
+
 /** The message id prefix of a continuation the API-credit rule sent; the way back reads it. */
 export const API_CREDIT_MESSAGE_PREFIX = "limit-api:";
 
@@ -137,6 +141,13 @@ export interface ApiCreditOrigin {
   readonly modelSelection: ModelSelection;
   /** When the stopped run's limit resets, if the provider said. */
   readonly resetAt: string | null;
+  /**
+   * The stopped run was itself a way back home (`limit-return:`) that hit the
+   * limit again: the reading that sent it home was wrong (1579).
+   */
+  readonly stoppedOnWayBack?: boolean;
+  /** When that way back stopped (epoch ms): only a reading taken after it counts. */
+  readonly wayBackStoppedAtMs?: number;
 }
 
 /**
@@ -158,7 +169,7 @@ export function apiCreditOrigin(
       | "userMessageId"
       | "startMessageId"
     > &
-      Partial<Pick<OrchestrationV2Run, "status" | "startedAt">>
+      Partial<Pick<OrchestrationV2Run, "status" | "startedAt" | "completedAt">>
   >,
   messagePrefix: string = API_CREDIT_MESSAGE_PREFIX,
   depth = 0,
@@ -192,7 +203,14 @@ export function apiCreditOrigin(
       const earlier = continuedRun(started(stopped), prefix)?.runId;
       stopped = runs.find((candidate) => candidate.id === earlier);
     }
-    if (stopped === undefined || stopped.providerInstanceId === thread.providerInstanceId)
+    // A move to another model on the same account is a move too (Fable to
+    // Opus on one Claude login, 1579); only the same model there is none.
+    if (
+      stopped === undefined ||
+      (stopped.providerInstanceId === thread.providerInstanceId &&
+        (model === undefined ||
+          sameRunModel(stopped.modelSelection, { instanceId: thread.providerInstanceId, model })))
+    )
       return null;
     // The stopped run can itself be on an API account the rule moved the
     // thread to before that account ran out of credits: the way back leads
@@ -214,6 +232,9 @@ export function apiCreditOrigin(
           continuedByRunId: run.id,
           modelSelection: stopped.modelSelection,
           resetAt: null,
+          ...(started(stopped).startsWith(LIMIT_RETURN_MESSAGE_PREFIX)
+            ? { stoppedOnWayBack: true, wayBackStoppedAtMs: epochMs(stopped.completedAt) }
+            : {}),
         };
   }
   return null;

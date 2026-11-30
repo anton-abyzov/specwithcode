@@ -62,6 +62,12 @@ import {
   usageLimitRecoveryBannerItem,
 } from "./chat/UsageLimitRecoveryBanner";
 import {
+  limitCardOrder,
+  limitRecommendedChoice,
+  recommendedLimitChoice,
+} from "./chat/limitCardChoices";
+import { isReviewWork } from "@specweave-studio/shared/dailyContinuation";
+import {
   accountChangeAutoContinues,
   accountChangedBannerItem,
   accountChangedWithRoom,
@@ -273,6 +279,7 @@ import {
   launchPickReportsNoUsage,
   resolveApiCreditSelections,
   describeFallbackOrder,
+  isPaidModelOn,
   resolveProviderFallback,
   shouldSwitchBeforeTurn,
   usageAtThreshold,
@@ -9654,7 +9661,7 @@ function useChatViewActions(
   );
   // The provider the stopped thread can continue on: the project's fallback,
   // its default model, or any other ready provider.
-  const limitFallbackSelection =
+  const limitFallbackResolved =
     serverRuntime?.status === "failed" &&
     serverRuntime.lastErrorClass === "usage_limit" &&
     activeThreadShell &&
@@ -9668,29 +9675,56 @@ function useChatViewActions(
           currentOptions: activeThreadShell.modelSelection.options,
           rule: activeProjectSettings.settings,
           nowMs: renderNowMs,
-          belowPercent: 100,
+          // The worker's own cutoff and review reading: the card never promises
+          // a move the server declines (1579).
+          belowPercent: activeProjectSettings.settings.providerLimitSwitchAtPercent ?? 100,
           anyReady: true,
           proven: provenFallbackSelection(activeThreadShell, activeCoordinatorShell),
+          lane: activeThreadShell.routing?.lane,
+          review: isReviewWork(activeThreadShell),
         })
       : null;
+  // Only the switch rule moves by itself. Under Ask or Wait the main button is
+  // the person's pick, and a model billed per token is never preselected for
+  // them: it stays in the menu (1579).
+  const limitFallbackSelection =
+    limitFallbackResolved !== null &&
+    activeProjectSettings.settings.providerLimitAction !== "switch" &&
+    isPaidModelOn(
+      providerStatuses.find((provider) => provider.instanceId === limitFallbackResolved.instanceId),
+      limitFallbackResolved.model,
+    )
+      ? null
+      : limitFallbackResolved;
   // The rest of the user's fallback order for the banner's menu, each with
   // the reason it cannot take the thread now. A person may pick one whose
   // usage was not read: the start's own admission check still applies.
+  // A Complex thread on Tracks lists the Daily track too (1579).
   const limitFallbackOrder =
     serverRuntime?.status === "failed" &&
     serverRuntime.lastErrorClass === "usage_limit" &&
     activeThreadShell &&
     resumableRunId !== null &&
     supportsProviderSwitchingViaHandoff
-      ? describeFallbackOrder({
+      ? limitCardOrder({
           providers: providerStatuses,
           currentInstanceId: activeThreadShell.providerInstanceId,
           currentModel: activeThreadShell.modelSelection.model,
+          lane: activeThreadShell.routing?.lane,
+          review: isReviewWork(activeThreadShell),
           rule: activeProjectSettings.settings,
           nowMs: renderNowMs,
           belowPercent: 100,
         })
       : [];
+  // With no automatic fallback the card still preselects one: never a silent wait (1579).
+  const limitFallbackRecommended =
+    limitFallbackSelection === null
+      ? (recommendedLimitChoice(limitFallbackOrder, canSelectManualFallback, {
+          providers: providerStatuses,
+          review: activeThreadShell != null && isReviewWork(activeThreadShell),
+        })?.selection ?? null)
+      : null;
   const limitFallbackProvider =
     limitFallbackSelection === null
       ? undefined
@@ -9832,6 +9866,7 @@ function useChatViewActions(
     limitDeviceTarget,
     limitFallbackOrder,
     limitFallbackProvider,
+    limitFallbackRecommended,
     limitFallbackSelection,
     limitRestart,
     limitRule,
@@ -10414,6 +10449,7 @@ export default function ChatView(props: ChatViewProps) {
     limitDeviceTarget,
     limitFallbackOrder,
     limitFallbackProvider,
+    limitFallbackRecommended,
     limitFallbackSelection,
     limitRestart,
     limitRule,
@@ -10794,11 +10830,12 @@ export default function ChatView(props: ChatViewProps) {
   };
   const limitFallbackChoices: ReadonlyArray<FallbackChoice> = limitFallbackOrder.flatMap(
     (entry) => {
+      const primary = limitFallbackSelection ?? limitFallbackRecommended;
       if (
         entry.unavailable === "current" ||
-        (limitFallbackSelection !== null &&
-          entry.selection.instanceId === limitFallbackSelection.instanceId &&
-          entry.selection.model === limitFallbackSelection.model)
+        (primary !== null &&
+          entry.selection.instanceId === primary.instanceId &&
+          entry.selection.model === primary.model)
       )
         return [];
       const label = entry.provider
@@ -10923,7 +10960,9 @@ export default function ChatView(props: ChatViewProps) {
                   automatic: activeProjectSettings.settings.providerLimitAction === "switch",
                   onContinue: () => continueLimitedOn(limitFallbackSelection),
                 }
-              : null,
+              : limitRecommendedChoice(limitFallbackRecommended, providerStatuses, (selection) =>
+                  continueLimitedOn(selection),
+                ),
           fallbackChoices: limitFallbackChoices,
           waiting: limitWaiting,
           device:
@@ -10998,6 +11037,9 @@ export default function ChatView(props: ChatViewProps) {
           proven: activeThreadShell
             ? provenFallbackSelection(activeThreadShell, activeCoordinatorShell)
             : null,
+          // The worker's reading of the thread: review work never moves to Daily (1579).
+          review: activeThreadShell != null && isReviewWork(activeThreadShell),
+          lane: activeThreadShell?.routing?.lane,
         })
       : null;
   const approachingResetMs =
@@ -15710,6 +15752,9 @@ export default function ChatView(props: ChatViewProps) {
       belowPercent: threadLimitRule.providerLimitSwitchAtPercent,
       anyReady: true,
       proven: provenFallbackSelection(activeThreadShell, activeCoordinatorShell),
+      // The worker's own reading of the thread, so the chip never names a move it declines.
+      review: isReviewWork(activeThreadShell),
+      lane: activeThreadShell.routing?.lane,
     });
     if (target === null) return null;
     if (target.instanceId === from.instanceId && target.model === from.model) return null;

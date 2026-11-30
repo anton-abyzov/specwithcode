@@ -3449,6 +3449,8 @@ export const zh: PhraseCatalog = {
   "Interrupt requested": "已请求中断",
   "Run interrupted": "运行已中断",
   "Switched model": "已切换模型",
+  "{model} limit": "{model} 已达上限",
+  "{model} limit until {date}": "{model} 已达上限，{date} 重置",
   "Forked from conversation": "从对话分叉",
   "Conversation fork": "对话分叉",
   "Open source conversation": "打开源对话",

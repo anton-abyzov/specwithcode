@@ -27,6 +27,7 @@ import {
   withEffortForModel,
   withEffortSelection,
 } from "./effortLevel.ts";
+import { crossesToDaily, dailyEntryTakesComplexWork } from "./dailyContinuation.ts";
 import { describeModel, isSameModel, sameModelOn } from "./modelIdentity.ts";
 import {
   chainNamedByPerson,
@@ -942,6 +943,11 @@ function resolveProviderFallbackPass(input: {
   readonly anyReady?: boolean;
   /** Review work may fall back to the Review track; regular work never does. */
   readonly review?: boolean;
+  /**
+   * Review work that keeps its own track's order but never continues on Daily
+   * (a review worker's launch; see `crossesToDaily`).
+   */
+  readonly reviewWork?: boolean;
   /** Instances known to be limited whatever their usage read says (a current limit stop). */
   readonly limitedInstanceIds?: ReadonlySet<string>;
   /**
@@ -1004,12 +1010,15 @@ function resolveProviderFallbackPass(input: {
     const provider = input.providers.find((entry) => entry.instanceId === selection.instanceId);
     return provider !== undefined && reportsNoUsage(provider);
   };
-  const firstAvailable = (allow: (selection: ModelSelection) => boolean = () => true) =>
+  const firstAvailable = (
+    allow: (selection: ModelSelection) => boolean = () => true,
+    lane: ModelLane | undefined = input.lane,
+  ) =>
     describeFallbackOrder({
       providers: input.providers,
       currentInstanceId: input.currentInstanceId,
       currentModel: input.currentModel,
-      lane: input.lane,
+      lane,
       rule: input.rule,
       nowMs: input.nowMs,
       belowPercent: input.belowPercent,
@@ -1077,10 +1086,28 @@ function resolveProviderFallbackPass(input: {
       );
     }
     const reserved = reviewOnlyModel({ adversarialReview: input.rule.adversarialReview });
-    return (
+    const own =
       firstAvailable((selection) => !reserved(selection)) ??
-      (input.allowLastResort ? firstAvailable((selection) => !reviewOnly(selection)) : undefined) ??
-      null
+      (input.allowLastResort ? firstAvailable((selection) => !reviewOnly(selection)) : undefined);
+    if (own !== undefined) return own;
+    // Complex work out of room here goes on along Daily before it waits (1579).
+    if (
+      !crossesToDaily({
+        threadModelMode: input.rule.threadModelMode,
+        modelLanes: input.rule.modelLanes,
+        // Review work returned above; a review worker's launch keeps its own track too.
+        review: input.reviewWork,
+        lane: input.lane,
+        currentModel: input.currentModel,
+      })
+    )
+      return null;
+    return (
+      firstAvailable(
+        (selection) =>
+          !reserved(selection) && dailyEntryTakesComplexWork(selection, input.providers),
+        "routine",
+      ) ?? null
     );
   }
   const home = (allowUnreported = !verifiedOnly) => {
@@ -1513,6 +1540,7 @@ export function resolveWorkerLaunchSelection(input: {
     limitedInstanceIds: limited,
     ...(held === undefined ? {} : { excludedSelections: held }),
     rowUltracode: input.review !== true,
+    reviewWork: input.review === true,
   });
   if (target === null) return { selection: preferred, reason: "no-room" };
   const targetProvider = input.providers.find(

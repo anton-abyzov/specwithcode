@@ -1,5 +1,5 @@
 import { renderRich } from "../../i18n/rich";
-import { useTx } from "../../i18n";
+import { useLocale, useTx } from "../../i18n";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { AgentElapsed } from "./AgentElapsed";
 import { projectedSubagentsToRuntime } from "@specweave-studio/client-runtime/state/subagentRuntime";
@@ -13,6 +13,7 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import * as DateTime from "effect/DateTime";
 import { WorkLogRow } from "./WorkLog";
 import {
+  limitSwitchReason,
   resolveHandoffEndpoints,
   type HandoffTimelineRun,
   type SameProviderModelChange,
@@ -29,6 +30,7 @@ import {
   type ThreadId,
   type EnvironmentId,
   type NodeId,
+  type OrchestrationV2Run,
   type ScopedThreadRef,
   runInterruptResultDetail,
 } from "@specweave-studio/contracts";
@@ -77,7 +79,9 @@ export function V2LifecycleRow(props: {
   readonly createdAt: string;
   readonly timestampFormat: TimestampFormat;
   readonly providerStatuses: ReadonlyArray<ServerProvider>;
-  readonly runs: ReadonlyArray<HandoffTimelineRun>;
+  readonly runs: ReadonlyArray<
+    HandoffTimelineRun & Partial<Pick<OrchestrationV2Run, "userMessageId" | "startMessageId">>
+  >;
   readonly onOpenThread: (threadId: ThreadId) => void;
 }) {
   const tx = useTx();
@@ -160,6 +164,13 @@ export function V2LifecycleRow(props: {
               instanceId={item.toProviderInstanceId}
               model={to.model}
             />
+            {fromEndpoints[0] === undefined ? null : (
+              <LimitSwitchNote
+                messageId={handoffStartMessageId(props.runs, item.runId)}
+                from={fromEndpoints[0]}
+                providers={props.providerStatuses}
+              />
+            )}
           </span>
         }
       />
@@ -618,9 +629,72 @@ export function SameProviderSwitchRow(props: {
             instanceId={change.instanceId}
             model={change.toModel}
           />
+          <LimitSwitchNote
+            messageId={change.messageId}
+            from={{ instanceId: change.instanceId, model: change.fromModel }}
+            providers={props.providerStatuses}
+          />
         </span>
       }
     />
+  );
+}
+
+/** The message that started a handoff's own run, kept across a steer. */
+function handoffStartMessageId(
+  runs: ReadonlyArray<
+    Partial<Pick<OrchestrationV2Run, "userMessageId" | "startMessageId">> & {
+      readonly id: OrchestrationV2Run["id"];
+    }
+  >,
+  runId: OrchestrationV2Run["id"] | null,
+): string | undefined {
+  const run = runId === null ? undefined : runs.find((candidate) => candidate.id === runId);
+  return run?.startMessageId ?? run?.userMessageId;
+}
+
+const limitDayFormatters = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * Why the server switched: "Fable 5.2 limit until Dec 5" after a limit
+ * fallback, nothing after any other move (1579).
+ */
+function LimitSwitchNote(props: {
+  readonly messageId: string | undefined;
+  readonly from: { readonly instanceId: ProviderInstanceId; readonly model?: string | undefined };
+  readonly providers: ReadonlyArray<ServerProvider>;
+}) {
+  const tx = useTx();
+  const locale = useLocale();
+  const reason = limitSwitchReason({
+    messageId: props.messageId,
+    from: props.from,
+    providers: props.providers,
+    nowMs: Date.now(),
+  });
+  if (reason === null) return null;
+  const entry = getProviderInstanceEntry(props.providers, props.from.instanceId);
+  const listed =
+    props.from.model === undefined
+      ? undefined
+      : entry?.models.find((candidate) => candidate.slug === props.from.model);
+  const model =
+    listed !== undefined
+      ? getTriggerDisplayModelName(listed)
+      : (props.from.model ?? entry?.displayName ?? props.from.instanceId);
+  let formatter = limitDayFormatters.get(locale);
+  if (formatter === undefined) {
+    formatter = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" });
+    limitDayFormatters.set(locale, formatter);
+  }
+  const text =
+    reason.resetAt === null
+      ? tx("{model} limit", { model })
+      : tx("{model} limit until {date}", { model, date: formatter.format(reason.resetAt) });
+  return (
+    <span className="text-muted-foreground" data-limit-switch-note="">
+      · {text}
+    </span>
   );
 }
 

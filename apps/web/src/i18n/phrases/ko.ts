@@ -3538,6 +3538,8 @@ export const ko: PhraseCatalog = {
   "Interrupt requested": "중단 요청됨",
   "Run interrupted": "실행이 중단됨",
   "Switched model": "모델을 전환함",
+  "{model} limit": "{model} 한도",
+  "{model} limit until {date}": "{model} 한도({date}까지)",
   "Forked from conversation": "대화에서 분기됨",
   "Conversation fork": "대화 분기",
   "Open source conversation": "원래 대화 열기",

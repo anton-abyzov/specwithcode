@@ -14,7 +14,12 @@ import type { ProjectOwnershipUpdate } from "../orchestration-v2/ProjectCommands
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import { replacesProjectModelOverride } from "./ProjectDelegation.ts";
-import { CHAT_FOLDER_REFUSAL, isScratchWorkspaceRoot } from "./scratchProject.ts";
+import {
+  CHAT_FOLDER_REFUSAL,
+  isScratchWorkspaceRoot,
+  storedScratchRootMatcher,
+  withoutChatContext,
+} from "./scratchProject.ts";
 import * as ServerConfig from "../config.ts";
 import { normalizeProjectEnvironment } from "./ProjectEnvironmentPaths.ts";
 import {
@@ -450,7 +455,15 @@ export const make = Effect.gen(function* () {
   const hydrate = Effect.fn("ProjectService.hydrate")(function* (row: ProjectStore.ProjectRow) {
     const enrichment =
       row.deletedAt === null ? yield* projectEnrichment.getAvailable(row.workspaceRoot) : null;
-    return toProject(row, enrichment);
+    const project = toProject(row, enrichment);
+    const settings = row.workspaceSettings;
+    // What "No project" saved in an older build stays stored and is never read or sent.
+    return settings &&
+      (settings.goal !== "" || settings.instructions !== "") &&
+      Option.isSome(serverConfig) &&
+      storedScratchRootMatcher(serverConfig.value.baseDir)(row.workspaceRoot)
+      ? withoutChatContext(project)
+      : project;
   });
 
   const readRow = (projectId: ProjectId, options?: { readonly includeDeleted?: boolean }) =>

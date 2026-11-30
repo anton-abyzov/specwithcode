@@ -3569,6 +3569,8 @@ export const ja: PhraseCatalog = {
   "Interrupt requested": "中断を要求しました",
   "Run interrupted": "実行を中断しました",
   "Switched model": "モデルを切り替えました",
+  "{model} limit": "{model} の上限",
+  "{model} limit until {date}": "{model} の上限（{date} まで）",
   "Forked from conversation": "会話から分岐",
   "Conversation fork": "会話の分岐",
   "Open source conversation": "元の会話を開く",
