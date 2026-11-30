@@ -275,7 +275,14 @@ export function limitFallbackReturnCommand(
   // spent model's own (Fable's weekly), so room there proves nothing (1579).
   const sameAccountMove = origin.modelSelection.instanceId === thread.providerInstanceId;
   const resetAhead = Number.isFinite(resetMs) && resetMs > nowMs;
-  const needsModelWindow = sameAccountMove || (resetAhead && home.driver === "claudeAgent");
+  // A way back that already hit the limit again proved an account reading
+  // wrong: from then on only the home model's own window, or the recorded
+  // reset, sends the thread home, so a read that omits the spent window
+  // cannot loop it (1579).
+  const needsModelWindow =
+    sameAccountMove ||
+    origin.stoppedOnWayBack === true ||
+    (resetAhead && home.driver === "claudeAgent");
   const readsHomeModel =
     !needsModelWindow ||
     (limits?.windows.some(
@@ -285,11 +292,7 @@ export function limitFallbackReturnCommand(
         windowAppliesToModel(window, origin.modelSelection.model),
     ) ??
       false);
-  // A way back that already hit the limit again proved the reading wrong:
-  // from then on only the recorded reset sends the thread home, so a read
-  // that omits the spent window cannot loop it (1579).
   const readShowsNoLimit =
-    origin.stoppedOnWayBack !== true &&
     limits !== undefined &&
     limits.unavailable === undefined &&
     limits.windows.length > 0 &&

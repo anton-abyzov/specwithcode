@@ -366,6 +366,16 @@ describe("a Fable-only limit on a Tracks project (1579)", () => {
     );
     const origin = { ...found!, resetAt: null };
     expect(limitFallbackReturnCommand(onSol as never, origin, [accountOnly], now)).toBeNull();
+    // A live reading of Fable's own window with room does.
+    const fableRoom = source(
+      claudeId,
+      "claudeAgent",
+      [OPUS, FABLE, SONNET],
+      [window("seven_day", 58), window("seven_day_fable", 0, { modelScope: "fable" })],
+    );
+    expect(limitFallbackReturnCommand(onSol as never, origin, [fableRoom], now)).toMatchObject({
+      modelSelection: { model: FABLE },
+    });
     // A recorded reset that has passed still sends it home.
     expect(
       limitFallbackReturnCommand(
