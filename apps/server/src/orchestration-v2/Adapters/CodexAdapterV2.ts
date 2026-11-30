@@ -1054,6 +1054,29 @@ const countTerminalTurnsAfterBoundary = (
   ).length;
 };
 
+/**
+ * Native ids of the terminal turns a rollback to `target` removes, oldest
+ * first: every turn for a restore to the start, else the turns after the
+ * target turn (1570).
+ */
+export const nativeTurnIdsAfterTarget = (
+  providerTurns: ReadonlyArray<OrchestrationV2ProviderTurn>,
+  target: ProviderAdapterV2RollbackThreadInput["target"],
+): ReadonlyArray<string> => {
+  const boundaryOrdinal =
+    target.type === "thread_start"
+      ? null
+      : (providerTurns.find((turn) => turn.id === target.providerTurn.id)?.ordinal ??
+        target.providerTurn.ordinal);
+  return providerTurns.flatMap((turn) =>
+    isTerminalProviderTurn(turn) &&
+    (boundaryOrdinal === null || turn.ordinal > boundaryOrdinal) &&
+    typeof turn.nativeTurnRef?.nativeId === "string"
+      ? [turn.nativeTurnRef.nativeId]
+      : [],
+  );
+};
+
 const resolveCodexForkRollbackTurnCount = Effect.fn("CodexAdapterV2.resolveForkRollbackTurnCount")(
   function* (input: ProviderAdapterV2ForkThreadInput) {
     if (input.providerTurnId === undefined || input.sourceProviderTurns === undefined) {
@@ -8519,20 +8542,19 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
               const keepTurnId = managed
                 ? (nativeConversationHeadRef?.nativeId ?? undefined)
                 : undefined;
+              // Any other target (the start, or a turn with no native id such as
+              // `/goal`) names the turns after it by native id: counting could
+              // cut past turns a repair already removed.
               const boundary: CodexRevertBoundary | undefined = !managed
                 ? undefined
                 : keepTurnId !== undefined
                   ? { keepTurnId, required: true }
-                  : threadInput.target.type === "thread_start"
-                    ? {
-                        removeTurnIds: threadInput.providerThreadTurns.flatMap((turn) =>
-                          isTerminalProviderTurn(turn) &&
-                          typeof turn.nativeTurnRef?.nativeId === "string"
-                            ? [turn.nativeTurnRef.nativeId]
-                            : [],
-                        ),
-                      }
-                    : undefined;
+                  : {
+                      removeTurnIds: nativeTurnIdsAfterTarget(
+                        threadInput.providerThreadTurns,
+                        threadInput.target,
+                      ),
+                    };
               if (numTurns === 0 && keepTurnId === undefined) return unchanged;
               // Codex 0.156 can revert paginated history at a turn boundary.
               // Legacy history no longer has a rollback endpoint.

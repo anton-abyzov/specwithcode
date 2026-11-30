@@ -1398,6 +1398,30 @@ describe("CodexAdapterV2 rollback mapping", () => {
       });
 
       assert.equal(numTurns, 2);
+
+      // A managed restore names the turns after the target by native id, also
+      // for a `/goal` target with no native id, so turns a history repair
+      // removed are skipped instead of counted past the target (1570).
+      const goalTarget = { ...goalCommandTurn, ordinal: 2 };
+      const failedTurn = providerTurn("provider-turn-failed", 3, "failed");
+      const lastTurn = providerTurn("provider-turn-last", 4, "completed");
+      assert.deepEqual(
+        CodexAdapterV2.nativeTurnIdsAfterTarget([firstTurn, goalTarget, failedTurn, lastTurn], {
+          type: "provider_turn",
+          checkpointId: CheckpointId.make("checkpoint-goal"),
+          appRunOrdinal: 2,
+          providerTurn: goalTarget,
+        }),
+        ["native-provider-turn-failed", "native-provider-turn-last"],
+      );
+      assert.deepEqual(
+        CodexAdapterV2.nativeTurnIdsAfterTarget([firstTurn, goalTarget, failedTurn], {
+          type: "thread_start",
+          checkpointId: CheckpointId.make("checkpoint-start"),
+          appRunOrdinal: 0,
+        }),
+        ["native-provider-turn-first", "native-provider-turn-failed"],
+      );
     }),
   );
 });
