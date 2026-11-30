@@ -197,6 +197,18 @@ describe("verification copy", () => {
       git(first.path, "remote", "get-url", "origin"),
       "https://example.com/acme/widgets.git",
     );
+    // The same written port under HTTPS is another server again.
+    git(source, "remote", "set-url", "origin", "https://example.com:22/acme/widgets.git");
+    const https22 = copyOf();
+    assert.notStrictEqual(https22.path, explicit.path);
+    assert.notStrictEqual(https22.path, first.path);
+    assert.strictEqual(
+      git(explicit.path, "remote", "get-url", "origin"),
+      "ssh://git@example.com:22/acme/widgets.git",
+    );
+    // git+ssh with the same port is the same SSH server.
+    git(source, "remote", "set-url", "origin", "git+ssh://git@example.com:22/acme/widgets.git");
+    assert.strictEqual(copyOf().path, explicit.path);
   });
 
   it("moves to a new commit without reinstalling while the lockfile is unchanged", () => {

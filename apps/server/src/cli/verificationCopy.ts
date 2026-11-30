@@ -143,8 +143,8 @@ const DEFAULT_PORTS: Readonly<Record<string, string>> = {
 /**
  * One spelling of an origin: `normalizeRemoteUrl` (host and path, `.git`, case
  * and scheme aside, as git hosts serve one repository over HTTPS and SSH) plus
- * any written port but the scheme's fixed default, which may name another
- * server. The port is read as written: URL would also drop it, but only for
+ * any written port but the scheme's fixed default, with its protocol, as it
+ * may name another server. The port is read as written: URL would also drop it, but only for
  * http and https.
  */
 function originIdentity(url: string): string {
@@ -155,7 +155,10 @@ function originIdentity(url: string): string {
   const written = /(?:^\[[^\]]*\]|^[^:[\]]*):(\d+)$/.exec(host)?.[1] ?? "";
   const port = written === "" ? "" : String(Number(written));
   const named = port !== "" && port !== DEFAULT_PORTS[scheme];
-  return `${normalizeRemoteUrl(trimmed)}${named ? `#${port}` : ""}`;
+  // The same port under SSH and HTTPS can be two servers, so a written port is
+  // keyed with its protocol; ssh, git+ssh and ssh+git are one protocol.
+  const protocol = /(^|\+)ssh(\+|$)/.test(scheme) ? "ssh" : scheme;
+  return `${normalizeRemoteUrl(trimmed)}${named ? `#${protocol}:${port}` : ""}`;
 }
 
 /**
