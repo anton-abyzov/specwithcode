@@ -264,7 +264,9 @@ class MachineHttp(
      * not-found error says so; any other 404 means the route is missing on an older server.
      */
     suspend fun threadBoundedSnapshot(auth: MachineAuth, httpBase: String, threadId: String): BoundedThread {
-        val request = authorized(auth, "GET", threadUrl(httpBase, threadId, "bounded"), null, orchestration = true)
+        // boundLongTurns=1: one long turn is windowed too (its pages keep that in the cursor).
+        val url = threadUrl(httpBase, threadId, "bounded").newBuilder().addQueryParameter("boundLongTurns", "1").build()
+        val request = authorized(auth, "GET", url, null, orchestration = true)
         val response = try {
             transport.send(request, snapshotTimeoutMillis)
         } catch (e: IOException) {

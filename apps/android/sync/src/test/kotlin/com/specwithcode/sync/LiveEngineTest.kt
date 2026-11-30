@@ -135,7 +135,10 @@ class LiveEngineTest {
                     "/api/auth/session" -> json(if (revoked) """{"authenticated":false}""" else """{"authenticated":true,"scopes":[]}""")
                     "/api/orchestration/shell" -> json(shellJson ?: TestData.json("shellStreamItem.snapshot.json").jsonObject.getValue("snapshot").toString())
                     "/api/orchestration/threads/thr_1" -> json(TestData.text("threadStreamItem.snapshot.json"))
-                    "/api/orchestration/threads/thr_1/bounded" -> boundedThread?.let { json(it) } ?: MockResponse().setResponseCode(404)
+                    "/api/orchestration/threads/thr_1/bounded" -> {
+                        requests += "bounded boundLongTurns=${request.requestUrl?.queryParameter("boundLongTurns")}"
+                        boundedThread?.let { json(it) } ?: MockResponse().setResponseCode(404)
+                    }
                     "/api/orchestration/threads/thr_gone/bounded" ->
                         json("""{"_tag":"EnvironmentResourceNotFoundError","message":"Thread not found."}""").setResponseCode(404)
                     "/api/orchestration/threads/thr_1/history" -> {
@@ -364,6 +367,9 @@ class LiveEngineTest {
         assertEquals(99, subscribe["afterSequence"].int())
         // Older history pages in on demand, so a bounded window is fine.
         assertEquals("true", subscribe["acceptBoundedSnapshot"].toString())
+        // One long turn is windowed too, on the stream and over HTTP.
+        assertEquals("true", subscribe["boundLongTurns"].toString())
+        assertTrue("bounded boundLongTurns=1" in requests)
         // A machine without the bounded route sends the whole thread instead.
         assertTrue("GET /api/orchestration/threads/thr_1/bounded" in requests)
         assertTrue("GET /api/orchestration/threads/thr_1" in requests)

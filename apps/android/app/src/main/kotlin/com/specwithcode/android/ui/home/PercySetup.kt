@@ -23,8 +23,8 @@ fun offersPercySetup(state: AppState): Boolean =
     state.aideEnabled && state.aide == null && state.machines.isNotEmpty() && state.allShellsLoaded && !state.isLoading
 
 /**
- * "Set up Percy" on home, as the iPhone's drawer offers it. Percy goes on the machine every client
- * picks (the lowest environment id with Percy on); a refusal says why.
+ * "Set up Percy" on home, as the iPhone's drawer offers it. The engine picks the machine (the first
+ * with Percy on that this phone may operate), so the row names none; a refusal says why.
  */
 @Composable
 fun PercySetupRow(state: AppState, engine: AppEngine, scope: CoroutineScope, onOpen: (ChatTarget) -> Unit) {
@@ -33,9 +33,8 @@ fun PercySetupRow(state: AppState, engine: AppEngine, scope: CoroutineScope, onO
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     if (!offersPercySetup(state) && !working) return
-    val machine = state.machines.minByOrNull { it.id }?.displayName ?: "your machine"
     Banner(
-        error ?: "Percy is your personal assistant. It answers questions and starts work in your projects on $machine.",
+        error ?: "Percy is your personal assistant. It answers questions and starts work in your projects.",
         if (error != null) Tone.Fail else Tone.Accent,
         Modifier.padding(vertical = WeaveSpacing.s2).testTag("home.setUpPercy"),
         title = "Set up Percy",

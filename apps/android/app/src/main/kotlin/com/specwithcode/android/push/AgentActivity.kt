@@ -59,12 +59,15 @@ object AgentActivity {
     /** Applies one push that already passed [AgentActivityRules.isForThisPhone]. */
     @Synchronized
     fun handle(context: Context, data: Map<String, String>, stillCurrent: () -> Boolean = { true }, nowMillis: Long = System.currentTimeMillis()) {
+        // Checked under the lock and before anything is saved: a push for an account that signed
+        // out meanwhile must not write its state back after reset() cleared it.
+        if (!stillCurrent()) return
         val (decision, memory) = AgentActivityRules.decide(data, memory(context), enabled(context), nowMillis)
         save(context, memory)
         when (decision) {
             ActivityDecision.Ignore, ActivityDecision.KeepDismissed -> Unit
             ActivityDecision.Cancel -> cancel(context)
-            is ActivityDecision.Show -> if (AgentAlerts.allowed(context) && stillCurrent()) show(context, decision.card, decision.remainingMillis)
+            is ActivityDecision.Show -> if (AgentAlerts.allowed(context)) show(context, decision.card, decision.remainingMillis)
         }
     }
 

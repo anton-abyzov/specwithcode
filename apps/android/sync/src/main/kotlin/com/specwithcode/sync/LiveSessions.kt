@@ -210,6 +210,8 @@ internal class SessionHub(private val engine: LiveEngine) {
                     afterSequence = controller.sync.resumeSequence,
                     requestCompletionMarker = marker.takeIf { it },
                     acceptBoundedSnapshot = true,
+                    // One long turn is windowed too, as on the web; older rows page in below its start.
+                    boundLongTurns = true,
                 )
                 socket.stream(RpcMethod.SubscribeThread.tag, WireJson.encodeToJsonElement(SubscribeThreadInputSerializer, input)).collect { values ->
                     if (controller.sync.apply(values) != null) {
