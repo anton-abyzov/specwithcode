@@ -493,6 +493,8 @@ class UpdateReapMode(unittest.TestCase):
             'asked again': lambda: self.settings(**dict(settings, installRequestedAt='2026-10-12T20:03:00.000Z')),
             'not forced': lambda: self.settings(**dict(settings, installMode='normal')),
             'request before the hold': lambda: self.hold(**dict(hold, startedAt='2026-10-12T20:01:30.000Z')),
+            # An idle app restart's lease admits the restarted app's login (1568): never an install's proof.
+            'app restart lease': lambda: self.hold(**dict(hold, reason='app-restart')),
         }
         for name, change in cases.items():
             with self.subTest(case=name):

@@ -91,11 +91,12 @@ import { useUiStateStore } from "../uiStateStore";
 import { syncBrowserChromeTheme } from "../hooks/useTheme";
 import { configureClientTracing } from "../observability/clientTracing";
 import {
+  isPrimaryEnvironmentDesktopLoginError,
   isPrimaryEnvironmentStartupError,
   resolveInitialServerAuthGateState,
 } from "../environments/primary";
 import { PrimaryServiceStarting } from "../components/startup/PrimaryServiceStarting";
-import { endStartupWait, useStartupRetry } from "../lib/startupRetry";
+import { endStartupWait, recordStartupFailure, useStartupRetry } from "../lib/startupRetry";
 import { hasHostedPairingRequest, isHostedStaticApp } from "../hostedPairing";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 import { useAtomValue } from "@effect/atom-react";
@@ -565,7 +566,20 @@ function RootRouteStartingView({ error }: { readonly error: unknown }) {
   const retryLoad = useCallback(() => router.invalidate(), [router]);
   useStartupRetry(true, retryLoad);
   const details = useMemo(() => errorReport(error, pathname, []), [error, pathname]);
-  return <PrimaryServiceStarting details={details} />;
+  const reason = startupFailureReason(error);
+  useEffect(() => recordStartupFailure(details, reason), [details, reason]);
+  return <PrimaryServiceStarting details={details} reason={reason} />;
+}
+
+/**
+ * The window reaches the service with a login the desktop app provides. When
+ * that is what failed, the service did answer: say so, since waiting longer
+ * may not help and the details tell why.
+ */
+function startupFailureReason(error: unknown): string | undefined {
+  return isPrimaryEnvironmentDesktopLoginError(error)
+    ? "The service on this machine is running, but the app could not sign in to it for over 2 minutes. Reload the app, or open the details if this keeps happening."
+    : undefined;
 }
 
 function RootRouteFailureView({ error }: ErrorComponentProps) {

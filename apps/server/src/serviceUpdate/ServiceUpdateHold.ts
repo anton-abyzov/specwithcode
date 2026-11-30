@@ -178,6 +178,9 @@ export const holdMarkerContent = (hold: ServiceUpdateHoldState, pid: number) => 
   startedAt: DateTime.formatIso(DateTime.makeUnsafe(hold.startedAtMs)),
   expiresAt: DateTime.formatIso(DateTime.makeUnsafe(hold.expiresAtMs)),
   ...(hold.request === undefined ? {} : { request: hold.request }),
+  // An app restart's lease admits the restarted app's login, so it never proves
+  // an install hold to the update helper (`update_service.assert_held`).
+  ...(hold.reason === "app-restart" ? { reason: hold.reason } : {}),
   ...(hold.carriedCeilingMs === undefined
     ? {}
     : { ceiling: DateTime.formatIso(DateTime.makeUnsafe(hold.carriedCeilingMs)) }),
@@ -693,7 +696,9 @@ export const makeWithOptions = (options: ServiceUpdateHoldOptions) =>
           )
             return;
           const temporary = `${holdMarkerPath}.${process.pid}.tmp`;
-          const content = yield* encodeHoldMarker(holdMarkerContent(hold, process.pid));
+          const content = yield* encodeHoldMarker(
+            holdMarkerContent({ ...hold, reason: held.value.reason }, process.pid),
+          );
           yield* fileSystem.writeFileString(temporary, `${content}\n`, { mode: 0o600 });
           yield* fileSystem.rename(temporary, holdMarkerPath);
         }).pipe(

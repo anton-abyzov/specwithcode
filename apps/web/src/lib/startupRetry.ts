@@ -24,6 +24,9 @@ export function startupRetryDelayMs(attempt: number): number {
 interface StartupWait {
   readonly startedAt: number;
   attempts: number;
+  /** The last failure's report, kept while the next attempt runs. */
+  details?: string;
+  reason?: string | undefined;
 }
 
 let currentWait: StartupWait | null = null;
@@ -36,6 +39,17 @@ export function beginStartupWait(now: number = Date.now()): StartupWait {
 /** The startup wait in progress, if the service has not answered yet. */
 export function readStartupWait(): Readonly<StartupWait> | null {
   return currentWait;
+}
+
+/** Keeps the last failure's report for every Starting view of this wait. */
+export function recordStartupFailure(
+  details: string,
+  reason: string | undefined,
+  now: number = Date.now(),
+): void {
+  const wait = beginStartupWait(now);
+  wait.details = details;
+  wait.reason = reason;
 }
 
 /** The gate reached the service: the next outage starts a fresh wait. */

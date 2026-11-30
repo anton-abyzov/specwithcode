@@ -1,5 +1,5 @@
 import { APP_DISPLAY_NAME } from "../../branding";
-import { useStartupWaitIsSlow } from "../../lib/startupRetry";
+import { readStartupWait, useStartupWaitIsSlow } from "../../lib/startupRetry";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
@@ -9,8 +9,19 @@ import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
  * after an update or a restart. The window keeps trying by itself; after a
  * long wait it says so and offers a reload and the details.
  */
-export function PrimaryServiceStarting({ details }: { readonly details?: string }) {
+export function PrimaryServiceStarting({
+  details: failureDetails,
+  reason: failureReason,
+}: {
+  readonly details?: string;
+  /** Why the last attempt failed, in words, when it is more than "no answer". */
+  readonly reason?: string;
+}) {
   const slow = useStartupWaitIsSlow();
+  // A retry shows the pending view, which has no error of its own: keep the
+  // last one, so the details do not vanish while the next attempt runs.
+  const details = failureDetails ?? readStartupWait()?.details;
+  const reason = failureReason ?? readStartupWait()?.reason;
 
   return (
     <StandalonePage tone="brand">
@@ -31,8 +42,9 @@ export function PrimaryServiceStarting({ details }: { readonly details?: string 
       {slow ? (
         <div className="mt-5 space-y-4">
           <p className="text-sm leading-relaxed text-muted-foreground">
-            The service on this machine has not answered for over 2 minutes. After an update it can
-            take several minutes to open a large store. {APP_DISPLAY_NAME} keeps trying.
+            {reason ??
+              "The service on this machine has not answered for over 2 minutes. After an update it can take several minutes to open a large store."}{" "}
+            {APP_DISPLAY_NAME} keeps trying.
           </p>
           <Button size="sm" variant="outline" onClick={() => window.location.reload()}>
             Reload app

@@ -688,6 +688,30 @@ it.live("keeps only the time limit when the agent state is missing or unreadable
 );
 
 it.live(
+  "marks an app restart's lease in the helper's record, so it never proves an install hold",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "service-update-hold-app-restart-" });
+      const hold = yield* holdAt(path.join(dir, "state.json"));
+      const markerPath = path.join(dir, Hold.HOLD_MARKER_FILE);
+      const lease = yield* hold.acquireIfUnheld(120_000, "app-restart");
+      assert.isTrue(Option.isSome(lease));
+      const marker = JSON.parse(yield* fs.readFileString(markerPath));
+      assert.equal(marker.reason, "app-restart");
+      // Confirming the lease rewrites the record and keeps the reason.
+      yield* hold.confirmLease(lease.pipe(Option.getOrThrow).leaseToken!, 120_000);
+      assert.equal(JSON.parse(yield* fs.readFileString(markerPath)).reason, "app-restart");
+      yield* hold.releaseLease(lease.pipe(Option.getOrThrow).leaseToken!, "done");
+
+      // An install's lease writes the record the helper has always read.
+      yield* hold.acquireIfUnheld(120_000);
+      assert.notProperty(JSON.parse(yield* fs.readFileString(markerPath)), "reason");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live(
   "records the held process for the update helper and removes the record when the hold ends",
   () =>
     Effect.gen(function* () {

@@ -25,6 +25,7 @@ import {
 } from "../../pairingUrl";
 
 import { PrimaryEnvironmentHttpClient } from "./httpClient";
+import { DESKTOP_LOGIN_UNAVAILABLE } from "./httpLayer";
 import { runPrimaryHttp } from "../../lib/runtime";
 
 const PrimaryEnvironmentRequestOperation = Schema.Literals([
@@ -326,6 +327,17 @@ function waitForBootstrapRetry(delayMs: number): Promise<void> {
  */
 export function isPrimaryEnvironmentStartupError(error: unknown): boolean {
   return isPrimaryEnvironmentRequestError(error) && isTransientBootstrapError(error);
+}
+
+/** A startup failure where the service may be up but the desktop app gave no login. */
+export function isPrimaryEnvironmentDesktopLoginError(error: unknown): boolean {
+  if (!isPrimaryEnvironmentStartupError(error)) return false;
+  const cause = (error as PrimaryEnvironmentRequestError).cause;
+  return (
+    HttpClientError.isHttpClientError(cause) &&
+    cause.reason._tag === "TransportError" &&
+    cause.reason.description === DESKTOP_LOGIN_UNAVAILABLE
+  );
 }
 
 function isTransientBootstrapError(error: unknown): boolean {

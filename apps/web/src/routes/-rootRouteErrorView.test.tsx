@@ -21,6 +21,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
 import { HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { PrimaryEnvironmentRequestError } from "../environments/primary";
+import { DESKTOP_LOGIN_UNAVAILABLE } from "../environments/primary/httpLayer";
 import { endStartupWait } from "../lib/startupRetry";
 import { Route } from "./__root";
 
@@ -173,6 +174,37 @@ describe("a service that is starting after an update", () => {
     const calls = state.invalidate.mock.calls.length;
     await act(async () => vi.advanceTimersByTimeAsync(15_000));
     expect(state.invalidate.mock.calls.length).toBe(calls + 1);
+  });
+
+  it("keeps the last failure's details in the Starting view while the next attempt runs", async () => {
+    await renderError(sessionReadFailure(null));
+    await act(async () => vi.advanceTimersByTimeAsync(2 * 60_000));
+    // A real retry swaps the error view for the root's pending view.
+    const pendingView = (Route as unknown as { pendingComponent: ComponentType }).pendingComponent;
+    await act(async () => root.render(createElement(pendingView)));
+    expect(container.textContent).toContain("Starting…");
+    expect(container.querySelector("details")?.textContent).toContain(
+      "fetch-session-state (no HTTP response)",
+    );
+  });
+
+  it("says the app could not sign in when the desktop gave the window no login", async () => {
+    const request = HttpClientRequest.get("http://127.0.0.1:8319/api/auth/session");
+    const error = PrimaryEnvironmentRequestError.fromCause({
+      operation: "fetch-session-state",
+      cause: new HttpClientError.HttpClientError({
+        reason: new HttpClientError.TransportError({
+          request,
+          cause: new Error("SpecWithCode is installing an update."),
+          description: DESKTOP_LOGIN_UNAVAILABLE,
+        }),
+      }),
+    });
+    await renderError(error);
+    expect(container.textContent).toContain("Starting…");
+    await act(async () => vi.advanceTimersByTimeAsync(2 * 60_000));
+    expect(container.textContent).toContain("could not sign in to it for over 2 minutes");
+    expect(container.textContent).not.toContain("has not answered");
   });
 
   it.each([401, 403, 500])("still shows the error screen for an HTTP %s answer", async (status) => {
