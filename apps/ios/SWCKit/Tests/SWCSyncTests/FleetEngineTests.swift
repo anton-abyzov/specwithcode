@@ -254,7 +254,29 @@ final class SwitchedConnector: WebSocketConnector {
     #expect(await h.cache.cached(env).nicknames == nil)
   }
 
-  @Test func aLateConfigReplyNeverReplacesTheFollowedSettings() async throws {
+  @Test func machineNamesKeepTheNewestInAnyDeliveryOrder() async throws {
+    func settings(_ name: String, _ color: MachineColor, _ hour: Int) throws -> ServerSettings {
+      try WireCoding.decoder.decode(ServerSettings.self, from: Data(#"{"machineNicknames":{"env-1":{"name":"\#(name)","color":"\#(color.rawValue)","updatedAt":"2026-10-20T\#(hour):00:00.000Z"}}}"#.utf8))
+    }
+    let old = try settings("Old Office", .rose, 10), new = try settings("New Office", .teal, 11)
+    let h = try await harness()
+    try #require(await until { h.model.machines.first?.status == .connected })
+    let entry = try #require(h.engine.machines[env])
+    // A late reply older than the stream, and a stale stream snapshot before a newer reply.
+    for order in [[new, old], [old, new]] {
+      entry.settingsAreLive = false
+      for value in order { h.engine.settingsChanged(entry, value) }
+      #expect(entry.settings?.machineNicknames[env]?.name == "New Office")
+      #expect(await until { h.model.machines.first?.displayName == "New Office" && h.model.machineColors[env] == .teal })
+      #expect(await untilAsync { await h.cache.cached(env).nicknames?[env]?.color == .teal })
+    }
+    // The next socket's first answer replaces what this one left.
+    entry.settingsAreLive = false
+    h.engine.settingsChanged(entry, old)
+    #expect(entry.settings?.machineNicknames[env]?.name == "Old Office")
+  }
+
+  @Test func aLateConfigReplyNeverReplacesNewerMachineNames() async throws {
     let old = FakeMachine.config.replacingOccurrences(of: #""settings":{"#, with: #""settings":{"machineNicknames":{"env-1":{"name":"Old Office","color":"rose","updatedAt":"2026-10-20T10:00:00.000Z"}},"#)
     let h = try await harness(config: old)
     try #require(await until { h.model.machines.first?.displayName == "Old Office" && h.machine.requests("subscribeServerConfig").count == 1 })
@@ -262,12 +284,10 @@ final class SwitchedConnector: WebSocketConnector {
     let stream = try #require(h.machine.requests("subscribeServerConfig").first?["id"]?.intValue)
     socket.push(FakeMachine.chunk(stream, #"{"version":1,"type":"settingsUpdated","payload":{"settings":{"machineNicknames":{"env-1":{"name":"New Office","color":"teal","updatedAt":"2026-10-20T11:00:00.000Z"}}}}}"#))
     try #require(await until { h.model.machines.first?.displayName == "New Office" && h.model.machineColors[env] == .teal })
-    try #require(await untilAsync { await h.cache.cached(env).nicknames?[env]?.color == .teal })
-
     let entry = try #require(h.engine.machines[env])
     await h.engine.loadConfig(entry, try #require(entry.socket))
     #expect(entry.settings?.machineNicknames[env]?.name == "New Office")
-    #expect(await h.cache.cached(env).nicknames?[env]?.color == .teal)
+    #expect(await untilAsync { await h.cache.cached(env).nicknames?[env]?.color == .teal })
   }
 
   @Test func theMachinesAideSettingIsSavedForTheNextLaunch() async throws {

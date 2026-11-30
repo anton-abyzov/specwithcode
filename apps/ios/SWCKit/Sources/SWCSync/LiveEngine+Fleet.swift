@@ -39,9 +39,9 @@ extension LiveEngine {
       if let fleetCache { Task { await fleetCache.setAideEnabled(enabled, for: env) } }
     }
     if entry.cachedNicknames != settings.machineNicknames {
-      let nicknames = settings.machineNicknames
-      entry.cachedNicknames = nicknames
-      if let fleetCache { Task { await fleetCache.setNicknames(nicknames, for: env) } }
+      entry.cachedNicknames = settings.machineNicknames
+      // Reads the names when it runs, so two quick changes never save the older.
+      if let fleetCache { Task { await fleetCache.setNicknames(entry.cachedNicknames ?? [:], for: env) } }
     }
   }
 

@@ -374,7 +374,7 @@ public final class LiveEngine: AppEngine {
       return
     }
     entry.socket = socket
-    entry.settingsAreFollowed = false
+    entry.settingsAreLive = false
     entry.configTask?.cancel()
     entry.shellTask?.cancel()
     entry.settingsTask?.cancel()
@@ -393,11 +393,7 @@ public final class LiveEngine: AppEngine {
       guard machines[entry.environmentId] === entry else { return }
       entry.config = config
       teamRulesChanged(entry, config.teamRules)
-      // This reply may be older than what the settings stream already said.
-      if let settings = config.settings, entry.socket === socket, !entry.settingsAreFollowed {
-        entry.settings = settings
-        rememberSettings(entry)
-      }
+      if let settings = config.settings, entry.socket === socket { adopt(settings, for: entry) }
       rename(entry, config.environment.label)
       learnRoutes(entry, socket, config.directEndpoints.map(\.httpBaseUrl))
       schedulePublish()
@@ -697,8 +693,8 @@ final class MachineEntry {
   var status = MachineConnection.Status(state: .offline)
   var config: ServerConfig?
   var settings: ServerSettings?
-  /// This socket's settings stream has spoken, so it is newer than `getConfig`.
-  var settingsAreFollowed = false
+  /// `settings` came over the current socket.
+  var settingsAreLive = false
   /// Last known Team rules: `config`'s, then whatever the settings stream says.
   var teamRules: TeamRulesSummary?
   var snapshot: ShellSnapshot?
