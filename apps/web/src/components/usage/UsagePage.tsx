@@ -709,6 +709,7 @@ export function UsagePage({
                     ),
                     laterExpiresAt: warning.laterExpiresAt,
                     weekly: warning.weekly,
+                    exact: warning.exact,
                     clock: { now },
                   })
                 }

@@ -19,8 +19,8 @@ import * as Semaphore from "effect/Semaphore";
 
 interface AccountRedemptionState {
   readonly lock: Semaphore.Semaphore;
-  /** The attempt a timeout left open, and the credit it named ("" for the provider's pick). */
-  readonly pendingKey: Ref.Ref<{ readonly key: string; readonly target: string } | null>;
+  /** Attempts a timeout left open, by the credit each named ("" for the provider's pick). */
+  readonly pendingKeys: Ref.Ref<ReadonlyMap<string, string>>;
 }
 
 export class ResetCreditCoordinator extends Context.Service<
@@ -55,7 +55,7 @@ export const make = Effect.gen(function* () {
     if (existing) return existing;
     const candidate = {
       lock: yield* Semaphore.make(1),
-      pendingKey: yield* Ref.make<{ readonly key: string; readonly target: string } | null>(null),
+      pendingKeys: yield* Ref.make<ReadonlyMap<string, string>>(new Map()),
     };
     return yield* Ref.modify(statesRef, (states) => {
       const current = states.get(accountKey);
@@ -76,18 +76,18 @@ export const make = Effect.gen(function* () {
       const state = yield* stateFor(accountKey);
       return yield* state.lock.withPermits(1)(
         Effect.gen(function* () {
-          const existing = yield* Ref.get(state.pendingKey);
+          const clear = Ref.update(state.pendingKeys, (keys) => {
+            const next = new Map(keys);
+            next.delete(target);
+            return next;
+          });
           const idempotencyKey =
-            existing !== null && existing.target === target
-              ? existing.key
-              : yield* crypto.randomUUIDv4;
-          yield* Ref.set(state.pendingKey, { key: idempotencyKey, target });
+            (yield* Ref.get(state.pendingKeys)).get(target) ?? (yield* crypto.randomUUIDv4);
+          yield* Ref.update(state.pendingKeys, (keys) => new Map(keys).set(target, idempotencyKey));
           const outcome = yield* consume(idempotencyKey).pipe(
-            Effect.tapError((error) =>
-              isSettled?.(error) ? Ref.set(state.pendingKey, null) : Effect.void,
-            ),
+            Effect.tapError((error) => (isSettled?.(error) ? clear : Effect.void)),
           );
-          yield* Ref.set(state.pendingKey, null);
+          yield* clear;
           return outcome;
         }),
       );

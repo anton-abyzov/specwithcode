@@ -56,6 +56,12 @@ describe("reset banner", () => {
     });
   });
 
+  it("does not promise a specific reset when the host lets Codex pick", () => {
+    expect(model({ exact: false }).confirm.spends).toBe(
+      "Spends 1 reset, the one Codex picks: normally reset 1, which expires Mon, Nov 30 at 3:15 PM EST. Update SpecWithCode on this account's machine to choose it exactly.",
+    );
+  });
+
   it("suggests one reset today and the next tomorrow, never both at once", () => {
     expect(model().plan).toBe(
       "Weekly is 61% used and starts over Thu, Dec 3 at 10:19 AM EST. Suggested: use reset 1 before 3:15 PM EST today. Then use reset 2 before 5:44 PM EST tomorrow, after you have used the limit again. Using both at once gives back almost nothing the second time.",

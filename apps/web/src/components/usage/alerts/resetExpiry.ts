@@ -101,6 +101,10 @@ export function resetExpiryAccounts(presentations: LimitPresentations, now: numb
     const expiring = expiringFullResets(credits, now);
     const first = expiring[0];
     const target = pooled?.redeem;
+    const viaHub = Boolean(target && "sourceId" in target.input && first);
+    // An older host drops the id and lets Codex pick, so only a host that says
+    // it redeems the chosen credit gets one, and only then does the banner promise it.
+    const exact = viaHub || account.credits.redeemsChosenCredit === true;
     const redeem =
       target && "sourceId" in target.input && first
         ? { environmentId: target.environmentId, input: { ...target.input, creditId: first.id } }
@@ -109,7 +113,7 @@ export function resetExpiryAccounts(presentations: LimitPresentations, now: numb
             // Pinned to the reset the banner names, so the one spent is the one shown.
             input: {
               instanceId: account.instanceId,
-              ...(first ? { creditId: first.id } : {}),
+              ...(first && exact ? { creditId: first.id } : {}),
             },
           };
     const expiringIds = new Set(expiring.map((credit) => credit.id));
@@ -122,6 +126,7 @@ export function resetExpiryAccounts(presentations: LimitPresentations, now: numb
       credits,
       expiring,
       redeem,
+      exact,
       label: account.label,
       message: first
         ? withHint(

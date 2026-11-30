@@ -177,9 +177,14 @@ export function ResetExpiryBanner({
         setConfirming(allowed);
       }}
       onUse={() => {
-        // This render's input is pinned to the frozen reset; unfreeze after sending it.
-        void redeem();
         setFrozen(null);
+        // Between minute ticks the named reset may have just expired: send nothing then.
+        if (target !== undefined && target.expiresAt <= Date.now()) {
+          setConfirming(false);
+          return;
+        }
+        // This render's input is pinned to the frozen reset.
+        void redeem();
       }}
     />
   );

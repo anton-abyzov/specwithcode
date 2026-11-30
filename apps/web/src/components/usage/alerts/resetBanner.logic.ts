@@ -143,6 +143,8 @@ export function resetBannerModel(input: {
   readonly laterExpiresAt: number | null;
   readonly weekly: FullResetWeekly | null;
   readonly clock: ResetBannerClock;
+  /** False when the host lets the provider pick the reset (an older host). */
+  readonly exact?: boolean;
 }): ResetBannerModel | null {
   const { clock } = input;
   const rows: ResetBannerRow[] = input.expiring.map((credit, index) => {
@@ -181,7 +183,10 @@ export function resetBannerModel(input: {
     plan: resetPlan(rows, input.weekly, clock),
     confirm: {
       title: `Use reset ${first.ordinal} now?`,
-      spends: `Spends 1 reset: reset ${first.ordinal}, which expires ${first.when}.`,
+      spends:
+        input.exact === false
+          ? `Spends 1 reset, the one Codex picks: normally reset ${first.ordinal}, which expires ${first.when}. Update SpecWithCode on this account's machine to choose it exactly.`
+          : `Spends 1 reset: reset ${first.ordinal}, which expires ${first.when}.`,
       limit:
         input.weekly === null
           ? "Your limits refill to 100% right away."

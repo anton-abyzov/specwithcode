@@ -48,10 +48,13 @@ describe("ResetCreditCoordinator", () => {
         yield* redeem("acct", consume, undefined, "c1").pipe(Effect.result);
         yield* redeem("acct", consume, undefined, "c2").pipe(Effect.result);
         yield* redeem("acct", consume, undefined, "c2").pipe(Effect.result);
+        yield* redeem("acct", consume, undefined, "c1").pipe(Effect.result);
 
-        const [c1, c2, c2Again] = yield* Ref.get(keys);
+        const [c1, c2, c2Again, c1Again] = yield* Ref.get(keys);
         assert.notStrictEqual(c1, c2);
         assert.strictEqual(c2, c2Again);
+        // Another credit's attempt in between does not lose c1's open attempt.
+        assert.strictEqual(c1, c1Again);
       }).pipe(Effect.provide(ResetCreditCoordinator.layerTest)),
   );
 
