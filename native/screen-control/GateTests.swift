@@ -90,8 +90,8 @@ struct GateTests {
     expect(screenBlock(facts(locked: nil)) == "locked", "a lock value that cannot be read counts as locked")
     expect(screenBlock(facts(loginDone: false)) == "locked", "a session still logging in counts as locked")
     expect(
-      screenBlock(facts(front: "com.apple.ScreenSaver.Engine")) == nil,
-      "a screen saver without a password blocks nothing: a move wakes it")
+      screenBlock(facts(front: "com.apple.ScreenSaver.Engine")) == "locked",
+      "a screen saver in front counts as locked, as the picture side counts it")
     // A lock stops input (D-02), and what cannot be read counts as locked.
     expect(screenBlock(facts(locked: true)) == "locked", "a locked session")
     expect(screenBlock(facts(locked: true, front: "com.google.Chrome")) == "locked", "locked with a browser")

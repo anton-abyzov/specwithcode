@@ -34,7 +34,6 @@
 
 import AppKit
 import ApplicationServices
-import Carbon
 import Foundation
 
 let silenceSeconds: Double = 120
@@ -81,7 +80,6 @@ let modifierFlags: [String: CGEventFlags] = [
   "MetaRight": [.maskCommand, CGEventFlags(rawValue: 0x10)],
 ]
 
-let systemPromptOwners: Set<String> = ["SecurityAgent", "coreautha"]
 
 var heldKeys: Set<String> = []
 /// Caps Lock at the viewer, as its last key said (keys2); letters follow it.
@@ -93,7 +91,11 @@ var lastPoint = CGPoint.zero
 var clickCount: Int64 = 1
 var lastClickAt = Date.distantPast
 var lastClickPoint = CGPoint.zero
-var cachedBlock: (at: Date, value: String?)? = nil
+var cachedBlock: (command: Int, value: String?)? = nil
+/// Counts commands: a reading is reused only within the command it was read for.
+var commandNumber = 0
+/// The host's gate generation, from its `config` line: 2 runs D-17, anything else is older.
+var hostGate = 1
 
 func say(_ object: [String: Any]) {
   guard let data = try? JSONSerialization.data(withJSONObject: object),
@@ -103,29 +105,27 @@ func say(_ object: [String: Any]) {
 }
 
 /// What is on screen right now, for the gate (Gate.swift decides what it means).
+///
+/// Only what the gate reads is looked up (secure input and prompt windows block nothing since
+/// D-17), and the session last: a lock that lands while the front app is read is still seen.
 func screenFacts() -> ScreenFacts {
+  let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
   let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-  let windows =
-    CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-    as? [[String: Any]] ?? []
-  let prompts = windows.compactMap { $0[kCGWindowOwnerName as String] as? String }
-    .filter { systemPromptOwners.contains($0) }
-  return screenFactsFrom(
-    session: session,
-    front: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-    secureInput: IsSecureEventInputEnabled(),
-    promptWindows: prompts)
+  return screenFactsFrom(session: session, front: front, secureInput: false, promptWindows: [])
 }
 
 /// What stops input right now, read fresh: "locked", or nil when nothing does.
 func currentBlock() -> String? { screenBlock(screenFacts()) }
 
+/// What the gate reads, fresh, or for a plain move the reading taken for the same command.
+/// Until the host says it runs D-17 (`config` with `gate` 2), every press and move is refused: an
+/// older host would offer control under consent words that no longer say what passes.
 func block(fresh: Bool) -> String? {
-  if !fresh, let cached = cachedBlock, Date().timeIntervalSince(cached.at) < 0.1 {
+  if !fresh, let cached = cachedBlock, cached.command == commandNumber {
     return cached.value
   }
-  let value = currentBlock()
-  cachedBlock = (Date(), value)
+  let value = hostGate >= 2 ? currentBlock() : "locked"
+  cachedBlock = (commandNumber, value)
   if value != lastGate {
     lastGate = value
     say(["t": "gate", "blocked": value.map { $0 as Any } ?? NSNull()])
@@ -420,8 +420,10 @@ func handle(_ data: Data, stale: Bool) {
   guard let command = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
   else { return }
   lastCommand = Date()
+  commandNumber += 1
   switch command["t"] as? String {
   case "config":
+    if let gate = command["gate"] as? Int { hostGate = gate }
     _ = block(fresh: true)
   case "input":
     if let events = command["events"] as? [[String: Any]] {
