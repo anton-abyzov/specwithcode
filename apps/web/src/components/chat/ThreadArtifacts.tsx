@@ -42,6 +42,7 @@ import ChatMarkdown from "~/components/ChatMarkdown";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { openFileInFront, stepOutOfViewerOverlay } from "~/lib/openInFront";
+import { resolvePathLinkTarget } from "~/terminal-links";
 import { readLocalApi } from "~/localApi";
 import {
   ARTIFACT_KIND_LABEL,
@@ -1185,6 +1186,19 @@ function ArtifactBody(props: {
           pdf={false}
           htmlRender={"attachmentId" in artifact}
           lockedFile={!("attachmentId" in artifact)}
+          fileLinks={
+            "meta" in artifact
+              ? {
+                  environmentId: props.environmentId,
+                  threadRef: props.threadRef,
+                  cwd: props.cwd ?? "",
+                  filePath:
+                    props.cwd === undefined
+                      ? artifact.meta.filePath
+                      : resolvePathLinkTarget(artifact.meta.filePath, props.cwd),
+                }
+              : undefined
+          }
         />
       );
     case "pdf":

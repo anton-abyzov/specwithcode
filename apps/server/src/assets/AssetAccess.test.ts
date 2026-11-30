@@ -31,7 +31,7 @@ import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as StudioProjectFileLoader from "../project/StudioProjectFileLoader.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as WorkspaceSensitivePaths from "../workspace/WorkspaceSensitivePaths.ts";
-import { assetFileResponse, assetResponseHeaders } from "../http.ts";
+import { assetFileResponse, assetResponseHeaders, readHtmlFilePreview } from "../http.ts";
 import {
   ASSET_ROUTE_PREFIX,
   issueAssetUrl,
@@ -314,6 +314,88 @@ describe("AssetAccess", () => {
           mimeType: "image/png",
         });
       }
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("signs media across an increment's reports tree for a page inside it", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "studio-media-reports-" }),
+      );
+      const increment = path.join(root, ".specweave", "increments", "1581-video-factory");
+      const reports = path.join(increment, "reports");
+      for (const folder of ["gallery/posters", "out/b1a"]) {
+        yield* fs.makeDirectory(path.join(reports, folder), { recursive: true });
+      }
+      const page = path.join(reports, "gallery", "index.html");
+      const poster = path.join(reports, "gallery", "posters", "b1a.jpg");
+      const clip = path.join(reports, "out", "b1a", "b1a_9x16.mp4");
+      const sheet = path.join(reports, "out", "b1a", "b1a_contact.jpg");
+      const above = path.join(increment, "cover.png");
+      yield* fs.writeFile(poster, screenshotPng);
+      yield* fs.writeFileString(clip, "video");
+      yield* fs.writeFile(sheet, screenshotPng);
+      yield* fs.writeFile(above, screenshotPng);
+      yield* fs.writeFileString(path.join(reports, "out", "b1a", "edl.json"), "{}");
+      yield* fs.writeFileString(page, "<p>gallery</p>");
+
+      const urls = yield* issueLocalReferenceUrls(
+        [poster, clip, sheet, above, path.join(reports, "out", "b1a", "edl.json")],
+        page,
+      );
+      expect([...urls.keys()].toSorted()).toEqual([clip, poster, sheet].toSorted());
+      const rest = urls.get(clip)!.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+      const cut = rest.indexOf("/");
+      expect(yield* resolveAsset(rest.slice(0, cut), rest.slice(cut + 1))).toMatchObject({
+        kind: "file",
+        path: clip,
+        mimeType: "video/mp4",
+      });
+
+      // The viewer opens a page inside the project as a workspace file: its `../` media is signed too.
+      const workspaceUrl = yield* issueAssetUrl({
+        resource: {
+          _tag: "workspace-file",
+          threadId: ThreadId.make("thread-1"),
+          path: path.relative(root, page),
+        },
+        workspaceRoot: root,
+      });
+      yield* fs.writeFileString(
+        page,
+        `<video src='../out/b1a/b1a_9x16.mp4' poster='posters/b1a.jpg'></video>` +
+          `<img src="../out/b1a/b1a_contact.jpg"><img src="../../cover.png">` +
+          `<a href='../out/b1a/edl.json'>edl</a>`,
+      );
+      const pageRest = workspaceUrl.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+      const pageCut = pageRest.indexOf("/");
+      const pageAsset = yield* resolveAsset(
+        pageRest.slice(0, pageCut),
+        pageRest.slice(pageCut + 1),
+      );
+      expect(pageAsset).toMatchObject({ kind: "file", htmlPreview: "file" });
+      if (pageAsset?.kind !== "file") throw new Error("The page did not resolve to a file.");
+      const served = yield* readHtmlFilePreview(pageAsset);
+      expect(served).not.toBeNull();
+      expect(served).not.toContain("../out/b1a/b1a_9x16.mp4");
+      expect(served).not.toContain("posters/b1a.jpg");
+      expect(served).not.toContain("../out/b1a/b1a_contact.jpg");
+      // Above the reports tree, and links, stay as written.
+      expect(served).toContain(`src="../../cover.png"`);
+      expect(served).toContain(`href='../out/b1a/edl.json'`);
+      expect(served!.match(/\/api\/assets\//g)).toHaveLength(3);
+
+      // A page outside any reports tree keeps to its own folder.
+      const loose = path.join(root, "loose");
+      yield* fs.makeDirectory(path.join(loose, "page"), { recursive: true });
+      yield* fs.writeFile(path.join(loose, "up.png"), screenshotPng);
+      const loosePage = path.join(loose, "page", "index.html");
+      yield* fs.writeFileString(loosePage, "<p>x</p>");
+      expect((yield* issueLocalReferenceUrls([path.join(loose, "up.png")], loosePage)).size).toBe(
+        0,
+      );
     }).pipe(Effect.provide(layerTest)),
   );
 

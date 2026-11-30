@@ -8,20 +8,28 @@ import { createHash } from "node:crypto";
  */
 
 /**
- * Relays a link open from the page to the app, and nothing else. A page can
- * post any object; forwarding it would let a script open a site the reader
- * did not click. Does nothing when this document is the top window, so a tab
+ * Relays a link open from the page to the app, and nothing else: an http(s)
+ * link to the browser, or a local file link (the `href` as written) to the
+ * app's viewer, which resolves and checks it against the page's own path. A
+ * page can post any object; forwarding it would let a script open a site the
+ * reader did not click. Does nothing when this document is the top window, so a tab
  * opened on the wrapper cannot loop. The bytes are hashed into the wrapper's
  * script-src; keep them exact.
  */
 export const HTML_FILE_RELAY_SCRIPT =
-  '(function(){var f=document.querySelector("iframe");addEventListener("message",function(e){if(!f||!f.contentWindow||!e.data||typeof e.data!=="object")return;if(e.source===f.contentWindow){if(parent===window)return;var d=e.data,p=d.params,u=p&&typeof p.url==="string"?p.url:"";if(d.jsonrpc!=="2.0"||d.method!=="ui/open-link"||typeof d.id!=="string"||d.id.indexOf("studio-file-link-")!==0||(u.indexOf("https://")!==0&&u.indexOf("http://")!==0))return;parent.postMessage({jsonrpc:"2.0",id:d.id,method:"ui/open-link",params:{url:u}},"*");}else if(e.source===parent&&parent!==window)f.contentWindow.postMessage(e.data,"*");});})();';
+  '(function(){var f=document.querySelector("iframe");addEventListener("message",function(e){if(!f||!f.contentWindow||!e.data||typeof e.data!=="object")return;if(e.source===f.contentWindow){if(parent===window)return;var d=e.data,p=d.params;if(d.jsonrpc!=="2.0"||typeof d.id!=="string"||d.id.indexOf("studio-file-link-")!==0||!p||typeof p!=="object")return;if(d.method==="ui/open-link"){var u=typeof p.url==="string"?p.url:"";if(u.indexOf("https://")!==0&&u.indexOf("http://")!==0)return;parent.postMessage({jsonrpc:"2.0",id:d.id,method:"ui/open-link",params:{url:u}},"*");}else if(d.method==="specwithcode/open-file-link"){var h=typeof p.href==="string"?p.href:"";if(h===""||h.length>4096)return;parent.postMessage({jsonrpc:"2.0",id:d.id,method:"specwithcode/open-file-link",params:{href:h}},"*");}}else if(e.source===parent&&parent!==window)f.contentWindow.postMessage(e.data,"*");});})();';
 
 const HTML_FILE_RELAY_HASH = createHash("sha256").update(HTML_FILE_RELAY_SCRIPT).digest("base64");
 
-/** A trusted primary click on an http(s) link to another site asks the app to open it. */
+/**
+ * A trusted primary click on an http(s) link to another site asks the app to
+ * open it in the browser. A click on a local file link (relative, absolute or
+ * `file:`) asks the app to open that file in its viewer; the page cannot
+ * navigate itself to a signed asset path it does not have. In-page `#` links
+ * keep their default.
+ */
 export const HTML_FILE_LINK_SCRIPT =
-  '(function(){if(parent===window)return;var n=0;addEventListener("click",function(e){if(!e.isTrusted||e.button!==0||e.defaultPrevented||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;var l=e.target;while(l&&l.tagName!=="A")l=l.parentElement;if(!l)return;var u;try{u=new URL(l.href,location.href);}catch(x){return;}if(u.protocol!=="http:"&&u.protocol!=="https:")return;if(u.host===location.host)return;e.preventDefault();parent.postMessage({jsonrpc:"2.0",id:"studio-file-link-"+(++n),method:"ui/open-link",params:{url:u.href}},"*");},true);})();';
+  '(function(){if(parent===window)return;var n=0;addEventListener("click",function(e){if(!e.isTrusted||e.button!==0||e.defaultPrevented||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;var l=e.target;while(l&&l.tagName!=="A")l=l.parentElement;if(!l||typeof l.getAttribute!=="function")return;var h=l.getAttribute("href");if(!h||h.charAt(0)==="#")return;var u=null;try{u=new URL(l.href,location.href);}catch(x){}if(u&&(u.protocol==="http:"||u.protocol==="https:")&&u.host!==location.host){e.preventDefault();parent.postMessage({jsonrpc:"2.0",id:"studio-file-link-"+(++n),method:"ui/open-link",params:{url:u.href}},"*");return;}if(/^[a-z][a-z0-9+.-]*:/i.test(h)&&!/^file:/i.test(h)&&!/^[a-z]:[\\x2f\\x5c]/i.test(h))return;e.preventDefault();parent.postMessage({jsonrpc:"2.0",id:"studio-file-link-"+(++n),method:"specwithcode/open-file-link",params:{href:h}},"*");},true);})();';
 
 const HTML_FILE_LINK_HASH = createHash("sha256").update(HTML_FILE_LINK_SCRIPT).digest("base64");
 

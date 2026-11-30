@@ -92,8 +92,12 @@ describe("html preview documents", () => {
   });
 
   it("adds the link script once, before the body end", () => {
-    const page = injectHtmlFileLinkScript("<html><body><a href='https://example.com'>x</a></body></html>");
-    expect(page).toContain(`<script data-studio-file-links>${HTML_FILE_LINK_SCRIPT}</script></body>`);
+    const page = injectHtmlFileLinkScript(
+      "<html><body><a href='https://example.com'>x</a></body></html>",
+    );
+    expect(page).toContain(
+      `<script data-studio-file-links>${HTML_FILE_LINK_SCRIPT}</script></body>`,
+    );
     expect(injectHtmlFileLinkScript(page)).toBe(page);
     expect(injectHtmlFileLinkScript("<p>no body</p>")).toContain("data-studio-file-links");
   });
@@ -101,7 +105,7 @@ describe("html preview documents", () => {
   it("asks the app to open a different-site link the reader clicks", () => {
     expect(HTML_FILE_LINK_SCRIPT).toContain('method:"ui/open-link"');
     expect(HTML_FILE_LINK_SCRIPT).toContain("parent===window");
-    expect(HTML_FILE_LINK_SCRIPT).toContain("u.host===location.host");
+    expect(HTML_FILE_LINK_SCRIPT).toContain("u.host!==location.host");
     const posted = {
       jsonrpc: "2.0",
       id: "studio-file-link-1",
@@ -119,13 +123,23 @@ describe("html preview documents", () => {
   });
 });
 
-function anchor(href: string) {
-  return { tagName: "A", href, parentElement: null };
+function anchor(href: string, base = "http://127.0.0.1:9/file/page.html") {
+  let resolved = href;
+  try {
+    resolved = new URL(href, base).href;
+  } catch {
+    // The script reads the raw attribute; an unparsable one keeps its text.
+  }
+  return { tagName: "A", href: resolved, parentElement: null, getAttribute: () => href };
 }
 
 function installLinkScript(top = false) {
   const posted: unknown[] = [];
-  const parent = { postMessage(data: unknown) { posted.push(data); } };
+  const parent = {
+    postMessage(data: unknown) {
+      posted.push(data);
+    },
+  };
   const window = {
     location: {
       href: "http://127.0.0.1:9/file/page.html?studio-frame=page",
@@ -146,7 +160,10 @@ function installLinkScript(top = false) {
   });
   return {
     posted,
-    click(target: { tagName: string; href?: string; parentElement: unknown }, init: Record<string, unknown> = {}) {
+    click(
+      target: { tagName: string; href?: string; parentElement: unknown },
+      init: Record<string, unknown> = {},
+    ) {
       const event = {
         isTrusted: init.trusted ?? true,
         button: init.button ?? 0,
@@ -189,6 +206,38 @@ describe("the link script, running", () => {
     expect(readHtmlRenderLinkRequest(page.posted.at(-1))?.url).toBe("https://example.com/nested");
   });
 
+  it("asks the app to open a local file link, with the href as written", () => {
+    const page = installLinkScript();
+    for (const href of [
+      "../scripts/b1a/edl.json",
+      "posters/b1a.jpg",
+      "/Users/me/report.md",
+      "file:///Users/me/report.md",
+      "C:\\Users\\me\\report.md",
+    ]) {
+      const event = page.click(anchor(href));
+      expect(event.defaultPrevented, href).toBe(true);
+      expect(page.posted.at(-1)).toMatchObject({
+        jsonrpc: "2.0",
+        method: "specwithcode/open-file-link",
+        params: { href },
+      });
+    }
+    expect(page.posted).toHaveLength(5);
+    // In-page anchors scroll, and other schemes are left alone.
+    for (const href of [
+      "#b1a",
+      "mailto:a@example.com",
+      "javascript:alert(1)",
+      "data:text/html,x",
+    ]) {
+      expect(page.click(anchor(href)).defaultPrevented, href).toBe(false);
+    }
+    page.click(anchor("../scripts/b1a/edl.json"), { trusted: false });
+    page.click(anchor("../scripts/b1a/edl.json"), { metaKey: true });
+    expect(page.posted).toHaveLength(5);
+  });
+
   it("does nothing when the page is the top window", () => {
     const page = installLinkScript(true);
     page.click(anchor("https://example.com/docs"));
@@ -199,8 +248,16 @@ describe("the link script, running", () => {
 function installRelay(top = false) {
   const childInbox: unknown[] = [];
   const parentInbox: unknown[] = [];
-  const child = { postMessage(data: unknown) { childInbox.push(data); } };
-  const parent = { postMessage(data: unknown) { parentInbox.push(data); } };
+  const child = {
+    postMessage(data: unknown) {
+      childInbox.push(data);
+    },
+  };
+  const parent = {
+    postMessage(data: unknown) {
+      parentInbox.push(data);
+    },
+  };
   const iframe = { contentWindow: child };
   const window = {
     parent: top ? (null as unknown) : parent,
@@ -265,6 +322,43 @@ describe("the relay, running", () => {
     expect(relay.parentInbox).toHaveLength(1);
     relay.send(relay.parent, { method: "studio/probe-cmd", params: { action: "form" } });
     expect(relay.childInbox).toEqual([{ method: "studio/probe-cmd", params: { action: "form" } }]);
+  });
+
+  it("forwards a local file link's href and nothing else with it", () => {
+    const relay = installRelay();
+    relay.send(relay.child, {
+      jsonrpc: "2.0",
+      id: "studio-file-link-4",
+      method: "specwithcode/open-file-link",
+      params: { href: "../out/b1a/b1a_9x16.mp4", path: "/etc/passwd" },
+    });
+    expect(relay.parentInbox).toEqual([
+      {
+        jsonrpc: "2.0",
+        id: "studio-file-link-4",
+        method: "specwithcode/open-file-link",
+        params: { href: "../out/b1a/b1a_9x16.mp4" },
+      },
+    ]);
+    relay.send(relay.child, {
+      jsonrpc: "2.0",
+      id: "page-own-id",
+      method: "specwithcode/open-file-link",
+      params: { href: "../x.md" },
+    });
+    relay.send(relay.child, {
+      jsonrpc: "2.0",
+      id: "studio-file-link-5",
+      method: "specwithcode/open-file-link",
+      params: { href: "x".repeat(4097) },
+    });
+    relay.send(relay.child, {
+      jsonrpc: "2.0",
+      id: "studio-file-link-6",
+      method: "specwithcode/open-file-link",
+      params: { href: 42 },
+    });
+    expect(relay.parentInbox).toHaveLength(1);
   });
 
   it("does not forward when the wrapper is the top window", () => {

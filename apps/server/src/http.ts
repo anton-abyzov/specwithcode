@@ -184,20 +184,41 @@ function assetByteRange(header: string, size: bigint) {
   };
 }
 
-/**
- * A host HTML file with the pictures it names by path swapped for signed URLs,
- * or null to serve the bytes unchanged (too large, not UTF-8, unreadable).
- */
-const hostHtmlWithLocalReferences = (filePath: string, file: OpenMediaFile) =>
+/** A host HTML file's text from its open handle, or null (too large, not UTF-8, unreadable). */
+const readHostHtml = (filePath: string, file: OpenMediaFile) =>
   Effect.gen(function* () {
     const info = yield* statMediaFile(filePath, file);
     if (info.size > BigInt(HTML_LOCAL_REFERENCE_MAX_BYTES)) return null;
     const bytes = yield* Effect.tryPromise(() =>
       file.handle.read(Buffer.alloc(Number(info.size)), 0, Number(info.size), 0),
     );
-    const html = yield* Effect.try(() =>
+    return yield* Effect.try(() =>
       new TextDecoder("utf-8", { fatal: true }).decode(bytes.buffer.subarray(0, bytes.bytesRead)),
     );
+  }).pipe(Effect.orElseSucceed(() => null));
+
+/** A workspace HTML file's text, or null (too large, not UTF-8, unreadable). */
+const readWorkspaceHtml = (filePath: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const info = yield* fileSystem.stat(filePath).pipe(Effect.orElseSucceed(() => null));
+    if (info === null || info.type !== "File" || info.size > BigInt(HTML_LOCAL_REFERENCE_MAX_BYTES))
+      return null;
+    const bytes = yield* fileSystem.readFile(filePath).pipe(Effect.orElseSucceed(() => null));
+    if (bytes === null) return null;
+    return yield* Effect.try(() => new TextDecoder("utf-8", { fatal: true }).decode(bytes)).pipe(
+      Effect.orElseSucceed(() => null),
+    );
+  });
+
+/**
+ * The page with the media it names by path swapped for signed URLs. A
+ * relative `../out/clip.mp4` cannot resolve against a signed asset URL, so
+ * every file page, workspace or host, is rewritten; what may be signed is
+ * `issueLocalReferenceUrls`'s scope. On any failure the page is served as written.
+ */
+const withLocalReferences = (html: string, filePath: string) =>
+  Effect.gen(function* () {
     const paths = htmlLocalReferencePaths(html, filePath);
     if (paths.length === 0) return html;
     return rewriteHtmlLocalReferences(
@@ -207,38 +228,26 @@ const hostHtmlWithLocalReferences = (filePath: string, file: OpenMediaFile) =>
     );
   }).pipe(
     Effect.tapError((cause) =>
-      Effect.logWarning("Serving host HTML without rewriting its local references.", {
+      Effect.logWarning("Serving HTML without rewriting its local references.", {
         filePath,
         cause,
       }),
     ),
-    Effect.orElseSucceed(() => null),
+    Effect.orElseSucceed(() => html),
   );
 
 /**
- * UTF-8 HTML for a file preview, with host picture paths rewritten, or null
+ * UTF-8 HTML for a file preview, with local media paths rewritten, or null
  * when the file is over the rewrite limit or not UTF-8. Those bytes are
  * served unchanged.
  */
-const readHtmlFilePreview = (asset: Extract<ResolvedAsset, { readonly kind: "file" }>) =>
+export const readHtmlFilePreview = (asset: Extract<ResolvedAsset, { readonly kind: "file" }>) =>
   Effect.gen(function* () {
-    if (asset.rewritesLocalReferences && asset.file) {
-      return yield* hostHtmlWithLocalReferences(asset.path, asset.file);
-    }
-    const fileSystem = yield* FileSystem.FileSystem;
-    const info = yield* fileSystem.stat(asset.path).pipe(Effect.orElseSucceed(() => null));
-    if (
-      info === null ||
-      info.type !== "File" ||
-      info.size > BigInt(HTML_LOCAL_REFERENCE_MAX_BYTES)
-    ) {
-      return null;
-    }
-    const bytes = yield* fileSystem.readFile(asset.path).pipe(Effect.orElseSucceed(() => null));
-    if (bytes === null) return null;
-    return yield* Effect.try(() => new TextDecoder("utf-8", { fatal: true }).decode(bytes)).pipe(
-      Effect.orElseSucceed(() => null),
-    );
+    const html =
+      asset.rewritesLocalReferences && asset.file
+        ? yield* readHostHtml(asset.path, asset.file)
+        : yield* readWorkspaceHtml(asset.path);
+    return html === null ? null : yield* withLocalReferences(html, asset.path);
   });
 
 export const assetFileResponse = Effect.fn("assetFileResponse")(function* (

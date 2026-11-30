@@ -192,6 +192,10 @@
       "types": "./src/htmlRender.ts",
       "import": "./src/htmlRender.ts"
     },
+    "./htmlFileLinks": {
+      "types": "./src/htmlFileLinks.ts",
+      "import": "./src/htmlFileLinks.ts"
+    },
     "./boardReports": {
       "types": "./src/boardReports.ts",
       "import": "./src/boardReports.ts"
