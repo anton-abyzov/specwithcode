@@ -78,3 +78,32 @@ it.effect("keeps the Scratch project on the path it is known by", () =>
     assert.equal(saved.workspaceRoot, scratch);
   }).pipe(Effect.provide(layerTest)),
 );
+
+it.effect("marks Scratch for clients also when it is stored as a link's target", () =>
+  Effect.gen(function* () {
+    const service = yield* ProjectService.ProjectService;
+    const { baseDir } = yield* ServerConfig.ServerConfig;
+    const disk = NodePath.join(baseDir, "srv-disk");
+    const code = NodePath.join(baseDir, "code");
+    for (const folder of [disk, code]) NodeFS.mkdirSync(folder, { recursive: true });
+    const scratch = NodePath.join(baseDir, "scratch");
+    NodeFS.rmSync(scratch, { recursive: true, force: true });
+    NodeFS.symlinkSync(disk, scratch);
+    const roots = { target: NodeFS.realpathSync.native(disk), link: scratch, code };
+    for (const [id, workspaceRoot] of Object.entries(roots))
+      yield* service.create({
+        commandId: CommandId.make(`mark:${id}`),
+        projectId: ProjectId.make(id),
+        title: id,
+        workspaceRoot,
+      });
+
+    const shells = yield* service.listShells();
+    assert.deepEqual(
+      Object.keys(roots).map((id) => shells.find((shell) => shell.id === id)?.scratch),
+      [true, true, undefined],
+    );
+    const target = yield* service.getShell(ProjectId.make("target"));
+    assert.equal(target._tag === "Some" ? target.value.scratch : undefined, true);
+  }).pipe(Effect.provide(layerTest)),
+);

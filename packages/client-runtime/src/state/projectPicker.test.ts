@@ -20,6 +20,7 @@ const cases = [
   [project("temporary", "/work/demo", { temporarySessionId: "check" }), "automated"],
   [project("inferred", "/work/acceptance/run"), "automated"],
   [project("scratch", scratch()), "scratch"],
+  [{ ...project("scratch-linked", "/srv/chats"), scratch: true }, "scratch"],
   [project("explicit-user", "/work/fixtures/app", { origin: "user" }), null],
   [{ environmentId, id: ProjectId.make("missing-metadata") }, null],
   [

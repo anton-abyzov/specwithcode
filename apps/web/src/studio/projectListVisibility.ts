@@ -27,6 +27,7 @@ export interface ProjectListMember {
   readonly environmentId: EnvironmentId;
   readonly id: ProjectId;
   readonly workspaceRoot?: string | undefined;
+  readonly scratch?: boolean | undefined;
   readonly workspaceSettings?:
     | {
         readonly archived?: boolean | undefined;
@@ -51,7 +52,10 @@ export type ScratchRootLookup = (environmentId: EnvironmentId) => string | null 
 export function isScratchMember(member: ProjectListMember, scratchRootFor: ScratchRootLookup) {
   return (
     member.workspaceRoot !== undefined &&
-    isScratchProject({ workspaceRoot: member.workspaceRoot }, scratchRootFor(member.environmentId))
+    isScratchProject(
+      { workspaceRoot: member.workspaceRoot, scratch: member.scratch },
+      scratchRootFor(member.environmentId),
+    )
   );
 }
 

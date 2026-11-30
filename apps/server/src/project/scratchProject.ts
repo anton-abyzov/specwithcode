@@ -36,6 +36,21 @@ export const isScratchWorkspaceRoot = (baseDir: string, workspaceRoot: string): 
   return realScratch !== null && realPath(root) === realScratch;
 };
 
+/**
+ * The same check for a list of stored roots: the Scratch folder is resolved once and the roots
+ * are compared as stored, so reading the projects never touches a root's disk, which can be a
+ * network mount that does not answer.
+ */
+export const storedScratchRootMatcher = (baseDir: string) => {
+  const scratch = NodePath.resolve(baseDir, SCRATCH_FOLDER);
+  const realScratch = realPath(scratch);
+  const home = NodeOS.homedir();
+  return (workspaceRoot: string): boolean => {
+    const root = NodePath.resolve(workspaceRoot);
+    return root === scratch || root === realScratch || canonicalStudioPath(root, home) === scratch;
+  };
+};
+
 /** Why the Scratch project's folder never changes. */
 export const CHAT_FOLDER_REFUSAL =
   "Nothing changed: chats without a project keep their own folder, so they never share context. To work in another folder, move a chat into a project (Move to project…).";

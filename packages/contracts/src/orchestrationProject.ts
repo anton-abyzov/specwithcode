@@ -23,6 +23,9 @@ export const OrchestrationProjectShell = Schema.Struct({
   faviconPath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   projectIcon: Schema.optional(Schema.NullOr(ReceivedProjectIcon)),
   workspaceSettings: Schema.optional(ProjectWorkspaceSettings),
+  // The machine's "No project" folder, also when it is stored under another spelling of
+  // ServerConfig.scratchWorkspaceRoot (a link onto another disk). Absent on every other project.
+  scratch: Schema.optional(Schema.Boolean),
   scripts: Schema.Array(ProjectScript),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,

@@ -17,6 +17,9 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
+import * as ServerConfig from "../config.ts";
+import { storedScratchRootMatcher } from "../project/scratchProject.ts";
+
 export class ProjectStoreV2Error extends Schema.TaggedError<ProjectStoreV2Error>()(
   "ProjectStoreV2Error",
   {
@@ -57,7 +60,7 @@ const ProjectDbRow = Schema.Struct({
 });
 
 /** Shell fields without workspace-derived enrichment such as repository identity. */
-function toShell(row: ProjectRow): OrchestrationProjectShell {
+function toShell(row: ProjectRow, scratch: boolean): OrchestrationProjectShell {
   return {
     id: row.projectId,
     title: row.title,
@@ -69,6 +72,7 @@ function toShell(row: ProjectRow): OrchestrationProjectShell {
     faviconPath: row.faviconPath,
     projectIcon: row.projectIcon,
     ...(row.workspaceSettings ? { workspaceSettings: row.workspaceSettings } : {}),
+    ...(scratch ? { scratch } : {}),
     scripts: row.scripts,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -106,6 +110,7 @@ export class ProjectStoreV2 extends Context.Service<
 /** @public Service construction is part of the canonical Effect module API. */
 export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const serverConfig = yield* Effect.serviceOption(ServerConfig.ServerConfig);
   const encodeRow = Schema.encodeEffect(ProjectDbRow);
 
   const selectRows = SqlSchema.findAll({
@@ -295,15 +300,25 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  const toShells = (rows: ReadonlyArray<ProjectRow>) => {
+    const isScratch = Option.isSome(serverConfig)
+      ? storedScratchRootMatcher(serverConfig.value.baseDir)
+      : () => false;
+    return rows.map((row) => toShell(row, isScratch(row.workspaceRoot)));
+  };
+
   return ProjectStoreV2.of({
     apply,
     get,
     list,
     findActiveByWorkspaceRoot,
-    getShell: (projectId) => get(projectId).pipe(Effect.map(Option.map(toShell))),
+    getShell: (projectId) =>
+      get(projectId).pipe(
+        Effect.map(Option.flatMap((row) => Option.fromNullishOr(toShells([row])[0]))),
+      ),
     listShells: (options) =>
       list(options?.projectIds === undefined ? undefined : { projectIds: options.projectIds }).pipe(
-        Effect.map((rows) => rows.map(toShell)),
+        Effect.map(toShells),
       ),
   });
 });

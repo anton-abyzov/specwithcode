@@ -13,6 +13,14 @@ describe("chatsProjectRoute", () => {
     expect(chatsProjectRoute({ group: one("/data/m1/scratch"), scratchRootFor })).toBe("chats");
   });
 
+  it("believes the machine when it says a folder is No project under another path", () => {
+    const linked = {
+      memberProjects: [{ environmentId: "m1", workspaceRoot: "/srv/chats", scratch: true }],
+    };
+    expect(chatsProjectRoute({ group: linked, scratchRootFor })).toBe("chats");
+    expect(chatsProjectRoute({ group: linked, scratchRootFor: unknown })).toBe("chats");
+  });
+
   it("keeps a real project's page, and one only partly made of chat folders", () => {
     expect(chatsProjectRoute({ group: one("/code/app"), scratchRootFor })).toBe("project");
     const mixed = {
