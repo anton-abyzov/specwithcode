@@ -38,6 +38,7 @@ import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementSer
 import * as Coordinator from "../../../project/ProjectCoordinatorService.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as Workspace from "../../../project/ProjectWorkspaceService.ts";
+import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as Settings from "../../../serverSettings.ts";
 import { provider } from "../../../studio/fixtures.ts";
@@ -202,6 +203,10 @@ function world(
   const sends: ThreadManagement.ThreadManagementSendInput[] = [];
   const launches: ThreadLaunch.ThreadLaunchInput[] = [];
   const dependencies = Layer.mergeAll(
+    Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+      namedProjectsRoot: "/projects",
+      isScratch: () => Effect.succeed(false),
+    }),
     NodeCrypto.layer,
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
       environmentId: EnvironmentId.make("environment"),

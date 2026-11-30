@@ -105,7 +105,10 @@ it.effect("attributes a launched thread's first message to the calling thread", 
             }),
           ),
       }),
-      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/projects" }),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        isScratch: () => Effect.succeed(false),
+        namedProjectsRoot: "/projects",
+      }),
       Layer.mock(GitVcsDriver.GitVcsDriver)({}),
       Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
       NodeServices.layer,
@@ -218,7 +221,10 @@ it.effect("binds a launched thread to the increment it names, and refuses a bad 
             ),
           ),
       }),
-      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/projects" }),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        isScratch: () => Effect.succeed(false),
+        namedProjectsRoot: "/projects",
+      }),
       Layer.mock(ServerSettings.ServerSettingsService)({
         getSettings: Effect.sync(() =>
           useWorktrees
@@ -407,7 +413,10 @@ it.effect("a coordinator's launch falls back to the host's worker model like del
               ),
             ),
         }),
-        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/projects" }),
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+          isScratch: () => Effect.succeed(false),
+          namedProjectsRoot: "/projects",
+        }),
         Layer.mock(GitVcsDriver.GitVcsDriver)({}),
         Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed(providers) }),
         NodeServices.layer,
@@ -528,7 +537,10 @@ it.effect("any caller's unnamed launch starts on the project's own model, not it
               ),
             ),
         }),
-        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/projects" }),
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+          isScratch: () => Effect.succeed(false),
+          namedProjectsRoot: "/projects",
+        }),
         Layer.mock(GitVcsDriver.GitVcsDriver)({}),
         Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed(providers) }),
         NodeServices.layer,
@@ -608,6 +620,7 @@ it.effect("launches a scratch thread into the Scratch project", () =>
         getById: (id) => Effect.succeed(Option.some(projectFixture(id))),
       }),
       Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        isScratch: () => Effect.succeed(false),
         namedProjectsRoot: "/projects",
         ensureScratchProject: Effect.succeed({ projectId: scratchProjectId }),
       }),
@@ -734,6 +747,7 @@ it.effect("starts a project from just a title when workspaceRoot is omitted", ()
           ),
       }),
       Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        isScratch: () => Effect.succeed(false),
         namedProjectsRoot: "/projects",
         previewNamedProject: () => Effect.succeed(Option.none()),
         createNamedProject: (input) =>
@@ -951,7 +965,10 @@ it.effect("refuses agent changes to pause, archive, auto-resume and project inst
           return Effect.succeed(projectFixture(input.projectId));
         },
       }),
-      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/projects" }),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        isScratch: () => Effect.succeed(false),
+        namedProjectsRoot: "/projects",
+      }),
       Layer.mock(GitVcsDriver.GitVcsDriver)({}),
       Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
       NodeServices.layer,
@@ -1055,7 +1072,10 @@ it.effect("routes folder moves, archive and delete through the user's approval c
           return Effect.succeed({ requestId: RuntimeRequestId.make("project-action:1") });
         },
       }),
-      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/projects" }),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        isScratch: () => Effect.succeed(false),
+        namedProjectsRoot: "/projects",
+      }),
       Layer.mock(GitVcsDriver.GitVcsDriver)({}),
       Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
       NodeServices.layer,

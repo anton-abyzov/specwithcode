@@ -10,6 +10,7 @@ import {
   OrchestratorMcpFailure,
   type LearnedModelPreference,
   type OrchestratorMcpModelPreferenceInput,
+  type Project as ProjectRecord,
   type ProjectId,
   type ProjectRepository,
   type ProjectUpdatePayload,
@@ -24,6 +25,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
+import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import {
   describeModelSelection,
@@ -32,10 +34,18 @@ import {
   sameModelSelection,
   savedProjectModel,
 } from "../../../project/projectModelChange.ts";
+import { withoutChatContext } from "../../../project/scratchProject.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import { newCommandId, readCaller, resolveProjectId, unavailable } from "../../threadAccess.ts";
 import { assertAccountInGrant, assertProjectReadable } from "../../workGrantAccess.ts";
+
+/** A project as an agent may read it: "No project" shows no goal or instructions. */
+export const chatSafe = <P extends ProjectRecord>(project: P) =>
+  Effect.gen(function* () {
+    const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+    return (yield* folders.isScratch(project.id)) ? withoutChatContext(project) : project;
+  });
 
 /** A project service failure as the tool failure an agent reads. */
 export function projectFailure(error: Project.ProjectServiceError) {
@@ -181,7 +191,7 @@ export const updateProject = (input: { readonly projectId: ProjectId } & Project
     }
     return yield* projects
       .update({ ...input, commandId: yield* newCommandId() })
-      .pipe(Effect.mapError(projectFailure));
+      .pipe(Effect.mapError(projectFailure), Effect.flatMap(chatSafe));
   });
 
 /** studio_model_preference: list, delete or record the project's learned model rules. */

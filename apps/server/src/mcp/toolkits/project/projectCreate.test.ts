@@ -105,6 +105,7 @@ const setup = (
         ),
     }),
     Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+      isScratch: () => Effect.succeed(false),
       namedProjectsRoot: "/app/projects",
       suggestedProjectsRoot: "/home/example/Projects",
       previewNamedProject: () => Effect.succeed(Option.none()),

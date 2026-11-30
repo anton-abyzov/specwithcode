@@ -26,6 +26,8 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as ServerConfig from "../config.ts";
+import { isScratchWorkspaceRoot } from "./scratchProject.ts";
 import { isSpecweaveProject } from "./ThreadIncrementProgress.ts";
 
 export class ProjectStarterSuggestionsService extends Context.Service<
@@ -256,6 +258,7 @@ const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const runner = yield* ProcessRunner.ProcessRunner;
+  const serverConfig = yield* Effect.serviceOption(ServerConfig.ServerConfig);
   const sql = yield* SqlClient.SqlClient;
 
   /** A file's text when it is there and small enough to be a manifest. */
@@ -491,7 +494,11 @@ const make = Effect.gen(function* () {
           : packageCheckCommands(manifest, entries);
       const signals: ProjectStarterSignals = {
         kind: settings.kind,
-        goal: settings.goal,
+        // A chat's Scratch project shares no goal, as in its turns.
+        goal:
+          Option.isSome(serverConfig) && isScratchWorkspaceRoot(serverConfig.value.baseDir, root)
+            ? ""
+            : settings.goal,
         hasWorkspace,
         hasReadme: names.some((name) => README.test(name)),
         testCommand:

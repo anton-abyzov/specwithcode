@@ -34,6 +34,7 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { encodeClaudeProjectDir } from "../usage/projectFolderSessions.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
+import * as ServerConfig from "../config.ts";
 import * as ProjectFolderChange from "./ProjectFolderChange.ts";
 import * as ProjectService from "./ProjectService.ts";
 import { projectFixture } from "./ProjectWorkspace.testkit.ts";
@@ -320,6 +321,42 @@ it.layer(NodeServices.layer)("ProjectFolderService", (it) => {
         expect(changed.previousRoot).toBe(stub);
         expect(changed.project.workspaceRoot).toBe(parent);
         expect(scenario.updates).toEqual([{ commandId, projectId, workspaceRoot: parent }]);
+      }),
+    ),
+  );
+
+  it.effect("never moves the folder every chat without a project lives in", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { scenario, parent } = yield* makeScenario;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = path.join(scenario.root, "data");
+        const otherDisk = path.join(scenario.root, "other-disk");
+        yield* fs.makeDirectory(baseDir);
+        yield* fs.makeDirectory(otherDisk);
+        yield* fs.symlink(otherDisk, path.join(baseDir, "scratch"));
+        const config = ServerConfig.ServerConfig.of({ baseDir } as never);
+        // Known by the link, and by the target an earlier build may have stored.
+        for (const workspaceRoot of [path.join(baseDir, "scratch"), otherDisk]) {
+          scenario.projects.set(
+            projectId,
+            projectFixture(projectId, { title: "No project", workspaceRoot }),
+          );
+          const refused = yield* withFolders(scenario, (folders) =>
+            folders.change({
+              commandId,
+              projectId,
+              workspaceRoot: parent,
+              confirmDifferentRepository: true,
+              confirmPlanningImpact: true,
+            }),
+          ).pipe(Effect.flip, Effect.provideService(ServerConfig.ServerConfig, config));
+          expect(refused).toMatchObject({ reason: "folder_protected" });
+          expect(refused.message).toContain("Move to project");
+        }
+        expect(scenario.updates).toHaveLength(0);
+        expect(scenario.dispatched).toHaveLength(0);
       }),
     ),
   );

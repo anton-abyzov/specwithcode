@@ -20,7 +20,6 @@ import {
   type ThreadId,
 } from "@specweave-studio/contracts";
 import { newProjectFolderName } from "@specweave-studio/shared/path";
-import { canonicalStudioPath } from "@specweave-studio/shared/studioIdentity";
 import { machineAssistantOf } from "@specweave-studio/shared/personalAssistant";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -47,7 +46,7 @@ import * as ProjectService from "./ProjectService.ts";
 import * as SpecweaveSetup from "./SpecweaveSetup.ts";
 import * as SpecweaveSetupRequests from "./SpecweaveSetupRequests.ts";
 import * as WorkspaceSensitivePaths from "../workspace/WorkspaceSensitivePaths.ts";
-import { SCRATCH_FOLDER } from "./scratchProject.ts";
+import { isScratchWorkspaceRoot, SCRATCH_FOLDER } from "./scratchProject.ts";
 import {
   isGitSpawnFailure,
   namedProjectFailureMessage,
@@ -176,14 +175,6 @@ export const withCreateOutcome = <
             Option.isSome(outcome) ? { ...result, outcome: outcome.value } : result,
           ),
         );
-
-/**
- * Whether a project root is the data folder's Scratch ("No project") folder, also under a
- * since-migrated legacy root. It holds every project-less chat's own folder.
- */
-export const isScratchWorkspace = (path: Path.Path, baseDir: string, workspaceRoot: string) =>
-  canonicalStudioPath(path.resolve(workspaceRoot), homedir()) ===
-  path.resolve(baseDir, SCRATCH_FOLDER);
 
 export class ManagedProjectFolders extends Context.Service<
   ManagedProjectFolders,
@@ -511,15 +502,10 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const isScratchProject = (projectId: ProjectId, root: string) =>
+  const isScratchProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
       Effect.map(
-        // A Scratch project recorded under a since-migrated legacy root is still Scratch.
-        Option.exists(
-          (project) =>
-            canonicalStudioPath(path.resolve(project.workspaceRoot), homedir()) ===
-            path.resolve(root),
-        ),
+        Option.exists((project) => isScratchWorkspaceRoot(config.baseDir, project.workspaceRoot)),
       ),
       // An unreadable project is not Scratch; the launch reports its own
       // project lookup failure.
@@ -531,7 +517,7 @@ const make = Effect.gen(function* () {
   )(function* (input) {
     const root = yield* scratchRoot;
     if (Option.isNone(root)) return Option.none();
-    if (!(yield* isScratchProject(input.projectId, root.value))) return Option.none();
+    if (!(yield* isScratchProject(input.projectId))) return Option.none();
     const date = DateTime.formatIso(yield* DateTime.now).slice(0, 10);
     const words = folderWords(input.text);
     const id = input.threadId.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -1152,12 +1138,7 @@ const make = Effect.gen(function* () {
     return Option.none();
   });
 
-  const isScratch: ManagedProjectFolders["Service"]["isScratch"] = (projectId) =>
-    scratchRoot.pipe(
-      Effect.flatMap((root) =>
-        Option.isNone(root) ? Effect.succeed(false) : isScratchProject(projectId, root.value),
-      ),
-    );
+  const isScratch: ManagedProjectFolders["Service"]["isScratch"] = isScratchProject;
 
   return ManagedProjectFolders.of({
     scratchRoot,

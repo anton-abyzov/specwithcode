@@ -16,6 +16,7 @@ export function chatsProjectRoute(input: {
         readonly memberProjects: ReadonlyArray<{
           readonly environmentId: string;
           readonly workspaceRoot: string;
+          readonly scratch?: boolean | undefined;
         }>;
       }
     | undefined;
@@ -26,6 +27,7 @@ export function chatsProjectRoute(input: {
   if (members.length === 0) return "project";
   let pending = false;
   for (const member of members) {
+    if (member.scratch === true) continue;
     const root = input.scratchRootFor(member.environmentId);
     if (root !== undefined) {
       if (!isScratchProject(member, root)) return "project";
