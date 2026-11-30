@@ -434,7 +434,13 @@ export const make = Effect.gen(function* () {
             ...input,
             path: `${pullPath(input)}/merge`,
             method: "POST",
-            body: { Do: input.mergeMethod ?? "merge" },
+            // Forgejo refuses the merge when the head moved past the commit that was checked.
+            body: {
+              Do: input.mergeMethod ?? "merge",
+              ...(input.expectedHeadSha === undefined
+                ? {}
+                : { head_commit_id: input.expectedHeadSha }),
+            },
           });
         case "close":
         case "reopen":
