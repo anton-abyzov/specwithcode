@@ -81,6 +81,11 @@ describe("personDeviceOf", () => {
       expect(yield* fromList(Effect.succeed({ health: "ok", devices: [listed] }))(KEY)).toEqual({
         name: "Work laptop",
       });
+      const standIn = { ...listed, label: "A Mac", named: false };
+      const approved = fromList(Effect.succeed({ health: "ok", devices: [standIn] }));
+      expect(yield* personDeviceOf(connect, approved)).toMatchObject({
+        device: { label: "A Mac", claimedLabel: "Work laptop", standIn: true },
+      });
       // The machine the device was linked to comes from the list with its name.
       const linked = { ...listed, machine: "env-office" };
       expect(yield* fromList(Effect.succeed({ health: "ok", devices: [linked] }))(KEY)).toEqual({

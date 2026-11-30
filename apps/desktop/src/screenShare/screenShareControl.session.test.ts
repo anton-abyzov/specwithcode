@@ -482,6 +482,14 @@ describe("every end of control lets go of what is held (AC-14)", () => {
     expect(r.control.controlled).toBe(true);
   });
 
+  it("an empty record with nothing held writes nothing to the helper", async () => {
+    const r = rig({ control: true });
+    const viewer = await controlling(r, await makeDevice());
+    await viewer.tell(SCREEN_SHARE_RECORD.input, { displayId: "1", events: [] });
+    expect(r.control.keeps).toBe(0);
+    expect(r.control.posted).toEqual([]);
+  });
+
   it("showing another display lets go first", async () => {
     const r = rig({ control: true });
     const viewer = await controlling(r, await makeDevice());

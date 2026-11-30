@@ -25,6 +25,7 @@ import {
   pointerButton,
   pointerFraction,
 } from "./screenControlInput.logic";
+import { isMacPlatform } from "@specweave-studio/shared/keybindings";
 
 /** Events that compose or insert text: none of them act while the picture area holds the keys. */
 const TEXT_EVENTS = [
@@ -82,7 +83,7 @@ export function useScreenControlInput(input: {
     const canvas = canvasRef.current;
     const area = focusRef.current;
     if (!enabled || canvas === null || area === null || displayId === null) return;
-    const pending = new ControlInput({ keys2 });
+    const pending = new ControlInput({ keys2, capsEachEdge: isMacPlatform(navigator.platform) });
     const pacer = new ControlSendPacer();
     let sentAt = performance.now();
     // `force`: control ends or the view goes away, so what is queued goes past the pacer.

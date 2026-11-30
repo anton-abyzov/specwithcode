@@ -367,6 +367,7 @@ const makeHandler = ({ relay, trust, environment, secrets, launchSecret, machine
                 {
                   thumbprint: viewer.thumbprint,
                   label: viewer.label,
+                  ...(viewer.standIn ? { standIn: true as const } : {}),
                   ...(claimedLabel === undefined ? {} : { claimedLabel }),
                   shortId: viewer.shortId,
                   kind: viewer.kind,
@@ -380,6 +381,8 @@ const makeHandler = ({ relay, trust, environment, secrets, launchSecret, machine
               yield* Effect.logInfo("A device asked to view this machine's screen.", {
                 device: viewer.shortId,
                 kind: viewer.kind,
+                machineLink:
+                  linked === undefined ? "unlinked" : machine === null ? "unresolved" : "linked",
               });
             });
           onClosed = () => {

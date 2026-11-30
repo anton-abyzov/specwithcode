@@ -55,11 +55,13 @@ export interface PersonDevice {
    * approved list. How that machine is named is this machine's own business.
    */
   readonly linkedMachine?: string;
+  readonly standIn?: true;
 }
 
 /** What the approved list holds for a key: its name, and the machine it was linked to. */
 export interface ApprovedDevice {
   readonly name: string;
+  readonly standIn?: true;
   readonly machine?: string | undefined;
 }
 
@@ -120,6 +122,7 @@ export const personDeviceOf = (
       device: {
         ...device,
         label,
+        ...(typeof approved === "object" && approved.standIn ? { standIn: true as const } : {}),
         ...(claimed === label ? {} : { claimedLabel: claimed }),
         ...(machine === undefined ? {} : { linkedMachine: machine }),
       },
@@ -136,7 +139,13 @@ export const approvedNameFrom =
           snapshot.health === "ok"
             ? snapshot.devices.find((entry) => entry.key === key)
             : undefined;
-        return device === undefined ? null : { name: device.label, machine: device.machine };
+        return device === undefined
+          ? null
+          : {
+              name: device.label,
+              machine: device.machine,
+              ...(device.named === false ? { standIn: true as const } : {}),
+            };
       }),
       Effect.orElseSucceed(() => null),
     );
