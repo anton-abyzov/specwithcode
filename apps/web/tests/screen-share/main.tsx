@@ -39,7 +39,22 @@ const sent: Array<Record<string, unknown>> = [];
 const keys: string[] = [];
 /** 1519 `actions`: the moves the input hook would send, and the actions clicked. */
 const moves: Array<{ x: number; y: number }> = [];
-Object.assign(window, { __calls: calls, __sent: sent, __keys: keys, __moves: moves });
+/** 1519: each record the input hook sent, as its events ("move", "KeyA:down"), in order. */
+const records: Array<Array<string>> = [];
+/** 1519: text and composition events a handler on this page heard, by type and target. */
+const textEvents: Array<string> = [];
+for (const type of ["beforeinput", "input", "compositionstart", "compositionend", "keypress"])
+  document.addEventListener(type, (event) =>
+    textEvents.push(`${type}:${(event.target as Element | null)?.tagName ?? "?"}`),
+  );
+Object.assign(window, {
+  __calls: calls,
+  __sent: sent,
+  __keys: keys,
+  __moves: moves,
+  __records: records,
+  __textEvents: textEvents,
+});
 
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
 
@@ -372,6 +387,11 @@ function ControlKeys() {
     focusRef: areaRef,
     displayId: "1",
     send: (_displayId, events) => {
+      records.push(
+        events.map((event) =>
+          event.t === "key" ? `${event.code}:${event.down ? "down" : "up"}` : event.t,
+        ),
+      );
       for (const event of events)
         if (event.t === "key") keys.push(`${event.code}:${event.down ? "down" : "up"}`);
     },
@@ -381,9 +401,16 @@ function ControlKeys() {
   });
   return (
     <div className="space-y-2" data-ticks={ticks}>
-      <button type="button" className="rounded border px-2 py-1 text-xs" data-elsewhere="">
-        Elsewhere
-      </button>
+      <div className="flex gap-2">
+        <button type="button" className="rounded border px-2 py-1 text-xs" data-elsewhere="">
+          Elsewhere
+        </button>
+        <input
+          className="rounded border px-2 py-1 text-xs"
+          placeholder="A text field elsewhere"
+          data-ime-input=""
+        />
+      </div>
       <div className="flex h-[440px] flex-col overflow-hidden rounded-xl border border-border bg-background">
         <ScreenViewerView
           machine={MACHINE}

@@ -4,8 +4,10 @@
  *
  * Pointer places are fractions of the picture, so they mean the same on the
  * machine whatever size the picture is drawn here. Moves between two sends
- * are folded into the last one. Whatever is held here is let go when this
- * device stops controlling, loses focus or hides the view.
+ * are folded into the last one. A key or button never waits for the next
+ * send: it goes at once, in order, with the moves queued before it (1519).
+ * Whatever is held here is let go when this device stops controlling, loses
+ * focus or hides the view.
  *
  * Scrolling, for a machine that reads `gestures`: the page sees no trackpad
  * phases, so they are read from the wheel events themselves. A trackpad's
@@ -18,14 +20,21 @@
  */
 import {
   SCREEN_SHARE_INPUT_MAX_EVENTS,
+  SCREEN_SHARE_INPUT_PER_SECOND,
   SCREEN_SHARE_KEY_CODES,
   SCREEN_SHARE_KEY_CODES_2,
   type ScreenShareGesturePhase,
   type ScreenShareInputEvent,
 } from "@specweave-studio/contracts";
 
-/** How often batched input is sent while controlling. */
+/** How often batched pointer and wheel input is sent while controlling. Keys and buttons go at once. */
 export const CONTROL_SEND_MS = 33;
+/**
+ * Records this viewer sends per second at most: below the machine's limit
+ * (`SCREEN_SHARE_INPUT_PER_SECOND`), which drops whole records past it, a key-up with them.
+ * Actions count against the machine's limit too, so some room is left for them.
+ */
+export const CONTROL_RECORDS_PER_SECOND = Math.floor(SCREEN_SHARE_INPUT_PER_SECOND * 0.8);
 const EDGE = 0.05;
 /** 1519: a push past the bottom edge goes at most this often (the machine posts each as three moves, 50 ms apart). */
 export const EDGE_PUSH_MS = 250;
@@ -514,6 +523,19 @@ export class ControlInput {
     return this.keys.size > 0 || this.buttons.size > 0;
   }
 
+  /**
+   * Whether the queue holds a key or a button, pressed or let go: then it is sent now, not at the
+   * next tick, with the moves queued before it going first in the same record (1519).
+   */
+  get urgent(): boolean {
+    return this.queue.some((event) => event.t === "key" || event.t === "button");
+  }
+
+  /** Whether anything waits to be sent. */
+  get pending(): boolean {
+    return this.queue.length > 0;
+  }
+
   /** The next record's events, oldest first; the rest wait for the next send. */
   take(): Array<ScreenShareInputEvent> {
     return this.takeRecord().events;
@@ -530,3 +552,38 @@ export class ControlInput {
     return first === undefined || Number.isNaN(first) ? { events } : { events, pressedAt: first };
   }
 }
+
+/**
+ * How many records may go now: at most `perSecond` in any second. A record that does not fit
+ * waits in the queue, in order, for the next tick; nothing is dropped here.
+ */
+export class ControlSendPacer {
+  private readonly times: Array<number> = [];
+  constructor(private readonly perSecond = CONTROL_RECORDS_PER_SECOND) {}
+
+  /** Whether one more record may go at `now`; it is counted when so. */
+  take(now: number): boolean {
+    while (this.times.length > 0 && now - this.times[0]! >= 1_000) this.times.shift();
+    if (this.times.length >= this.perSecond) return false;
+    this.times.push(now);
+    return true;
+  }
+}
+
+/**
+ * The records to send now, oldest first. `force` (control ends, the view goes away) sends all of
+ * them past the pacer: what lets go of a key is better tried than left for the machine's silence.
+ */
+export const drainControlInput = (
+  input: ControlInput,
+  pacer: ControlSendPacer,
+  now: number,
+  force = false,
+): Array<ReturnType<ControlInput["takeRecord"]>> => {
+  const records: Array<ReturnType<ControlInput["takeRecord"]>> = [];
+  while (input.pending) {
+    if (!pacer.take(now) && !force) break;
+    records.push(input.takeRecord());
+  }
+  return records;
+};

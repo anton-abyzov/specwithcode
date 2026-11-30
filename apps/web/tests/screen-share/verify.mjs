@@ -465,6 +465,92 @@ try {
     NodeAssert.deepEqual(await since(from), []);
     await page.locator("[data-screen-control-note]").getByText("cannot be sent").waitFor();
     check("control-keys: a key the machine cannot take is not sent, and the note says so");
+    // A key after many moves goes at once, before any send tick, after the latest move only.
+    await page.locator("[data-screen-picture]").click({ position: { x: 300, y: 200 } });
+    await page.waitForTimeout(100);
+    const order = await page.evaluate(() => {
+      const canvas = document.querySelector("[data-screen-picture]");
+      const picture = document.querySelector("[data-screen-controlling]");
+      const box = canvas.getBoundingClientRect();
+      const before = window.__records.length;
+      for (let step = 0; step < 30; step += 1)
+        canvas.dispatchEvent(
+          new PointerEvent("pointermove", {
+            clientX: box.left + 10 + step,
+            clientY: box.top + 20,
+            bubbles: true,
+          }),
+        );
+      const key = (type, code, key) =>
+        picture.dispatchEvent(
+          new KeyboardEvent(type, { code, key, bubbles: true, cancelable: true }),
+        );
+      key("keydown", "KeyZ", "z");
+      // Read before this task ends: no timer has run, so anything here went at once.
+      const atOnce = window.__records.slice(before);
+      key("keydown", "KeyX", "x");
+      key("keyup", "KeyZ", "z");
+      key("keyup", "KeyX", "x");
+      return { atOnce, all: window.__records.slice(before) };
+    });
+    NodeAssert.deepEqual(order.atOnce, [["move", "KeyZ:down"]]);
+    NodeAssert.deepEqual(order.all, [
+      ["move", "KeyZ:down"],
+      ["KeyX:down"],
+      ["KeyZ:up"],
+      ["KeyX:up"],
+    ]);
+    check(
+      "control-keys: a key after 30 moves goes at once, after the latest move; keys keep their order and are never folded",
+    );
+    // This Mac's input method gets nothing to compose into: composition and inserted text from
+    // it reach no element, the text field elsewhere stays empty, and the physical key goes.
+    const field = page.locator("[data-ime-input]");
+    const cdp = await page.context().newCDPSession(page);
+    // The same calls do reach a focused text field, so their absence below means something.
+    await field.click();
+    await cdp.send("Input.insertText", { text: "ok" });
+    NodeAssert.equal(await field.inputValue(), "ok");
+    await field.fill("");
+    await page.locator("[data-screen-picture]").click({ position: { x: 300, y: 200 } });
+    await page.waitForTimeout(100);
+    NodeAssert.equal(
+      await page.evaluate(() => {
+        const picture = document.querySelector("[data-screen-controlling]");
+        return document.activeElement === picture && !picture.isContentEditable;
+      }),
+      true,
+    );
+    const heardBefore = await page.evaluate(() => window.__textEvents.length);
+    from = (await allKeys()).length;
+    await cdp.send("Input.imeSetComposition", { text: "に", selectionStart: 1, selectionEnd: 1 });
+    await cdp.send("Input.insertText", { text: "日本" });
+    await cdp.send("Input.dispatchKeyEvent", {
+      type: "keyDown",
+      code: "KeyQ",
+      key: "й",
+      text: "й",
+      unmodifiedText: "й",
+      windowsVirtualKeyCode: 81,
+      nativeVirtualKeyCode: 12,
+    });
+    await cdp.send("Input.dispatchKeyEvent", {
+      type: "keyUp",
+      code: "KeyQ",
+      key: "й",
+      windowsVirtualKeyCode: 81,
+      nativeVirtualKeyCode: 12,
+    });
+    await page.waitForTimeout(100);
+    NodeAssert.equal(await field.inputValue(), "");
+    NodeAssert.deepEqual(
+      await page.evaluate((from) => window.__textEvents.slice(from), heardBefore),
+      [],
+    );
+    NodeAssert.deepEqual(await since(from), ["KeyQ:down", "KeyQ:up"]);
+    check(
+      "control-keys: no composition or text from this Mac's input method reaches any element; the raw physical code goes",
+    );
     NodeAssert.deepEqual(errors, []);
     await page.close();
   }

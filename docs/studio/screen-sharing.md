@@ -188,6 +188,17 @@ on the Mac has **Open System Settings** and **Reset and ask again**, which clear
 entry and asks macOS again. Keys are sent as physical keys
 and typed with the Mac's own keyboard layout.
 
+A key or a mouse button goes to the Mac at once, in the order it was pressed: it never waits for the
+next send and is never folded into another key. Pointer moves are sent about 30 times a second and
+folded between sends, and the moves waiting when a key or button comes go first, in the same record,
+so a click lands where the pointer was. The viewer sends at most 96 records a second, below the 120
+the Mac reads; past that a key waits for the next send, still in order, instead of being dropped at
+the Mac. While the picture area holds the keys, the viewing Mac's own input method (Japanese,
+Chinese, Korean, dead keys) has nothing to compose into: the area is not editable, the page's text
+selection is dropped when it takes focus (a text field focused earlier would otherwise keep it), and
+composition and text events stop there. The physical key goes, and the controlled Mac's input
+method composes. The headless fixture checks this with Chromium's own composition and text calls.
+
 A Mac on the app from November 30, 2026 also takes the keys older ones lacked (Help, the numeric
 pad's Clear, F20, the Japanese and Korean input keys, the context menu key), keeps Caps Lock as it is
 on the viewing device, marks a held key's repeats as repeats, and sets left and right modifier bits

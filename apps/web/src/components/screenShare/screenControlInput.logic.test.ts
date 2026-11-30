@@ -2,7 +2,10 @@ import { SCREEN_SHARE_INPUT_MAX_EVENTS } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  CONTROL_RECORDS_PER_SECOND,
   ControlInput,
+  ControlSendPacer,
+  drainControlInput,
   EDGE_PUSH_MS,
   EDGE_PUSH_Y,
   GESTURE_QUIET_MS,
@@ -488,6 +491,116 @@ describe("control input on the viewer (1519)", () => {
       expect(input.take()).toEqual([
         { t: "scroll", dx: 0, dy: 3, ...at },
         { t: "scroll", dx: 0, dy: 100, ...at },
+      ]);
+    });
+  });
+
+  describe("key order and latency (1519)", () => {
+    const moves = (input: ControlInput, count: number) => {
+      for (let index = 0; index < count; index += 1)
+        input.push({ t: "move", x: index / 100, y: 0.5 });
+    };
+
+    it("sends a key after many moves now, in one record after the latest move", () => {
+      const input = new ControlInput();
+      moves(input, 50);
+      expect(input.urgent).toBe(false);
+      input.key({ code: "KeyA", down: true }, 7);
+      expect(input.urgent).toBe(true);
+      const records = drainControlInput(input, new ControlSendPacer(), 0);
+      expect(records).toEqual([
+        {
+          events: [
+            { t: "move", x: 0.49, y: 0.5 },
+            { t: "key", code: "KeyA", down: true },
+          ],
+          pressedAt: 7,
+        },
+      ]);
+      expect(input.pending).toBe(false);
+    });
+
+    it("never folds or reorders two keys", () => {
+      const input = new ControlInput();
+      input.key({ code: "KeyA", down: true });
+      input.key({ code: "KeyB", down: true });
+      input.key({ code: "KeyA", down: false });
+      input.key({ code: "KeyA", down: true });
+      input.key({ code: "KeyB", down: false });
+      expect(input.take()).toEqual([
+        { t: "key", code: "KeyA", down: true },
+        { t: "key", code: "KeyB", down: true },
+        { t: "key", code: "KeyA", down: false },
+        { t: "key", code: "KeyA", down: true },
+        { t: "key", code: "KeyB", down: false },
+      ]);
+    });
+
+    it("sends the moves queued before a button or a key-up first, in the same record", () => {
+      const input = new ControlInput();
+      input.push({ t: "button", button: "left", down: true, x: 0.1, y: 0.1 });
+      drainControlInput(input, new ControlSendPacer(), 0);
+      moves(input, 3);
+      input.push({ t: "button", button: "left", down: false, x: 0.2, y: 0.2 });
+      expect(input.urgent).toBe(true);
+      expect(input.take()).toEqual([
+        { t: "move", x: 0.02, y: 0.5 },
+        { t: "button", button: "left", down: false, x: 0.2, y: 0.2 },
+      ]);
+      input.key({ code: "KeyC", down: true });
+      input.take();
+      moves(input, 2);
+      input.key({ code: "KeyC", down: false });
+      expect(input.urgent).toBe(true);
+      expect(input.take()).toEqual([
+        { t: "move", x: 0.01, y: 0.5 },
+        { t: "key", code: "KeyC", down: false },
+      ]);
+    });
+
+    it("keeps a move after a key apart from the moves before it", () => {
+      const input = new ControlInput();
+      moves(input, 2);
+      input.key({ code: "KeyA", down: true });
+      moves(input, 2);
+      expect(input.take()).toEqual([
+        { t: "move", x: 0.01, y: 0.5 },
+        { t: "key", code: "KeyA", down: true },
+        { t: "move", x: 0.01, y: 0.5 },
+      ]);
+    });
+
+    it("keeps under the machine's record limit and holds the rest, in order, for the next tick", () => {
+      expect(CONTROL_RECORDS_PER_SECOND).toBeLessThan(120);
+      const input = new ControlInput();
+      const pacer = new ControlSendPacer(2);
+      input.key({ code: "KeyA", down: true });
+      expect(drainControlInput(input, pacer, 0)).toHaveLength(1);
+      input.key({ code: "KeyA", down: false });
+      expect(drainControlInput(input, pacer, 10)).toHaveLength(1);
+      input.key({ code: "KeyB", down: true });
+      input.key({ code: "KeyB", down: false });
+      // Over the limit: nothing is dropped, the record waits.
+      expect(drainControlInput(input, pacer, 20)).toEqual([]);
+      expect(input.urgent).toBe(true);
+      expect(drainControlInput(input, pacer, 1_000)).toEqual([
+        {
+          events: [
+            { t: "key", code: "KeyB", down: true },
+            { t: "key", code: "KeyB", down: false },
+          ],
+        },
+      ]);
+    });
+
+    it("sends everything past the limit when control ends", () => {
+      const input = new ControlInput();
+      const pacer = new ControlSendPacer(1);
+      input.key({ code: "KeyA", down: true });
+      drainControlInput(input, pacer, 0);
+      input.releaseAll();
+      expect(drainControlInput(input, pacer, 1, true)).toEqual([
+        { events: [{ t: "key", code: "KeyA", down: false }] },
       ]);
     });
   });

@@ -1,9 +1,14 @@
 /**
  * While this device controls another machine (1519): the pointer, wheel and
- * keys over the picture go to that machine, batched a few dozen times a
- * second. Keys go only while the picture area has focus, so typing elsewhere
- * in the app stays here. Leaving the picture area, the window or the view lets
- * go of whatever is held.
+ * keys over the picture go to that machine. Pointer and wheel input is batched
+ * a few dozen times a second; a key or a button goes at once, after the moves
+ * queued before it. Keys go only while the picture area has focus, so typing
+ * elsewhere in the app stays here. Leaving the picture area, the window or the
+ * view lets go of whatever is held.
+ *
+ * The picture area is not editable, so this Mac's own input method never
+ * composes there: the physical key goes, and the controlled Mac's input method
+ * makes the characters.
  */
 import type { ScreenShareInputEvent } from "@specweave-studio/contracts";
 import { useEffect, useRef, type RefObject } from "react";
@@ -11,6 +16,8 @@ import { useEffect, useRef, type RefObject } from "react";
 import {
   CONTROL_SEND_MS,
   ControlInput,
+  ControlSendPacer,
+  drainControlInput,
   EDGE_PUSH_MS,
   EDGE_PUSH_Y,
   isControlKey,
@@ -18,6 +25,16 @@ import {
   pointerButton,
   pointerFraction,
 } from "./screenControlInput.logic";
+
+/** Events that compose or insert text: none of them act while the picture area holds the keys. */
+const TEXT_EVENTS = [
+  "keypress",
+  "beforeinput",
+  "input",
+  "compositionstart",
+  "compositionupdate",
+  "compositionend",
+] as const;
 
 export function useScreenControlInput(input: {
   readonly enabled: boolean;
@@ -66,23 +83,34 @@ export function useScreenControlInput(input: {
     const area = focusRef.current;
     if (!enabled || canvas === null || area === null || displayId === null) return;
     const pending = new ControlInput({ keys2 });
+    const pacer = new ControlSendPacer();
     let sentAt = performance.now();
-    const flush = () => {
+    // `force`: control ends or the view goes away, so what is queued goes past the pacer.
+    const flush = (force = false) => {
       const now = performance.now();
       pending.tick(now);
       // Each record goes with the time of its first press, so input to picture counts the wait.
-      for (let record = pending.takeRecord(); record.events.length > 0;) {
+      for (const record of drainControlInput(pending, pacer, now, force)) {
         sendRef.current(displayId, record.events, record.pressedAt);
         sentAt = now;
-        record = pending.takeRecord();
       }
       // Something held with nothing else to send: an empty record keeps the machine holding it.
       // Only this side can tell a hold (key repeat off, a long drag) from a missed key-up, and it
       // lets go of what the browser says is up, on blur, on a hidden page and on capture loss.
-      if (pending.held && now - sentAt >= KEEP_HELD_MS) {
+      if (
+        pending.held &&
+        !pending.pending &&
+        now - sentAt >= KEEP_HELD_MS &&
+        (force || pacer.take(now))
+      ) {
         sendRef.current(displayId, []);
         sentAt = now;
       }
+    };
+    // A key or button goes now, not at the next tick: the moves queued before it go first, in
+    // the same record. Past the pacer's limit it waits for the next tick, still in order.
+    const sendNow = () => {
+      if (pending.urgent) flush();
     };
     const timer = setInterval(flush, CONTROL_SEND_MS);
     const at = (event: { clientX: number; clientY: number }) =>
@@ -105,6 +133,8 @@ export function useScreenControlInput(input: {
       reconcile(event);
       const place = at(event);
       if (place !== null) pending.push({ t: "move", ...place });
+      // A modifier or button found up goes now; a plain move waits for the tick.
+      sendNow();
     };
     // Leaving the picture through an edge puts the machine's pointer on that edge.
     const onPointerLeave = (event: PointerEvent) => {
@@ -133,6 +163,7 @@ export function useScreenControlInput(input: {
       area.focus({ preventScroll: true });
       canvas.setPointerCapture(event.pointerId);
       pending.push({ t: "button", button, down: true, ...place }, performance.now());
+      sendNow();
     };
     const onPointerUp = (event: PointerEvent) => {
       const button = pointerButton(event.button);
@@ -140,10 +171,14 @@ export function useScreenControlInput(input: {
       const place = at(event);
       if (button === null || place === null) return;
       pending.push({ t: "button", button, down: false, ...place });
+      sendNow();
     };
     // The picture lost the pointer: its mouse-up may come where this page never hears it, so the
     // buttons go up now rather than being kept held there.
-    const onLostCapture = () => pending.releaseButtons();
+    const onLostCapture = () => {
+      pending.releaseButtons();
+      sendNow();
+    };
     const onWheel = (event: WheelEvent) => {
       reconcile(event);
       const place = at(event);
@@ -181,6 +216,7 @@ export function useScreenControlInput(input: {
         event.stopPropagation();
         if (down && !event.repeat) unsentRef.current?.();
         reconcile(event);
+        sendNow();
         return;
       }
       // The key is the other machine's now, not this window's shortcut.
@@ -197,14 +233,30 @@ export function useScreenControlInput(input: {
         },
         performance.now(),
       );
+      sendNow();
     };
     const onKeyDown = key(true);
     const onKeyUp = key(false);
     const letGo = () => {
       pending.releaseAll();
-      flush();
+      flush(true);
     };
-    const onAreaFocus = () => keyboardRef.current?.(true);
+    // Nothing that composes or inserts text gets past the picture area: it is not editable, so
+    // this Mac's input method has nothing to compose into, and what still comes stops here.
+    const swallowText = (event: Event) => {
+      if (event.cancelable) event.preventDefault();
+      event.stopPropagation();
+    };
+    // A text field this page focused before keeps the page's selection after focus moves here,
+    // and an input method that composes against the selection would write into it: the
+    // selection goes, so nothing on this page is a place to compose into.
+    const dropSelection = () => {
+      if (document.activeElement === area) document.getSelection()?.removeAllRanges();
+    };
+    const onAreaFocus = () => {
+      dropSelection();
+      keyboardRef.current?.(true);
+    };
     const onAreaBlur = () => {
       letGo();
       keyboardRef.current?.(false);
@@ -224,11 +276,13 @@ export function useScreenControlInput(input: {
     canvas.addEventListener("contextmenu", onContextMenu);
     area.addEventListener("keydown", onKeyDown);
     area.addEventListener("keyup", onKeyUp);
+    for (const type of TEXT_EVENTS) area.addEventListener(type, swallowText);
     area.addEventListener("focus", onAreaFocus);
     area.addEventListener("blur", onAreaBlur);
     window.addEventListener("blur", letGo);
     document.addEventListener("visibilitychange", onVisibility);
     area.focus({ preventScroll: true });
+    dropSelection();
     // Already focused (a new display, the same area): no focus event comes, so say it here.
     keyboardRef.current?.(document.activeElement === area);
     return () => {
@@ -243,6 +297,7 @@ export function useScreenControlInput(input: {
       canvas.removeEventListener("contextmenu", onContextMenu);
       area.removeEventListener("keydown", onKeyDown);
       area.removeEventListener("keyup", onKeyUp);
+      for (const type of TEXT_EVENTS) area.removeEventListener(type, swallowText);
       area.removeEventListener("focus", onAreaFocus);
       area.removeEventListener("blur", onAreaBlur);
       window.removeEventListener("blur", letGo);
