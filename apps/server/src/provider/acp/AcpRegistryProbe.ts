@@ -1,3 +1,4 @@
+import { backgroundCopilotSpawn } from "./CopilotMcpSignInGuard.ts";
 import {
   AcpRegistryListProvidersResult,
   AcpRegistryOperationError,
@@ -553,7 +554,9 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
       );
       const runtimeContext = yield* Layer.build(
         AcpSessionRuntime.layer({
-          spawn: resolved.spawn,
+          spawn: yield* Effect.promise(() =>
+            backgroundCopilotSpawn(input.settings, resolved, input.cwd, input.environment),
+          ),
           cwd: input.cwd,
           clientCapabilities: {
             auth: { terminal: Option.isSome(pty) },
@@ -686,7 +689,9 @@ const makeAcpRegistryManagementRuntime = Effect.fn("AcpRegistryProbe.makeManagem
       .pipe(Effect.mapError(AcpRegistrySupport.toAcpRegistryOperationError));
     const runtimeContext = yield* Layer.build(
       AcpSessionRuntime.layer({
-        spawn: resolved.spawn,
+        spawn: yield* Effect.promise(() =>
+          backgroundCopilotSpawn(input.settings, resolved, input.cwd, input.environment),
+        ),
         cwd: input.cwd,
         clientCapabilities: {
           auth: { terminal: false },

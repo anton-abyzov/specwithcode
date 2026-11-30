@@ -502,6 +502,7 @@ const ARTIFACT_SNAPSHOT_PERSON_RPC_METHODS: ReadonlyArray<string> = [
 ];
 
 const OWNER_ONLY_RPC_METHODS: ReadonlySet<string> = new Set([
+  WS_METHODS.clearCopilotSignInFailure,
   WS_METHODS.awayDecideAccess,
   // Away moves this machine's threads, routines and coordinator to another
   // machine, asks that machine for access, or changes when that happens: the
@@ -534,7 +535,9 @@ const OWNER_ONLY_RPC_METHODS: ReadonlySet<string> = new Set([
 ]);
 
 const ownerOnlyRpcMessage = (method: string) =>
-  method === WS_METHODS.awayDecideAccess
+  method === WS_METHODS.clearCopilotSignInFailure
+    ? "Only this machine's owner can retry Copilot sign-in."
+    : method === WS_METHODS.awayDecideAccess
     ? "Only this machine's owner can approve access here."
     : method === WS_METHODS.machineHandoffCopySealedSecrets
       ? "Only a person running the copy can send this machine's secret files."

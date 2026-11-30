@@ -20,6 +20,7 @@ vi.mock("../../state/session", () => ({ useEnvironmentScope: () => state.allowed
 vi.mock("../../studio/mcpSignIn", () => ({
   useMcpSignInSupported: () => state.supported,
   mcpSignIn: {
+    clearCopilotFailure: "clearCopilotFailure",
     check: "check",
     start: "start",
     status: "status",
@@ -217,7 +218,7 @@ it("checks on demand and shows each tool's state, with instructions for the othe
   await act(async () => copy?.click());
   await settle();
   expect(state.copied).toEqual(["/mcp auth hf"]);
-  expect(cell("hf:copilot")).toContain("Not checked");
+  expect(cell("hf:copilot")).toContain("/mcp auth hf");
   expect(container.querySelector('[data-cell="hf:copilot"] button')).toBeNull();
 });
 
@@ -376,4 +377,22 @@ it("highlights the link's host and warns about a lookalike", () => {
   expect(linkParts("http://auth.example/x")).toBeNull();
   expect(lookalikeHost("xn--hggsfield-x0a.ai")).toBe(true);
   expect(lookalikeHost("higgsfield.ai")).toBe(false);
+});
+
+it("shows the recorded Copilot reason and clears it only when the owner retries", async () => {
+  state.server = flow({
+    phase: "idle",
+    flowId: null,
+    copilotFailures: [{ name: "hf", reason: "Cancelled by owner", failedAt: 1234 }],
+  });
+  await mount();
+  expect(cell("hf:copilot")).toContain("Sign-in did not finish");
+  expect(cell("hf:copilot")).toContain("Cancelled by owner");
+  expect(state.calls.map((c) => c.command)).toEqual(["status"]);
+  await act(async () => button("Try again").click());
+  expect(cell("hf:copilot")).toContain("/mcp auth hf");
+  expect(state.calls.at(-1)).toEqual({
+    command: "clearCopilotFailure",
+    request: { environmentId: "m1", input: { name: "hf" } },
+  });
 });

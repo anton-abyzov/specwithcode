@@ -23,6 +23,7 @@ import { McpSignInRefused } from "./McpSignInFlow.ts";
 import * as McpSignInRpc from "./McpSignInRpc.ts";
 
 const METHODS = [
+  WS_METHODS.clearCopilotSignInFailure,
   WS_METHODS.mcpSignInCheck,
   WS_METHODS.mcpSignInStart,
   WS_METHODS.mcpSignInStatus,
@@ -47,6 +48,10 @@ const IDLE: McpSignInFlowState = {
 const fakeTools = () => {
   const calls: Array<string> = [];
   const layer = Layer.succeed(McpSignInRpc.McpSignInTools, {
+    copilotFailures: async () => ({ hf: { reason: "Cancelled", failedAt: 12 } }),
+    clearCopilotFailure: async (name) => {
+      calls.push("clear " + name);
+    },
     accountConnectors: async (fresh) => {
       calls.push(`connectors ${fresh ? "fresh" : "reused"}`);
       return { status: "read" as const, checkedAt: 1, connectors: [] };
@@ -120,6 +125,7 @@ it.effect("refuses every method without the settings scope and never runs a tool
       tools.layer,
     );
     const refused = [
+      yield* client[WS_METHODS.clearCopilotSignInFailure]({ name: "hf" }).pipe(Effect.flip),
       yield* client[WS_METHODS.mcpSignInCheck]({ servers: [{ tool: "codex", name: "hf" }] }).pipe(
         Effect.flip,
       ),
@@ -206,5 +212,23 @@ it.effect("refuses to start a sign-in to a server the team rules do not allow", 
     expect(error).toMatchObject({ _tag: "McpSignInError" });
     expect(String((error as { reason?: string }).reason)).toContain("Acme");
     expect(tools.calls).toEqual([]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("reads and clears the default Copilot home without starting a sign-in", () =>
+  Effect.gen(function* () {
+    const tools = fakeTools();
+    const client = yield* clientFor([AuthSettingsWriteScope], tools.layer);
+    expect(
+      (yield* client[WS_METHODS.mcpSignInStatus]({ includeCopilotFailures: true })).copilotFailures,
+    ).toEqual([{ name: "hf", reason: "Cancelled", failedAt: 12 }]);
+    yield* client[WS_METHODS.clearCopilotSignInFailure]({ name: "hf" });
+    expect(tools.calls).toEqual(["clear hf"]);
+    expect(
+      Authorization.refusesOwnerOnlyRpc(WS_METHODS.clearCopilotSignInFailure, {
+        kind: "coordinator",
+        environmentId: "peer" as never,
+      }),
+    ).toBe(true);
   }).pipe(Effect.scoped),
 );

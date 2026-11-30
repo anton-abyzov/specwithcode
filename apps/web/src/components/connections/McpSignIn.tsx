@@ -96,6 +96,11 @@ export function useMcpSignIn({
   const allowed = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const enabled = supported && allowed;
   const options = { reportFailure: false } as const;
+  const clearCopilotFailure = useAtomCommand(mcpSignIn.clearCopilotFailure, options);
+  const [copilot, setCopilot] = useState<{
+    machine: EnvironmentId;
+    rows: readonly { name: string; reason: string; failedAt: number }[];
+  }>();
   const check = useAtomCommand(mcpSignIn.check, options);
   const start = useAtomCommand(mcpSignIn.start, options);
   const status = useAtomCommand(mcpSignIn.status, options);
@@ -114,6 +119,7 @@ export function useMcpSignIn({
   const [busy, setBusy] = useState(false);
   const verified = useRef<string | null>(null);
   const byKey = useMemo(() => entriesByKey(result?.entries ?? []), [result]);
+  const hasCopilot = servers.has("copilot");
   const hasRemote = servers.size > 0;
 
   const runCheck = useCallback(async () => {
@@ -149,7 +155,10 @@ export function useMcpSignIn({
     };
     const tick = () => {
       if (!active && document.visibilityState === "hidden") return schedule();
-      void status({ environmentId, input: {} }).then((read) => {
+      void status({
+        environmentId,
+        input: hasCopilot ? { includeCopilotFailures: true } : {},
+      }).then((read) => {
         if (!live) return;
         if (read._tag !== "Success") {
           misses += 1;
@@ -164,6 +173,7 @@ export function useMcpSignIn({
         if (misses >= MAX_MISSES) setError(null);
         misses = 0;
         const next = read.value;
+        if (hasCopilot) setCopilot({ machine: environmentId, rows: next.copilotFailures ?? [] });
         const held = heldFlowId !== null && next.flowId === heldFlowId;
         if (ACTIVE.has(next.phase) || held) setFlow(next);
         else if (active)
@@ -199,6 +209,7 @@ export function useMcpSignIn({
     environmentId,
     environmentLabel,
     hasRemote,
+    hasCopilot,
     heldFlowId,
     phase,
     runCheck,
@@ -335,6 +346,51 @@ export function useMcpSignIn({
 
   const cell = (name: string, tool: NativeTool): ReactNode => {
     if (!servers.get(tool)?.has(name)) return null;
+    if (tool === "copilot") {
+      const row =
+        enabled && copilot?.machine === environmentId
+          ? copilot.rows.find((r) => r.name === name)
+          : undefined;
+      if (!row)
+        return (
+          <span className={cellClass("not-checked")}>
+            {tx(
+              "In a terminal on {machine}: run copilot, then /mcp auth {name}. Keep it open until the browser says you are signed in.",
+              { machine: environmentLabel, name },
+            )}
+          </span>
+        );
+      return (
+        <span className={cellClass("failed")}>
+          <span>
+            {tx("Sign-in did not finish")} · {new Date(row.failedAt).toLocaleString()} ·{" "}
+            {row.reason}
+          </span>
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                const done = await clearCopilotFailure({ environmentId, input: { name } });
+                if (done._tag === "Success")
+                  setCopilot((current) =>
+                    current?.machine === environmentId
+                      ? { ...current, rows: current.rows.filter((r) => r.name !== name) }
+                      : current,
+                  );
+                else setError(reason(done, tx("Sign-in did not finish")));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {tx("Try again")}
+          </Button>
+        </span>
+      );
+    }
     if (!isSignInTool(tool)) {
       const hint = elsewhere(tool, name);
       if (!hint) return null;

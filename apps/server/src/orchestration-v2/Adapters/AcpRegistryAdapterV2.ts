@@ -1,4 +1,12 @@
 import {
+  copilotHome,
+  isCopilotStart,
+  readCopilotFailures,
+  readCopilotSessionSignInFailures,
+  updateCopilotFailures,
+  withDisabledMcpServers,
+} from "../../provider/acp/CopilotMcpSignInGuard.ts";
+import {
   normalizeDevinSessionUpdate,
   normalizeDevinToolCall,
   extractDevinSubagentUpdate,
@@ -382,10 +390,33 @@ function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
         fileSystem: options.fileSystem,
       });
       // GitHub access is resolved per spawn, so a copy or removal reaches the next session.
-      const spawn =
+      let spawn =
         pinnedSpawn === resolvedSpawn && !hasGitHubSpawnToken()
           ? resolvedSpawn
           : { ...pinnedSpawn, env: withGitHubSpawnEnvironment({ ...pinnedSpawn.env }) };
+      let sessionId: string | undefined;
+      const guarded = isCopilotStart(options.settings, resolved);
+      if (guarded) {
+        const home = copilotHome(
+          { ...options.environment, ...spawn.env },
+          spawn.cwd ?? input.cwd,
+        );
+        const stateDir = options.serverConfig.stateDir;
+        const failures = yield* Effect.tryPromise({
+          try: () => readCopilotFailures(stateDir, home),
+          catch: (cause) => new EffectAcpErrors.AcpSpawnError({ command: spawn.command, cause }),
+        });
+        spawn = withDisabledMcpServers(spawn, Object.keys(failures));
+        const since = Date.now();
+        // Registered before the child scope so its process has closed and flushed the log.
+        yield* Effect.addFinalizer(() =>
+          Effect.promise(async () => {
+            if (!sessionId) return;
+            const rows = await readCopilotSessionSignInFailures(home, sessionId, since);
+            if (Object.keys(rows).length) await updateCopilotFailures(stateDir, home, rows);
+          }).pipe(Effect.catchCause(Effect.logWarning)),
+        );
+      }
       const context = yield* Layer.build(
         AcpSessionRuntime.layer({
           ...runtimeInput,
@@ -404,7 +435,20 @@ function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
       const runtime = yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(
         Effect.provide(context),
       );
-      return startupModel?.acknowledge(runtime) ?? runtime;
+      const tracked = guarded
+        ? {
+            ...runtime,
+            start: () =>
+              runtime.start().pipe(
+                Effect.tap((result) =>
+                  Effect.sync(() => {
+                    sessionId = result.sessionId;
+                  }),
+                ),
+              ),
+          }
+        : runtime;
+      return startupModel?.acknowledge(tracked) ?? tracked;
     });
 }
 

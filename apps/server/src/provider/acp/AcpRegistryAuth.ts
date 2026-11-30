@@ -1,3 +1,4 @@
+import { backgroundCopilotSpawn } from "./CopilotMcpSignInGuard.ts";
 import * as NodeUtil from "node:util";
 import {
   ProviderSetupError,
@@ -299,7 +300,7 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
         failure("start", "Could not prepare the selected ACP agent.", cause),
       ),
     );
-  const makeRuntime =
+  const startRuntime =
     options.makeRuntime ??
     ((spawn) =>
       Effect.gen(function* () {
@@ -333,6 +334,11 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
         ),
       ));
 
+  const makeRuntime = (resolved: AcpRegistrySupport.ResolvedAcpRegistryAgent) =>
+    Effect.promise(() =>
+      backgroundCopilotSpawn(options.settings, resolved, options.cwd, options.environment),
+    ).pipe(Effect.flatMap(startRuntime));
+
   let knownMethods:
     | { readonly version: string | null; readonly methods: ReadonlyArray<ProviderAuthMethod> }
     | undefined;
@@ -357,7 +363,7 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
       if (inspected.version !== null && knownMethods?.version === inspected.version)
         return knownMethods.methods;
       const resolved = yield* resolve;
-      const runtime = yield* makeRuntime(resolved.spawn);
+      const runtime = yield* makeRuntime(resolved);
       const initialized = yield* runtime
         .initialize()
         .pipe(
@@ -650,7 +656,7 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
           const resolved = yield* resolve;
           const runtimeScope = yield* Scope.make();
           yield* Effect.addFinalizer(() => Scope.close(runtimeScope, Exit.void));
-          const runtime = yield* makeRuntime(resolved.spawn).pipe(
+          const runtime = yield* makeRuntime(resolved).pipe(
             Effect.provideService(Scope.Scope, runtimeScope),
           );
           yield* runtime.handleElicitation((request) =>
@@ -692,7 +698,7 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
             yield* runTerminal(resolved, method, context).pipe(Effect.scoped);
             // Terminal login is a separate invocation. Reconnect after it exits so
             // the ACP process reads the credentials its login command persisted.
-            const verifiedRuntime = yield* makeRuntime(resolved.spawn);
+            const verifiedRuntime = yield* makeRuntime(resolved);
             yield* context.verifying;
             yield* foreground(verifiedRuntime.start()).pipe(
               Effect.mapError((cause) =>
@@ -916,7 +922,7 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
     Effect.gen(function* () {
       yield* refuseByTeamRules("logout");
       const resolved = yield* resolve;
-      const runtime = yield* makeRuntime(resolved.spawn);
+      const runtime = yield* makeRuntime(resolved);
       yield* runtime.logout.pipe(
         Effect.mapError((cause) =>
           failure(
