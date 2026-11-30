@@ -3,7 +3,8 @@
 
 Run from apps/android: python3 play/feature-graphic.py [font.ttc]. Needs Pillow. The tile gradient is
 brand_tile_top/bottom from res/values/colors.xml, the mark is the launcher foreground, and the text
-uses the Ink-on-brand white of the launcher. Output is 24-bit PNG without alpha, as Play asks.
+uses the white of the launcher mark. As Play asks, the feature graphic is 24-bit PNG without alpha and
+the icon a 32-bit PNG (opaque RGBA).
 """
 import pathlib
 import re
@@ -40,7 +41,8 @@ out.mkdir(parents=True, exist_ok=True)
 # Store icon: the adaptive icon's full-bleed square (Play applies its own mask).
 icon = gradient(512, 512)
 icon.paste(mark.resize((512, 512), Image.LANCZOS), (0, 0), mark.resize((512, 512), Image.LANCZOS))
-icon.save(out / "icon.png", optimize=True)
+# Play asks for a 32-bit PNG icon: RGBA, fully opaque.
+icon.convert("RGBA").save(out / "icon.png", optimize=True)
 
 # Feature graphic: mark on the left, name and line on the right. Nothing important near the edges.
 graphic = gradient(1024, 500)

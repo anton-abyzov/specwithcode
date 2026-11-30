@@ -67,14 +67,16 @@ jobs:
       - name: Debug APK
         run: ./gradlew --console=plain :app:assembleDebug
 
-      # Signed with the upload key when the four ANDROID_UPLOAD_* secrets exist (never on forks), unsigned
-      # otherwise. Nothing is uploaded to Google Play; apps/android/docs/RELEASE.md has the release steps.
+      # Unsigned on pull requests. On a push to main or a manual run on main, signed with the upload key
+      # when the four ANDROID_UPLOAD_* secrets exist. Nothing is uploaded to Google Play;
+      # apps/android/docs/RELEASE.md has the release steps.
       - name: Release bundle
         env:
-          UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
-          UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
-          UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
-          UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          # Pull request code never sees the upload key, even from a branch of this repository.
+          UPLOAD_KEYSTORE_BASE64: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 || '' }}
+          UPLOAD_STORE_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && secrets.ANDROID_UPLOAD_STORE_PASSWORD || '' }}
+          UPLOAD_KEY_ALIAS: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && secrets.ANDROID_UPLOAD_KEY_ALIAS || '' }}
+          UPLOAD_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && secrets.ANDROID_UPLOAD_KEY_PASSWORD || '' }}
           SWC_VERSION_NAME: ${{ inputs.version_name }}
           SWC_VERSION_CODE: ${{ inputs.version_code }}
         run: |
@@ -85,13 +87,8 @@ jobs:
             chmod 700 "$key_dir"
             trap 'rm -rf "$key_dir"' EXIT
             printf '%s' "$UPLOAD_KEYSTORE_BASE64" | base64 -d > "$key_dir/upload.jks"
-            escape() { printf '%s' "$1" | sed 's/\\/\\\\/g'; }
-            {
-              echo "storeFile=$key_dir/upload.jks"
-              echo "storePassword=$(escape "$UPLOAD_STORE_PASSWORD")"
-              echo "keyAlias=$(escape "$UPLOAD_KEY_ALIAS")"
-              echo "keyPassword=$(escape "$UPLOAD_KEY_PASSWORD")"
-            } > "$key_dir/upload.properties"
+            # Escaped as java.util.Properties reads them; the passwords come from the environment.
+            python3 scripts/write-signing-properties.py "$key_dir/upload.jks" "$key_dir/upload.properties"
             chmod 600 "$key_dir/upload.jks" "$key_dir/upload.properties"
             SWC_ANDROID_SIGNING_PROPERTIES="$key_dir/upload.properties" ./gradlew --console=plain :app:bundleRelease
             if ! jarsigner -verify "$bundle" | grep -q "jar verified"; then

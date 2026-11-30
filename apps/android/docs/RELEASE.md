@@ -18,7 +18,7 @@ The bundle is signed with the upload key when the signing properties file exists
 jarsigner -verify -verbose:summary app/build/outputs/bundle/release/app-release.aab   # "jar verified."
 ```
 
-CI (`.github/workflows/android.yml`) builds the bundle on every run. With the four repository secrets below it also signs it and fails if the result is unsigned; without them it builds an unsigned bundle and stays green. It never uploads.
+CI (`.github/workflows/android.yml`) builds the bundle on every run. On a push to `main` or a manual run (Actions > Android > Run workflow, with the version inputs) and with the four repository secrets below, it also signs it and fails if the result is unsigned. Pull requests never get the secrets, so their bundle is unsigned, as is any run without the secrets. It never uploads. For extra protection, put the secrets in a GitHub environment with required reviewers.
 
 | Secret | Value |
 | --- | --- |
@@ -27,7 +27,7 @@ CI (`.github/workflows/android.yml`) builds the bundle on every run. With the fo
 | `ANDROID_UPLOAD_KEY_ALIAS` | the key alias |
 | `ANDROID_UPLOAD_KEY_PASSWORD` | the key password |
 
-A run on `main` with the secrets set and the right version properties gives an uploadable `app-release.aab` in the `android-builds` artifact.
+A manual run on `main` with the secrets set and `version_name` 1.0.0, `version_code` 5 gives an uploadable `app-release.aab` in the `android-builds` artifact.
 
 ## Listing
 
@@ -46,7 +46,7 @@ Everything to paste is in `apps/android/play/`:
 | App icon (512 x 512) | `listing/en-US/images/icon.png` |
 | Data safety | `data-safety.md` |
 
-Screenshots come from the built-in sample data on an emulator (headless is fine): `ANDROID_SERIAL=emulator-5554 play/screenshots.sh` runs the `PlayScreenshots` instrumented test at phone (1080 x 2400), 7-inch (1200 x 1920) and 10-inch (1600 x 2560) sizes with a 9:41 demo status bar. `python3 play/feature-graphic.py` (Pillow) draws the feature graphic and store icon from the launcher icon and the brand tile colours. All are 24-bit PNG without alpha, within Play's limits (each side 320 to 3840 px, tablets at least 1080 px). The folder names follow the Play publishing API layout, so a later upload tool can read them as they are.
+Screenshots come from the built-in sample data on an emulator (headless is fine): `ANDROID_SERIAL=emulator-5554 play/screenshots.sh` runs the `PlayScreenshots` instrumented test at phone (1080 x 2400), 7-inch (1200 x 1920) and 10-inch (1600 x 2560) sizes with a 9:41 demo status bar. `python3 play/feature-graphic.py` (Pillow) draws the feature graphic and store icon from the launcher icon and the brand tile colours. Screenshots and the feature graphic are 24-bit PNG without alpha and the icon an opaque 32-bit PNG, within Play's limits (each side 320 to 3840 px, tablets at least 1080 px). The folder names follow the Play publishing API layout, so a later upload tool can read them as they are.
 
 ## Only the owner can do these
 
