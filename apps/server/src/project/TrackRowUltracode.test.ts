@@ -145,7 +145,7 @@ describe("a named Codex launch with a speed (1570)", () => {
   });
   const launch = (
     selection: ReturnType<typeof named>,
-    getProviders: Effect.Effect<ReadonlyArray<ServerProvider>, unknown> = Effect.succeed([
+    getProviders: Effect.Effect<ReadonlyArray<ServerProvider>, string> = Effect.succeed([
       codexProvider,
     ]),
   ) =>
@@ -166,14 +166,37 @@ describe("a named Codex launch with a speed (1570)", () => {
     }),
   );
 
-  it.effect("never refuses Standard, an unknown model or a failed provider read", () =>
+  it.effect("refuses an explicit Ultrafast the catalog cannot confirm", () =>
+    Effect.gen(function* () {
+      for (const [selection, providers] of [
+        // A custom model with no speed descriptors.
+        [named("my-custom", "ultrafast"), Effect.succeed([codexProvider])],
+        // A model this machine does not list.
+        [named("not-listed", "ultrafast"), Effect.succeed([codexProvider])],
+        // A provider read that failed.
+        [named("gpt-6.2-sol", "ultrafast"), Effect.fail("registry down")],
+      ] as const) {
+        const failure = yield* launch(selection, providers).pipe(Effect.flip);
+        assert.include(String(failure.message), 'Codex speed "ultrafast"');
+      }
+    }),
+  );
+
+  it.effect("keeps Standard and launches without a speed launchable", () =>
     Effect.gen(function* () {
       const standard = named("my-custom", "default");
       assert.strictEqual(yield* launch(standard), standard);
-      const unknown = named("not-listed", "ultrafast");
-      assert.strictEqual(yield* launch(unknown), unknown);
-      const astra = named("gpt-6.2-astra", "ultrafast");
-      assert.strictEqual(yield* launch(astra, Effect.fail("registry down")), astra);
+      const plain = { instanceId: codex, model: "gpt-6.2-astra" };
+      assert.strictEqual(
+        yield* namedLaunchOnTrackRow({ project: undefined, selection: plain }).pipe(
+          Effect.provide(
+            Layer.mock(ProviderRegistry.ProviderRegistry)({
+              getProviders: Effect.fail("registry down") as never,
+            }),
+          ),
+        ),
+        plain,
+      );
     }),
   );
 });

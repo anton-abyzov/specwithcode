@@ -1,0 +1,126 @@
+import { assert, describe, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+
+import {
+  poisonedTurnsOf,
+  recapOfRevertedTurns,
+  repairSharedSubscriptionHistory,
+  type RepairTurn,
+} from "./CodexSharedHistoryRepair.ts";
+
+// The shape of the thread that died on November 30, 2026 (rollout 01a22da7):
+// a planning turn spawned two native subagents, a child's `agent_message`
+// landed in the parent's history, and Continue and a switch to Sol then failed
+// on the first request with the same rejection.
+const REJECTION = JSON.stringify({
+  error: {
+    code: "subscription_sharing_unsupported_capability",
+    message: "User subscription sharing currently supports only text, image, and file messages…",
+  },
+});
+const user = (text: string) => ({ type: "userMessage", content: [{ type: "text", text }] });
+const said = (text: string) => ({ type: "agentMessage", text });
+const turns: ReadonlyArray<RepairTurn> = [
+  { id: "t1", items: [user("Plan increment 1570."), said("Planning the increment.")] },
+  {
+    id: "t2",
+    error: { message: REJECTION },
+    items: [
+      user("Complete the job."),
+      said("Codex CLI 0.172.0 advertises Ultrafast for GPT-6.2 Sol only."),
+      { type: "subAgentActivity" },
+      { type: "subAgentActivity" },
+    ],
+  },
+  { id: "t3", error: { message: REJECTION }, items: [user("Continue where you left off.")] },
+];
+
+const fakeClient = (history: ReadonlyArray<RepairTurn>, calls: Array<string>) => ({
+  request: ((
+    method: string,
+    params: { readonly limit?: number; readonly cursor?: string | null },
+  ) =>
+    Effect.sync(() => {
+      calls.push(method);
+      if (params.limit === 1)
+        return { data: [{ ...history[history.length - 1], items: [] }], nextCursor: null };
+      // Two pages, so the scan follows the cursor.
+      return params.cursor === null
+        ? { data: history.slice(0, 2), nextCursor: "page-2" }
+        : { data: history.slice(2), nextCursor: null };
+    })) as never,
+});
+
+describe("repairing a Codex thread a managed sign-in rejects (1570)", () => {
+  it("finds the first turn that ran native subagents and every turn after it", () => {
+    assert.deepEqual(
+      poisonedTurnsOf(turns)?.map(({ id }) => id),
+      ["t2", "t3"],
+    );
+    assert.isNull(poisonedTurnsOf(turns.slice(0, 1)));
+  });
+
+  it("recaps the reverted turns and points at app-owned delegation", () => {
+    const recap = recapOfRevertedTurns(turns.slice(1));
+    assert.include(recap, "Request: Complete the job.");
+    assert.include(recap, "You said: Codex CLI 0.172.0 advertises Ultrafast");
+    assert.include(recap, "Request: Continue where you left off.");
+    assert.include(recap, "delegate_task");
+    const long = recapOfRevertedTurns(
+      Array.from({ length: 40 }, (_, index) => ({
+        id: `x${index}`,
+        items: [user(`request ${index} ${"x".repeat(900)}`)],
+      })),
+    );
+    assert.isAtMost(long.length, 7000);
+    assert.include(long, "request 0 ");
+    assert.include(long, "request 39 ");
+  });
+
+  it.effect("reverts before the poisoned turn and returns the recap", () =>
+    Effect.gen(function* () {
+      const calls: Array<string> = [];
+      const reverted: Array<string> = [];
+      const recap = yield* repairSharedSubscriptionHistory({
+        client: fakeClient(turns, calls),
+        threadId: "thread",
+        revert: (beforeTurnId) => Effect.sync(() => reverted.push(beforeTurnId)),
+      });
+      assert.deepEqual(reverted, ["t2"]);
+      assert.include(recap ?? "", "Complete the job.");
+      assert.deepEqual(calls, ["thread/turns/list", "thread/turns/list", "thread/turns/list"]);
+    }),
+  );
+
+  it.effect("costs one small read and changes nothing on a healthy thread", () =>
+    Effect.gen(function* () {
+      const calls: Array<string> = [];
+      const reverted: Array<string> = [];
+      const healthy = [...turns.slice(0, 2), { id: "t3", items: [user("Next.")] }];
+      const recap = yield* repairSharedSubscriptionHistory({
+        client: fakeClient(healthy, calls),
+        threadId: "thread",
+        revert: (beforeTurnId) => Effect.sync(() => reverted.push(beforeTurnId)),
+      });
+      assert.isNull(recap);
+      assert.deepEqual(reverted, []);
+      assert.deepEqual(calls, ["thread/turns/list"]);
+    }),
+  );
+
+  it.effect("leaves a rejected thread without native subagent turns alone", () =>
+    Effect.gen(function* () {
+      const reverted: Array<string> = [];
+      const recap = yield* repairSharedSubscriptionHistory({
+        client: fakeClient(
+          [turns[0]!, { id: "t2", error: { message: REJECTION }, items: [user("Hi")] }, turns[2]!],
+          [],
+        ),
+        threadId: "thread",
+        revert: (beforeTurnId) => Effect.sync(() => reverted.push(beforeTurnId)),
+      });
+      assert.isNull(recap);
+      assert.deepEqual(reverted, []);
+    }),
+  );
+});

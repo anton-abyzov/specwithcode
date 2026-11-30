@@ -21,6 +21,7 @@ import {
   type SubscriptionRead,
 } from "../../provider/subscriptionIdentity.ts";
 import { revertCodexThread } from "../../provider/CodexThreadRevert.ts";
+import { repairSharedSubscriptionHistory } from "../../provider/CodexSharedHistoryRepair.ts";
 import { ProviderProcessSupervisor } from "../../process/ProviderProcessSupervisor.ts";
 import { historyResponseItems } from "../ContextHandoffBudget.ts";
 import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
@@ -7021,13 +7022,44 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
             }
             if (turnInput.projectContext)
               projectContextByNativeThread.set(threadId, turnInput.projectContext);
+            // A managed sign-in cannot replay native subagent messages; a thread
+            // poisoned by them is reverted to before them, with a recap (1570).
+            const sharedHistoryRecap =
+              adapterOptions.resolveRuntime === undefined
+                ? null
+                : yield* repairSharedSubscriptionHistory({
+                    client,
+                    threadId,
+                    revert: (beforeTurnId) =>
+                      onLoadedNativeThread(
+                        threadId,
+                        turnInput.providerThread.appThreadId ?? null,
+                        client.request("thread/revert", { threadId, beforeTurnId }),
+                        turnInput,
+                      ).pipe(
+                        Effect.tap(() =>
+                          Effect.sync(() => turnTokenUsageByThread.delete(threadId)),
+                        ),
+                      ),
+                  }).pipe(
+                    Effect.tapError((cause) =>
+                      Effect.logWarning("orchestration-v2.codex.shared-history-repair-failed", {
+                        threadId,
+                        cause: normalizeCodexCause(cause),
+                      }),
+                    ),
+                    Effect.orElseSucceed(() => null),
+                  );
             const mcpSession = McpProviderSession.readMcpProviderSession(turnInput.threadId);
             const baseTurnStartParams = yield* buildCodexTurnStartParams({
               nativeThreadId: threadId,
               ...(turnInput.projectAdditionalDirectories === undefined
                 ? {}
                 : { projectAdditionalDirectories: turnInput.projectAdditionalDirectories }),
-              codexInput,
+              codexInput:
+                sharedHistoryRecap === null
+                  ? codexInput
+                  : [{ type: "text" as const, text: sharedHistoryRecap }, ...codexInput],
               runtimePolicy: turnInput.runtimePolicy,
               modelSelection: turnInput.modelSelection,
               hasStudioMcp: mcpSession !== undefined,
