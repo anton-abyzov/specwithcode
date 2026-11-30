@@ -17,8 +17,12 @@
  *
  * @module SpecweaveSetup
  */
-import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
-import { CommandResolutionCache, resolveCommandPath } from "@specweave-studio/shared/shell";
+import { HostProcessEnvironment, HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
+import {
+  CommandResolutionCache,
+  resolveCommandPath,
+  resolveKnownPosixCliDirs,
+} from "@specweave-studio/shared/shell";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
@@ -147,9 +151,16 @@ const make = Effect.gen(function* () {
     );
     // The Node a login shell puts first stays ahead of the system's; the nvm versions
     // the server added itself are searched last, nvm's default alias first.
+    const search = { home, platform, appData };
+    const added = new Set([
+      ...resolveKnownPosixCliDirs(yield* HostProcessEnvironment, platform),
+      ...managerDirs,
+      ...vskillSearchDirs({ ...search, pathEnv: undefined }),
+    ]);
     const usualDirs = dropNvmFallbacks(
-      vskillSearchDirs({ home, pathEnv, platform, appData }),
-      managerDirs,
+      vskillSearchDirs({ ...search, pathEnv }),
+      (dir) =>
+        added.has(dir) || (studioHome !== undefined && dir.startsWith(studioHome + path.sep)),
     );
     return { pathExt, managerDirs, usualDirs };
   });
