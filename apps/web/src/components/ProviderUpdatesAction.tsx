@@ -13,6 +13,7 @@ import {
   type ProviderUpdateRowResult,
   type ProviderUpdateSelection,
 } from "./ProviderUpdatesAction.logic";
+import { ProviderInstanceIcon } from "./chat/ProviderInstanceIcon";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import {
@@ -127,8 +128,23 @@ export function ProviderUpdatePlan({
                 />
               </span>
               <div className="min-w-0 flex-1 space-y-0.5 text-sm leading-5">
-                <div className="font-medium" data-row-title="">
-                  {row.machineLabel} · {PROVIDER_DISPLAY_NAMES[row.driver] ?? row.driver}
+                <div className="flex items-center gap-1.5 font-medium" data-row-title="">
+                  <ProviderInstanceIcon
+                    driverKind={row.provider.driver}
+                    displayName={row.provider.displayName ?? row.instanceId}
+                    acpRegistryIconUrl={
+                      row.provider.driver === "acpRegistry" ? row.provider.iconUrl : undefined
+                    }
+                    openModelPreset={row.provider.openModelPreset}
+                    className="size-4"
+                    iconClassName="size-3.5"
+                  />
+                  <span className="min-w-0">
+                    {row.machineLabel} ·{" "}
+                    {row.driver === "acpRegistry"
+                      ? (row.provider.displayName ?? row.instanceId)
+                      : (PROVIDER_DISPLAY_NAMES[row.driver] ?? row.driver)}
+                  </span>
                 </div>
                 <div className="text-muted-foreground">
                   {row.provider.version ?? "Unknown"} →{" "}

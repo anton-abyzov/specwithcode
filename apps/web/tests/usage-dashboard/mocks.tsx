@@ -30,14 +30,48 @@ const providers = [
       ],
     },
   },
-  { driver: "acp", displayName: "GitHub Copilot", auth: { status: "authenticated" } },
-].map((p) => ({
+  // The owner's mix on November 30, 2026: three registry agents, and providers
+  // that are off or not installed (1571).
+  {
+    driver: "acpRegistry",
+    instanceId: "copilot",
+    displayName: "GitHub Copilot",
+    iconUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/github-copilot-cli.svg",
+    auth: { status: "authenticated", email: "owner-personal" },
+  },
+  {
+    driver: "acpRegistry",
+    instanceId: "copilot-enterprise",
+    displayName: "GitHub Copilot Enterprise",
+    iconUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/github-copilot-cli.svg",
+    auth: { status: "authenticated", email: "owner-work" },
+  },
+  {
+    driver: "acpRegistry",
+    instanceId: "gemini",
+    displayName: "Gemini CLI",
+    iconUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/gemini.svg",
+    auth: { status: "authenticated" },
+  },
+  { driver: "antigravity", displayName: "Antigravity", auth: { status: "authenticated" } },
+  { driver: "muse", displayName: "Muse Code", auth: { status: "authenticated" } },
+  { driver: "cursor", displayName: "Cursor", enabled: false, auth: { status: "unknown" } },
+  { driver: "grok", displayName: "Grok", enabled: false, auth: { status: "unknown" } },
+  {
+    driver: "opencode",
+    displayName: "OpenCode",
+    installed: false,
+    auth: { status: "unknown" },
+  },
+  { driver: "pi", displayName: "Pi", installed: false, auth: { status: "unknown" } },
+].map((p: any) => ({
+  enabled: true,
+  installed: true,
   ...p,
   displayName:
     p.driver === "claudeAgent" ? "Claude Code" : p.driver === "codex" ? "Codex" : p.displayName,
-  instanceId: p.driver,
-  enabled: true,
-  installed: true,
+  instanceId: p.instanceId ?? p.driver,
+  status: p.enabled === false ? "disabled" : "ready",
   models: [],
 }));
 export const environmentPresentations = {

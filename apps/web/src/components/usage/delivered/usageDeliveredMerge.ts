@@ -9,7 +9,9 @@ import type {
   UsageDeliveredThread,
 } from "@specweave-studio/contracts";
 
+import type { ProviderGroupSource } from "../subscriptions/providerGroups";
 import { matchesModelQuery } from "../usageFilters";
+import { keepsProviderSource, providerFilterKeyOf } from "../usageProviderFilter";
 
 /** One machine's answer to `usage.deliveredReport`. */
 export type DeliveredAnswer =
@@ -129,10 +131,19 @@ function sumCosts(costs: Iterable<UsageDeliveredCost>): UsageDeliveredCost {
   return total;
 }
 
+/** What a by-model row counts under: its driver, or the registry agent it names (1571). */
+export function deliveredProviderSource(entry: UsageDeliveredModelCost): ProviderGroupSource {
+  return {
+    driver: entry.driver as ProviderGroupSource["driver"],
+    displayName: entry.instanceName ?? null,
+    iconUrl: entry.instanceIconUrl ?? null,
+  };
+}
+
 /** Whether a provider and model pass the provider and model filters. */
 export function keepsModel(entry: UsageDeliveredModelCost, filters: DeliveredFilters): boolean {
   return (
-    (filters.drivers.size === 0 || filters.drivers.has(entry.driver)) &&
+    keepsProviderSource(filters.drivers, deliveredProviderSource(entry)) &&
     (filters.modelQuery.trim() === "" || matchesModelQuery(entry.model, filters.modelQuery))
   );
 }
@@ -154,7 +165,7 @@ function mergeModels(
   const merged = new Map<string, UsageDeliveredModelCost>();
   for (const list of lists) {
     for (const entry of list) {
-      const key = `${entry.driver}\u0000${entry.model}`;
+      const key = `${providerFilterKeyOf(deliveredProviderSource(entry))}\u0000${entry.model}`;
       const known = merged.get(key);
       merged.set(key, known === undefined ? entry : { ...known, ...addCost(known, entry) });
     }

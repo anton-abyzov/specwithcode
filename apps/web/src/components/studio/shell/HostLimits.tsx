@@ -50,6 +50,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../ui/select";
+import { keepsProviderSource } from "../../usage/usageProviderFilter";
 import { Tip } from "./Tip";
 import "./host-limits.css";
 
@@ -324,7 +325,7 @@ export function MachineLimitBlocks({
 }: {
   only: ReadonlySet<EnvironmentId> | null;
   now: number;
-  /** Driver kinds to keep (Usage page provider filter); empty or absent keeps all. */
+  /** Provider keys to keep (Usage page provider filter); empty or absent keeps all. */
   drivers?: ReadonlySet<string>;
 }) {
   const blocks = useHostLimitBlocks(null, now, only);
@@ -333,7 +334,13 @@ export function MachineLimitBlocks({
       ? blocks
       : blocks.map((block) => ({
           ...block,
-          providers: block.providers.filter((row) => drivers.has(String(row.driver))),
+          providers: block.providers.filter((row) =>
+            keepsProviderSource(drivers, {
+              driver: row.driver,
+              displayName: row.label,
+              iconUrl: row.iconUrl ?? null,
+            }),
+          ),
         }));
   return <MachineLimitBlocksView blocks={kept} now={now} />;
 }

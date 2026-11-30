@@ -22,6 +22,7 @@ import { UsageMachines } from "./UsageMachines";
 import { readMachineReportCache, saveMachineReports } from "./machineReportCache";
 import { type SharePeriod, VIEWER_TIME_ZONE, reportRange } from "./machineShareView";
 import { keptCoversStart } from "./keptReport";
+import { accountProviderKeyResolver } from "../usageProviderFilter";
 
 type Answer =
   | { readonly kind: "report"; readonly report: UsageMachineReport }
@@ -228,9 +229,20 @@ export function UsageMachinesSection({
     return ids;
   }, [presentations]);
 
+  const providerKeyOf = useMemo(
+    () =>
+      accountProviderKeyResolver(
+        [...presentations.values()].flatMap(
+          (presentation) => presentation.serverConfig?.providers ?? [],
+        ),
+      ),
+    [presentations],
+  );
+
   return (
     <UsageMachines
       inputs={inputs}
+      providerKeyOf={providerKeyOf}
       histories={histories}
       scopedWindowIds={scopedWindowIds}
       identityOf={identities}

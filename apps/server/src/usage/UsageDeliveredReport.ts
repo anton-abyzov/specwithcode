@@ -229,8 +229,18 @@ const make = Effect.gen(function* () {
       Effect.mapError(failed("Server settings could not be read.")),
     );
     const configured = currentSettings.providerInstances as Readonly<
-      Record<string, { readonly driver: string }>
+      Record<string, { readonly driver: string; readonly displayName?: string | undefined }>
     >;
+    // A registry turn names its agent, so clients never count Copilot and Gemini as one (1571).
+    const agentOfInstance = (instanceId: string, driver: string) => {
+      if (driver !== "acpRegistry") return {};
+      const live = instances.get(instanceId);
+      const name = live?.displayName ?? configured[instanceId]?.displayName;
+      return {
+        ...(name ? { instanceName: name } : {}),
+        ...(live?.iconUrl ? { instanceIconUrl: live.iconUrl } : {}),
+      };
+    };
     const driverOfInstance = (instanceId: string): string =>
       instances.get(instanceId)?.driver ?? configured[instanceId]?.driver ?? instanceId;
 
@@ -403,6 +413,7 @@ const make = Effect.gen(function* () {
         threadId: turn.thread_id,
         sessionKey: turn.thread_id,
         driver,
+        ...agentOfInstance(instanceId, driver),
         provider: null,
         model:
           selection === undefined

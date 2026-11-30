@@ -413,8 +413,10 @@ export interface UsageMachinesProps {
   /** The page range's label, such as "30 days" or "Nov 1 – Nov 15". */
   readonly pageRangeLabel: string;
   readonly onFollowResetChange: (followReset: boolean) => void;
-  /** Driver kinds to keep; empty keeps every subscription. */
+  /** Provider keys to keep (`usageProviderFilter`); empty keeps every subscription. */
   readonly drivers: ReadonlySet<string>;
+  /** The provider key of an account, so each registry agent filters as itself (1571). */
+  readonly providerKeyOf?: (accountKey: string, providerName: string) => string;
   /** No machine has answered yet. */
   readonly loading: boolean;
 }
@@ -433,6 +435,7 @@ export function UsageMachines({
   pageRangeLabel,
   onFollowResetChange,
   drivers,
+  providerKeyOf = (accountKey) => usageAccountKeyDriver(accountKey),
   loading,
 }: UsageMachinesProps) {
   const [measure, setMeasure] = useState<ShareMeasure>("cost");
@@ -453,7 +456,7 @@ export function UsageMachines({
   );
   // A signed-in subscription nothing used in the period gets a line, not a card.
   const kept = views.filter(
-    (view) => drivers.size === 0 || drivers.has(usageAccountKeyDriver(view.accountKey)),
+    (view) => drivers.size === 0 || drivers.has(providerKeyOf(view.accountKey, view.provider)),
   );
   const used = kept.filter((view) => view.segments.length > 0);
   const idle = kept.filter((view) => view.segments.length === 0);

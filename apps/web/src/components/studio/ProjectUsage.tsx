@@ -42,6 +42,7 @@ const CLI_ICON: Record<string, { driver: string; agentId?: string }> = {
   codex: { driver: "codex" },
   grok: { driver: "grok" },
   copilot: { driver: "acpRegistry", agentId: "github-copilot-cli" },
+  gemini: { driver: "acpRegistry", agentId: "gemini" },
 };
 
 function CliIcon({ provider }: { provider: string }) {
@@ -89,7 +90,7 @@ function FilterSelect({
   label: string;
   value: string;
   all: string;
-  options: readonly { readonly value: string; readonly label: string }[];
+  options: readonly { readonly value: string; readonly label: string; readonly icon?: boolean }[];
   onChange: (value: string) => void;
 }) {
   const items = [{ value: "all", label: all }, ...options];
@@ -107,7 +108,14 @@ function FilterSelect({
       <SelectPopup align="start" alignItemWithTrigger={false}>
         {items.map((item) => (
           <SelectItem key={item.value} value={item.value}>
-            {item.label}
+            {"icon" in item && item.icon ? (
+              <span className="flex items-center gap-2" data-harness-choice={item.value}>
+                <CliIcon provider={item.value} />
+                {item.label}
+              </span>
+            ) : (
+              item.label
+            )}
           </SelectItem>
         ))}
       </SelectPopup>
@@ -311,7 +319,7 @@ export function ProjectUsage({
                   label="Filter by harness"
                   all="All harnesses"
                   value={filters.harness}
-                  options={options.harnesses}
+                  options={options.harnesses.map((harness) => ({ ...harness, icon: true }))}
                   onChange={(harness) => setFilters((current) => ({ ...current, harness }))}
                 />
               ) : null}
