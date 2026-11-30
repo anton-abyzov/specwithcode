@@ -11,6 +11,8 @@ import { useEffect, useRef, type RefObject } from "react";
 import {
   CONTROL_SEND_MS,
   ControlInput,
+  EDGE_PUSH_MS,
+  EDGE_PUSH_Y,
   isControlKey,
   KEEP_HELD_MS,
   pointerButton,
@@ -28,6 +30,11 @@ export function useScreenControlInput(input: {
   readonly gestures?: boolean;
   /** The machine reads newer keys, repeats and Caps Lock (`keys2`). */
   readonly keys2?: boolean;
+  /**
+   * The machine reads `actions`, and with them a pointer pushed past the picture's bottom
+   * (an auto-hidden Dock shows): the pointer below the picture, on this window, pushes.
+   */
+  readonly edge?: boolean;
   /** `pressedAt`: when the first key or button press in these events happened (`performance.now()`). */
   readonly send: (
     displayId: string,
@@ -44,6 +51,7 @@ export function useScreenControlInput(input: {
   const { enabled, canvasRef, focusRef, displayId } = input;
   const gestures = input.gestures === true;
   const keys2 = input.keys2 === true;
+  const edge = input.edge === true;
   const sendRef = useRef(input.send);
   sendRef.current = input.send;
   const keyboardRef = useRef(input.onKeyboard);
@@ -81,6 +89,24 @@ export function useScreenControlInput(input: {
     const onPointerMove = (event: PointerEvent) => {
       const place = at(event);
       if (place !== null) pending.push({ t: "move", ...place });
+    };
+    // Leaving the picture through an edge puts the machine's pointer on that edge.
+    const onPointerLeave = (event: PointerEvent) => {
+      const place = at(event);
+      if (place !== null) pending.push({ t: "move", ...place });
+    };
+    // Below the picture, anywhere on this window: a push past the bottom, a few times a second.
+    let pushedAt = 0;
+    const onWindowMove = (event: PointerEvent) => {
+      if (!edge || event.target === canvas || pending.buttonsHeld) return;
+      const rect = canvas.getBoundingClientRect();
+      if (event.clientY <= rect.bottom || event.clientX < rect.left || event.clientX > rect.right)
+        return;
+      const now = performance.now();
+      if (now - pushedAt < EDGE_PUSH_MS) return;
+      pushedAt = now;
+      const place = at(event);
+      if (place !== null) pending.push({ t: "move", x: place.x, y: EDGE_PUSH_Y });
     };
     const onPointerDown = (event: PointerEvent) => {
       const button = pointerButton(event.button);
@@ -164,6 +190,8 @@ export function useScreenControlInput(input: {
     };
 
     canvas.addEventListener("pointermove", onPointerMove);
+    canvas.addEventListener("pointerleave", onPointerLeave);
+    window.addEventListener("pointermove", onWindowMove);
     canvas.addEventListener("pointerdown", onPointerDown);
     canvas.addEventListener("pointerup", onPointerUp);
     canvas.addEventListener("pointercancel", letGo);
@@ -180,6 +208,8 @@ export function useScreenControlInput(input: {
     keyboardRef.current?.(document.activeElement === area);
     return () => {
       canvas.removeEventListener("pointermove", onPointerMove);
+      canvas.removeEventListener("pointerleave", onPointerLeave);
+      window.removeEventListener("pointermove", onWindowMove);
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointerup", onPointerUp);
       canvas.removeEventListener("pointercancel", letGo);
@@ -195,5 +225,5 @@ export function useScreenControlInput(input: {
       clearInterval(timer);
       keyboardRef.current?.(false);
     };
-  }, [enabled, canvasRef, focusRef, displayId, gestures, keys2]);
+  }, [enabled, canvasRef, focusRef, displayId, gestures, keys2, edge]);
 }

@@ -28,8 +28,12 @@ import {
   SCREEN_SHARE_FEATURES,
   SCREEN_SHARE_NO_PICTURE_MS,
   SCREEN_SHARE_RECORD,
+  ScreenShareActionResult,
+  ScreenShareApps,
   ScreenShareControlState,
   ScreenShareEndReason,
+  type ScreenShareAction,
+  type ScreenShareApp,
   ScreenShareSessionState,
   decodeScreenShareFrame,
   type ScreenShareControlReason,
@@ -123,6 +127,17 @@ export interface ScreenViewerModel {
   readonly viewportSent: string | null;
   /** 1519: whether this device views or controls the machine. */
   readonly control: ScreenViewerControl;
+  /**
+   * 1519 `actions`: while controlling a machine that reads actions, its open apps (icons by
+   * app, kept as they come once each) and how the last action went. Absent otherwise.
+   */
+  readonly actions?: ScreenViewerActions;
+}
+
+export interface ScreenViewerActions {
+  readonly apps: ReadonlyArray<Omit<ScreenShareApp, "icon">>;
+  readonly icons: Readonly<Record<string, string>>;
+  readonly last?: ScreenShareActionResult;
 }
 
 export interface ScreenViewerControl {
@@ -174,6 +189,8 @@ export type ScreenViewerEvent =
       /** 1519: the record's number in this view, for timing input to picture. */
       readonly n?: number;
     }
+  /** 1519 `actions`: a named action for the machine (Dock, Spotlight, an app to bring forward). */
+  | { readonly t: "action"; readonly action: ScreenShareAction }
   | { readonly t: "end_here" }
   | {
       readonly t: "closed";
@@ -274,6 +291,21 @@ const viewportToSend = (
 const decoder = new TextDecoder("utf-8", { fatal: true });
 const decodeState = Schema.decodeUnknownSync(ScreenShareSessionState);
 const decodeControl = Schema.decodeUnknownSync(ScreenShareControlState);
+const decodeApps = Schema.decodeUnknownSync(ScreenShareApps);
+const decodeActionResult = Schema.decodeUnknownSync(ScreenShareActionResult);
+
+/** Whether this view may send named actions now: live, not locked, controlling, and the machine reads them. */
+export const screenViewerCanAct = (model: ScreenViewerModel): boolean =>
+  model.phase.kind === "live" &&
+  !model.phase.locked &&
+  model.control.mode === "controlling" &&
+  model.phase.features.includes(SCREEN_SHARE_FEATURES.actions);
+
+const actionSend = (action: ScreenShareAction): ScreenViewerEffect => ({
+  t: "send",
+  type: SCREEN_SHARE_RECORD.action,
+  body: action,
+});
 const isEndReason = Schema.is(ScreenShareEndReason);
 
 const stay = (model: ScreenViewerModel): ScreenViewerStep => ({ model, effects: [] });
@@ -452,7 +484,37 @@ function onRecord(
               requested: true,
               ...(state.reason === undefined ? {} : { reason: state.reason }),
             };
-    return stay({ ...model, control });
+    const next: ScreenViewerModel = { ...model, control };
+    if (control.mode !== "controlling") {
+      const { actions: _gone, ...rest } = next;
+      return stay(rest);
+    }
+    // Control just began on a machine that reads actions: ask for its open apps.
+    if (model.actions === undefined && screenViewerCanAct(next))
+      return {
+        model: { ...next, actions: { apps: [], icons: {} } },
+        effects: [actionSend({ name: "apps" })],
+      };
+    return stay(next);
+  }
+  if (type === SCREEN_SHARE_RECORD.apps || type === SCREEN_SHARE_RECORD.actionResult) {
+    // Only after this device sent an action, and only while it controls.
+    const actions = model.actions;
+    if (actions === undefined) return ended(model, { kind: "handshake" });
+    try {
+      const body: unknown = JSON.parse(decoder.decode(data));
+      if (type === SCREEN_SHARE_RECORD.actionResult)
+        return stay({ ...model, actions: { ...actions, last: decodeActionResult(body) } });
+      const { apps } = decodeApps(body);
+      const icons = { ...actions.icons };
+      for (const app of apps) if (app.icon !== undefined) icons[app.bundleId] = app.icon;
+      return stay({
+        ...model,
+        actions: { ...actions, icons, apps: apps.map(({ icon: _icon, ...app }) => app) },
+      });
+    } catch {
+      return ended(model, { kind: "handshake" });
+    }
   }
   if (type === SCREEN_SHARE_RECORD.frame) {
     const { phase } = model;
@@ -607,6 +669,13 @@ export function reduceScreenViewer(
                 },
               },
             ],
+          }
+        : stay(model);
+    case "action":
+      return screenViewerCanAct(model)
+        ? {
+            model: { ...model, actions: model.actions ?? { apps: [], icons: {} } },
+            effects: [actionSend(event.action)],
           }
         : stay(model);
     case "end_here":
@@ -859,4 +928,39 @@ export const screenViewerControlWords = (control: ScreenViewerControl): string |
     default:
       return null;
   }
+};
+
+/** 1519 `actions`: the Keys bar's buttons, then its menu, in order. */
+export const SCREEN_VIEWER_KEY_BUTTONS = [
+  { name: "show_dock", label: "Dock" },
+  { name: "mission_control", label: "Mission Control" },
+  { name: "app_grid", label: "Apps" },
+  { name: "spotlight", label: "Spotlight" },
+  { name: "show_desktop", label: "Desktop" },
+] as const;
+
+export const SCREEN_VIEWER_KEY_MENU = [
+  { name: "previous_app", label: "Switch app (Command+Tab)" },
+  { name: "force_quit", label: "Force Quit (Command+Option+Escape)" },
+  { name: "screenshot", label: "Screenshot (Command+Shift+5)" },
+  { name: "menu_bar", label: "Menu bar (Control+F2)" },
+  { name: "send_escape_combo", label: "Send Control+Option+Escape" },
+  { name: "lock", label: "Lock screen (Control+Command+Q)" },
+  { name: "release_keys", label: "Let go of all keys" },
+] as const;
+
+/**
+ * What the last action came to, when it did not work: the machine was locked, or an app did
+ * not come forward. A working action says nothing (the picture shows it).
+ */
+export const screenViewerActionNote = (model: ScreenViewerModel): string | null => {
+  const last = model.actions?.last;
+  if (last === undefined || last.ok) return null;
+  if (last.name === "activate") {
+    const app = model.actions?.apps.find((one) => one.bundleId === last.bundleId);
+    return app === undefined
+      ? "That app did not come forward on {machine}."
+      : `${app.name} did not come forward on {machine}.`;
+  }
+  return "{machine} did not take that. It may be locked.";
 };

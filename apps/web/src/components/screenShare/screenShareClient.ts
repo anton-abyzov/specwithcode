@@ -17,6 +17,7 @@ import {
   isScreenShareSessionId,
   type ScreenShareFrameHeader,
   type ScreenShareInputEvent,
+  type ScreenShareAction,
 } from "@specweave-studio/contracts";
 import type { DpopPublicJwk } from "@specweave-studio/shared/dpop";
 import {
@@ -192,6 +193,11 @@ export class ScreenViewerSession {
       );
       if (!sent) dropped?.();
     });
+  }
+
+  /** 1519 `actions`: a named action for the machine; dropped unless controlling a machine that reads them. */
+  action(action: ScreenShareAction): void {
+    this.enqueue(() => this.apply({ t: "action", action }));
   }
 
   end(): void {

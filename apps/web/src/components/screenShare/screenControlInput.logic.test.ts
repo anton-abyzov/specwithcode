@@ -3,6 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   ControlInput,
+  EDGE_PUSH_MS,
+  EDGE_PUSH_Y,
   GESTURE_QUIET_MS,
   holdsPress,
   isControlKey,
@@ -157,6 +159,70 @@ describe("control input on the viewer (1519)", () => {
     input.push({ t: "key", code: "KeyC", down: true });
     input.push({ t: "key", code: "KeyD", down: true }, 30);
     expect(input.takeRecord().pressedAt).toBeUndefined();
+  });
+
+  it("sends Option+Tab as Command+Tab, cycling while Option is held (AC-39)", () => {
+    const input = new ControlInput({ keys2: true });
+    const k = (code: string, down: boolean) => ({ t: "key", code, down });
+    input.key({ code: "AltLeft", down: true });
+    input.key({ code: "Tab", down: true });
+    input.key({ code: "Tab", down: false });
+    input.key({ code: "ShiftLeft", down: true });
+    input.key({ code: "Tab", down: true });
+    input.key({ code: "Tab", down: false });
+    input.key({ code: "ShiftLeft", down: false });
+    input.key({ code: "AltLeft", down: false });
+    expect(input.take()).toEqual([
+      k("AltLeft", true),
+      k("AltLeft", false),
+      k("MetaLeft", true),
+      k("Tab", true),
+      k("Tab", false),
+      k("ShiftLeft", true),
+      k("Tab", true),
+      k("Tab", false),
+      k("ShiftLeft", false),
+      k("MetaLeft", false),
+    ]);
+    expect(input.held).toBe(false);
+  });
+
+  it("keeps Option+Tab as typed when chords are off, or with Command already held", () => {
+    const off = new ControlInput({ chords: false });
+    off.key({ code: "AltRight", down: true });
+    off.key({ code: "Tab", down: true });
+    expect(off.take().map((event) => event.t === "key" && event.code)).toEqual(["AltRight", "Tab"]);
+    const withCommand = new ControlInput();
+    withCommand.key({ code: "MetaLeft", down: true });
+    withCommand.key({ code: "AltLeft", down: true });
+    withCommand.key({ code: "Tab", down: true });
+    expect(withCommand.take().map((event) => event.t === "key" && event.code)).toEqual([
+      "MetaLeft",
+      "AltLeft",
+      "Tab",
+    ]);
+  });
+
+  it("lets go of the chord's Command when everything is let go", () => {
+    const input = new ControlInput();
+    input.key({ code: "AltLeft", down: true });
+    input.key({ code: "Tab", down: true });
+    input.take();
+    input.releaseAll();
+    expect(input.take()).toEqual([
+      { t: "key", code: "MetaLeft", down: false },
+      { t: "key", code: "Tab", down: false },
+    ]);
+    // A new Option+Tab starts a new chord.
+    input.key({ code: "AltLeft", down: true });
+    input.key({ code: "Tab", down: true });
+    expect(input.take().at(-2)).toEqual({ t: "key", code: "MetaLeft", down: true });
+  });
+
+  it("pushes below the last row, as older machines took the last row", () => {
+    expect(EDGE_PUSH_Y).toBeGreaterThan(1);
+    expect(EDGE_PUSH_Y).toBeLessThanOrEqual(1.05);
+    expect(EDGE_PUSH_MS).toBeGreaterThanOrEqual(150);
   });
 
   describe("scrolling and gestures (machine reads gestures)", () => {

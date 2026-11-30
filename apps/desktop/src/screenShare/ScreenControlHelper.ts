@@ -8,7 +8,11 @@
  */
 import * as NodeChildProcess from "node:child_process";
 
-import type { ScreenShareTypingBlock } from "@specweave-studio/contracts";
+import type {
+  ScreenShareActionResult,
+  ScreenShareApp,
+  ScreenShareTypingBlock,
+} from "@specweave-studio/contracts";
 
 import {
   parseHelperLine,
@@ -38,6 +42,10 @@ export function startScreenControlHelper(input: {
   readonly onBlocked: (blocked: ScreenShareTypingBlock | null) => void;
   /** The helper went away without `stop`. */
   readonly onExit: () => void;
+  /** 1519 `actions`: the machine's open apps, after an `apps` action and whenever they change. */
+  readonly onApps?: (apps: ReadonlyArray<ScreenShareApp>) => void;
+  /** 1519 `actions`: how one action went. */
+  readonly onActionDone?: (result: ScreenShareActionResult) => void;
   readonly spawn?: Spawn;
   /** Off for the helper that itself lets go of an earlier one's keys. */
   readonly rescue?: boolean;
@@ -110,13 +118,15 @@ export function startScreenControlHelper(input: {
             ...(options?.rescue === true ? { rescue: true } : {}),
           });
         }),
+      action: (action) => write({ t: "action", ...action }),
       stop,
     };
     child.stderr.resume();
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => {
       buffered += chunk;
-      if (buffered.length > 64 * 1024) buffered = buffered.slice(-64 * 1024);
+      // An app list with its icons is the longest line, a few hundred KB at most.
+      if (buffered.length > 1024 * 1024) buffered = buffered.slice(-1024 * 1024);
       let newline = buffered.indexOf("\n");
       while (newline >= 0) {
         const message = parseHelperLine(buffered.slice(0, newline));
@@ -141,6 +151,10 @@ export function startScreenControlHelper(input: {
           input.onBlocked(blocked);
         } else if (message.t === "released") {
           unanswered.shift()?.settle();
+        } else if (message.t === "apps" && started && !stopped) {
+          input.onApps?.(message.apps);
+        } else if (message.t === "action_done" && started && !stopped) {
+          input.onActionDone?.(message.result);
         }
       }
     });

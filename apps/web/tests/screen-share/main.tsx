@@ -37,7 +37,9 @@ const calls: string[] = [];
 const sent: Array<Record<string, unknown>> = [];
 /** 1519: the keys the input hook would send while controlling, as "KeyA:down". */
 const keys: string[] = [];
-Object.assign(window, { __calls: calls, __sent: sent, __keys: keys });
+/** 1519 `actions`: the moves the input hook would send, and the actions clicked. */
+const moves: Array<{ x: number; y: number }> = [];
+Object.assign(window, { __calls: calls, __sent: sent, __keys: keys, __moves: moves });
 
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
 
@@ -405,10 +407,127 @@ function ControlKeys() {
   );
 }
 
+/** A 1x1 PNG, as the machine sends an app icon. */
+const ICON =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+/**
+ * 1519 `actions`: controlling a machine that reads actions. The Keys bar, the machine's open
+ * apps, and the real input hook with Option+Tab chords and the bottom-edge push.
+ */
+function ControlApps() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const areaRef = useRef<HTMLDivElement | null>(null);
+  const [model, setModel] = useState(() =>
+    through([
+      known,
+      state({
+        ...LIVE,
+        features: ["viewport", "control", "control_status", "gestures", "keys2", "actions"],
+      }),
+      { t: "request_control" },
+      controlRecord({ mode: "controlling" }),
+      {
+        t: "record",
+        type: SCREEN_SHARE_RECORD.apps,
+        data: encoder.encode(
+          JSON.stringify({
+            apps: [
+              {
+                bundleId: "com.apple.finder",
+                name: "Finder",
+                active: false,
+                hidden: false,
+                icon: ICON,
+              },
+              {
+                bundleId: "com.google.Chrome",
+                name: "Google Chrome",
+                active: true,
+                hidden: false,
+                icon: ICON,
+              },
+              { bundleId: "com.apple.Notes", name: "Notes", active: false, hidden: true },
+            ],
+          }),
+        ),
+        now: NOW,
+      },
+    ]),
+  );
+  const [here, setHere] = useState(false);
+  useEffect(() => {
+    if (canvasRef.current) drawTestPicture(canvasRef.current);
+  }, []);
+  useScreenControlInput({
+    enabled: true,
+    canvasRef,
+    focusRef: areaRef,
+    displayId: "1",
+    keys2: true,
+    edge: true,
+    send: (_displayId, events) => {
+      for (const event of events) {
+        if (event.t === "key") keys.push(`${event.code}:${event.down ? "down" : "up"}`);
+        if (event.t === "move") moves.push({ x: event.x, y: event.y });
+      }
+    },
+    onKeyboard: setHere,
+  });
+  return (
+    <div className="flex h-[520px] flex-col overflow-hidden rounded-xl border border-border bg-background">
+      <ScreenViewerView
+        machine={MACHINE}
+        model={{ ...model, hasPicture: true }}
+        now={NOW}
+        canvasRef={canvasRef}
+        areaRef={areaRef}
+        keyboardHere={here}
+        onTypedCode={() => {}}
+        onChooseDisplay={() => {}}
+        onRequestControl={() => {}}
+        onStopControl={() => calls.push("stop-control")}
+        onAction={(action) => {
+          sent.push({ type: SCREEN_SHARE_RECORD.action, ...action });
+          // The machine answers an app click: Notes stays hidden and does not come forward.
+          if (action.name === "activate")
+            setModel(
+              (current) =>
+                reduceScreenViewer(current, {
+                  t: "record",
+                  type: SCREEN_SHARE_RECORD.actionResult,
+                  data: encoder.encode(
+                    JSON.stringify({
+                      name: "activate",
+                      ok: action.bundleId !== "com.apple.Notes",
+                      bundleId: action.bundleId,
+                    }),
+                  ),
+                  now: NOW,
+                }).model,
+            );
+        }}
+        onEnd={() => calls.push("end")}
+        onClose={() => calls.push("close")}
+        onRetry={() => calls.push("retry")}
+        onForgetKey={() => calls.push("forget-key")}
+      />
+    </div>
+  );
+}
+
 const only = new URLSearchParams(location.search).get("case");
 
 createRoot(document.getElementById("root")!).render(
-  only === "control-keys" ? (
+  only === "control-apps" ? (
+    <TooltipProvider>
+      <main className="mx-auto max-w-4xl space-y-8 p-4">
+        <Section id="control-apps" title="Viewer: controlling, Keys bar and open apps">
+          <ControlApps />
+        </Section>
+      </main>
+    </TooltipProvider>
+  ) : only === "control-keys" ? (
     <TooltipProvider>
       <main className="mx-auto max-w-4xl space-y-8 p-4">
         <Section id="control-keys" title="Viewer: controlling, where keys go">

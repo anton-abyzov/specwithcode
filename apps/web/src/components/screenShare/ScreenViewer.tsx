@@ -7,7 +7,11 @@
  * tests/screen-share render the same thing. `ViewScreenButton.tsx` adds the
  * session and the overlay.
  */
-import type { ScreenShareFrameHeader, ScreenSharePicture } from "@specweave-studio/contracts";
+import type {
+  ScreenShareAction,
+  ScreenShareFrameHeader,
+  ScreenSharePicture,
+} from "@specweave-studio/contracts";
 import {
   ActivityIcon,
   MonitorIcon,
@@ -22,6 +26,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
+import { ScreenViewerActions } from "./ScreenViewerActions";
 import {
   screenShareCodeDigits,
   screenViewerCanRequestControl,
@@ -166,6 +171,8 @@ export interface ScreenViewerViewProps {
   /** 1519: ask the machine for control, and go back to viewing. Absent where control is not offered. */
   onRequestControl?: () => void;
   onStopControl?: () => void;
+  /** 1519 `actions`: a Keys bar button, menu item or app was clicked. */
+  onAction?: (action: ScreenShareAction) => void;
   onTypedCode: (code: string) => void;
   onChooseDisplay: (displayId: string) => void;
   /** Ends the view; the surface stays to say so. */
@@ -190,6 +197,7 @@ export function ScreenViewerView({
   onToggleStats,
   onRequestControl,
   onStopControl,
+  onAction,
   onTypedCode,
   onChooseDisplay,
   onEnd,
@@ -328,6 +336,9 @@ export function ScreenViewerView({
         )}
       </header>
 
+      {controlling && onAction !== undefined ? (
+        <ScreenViewerActions machine={machine} model={model} onAction={onAction} />
+      ) : null}
       {controlWords !== null ? (
         <p
           className="shrink-0 border-b border-border px-3 py-1 text-xs text-muted-foreground sm:px-4"

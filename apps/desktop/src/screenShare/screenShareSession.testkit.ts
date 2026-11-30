@@ -11,6 +11,10 @@ import {
   type ScreenShareControlBlock,
   type ScreenShareControlState,
   type ScreenShareSessionState,
+  type ScreenShareAction,
+  type ScreenShareDisplay,
+  type ScreenShareActionResult,
+  type ScreenShareApp,
   type ScreenShareTypingBlock,
   type ScreenShareViewerDevice,
 } from "@specweave-studio/contracts";
@@ -115,6 +119,10 @@ export function rig(options?: {
     awake: false,
     promptVisible: false,
     bannerVisible: false,
+    displays: [
+      { id: "1", label: "Built-in display", primary: true },
+      { id: "2", label: "Studio Display", primary: false },
+    ] as Array<ScreenShareDisplay>,
   };
   const control = {
     available: options?.control === true,
@@ -138,6 +146,9 @@ export function rig(options?: {
     stops: 0,
     onBlocked: null as ((blocked: ScreenShareTypingBlock | null) => void) | null,
     onExit: null as (() => void) | null,
+    actions: [] as Array<ScreenShareAction>,
+    onApps: null as ((apps: ReadonlyArray<ScreenShareApp>) => void) | null,
+    onActionDone: null as ((result: ScreenShareActionResult) => void) | null,
   };
   const sessions = new ScreenShareSessions({
     store,
@@ -185,10 +196,7 @@ export function rig(options?: {
       },
     },
     capture: {
-      displays: () => [
-        { id: "1", label: "Built-in display", primary: true },
-        { id: "2", label: "Studio Display", primary: false },
-      ],
+      displays: () => state.displays,
       grab: (displayId, look) => {
         state.grabbed.push(displayId);
         state.looks.push(look);
@@ -214,6 +222,8 @@ export function rig(options?: {
               control.starts += 1;
               control.onBlocked = events.onBlocked;
               control.onExit = events.onExit;
+              control.onApps = events.onApps ?? null;
+              control.onActionDone = events.onActionDone ?? null;
               if (control.heldStart !== null) await control.heldStart;
               if (control.startResult !== "ok")
                 return { kind: control.startResult } as ScreenControlStart;
@@ -226,6 +236,9 @@ export function rig(options?: {
                   release: (held) => {
                     control.releases.push(held);
                     return Promise.resolve();
+                  },
+                  action: (action) => {
+                    control.actions.push(action);
                   },
                   stop: () => {
                     control.stops += 1;
@@ -331,6 +344,8 @@ export async function connect(
   const states: Array<ScreenShareSessionState> = [];
   const controls: Array<ScreenShareControlState> = [];
   const frames: Array<ReturnType<typeof decodeScreenShareFrame>> = [];
+  /** 1519 `actions`: apps and action results, as sent. */
+  const replies: Array<{ readonly type: number; readonly body: unknown }> = [];
   /** Opens everything the machine sent since the last call. */
   const drain = async () => {
     await settle(r);
@@ -342,6 +357,11 @@ export async function connect(
         frames.push(decodeScreenShareFrame(record.data));
       else if (record.type === SCREEN_SHARE_RECORD.control)
         controls.push(JSON.parse(decoder.decode(record.data)) as ScreenShareControlState);
+      else if (
+        record.type === SCREEN_SHARE_RECORD.apps ||
+        record.type === SCREEN_SHARE_RECORD.actionResult
+      )
+        replies.push({ type: record.type, body: JSON.parse(decoder.decode(record.data)) });
       else throw new Error(`record ${record.type} a viewer does not read`);
     }
   };
@@ -351,7 +371,7 @@ export async function connect(
     await drain();
   };
   await drain();
-  return { code: answer.code, states, frames, controls, drain, tell, sealer, sid };
+  return { code: answer.code, states, frames, controls, replies, drain, tell, sealer, sid };
 }
 
 /** A viewer that already knows the machine, allowed once by a person who authenticated. */

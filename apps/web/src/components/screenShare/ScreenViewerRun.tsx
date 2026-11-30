@@ -258,6 +258,7 @@ function ScreenViewerSessionRun({
     displayId: live?.displayId ?? null,
     gestures: live?.features.includes(SCREEN_SHARE_FEATURES.gestures) === true,
     keys2: live?.features.includes(SCREEN_SHARE_FEATURES.keys2) === true,
+    edge: live?.features.includes(SCREEN_SHARE_FEATURES.actions) === true,
     send: (displayId, events, pressedAt) => {
       const n = measure.input(events, pressedAt ?? performance.now());
       // A record dropped unsent (control, the lock or the display changed first) is not timed.
@@ -297,6 +298,7 @@ function ScreenViewerSessionRun({
       onToggleStats={() => setShowStats((value) => !value)}
       onRequestControl={() => sessionRef.current?.requestControl()}
       onStopControl={() => sessionRef.current?.stopControl()}
+      onAction={(action) => sessionRef.current?.action(action)}
       onTypedCode={(code) => sessionRef.current?.typedCode(code)}
       onChooseDisplay={(displayId) => sessionRef.current?.chooseDisplay(displayId)}
       onEnd={() => sessionRef.current?.end()}

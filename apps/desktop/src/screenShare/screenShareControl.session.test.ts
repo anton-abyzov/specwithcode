@@ -55,6 +55,7 @@ describe("control is announced only where it can work (AC-15)", () => {
       "control_status",
       "gestures",
       "keys2",
+      "actions",
     ]);
     expect(blockedOf(viewer)).toBeUndefined();
     // The viewer names the macOS list as this machine shows it.
@@ -69,7 +70,13 @@ describe("control is announced only where it can work (AC-15)", () => {
     const r = rig({ control: true });
     r.control.available = false;
     const viewer = await live(r, await makeDevice());
-    expect(featuresOf(viewer)).toEqual(["viewport", "control_status", "gestures", "keys2"]);
+    expect(featuresOf(viewer)).toEqual([
+      "viewport",
+      "control_status",
+      "gestures",
+      "keys2",
+      "actions",
+    ]);
     expect(blockedOf(viewer)).toBe("accessibility");
   });
 
@@ -99,6 +106,7 @@ describe("control is announced only where it can work (AC-15)", () => {
       "control_status",
       "gestures",
       "keys2",
+      "actions",
     ]);
     expect(blockedOf(viewer)).toBeUndefined();
   });
@@ -116,6 +124,7 @@ describe("control is announced only where it can work (AC-15)", () => {
       "control_status",
       "gestures",
       "keys2",
+      "actions",
     ]);
     expect(blockedOf(viewer)).toBe("accessibility");
     await viewer.tell(SCREEN_SHARE_RECORD.controlRequest, {});

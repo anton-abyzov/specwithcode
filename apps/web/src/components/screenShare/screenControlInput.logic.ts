@@ -27,6 +27,10 @@ import {
 /** How often batched input is sent while controlling. */
 export const CONTROL_SEND_MS = 33;
 const EDGE = 0.05;
+/** 1519: a push past the bottom edge goes at most this often (the machine posts each as three moves, 50 ms apart). */
+export const EDGE_PUSH_MS = 250;
+/** Below the last row: the machine reads it as a push (`actions`); older machines took it as the last row. */
+export const EDGE_PUSH_Y = 1 + EDGE;
 const SCROLL_MAX = 10_000;
 
 export interface PictureRect {
@@ -166,8 +170,17 @@ export const pinchScale = (deltaY: number): number =>
 
 /** Input waiting to be sent, and what is held down. */
 export class ControlInput {
-  /** `keys2`: the machine reads the newer keys, `repeat` and `caps` (November 30, 2026). */
-  constructor(private readonly options: { readonly keys2?: boolean } = {}) {}
+  /**
+   * `keys2`: the machine reads the newer keys, `repeat` and `caps` (November 30, 2026).
+   * `chords`: Option+Tab here is Command+Tab there (default on). Command+Tab typed here acts
+   * on this Mac, which the page never sees, so this is how the machine's app switcher is reached.
+   */
+  constructor(
+    private readonly options: { readonly keys2?: boolean; readonly chords?: boolean } = {},
+  ) {}
+
+  /** The Option key whose Tab became Command+Tab, while it is held; null otherwise. */
+  private chord: "AltLeft" | "AltRight" | null = null;
 
   private queue: Array<ScreenShareInputEvent> = [];
   /** When each press in the queue happened, in queue order (NaN when not told). Presses never fold. */
@@ -280,6 +293,7 @@ export class ControlInput {
       ...(keys2 && sample.down && sample.repeat === true ? { repeat: true as const } : {}),
       ...(keys2 && sample.caps !== undefined ? { caps: sample.caps } : {}),
     };
+    if (this.chordKey(sample, at)) return;
     if (keys2 && sample.code === "CapsLock") {
       if (this.keys.has("CapsLock"))
         this.push({ t: "key", code: "CapsLock", down: false, ...extra });
@@ -288,9 +302,43 @@ export class ControlInput {
       return;
     }
     if (!sample.down && (sample.code === "MetaLeft" || sample.code === "MetaRight"))
-      for (const code of [...this.keys])
-        if (!MODIFIER_CODES.has(code)) this.push({ t: "key", code, down: false, ...extra });
+      this.letGoUnderCommand();
     this.push({ t: "key", code: sample.code, down: sample.down, ...extra }, at);
+  }
+
+  /** macOS gives no key-up for a key pressed with Command held: let go of them with Command. */
+  private letGoUnderCommand(): void {
+    for (const code of [...this.keys])
+      if (!MODIFIER_CODES.has(code)) this.push({ t: "key", code, down: false });
+  }
+
+  /**
+   * Option+Tab as Command+Tab (Jump Desktop's chord): the first Tab with an Option held and no
+   * Command lets go of that Option there and holds Command instead; more Tabs (Shift for back)
+   * move through the switcher; letting go of the Option lets go of Command, which picks the app.
+   * Whether the key was taken here.
+   */
+  private chordKey(sample: KeySample, at?: number): boolean {
+    if (this.options.chords === false) return false;
+    if (this.chord !== null && sample.code === this.chord) {
+      if (!sample.down) {
+        this.chord = null;
+        this.letGoUnderCommand();
+        this.push({ t: "key", code: "MetaLeft", down: false });
+      }
+      return true;
+    }
+    if (sample.code !== "Tab" || !sample.down || this.chord !== null) return false;
+    const option = this.keys.has("AltLeft")
+      ? "AltLeft"
+      : this.keys.has("AltRight")
+        ? "AltRight"
+        : null;
+    if (option === null || this.keys.has("MetaLeft") || this.keys.has("MetaRight")) return false;
+    this.chord = option;
+    this.push({ t: "key", code: option, down: false });
+    this.push({ t: "key", code: "MetaLeft", down: true }, at);
+    return false;
   }
 
   /** Queues one event; `at` is when it happened, kept for a press (1519). */
@@ -359,11 +407,16 @@ export class ControlInput {
 
   /** Lets go of everything held here: queued as key and button ups, and gesture ends. */
   releaseAll(): void {
+    this.chord = null;
     this.endScroll();
     this.endZoom();
     for (const code of [...this.keys]) this.push({ t: "key", code, down: false });
     for (const button of [...this.buttons])
       this.push({ t: "button", button, down: false, ...this.last });
+  }
+
+  get buttonsHeld(): boolean {
+    return this.buttons.size > 0;
   }
 
   get held(): boolean {

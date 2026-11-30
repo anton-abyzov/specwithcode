@@ -119,8 +119,20 @@ export const SCREEN_SHARE_RECORD = {
   input: 22,
   /** Viewer to machine: `{}`, back to viewing. Held keys and buttons are let go. */
   controlEnd: 23,
+  /**
+   * Viewer to machine, while controlling, 1519 `actions`: `ScreenShareAction`, one named
+   * action from a fixed list (Dock, Mission Control, an app to bring forward). Never text.
+   */
+  action: 24,
   /** Machine to viewer, only after a `controlRequest`: `ScreenShareControlState`. */
   control: 34,
+  /**
+   * Machine to viewer, 1519 `actions`, only after the viewer sent its first `action`: the
+   * machine's open apps (`ScreenShareApps`), again whenever they change.
+   */
+  apps: 35,
+  /** Machine to viewer, 1519 `actions`: how an `action` went (`ScreenShareActionResult`). */
+  actionResult: 36,
 } as const;
 
 /**
@@ -151,6 +163,12 @@ export const SCREEN_SHARE_FEATURES = {
    * not know.
    */
   keys2: "keys2",
+  /**
+   * 1519, November 30, 2026: the machine reads `action` records, sends its open apps and how
+   * each action went, and posts a pointer pushed past its bottom edge as a push (so an
+   * auto-hidden Dock shows). A viewer sends `action` only to a machine that names this.
+   */
+  actions: "actions",
 } as const;
 
 /**
@@ -325,6 +343,64 @@ export const ScreenShareInputEvent = Schema.Union([
   }),
 ]);
 export type ScreenShareInputEvent = typeof ScreenShareInputEvent.Type;
+
+/**
+ * Named actions a viewer may ask a controlled machine for (1519 `actions`). The machine runs a
+ * fixed shortcut or opens a fixed system app for each, never anything a viewer typed.
+ * `apps` asks for the machine's open apps; `activate` brings one of them forward; `release_keys`
+ * lets go of every key and button held.
+ */
+export const SCREEN_SHARE_ACTION_NAMES = [
+  "show_dock",
+  "mission_control",
+  "app_grid",
+  "spotlight",
+  "show_desktop",
+  "previous_app",
+  "force_quit",
+  "lock",
+  "screenshot",
+  "menu_bar",
+  "send_escape_combo",
+  "release_keys",
+  "apps",
+  "activate",
+] as const;
+export const ScreenShareActionName = Schema.Literals(SCREEN_SHARE_ACTION_NAMES);
+export type ScreenShareActionName = typeof ScreenShareActionName.Type;
+
+export const ScreenShareAction = Schema.Struct({
+  name: ScreenShareActionName,
+  /** `activate` only: the app, as the machine named it in its `apps` record. */
+  bundleId: Schema.optionalKey(Schema.String),
+});
+export type ScreenShareAction = typeof ScreenShareAction.Type;
+
+/** One open app on a controlled machine. */
+export const ScreenShareApp = Schema.Struct({
+  bundleId: Schema.String,
+  name: Schema.String,
+  /** In front now. */
+  active: Schema.Boolean,
+  hidden: Schema.Boolean,
+  /** A 32 px PNG, base64, sent once per app per session; later lists leave it out. */
+  icon: Schema.optionalKey(Schema.String),
+});
+export type ScreenShareApp = typeof ScreenShareApp.Type;
+
+/** At most this many apps in one `apps` record. */
+export const SCREEN_SHARE_APPS_MAX = 40;
+
+export const ScreenShareApps = Schema.Struct({ apps: Schema.Array(ScreenShareApp) });
+export type ScreenShareApps = typeof ScreenShareApps.Type;
+
+export const ScreenShareActionResult = Schema.Struct({
+  name: ScreenShareActionName,
+  /** The machine did it; for `activate`, the app is in front. */
+  ok: Schema.Boolean,
+  bundleId: Schema.optionalKey(Schema.String),
+});
+export type ScreenShareActionResult = typeof ScreenShareActionResult.Type;
 
 export const ScreenShareInputRecord = Schema.Struct({
   /** The display the events are on; events for another display than the one shown are dropped. */
