@@ -147,6 +147,8 @@ export function rig(options?: {
     onBlocked: null as ((blocked: ScreenShareTypingBlock | null) => void) | null,
     onExit: null as (() => void) | null,
     actions: [] as Array<ScreenShareAction>,
+    /** The helper's ready line said it runs actions (false: one built before them). */
+    helperActions: true,
     onApps: null as ((apps: ReadonlyArray<ScreenShareApp>) => void) | null,
     onActionDone: null as ((result: ScreenShareActionResult) => void) | null,
   };
@@ -240,6 +242,7 @@ export function rig(options?: {
                   action: (action) => {
                     control.actions.push(action);
                   },
+                  actions: control.helperActions,
                   stop: () => {
                     control.stops += 1;
                   },

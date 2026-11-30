@@ -1,8 +1,13 @@
 import { SCREEN_SHARE_RECORD } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { live, makeDevice, rig, SID, type Rig } from "./screenShareSession.testkit.ts";
-import { parseAction, parseHelperApps, sameDisplays } from "./screenShareActions.logic.ts";
+import { frame, live, makeDevice, rig, SID, type Rig } from "./screenShareSession.testkit.ts";
+import {
+  isUnknownActionName,
+  parseAction,
+  parseHelperApps,
+  sameDisplays,
+} from "./screenShareActions.logic.ts";
 
 /** A live view whose person at the machine then allowed control for good. */
 async function controlling(r: Rig) {
@@ -108,6 +113,31 @@ describe("named actions and open apps (1519 AC-36, AC-49, AC-50)", () => {
     expect(s.closes.at(-1)?.reason).toBe("protocol_error");
   });
 
+  it("ignores an action name this machine does not know, as a newer viewer may send (AC-50)", async () => {
+    const r = rig({ control: true });
+    const viewer = await controlling(r);
+    await viewer.tell(SCREEN_SHARE_RECORD.action, { name: "show_widgets" });
+    expect(r.closes).toEqual([]);
+    expect(r.control.actions).toEqual([]);
+    expect(isUnknownActionName({ name: "show_widgets" })).toBe(true);
+    expect(isUnknownActionName({ name: "show_dock" })).toBe(false);
+    expect(isUnknownActionName({ name: "open_url", url: "x" })).toBe(false);
+    expect(isUnknownActionName({ name: "Bad Name" })).toBe(false);
+  });
+
+  it("answers not done when the helper was built before actions", async () => {
+    const r = rig({ control: true });
+    r.control.helperActions = false;
+    const viewer = await controlling(r);
+    await viewer.tell(SCREEN_SHARE_RECORD.action, { name: "show_dock" });
+    await viewer.drain();
+    expect(r.control.actions).toEqual([]);
+    expect(viewer.replies.at(-1)).toEqual({
+      type: SCREEN_SHARE_RECORD.actionResult,
+      body: { name: "show_dock", ok: false },
+    });
+  });
+
   it("posts a pointer pushed past the bottom edge as a push", async () => {
     const r = rig({ control: true });
     const viewer = await controlling(r);
@@ -152,5 +182,35 @@ describe("displays connected during a session (1519 AC-51)", () => {
       "1",
       1,
     ]);
+  });
+
+  it("follows a display removed while locked, and answers a pick of a removed display with the list", async () => {
+    const r = rig({ control: true });
+    const viewer = await live(r, await makeDevice());
+    r.state.displays = [
+      { id: "1", label: "Built-in display", primary: true },
+      { id: "2", label: "Studio Display", primary: false },
+    ];
+    await r.advance(1_500);
+    await viewer.tell(SCREEN_SHARE_RECORD.showDisplay, { displayId: "2" });
+    r.state.grabs.push({ kind: "locked" });
+    await r.advance(1_500);
+    r.state.displays = [{ id: "1", label: "Built-in display", primary: true }];
+    await r.advance(1_500);
+    // Still locked: the viewer hears nothing of the change yet.
+    await viewer.drain();
+    expect(viewer.states.at(-1)?.phase).toBe("locked");
+    r.state.grabs.push(frame("unlocked"));
+    await r.advance(1_500);
+    await viewer.drain();
+    const unlocked = viewer.states.findLast((state) => state.phase === "live");
+    expect(unlocked?.phase === "live" ? unlocked.displayId : null).toBe("1");
+    expect(viewer.states.at(-1)?.phase).toBe("live");
+    // Picking a display just removed does not end the session: the list comes again.
+    const before = viewer.states.length;
+    await viewer.tell(SCREEN_SHARE_RECORD.showDisplay, { displayId: "2" });
+    await viewer.drain();
+    expect(r.closes).toEqual([]);
+    expect(viewer.states.length).toBeGreaterThan(before);
   });
 });

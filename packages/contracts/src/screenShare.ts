@@ -369,36 +369,52 @@ export const SCREEN_SHARE_ACTION_NAMES = [
 export const ScreenShareActionName = Schema.Literals(SCREEN_SHARE_ACTION_NAMES);
 export type ScreenShareActionName = typeof ScreenShareActionName.Type;
 
+/** A bundle identifier as macOS writes them. */
+export const SCREEN_SHARE_BUNDLE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9.-]{0,254}$/;
+const ScreenShareBundleId = Schema.String.check(Schema.isPattern(SCREEN_SHARE_BUNDLE_ID_PATTERN));
+/** An app's name as shown, at most this long. */
+export const SCREEN_SHARE_APP_NAME_MAX = 80;
+/** An app icon's base64, at most this long (a 32 px PNG is a few KB). */
+export const SCREEN_SHARE_APP_ICON_MAX = 16 * 1024;
+
 export const ScreenShareAction = Schema.Struct({
   name: ScreenShareActionName,
   /** `activate` only: the app, as the machine named it in its `apps` record. */
-  bundleId: Schema.optionalKey(Schema.String),
+  bundleId: Schema.optionalKey(ScreenShareBundleId),
 });
 export type ScreenShareAction = typeof ScreenShareAction.Type;
 
 /** One open app on a controlled machine. */
 export const ScreenShareApp = Schema.Struct({
-  bundleId: Schema.String,
-  name: Schema.String,
+  bundleId: ScreenShareBundleId,
+  name: Schema.String.check(Schema.isMaxLength(SCREEN_SHARE_APP_NAME_MAX)),
   /** In front now. */
   active: Schema.Boolean,
   hidden: Schema.Boolean,
   /** A 32 px PNG, base64, sent once per app per session; later lists leave it out. */
-  icon: Schema.optionalKey(Schema.String),
+  icon: Schema.optionalKey(
+    Schema.String.check(
+      Schema.isMaxLength(SCREEN_SHARE_APP_ICON_MAX),
+      Schema.isPattern(/^[A-Za-z0-9+/=]+$/),
+    ),
+  ),
 });
 export type ScreenShareApp = typeof ScreenShareApp.Type;
 
 /** At most this many apps in one `apps` record. */
 export const SCREEN_SHARE_APPS_MAX = 40;
 
-export const ScreenShareApps = Schema.Struct({ apps: Schema.Array(ScreenShareApp) });
+// A machine that sends more, or longer, than this is not believed: the viewer ends the session.
+export const ScreenShareApps = Schema.Struct({
+  apps: Schema.Array(ScreenShareApp).check(Schema.isMaxLength(SCREEN_SHARE_APPS_MAX)),
+});
 export type ScreenShareApps = typeof ScreenShareApps.Type;
 
 export const ScreenShareActionResult = Schema.Struct({
   name: ScreenShareActionName,
   /** The machine did it; for `activate`, the app is in front. */
   ok: Schema.Boolean,
-  bundleId: Schema.optionalKey(Schema.String),
+  bundleId: Schema.optionalKey(ScreenShareBundleId),
 });
 export type ScreenShareActionResult = typeof ScreenShareActionResult.Type;
 

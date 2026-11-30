@@ -5,7 +5,10 @@
  */
 import {
   SCREEN_SHARE_ACTION_NAMES,
+  SCREEN_SHARE_APP_ICON_MAX,
+  SCREEN_SHARE_APP_NAME_MAX,
   SCREEN_SHARE_APPS_MAX,
+  SCREEN_SHARE_BUNDLE_ID_PATTERN,
   type ScreenShareAction,
   type ScreenShareActionName,
   type ScreenShareActionResult,
@@ -17,13 +20,24 @@ import {
 export const DISPLAYS_CHECK_MS = 1_000;
 
 const NAMES: ReadonlySet<string> = new Set(SCREEN_SHARE_ACTION_NAMES);
-/** A bundle identifier as macOS writes them. */
-const BUNDLE_ID = /^[A-Za-z0-9][A-Za-z0-9.-]{0,254}$/;
-/** A 32 px PNG is a few KB; this leaves room and still bounds a record. */
-const ICON_MAX = 16 * 1024;
+const BUNDLE_ID = SCREEN_SHARE_BUNDLE_ID_PATTERN;
+const ICON_MAX = SCREEN_SHARE_APP_ICON_MAX;
 
 const isName = (value: unknown): value is ScreenShareActionName =>
   typeof value === "string" && NAMES.has(value);
+
+/**
+ * A well-formed action name this machine does not know: a newer viewer's, ignored rather than
+ * ending the session (AC-50). Anything else not known is malformed.
+ */
+export const isUnknownActionName = (value: unknown): boolean => {
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as Record<string, unknown>;
+  const name = record.name;
+  if (Object.keys(record).some((key) => key !== "name" && key !== "bundleId")) return false;
+  if (record.bundleId !== undefined && typeof record.bundleId !== "string") return false;
+  return typeof name === "string" && /^[a-z][a-z0-9_]{0,39}$/.test(name) && !NAMES.has(name);
+};
 
 /** One action record, or null when it is not one a viewer sends. `activate` needs an app. */
 export const parseAction = (value: unknown): ScreenShareAction | null => {
@@ -49,7 +63,10 @@ export const parseHelperApps = (value: unknown): Array<ScreenShareApp> | null =>
     if (typeof app.name !== "string") continue;
     apps.push({
       bundleId: app.bundleId,
-      name: app.name.slice(0, 80),
+      name: [...app.name]
+        .slice(0, SCREEN_SHARE_APP_NAME_MAX)
+        .join("")
+        .slice(0, SCREEN_SHARE_APP_NAME_MAX),
       active: app.active === true,
       hidden: app.hidden === true,
       ...(typeof app.icon === "string" &&

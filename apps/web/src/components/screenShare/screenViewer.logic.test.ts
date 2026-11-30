@@ -14,6 +14,7 @@ import {
   SCREEN_VIEWER_HEARTBEAT_MS,
   SCREEN_VIEWER_KEY_BUTTONS,
   SCREEN_VIEWER_KEY_MENU,
+  isSmallPng,
   screenViewerActionNote,
   screenViewerCanAct,
   formatScreenShareCode,
@@ -717,6 +718,12 @@ const reply = (type: number, value: unknown, now = T0): ScreenViewerEvent => ({
   now,
 });
 
+/** A real 32 px PNG, and a PNG header saying 4000 px a side, as base64. */
+const ICON_32 =
+  "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGklEQVR4nO3BAQEAAACCIP+vbkhAAQAAAO8GECAAARlDNO4AAAAASUVORK5CYII=";
+const ICON_HUGE =
+  "iVBORw0KGgoAAAANSUhEUgAAD6AAAA+gCAYAAADuf+MCAAAACElEQVR4nAMAAAAAAUgGidIAAAAASUVORK5CYII=";
+
 describe("Keys bar and Apps strip (1519 actions)", () => {
   const withActions = {
     ...LIVE,
@@ -767,7 +774,7 @@ describe("Keys bar and Apps strip (1519 actions)", () => {
               name: "Notes",
               active: true,
               hidden: false,
-              icon: "iVBOR",
+              icon: ICON_32,
             },
             { bundleId: "com.apple.Safari", name: "Safari", active: false, hidden: false },
           ],
@@ -787,7 +794,7 @@ describe("Keys bar and Apps strip (1519 actions)", () => {
       ["Notes", false],
       ["Safari", true],
     ]);
-    expect(apps.actions?.icons).toEqual({ "com.apple.Notes": "iVBOR" });
+    expect(apps.actions?.icons).toEqual({ "com.apple.Notes": ICON_32 });
     expect(screenViewerActionNote(apps)).toBeNull();
     const failed = run(
       [
@@ -805,6 +812,78 @@ describe("Keys bar and Apps strip (1519 actions)", () => {
       apps,
     ).model;
     expect(screenViewerActionNote(refused)).toContain("It may be locked");
+  });
+
+  it("keeps icons only of apps open now and only small PNGs, and ends on an oversized list", () => {
+    const on = controllingWith(withActions);
+    const app = (bundleId: string, icon?: string) => ({
+      bundleId,
+      name: bundleId,
+      active: false,
+      hidden: false,
+      ...(icon === undefined ? {} : { icon }),
+    });
+    const first = run(
+      [
+        reply(SCREEN_SHARE_RECORD.apps, {
+          apps: [app("a.one", ICON_32), app("a.huge", ICON_HUGE), app("a.text", "aGVsbG8=")],
+        }),
+      ],
+      on.model,
+    ).model;
+    expect(first.actions?.icons).toEqual({ "a.one": ICON_32 });
+    // An app that quit takes its icon with it.
+    const later = run([reply(SCREEN_SHARE_RECORD.apps, { apps: [app("a.two")] })], first).model;
+    expect(later.actions?.icons).toEqual({});
+    const many = run(
+      [
+        reply(SCREEN_SHARE_RECORD.apps, {
+          apps: Array.from({ length: 41 }, (_, i) => app(`a.n${i}`)),
+        }),
+      ],
+      on.model,
+    ).model;
+    expect(many.phase.kind === "ended" && many.phase.end.kind).toBe("handshake");
+    const longName = run(
+      [reply(SCREEN_SHARE_RECORD.apps, { apps: [{ ...app("a.one"), name: "x".repeat(81) }] })],
+      on.model,
+    ).model;
+    expect(longName.phase.kind === "ended" && longName.phase.end.kind).toBe("handshake");
+    expect(isSmallPng(ICON_32)).toBe(true);
+    expect(isSmallPng(ICON_HUGE)).toBe(false);
+    expect(isSmallPng("not base64!")).toBe(false);
+  });
+
+  it("asks for the open apps again when a lock refused the first ask", () => {
+    const on = controllingWith(withActions);
+    const refused = run(
+      [
+        state({ phase: "locked" }),
+        reply(SCREEN_SHARE_RECORD.actionResult, { name: "apps", ok: false }),
+      ],
+      on.model,
+    );
+    expect(refused.model.actions?.asked).toBe(false);
+    const unlocked = run([state(withActions)], refused.model);
+    expect(
+      sent(unlocked.effects).filter((record) => record.type === SCREEN_SHARE_RECORD.action),
+    ).toEqual([{ type: SCREEN_SHARE_RECORD.action, name: "apps" }]);
+    // Control that began while locked asks once the machine is unlocked.
+    const lockedFirst = run([
+      handshake(true),
+      state(withActions),
+      { t: "request_control" },
+      state({ phase: "locked" }),
+      control({ mode: "controlling" }),
+    ]);
+    expect(
+      sent(lockedFirst.effects).some((record) => record.type === SCREEN_SHARE_RECORD.action),
+    ).toBe(false);
+    const thenLive = run([state(withActions)], lockedFirst.model);
+    expect(sent(thenLive.effects).at(-1)).toEqual({
+      type: SCREEN_SHARE_RECORD.action,
+      name: "apps",
+    });
   });
 
   it("ends on an apps record it did not ask for, or one it cannot read", () => {

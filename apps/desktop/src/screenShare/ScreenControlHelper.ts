@@ -108,7 +108,12 @@ export function startScreenControlHelper(input: {
       stop();
       resolve({ kind: "unavailable" });
     }, READY_MS);
+    // Set from the ready line, before the link is handed out.
+    let actions = false;
     const link: ScreenControlLink = {
+      get actions() {
+        return actions;
+      },
       post: (events: ReadonlyArray<HelperEvent>) => {
         if (events.length > 0) write({ t: "input", events });
       },
@@ -154,6 +159,7 @@ export function startScreenControlHelper(input: {
             continue;
           }
           blocks = (message.gate ?? 1) >= 2 ? BLOCKS : OLDER_HELPER_BLOCKS;
+          actions = message.actions === true;
           write({ t: "config" });
           resolve({ kind: "ok", link });
         } else if (message.t === "gate" && started && !stopped) {

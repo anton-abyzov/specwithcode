@@ -136,9 +136,37 @@ export interface ScreenViewerModel {
 
 export interface ScreenViewerActions {
   readonly apps: ReadonlyArray<Omit<ScreenShareApp, "icon">>;
+  /** Only for apps in `apps`, and only icons that are small PNGs. */
   readonly icons: Readonly<Record<string, string>>;
   readonly last?: ScreenShareActionResult;
+  /** The open apps were asked for and the machine has not refused. */
+  readonly asked: boolean;
 }
+
+/** The largest app icon kept, in pixels a side (the machine sends 32). */
+export const SCREEN_VIEWER_ICON_MAX_PX = 64;
+
+/** Whether base64 is a PNG no larger than the icon limit, read from its header before any decode. */
+export const isSmallPng = (base64: string): boolean => {
+  try {
+    const head = atob(base64.slice(0, 32));
+    const bytes = Array.from(head, (char) => char.charCodeAt(0));
+    const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+    if (bytes.length < 24 || png.some((value, index) => bytes[index] !== value)) return false;
+    const word = (at: number) =>
+      ((bytes[at]! << 24) | (bytes[at + 1]! << 16) | (bytes[at + 2]! << 8) | bytes[at + 3]!) >>> 0;
+    const width = word(16);
+    const height = word(20);
+    return (
+      width > 0 &&
+      height > 0 &&
+      width <= SCREEN_VIEWER_ICON_MAX_PX &&
+      height <= SCREEN_VIEWER_ICON_MAX_PX
+    );
+  } catch {
+    return false;
+  }
+};
 
 export interface ScreenViewerControl {
   /** `requesting`: asked, no answer yet; `asking`: a person at the machine is being asked. */
@@ -306,6 +334,18 @@ const actionSend = (action: ScreenShareAction): ScreenViewerEffect => ({
   type: SCREEN_SHARE_RECORD.action,
   body: action,
 });
+
+/**
+ * Asks for the open apps once this view can act and has not asked yet (or was refused): when
+ * control begins, and again when the machine is unlocked after a lock refused the first ask.
+ */
+const askApps = (model: ScreenViewerModel): ScreenViewerStep =>
+  screenViewerCanAct(model) && model.actions?.asked !== true
+    ? {
+        model: { ...model, actions: { apps: [], icons: {}, ...model.actions, asked: true } },
+        effects: [actionSend({ name: "apps" })],
+      }
+    : stay(model);
 const isEndReason = Schema.is(ScreenShareEndReason);
 
 const stay = (model: ScreenViewerModel): ScreenViewerStep => ({ model, effects: [] });
@@ -446,7 +486,10 @@ function onRecord(
     } catch {
       return ended(model, { kind: "handshake" });
     }
-    return onState(model, state, now);
+    // Unlocked (or live again) while controlling: the open apps are asked for if not yet.
+    const step = onState(model, state, now);
+    const asked = step.model.phase.kind === "ended" ? stay(step.model) : askApps(step.model);
+    return { model: asked.model, effects: [...step.effects, ...asked.effects] };
   }
   if (type === SCREEN_SHARE_RECORD.control) {
     // Only an answer to this device's own request; and only while the view is live.
@@ -489,13 +532,7 @@ function onRecord(
       const { actions: _gone, ...rest } = next;
       return stay(rest);
     }
-    // Control just began on a machine that reads actions: ask for its open apps.
-    if (model.actions === undefined && screenViewerCanAct(next))
-      return {
-        model: { ...next, actions: { apps: [], icons: {} } },
-        effects: [actionSend({ name: "apps" })],
-      };
-    return stay(next);
+    return askApps(next);
   }
   if (type === SCREEN_SHARE_RECORD.apps || type === SCREEN_SHARE_RECORD.actionResult) {
     // Only after this device sent an action, and only while it controls.
@@ -503,11 +540,19 @@ function onRecord(
     if (actions === undefined) return ended(model, { kind: "handshake" });
     try {
       const body: unknown = JSON.parse(decoder.decode(data));
-      if (type === SCREEN_SHARE_RECORD.actionResult)
-        return stay({ ...model, actions: { ...actions, last: decodeActionResult(body) } });
+      if (type === SCREEN_SHARE_RECORD.actionResult) {
+        const last = decodeActionResult(body);
+        // The open apps were refused (locked as control began): asked again once it can act.
+        const asked = actions.asked && !(last.name === "apps" && !last.ok);
+        return stay({ ...model, actions: { ...actions, last, asked } });
+      }
       const { apps } = decodeApps(body);
-      const icons = { ...actions.icons };
-      for (const app of apps) if (app.icon !== undefined) icons[app.bundleId] = app.icon;
+      // Icons only of apps open now, and only small PNGs: nothing grows with each list.
+      const icons: Record<string, string> = {};
+      for (const app of apps) {
+        const icon = app.icon ?? actions.icons[app.bundleId];
+        if (icon !== undefined && isSmallPng(icon)) icons[app.bundleId] = icon;
+      }
       return stay({
         ...model,
         actions: { ...actions, icons, apps: apps.map(({ icon: _icon, ...app }) => app) },
@@ -674,7 +719,7 @@ export function reduceScreenViewer(
     case "action":
       return screenViewerCanAct(model)
         ? {
-            model: { ...model, actions: model.actions ?? { apps: [], icons: {} } },
+            model: { ...model, actions: model.actions ?? { apps: [], icons: {}, asked: false } },
             effects: [actionSend(event.action)],
           }
         : stay(model);

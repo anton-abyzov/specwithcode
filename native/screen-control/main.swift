@@ -31,7 +31,8 @@
 //     Lets go of what this helper holds. With "rescue":true (a fresh helper started after
 //     another went away) it also lets go of the named keys and buttons.
 // Replies (helper to app):
-//   {"t":"ready","trusted":true,"gate":2}   (gate 2: only a lock stops input)
+//   {"t":"ready","trusted":true,"gate":2,"actions":true}   (gate 2: only a lock stops input;
+//                                                          actions: runs named actions)
 //   {"t":"gate","blocked":null|"locked"}  (when it changes)
 //   {"t":"released"}
 //   {"t":"action_done","name":"show_dock","ok":true,"bundleId":...}
@@ -181,15 +182,24 @@ func postMove(_ point: CGPoint, delta: CGPoint? = nil) {
 
 /// A pointer pushed past the bottom edge: a few moves on the last row, each pushing down, as a
 /// mouse that keeps going does (an auto-hidden Dock shows).
+///
+/// The later moves are dropped when anything newer came (input, a release) and are gated like
+/// the first: each reads the lock fresh, so none reaches a Mac locked meanwhile.
 func postPush(_ point: CGPoint) {
+  pushGeneration += 1
+  let mine = pushGeneration
   postMove(point, delta: CGPoint(x: 0, y: Double(pushDelta)))
   for step in 1..<pushSteps {
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.05 * Double(step)) {
-      if stopping.value || !heldButtons.isEmpty { return }
+      if stopping.value || !heldButtons.isEmpty || pushGeneration != mine { return }
+      guard block(fresh: true) == nil else { return }
       postMove(point, delta: CGPoint(x: 0, y: Double(pushDelta)))
     }
   }
 }
+
+/// Bumped by every command: a push's later moves belong to the command that made them.
+var pushGeneration = 0
 
 func postButton(_ name: String, down: Bool, at point: CGPoint) {
   let (type, button) = mouseType(name, down: down)
@@ -447,13 +457,16 @@ func handle(_ data: Data, stale: Bool) {
   case "config":
     _ = block(fresh: true)
   case "input":
+    pushGeneration += 1
     if let events = command["events"] as? [[String: Any]] {
       handleInput(Array(events.prefix(64)), stale: stale)
     }
   case "action":
+    pushGeneration += 1
     guard let name = command["name"] as? String, actionNames.contains(name) else { return }
     runAction(name, bundleId: command["bundleId"] as? String, stale: stale)
   case "release":
+    pushGeneration += 1
     // Normally only what this helper pressed is let go of. A rescue line, to a fresh helper,
     // names keys and buttons another helper pressed before it went away: those too.
     let rescue = command["rescue"] as? Bool == true
@@ -520,22 +533,26 @@ func runAction(_ name: String, bundleId: String?, stale: Bool) {
     guard let path = paths.first(where: { FileManager.default.fileExists(atPath: $0) }) else {
       return actionDone(name, ok: false)
     }
-    NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: NSWorkspace.OpenConfiguration())
-    return actionDone(name, ok: true)
+    // Done when macOS says the app opened, not when it was asked to.
+    NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: NSWorkspace.OpenConfiguration()) {
+      _, error in
+      DispatchQueue.main.async { actionDone(name, ok: error == nil) }
+    }
+    return
   }
   if name == "activate", let bundleId {
     // Only an app that is open and has a window in the Dock: the list the viewer was sent.
-    guard let app = regularApps().first(where: { $0.bundleIdentifier == bundleId }), let url = app.bundleURL else {
+    guard let app = regularApps().first(where: { $0.bundleIdentifier == bundleId }) else {
       return actionDone(name, ok: false, bundleId: bundleId)
     }
-    let configuration = NSWorkspace.OpenConfiguration()
-    configuration.activates = true
-    NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+    // That running app itself, never a launch: an app that quit meanwhile is not opened again.
     app.unhide()
     app.activate()
-    // Bringing an app forward is not guaranteed on recent macOS: say whether it came.
+    // Bringing an app forward is not guaranteed on recent macOS: say whether that same process came.
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-      actionDone(name, ok: NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleId, bundleId: bundleId)
+      let front = NSWorkspace.shared.frontmostApplication
+      let came = !app.isTerminated && front?.processIdentifier == app.processIdentifier
+      actionDone(name, ok: came, bundleId: bundleId)
       tellApps()
     }
     return
@@ -609,12 +626,26 @@ func finish() -> Never {
 let queueLimit = 256
 let letGoLimit = 1_024
 let queueLock = NSLock()
-var queued: [(at: Date, data: Data, input: Bool)] = []
+var queued: [(at: Date, data: Data, input: Bool, action: Bool)] = []
 var draining = false
+
+/// Named actions waiting at once, at most; a second request for the open apps is not queued.
+let actionLimit = 8
 
 func enqueue(_ data: Data) {
   let input = data.range(of: Data("\"t\":\"input\"".utf8)) != nil
+  let action = data.range(of: Data("\"t\":\"action\"".utf8)) != nil
   queueLock.lock()
+  if action {
+    let actions = queued.filter { $0.action }
+    let apps = data.range(of: Data("\"name\":\"apps\"".utf8)) != nil
+    if actions.count >= actionLimit
+      || (apps && actions.contains { $0.data.range(of: Data("\"name\":\"apps\"".utf8)) != nil })
+    {
+      queueLock.unlock()
+      return
+    }
+  }
   // The end of a scroll or pinch has the same room: a gesture is never left open.
   let letsGo =
     input
@@ -624,7 +655,7 @@ func enqueue(_ data: Data) {
     queueLock.unlock()
     return
   }
-  queued.append((Date(), data, input))
+  queued.append((Date(), data, input, action))
   let start = !draining
   draining = true
   queueLock.unlock()
@@ -711,5 +742,5 @@ Thread.detachNewThread {
 }
 
 // `gate: 2`: only a lock stops input here (D-17); an older helper also stopped typing itself.
-say(["t": "ready", "trusted": AXIsProcessTrusted(), "gate": 2])
+say(["t": "ready", "trusted": AXIsProcessTrusted(), "gate": 2, "actions": true])
 RunLoop.main.run()

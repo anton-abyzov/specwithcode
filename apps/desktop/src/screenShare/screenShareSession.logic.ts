@@ -101,7 +101,12 @@ import {
   type Viewport,
 } from "./screenSharePicture.logic.ts";
 import type { ScreenShareStore } from "./ScreenShareStore.ts";
-import { DISPLAYS_CHECK_MS, parseAction, sameDisplays } from "./screenShareActions.logic.ts";
+import {
+  DISPLAYS_CHECK_MS,
+  isUnknownActionName,
+  parseAction,
+  sameDisplays,
+} from "./screenShareActions.logic.ts";
 import { namedViewerOf as who, viewerName } from "./screenShareViewerName.logic.ts";
 
 /** After input is read, the machine looks this soon: long enough for most apps to have drawn it. */
@@ -747,9 +752,13 @@ export class ScreenShareSessions {
         return this.applyViewport(session, viewport);
       }
       if (type === SCREEN_SHARE_RECORD.showDisplay && typeof body.displayId === "string") {
-        if (!session.displays.some((display) => display.id === body.displayId))
-          return this.end(session, "protocol_error");
         session.lastHeard = this.deps.now();
+        // A display removed as it was picked: the viewer gets the list as it is now.
+        if (!session.displays.some((display) => display.id === body.displayId))
+          return session.showingLocked ||
+            !takeViewportTurn(session.viewportTimes, session.lastHeard)
+            ? undefined
+            : this.sendLive(session);
         if (session.displayId === body.displayId) return;
         // Keys held on one display are let go before the picture moves to another.
         this.releaseHeld(session);
@@ -901,7 +910,7 @@ export class ScreenShareSessions {
       session.pendingViewport = null;
     }
     const now = this.deps.now();
-    if (!session.showingLocked) this.checkDisplays(session, now);
+    this.checkDisplays(session, now);
     // A viewer that turned to "classic" (or never said its viewport) after a quick look was
     // armed keeps slice 1's pace from the last look: the quick one does not run.
     const wait =
@@ -1307,6 +1316,8 @@ export class ScreenShareSessions {
   private action(session: Session, body: Record<string, unknown>): void {
     const control = session.control;
     if (!control.requested) return this.end(session, "protocol_error");
+    // An action a newer viewer knows and this machine does not is ignored (AC-50).
+    if (isUnknownActionName(body)) return;
     const action = parseAction(body);
     if (action === null) return this.end(session, "protocol_error");
     const now = this.deps.now();
@@ -1316,7 +1327,8 @@ export class ScreenShareSessions {
     if (!takeInputTurn(control.inputTimes, now)) return;
     control.actionsHeard = true;
     if (action.name === "release_keys") return this.releaseHeld(session);
-    if (session.showingLocked)
+    // Locked, or a helper built before actions (a mixed development build): not done.
+    if (session.showingLocked || control.link.actions !== true)
       return this.controlReply(session, SCREEN_SHARE_RECORD.actionResult, { ...action, ok: false });
     control.link.action(action);
     if (quickLooks(session)) {
@@ -1349,7 +1361,8 @@ export class ScreenShareSessions {
       session.displayId = (displays.find((display) => display.primary) ?? displays[0]!).id;
       session.lastDigest = null;
     }
-    this.sendLive(session);
+    // While locked the list is kept up to date; the viewer gets it with the picture on unlock.
+    if (!session.showingLocked) this.sendLive(session);
   }
 
   /** Lets go of every key and button held, and stays in control. */

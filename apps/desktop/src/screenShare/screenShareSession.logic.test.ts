@@ -454,7 +454,7 @@ describe("a live session", () => {
     expect(viewer.frames).toHaveLength(1);
   });
 
-  it("switches display when asked for one that exists, and ends on one that does not", async () => {
+  it("switches display when asked for one that exists, and resends the list for one that does not", async () => {
     const r = rig();
     const device = await makeDevice();
     r.state.grabs.push(frame("a"), frame("a"));
@@ -467,8 +467,12 @@ describe("a live session", () => {
     // The same picture is sent again: it is another display's.
     expect(viewer.frames.at(-1)?.header).toMatchObject({ seq: 2, displayId: "2" });
     expect(r.state.grabbed.at(-1)).toBe("2");
+    // 1519: a display removed as it was picked; the viewer gets the list as it is now.
+    const states = viewer.states.length;
     await viewer.tell(SCREEN_SHARE_RECORD.showDisplay, { displayId: "9" });
-    expect(r.closes).toEqual([{ sid: SID, reason: "protocol_error" }]);
+    expect(r.closes).toEqual([]);
+    expect(viewer.states.length).toBe(states + 1);
+    expect(viewer.states.at(-1)).toMatchObject({ phase: "live", displayId: "2" });
   });
 
   it("is view-only: any other record, a bad body or a frame never sent ends it", async () => {

@@ -301,6 +301,8 @@ export interface ScreenControlLink {
   ) => Promise<void>;
   /** 1519 `actions`: one named action; `apps` also starts the helper telling the open apps. */
   readonly action: (action: ScreenShareAction) => void;
+  /** The helper said it runs actions (its ready line); an older one does not. */
+  readonly actions?: boolean;
   /** Ends the helper. It lets go of anything still held as it exits. */
   readonly stop: () => void;
 }
@@ -316,7 +318,12 @@ export const parseHelperLine = (
   line: string,
 ):
   /** `gate`: 2 when only a lock stops input in the helper (D-17); absent from an older helper. */
-  | { readonly t: "ready"; readonly trusted: boolean; readonly gate?: number }
+  | {
+      readonly t: "ready";
+      readonly trusted: boolean;
+      readonly gate?: number;
+      readonly actions?: true;
+    }
   | { readonly t: "gate"; readonly blocked: string | null }
   | { readonly t: "released" }
   | { readonly t: "apps"; readonly apps: Array<ScreenShareApp> }
@@ -331,9 +338,14 @@ export const parseHelperLine = (
   if (typeof value !== "object" || value === null) return null;
   const message = value as Record<string, unknown>;
   if (message.t === "ready")
-    return typeof message.gate === "number" && Number.isInteger(message.gate)
-      ? { t: "ready", trusted: message.trusted === true, gate: message.gate }
-      : { t: "ready", trusted: message.trusted === true };
+    return {
+      t: "ready",
+      trusted: message.trusted === true,
+      ...(typeof message.gate === "number" && Number.isInteger(message.gate)
+        ? { gate: message.gate }
+        : {}),
+      ...(message.actions === true ? { actions: true as const } : {}),
+    };
   if (message.t === "released") return { t: "released" };
   if (message.t === "apps") {
     const apps = parseHelperApps(message.apps);
