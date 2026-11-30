@@ -204,9 +204,13 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       ? accountEmailLine(triggerEntry.displayName, triggerEntry.snapshot)
       : null;
   const usageDescription = [selectedUsageText, accountLine].filter(Boolean).join(" ");
-  // What a spent limit means for the next turn, as the meter says it.
+  // What a spent limit means for the next turn, as the meter says it. A limit read
+  // on another machine is news the host's fallback hasn't seen, so it names no next model.
   const nextOnLimit =
-    selectedUsage && isAvailabilityBlocking(selectedUsage) && usage?.nextOnLimit
+    selectedUsage &&
+    isAvailabilityBlocking(selectedUsage) &&
+    !("readOn" in selectedUsage && selectedUsage.readOn) &&
+    usage?.nextOnLimit
       ? usage.nextOnLimit
       : null;
   const selectedUsageLabel = selectedUsageCopy

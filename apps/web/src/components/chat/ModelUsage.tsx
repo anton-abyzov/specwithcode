@@ -6,7 +6,11 @@ import { useTx } from "../../i18n";
  * windows at the top of the picker. Everything reads the provider snapshots
  * the picker already holds, so showing it asks no provider for anything.
  */
-import type { ProviderInstanceId, ServerProviderUsageWindow } from "@specweave-studio/contracts";
+import type {
+  ProviderInstanceId,
+  ServerProviderUsageLimits,
+  ServerProviderUsageWindow,
+} from "@specweave-studio/contracts";
 import { formatDuration } from "@specweave-studio/shared/usageLimits";
 import {
   blockingWindow,
@@ -16,6 +20,7 @@ import {
   windowTitle,
 } from "@specweave-studio/shared/usageWindows";
 import { AuthOrchestrationReadScope, type EnvironmentId } from "@specweave-studio/contracts";
+import { useAtomValue } from "@effect/atom-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { usePrimarySettings } from "~/hooks/useSettings";
@@ -39,6 +44,14 @@ import {
   type ModelAvailability,
 } from "../../studio/modelAvailability";
 import { usageTone } from "../../studio/usageIndicatorModel";
+import { useMachineNicknames } from "../../studio/machineNickname";
+import {
+  sharedAccountReading,
+  sharedReadingSignature,
+  withSharedReading,
+  type SharedAccountReading,
+} from "../../studio/sharedAccountReading";
+import { environmentPresentations } from "../../state/presentation";
 import {
   chipNeedsUsageRecheck,
   CHIP_RECHECK_THROTTLE_MS,
@@ -80,6 +93,8 @@ export interface ModelPickerUsage extends ModelPickerUsageConfig {
   text(instanceId: ProviderInstanceId, availability: ModelAvailability): AvailabilityText;
   /** Advisory usage warning; deliberate model selection remains available. */
   warningReason(instanceId: ProviderInstanceId, model: string): string | null;
+  /** The same account's reading on another machine or hub, when the instance borrows one. */
+  sharedLimits?(instanceId: ProviderInstanceId): ServerProviderUsageLimits | null;
   formatAt(ms: number): string;
 }
 
@@ -96,9 +111,10 @@ export function useModelPickerUsage(
   chipInstanceId?: ProviderInstanceId | null,
 ): ModelPickerUsage | undefined {
   const [nowMs, setNowMs] = useState(Date.now);
+  const shared = useSharedAccountReadings(config?.environmentId ?? null, entries);
   useEffect(() => {
     setNowMs(Date.now());
-  }, [entries, open]);
+  }, [entries, open, shared]);
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const byId = useMemo(
     () => new Map(entries.map((entry) => [entry.instanceId, entry] as const)),
@@ -111,17 +127,22 @@ export function useModelPickerUsage(
   const connected = config?.connected;
   const machineLabel = config?.machineLabel ?? null;
   const switchedAt = useAccountSwitches(config?.environmentId ?? "", entries);
+  const readInput = useCallback(
+    (instanceId: ProviderInstanceId, model: string | null) => ({
+      provider: byId.get(instanceId)?.snapshot,
+      model,
+      nowMs,
+      ...(connected === undefined ? {} : { connected }),
+      machineLabel,
+      previousAccountReadAt: switchedAt.get(instanceId) ?? null,
+    }),
+    [byId, connected, machineLabel, nowMs, switchedAt],
+  );
+  // Rechecks follow this machine's own reading: re-reading it can't refresh another machine's.
   const readState = useCallback(
     (instanceId: ProviderInstanceId, model: string | null) =>
-      modelAvailability({
-        provider: byId.get(instanceId)?.snapshot,
-        model,
-        nowMs,
-        ...(connected === undefined ? {} : { connected }),
-        machineLabel,
-        previousAccountReadAt: switchedAt.get(instanceId) ?? null,
-      }),
-    [byId, connected, machineLabel, nowMs, switchedAt],
+      modelAvailability(readInput(instanceId, model)),
+    [readInput],
   );
   const checking = useUsageRecheck({
     environmentId: config?.environmentId ?? null,
@@ -133,7 +154,13 @@ export function useModelPickerUsage(
   });
   const availability = useCallback(
     (instanceId: ProviderInstanceId, model: string | null): ModelAvailability => {
-      const state = readState(instanceId, model);
+      const own = readState(instanceId, model);
+      const state = withSharedReading(
+        own,
+        readInput(instanceId, model),
+        shared.get(instanceId) ?? null,
+      );
+      if (state !== own) return state;
       // An unsure reading being read again says so instead of its old words.
       // A confirmed limit keeps warning while it is read again.
       return checking.has(instanceId) &&
@@ -142,7 +169,7 @@ export function useModelPickerUsage(
         ? { kind: "loading", refreshing: true }
         : state;
     },
-    [checking, nowMs, readState],
+    [checking, nowMs, readInput, readState, shared],
   );
   const text = useCallback(
     (instanceId: ProviderInstanceId, state: ModelAvailability) => {
@@ -164,10 +191,56 @@ export function useModelPickerUsage(
     },
     [availability, text],
   );
-  return useMemo(
-    () => (config ? { ...config, nowMs, availability, text, warningReason, formatAt } : undefined),
-    [availability, warningReason, config, formatAt, nowMs, text],
+  const sharedLimits = useCallback(
+    (instanceId: ProviderInstanceId) => shared.get(instanceId)?.limits ?? null,
+    [shared],
   );
+  return useMemo(
+    () =>
+      config
+        ? { ...config, nowMs, availability, text, warningReason, formatAt, sharedLimits }
+        : undefined,
+    [availability, warningReason, config, formatAt, nowMs, sharedLimits, text],
+  );
+}
+
+const NO_SHARED: ReadonlyMap<ProviderInstanceId, SharedAccountReading> = new Map();
+
+/**
+ * For each instance, the freshest reading of its account on another machine or
+ * hub (see sharedAccountReading). The result keeps its identity until one of
+ * those readings changes, so another machine's provider tick doesn't repaint
+ * the composer for nothing.
+ */
+function useSharedAccountReadings(
+  environmentId: string | null,
+  entries: ReadonlyArray<ProviderInstanceEntry>,
+): ReadonlyMap<ProviderInstanceId, SharedAccountReading> {
+  const presentations = useAtomValue(environmentPresentations.presentationsAtom);
+  const nickname = useMachineNicknames();
+  const readings = useMemo(() => {
+    if (environmentId === null) return NO_SHARED;
+    const found = new Map<ProviderInstanceId, SharedAccountReading>();
+    for (const entry of entries) {
+      const reading = sharedAccountReading(
+        entry.snapshot,
+        { environmentId, instanceId: entry.instanceId },
+        presentations,
+        nickname,
+      );
+      if (reading) found.set(entry.instanceId, reading);
+    }
+    return found.size === 0 ? NO_SHARED : found;
+  }, [entries, environmentId, nickname, presentations]);
+  const signature = [...readings]
+    .map(([instanceId, reading]) => `${instanceId}\u0001${sharedReadingSignature(reading)}`)
+    .join("\u0002");
+  // Only a changed reading gives a new map, so the picker's callbacks keep their identity.
+  const [stable, setStable] = useState(() => ({ signature, readings }));
+  useEffect(() => {
+    if (stable.signature !== signature) setStable({ signature, readings });
+  }, [readings, signature, stable.signature]);
+  return stable.signature === signature ? stable.readings : readings;
 }
 
 /** When each instance was last asked for a fresh read, by `${environmentId}\0${instanceId}`. */
@@ -502,7 +575,15 @@ export function meterParts(
         value: "Offline",
         detail: null,
       };
-    // Per token gets a tag, not a ring; an unreported or switched account shows nothing.
+    // No reader here or on any other machine knows the limit: a muted dashed
+    // ring says so, rather than leaving the chip looking like it never asked.
+    case "unreported":
+      return {
+        ring: { percent: null, tone: "muted", dashed: true },
+        value: "Usage unknown",
+        detail: null,
+      };
+    // Per token gets a tag, not a ring; a switched account shows nothing.
     case "perToken":
       return {
         ring: { percent: null, tone: "muted", dashed: false },
@@ -523,8 +604,8 @@ const RING_TONE_TEXT = {
 
 /**
  * The composer trigger's meter for the selected model. It names only what a
- * read supports: room, a reached limit, or an old read; a provider that does
- * not report shows nothing rather than a guess. Its words reach assistive
+ * read supports: room, a reached limit, or an old read; a provider no reader
+ * knows shows a muted dashed ring ("Usage unknown") rather than a guess. Its words reach assistive
  * technology through the trigger's name and description, so the meter itself
  * is hidden from them.
  */
@@ -747,7 +828,10 @@ export function ModelPickerUsageBand({
 }) {
   const tx = useTx();
   const state = usage.availability(entry.instanceId, null);
-  const limits = entry.snapshot.usageLimits;
+  // A reading borrowed from another machine draws its bars, as the ring does.
+  const readOn = "readOn" in state ? state.readOn : undefined;
+  const limits =
+    (readOn ? usage.sharedLimits?.(entry.instanceId) : null) ?? entry.snapshot.usageLimits;
   const all = limits?.windows ?? [];
   const windows = all.filter((window) => isLiveWindow(window, usage.nowMs));
   const resetSinceRead = all.filter((window) => !isLiveWindow(window, usage.nowMs));
@@ -758,7 +842,9 @@ export function ModelPickerUsageBand({
     state.kind !== "offline" &&
     state.kind !== "perToken" &&
     state.kind !== "switching";
-  const heading = `${entry.displayName}${usage.machineLabel ? ` on ${usage.machineLabel}` : ""}`;
+  const heading = `${entry.displayName}${usage.machineLabel ? ` on ${usage.machineLabel}` : ""}${
+    readOn ? ` · read on ${readOn}` : ""
+  }`;
   const accountLine = accountEmailLine(entry.displayName, entry.snapshot);
   const switchAccount =
     accountLine !== null && codexSignInCanSwitch(entry.snapshot) ? onSwitchAccount : undefined;
