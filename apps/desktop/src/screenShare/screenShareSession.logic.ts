@@ -1294,8 +1294,15 @@ export class ScreenShareSessions {
     if (session.showingLocked || record.displayId !== session.displayId) return;
     const bounds = this.deps.control?.bounds(record.displayId) ?? null;
     if (bounds === null) return;
-    const events = toHelperEvents(bounds, record.events);
-    control.held.note(events);
+    // A letter not pressed or repeated for a while had its key-up missed: it is let go first.
+    // Any record keeps modifiers held; the viewer lets go of one its own events say is up.
+    const stale = control.held.takeStale(now, SCREEN_SHARE_HELD_SILENCE_MS);
+    const events = [
+      ...stale.map((code) => ({ t: "key" as const, code, down: false })),
+      ...toHelperEvents(bounds, record.events),
+    ];
+    control.held.keepSilent(now);
+    control.held.note(events, now);
     control.link.post(events);
     if (record.n !== undefined) control.lastInput = record.n;
     // What the input changes is looked at soon, and the looks after it stay quick.

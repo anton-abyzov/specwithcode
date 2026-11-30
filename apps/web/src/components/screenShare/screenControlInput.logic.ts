@@ -93,6 +93,26 @@ export interface KeySample {
   readonly caps?: boolean;
 }
 
+/** The modifier and button state the browser reports with each event. */
+export interface HeldFlags {
+  readonly shiftKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly altKey: boolean;
+  readonly metaKey: boolean;
+  /** `MouseEvent.buttons`: left 1, right 2, middle 4. Absent on key events. */
+  readonly buttons?: number;
+}
+
+const FLAG_CODES: ReadonlyArray<
+  readonly [keyof Omit<HeldFlags, "buttons">, ReadonlyArray<string>]
+> = [
+  ["shiftKey", ["ShiftLeft", "ShiftRight"]],
+  ["ctrlKey", ["ControlLeft", "ControlRight"]],
+  ["altKey", ["AltLeft", "AltRight"]],
+  ["metaKey", ["MetaLeft", "MetaRight"]],
+];
+const BUTTON_BITS = { left: 1, right: 2, middle: 4 } as const;
+
 /** Whether a record holds a key or button press: those are timed to the picture (1519). */
 export const holdsPress = (events: ReadonlyArray<ScreenShareInputEvent>): boolean =>
   events.some((event) => (event.t === "key" || event.t === "button") && event.down);
@@ -301,7 +321,11 @@ export class ControlInput {
       this.push({ t: "key", code: "CapsLock", down: false, ...extra });
       return;
     }
-    if (!sample.down && (sample.code === "MetaLeft" || sample.code === "MetaRight"))
+    if (
+      !sample.down &&
+      (sample.code === "MetaLeft" || sample.code === "MetaRight") &&
+      this.keys.has(sample.code)
+    )
       this.letGoUnderCommand();
     this.push({ t: "key", code: sample.code, down: sample.down, ...extra }, at);
   }
@@ -403,6 +427,23 @@ export class ControlInput {
       }
     }
     this.queue.push(event);
+  }
+
+  /**
+   * Lets go of a modifier or button held here that the browser says is up: its key-up or
+   * button-up went to another window or was lost, so no ping keeps it held there (1519).
+   */
+  reconcile(flags: HeldFlags): void {
+    // An Option+Tab chord holds Command there while Option is held here: Option let go ends it.
+    if (this.chord !== null && !flags.altKey) this.chordKey({ code: this.chord, down: false });
+    for (const [flag, codes] of FLAG_CODES) {
+      if (flags[flag] || (flag === "metaKey" && this.chord !== null)) continue;
+      for (const code of codes) if (this.keys.has(code)) this.key({ code, down: false });
+    }
+    if (flags.buttons === undefined) return;
+    for (const button of [...this.buttons])
+      if ((flags.buttons & BUTTON_BITS[button]) === 0)
+        this.push({ t: "button", button, down: false, ...this.last });
   }
 
   /** Lets go of everything held here: queued as key and button ups, and gesture ends. */

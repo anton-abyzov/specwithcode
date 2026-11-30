@@ -11,14 +11,18 @@ const fakeContents = () => {
     id: nextId++,
     isDestroyed: () => destroyed,
     setIgnoreMenuShortcuts: (ignore) => calls.push(ignore),
-    once: (event, listener) => listeners.set(event, [...(listeners.get(event) ?? []), listener]),
+    on: (event, listener) => listeners.set(event, [...(listeners.get(event) ?? []), listener]),
+    removeListener: (event, listener) =>
+      listeners.set(
+        event,
+        (listeners.get(event) ?? []).filter((each) => each !== listener),
+      ),
   };
   const emit = (event: string) => {
-    const waiting = listeners.get(event) ?? [];
-    listeners.delete(event);
-    for (const listener of waiting) listener();
+    for (const listener of [...(listeners.get(event) ?? [])]) listener();
   };
-  return { contents, calls, emit, destroy: () => (destroyed = true) };
+  const count = () => [...listeners.values()].reduce((sum, each) => sum + each.length, 0);
+  return { contents, calls, emit, count, destroy: () => (destroyed = true) };
 };
 
 describe("viewer window menu shortcuts while keys go to the machine (1519 AC-39)", () => {
@@ -42,12 +46,12 @@ describe("viewer window menu shortcuts while keys go to the machine (1519 AC-39)
     shortcuts.set(window.contents, false);
     expect(window.calls).toEqual([true, false]);
     // Asked back already: a later reload changes nothing.
-    window.emit("did-start-navigation");
+    window.emit("did-navigate");
     expect(window.calls).toEqual([true, false]);
   });
 
   it("comes back on its own when the page reloads or its renderer goes away", () => {
-    for (const event of ["did-start-navigation", "render-process-gone"]) {
+    for (const event of ["did-navigate", "render-process-gone"]) {
       const shortcuts = new ViewerMenuShortcuts();
       const window = fakeContents();
       shortcuts.set(window.contents, true);
@@ -55,6 +59,24 @@ describe("viewer window menu shortcuts while keys go to the machine (1519 AC-39)
       window.emit(event);
       expect(window.calls).toEqual([true, true, false]);
     }
+  });
+
+  it("takes its listeners off when keys come back, so toggling never piles them up", () => {
+    const shortcuts = new ViewerMenuShortcuts();
+    const window = fakeContents();
+    for (let round = 0; round < 5; round += 1) {
+      shortcuts.set(window.contents, true);
+      expect(window.count()).toBe(2);
+      shortcuts.set(window.contents, false);
+      expect(window.count()).toBe(0);
+    }
+    shortcuts.set(window.contents, true);
+    window.emit("did-navigate");
+    expect(window.count()).toBe(0);
+    // A subframe or same-page navigation fires no did-navigate: nothing comes back.
+    shortcuts.set(window.contents, true);
+    window.emit("did-navigate-in-page");
+    expect(shortcuts.keysAway(window.contents.id)).toBe(true);
   });
 
   it("leaves a closed window alone", () => {

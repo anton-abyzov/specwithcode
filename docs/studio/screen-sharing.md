@@ -91,7 +91,8 @@ A session ends after 2 hours, when you press Stop or End, when the viewing devic
 is turned off, or when the app quits. One device views at a time.
 
 While the Mac is locked the viewer shows "This Mac is locked" and no picture. Unlocking it is done
-at the machine.
+at the machine. A running screen saver counts as locked too, even one without a password, so it is
+woken at the machine as well.
 
 ## What the viewer gets
 
@@ -193,9 +194,13 @@ on the viewing device, marks a held key's repeats as repeats, and sets left and 
 the way a real keyboard does. Letting go of Command lets go of the key pressed with it (macOS gives
 no key-up for the C of Cmd+C). With a modifier or mouse button held and nothing else to send, the
 viewer sends an empty record every 2 seconds, so a held Shift or Option is not let go after 5
-seconds; a held letter keeps itself held by repeating. While the picture
-has the keys, the viewer window's own menu shortcuts (Cmd+Q, Cmd+W, Cmd+H, Cmd+M) stand aside, so
-they reach the Mac instead of closing or quitting anything on the viewing device. A viewer sends the
+seconds; a held letter keeps itself held by repeating, and the Mac lets go of a letter that has
+gone 5 seconds without a press or repeat even while those empty records come. A modifier or button
+the viewing browser reports as up on any key, pointer or wheel event is let go on the Mac too. While
+the picture has the keys, the viewer window's own menu shortcuts (Cmd+Q, Cmd+W, Cmd+H, Cmd+M) stand
+aside, so they reach the Mac instead of closing or quitting anything on the viewing device; the
+window gets them back when keys come back, when the page reloads or goes to another page, or when
+its renderer crashes. A viewer sends the
 newer keys and fields only to a Mac that announces them (`keys2`).
 
 Command+Tab and Command+Space typed on a viewing Mac act on that Mac: macOS handles them before any
@@ -244,8 +249,9 @@ display is added or removed on the Mac, the viewer's display list follows within
   (`native/screen-control/main.swift`) runs only during control, takes commands only over the pipe
   the app started it with, checks whether the Mac is locked before each key, click, scroll and
   drag, and blocks unless it reads an unlocked desktop: the session readable, not locked, on the
-  console and logged in, and a front app that is read and is not the login window
-  (`native/screen-control/Gate.swift`). A system prompt never stands in for that. Input that waited more than a second
+  console and logged in, and a front app that is read and is not the login window or a screen
+  saver (`native/screen-control/Gate.swift`). It reads that for each command, the session last,
+  and refuses input from a host older than the one it ships with. A system prompt never stands in for that. Input that waited more than a second
   is dropped, except what lets go of a key or button, and at most 256 lines wait at once. It exits
   when the pipe closes or after 2 minutes without a command, and the app kills it 2 seconds after
   the session ends at the latest.

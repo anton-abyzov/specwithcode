@@ -186,13 +186,30 @@ describe("screen control rules", () => {
       { t: "key", code: "KeyC", down: true },
       { t: "key", code: "MetaLeft", down: false },
     ]);
-    expect(held.take()).toEqual({ keys: ["ShiftLeft"], buttons: [] });
-    // A Command-up for a Command never held (the helper drops it) forgets nothing held here.
-    held.note([
-      { t: "key", code: "KeyA", down: true },
-      { t: "key", code: "MetaRight", down: false },
-    ]);
-    expect(held.take()).toEqual({ keys: ["KeyA"], buttons: [] });
+    // C stays a rescue target: the helper lets go of it, but may die before it posts that.
+    expect(held.take()).toEqual({ keys: ["ShiftLeft", "KeyC"], buttons: [] });
+  });
+
+  it("lets a letter go stale when it stops repeating, while records keep modifiers held", () => {
+    const held = new HeldInput();
+    held.note(
+      [
+        { t: "key", code: "ShiftLeft", down: true },
+        { t: "key", code: "KeyA", down: true },
+      ],
+      0,
+    );
+    // Records keep coming (pings, moves): Shift is kept, A is not (its key-up was missed).
+    held.keepSilent(4_000);
+    expect(held.takeStale(5_000, 5_000)).toEqual(["KeyA"]);
+    held.keepSilent(9_000);
+    expect(held.takeStale(10_000, 5_000)).toEqual([]);
+    // A repeat keeps a letter held.
+    held.note([{ t: "key", code: "KeyB", down: true }], 10_000);
+    held.note([{ t: "key", code: "KeyB", down: true }], 14_000);
+    held.keepSilent(15_000);
+    expect(held.takeStale(16_000, 5_000)).toEqual([]);
+    expect(held.take()).toEqual({ keys: ["ShiftLeft", "KeyB"], buttons: [] });
   });
 
   it("reads only the helper's own replies", () => {
