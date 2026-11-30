@@ -395,6 +395,33 @@ class HostFileViewerTest {
         }
     }
 
+    @Test fun aPageIsFetchedFromItsSignedUrlAndNeverFollowsARedirect() = runTest {
+        MockWebServer().use { machine ->
+            MockWebServer().use { elsewhere ->
+                machine.enqueue(MockResponse().setResponseCode(200).setBody("<p>Report</p>"))
+                machine.enqueue(MockResponse().setResponseCode(302).setHeader("Location", elsewhere.url("/page.html")))
+                machine.enqueue(MockResponse().setResponseCode(301).setHeader("Location", elsewhere.url("/notes.md")))
+                val cache = Files.createTempDirectory("cache").toFile()
+                val source = HostFileSource(url = { machine.url("/media$it?sig=1").toString() }, fixtureFolder = null, cacheFolder = cache)
+                val page = assertIs<HostFileState.Page>(load("/r/report.html", source)).page
+                assertEquals(HostPage.Remote(machine.url("/media/r/report.html?sig=1").toString(), "<p>Report</p>"), page)
+                assertIs<HostFileState.Failed>(load("/r/moved.html", source))
+                assertIs<HostFileState.Failed>(load("/r/notes.md", source))
+                assertEquals(3, machine.requestCount)
+                assertEquals(0, elsewhere.requestCount)
+                cache.deleteRecursively()
+            }
+        }
+    }
+
+    @Test fun aFetchedPageIsServedWithItsWholePolicyInTheHeader() {
+        val policy = HostPageRules.policy("https://machine.example:3773/media/abc?sig=1")
+        val header = HostPageRules.headers(policy).getValue("Content-Security-Policy")
+        assertEquals("$policy; sandbox allow-scripts", header)
+        assertTrue(header.startsWith("default-src https://machine.example:3773 "), header)
+        assertFalse(header.contains("$"), header)
+    }
+
     @Test fun downloadsRefuseFilesPastTheLimit() = runTest {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody(Buffer().write(ByteArray(64))))

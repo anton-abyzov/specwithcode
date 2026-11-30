@@ -123,7 +123,7 @@ fun HostFileWebView(page: HostPage, onFailure: (String) -> Unit, onLoaded: () ->
                                     "utf-8",
                                     200,
                                     "OK",
-                                    mapOf("Content-Security-Policy" to "${'$'}policy; sandbox allow-scripts", "Cache-Control" to "no-store"),
+                                    HostPageRules.headers(policy),
                                     ByteArrayInputStream(HostPageRules.withPolicy(page.html, policy).toByteArray(Charsets.UTF_8)),
                                 )
                             }
@@ -224,6 +224,10 @@ object HostPageRules {
         return "default-src ${own}data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src $connect; " +
             "frame-src 'none'; child-src 'none'; worker-src blob:; object-src 'none'; form-action 'none'; base-uri 'none'"
     }
+
+    /** The headers the app serves its fetched page with: [policy] plus a script-only sandbox. */
+    fun headers(policy: String): Map<String, String> =
+        mapOf("Content-Security-Policy" to "$policy; sandbox allow-scripts", "Cache-Control" to "no-store")
 
     /** `scheme://host:port` of an http or https URL, or null. */
     fun origin(url: String): String? {

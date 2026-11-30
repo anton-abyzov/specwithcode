@@ -145,5 +145,5 @@ A file linked from a report opens on top and Close returns to the report; a thre
 - Push delivery (alerts and the activity card) to a real phone has not been tried; it needs the owner's Firebase project. The promoted card and its status bar chip are requested through notification extras (this build uses `androidx.core` 1.16); whether Android 16 promotes it is unverified on a device.
 - The iOS sidebar layout for wide screens.
 - Features not ported to `AppEngine` yet: device hub access.
-- File viewer: PDFs show page by page without pinch zoom; a page that redirects its signed URL is blocked; a page's pictures, styles and scripts from other hosts do not load (the iPhone loads them).
+- File viewer: PDFs show page by page without pinch zoom; a file whose signed URL redirects is refused, not followed; a page's pictures, styles and scripts from other hosts do not load (the iPhone loads them).
 - Dictation follows the phone's language; the iPhone's dictation language setting is not ported.
