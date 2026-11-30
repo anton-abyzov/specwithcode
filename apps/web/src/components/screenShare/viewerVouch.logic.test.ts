@@ -65,24 +65,30 @@ describe("announcing this window's machine before a view", () => {
     const primary = Atom.make<string | null>(null);
     const local = Atom.make<string | null>(null);
     const remote = Atom.make<string | null>(null);
-    const signing = Promise.withResolvers<void>();
-    const delivering = Promise.withResolvers<void>();
+    let signing!: () => void;
+    const signingStarted = new Promise<void>((resolve) => {
+      signing = resolve;
+    });
+    let delivering!: () => void;
+    const deliveringStarted = new Promise<void>((resolve) => {
+      delivering = resolve;
+    });
     const { all } = steps({
       primary: (signal) => waitForViewerValue(registry, primary, signal),
       sign: (_own, _input, signal) => {
-        signing.resolve();
+        signing();
         return waitForViewerValue(registry, local, signal);
       },
       deliver: async (_vouch, signal) => {
-        delivering.resolve();
+        delivering();
         return (await waitForViewerValue(registry, remote, signal)) === TARGET;
       },
     });
     const outcome = announceViewerMachine(TARGET, all);
     registry.set(primary, "env-own");
-    await signing.promise;
+    await signingStarted;
     registry.set(local, "signed");
-    await delivering.promise;
+    await deliveringStarted;
     registry.set(remote, TARGET);
     await expect(outcome).resolves.toEqual({ outcome: "linked", step: "deliver" });
     registry.dispose();
