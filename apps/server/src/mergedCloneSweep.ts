@@ -82,6 +82,7 @@ function run(
   file: string,
   args: ReadonlyArray<string>,
   cwd: string | undefined,
+  maxBuffer = 16 * 1024 * 1024,
 ): Promise<CommandResult> {
   return new Promise((resolve) => {
     NodeChildProcess.execFile(
@@ -91,7 +92,7 @@ function run(
         cwd,
         encoding: "utf8",
         timeout: COMMAND_TIMEOUT_MS,
-        maxBuffer: 16 * 1024 * 1024,
+        maxBuffer,
         // Reading a clone must not touch it: `git status` would otherwise rewrite the index.
         env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" },
       },
@@ -312,13 +313,42 @@ export const ghMergedPullRequest: MergedPullRequestLookup = async ({ clone, bran
   }
 };
 
-/** Whether any process has a file open directly in `folder`; null when lsof could not say. */
+/**
+ * Whether one of lsof's `-Fn` name lines lies inside `folder` (or one of its
+ * spellings), at any depth.
+ */
+export function lsofListsFileInside(
+  stdout: string,
+  folders: ReadonlyArray<string>,
+  foldCase: boolean,
+): boolean {
+  return stdout
+    .split("\n")
+    .some(
+      (line) =>
+        line.startsWith("n/") &&
+        folders.some((folder) => pathInside(folder, line.slice(1), foldCase)),
+    );
+}
+
+/**
+ * Whether any process has a file open anywhere inside `folder`; null when lsof
+ * could not say. It reads every process's open files once instead of `+D`,
+ * which walks the whole tree and times out on a dependency install; a file
+ * deep inside the clone counts the same as one at its top. Any failure,
+ * timeout or oversized listing is null, which keeps the folder.
+ */
 export async function hasOpenFilesIn(folder: string): Promise<boolean | null> {
-  const result = await run("lsof", ["-n", "-P", "-w", "-Fn", "+d", folder], undefined);
-  // lsof exits 1 with no output when nothing is open there.
-  if (result.code === 1 && result.stdout.length === 0) return false;
-  if (result.code !== 0 && result.stdout.length === 0) return null;
-  return result.stdout.split("\n").some((line) => line.startsWith("n"));
+  const result = await run("lsof", ["-n", "-P", "-w", "-Fn"], undefined, 256 * 1024 * 1024);
+  if (result.code !== 0 || result.stdout.length === 0) return null;
+  const folders = [folder];
+  try {
+    const real = NodeFS.realpathSync(folder);
+    if (real !== folder) folders.push(real);
+  } catch {
+    return null;
+  }
+  return lsofListsFileInside(result.stdout, folders, process.platform === "darwin");
 }
 
 export interface CloneSweepContext {

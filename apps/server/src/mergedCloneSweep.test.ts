@@ -16,6 +16,7 @@ import {
   decideClone,
   decideDependencyPrune,
   findClones,
+  lsofListsFileInside,
   MERGED_CLONE_GRACE_MS,
   normalizeRemoteUrl,
   planCloneSweep,
@@ -781,3 +782,25 @@ function bindingOf(path: string) {
     cleanupFailed: false,
   };
 }
+
+describe("lsofListsFileInside", () => {
+  const listing = ["p123", "fcwd", "n/Users/dev/other", "p456", "f12", "n/Users/dev/scratch/repo/apps/web/node_modules/vite/dist/index.js"].join("\n");
+
+  it("finds a file open deep inside the folder, not only at its top", () => {
+    assert.isTrue(lsofListsFileInside(listing, ["/Users/dev/scratch/repo"], false));
+    assert.isTrue(lsofListsFileInside(listing, ["/Users/dev/scratch/repo/apps"], false));
+  });
+
+  it("ignores neighbours that only share a name prefix", () => {
+    assert.isFalse(lsofListsFileInside(listing, ["/Users/dev/scratch/rep"], false));
+    assert.isFalse(lsofListsFileInside(listing, ["/Users/dev/scratch/repo-2"], false));
+  });
+
+  it("checks every spelling of the folder and folds case where the disk does", () => {
+    assert.isTrue(
+      lsofListsFileInside(listing, ["/private/link", "/Users/dev/scratch/repo"], false),
+    );
+    assert.isFalse(lsofListsFileInside(listing, ["/Users/dev/Scratch/Repo"], false));
+    assert.isTrue(lsofListsFileInside(listing, ["/Users/dev/Scratch/Repo"], true));
+  });
+});

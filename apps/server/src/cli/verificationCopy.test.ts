@@ -109,6 +109,41 @@ describe("verification copy", () => {
     assert.strictEqual(installs(), 1);
   });
 
+  it("gives a second repository with the same name its own copy and leaves the first alone", () => {
+    const first = copyOf();
+    const firstHead = git(first.path, "rev-parse", "HEAD");
+    // org-b/widgets: same folder name, another origin.
+    const other = NodePath.join(root, "other", "widgets");
+    NodeFS.mkdirSync(other, { recursive: true });
+    git(other, "init", "--quiet", "--initial-branch=main");
+    git(other, "remote", "add", "origin", "git@example.com:org-b/widgets.git");
+    NodeFS.writeFileSync(NodePath.join(other, "readme.md"), "org-b\n");
+    git(other, "add", "-A");
+    git(other, "commit", "--quiet", "-m", "org-b");
+    const second = ensureVerificationCopy({ source: other, home, env });
+    assert.notStrictEqual(second.path, first.path);
+    assert.match(NodePath.basename(second.path), /^widgets-[0-9a-f]{8}$/);
+    assert.strictEqual(
+      git(second.path, "remote", "get-url", "origin"),
+      "git@example.com:org-b/widgets.git",
+    );
+    // The first copy keeps its remote and commit.
+    assert.strictEqual(
+      git(first.path, "remote", "get-url", "origin"),
+      "https://example.com/acme/widgets.git",
+    );
+    assert.strictEqual(git(first.path, "rev-parse", "HEAD"), firstHead);
+    // Each repository comes back to its own copy.
+    assert.strictEqual(copyOf().path, first.path);
+    assert.strictEqual(ensureVerificationCopy({ source: other, home, env }).path, second.path);
+  });
+
+  it("keeps using the plain copy when the same origin is spelled another way", () => {
+    const first = copyOf();
+    git(source, "remote", "set-url", "origin", "git@example.com:acme/widgets");
+    assert.strictEqual(copyOf().path, first.path);
+  });
+
   it("moves to a new commit without reinstalling while the lockfile is unchanged", () => {
     copyOf();
     write("src/index.ts", "export const one = 2;\n");

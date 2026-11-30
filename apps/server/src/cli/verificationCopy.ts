@@ -20,6 +20,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import { normalizeRemoteUrl } from "../mergedCloneSweep.ts";
 import { CHECKS_COPY_STALE_PACK_MS, removeStaleGitPacks } from "../staleGitPacks.ts";
 
 /** Replaces the detected install command (tests, unusual repositories). Run through the shell in the copy. */
@@ -127,6 +128,32 @@ export function repositoryName(urlOrPath: string): string {
   return name.length === 0 || name === "." || name === ".." ? "repository" : name;
 }
 
+/**
+ * The folder for a repository's copy. The first repository with a name keeps
+ * `<home>/verify/<name>`, so existing copies never move. Another repository
+ * with the same name (`org-a/tool` after `org-b/tool`) gets
+ * `<name>-<hash of its origin>` instead of repointing the first copy's remote.
+ * `identity` is the origin URL, or the local path of a source without one.
+ */
+export function verificationCopyPath(
+  home: string,
+  identity: string,
+  env?: NodeJS.ProcessEnv,
+): string {
+  const name = repositoryName(identity);
+  const plain = NodePath.join(home, "verify", name);
+  if (!NodeFS.existsSync(NodePath.join(plain, ".git"))) return plain;
+  const held =
+    gitOrNull(plain, ["remote", "get-url", "origin"], env) ??
+    gitOrNull(plain, ["remote", "get-url", "source"], env);
+  if (held !== null && normalizeRemoteUrl(held) === normalizeRemoteUrl(identity)) return plain;
+  const hash = NodeCrypto.createHash("sha256")
+    .update(normalizeRemoteUrl(identity))
+    .digest("hex")
+    .slice(0, 8);
+  return NodePath.join(home, "verify", `${name}-${hash}`);
+}
+
 const isLocalPath = (source: string) =>
   !/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(source) && !/^[^/\\]+@[^/\\]+:/.test(source);
 
@@ -186,7 +213,7 @@ export function ensureVerificationCopy(options: VerificationCopyOptions): Verifi
     throw new VerificationCopyError("failed", `${source} is not a git checkout.`);
 
   const origin = local ? gitOrNull(source, ["remote", "get-url", "origin"], env) : source;
-  const copy = NodePath.join(options.home, "verify", repositoryName(origin ?? source));
+  const copy = verificationCopyPath(options.home, origin ?? source, env);
   // A local source is fetched through its own path, so commits that were never pushed are reachable.
   const remote = local ? "source" : "origin";
 
