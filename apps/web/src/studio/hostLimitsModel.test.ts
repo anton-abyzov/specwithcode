@@ -20,6 +20,7 @@ import {
   type HostProviderRow,
   type SavedHostReading,
 } from "./hostLimitsModel";
+import { providerDisplayLabel } from "../components/usage/subscriptions/providerGroups";
 
 const now = Date.parse("2026-10-10T12:00:00.000Z");
 const at = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
@@ -542,5 +543,31 @@ describe("a Claude account without a 5-hour limit", () => {
     expect(row!.windows.map((window) => [window.id, window.usedPercent])).toEqual([
       ["seven_day", 36],
     ]);
+  });
+});
+
+describe("registry agents in host limits (1571)", () => {
+  it("names an unnamed registry instance by its agent, not ACP Registry", () => {
+    const [block] = collectHostLimitBlocks(
+      new Map([
+        [
+          m4,
+          host("m4", "connected", [
+            provider({
+              driver: "acpRegistry",
+              iconUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/gemini.svg",
+            }),
+          ]),
+        ],
+      ]) as unknown as HostLimitPresentations,
+      {
+        projectEnvironmentId: m4,
+        saved: new Map(),
+        driverLabel: (driver, source) =>
+          providerDisplayLabel({ driver, iconUrl: source?.iconUrl ?? null }),
+        now,
+      },
+    );
+    expect(block?.providers.map((row) => row.label)).toEqual(["Gemini CLI"]);
   });
 });

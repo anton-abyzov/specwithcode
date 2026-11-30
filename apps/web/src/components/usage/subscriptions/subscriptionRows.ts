@@ -354,10 +354,13 @@ export function subscriptionRows(
 /** Rows for the accounts without a reading, in the order they were collected. */
 export function noReadingRows(
   accounts: readonly UnreportedLimitAccount[],
-  driverLabel: (driver: ServerProvider["driver"]) => string,
+  driverLabel: (
+    driver: ServerProvider["driver"],
+    provider?: { readonly displayName?: string | undefined; readonly iconUrl?: string | undefined },
+  ) => string,
 ): NoReadingRow[] {
   return accounts.map((account) => {
-    const name = account.displayName ?? driverLabel(account.driver);
+    const name = account.displayName ?? driverLabel(account.driver, account);
     return {
       key: account.key,
       driver: account.driver,

@@ -32,7 +32,12 @@ import { useMachineNicknames } from "../../studio/machineNickname";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
-import { driverOfProviderKey, providerFilterKeyOf, providerKeyLabel } from "./usageProviderFilter";
+import {
+  accountProviderKeyResolver,
+  driverOfProviderKey,
+  limitEntryProviderKey,
+  providerKeyLabel,
+} from "./usageProviderFilter";
 import { providerGroupOf } from "./subscriptions/providerGroups";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { getDriverOption } from "../settings/providerDriverMeta";
@@ -567,16 +572,29 @@ export function UsageLimitsPooled({
   const nickname = useMachineNicknames();
   const accounts = collectLimitAccounts(presentations, { machineName: nickname });
   // Registry agents pool apart: Copilot's limits never add up with Gemini's (1571).
+  const resolveAccount = accountProviderKeyResolver(
+    [...presentations.values()].flatMap(
+      (presentation) => presentation.serverConfig?.providers ?? [],
+    ),
+  );
   const accountsByProvider = new Map<string, LimitAccount[]>();
   for (const account of accounts) {
-    const key = providerFilterKeyOf(account);
+    const key = limitEntryProviderKey(
+      account,
+      limitAccountKey(account.driver, account.email, account.limits) ?? account.key,
+      resolveAccount,
+    );
     accountsByProvider.set(key, [...(accountsByProvider.get(key) ?? []), account]);
   }
   const pools = [...accountsByProvider].flatMap(([key, members]) =>
     collectLimitPools(members, now).map((pool) => ({
       ...pool,
       key,
-      label: members[0] ? providerGroupOf(members[0]).label : String(pool.driver),
+      label: key.startsWith("acpRegistry:")
+        ? providerKeyLabel(key)
+        : members[0]
+          ? providerGroupOf(members[0]).label
+          : String(pool.driver),
       iconUrl: members.find((member) => member.iconUrl)?.iconUrl ?? null,
     })),
   );
@@ -608,11 +626,14 @@ export function UsageLimitsPooled({
   const keyOfEntry = (entry: {
     readonly driver: string;
     readonly displayName?: string | undefined;
+    readonly email?: string | undefined;
+    readonly accountKey?: string | undefined;
   }) =>
-    providerFilterKeyOf({
-      driver: entry.driver as LimitAccount["driver"],
-      displayName: entry.displayName ?? null,
-    });
+    limitEntryProviderKey(
+      { driver: entry.driver as LimitAccount["driver"], displayName: entry.displayName ?? null },
+      entry.accountKey ?? limitAccountKey(entry.driver as LimitAccount["driver"], entry.email),
+      resolveAccount,
+    );
   const keys = [
     ...new Set<string>([
       ...pools.map((pool) => pool.key),

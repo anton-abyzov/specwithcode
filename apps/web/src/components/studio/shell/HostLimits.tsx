@@ -39,7 +39,6 @@ import { useHostDownNotes } from "../../../studio/unreachableHosts";
 import { ProviderInstanceIcon } from "../../chat/ProviderInstanceIcon";
 import { AccountHeader, shortDuration } from "../../usage/AccountHeader";
 import { RunOutNotice } from "../../usage/RunOutNotice";
-import { getDriverOption } from "../../settings/providerDriverMeta";
 import { Button } from "../../ui/button";
 import {
   Select,
@@ -51,11 +50,20 @@ import {
   SelectValue,
 } from "../../ui/select";
 import { keepsProviderSource } from "../../usage/usageProviderFilter";
+import { providerDisplayLabel } from "../../usage/subscriptions/providerGroups";
 import { Tip } from "./Tip";
 import "./host-limits.css";
 
-const driverLabel = (driver: HostProviderRow["driver"]) =>
-  getDriverOption(driver)?.label ?? String(driver);
+// A registry agent reads as itself (GitHub Copilot, Gemini CLI), never "ACP Registry" (1571).
+const driverLabel = (
+  driver: HostProviderRow["driver"],
+  provider?: { readonly displayName?: string | undefined; readonly iconUrl?: string | undefined },
+) =>
+  providerDisplayLabel({
+    driver,
+    displayName: provider?.displayName ?? null,
+    iconUrl: provider?.iconUrl ?? null,
+  });
 
 /**
  * Every connected host's blocks as of `now`, or only the hosts in `only`;

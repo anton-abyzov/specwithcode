@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   accountProviderKeyResolver,
   keepsProviderSource,
+  limitEntryProviderKey,
   providerAvailabilityMark,
   providerFilterCatalog,
   providerFilterKeyOf,
@@ -117,5 +118,21 @@ describe("account keys", () => {
     expect(resolve("codex:a@b.c")).toBe("codex");
     expect(resolve("acpRegistry:instance:gone", "Gemini CLI")).toBe("acpRegistry:gemini");
     expect(resolve("acpRegistry:instance:gone")).toBe("acpRegistry");
+  });
+});
+
+describe("Limits entries without a name (1571)", () => {
+  it("finds the agent by account key instead of Other registry agents", () => {
+    const resolve = accountProviderKeyResolver([
+      { ...copilot, instanceId: "copilot" as never, auth: { login: "octo" } },
+    ]);
+    const bare = { driver: "acpRegistry" as never };
+    expect(limitEntryProviderKey(bare, "acpRegistry:login:octo", resolve)).toBe(
+      "acpRegistry:copilot",
+    );
+    expect(limitEntryProviderKey(gemini, "acpRegistry:login:octo", resolve)).toBe(
+      "acpRegistry:gemini",
+    );
+    expect(limitEntryProviderKey(bare, null, resolve)).toBe("acpRegistry");
   });
 });

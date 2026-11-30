@@ -465,6 +465,8 @@ export interface UnreportedLimitAccount {
   readonly instanceId?: ProviderInstanceId;
   /** Only with `drivers: "all"`: the instance's configured name, when it has one. */
   readonly displayName?: string | undefined;
+  /** Only with `drivers: "all"`: a registry agent's icon URL, which names the agent (1571). */
+  readonly iconUrl?: string | undefined;
 }
 
 /** What a board row says for an account without a reading, by its reason. */
@@ -483,7 +485,13 @@ export function collectUnreportedLimitAccounts(
      */
     readonly drivers?: "subscription" | "all";
     /** The driver's name for a row whose instance has none; used only with `drivers: "all"`. */
-    readonly driverLabel?: (driver: ServerProvider["driver"]) => string;
+    readonly driverLabel?: (
+      driver: ServerProvider["driver"],
+      provider?: {
+        readonly displayName?: string | undefined;
+        readonly iconUrl?: string | undefined;
+      },
+    ) => string;
   } = {},
 ): readonly UnreportedLimitAccount[] {
   if (options.drivers === "all") return collectNoReadingAccounts(presentations, pooled, options);
@@ -544,7 +552,13 @@ function collectNoReadingAccounts(
   pooled: readonly LimitAccount[],
   options: {
     readonly machineName?: (environmentId: EnvironmentId, hostLabel: string) => string;
-    readonly driverLabel?: (driver: ServerProvider["driver"]) => string;
+    readonly driverLabel?: (
+      driver: ServerProvider["driver"],
+      provider?: {
+        readonly displayName?: string | undefined;
+        readonly iconUrl?: string | undefined;
+      },
+    ) => string;
   },
 ): readonly UnreportedLimitAccount[] {
   const pooledKeys = new Set(
@@ -563,7 +577,8 @@ function collectNoReadingAccounts(
       const key = accountKey(provider.driver, provider.auth.email, limits);
       if (key !== null && pooledKeys.has(key)) continue;
       const displayName = provider.displayName?.trim() || undefined;
-      const name = displayName ?? options.driverLabel?.(provider.driver) ?? String(provider.driver);
+      const name =
+        displayName ?? options.driverLabel?.(provider.driver, provider) ?? String(provider.driver);
       const readerNotice =
         limits?.unavailable?.message?.trim() ||
         (limits?.unavailable?.reason === "probeFailed" ? "Could not read limits." : undefined);
@@ -595,6 +610,7 @@ function collectNoReadingAccounts(
         environmentId,
         instanceId: provider.instanceId,
         displayName,
+        ...(provider.iconUrl ? { iconUrl: provider.iconUrl } : {}),
       });
     }
   }
