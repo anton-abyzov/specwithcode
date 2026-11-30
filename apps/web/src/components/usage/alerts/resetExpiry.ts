@@ -38,7 +38,7 @@ export function resetExpiryMessage(count: number, first: string) {
   const date = at.toLocaleDateString(undefined, { month: "short", day: "numeric" });
   const time = at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   return count === 1
-    ? `1 full reset expires ${date} at ${time}. Use it or lose it.`
+    ? `1 full reset expires ${date} at ${time}.`
     : `${count} full resets expire within 48 hours. The first expires ${date} at ${time}.`;
 }
 

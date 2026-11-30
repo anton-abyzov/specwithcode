@@ -23,7 +23,7 @@ import {
 } from "../../ui/alert-dialog";
 import { Button } from "../../ui/button";
 import { useResetCredit } from "../UsageLimits";
-import type { ResetBannerModel } from "./resetBanner.logic";
+import { spentNote, type ResetBannerModel } from "./resetBanner.logic";
 
 export function ResetExpiryBannerView({
   label,
@@ -59,6 +59,11 @@ export function ResetExpiryBannerView({
         </p>
         <p className="text-muted-foreground">{model.explain}</p>
       </div>
+      {status ? (
+        <p data-testid="reset-expiry-status" className="font-medium text-foreground">
+          {status}
+        </p>
+      ) : null}
       <ol className="flex flex-col divide-y divide-warning/20 rounded-md border border-warning/30 bg-background/60">
         {model.rows.map((row) => (
           <li
@@ -78,7 +83,7 @@ export function ResetExpiryBannerView({
                   disabled={busy || !canUse}
                   onClick={() => onConfirmingChange(true)}
                 >
-                  {busy ? "Using…" : `Use reset ${row.ordinal}`}
+                  {busy ? "Using…" : model.useLabel}
                 </Button>
               ) : (
                 <span className="text-xs text-muted-foreground">Stays banked</span>
@@ -93,7 +98,6 @@ export function ResetExpiryBannerView({
         Use reset always asks first. A reset is used without asking only if a limit rule is set to
         redeem resets.
       </p>
-      {status ? <p className="text-foreground">{status}</p> : null}
       <AlertDialog open={confirming} onOpenChange={onConfirmingChange}>
         <AlertDialogPopup data-testid="reset-expiry-confirm">
           <AlertDialogHeader>
@@ -144,46 +148,81 @@ export function ResetExpiryBanner({
 }) {
   const clock = useMinuteClock(now);
   const current = model(clock);
-  // The confirmation names one reset and spends exactly that one: it is frozen
-  // when the dialog opens, and the dialog closes if that reset expires first.
-  const [frozen, setFrozen] = useState<ResetBannerModel | null>(null);
-  const target = (frozen ?? current)?.rows[0];
-  const pinned = target && "creditId" in input ? { ...input, creditId: target.creditId } : input;
-  const { canManageProviders, confirming, setConfirming, busy, status, redeem } = useResetCredit(
+  // Where Use reset sends now: pinned to the first row when the host can pin.
+  const first = current?.rows[0];
+  const route = {
     environmentId,
-    pinned,
-  );
-  const frozenExpired =
-    confirming && frozen !== null && target !== undefined && target.expiresAt <= clock;
+    input: first && "creditId" in input ? { ...input, creditId: first.creditId } : input,
+  };
+  // The confirmation is frozen when it opens: the reset it names, the host it
+  // goes to and the request it sends. If any of that changes before Confirm, or
+  // the reset expires, the dialog closes and the person has to look again.
+  const [frozen, setFrozen] = useState<{
+    readonly model: ResetBannerModel;
+    readonly route: typeof route;
+  } | null>(null);
+  const [sent, setSent] = useState<{
+    readonly before: ResetBannerModel["rows"];
+    readonly exactId: string | null;
+  } | null>(null);
+  const live = frozen?.route ?? route;
+  const { canManageProviders, confirming, setConfirming, busy, status, outcome, redeem } =
+    useResetCredit(live.environmentId, live.input);
+  const target = frozen?.model.rows[0];
+  const stale =
+    confirming &&
+    frozen !== null &&
+    (target === undefined ||
+      target.expiresAt <= clock ||
+      JSON.stringify(frozen.route) !== JSON.stringify(route));
   useEffect(() => {
-    if (!frozenExpired) return;
+    if (!stale) return;
     setConfirming(false);
     setFrozen(null);
-  }, [frozenExpired, setConfirming]);
-  if (current === null && status === null && !busy) return null;
-  if (current === null) return status ? <p className="mb-4 text-sm">{status}</p> : null;
+  }, [stale, setConfirming]);
+  const done =
+    outcome === "reset" && sent !== null
+      ? spentNote({
+          before: sent.before,
+          after: current?.rows ?? [],
+          exactId: sent.exactId,
+          now: clock,
+        })
+      : status;
+  if (current === null) return done ? <p className="mb-4 text-sm">{done}</p> : null;
   return (
     <ResetExpiryBannerView
       label={label}
       model={current}
       busy={busy}
-      status={status}
+      status={done}
       canUse={canManageProviders}
       confirming={confirming}
-      confirmModel={frozen ?? current}
+      confirmModel={frozen?.model ?? current}
       onConfirmingChange={(open) => {
         const allowed = open && readEnvironmentScope(environmentId, AuthProvidersManageScope);
-        setFrozen(allowed ? current : null);
+        setFrozen(allowed ? { model: current, route } : null);
         setConfirming(allowed);
       }}
       onUse={() => {
         setFrozen(null);
-        // Between minute ticks the named reset may have just expired: send nothing then.
-        if (target !== undefined && target.expiresAt <= Date.now()) {
+        // Between minute ticks the named reset may have just expired, or the
+        // route may have changed: send nothing then.
+        if (
+          frozen === null ||
+          target === undefined ||
+          target.expiresAt <= Date.now() ||
+          JSON.stringify(frozen.route) !== JSON.stringify(route)
+        ) {
           setConfirming(false);
           return;
         }
-        // This render's input is pinned to the frozen reset.
+        const pinned = frozen.route.input;
+        setSent({
+          before: frozen.model.rows,
+          exactId: "creditId" in pinned && pinned.creditId ? pinned.creditId : null,
+        });
+        // This render's hook input is the frozen route.
         void redeem();
       }}
     />

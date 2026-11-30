@@ -189,3 +189,59 @@ it("closes an open confirmation when the reset it names expires, so it never spe
     vi.useRealTimers();
   }
 });
+
+it("closes an open confirmation when its route changes, and names the reset after it is used", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers({ now, toFake: ["Date"] });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const exactHost = EnvironmentId.make("studio-host");
+  const olderHost = EnvironmentId.make("older-host");
+  const codex = ProviderInstanceId.make("codex");
+  const render = (
+    environmentId: EnvironmentId,
+    input: { instanceId: typeof codex; creditId?: string },
+  ) =>
+    act(async () =>
+      root.render(
+        <ResetExpiryBanner
+          environmentId={environmentId}
+          input={input}
+          label="Codex Pro"
+          now={now}
+          model={model}
+        />,
+      ),
+    );
+  const open = () =>
+    act(async () =>
+      host.querySelector<HTMLButtonElement>('[data-testid="reset-expiry-use"]')!.click(),
+    );
+  try {
+    await render(exactHost, { instanceId: codex, creditId: "c1" });
+    await open();
+    // A newer reading from an older host takes over the account: the dialog closes.
+    await render(olderHost, { instanceId: codex });
+    expect(document.querySelector('[data-testid="reset-expiry-confirm-use"]')).toBeNull();
+    expect(consume).not.toHaveBeenCalled();
+
+    await render(exactHost, { instanceId: codex, creditId: "c1" });
+    await open();
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="reset-expiry-confirm-use"]')!
+        .click(),
+    );
+    expect(consume).toHaveBeenCalledWith({
+      environmentId: exactHost,
+      input: { instanceId: codex, creditId: "c1" },
+    });
+    expect(host.textContent).toContain(
+      "Used the reset that would have expired Mon, Nov 30 at 3:15 PM EST. Your weekly limit is back to 100%.",
+    );
+    expect(host.textContent).not.toContain("Reset applied");
+  } finally {
+    await act(async () => root.unmount());
+    vi.useRealTimers();
+  }
+});

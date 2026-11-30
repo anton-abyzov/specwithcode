@@ -34,6 +34,10 @@ export interface ResetBannerRow {
 }
 
 export interface ResetBannerModel {
+  /** The host redeems the reset the banner names; false means Codex picks. */
+  readonly exact: boolean;
+  /** The Use button's label. */
+  readonly useLabel: string;
   readonly title: string;
   readonly explain: string;
   readonly rows: readonly ResetBannerRow[];
@@ -171,21 +175,25 @@ export function resetBannerModel(input: {
       : null;
   const remaining = Math.max(0, input.available - 1);
   const nextAfter = rows[1]?.expiresAt ?? input.laterExpiresAt;
+  const exact = input.exact !== false;
   return {
+    exact,
+    useLabel: exact ? `Use reset ${first.ordinal}` : "Use 1 reset",
     title:
       rows.length === 1
         ? "1 full reset expires within 48 hours"
         : `${rows.length} full resets expire within 48 hours`,
-    explain:
-      "A full reset refills your weekly limit to 100% at once. Use reset spends one reset, the one that expires first. The others stay banked for later.",
+    explain: exact
+      ? "A full reset refills your weekly limit to 100% at once. Use reset spends one reset, the one that expires first. The others stay banked for later."
+      : "A full reset refills your weekly limit to 100% at once. Use reset spends one reset, and Codex picks which: usually the one that expires first. The others stay banked for later.",
     rows,
     laterNote,
     plan: resetPlan(rows, input.weekly, clock),
     confirm: {
-      title: `Use reset ${first.ordinal} now?`,
+      title: exact ? `Use reset ${first.ordinal} now?` : "Use 1 reset now?",
       spends:
         input.exact === false
-          ? `Spends 1 reset, the one Codex picks: normally reset ${first.ordinal}, which expires ${first.when}. Update SpecWithCode on this account's machine to choose it exactly.`
+          ? `Spends 1 reset, and Codex picks which, usually the one that expires first (${first.when}). SpecWithCode on this account's machine cannot choose it; update it to choose exactly.`
           : `Spends 1 reset: reset ${first.ordinal}, which expires ${first.when}.`,
       limit:
         input.weekly === null
@@ -194,9 +202,39 @@ export function resetBannerModel(input: {
       banked:
         remaining === 0
           ? "No resets stay banked after this one."
-          : `${resets(remaining)} stay banked${
-              nextAfter === null ? "" : `; the next expires ${formatResetMoment(nextAfter, clock)}`
-            }. This does not use them.`,
+          : !exact
+            ? `${resets(remaining)} stay banked. This does not use them.`
+            : `${resets(remaining)} stay banked${
+                nextAfter === null
+                  ? ""
+                  : `; the next expires ${formatResetMoment(nextAfter, clock)}`
+              }. This does not use them.`,
     },
   };
+}
+
+/**
+ * What the banner says once a reset was used: which one, and when it would
+ * have expired. When Codex picked, the reset that left the list is named if
+ * exactly one did; otherwise it says Codex chose.
+ */
+export function spentNote(input: {
+  readonly before: readonly Pick<ResetBannerRow, "creditId" | "when" | "expiresAt">[];
+  readonly after: readonly Pick<ResetBannerRow, "creditId">[];
+  readonly exactId: string | null;
+  readonly now: number;
+}): string {
+  const remaining = new Set(input.after.map((row) => row.creditId));
+  const gone = input.before.filter(
+    (row) => !remaining.has(row.creditId) && row.expiresAt > input.now,
+  );
+  const spent =
+    input.exactId === null
+      ? gone.length === 1
+        ? gone[0]
+        : undefined
+      : input.before.find((row) => row.creditId === input.exactId);
+  return spent
+    ? `Used the reset that would have expired ${spent.when}. Your weekly limit is back to 100%.`
+    : "Used 1 reset; Codex chose which. Your weekly limit is back to 100%.";
 }

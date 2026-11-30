@@ -123,7 +123,7 @@ it("shows the deadline and spends only after confirming Use reset", async () => 
       ),
     );
     expect(host.textContent).toContain(
-      `1 full reset expires ${new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(now + 48 * hour)} at ${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(now + 48 * hour)}. Use it or lose it.`,
+      `1 full reset expires ${new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(now + 48 * hour)} at ${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(now + 48 * hour)}.`,
     );
     await act(async () => host.querySelector("button")!.click());
     expect(consume).not.toHaveBeenCalled();

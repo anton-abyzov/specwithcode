@@ -5,6 +5,7 @@ import {
   formatResetMoment,
   resetBannerModel,
   resetPlan,
+  spentNote,
 } from "./resetBanner.logic";
 
 const zone = { timeZone: "America/New_York", locale: "en-US" } as const;
@@ -57,8 +58,30 @@ describe("reset banner", () => {
   });
 
   it("does not promise a specific reset when the host lets Codex pick", () => {
-    expect(model({ exact: false }).confirm.spends).toBe(
-      "Spends 1 reset, the one Codex picks: normally reset 1, which expires Mon, Nov 30 at 3:15 PM EST. Update SpecWithCode on this account's machine to choose it exactly.",
+    const banner = model({ exact: false });
+    expect(banner.useLabel).toBe("Use 1 reset");
+    expect(banner.explain).toContain("Codex picks which: usually the one that expires first");
+    expect(banner.confirm).toEqual({
+      title: "Use 1 reset now?",
+      spends:
+        "Spends 1 reset, and Codex picks which, usually the one that expires first (Mon, Nov 30 at 3:15 PM EST). SpecWithCode on this account's machine cannot choose it; update it to choose exactly.",
+      limit: "Weekly goes from 61% used to 0% used (100% left) right away.",
+      banked: "3 resets stay banked. This does not use them.",
+    });
+  });
+
+  it("names the reset that was used, or says Codex chose", () => {
+    const before = model().rows;
+    expect(spentNote({ before, after: [before[1]!], exactId: "c1", now })).toBe(
+      "Used the reset that would have expired Mon, Nov 30 at 3:15 PM EST. Your weekly limit is back to 100%.",
+    );
+    // Codex picked: the one that left the list is the one used.
+    expect(spentNote({ before, after: [before[0]!], exactId: null, now })).toBe(
+      "Used the reset that would have expired Tue, Dec 1 at 5:44 PM EST. Your weekly limit is back to 100%.",
+    );
+    // Nothing visibly left the list (the used one was banked further out).
+    expect(spentNote({ before, after: before, exactId: null, now })).toBe(
+      "Used 1 reset; Codex chose which. Your weekly limit is back to 100%.",
     );
   });
 

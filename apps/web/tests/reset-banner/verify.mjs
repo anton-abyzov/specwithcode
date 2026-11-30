@@ -39,6 +39,7 @@ for (const [name, query, width] of [
   ["banner-dark-1280", "theme=dark", 1280],
   ["banner-light-390", "theme=light", 390],
   ["confirm-light-1280", "theme=light&confirm=1", 1280],
+  ["after-reset-light-1280", "theme=light&spent=1", 1280],
 ]) {
   const page = await browser.newPage({ viewport: { width, height: 720 }, deviceScaleFactor: 2 });
   await page.goto(`${origin}/?${query}`);
