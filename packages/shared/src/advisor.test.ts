@@ -17,6 +17,8 @@ import {
   claudeBuiltInAdvisorModel,
   claudeCapabilityLevel,
   claudeSessionAdvisor,
+  effectiveThreadAdvisorMode,
+  isReviewThreadForAdvisor,
   preferredAdvisor,
   resolveAdvisor,
   threadAdvisorPreview,
@@ -466,6 +468,38 @@ describe("advisorRouteForContext", () => {
     expect(advisorRouteForContext({ contextTokens: undefined, limit, previous: null })).toBe(
       "built-in",
     );
+  });
+});
+
+describe("review threads and the advisor", () => {
+  it("knows a review by its routing or its adversarial review title", () => {
+    expect(isReviewThreadForAdvisor({ routing: { taskClass: "review" } })).toBe(true);
+    expect(isReviewThreadForAdvisor({ title: "Adversarial review: Card answers" })).toBe(true);
+    expect(isReviewThreadForAdvisor({ routing: { taskClass: "code" }, title: "Fix" })).toBe(false);
+    expect(isReviewThreadForAdvisor({ routing: null })).toBe(false);
+  });
+
+  it("reads a review that made no choice as off, and keeps every own choice", () => {
+    const review = { routing: { taskClass: "review" } };
+    expect(effectiveThreadAdvisorMode({ ...review, advisorMode: null })).toBe("off");
+    expect(effectiveThreadAdvisorMode({ ...review, advisorMode: "on" })).toBe("on");
+    expect(effectiveThreadAdvisorMode({ advisorMode: "off" })).toBe("off");
+    expect(effectiveThreadAdvisorMode({ title: "Work" })).toBeNull();
+  });
+
+  it("switches Claude's own advisor off for a review, even with the project's advisor on", () => {
+    const mode = effectiveThreadAdvisorMode({ routing: { taskClass: "review" } });
+    expect(
+      claudeSessionAdvisor({
+        advisorChild: false,
+        mode,
+        settings: { ...DEFAULT_ADVISOR_SETTINGS, enabled: true },
+        builtInModel: "claude-fable-5-2",
+        contextTokens: 10_000,
+        previousRoute: null,
+      }),
+    ).toEqual({ kind: "disable" });
+    expect(advisorGuidance({ mode, settings: { enabled: true } })).toBeNull();
   });
 });
 

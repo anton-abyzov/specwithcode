@@ -3910,6 +3910,8 @@ const make = Effect.gen(function* () {
             modelSelection: target.modelSelection,
             ...(threadRouting === null ? {} : { routing: threadRouting }),
             ...(launchFallbackFrom === null ? {} : { launchFallbackFrom }),
+            // A review is the second opinion; it does not also consult the advisor.
+            ...(reviewTask ? { advisorMode: "off" as const } : {}),
             runtimeMode,
             interactionMode,
             // Async delegations wake the parent on every child terminal; wait

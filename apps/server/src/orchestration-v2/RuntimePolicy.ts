@@ -10,6 +10,7 @@ import {
   advisorGuidance,
   claudeBuiltInAdvisorModel,
   claudeSessionAdvisor,
+  effectiveThreadAdvisorMode,
   preferredAdvisor,
 } from "@specweave-studio/shared/advisor";
 import {
@@ -227,9 +228,11 @@ export const layerFromProjectStore: Layer.Layer<
               ? threadFolderProject.workspaceRoot
               : false;
         const advisorChild = input.thread.purpose === "advisor";
+        // A review thread follows "off" unless it chose On itself.
+        const advisorMode = effectiveThreadAdvisorMode(input.thread);
         const advisorSettings = resolveProjectSettings(settings, input.thread.projectId).settings;
         const guidance = advisorGuidance({
-          mode: input.thread.advisorMode,
+          mode: advisorMode,
           settings: advisorSettings.advisor,
           advisorChild,
         });
@@ -245,7 +248,7 @@ export const layerFromProjectStore: Layer.Layer<
                   : [];
                 const decision = claudeSessionAdvisor({
                   advisorChild,
-                  mode: input.thread.advisorMode,
+                  mode: advisorMode,
                   settings: advisorSettings.advisor,
                   builtInModel: claudeBuiltInAdvisorModel({
                     providers,
