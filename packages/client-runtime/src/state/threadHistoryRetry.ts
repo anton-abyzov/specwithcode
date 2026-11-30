@@ -1,3 +1,5 @@
+import { HttpClientError } from "effect/http";
+
 /**
  * How a thread's "Load earlier steps" request copes with a slow machine.
  *
@@ -25,6 +27,16 @@ export const THREAD_HISTORY_UNREACHABLE_MESSAGE =
 /** Shown for any other failure whose own message is not meant for people. */
 export const THREAD_HISTORY_FAILED_MESSAGE = "Could not load earlier steps.";
 
+/**
+ * A request that never got an HTTP answer. Authorization failures share the
+ * same error class but carry no HTTP client error, and a retry cannot fix them.
+ */
+function isTransportFailure(error: unknown): boolean {
+  if (tagOf(error) !== "RemoteEnvironmentAuthFetchError") return false;
+  const cause = (error as { readonly cause?: unknown }).cause;
+  return HttpClientError.isHttpClientError(cause);
+}
+
 function tagOf(error: unknown): string | undefined {
   if (typeof error !== "object" || error === null || !("_tag" in error)) return undefined;
   const tag = (error as { readonly _tag: unknown })._tag;
@@ -38,16 +50,18 @@ function statusOf(error: unknown): number | undefined {
 }
 
 /**
- * Whether another attempt may succeed: a timeout, a transport failure, or a
- * gateway answer (5xx outside the API's declared errors) from the relay. A
- * declared server error, a missing thread, a bad cursor, a refused credential
- * and a rate limit (it has its own cooldown) are not retried.
+ * Whether another attempt may succeed: a timeout, a transport failure (no HTTP
+ * answer), or a gateway answer (5xx outside the API's declared errors) from the
+ * relay. A declared server error, a missing thread, a bad cursor, a refused or
+ * unobtainable credential and a rate limit (it has its own cooldown) are not
+ * retried.
  */
 export function isRetryableThreadHistoryError(error: unknown): boolean {
   switch (tagOf(error)) {
     case "RemoteEnvironmentAuthTimeoutError":
-    case "RemoteEnvironmentAuthFetchError":
       return true;
+    case "RemoteEnvironmentAuthFetchError":
+      return isTransportFailure(error);
     case "RemoteEnvironmentAuthUndeclaredStatusError": {
       const status = statusOf(error);
       return status !== undefined && status >= 500;
@@ -66,7 +80,8 @@ export function threadHistoryErrorMessage(error: unknown): string {
     case "RemoteEnvironmentAuthTimeoutError":
       return THREAD_HISTORY_TIMEOUT_MESSAGE;
     case "RemoteEnvironmentAuthFetchError":
-      return THREAD_HISTORY_UNREACHABLE_MESSAGE;
+      if (isTransportFailure(error)) return THREAD_HISTORY_UNREACHABLE_MESSAGE;
+      break;
     case "RemoteEnvironmentAuthUndeclaredStatusError":
     case "RemoteEnvironmentAuthInvalidJsonError":
       return THREAD_HISTORY_FAILED_MESSAGE;

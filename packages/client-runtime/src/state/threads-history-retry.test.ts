@@ -10,11 +10,10 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
-import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import { HttpClient } from "effect/http";
 
 import {
   AVAILABLE_CONNECTION_STATE,
@@ -35,12 +34,13 @@ import {
   THREAD_HISTORY_RETRY_DELAYS_MS,
   THREAD_HISTORY_SLOW_AFTER_MS,
   THREAD_HISTORY_TIMEOUT_MESSAGE,
+  THREAD_HISTORY_UNREACHABLE_MESSAGE,
   isRetryableThreadHistoryError,
   threadHistoryErrorMessage,
 } from "./threadHistoryRetry.ts";
 import { makeEnvironmentThreadState, type EnvironmentThreadState } from "./threads.ts";
 import * as ThreadSnapshotLoader from "./threadSnapshotHttp.ts";
-import { RemoteEnvironmentAuthTimeoutError } from "../rpc/http.ts";
+import * as RpcHttp from "../rpc/http.ts";
 
 const TARGET = new PrimaryConnectionTarget({
   environmentId: EnvironmentId.make("environment-slow"),
@@ -59,7 +59,7 @@ const PREPARED: PreparedConnection = {
 const CACHED_SEQUENCE = 7;
 const PROJECTION: OrchestrationV2ThreadProjection = {
   ...v2Projection,
-  thread: { ...v2Projection.thread, title: "Season dues page redesign" },
+  thread: { ...v2Projection.thread, title: "Long remote thread" },
 };
 
 const OLDER_ITEM = {
@@ -83,7 +83,56 @@ const OLDER_ITEM = {
   exitCode: 0,
 };
 
-type Reply = "hang" | "page" | 418;
+type Reply = "hang" | "page" | "missing" | "gateway" | "offline";
+
+const pageBody = {
+  snapshotSequence: CACHED_SEQUENCE,
+  items: [
+    {
+      position: 0,
+      visibility: "local",
+      sourceThreadId: v2ThreadId,
+      sourceItemId: OLDER_ITEM.id,
+      item: OLDER_ITEM,
+    },
+  ],
+  nextCursor: null,
+  hasMoreHistory: false,
+};
+
+/** Answers the history endpoint through the app's real fetch-based client. */
+function historyFetch(replies: ReadonlyArray<Reply>, requests: { count: number }) {
+  return ((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (!url.includes("/history")) return Promise.reject(new Error(`Unexpected ${url}`));
+    const reply = replies[Math.min(requests.count, replies.length - 1)];
+    requests.count += 1;
+    switch (reply) {
+      case "hang":
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+        });
+      case "missing":
+        return Promise.resolve(
+          Response.json(
+            {
+              _tag: "EnvironmentResourceNotFoundError",
+              code: "not_found",
+              reason: "thread_not_found",
+              traceId: "trace-history-missing",
+            },
+            { status: 404 },
+          ),
+        );
+      case "gateway":
+        return Promise.resolve(new Response("Bad gateway", { status: 502 }));
+      case "offline":
+        return Promise.reject(new TypeError("fetch failed"));
+      default:
+        return Promise.resolve(Response.json(pageBody));
+    }
+  }) as typeof globalThis.fetch;
+}
 
 /**
  * A thread resumed from a warm cache that holds a bounded window, with a
@@ -93,7 +142,10 @@ const makeSlowHarness = Effect.fn("TestThreadHistoryRetry.makeHarness")(function
   replies: ReadonlyArray<Reply>,
 ) {
   const inputs = yield* Queue.unbounded<OrchestrationV2ThreadStreamItem>();
-  const requests = yield* Ref.make(0);
+  const requests = { count: 0 };
+  const historyHttpClient = yield* HttpClient.HttpClient.pipe(
+    Effect.provide(RpcHttp.layerRemoteHttpClient(historyFetch(replies, requests))),
+  );
   const client = {
     [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: () => Stream.fromQueue(inputs),
   } as unknown as WsRpcProtocolClient;
@@ -136,38 +188,6 @@ const makeSlowHarness = Effect.fn("TestThreadHistoryRetry.makeHarness")(function
     clearVcsRefs: () => Effect.void,
     clear: () => Effect.void,
   });
-  const historyHttpClient = HttpClient.make((request) =>
-    Ref.getAndUpdate(requests, (count) => count + 1).pipe(
-      Effect.flatMap((index) => {
-        const reply = replies[Math.min(index, replies.length - 1)];
-        if (reply === "hang") return Effect.never;
-        if (reply === 418) {
-          return Effect.succeed(
-            HttpClientResponse.fromWeb(request, new Response("teapot", { status: 418 })),
-          );
-        }
-        return Effect.succeed(
-          HttpClientResponse.fromWeb(
-            request,
-            Response.json({
-              snapshotSequence: CACHED_SEQUENCE,
-              items: [
-                {
-                  position: 0,
-                  visibility: "local",
-                  sourceThreadId: v2ThreadId,
-                  sourceItemId: OLDER_ITEM.id,
-                  item: OLDER_ITEM,
-                },
-              ],
-              nextCursor: null,
-              hasMoreHistory: false,
-            }),
-          ),
-        );
-      }),
-    ),
-  );
   const historyController = yield* ThreadHistoryController.ThreadHistoryController.pipe(
     Effect.provide(ThreadHistoryController.layer),
   );
@@ -197,7 +217,7 @@ const makeSlowHarness = Effect.fn("TestThreadHistoryRetry.makeHarness")(function
       type: "thread.metadata-updated",
       threadId: v2ThreadId,
       occurredAt,
-      payload: { ...PROJECTION.thread, title: "Season dues live", updatedAt: occurredAt },
+      payload: { ...PROJECTION.thread, title: "Long remote thread live", updatedAt: occurredAt },
     },
   } as OrchestrationV2ThreadStreamItem);
   yield* SubscriptionRef.changes(threadState).pipe(
@@ -205,13 +225,13 @@ const makeSlowHarness = Effect.fn("TestThreadHistoryRetry.makeHarness")(function
       (state) =>
         state.status === "live" &&
         Option.isSome(state.data) &&
-        state.data.value.thread.title === "Season dues live",
+        state.data.value.thread.title === "Long remote thread live",
     ),
     Stream.runHead,
   );
   return {
     threadState,
-    requests,
+    requests: Effect.sync(() => requests.count),
     loadEarlier: () => historyController.loadEarlier(TARGET.environmentId, v2ThreadId),
   };
 });
@@ -256,7 +276,7 @@ describe("remote thread history on a slow machine", () => {
       expect(
         Option.getOrThrow(loaded.data).turnItems.some((item) => item.id === OLDER_ITEM.id),
       ).toBe(true);
-      expect(yield* Ref.get(harness.requests)).toBe(2);
+      expect(yield* harness.requests).toBe(2);
     }),
   );
 
@@ -290,7 +310,7 @@ describe("remote thread history on a slow machine", () => {
       expect(failed.history.slow).toBeUndefined();
       expect(failed.history.error).not.toContain("http");
       expect(Option.getOrThrow(failed.data).turnItems).toEqual(before.turnItems);
-      expect(yield* Ref.get(harness.requests)).toBe(THREAD_HISTORY_ATTEMPT_TIMEOUTS_MS.length);
+      expect(yield* harness.requests).toBe(THREAD_HISTORY_ATTEMPT_TIMEOUTS_MS.length);
 
       // The button asks again from the same cursor.
       const retry = yield* harness.loadEarlier().pipe(Effect.forkChild);
@@ -304,26 +324,66 @@ describe("remote thread history on a slow machine", () => {
     }),
   );
 
-  it.effect("does not retry an answer a retry cannot change", () =>
+  it.effect("does not retry a declared answer such as a missing thread", () =>
     Effect.gen(function* () {
-      const harness = yield* makeSlowHarness([418]);
+      const harness = yield* makeSlowHarness(["missing"]);
       const result = yield* harness.loadEarlier();
       expect(result._tag).toBe("error");
-      expect(yield* Ref.get(harness.requests)).toBe(1);
+      expect(yield* harness.requests).toBe(1);
       const state = yield* current(harness.threadState);
       expect(state.history.loading).toBe(false);
+      expect(state.history.slow).toBeUndefined();
       expect(state.history.error).not.toMatch(/https?:\/\//);
+    }),
+  );
+
+  it.effect.each([
+    ["gateway", THREAD_HISTORY_FAILED_MESSAGE],
+    ["offline", THREAD_HISTORY_UNREACHABLE_MESSAGE],
+  ] as const)("retries a %s failure and loads the page", ([failure]) =>
+    Effect.gen(function* () {
+      const harness = yield* makeSlowHarness([failure, "page"]);
+      const load = yield* harness.loadEarlier().pipe(Effect.forkChild);
+      yield* settle;
+      expect((yield* current(harness.threadState)).history).toMatchObject({
+        loading: true,
+        slow: true,
+        error: null,
+      });
+      yield* TestClock.adjust(THREAD_HISTORY_RETRY_DELAYS_MS[0]);
+      expect(yield* Fiber.join(load)).toEqual({ _tag: "loaded" });
+      expect(yield* harness.requests).toBe(2);
+    }),
+  );
+
+  it.effect.each([
+    ["gateway", THREAD_HISTORY_FAILED_MESSAGE],
+    ["offline", THREAD_HISTORY_UNREACHABLE_MESSAGE],
+  ] as const)("ends a %s failure on a line without the URL", ([failure, message]) =>
+    Effect.gen(function* () {
+      const harness = yield* makeSlowHarness([failure]);
+      const load = yield* harness.loadEarlier().pipe(Effect.forkChild);
+      yield* settle;
+      yield* TestClock.adjust(THREAD_HISTORY_RETRY_DELAYS_MS.reduce((sum, ms) => sum + ms, 0));
+      expect(yield* Fiber.join(load)).toEqual({ _tag: "error", message });
+      expect(yield* harness.requests).toBe(THREAD_HISTORY_ATTEMPT_TIMEOUTS_MS.length);
     }),
   );
 });
 
 describe("threadHistoryRetry", () => {
-  it("retries timeouts, transport failures and gateway answers only", () => {
-    const timeout = new RemoteEnvironmentAuthTimeoutError("https://x.test/history", 6_000);
+  it("retries timeouts and gateway answers, not authorization failures", () => {
+    const timeout = new RpcHttp.RemoteEnvironmentAuthTimeoutError("https://x.test/history", 6_000);
     expect(isRetryableThreadHistoryError(timeout)).toBe(true);
-    expect(
-      isRetryableThreadHistoryError({ _tag: "RemoteEnvironmentAuthFetchError", message: "x" }),
-    ).toBe(true);
+    // An authorization failure shares the class but never reached the machine.
+    const authorization = new RpcHttp.RemoteEnvironmentAuthFetchError({
+      message: "Could not authorize the environment request.",
+      cause: new Error("relay refused"),
+    });
+    expect(isRetryableThreadHistoryError(authorization)).toBe(false);
+    expect(threadHistoryErrorMessage(authorization)).toBe(
+      "Could not authorize the environment request.",
+    );
     expect(
       isRetryableThreadHistoryError({
         _tag: "RemoteEnvironmentAuthUndeclaredStatusError",
@@ -341,8 +401,8 @@ describe("threadHistoryRetry", () => {
   });
 
   it("never shows a request URL", () => {
-    const timeout = new RemoteEnvironmentAuthTimeoutError(
-      "https://prod-1eb2a6d08a9bea51.spec-weave.com/api/orchestration/threads/t/history",
+    const timeout = new RpcHttp.RemoteEnvironmentAuthTimeoutError(
+      "https://relay.example.test/api/orchestration/threads/t/history",
       6_000,
     );
     expect(threadHistoryErrorMessage(timeout)).toBe(THREAD_HISTORY_TIMEOUT_MESSAGE);
