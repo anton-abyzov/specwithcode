@@ -30,6 +30,7 @@ data class CsvTable(val header: List<String>, val rows: List<List<String>>, val 
             val field = StringBuilder()
             var quoted = false
             var truncated = false
+            var stopped = false
             val source = if (text.startsWith("\uFEFF")) text.substring(1) else text
 
             fun endField() {
@@ -48,6 +49,7 @@ data class CsvTable(val header: List<String>, val rows: List<List<String>>, val 
             while (i < source.length) {
                 if (records.size > maxRows) {
                     truncated = true
+                    stopped = true
                     break
                 }
                 val character = source[i]
@@ -77,7 +79,7 @@ data class CsvTable(val header: List<String>, val rows: List<List<String>>, val 
                 }
                 i += 1
             }
-            if (!truncated && (field.isNotEmpty() || record.isNotEmpty())) endRecord()
+            if (!stopped && (field.isNotEmpty() || record.isNotEmpty())) endRecord()
             var kept: List<List<String>> = records
             if (kept.size > maxRows + 1) {
                 kept = kept.take(maxRows + 1)

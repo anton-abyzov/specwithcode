@@ -296,7 +296,8 @@ class HostFileViewerTest {
 
     @Test fun oneRaggedRowCannotWidenEveryRow() {
         val wide = (1..5_000).joinToString(",") { "c$it" }
-        val table = CsvTable.parse("a,b\n$wide\n1,2\n")
+        val table = CsvTable.parse("a,b\n$wide\n1,2")
+        assertEquals(listOf("1", "2"), table.rows.last().take(2))
         assertEquals(CsvTable.MAX_COLUMNS, table.header.size)
         assertTrue(table.rows.all { it.size == CsvTable.MAX_COLUMNS })
         assertTrue(table.truncated)
