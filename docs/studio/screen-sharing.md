@@ -191,8 +191,9 @@ A Mac on the app from November 30, 2026 also takes the keys older ones lacked (H
 pad's Clear, F20, the Japanese and Korean input keys, the context menu key), keeps Caps Lock as it is
 on the viewing device, marks a held key's repeats as repeats, and sets left and right modifier bits
 the way a real keyboard does. Letting go of Command lets go of the key pressed with it (macOS gives
-no key-up for the C of Cmd+C). With a key held and nothing else to send, the viewer sends an empty
-record every 2 seconds, so a held Shift or Option is not let go after 5 seconds. While the picture
+no key-up for the C of Cmd+C). With a modifier or mouse button held and nothing else to send, the
+viewer sends an empty record every 2 seconds, so a held Shift or Option is not let go after 5
+seconds; a held letter keeps itself held by repeating. While the picture
 has the keys, the viewer window's own menu shortcuts (Cmd+Q, Cmd+W, Cmd+H, Cmd+M) stand aside, so
 they reach the Mac instead of closing or quitting anything on the viewing device. A viewer sends the
 newer keys and fields only to a Mac that announces them (`keys2`).

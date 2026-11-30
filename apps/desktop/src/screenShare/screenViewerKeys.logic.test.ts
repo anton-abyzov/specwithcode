@@ -22,6 +22,19 @@ const fakeContents = () => {
 };
 
 describe("viewer window menu shortcuts while keys go to the machine (1519 AC-39)", () => {
+  it("tells the app window's Cmd+Q handler while keys go to the machine, and after a crash not", () => {
+    const shortcuts = new ViewerMenuShortcuts();
+    const window = fakeContents();
+    expect(shortcuts.keysAway(window.contents.id)).toBe(false);
+    shortcuts.set(window.contents, true);
+    expect(shortcuts.keysAway(window.contents.id)).toBe(true);
+    window.emit("render-process-gone");
+    expect(shortcuts.keysAway(window.contents.id)).toBe(false);
+    shortcuts.set(window.contents, true);
+    shortcuts.set(window.contents, false);
+    expect(shortcuts.keysAway(window.contents.id)).toBe(false);
+  });
+
   it("stands aside while keys go there, and comes back when they come back", () => {
     const shortcuts = new ViewerMenuShortcuts();
     const window = fakeContents();

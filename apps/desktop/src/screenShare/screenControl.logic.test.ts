@@ -187,11 +187,26 @@ describe("screen control rules", () => {
       { t: "key", code: "MetaLeft", down: false },
     ]);
     expect(held.take()).toEqual({ keys: ["ShiftLeft"], buttons: [] });
+    // A Command-up for a Command never held (the helper drops it) forgets nothing held here.
+    held.note([
+      { t: "key", code: "KeyA", down: true },
+      { t: "key", code: "MetaRight", down: false },
+    ]);
+    expect(held.take()).toEqual({ keys: ["KeyA"], buttons: [] });
   });
 
   it("reads only the helper's own replies", () => {
     expect(parseHelperLine('{"t":"ready","trusted":true}')).toEqual({ t: "ready", trusted: true });
     expect(parseHelperLine('{"t":"ready"}')).toEqual({ t: "ready", trusted: false });
+    expect(parseHelperLine('{"t":"ready","trusted":true,"gate":2}')).toEqual({
+      t: "ready",
+      trusted: true,
+      gate: 2,
+    });
+    expect(parseHelperLine('{"t":"ready","trusted":true,"gate":"2"}')).toEqual({
+      t: "ready",
+      trusted: true,
+    });
     expect(parseHelperLine('{"t":"gate","blocked":null}')).toEqual({ t: "gate", blocked: null });
     expect(parseHelperLine('{"t":"gate","blocked":7}')).toBeNull();
     // 1519: a host before November 30, 2026 named the app holding secure input; that is not read now.

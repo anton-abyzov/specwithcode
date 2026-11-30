@@ -260,10 +260,10 @@ export class HeldInput {
     for (const event of events) {
       if (event.t === "key") {
         if (event.down) this.keys.add(event.code);
-        else {
-          this.keys.delete(event.code);
+        // Only a Command that was held lets go of the keys pressed with it, as in the helper,
+        // which drops a key-up it never pressed: an unmatched Command-up forgets nothing here.
+        else if (this.keys.delete(event.code))
           for (const key of keysLetGoWithCommand(event.code, this.keys)) this.keys.delete(key);
-        }
       } else if (event.t === "button") {
         if (event.down) this.buttons.add(event.button);
         else this.buttons.delete(event.button);

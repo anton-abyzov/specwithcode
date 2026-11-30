@@ -419,6 +419,14 @@ export class ControlInput {
     return this.buttons.size > 0;
   }
 
+  /**
+   * Whether something held sends nothing while held: a modifier or a mouse button. A held letter
+   * repeats, and its repeats keep it held; one whose key-up was missed is let go by the machine.
+   */
+  get heldSilently(): boolean {
+    return this.buttons.size > 0 || [...this.keys].some((code) => MODIFIER_CODES.has(code));
+  }
+
   get held(): boolean {
     return this.keys.size > 0 || this.buttons.size > 0;
   }
