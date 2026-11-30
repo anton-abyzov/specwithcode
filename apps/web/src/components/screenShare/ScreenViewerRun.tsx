@@ -51,7 +51,8 @@ const readPicture = (): ScreenSharePicture => {
 
 const newViewToken = (): string => `view-${crypto.getRandomValues(new Uint32Array(2)).join("-")}`;
 
-type Claim = "asking" | "ok" | "elsewhere";
+/** `failed`: the app could not answer the ask at all, which says nothing about other windows. */
+type Claim = "asking" | "ok" | "elsewhere" | "failed";
 
 /** Ends the view in the main process, with what it measured; once only. */
 type FinishRef = MutableRefObject<(() => void) | null>;
@@ -62,6 +63,9 @@ type FinishRef = MutableRefObject<(() => void) | null>;
  * session ends, when this view goes away, or when the window closes,
  * whichever comes first.
  */
+/** How long "That key cannot be sent" stays up. */
+const UNSENT_KEY_MS = 3_000;
+
 /** How often a view's numbers so far go to the app. */
 const NOTE_VIEW_MS = 2_000;
 
@@ -101,10 +105,12 @@ function useViewClaim(
     finishRef.current = finish;
     void bridge.beginView({ token, environmentId, picture: readPicture() }).then(
       (answer) => {
-        if (live) setClaim(answer === "ok" ? "ok" : "elsewhere");
+        // Only "elsewhere" means another window has it; anything else is a failed open.
+        if (live)
+          setClaim(answer === "ok" ? "ok" : answer === "elsewhere" ? "elsewhere" : "failed");
       },
       () => {
-        if (live) setClaim("elsewhere");
+        if (live) setClaim("failed");
       },
     );
     // A closing window runs no effect cleanup: the receipt goes out on the way.
@@ -230,6 +236,13 @@ function ScreenViewerSessionRun({
 
   const live = model.phase.kind === "live" ? model.phase : null;
   const [keyboardHere, setKeyboardHere] = useState(false);
+  // A key the machine cannot take: one quiet line for a few seconds.
+  const [unsentKey, setUnsentKey] = useState(false);
+  useEffect(() => {
+    if (!unsentKey) return;
+    const timer = setTimeout(() => setUnsentKey(false), UNSENT_KEY_MS);
+    return () => clearTimeout(timer);
+  }, [unsentKey]);
   useScreenControlInput({
     enabled: live !== null && !live.locked && model.control.mode === "controlling",
     canvasRef,
@@ -238,10 +251,19 @@ function ScreenViewerSessionRun({
     gestures: live?.features.includes(SCREEN_SHARE_FEATURES.gestures) === true,
     send: (displayId, events, pressedAt) => {
       const n = measure.input(events, pressedAt ?? performance.now());
-      sessionRef.current?.sendInput(displayId, events, n);
+      // A record dropped unsent (control, the lock or the display changed first) is not timed.
+      sessionRef.current?.sendInput(displayId, events, n, () => measure.dropped(n));
     },
-    onKeyboard: setKeyboardHere,
-    onKeyPress: () => measure.keyPressed(blockedRef.current),
+    onKeyboard: (here) => {
+      setKeyboardHere(here);
+      // Keys no longer go there: the note about an unsent key no longer applies.
+      if (!here) setUnsentKey(false);
+    },
+    onKeyPress: () => {
+      setUnsentKey(false);
+      measure.keyPressed(blockedRef.current);
+    },
+    onUnsentKey: () => setUnsentKey(true),
   });
 
   return (
@@ -252,6 +274,7 @@ function ScreenViewerSessionRun({
       canvasRef={canvasRef}
       areaRef={areaRef}
       keyboardHere={keyboardHere}
+      unsentKey={unsentKey}
       picture={picture}
       onPicture={(next) => {
         setPicture(next);
@@ -301,10 +324,22 @@ function ScreenViewerClaimed(props: {
         <p className="text-sm">
           {claim === "asking"
             ? tx("Opening the screen of {machine}…", { machine: props.machine })
-            : tx("The screen of {machine} is already open in another window.", {
-                machine: props.machine,
-              })}
+            : claim === "failed"
+              ? tx("Could not open the screen of {machine}. Try again.", {
+                  machine: props.machine,
+                })
+              : tx("The screen of {machine} is already open in another window.", {
+                  machine: props.machine,
+                })}
         </p>
+        {claim === "failed" ? (
+          <div className="mt-4 flex justify-center gap-2">
+            <Button onClick={props.onRetry}>{tx("View again")}</Button>
+            <Button variant="outline" onClick={props.onClose}>
+              {tx("Close")}
+            </Button>
+          </div>
+        ) : null}
         {claim === "elsewhere" ? (
           <Button className="mt-4" variant="outline" onClick={props.onClose}>
             {tx("Close")}

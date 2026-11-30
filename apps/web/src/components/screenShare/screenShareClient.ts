@@ -12,6 +12,7 @@
  */
 import {
   SCREEN_SHARE_MAX_VIEWER_RECORD_BYTES,
+  SCREEN_SHARE_RECORD,
   SCREEN_SHARE_WIRE,
   isScreenShareSessionId,
   type ScreenShareFrameHeader,
@@ -171,14 +172,26 @@ export class ScreenViewerSession {
     this.enqueue(() => this.apply({ t: "stop_control" }));
   }
 
-  /** Pointer, scroll and key events while controlling; dropped otherwise. */
-  /** `n`: the record's number in this view (1519), for timing input to picture. */
-  sendInput(displayId: string, events: ReadonlyArray<ScreenShareInputEvent>, n?: number): void {
-    this.enqueue(() =>
-      this.apply(
+  /**
+   * Pointer, scroll and key events while controlling; dropped otherwise.
+   * `n`: the record's number in this view (1519), for timing input to picture.
+   * `dropped`: told when the record was not sent (control, the lock or the display changed).
+   */
+  sendInput(
+    displayId: string,
+    events: ReadonlyArray<ScreenShareInputEvent>,
+    n?: number,
+    dropped?: () => void,
+  ): void {
+    this.enqueue(async () => {
+      const effects = await this.step(
         n === undefined ? { t: "input", displayId, events } : { t: "input", displayId, events, n },
-      ),
-    );
+      );
+      const sent = effects.some(
+        (effect) => effect.t === "send" && effect.type === SCREEN_SHARE_RECORD.input,
+      );
+      if (!sent) dropped?.();
+    });
   }
 
   end(): void {
@@ -206,12 +219,18 @@ export class ScreenViewerSession {
   }
 
   private async apply(event: ScreenViewerEvent): Promise<void> {
-    if (this.disposed) return;
+    await this.step(event);
+  }
+
+  /** Runs one event through the rules; answers the effects it ran. */
+  private async step(event: ScreenViewerEvent): Promise<ReadonlyArray<ScreenViewerEffect>> {
+    if (this.disposed) return [];
     const step = reduceScreenViewer(this.current, event);
     const changed = step.model !== this.current;
     this.current = step.model;
     if (changed && !this.quiet) this.deps.onModel(step.model);
     for (const effect of step.effects) await this.run(effect);
+    return step.effects;
   }
 
   private async run(effect: ScreenViewerEffect): Promise<void> {

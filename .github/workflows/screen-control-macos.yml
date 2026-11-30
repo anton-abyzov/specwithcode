@@ -1,0 +1,35 @@
+name: Screen control helper on macOS
+
+# The screen control helper (native/screen-control) is Swift and builds only on macOS. Its input
+# gate (D-04: no typing into secure fields or browsers) has tests that run here, so a change that
+# breaks the gate or the helper's build fails the pull request instead of a release.
+
+on:
+  pull_request:
+    paths:
+      - "native/screen-control/**"
+      - "scripts/lib/mac-screen-control-helper.ts"
+      - ".github/workflows/screen-control-macos.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: screen-control-macos-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: Screen control helper (macos-15)
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: native/screen-control
+
+      - name: Build the helper and run the gate tests
+        run: bash native/screen-control/test.sh

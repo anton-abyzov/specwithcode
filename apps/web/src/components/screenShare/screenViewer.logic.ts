@@ -801,7 +801,14 @@ export const screenViewerStatsLine = (
   extra: { readonly route?: string; readonly input?: ScreenShareTimes | undefined } = {},
 ): string => {
   const recent = stats.drawnAt.filter((at) => now - at < 5_000);
-  const fps = recent.length / 5;
+  // Frame gaps over the time from the oldest recent frame to now, so the first seconds of a
+  // view do not read low, a moment right after a frame does not read high, and a picture that
+  // stopped changing reads lower as time passes.
+  const oldest = recent.length >= 2 ? Math.min(...recent) : undefined;
+  const fps =
+    oldest === undefined
+      ? recent.length / 5
+      : (recent.length - 1) / (Math.max(now - oldest, 1) / 1000);
   const parts = [`${fps.toFixed(1)} fps`, `${Math.round(stats.bytes / 1024)} KB`];
   const machine = stats.header?.stats;
   if (machine?.confirmMs !== undefined) parts.push(`${Math.round(machine.confirmMs)} ms`);

@@ -123,6 +123,16 @@ describe("ScreenShareReadinessTracker (1519)", () => {
     expect(state.timers).toHaveLength(0);
   });
 
+  it("a stop then a start during one check arms one chain, not two", async () => {
+    const { tracker, state } = rig();
+    tracker.start();
+    // The first check is still under way: stopped and started again before it ends.
+    tracker.stop();
+    tracker.start();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(state.timers).toHaveLength(1);
+  });
+
   it("reads only a well-formed note", () => {
     expect(parseReadinessNote(null)).toBeNull();
     expect(parseReadinessNote("nope")).toBeNull();

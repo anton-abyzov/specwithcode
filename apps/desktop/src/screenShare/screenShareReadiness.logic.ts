@@ -58,6 +58,8 @@ export class ScreenShareReadinessTracker {
   private latest: ScreenShareReadiness | undefined;
   private cancel: (() => void) | null = null;
   private running = false;
+  /** Bumped by each start, so a chain from before a stop and start arms nothing. */
+  private generation = 0;
   private checking: Promise<ScreenShareReadiness> | null = null;
   private readonly deps: ScreenShareReadinessDeps;
 
@@ -73,9 +75,11 @@ export class ScreenShareReadinessTracker {
   start(): void {
     if (this.running) return;
     this.running = true;
+    const generation = ++this.generation;
     const tick = () => {
-      // A check that was under way when the tracker stopped arms nothing.
-      if (!this.running) return;
+      // A check that was under way when the tracker stopped, or that a later start
+      // replaced, arms nothing: one chain at a time.
+      if (!this.running || generation !== this.generation) return;
       this.cancel = this.deps.after(READINESS_EVERY_MS, () => {
         void this.check().finally(tick);
       });

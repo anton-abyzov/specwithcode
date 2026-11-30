@@ -25,6 +25,8 @@
 //     fractions: what is not a whole pixel yet is added to the next event.
 //     {"t":"zoom","phase":"begin"|"change"|"end","scale":0.05,"x":0,"y":0}  (a trackpad pinch)
 //   {"t":"release","keys":["ShiftLeft"],"buttons":["left"]}   (keys and buttons optional)
+//     Lets go of what this helper holds. With "rescue":true (a fresh helper started after
+//     another went away) it also lets go of the named keys and buttons.
 // Replies (helper to app):
 //   {"t":"ready","trusted":true}
 //   {"t":"gate","blocked":null|"secure_input"|"system_prompt"|"browser"|"locked"}  (when it changes)
@@ -359,40 +361,37 @@ func number(_ value: Any?) -> Double? {
 let staleSeconds = 1.0
 
 func handleInput(_ events: [[String: Any]], stale: Bool) {
+  // The gate decides (Gate.swift); what is read and posted stays here.
+  func allows(_ event: GateEvent) -> Bool {
+    gateDecision(event, stale: stale, block: { fresh in block(fresh: fresh) }).allowed
+  }
   for event in events {
     if stopping.value { return }
     switch event["t"] as? String {
     case "move":
-      guard !stale, let x = number(event["x"]), let y = number(event["y"]) else { continue }
+      guard let x = number(event["x"]), let y = number(event["y"]) else { continue }
       // A move with a button held is a drag: it gets the same fresh check as a press.
-      let now = block(fresh: !heldButtons.isEmpty)
-      if now == "locked" || (!heldButtons.isEmpty && now == "system_prompt") { continue }
+      guard allows(.move(dragging: !heldButtons.isEmpty)) else { continue }
       postMove(CGPoint(x: x, y: y))
     case "button":
       guard let x = number(event["x"]), let y = number(event["y"]),
         let name = event["button"] as? String, ["left", "right", "middle"].contains(name),
         let down = event["down"] as? Bool
       else { continue }
-      if down {
-        if stale { continue }
-        let now = block(fresh: true)
-        if now == "system_prompt" || now == "locked" { continue }
-        postButton(name, down: true, at: CGPoint(x: x, y: y))
-      } else if heldButtons.contains(name) {
-        postButton(name, down: false, at: CGPoint(x: x, y: y))
-      }
+      guard allows(down ? .buttonDown : .buttonUp(held: heldButtons.contains(name))) else { continue }
+      postButton(name, down: down, at: CGPoint(x: x, y: y))
     case "scroll":
       let phase = event["phase"] as? String
       // The end of a gesture is always posted, like a key let go: no app stays mid-scroll.
       if phase == "end" {
-        endScroll()
+        if allows(.gestureEnd) { endScroll() }
         continue
       }
-      guard !stale, let dx = number(event["dx"]), let dy = number(event["dy"]),
+      guard let dx = number(event["dx"]), let dy = number(event["dy"]),
         let x = number(event["x"]), let y = number(event["y"])
       else { continue }
-      let now = block(fresh: true)
-      if now == "system_prompt" || now == "locked" {
+      if stale { continue }
+      guard allows(.gestureStep) else {
         endScroll()
         continue
       }
@@ -404,14 +403,14 @@ func handleInput(_ events: [[String: Any]], stale: Bool) {
     case "zoom":
       guard let phase = event["phase"] as? String else { continue }
       if phase == "end" {
-        endZoom()
+        if allows(.gestureEnd) { endZoom() }
         continue
       }
-      guard !stale, let scale = number(event["scale"]), let x = number(event["x"]),
+      guard let scale = number(event["scale"]), let x = number(event["x"]),
         let y = number(event["y"])
       else { continue }
-      let now = block(fresh: true)
-      if now == "system_prompt" || now == "locked" {
+      if stale { continue }
+      guard allows(.gestureStep) else {
         endZoom()
         continue
       }
@@ -422,12 +421,8 @@ func handleInput(_ events: [[String: Any]], stale: Bool) {
       guard let code = event["code"] as? String, keyCodes[code] != nil,
         let down = event["down"] as? Bool
       else { continue }
-      if down {
-        if stale || block(fresh: true) != nil { continue }
-        postKey(code, down: true)
-      } else if heldKeys.contains(code) {
-        postKey(code, down: false)
-      }
+      guard allows(down ? .keyDown : .keyUp(held: heldKeys.contains(code))) else { continue }
+      postKey(code, down: down)
     default:
       continue
     }
@@ -447,14 +442,15 @@ func handle(_ data: Data, stale: Bool) {
       handleInput(Array(events.prefix(64)), stale: stale)
     }
   case "release":
-    // The app may name keys and buttons another helper pressed before it went away.
-    for code in (command["keys"] as? [String] ?? []).prefix(64) where keyCodes[code] != nil {
-      heldKeys.insert(code)
-    }
-    for name in (command["buttons"] as? [String] ?? []).prefix(3)
-    where ["left", "right", "middle"].contains(name) {
-      heldButtons.insert(name)
-    }
+    // Normally only what this helper pressed is let go of. A rescue line, to a fresh helper,
+    // names keys and buttons another helper pressed before it went away: those too.
+    let rescue = command["rescue"] as? Bool == true
+    heldKeys = releaseTargets(
+      named: Array((command["keys"] as? [String] ?? []).prefix(64)), held: heldKeys, rescue: rescue,
+      known: { keyCodes[$0] != nil })
+    heldButtons = releaseTargets(
+      named: Array((command["buttons"] as? [String] ?? []).prefix(3)), held: heldButtons,
+      rescue: rescue, known: { ["left", "right", "middle"].contains($0) })
     releaseAll()
     say(["t": "released"])
   default:

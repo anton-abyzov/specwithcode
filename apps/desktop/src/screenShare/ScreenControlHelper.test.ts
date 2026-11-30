@@ -68,10 +68,17 @@ describe("screen control helper", () => {
       started.link.stop();
       await vi.advanceTimersByTimeAsync(2_100);
       expect(helpers).toHaveLength(2);
+      // The session's own helper lets go of only what it pressed: its line is no rescue.
+      expect(helpers[0]!.lines).toContainEqual({
+        t: "release",
+        keys: ["MetaLeft"],
+        buttons: ["left"],
+      });
       expect(helpers[1]!.lines).toContainEqual({
         t: "release",
         keys: ["MetaLeft"],
         buttons: ["left"],
+        rescue: true,
       });
     } finally {
       vi.useRealTimers();
@@ -107,6 +114,7 @@ describe("screen control helper", () => {
         t: "release",
         keys: ["MetaLeft", "KeyA"],
         buttons: ["left"],
+        rescue: true,
       });
     } finally {
       vi.useRealTimers();
@@ -138,7 +146,12 @@ describe("screen control helper", () => {
       started.link.stop();
       await vi.advanceTimersByTimeAsync(2_100);
       expect(helpers).toHaveLength(2);
-      expect(helpers[1]!.lines).toContainEqual({ t: "release", keys: ["KeyA"], buttons: [] });
+      expect(helpers[1]!.lines).toContainEqual({
+        t: "release",
+        keys: ["KeyA"],
+        buttons: [],
+        rescue: true,
+      });
     } finally {
       vi.useRealTimers();
     }
@@ -168,6 +181,7 @@ describe("screen control helper", () => {
         t: "release",
         keys: ["ShiftLeft"],
         buttons: ["left"],
+        rescue: true,
       }),
     );
     expect(exits).toBe(1);

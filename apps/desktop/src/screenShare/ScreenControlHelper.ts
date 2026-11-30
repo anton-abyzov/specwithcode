@@ -93,7 +93,7 @@ export function startScreenControlHelper(input: {
       post: (events: ReadonlyArray<HelperEvent>) => {
         if (events.length > 0) write({ t: "input", events });
       },
-      release: (held) =>
+      release: (held, options) =>
         new Promise<void>((done) => {
           if (stopped) return done();
           const timer = setTimeout(finish, RELEASE_MS);
@@ -104,7 +104,12 @@ export function startScreenControlHelper(input: {
           }
           releaseWaiters.push(finish);
           unanswered.push({ keys: [...held.keys], buttons: [...held.buttons], settle: finish });
-          write({ t: "release", keys: held.keys, buttons: held.buttons });
+          write({
+            t: "release",
+            keys: held.keys,
+            buttons: held.buttons,
+            ...(options?.rescue === true ? { rescue: true } : {}),
+          });
         }),
       stop,
     };
@@ -187,6 +192,6 @@ export async function releaseWithFreshHelper(
     ...(spawn === undefined ? {} : { spawn }),
   });
   if (started.kind !== "ok") return;
-  await started.link.release(held);
+  await started.link.release(held, { rescue: true });
   started.link.stop();
 }

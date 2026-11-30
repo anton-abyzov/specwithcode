@@ -92,6 +92,15 @@ export class ScreenViewerMeasure {
     return n;
   }
 
+  /**
+   * Forgets record `n`: the viewer numbered it, then dropped it unsent (control, the lock or the
+   * display changed first). A later frame that read a higher number would otherwise time a
+   * press the machine never got. Records that were sent keep their times.
+   */
+  dropped(n: number): void {
+    this.waiting.delete(n);
+  }
+
   /** One frame drawn: `drawMs` from its arrival to the end of its painting. */
   frame(header: ScreenShareFrameHeader, bytes: number, drawMs: number, now: number): void {
     this.frames += 1;

@@ -356,6 +356,7 @@ function ControlKeys() {
   );
   const [ticks, setTicks] = useState(0);
   const [here, setHere] = useState(false);
+  const [unsent, setUnsent] = useState(false);
   useEffect(() => {
     const timer = setInterval(() => setTicks((value) => value + 1), 200);
     return () => clearInterval(timer);
@@ -373,6 +374,8 @@ function ControlKeys() {
         if (event.t === "key") keys.push(`${event.code}:${event.down ? "down" : "up"}`);
     },
     onKeyboard: setHere,
+    onKeyPress: () => setUnsent(false),
+    onUnsentKey: () => setUnsent(true),
   });
   return (
     <div className="space-y-2" data-ticks={ticks}>
@@ -387,6 +390,7 @@ function ControlKeys() {
           canvasRef={canvasRef}
           areaRef={areaRef}
           keyboardHere={here}
+          unsentKey={unsent}
           onTypedCode={() => {}}
           onChooseDisplay={() => {}}
           onRequestControl={() => {}}

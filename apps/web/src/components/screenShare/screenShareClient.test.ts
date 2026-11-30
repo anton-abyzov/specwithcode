@@ -260,6 +260,22 @@ describe("ScreenViewerSession", () => {
     expect(r.state.ticks).toBeNull();
   });
 
+  it("says when it drops input it was given while not controlling (1519)", async () => {
+    const r = await rig();
+    const machine = (await r.machine())!;
+    await machine.state({ phase: "needs_code", triesLeft: 3 });
+    r.session.typedCode(machine.code);
+    await r.session.idle();
+    await machine.state(r.live);
+    await machine.heard();
+    const dropped: Array<number> = [];
+    // Viewing, not controlling: the record is not sent, and the caller hears so.
+    r.session.sendInput("1", [{ t: "key", code: "KeyA", down: true }], 7, () => dropped.push(7));
+    await r.session.idle();
+    expect(dropped).toEqual([7]);
+    expect(await machine.heard()).toEqual([]);
+  });
+
   it("with another key saved for this machine: refuses before any proof is sent, and shows nothing", async () => {
     const r = await rig({ pin: "another" });
     expect(await r.machine()).toBeNull();
