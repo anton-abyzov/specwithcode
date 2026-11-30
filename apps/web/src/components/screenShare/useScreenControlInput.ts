@@ -14,6 +14,7 @@ import type { ScreenShareInputEvent } from "@specweave-studio/contracts";
 import { useEffect, useRef, type RefObject } from "react";
 
 import {
+  characterOf,
   CONTROL_SEND_MS,
   ControlInput,
   ControlSendPacer,
@@ -52,6 +53,12 @@ export function useScreenControlInput(input: {
    * (an auto-hidden Dock shows): the pointer below the picture, on this window, pushes.
    */
   readonly edge?: boolean;
+  /**
+   * 1519 `text`: type as characters. A key that types a character on this device's layout, with
+   * no Command or Control held, goes as that text; shortcuts and keys that type no character go
+   * as keys. Only for a machine that announced `text`.
+   */
+  readonly characters?: boolean;
   /** `pressedAt`: when the first key or button press in these events happened (`performance.now()`). */
   readonly send: (
     displayId: string,
@@ -69,6 +76,7 @@ export function useScreenControlInput(input: {
   const gestures = input.gestures === true;
   const keys2 = input.keys2 === true;
   const edge = input.edge === true;
+  const characters = input.characters === true;
   const sendRef = useRef(input.send);
   sendRef.current = input.send;
   const keyboardRef = useRef(input.onKeyboard);
@@ -209,6 +217,31 @@ export function useScreenControlInput(input: {
         if (down) area.blur();
         return;
       }
+      if (characters && down) {
+        // A dead key here starts this layout's accent: it goes nowhere, and the next key brings
+        // the accented letter, if the browser composed one.
+        if (event.key === "Dead" && !event.metaKey && !event.ctrlKey) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        const character = characterOf({
+          key: event.key,
+          metaKey: event.metaKey,
+          ctrlKey: event.ctrlKey,
+          isComposing: event.isComposing,
+        });
+        if (character !== null) {
+          // The character goes as text; nothing is held for it, so its key-up is not sent.
+          event.preventDefault();
+          event.stopPropagation();
+          keyPressRef.current?.();
+          reconcile(event);
+          pending.text(character, performance.now());
+          sendNow();
+          return;
+        }
+      }
       if (!isControlKey(event.code, keys2)) {
         // A key the machine cannot take does not act on this window either (a context menu
         // key, a media key): the person hears once that it was not sent.
@@ -306,5 +339,5 @@ export function useScreenControlInput(input: {
       clearInterval(timer);
       keyboardRef.current?.(false);
     };
-  }, [enabled, canvasRef, focusRef, displayId, gestures, keys2, edge]);
+  }, [enabled, canvasRef, focusRef, displayId, gestures, keys2, edge, characters]);
 }

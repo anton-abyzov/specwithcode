@@ -71,6 +71,8 @@ func screenBlock(_ facts: ScreenFacts) -> String? {
 /// One input event, as the gate sees it.
 enum GateEvent: Equatable {
   case keyDown
+  /// 1519 `text`: characters posted as one key-down and key-up pair; gated like a key press.
+  case text
   /// `held`: this helper pressed the key and has not let go of it yet.
   case keyUp(held: Bool)
   case buttonDown
@@ -108,7 +110,7 @@ func gateDecision(_ event: GateEvent, stale: Bool, block: (_ fresh: Bool) -> Str
   }
   if stale { return GateDecision(allowed: false, readFresh: nil) }
   switch event {
-  case .keyDown, .buttonDown, .gestureStep:
+  case .keyDown, .text, .buttonDown, .gestureStep:
     return GateDecision(allowed: block(true) != "locked", readFresh: true)
   case .move(let dragging):
     return GateDecision(allowed: block(dragging) != "locked", readFresh: dragging)
@@ -140,4 +142,36 @@ func releaseTargets(named: [String], held: Set<String>, rescue: Bool, known: (St
 {
   guard rescue else { return held }
   return held.union(named.filter(known))
+}
+
+/// The most UTF-16 code units one `text` event carries: macOS takes at most 20 in one key event
+/// (`CGEventKeyboardSetUnicodeString`). The app checks the same limit (`SCREEN_SHARE_TEXT_MAX`).
+let textMaxUnits = 20
+
+/// A `text` event's characters as UTF-16, or nil when it is not one the app sends: empty, longer
+/// than `textMaxUnits`, or with a control character (Return, Tab and the rest go as keys). A Swift
+/// String is always well formed, so a lone surrogate never reaches here as one.
+func textUnits(_ value: Any?) -> [UInt16]? {
+  guard let text = value as? String else { return nil }
+  let units = Array(text.utf16)
+  guard !units.isEmpty, units.count <= textMaxUnits else { return nil }
+  for unit in units where unit < 0x20 || (unit >= 0x7F && unit <= 0x9F) { return nil }
+  return units
+}
+
+/// The physical keys whose characters the helper tells the app, in the app's order
+/// (`SCREEN_SHARE_LAYOUT_SAMPLE_CODES`): the viewer compares them with its own layout.
+let layoutSampleCodes = [
+  "KeyQ", "KeyW", "KeyE", "KeyR", "KeyT", "KeyY", "KeyA", "KeyS", "KeyZ", "KeyM", "Semicolon",
+  "Quote", "BracketLeft", "Comma", "Period", "Slash",
+]
+
+/// What the helper tells about the input source, or nil when there is no name: the name cut to
+/// 64 characters, and the sampled keys only when every one was read (each at most 4 characters).
+func inputSourceReport(name: String?, keys: [String?]) -> [String: Any]? {
+  guard let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+  var report: [String: Any] = ["t": "input_source", "name": String(name.prefix(64))]
+  let read = keys.compactMap { $0 }.filter { $0.utf16.count <= 4 }
+  if keys.count == layoutSampleCodes.count && read.count == keys.count { report["keys"] = read }
+  return report
 }

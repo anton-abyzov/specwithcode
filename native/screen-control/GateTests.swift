@@ -219,6 +219,37 @@ struct GateTests {
       expect(actionApps(name)?.allSatisfy { $0.hasPrefix("/System/Applications/") } == true, "\(name) opens a system app")
     }
 
+    // 1519 `text`: refused on a locked Mac like a key press, the lock read fresh for each post;
+    // dropped when it waited too long; never a way to let go of anything.
+    for block in blocks {
+      let (decision, reads) = decide(.text, block: block)
+      expect(decision.allowed == (block != "locked"), "text with \(block ?? "nothing") in the way")
+      expect(reads == [true], "text reads the lock fresh")
+    }
+    let (staleText, staleReads) = decide(.text, stale: true, block: nil)
+    expect(!staleText.allowed && staleReads.isEmpty, "stale text is dropped without a read")
+
+    // Text events: 1 to 20 UTF-16 code units, no control character; emoji count as their units.
+    expect(textUnits("Привет") == Array("Привет".utf16), "Cyrillic goes as text")
+    expect(textUnits("ü") == Array("ü".utf16), "an accented letter goes as text")
+    expect(textUnits(String(repeating: "a", count: 20))?.count == 20, "20 units fit")
+    expect(textUnits(String(repeating: "a", count: 21)) == nil, "21 units are refused")
+    expect(textUnits(String(repeating: "😀", count: 10))?.count == 20, "10 emoji are 20 units")
+    expect(textUnits(String(repeating: "😀", count: 11)) == nil, "11 emoji are 22 units: refused")
+    expect(textUnits("") == nil, "empty text is refused")
+    expect(textUnits("a\nb") == nil && textUnits("\t") == nil && textUnits("\r") == nil, "Return and Tab go as keys")
+    expect(textUnits("\u{7F}") == nil && textUnits("\u{85}") == nil, "DEL and C1 controls are refused")
+    expect(textUnits(42) == nil && textUnits(nil) == nil, "only a string is text")
+
+    // The input source: a name, and the sampled keys only when all of them were read.
+    let keys16: [String?] = layoutSampleCodes.map { _ in "q" }
+    expect(inputSourceReport(name: "ABC", keys: keys16)?["keys"] as? [String] == keys16.compactMap { $0 }, "all keys read")
+    var missing = keys16
+    missing[3] = nil
+    expect(inputSourceReport(name: "Russian", keys: missing)?["keys"] == nil, "a key not read: no keys")
+    expect(inputSourceReport(name: "  ", keys: keys16) == nil, "no name: nothing to tell")
+    expect((inputSourceReport(name: String(repeating: "x", count: 99), keys: [])?["name"] as? String)?.count == 64, "a long name is cut")
+
     print("gate tests: \(checks - failures) of \(checks) passed")
     exit(failures == 0 ? 0 : 1)
   }

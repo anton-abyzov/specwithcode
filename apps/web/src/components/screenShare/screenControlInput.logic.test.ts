@@ -2,6 +2,7 @@ import { SCREEN_SHARE_INPUT_MAX_EVENTS } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  characterOf,
   CONTROL_RECORDS_PER_SECOND,
   ControlInput,
   ControlSendPacer,
@@ -602,6 +603,66 @@ describe("control input on the viewer (1519)", () => {
       expect(drainControlInput(input, pacer, 1, true)).toEqual([
         { events: [{ t: "key", code: "KeyA", down: false }] },
       ]);
+    });
+  });
+
+  describe("typing as characters (1519 text)", () => {
+    const plain = { metaKey: false, ctrlKey: false };
+
+    it("sends the character a key typed here, and keys for shortcuts and keys that type none", () => {
+      for (const key of ["a", "A", "й", "Й", "é", "™", "1", "!", "😀"])
+        expect(characterOf({ key, ...plain }), key).toBe(key);
+      for (const key of [
+        " ",
+        "Enter",
+        "Tab",
+        "Backspace",
+        "Delete",
+        "Escape",
+        "ArrowLeft",
+        "F5",
+        "Dead",
+        "Process",
+        "Unidentified",
+        "Shift",
+        "",
+      ])
+        expect(characterOf({ key, ...plain }), key).toBeNull();
+      expect(characterOf({ key: "c", metaKey: true, ctrlKey: false })).toBeNull();
+      expect(characterOf({ key: "c", metaKey: false, ctrlKey: true })).toBeNull();
+      expect(characterOf({ key: "a", ...plain, isComposing: true })).toBeNull();
+    });
+
+    it("sends text at once, holds nothing for it, and never sends its key-up", () => {
+      const input = new ControlInput({ keys2: true });
+      input.push({ t: "move", x: 0.2, y: 0.2 });
+      input.key({ code: "ShiftLeft", down: true }, 1);
+      input.text("Й", 2);
+      expect(input.urgent).toBe(true);
+      input.key({ code: "KeyQ", down: false });
+      input.key({ code: "ShiftLeft", down: false });
+      expect(input.takeRecord()).toEqual({
+        events: [
+          { t: "move", x: 0.2, y: 0.2 },
+          { t: "key", code: "ShiftLeft", down: true },
+          { t: "text", text: "Й" },
+          { t: "key", code: "ShiftLeft", down: false },
+        ],
+        pressedAt: 1,
+      });
+      expect(input.held).toBe(false);
+      // The next record's first press keeps its own time: text was counted as a press.
+      input.text("b", 9);
+      expect(input.takeRecord()).toEqual({ events: [{ t: "text", text: "b" }], pressedAt: 9 });
+      expect(holdsPress([{ t: "text", text: "b" }])).toBe(true);
+    });
+
+    it("refuses text that cannot go as one event", () => {
+      const input = new ControlInput();
+      input.text("x".repeat(21));
+      input.text("\n");
+      input.text("");
+      expect(input.take()).toEqual([]);
     });
   });
 });

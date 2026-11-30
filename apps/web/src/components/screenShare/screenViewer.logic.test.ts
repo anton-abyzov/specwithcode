@@ -8,6 +8,7 @@ import {
   encodeScreenShareFrame,
   type ScreenShareSessionState,
 } from "@specweave-studio/contracts";
+import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -924,5 +925,93 @@ describe("Keys bar and Apps strip (1519 actions)", () => {
   it("lists every Keys bar and menu action the machine knows", () => {
     for (const item of [...SCREEN_VIEWER_KEY_BUTTONS, ...SCREEN_VIEWER_KEY_MENU])
       expect(SCREEN_SHARE_ACTION_NAMES).toContain(item.name);
+  });
+});
+
+describe("text and the input source (1519 text)", () => {
+  const withText = {
+    ...LIVE,
+    features: ["viewport", "control", "keys2", "actions", "text"],
+  } as ScreenShareSessionState;
+  const withoutText = {
+    ...LIVE,
+    features: ["viewport", "control", "keys2", "actions"],
+  } as ScreenShareSessionState;
+  const controllingWith = (live: ScreenShareSessionState) =>
+    run([handshake(true), state(live), { t: "request_control" }, control({ mode: "controlling" })]);
+  const typed = {
+    t: "input",
+    displayId: "1",
+    events: [
+      { t: "key", code: "ShiftLeft", down: true },
+      { t: "text", text: "Й" },
+      { t: "key", code: "ShiftLeft", down: false },
+    ],
+  } as const;
+
+  it("sends text to a machine that announced it, in order with keys", () => {
+    const on = controllingWith(withText);
+    expect(sent(run([typed], on.model).effects)).toEqual([
+      { type: SCREEN_SHARE_RECORD.input, displayId: "1", events: typed.events },
+    ]);
+  });
+
+  it("never sends text to an older machine: the keys still go, a record of only text is dropped", () => {
+    const on = controllingWith(withoutText);
+    expect(sent(run([typed], on.model).effects)).toEqual([
+      {
+        type: SCREEN_SHARE_RECORD.input,
+        displayId: "1",
+        events: [typed.events[0], typed.events[2]],
+      },
+    ]);
+    const onlyText = {
+      t: "input",
+      displayId: "1",
+      events: [{ t: "text", text: "hello" }],
+    } as const;
+    expect(sent(run([onlyText], on.model).effects)).toEqual([]);
+    // A ping (no events at all) still goes.
+    expect(sent(run([{ t: "input", displayId: "1", events: [] }], on.model).effects)).toHaveLength(
+      1,
+    );
+  });
+
+  it("keeps the input source the machine names, through a block", () => {
+    const on = controllingWith(withText);
+    const told = run(
+      [control({ mode: "controlling", inputSource: { name: "ABC", keys: ["q"] } })],
+      on.model,
+    );
+    expect(told.model.control.inputSource).toEqual({ name: "ABC", keys: ["q"] });
+    const locked = run(
+      [control({ mode: "controlling", blocked: "locked", inputSource: { name: "ABC" } })],
+      told.model,
+    );
+    expect(locked.model.control).toMatchObject({ blocked: "locked", inputSource: { name: "ABC" } });
+  });
+
+  it("ends the view on an input source a machine should never send", () => {
+    const on = controllingWith(withText);
+    const long = run(
+      [control({ mode: "controlling", inputSource: { name: "x".repeat(65) } })],
+      on.model,
+    );
+    expect(long.model.phase.kind).toBe("ended");
+  });
+
+  it("an older viewer's control record reads a newer machine's state as before", () => {
+    // The controlling state as viewers before `text` decoded it: unknown keys are ignored.
+    const older = Schema.Union([
+      Schema.Struct({ mode: Schema.Literal("asking") }),
+      Schema.Struct({
+        mode: Schema.Literal("controlling"),
+        blocked: Schema.optionalKey(Schema.String),
+        holder: Schema.optionalKey(Schema.String),
+      }),
+    ]);
+    expect(
+      Schema.decodeUnknownSync(older)({ mode: "controlling", inputSource: { name: "Russian" } }),
+    ).toEqual({ mode: "controlling" });
   });
 });

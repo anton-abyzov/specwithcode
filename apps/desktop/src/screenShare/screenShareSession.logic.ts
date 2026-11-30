@@ -67,6 +67,7 @@ import {
   type ScreenShareDisplay,
   type ScreenShareEndReason,
   type ScreenShareHostStatus,
+  type ScreenShareInputSource,
   type ScreenShareSessionState,
   type ScreenShareTypingBlock,
   type ScreenShareViewerDevice,
@@ -108,6 +109,7 @@ import {
   sameDisplays,
 } from "./screenShareActions.logic.ts";
 import { namedViewerOf as who, viewerName } from "./screenShareViewerName.logic.ts";
+import { controllingStateOf, sameInputSource } from "./screenShareText.logic.ts";
 
 /** After input is read, the machine looks this soon: long enough for most apps to have drawn it. */
 const INPUT_LOOK_MS = 16;
@@ -225,6 +227,7 @@ export interface ScreenShareControlDeps {
     readonly onExit: () => void;
     readonly onApps?: (apps: ReadonlyArray<ScreenShareApp>) => void;
     readonly onActionDone?: (result: ScreenShareActionResult) => void;
+    readonly onInputSource?: (source: ScreenShareInputSource) => void;
   }) => Promise<ScreenControlStart>;
   /** A display's place in global points, or null when it is gone. */
   readonly bounds: (displayId: string) => DisplayBounds | null;
@@ -259,6 +262,8 @@ interface Control {
   lastInput?: number;
   /** 1519 `actions`: the viewer sent an action, so it reads apps and action results. */
   actionsHeard?: boolean;
+  /** 1519 `text`: the input source the helper last told; in every controlling state. */
+  inputSource?: ScreenShareInputSource;
   cancelAsk?: () => void;
   cancelHeld?: () => void;
 }
@@ -840,6 +845,7 @@ export class ScreenShareSessions {
               SCREEN_SHARE_FEATURES.gestures,
               SCREEN_SHARE_FEATURES.keys2,
               SCREEN_SHARE_FEATURES.actions,
+              SCREEN_SHARE_FEATURES.text,
             ]
           : []),
       ],
@@ -1256,6 +1262,7 @@ export class ScreenShareSessions {
         onApps: (apps) => this.controlReply(session, SCREEN_SHARE_RECORD.apps, { apps }),
         onActionDone: (result) =>
           this.controlReply(session, SCREEN_SHARE_RECORD.actionResult, result),
+        onInputSource: (source) => this.inputSourceChanged(session, source),
       });
     } catch {
       started = { kind: "unavailable" };
@@ -1276,7 +1283,7 @@ export class ScreenShareSessions {
     // Only control that really started counts as use: a helper that keeps failing
     // does not keep an old grant alive.
     if (outcome === "allowed_by_grant") this.deps.store.touchControlGrant(thumbprint);
-    this.sendControl(session, this.controllingState(control));
+    this.sendControl(session, controllingStateOf(control));
     this.deps.changed();
   }
 
@@ -1382,14 +1389,15 @@ export class ScreenShareSessions {
     const control = session.control;
     if (control.blocked === blocked) return;
     control.blocked = blocked;
-    if (control.mode === "on") this.sendControl(session, this.controllingState(control));
+    if (control.mode === "on") this.sendControl(session, controllingStateOf(control));
   }
 
-  private controllingState(control: Control): ScreenShareControlState {
-    return {
-      mode: "controlling",
-      ...(control.blocked === null ? {} : { blocked: control.blocked }),
-    };
+  /** 1519 `text`: the helper's input source, told to the viewer when it changed. */
+  private inputSourceChanged(session: Session, source: ScreenShareInputSource): void {
+    const control = session.control;
+    if (this.session !== session || sameInputSource(control.inputSource, source)) return;
+    control.inputSource = source;
+    if (control.mode === "on") this.sendControl(session, controllingStateOf(control));
   }
 
   /** The next look in `ms` at the latest: sooner than its timer, never later. */

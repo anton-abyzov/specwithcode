@@ -647,6 +647,222 @@ try {
     await page.close();
   }
 
+  // 1519 text: typing as characters, the layout hint, "Type text…", and an older Mac.
+  {
+    const open = async (query) => {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      await page.route("**/*", (route) =>
+        route.request().url().startsWith(origin) ? route.continue() : route.abort(),
+      );
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto(`${origin}/?case=control-text${query}`);
+      await page.locator("[data-screen-controlling]").waitFor();
+      return { page, errors };
+    };
+    const recordsSince = (page, from) =>
+      page.evaluate((from) => window.__records.slice(from), from);
+    const cyrillicKey = async (cdp, code, key, modifiers = 0) => {
+      for (const type of ["keyDown", "keyUp"])
+        await cdp.send("Input.dispatchKeyEvent", {
+          type,
+          code,
+          key,
+          modifiers,
+          ...(type === "keyDown" && modifiers === 0 ? { text: key } : {}),
+          windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0),
+        });
+    };
+    const keysMenu = async (page) => {
+      await page.locator("[data-screen-keys-menu]").click();
+      await page.locator("[data-screen-type-text-item]").waitFor();
+    };
+
+    // The same keys type other letters here (Russian) than on the Mac (ABC): the bar says which.
+    const { page, errors } = await open("&layout=russian");
+    const hint = page.locator("[data-screen-layout-hint]");
+    NodeAssert.equal(await hint.getAttribute("data-screen-layout-hint"), "differs");
+    NodeAssert.match(
+      await hint.innerText(),
+      /Mac Studio types with ABC: these keys type qwerty there and йцукен here\./,
+    );
+    await page.screenshot({ path: NodePath.join(output, "control-text-hint.png") });
+    receipt.screenshots.push("control-text-hint.png");
+    check("control-text: the bar says the same keys type qwerty there and йцукен here");
+
+    // As keys (the default), a Russian й goes as its physical key, KeyQ.
+    const cdp = await page.context().newCDPSession(page);
+    await page.locator("[data-screen-picture]").click({ position: { x: 300, y: 200 } });
+    let from = await page.evaluate(() => window.__records.length);
+    await cyrillicKey(cdp, "KeyQ", "й");
+    await page.waitForTimeout(100);
+    NodeAssert.deepEqual(await recordsSince(page, from), [["KeyQ:down"], ["KeyQ:up"]]);
+
+    // One click switches to characters; the choice is kept for the next view.
+    await page.locator("[data-screen-switch-characters]").click();
+    await hint.waitFor({ state: "detached" });
+    NodeAssert.equal(
+      await page.evaluate(() => localStorage.getItem("specwithcode:screen-share:keys")),
+      "characters",
+    );
+    await page.locator("[data-screen-picture]").click({ position: { x: 300, y: 200 } });
+    await page.waitForTimeout(100);
+    from = await page.evaluate(() => window.__records.length);
+    await cyrillicKey(cdp, "KeyQ", "й");
+    await page.keyboard.down("Shift");
+    await cyrillicKey(cdp, "KeyQ", "Й", 8);
+    await page.keyboard.up("Shift");
+    // Command+C, an arrow, Return and Space still go as keys.
+    await page.keyboard.down("Meta");
+    await cyrillicKey(cdp, "KeyC", "с", 4);
+    await page.keyboard.up("Meta");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Space");
+    await page.waitForTimeout(150);
+    const asCharacters = (await recordsSince(page, from)).flat().filter((word) => word !== "move");
+    // Shift with й typed Й here: Й goes as text, with no key code, between Shift's down and up.
+    NodeAssert.deepEqual(asCharacters, [
+      "text:й",
+      "ShiftLeft:down",
+      "text:Й",
+      "ShiftLeft:up",
+      "MetaLeft:down",
+      "KeyC:down",
+      "KeyC:up",
+      "MetaLeft:up",
+      "ArrowLeft:down",
+      "ArrowLeft:up",
+      "Enter:down",
+      "Enter:up",
+      "Space:down",
+      "Space:up",
+    ]);
+    check(
+      "control-text: as characters, й and Й go as text with no key code; Command+C, arrows, Return and Space still go as keys",
+    );
+
+    // "Type text…": the text box is this window's while it is open; Type sends paced, bounded records.
+    await keysMenu(page);
+    await page.locator("[data-screen-type-text-item]").click();
+    const dialog = page.locator("[data-screen-type-text]");
+    await dialog.waitFor();
+    const keysBefore = await page.evaluate(() => window.__records.length);
+    const box = dialog.locator("[data-screen-type-text-box]");
+    const line = "Привет, мир! Hello, world. ";
+    const text = `${line.repeat(8)}\nsecond line\tafter a tab 👍🏽`;
+    await box.fill(text);
+    await box.press("End");
+    NodeAssert.equal(await page.evaluate(() => window.__records.length), keysBefore);
+    await dialog.locator("[data-screen-type-text-go]").click();
+    await dialog.locator('[data-screen-type-text-progress="done"]').waitFor({ timeout: 10_000 });
+    NodeAssert.match(
+      await dialog.locator("[data-screen-type-text-progress]").innerText(),
+      /Typed \d+ characters on Mac Studio\./,
+    );
+    const runs = await page.evaluate(() => window.__typed);
+    NodeAssert.ok(runs.length >= 3, `records: ${runs.length}`);
+    const typedWords = runs.flatMap((record) => record.events);
+    for (const record of runs) NodeAssert.ok(record.events.length <= 4, JSON.stringify(record));
+    for (const word of typedWords)
+      if (word.startsWith("text:")) NodeAssert.ok(word.length - 5 <= 20, word);
+    NodeAssert.equal(
+      typedWords
+        .map((word) =>
+          word.startsWith("text:")
+            ? word.slice(5)
+            : word === "Enter:down"
+              ? "\n"
+              : word === "Tab:down"
+                ? "\t"
+                : "",
+        )
+        .join(""),
+      text,
+    );
+    const gaps = runs.slice(1).map((record, index) => record.at - runs[index].at);
+    NodeAssert.ok(Math.min(...gaps) >= 35, `gaps ${gaps.join(",")}`);
+    check(
+      `control-text: Type text… sent ${runs.length} records of at most 4 events, each text event at most 20 code units, about 50 ms apart; Return and Tab went as keys`,
+    );
+    await page.screenshot({ path: NodePath.join(output, "control-text-typed.png") });
+    receipt.screenshots.push("control-text-typed.png");
+
+    // A lock stops the rest, for good.
+    await box.fill("x".repeat(4_000));
+    const typedBefore = await page.evaluate(() => window.__typed.length);
+    await dialog.locator("[data-screen-type-text-go]").click();
+    await page.waitForTimeout(200);
+    await page.locator("[data-fixture-lock]").dispatchEvent("click");
+    await dialog.locator('[data-screen-type-text-progress="stopped"]').waitFor();
+    const afterLock = await page.evaluate(() => window.__typed.length);
+    await page.waitForTimeout(400);
+    NodeAssert.equal(await page.evaluate(() => window.__typed.length), afterLock);
+    NodeAssert.ok(afterLock - typedBefore < 4_000 / 80, `${afterLock - typedBefore} records`);
+    NodeAssert.match(
+      await dialog.locator("[data-screen-type-text-progress]").innerText(),
+      /Stopped after [\d,]+ of 4,000 characters\./,
+    );
+    check("control-text: a lock stops Type text… at once, and nothing more is sent");
+    NodeAssert.deepEqual(errors, []);
+    await page.close();
+
+    // This device's layout cannot be read: only the Mac's input source is named.
+    {
+      const { page, errors } = await open("&layout=none");
+      const hint = page.locator("[data-screen-layout-hint]");
+      NodeAssert.equal(await hint.getAttribute("data-screen-layout-hint"), "name");
+      NodeAssert.equal((await hint.innerText()).trim(), "Mac Studio types with ABC.");
+      NodeAssert.equal(await page.locator("[data-screen-switch-characters]").count(), 0);
+      check(
+        "control-text: with this device's layout unreadable, only the Mac's input source is named",
+      );
+      NodeAssert.deepEqual(errors, []);
+      await page.close();
+    }
+
+    // A Mac from before text: no characters, no Type text…, and the menu says why. Keys go as keys.
+    {
+      const { page, errors } = await open("&layout=russian&old=1");
+      await page.evaluate(() =>
+        localStorage.setItem("specwithcode:screen-share:keys", "characters"),
+      );
+      await page.reload();
+      await page.locator("[data-screen-controlling]").waitFor();
+      NodeAssert.equal(await page.locator("[data-screen-layout-hint]").count(), 0);
+      await keysMenu(page);
+      const item = page.locator("[data-screen-type-text-item]");
+      NodeAssert.equal(await item.getAttribute("aria-disabled"), "true");
+      NodeAssert.equal(
+        await page.locator('[data-screen-keys-mode="characters"]').getAttribute("aria-disabled"),
+        "true",
+      );
+      NodeAssert.equal(
+        await page.locator('[data-screen-keys-mode="keys"]').getAttribute("aria-checked"),
+        "true",
+      );
+      NodeAssert.match(
+        await page.locator("[data-screen-text-unavailable]").innerText(),
+        /Update SpecWithCode on Mac Studio to type characters and text\./,
+      );
+      await page.screenshot({ path: NodePath.join(output, "control-text-old-host.png") });
+      receipt.screenshots.push("control-text-old-host.png");
+      await page.keyboard.press("Escape");
+      await page.locator("[data-screen-picture]").click({ position: { x: 300, y: 200 } });
+      const cdp = await page.context().newCDPSession(page);
+      const from = await page.evaluate(() => window.__records.length);
+      await cyrillicKey(cdp, "KeyQ", "й");
+      await page.waitForTimeout(100);
+      NodeAssert.deepEqual(await recordsSince(page, from), [["KeyQ:down"], ["KeyQ:up"]]);
+      NodeAssert.deepEqual(await page.evaluate(() => window.__typed), []);
+      check(
+        "control-text: against a Mac from before text, characters and Type text… are disabled with the reason, and keys go as keys",
+      );
+      NodeAssert.deepEqual(errors, []);
+      await page.close();
+    }
+  }
+
   await NodeFSP.writeFile(
     NodePath.join(output, "receipt.json"),
     `${JSON.stringify(receipt, null, 2)}\n`,

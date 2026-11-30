@@ -17,9 +17,11 @@ import {
   type ScreenShareGesturePhase,
   type ScreenShareInputEvent,
   type ScreenShareInputRecord,
+  type ScreenShareInputSource,
 } from "@specweave-studio/contracts";
 
 import { parseHelperActionDone, parseHelperApps } from "./screenShareActions.logic.ts";
+import { parseHelperInputSource, parseTextEvent } from "./screenShareText.logic.ts";
 
 /** Physical keys the helper can press; the same list is the helper's key table (a test compares them). */
 export const CONTROL_KEY_CODES: ReadonlySet<string> = SCREEN_SHARE_KEY_CODES_2;
@@ -89,7 +91,9 @@ export type HelperEvent =
       readonly scale: number;
       readonly x: number;
       readonly y: number;
-    };
+    }
+  /** 1519 `text`: characters, posted with no key code (`screenShareText.logic.ts`). */
+  | { readonly t: "text"; readonly text: string };
 
 const SCROLL_MAX = 10_000;
 /** A pointer a hair outside the picture (a drag past its edge) lands on the edge. */
@@ -179,6 +183,8 @@ const parseEvent = (value: unknown): ScreenShareInputEvent | null => {
         ...(event.repeat === true ? { repeat: true as const } : {}),
         ...(typeof event.caps === "boolean" ? { caps: event.caps } : {}),
       };
+    case "text":
+      return parseTextEvent(event);
     default:
       return null;
   }
@@ -230,7 +236,7 @@ export const toHelperEvents = (
   events: ReadonlyArray<ScreenShareInputEvent>,
 ): Array<HelperEvent> =>
   events.map((event): HelperEvent => {
-    if (event.t === "key") return event;
+    if (event.t === "key" || event.t === "text") return event;
     const point = toDisplayPoint(bounds, event.x, event.y);
     if (event.t === "move")
       return event.y > 1 ? { t: "move", ...point, push: true } : { t: "move", ...point };
@@ -311,6 +317,8 @@ export interface ScreenControlLink {
   readonly action: (action: ScreenShareAction) => void;
   /** The helper said it runs actions (its ready line); an older one does not. */
   readonly actions?: boolean;
+  /** 1519: the helper said it posts `text` events (its ready line); an older one does not. */
+  readonly text?: boolean;
   /** Ends the helper. It lets go of anything still held as it exits. */
   readonly stop: () => void;
 }
@@ -331,11 +339,13 @@ export const parseHelperLine = (
       readonly trusted: boolean;
       readonly gate?: number;
       readonly actions?: true;
+      readonly text?: true;
     }
   | { readonly t: "gate"; readonly blocked: string | null }
   | { readonly t: "released" }
   | { readonly t: "apps"; readonly apps: Array<ScreenShareApp> }
   | { readonly t: "action_done"; readonly result: ScreenShareActionResult }
+  | { readonly t: "input_source"; readonly source: ScreenShareInputSource }
   | null => {
   let value: unknown;
   try {
@@ -353,6 +363,7 @@ export const parseHelperLine = (
         ? { gate: message.gate }
         : {}),
       ...(message.actions === true ? { actions: true as const } : {}),
+      ...(message.text === true ? { text: true as const } : {}),
     };
   if (message.t === "released") return { t: "released" };
   if (message.t === "apps") {
@@ -362,6 +373,10 @@ export const parseHelperLine = (
   if (message.t === "action_done") {
     const result = parseHelperActionDone(message);
     return result === null ? null : { t: "action_done", result };
+  }
+  if (message.t === "input_source") {
+    const source = parseHelperInputSource(message);
+    return source === null ? null : { t: "input_source", source };
   }
   if (message.t === "gate" && (message.blocked === null || typeof message.blocked === "string"))
     return { t: "gate", blocked: message.blocked };

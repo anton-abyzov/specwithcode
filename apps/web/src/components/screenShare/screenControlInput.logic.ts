@@ -19,6 +19,7 @@
  * Fractions of a pixel are kept, not rounded away.
  */
 import {
+  isScreenShareText,
   SCREEN_SHARE_INPUT_MAX_EVENTS,
   SCREEN_SHARE_INPUT_PER_SECOND,
   SCREEN_SHARE_KEY_CODES,
@@ -122,9 +123,37 @@ const FLAG_CODES: ReadonlyArray<
 ];
 const BUTTON_BITS = { left: 1, right: 2, middle: 4 } as const;
 
-/** Whether a record holds a key or button press: those are timed to the picture (1519). */
+/** A key or button pressed, or text typed: each is timed to the picture and never folded (1519). */
+const isPress = (event: ScreenShareInputEvent): boolean =>
+  event.t === "text" || ((event.t === "key" || event.t === "button") && event.down);
+
+/** Whether a record holds a key or button press, or text: those are timed to the picture (1519). */
 export const holdsPress = (events: ReadonlyArray<ScreenShareInputEvent>): boolean =>
-  events.some((event) => (event.t === "key" || event.t === "button") && event.down);
+  events.some(isPress);
+
+/** What a key event carries for typing as characters, as the browser gave it. */
+export interface CharacterSample {
+  readonly key: string;
+  readonly metaKey: boolean;
+  readonly ctrlKey: boolean;
+  /** This device's input method is composing: its keys are not characters yet. */
+  readonly isComposing?: boolean;
+}
+
+/**
+ * 1519 `text`: the character a key typed on this device's layout, to send as text when typing as
+ * characters; null when the key goes as a key. Anything with Command or Control held is a
+ * shortcut; Space, Return, Tab, arrows, Delete, Escape and F keys name no single character; a
+ * dead key (`Dead`) and keys this device's input method takes (`Process`) are not characters
+ * yet. An Option chord that types a character (Option+2 is ™ on a US layout) is that character.
+ */
+export const characterOf = (sample: CharacterSample): string | null => {
+  if (sample.metaKey || sample.ctrlKey || sample.isComposing === true) return null;
+  const { key } = sample;
+  // One code point: a letter outside the BMP is two UTF-16 units but one character.
+  if ([...key].length !== 1 || key === " ") return null;
+  return isScreenShareText(key) ? key : null;
+};
 
 /** A trackpad scroll or pinch with no wheel event for this long has ended. */
 export const GESTURE_QUIET_MS = 120;
@@ -408,9 +437,19 @@ export class ControlInput {
     this.push({ t: "key", code: "MetaLeft", down: false });
   }
 
+  /**
+   * 1519 `text`: a character typed on this device's layout, sent as text, not as a key. Nothing
+   * is held for it, so its key-up is never sent. The caller sends it only to a `text` machine.
+   */
+  text(text: string, at?: number): void {
+    if (isScreenShareText(text)) this.push({ t: "text", text }, at);
+  }
+
   /** Queues one event; `at` is when it happened, kept for a press (1519). */
   push(event: ScreenShareInputEvent, at?: number): void {
-    if (event.t === "key") {
+    if (event.t === "text") {
+      this.pressTimes.push(at ?? Number.NaN);
+    } else if (event.t === "key") {
       if (!isControlKey(event.code, this.options.keys2 === true)) return;
       // A key let go that was never pressed here is not sent.
       if (!event.down && !this.keys.has(event.code)) return;
@@ -528,7 +567,9 @@ export class ControlInput {
    * next tick, with the moves queued before it going first in the same record (1519).
    */
   get urgent(): boolean {
-    return this.queue.some((event) => event.t === "key" || event.t === "button");
+    return this.queue.some(
+      (event) => event.t === "key" || event.t === "button" || event.t === "text",
+    );
   }
 
   /** Whether anything waits to be sent. */
@@ -545,9 +586,8 @@ export class ControlInput {
   takeRecord(): { readonly events: Array<ScreenShareInputEvent>; readonly pressedAt?: number } {
     const events = this.queue.slice(0, SCREEN_SHARE_INPUT_MAX_EVENTS);
     this.queue = this.queue.slice(SCREEN_SHARE_INPUT_MAX_EVENTS);
-    const presses = events.filter(
-      (event) => (event.t === "key" || event.t === "button") && event.down,
-    ).length;
+    // Counted as `push` counts them, so each record's first press keeps its own time.
+    const presses = events.filter(isPress).length;
     const first = this.pressTimes.splice(0, presses)[0];
     return first === undefined || Number.isNaN(first) ? { events } : { events, pressedAt: first };
   }

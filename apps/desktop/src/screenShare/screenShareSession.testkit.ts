@@ -15,6 +15,7 @@ import {
   type ScreenShareDisplay,
   type ScreenShareActionResult,
   type ScreenShareApp,
+  type ScreenShareInputSource,
   type ScreenShareTypingBlock,
   type ScreenShareViewerDevice,
 } from "@specweave-studio/contracts";
@@ -152,6 +153,8 @@ export function rig(options?: {
     helperActions: true,
     onApps: null as ((apps: ReadonlyArray<ScreenShareApp>) => void) | null,
     onActionDone: null as ((result: ScreenShareActionResult) => void) | null,
+    /** 1519 `text`: the helper tells its input source. */
+    onInputSource: null as ((source: ScreenShareInputSource) => void) | null,
   };
   const sessions = new ScreenShareSessions({
     store,
@@ -227,6 +230,7 @@ export function rig(options?: {
               control.onExit = events.onExit;
               control.onApps = events.onApps ?? null;
               control.onActionDone = events.onActionDone ?? null;
+              control.onInputSource = events.onInputSource ?? null;
               if (control.heldStart !== null) await control.heldStart;
               if (control.startResult !== "ok")
                 return { kind: control.startResult } as ScreenControlStart;

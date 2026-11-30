@@ -22,6 +22,11 @@ import {
   type ScreenViewerModel,
 } from "../../src/components/screenShare/screenViewer.logic";
 import { useScreenControlInput } from "../../src/components/screenShare/useScreenControlInput";
+import {
+  readKeysMode,
+  writeKeysMode,
+  type ScreenViewerKeysMode,
+} from "../../src/components/screenShare/screenViewerText.logic";
 import { TooltipProvider } from "../../src/components/ui/tooltip";
 import { applyThemePalette } from "../../src/themePalette";
 import "./fixture.css";
@@ -543,10 +548,151 @@ function ControlApps() {
   );
 }
 
+/** 1519 `text`: each "Type text…" record, with when it was sent (`performance.now()`). */
+const typed: Array<{ at: number; events: Array<string> }> = [];
+Object.assign(window, { __typed: typed });
+const QWERTY = ["q", "w", "e", "r", "t", "y", "a", "s", "z", "m", ";", "'", "[", ",", ".", "/"];
+const RUSSIAN = ["й", "ц", "у", "к", "е", "н", "ф", "ы", "я", "ь", "ж", "э", "х", "б", "ю", "."];
+const eventWords = (
+  events: ReadonlyArray<{ t: string; code?: string; down?: boolean; text?: string }>,
+) =>
+  events.map((event) =>
+    event.t === "key"
+      ? `${event.code}:${event.down ? "down" : "up"}`
+      : event.t === "text"
+        ? `text:${event.text}`
+        : event.t,
+  );
+
+/**
+ * 1519 `text`: controlling a Mac that types with ABC, from a device whose layout is Russian (or
+ * cannot be read, `layout=none`), or a Mac from before `text` (`old=1`). The real input hook,
+ * the Keys menu, the layout hint and "Type text…". This device's layout is given here: the
+ * reader itself is unit-tested.
+ */
+function ControlText() {
+  const params = new URLSearchParams(location.search);
+  const old = params.get("old") === "1";
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const areaRef = useRef<HTMLDivElement | null>(null);
+  const [model, setModel] = useState(() =>
+    through([
+      known,
+      state({
+        ...LIVE,
+        features: [
+          "viewport",
+          "control",
+          "control_status",
+          "gestures",
+          "keys2",
+          "actions",
+          ...(old ? [] : ["text"]),
+        ],
+      }),
+      { t: "request_control" },
+      controlRecord(
+        old
+          ? { mode: "controlling" }
+          : { mode: "controlling", inputSource: { name: "ABC", keys: QWERTY } },
+      ),
+      {
+        t: "record",
+        type: SCREEN_SHARE_RECORD.apps,
+        data: encoder.encode(JSON.stringify({ apps: [] })),
+        now: NOW,
+      },
+    ]),
+  );
+  const [here, setHere] = useState(false);
+  const [mode, setMode] = useState<ScreenViewerKeysMode>(() => readKeysMode(localStorage));
+  const [typing, setTyping] = useState(false);
+  const live = model.phase.kind === "live" ? model.phase : null;
+  const text = live?.features.includes("text") === true;
+  const controlling = live !== null && !live.locked && model.control.mode === "controlling";
+  useEffect(() => {
+    if (canvasRef.current) drawTestPicture(canvasRef.current);
+  }, []);
+  useScreenControlInput({
+    enabled: controlling && !typing,
+    canvasRef,
+    focusRef: areaRef,
+    displayId: "1",
+    keys2: true,
+    edge: true,
+    characters: text && mode === "characters",
+    send: (_displayId, events) => {
+      records.push(eventWords(events));
+      for (const event of events)
+        if (event.t === "key") keys.push(`${event.code}:${event.down ? "down" : "up"}`);
+    },
+    onKeyboard: setHere,
+  });
+  return (
+    <div className="space-y-2">
+      <button
+        type="button"
+        className="rounded border px-2 py-1 text-xs"
+        onClick={() =>
+          setModel((current) => reduceScreenViewer(current, state({ phase: "locked" })).model)
+        }
+        data-fixture-lock=""
+      >
+        Lock the Mac
+      </button>
+      <div className="flex h-[520px] flex-col overflow-hidden rounded-xl border border-border bg-background">
+        <ScreenViewerView
+          machine={MACHINE}
+          model={{ ...model, hasPicture: true }}
+          now={NOW}
+          canvasRef={canvasRef}
+          areaRef={areaRef}
+          keyboardHere={here}
+          onTypedCode={() => {}}
+          onChooseDisplay={() => {}}
+          onRequestControl={() => {}}
+          onStopControl={() => calls.push("stop-control")}
+          onAction={(action) => sent.push({ type: SCREEN_SHARE_RECORD.action, ...action })}
+          keysMode={mode}
+          onKeysMode={(next) => {
+            setMode(next);
+            writeKeysMode(localStorage, next);
+          }}
+          ownLayout={params.get("layout") === "none" ? null : RUSSIAN}
+          onTypeText={(events, dropped) => {
+            // As the session does: nothing is sent unless controlling an unlocked Mac.
+            const step = reduceScreenViewer(model, {
+              t: "input",
+              displayId: "1",
+              events: [...events],
+            });
+            const body = step.effects.find((effect) => effect.t === "send");
+            if (body === undefined) return dropped();
+            typed.push({ at: performance.now(), events: eventWords(events) });
+          }}
+          onTypeTextOpen={setTyping}
+          onEnd={() => calls.push("end")}
+          onClose={() => calls.push("close")}
+          onRetry={() => calls.push("retry")}
+          onForgetKey={() => calls.push("forget-key")}
+        />
+      </div>
+    </div>
+  );
+}
+
 const only = new URLSearchParams(location.search).get("case");
 
 createRoot(document.getElementById("root")!).render(
-  only === "control-apps" ? (
+  only === "control-text" ? (
+    <TooltipProvider>
+      <main className="mx-auto max-w-4xl space-y-8 p-4">
+        <Section id="control-text" title="Viewer: controlling, typing as characters and Type text">
+          <ControlText />
+        </Section>
+      </main>
+    </TooltipProvider>
+  ) : only === "control-apps" ? (
     <TooltipProvider>
       <main className="mx-auto max-w-4xl space-y-8 p-4">
         <Section id="control-apps" title="Viewer: controlling, Keys bar and open apps">

@@ -39,6 +39,7 @@ import {
   type ScreenShareControlReason,
   type ScreenShareDisplay,
   type ScreenShareInputEvent,
+  type ScreenShareInputSource,
   type ScreenShareTimes,
   type ScreenShareTypingBlock,
   type ScreenShareFrameHeader,
@@ -177,6 +178,8 @@ export interface ScreenViewerControl {
   readonly blocked?: ScreenShareTypingBlock;
   /** With `secure_input`: the app on the machine that turned it on, when it was named. */
   readonly holder?: string;
+  /** 1519 `text`: the input source the machine types with, once it said. */
+  readonly inputSource?: ScreenShareInputSource;
   /** Back to viewing: why. */
   readonly reason?: ScreenShareControlReason;
 }
@@ -527,6 +530,7 @@ function onRecord(
               ...(state.blocked === "secure_input" && state.holder !== undefined
                 ? { holder: state.holder.slice(0, 80) }
                 : {}),
+              ...(state.inputSource === undefined ? {} : { inputSource: state.inputSource }),
             }
           : {
               mode: "viewing",
@@ -708,7 +712,14 @@ export function reduceScreenViewer(
             effects: [{ t: "send", type: SCREEN_SHARE_RECORD.controlEnd, body: {} }],
           }
         : stay(model);
-    case "input":
+    case "input": {
+      // 1519 `text`: text goes only to a machine that announced it; an older one ends the session
+      // on it. A record that held only text is not sent at all.
+      const events =
+        phase.kind === "live" && phase.features.includes(SCREEN_SHARE_FEATURES.text)
+          ? event.events
+          : event.events.filter((each) => each.t !== "text");
+      if (events.length === 0 && event.events.length > 0) return stay(model);
       // Only while the machine says this device controls it, and only for the display shown. A
       // record with no events is a ping: a key is held and the machine keeps holding it.
       return phase.kind === "live" &&
@@ -723,13 +734,14 @@ export function reduceScreenViewer(
                 type: SCREEN_SHARE_RECORD.input,
                 body: {
                   displayId: event.displayId,
-                  events: event.events,
+                  events,
                   ...(event.n === undefined ? {} : { n: event.n }),
                 },
               },
             ],
           }
         : stay(model);
+    }
     case "action":
       return screenViewerCanAct(model)
         ? {

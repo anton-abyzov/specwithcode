@@ -7,10 +7,12 @@
  * tests/screen-share render the same thing. `ViewScreenButton.tsx` adds the
  * session and the overlay.
  */
-import type {
-  ScreenShareAction,
-  ScreenShareFrameHeader,
-  ScreenSharePicture,
+import {
+  SCREEN_SHARE_FEATURES,
+  type ScreenShareAction,
+  type ScreenShareFrameHeader,
+  type ScreenShareInputEvent,
+  type ScreenSharePicture,
 } from "@specweave-studio/contracts";
 import {
   ActivityIcon,
@@ -19,7 +21,7 @@ import {
   MousePointerClickIcon,
   ShieldAlertIcon,
 } from "lucide-react";
-import { type FormEvent, type RefObject, useState } from "react";
+import { type FormEvent, type RefObject, useEffect, useState } from "react";
 
 import { useTx } from "../../i18n";
 import { Badge } from "../ui/badge";
@@ -27,6 +29,8 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { ScreenViewerActions } from "./ScreenViewerActions";
+import { ScreenViewerTypeText } from "./ScreenViewerTypeText";
+import type { ScreenViewerKeysMode } from "./screenViewerText.logic";
 import {
   screenShareCodeDigits,
   screenViewerCanRequestControl,
@@ -177,6 +181,15 @@ export interface ScreenViewerViewProps {
   onStopControl?: () => void;
   /** 1519 `actions`: a Keys bar button, menu item or app was clicked. */
   onAction?: (action: ScreenShareAction) => void;
+  /** 1519 `text`: how keys go, and the choice. */
+  keysMode?: ScreenViewerKeysMode;
+  onKeysMode?: (mode: ScreenViewerKeysMode) => void;
+  /** What this device's layout types on the sampled keys; null when it cannot be read. */
+  ownLayout?: ReadonlyArray<string> | null;
+  /** 1519 `text`: sends one "Type text…" record; absent where it is not offered. */
+  onTypeText?: (events: ReadonlyArray<ScreenShareInputEvent>, dropped: () => void) => void;
+  /** "Type text…" opened or closed: the window's own shortcuts come back while it is open. */
+  onTypeTextOpen?: (open: boolean) => void;
   onTypedCode: (code: string) => void;
   onChooseDisplay: (displayId: string) => void;
   /** Ends the view; the surface stays to say so. */
@@ -204,6 +217,11 @@ export function ScreenViewerView({
   onRequestControl,
   onStopControl,
   onAction,
+  keysMode,
+  onKeysMode,
+  ownLayout,
+  onTypeText,
+  onTypeTextOpen,
   onTypedCode,
   onChooseDisplay,
   onEnd,
@@ -213,6 +231,7 @@ export function ScreenViewerView({
 }: ScreenViewerViewProps) {
   const tx = useTx();
   const { phase } = model;
+  const [typeTextOpen, setTypeTextOpen] = useState(false);
   const live = phase.kind === "live";
   const showPicture = live && !phase.locked && model.hasPicture;
   const words = screenViewerPhaseWords(phase);
@@ -349,7 +368,30 @@ export function ScreenViewerView({
       </header>
 
       {controlling && onAction !== undefined ? (
-        <ScreenViewerActions machine={machine} model={model} onAction={onAction} />
+        <ScreenViewerActions
+          machine={machine}
+          model={model}
+          onAction={onAction}
+          {...(keysMode === undefined ? {} : { keysMode })}
+          {...(onKeysMode === undefined ? {} : { onKeysMode })}
+          {...(ownLayout === undefined ? {} : { ownLayout })}
+          {...(onTypeText === undefined ? {} : { onTypeText: () => setTypeTextOpen(true) })}
+        />
+      ) : null}
+      {onTypeText !== undefined ? (
+        <TypeTextWhileControlling
+          machine={machine}
+          open={typeTextOpen}
+          onOpenChange={setTypeTextOpen}
+          ready={
+            controlling &&
+            !phase.locked &&
+            control.blocked !== "locked" &&
+            phase.features.includes(SCREEN_SHARE_FEATURES.text)
+          }
+          send={onTypeText}
+          {...(onTypeTextOpen === undefined ? {} : { onOpen: onTypeTextOpen })}
+        />
       ) : null}
       {controlWords !== null ? (
         <p
@@ -453,4 +495,16 @@ export function ScreenViewerView({
       </div>
     </div>
   );
+}
+
+/** The "Type text…" dialog, telling the window when it opens and closes. */
+function TypeTextWhileControlling({
+  onOpen,
+  ...props
+}: Parameters<typeof ScreenViewerTypeText>[0] & { onOpen?: (open: boolean) => void }) {
+  const { open } = props;
+  useEffect(() => {
+    onOpen?.(open);
+  }, [open, onOpen]);
+  return <ScreenViewerTypeText {...props} />;
 }

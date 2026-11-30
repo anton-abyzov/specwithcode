@@ -11,11 +11,12 @@
 import {
   SCREEN_SHARE_FEATURES,
   type EnvironmentId,
+  type ScreenShareInputEvent,
   type ScreenSharePicture,
   type ScreenShareTypingBlock,
   type ScreenShareViewReceipt,
 } from "@specweave-studio/contracts";
-import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 
 import { useTx } from "../../i18n";
 import { Button } from "../ui/button";
@@ -34,6 +35,13 @@ import {
   type ScreenViewerStats,
 } from "./screenViewer.logic";
 import { ScreenViewerMeasure } from "./screenViewerMeasure.logic";
+import {
+  readKeysMode,
+  readLayoutKeys,
+  writeKeysMode,
+  type LayoutKeyboard,
+  type ScreenViewerKeysMode,
+} from "./screenViewerText.logic";
 
 /** Builds what the view measured, when the view ends (1519). */
 type ReceiptRef = MutableRefObject<(() => ScreenShareViewReceipt) | null>;
@@ -68,6 +76,44 @@ const UNSENT_KEY_MS = 3_000;
 
 /** How often a view's numbers so far go to the app. */
 const NOTE_VIEW_MS = 2_000;
+
+/** How often this device's keyboard layout is read again while controlling (1519 `text`). */
+const LAYOUT_READ_MS = 5_000;
+
+const localStore = (): Storage | undefined => {
+  try {
+    return localStorage;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * What this device's layout types on the sampled keys while `on`: read at once, when the window
+ * comes forward, and every few seconds (the owner may switch layouts); null when it cannot be read.
+ */
+function useOwnLayout(on: boolean): ReadonlyArray<string> | null {
+  const [keys, setKeys] = useState<ReadonlyArray<string> | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    let current = true;
+    const read = () =>
+      void readLayoutKeys((navigator as Navigator & { keyboard?: LayoutKeyboard }).keyboard).then(
+        (next) => {
+          if (current) setKeys((before) => (before?.join("") === next?.join("") ? before : next));
+        },
+      );
+    read();
+    const timer = setInterval(read, LAYOUT_READ_MS);
+    window.addEventListener("focus", read);
+    return () => {
+      current = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", read);
+    };
+  }, [on]);
+  return keys;
+}
 
 function useViewClaim(
   environmentId: EnvironmentId,
@@ -248,7 +294,10 @@ function ScreenViewerSessionRun({
   // input goes there, only once the app said they are: the first Cmd+Q can never quit or close
   // anything here. If the app could not set them aside, input goes anyway and the viewer says
   // they still act here. Outside the desktop app there are no such shortcuts to move.
-  const wantsControl = live !== null && model.control.mode !== "viewing";
+  // 1519 `text`: while "Type text…" is open, its text box is this window's: the window gets its
+  // shortcuts back (Cmd+V pastes there) and no key goes to the machine.
+  const [typeTextOpen, setTypeTextOpen] = useState(false);
+  const wantsControl = live !== null && model.control.mode !== "viewing" && !typeTextOpen;
   const controlling = live !== null && model.control.mode === "controlling";
   const [shortcuts, setShortcuts] = useState<"here" | "aside" | "failed">("here");
   useEffect(() => {
@@ -269,8 +318,29 @@ function ScreenViewerSessionRun({
       void bridge.keysToMachine?.(false).catch(() => {});
     };
   }, [wantsControl]);
+  const text = live?.features.includes(SCREEN_SHARE_FEATURES.text) === true;
+  const [keysMode, setKeysMode] = useState<ScreenViewerKeysMode>(() => readKeysMode(localStore()));
+  const ownLayout = useOwnLayout(controlling && text);
+  const displayRef = useRef<string | null>(null);
+  const displayId = live?.displayId ?? null;
+  useEffect(() => {
+    displayRef.current = displayId;
+  }, [displayId]);
+  const typeText = useCallback(
+    (events: ReadonlyArray<ScreenShareInputEvent>, dropped: () => void) => {
+      const displayId = displayRef.current;
+      if (displayId === null) return dropped();
+      const n = measure.input(events, performance.now());
+      sessionRef.current?.sendInput(displayId, events, n, () => {
+        measure.dropped(n);
+        dropped();
+      });
+    },
+    [measure],
+  );
   useScreenControlInput({
-    enabled: controlling && shortcuts !== "here" && !live.locked,
+    enabled: controlling && shortcuts !== "here" && !live.locked && !typeTextOpen,
+    characters: text && keysMode === "characters",
     canvasRef,
     focusRef: areaRef,
     displayId: live?.displayId ?? null,
@@ -303,7 +373,7 @@ function ScreenViewerSessionRun({
       areaRef={areaRef}
       keyboardHere={keyboardHere}
       unsentKey={unsentKey}
-      controlStarting={controlling && shortcuts === "here"}
+      controlStarting={controlling && shortcuts === "here" && !typeTextOpen}
       shortcutsHere={controlling && shortcuts === "failed"}
       picture={picture}
       onPicture={(next) => {
@@ -319,6 +389,14 @@ function ScreenViewerSessionRun({
       onRequestControl={() => sessionRef.current?.requestControl()}
       onStopControl={() => sessionRef.current?.stopControl()}
       onAction={(action) => sessionRef.current?.action(action)}
+      keysMode={keysMode}
+      onKeysMode={(mode) => {
+        setKeysMode(mode);
+        writeKeysMode(localStore(), mode);
+      }}
+      ownLayout={ownLayout}
+      onTypeText={typeText}
+      onTypeTextOpen={setTypeTextOpen}
       onTypedCode={(code) => sessionRef.current?.typedCode(code)}
       onChooseDisplay={(displayId) => sessionRef.current?.chooseDisplay(displayId)}
       onEnd={() => sessionRef.current?.end()}
