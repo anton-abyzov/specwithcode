@@ -492,6 +492,22 @@ class HostFileViewerTest {
         assertFalse(HostPageRules.sameOrigin("file:///etc/hosts", "file:///etc/x"))
     }
 
+    @Test fun aPageRunsUnderAPolicyThatKeepsItOnItsOwnHost() {
+        val policy = HostPageRules.policy("https://Machine.example:3773/media/abc?sig=1")
+        assertContains(policy, "default-src https://machine.example:3773 data: blob:")
+        assertContains(policy, "connect-src https://machine.example:3773 wss://machine.example:3773;")
+        for (part in listOf("frame-src 'none'", "object-src 'none'", "form-action 'none'", "base-uri 'none'")) assertContains(policy, part)
+        assertEquals("http://machine.example:80", HostPageRules.origin("http://machine.example/a"))
+        // A sample page has no host: nothing from the network.
+        assertContains(HostPageRules.policy(null), "connect-src 'none';")
+        assertFalse(HostPageRules.policy(null).contains("http"))
+        // The policy comes before anything the page runs, after its doctype.
+        val meta = "<head><meta http-equiv=\"Content-Security-Policy\" content=\"a 'b'\"></head>"
+        assertEquals("<!DOCTYPE html>$meta<script>x()</script>", HostPageRules.withPolicy("<!DOCTYPE html><script>x()</script>", "a 'b'"))
+        assertEquals("$meta<!-- <head> --><head><title>t</title>", HostPageRules.withPolicy("<!-- <head> --><head><title>t</title>", "a 'b'"))
+        assertEquals("$meta<p>", HostPageRules.withPolicy("\uFEFF<p>", "a 'b'"))
+    }
+
     @Test fun headerAndTextHelpers() {
         assertEquals("/Users/me/reports", folderOf("/Users/me/reports/a.md"))
         assertEquals("/a.md", folderOf("/a.md"))

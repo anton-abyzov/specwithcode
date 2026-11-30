@@ -30,9 +30,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import java.io.ByteArrayInputStream
 
-/** What a page view shows: a page by its signed URL, or a sample page's own HTML. */
+/**
+ * What a page view shows: a page at its signed URL with the HTML the app fetched from it, or a
+ * sample page's own HTML. The app hands the web view the HTML itself, under [HostPageRules.policy].
+ */
 sealed interface HostPage {
-    data class Remote(val url: String) : HostPage
+    data class Remote(val url: String, val html: String) : HostPage
     data class Inline(val html: String) : HostPage
 }
 
@@ -104,12 +107,25 @@ fun HostFileWebView(page: HostPage, onFailure: (String) -> Unit, onLoaded: () ->
                         }
 
                         // A form post or a script's navigation skips the call above: the main frame
-                        // gets nothing but a GET of the page itself. Everything else the page asks
-                        // for comes from its own host, so opening it contacts no one else.
+                        // gets nothing but the page the app already fetched, under a policy that
+                        // keeps every load, redirect and connection on the page's own host. This
+                        // check refuses other hosts before they are asked; the policy covers the
+                        // redirects and sockets that never pass through here.
                         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                             val url = request.url?.toString().orEmpty()
                             if (request.isForMainFrame) {
-                                return if (isPage(url) && request.method.equals("GET", ignoreCase = true)) null else blocked()
+                                if (!isPage(url) || !request.method.equals("GET", ignoreCase = true)) return blocked()
+                                // A sample page is already loaded as data, policy included.
+                                if (page !is HostPage.Remote) return null
+                                val policy = HostPageRules.policy(page.url)
+                                return WebResourceResponse(
+                                    "text/html",
+                                    "utf-8",
+                                    200,
+                                    "OK",
+                                    mapOf("Content-Security-Policy" to "${'$'}policy; sandbox allow-scripts", "Cache-Control" to "no-store"),
+                                    ByteArrayInputStream(HostPageRules.withPolicy(page.html, policy).toByteArray(Charsets.UTF_8)),
+                                )
                             }
                             return if (HostPageRules.allowsSubresource(url, start, request.method, request.requestHeaders)) null else blocked()
                         }
@@ -135,7 +151,7 @@ fun HostFileWebView(page: HostPage, onFailure: (String) -> Unit, onLoaded: () ->
                     }
                     when (page) {
                         is HostPage.Remote -> loadUrl(page.url)
-                        is HostPage.Inline -> loadDataWithBaseURL(null, page.html, "text/html", "utf-8", null)
+                        is HostPage.Inline -> loadDataWithBaseURL(null, HostPageRules.withPolicy(page.html, HostPageRules.policy(null)), "text/html", "utf-8", null)
                     }
                 }
             },
@@ -192,6 +208,44 @@ object HostPageRules {
         val scheme = url.substringBefore(':', "").lowercase()
         if (scheme == "data" || scheme == "blob") return true
         return sameOrigin(url, start)
+    }
+
+    /**
+     * The page's Content-Security-Policy: scripts, styles, pictures, fonts and media from the
+     * page's own origin or inline; connections (fetch, WebSocket) only to that origin; no frames,
+     * plugins, form posts or base changes. A redirect to another host is refused by the same
+     * rules. A page with no origin ([start] null, a sample) loads nothing from the network.
+     */
+    fun policy(start: String?): String {
+        val origin = start?.let(::origin)
+        val own = origin?.let { "$it " }.orEmpty()
+        val socket = origin?.let { it.replaceFirst("http", "ws") }
+        val connect = listOfNotNull(origin, socket).joinToString(" ").ifEmpty { "'none'" }
+        return "default-src ${own}data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src $connect; " +
+            "frame-src 'none'; child-src 'none'; worker-src blob:; object-src 'none'; form-action 'none'; base-uri 'none'"
+    }
+
+    /** `scheme://host:port` of an http or https URL, or null. */
+    fun origin(url: String): String? {
+        val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.lowercase()?.takeIf { it == "http" || it == "https" } ?: return null
+        val host = uri.host?.lowercase() ?: return null
+        val port = if (uri.port >= 0) uri.port else if (scheme == "https") 443 else 80
+        val shown = if (host.contains(':') && !host.startsWith("[")) "[$host]" else host
+        return "$scheme://$shown:$port"
+    }
+
+    /**
+     * [html] with [policy] as a `<meta>` policy before anything else in the page (after its
+     * doctype), so it applies before the page's first script. A policy the page adds itself can
+     * only narrow this one.
+     */
+    fun withPolicy(html: String, policy: String): String {
+        val escaped = policy.replace("&", "&amp;").replace("\"", "&quot;")
+        val head = "<head><meta http-equiv=\"Content-Security-Policy\" content=\"$escaped\"></head>"
+        val body = html.removePrefix("\uFEFF")
+        val doctype = Regex("^\\s*<!doctype[^>]*>", RegexOption.IGNORE_CASE).find(body)
+        return if (doctype != null) body.substring(0, doctype.range.last + 1) + head + body.substring(doctype.range.last + 1) else head + body
     }
 
     /** Same scheme, host and port; `about:` and `data:` pages have no origin to share. */

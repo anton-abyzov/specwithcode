@@ -394,7 +394,8 @@ internal suspend fun load(path: String, source: HostFileSource): HostFileState {
             HostFileLink.Kind.Page -> if (local) {
                 HostFileState.Page(HostPage.Inline(source.fetch.text(url)))
             } else {
-                HostFileState.Page(HostPage.Remote(url))
+                // The app fetches the page itself so it can hand it over under its policy.
+                HostFileState.Page(HostPage.Remote(url, source.fetch.text(url)))
             }
             HostFileLink.Kind.Image -> if (extension == "svg") HostFileState.Svg(source.fetch.text(url)) else HostFileState.Picture(url)
             HostFileLink.Kind.Pdf -> {

@@ -130,7 +130,7 @@ A tap on a link to a file on the conversation's machine (`[name](/abs/path)`, a 
 | Kind | Shown as |
 | --- | --- |
 | `.md` | `MarkdownDocumentView`: frontmatter as a serif title and a property card (dates in words, lists as chips, `thread:`, `handoff:` and UUID IDs as one thread link), then the body; rules ported from `packages/shared/src/reportDocument.ts` in `MarkdownDocument` |
-| `.html` | A web view that runs the page's scripts with no JavaScript interface, no file, content or DOM storage access, no new windows; it loads nothing from other hosts and posts nothing, and a tapped web, mail or phone link asks before it opens in the system |
+| `.html` | A web view that runs the page's scripts with no JavaScript interface, no file, content or DOM storage access, no new windows; the app fetches the page and hands it over under a Content-Security-Policy that keeps every load, redirect and connection on the page's own host and posts nothing; a tapped web, mail or phone link asks before it opens in the system |
 | `.svg` | `MermaidSvgView`, JavaScript off, nothing loaded |
 | `.png`, `.jpg`, `.gif`, `.webp` | Zoomable picture |
 | `.csv`, `.tsv` | `CsvTableView`: pinned header, numeric columns right-aligned, at most 2,000 rows |
