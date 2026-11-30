@@ -356,8 +356,15 @@ describe("a Fable-only limit on a Tracks project (1579)", () => {
       lastErrorClass: "provider_error" as const,
       usageLimitResetAt: null,
     };
-    const found = apiCreditOrigin(onSol, runs as never, LIMIT_FALLBACK_MESSAGE_PREFIX);
-    expect(found).toMatchObject({ stoppedRunId: "r3", stoppedOnWayBack: true });
+    const withStop = runs.map((entry) =>
+      entry.id === "r3" ? { ...entry, completedAt: DateTime.makeUnsafe(now - 10 * 60_000) } : entry,
+    );
+    const found = apiCreditOrigin(onSol, withStop as never, LIMIT_FALLBACK_MESSAGE_PREFIX);
+    expect(found).toMatchObject({
+      stoppedRunId: "r3",
+      stoppedOnWayBack: true,
+      wayBackStoppedAtMs: now - 10 * 60_000,
+    });
     const accountOnly = source(
       claudeId,
       "claudeAgent",
@@ -376,6 +383,15 @@ describe("a Fable-only limit on a Tracks project (1579)", () => {
     expect(limitFallbackReturnCommand(onSol as never, origin, [fableRoom], now)).toMatchObject({
       modelSelection: { model: FABLE },
     });
+    // The same reading taken before the way back stopped is the one that was wrong.
+    const staleFableRoom = source(
+      claudeId,
+      "claudeAgent",
+      [OPUS, FABLE, SONNET],
+      [window("seven_day", 58), window("seven_day_fable", 0, { modelScope: "fable" })],
+      now - 20 * 60_000,
+    );
+    expect(limitFallbackReturnCommand(onSol as never, origin, [staleFableRoom], now)).toBeNull();
     // A recorded reset that has passed still sends it home.
     expect(
       limitFallbackReturnCommand(

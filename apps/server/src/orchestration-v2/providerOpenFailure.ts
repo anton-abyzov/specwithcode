@@ -146,6 +146,8 @@ export interface ApiCreditOrigin {
    * limit again: the reading that sent it home was wrong (1579).
    */
   readonly stoppedOnWayBack?: boolean;
+  /** When that way back stopped (epoch ms): only a reading taken after it counts. */
+  readonly wayBackStoppedAtMs?: number;
 }
 
 /**
@@ -167,7 +169,7 @@ export function apiCreditOrigin(
       | "userMessageId"
       | "startMessageId"
     > &
-      Partial<Pick<OrchestrationV2Run, "status" | "startedAt">>
+      Partial<Pick<OrchestrationV2Run, "status" | "startedAt" | "completedAt">>
   >,
   messagePrefix: string = API_CREDIT_MESSAGE_PREFIX,
   depth = 0,
@@ -231,7 +233,7 @@ export function apiCreditOrigin(
           modelSelection: stopped.modelSelection,
           resetAt: null,
           ...(started(stopped).startsWith(LIMIT_RETURN_MESSAGE_PREFIX)
-            ? { stoppedOnWayBack: true }
+            ? { stoppedOnWayBack: true, wayBackStoppedAtMs: epochMs(stopped.completedAt) }
             : {}),
         };
   }

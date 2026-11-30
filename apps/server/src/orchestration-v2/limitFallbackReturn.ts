@@ -292,7 +292,15 @@ export function limitFallbackReturnCommand(
         windowAppliesToModel(window, origin.modelSelection.model),
     ) ??
       false);
+  // After a way back hit the limit again, a reading from before that stop
+  // still shows the room that sent it home: only a newer one counts (1579).
+  const wayBackStoppedAtMs = origin.wayBackStoppedAtMs ?? Number.NaN;
+  const readAfterWayBack =
+    origin.stoppedOnWayBack !== true ||
+    !Number.isFinite(wayBackStoppedAtMs) ||
+    Date.parse(limits?.checkedAt ?? "") > wayBackStoppedAtMs;
   const readShowsNoLimit =
+    readAfterWayBack &&
     limits !== undefined &&
     limits.unavailable === undefined &&
     limits.windows.length > 0 &&
