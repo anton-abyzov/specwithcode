@@ -187,6 +187,28 @@ describe("control input on the viewer (1519)", () => {
     expect(input.held).toBe(false);
   });
 
+  it("ignores the physical Command keys while an Option+Tab chord holds Command", () => {
+    const k = (code: string, down: boolean) => ({ t: "key", code, down });
+    const input = new ControlInput({ keys2: true });
+    input.key({ code: "AltLeft", down: true });
+    input.key({ code: "Tab", down: true });
+    input.key({ code: "Tab", down: false });
+    input.take();
+    input.key({ code: "MetaLeft", down: true });
+    input.key({ code: "MetaLeft", down: false });
+    input.key({ code: "MetaRight", down: true });
+    // The switcher stays open: the next Tab still goes under the chord's Command.
+    input.key({ code: "Tab", down: true });
+    input.key({ code: "Tab", down: false });
+    expect(input.take()).toEqual([k("Tab", true), k("Tab", false)]);
+    // Browser says no Command is down: the chord's own Command is not touched while Option is.
+    input.reconcile({ shiftKey: false, ctrlKey: false, altKey: true, metaKey: false });
+    expect(input.take()).toEqual([]);
+    input.key({ code: "AltLeft", down: false });
+    expect(input.take()).toEqual([k("MetaLeft", false)]);
+    expect(input.held).toBe(false);
+  });
+
   it("keeps Option+Tab as typed when chords are off, or with Command already held", () => {
     const off = new ControlInput({ chords: false });
     off.key({ code: "AltRight", down: true });
@@ -244,6 +266,41 @@ describe("control input on the viewer (1519)", () => {
     input.key({ code: "MetaLeft", down: false });
     expect(input.take()).toEqual([{ t: "key", code: "KeyA", down: true }]);
     expect(input.held).toBe(true);
+  });
+
+  it("Command's key-up lets go only of keys pressed under it, and only when no Command is left", () => {
+    const k = (code: string, down: boolean) => ({ t: "key", code, down });
+    const input = new ControlInput({ keys2: true });
+    input.key({ code: "KeyA", down: true });
+    input.key({ code: "MetaLeft", down: true });
+    input.key({ code: "MetaRight", down: true });
+    input.key({ code: "KeyA", down: true, repeat: true });
+    input.key({ code: "KeyC", down: true });
+    input.take();
+    // One Command is still down: nothing else is let go.
+    input.key({ code: "MetaLeft", down: false });
+    expect(input.take()).toEqual([k("MetaLeft", false)]);
+    // The last one: C (pressed under Command) goes, A (held before Command) stays.
+    input.key({ code: "MetaRight", down: false });
+    expect(input.take()).toEqual([k("KeyC", false), k("MetaRight", false)]);
+    expect(input.held).toBe(true);
+  });
+
+  it("keeps the event's own key or button out of reconciling", () => {
+    const none = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
+    const input = new ControlInput({ keys2: true });
+    input.key({ code: "ShiftLeft", down: true });
+    input.push({ t: "button", button: "left", down: true, x: 0.1, y: 0.1 });
+    input.take();
+    // Shift's own key-up and the left button's own mouse-up stay theirs.
+    input.reconcile({ ...none, buttons: 1 }, "ShiftLeft");
+    input.reconcile({ ...none, buttons: 0 }, "left");
+    input.key({ code: "ShiftLeft", down: false });
+    input.push({ t: "button", button: "left", down: false, x: 0.7, y: 0.8 });
+    expect(input.take()).toEqual([
+      { t: "key", code: "ShiftLeft", down: false },
+      { t: "button", button: "left", down: false, x: 0.7, y: 0.8 },
+    ]);
   });
 
   it("lets go of a modifier or button the browser says is up (1519 PR 1098 review)", () => {

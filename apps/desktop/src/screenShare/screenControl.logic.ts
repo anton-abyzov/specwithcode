@@ -8,6 +8,7 @@
  * locked itself, right before each event it posts; nothing else stops input (D-17).
  */
 import {
+  SCREEN_SHARE_HELD_SILENCE_MS,
   SCREEN_SHARE_INPUT_MAX_EVENTS,
   SCREEN_SHARE_KEY_CODES_2,
   SCREEN_SHARE_INPUT_PER_SECOND,
@@ -256,6 +257,11 @@ export class HeldInput {
   /** Each held key, with when it was last pressed, repeated or kept held. */
   private readonly keys = new Map<string, number>();
   private readonly buttons = new Set<"left" | "right" | "middle">();
+  /**
+   * Whether the viewer's keyboard was seen repeating a held key. Only then does a letter with no
+   * repeat for a while mean its key-up was missed: with key repeat off, a long hold sends nothing.
+   */
+  private repeats = false;
 
   /**
    * What the helper was sent. A key pressed with Command stays here after Command is let go,
@@ -265,6 +271,7 @@ export class HeldInput {
   note(events: ReadonlyArray<HelperEvent>, now = 0): void {
     for (const event of events) {
       if (event.t === "key") {
+        if (event.down && event.repeat === true) this.repeats = true;
         if (event.down) this.keys.set(event.code, now);
         else this.keys.delete(event.code);
       } else if (event.t === "button") {
@@ -286,11 +293,30 @@ export class HeldInput {
   /**
    * Keys not pressed, repeated or kept for `ms`: let go of them one by one, the rest stay. A
    * letter whose key-up was missed goes after `ms` though a button or modifier is still held.
+   * Only once the keyboard was seen repeating, and at most `max`, so the batch stays in bounds.
    */
-  takeStale(now: number, ms: number): Array<string> {
-    const stale = [...this.keys].filter(([, at]) => now - at >= ms).map(([code]) => code);
+  takeStale(now: number, ms: number, max = Number.POSITIVE_INFINITY): Array<string> {
+    if (!this.repeats || max <= 0) return [];
+    const stale = [...this.keys]
+      .filter(([, at]) => now - at >= ms)
+      .map(([code]) => code)
+      .slice(0, max);
     for (const code of stale) this.keys.delete(code);
     return stale;
+  }
+
+  /**
+   * Key-ups for the letters whose key-up was missed (no press or repeat for
+   * SCREEN_SHARE_HELD_SILENCE_MS on a keyboard seen repeating), at most `room` of them: the helper
+   * reads at most SCREEN_SHARE_INPUT_MAX_EVENTS a command, so a release that does not fit waits.
+   * Any record keeps modifiers held; the viewer lets go of one its own events say is up.
+   */
+  staleReleases(now: number, room: number): Array<HelperEvent> {
+    return this.takeStale(now, SCREEN_SHARE_HELD_SILENCE_MS, room).map((code) => ({
+      t: "key" as const,
+      code,
+      down: false,
+    }));
   }
 
   get any(): boolean {

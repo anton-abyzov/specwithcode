@@ -29,6 +29,11 @@ describe("named actions and open apps (1519 AC-36, AC-49, AC-50)", () => {
     expect(parseAction({ name: "activate", bundleId: "a b; rm" })).toBeNull();
     expect(parseAction({ name: "show_dock", bundleId: "com.apple.Notes" })).toBeNull();
     expect(parseAction({ name: "run", command: "ls" })).toBeNull();
+    // A known name with anything more is not one a viewer sends.
+    expect(parseAction({ name: "show_dock", extra: true })).toBeNull();
+    // An unknown name is ignored only when its bundle id is a bundle id.
+    expect(isUnknownActionName({ name: "show_widgets", bundleId: "com.apple.Notes" })).toBe(true);
+    expect(isUnknownActionName({ name: "show_widgets", bundleId: "a b; rm" })).toBe(false);
   });
 
   it("keeps a helper's app list to apps, names and icons of bounded size", () => {
@@ -36,6 +41,7 @@ describe("named actions and open apps (1519 AC-36, AC-49, AC-50)", () => {
       { bundleId: "com.apple.Notes", name: "Notes", active: true, hidden: false, icon: "iVBOR" },
       { bundleId: "bad id", name: "x" },
       { bundleId: "com.google.Chrome", name: "Chrome".repeat(40), icon: "<script>" },
+      { bundleId: "com.apple.Notes", name: "Notes again" },
       ...Array.from({ length: 60 }, (_, index) => ({ bundleId: `app.n${index}`, name: "n" })),
     ]);
     expect(apps?.[0]).toEqual({
@@ -51,7 +57,9 @@ describe("named actions and open apps (1519 AC-36, AC-49, AC-50)", () => {
       active: false,
       hidden: false,
     });
-    expect(apps).toHaveLength(39);
+    // One row per bundle id, at most 40.
+    expect(apps).toHaveLength(40);
+    expect(apps?.filter((app) => app.bundleId === "com.apple.Notes")).toHaveLength(1);
   });
 
   it("passes an action to the helper and sends apps and results only once the viewer asked", async () => {
@@ -100,6 +108,14 @@ describe("named actions and open apps (1519 AC-36, AC-49, AC-50)", () => {
       body: { name: "spotlight", ok: false },
     });
     expect(r.control.releases.length).toBeGreaterThan(0);
+  });
+
+  it("release_keys with nothing held still drops an edge push's remaining moves", async () => {
+    const r = rig({ control: true });
+    const viewer = await controlling(r);
+    await viewer.tell(SCREEN_SHARE_RECORD.action, { name: "release_keys" });
+    expect(r.control.releases).toEqual([]);
+    expect(r.control.posted.at(-1)).toEqual([]);
   });
 
   it("ends the session on an action that is not one, or from a viewer that never asked for control", async () => {

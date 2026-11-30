@@ -339,6 +339,12 @@ const actionSend = (action: ScreenShareAction): ScreenViewerEffect => ({
  * Asks for the open apps once this view can act and has not asked yet (or was refused): when
  * control begins, and again when the machine is unlocked after a lock refused the first ask.
  */
+/** The model without its Actions bar and app list: control ended here. */
+const withoutActions = (model: ScreenViewerModel): ScreenViewerModel => {
+  const { actions: _gone, ...rest } = model;
+  return rest;
+};
+
 const askApps = (model: ScreenViewerModel): ScreenViewerStep =>
   screenViewerCanAct(model) && model.actions?.asked !== true
     ? {
@@ -535,7 +541,9 @@ function onRecord(
     return askApps(next);
   }
   if (type === SCREEN_SHARE_RECORD.apps || type === SCREEN_SHARE_RECORD.actionResult) {
-    // Only after this device sent an action, and only while it controls.
+    // Only after this device sent an action, and only while it controls. One that crossed this
+    // device's Stop on the way is dropped: the app list is gone with control.
+    if (model.control.requested && model.control.mode !== "controlling") return stay(model);
     const actions = model.actions;
     if (actions === undefined) return ended(model, { kind: "handshake" });
     try {
@@ -546,7 +554,13 @@ function onRecord(
         const asked = actions.asked && !(last.name === "apps" && !last.ok);
         return stay({ ...model, actions: { ...actions, last, asked } });
       }
-      const { apps } = decodeApps(body);
+      // One row per app: a second row with the same bundle id is not shown.
+      const ids = new Set<string>();
+      const apps = decodeApps(body).apps.filter((app) => {
+        if (ids.has(app.bundleId)) return false;
+        ids.add(app.bundleId);
+        return true;
+      });
       // Icons only of apps open now, and only small PNGs: nothing grows with each list.
       const icons: Record<string, string> = {};
       for (const app of apps) {
@@ -690,7 +704,7 @@ export function reduceScreenViewer(
     case "stop_control":
       return phase.kind === "live" && model.control.mode !== "viewing"
         ? {
-            model: { ...model, control: { mode: "viewing", requested: true } },
+            model: { ...withoutActions(model), control: { mode: "viewing", requested: true } },
             effects: [{ t: "send", type: SCREEN_SHARE_RECORD.controlEnd, body: {} }],
           }
         : stay(model);

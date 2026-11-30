@@ -27,22 +27,32 @@ const isName = (value: unknown): value is ScreenShareActionName =>
   typeof value === "string" && NAMES.has(value);
 
 /**
+ * The shape every action record shares, known name or not: only `name` and an optional
+ * `bundleId` that matches the bundle id pattern. Checked before telling known from unknown.
+ */
+const isWellFormed = (value: unknown): value is Record<string, unknown> => {
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as Record<string, unknown>;
+  if (Object.keys(record).some((key) => key !== "name" && key !== "bundleId")) return false;
+  if (
+    record.bundleId !== undefined &&
+    (typeof record.bundleId !== "string" || !BUNDLE_ID.test(record.bundleId))
+  )
+    return false;
+  return typeof record.name === "string" && /^[a-z][a-z0-9_]{0,39}$/.test(record.name);
+};
+
+/**
  * A well-formed action name this machine does not know: a newer viewer's, ignored rather than
  * ending the session (AC-50). Anything else not known is malformed.
  */
-export const isUnknownActionName = (value: unknown): boolean => {
-  if (typeof value !== "object" || value === null) return false;
-  const record = value as Record<string, unknown>;
-  const name = record.name;
-  if (Object.keys(record).some((key) => key !== "name" && key !== "bundleId")) return false;
-  if (record.bundleId !== undefined && typeof record.bundleId !== "string") return false;
-  return typeof name === "string" && /^[a-z][a-z0-9_]{0,39}$/.test(name) && !NAMES.has(name);
-};
+export const isUnknownActionName = (value: unknown): boolean =>
+  isWellFormed(value) && !NAMES.has(value.name as string);
 
 /** One action record, or null when it is not one a viewer sends. `activate` needs an app. */
 export const parseAction = (value: unknown): ScreenShareAction | null => {
-  if (typeof value !== "object" || value === null) return null;
-  const record = value as Record<string, unknown>;
+  if (!isWellFormed(value)) return null;
+  const record = value;
   if (!isName(record.name)) return null;
   if (record.name === "activate") {
     return typeof record.bundleId === "string" && BUNDLE_ID.test(record.bundleId)
@@ -56,10 +66,15 @@ export const parseAction = (value: unknown): ScreenShareAction | null => {
 export const parseHelperApps = (value: unknown): Array<ScreenShareApp> | null => {
   if (!Array.isArray(value)) return null;
   const apps: Array<ScreenShareApp> = [];
-  for (const raw of value.slice(0, SCREEN_SHARE_APPS_MAX)) {
+  // One row per bundle id: a second instance of an app is not a second button.
+  const ids = new Set<string>();
+  for (const raw of value) {
+    if (apps.length >= SCREEN_SHARE_APPS_MAX) break;
     if (typeof raw !== "object" || raw === null) continue;
     const app = raw as Record<string, unknown>;
     if (typeof app.bundleId !== "string" || !BUNDLE_ID.test(app.bundleId)) continue;
+    if (ids.has(app.bundleId)) continue;
+    ids.add(app.bundleId);
     if (typeof app.name !== "string") continue;
     apps.push({
       bundleId: app.bundleId,

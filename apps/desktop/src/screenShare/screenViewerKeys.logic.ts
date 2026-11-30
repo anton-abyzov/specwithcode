@@ -7,8 +7,8 @@
  * cross-document navigations.
  */
 
-/** The page events that give a window its shortcuts back. */
-export type MenuShortcutReset = "did-navigate" | "render-process-gone";
+/** The page events that give a window its shortcuts back, or forget a closed one. */
+export type MenuShortcutReset = "did-navigate" | "render-process-gone" | "destroyed";
 
 /** The part of Electron's WebContents this needs. */
 export interface MenuShortcutContents {
@@ -19,7 +19,11 @@ export interface MenuShortcutContents {
   readonly removeListener: (event: MenuShortcutReset, listener: () => void) => void;
 }
 
-const RESETS: ReadonlyArray<MenuShortcutReset> = ["did-navigate", "render-process-gone"];
+const RESETS: ReadonlyArray<MenuShortcutReset> = [
+  "did-navigate",
+  "render-process-gone",
+  "destroyed",
+];
 
 export class ViewerMenuShortcuts {
   /** Windows whose shortcuts stand aside now, by WebContents id. */

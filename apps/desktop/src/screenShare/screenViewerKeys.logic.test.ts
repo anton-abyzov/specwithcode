@@ -66,7 +66,7 @@ describe("viewer window menu shortcuts while keys go to the machine (1519 AC-39)
     const window = fakeContents();
     for (let round = 0; round < 5; round += 1) {
       shortcuts.set(window.contents, true);
-      expect(window.count()).toBe(2);
+      expect(window.count()).toBe(3);
       shortcuts.set(window.contents, false);
       expect(window.count()).toBe(0);
     }
@@ -77,6 +77,16 @@ describe("viewer window menu shortcuts while keys go to the machine (1519 AC-39)
     shortcuts.set(window.contents, true);
     window.emit("did-navigate-in-page");
     expect(shortcuts.keysAway(window.contents.id)).toBe(true);
+  });
+
+  it("forgets a window closed while keys went to the machine", () => {
+    const shortcuts = new ViewerMenuShortcuts();
+    const window = fakeContents();
+    shortcuts.set(window.contents, true);
+    window.destroy();
+    window.emit("destroyed");
+    expect(shortcuts.keysAway(window.contents.id)).toBe(false);
+    expect(window.calls).toEqual([true]);
   });
 
   it("leaves a closed window alone", () => {

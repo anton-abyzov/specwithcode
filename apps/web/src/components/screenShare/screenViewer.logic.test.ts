@@ -854,6 +854,32 @@ describe("Keys bar and Apps strip (1519 actions)", () => {
     expect(isSmallPng("not base64!")).toBe(false);
   });
 
+  it("shows one row per bundle id, and drops the app list at Stop and any list that crossed it", () => {
+    const on = controllingWith(withActions);
+    const app = (bundleId: string, icon?: string) => ({
+      bundleId,
+      name: bundleId,
+      active: false,
+      hidden: false,
+      ...(icon === undefined ? {} : { icon }),
+    });
+    const twice = run(
+      [
+        reply(SCREEN_SHARE_RECORD.apps, {
+          apps: [app("a.music", ICON_32), app("a.music"), app("a.notes")],
+        }),
+      ],
+      on.model,
+    ).model;
+    expect(twice.actions?.apps.map((each) => each.bundleId)).toEqual(["a.music", "a.notes"]);
+    const stopped = run(
+      [{ t: "stop_control" }, reply(SCREEN_SHARE_RECORD.apps, { apps: [app("a.late", ICON_32)] })],
+      twice,
+    ).model;
+    expect(stopped.actions).toBeUndefined();
+    expect(stopped.phase.kind).toBe("live");
+  });
+
   it("asks for the open apps again when a lock refused the first ask", () => {
     const on = controllingWith(withActions);
     const refused = run(

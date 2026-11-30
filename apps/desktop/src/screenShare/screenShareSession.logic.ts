@@ -48,6 +48,7 @@ import {
   SCREEN_SHARE_CONTROL_ASKS,
   SCREEN_SHARE_FEATURES,
   SCREEN_SHARE_HELD_SILENCE_MS,
+  SCREEN_SHARE_INPUT_MAX_EVENTS,
   SCREEN_SHARE_HANDSHAKE_MS,
   SCREEN_SHARE_PROMPT_MS,
   SCREEN_SHARE_RECORD,
@@ -1294,11 +1295,10 @@ export class ScreenShareSessions {
     if (session.showingLocked || record.displayId !== session.displayId) return;
     const bounds = this.deps.control?.bounds(record.displayId) ?? null;
     if (bounds === null) return;
-    // A letter not pressed or repeated for a while had its key-up missed: it is let go first.
-    // Any record keeps modifiers held; the viewer lets go of one its own events say is up.
-    const stale = control.held.takeStale(now, SCREEN_SHARE_HELD_SILENCE_MS);
+    // Letters whose key-up was missed go first, in the room the helper's batch has (HeldInput).
+    const room = SCREEN_SHARE_INPUT_MAX_EVENTS - record.events.length;
     const events = [
-      ...stale.map((code) => ({ t: "key" as const, code, down: false })),
+      ...control.held.staleReleases(now, room),
       ...toHelperEvents(bounds, record.events),
     ];
     control.held.keepSilent(now);
@@ -1353,11 +1353,8 @@ export class ScreenShareSessions {
 
   /** A display connected or removed during the session reaches the viewer's picker (T-11). */
   private checkDisplays(session: Session, now: number): void {
-    if (
-      session.displaysCheckedAt !== undefined &&
-      now - session.displaysCheckedAt < DISPLAYS_CHECK_MS
-    )
-      return;
+    const checked = session.displaysCheckedAt;
+    if (checked !== undefined && now - checked < DISPLAYS_CHECK_MS) return;
     session.displaysCheckedAt = now;
     const displays = this.deps.capture.displays();
     if (displays.length === 0 || sameDisplays(displays, session.displays)) return;
@@ -1377,7 +1374,9 @@ export class ScreenShareSessions {
     const control = session.control;
     control.cancelHeld?.();
     delete control.cancelHeld;
-    if (control.mode !== "on" || control.link === undefined || !control.held.any) return;
+    if (control.mode !== "on" || control.link === undefined) return;
+    // Nothing held: an empty command still drops an edge push's remaining moves in the helper.
+    if (!control.held.any) return control.link.post([]);
     void this.track(control.link.release(control.held.take()));
   }
 

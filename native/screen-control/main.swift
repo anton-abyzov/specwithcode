@@ -198,7 +198,8 @@ func postPush(_ point: CGPoint) {
   }
 }
 
-/// Bumped by every command: a push's later moves belong to the command that made them.
+/// Bumped by every command and every input event: a push's later moves belong to the event that
+/// made them, and anything newer (a move, a release, a display change) drops them.
 var pushGeneration = 0
 
 func postButton(_ name: String, down: Bool, at point: CGPoint) {
@@ -385,6 +386,8 @@ func handleInput(_ events: [[String: Any]], stale: Bool) {
   }
   for event in events {
     if stopping.value { return }
+    // Anything newer, even later in the same command, drops a push's remaining moves.
+    pushGeneration += 1
     switch event["t"] as? String {
     case "move":
       guard let x = number(event["x"]), let y = number(event["y"]) else { continue }
@@ -583,10 +586,13 @@ func pngIcon(_ image: NSImage) -> String? {
   return rep.representation(using: .png, properties: [:])?.base64EncodedString()
 }
 
-/// Tells the open apps when they changed since last told; each icon goes once.
+/// Tells the open apps when they changed since last told: one row per bundle id, and each icon
+/// once while its app stays in the list (an app that quits and comes back sends it again).
 func tellApps() {
   guard appsWanted, currentBlock() != "locked" else { return }
-  let apps = Array(regularApps().prefix(40))
+  var seen: Set<String> = []
+  let apps = Array(regularApps().filter { seen.insert($0.bundleIdentifier!).inserted }.prefix(40))
+  sentIcons.formIntersection(apps.map { $0.bundleIdentifier! })
   let summary = apps.map { "\($0.bundleIdentifier!)|\($0.localizedName ?? "")|\($0.isActive)|\($0.isHidden)" }
     .joined(separator: "\n")
   if summary == lastApps { return }
