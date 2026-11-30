@@ -1,9 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off -- makes a linked Scratch folder on disk.
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { CommandId, ProjectId } from "@specweave-studio/contracts";
+import { CommandId, type Project, ProjectId } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -105,5 +107,52 @@ it.effect("marks Scratch for clients also when it is stored as a link's target",
     );
     const target = yield* service.getShell(ProjectId.make("target"));
     assert.equal(target._tag === "Some" ? target.value.scratch : undefined, true);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("answers every project read and save without what No project saved", () =>
+  Effect.gen(function* () {
+    const service = yield* ProjectService.ProjectService;
+    const sql = yield* SqlClient.SqlClient;
+    const { baseDir } = yield* ServerConfig.ServerConfig;
+    const roots = {
+      chats: NodePath.join(baseDir, "scratch"),
+      real: NodePath.join(baseDir, "real"),
+    };
+    for (const [id, workspaceRoot] of Object.entries(roots)) {
+      NodeFS.mkdirSync(workspaceRoot, { recursive: true });
+      yield* service.create({
+        commandId: CommandId.make(`context:${id}`),
+        projectId: ProjectId.make(id),
+        title: id,
+        workspaceRoot,
+      });
+      yield* sql`UPDATE projection_projects SET workspace_settings_json=json_set(workspace_settings_json,'$.goal',${`goal ${id}`},'$.instructions',${`rules ${id}`}) WHERE project_id=${id}`;
+    }
+    const context = (project: Project | undefined) => [
+      project?.workspaceSettings?.goal,
+      project?.workspaceSettings?.instructions,
+    ];
+    const read = Effect.fnUntraced(function* (id: "chats" | "real") {
+      const projectId = ProjectId.make(id);
+      const renamed = yield* service.update({
+        commandId: CommandId.make(`context:rename:${id}`),
+        projectId,
+        title: `${id} renamed`,
+      });
+      const snapshot = yield* service.snapshot;
+      return [
+        context(renamed),
+        context(Option.getOrUndefined(yield* service.getById(projectId))),
+        context(Option.getOrUndefined(yield* service.getByWorkspaceRoot(roots[id]))),
+        context(snapshot.projects.find((project) => project.id === projectId)),
+      ];
+    });
+    assert.deepEqual(yield* read("chats"), Array(4).fill(["", ""]));
+    assert.deepEqual(yield* read("real"), Array(4).fill(["goal real", "rules real"]));
+    const stored = yield* sql<{
+      readonly goal: string;
+    }>`SELECT json_extract(workspace_settings_json,'$.goal') AS goal FROM projection_projects WHERE project_id='chats'`;
+    assert.equal(stored[0]?.goal, "goal chats");
   }).pipe(Effect.provide(layerTest)),
 );
