@@ -38,7 +38,7 @@
 
 ## Get more out of the plans you already pay for
 
-SpecWithCode gives every project one coordinator. It hands work to your Claude Code and Codex threads on any machine you join. When a plan nears its limit, the project's rule decides: the thread moves on to another provider you are signed in to that still has room, in the order you set, or it offers the switch, or it waits for the reset.
+One coordinator takes your goal and starts Claude Code and Codex threads across the machines you join. When a plan nears its limit, the project's rule decides: the thread moves on to another provider you are signed in to that still has room, in the order you set, or it offers the switch, or it waits for the reset.
 
 - **Your subscriptions.** Sign in with the Claude, ChatGPT and GitHub Copilot plans you have, or use your own API keys. SpecWithCode sells no model access and adds no markup.
 - **One coordinator.** Give it a goal. It plans the work, starts the threads and reports back, so you review pull requests instead of chat logs.
@@ -70,7 +70,7 @@ A project keeps its goal, instructions and memory in one place. The coordinator 
 
 ### Keep working when a plan hits its limit
 
-Usage › Limits shows the usage and reset times your providers report. For each project you choose what happens near a limit: switch to another provider you are signed in to that has room, offer the switch, or wait for the reset. The switch happens at 99% used by default, and the thread continues with its recent conversation.
+Usage › Limits shows the usage and reset times your providers report. For each project you choose what happens near a limit: switch to another provider you are signed in to that has room, offer the switch, or wait for the reset. The default threshold is 99% used; a reset due within 30 minutes makes the thread wait instead. When it switches, the thread continues with its recent conversation.
 
 [When a provider runs out](docs/user/usage.md#when-a-provider-runs-out) · [Watch a real run, 15 s](assets/readme/demo.gif)
 
@@ -121,7 +121,7 @@ Claude Code, Codex, GitHub Copilot, Cursor, Gemini CLI and more run side by side
 <summary>Platform notes, the one-command server install and updates</summary>
 
 - The Mac app is signed with an Apple Developer ID and notarized. Intel Macs are not supported.
-- Installers for Windows 10 and 11 (x64 and arm64) and Linux (x64 and arm64, AppImage and .deb) join each release about 20 minutes after the Mac app. They are not code-signed yet, so check them against `SHA256SUMS-windows-linux`.
+- Installers for Windows 10 and 11 (x64 and arm64) and Linux (x64 and arm64, AppImage and .deb) join each release after the Mac app. The Windows installers are signed by EasyChamp, Inc.; the Linux files carry detached GPG signatures. See [Verify a download](docs/user/install.md#verify-a-download).
 - Server only, on an Apple silicon Mac or Linux (x64 or arm64, glibc and systemd): this installs the local server and its background service, not the desktop app. [Read what the installer does](docs/user/install.md#command-line) first.
 
   ```sh
@@ -136,14 +136,14 @@ More: [install](docs/user/install.md) · [first run](docs/user/welcome-wizard.md
 
 ## Compared with what you use today
 
-|                                                       | One agent's own app | tmux and worktrees by hand | Cloud agents      | **SpecWithCode**                           |
-| ----------------------------------------------------- | ------------------- | -------------------------- | ----------------- | ------------------------------------------ |
-| Claude Code, Codex, Copilot and more in one window    | One vendor          | Yes, many terminals        | One vendor        | **Yes**                                    |
-| A coordinator splits one goal into parallel tasks     | Within one vendor   | You do it                  | Within one vendor | **Yes, across vendors**                    |
-| Continues on another provider when one hits its limit | No                  | You re-explain the task    | No                | **Yes, by your rule, recent history kept** |
-| Runs on your own machines and sign-ins                | Yes, one machine    | Yes                        | No, vendor cloud  | **Yes, Mac, Linux and Windows**            |
-| Plan and evidence saved in your repo                  | No                  | Only if you write it       | No                | **Yes, spec in git**                       |
-| Price                                                 | Your plan           | Free                       | Your plan         | **Free, MIT**                              |
+|                                                       | One agent's own app | tmux and worktrees by hand | Cloud agents      | **SpecWithCode**                                         |
+| ----------------------------------------------------- | ------------------- | -------------------------- | ----------------- | -------------------------------------------------------- |
+| Claude Code, Codex, Copilot and more in one window    | One vendor          | Yes, many terminals        | One vendor        | **Yes**                                                  |
+| A coordinator splits one goal into parallel tasks     | Within one vendor   | You do it                  | Within one vendor | **Yes, across vendors**                                  |
+| Continues on another provider when one hits its limit | No                  | You re-explain the task    | No                | **Yes, by your rule, to a signed-in provider with room** |
+| Runs on your own machines and sign-ins                | Yes, one machine    | Yes                        | No, vendor cloud  | **Yes, Mac, Linux and Windows**                          |
+| Plan and evidence saved in your repo                  | No                  | Only if you write it       | No                | **Yes, spec in git**                                     |
+| Price                                                 | Your plan           | Free                       | Your plan         | **Free, MIT**                                            |
 
 SpecWithCode is not a cloud service: work runs on the machine you choose and stops when it sleeps.
 
