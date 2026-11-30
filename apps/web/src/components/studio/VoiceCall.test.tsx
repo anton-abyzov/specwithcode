@@ -249,6 +249,7 @@ describe("elevenLabsFailureCause", () => {
       cause("ElevenLabs is at its usage or request limit. Check your ElevenLabs account."),
     ).toBe("limit");
     expect(cause("ElevenLabs is not selected in Voice settings.")).toBe("not-configured");
+    expect(cause("Could not read voice settings.")).toBe("settings-unreadable");
     expect(cause("Your team's rules do not approve ElevenLabs for spoken replies.")).toBe(
       "team-rules",
     );

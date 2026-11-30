@@ -99,24 +99,33 @@ const synthesizeOnServer = createEnvironmentRpcCommand(connectionAtomRuntime, {
  * Speaks a reply with the voice saved in the primary server's settings: the
  * server calls ElevenLabs with the key it keeps, or this Mac speaks it.
  */
+type ReplyFailureCause = NonNullable<DesktopVoiceReplyRecord["error"]>;
+
+/** The server's own ElevenLabs messages (apps/server/src/voice), each with its code. */
+const ELEVENLABS_FAILURES: ReadonlyMap<string, ReplyFailureCause> = new Map([
+  ["Could not read voice settings.", "settings-unreadable"],
+  ["ElevenLabs is not selected in Voice settings.", "not-configured"],
+  ["Add your ElevenLabs API key and voice ID in Voice settings.", "not-configured"],
+  ["Enter a valid ElevenLabs voice ID.", "not-configured"],
+  ["Your team's rules do not approve ElevenLabs for spoken replies.", "team-rules"],
+  ["ElevenLabs access was refused. Check the API key and voice access.", "refused"],
+  ["ElevenLabs is at its usage or request limit. Check your ElevenLabs account.", "limit"],
+  ["The selected ElevenLabs voice was not found. Check the voice ID.", "voice-not-found"],
+  ["ElevenLabs could not be reached. Check your connection and try again.", "unreachable"],
+  ["Voice call ended.", "unreachable"],
+  ["ElevenLabs returned an invalid audio response.", "interrupted"],
+  ["ElevenLabs returned no audio.", "interrupted"],
+  ["ElevenLabs audio was interrupted or too large. Try again.", "interrupted"],
+]);
+
 /**
- * The cause of a failed ElevenLabs reply as one fixed code, read from the
- * server's own messages (apps/server/src/voice), so no free text reaches the trace.
+ * The cause of a failed ElevenLabs reply as one fixed code, by exact match on
+ * the server's messages, so no free text reaches the trace. Anything else is
+ * "failed".
  */
-export function elevenLabsFailureCause(failure: unknown): NonNullable<
-  DesktopVoiceReplyRecord["error"]
-> {
+export function elevenLabsFailureCause(failure: unknown): ReplyFailureCause {
   const detail = (failure as { readonly detail?: unknown } | null)?.detail;
-  const text = typeof detail === "string" ? detail : "";
-  if (/not selected|Add your ElevenLabs|valid ElevenLabs voice ID|voice settings/i.test(text))
-    return "not-configured";
-  if (/team's rules/i.test(text)) return "team-rules";
-  if (/access was refused/i.test(text)) return "refused";
-  if (/usage or request limit/i.test(text)) return "limit";
-  if (/voice was not found/i.test(text)) return "voice-not-found";
-  if (/could not be reached|Voice call ended/i.test(text)) return "unreachable";
-  if (/interrupted|too large|invalid audio|no audio/i.test(text)) return "interrupted";
-  return "failed";
+  return (typeof detail === "string" && ELEVENLABS_FAILURES.get(detail)) || "failed";
 }
 
 async function speakReply(

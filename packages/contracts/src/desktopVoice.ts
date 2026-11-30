@@ -146,6 +146,7 @@ export const DesktopVoiceReplyRecordSchema = Schema.Struct({
   /** On failure: one of a closed set of causes, never free text. */
   error: Schema.optionalKey(
     Schema.Literals([
+      "settings-unreadable",
       "not-configured",
       "team-rules",
       "refused",
