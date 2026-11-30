@@ -131,15 +131,19 @@ function environmentValue(environment: NodeJS.ProcessEnv, name: string): string 
   return undefined;
 }
 
-type RegistryValues = Readonly<Record<string, string>>;
+/** A variable as the registry holds it; only `REG_EXPAND_SZ` has its references filled in. */
+interface RegistryValue {
+  readonly text: string;
+  readonly expand: boolean;
+}
+type RegistryValues = Readonly<Record<string, RegistryValue>>;
 
 /** The variables in one `reg query` answer, under their upper-case names. */
 function parseRegistryValues(output: string): RegistryValues {
-  const values: Record<string, string> = {};
-  for (const match of output.matchAll(
-    /^[ \t]+(\S.*?)[ \t]+REG_(?:EXPAND_)?SZ[ \t]+(.*?)[ \t]*\r?$/gm,
-  )) {
-    values[match[1]!.toUpperCase()] = match[2]!;
+  const values: Record<string, RegistryValue> = {};
+  const line = /^[ \t]+(\S.*?)[ \t]+REG_(EXPAND_)?SZ[ \t]+(.*?)[ \t]*\r?$/gm;
+  for (const match of output.matchAll(line)) {
+    values[match[1]!.toUpperCase()] = { text: match[3]!, expand: match[2] !== undefined };
   }
   return values;
 }
@@ -155,17 +159,18 @@ export function parseRegistryPath(
   machineValues: RegistryValues = {},
 ) {
   const own = parseRegistryValues(output);
-  const value = own.PATH;
-  if (!value) return undefined;
-  const fill = (text: string, registry: RegistryValues, depth: number): string =>
-    text.replace(/%([^%;]+)%/g, (whole, name: string) => {
-      const key = name.toUpperCase();
-      // PATH itself is what is being read: a reference to it adds nothing new.
-      const held = key === "PATH" ? undefined : registry[key];
-      if (held === undefined) return environmentValue(environment, name) ?? whole;
-      return depth > 0 ? fill(held, registry, depth - 1) : held;
-    });
-  return fill(value, { ...machineValues, ...own }, 2);
+  const registry: RegistryValues = { ...machineValues, ...own };
+  const fill = (value: RegistryValue, depth: number): string =>
+    value.expand
+      ? value.text.replace(/%([^%;]+)%/g, (whole, name: string) => {
+          const key = name.toUpperCase();
+          // PATH itself is what is being read: a reference to it adds nothing new.
+          const held = key === "PATH" ? undefined : registry[key];
+          if (held === undefined) return environmentValue(environment, name) ?? whole;
+          return depth > 0 ? fill(held, depth - 1) : held.text;
+        })
+      : value.text;
+  return own.PATH?.text ? fill(own.PATH, 2) : undefined;
 }
 
 const REGISTRY_PATH_KEYS = [
