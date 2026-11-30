@@ -4,6 +4,8 @@ import {
   checkMcpSignIn,
   readClaudeGetStatus,
   readCodexAuthStatuses,
+  HIDDEN_DETAIL,
+  STOPPED_DETAIL,
   safeLine,
   type McpToolRun,
 } from "./McpSignInStatus.ts";
@@ -92,6 +94,47 @@ describe("safeLine", () => {
       "401 with [hidden] from the server",
     );
     expect(safeLine("sent Authorization: Basic dXNlcjpwYXNz")).toBe("sent Authorization: [hidden]");
+  });
+
+  it("shows nothing of output that has an @ anywhere, since an address may carry a sign-in", () => {
+    for (const text of [
+      "Error: could not open https://user:private-pass@mcp.example/mcp",
+      "dial wss://only-token@mcp.example:8443/ws?x=1 failed",
+      "open https://user:dummy pass@mcp.example/mcp",
+      "Error: could not open https:///user:dummy@mcp.example/mcp",
+      "Error: dial https:/demo:sample bearer @mcp.example/mcp",
+      // The "@" on a later line still counts: only the first line would be shown.
+      "Error: dial https:/demo:sample\n@mcp.example/mcp",
+      "contact ops@example.com",
+    ])
+      expect(safeLine(text)).toBe(HIDDEN_DETAIL);
+    // A line picked out of longer output is judged by the whole output.
+    expect(
+      safeLine(
+        "Error: dial https:/demo:sample",
+        200,
+        "Error: dial https:/demo:sample\n@mcp.example/mcp",
+      ),
+    ).toBe(HIDDEN_DETAIL);
+    expect(safeLine("failed at https://mcp.example/mcp")).toBe("failed at https://mcp.example/mcp");
+  });
+});
+
+describe("a stopped run", () => {
+  it("shows none of the output it left, which may end before an address's @", async () => {
+    const cut: McpToolRun = {
+      exitCode: null,
+      stdout: "",
+      stderr: "Error: could not open https://user:private-pass",
+    };
+    expect(
+      readClaudeGetStatus({ ...cut, stdout: "Status: failed https://user:private-pass" }),
+    ).toEqual({ state: "failed", detail: STOPPED_DETAIL });
+    expect(readClaudeGetStatus(cut)).toEqual({ state: "unknown", detail: STOPPED_DETAIL });
+    const [entry] = await checkMcpSignIn({ run: async () => cut }, [
+      { tool: "codex", name: "remote" },
+    ]);
+    expect(entry).toMatchObject({ state: "failed", detail: STOPPED_DETAIL });
   });
 });
 
