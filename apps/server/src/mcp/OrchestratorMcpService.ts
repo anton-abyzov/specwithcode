@@ -12,6 +12,7 @@ import { usageLimitHeldInstances } from "../orchestration-v2/UnopenableHolds.ts"
 import { readIncrementReviewPolicy, readIncrementReviewRounds } from "../review/incrementReview.ts";
 import {
   effectiveReviewRounds,
+  isReviewDelegation,
   messageFromPerson,
   priorReviewRoundsByTitle,
   reviewDeltaLines,
@@ -147,6 +148,7 @@ import {
 import * as ServerConfig from "../config.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import type { ProjectionRecordField } from "../orchestration-v2/ProjectionStore.ts";
+import { answeredCardByPerson } from "../orchestration-v2/messageSenderNote.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import {
@@ -896,7 +898,23 @@ function reviewRouting(
   policy: IncrementReviewPolicy | null,
   decidedAt: string,
 ): TaskRoutingDecision | null {
-  if (review.reviewerFamily === "other") return routed;
+  // A reviewer of no known family still runs a review: the round count reads it.
+  if (review.reviewerFamily === "other")
+    return routed !== null
+      ? { ...routed, taskClass: "review" }
+      : {
+          taskClass: "review",
+          confidence: "high",
+          moved: false,
+          tier: null,
+          selection: review.selection,
+          baseline: author,
+          escalation: null,
+          billing: "unknown",
+          reason: `Review by ${review.label}.`,
+          signals: [],
+          decidedAt,
+        };
   // A policy that pins a model keeps the review on it, not just on its family.
   const pinned =
     policy?.model !== undefined && sameReviewModel(review.selection.model, policy.model)
@@ -1385,30 +1403,44 @@ const make = Effect.gen(function* () {
   const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
   const projects = yield* ProjectService.ProjectService;
+  // One lock per thread, dropped when no call holds or waits on it.
+  const makeThreadLock = () => {
+    const locks = new Map<ThreadId, { readonly lock: Semaphore.Semaphore; users: number }>();
+    return <A, E, R>(threadId: ThreadId, effect: Effect.Effect<A, E, R>) =>
+      Effect.acquireUseRelease(
+        Effect.sync(() => {
+          const entry = locks.get(threadId) ?? { lock: Semaphore.makeUnsafe(1), users: 0 };
+          entry.users += 1;
+          locks.set(threadId, entry);
+          return entry;
+        }),
+        (entry) => entry.lock.withPermits(1)(effect),
+        (entry) =>
+          Effect.sync(() => {
+            entry.users -= 1;
+            if (entry.users === 0) locks.delete(threadId);
+          }),
+      );
+  };
   // An advisor call reads its thread's consults and starts one under that
   // thread's lock, so calls from one thread cannot both start a child.
-  const advisorStartLocks = new Map<
-    ThreadId,
-    { readonly lock: Semaphore.Semaphore; users: number }
-  >();
-  const withAdvisorStartLock = <A, E>(threadId: ThreadId, effect: Effect.Effect<A, E>) =>
-    Effect.acquireUseRelease(
-      Effect.sync(() => {
-        const entry = advisorStartLocks.get(threadId) ?? {
-          lock: Semaphore.makeUnsafe(1),
-          users: 0,
-        };
-        entry.users += 1;
-        advisorStartLocks.set(threadId, entry);
-        return entry;
-      }),
-      (entry) => entry.lock.withPermits(1)(effect),
-      (entry) =>
-        Effect.sync(() => {
-          entry.users -= 1;
-          if (entry.users === 0) advisorStartLocks.delete(threadId);
-        }),
-    );
+  const withAdvisorStartLock = makeThreadLock();
+  // A review delegation checks its round limit and creates its child under
+  // the delegating thread's lock, so parallel calls cannot share one slot.
+  const withReviewStartLock = makeThreadLock();
+  // Who answered an ask_user card, read from the card on the thread.
+  const cardAnswers = {
+    getRuntimeResponseContext: (threadId: ThreadId, requestId: RuntimeRequestId) =>
+      threadManagement
+        .getThreadRecords(threadId, ["turnItems"], { turnItemTypes: ["user_input_request"] })
+        .pipe(
+          Effect.map((records) => ({
+            item: records.turnItems.find(
+              (item) => item.type === "user_input_request" && item.requestId === requestId,
+            ),
+          })),
+        ),
+  };
 
   /** A caller-named project, which must exist before anything is recorded against it. */
   const requireProject = (projectId: ProjectId) =>
@@ -3774,34 +3806,6 @@ const make = Effect.gen(function* () {
             : yield* Effect.promise(() =>
                 readIncrementReviewRounds(reviewIncrement.increment!.specPath),
               );
-        const countedRounds = reviewTask
-          ? effectiveReviewRounds(
-              reviewRounds,
-              priorReviewRoundsByTitle(parent.subagents, input.title),
-            )
-          : null;
-        if (countedRounds !== null) {
-          const startMessage = parent.messages?.find(
-            (message) => message.id === parentRun.userMessageId,
-          );
-          const refusal = reviewRoundRefusal({
-            rounds: countedRounds,
-            startedByPerson:
-              parentRun.workStartedAt === undefined &&
-              startMessage !== undefined &&
-              messageFromPerson(startMessage),
-            reviewsThisRun: parent.subagents.filter(
-              (task) =>
-                task.runId === parentRun.id &&
-                task.origin === "app_owned" &&
-                task.purpose !== "advisor" &&
-                (task.routing?.taskClass === "review" ||
-                  task.routing?.reviewFamily !== undefined ||
-                  priorReviewRoundsByTitle([task], input.title) > 0),
-            ).length,
-          });
-          if (refusal !== null) return yield* failure("invalid_request", refusal);
-        }
         const reviewPick =
           reviewTask && !targetPinsModel(input.target)
             ? yield* reviewDelegationFor({
@@ -3959,12 +3963,14 @@ const make = Effect.gen(function* () {
           return yield* Effect.promise(() => specweaveNeededLaunch(setupTarget));
         if (increment.raiseSetupCard === true && setupTarget !== null)
           yield* Effect.promise(() => raiseSetupCardBeside(setupTarget));
-        if (increment.increment !== undefined) {
-          const seeded = increment.increment;
-          yield* Effect.promise(() =>
-            writeLaunchBinding(deriveDelegatedTaskThread({ commandId }), seeded),
-          );
-        }
+        // The child's increment binding, written only once the child will be
+        // created (after the review round gate) and before it starts.
+        const seedBinding =
+          increment.increment === undefined
+            ? Effect.void
+            : Effect.promise(() =>
+                writeLaunchBinding(deriveDelegatedTaskThread({ commandId }), increment.increment!),
+              );
         const incrementFields = {
           ...launchIncrementFields(increment),
           ...(review === null || review.kind === "none"
@@ -3983,7 +3989,49 @@ const make = Effect.gen(function* () {
                 earlierRounds: reviewRounds === null ? undefined : reviewDeltaLines(reviewRounds),
               }),
         );
-        const result = yield* threadManagement
+        // A round past the limit is the owner's call (reviewRounds.ts). Checked
+        // under the thread's lock right before the child is created, on the
+        // thread's current tasks, so parallel calls cannot share one slot; a
+        // retry of a round that already created its child is not a new round.
+        const reviewRoundGate = Effect.gen(function* () {
+          if (!reviewTask) return;
+          // The thread's current tasks or nothing: a stale snapshot could let
+          // two calls share the last automatic round.
+          const subagents = yield* threadManagement
+            .getThreadRecords(parent.thread.id, ["subagents"])
+            .pipe(
+              Effect.map((records) => records.subagents),
+              Effect.mapError(() =>
+                failure(
+                  "orchestration_error",
+                  "Could not read this thread's earlier reviews to count rounds. Nothing was started; try again.",
+                ),
+              ),
+            );
+          if (subagents.some((task) => task.childThreadId === retriedChildThreadId)) return;
+          const startMessage = parent.messages?.find(
+            (message) => message.id === parentRun.userMessageId,
+          );
+          // An answer to an ask_user card arrives as the person's message even
+          // when an agent answered it; the card records who did.
+          const startedByPerson =
+            parentRun.workStartedAt === undefined &&
+            startMessage !== undefined &&
+            messageFromPerson(startMessage) &&
+            (yield* answeredCardByPerson(cardAnswers, startMessage));
+          const refusal = reviewRoundRefusal({
+            rounds: effectiveReviewRounds(
+              reviewRounds,
+              priorReviewRoundsByTitle(subagents, input.title),
+            ),
+            startedByPerson,
+            reviewsThisRun: subagents.filter(
+              (task) => task.runId === parentRun.id && isReviewDelegation(task),
+            ).length,
+          });
+          if (refusal !== null) return yield* failure("invalid_request", refusal);
+        });
+        const dispatchChild = threadManagement
           .dispatch({
             type: "delegated_task.request",
             createdBy: "agent",
@@ -4014,6 +4062,12 @@ const make = Effect.gen(function* () {
               ),
             ),
           );
+        const result = reviewTask
+          ? yield* withReviewStartLock(
+              parent.thread.id,
+              reviewRoundGate.pipe(Effect.andThen(seedBinding), Effect.andThen(dispatchChild)),
+            )
+          : yield* seedBinding.pipe(Effect.andThen(dispatchChild));
         const taskEvent = result.storedEvents.find(
           (stored) =>
             stored.event.type === "subagent.updated" && stored.event.payload.origin === "app_owned",

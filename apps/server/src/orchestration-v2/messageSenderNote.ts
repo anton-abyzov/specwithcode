@@ -4,7 +4,10 @@ import {
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 
-import type { ProjectionStoreV2Shape } from "./ProjectionStore.ts";
+import type {
+  ProjectionRuntimeResponseContext,
+  ProjectionStoreV2Shape,
+} from "./ProjectionStore.ts";
 import { questionAnswerRequestId } from "./questionAnswerText.ts";
 
 type SenderFields = Pick<
@@ -133,8 +136,12 @@ export function withMessageSenderNote(
  * be read, holds no answer, or records no person (code, the app itself, or
  * no record at all) counts as not a person. Any other message is the person's.
  */
-export const answeredCardByPerson = (
-  projections: Pick<ProjectionStoreV2Shape, "getRuntimeResponseContext">,
+export const answeredCardByPerson = <E>(
+  projections: {
+    readonly getRuntimeResponseContext: (
+      ...args: Parameters<ProjectionStoreV2Shape["getRuntimeResponseContext"]>
+    ) => Effect.Effect<Pick<ProjectionRuntimeResponseContext, "item"> | undefined, E>;
+  },
   message: Pick<OrchestrationV2ConversationMessage, "id" | "threadId" | "role">,
 ) =>
   Effect.gen(function* () {

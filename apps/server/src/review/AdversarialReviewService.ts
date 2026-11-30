@@ -215,12 +215,11 @@ const make = Effect.gen(function* () {
     }
     const reviewer = resolution.reviewer;
     const increment = yield* sourceIncrement(source);
-    const earlierRounds =
+    const recordedRounds =
       increment?.specPath == null
-        ? []
-        : reviewDeltaLines(
-            yield* Effect.promise(() => readIncrementReviewRounds(increment.specPath!)),
-          );
+        ? null
+        : yield* Effect.promise(() => readIncrementReviewRounds(increment.specPath!));
+    const earlierRounds = recordedRounds === null ? [] : reviewDeltaLines(recordedRounds);
     const pullRequestUrl = source.linkedPullRequest?.url ?? source.branchPullRequest?.url ?? null;
     const launched = yield* launches
       .launch({
@@ -268,6 +267,7 @@ const make = Effect.gen(function* () {
             pullRequestUrl,
             trigger: input.trigger,
             earlierRounds,
+            lastReviewedCommit: recordedRounds?.latest?.head ?? null,
           }),
           attachments: [],
         },

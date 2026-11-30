@@ -32,7 +32,12 @@ function installed(
   checkpoint: (threadId: ThreadId) => Effect.Effect<void>,
   timeout?: Duration.Duration,
 ) {
-  const hooks = makeSubagentLaunchHooks(checkpoint, timeout)(parent, {
+  // These cases test the checkpoint; the cap has its own cases below.
+  const hooks = makeSubagentLaunchHooks(
+    checkpoint,
+    timeout,
+    Number.POSITIVE_INFINITY,
+  )(parent, {
     PreToolUse: [{ matcher: "Bash", hooks: [async () => ({ continue: true })] }],
     SessionStart: [{ hooks: [async () => ({})] }],
   });
@@ -157,14 +162,17 @@ describe("Claude subagent launch checkpoint", () => {
 
 describe("Claude subagent cap per run", () => {
   const capped = (runId: { current: string | undefined }) => {
-    const hooks = makeSubagentLaunchHooks(() => Effect.void)(
-      parent,
-      undefined,
-      () => runId.current,
-    );
+    const launchHooks = makeSubagentLaunchHooks(() => Effect.void);
+    const hooks = launchHooks(parent, undefined, () => runId.current);
     const hook = hooks.PreToolUse!.at(-1)!.hooks[0]!;
-    return (toolUseId: string) =>
+    const call = (toolUseId: string) =>
       hook(preToolUse("Agent", toolUseId), toolUseId, { signal: new AbortController().signal });
+    // The adapter attaches a run to the turn, as it does when a turn starts.
+    const attach = (id: string) => {
+      runId.current = id;
+      launchHooks.attachRun(parent, id);
+    };
+    return Object.assign(call, { attach });
   };
   const denied = {
     hookSpecificOutput: {
@@ -189,9 +197,36 @@ describe("Claude subagent cap per run", () => {
     expect(await call("toolu_next")).toEqual({});
   });
 
-  it("applies no cap when the run is unknown", async () => {
-    const call = capped({ current: undefined });
-    for (let index = 0; index < MAX_SUBAGENTS_PER_RUN + 2; index++)
+  it("counts launches made before a wake turn's run attaches against that run", async () => {
+    const run = { current: undefined as string | undefined };
+    const call = capped(run);
+    // A native wake turn launches before the app attaches its run.
+    expect(await call("toolu_wake")).toEqual({});
+    run.current = "run:wake";
+    // A repeated hook call for the early launch counts once.
+    expect(await call("toolu_wake")).toEqual({});
+    for (let index = 1; index < MAX_SUBAGENTS_PER_RUN; index++)
       expect(await call(`toolu_${index}`)).toEqual({});
+    expect(await call("toolu_extra")).toEqual(denied);
+  });
+
+  it("leaves a wake's early launches with the wake, not the next run", async () => {
+    const run = { current: undefined as string | undefined };
+    const call = capped(run);
+    // The wake launches only before its run attaches, and never again.
+    for (let index = 0; index < 4; index++) expect(await call(`toolu_wake_${index}`)).toEqual({});
+    call.attach("run:wake");
+    // The person's next run starts a full count of its own.
+    call.attach("run:person");
+    for (let index = 0; index < MAX_SUBAGENTS_PER_RUN; index++)
+      expect(await call(`toolu_person_${index}`)).toEqual({});
+    expect(await call("toolu_person_extra")).toEqual(denied);
+  });
+
+  it("caps launches with no run at all", async () => {
+    const call = capped({ current: undefined });
+    for (let index = 0; index < MAX_SUBAGENTS_PER_RUN; index++)
+      expect(await call(`toolu_${index}`)).toEqual({});
+    expect(await call("toolu_extra")).toEqual(denied);
   });
 });

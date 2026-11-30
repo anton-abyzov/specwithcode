@@ -1122,6 +1122,21 @@ export const layer: Layer.Layer<
                 task.providerThreadId === providerThread.id &&
                 task.status === "running",
             ).length,
+          undeliveredNativeOutput:
+            message.creationSource === "provider" ||
+            projection.runs.some(
+              (other) =>
+                other.id !== run.id &&
+                (other.status === "preparing" || other.status === "queued") &&
+                projection.messages.some(
+                  (queued) =>
+                    queued.id === other.userMessageId && queued.creationSource === "provider",
+                ),
+            ) ||
+            (yield* session.hasPendingBackgroundWork ?? Effect.succeed(false)) ||
+            (yield* (
+              session.hasUndeliveredWakeOutputForThread?.(providerThread) ?? Effect.succeed(false)
+            )),
           nowMs: yield* Clock.currentTimeMillis,
         });
         const resumed = yield* Effect.result(

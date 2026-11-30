@@ -78,6 +78,21 @@ export function reviewRoundRefusal(input: {
   return `This review already ran ${input.rounds.rounds} rounds, so round ${input.rounds.rounds + 1} is the owner's call, not another automatic round.${last} Ask the owner with ask_user (for example: fix the open findings and merge, run one more review, or take it over) and end your turn; once they answer, delegate the review again if they chose one.`;
 }
 
+type ReviewSubagent = Pick<OrchestrationV2Subagent, "origin" | "purpose" | "title" | "routing">;
+
+/**
+ * A review delegation this thread started: delegate_task routes every review
+ * (taskClass or role "review") with taskClass "review" and the reviewer's
+ * family. Implementation and other work never count as a review round.
+ */
+export function isReviewDelegation(task: ReviewSubagent): boolean {
+  return (
+    task.origin === "app_owned" &&
+    task.purpose !== "advisor" &&
+    (task.routing?.taskClass === "review" || task.routing?.reviewFamily !== undefined)
+  );
+}
+
 /**
  * Earlier rounds of the same review from this thread: its review delegations
  * under the same title, the way a re-review is asked for (delegate_task keeps
@@ -85,18 +100,13 @@ export function reviewRoundRefusal(input: {
  * rounds that are not tied to an increment or never recorded.
  */
 export function priorReviewRoundsByTitle(
-  subagents: ReadonlyArray<
-    Pick<OrchestrationV2Subagent, "origin" | "purpose" | "title" | "routing">
-  >,
+  subagents: ReadonlyArray<ReviewSubagent>,
   title: string | undefined,
 ): number {
   const subject = title?.trim().toLowerCase();
   if (subject === undefined || subject.length === 0) return 0;
   return subagents.filter(
-    (task) =>
-      task.origin === "app_owned" &&
-      task.purpose !== "advisor" &&
-      task.title?.trim().toLowerCase() === subject,
+    (task) => isReviewDelegation(task) && task.title?.trim().toLowerCase() === subject,
   ).length;
 }
 
