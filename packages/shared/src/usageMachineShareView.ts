@@ -279,15 +279,23 @@ export function buildSubscriptionViews(input: MachineShareViewInput): readonly S
     const subscription =
       share.subscriptions.find((entry) => entry.accountKey === listed.accountKey) ?? null;
     if (subscription === null) continue;
-    const estimate = estimateOutside({
-      window,
-      recorded: recordedHours(subscription),
-      recordedSinceMs: subscription.hoursSinceMs,
-      periodStartMs: period.startMs,
-      periodEndMs: period.endMs,
-      silentHolders: subscription.silentHolders,
-      dayOf: (atMs) => zonedDay(atMs, timeZone),
-    });
+    // Use no record names is no account: it has no limit to set it against.
+    const estimate: OutsideResult = subscription.unknown
+      ? {
+          kind: "unavailable",
+          reason: "noReading",
+          detail: "No account is recorded for these sessions, so no limit applies to them.",
+          lastCheckedAt: null,
+        }
+      : estimateOutside({
+          window,
+          recorded: recordedHours(subscription),
+          recordedSinceMs: subscription.hoursSinceMs,
+          periodStartMs: period.startMs,
+          periodEndMs: period.endMs,
+          silentHolders: subscription.silentHolders,
+          dayOf: (atMs) => zonedDay(atMs, timeZone),
+        });
     const measure: ShareMeasure =
       input.measure === "cost" && subscription.total.costUsd <= 0 && subscription.total.tokens > 0
         ? "tokens"

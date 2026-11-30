@@ -65,6 +65,7 @@ import {
   latestNativeContextUsage,
   nativeSessionTooFullForHandoff,
 } from "./ContextHandoffBudget.ts";
+import { coordinatorIdleRestart } from "./coordinatorIdleRestart.ts";
 import { deliverContextHandoffs, isPromptlessContinuation } from "./ContextHandoffDelivery.ts";
 import {
   locateNativeSessionPointers,
@@ -1100,8 +1101,31 @@ export const layer: Layer.Layer<
               resolvedRuntimePolicy.cwd,
             ),
           });
+        // A coordinator back after its prompt cache lapsed starts fresh with
+        // the capped summary instead of writing its whole context again.
+        const measuredNative = latestNativeContextUsage(projection, providerThread);
+        const coordinatorIdle = coordinatorIdleRestart({
+          isCoordinator: resolvedRuntimePolicy.isCoordinator,
+          driver: session.driver,
+          usage:
+            measuredNative === undefined
+              ? undefined
+              : {
+                  usedTokens: measuredNative.usage.usedTokens,
+                  reportedAt: measuredNative.reportedAt,
+                },
+          pendingNativeWork:
+            (providerThread.pendingBackgroundTasks?.length ?? 0) +
+            projection.subagents.filter(
+              (task) =>
+                task.origin === "provider_native" &&
+                task.providerThreadId === providerThread.id &&
+                task.status === "running",
+            ).length,
+          nowMs: yield* Clock.currentTimeMillis,
+        });
         const resumed = yield* Effect.result(
-          uncertainDelivery || sessionFull || nativeHistoryInvalid
+          uncertainDelivery || sessionFull || nativeHistoryInvalid || coordinatorIdle
             ? Effect.fail(
                 new ProviderAdapterTurnStartError({
                   driver: session.driver,
@@ -1112,7 +1136,9 @@ export const layer: Layer.Layer<
                     ? "Native session history is invalid for the model"
                     : uncertainDelivery
                       ? "Uncertain native history injection"
-                      : "Native session too full for the context handoff",
+                      : sessionFull
+                        ? "Native session too full for the context handoff"
+                        : "Coordinator idle past the prompt cache",
                 }),
               )
             : session.resumeThread({
@@ -1137,7 +1163,9 @@ export const layer: Layer.Layer<
               ? "uncertain_history_delivery"
               : sessionFull
                 ? "native_session_full"
-                : "resume_failed",
+                : coordinatorIdle
+                  ? "coordinator_idle_restart"
+                  : "resume_failed",
           errorTag: resumed.failure._tag,
         });
         const replacement = yield* loadFromProvider(

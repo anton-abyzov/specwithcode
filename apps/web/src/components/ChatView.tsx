@@ -10818,6 +10818,7 @@ export default function ChatView(props: ChatViewProps) {
         {
           label,
           model,
+          ...(entry.provider ? { provider: entry.provider } : {}),
           ...(reason ? { unavailable: reason } : {}),
           ...(choosable ? { onContinue: () => continueLimitedOn(entry.selection) } : {}),
         },

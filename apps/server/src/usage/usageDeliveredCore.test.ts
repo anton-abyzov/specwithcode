@@ -293,6 +293,37 @@ describe("buildDeliveredReport", () => {
     expect(body.outsideApp.threads).toEqual([]);
   });
 
+  it("keeps registry agents apart on one model and names them (1571)", () => {
+    const icon = "https://cdn.agentclientprotocol.com/registry/v1/latest";
+    const agent = (name: string, file: string, costUsd: number) =>
+      row("chat", costUsd, {
+        driver: "acpRegistry",
+        provider: null,
+        model: "gpt-5",
+        instanceName: name,
+        instanceIconUrl: `${icon}/${file}.svg`,
+      });
+    const body = buildDeliveredReport(
+      input({
+        rows: [agent("GitHub Copilot", "github-copilot-cli", 2), agent("Gemini CLI", "gemini", 1)],
+        threads: new Map([["chat", thread({ title: "Chat" })]]),
+      }),
+    );
+    expect(
+      body.otherThreads.byModel.map((entry) => [
+        entry.instanceName,
+        entry.instanceIconUrl,
+        entry.costUsd,
+      ]),
+    ).toEqual([
+      ["GitHub Copilot", `${icon}/github-copilot-cli.svg`, 2],
+      ["Gemini CLI", `${icon}/gemini.svg`, 1],
+    ]);
+    // Rows from older code paths carry no agent and keep their plain shape.
+    const plain = buildDeliveredReport(input({ rows: [row(null, 1)] }));
+    expect(Object.keys(plain.outsideApp.byModel[0]!)).not.toContain("instanceName");
+  });
+
   it("caps the listed threads but sums all of them", () => {
     const rows: DeliveredCostRow[] = [];
     const bindings = new Map<string, DeliveredBindingCandidate[]>();

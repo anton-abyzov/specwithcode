@@ -24,6 +24,7 @@ import {
   ADVISOR_DEFAULT_WAIT_MS,
   type AdvisorCaller,
   type AdvisorConsultPorts,
+  ADVISOR_REVIEW_THREAD_REFUSAL,
   advisorConsultGate,
   advisorConsultResult,
   advisorConsultsUsed,
@@ -135,6 +136,25 @@ describe("advisorConsultGate", () => {
     expect(off.result.message).toContain("Settings > Models > Advisor");
     const threadOff = gate({ thread: { id: callerId, advisorMode: "off" } });
     expect(threadOff.kind === "refused" && threadOff.result.refusal).toBe("off");
+  });
+
+  it("refuses a review thread that made no choice, even with the project's advisor on", () => {
+    for (const review of [
+      { id: callerId, routing: { taskClass: "review" } },
+      { id: callerId, title: "Adversarial review: Card answers" },
+    ]) {
+      const result = gate({ thread: review });
+      expect(result.kind).toBe("refused");
+      if (result.kind !== "refused") continue;
+      expect(result.result.refusal).toBe("off");
+      expect(result.result.message).toBe(ADVISOR_REVIEW_THREAD_REFUSAL);
+    }
+    // A person's own On on the review thread still wins.
+    expect(
+      gate({ thread: { id: callerId, routing: { taskClass: "review" }, advisorMode: "on" } }),
+    ).toEqual({ kind: "start", ordinal: 1, consultsRemaining: 2 });
+    // Work threads are unchanged.
+    expect(gate({ thread: { id: callerId, routing: { taskClass: "code" } } }).kind).toBe("start");
   });
 
   it("lets a thread that turned its advisor on consult while settings are off", () => {

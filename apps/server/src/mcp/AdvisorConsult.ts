@@ -30,6 +30,9 @@ import {
   ADVISOR_SKIP_NOTES,
   type AdvisorResolution,
   type AdvisorSkip,
+  type AdvisorThreadKind,
+  effectiveThreadAdvisorMode,
+  isReviewThreadForAdvisor,
   threadAdvisorState,
 } from "@specweave-studio/shared/advisor";
 import * as Effect from "effect/Effect";
@@ -164,6 +167,10 @@ export function advisorRefusal(
 export const ADVISOR_THREAD_REFUSAL =
   "An advisor answers its parent thread only; it cannot consult another advisor.";
 
+/** Why a review thread is not advised, unless it turned its advisor on itself. */
+export const ADVISOR_REVIEW_THREAD_REFUSAL =
+  "A review is already the independent second opinion, so review threads do not consult the advisor; finish the review with your own reading. A person can turn it on from the Advisor row in this thread's options menu.";
+
 export function advisorOffMessage(source: "thread" | "settings"): string {
   return source === "thread"
     ? "This thread has its advisor turned off; turn it back on from the Advisor row in the thread's options menu."
@@ -202,7 +209,7 @@ export function advisorFromResolution(
 
 // ── The gate ─────────────────────────────────────────────────────────
 
-export interface AdvisorCallerThread {
+export interface AdvisorCallerThread extends AdvisorThreadKind {
   readonly id: ThreadId;
   readonly advisorMode?: ThreadAdvisorMode | null | undefined;
   readonly purpose?: "advisor" | undefined;
@@ -228,9 +235,17 @@ export function advisorConsultGate<T extends SubagentRecord>(input: {
 }): AdvisorGate<T> {
   if (input.thread.purpose === "advisor")
     return { kind: "refused", result: advisorRefusal("advisor-thread", ADVISOR_THREAD_REFUSAL) };
-  const state = threadAdvisorState(input.thread.advisorMode, input.settings);
+  const state = threadAdvisorState(effectiveThreadAdvisorMode(input.thread), input.settings);
   if (!state.enabled)
-    return { kind: "refused", result: advisorRefusal("off", advisorOffMessage(state.source)) };
+    return {
+      kind: "refused",
+      result: advisorRefusal(
+        "off",
+        input.thread.advisorMode == null && isReviewThreadForAdvisor(input.thread)
+          ? ADVISOR_REVIEW_THREAD_REFUSAL
+          : advisorOffMessage(state.source),
+      ),
+    };
   const max = input.settings.maxConsultsPerRun;
   const used = advisorConsultsUsed(input.subagents, input.thread.id, input.runId);
   const running = inFlightAdvisorTask(input.subagents, input.thread.id);

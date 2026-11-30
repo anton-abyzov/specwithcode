@@ -39,7 +39,6 @@ import { useHostDownNotes } from "../../../studio/unreachableHosts";
 import { ProviderInstanceIcon } from "../../chat/ProviderInstanceIcon";
 import { AccountHeader, shortDuration } from "../../usage/AccountHeader";
 import { RunOutNotice } from "../../usage/RunOutNotice";
-import { getDriverOption } from "../../settings/providerDriverMeta";
 import { Button } from "../../ui/button";
 import {
   Select,
@@ -50,11 +49,21 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../ui/select";
+import { keepsProviderSource } from "../../usage/usageProviderFilter";
+import { providerDisplayLabel } from "../../usage/subscriptions/providerGroups";
 import { Tip } from "./Tip";
 import "./host-limits.css";
 
-const driverLabel = (driver: HostProviderRow["driver"]) =>
-  getDriverOption(driver)?.label ?? String(driver);
+// A registry agent reads as itself (GitHub Copilot, Gemini CLI), never "ACP Registry" (1571).
+const driverLabel = (
+  driver: HostProviderRow["driver"],
+  provider?: { readonly displayName?: string | undefined; readonly iconUrl?: string | undefined },
+) =>
+  providerDisplayLabel({
+    driver,
+    displayName: provider?.displayName ?? null,
+    iconUrl: provider?.iconUrl ?? null,
+  });
 
 /**
  * Every connected host's blocks as of `now`, or only the hosts in `only`;
@@ -324,7 +333,7 @@ export function MachineLimitBlocks({
 }: {
   only: ReadonlySet<EnvironmentId> | null;
   now: number;
-  /** Driver kinds to keep (Usage page provider filter); empty or absent keeps all. */
+  /** Provider keys to keep (Usage page provider filter); empty or absent keeps all. */
   drivers?: ReadonlySet<string>;
 }) {
   const blocks = useHostLimitBlocks(null, now, only);
@@ -333,7 +342,13 @@ export function MachineLimitBlocks({
       ? blocks
       : blocks.map((block) => ({
           ...block,
-          providers: block.providers.filter((row) => drivers.has(String(row.driver))),
+          providers: block.providers.filter((row) =>
+            keepsProviderSource(drivers, {
+              driver: row.driver,
+              displayName: row.label,
+              iconUrl: row.iconUrl ?? null,
+            }),
+          ),
         }));
   return <MachineLimitBlocksView blocks={kept} now={now} />;
 }

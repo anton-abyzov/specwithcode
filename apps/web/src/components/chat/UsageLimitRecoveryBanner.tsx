@@ -119,6 +119,8 @@ type RecoveryProps = {
 export interface FallbackChoice {
   readonly label: string;
   readonly model: string;
+  /** The provider that would run it, for its mark. */
+  readonly provider?: ServerProvider | undefined;
   /** Absent only when the entry cannot be selected; `unavailable` can be a warning. */
   readonly onContinue?: () => Promise<void>;
   readonly unavailable?: string;
@@ -462,6 +464,20 @@ function RecoveryActions({
                       if (run) void continueElsewhere({ label: choice.label, onContinue: run });
                     }}
                   >
+                    {choice.provider ? (
+                      <ProviderInstanceIcon
+                        driverKind={choice.provider.driver}
+                        displayName={choice.label}
+                        acpRegistryIconUrl={
+                          choice.provider.driver === "acpRegistry"
+                            ? choice.provider.iconUrl
+                            : undefined
+                        }
+                        openModelPreset={choice.provider.openModelPreset}
+                        className="size-4"
+                        iconClassName="size-3.5"
+                      />
+                    ) : null}
                     <span>{`${choice.label} · ${choice.model}`}</span>
                     {choice.unavailable ? (
                       <span className="ml-2 text-xs text-muted-foreground">

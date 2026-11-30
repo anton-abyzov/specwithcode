@@ -266,6 +266,20 @@ describe("threadAdvisorMenuState", () => {
     });
   });
 
+  it("reads a review thread that follows the project as off, and its own On as on", () => {
+    const review = { routing: { taskClass: "review" } };
+    expect(threadAdvisorMenuState(null, { enabled: true }, review)).toEqual({
+      choice: "follow",
+      enabled: false,
+      projectEnabled: false,
+    });
+    expect(
+      threadAdvisorMenuState(null, { enabled: true }, { title: "Adversarial review: x" }).enabled,
+    ).toBe(false);
+    expect(threadAdvisorMenuState("on", { enabled: true }, review).enabled).toBe(true);
+    expect(threadAdvisorMenuState(null, { enabled: true }, { title: "Work" }).enabled).toBe(true);
+  });
+
   it("writes null to follow the project again", () => {
     expect(threadAdvisorModeForChoice("follow")).toBeNull();
     expect(threadAdvisorModeForChoice("on")).toBe("on");

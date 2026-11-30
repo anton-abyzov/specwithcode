@@ -7,6 +7,11 @@ import { deriveProviderInstanceEntries } from "../../providerInstances";
 
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => [] }));
 vi.mock("../../state/server", () => ({ primaryServerKeybindingsAtom: {} }));
+// Usage borrowed from other machines reads every machine's providers; this test has none.
+vi.mock("../../state/presentation", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return { environmentPresentations: { presentationsAtom: Atom.make(new Map()) } };
+});
 // The provider status line names its machine through the environment store, which this test does not start.
 vi.mock("../../studio/actionMachine", () => ({ OnActionMachine: () => null }));
 vi.mock("../../hooks/useSettings", () => ({

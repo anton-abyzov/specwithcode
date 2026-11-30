@@ -204,6 +204,34 @@ describe("buildSubscriptionViews", () => {
     expect(view).toMatchObject({ provider: "GitHub Copilot", account: "alexrivers" });
     expect(view!.estimate).toMatchObject({ kind: "unavailable", reason: "noReading" });
   });
+  it("says use with no account has no limit, not that the provider reports none", () => {
+    const unknown = "claudeAgent:unknown";
+    const [view] = buildSubscriptionViews({
+      ...base,
+      inputs: [
+        {
+          ...machine,
+          heldAccountKeys: [],
+          report: {
+            ...machine.report!,
+            accounts: [
+              { accountKey: unknown, driver: "claudeAgent", identity: "unknown", signedIn: false },
+            ],
+            cells: cells.map((cell) => ({ ...cell, accountKey: unknown })),
+            hourly: [],
+          } as unknown as ShareReport,
+        },
+      ],
+      period: { kind: "days", days: 7 },
+    });
+    expect(view).toMatchObject({ account: null, subscription: { unknown: true } });
+    expect(view!.estimate).toEqual({
+      kind: "unavailable",
+      reason: "noReading",
+      detail: "No account is recorded for these sessions, so no limit applies to them.",
+      lastCheckedAt: null,
+    });
+  });
   it("shows a subscription with no price in tokens, after the priced ones", () => {
     const copilot = "acpRegistry:login:alexrivers";
     const views = buildSubscriptionViews({

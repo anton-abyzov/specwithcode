@@ -151,6 +151,46 @@ describe("mergeDelivered", () => {
     expect(byModelQuery.increments).toEqual([]);
   });
 
+  it("counts each registry agent as itself, never Copilot and Gemini together (1571)", () => {
+    const icon = "https://cdn.agentclientprotocol.com/registry/v1/latest";
+    const agent = (name: string, file: string, costUsd: number) => ({
+      ...model("acpRegistry", "gpt-5", costUsd),
+      instanceName: name,
+      instanceIconUrl: `${icon}/${file}.svg`,
+    });
+    const answer = {
+      kind: "report" as const,
+      report: report({
+        increments: [
+          increment({
+            incrementId: "1571-x",
+            byModel: [
+              agent("GitHub Copilot", "github-copilot-cli", 5),
+              agent("GitHub Copilot Enterprise", "github-copilot-cli", 3),
+              agent("Gemini CLI", "gemini", 2),
+            ],
+          }),
+        ],
+      }),
+    };
+    const machines = [{ machineId: "a", name: "Laptop", answer }];
+    const gemini = mergeDelivered(machines, { ...all, drivers: new Set(["acpRegistry:gemini"]) });
+    expect(gemini.increments.map((entry) => entry.cost.costUsd)).toEqual([2]);
+    const copilot = mergeDelivered(machines, {
+      ...all,
+      drivers: new Set(["acpRegistry:copilot"]),
+    });
+    expect(copilot.increments.map((entry) => entry.cost.costUsd)).toEqual([8]);
+    // Unfiltered, one model on two agents stays two rows.
+    const both = mergeDelivered(machines, all);
+    expect(both.increments[0]!.byModel.map((entry) => [entry.instanceName, entry.costUsd])).toEqual(
+      [
+        ["GitHub Copilot", 8],
+        ["Gemini CLI", 2],
+      ],
+    );
+  });
+
   it("hides the groups under a project filter, since they carry no project", () => {
     const view = mergeDelivered(
       [

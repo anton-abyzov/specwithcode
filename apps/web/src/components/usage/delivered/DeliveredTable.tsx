@@ -2,10 +2,11 @@ import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { Fragment, useState, type ReactNode } from "react";
 
 import { cn } from "../../../lib/utils";
-import { driverLabel } from "../usageScope";
+import { providerSourceLabel } from "../usageProviderFilter";
 import { deliveredCostText } from "./deliveredReport";
 import {
   BINDING_LABEL,
+  deliveredProviderSource,
   isWeakBinding,
   stateLabel,
   type DeliveredView,
@@ -28,11 +29,11 @@ function Detail({ increment }: { readonly increment: MergedIncrement }) {
         <h4 className="font-medium text-muted-foreground">By provider and model</h4>
         {increment.byModel.map((entry) => (
           <div
-            key={`${entry.driver}:${entry.model}`}
+            key={`${entry.driver}:${entry.instanceIconUrl ?? ""}:${entry.instanceName ?? ""}:${entry.model}`}
             className="flex justify-between gap-3 border-b border-dashed border-border/70 py-1"
           >
             <span className="min-w-0 truncate">
-              {driverLabel(entry.driver)} · {entry.model}
+              {providerSourceLabel(deliveredProviderSource(entry))} · {entry.model}
             </span>
             <span className="tabular-nums">{deliveredCostText(entry)}</span>
           </div>
