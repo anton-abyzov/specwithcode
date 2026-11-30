@@ -85,11 +85,11 @@ class DeviceViewerState(
             DeviceStreamMessage.Unauthorized -> {
                 // A refused ticket gets a fresh one; a machine that keeps refusing won't change its mind.
                 refusals += 1
-                if (refusals > MAX_REFUSALS) fail(REFUSED_MESSAGE) else attempt += 1
+                if (refusals > MAX_REFUSALS) fail(REFUSED_MESSAGE) else nextAttempt()
             }
             DeviceStreamMessage.Retry -> {
                 processRetried = false
-                attempt += 1
+                nextAttempt()
             }
             is DeviceStreamMessage.Input -> {
                 inputConnected = message.connected
@@ -118,7 +118,7 @@ class DeviceViewerState(
             fail(STOPPED_MESSAGE)
         } else {
             processRetried = true
-            attempt += 1
+            nextAttempt()
         }
     }
 
@@ -139,6 +139,12 @@ class DeviceViewerState(
     fun reconnect() {
         refusals = 0
         processRetried = false
+        nextAttempt()
+    }
+
+    /** A new attempt never reuses the last ticket: no page loads until a fresh one arrives. */
+    private fun nextAttempt() {
+        access = null
         attempt += 1
     }
 

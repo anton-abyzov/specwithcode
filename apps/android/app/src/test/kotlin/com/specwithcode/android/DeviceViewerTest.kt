@@ -174,6 +174,19 @@ class DeviceViewerTest {
         assertFalse(viewer.showsPage)
     }
 
+    @Test fun aNewAttemptNeverReusesTheLastTicket() {
+        val viewer = viewer()
+        viewer.received(DeviceStreamMessage.Retry)
+        assertNull(viewer.access)
+        viewer.access = access
+        viewer.background()
+        viewer.foreground()
+        assertNull(viewer.access)
+        viewer.access = access
+        viewer.received(DeviceStreamMessage.Unauthorized)
+        assertNull(viewer.access)
+    }
+
     @Test fun commandsReachThePage() {
         val scripts = mutableListOf<String>()
         viewer(scripts).command(DeviceCommand.Home)

@@ -108,11 +108,16 @@ fun DeviceViewerScreen(machineId: String, key: String, state: AppState, engine: 
 
     LaunchedEffect(deviceClosed) { if (deviceClosed) viewer.fail(closedMessage) }
 
-    LaunchedEffect(viewer.attempt) {
+    // The device list may arrive after the viewer opens (a restored app, a reconnect): until the
+    // machine has answered, wait for it rather than call the device closed.
+    val support = state.devices[machineId]?.support
+    val listKnown = support != null && support != DeviceSupport.Loading
+    LaunchedEffect(viewer.attempt, session == null, listKnown) {
         viewer.beginAttempt()
         val (target, closed, message) = current
+        if (target == null && !listKnown) return@LaunchedEffect
         if (target == null || closed) {
-            viewer.accessError = message
+            viewer.accessError = support?.message ?: message
             return@LaunchedEffect
         }
         if (script == null) {
