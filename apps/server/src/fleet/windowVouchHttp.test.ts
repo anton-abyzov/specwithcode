@@ -372,13 +372,17 @@ describe("the vouch a window's own machine signs", () => {
 });
 
 describe("linking an approved device to the machine that vouched for it", () => {
-  it.live("links it when the vouch holds, and keeps the approval as it was", () =>
+  it.live("links a previously approved stand-in with no machine on its next valid vouch", () =>
     run((server, window) =>
       Effect.gen(function* () {
         const key = yield* fleetKey("viewer");
         yield* server.workerSession(key);
-        const before = (yield* server.trust.snapshot).devices[0]!;
-        assert.isUndefined(before.machine);
+        const snapshot = yield* server.trust.snapshot;
+        assert.isEmpty(snapshot.pending);
+        const before = snapshot.devices[0]!;
+        assert.strictEqual(before.label, "A Mac");
+        assert.isFalse(before.named);
+        assert.notProperty(before, "machine");
 
         const answer = yield* server.link(server.vouchFrom(key));
         assert.deepStrictEqual(answer, { status: 200, body: { linked: true } });

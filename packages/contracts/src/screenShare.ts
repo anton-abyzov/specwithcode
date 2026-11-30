@@ -425,6 +425,8 @@ export const ScreenShareViewerDevice = Schema.Struct({
   label: Schema.String,
   /** What the device calls itself in this sign-in, when that differs from the list. */
   claimedLabel: Schema.optionalKey(Schema.String),
+  /** The approved list explicitly marked its label as a stand-in. */
+  standIn: Schema.optionalKey(Schema.Literal(true)),
   shortId: Schema.String,
   kind: Schema.Literals(["connect", "phone"]),
   /** The machine this device is a window of, when this machine's records say so. */
@@ -841,6 +843,12 @@ export const ScreenShareTimes = Schema.Struct({
 });
 export type ScreenShareTimes = typeof ScreenShareTimes.Type;
 
+export const ScreenShareViewerAnnounce = Schema.Struct({
+  outcome: Schema.Literals(["linked", "unlinked", "skipped", "failed", "timed_out"]),
+  step: Schema.Literals(["primary", "windowKey", "sign", "deliver"]),
+});
+export type ScreenShareViewerAnnounce = typeof ScreenShareViewerAnnounce.Type;
+
 /**
  * 1519: what one view measured, written on the viewing machine when the view
  * ends (`logs/screen-share-sessions.ndjson`). Numbers and states only: no
@@ -850,6 +858,7 @@ export type ScreenShareTimes = typeof ScreenShareTimes.Type;
  * on this device's clock.
  */
 export const ScreenShareViewReceipt = Schema.Struct({
+  announce: Schema.optionalKey(ScreenShareViewerAnnounce),
   v: Schema.Literal(1),
   route: ScreenShareRoute,
   /** The picture setting, and whether the machine sent stats (1519 or later). */

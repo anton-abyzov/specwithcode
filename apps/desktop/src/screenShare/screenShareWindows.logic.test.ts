@@ -71,6 +71,21 @@ describe("the prompt page", () => {
 });
 
 describe("the banner page", () => {
+  it("keeps a claimed name quoted and escaped beside the stand-in and device ID", () => {
+    const view = { label: "A Mac", shortId: "VEE7", startedAt: 0, controlling: true };
+    expect(bannerHtml({ ...view, claimedLabel: "M5" })).toContain(
+      'A Mac, calls itself "M5" (ID VEE7) is controlling',
+    );
+    const hostile = bannerHtml({ ...view, claimedLabel: '"><img>&' });
+    expect(hostile).toContain('calls itself "&#62;&#60;img&#62;&#38;"');
+    expect(hostile).not.toContain("<img>");
+    for (const claim of ['M5" (Office Mac, ID Q4MX', "M5“”‘’ (Office Mac, ID Q4MX)"]) {
+      expect(bannerHtml({ ...view, claimedLabel: claim })).toContain(
+        'A Mac, calls itself "M5 Office Mac, ID Q4MX" (ID VEE7)',
+      );
+    }
+  });
+
   it("says who is viewing and has Stop", () => {
     const html = bannerHtml({
       label: "Work <laptop>",
