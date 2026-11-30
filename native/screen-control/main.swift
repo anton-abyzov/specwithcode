@@ -24,17 +24,24 @@
 //     or "unit":"line" (a notched wheel: dx and dy in steps). Pixels keep their
 //     fractions: what is not a whole pixel yet is added to the next event.
 //     {"t":"zoom","phase":"begin"|"change"|"end","scale":0.05,"x":0,"y":0}  (a trackpad pinch)
+//   {"t":"action","name":"show_dock"|"spotlight"|...,"bundleId":"com.apple.Notes"}  (1519 `actions`,
+//     names in Actions.swift; bundleId with "activate" only, and only an app now open)
+//     A move may carry "push":true: the pointer went past the bottom edge (posted as a push).
+//   {"t":"keep"}   (the viewer is still there: renews the idle deadline, nothing else)
 //   {"t":"release","keys":["ShiftLeft"],"buttons":["left"]}   (keys and buttons optional)
 //     Lets go of what this helper holds. With "rescue":true (a fresh helper started after
 //     another went away) it also lets go of the named keys and buttons.
 // Replies (helper to app):
-//   {"t":"ready","trusted":true,"gate":2}   (gate 2: only a lock stops input)
+//   {"t":"ready","trusted":true,"gate":2,"actions":true}   (gate 2: only a lock stops input;
+//                                                          actions: runs named actions)
 //   {"t":"gate","blocked":null|"locked"}  (when it changes)
 //   {"t":"released"}
+//   {"t":"action_done","name":"show_dock","ok":true,"bundleId":...}
+//   {"t":"apps","apps":[{"bundleId","name","active","hidden","icon"?}]}  (after "apps", on change;
+//     each icon, a 32 px PNG in base64, once)
 
 import AppKit
 import ApplicationServices
-import Carbon
 import Foundation
 
 let silenceSeconds: Double = 120
@@ -81,9 +88,10 @@ let modifierFlags: [String: CGEventFlags] = [
   "MetaRight": [.maskCommand, CGEventFlags(rawValue: 0x10)],
 ]
 
-let systemPromptOwners: Set<String> = ["SecurityAgent", "coreautha"]
 
 var heldKeys: Set<String> = []
+/// Keys first pressed while a Command key was held: the last Command's key-up lets go of these.
+var underCommandKeys: Set<String> = []
 /// Caps Lock at the viewer, as its last key said (keys2); letters follow it.
 var capsOn = false
 var heldButtons: Set<String> = []
@@ -93,7 +101,11 @@ var lastPoint = CGPoint.zero
 var clickCount: Int64 = 1
 var lastClickAt = Date.distantPast
 var lastClickPoint = CGPoint.zero
-var cachedBlock: (at: Date, value: String?)? = nil
+var cachedBlock: (command: Int, value: String?)? = nil
+/// Counts commands: a reading is reused only within the command it was read for.
+var commandNumber = 0
+/// The host's gate generation, from its `config` line: 2 runs D-17, anything else is older.
+var hostGate = 1
 
 func say(_ object: [String: Any]) {
   guard let data = try? JSONSerialization.data(withJSONObject: object),
@@ -103,29 +115,27 @@ func say(_ object: [String: Any]) {
 }
 
 /// What is on screen right now, for the gate (Gate.swift decides what it means).
+///
+/// Only what the gate reads is looked up (secure input and prompt windows block nothing since
+/// D-17), and the session last: a lock that lands while the front app is read is still seen.
 func screenFacts() -> ScreenFacts {
+  let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
   let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-  let windows =
-    CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-    as? [[String: Any]] ?? []
-  let prompts = windows.compactMap { $0[kCGWindowOwnerName as String] as? String }
-    .filter { systemPromptOwners.contains($0) }
-  return screenFactsFrom(
-    session: session,
-    front: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-    secureInput: IsSecureEventInputEnabled(),
-    promptWindows: prompts)
+  return screenFactsFrom(session: session, front: front, secureInput: false, promptWindows: [])
 }
 
 /// What stops input right now, read fresh: "locked", or nil when nothing does.
 func currentBlock() -> String? { screenBlock(screenFacts()) }
 
+/// What the gate reads, fresh, or for a plain move the reading taken for the same command.
+/// Until the host says it runs D-17 (`config` with `gate` 2), every press and move is refused: an
+/// older host would offer control under consent words that no longer say what passes.
 func block(fresh: Bool) -> String? {
-  if !fresh, let cached = cachedBlock, Date().timeIntervalSince(cached.at) < 0.1 {
+  if !fresh, let cached = cachedBlock, cached.command == commandNumber {
     return cached.value
   }
-  let value = currentBlock()
-  cachedBlock = (Date(), value)
+  let value = hostGate >= 2 ? currentBlock() : "locked"
+  cachedBlock = (commandNumber, value)
   if value != lastGate {
     lastGate = value
     say(["t": "gate", "blocked": value.map { $0 as Any } ?? NSNull()])
@@ -150,7 +160,9 @@ func mouseType(_ button: String, down: Bool) -> (CGEventType, CGMouseButton) {
   }
 }
 
-func postMove(_ point: CGPoint) {
+func postMove(_ point: CGPoint, delta: CGPoint? = nil) {
+  // How far it moved, as a real mouse says: apps and the Dock read it at a screen edge.
+  let moved = delta ?? CGPoint(x: point.x - lastPoint.x, y: point.y - lastPoint.y)
   lastPoint = point
   var type = CGEventType.mouseMoved
   var button = CGMouseButton.left
@@ -165,9 +177,33 @@ func postMove(_ point: CGPoint) {
   }
   guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button)
   else { return }
+  event.setIntegerValueField(.mouseEventDeltaX, value: Int64(moved.x.rounded()))
+  event.setIntegerValueField(.mouseEventDeltaY, value: Int64(moved.y.rounded()))
   event.flags = flags()
   event.post(tap: .cghidEventTap)
 }
+
+/// A pointer pushed past the bottom edge: a few moves on the last row, each pushing down, as a
+/// mouse that keeps going does (an auto-hidden Dock shows).
+///
+/// The later moves are dropped when anything newer came (input, a release) and are gated like
+/// the first: each reads the lock fresh, so none reaches a Mac locked meanwhile.
+func postPush(_ point: CGPoint) {
+  pushGeneration += 1
+  let mine = pushGeneration
+  postMove(point, delta: CGPoint(x: 0, y: Double(pushDelta)))
+  for step in 1..<pushSteps {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05 * Double(step)) {
+      if stopping.value || !heldButtons.isEmpty || pushGeneration != mine { return }
+      guard block(fresh: true) == nil else { return }
+      postMove(point, delta: CGPoint(x: 0, y: Double(pushDelta)))
+    }
+  }
+}
+
+/// Bumped by every command and every input event: a push's later moves belong to the event that
+/// made them, and anything newer (a move, a release, a display change) drops them.
+var pushGeneration = 0
 
 func postButton(_ name: String, down: Bool, at point: CGPoint) {
   let (type, button) = mouseType(name, down: down)
@@ -315,7 +351,15 @@ func endQuietGestures() {
 
 func postKey(_ code: String, down: Bool, repeating: Bool = false) {
   guard let virtual = keyCodes[code] else { return }
-  if down { heldKeys.insert(code) } else { heldKeys.remove(code) }
+  if down {
+    if !heldKeys.contains(code) && (heldKeys.contains("MetaLeft") || heldKeys.contains("MetaRight")) {
+      underCommandKeys.insert(code)
+    }
+    heldKeys.insert(code)
+  } else {
+    heldKeys.remove(code)
+    underCommandKeys.remove(code)
+  }
   guard let event = CGEvent(keyboardEventSource: nil, virtualKey: virtual, keyDown: down) else { return }
   // Only the key's own bits stay (numeric pad on arrows, Fn on F keys, non-coalesced); nothing
   // else a fresh event may carry, so no state on this Mac leaks in. The held modifiers are added.
@@ -324,7 +368,9 @@ func postKey(_ code: String, down: Bool, repeating: Bool = false) {
   event.post(tap: .cghidEventTap)
   // macOS sends no key-up for a key pressed with Command held: letting go of Command lets go of it.
   if !down {
-    for key in keysLetGoWithCommand(code, held: heldKeys) { postKey(key, down: false) }
+    for key in keysLetGoWithCommand(code, held: heldKeys, underCommand: underCommandKeys) {
+      postKey(key, down: false)
+    }
   }
 }
 
@@ -353,12 +399,15 @@ func handleInput(_ events: [[String: Any]], stale: Bool) {
   }
   for event in events {
     if stopping.value { return }
+    // Anything newer, even later in the same command, drops a push's remaining moves.
+    pushGeneration += 1
     switch event["t"] as? String {
     case "move":
       guard let x = number(event["x"]), let y = number(event["y"]) else { continue }
       // A move with a button held is a drag: it gets the same fresh check as a press.
       guard allows(.move(dragging: !heldButtons.isEmpty)) else { continue }
-      postMove(CGPoint(x: x, y: y))
+      if event["push"] as? Bool == true && heldButtons.isEmpty { postPush(CGPoint(x: x, y: y)) }
+      else { postMove(CGPoint(x: x, y: y)) }
     case "button":
       guard let x = number(event["x"]), let y = number(event["y"]),
         let name = event["button"] as? String, ["left", "right", "middle"].contains(name),
@@ -420,14 +469,25 @@ func handle(_ data: Data, stale: Bool) {
   guard let command = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
   else { return }
   lastCommand = Date()
+  commandNumber += 1
   switch command["t"] as? String {
   case "config":
+    if let gate = command["gate"] as? Int { hostGate = gate }
     _ = block(fresh: true)
   case "input":
+    pushGeneration += 1
     if let events = command["events"] as? [[String: Any]] {
       handleInput(Array(events.prefix(64)), stale: stale)
     }
+  case "action":
+    pushGeneration += 1
+    guard let name = command["name"] as? String, actionNames.contains(name) else { return }
+    runAction(name, bundleId: command["bundleId"] as? String, stale: stale)
+  case "keep":
+    // Any line renews the idle deadline (above); a keep line does nothing else.
+    return
   case "release":
+    pushGeneration += 1
     // Normally only what this helper pressed is let go of. A rescue line, to a fresh helper,
     // names keys and buttons another helper pressed before it went away: those too.
     let rescue = command["rescue"] as? Bool == true
@@ -442,6 +502,138 @@ func handle(_ data: Data, stale: Bool) {
   default:
     return
   }
+}
+
+// MARK: Named actions and open apps (1519 `actions`)
+
+/// Presses a fixed shortcut with its own flags: it does not touch what the viewer holds. Each
+/// press reads the lock fresh: a Mac locked midway gets no more presses, and only the keys that
+/// went down are let go. Whether every key went down.
+func postChord(_ keys: [String]) -> Bool {
+  var flags = CGEventFlags()
+  var pressed: [(CGKeyCode, CGEventFlags)] = []
+  for key in keys {
+    guard let virtual = keyCodes[key] else { return false }
+    if let flag = modifierFlags[key] { flags.insert(flag) }
+    pressed.append((virtual, flags))
+  }
+  var down = 0
+  for (virtual, flags) in pressed {
+    guard block(fresh: true) == nil else { break }
+    guard let event = CGEvent(keyboardEventSource: nil, virtualKey: virtual, keyDown: true) else { break }
+    event.flags = event.flags.intersection(ownKeyFlags).union(flags)
+    event.post(tap: .cghidEventTap)
+    down += 1
+  }
+  // Let go in reverse, each modifier's flag gone as it goes up.
+  for (index, (virtual, _)) in pressed.prefix(down).enumerated().reversed() {
+    let flags = index > 0 ? pressed[index - 1].1 : CGEventFlags()
+    guard let event = CGEvent(keyboardEventSource: nil, virtualKey: virtual, keyDown: false) else { continue }
+    event.flags = event.flags.intersection(ownKeyFlags).union(flags)
+    event.post(tap: .cghidEventTap)
+  }
+  return down == pressed.count
+}
+
+func actionDone(_ name: String, ok: Bool, bundleId: String? = nil) {
+  var reply: [String: Any] = ["t": "action_done", "name": name, "ok": ok]
+  if let bundleId { reply["bundleId"] = bundleId }
+  say(reply)
+}
+
+func runAction(_ name: String, bundleId: String?, stale: Bool) {
+  // An action is gated like a key press: dropped when it waited too long or the Mac is locked.
+  guard gateDecision(.keyDown, stale: stale, block: { fresh in block(fresh: fresh) }).allowed else {
+    return actionDone(name, ok: false, bundleId: bundleId)
+  }
+  if name == "apps" {
+    appsWanted = true
+    sentIcons.removeAll()
+    lastApps = nil
+    return tellApps()
+  }
+  if let chord = actionChord(name) {
+    return actionDone(name, ok: postChord(chord))
+  }
+  if let paths = actionApps(name) {
+    guard let path = paths.first(where: { FileManager.default.fileExists(atPath: $0) }) else {
+      return actionDone(name, ok: false)
+    }
+    // Done when macOS says the app opened, not when it was asked to.
+    NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: NSWorkspace.OpenConfiguration()) {
+      _, error in
+      DispatchQueue.main.async { actionDone(name, ok: error == nil) }
+    }
+    return
+  }
+  if name == "activate", let bundleId {
+    // Only an app that is open and has a window in the Dock: the list the viewer was sent.
+    guard let app = regularApps().first(where: { $0.bundleIdentifier == bundleId }) else {
+      return actionDone(name, ok: false, bundleId: bundleId)
+    }
+    // That running app itself, never a launch: an app that quit meanwhile is not opened again.
+    // Each request reads the lock fresh, as a key press does.
+    guard block(fresh: true) == nil else { return actionDone(name, ok: false, bundleId: bundleId) }
+    app.unhide()
+    guard block(fresh: true) == nil else { return actionDone(name, ok: false, bundleId: bundleId) }
+    app.activate()
+    // Bringing an app forward is not guaranteed on recent macOS: say whether that same process came.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+      let front = NSWorkspace.shared.frontmostApplication
+      let came = !app.isTerminated && front?.processIdentifier == app.processIdentifier
+      actionDone(name, ok: came, bundleId: bundleId)
+      tellApps()
+    }
+    return
+  }
+  actionDone(name, ok: false, bundleId: bundleId)
+}
+
+var appsWanted = false
+var sentIcons: Set<String> = []
+var lastApps: String? = nil
+
+func regularApps() -> [NSRunningApplication] {
+  NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.bundleIdentifier != nil }
+}
+
+func pngIcon(_ image: NSImage) -> String? {
+  guard
+    let rep = NSBitmapImageRep(
+      bitmapDataPlanes: nil, pixelsWide: 32, pixelsHigh: 32, bitsPerSample: 8, samplesPerPixel: 4,
+      hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+  else { return nil }
+  NSGraphicsContext.saveGraphicsState()
+  NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+  image.draw(in: NSRect(x: 0, y: 0, width: 32, height: 32))
+  NSGraphicsContext.restoreGraphicsState()
+  return rep.representation(using: .png, properties: [:])?.base64EncodedString()
+}
+
+/// Tells the open apps when they changed since last told: one row per bundle id, and each icon
+/// once while its app stays in the list (an app that quits and comes back sends it again).
+func tellApps() {
+  guard appsWanted, currentBlock() != "locked" else { return }
+  var seen: Set<String> = []
+  let apps = Array(regularApps().filter { seen.insert($0.bundleIdentifier!).inserted }.prefix(40))
+  sentIcons.formIntersection(apps.map { $0.bundleIdentifier! })
+  let summary = apps.map { "\($0.bundleIdentifier!)|\($0.localizedName ?? "")|\($0.isActive)|\($0.isHidden)" }
+    .joined(separator: "\n")
+  if summary == lastApps { return }
+  lastApps = summary
+  let list: [[String: Any]] = apps.map { app in
+    let id = app.bundleIdentifier!
+    var item: [String: Any] = [
+      "bundleId": id, "name": String((app.localizedName ?? id).prefix(80)), "active": app.isActive,
+      "hidden": app.isHidden,
+    ]
+    if !sentIcons.contains(id), let icon = app.icon, let png = pngIcon(icon) {
+      item["icon"] = png
+      sentIcons.insert(id)
+    }
+    return item
+  }
+  say(["t": "apps", "apps": list])
 }
 
 /// Set off the main queue when the pipe closes or SIGTERM arrives, so an input
@@ -466,12 +658,26 @@ func finish() -> Never {
 let queueLimit = 256
 let letGoLimit = 1_024
 let queueLock = NSLock()
-var queued: [(at: Date, data: Data, input: Bool)] = []
+var queued: [(at: Date, data: Data, input: Bool, action: Bool)] = []
 var draining = false
+
+/// Named actions waiting at once, at most; a second request for the open apps is not queued.
+let actionLimit = 8
 
 func enqueue(_ data: Data) {
   let input = data.range(of: Data("\"t\":\"input\"".utf8)) != nil
+  let action = data.range(of: Data("\"t\":\"action\"".utf8)) != nil
   queueLock.lock()
+  if action {
+    let actions = queued.filter { $0.action }
+    let apps = data.range(of: Data("\"name\":\"apps\"".utf8)) != nil
+    if actions.count >= actionLimit
+      || (apps && actions.contains { $0.data.range(of: Data("\"name\":\"apps\"".utf8)) != nil })
+    {
+      queueLock.unlock()
+      return
+    }
+  }
   // The end of a scroll or pinch has the same room: a gesture is never left open.
   let letsGo =
     input
@@ -481,7 +687,7 @@ func enqueue(_ data: Data) {
     queueLock.unlock()
     return
   }
-  queued.append((Date(), data, input))
+  queued.append((Date(), data, input, action))
   let start = !draining
   draining = true
   queueLock.unlock()
@@ -530,6 +736,12 @@ quiet.schedule(deadline: .now() + gestureQuietSeconds, repeating: 0.25)
 quiet.setEventHandler { endQuietGestures() }
 quiet.resume()
 
+// The open apps, once a viewer asked for them: looked at every second, told when they change.
+let appsTimer = DispatchSource.makeTimerSource(queue: .main)
+appsTimer.schedule(deadline: .now() + 1, repeating: 1)
+appsTimer.setEventHandler { tellApps() }
+appsTimer.resume()
+
 /// Lines are read off the main thread in chunks, so a line over the limit is
 /// dropped as it arrives instead of being held whole first.
 let lineLimit = 128 * 1024
@@ -564,5 +776,5 @@ Thread.detachNewThread {
 }
 
 // `gate: 2`: only a lock stops input here (D-17); an older helper also stopped typing itself.
-say(["t": "ready", "trusted": AXIsProcessTrusted(), "gate": 2])
+say(["t": "ready", "trusted": AXIsProcessTrusted(), "gate": 2, "actions": true])
 RunLoop.main.run()

@@ -11,11 +11,14 @@ import { useEffect, useRef, type RefObject } from "react";
 import {
   CONTROL_SEND_MS,
   ControlInput,
+  EDGE_PUSH_MS,
+  EDGE_PUSH_Y,
   isControlKey,
   KEEP_HELD_MS,
   pointerButton,
   pointerFraction,
 } from "./screenControlInput.logic";
+import { randomUUID } from "../../lib/utils";
 
 export function useScreenControlInput(input: {
   readonly token: string;
@@ -32,6 +35,11 @@ export function useScreenControlInput(input: {
   readonly gestures?: boolean;
   /** The machine reads newer keys, repeats and Caps Lock (`keys2`). */
   readonly keys2?: boolean;
+  /**
+   * The machine reads `actions`, and with them a pointer pushed past the picture's bottom
+   * (an auto-hidden Dock shows): the pointer below the picture, on this window, pushes.
+   */
+  readonly edge?: boolean;
   /** `pressedAt`: when the first key or button press in these events happened (`performance.now()`). */
   readonly send: (
     displayId: string,
@@ -51,6 +59,7 @@ export function useScreenControlInput(input: {
   toggleRef.current = input.onToggleCapture;
   const gestures = input.gestures === true;
   const keys2 = input.keys2 === true;
+  const edge = input.edge === true;
   const sendRef = useRef(input.send);
   sendRef.current = input.send;
   const keyboardRef = useRef(input.onKeyboard);
@@ -75,9 +84,10 @@ export function useScreenControlInput(input: {
         sentAt = now;
         record = pending.takeRecord();
       }
-      // A modifier or button held with nothing else to send: an empty record keeps the machine
-      // holding it. A held letter repeats instead, so a letter whose key-up was missed is not kept.
-      if (pending.heldSilently && now - sentAt >= KEEP_HELD_MS) {
+      // Something held with nothing else to send: an empty record keeps the machine holding it.
+      // Only this side can tell a hold (key repeat off, a long drag) from a missed key-up, and it
+      // lets go of what the browser says is up, on blur, on a hidden page and on capture loss.
+      if (pending.held && now - sentAt >= KEEP_HELD_MS) {
         sendRef.current(displayId, []);
         sentAt = now;
       }
@@ -86,12 +96,45 @@ export function useScreenControlInput(input: {
     const at = (event: { clientX: number; clientY: number }) =>
       pointerFraction(event.clientX, event.clientY, canvas.getBoundingClientRect());
 
+    // A modifier or button the browser says is up is let go there too: its release was lost.
+    // Runs before the event's own input is queued; `except` is that event's own key or button.
+    const reconcile = (event: MouseEvent | KeyboardEvent, except?: string) =>
+      pending.reconcile(
+        {
+          shiftKey: event.shiftKey,
+          ctrlKey: event.ctrlKey,
+          altKey: event.altKey,
+          metaKey: event.metaKey,
+          ...("buttons" in event ? { buttons: event.buttons } : {}),
+        },
+        except,
+      );
     const onPointerMove = (event: PointerEvent) => {
+      reconcile(event);
       const place = at(event);
       if (place !== null) pending.push({ t: "move", ...place });
     };
+    // Leaving the picture through an edge puts the machine's pointer on that edge.
+    const onPointerLeave = (event: PointerEvent) => {
+      const place = at(event);
+      if (place !== null) pending.push({ t: "move", ...place });
+    };
+    // Below the picture, anywhere on this window: a push past the bottom, a few times a second.
+    let pushedAt = 0;
+    const onWindowMove = (event: PointerEvent) => {
+      if (!edge || event.target === canvas || pending.buttonsHeld) return;
+      const rect = canvas.getBoundingClientRect();
+      if (event.clientY <= rect.bottom || event.clientX < rect.left || event.clientX > rect.right)
+        return;
+      const now = performance.now();
+      if (now - pushedAt < EDGE_PUSH_MS) return;
+      pushedAt = now;
+      const place = at(event);
+      if (place !== null) pending.push({ t: "move", x: place.x, y: EDGE_PUSH_Y });
+    };
     const onPointerDown = (event: PointerEvent) => {
       const button = pointerButton(event.button);
+      reconcile(event, button ?? undefined);
       const place = at(event);
       if (button === null || place === null) return;
       event.preventDefault();
@@ -101,11 +144,16 @@ export function useScreenControlInput(input: {
     };
     const onPointerUp = (event: PointerEvent) => {
       const button = pointerButton(event.button);
+      reconcile(event, button ?? undefined);
       const place = at(event);
       if (button === null || place === null) return;
       pending.push({ t: "button", button, down: false, ...place });
     };
+    // The picture lost the pointer: its mouse-up may come where this page never hears it, so the
+    // buttons go up now rather than being kept held there.
+    const onLostCapture = () => pending.releaseButtons();
     const onWheel = (event: WheelEvent) => {
+      reconcile(event);
       const place = at(event);
       if (place === null) return;
       event.preventDefault();
@@ -139,7 +187,7 @@ export function useScreenControlInput(input: {
     };
     const startCapture = () => {
       if (!sendShortcuts || !bridge?.captureKeys || !pictureFocused() || focus) return;
-      focus = crypto.randomUUID();
+      focus = randomUUID();
       pulse();
     };
     const stopCapture = () => {
@@ -198,12 +246,14 @@ export function useScreenControlInput(input: {
         event.preventDefault();
         event.stopPropagation();
         if (down && !event.repeat) unsentRef.current?.();
+        reconcile(event);
         return;
       }
       // The key is the other machine's now, not this window's shortcut.
       event.preventDefault();
       event.stopPropagation();
       if (down) keyPressRef.current?.();
+      reconcile(event, event.code);
       pending.key(
         {
           code: event.code,
@@ -234,9 +284,12 @@ export function useScreenControlInput(input: {
     };
 
     canvas.addEventListener("pointermove", onPointerMove);
+    canvas.addEventListener("pointerleave", onPointerLeave);
+    window.addEventListener("pointermove", onWindowMove);
     canvas.addEventListener("pointerdown", onPointerDown);
     canvas.addEventListener("pointerup", onPointerUp);
     canvas.addEventListener("pointercancel", letGo);
+    canvas.addEventListener("lostpointercapture", onLostCapture);
     canvas.addEventListener("wheel", onWheel, { passive: false });
     canvas.addEventListener("contextmenu", onContextMenu);
     area.addEventListener("keydown", onKeyDown);
@@ -255,9 +308,12 @@ export function useScreenControlInput(input: {
     startCapture();
     return () => {
       canvas.removeEventListener("pointermove", onPointerMove);
+      canvas.removeEventListener("pointerleave", onPointerLeave);
+      window.removeEventListener("pointermove", onWindowMove);
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointerup", onPointerUp);
       canvas.removeEventListener("pointercancel", letGo);
+      canvas.removeEventListener("lostpointercapture", onLostCapture);
       canvas.removeEventListener("wheel", onWheel);
       canvas.removeEventListener("contextmenu", onContextMenu);
       area.removeEventListener("keydown", onKeyDown);
@@ -274,5 +330,16 @@ export function useScreenControlInput(input: {
       clearInterval(timer);
       keyboardRef.current?.(false);
     };
-  }, [enabled, canvasRef, focusRef, displayId, gestures, keys2, token, sendShortcuts, onCapture]);
+  }, [
+    enabled,
+    canvasRef,
+    focusRef,
+    displayId,
+    gestures,
+    keys2,
+    edge,
+    token,
+    sendShortcuts,
+    onCapture,
+  ]);
 }

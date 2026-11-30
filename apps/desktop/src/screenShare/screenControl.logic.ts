@@ -11,10 +11,15 @@ import {
   SCREEN_SHARE_INPUT_MAX_EVENTS,
   SCREEN_SHARE_KEY_CODES_2,
   SCREEN_SHARE_INPUT_PER_SECOND,
+  type ScreenShareAction,
+  type ScreenShareActionResult,
+  type ScreenShareApp,
   type ScreenShareGesturePhase,
   type ScreenShareInputEvent,
   type ScreenShareInputRecord,
 } from "@specweave-studio/contracts";
+
+import { parseHelperActionDone, parseHelperApps } from "./screenShareActions.logic.ts";
 
 /** Physical keys the helper can press; the same list is the helper's key table (a test compares them). */
 export const CONTROL_KEY_CODES: ReadonlySet<string> = SCREEN_SHARE_KEY_CODES_2;
@@ -51,7 +56,8 @@ export interface DisplayBounds {
 
 /** An event as the helper takes it: global display points. */
 export type HelperEvent =
-  | { readonly t: "move"; readonly x: number; readonly y: number }
+  /** `push`: the pointer went past the display's bottom edge; posted as a push (an auto-hidden Dock shows). */
+  | { readonly t: "move"; readonly x: number; readonly y: number; readonly push?: true }
   | {
       readonly t: "button";
       readonly button: "left" | "right" | "middle";
@@ -226,7 +232,8 @@ export const toHelperEvents = (
   events.map((event): HelperEvent => {
     if (event.t === "key") return event;
     const point = toDisplayPoint(bounds, event.x, event.y);
-    if (event.t === "move") return { t: "move", ...point };
+    if (event.t === "move")
+      return event.y > 1 ? { t: "move", ...point, push: true } : { t: "move", ...point };
     if (event.t === "button")
       return { t: "button", button: event.button, down: event.down, ...point };
     if (event.t === "zoom") return { t: "zoom", phase: event.phase, scale: event.scale, ...point };
@@ -249,14 +256,17 @@ export class HeldInput {
   private readonly keys = new Set<string>();
   private readonly buttons = new Set<"left" | "right" | "middle">();
 
+  /**
+   * What the helper was sent. A key pressed with Command stays here after Command is let go,
+   * though the helper lets go of it then: it is a rescue target until a release is answered,
+   * so a helper that dies before posting that key-up never leaves it down. Only the viewer can
+   * tell a hold from a missed key-up, so nothing held is let go here while records keep coming.
+   */
   note(events: ReadonlyArray<HelperEvent>): void {
     for (const event of events) {
       if (event.t === "key") {
         if (event.down) this.keys.add(event.code);
-        // Only a Command that was held lets go of the keys pressed with it, as in the helper,
-        // which drops a key-up it never pressed: an unmatched Command-up forgets nothing here.
-        else if (this.keys.delete(event.code))
-          for (const key of keysLetGoWithCommand(event.code, this.keys)) this.keys.delete(key);
+        else this.keys.delete(event.code);
       } else if (event.t === "button") {
         if (event.down) this.buttons.add(event.button);
         else this.buttons.delete(event.button);
@@ -281,6 +291,11 @@ export class HeldInput {
 export interface ScreenControlLink {
   readonly post: (events: ReadonlyArray<HelperEvent>) => void;
   /**
+   * The viewer is still there (a ping while it holds something): renews the helper's idle
+   * deadline, so a long hold does not end control. It says nothing about what is held.
+   */
+  readonly keep?: () => void;
+  /**
    * Lets go of everything this helper holds; resolves once it said so, or after a short wait.
    * `rescue`: a fresh helper letting go of what another one pressed before it went away; only
    * then does it also release the named keys and buttons it never pressed itself.
@@ -292,6 +307,10 @@ export interface ScreenControlLink {
     },
     options?: { readonly rescue?: boolean },
   ) => Promise<void>;
+  /** 1519 `actions`: one named action; `apps` also starts the helper telling the open apps. */
+  readonly action: (action: ScreenShareAction) => void;
+  /** The helper said it runs actions (its ready line); an older one does not. */
+  readonly actions?: boolean;
   /** Ends the helper. It lets go of anything still held as it exits. */
   readonly stop: () => void;
 }
@@ -307,9 +326,16 @@ export const parseHelperLine = (
   line: string,
 ):
   /** `gate`: 2 when only a lock stops input in the helper (D-17); absent from an older helper. */
-  | { readonly t: "ready"; readonly trusted: boolean; readonly gate?: number }
+  | {
+      readonly t: "ready";
+      readonly trusted: boolean;
+      readonly gate?: number;
+      readonly actions?: true;
+    }
   | { readonly t: "gate"; readonly blocked: string | null }
   | { readonly t: "released" }
+  | { readonly t: "apps"; readonly apps: Array<ScreenShareApp> }
+  | { readonly t: "action_done"; readonly result: ScreenShareActionResult }
   | null => {
   let value: unknown;
   try {
@@ -320,10 +346,23 @@ export const parseHelperLine = (
   if (typeof value !== "object" || value === null) return null;
   const message = value as Record<string, unknown>;
   if (message.t === "ready")
-    return typeof message.gate === "number" && Number.isInteger(message.gate)
-      ? { t: "ready", trusted: message.trusted === true, gate: message.gate }
-      : { t: "ready", trusted: message.trusted === true };
+    return {
+      t: "ready",
+      trusted: message.trusted === true,
+      ...(typeof message.gate === "number" && Number.isInteger(message.gate)
+        ? { gate: message.gate }
+        : {}),
+      ...(message.actions === true ? { actions: true as const } : {}),
+    };
   if (message.t === "released") return { t: "released" };
+  if (message.t === "apps") {
+    const apps = parseHelperApps(message.apps);
+    return apps === null ? null : { t: "apps", apps };
+  }
+  if (message.t === "action_done") {
+    const result = parseHelperActionDone(message);
+    return result === null ? null : { t: "action_done", result };
+  }
   if (message.t === "gate" && (message.blocked === null || typeof message.blocked === "string"))
     return { t: "gate", blocked: message.blocked };
   return null;

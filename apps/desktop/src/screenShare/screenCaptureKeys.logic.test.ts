@@ -1,3 +1,5 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Native fixtures run the real helper with a stopped and killed process.
+// @effect-diagnostics globalDate:off -- The fixture measures wall-clock disarm times.
 import { spawn } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { createInterface } from "node:readline";

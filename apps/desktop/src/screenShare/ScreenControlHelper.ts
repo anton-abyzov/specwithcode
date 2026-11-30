@@ -8,7 +8,11 @@
  */
 import * as NodeChildProcess from "node:child_process";
 
-import type { ScreenShareTypingBlock } from "@specweave-studio/contracts";
+import type {
+  ScreenShareActionResult,
+  ScreenShareApp,
+  ScreenShareTypingBlock,
+} from "@specweave-studio/contracts";
 
 import {
   parseHelperLine,
@@ -49,6 +53,10 @@ export function startScreenControlHelper(input: {
   readonly onBlocked: (blocked: ScreenShareTypingBlock | null) => void;
   /** The helper went away without `stop`. */
   readonly onExit: () => void;
+  /** 1519 `actions`: the machine's open apps, after an `apps` action and whenever they change. */
+  readonly onApps?: (apps: ReadonlyArray<ScreenShareApp>) => void;
+  /** 1519 `actions`: how one action went. */
+  readonly onActionDone?: (result: ScreenShareActionResult) => void;
   readonly spawn?: Spawn;
   /** Off for the helper that itself lets go of an earlier one's keys. */
   readonly rescue?: boolean;
@@ -100,10 +108,15 @@ export function startScreenControlHelper(input: {
       stop();
       resolve({ kind: "unavailable" });
     }, READY_MS);
+    // Set from the ready line, before the link is handed out.
+    let actions = false;
     const link: ScreenControlLink = {
-      post: (events: ReadonlyArray<HelperEvent>) => {
-        if (events.length > 0) write({ t: "input", events });
+      get actions() {
+        return actions;
       },
+      // An empty command is sent too: the helper drops an edge push's remaining moves on it.
+      post: (events: ReadonlyArray<HelperEvent>) => write({ t: "input", events }),
+      keep: () => write({ t: "keep" }),
       release: (held, options) =>
         new Promise<void>((done) => {
           if (stopped) return done();
@@ -122,13 +135,15 @@ export function startScreenControlHelper(input: {
             ...(options?.rescue === true ? { rescue: true } : {}),
           });
         }),
+      action: (action) => write({ t: "action", ...action }),
       stop,
     };
     child.stderr.resume();
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => {
       buffered += chunk;
-      if (buffered.length > 64 * 1024) buffered = buffered.slice(-64 * 1024);
+      // An app list with its icons is the longest line, a few hundred KB at most.
+      if (buffered.length > 1024 * 1024) buffered = buffered.slice(-1024 * 1024);
       let newline = buffered.indexOf("\n");
       while (newline >= 0) {
         const message = parseHelperLine(buffered.slice(0, newline));
@@ -144,7 +159,9 @@ export function startScreenControlHelper(input: {
             continue;
           }
           blocks = (message.gate ?? 1) >= 2 ? BLOCKS : OLDER_HELPER_BLOCKS;
-          write({ t: "config" });
+          actions = message.actions === true;
+          // `gate` 2: this host runs D-17; a new helper refuses presses from an older one.
+          write({ t: "config", gate: 2 });
           resolve({ kind: "ok", link });
         } else if (message.t === "gate" && started && !stopped) {
           const blocked =
@@ -154,6 +171,10 @@ export function startScreenControlHelper(input: {
           input.onBlocked(blocked);
         } else if (message.t === "released") {
           unanswered.shift()?.settle();
+        } else if (message.t === "apps" && started && !stopped) {
+          input.onApps?.(message.apps);
+        } else if (message.t === "action_done" && started && !stopped) {
+          input.onActionDone?.(message.result);
         }
       }
     });

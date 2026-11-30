@@ -21,9 +21,9 @@ struct ScreenFacts: Equatable {
   let loginDone: Bool
   /// The front app's bundle identifier, when one can be read.
   let front: String?
-  /// `IsSecureEventInputEnabled()`: a password field or Secure Keyboard Entry has it on.
+  /// Whether macOS secure input is on. Not looked up by the helper: it blocks nothing (D-17).
   let secureInput: Bool
-  /// Owner names of system prompt windows on screen (SecurityAgent, coreautha).
+  /// Owner names of system prompt windows on screen. Not looked up by the helper: they block nothing.
   let promptWindows: [String]
 }
 
@@ -45,19 +45,25 @@ func screenFactsFrom(
 }
 
 
+/// Front apps that mean the user's desktop is not what is shown: the login window (the lock
+/// screen, also with a prompt over it) and any screen saver. The picture side counts a running
+/// screen saver as locked too (Electron's idle state), so a saver is woken at the machine.
+func lockScreenApp(_ front: String) -> Bool {
+  front == "com.apple.loginwindow" || front.hasPrefix("com.apple.ScreenSaver.")
+}
+
 /// What stops input right now: "locked", or nil when nothing does.
 ///
 /// Input needs positive evidence of an unlocked desktop: the session read, its lock key absent or
 /// false, on the console, logged in, and a front app that is read and is not the login window (the
-/// lock screen, also with a prompt over it). Anything else counts as locked, so a lock in
-/// transition is never missed. A screen saver is not a lock by itself: a password-protected one
-/// sets the lock key, and a move must still wake one that is not (moves are gated too). A
-/// browser, secure input and a system prompt are read but block nothing: on an unlocked desktop
+/// lock screen, also with a prompt over it) or a screen saver. Anything else counts as locked, so
+/// a lock in transition is never missed. A browser, secure input and a system prompt block
+/// nothing (the helper does not even look them up): on an unlocked desktop
 /// an administrator prompt puts SecurityAgent in front (measured on macOS 27), and is typed into
 /// like any other window. A prompt never stands in for an unlocked session.
 func screenBlock(_ facts: ScreenFacts) -> String? {
   guard facts.sessionReadable, facts.screenLocked == false, facts.onConsole, facts.loginDone,
-    let front = facts.front, front != "com.apple.loginwindow"
+    let front = facts.front, !lockScreenApp(front)
   else { return "locked" }
   return nil
 }
@@ -116,11 +122,14 @@ let modifierCodes: Set<String> = [
   "MetaRight", "CapsLock",
 ]
 
-/// What else is let go with a Command key let go: every held key that is not a modifier. macOS
-/// sends no key-up for a key pressed with Command held (Cmd+C), so it would stay held here.
-func keysLetGoWithCommand(_ code: String, held: Set<String>) -> [String] {
+/// What else is let go with a Command key let go: the keys first pressed while Command was held
+/// (`underCommand`) and still held, once no Command is left (`held` is after this key-up). macOS
+/// sends no key-up for a key pressed with Command held (Cmd+C), so it would stay held here; a key
+/// held from before Command is not touched.
+func keysLetGoWithCommand(_ code: String, held: Set<String>, underCommand: Set<String>) -> [String] {
   guard code == "MetaLeft" || code == "MetaRight" else { return [] }
-  return held.filter { !modifierCodes.contains($0) }.sorted()
+  guard !held.contains("MetaLeft") && !held.contains("MetaRight") else { return [] }
+  return held.intersection(underCommand).filter { !modifierCodes.contains($0) }.sorted()
 }
 
 /// What a release line lets go of. Normally only what this helper holds. A rescue line, sent to

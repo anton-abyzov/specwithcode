@@ -96,8 +96,8 @@ struct GateTests {
     expect(screenBlock(facts(locked: nil)) == "locked", "a lock value that cannot be read counts as locked")
     expect(screenBlock(facts(loginDone: false)) == "locked", "a session still logging in counts as locked")
     expect(
-      screenBlock(facts(front: "com.apple.ScreenSaver.Engine")) == nil,
-      "a screen saver without a password blocks nothing: a move wakes it")
+      screenBlock(facts(front: "com.apple.ScreenSaver.Engine")) == "locked",
+      "a screen saver in front counts as locked, as the picture side counts it")
     // A lock stops input (D-02), and what cannot be read counts as locked.
     expect(screenBlock(facts(locked: true)) == "locked", "a locked session")
     expect(screenBlock(facts(locked: true, front: "com.google.Chrome")) == "locked", "locked with a browser")
@@ -188,13 +188,42 @@ struct GateTests {
     expect(
       releaseTargets(named: [], held: [], rescue: false, known: known).isEmpty, "nothing held, nothing let go")
 
-    // Letting go of Command lets go of the keys pressed with it, not of other modifiers.
+    // Letting go of the last Command lets go of the keys pressed with it, and of nothing else.
     expect(
-      keysLetGoWithCommand("MetaLeft", held: ["KeyC", "ShiftLeft", "KeyV"]) == ["KeyC", "KeyV"],
+      keysLetGoWithCommand(
+        "MetaLeft", held: ["KeyC", "ShiftLeft", "KeyV"], underCommand: ["KeyC", "KeyV"])
+        == ["KeyC", "KeyV"],
       "Command up lets go of C and V, not Shift")
-    expect(keysLetGoWithCommand("MetaRight", held: ["KeyA"]) == ["KeyA"], "right Command too")
-    expect(keysLetGoWithCommand("ShiftLeft", held: ["KeyA"]).isEmpty, "Shift up lets go of nothing else")
-    expect(keysLetGoWithCommand("MetaLeft", held: ["CapsLock", "AltLeft"]).isEmpty, "modifiers stay")
+    expect(
+      keysLetGoWithCommand("MetaRight", held: ["KeyA"], underCommand: ["KeyA"]) == ["KeyA"],
+      "right Command too")
+    expect(
+      keysLetGoWithCommand("MetaLeft", held: ["KeyA"], underCommand: []).isEmpty,
+      "a key held from before Command stays")
+    expect(
+      keysLetGoWithCommand("MetaLeft", held: ["KeyC", "MetaRight"], underCommand: ["KeyC"]).isEmpty,
+      "the other Command is still down: nothing goes yet")
+    expect(
+      keysLetGoWithCommand("ShiftLeft", held: ["KeyA"], underCommand: ["KeyA"]).isEmpty,
+      "Shift up lets go of nothing else")
+    expect(
+      keysLetGoWithCommand("MetaLeft", held: ["CapsLock", "AltLeft"], underCommand: ["AltLeft"])
+        .isEmpty, "modifiers stay")
+
+    // Named actions: each shortcut ends on a key the helper knows, and opens nothing else.
+    for name in actionNames {
+      if let chord = actionChord(name) {
+        expect(!chord.isEmpty && actionApps(name) == nil, "\(name) is a shortcut only")
+        for key in chord.dropLast() { expect(modifierCodes.contains(key), "\(name): \(key) is a modifier") }
+        expect(!modifierCodes.contains(chord.last!), "\(name) ends on a key")
+      }
+    }
+    expect(actionChord("show_dock") == ["ControlLeft", "F3"], "the Dock by Ctrl-F3, never a setting")
+    expect(actionChord("run") == nil && actionApps("run") == nil, "an unknown name does nothing")
+    expect(!actionNames.contains("run"), "an unknown name is not an action")
+    for name in ["mission_control", "app_grid"] {
+      expect(actionApps(name)?.allSatisfy { $0.hasPrefix("/System/Applications/") } == true, "\(name) opens a system app")
+    }
 
     print("gate tests: \(checks - failures) of \(checks) passed")
     exit(failures == 0 ? 0 : 1)

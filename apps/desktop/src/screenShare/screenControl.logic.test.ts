@@ -186,13 +186,8 @@ describe("screen control rules", () => {
       { t: "key", code: "KeyC", down: true },
       { t: "key", code: "MetaLeft", down: false },
     ]);
-    expect(held.take()).toEqual({ keys: ["ShiftLeft"], buttons: [] });
-    // A Command-up for a Command never held (the helper drops it) forgets nothing held here.
-    held.note([
-      { t: "key", code: "KeyA", down: true },
-      { t: "key", code: "MetaRight", down: false },
-    ]);
-    expect(held.take()).toEqual({ keys: ["KeyA"], buttons: [] });
+    // C stays a rescue target: the helper lets go of it, but may die before it posts that.
+    expect(held.take()).toEqual({ keys: ["ShiftLeft", "KeyC"], buttons: [] });
   });
 
   it("reads only the helper's own replies", () => {

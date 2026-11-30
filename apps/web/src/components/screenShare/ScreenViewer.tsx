@@ -7,7 +7,11 @@
  * tests/screen-share render the same thing. `ViewScreenButton.tsx` adds the
  * session and the overlay.
  */
-import type { ScreenShareFrameHeader, ScreenSharePicture } from "@specweave-studio/contracts";
+import type {
+  ScreenShareAction,
+  ScreenShareFrameHeader,
+  ScreenSharePicture,
+} from "@specweave-studio/contracts";
 import {
   ActivityIcon,
   MonitorIcon,
@@ -22,6 +26,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
+import { ScreenViewerActions } from "./ScreenViewerActions";
 import {
   screenShareCodeDigits,
   screenViewerCanRequestControl,
@@ -161,6 +166,10 @@ export interface ScreenViewerViewProps {
     | undefined;
   /** While controlling: a key the machine cannot take was just pressed. */
   unsentKey?: boolean;
+  /** Control was given, and this window's menu shortcuts are not yet aside: no input goes yet. */
+  controlStarting?: boolean;
+  /** Control is on, but this window's menu shortcuts could not be set aside: they act here. */
+  shortcutsHere?: boolean;
   picture?: ScreenSharePicture;
   onPicture?: (picture: ScreenSharePicture) => void;
   /** Frames per second, size and delay, when the person asked to see them; null otherwise. */
@@ -169,6 +178,8 @@ export interface ScreenViewerViewProps {
   /** 1519: ask the machine for control, and go back to viewing. Absent where control is not offered. */
   onRequestControl?: () => void;
   onStopControl?: () => void;
+  /** 1519 `actions`: a Keys bar button, menu item or app was clicked. */
+  onAction?: (action: ScreenShareAction) => void;
   onTypedCode: (code: string) => void;
   onChooseDisplay: (displayId: string) => void;
   /** Ends the view; the surface stays to say so. */
@@ -188,12 +199,15 @@ export function ScreenViewerView({
   keyboardHere = false,
   macShortcuts,
   unsentKey = false,
+  controlStarting = false,
+  shortcutsHere = false,
   picture,
   onPicture,
   statsLine,
   onToggleStats,
   onRequestControl,
   onStopControl,
+  onAction,
   onTypedCode,
   onChooseDisplay,
   onEnd,
@@ -220,11 +234,15 @@ export function ScreenViewerView({
       screenViewerControlWords(control) ??
       (!controlling
         ? null
-        : unsentKey && keyboardHere
-          ? "That key cannot be sent to {machine}."
-          : keyboardHere
-            ? "Keys go to {machine}. Control+Option+Escape gives them back to this window."
-            : "Click the screen to type on {machine}."));
+        : controlStarting
+          ? "Starting control of {machine}…"
+          : unsentKey && keyboardHere
+            ? "That key cannot be sent to {machine}."
+            : keyboardHere && shortcutsHere
+              ? "Keys go to {machine}, but Cmd+Q and Cmd+W still act on this window. Control+Option+Escape gives the keys back."
+              : keyboardHere
+                ? "Keys go to {machine}. Control+Option+Escape gives them back to this window."
+                : "Click the screen to type on {machine}."));
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-screen-viewer={phase.kind}>
@@ -241,9 +259,11 @@ export function ScreenViewerView({
           >
             {phase.locked
               ? tx("Locked")
-              : controlling
-                ? tx("Live, you are controlling")
-                : tx("Live, view only")}
+              : controlling && controlStarting
+                ? tx("Starting control…")
+                : controlling
+                  ? tx("Live, you are controlling")
+                  : tx("Live, view only")}
           </Badge>
         ) : null}
         {live ? (
@@ -363,6 +383,9 @@ export function ScreenViewerView({
         >
           {tx("Allow SpecWithCode in Accessibility to send Mac shortcuts")}
         </button>
+      ) : null}
+      {controlling && onAction !== undefined ? (
+        <ScreenViewerActions machine={machine} model={model} onAction={onAction} />
       ) : null}
       {controlWords !== null ? (
         <p

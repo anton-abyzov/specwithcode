@@ -59,7 +59,7 @@ describe("screen control helper", () => {
       spawn: () => helper.child as never,
     });
     expect(started.kind).toBe("ok");
-    expect(helper.lines).toContainEqual({ t: "config" });
+    expect(helper.lines).toContainEqual({ t: "config", gate: 2 });
     // A gate-2 helper never drops typing itself: anything but a lock is read as nothing blocking.
     for (const value of ["browser", "secure_input", "system_prompt", "locked", null])
       helper.child.stdout.write(`${JSON.stringify({ t: "gate", blocked: value })}\n`);
@@ -84,6 +84,42 @@ describe("screen control helper", () => {
       expect(blocked).toEqual(["browser", "secure_input", "system_prompt", "locked", null, null]),
     );
     if (started.kind === "ok") started.link.stop();
+  });
+
+  it("writes an empty input command: the helper drops an edge push's remaining moves on it", async () => {
+    const helper = fakeHelper({ answerRelease: true, gate: 2 });
+    const started = await startScreenControlHelper({
+      path: "/helper",
+      onBlocked: () => {},
+      onExit: () => {},
+      spawn: () => helper.child as never,
+    });
+    expect(started.kind).toBe("ok");
+    if (started.kind !== "ok") return;
+    started.link.post([{ t: "move", x: 10, y: 20, push: true }]);
+    started.link.post([]);
+    await new Promise((done) => setImmediate(done));
+    expect(helper.lines.filter((line) => line.t === "input")).toEqual([
+      { t: "input", events: [{ t: "move", x: 10, y: 20, push: true }] },
+      { t: "input", events: [] },
+    ]);
+    started.link.stop();
+  });
+
+  it("writes a keep line for a ping, which leaves an edge push alone", async () => {
+    const helper = fakeHelper({ answerRelease: true, gate: 2 });
+    const started = await startScreenControlHelper({
+      path: "/helper",
+      onBlocked: () => {},
+      onExit: () => {},
+      spawn: () => helper.child as never,
+    });
+    expect(started.kind).toBe("ok");
+    if (started.kind !== "ok") return;
+    started.link.keep?.();
+    await new Promise((done) => setImmediate(done));
+    expect(helper.lines.filter((line) => line.t !== "config")).toEqual([{ t: "keep" }]);
+    started.link.stop();
   });
 
   it("a helper that never let go and had to be killed: a fresh one lets go of what it held", async () => {
