@@ -16,6 +16,7 @@ const idle = (over: Partial<CoordinatorIdleRestartInput> = {}) =>
     driver: "claudeAgent",
     usage: { usedTokens: 250_000, reportedAt: LAST_REQUEST_AT },
     pendingNativeWork: 0,
+    undeliveredNativeOutput: false,
     nowMs: LAST_REQUEST + COORDINATOR_IDLE_RESTART_AFTER_MS,
     ...over,
   });
@@ -47,5 +48,11 @@ describe("coordinatorIdleRestart", () => {
     expect(idle({ isCoordinator: undefined })).toBe(false);
     expect(idle({ driver: "codex" })).toBe(false);
     expect(idle({ pendingNativeWork: 1 })).toBe(false);
+  });
+
+  it("keeps the session that still holds a background result no turn delivered", () => {
+    // A background task finished after the hour; its buffered output lives
+    // only in the old native session, so a fresh one would drop it.
+    expect(idle({ undeliveredNativeOutput: true })).toBe(false);
   });
 });

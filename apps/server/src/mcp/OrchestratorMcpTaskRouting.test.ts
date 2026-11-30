@@ -10,6 +10,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   type OrchestrationV2ThreadProjection,
   type ServerProvider,
@@ -24,9 +25,11 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
 
 import type { ProviderAdapterV2Shape } from "../orchestration-v2/ProviderAdapter.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import { questionAnswerMessageId } from "../orchestration-v2/questionAnswerText.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { projectFixture } from "../project/ProjectWorkspace.testkit.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -137,6 +140,19 @@ const parentProjection = (
     subagents,
   }) as unknown as OrchestrationV2ThreadProjection;
 
+const withParentRecords = (
+  projection: OrchestrationV2ThreadProjection,
+  parent: Harness["parent"],
+): OrchestrationV2ThreadProjection =>
+  parent === undefined
+    ? projection
+    : ({
+        ...projection,
+        runs: projection.runs.map((entry) => ({ ...entry, userMessageId: parent.userMessageId })),
+        messages: parent.messages ?? [],
+        turnItems: parent.turnItems ?? [],
+      } as unknown as OrchestrationV2ThreadProjection);
+
 const childProjection = {
   thread: {
     id: childThreadId,
@@ -166,6 +182,13 @@ interface Harness {
   readonly env?: Readonly<Record<string, string | undefined>>;
   /** The project's own model; lanes and Auto apply only without one. */
   readonly projectModel?: typeof opus;
+  /** The calling thread's earlier tasks, messages and cards, and the message that started its run. */
+  readonly parent?: {
+    readonly subagents?: ReadonlyArray<unknown>;
+    readonly messages?: ReadonlyArray<unknown>;
+    readonly turnItems?: ReadonlyArray<unknown>;
+    readonly userMessageId?: string;
+  };
   /** Settings > Adversarial review order. */
   readonly reviewers?: ReadonlyArray<{
     readonly instanceId: ProviderInstanceId;
@@ -218,7 +241,13 @@ const run = <A, E>(
         getThreadRecords: (threadId) =>
           Effect.succeed(
             threadId === parentThreadId
-              ? parentProjection(task === null ? [] : [task], harness.parentModel)
+              ? withParentRecords(
+                  parentProjection(
+                    [...(harness.parent?.subagents ?? []), ...(task === null ? [] : [task])],
+                    harness.parentModel,
+                  ),
+                  harness.parent,
+                )
               : childProjection,
           ),
         dispatch: (command) =>
@@ -1155,6 +1184,99 @@ describe("OrchestratorMcpService review delegation", () => {
         assert.isFalse(result.review?.crossFamily);
         assert.include(result.review?.warning ?? "", "not a cross-family review");
       }),
+    ),
+  );
+});
+
+describe("OrchestratorMcpService review rounds", () => {
+  const title = "PR #1099 review: Keys bar";
+  const earlierRound = (index: number, routing: unknown = { taskClass: "review" }) => ({
+    id: NodeId.make(`node:earlier-review-${index}`),
+    threadId: parentThreadId,
+    runId: RunId.make(`run:earlier-${index}`),
+    origin: "app_owned",
+    childThreadId: ThreadId.make(`thread:earlier-review-${index}`),
+    title,
+    routing,
+    status: "completed",
+  });
+  const requestId = RuntimeRequestId.make("ask-user:round-4");
+  const answerMessageId = questionAnswerMessageId(requestId);
+  const cardAnswer = (presence: "person" | "code") => ({
+    subagents: [earlierRound(1), earlierRound(2), earlierRound(3)],
+    userMessageId: answerMessageId,
+    messages: [
+      {
+        id: answerMessageId,
+        threadId: parentThreadId,
+        role: "user",
+        createdBy: "user",
+        creationSource: "server",
+        text: "Run one more review",
+      },
+    ],
+    turnItems: [
+      {
+        type: "user_input_request",
+        requestId,
+        questions: [],
+        questionAnswer: { answers: {}, answeredBy: { presence } },
+      },
+    ],
+  });
+  const delegateRound4 = (service: OrchestratorMcpService.OrchestratorMcpService["Service"]) =>
+    service
+      .delegateTask(scope, {
+        task: "Review PR 1099 again.",
+        title,
+        taskClass: "review",
+        // A named reviewer: this harness has no other family to pick from.
+        target: { providerInstanceId: claude, model: "claude-sonnet-5-5" },
+        mode: "async",
+        clientRequestId: "round-4",
+      })
+      .pipe(Effect.result);
+
+  it.effect("refuses round 4 when an agent answered the owner's card", () =>
+    run({ parent: cardAnswer("code") }, (service, dispatched) =>
+      Effect.gen(function* () {
+        const result = yield* delegateRound4(service);
+        assert.isTrue(Result.isFailure(result));
+        assert.include(JSON.stringify(result), "round 4 is the owner's call");
+        assert.isUndefined(
+          (yield* Ref.get(dispatched)).find((command) => command.type === "delegated_task.request"),
+        );
+      }),
+    ),
+  );
+
+  it.effect("runs round 4 when the owner answered the card", () =>
+    run({ parent: cardAnswer("person") }, (service, dispatched) =>
+      Effect.gen(function* () {
+        const result = yield* delegateRound4(service);
+        assert.isTrue(Result.isSuccess(result));
+        assert.equal((yield* delegated(dispatched)).type, "delegated_task.request");
+      }),
+    ),
+  );
+
+  it.effect("does not count implementation work under the same title as review rounds", () =>
+    run(
+      {
+        parent: {
+          subagents: [
+            earlierRound(1, { taskClass: "code" }),
+            earlierRound(2, { taskClass: "code" }),
+            earlierRound(3, undefined),
+          ],
+        },
+      },
+      (service, dispatched) =>
+        Effect.gen(function* () {
+          const result = yield* delegateRound4(service);
+          assert.isTrue(Result.isSuccess(result));
+          assert.equal((yield* delegated(dispatched)).type, "delegated_task.request");
+        }),
     ),
   );
 });

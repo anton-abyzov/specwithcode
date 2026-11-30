@@ -24,13 +24,20 @@ export interface CoordinatorIdleRestartInput {
   readonly usage: { readonly usedTokens: number; readonly reportedAt: string } | null | undefined;
   /** Background tasks and native subagents still reporting into the old session. */
   readonly pendingNativeWork: number;
+  /**
+   * Output the old native session holds that no turn has delivered yet: this
+   * turn or a queued one is a provider-buffered wake (a background task that
+   * finished while the thread was idle), or the adapter still buffers one.
+   * Replacing the session would drop it.
+   */
+  readonly undeliveredNativeOutput: boolean;
   readonly nowMs: number;
 }
 
 /** Whether this turn should start the coordinator in a fresh native session. */
 export function coordinatorIdleRestart(input: CoordinatorIdleRestartInput): boolean {
   if (input.isCoordinator !== true || input.driver !== "claudeAgent") return false;
-  if (input.pendingNativeWork > 0) return false;
+  if (input.pendingNativeWork > 0 || input.undeliveredNativeOutput) return false;
   const usage = input.usage;
   if (usage === null || usage === undefined) return false;
   if (usage.usedTokens < COORDINATOR_IDLE_RESTART_MIN_TOKENS) return false;

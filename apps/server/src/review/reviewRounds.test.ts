@@ -10,6 +10,7 @@ import { type IncrementReviewRounds, readIncrementReviewRounds } from "./increme
 import {
   MAX_AUTOMATIC_REVIEW_ROUNDS,
   effectiveReviewRounds,
+  isReviewDelegation,
   messageFromPerson,
   priorReviewRoundsByTitle,
   reviewDeltaLines,
@@ -89,6 +90,28 @@ describe("reviewDeltaLines", () => {
     expect(text).toContain("no longer reachable");
   });
 
+  it("gives the automatic re-review one diff to read", () => {
+    const prompt = adversarialReviewPrompt({
+      sourceTitle: "Work",
+      authorLabel: "Claude · Opus 5.5",
+      authorFamily: "claude",
+      branch: "feature",
+      incrementId: "1577",
+      specPath: null,
+      pullRequestUrl: null,
+      trigger: "manual",
+      earlierRounds: reviewDeltaLines(ROUNDS(2)),
+      lastReviewedCommit: HEAD(2),
+    });
+    const step1 = prompt.split("\n").find((line) => line.startsWith("1. "))!;
+    expect(step1).toContain(
+      `Find the change since the last reviewed commit: \`git diff ${HEAD(2)}..feature\``,
+    );
+    // The whole change is only the fallback for an unreachable commit.
+    expect(step1).toMatch(/Only when that commit is no longer reachable, review the whole change/);
+    expect(step1.indexOf(HEAD(2))).toBeLessThan(step1.indexOf("origin/main...feature"));
+  });
+
   it("reaches the automatic review prompt", () => {
     const prompt = adversarialReviewPrompt({
       sourceTitle: "Work",
@@ -160,6 +183,22 @@ describe("messageFromPerson", () => {
   });
 });
 
+describe("isReviewDelegation", () => {
+  it("counts reviews routed as reviews or to a reviewer family only", () => {
+    const task = (over: Record<string, unknown>) =>
+      ({ origin: "app_owned", title: "x", ...over }) as never;
+    expect(isReviewDelegation(task({ routing: { taskClass: "review" } }))).toBe(true);
+    expect(
+      isReviewDelegation(task({ routing: { taskClass: "code", reviewFamily: "openai" } })),
+    ).toBe(true);
+    expect(isReviewDelegation(task({ routing: { taskClass: "code" } }))).toBe(false);
+    expect(isReviewDelegation(task({}))).toBe(false);
+    expect(isReviewDelegation(task({ routing: { taskClass: "review" }, purpose: "advisor" }))).toBe(
+      false,
+    );
+  });
+});
+
 describe("rounds of a pull request review without an increment", () => {
   const review = (title: string | null, over: Record<string, unknown> = {}) =>
     ({ origin: "app_owned", title, routing: { taskClass: "review" }, ...over }) as never;
@@ -174,6 +213,9 @@ describe("rounds of a pull request review without an increment", () => {
       review(title, { purpose: "advisor" }),
       review(title, { origin: "provider_native" }),
       review(null),
+      // Implementation work under the same title is not a review round.
+      review(title, { routing: { taskClass: "code" } }),
+      review(title, { routing: undefined }),
     ];
     expect(priorReviewRoundsByTitle(tasks, title)).toBe(3);
     expect(priorReviewRoundsByTitle(tasks, undefined)).toBe(0);

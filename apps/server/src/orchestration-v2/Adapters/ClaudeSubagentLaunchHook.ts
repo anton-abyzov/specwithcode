@@ -48,16 +48,33 @@ export function makeSubagentLaunchHooks(
   const launches = new Map<string, { readonly wait: Promise<HookOutput>; done: boolean }>();
   // Distinct launches per thread and run; a launch that was denied is not counted.
   const launchedByRun = new Map<string, Set<string>>();
+  // Launches made before the app attached a run to the turn (a native wake
+  // turn runs before its continuation run exists). They count against the
+  // thread's next run, which takes them over when it first launches.
+  const unattachedByThread = new Map<ThreadId, Set<string>>();
   const overCap = (threadId: ThreadId, runId: string | undefined, key: string): boolean => {
-    if (runId === undefined) return false;
-    const scope = `${threadId}\u0000${runId}`;
-    let launched = launchedByRun.get(scope);
-    if (launched === undefined) {
-      launched = new Set();
-      launchedByRun.set(scope, launched);
-      for (const old of launchedByRun.keys()) {
-        if (launchedByRun.size <= MAX_COUNTED_RUNS) break;
-        launchedByRun.delete(old);
+    let launched: Set<string> | undefined;
+    if (runId === undefined) {
+      launched = unattachedByThread.get(threadId);
+      if (launched === undefined) {
+        launched = new Set();
+        unattachedByThread.set(threadId, launched);
+        for (const old of unattachedByThread.keys()) {
+          if (unattachedByThread.size <= MAX_COUNTED_RUNS) break;
+          unattachedByThread.delete(old);
+        }
+      }
+    } else {
+      const scope = `${threadId}\u0000${runId}`;
+      launched = launchedByRun.get(scope);
+      if (launched === undefined) {
+        launched = unattachedByThread.get(threadId) ?? new Set();
+        unattachedByThread.delete(threadId);
+        launchedByRun.set(scope, launched);
+        for (const old of launchedByRun.keys()) {
+          if (launchedByRun.size <= MAX_COUNTED_RUNS) break;
+          launchedByRun.delete(old);
+        }
       }
     }
     if (launched.has(key)) return false;
@@ -113,7 +130,7 @@ export function makeSubagentLaunchHooks(
       });
       return launch.wait;
     };
-  /** `currentRunId` names the run a launch belongs to; unknown means no cap applies. */
+  /** `currentRunId` names the run a launch belongs to; unknown counts toward the thread's next run. */
   return (
     threadId: ThreadId,
     existing: Options["hooks"],
