@@ -241,8 +241,9 @@ function SubscriptionCard({
       <EstimateLine view={view} measure={measure} />
       {view.subscription.unknown ? (
         <p className="text-xs text-muted-foreground">
-          Sessions whose account the machine could not name: nobody was signed in when they were
-          read, or several accounts shared the folder.
+          Sessions no record on their machine names an account for: they ran before SpecWithCode
+          kept sign-ins there, in a Claude Code too old to write who ran the session, or in a folder
+          several accounts shared.
         </p>
       ) : view.subscription.identity === "current" ? (
         <p className="text-xs text-muted-foreground">
