@@ -116,77 +116,80 @@ export function useTimelineDetail(threadKey: string | null | undefined): Timelin
   return useClientSettings((settings) => resolveTimelineDetail(settings, threadKey));
 }
 
-/** Threads whose header is on screen, by the header that registered them. */
-const shownThreads = new Map<symbol, string>();
+export interface ShownTimelineThread {
+  readonly threadKey: string;
+  /** A project's coordinator, which stays on screen beside an opened thread. */
+  readonly coordinator: boolean;
+}
+
+/** Threads whose header is on screen, by the header that registered them, oldest first. */
+const shownThreads = new Map<symbol, ShownTimelineThread>();
 
 /**
  * Marks a thread as on screen while its header is mounted, so the shortcut
- * knows which conversations the person is looking at.
+ * knows which conversation is open.
  */
-export function useShownTimelineThread(threadKey: string | null | undefined) {
+export function useShownTimelineThread(
+  threadKey: string | null | undefined,
+  coordinator: boolean = false,
+) {
   useEffect(() => {
     if (!threadKey) return;
     const token = Symbol(threadKey);
-    shownThreads.set(token, threadKey);
+    shownThreads.set(token, { threadKey, coordinator });
     return () => {
       shownThreads.delete(token);
     };
-  }, [threadKey]);
+  }, [coordinator, threadKey]);
+}
+
+/** The open thread: the one opened last, else the coordinator on screen, else none. */
+export function openTimelineThread(shown: Iterable<ShownTimelineThread>): string | null {
+  const threads = [...shown];
+  return (threads.findLast((thread) => !thread.coordinator) ?? threads.at(-1))?.threadKey ?? null;
 }
 
 export interface TimelineDetailCycle {
-  /** The new default for every thread, when a thread on screen follows it. */
+  /** The new default for every thread, when the open thread follows it. */
   readonly timelineDetail?: TimelineDetail;
-  /** The new per-thread levels, when a thread on screen has its own. */
+  /** The new per-thread levels, when the open thread has its own. */
   readonly threadTimelineDetail?: Record<string, TimelineDetail>;
   /** What the toast says changed. */
   readonly title: string;
 }
 
 /**
- * One press of the shortcut: every conversation on screen moves to its next
- * level. A thread with its own level moves that level; the others move the
- * default for every thread, which also moves with no thread on screen.
+ * One press of the shortcut moves what the open thread shows: its own level
+ * when it has one, else the default for every thread, which also moves with no
+ * thread open.
  */
 export function planTimelineDetailCycle(
   settings: DetailSettings,
-  shownThreadKeys: Iterable<string>,
+  openThreadKey: string | null,
 ): TimelineDetailCycle {
-  const shown = [...new Set(shownThreadKeys)];
-  const own = shown.filter((key) => threadHasOwnTimelineDetail(settings, key));
-  const cyclesDefault = own.length < shown.length || shown.length === 0;
-  let threadTimelineDetail: Record<string, TimelineDetail> | undefined;
-  const ownLabels: string[] = [];
-  for (const key of own) {
-    const next = nextTimelineDetail(settings.threadTimelineDetail[key]!);
-    threadTimelineDetail = nextThreadTimelineDetails(
-      threadTimelineDetail ?? settings.threadTimelineDetail,
-      key,
-      next,
-    );
-    if (!ownLabels.includes(TIMELINE_DETAIL_LABELS[next])) {
-      ownLabels.push(TIMELINE_DETAIL_LABELS[next]);
-    }
+  const own = openThreadKey === null ? undefined : settings.threadTimelineDetail[openThreadKey];
+  if (openThreadKey !== null && own !== undefined) {
+    const next = nextTimelineDetail(own);
+    return {
+      threadTimelineDetail: nextThreadTimelineDetails(
+        settings.threadTimelineDetail,
+        openThreadKey,
+        next,
+      ),
+      title: `Show in this thread: ${TIMELINE_DETAIL_LABELS[next]}`,
+    };
   }
-  const nextDefault = cyclesDefault ? nextTimelineDetail(settings.timelineDetail) : undefined;
-  const ownTitle = ownLabels.length > 0 ? `this thread: ${ownLabels.join(", ")}` : null;
-  const title =
-    nextDefault === undefined
-      ? `Show in ${ownTitle}`
-      : ownTitle === null
-        ? `Show: ${TIMELINE_DETAIL_LABELS[nextDefault]}`
-        : `Show: ${TIMELINE_DETAIL_LABELS[nextDefault]} · ${ownTitle}`;
-  return {
-    ...(nextDefault === undefined ? {} : { timelineDetail: nextDefault }),
-    ...(threadTimelineDetail === undefined ? {} : { threadTimelineDetail }),
-    title,
-  };
+  const next = nextTimelineDetail(settings.timelineDetail);
+  return { timelineDetail: next, title: `Show: ${TIMELINE_DETAIL_LABELS[next]}` };
 }
 
-/** Moves the conversations on screen to their next level and announces it, for the keyboard shortcut. */
+/** Moves the open conversation to its next level and announces it, for the keyboard shortcut. */
 export function useCycleTimelineDetail() {
   return useCallback(() => {
-    const { title, ...patch } = planTimelineDetailCycle(getClientSettings(), shownThreads.values());
+    const { title, ...patch } = planTimelineDetailCycle(
+      getClientSettings(),
+      openTimelineThread(shownThreads.values()),
+    );
     void persistClientSettingsPatch(patch).catch(() => {
       toastManager.add({
         type: "error",

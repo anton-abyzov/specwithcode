@@ -1,6 +1,6 @@
 # Transcript detail
 
-What a conversation shows of an agent's work. One rule for web, desktop and iOS; the cases in `packages/shared/src/transcriptDetail.cases.json` encode it, and both `apps/web/src/components/chat/transcriptDetailCases.test.ts` and `apps/ios/SWCKit/Tests/SWCSyncTests/TranscriptDetailCasesTests.swift` run every case. Change the rule here, then the cases, then both clients.
+What a conversation shows of an agent's work. One rule for web, desktop, iOS and Android; the cases in `packages/shared/src/transcriptDetail.cases.json` encode it, and `apps/web/src/components/chat/transcriptDetailCases.test.ts`, `apps/ios/SWCKit/Tests/SWCSyncTests/TranscriptDetailCasesTests.swift` and `apps/android/sync/src/test/kotlin/com/specwithcode/sync/TranscriptDetailCasesTest.kt` run the cases that apply to them. Change the rule here, then the cases, then the clients.
 
 ## Two settings, two jobs
 
@@ -9,7 +9,7 @@ What a conversation shows of an agent's work. One rule for web, desktop and iOS;
 
 ## The control
 
-One control in the conversation's header holds both, on desktop and web. The phone keeps its own Show setting until the phone apps get the same control.
+One control in the conversation's header holds both, on desktop, web and the phone apps.
 
 - **Agent replies in this project**: Concise or Detailed. It is the project's setting on every machine that has the project, so it is read-only when this connection may not change settings there, and reads "Mixed" when the project's checkouts disagree.
 - **Conversation shows**: the three levels, each listed once with its description.
@@ -17,7 +17,13 @@ One control in the conversation's header holds both, on desktop and web. The pho
 
 The header button reads "Concise · Folded steps". As the header narrows the reply style goes first, then the level; the button's accessible name always carries both ("Agent replies: Concise. Show: Folded steps (this thread)"), and it is highlighted while the thread has its own level.
 
-On desktop and web ⌥⌘O (Ctrl+Alt+O) moves every conversation on screen to its next level: a thread with its own level moves that level, the others move the default. The toast says which ("Show: Everything", "Show in this thread: Results only"). Settings > Appearance > What threads show and the command palette's "Change what threads show" set the default.
+On desktop and web ⌥⌘O (Ctrl+Alt+O) moves what the open thread shows to its next level: a thread with its own level moves that level, any other moves the default. A thread opened beside its project's coordinator is the open thread; with no thread open the default moves. The toast says which ("Show: Everything", "Show in this thread: Results only"). Settings > Appearance > What threads show and the command palette's "Change what threads show" set the default.
+
+### On the phone
+
+- **iPhone**: the conversation's menu has Agent replies, Show (the three levels) and Applies to, in threads and the coordinator. Settings > Conversations > Show is the default for every thread on that phone.
+- **Android**: the list button in the conversation's header opens the same three groups, in threads and the coordinator. Settings > Conversations > Show is the default for every thread on that phone.
+- Both keep the default and each thread's own level on the phone only. Agent replies changes the project's setting on the machine, when that machine takes per-project changes (`projectSettingsOverrideChanges`) and the phone may operate it; otherwise it is read-only with the reason, or absent on a server that predates the setting.
 
 ## Rows
 

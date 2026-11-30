@@ -135,7 +135,9 @@ describe("the header reply and view menu", () => {
     });
     // The menu stays open on a scope change, so the next choice is one more click.
     expect(radio("Everything")).toBeDefined();
-    await act(async () => root.render(<TimelineDetailMenu threadKey="host:worker" project={project} />));
+    await act(async () =>
+      root.render(<TimelineDetailMenu threadKey="host:worker" project={project} />),
+    );
     expect(document.body.textContent).toContain("Other threads show Results only.");
     await act(async () => radio("Everything")!.click());
     expect(client.persist).toHaveBeenLastCalledWith({
@@ -167,7 +169,11 @@ describe("the header reply and view menu", () => {
     client.settings.threadTimelineDetail = { "host:worker": "normal" };
     function CycleButton() {
       const cycle = useCycleTimelineDetail();
-      return <button data-cycle onClick={cycle}>Cycle</button>;
+      return (
+        <button data-cycle onClick={cycle}>
+          Cycle
+        </button>
+      );
     }
 
     await act(async () => {
@@ -175,6 +181,32 @@ describe("the header reply and view menu", () => {
         <>
           <TimelineDetailMenu active={false} threadKey="host:coordinator" />
           <TimelineDetailMenu threadKey="host:worker" />
+          <CycleButton />
+        </>,
+      );
+    });
+    await act(async () => container.querySelector<HTMLButtonElement>("[data-cycle]")!.click());
+    expect(client.persist).toHaveBeenCalledWith({
+      threadTimelineDetail: { "host:worker": "verbose" },
+    });
+  });
+
+  it("cycles the opened worker, not the default of the coordinator beside it", async () => {
+    client.settings.threadTimelineDetail = { "host:worker": "normal" };
+    function CycleButton() {
+      const cycle = useCycleTimelineDetail();
+      return (
+        <button data-cycle onClick={cycle}>
+          Cycle
+        </button>
+      );
+    }
+
+    await act(async () => {
+      root.render(
+        <>
+          <TimelineDetailMenu threadKey="host:worker" />
+          <TimelineDetailMenu coordinator threadKey="host:coordinator" />
           <CycleButton />
         </>,
       );
