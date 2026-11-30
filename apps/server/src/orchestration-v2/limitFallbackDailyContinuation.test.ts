@@ -325,6 +325,58 @@ describe("a Fable-only limit on a Tracks project (1579)", () => {
     ).toEqual({ originRunId: "r1", nextHop: 1 });
   });
 
+  it("never loops home on readings once a way back hit the limit again", () => {
+    const run = (
+      id: string,
+      ordinal: number,
+      instance: ProviderInstanceId,
+      model: string,
+      message: string,
+    ) => ({
+      id: RunId.make(id),
+      ordinal,
+      status: "failed" as const,
+      providerInstanceId: instance,
+      modelSelection: { instanceId: instance, model },
+      userMessageId: message as never,
+    });
+    // Fable stopped with no reset, Sol failed, the way back sent it home on a
+    // Claude read without Fable's window, and Fable stopped again.
+    const runs = [
+      run("r1", 1, claudeId, FABLE, "message:delegated-task:t1"),
+      run("r2", 2, codexId, "gpt-6.2-sol", `${LIMIT_FALLBACK_MESSAGE_PREFIX}t1:r1`),
+      run("r3", 3, claudeId, FABLE, "limit-return:t1:r2"),
+      run("r4", 4, codexId, "gpt-6.2-sol", `${LIMIT_FALLBACK_MESSAGE_PREFIX}t1:r3`),
+    ];
+    const onSol = {
+      ...stopped,
+      providerInstanceId: codexId,
+      modelSelection: { instanceId: codexId, model: "gpt-6.2-sol" },
+      latestRunId: RunId.make("r4"),
+      lastErrorClass: "provider_error" as const,
+      usageLimitResetAt: null,
+    };
+    const found = apiCreditOrigin(onSol, runs as never, LIMIT_FALLBACK_MESSAGE_PREFIX);
+    expect(found).toMatchObject({ stoppedRunId: "r3", stoppedOnWayBack: true });
+    const accountOnly = source(
+      claudeId,
+      "claudeAgent",
+      [OPUS, FABLE, SONNET],
+      [window("seven_day", 58)],
+    );
+    const origin = { ...found!, resetAt: null };
+    expect(limitFallbackReturnCommand(onSol as never, origin, [accountOnly], now)).toBeNull();
+    // A recorded reset that has passed still sends it home.
+    expect(
+      limitFallbackReturnCommand(
+        onSol as never,
+        { ...origin, resetAt: iso(now - 60_000) },
+        [accountOnly],
+        now,
+      ),
+    ).toMatchObject({ modelSelection: { model: FABLE } });
+  });
+
   it("still counts Complex as out here, so another machine with Complex goes first", () => {
     expect(
       limitHandoffTrackState({

@@ -128,6 +128,9 @@ export function previousRunOnInstance(
   return previous;
 }
 
+/** The message id prefix of the way back's continuation home (`limitFallbackReturnCommand`). */
+export const LIMIT_RETURN_MESSAGE_PREFIX = "limit-return:";
+
 /** The message id prefix of a continuation the API-credit rule sent; the way back reads it. */
 export const API_CREDIT_MESSAGE_PREFIX = "limit-api:";
 
@@ -138,6 +141,11 @@ export interface ApiCreditOrigin {
   readonly modelSelection: ModelSelection;
   /** When the stopped run's limit resets, if the provider said. */
   readonly resetAt: string | null;
+  /**
+   * The stopped run was itself a way back home (`limit-return:`) that hit the
+   * limit again: the reading that sent it home was wrong (1579).
+   */
+  readonly stoppedOnWayBack?: boolean;
 }
 
 /**
@@ -222,6 +230,9 @@ export function apiCreditOrigin(
           continuedByRunId: run.id,
           modelSelection: stopped.modelSelection,
           resetAt: null,
+          ...(started(stopped).startsWith(LIMIT_RETURN_MESSAGE_PREFIX)
+            ? { stoppedOnWayBack: true }
+            : {}),
         };
   }
   return null;

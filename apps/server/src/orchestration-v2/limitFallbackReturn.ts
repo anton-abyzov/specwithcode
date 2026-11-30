@@ -285,7 +285,11 @@ export function limitFallbackReturnCommand(
         windowAppliesToModel(window, origin.modelSelection.model),
     ) ??
       false);
+  // A way back that already hit the limit again proved the reading wrong:
+  // from then on only the recorded reset sends the thread home, so a read
+  // that omits the spent window cannot loop it (1579).
   const readShowsNoLimit =
+    origin.stoppedOnWayBack !== true &&
     limits !== undefined &&
     limits.unavailable === undefined &&
     limits.windows.length > 0 &&
