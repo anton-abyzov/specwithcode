@@ -574,6 +574,9 @@ describe("control (1519)", () => {
       holder: "Terminal",
     });
     expect(screenViewerControlWords(held.control)).toContain("its older SpecWithCode");
+    // Secure Keyboard Entry in Terminal also turns secure input on: no password field is claimed.
+    expect(screenViewerControlWords(held.control)).toContain("macOS secure input is on");
+    expect(screenViewerControlWords(held.control)).not.toContain("password field");
     const locked = run([control({ mode: "controlling", blocked: "locked" })], on).model;
     expect(screenViewerControlWords(locked.control)).toBe(
       "{machine} is locked. Unlock it at the machine.",

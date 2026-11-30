@@ -96,7 +96,8 @@ at the machine.
 ## What the viewer gets
 
 A picture of one display at a time, only when the screen changed, with the pointer drawn on it. No
-sound, no clipboard, no files, no typing and no clicks in this version.
+sound, no clipboard and no files. A view-only session sends no typing and no clicks; for those, see
+[Control the machine](#control-the-machine).
 
 When both ends run a release newer than 1.0.460, the picture is sized to the viewer's window and its pixel ratio
 (at least 640 and at most 2,880 pixels on the long edge, never more than the display has), and the
@@ -241,7 +242,9 @@ display is added or removed on the Mac, the viewer's display list follows within
   and the session list records it before the first event is posted. The input helper
   (`native/screen-control/main.swift`) runs only during control, takes commands only over the pipe
   the app started it with, checks whether the Mac is locked before each key, click, scroll and
-  drag, and blocks when it cannot read that (`native/screen-control/Gate.swift`). Input that waited more than a second
+  drag, and blocks unless it reads an unlocked desktop: the session readable, not locked, on the
+  console and logged in, and a front app that is read and is not the login window or the screen
+  saver (`native/screen-control/Gate.swift`). A system prompt never stands in for that. Input that waited more than a second
   is dropped, except what lets go of a key or button, and at most 256 lines wait at once. It exits
   when the pipe closes or after 2 minutes without a command, and the app kills it 2 seconds after
   the session ends at the latest.

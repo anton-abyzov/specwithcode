@@ -30,7 +30,18 @@ const RELEASE_MS = 500;
 const EXIT_MS = 1_000;
 
 /** Only a lock stops input now (D-02); the owner removed the typing blocks of 1490 D-04 on November 30, 2026. */
+/** What a helper that lets every key through (`gate` 2, D-17) can report: only a lock. */
 const BLOCKS: ReadonlySet<string> = new Set(["locked"]);
+/**
+ * An older helper (no `gate`) still drops typing at a browser, secure input or a prompt itself.
+ * Its reasons are passed on, so the viewer says why a key did nothing (a mixed install).
+ */
+const OLDER_HELPER_BLOCKS: ReadonlySet<string> = new Set([
+  "locked",
+  "browser",
+  "secure_input",
+  "system_prompt",
+]);
 
 type Spawn = (path: string) => NodeChildProcess.ChildProcessWithoutNullStreams;
 
@@ -58,6 +69,7 @@ export function startScreenControlHelper(input: {
       return resolve({ kind: "unavailable" });
     }
     let started = false;
+    let blocks = BLOCKS;
     let stopped = false;
     let buffered = "";
     let releaseWaiters: Array<() => void> = [];
@@ -141,11 +153,12 @@ export function startScreenControlHelper(input: {
             resolve({ kind: "no_permission" });
             continue;
           }
+          blocks = (message.gate ?? 1) >= 2 ? BLOCKS : OLDER_HELPER_BLOCKS;
           write({ t: "config" });
           resolve({ kind: "ok", link });
         } else if (message.t === "gate" && started && !stopped) {
           const blocked =
-            message.blocked !== null && BLOCKS.has(message.blocked)
+            message.blocked !== null && blocks.has(message.blocked)
               ? (message.blocked as ScreenShareTypingBlock)
               : null;
           input.onBlocked(blocked);

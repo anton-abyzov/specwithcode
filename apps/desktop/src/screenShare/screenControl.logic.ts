@@ -315,7 +315,8 @@ export type ScreenControlStart =
 export const parseHelperLine = (
   line: string,
 ):
-  | { readonly t: "ready"; readonly trusted: boolean }
+  /** `gate`: 2 when only a lock stops input in the helper (D-17); absent from an older helper. */
+  | { readonly t: "ready"; readonly trusted: boolean; readonly gate?: number }
   | { readonly t: "gate"; readonly blocked: string | null }
   | { readonly t: "released" }
   | { readonly t: "apps"; readonly apps: Array<ScreenShareApp> }
@@ -329,7 +330,10 @@ export const parseHelperLine = (
   }
   if (typeof value !== "object" || value === null) return null;
   const message = value as Record<string, unknown>;
-  if (message.t === "ready") return { t: "ready", trusted: message.trusted === true };
+  if (message.t === "ready")
+    return typeof message.gate === "number" && Number.isInteger(message.gate)
+      ? { t: "ready", trusted: message.trusted === true, gate: message.gate }
+      : { t: "ready", trusted: message.trusted === true };
   if (message.t === "released") return { t: "released" };
   if (message.t === "apps") {
     const apps = parseHelperApps(message.apps);

@@ -36,16 +36,31 @@ func decide(_ event: GateEvent, stale: Bool = false, block: String?) -> (GateDec
 let blocks: [String?] = [nil, "secure_input", "system_prompt", "browser", "locked"]
 
 let unlocked = ScreenFacts(
-  sessionReadable: true, screenLocked: false, onConsole: true, front: "com.apple.finder",
+  sessionReadable: true, screenLocked: false, onConsole: true, loginDone: true, front: "com.apple.finder",
   secureInput: false, promptWindows: [])
 
 func facts(
-  readable: Bool = true, locked: Bool = false, console: Bool = true, front: String? = "com.apple.finder",
-  secure: Bool = false, prompts: [String] = []
+  readable: Bool = true, locked: Bool? = false, console: Bool = true, loginDone: Bool = true,
+  front: String? = "com.apple.finder", secure: Bool = false, prompts: [String] = []
 ) -> ScreenFacts {
   ScreenFacts(
-    sessionReadable: readable, screenLocked: locked, onConsole: console, front: front, secureInput: secure,
-    promptWindows: prompts)
+    sessionReadable: readable, screenLocked: locked, onConsole: console, loginDone: loginDone, front: front,
+    secureInput: secure, promptWindows: prompts)
+}
+
+/// The session dictionary as macOS 27 gave it on an unlocked Mac (no lock key at all).
+let unlockedSession: [String: Any] = [
+  "kCGSSessionOnConsoleKey": 1, "kCGSessionLoginDoneKey": 1, "kCGSSessionUserIDKey": 501,
+]
+
+func session(_ changes: [String: Any?]) -> [String: Any] {
+  var out = unlockedSession
+  for (key, value) in changes { out[key] = value }
+  return out
+}
+
+func read(_ session: [String: Any]?, front: String? = "com.apple.finder", prompts: [String] = []) -> String? {
+  screenBlock(screenFactsFrom(session: session, front: front, secureInput: false, promptWindows: prompts))
 }
 
 @main
@@ -65,10 +80,18 @@ struct GateTests {
       screenBlock(facts(front: "com.apple.SecurityAgent", prompts: ["SecurityAgent"])) == nil,
       "a SecurityAgent prompt in front blocks nothing")
     expect(screenBlock(facts(prompts: ["coreautha"])) == nil, "a Touch ID prompt on screen blocks nothing")
+    // A prompt never stands in for an unlocked desktop: the login window in front is the lock
+    // screen, with or without a prompt over it (measured locked on macOS 27: loginwindow in front,
+    // SecurityAgent up). On an unlocked desktop the prompt puts SecurityAgent in front instead.
     expect(
-      screenBlock(facts(front: "com.apple.loginwindow", secure: true, prompts: ["SecurityAgent"])) == nil,
-      "an administrator prompt (login window in front, SecurityAgent up) blocks nothing")
-    expect(screenBlock(facts(front: nil)) == nil, "an unreadable front app alone blocks nothing")
+      screenBlock(facts(front: "com.apple.loginwindow", secure: true, prompts: ["SecurityAgent"])) == "locked",
+      "the login window in front with a prompt over it counts as locked")
+    expect(screenBlock(facts(front: nil)) == "locked", "an unreadable front app counts as locked")
+    expect(screenBlock(facts(locked: nil)) == "locked", "a lock value that cannot be read counts as locked")
+    expect(screenBlock(facts(loginDone: false)) == "locked", "a session still logging in counts as locked")
+    expect(
+      screenBlock(facts(front: "com.apple.ScreenSaver.Engine")) == "locked",
+      "the screen saver in front counts as locked")
     // A lock stops input (D-02), and what cannot be read counts as locked.
     expect(screenBlock(facts(locked: true)) == "locked", "a locked session")
     expect(screenBlock(facts(locked: true, front: "com.google.Chrome")) == "locked", "locked with a browser")
@@ -77,6 +100,31 @@ struct GateTests {
     expect(
       screenBlock(facts(front: "com.apple.loginwindow")) == "locked",
       "the login window in front with no prompt counts as locked")
+
+    // The fact reader, from the session dictionary itself.
+    expect(read(unlockedSession) == nil, "the unlocked session as macOS 27 gives it (no lock key)")
+    expect(
+      read(unlockedSession, front: "com.apple.SecurityAgent", prompts: ["SecurityAgent"]) == nil,
+      "an administrator prompt on an unlocked desktop (SecurityAgent in front, measured)")
+    expect(read(nil) == "locked", "no session dictionary")
+    expect(read(session(["CGSSessionScreenIsLocked": 1])) == "locked", "the lock key set")
+    expect(read(session(["CGSSessionScreenIsLocked": true])) == "locked", "the lock key set as a Boolean")
+    expect(read(session(["CGSSessionScreenIsLocked": 0])) == nil, "the lock key cleared")
+    expect(read(session(["CGSSessionScreenIsLocked": "yes"])) == "locked", "a lock key that is not a number")
+    expect(read(session(["kCGSSessionOnConsoleKey": nil])) == "locked", "no console key")
+    expect(read(session(["kCGSSessionOnConsoleKey": 0])) == "locked", "fast user switching: another user on the console")
+    expect(read(session(["kCGSessionLoginDoneKey": nil])) == "locked", "no login-done key")
+    expect(read(unlockedSession, front: nil) == "locked", "the session unlocked but the front app unreadable")
+    expect(
+      read(session(["CGSSessionScreenIsLocked": 1]), front: "com.apple.ScreenSaver.Engine") == "locked",
+      "a password-protected screen saver")
+    expect(
+      read(session(["CGSSessionScreenIsLocked": 1]), front: "com.apple.loginwindow", prompts: ["SecurityAgent"])
+        == "locked",
+      "locking with a prompt already up")
+    expect(
+      read(unlockedSession, front: "com.apple.loginwindow", prompts: ["SecurityAgent", "coreautha"]) == "locked",
+      "a lock in transition: no lock key yet, the login window in front with a prompt")
 
     // Keys, clicks, drags, scrolls and moves pass whatever is reported, except a lock.
     let presses: [GateEvent] = [.keyDown, .buttonDown, .gestureStep, .move(dragging: true)]
