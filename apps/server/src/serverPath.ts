@@ -131,17 +131,41 @@ function environmentValue(environment: NodeJS.ProcessEnv, name: string): string 
   return undefined;
 }
 
+type RegistryValues = Readonly<Record<string, string>>;
+
+/** The variables in one `reg query` answer, under their upper-case names. */
+function parseRegistryValues(output: string): RegistryValues {
+  const values: Record<string, string> = {};
+  for (const match of output.matchAll(
+    /^[ \t]+(\S.*?)[ \t]+REG_(?:EXPAND_)?SZ[ \t]+(.*?)[ \t]*\r?$/gm,
+  )) {
+    values[match[1]!.toUpperCase()] = match[2]!;
+  }
+  return values;
+}
+
 /**
- * The `Path` value in one `reg query ... /v Path` answer, with `%NAME%`
- * references filled in from the environment as Windows does for a new process.
+ * The `Path` value in one `reg query` answer, with `%NAME%` references filled
+ * in as Windows does for a new process: from the variables the registry holds
+ * (an installer can add one after this server started), then the environment.
  */
-export function parseRegistryPath(output: string, environment: NodeJS.ProcessEnv) {
-  const value = /^\s*Path\s+REG_(?:EXPAND_)?SZ\s+(.*?)\s*$/im.exec(output)?.[1];
+export function parseRegistryPath(
+  output: string,
+  environment: NodeJS.ProcessEnv,
+  machineValues: RegistryValues = {},
+) {
+  const own = parseRegistryValues(output);
+  const value = own.PATH;
   if (!value) return undefined;
-  return value.replace(
-    /%([^%;]+)%/g,
-    (whole, name: string) => environmentValue(environment, name) ?? whole,
-  );
+  const fill = (text: string, registry: RegistryValues, depth: number): string =>
+    text.replace(/%([^%;]+)%/g, (whole, name: string) => {
+      const key = name.toUpperCase();
+      // PATH itself is what is being read: a reference to it adds nothing new.
+      const held = key === "PATH" ? undefined : registry[key];
+      if (held === undefined) return environmentValue(environment, name) ?? whole;
+      return depth > 0 ? fill(held, registry, depth - 1) : held;
+    });
+  return fill(value, { ...machineValues, ...own }, 2);
 }
 
 const REGISTRY_PATH_KEYS = [
@@ -156,18 +180,19 @@ export async function readWindowsRegistryPath(
   limitMs = PATH_READ_LIMIT_MS,
 ): Promise<string | undefined> {
   const parts: string[] = [];
+  let machineValues: RegistryValues = {};
   const deadline = performance.now() + limitMs;
   for (const key of REGISTRY_PATH_KEYS) {
     // Whole milliseconds: a child process refuses a fractional limit.
     const left = Math.floor(deadline - performance.now());
     if (left <= 0) break;
     try {
-      const value = parseRegistryPath(
-        await run(windowsSystem32Path("reg.exe", environment), ["query", key, "/v", "Path"], {
-          timeout: left,
-        }),
-        environment,
-      );
+      // The whole key, not `/v Path` alone: Path can name a variable kept beside it.
+      const output = await run(windowsSystem32Path("reg.exe", environment), ["query", key], {
+        timeout: left,
+      });
+      const value = parseRegistryPath(output, environment, machineValues);
+      machineValues = { ...machineValues, ...parseRegistryValues(output) };
       if (value) parts.push(value);
     } catch {
       // A key that cannot be read leaves the other one, and the PATH already held.

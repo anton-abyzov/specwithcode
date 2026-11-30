@@ -82,6 +82,37 @@ export function orderNvmVersions(
   }
 }
 
+/**
+ * `dirs` in their own order, except that nvm versions standing side by side take
+ * the order `managerDirs` has them in. A version on its own keeps its place.
+ */
+export function orderNvmRuns(
+  dirs: ReadonlyArray<string>,
+  managerDirs: ReadonlyArray<string>,
+): ReadonlyArray<string> {
+  const rank = new Map(
+    managerDirs.flatMap((dir, index) =>
+      /[\\/]versions[\\/]node[\\/]/.test(dir) ? [[dir, index] as const] : [],
+    ),
+  );
+  const ordered: Array<string> = [];
+  let run: Array<string> = [];
+  const endRun = () => {
+    ordered.push(...run.toSorted((a, b) => rank.get(a)! - rank.get(b)!));
+    run = [];
+  };
+  for (const dir of dirs) {
+    if (rank.has(dir)) {
+      run.push(dir);
+    } else {
+      endRun();
+      ordered.push(dir);
+    }
+  }
+  endRun();
+  return ordered;
+}
+
 const NVM_ALIAS_HOPS = 4;
 /** An alias that names another alias file, such as `lts/*` or `lts/jod`. */
 const NVM_ALIAS_NAME = /^[\w*-]+(\/[\w*-]+)?$/;

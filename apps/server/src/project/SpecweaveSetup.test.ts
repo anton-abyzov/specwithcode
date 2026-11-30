@@ -86,6 +86,52 @@ describe("SpecweaveSetup", () => {
     }),
   );
 
+  it.live("runs the CLI of the nvm version PATH puts first, not the system's (1452)", () =>
+    Effect.gen(function* () {
+      const nvm = yield* Effect.promise(() => tempDir("specweave-setup-nvm-"));
+      const system = yield* Effect.promise(() => tempDir("specweave-setup-system-"));
+      const project = yield* Effect.promise(() => repoDir("specweave-setup-nvm-project-"));
+      const active = NodePath.join(nvm, "versions", "node", "v22.20.0", "bin");
+      yield* Effect.promise(() => NodeFSP.mkdir(active, { recursive: true }));
+      for (const [directory, by] of [
+        [active, "nvm"],
+        [system, "system"],
+      ] as const) {
+        writeFakeCli({
+          directory,
+          name: "specweave",
+          source: [
+            'import { mkdirSync, writeFileSync } from "node:fs";',
+            'mkdirSync(".specweave", { recursive: true });',
+            `writeFileSync(".specweave/config.json", JSON.stringify({ by: "${by}" }));`,
+          ].join("\n"),
+        });
+      }
+      const env: NodeJS.ProcessEnv = {
+        NVM_DIR: nvm,
+        PATH: [active, system, NodePath.dirname(process.execPath), "/usr/bin", "/bin"].join(
+          NodePath.delimiter,
+        ),
+      };
+      const setup = yield* Effect.provide(
+        SpecweaveSetup.SpecweaveSetup,
+        SpecweaveSetup.layer.pipe(
+          Layer.provide(ProcessRunner.layer),
+          Layer.provide(NodeServices.layer),
+          Layer.provide(
+            ConfigProvider.layer(liveEnvConfigProvider(env, HostProcessPlatform.defaultValue())),
+          ),
+        ),
+      );
+
+      expect(yield* setup.setUp(project)).toEqual({ ok: true, alreadySetUp: false });
+      const config = yield* Effect.promise(() =>
+        NodeFSP.readFile(NodePath.join(project, ".specweave", "config.json"), "utf8"),
+      );
+      expect(JSON.parse(config)).toEqual({ by: "nvm" });
+    }),
+  );
+
   it.live("keeps the increments of an unfinished folder, which then reads as on (1396 AC-08)", () =>
     Effect.gen(function* () {
       const bin = yield* Effect.promise(() => tempDir("specweave-setup-bin-"));

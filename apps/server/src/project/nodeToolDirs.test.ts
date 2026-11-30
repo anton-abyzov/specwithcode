@@ -8,9 +8,31 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { NODE_VERSION } from "../provision/manifest.ts";
-import { nodeToolDirs, orderNvmVersions, pickNvmVersion } from "./nodeToolDirs.ts";
+import { nodeToolDirs, orderNvmRuns, orderNvmVersions, pickNvmVersion } from "./nodeToolDirs.ts";
 
 const tempHome = () => NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "node-tool-dirs-"));
+
+describe("orderNvmRuns", () => {
+  const v = (version: string) => `/home/dev/.nvm/versions/node/${version}/bin`;
+  const managers = ["/home/dev/.local/share/fnm/aliases/default/bin", v("v22.1.0"), v("v24.0.0")];
+
+  it("keeps the version a login shell puts first ahead of the system's (1452)", () => {
+    expect(orderNvmRuns([v("v24.0.0"), "/usr/bin", v("v22.1.0")], managers)).toEqual([
+      v("v24.0.0"),
+      "/usr/bin",
+      v("v22.1.0"),
+    ]);
+  });
+
+  it("puts versions side by side in nvm's order, and leaves other folders alone", () => {
+    expect(orderNvmRuns(["/usr/bin", v("v24.0.0"), v("v22.1.0"), "/x"], managers)).toEqual([
+      "/usr/bin",
+      v("v22.1.0"),
+      v("v24.0.0"),
+      "/x",
+    ]);
+  });
+});
 
 describe("pickNvmVersion", () => {
   const installed = ["v18.20.4", "v22.9.0", "v22.20.0", "v20.11.1", "system", ".DS_Store"];
