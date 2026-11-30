@@ -331,6 +331,29 @@ describe("control input on the viewer (1519)", () => {
     expect(input.held).toBe(false);
   });
 
+  it("sends Option+Tab as typed while keys come from the Mac shortcut capture", () => {
+    const input = new ControlInput({ keys2: true });
+    input.setCaptured(true);
+    input.key({ code: "AltLeft", down: true });
+    input.key({ code: "Tab", down: true });
+    expect(input.take().map((event) => event.t === "key" && event.code)).toEqual([
+      "AltLeft",
+      "Tab",
+    ]);
+    // Capture off again: the fallback chord is back.
+    input.releaseAll();
+    input.take();
+    input.setCaptured(false);
+    input.key({ code: "AltLeft", down: true });
+    input.key({ code: "Tab", down: true });
+    expect(input.take().map((event) => event.t === "key" && event.code)).toEqual([
+      "AltLeft",
+      "AltLeft",
+      "MetaLeft",
+      "Tab",
+    ]);
+  });
+
   it("keeps Option+Tab as typed when chords are off, or with Command already held", () => {
     const off = new ControlInput({ chords: false });
     off.key({ code: "AltRight", down: true });

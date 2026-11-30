@@ -164,6 +164,9 @@ export interface ScreenViewerViewProps {
   areaRef?: RefObject<HTMLDivElement | null>;
   /** While controlling: keys go to the machine because the picture area has focus. */
   keyboardHere?: boolean;
+  macShortcuts?:
+    | { captured: boolean; needsAccess: boolean; send: boolean; toggle: () => void }
+    | undefined;
   /** While controlling: a key the machine cannot take was just pressed. */
   unsentKey?: boolean;
   /** Control was given, and this window's menu shortcuts are not yet aside: no input goes yet. */
@@ -206,6 +209,7 @@ export function ScreenViewerView({
   canvasRef,
   areaRef,
   keyboardHere = false,
+  macShortcuts,
   unsentKey = false,
   controlStarting = false,
   shortcutsHere = false,
@@ -366,6 +370,38 @@ export function ScreenViewerView({
         )}
       </header>
 
+      {controlling && macShortcuts ? (
+        <button
+          type="button"
+          className="self-start rounded border px-2 py-1 text-xs"
+          aria-pressed={macShortcuts.send}
+          title={tx("Toggle Mac shortcut capture")}
+          onClick={() => {
+            macShortcuts.toggle();
+            areaRef?.current?.focus();
+          }}
+        >
+          {macShortcuts.captured && keyboardHere
+            ? tx("Mac shortcuts go to {machine}, including ⌘Tab", { machine })
+            : tx("Mac system shortcuts stay on this Mac")}
+        </button>
+      ) : null}
+      {controlling &&
+      macShortcuts?.needsAccess &&
+      window.desktopBridge?.requestComputerUsePermission ? (
+        <button
+          type="button"
+          className="self-start px-2 py-1 text-xs underline"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() =>
+            void window.desktopBridge
+              ?.requestComputerUsePermission?.("accessibility")
+              .catch(() => {})
+          }
+        >
+          {tx("Allow SpecWithCode in Accessibility to send Mac shortcuts")}
+        </button>
+      ) : null}
       {controlling && onAction !== undefined ? (
         <ScreenViewerActions
           machine={machine}

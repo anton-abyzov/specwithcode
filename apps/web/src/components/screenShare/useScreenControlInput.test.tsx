@@ -1,0 +1,94 @@
+// @vitest-environment jsdom
+import type { ScreenCaptureKeyMessage, ScreenShareInputEvent } from "@specweave-studio/contracts";
+import { act, useRef } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vite-plus/test";
+import { useScreenControlInput } from "./useScreenControlInput";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+it("takes keys only from the armed, focused picture and restores DOM input after capture ends", () => {
+  vi.useFakeTimers();
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  let focus = "";
+  let onEvent: (id: string, message: ScreenCaptureKeyMessage) => void = () => {};
+  const captureKeys = vi.fn(async (lease: { focus: string; on: boolean }) => {
+    if (lease.on) focus = lease.focus;
+  });
+  vi.stubGlobal("desktopBridge", {
+    screenShare: {
+      captureKeys,
+      onCaptureKey: (fn: typeof onEvent) => {
+        onEvent = fn;
+        return () => {};
+      },
+    },
+  });
+  const events: ScreenShareInputEvent[] = [];
+  const noop = () => {};
+  function Picture() {
+    const area = useRef<HTMLDivElement>(null);
+    const canvas = useRef<HTMLCanvasElement>(null);
+    useScreenControlInput({
+      enabled: true,
+      sendShortcuts: true,
+      onCapture: noop,
+      onToggleCapture: noop,
+      token: "test-view",
+      keys2: true,
+      focusRef: area,
+      canvasRef: canvas,
+      displayId: "1",
+      send: (_, input) => events.push(...input),
+    });
+    return (
+      <div ref={area} tabIndex={0}>
+        <canvas ref={canvas} />
+      </div>
+    );
+  }
+  const dom = (code: string, down: boolean) =>
+    host.firstChild!.dispatchEvent(
+      new KeyboardEvent(down ? "keydown" : "keyup", { code, bubbles: true, cancelable: true }),
+    );
+  const chord = (id: string, code: string) => {
+    for (const down of [true, false]) {
+      onEvent(id, { t: "key", code, down, repeat: false, caps: false });
+      dom(code, down);
+    }
+  };
+  try {
+    act(() => root.render(<Picture />));
+    expect(focus).not.toBe("");
+    onEvent(focus, { t: "armed" });
+    chord(focus, "Tab");
+    chord(focus, "Space");
+    chord("stale-focus", "KeyA");
+    onEvent(focus, { t: "disarmed" });
+    dom("KeyB", true);
+    dom("KeyB", false);
+    // A helper that ended on its own is started again, under a fresh focus, after 2 seconds.
+    const ended = focus;
+    act(() => vi.advanceTimersByTime(2_300));
+    expect(focus).not.toBe(ended);
+    onEvent(focus, { t: "armed" });
+    onEvent(focus, { t: "escape" });
+    expect(document.activeElement).not.toBe(host.firstChild);
+    expect(captureKeys.mock.lastCall?.[0].on).toBe(false);
+    onEvent(focus, { t: "key", code: "KeyC", down: true, repeat: false, caps: false });
+    expect(events.filter((e) => e.t === "key").map((e) => [e.code, e.down])).toEqual([
+      ["Tab", true],
+      ["Tab", false],
+      ["Space", true],
+      ["Space", false],
+      ["KeyB", true],
+      ["KeyB", false],
+    ]);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});

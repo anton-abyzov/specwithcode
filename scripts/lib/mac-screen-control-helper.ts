@@ -41,9 +41,13 @@ export const stageMacScreenControlHelper = Effect.fn("stageMacScreenControlHelpe
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   // main.swift and the input gate it calls (Gate.swift); GateTests.swift is tests only.
-  const sources = ["main.swift", "Gate.swift", "Actions.swift"].map((file) =>
-    path.join(input.repoRoot, "native/screen-control", file),
-  );
+  const sources = [
+    "main.swift",
+    "Gate.swift",
+    "Actions.swift",
+    "Capture.swift",
+    "CaptureGate.swift",
+  ].map((file) => path.join(input.repoRoot, "native/screen-control", file));
   const buildDirectory = path.join(input.destinationDirectory, ".build");
   yield* fs
     .remove(input.destinationDirectory, { recursive: true, force: true })

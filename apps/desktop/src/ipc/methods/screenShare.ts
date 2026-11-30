@@ -45,7 +45,12 @@ import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import { currentPermissions } from "../../computerUse/MacComputerUse.ts";
 import { coalescedProbe } from "../../screenShare/coalescedProbe.ts";
 import { makeScreenCapture, screenRecordingGranted } from "../../screenShare/ScreenCapture.ts";
-import { makeScreenControlDeps } from "../../screenShare/ScreenControlDeps.ts";
+import { ScreenCaptureKeys } from "../../screenShare/ScreenCaptureKeys.ts";
+import { canCaptureKeys } from "../../screenShare/screenCaptureKeys.logic.ts";
+import {
+  makeScreenControlDeps,
+  screenControlHelperPath,
+} from "../../screenShare/ScreenControlDeps.ts";
 import { ScreenShareHost, type HostSocket } from "../../screenShare/ScreenShareHost.ts";
 import {
   parseReadinessNote,
@@ -64,6 +69,8 @@ import { ScreenViewerWindows } from "../../screenShare/ScreenViewerWindows.ts";
 import { screenViewing } from "../../screenShare/screenViewing.logic.ts";
 import { viewerMenuShortcuts } from "../../screenShare/screenViewerKeys.logic.ts";
 import {
+  SCREEN_SHARE_CAPTURE_CHANNEL,
+  SCREEN_SHARE_CAPTURE_EVENT,
   SCREEN_SHARE_GET_STATE_CHANNEL,
   SCREEN_SHARE_REMOVE_GRANT_CHANNEL,
   SCREEN_SHARE_SET_ENABLED_CHANNEL,
@@ -262,6 +269,89 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
           : Effect.promise(() => viewerWindows.open(input.environmentId, input.name)),
     }),
   );
+  let captureOwner: {
+    id: number;
+    focus: string;
+    token: string;
+    heartbeat: number;
+    helper: ScreenCaptureKeys;
+  } | null = null;
+  const endCapture = () => {
+    captureOwner?.helper.stop();
+    captureOwner = null;
+  };
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: SCREEN_SHARE_CAPTURE_CHANNEL,
+      payload: Schema.Struct({
+        token: Schema.String,
+        focus: Schema.String,
+        on: Schema.Boolean,
+        heartbeat: Schema.Number,
+      }),
+      result: Schema.Void,
+      handler: (lease, event) =>
+        Effect.sync(() => {
+          const id = event?.sender.id;
+          if (id === undefined || environment.platform !== "darwin" || !viewerWindows.owns(id))
+            return;
+          const same =
+            captureOwner?.id === id &&
+            captureOwner.token === lease.token &&
+            captureOwner.focus === lease.focus;
+          if (!lease.on) {
+            if (same) endCapture();
+            return;
+          }
+          const contents = Electron.webContents.fromId(id);
+          const win = contents && Electron.BrowserWindow.fromWebContents(contents);
+          const eligible = (heartbeat: number) =>
+            canCaptureKeys(
+              {
+                // A view this window holds, with its shortcuts aside: set only once control was
+                // asked for, and reset on navigation, a crash or the window going away.
+                live: screenViewing.holds(id, lease.token) && viewerMenuShortcuts.keysAway(id),
+                keyWindow: !!win && !win.isDestroyed() && win.isFocused(),
+                pictureFocused: lease.on,
+                heartbeat,
+              },
+              Date.now(),
+            );
+          if (!contents || !win || !eligible(lease.heartbeat)) return;
+          if (same && captureOwner) {
+            captureOwner.heartbeat = lease.heartbeat;
+            return;
+          }
+          endCapture();
+          const deadline = () => {
+            const owner = captureOwner;
+            return owner?.focus === lease.focus && owner.id === id && eligible(owner.heartbeat)
+              ? owner.heartbeat + 1000
+              : null;
+          };
+          const helper = new ScreenCaptureKeys(
+            screenControlHelperPath(environment),
+            deadline,
+            (message) => {
+              if (!contents.isDestroyed())
+                contents.send(SCREEN_SHARE_CAPTURE_EVENT, lease.focus, message);
+              if (message.t === "disarmed" || message.t === "needsAccess")
+                win.removeListener("blur", blurred);
+            },
+          );
+          const blurred = () => helper.stop();
+          win.once("blur", blurred);
+          captureOwner = {
+            id,
+            token: lease.token,
+            focus: lease.focus,
+            heartbeat: lease.heartbeat,
+            helper,
+          };
+        }),
+    }),
+  );
+  yield* Effect.addFinalizer(() => Effect.sync(endCapture));
   yield* ipc.handle(
     DesktopIpc.makeIpcMethod({
       channel: SCREEN_SHARE_KEYS_TO_MACHINE_CHANNEL,

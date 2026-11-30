@@ -5,7 +5,10 @@
  *
  * @module reviewRounds
  */
-import type { OrchestrationV2ConversationMessage } from "@specweave-studio/contracts";
+import type {
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2Subagent,
+} from "@specweave-studio/contracts";
 
 import type { IncrementReviewRounds } from "./incrementReview.ts";
 
@@ -72,5 +75,36 @@ export function reviewRoundRefusal(input: {
     latest === null
       ? ""
       : ` The last one read \`${latest.head}\`${latest.verdict === null ? "" : ` (verdict "${latest.verdict}")`}: \`${latest.reportPath}\`.`;
-  return `This increment already has ${input.rounds.rounds} recorded review rounds, so round ${input.rounds.rounds + 1} is the owner's call, not another automatic round.${last} Ask the owner with ask_user (for example: fix the open findings and merge, run one more review, or take it over) and end your turn; once they answer, delegate the review again if they chose one.`;
+  return `This review already ran ${input.rounds.rounds} rounds, so round ${input.rounds.rounds + 1} is the owner's call, not another automatic round.${last} Ask the owner with ask_user (for example: fix the open findings and merge, run one more review, or take it over) and end your turn; once they answer, delegate the review again if they chose one.`;
+}
+
+/**
+ * Earlier rounds of the same review from this thread: its review delegations
+ * under the same title, the way a re-review is asked for (delegate_task keeps
+ * the subject as the title across rounds). This counts a pull request's
+ * rounds that are not tied to an increment or never recorded.
+ */
+export function priorReviewRoundsByTitle(
+  subagents: ReadonlyArray<
+    Pick<OrchestrationV2Subagent, "origin" | "purpose" | "title" | "routing">
+  >,
+  title: string | undefined,
+): number {
+  const subject = title?.trim().toLowerCase();
+  if (subject === undefined || subject.length === 0) return 0;
+  return subagents.filter(
+    (task) =>
+      task.origin === "app_owned" &&
+      task.purpose !== "advisor" &&
+      task.title?.trim().toLowerCase() === subject,
+  ).length;
+}
+
+/** The rounds that count: recorded increment rounds or same-title delegations, whichever is more. */
+export function effectiveReviewRounds(
+  recorded: IncrementReviewRounds | null,
+  priorByTitle: number,
+): IncrementReviewRounds {
+  const base = recorded ?? { rounds: 0, latest: null };
+  return priorByTitle > base.rounds ? { ...base, rounds: priorByTitle } : base;
 }

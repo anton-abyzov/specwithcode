@@ -119,6 +119,7 @@ function useViewClaim(
   environmentId: EnvironmentId,
   receiptRef: ReceiptRef,
   finishRef: FinishRef,
+  token: string,
 ): Claim {
   const [claim, setClaim] = useState<Claim>(() =>
     window.desktopBridge?.screenShare?.beginView === undefined ? "ok" : "asking",
@@ -126,7 +127,6 @@ function useViewClaim(
   useEffect(() => {
     const bridge = window.desktopBridge?.screenShare;
     if (bridge?.beginView === undefined) return;
-    const token = newViewToken();
     let live = true;
     let finished = false;
     const measured = (): ScreenShareViewReceipt | undefined => {
@@ -167,7 +167,7 @@ function useViewClaim(
       if (finishRef.current === finish) finishRef.current = null;
       finish();
     };
-  }, [environmentId, receiptRef, finishRef]);
+  }, [environmentId, receiptRef, finishRef, token]);
   return claim;
 }
 
@@ -178,6 +178,7 @@ function ScreenViewerSessionRun({
   onRetry,
   receiptRef,
   finishRef,
+  token,
 }: {
   environmentId: EnvironmentId;
   machine: string;
@@ -185,6 +186,7 @@ function ScreenViewerSessionRun({
   onRetry: () => void;
   receiptRef: ReceiptRef;
   finishRef: FinishRef;
+  token: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const areaRef = useRef<HTMLDivElement | null>(null);
@@ -283,6 +285,23 @@ function ScreenViewerSessionRun({
   }, [picture]);
 
   const live = model.phase.kind === "live" ? model.phase : null;
+  const [captured, setCaptured] = useState<"armed" | "disarmed" | "needsAccess">("disarmed");
+  const [sendShortcuts, setSendShortcuts] = useState(() => {
+    try {
+      return localStorage.getItem("screenShare.sendMacShortcuts") !== "false";
+    } catch {
+      return true;
+    }
+  });
+  const toggleShortcuts = () => {
+    const next = !sendShortcuts;
+    setSendShortcuts(next);
+    try {
+      localStorage.setItem("screenShare.sendMacShortcuts", String(next));
+    } catch {
+      /* window preference only */
+    }
+  };
   const [keyboardHere, setKeyboardHere] = useState(false);
   // A key the machine cannot take: one quiet line for a few seconds.
   const [unsentKey, setUnsentKey] = useState(false);
@@ -350,6 +369,10 @@ function ScreenViewerSessionRun({
     [measure, sessionRef],
   );
   useScreenControlInput({
+    token,
+    sendShortcuts,
+    onCapture: setCaptured,
+    onToggleCapture: toggleShortcuts,
     enabled: controlling && shortcuts !== "here" && !live.locked && !typeTextOpen,
     characters: text && keysMode === "characters",
     canvasRef,
@@ -384,6 +407,16 @@ function ScreenViewerSessionRun({
       canvasRef={canvasRef}
       areaRef={areaRef}
       keyboardHere={keyboardHere}
+      macShortcuts={
+        window.desktopBridge?.screenShare?.captureKeys
+          ? {
+              captured: captured === "armed",
+              needsAccess: captured === "needsAccess",
+              send: sendShortcuts,
+              toggle: toggleShortcuts,
+            }
+          : undefined
+      }
       unsentKey={unsentKey}
       controlStarting={controlling && shortcuts === "here" && !typeTextOpen}
       shortcutsHere={controlling && shortcuts === "failed"}
@@ -399,7 +432,10 @@ function ScreenViewerSessionRun({
       statsLine={showStats ? statsLine : null}
       onToggleStats={() => setShowStats((value) => !value)}
       onRequestControl={() => sessionRef.current?.requestControl()}
-      onStopControl={() => sessionRef.current?.stopControl()}
+      onStopControl={() => {
+        areaRef.current?.blur();
+        sessionRef.current?.stopControl();
+      }}
       onAction={(action) => sessionRef.current?.action(action)}
       keysMode={keysMode}
       onKeysMode={(mode) => {
@@ -411,7 +447,10 @@ function ScreenViewerSessionRun({
       onTypeTextOpen={setTypeTextOpen}
       onTypedCode={(code) => sessionRef.current?.typedCode(code)}
       onChooseDisplay={(displayId) => sessionRef.current?.chooseDisplay(displayId)}
-      onEnd={() => sessionRef.current?.end()}
+      onEnd={() => {
+        areaRef.current?.blur();
+        sessionRef.current?.end();
+      }}
       onClose={onClose}
       onRetry={onRetry}
       onForgetKey={() => {
@@ -432,9 +471,17 @@ function ScreenViewerClaimed(props: {
   const tx = useTx();
   const receiptRef: ReceiptRef = useRef(null);
   const finishRef: FinishRef = useRef(null);
-  const claim = useViewClaim(props.environmentId, receiptRef, finishRef);
+  const [token] = useState(newViewToken);
+  const claim = useViewClaim(props.environmentId, receiptRef, finishRef, token);
   if (claim === "ok")
-    return <ScreenViewerSessionRun {...props} receiptRef={receiptRef} finishRef={finishRef} />;
+    return (
+      <ScreenViewerSessionRun
+        token={token}
+        {...props}
+        receiptRef={receiptRef}
+        finishRef={finishRef}
+      />
+    );
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center bg-muted p-6">
       <div
