@@ -102,6 +102,7 @@ it("keeps the capture off while keys go as characters, so this device's layout d
   });
   const events: ScreenShareInputEvent[] = [];
   const noop = () => {};
+  const onToggleCapture = vi.fn();
   function Picture() {
     const area = useRef<HTMLDivElement>(null);
     const canvas = useRef<HTMLCanvasElement>(null);
@@ -110,7 +111,7 @@ it("keeps the capture off while keys go as characters, so this device's layout d
       sendShortcuts: true,
       characters: true,
       onCapture: noop,
-      onToggleCapture: noop,
+      onToggleCapture,
       token: "test-view",
       keys2: true,
       focusRef: area,
@@ -135,6 +136,19 @@ it("keeps the capture off while keys go as characters, so this device's layout d
     expect(events.filter((e) => e.t === "text" || e.t === "key")).toEqual([
       { t: "text", text: "a" },
     ]);
+    // Control+Option+K leaves the saved capture setting alone while the capture is off here.
+    host.firstChild!.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        code: "KeyK",
+        key: "˚",
+        ctrlKey: true,
+        altKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(onToggleCapture).not.toHaveBeenCalled();
+    expect(events.filter((e) => e.t === "text" || e.t === "key")).toHaveLength(1);
   } finally {
     act(() => root.unmount());
     host.remove();

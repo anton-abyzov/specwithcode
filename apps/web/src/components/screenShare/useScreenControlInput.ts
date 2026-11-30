@@ -308,7 +308,9 @@ export function useScreenControlInput(input: {
       if (bridge?.captureKeys && event.code === "KeyK" && event.ctrlKey && event.altKey) {
         event.preventDefault();
         event.stopPropagation();
-        if (down && !event.repeat) toggleRef.current();
+        // As characters the capture is off and its switch disabled: the chord changes nothing,
+        // so a later switch back to keys finds the setting the person left.
+        if (down && !event.repeat && !characters) toggleRef.current();
         return;
       }
       // What the browser says is held now comes first: an Option let go while this window did
