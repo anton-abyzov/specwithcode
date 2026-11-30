@@ -919,6 +919,14 @@ it("scheduleTask gives a coordinator's routines their own thread and binds a wor
     });
     expect(saved.at(-1)?.threadId).toBe(workerThreadId);
     expect(saved.at(-1)?.ownThread).toBe(false);
+    // Asking for both keeps the routine on a thread of its own, as create does.
+    yield* service.updateScheduledTask(scopeFor(workerThreadId), {
+      scheduledTaskId: ownRoutine.id,
+      bindToCurrentThread: true,
+      ownThread: true,
+    });
+    expect(saved.at(-1)?.threadId).toBe(ownRoutine.threadId);
+    expect(saved.at(-1)?.ownThread).toBe(true);
     // Unbinding it again gives it a thread of its own.
     yield* service.updateScheduledTask(scopeFor(workerThreadId), {
       scheduledTaskId: ownRoutine.id,

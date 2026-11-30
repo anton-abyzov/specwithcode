@@ -3290,9 +3290,11 @@ const make = Effect.gen(function* () {
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
         yield* assertCheckAllowed(input.check, [limits, existing]);
         // A coordinator cannot bind a routine to itself; it keeps its own thread.
+        // Asking for a thread of its own wins over binding, as it does at create.
         const bindToCurrentThread =
           input.bindToCurrentThread === true &&
-          callerIsCoordinator(parent, yield* requireProject(existing.projectId))
+          (input.ownThread === true ||
+            callerIsCoordinator(parent, yield* requireProject(existing.projectId)))
             ? undefined
             : input.bindToCurrentThread;
         if (
