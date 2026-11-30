@@ -129,6 +129,28 @@ class DeviceViewerTest {
         assertEquals(Status.Error, started.status)
     }
 
+    @Test fun theBackgroundDropsThePageAndTheReturnLoadsAFreshOne() {
+        val scripts = mutableListOf<String>()
+        val viewer = viewer(scripts)
+        viewer.received(DeviceStreamMessage.Input(true))
+        viewer.background()
+        assertTrue(viewer.paused)
+        assertFalse(viewer.inputConnected)
+        assertEquals(listOf(DeviceStreamDocument.STOP_SCRIPT), scripts)
+        viewer.foreground()
+        assertFalse(viewer.paused)
+        assertEquals(1, viewer.attempt)
+        // A return without a trip to the background changes nothing.
+        viewer.foreground()
+        assertEquals(1, viewer.attempt)
+        // After a failure the message stays up; the person reconnects.
+        viewer.fail("Nope")
+        viewer.background()
+        viewer.foreground()
+        assertEquals(1, viewer.attempt)
+        assertEquals("Nope", viewer.streamError)
+    }
+
     @Test fun commandsReachThePage() {
         val scripts = mutableListOf<String>()
         viewer(scripts).command(DeviceCommand.Home)

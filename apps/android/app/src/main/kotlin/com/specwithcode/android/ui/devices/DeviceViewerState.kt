@@ -35,8 +35,29 @@ class DeviceViewerState(
     var deadAttempt by mutableIntStateOf(-1)
         private set
 
+    /** In the background: no page exists, so nothing can start streaming until the app returns. */
+    var paused by mutableStateOf(false)
+        private set
+
     private var refusals = 0
     private var processRetried = false
+
+    /**
+     * The app went to the background. The page is dropped rather than told to stop, since a page
+     * still loading would ignore the stop and start streaming afterwards.
+     */
+    fun background() {
+        stop()
+        paused = true
+        inputConnected = false
+    }
+
+    /** The app is back: streams don't survive the background, so load again with a fresh ticket. */
+    fun foreground() {
+        if (!paused) return
+        paused = false
+        if (streamError == null) reconnect()
+    }
 
     /** Clears what the last attempt showed before a new ticket loads. */
     fun beginAttempt() {

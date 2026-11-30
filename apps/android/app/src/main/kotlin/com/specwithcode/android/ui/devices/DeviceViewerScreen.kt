@@ -6,11 +6,13 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.os.Handler
 import android.os.Looper
+import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
@@ -125,8 +127,8 @@ fun DeviceViewerScreen(machineId: String, key: String, state: AppState, engine: 
             viewer.accessError = e.readable()
         }
     }
-    LaunchedEffect(viewer.attempt, viewer.started, viewer.access != null) {
-        if (viewer.started || viewer.access == null) return@LaunchedEffect
+    LaunchedEffect(viewer.attempt, viewer.started, viewer.access != null, viewer.paused) {
+        if (viewer.started || viewer.access == null || viewer.paused) return@LaunchedEffect
         delay(DeviceViewerState.START_TIMEOUT_MS)
         viewer.startTimedOut()
     }
@@ -139,17 +141,10 @@ fun DeviceViewerScreen(machineId: String, key: String, state: AppState, engine: 
     // Streams don't survive the background; come back with a fresh ticket.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
-        var wentToBackground = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_STOP -> {
-                    wentToBackground = true
-                    viewer.stop()
-                }
-                Lifecycle.Event.ON_START -> if (wentToBackground) {
-                    wentToBackground = false
-                    if (viewer.access != null && viewer.streamError == null) viewer.reconnect()
-                }
+                Lifecycle.Event.ON_STOP -> viewer.background()
+                Lifecycle.Event.ON_START -> viewer.foreground()
                 else -> Unit
             }
         }
@@ -165,7 +160,7 @@ fun DeviceViewerScreen(machineId: String, key: String, state: AppState, engine: 
         val colors = Weave.colors
         Box(Modifier.fillMaxSize().background(colors.sunken).testTag("device.viewer")) {
             val access = viewer.access
-            if (session != null && access != null && script != null && viewer.deadAttempt != viewer.attempt) {
+            if (session != null && access != null && script != null && viewer.deadAttempt != viewer.attempt && !viewer.paused) {
                 val html = remember(access, session.deviceId, session.isAndroid) {
                     DeviceStreamDocument.html(DeviceStreamDocument.configuration(access, session), script)
                 }
@@ -379,6 +374,11 @@ private fun DeviceStreamView(
                     },
                     DeviceStreamDocument.BRIDGE,
                 )
+                // Console output, including the browser's own failed-connection lines that quote the
+                // ticket in the URL, stays out of logcat.
+                webChromeClient = object : WebChromeClient() {
+                    override fun onConsoleMessage(message: ConsoleMessage): Boolean = true
+                }
                 webViewClient = object : WebViewClient() {
                     // Only the document itself loads in the frame; the stream opens its own connections.
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
