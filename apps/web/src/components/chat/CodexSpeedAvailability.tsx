@@ -40,7 +40,13 @@ export function CodexUnavailableSpeedSection({
         </div>
         <MenuRadioGroup value="default">
           {speed.options.map((option) => (
-            <MenuRadioItem key={option.id} value={option.id} hideIndicator disabled>
+            <MenuRadioItem
+              key={option.id}
+              value={option.id}
+              hideIndicator
+              disabled
+              className="opacity-60 data-disabled:opacity-60"
+            >
               <span className="flex w-full min-w-0 flex-col">
                 <span className="min-w-0 truncate">
                   {option.label}
@@ -55,9 +61,22 @@ export function CodexUnavailableSpeedSection({
         </MenuRadioGroup>
         <div className="px-2 pt-1 pb-1.5 text-muted-foreground text-xs">
           <p>{tx(speed.reason)}</p>
-          <p className="mt-1">{tx(speed.fix)}</p>
+          <p className="mt-1">{withInlineCode(tx(speed.fix))}</p>
         </div>
       </MenuGroup>
     </div>
+  );
+}
+
+/** `text` with each `code` span set in a monospace face. */
+function withInlineCode(text: string) {
+  return text.split("`").map((part, index) =>
+    index % 2 === 1 ? (
+      <code key={index} className="rounded bg-muted px-1 font-mono text-[0.95em]">
+        {part}
+      </code>
+    ) : (
+      part
+    ),
   );
 }
