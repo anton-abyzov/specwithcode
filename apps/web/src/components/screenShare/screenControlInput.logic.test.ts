@@ -270,6 +270,30 @@ describe("control input on the viewer (1519)", () => {
     expect(input.held).toBe(false);
   });
 
+  it("starts a second Option+Tab on the Option still held when the other one ended the first", () => {
+    const input = new ControlInput({ keys2: true });
+    const flags = { shiftKey: false, ctrlKey: false, altKey: true, metaKey: false };
+    input.key({ code: "AltLeft", down: true });
+    input.key({ code: "AltRight", down: true });
+    input.key({ code: "Tab", down: true });
+    input.key({ code: "Tab", down: false });
+    input.reconcile(flags, "AltLeft");
+    input.key({ code: "AltLeft", down: false });
+    input.take();
+    input.reconcile(flags, "Tab");
+    input.key({ code: "Tab", down: true });
+    input.key({ code: "Tab", down: false });
+    expect(input.take()).toEqual([
+      { t: "key", code: "AltRight", down: false },
+      { t: "key", code: "MetaLeft", down: true },
+      { t: "key", code: "Tab", down: true },
+      { t: "key", code: "Tab", down: false },
+    ]);
+    input.key({ code: "AltRight", down: false });
+    expect(input.take()).toEqual([{ t: "key", code: "MetaLeft", down: false }]);
+    expect(input.held).toBe(false);
+  });
+
   it("sends one Caps Lock tap for a browser that gives both edges of one press", () => {
     const tap = (input: ControlInput, caps: boolean) => {
       input.key({ code: "CapsLock", down: true, caps });
