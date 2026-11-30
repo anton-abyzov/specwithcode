@@ -69,7 +69,7 @@ Instrumented tests run through the AndroidX Test Orchestrator with `clearPackage
 
 ### CI and Play listing
 
-`.github/workflows/android.yml` runs `test`, `:app:lintDebug`, `:app:assembleDebug` and `:app:bundleRelease` on Ubuntu with JDK 21, then the smoke UI test on API 34 and 35 x86_64 emulators. The bundle is signed when the `ANDROID_UPLOAD_*` repository secrets exist and unsigned otherwise; nothing is uploaded. The Play listing (text, screenshots, feature graphic), the data safety answers and the release steps only the owner can take are in `play/` and `docs/RELEASE.md`.
+`.github/workflows/android.yml` runs `test`, `:app:lintDebug`, `:app:assembleDebug` and `:app:bundleRelease` on Ubuntu with JDK 21, then the smoke UI test on API 34 and 35 x86_64 emulators. That bundle is unsigned; a signed one comes only from a manual run on `main` in the protected `android-release` environment, and nothing is uploaded. The Play listing (text, screenshots, feature graphic), the data safety answers and the release steps only the owner can take are in `play/` and `docs/RELEASE.md`.
 
 ## Layout
 
