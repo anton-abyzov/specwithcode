@@ -16,9 +16,9 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.webp" />
-    <img src="assets/readme/hero-light.webp" width="760" alt="Animated diagram. You give the coordinator one goal. It writes a plan and starts three worker threads: Claude Code on a Mac, Codex on a Windows PC and GitHub Copilot on a Linux server. When the Claude plan reaches 99% used, the next task goes to a provider with room. In the second scene, Codex continues a Claude Code thread at 99% with its history." />
+    <img src="assets/readme/hero-light.webp" width="760" alt="Animated diagram in two scenes. First, plans you pay for: you give the coordinator one goal, it writes a plan of four tasks and starts threads on Claude Code on a Mac, Codex on a Windows PC and GitHub Copilot on a Linux server. When the Claude plan reaches 99% used, the next task, Refunds, goes to Copilot, which has room. Second, with free plans in the mix: Claude Code on your Claude plan works on the Mac, a Windows PC on DeepSeek with your API key and a Linux server on Copilot Free join, and when Claude Code reaches 99%, Codex on a free ChatGPT account picks up the same thread with its recent history. One task ends waiting for you because two tests fail." />
   </picture>
-  <br/><sub>Illustration of the flow, 25 s loop. A thread moves on only to a provider you are signed in to, in the order you set.</sub>
+  <br/><sub>Illustration of the flow, 25 s loop. A thread moves on only to a provider you are signed in to that has room, under the project's rule and in the order you set.</sub>
 </p>
 
 <p align="center">
@@ -38,7 +38,7 @@
 
 ## Get more out of the plans you already pay for
 
-SpecWithCode gives every project one coordinator. It hands work to your Claude Code and Codex threads on any machine you join. When a plan hits its limit, the thread moves on to another provider you are already signed in to, in the order you set.
+SpecWithCode gives every project one coordinator. It hands work to your Claude Code and Codex threads on any machine you join. When a plan nears its limit, the project's rule decides: the thread moves on to another provider you are signed in to that still has room, in the order you set, or it offers the switch, or it waits for the reset.
 
 - **Your subscriptions.** Sign in with the Claude, ChatGPT and GitHub Copilot plans you have, or use your own API keys. SpecWithCode sells no model access and adds no markup.
 - **One coordinator.** Give it a goal. It plans the work, starts the threads and reports back, so you review pull requests instead of chat logs.
@@ -57,7 +57,7 @@ The four drawings illustrate real screens in the app. [The real app](#the-real-a
 
 ### Threads that already know the project
 
-A project keeps its goal, instructions and memory in one place. The coordinator splits a goal into threads, each on its own provider, model and git worktree, and every thread starts with that context. You paste nothing.
+A project keeps its goal, instructions and memory in one place. The coordinator splits a goal into threads, each on its own provider and model, and every thread starts with that context. Turn on **Use worktrees** and each thread also gets its own git worktree. You paste nothing.
 
 [How projects work](docs/studio/project-orchestration.md)
 
@@ -65,12 +65,12 @@ A project keeps its goal, instructions and memory in one place. The coordinator 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/feature-limits-dark.webp" />
-  <img align="left" width="460" src="assets/readme/feature-limits-light.webp" alt="Illustration of Usage, Limits. Claude Max is at 99% used, ChatGPT Pro at 58% and Claude Pro at 23%. Under When a provider runs out, Switch automatically is selected; the other choices are Offer the fallback and Wait for the reset." />
+  <img align="left" width="460" src="assets/readme/feature-limits-light.webp" alt="Illustration of Usage, Limits. Claude Max is at 99% used, ChatGPT Pro at 58% and Claude Pro at 23%. A note says Claude Max is at 99% and this thread continued on Codex. Under When a provider runs out, Switch automatically is selected; the other choices are Offer the fallback and Wait for the reset." />
 </picture>
 
-### Never stuck on a limit
+### Keep working when a plan hits its limit
 
-Usage › Limits shows every account and when it resets. When a provider runs out, the project switches to another one you are signed in to, offers the switch, or waits for the reset. You choose which. It switches at 99% used by default, and the thread continues with its recent conversation.
+Usage › Limits shows the usage and reset times your providers report. For each project you choose what happens near a limit: switch to another provider you are signed in to that has room, offer the switch, or wait for the reset. The switch happens at 99% used by default, and the thread continues with its recent conversation.
 
 [When a provider runs out](docs/user/usage.md#when-a-provider-runs-out) · [Watch a real run, 15 s](assets/readme/demo.gif)
 
@@ -96,7 +96,7 @@ Add a spare laptop, a Windows PC or a Linux server. The coordinator places threa
 
 ### Every agent in one window
 
-Claude Code, Codex, GitHub Copilot, Cursor, Gemini CLI and more run side by side, each with its own sign-in, tools and approvals. Change the agent in the middle of a thread and it continues with the recent conversation.
+Claude Code, Codex, GitHub Copilot, Cursor, Gemini CLI and more run side by side, each with its own sign-in, tools and approvals. Pick another model you are signed in to in the middle of a thread, and it continues with the recent conversation.
 
 [Harnesses and models](docs/providers/harnesses.md) · [Provider setup](docs/studio/copilot-and-grok.md)
 
@@ -114,7 +114,7 @@ Claude Code, Codex, GitHub Copilot, Cursor, Gemini CLI and more run side by side
 ## Install
 
 1. **Download** [SpecWithCode-arm64.dmg](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.dmg) for an Apple silicon Mac (macOS 13 or later), or take the Windows or Linux installer from the [latest release](https://github.com/anton-abyzov/specwithcode/releases/latest).
-2. **Open it** and connect a coding agent you already use, for example Claude Code or Codex. You also need git.
+2. **Install and sign in to at least one coding agent**, for example Claude Code or Codex, then open the app. You also need git; on a Mac it comes with the Xcode Command Line Tools. No SpecWithCode account is needed on one machine.
 3. **Start small:** open a project folder, pick a provider and a model, and ask for one change you can review.
 
 <details>
@@ -136,14 +136,14 @@ More: [install](docs/user/install.md) · [first run](docs/user/welcome-wizard.md
 
 ## Compared with what you use today
 
-|                                                       | One agent's own app | tmux and worktrees by hand | Cloud agents      | **SpecWithCode**                |
-| ----------------------------------------------------- | ------------------- | -------------------------- | ----------------- | ------------------------------- |
-| Claude Code, Codex, Copilot and more in one window    | One vendor          | Yes, many terminals        | One vendor        | **Yes**                         |
-| A coordinator splits one goal into parallel tasks     | Within one vendor   | You do it                  | Within one vendor | **Yes, across vendors**         |
-| Continues on another provider when one hits its limit | No                  | You re-explain the task    | No                | **Yes, recent history kept**    |
-| Runs on your own machines and sign-ins                | Yes, one machine    | Yes                        | No, vendor cloud  | **Yes, Mac, Linux and Windows** |
-| Plan and evidence saved in your repo                  | No                  | Only if you write it       | No                | **Yes, spec in git**            |
-| Price                                                 | Your plan           | Free                       | Your plan         | **Free, MIT**                   |
+|                                                       | One agent's own app | tmux and worktrees by hand | Cloud agents      | **SpecWithCode**                           |
+| ----------------------------------------------------- | ------------------- | -------------------------- | ----------------- | ------------------------------------------ |
+| Claude Code, Codex, Copilot and more in one window    | One vendor          | Yes, many terminals        | One vendor        | **Yes**                                    |
+| A coordinator splits one goal into parallel tasks     | Within one vendor   | You do it                  | Within one vendor | **Yes, across vendors**                    |
+| Continues on another provider when one hits its limit | No                  | You re-explain the task    | No                | **Yes, by your rule, recent history kept** |
+| Runs on your own machines and sign-ins                | Yes, one machine    | Yes                        | No, vendor cloud  | **Yes, Mac, Linux and Windows**            |
+| Plan and evidence saved in your repo                  | No                  | Only if you write it       | No                | **Yes, spec in git**                       |
+| Price                                                 | Your plan           | Free                       | Your plan         | **Free, MIT**                              |
 
 SpecWithCode is not a cloud service: work runs on the machine you choose and stops when it sleeps.
 
@@ -184,9 +184,12 @@ Contributor notes, architecture and focused checks are in [AGENTS.md](AGENTS.md)
 
 Folders, sessions and project data stay on your machine. Telemetry and the hosted relay are off by default. Model calls go to the providers you choose, as they would from your terminal. See [security boundaries](docs/studio/security.md) and [telemetry](docs/user/telemetry.md).
 
-## Status
+<details>
+<summary><b>Status:</b> early access</summary>
 
-Early access. Projects, providers, usage limits, machines, routines and the Telegram and Google connections are in the current build and in daily use. Live project runs are recorded with Codex and Claude Code; Grok Build and OpenCode have tutorial runs; Cursor and Antigravity workers have no recorded project run yet. See the [changelog](CHANGELOG.md).
+Projects, providers, usage limits, machines, routines and the Telegram and Google connections are in the current build and in daily use. Live project runs are recorded with Codex and Claude Code; Grok Build and OpenCode have tutorial runs; Cursor and Antigravity workers have no recorded project run yet. See the [changelog](CHANGELOG.md).
+
+</details>
 
 ## Contributing
 

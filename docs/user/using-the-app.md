@@ -2,6 +2,8 @@
 
 A short tour of what you do after [installing SpecWithCode](./install.md), with links to the page for each part.
 
+Before the first task, install and sign in to at least one coding agent, for example Claude Code or Codex, and install git (on a Mac it comes with the Xcode Command Line Tools). No SpecWithCode account is needed to use the app on one machine; [SpecWithCode Connect](./remote-access.md) is optional and only joins machines and devices.
+
 ## Threads, projects and machines
 
 - **Start a thread**: pick a folder, a provider and a model, and talk to the agent. Plans, approvals, steering, queued turns and git checkpoints work as in the agent's own app.
@@ -19,6 +21,8 @@ Projects keep their coordinator in the main pane, with workers beside it. For sh
 The unreleased [project handoff model](../studio/logical-projects.md) keeps one named project and coordinator window across explicitly linked machines. Threads retain their execution machine and recorded model; earlier coordinator segments remain readable. Handoffs start a fresh provider session, and unreachable machines can have history that is temporarily unavailable. Existing independent projects require explicit association.
 
 For umbrella projects with nested repositories, see [project transfer choices](./add-a-machine.md#projects-in-an-umbrella-folder).
+
+A project's plan, task evidence and handoffs are SpecWeave files in the repository, so any tool can continue the work with `specweave pickup` from [SpecWeave](https://github.com/anton-abyzov/specweave). Threads show that plan as they work; see [plan and progress in threads](../studio/plan-progress.md).
 
 ## Access and permissions
 
@@ -41,6 +45,8 @@ Automatic fallback requires an explicit configured choice before selecting ACP a
 HTML reports open from a compact preview into a focused reader. The conversation stays available through Show thread. See the [report experience](../reports/report-experience.md) for behavior and compatibility limits.
 
 Settings > Skills manages versions and agent visibility. Claude plugin skills use the whole-plugin control; disabled plugins stay visible so you can turn them back on or Undo. Version updates require a fresh preview if the registry changes before confirmation.
+
+A project can add local MCP servers as connections. **Check connection** discovers their tools, and you grant each tool one by one; see [project orchestration](../studio/project-orchestration.md).
 
 **Settings → Connections** includes a read-only [MCP connections library](../connections-library.md) for Codex and Claude Code on each machine. Project **Environment** adds project declarations and overrides alongside SpecWithCode-managed tool grants. Configuration is shown separately from unverified authentication and session availability.
 
