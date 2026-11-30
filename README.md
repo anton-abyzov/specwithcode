@@ -70,14 +70,14 @@ Free, no account, bring your own subscriptions or API keys. SpecWithCode sells n
 
 ## Compared with what you use today
 
-|                                                       | One agent's own app | tmux and worktrees by hand | Cloud agents      | **SpecWithCode**                |
-| ----------------------------------------------------- | ------------------- | -------------------------- | ----------------- | ------------------------------- |
-| Claude Code, Codex, Copilot and more in one window    | One vendor          | Yes, many terminals        | One vendor        | **Yes**                         |
-| A coordinator splits one goal into parallel tasks     | Within one vendor   | You do it                  | Within one vendor | **Yes, across vendors**         |
-| Continues on another provider when one hits its limit | No                  | You re-explain the task    | No                | **Yes, history kept**           |
-| Runs on your own machines and sign-ins                | Yes, one machine    | Yes                        | No, vendor cloud  | **Yes, Mac, Linux and Windows** |
-| Plan and evidence saved in your repo                  | No                  | Only if you write it       | No                | **Yes, spec in git**            |
-| Price                                                 | Your plan           | Free                       | Your plan         | **Free, MIT**                   |
+| | One agent's own app | tmux and worktrees by hand | Cloud agents | **SpecWithCode** |
+|---|---|---|---|---|
+| Claude Code, Codex, Copilot and more in one window | One vendor | Yes, many terminals | One vendor | **Yes** |
+| A coordinator splits one goal into parallel tasks | Within one vendor | You do it | Within one vendor | **Yes, across vendors** |
+| Continues on another provider when one hits its limit | No | You re-explain the task | No | **Yes, history kept** |
+| Runs on your own machines and sign-ins | Yes, one machine | Yes | No, vendor cloud | **Yes, Mac, Linux and Windows** |
+| Plan and evidence saved in your repo | No | Only if you write it | No | **Yes, spec in git** |
+| Price | Your plan | Free | Your plan | **Free, MIT** |
 
 ## What it does
 
@@ -98,12 +98,12 @@ Codex thread options and model tracks show the speeds listed by the model's nati
 
 SpecWithCode is developed in SpecWithCode. A coordinator thread holds each feature's brief, worker threads on Claude Code, Codex and Copilot write the change in their own worktrees and open the pull request, and the spec, acceptance criteria and task evidence are committed as SpecWeave increments. The numbers, from October 9 to November 7, 2026:
 
-|                                                                                           | Count                                                                             | Where to check                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| SpecWithCode increments (spec.md, numbered acceptance criteria, task ledger)              | **302**, 215 completed                                                            | [`.specweave/increments`](https://github.com/anton-abyzov/specweave-umb/tree/main/.specweave/increments) in the public planning repo, e.g. [thread handoff mode](https://github.com/anton-abyzov/specweave-umb/tree/main/.specweave/increments/0967-thread-handoff-mode) and [subscription change recovery](https://github.com/anton-abyzov/specweave-umb/tree/main/.specweave/increments/1071-same-cli-subscription-change-recovery) |
-| Pull requests merged into the app                                                         | **1,393**, including 169 release PRs                                              | the development repository, private until the MIT switch on November 7; new work lands as public pull requests [here](https://github.com/anton-abyzov/specwithcode/pulls)                                                                                                                                                                                                                                                             |
-| Of those, linked in the app's own records to a SpecWithCode worker thread on the main Mac | **at least 418**, from 204 threads: 278 Claude Code, 127 Codex, 13 GitHub Copilot | thread records on that machine                                                                                                                                                                                                                                                                                                                                                                                                        |
-| Machines                                                                                  | a Mac and a Linux server, paired over SpecWithCode Connect                        | [handoff end-to-end test](https://specwithcode.com/?utm_source=github&utm_medium=readme&utm_campaign=stars-nov26#built-with-itself)                                                                                                                                                                                                                                                                                                   |
+| | Count | Where to check |
+|---|---|---|
+| SpecWithCode increments (spec.md, numbered acceptance criteria, task ledger) | **302**, 215 completed | [`.specweave/increments`](https://github.com/anton-abyzov/specweave-umb/tree/main/.specweave/increments) in the public planning repo, e.g. [thread handoff mode](https://github.com/anton-abyzov/specweave-umb/tree/main/.specweave/increments/0967-thread-handoff-mode) and [subscription change recovery](https://github.com/anton-abyzov/specweave-umb/tree/main/.specweave/increments/1071-same-cli-subscription-change-recovery) |
+| Pull requests merged into the app | **1,393**, including 169 release PRs | the development repository, private until the MIT switch on November 7; new work lands as public pull requests [here](https://github.com/anton-abyzov/specwithcode/pulls) |
+| Of those, linked in the app's own records to a SpecWithCode worker thread on the main Mac | **at least 418**, from 204 threads: 278 Claude Code, 127 Codex, 13 GitHub Copilot | thread records on that machine |
+| Machines | a Mac and a Linux server, paired over SpecWithCode Connect | [handoff end-to-end test](https://specwithcode.com/?utm_source=github&utm_medium=readme&utm_campaign=stars-nov26#built-with-itself) |
 
 The 418 is a floor, not the total: PRs from threads on the Linux worker, threads deleted since, and release automation are not in that count, and some changes were made outside the app.
 
