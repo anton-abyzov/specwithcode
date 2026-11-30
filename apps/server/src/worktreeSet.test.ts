@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - the planner is pure and takes Node's path for platform cases.
+import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -7,7 +8,11 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { worktreeFolderName, worktreeSetFolder } from "./worktreePlacement.ts";
+import {
+  prepareWorktreeSetFolder,
+  worktreeFolderName,
+  worktreeSetFolder,
+} from "./worktreePlacement.ts";
 import {
   planWorktreeSet,
   readWorktreeSet,
@@ -88,6 +93,95 @@ describe("worktree set folder", () => {
         version: 1,
         members: [{ repository: "/r", relativePath: "", id: "root" }],
       });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("refuses a custom location that holds the project, as single worktrees do", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const fs = yield* FileSystem.FileSystem;
+      const projects = yield* fs.makeTempDirectoryScoped({ prefix: "set-place-" });
+      const projectRoot = path.join(projects, "umbrella");
+      yield* fs.makeDirectory(projectRoot);
+      const input = {
+        defaultDir: path.join(projects, "home", "worktrees"),
+        projectRoot,
+        branch: "feat/x",
+        path,
+      };
+      expect(
+        yield* prepareWorktreeSetFolder({ ...input, setting: projects, mode: "custom" }),
+      ).toBeNull();
+      expect(yield* prepareWorktreeSetFolder({ ...input, setting: "" })).toBe(
+        path.join(projects, "home", "worktrees", "umbrella", "feat-x"),
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("inside the project, keeps the sets out of the project's git status", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const fs = yield* FileSystem.FileSystem;
+      const projectRoot = yield* fs.makeTempDirectoryScoped({ prefix: "set-project-" });
+      NodeChildProcess.execFileSync("git", ["init", "-q", projectRoot]);
+      const folder = yield* prepareWorktreeSetFolder({
+        setting: "",
+        mode: "project",
+        defaultDir: path.join(projectRoot, "unused"),
+        projectRoot,
+        branch: "feat/x",
+        path,
+      });
+      expect(folder).toBe(
+        path.join(projectRoot, ".specwithcode", "worktrees", path.basename(projectRoot), "feat-x"),
+      );
+      const exclude = yield* fs.readFileString(path.join(projectRoot, ".git", "info", "exclude"));
+      expect(exclude).toContain("/.specwithcode/worktrees/");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("refuses a symlink below the location that leads into the project", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "set-link-" });
+      const projectRoot = path.join(root, "umbrella");
+      const storage = path.join(root, "storage");
+      yield* fs.makeDirectory(projectRoot);
+      yield* fs.makeDirectory(storage);
+      yield* fs.symlink(projectRoot, path.join(storage, "umbrella"));
+      expect(
+        yield* prepareWorktreeSetFolder({
+          setting: storage,
+          mode: "custom",
+          defaultDir: path.join(root, "unused"),
+          projectRoot,
+          branch: "feat/x",
+          path,
+        }),
+      ).toBeNull();
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("inside a project that is not a repository, leaves an enclosing checkout alone", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const fs = yield* FileSystem.FileSystem;
+      const outer = yield* fs.makeTempDirectoryScoped({ prefix: "set-outer-" });
+      NodeChildProcess.execFileSync("git", ["init", "-q", outer]);
+      const projectRoot = path.join(outer, "umbrella");
+      yield* fs.makeDirectory(projectRoot);
+      const folder = yield* prepareWorktreeSetFolder({
+        setting: "",
+        mode: "project",
+        defaultDir: path.join(outer, "unused"),
+        projectRoot,
+        branch: "feat/x",
+        path,
+      });
+      expect(folder).not.toBeNull();
+      const exclude = yield* fs.readFileString(path.join(outer, ".git", "info", "exclude"));
+      expect(exclude).not.toContain("/.specwithcode/worktrees/");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

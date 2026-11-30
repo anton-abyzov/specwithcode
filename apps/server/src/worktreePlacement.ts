@@ -1,9 +1,10 @@
 import type { WorktreeLocationMode } from "@specweave-studio/contracts";
 import { resolveWorktreeLocationMode } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
-import type * as FileSystem from "effect/FileSystem";
-import type * as Path from "effect/Path";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 
+import { runGit } from "./fleet/folderTransfer/git.ts";
 import { resolveWorktreesDirectory } from "./worktreesDirectory.ts";
 
 /** Resolve existing ancestors so a missing custom folder cannot hide a symlink escape. */
@@ -92,6 +93,60 @@ export function worktreeSetFolder(input: {
   );
   if (parent === null) return null;
   return path.join(parent, path.basename(input.projectRoot), worktreeFolderName(input.branch));
+}
+
+/**
+ * `worktreeSetFolder`, checked as single worktrees are: the location must pass
+ * `validateWorktreePlacement` against the project folder, and "Inside project"
+ * adds the private ignore rule when the project folder is a Git repository.
+ * Null when the location is unsafe or not usable on this machine.
+ */
+export function prepareWorktreeSetFolder(input: Parameters<typeof worktreeSetFolder>[0]) {
+  return Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const folder = worktreeSetFolder(input);
+    if (folder === null) return null;
+    const parent = path.dirname(path.dirname(folder));
+    const placement = { directory: parent, repository: input.projectRoot, setting: input.setting };
+    const checked = yield* validateWorktreePlacement(
+      input.mode ? { ...placement, mode: input.mode } : placement,
+      fs,
+      path,
+    );
+    if (checked === null) return null;
+    // The project and branch folders below it must not lead elsewhere: an
+    // existing symlink there would move the set out of the checked location.
+    const canonicalParent = yield* canonicalFuturePath(parent, fs, path);
+    const expected = path.join(
+      canonicalParent,
+      path.basename(path.dirname(folder)),
+      path.basename(folder),
+    );
+    if ((yield* canonicalFuturePath(folder, fs, path)) !== expected) return null;
+    const mode = resolveWorktreeLocationMode({
+      worktreesDirectory: input.setting,
+      worktreeLocationMode: input.mode,
+    });
+    if (mode === "project") {
+      const result = yield* Effect.tryPromise(() =>
+        runGit(input.projectRoot, ["rev-parse", "--show-toplevel", "--git-path", "info/exclude"], {
+          allowFailure: true,
+        }),
+      );
+      const [toplevel, exclude] = result.stdout.split("\n").map((line) => line.trim());
+      // Only the project's own repository: a project folder that is not one has
+      // no status to keep clean, and an enclosing checkout is not the project's.
+      if (
+        result.code === 0 &&
+        toplevel &&
+        exclude &&
+        (yield* fs.realPath(toplevel)) === (yield* fs.realPath(input.projectRoot))
+      )
+        yield* ignoreProjectWorktrees(path.resolve(input.projectRoot, exclude), fs, path);
+    }
+    return folder;
+  });
 }
 
 /** A branch's folder name, named as single worktrees are: short enough for Windows. */

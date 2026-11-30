@@ -52,7 +52,7 @@ import {
   removeWorktreeSetMembers,
   resolveWorktreeSetRepositories,
 } from "../git/worktreeSetGit.ts";
-import { worktreeSetFolder } from "../worktreePlacement.ts";
+import { prepareWorktreeSetFolder } from "../worktreePlacement.ts";
 import type { WorktreeSetMember } from "../worktreeSet.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { emptyThreadFolderLaunch } from "../mcp/toolkits/project/launchWorkspace.ts";
@@ -550,21 +550,23 @@ const make = Effect.gen(function* () {
           yield* serverSettings.getSettings,
           input.projectId,
         ).settings;
-        const folder = worktreeSetFolder({
-          setting: placementSettings.worktreesDirectory,
-          mode: placementSettings.worktreeLocationMode,
-          defaultDir: setConfig.value.worktreesDir,
-          projectRoot: project.workspaceRoot,
-          branch: branch!,
-          path: setPath.value,
-        });
+        const folder = yield* services(
+          prepareWorktreeSetFolder({
+            setting: placementSettings.worktreesDirectory,
+            mode: placementSettings.worktreeLocationMode,
+            defaultDir: setConfig.value.worktreesDir,
+            projectRoot: project.workspaceRoot,
+            branch: branch!,
+            path: setPath.value,
+          }),
+        ).pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)));
         if (folder === null)
           return yield* mapError(
             input,
             "provision-worktree",
             threadId,
           )(
-            `The worktree location "${placementSettings.worktreesDirectory}" must be an absolute folder on this machine, not a drive root. Change it in Settings → Storage.`,
+            `The worktree location "${placementSettings.worktreesDirectory}" must be an absolute folder on this machine, not a drive root, and outside the project folder. Change it in Settings → Storage.`,
           );
         yield* setupTracker.stageStatus(threadId, "checkout", "running");
         yield* services(
