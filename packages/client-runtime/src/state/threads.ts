@@ -24,6 +24,7 @@ import { HttpClient } from "effect/http";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
+import { RemoteEnvironmentAuthFetchError } from "../rpc/http.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import { connectionProjectionPhase } from "../connection/model.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
@@ -797,10 +798,18 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       const client = httpClient.value;
       const fetchPage = (timeoutMs: number) =>
         Effect.gen(function* () {
-          // A reconnect between attempts may have moved the machine's address.
+          // Each attempt uses the route the supervisor holds now. A reconnect may
+          // have moved the machine, and a cleared route is never used again: its
+          // address may now reach another host, which must not get the credential.
           const latestPrepared = yield* SubscriptionRef.get(supervisor.prepared);
+          if (Option.isNone(latestPrepared)) {
+            return yield* new RemoteEnvironmentAuthFetchError({
+              message: "Environment is not connected.",
+              cause: "route-cleared",
+            });
+          }
           return yield* fetchEnvironmentThreadHistoryPage({
-            prepared: Option.getOrElse(latestPrepared, () => preparedOption.value),
+            prepared: latestPrepared.value,
             threadId,
             cursor: requestCursor,
             signer: dpopSigner,

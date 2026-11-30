@@ -63,6 +63,22 @@ function isTransportFailure(error: unknown): boolean {
 
 const NO_ANSWER_REASONS: ReadonlySet<string> = new Set(["network", "timeout", "transport"]);
 
+/** The reason of a connection error wrapped in an authorization failure, if any. */
+function transientReasonOf(error: unknown): string | undefined {
+  let current = (error as { readonly cause?: unknown }).cause;
+  for (let depth = 0; current !== undefined && current !== null && depth < 6; depth += 1) {
+    if (tagOf(current) === "ConnectionTransientError") {
+      const reason = (current as { readonly reason?: unknown }).reason;
+      return typeof reason === "string" ? reason : undefined;
+    }
+    current =
+      typeof current === "object" && "cause" in current
+        ? (current as { readonly cause?: unknown }).cause
+        : undefined;
+  }
+  return undefined;
+}
+
 function tagOf(error: unknown): string | undefined {
   if (typeof error !== "object" || error === null || !("_tag" in error)) return undefined;
   const tag = (error as { readonly _tag: unknown })._tag;
@@ -106,8 +122,10 @@ export function threadHistoryErrorMessage(error: unknown): string {
     case "RemoteEnvironmentAuthTimeoutError":
       return THREAD_HISTORY_TIMEOUT_MESSAGE;
     case "RemoteEnvironmentAuthFetchError":
-      if (isTransportFailure(error)) return THREAD_HISTORY_UNREACHABLE_MESSAGE;
-      break;
+      if (!isTransportFailure(error)) break;
+      return transientReasonOf(error) === "timeout"
+        ? THREAD_HISTORY_TIMEOUT_MESSAGE
+        : THREAD_HISTORY_UNREACHABLE_MESSAGE;
     case "RemoteEnvironmentAuthUndeclaredStatusError":
     case "RemoteEnvironmentAuthInvalidJsonError":
       return THREAD_HISTORY_FAILED_MESSAGE;

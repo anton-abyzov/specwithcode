@@ -157,13 +157,16 @@ const makeSlowHarness = Effect.fn("TestThreadHistoryRetry.makeHarness")(function
     probe: Effect.void,
     closed: Effect.never,
   };
+  const prepared = yield* SubscriptionRef.make<Option.Option<PreparedConnection>>(
+    Option.some(PREPARED),
+  );
   const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
     target: TARGET,
     state: yield* SubscriptionRef.make<SupervisorConnectionState>(AVAILABLE_CONNECTION_STATE),
     session: yield* SubscriptionRef.make<Option.Option<RpcSession.RpcSession>>(
       Option.some(session),
     ),
-    prepared: yield* SubscriptionRef.make<Option.Option<PreparedConnection>>(Option.some(PREPARED)),
+    prepared,
     connect: Effect.void,
     disconnect: Effect.void,
     retryNow: Effect.void,
@@ -232,6 +235,7 @@ const makeSlowHarness = Effect.fn("TestThreadHistoryRetry.makeHarness")(function
   return {
     threadState,
     inputs,
+    prepared,
     requests: Effect.sync(() => requests.count),
     loadEarlier: () => historyController.loadEarlier(TARGET.environmentId, v2ThreadId),
   };
@@ -322,6 +326,23 @@ describe("remote thread history on a slow machine", () => {
       });
       yield* TestClock.adjust(total);
       yield* Fiber.join(retry);
+    }),
+  );
+
+  it.effect("never retries on a route the supervisor has dropped", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeSlowHarness(["gateway", "page"]);
+      const load = yield* harness.loadEarlier().pipe(Effect.forkChild);
+      yield* settle;
+      expect(yield* harness.requests).toBe(1);
+      // A network change clears the route during the pause before the retry.
+      yield* SubscriptionRef.set(harness.prepared, Option.none());
+      yield* TestClock.adjust(THREAD_HISTORY_RETRY_DELAYS_MS[0]);
+      expect(yield* Fiber.join(load)).toEqual({
+        _tag: "error",
+        message: "Environment is not connected.",
+      });
+      expect(yield* harness.requests).toBe(1);
     }),
   );
 
@@ -480,7 +501,8 @@ describe("threadHistoryRetry", () => {
       cause: { _tag: "ConnectionTransientError", reason: "timeout", detail: "Timed out" },
     });
     expect(isRetryableThreadHistoryError(relayDropped)).toBe(true);
-    expect(threadHistoryErrorMessage(relayDropped)).toBe(THREAD_HISTORY_UNREACHABLE_MESSAGE);
+    // A credential exchange that timed out reads as a timeout, not as unreachable.
+    expect(threadHistoryErrorMessage(relayDropped)).toBe(THREAD_HISTORY_TIMEOUT_MESSAGE);
     const rateLimited = new RpcHttp.RemoteEnvironmentAuthFetchError({
       message: "Could not authorize the environment request.",
       cause: { _tag: "ConnectionTransientError", reason: "rate-limited", detail: "Slow down" },
@@ -502,6 +524,7 @@ describe("threadHistoryRetry", () => {
       },
     });
     expect(isRetryableThreadHistoryError(relaySilent)).toBe(true);
+    expect(threadHistoryErrorMessage(relaySilent)).toBe(THREAD_HISTORY_UNREACHABLE_MESSAGE);
     // A machine waiting to approve this device answered; asking again changes nothing.
     const awaitingApproval = new RpcHttp.RemoteEnvironmentAuthFetchError({
       message: "Could not authorize the environment request.",
