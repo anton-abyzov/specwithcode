@@ -381,21 +381,30 @@ describe.skipIf(
     expect(result.stdout).toContain(`specwithcode fleet add ${INVITE}`);
   });
 
-  it("asks before installing Tailscale and installs nothing without an answer", async () => {
-    const fixture = await makeFixture({ platform: "darwin", arch: "arm64" });
-    await stub(fixture, "uname", AS_MAC);
-    const result = await runInstaller(fixture, ["--join", "--coordinator", COORDINATOR]);
-    expect(result.code).toBe(1);
-    expect(result.stderr).toContain("--join needs Tailscale");
-    expect(result.stderr).toContain("--yes");
-    expect(fixture.requests).toEqual([]);
+  // The fixture keeps /usr/bin and /bin on PATH, so a host with Tailscale there has it already.
+  it.skipIf(["/usr/bin/tailscale", "/bin/tailscale"].some((path) => NodeFS.existsSync(path)))(
+    "asks before installing Tailscale and installs nothing without an answer",
+    async () => {
+      const fixture = await makeFixture({ platform: "darwin", arch: "arm64" });
+      await stub(fixture, "uname", AS_MAC);
+      const result = await runInstaller(fixture, ["--join", "--coordinator", COORDINATOR]);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("--join needs Tailscale");
+      expect(result.stderr).toContain("--yes");
+      expect(fixture.requests).toEqual([]);
 
-    const plan = await runInstaller(fixture, ["--join", "--coordinator", COORDINATOR, "--dry-run"]);
-    expect(plan.code, plan.stderr).toBe(0);
-    expect(plan.stdout).toContain(
-      "Join:      install Tailscale with Tailscale's signed macOS installer",
-    );
-  });
+      const plan = await runInstaller(fixture, [
+        "--join",
+        "--coordinator",
+        COORDINATOR,
+        "--dry-run",
+      ]);
+      expect(plan.code, plan.stderr).toBe(0);
+      expect(plan.stdout).toContain(
+        "Join:      install Tailscale with Tailscale's signed macOS installer",
+      );
+    },
+  );
 
   it("uses a managed install's own command instead of installing a second copy", async () => {
     const fixture = await makeFixture({ platform: "linux", arch: hostArch });
@@ -503,7 +512,9 @@ describe.skipIf(
     const line = result.stderr.split("\n").find((text) => text.startsWith("Report this failure: "));
     expect(line).toBeDefined();
     const url = new URL(line!.slice("Report this failure: ".length));
-    expect(url.origin + url.pathname).toBe("https://github.com/anton-abyzov/specwithcode/issues/new");
+    expect(url.origin + url.pathname).toBe(
+      "https://github.com/anton-abyzov/specwithcode/issues/new",
+    );
     expect(url.searchParams.get("title")).toMatch(/^install\.sh: could not download studio-/);
     expect(url.searchParams.get("body")).toContain(`Version: ${VERSION}`);
     expect(url.searchParams.get("body")).toContain(`Platform: linux-${hostArch}`);
