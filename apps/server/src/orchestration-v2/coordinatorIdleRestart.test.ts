@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  COORDINATOR_IDLE_RESTART_AFTER_MS,
+  COORDINATOR_IDLE_RESTART_MIN_TOKENS,
+  coordinatorIdleRestart,
+  type CoordinatorIdleRestartInput,
+} from "./coordinatorIdleRestart.ts";
+
+const LAST_REQUEST_AT = "2026-11-30T10:00:00.000Z";
+const LAST_REQUEST = Date.parse(LAST_REQUEST_AT);
+
+const idle = (over: Partial<CoordinatorIdleRestartInput> = {}) =>
+  coordinatorIdleRestart({
+    isCoordinator: true,
+    driver: "claudeAgent",
+    usage: { usedTokens: 250_000, reportedAt: LAST_REQUEST_AT },
+    pendingNativeWork: 0,
+    nowMs: LAST_REQUEST + COORDINATOR_IDLE_RESTART_AFTER_MS,
+    ...over,
+  });
+
+describe("coordinatorIdleRestart", () => {
+  it("starts a large Claude coordinator fresh once its prompt cache has lapsed", () => {
+    expect(idle()).toBe(true);
+  });
+
+  it("resumes while the cache is still warm", () => {
+    expect(idle({ nowMs: LAST_REQUEST + COORDINATOR_IDLE_RESTART_AFTER_MS - 1 })).toBe(false);
+  });
+
+  it("resumes a small context, where a cold read is cheap", () => {
+    expect(
+      idle({
+        usage: {
+          usedTokens: COORDINATOR_IDLE_RESTART_MIN_TOKENS - 1,
+          reportedAt: LAST_REQUEST_AT,
+        },
+      }),
+    ).toBe(false);
+    expect(idle({ usage: undefined })).toBe(false);
+    expect(idle({ usage: { usedTokens: 250_000, reportedAt: "not a time" } })).toBe(false);
+  });
+
+  it("leaves workers, other providers and sessions with native work alone", () => {
+    expect(idle({ isCoordinator: false })).toBe(false);
+    expect(idle({ isCoordinator: undefined })).toBe(false);
+    expect(idle({ driver: "codex" })).toBe(false);
+    expect(idle({ pendingNativeWork: 1 })).toBe(false);
+  });
+});

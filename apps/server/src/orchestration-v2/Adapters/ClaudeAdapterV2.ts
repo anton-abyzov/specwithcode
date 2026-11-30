@@ -406,6 +406,19 @@ export type ClaudeAgentSdkQueryTools = ClaudeAgentSdkQueryToolList | ClaudeAgent
 
 export const CLAUDE_READ_ONLY_ALLOWED_TOOLS = ["Read", "Glob", "Grep"] as const;
 
+/**
+ * A session with an explicit tool list (read-only threads, advisor consults)
+ * has no ToolSearch, so Claude Code cannot defer the claude.ai connectors and
+ * sends every connector's full definition with each request. Such a session
+ * may only use the tools it lists, so it starts without them, as the
+ * capability probe does. Applied last, so nothing else turns them back on.
+ */
+export function claudeAiConnectorEnvironment(
+  tools: ClaudeAgentSdkQueryTools,
+): Readonly<Record<string, string>> {
+  return isClaudeAgentSdkQueryToolList(tools) ? { ENABLE_CLAUDEAI_MCP_SERVERS: "false" } : {};
+}
+
 function claudeAgentSdkQueryToolsForSdk(
   tools: ClaudeAgentSdkQueryTools,
 ): NonNullable<ClaudeQueryOptions["tools"]> {
@@ -1293,6 +1306,7 @@ export function makeClaudeQueryOptions(input: {
       ),
       ...compiledSelection.environment,
       ...input.mcpEnvironment,
+      ...claudeAiConnectorEnvironment(selectedTools),
     },
     ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
     systemPrompt: {
@@ -8835,6 +8849,13 @@ export function makeClaudeAdapterV2(
                 hooks: subagentLaunchHooks(
                   turnInput.threadId,
                   projectContextHooks.hooks(nativeThreadId, queryOptions.hooks),
+                  // The run a launch belongs to, for the per-run subagent cap.
+                  () => {
+                    const turn = Effect.runSync(Ref.get(activeTurn));
+                    return turn?.input.threadId === turnInput.threadId
+                      ? turn.input.runId
+                      : undefined;
+                  },
                 ),
               },
             })

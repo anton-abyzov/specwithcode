@@ -391,3 +391,40 @@ function rememberReviews(
     reviewListCache.delete(reviewListCache.keys().next().value!);
   }
 }
+
+/** What earlier review rounds of an increment left: how many commits were reviewed, and the newest. */
+export interface IncrementReviewRounds {
+  /** Distinct reviewed commits on record; a round without a recorded commit does not count. */
+  readonly rounds: number;
+  readonly latest: {
+    readonly head: string;
+    readonly repo: string | null;
+    readonly verdict: "ship" | "fix first" | null;
+    readonly reportPath: string;
+  } | null;
+}
+
+/**
+ * The review rounds recorded for an increment, by its spec.md (`specweave review
+ * --record` writes the reviewed commit into each record), for a re-review's
+ * brief and its round limit.
+ */
+export async function readIncrementReviewRounds(specPath: string): Promise<IncrementReviewRounds> {
+  const records = await readReviewRecords(
+    await listReviewFilesOf(NodePath.dirname(specPath), []),
+    null,
+  );
+  const heads = new Set<string>();
+  let latest: IncrementReviewRounds["latest"] = null;
+  for (const record of records) {
+    if (record.head === null) continue;
+    heads.add(record.head.toLowerCase());
+    latest ??= {
+      head: record.head,
+      repo: record.repo,
+      verdict: record.verdict,
+      reportPath: record.path,
+    };
+  }
+  return { rounds: heads.size, latest };
+}
