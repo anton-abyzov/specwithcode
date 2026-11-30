@@ -62,6 +62,8 @@ export const DesktopVoiceSynthesizeInputSchema = Schema.Struct({
   text: SpokenText,
   voiceId: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
   rate: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 0.35, maximum: 0.6 }))),
+  /** The call's language (BCP 47), recorded on the reply's trace span only. */
+  language: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(35))),
 });
 
 /**
@@ -78,7 +80,11 @@ export const DesktopLegacyVoicePreferencesSchema = Schema.Struct({
 export type DesktopLegacyVoicePreferences = typeof DesktopLegacyVoicePreferencesSchema.Type;
 
 /** A reply spoken by the server's cloud voice (ElevenLabs), with the key it keeps. */
-export const VoiceSpeechInput = Schema.Struct({ text: SpokenText });
+export const VoiceSpeechInput = Schema.Struct({
+  text: SpokenText,
+  /** The call's language (BCP 47), recorded on the reply's trace span only. */
+  language: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(35))),
+});
 export const VoiceSpeechResult = Schema.Struct({
   /** Base64 MP3. */
   audio: Schema.String,
@@ -104,3 +110,54 @@ export const DesktopLocalVoicePreviewSchema = Schema.Struct({
   voiceId: Schema.String.check(Schema.isMaxLength(200)),
   rate: Schema.Number.check(Schema.isBetween({ minimum: 0.35, maximum: 0.6 })),
 });
+
+/**
+ * A voice language as it may appear in a trace span: the language subtag
+ * (2 or 3 letters) and a region, nothing else, so no other text can ride in
+ * the field. Anything else is dropped.
+ */
+export function voiceTraceLanguage(value: string | null | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    const locale = new Intl.Locale(value.trim().replace(/_/g, "-"));
+    if (!/^[a-z]{2,3}$/.test(locale.language)) return undefined;
+    const region = locale.region !== undefined && /^(?:[A-Z]{2}|\d{3})$/.test(locale.region);
+    return region ? `${locale.language}-${locale.region}` : locale.language;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A spoken reply the renderer played from the server (ElevenLabs), measured
+ * from the decoded audio, for its span in the desktop trace. Never the words
+ * or the audio.
+ */
+export const DesktopVoiceReplyRecordSchema = Schema.Struct({
+  engine: Schema.Literal("elevenlabs"),
+  language: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(35))),
+  characters: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100_000 })),
+  audioMs: Schema.optionalKey(
+    Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 3_600_000 })),
+  ),
+  peak: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  engineMs: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 3_600_000 })),
+  outcome: Schema.Literals(["audio", "error"]),
+  /** On failure: one of a closed set of causes, never free text. */
+  error: Schema.optionalKey(
+    Schema.Literals([
+      "settings-unreadable",
+      "not-configured",
+      "team-rules",
+      "refused",
+      "limit",
+      "voice-not-found",
+      "unreachable",
+      "interrupted",
+      "undecodable",
+      "failed",
+    ]),
+  ),
+});
+export type DesktopVoiceReplyRecord = typeof DesktopVoiceReplyRecordSchema.Type;
+

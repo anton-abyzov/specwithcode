@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { DEFAULT_SERVER_SETTINGS, type DesktopBridge } from "@specweave-studio/contracts";
 
 const state = vi.hoisted(() => ({
@@ -31,9 +31,16 @@ vi.mock("@specweave-studio/client-runtime/state/runtime", () => ({
 vi.mock("../../studio/voiceCallAudio", () => ({
   openCallMicrophone: (...args: unknown[]) => state.openMicrophone(...args),
   playCallAudio: vi.fn(),
+  measureCallAudio: vi.fn(() => Promise.resolve(null)),
 }));
 vi.mock("./VoiceSettings", () => ({ VoiceSettings: () => <span>Voice settings</span> }));
-import { useVoiceCall, VoiceCallButton, VoiceCallBar, type VoiceCall } from "./VoiceCall";
+import {
+  elevenLabsFailureCause,
+  useVoiceCall,
+  VoiceCallButton,
+  VoiceCallBar,
+  type VoiceCall,
+} from "./VoiceCall";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -230,4 +237,24 @@ it("asks before a download even when calls were already allowed", async () => {
   await act(async () => call.start());
   expect(call.consentOpen).toBe(true);
   expect(bridge.requestVoiceAccess).not.toHaveBeenCalled();
+});
+
+describe("elevenLabsFailureCause", () => {
+  it("turns the server's messages into fixed codes and nothing else", () => {
+    const cause = (detail: unknown) => elevenLabsFailureCause({ detail });
+    expect(cause("ElevenLabs access was refused. Check the API key and voice access.")).toBe(
+      "refused",
+    );
+    expect(
+      cause("ElevenLabs is at its usage or request limit. Check your ElevenLabs account."),
+    ).toBe("limit");
+    expect(cause("ElevenLabs is not selected in Voice settings.")).toBe("not-configured");
+    expect(cause("Could not read voice settings.")).toBe("settings-unreadable");
+    expect(cause("Your team's rules do not approve ElevenLabs for spoken replies.")).toBe(
+      "team-rules",
+    );
+    // Free text, such as a reply someone put in an error, never comes through.
+    expect(cause("Keep the blue branch")).toBe("failed");
+    expect(elevenLabsFailureCause(new Error("Keep the blue branch"))).toBe("failed");
+  });
 });

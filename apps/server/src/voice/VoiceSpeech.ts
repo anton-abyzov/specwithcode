@@ -1,7 +1,13 @@
 import { teamRulesProviderAllowed } from "@specweave-studio/shared/teamRules";
 import { currentTeamRules } from "../teamRules/TeamRules.ts";
-import { VoiceSpeechError, WS_METHODS, WsVoiceRpcGroup } from "@specweave-studio/contracts";
+import {
+  VoiceSpeechError,
+  voiceTraceLanguage,
+  WS_METHODS,
+  WsVoiceRpcGroup,
+} from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
 
 import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -51,6 +57,37 @@ export const synthesizeVoiceReply = (
   });
 
 /**
+ * The reply's span in the trace, like the desktop's for an on-device voice:
+ * engine, language, audio length, engine time and outcome. The words and the
+ * audio are never written. The audio is 128 kb/s MP3, so its length here comes
+ * from its size; the renderer that plays it decodes it and records length and
+ * level on the desktop span (`recordVoiceReply`).
+ */
+export function elevenLabsReplyTrace(input: {
+  readonly text: string;
+  readonly language: string | undefined;
+  readonly engineMs: number;
+  readonly result: Result.Result<{ readonly audio: string }, VoiceSpeechError>;
+}): Record<string, string | number> {
+  const language = voiceTraceLanguage(input.language);
+  const base = {
+    "voice.engine": "elevenlabs",
+    ...(language === undefined ? {} : { "voice.language": language }),
+    "voice.characters": input.text.length,
+    "voice.engineMs": Math.round(input.engineMs),
+  };
+  if (Result.isFailure(input.result)) {
+    return { ...base, "voice.outcome": "error", "voice.error": input.result.failure.detail };
+  }
+  const bytes = Buffer.byteLength(input.result.success.audio, "base64");
+  return {
+    ...base,
+    "voice.audioMs": Math.round((bytes * 8) / 128),
+    "voice.outcome": "audio",
+  };
+}
+
+/**
  * The `voice.*` handlers, registered apart from the rest of the WebSocket API
  * (see `WsVoiceRpcGroup`).
  */
@@ -58,10 +95,25 @@ export const layerRpcHandlers = WsVoiceRpcGroup.middleware(RpcInstrumentation).t
   Effect.gen(function* () {
     const settings = yield* ServerSettings.ServerSettingsService;
     return {
-      [WS_METHODS.voiceSynthesize]: ({ text }) =>
-        synthesizeVoiceReply(text).pipe(
-          Effect.provideService(ServerSettings.ServerSettingsService, settings),
-        ),
+      [WS_METHODS.voiceSynthesize]: ({ text, language }) =>
+        Effect.gen(function* () {
+          const started = performance.now();
+          const result = yield* synthesizeVoiceReply(text).pipe(
+            Effect.provideService(ServerSettings.ServerSettingsService, settings),
+            Effect.result,
+          );
+          yield* Effect.annotateCurrentSpan(
+            elevenLabsReplyTrace({
+              text,
+              language,
+              engineMs: performance.now() - started,
+              result,
+            }),
+          );
+          return yield* Result.isFailure(result)
+            ? Effect.fail(result.failure)
+            : Effect.succeed(result.success);
+        }),
     };
   }),
 );

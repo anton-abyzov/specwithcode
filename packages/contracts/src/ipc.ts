@@ -1097,6 +1097,7 @@ import type {
   DesktopVoiceVocabulary,
   DesktopLocalVoice,
   DesktopLegacyVoicePreferences,
+  DesktopVoiceReplyRecord,
 } from "./desktopVoice.ts";
 
 /**
@@ -1342,7 +1343,11 @@ export interface DesktopBridge extends DesktopUpdateBridge, DesktopArtifactAppsB
     text: string;
     voiceId?: string;
     rate?: number;
+    /** Labels the reply's trace span only. */
+    language?: string;
   }) => Promise<Uint8Array>;
+  /** Records a reply the server spoke (ElevenLabs) on its span in the desktop trace. */
+  recordVoiceReply?: (input: DesktopVoiceReplyRecord) => Promise<void>;
   openMicrophoneSettings?: () => Promise<void>;
   onTrackpadScrollEnd?: (listener: () => void) => () => void;
   /**
