@@ -257,16 +257,22 @@ function peakOf(windows: readonly HostLimitWindow[]): number | null {
  * reports no limits still gets a row with its reason, so a missing Copilot
  * reads as "reports no limits" rather than as absent.
  */
+/** A provider's name when its instance has none; gets the instance so a registry agent names itself. */
+export type HostDriverLabel = (
+  driver: ServerProvider["driver"],
+  provider?: { readonly displayName?: string | undefined; readonly iconUrl?: string | undefined },
+) => string;
+
 function providerRows(
   providers: readonly ServerProvider[],
-  driverLabel: (driver: ServerProvider["driver"]) => string,
+  driverLabel: HostDriverLabel,
   now: number,
 ): HostProviderRow[] {
   return providers
     .filter((provider) => provider.enabled && provider.installed && isProviderAvailable(provider))
     .map((provider): HostProviderRow => {
       const limits = provider.usageLimits;
-      const label = provider.displayName?.trim() || driverLabel(provider.driver);
+      const label = provider.displayName?.trim() || driverLabel(provider.driver, provider);
       const notice =
         limits === undefined
           ? missingLimitsNotice(provider)
@@ -322,7 +328,7 @@ export function collectHostLimitBlocks(
   options: {
     readonly projectEnvironmentId: EnvironmentId | null;
     readonly saved: ReadonlyMap<EnvironmentId, SavedHostReading>;
-    readonly driverLabel: (driver: ServerProvider["driver"]) => string;
+    readonly driverLabel: HostDriverLabel;
     /** The display name for a host: its nickname when the user set one. */
     readonly machineName?: (environmentId: EnvironmentId, hostLabel: string) => string;
     readonly now: number;

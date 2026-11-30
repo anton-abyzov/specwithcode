@@ -8352,6 +8352,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         runtimeMode,
         interactionMode: command.purpose === "advisor" ? "default" : command.interactionMode,
         ...(command.routing === undefined ? {} : { routing: command.routing }),
+        // In the creation event, so the first turn already reads it.
+        ...(command.advisorMode === undefined ? {} : { advisorMode: command.advisorMode }),
         launchFallbackFrom: command.launchFallbackFrom ?? null,
       };
       const task: OrchestrationV2Subagent = {

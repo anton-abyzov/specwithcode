@@ -4,14 +4,42 @@ import { ChevronDownIcon } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { Button, InlineButton } from "../ui/button";
 import { Menu, MenuCheckboxItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
+import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { NO_USAGE_FILTERS, hasUsageFilters, type UsageFilters } from "./usageFilters";
-import { FILTER_SUPPORT, driverLabel } from "./usageScope";
+import { type ProviderFilterOption, providerKeyLabel } from "./usageProviderFilter";
+import { FILTER_SUPPORT } from "./usageScope";
 import type { UsageMetric } from "./usageShortcuts";
 
 function selectionLabel(name: string, selected: readonly string[]): string {
   if (selected.length === 0) return `${name}: All`;
   if (selected.length <= 2) return `${name}: ${selected.join(", ")}`;
   return `${name}: ${selected.length} selected`;
+}
+
+interface MenuOption {
+  readonly value: string;
+  readonly label: string;
+  readonly icon?: ReactNode;
+  /** A muted word after the name, such as "Off" or "Not installed". */
+  readonly note?: string | null;
+}
+
+/** A provider option with its logo: the bundled mark, the registry icon, or initials (1571). */
+export function providerMenuOption(option: ProviderFilterOption): MenuOption {
+  return {
+    value: option.key,
+    label: option.label,
+    note: option.mark,
+    icon: (
+      <ProviderInstanceIcon
+        driverKind={option.driver as Parameters<typeof ProviderInstanceIcon>[0]["driverKind"]}
+        displayName={option.label}
+        {...(option.iconUrl ? { acpRegistryIconUrl: option.iconUrl } : {})}
+        className="size-4"
+        iconClassName="size-4"
+      />
+    ),
+  };
 }
 
 function MultiSelectMenu({
@@ -22,7 +50,7 @@ function MultiSelectMenu({
   onChange,
 }: {
   readonly name: string;
-  readonly options: readonly string[];
+  readonly options: readonly MenuOption[];
   readonly selected: ReadonlySet<string>;
   readonly labelOf: (value: string) => string;
   readonly onChange: (next: ReadonlySet<string>) => void;
@@ -58,17 +86,24 @@ function MultiSelectMenu({
         ) : null}
         {options.map((option) => (
           <MenuCheckboxItem
-            key={option}
-            checked={selected.has(option)}
+            key={option.value}
+            checked={selected.has(option.value)}
             closeOnClick={false}
+            data-option-value={option.value}
             onCheckedChange={(checked) => {
               const next = new Set(selected);
-              if (checked) next.add(option);
-              else next.delete(option);
+              if (checked) next.add(option.value);
+              else next.delete(option.value);
               onChange(next.size === options.length ? new Set() : next);
             }}
           >
-            {labelOf(option)}
+            <span className="flex min-w-0 items-center gap-2">
+              {option.icon}
+              <span className="truncate">{option.label}</span>
+              {option.note ? (
+                <span className="ms-auto ps-3 text-xs text-muted-foreground">{option.note}</span>
+              ) : null}
+            </span>
           </MenuCheckboxItem>
         ))}
       </MenuPopup>
@@ -94,7 +129,7 @@ export function UsageScopeBar({
   readonly metric: UsageMetric;
   readonly filters: UsageFilters;
   readonly setFilters: Dispatch<SetStateAction<UsageFilters>>;
-  readonly driverOptions: readonly string[];
+  readonly driverOptions: readonly ProviderFilterOption[];
   readonly projectOptions: readonly string[];
   readonly periodLabel: string | null;
   readonly notes: readonly string[];
@@ -102,14 +137,15 @@ export function UsageScopeBar({
 }) {
   const support = FILTER_SUPPORT[metric];
   const showProject = support.project === true || filters.projects.size > 0;
+  const providerLabels = new Map(driverOptions.map((option) => [option.key, option.label]));
   return (
     <div className="mb-5 flex flex-col gap-2" aria-label="Usage filters">
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <MultiSelectMenu
           name="Providers"
-          options={driverOptions}
+          options={driverOptions.map(providerMenuOption)}
           selected={filters.drivers}
-          labelOf={driverLabel}
+          labelOf={(key) => providerLabels.get(key) ?? providerKeyLabel(key)}
           onChange={(drivers) => setFilters((current) => ({ ...current, drivers }))}
         />
         <input
@@ -135,7 +171,7 @@ export function UsageScopeBar({
         {showProject ? (
           <MultiSelectMenu
             name="Project"
-            options={projectOptions}
+            options={projectOptions.map((title) => ({ value: title, label: title }))}
             selected={filters.projects}
             labelOf={(title) => title}
             onChange={(projects) => setFilters((current) => ({ ...current, projects }))}

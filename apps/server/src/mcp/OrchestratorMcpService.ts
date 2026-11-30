@@ -9,7 +9,8 @@ import {
 import { simulatedUsageLimitInstances } from "../orchestration-v2/ProviderFailure.ts";
 import { ProviderFallbackEnv } from "../orchestration-v2/ProviderFallbackWorker.ts";
 import { usageLimitHeldInstances } from "../orchestration-v2/UnopenableHolds.ts";
-import { readIncrementReviewPolicy } from "../review/incrementReview.ts";
+import { readIncrementReviewPolicy, readIncrementReviewRounds } from "../review/incrementReview.ts";
+import { messageFromPerson, reviewDeltaLines, reviewRoundRefusal } from "../review/reviewRounds.ts";
 import { MODEL_FAMILY_LABELS } from "@specweave-studio/shared/fallbackOptions";
 import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
 import { type IncrementReviewPolicy, sameReviewModel } from "@specweave-studio/shared/reviewPolicy";
@@ -3717,6 +3718,33 @@ const make = Effect.gen(function* () {
             : yield* Effect.promise(() =>
                 readIncrementReviewPolicy(reviewIncrement.increment!.specPath),
               );
+        // A re-review reads only the change since the last recorded round,
+        // and a round past the limit is the owner's call (reviewRounds.ts).
+        const reviewRounds =
+          reviewIncrement?.increment === undefined
+            ? null
+            : yield* Effect.promise(() =>
+                readIncrementReviewRounds(reviewIncrement.increment!.specPath),
+              );
+        if (reviewRounds !== null) {
+          const startMessage = parent.messages?.find(
+            (message) => message.id === parentRun.userMessageId,
+          );
+          const refusal = reviewRoundRefusal({
+            rounds: reviewRounds,
+            startedByPerson:
+              parentRun.workStartedAt === undefined &&
+              startMessage !== undefined &&
+              messageFromPerson(startMessage),
+            reviewsThisRun: parent.subagents.filter(
+              (task) =>
+                task.runId === parentRun.id &&
+                task.origin === "app_owned" &&
+                (task.routing?.taskClass === "review" || task.routing?.reviewFamily !== undefined),
+            ).length,
+          });
+          if (refusal !== null) return yield* failure("invalid_request", refusal);
+        }
         const reviewPick =
           reviewTask && !targetPinsModel(input.target)
             ? yield* reviewDelegationFor({
@@ -3894,6 +3922,7 @@ const make = Effect.gen(function* () {
                 decision: review,
                 authorLabel: reviewerLabel(providers, parent.thread.modelSelection),
                 policy: reviewPolicy,
+                earlierRounds: reviewRounds === null ? undefined : reviewDeltaLines(reviewRounds),
               }),
         );
         const result = yield* threadManagement
@@ -3910,6 +3939,8 @@ const make = Effect.gen(function* () {
             modelSelection: target.modelSelection,
             ...(threadRouting === null ? {} : { routing: threadRouting }),
             ...(launchFallbackFrom === null ? {} : { launchFallbackFrom }),
+            // A review is the second opinion; it does not also consult the advisor.
+            ...(reviewTask ? { advisorMode: "off" as const } : {}),
             runtimeMode,
             interactionMode,
             // Async delegations wake the parent on every child terminal; wait

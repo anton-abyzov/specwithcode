@@ -8,8 +8,11 @@
  * SpecWithCode recorded. Clients merge the reports of every machine they reach.
  *
  * The spans are kept in `<stateDir>/usage-account-spans.json`, written at most
- * once a minute and on shutdown. A file rather than a table: it is small and
- * costs only attribution detail to lose.
+ * once a minute and on shutdown, with the limit readings that name the time
+ * before them, so attribution does not fade as the limit history prunes. A
+ * file rather than a table: it is small and costs only attribution detail to
+ * lose. Claude sessions name their owner in the session file; which account
+ * each owner is lives in `<stateDir>/usage-claude-session-owners.json`.
  *
  * @module usage/UsageMachineReport
  */
@@ -56,11 +59,24 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { totalsForTurn } from "./projectUsageAggregation.ts";
 import {
+  CLAUDE_SESSION_OWNERS_FILE,
+  SESSION_HEAD_BYTES,
+  decodeSessionOwnersFile,
+  encodeSessionOwnersFile,
+  learnOwnersFromVotes,
+  learnSignedInOwner,
+  ownerAccountOf,
+  parseSessionOwner,
+  signedInOwnerOf,
+} from "./claudeSessionOwners.ts";
+import {
   type AccountReading,
   type AccountSpan,
   USAGE_ACCOUNT_SPANS_FILE,
+  decodeReadingsFile,
   decodeSpansFile,
   encodeSpansFile,
+  keepReadings,
   makeAccountResolver,
   pruneSpans,
   recordSighting,
@@ -129,8 +145,12 @@ export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const filePath = path.join(config.stateDir, USAGE_ACCOUNT_SPANS_FILE);
 
-  const spans = decodeSpansFile(
-    yield* fs.readFileString(filePath).pipe(Effect.orElseSucceed(() => "")),
+  const spansRaw = yield* fs.readFileString(filePath).pipe(Effect.orElseSucceed(() => ""));
+  const spans = decodeSpansFile(spansRaw);
+  const keptReadings = decodeReadingsFile(spansRaw);
+  const ownersPath = path.join(config.stateDir, CLAUDE_SESSION_OWNERS_FILE);
+  const sessionOwners = decodeSessionOwnersFile(
+    yield* fs.readFileString(ownersPath).pipe(Effect.orElseSucceed(() => "")),
   );
   // Bumped on every stored change; a save marks the version it wrote, so a
   // change during a write, or a failed write, is saved by the next flush.
@@ -153,7 +173,10 @@ export const make = Effect.gen(function* () {
     if (version === savedVersion) return;
     const writing = version;
     pruneSpans(spans, yield* Clock.currentTimeMillis);
-    yield* writeFileStringAtomically({ filePath, contents: encodeSpansFile(spans) }).pipe(
+    yield* writeFileStringAtomically({
+      filePath,
+      contents: encodeSpansFile(spans, keptReadings),
+    }).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, path),
       Effect.andThen(
@@ -167,17 +190,51 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  /** Limit readings of each driver, from the history (14 days). */
+  const readHistoryReadings = Effect.gen(function* () {
+    const byDriver = new Map<string, AccountReading[]>();
+    const limitHistory = yield* history.read({ sinceHours: USAGE_MACHINE_REPORT_HOURLY_DAYS * 24 });
+    for (const series of limitHistory.series) {
+      const list = byDriver.get(series.driver) ?? [];
+      for (const sample of series.samples) {
+        const at = Date.parse(sample.at);
+        if (!Number.isNaN(at)) list.push({ at, accountKey: series.accountKey });
+      }
+      byDriver.set(series.driver, list);
+    }
+    return byDriver;
+  });
+
+  /** Keeps the history's readings past its 14 days. Returns them by driver. */
+  const keepHistoryReadings = Effect.gen(function* () {
+    const byDriver = yield* readHistoryReadings;
+    const now = yield* Clock.currentTimeMillis;
+    for (const [driver, list] of byDriver) {
+      if (keepReadings(keptReadings, driver, list, now)) version += 1;
+    }
+    return byDriver;
+  });
+
   // The registry stream carries changes only, so seed it with what is there now.
   yield* Stream.concat(Stream.fromEffect(providers.getProviders), providers.streamChanges).pipe(
     Stream.runForEach(sight),
     Effect.ignoreCause({ log: true }),
     Effect.forkScoped,
   );
+  let ticks = 0;
   const ticker = yield* Effect.forever(
     // A quiet registry still means the same accounts are signed in.
     Effect.sleep("60 seconds").pipe(
       Effect.andThen(providers.getProviders),
       Effect.flatMap(sight),
+      // Hourly, so a machine nobody asks for a report still keeps its readings.
+      Effect.andThen(
+        Effect.suspend(() =>
+          (ticks += 1) % 60 === 1
+            ? keepHistoryReadings.pipe(Effect.asVoid, Effect.ignoreCause({ log: true }))
+            : Effect.void,
+        ),
+      ),
       Effect.andThen(flush),
     ),
   ).pipe(Effect.forkScoped);
@@ -186,6 +243,76 @@ export const make = Effect.gen(function* () {
 
   const failed = (detail: string) => (cause: unknown) =>
     new UsageReadError({ reason: "scanFailed", detail, cause });
+
+  /** The first bytes of a file, or "" when it cannot be read. */
+  const readHead = (file: string) =>
+    fs.open(file, { flag: "r" }).pipe(
+      Effect.flatMap((handle) => handle.readAlloc(SESSION_HEAD_BYTES)),
+      Effect.map((bytes) => (Option.isSome(bytes) ? new TextDecoder().decode(bytes.value) : "")),
+      Effect.scoped,
+      Effect.orElseSucceed(() => ""),
+    );
+
+  /**
+   * The owner of each wanted session in a Claude `projects` folder. A file's
+   * owner line never changes, so each file is read once.
+   */
+  const ownersIn = (dir: string, wanted: ReadonlySet<string>) =>
+    Effect.gen(function* () {
+      const found = new Map<string, string>();
+      let changed = false;
+      const seen = new Set<string>();
+      const projects = yield* fs.readDirectory(dir).pipe(Effect.orElseSucceed(() => []));
+      for (const project of projects) {
+        const folder = path.join(dir, project);
+        const names = yield* fs.readDirectory(folder).pipe(Effect.orElseSucceed(() => []));
+        for (const name of names) {
+          if (!name.endsWith(".jsonl")) continue;
+          const sessionId = name.slice(0, -".jsonl".length);
+          const file = path.join(folder, name);
+          seen.add(file);
+          if (!wanted.has(sessionId)) continue;
+          let owner = sessionOwners.files.get(file);
+          if (owner === undefined) {
+            const parsed = parseSessionOwner(yield* readHead(file));
+            // A head too short to say is read again next time.
+            if (parsed === undefined) continue;
+            owner = parsed === null ? null : parsed.owner;
+            sessionOwners.files.set(file, owner);
+            changed = true;
+          }
+          if (owner !== null) found.set(sessionId, owner);
+        }
+      }
+      // Files that are gone are forgotten, so the file stays as small as the folder.
+      const prefix = dir.endsWith(path.sep) ? dir : `${dir}${path.sep}`;
+      for (const file of [...sessionOwners.files.keys()]) {
+        if (file.startsWith(prefix) && !seen.has(file)) {
+          sessionOwners.files.delete(file);
+          changed = true;
+        }
+      }
+      return { found, changed };
+    });
+
+  /**
+   * Who the home of a Claude folder says is signed in: `<home>/.claude.json`,
+   * or `~/.claude.json` beside the default `~/.claude`.
+   */
+  const signedInOwnerAt = (projectsDir: string) =>
+    Effect.gen(function* () {
+      const home = path.dirname(projectsDir);
+      const candidates = [path.join(home, ".claude.json")];
+      if (path.basename(home) === ".claude") {
+        candidates.push(path.join(path.dirname(home), ".claude.json"));
+      }
+      for (const candidate of candidates) {
+        const raw = yield* fs.readFileString(candidate).pipe(Effect.orElseSucceed(() => ""));
+        const owner = signedInOwnerOf(raw);
+        if (owner !== null) return owner;
+      }
+      return null;
+    });
 
   const read = Effect.fn("UsageMachineReport.read")(function* (input: UsageMachineReportInput) {
     const days = daySpan(input.sinceDay, input.untilDay);
@@ -235,16 +362,14 @@ export const make = Effect.gen(function* () {
         ? usageAccountKey(provider)
         : null;
 
-    // Limit readings stand in for the time before spans were recorded.
-    const readingsByDriver = new Map<string, AccountReading[]>();
-    const limitHistory = yield* history.read({ sinceHours: USAGE_MACHINE_REPORT_HOURLY_DAYS * 24 });
-    for (const series of limitHistory.series) {
-      const list = readingsByDriver.get(series.driver) ?? [];
-      for (const sample of series.samples) {
-        const at = Date.parse(sample.at);
-        if (!Number.isNaN(at)) list.push({ at, accountKey: series.accountKey });
-      }
-      readingsByDriver.set(series.driver, list);
+    // Limit readings stand in for the time before spans were recorded. Kept
+    // readings outlive the history, so a session they named keeps its account.
+    const readingsByDriver = yield* keepHistoryReadings;
+    // Every live reading counts; kept ones, thinned to one an hour, only reach back before them.
+    for (const [driver, kept] of keptReadings) {
+      const live = readingsByDriver.get(driver) ?? [];
+      const firstLive = live.reduce((first, reading) => Math.min(first, reading.at), Infinity);
+      readingsByDriver.set(driver, [...kept.filter((reading) => reading.at < firstLive), ...live]);
     }
     for (const list of readingsByDriver.values()) list.sort((a, b) => a.at - b.at);
 
@@ -344,13 +469,22 @@ export const make = Effect.gen(function* () {
       ownedSessions,
     });
 
+    const claudeSources = new Map<
+      number,
+      { readonly dir: string; readonly instanceIds: readonly string[] }
+    >();
     yield* usage.visitRecords(
       { sinceDay: scanSinceDay, untilDay: input.untilDay, timeZone: input.timeZone },
       {
         onSource: (index, source) => {
           // Cursor's source is the vendor's account history, the same on every machine.
           if (source.provider === "cursor") return;
+          const ownedBySession = source.provider === "claude";
+          if (ownedBySession) {
+            claudeSources.set(index, { dir: source.dir, instanceIds: source.instanceIds });
+          }
           builder.setSource(index, {
+            ownedBySession,
             key: fingerprintKey({
               hostId: source.hostId,
               provider: source.provider,
@@ -407,7 +541,52 @@ export const make = Effect.gen(function* () {
       });
     }
 
-    const built = builder.finish();
+    // Claude sessions name their owner; learn which account each owner is.
+    let ownersChanged = false;
+    const ownerBySession = new Map<number, ReadonlyMap<string, string>>();
+    for (const [index, sessions] of builder.ownedSessions()) {
+      const source = claudeSources.get(index);
+      if (source === undefined) continue;
+      const { found, changed } = yield* ownersIn(source.dir, sessions);
+      ownerBySession.set(index, found);
+      if (changed) ownersChanged = true;
+      const signedIn = yield* signedInOwnerAt(source.dir);
+      if (signedIn === null) continue;
+      for (const instanceId of source.instanceIds) {
+        const provider = instances.get(instanceId);
+        // Only when the file and the instance agree on who is signed in.
+        if (provider?.auth.status !== "authenticated") continue;
+        if (provider.auth.email?.trim().toLowerCase() !== signedIn.email) continue;
+        if (learnSignedInOwner(sessionOwners, signedIn.owner, usageAccountKey(provider))) {
+          ownersChanged = true;
+        }
+      }
+    }
+    const votes = new Map<string, Map<string, number>>();
+    for (const vote of builder.sessionVotes()) {
+      const owner = ownerBySession.get(vote.source)?.get(vote.sessionId);
+      if (owner === undefined) continue;
+      const byAccount = votes.get(owner) ?? new Map<string, number>();
+      byAccount.set(vote.accountKey, (byAccount.get(vote.accountKey) ?? 0) + vote.requests);
+      votes.set(owner, byAccount);
+    }
+    if (learnOwnersFromVotes(sessionOwners, votes)) ownersChanged = true;
+    if (ownersChanged) {
+      yield* writeFileStringAtomically({
+        filePath: ownersPath,
+        contents: encodeSessionOwnersFile(sessionOwners),
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("could not save Claude session owners", { cause }),
+        ),
+      );
+    }
+
+    const built = builder.finish((index, sessionId) =>
+      ownerAccountOf(sessionOwners, ownerBySession.get(index)?.get(sessionId)),
+    );
 
     const accounts = new Map<string, UsageMachineAccount>();
     const account = (accountKey: string): UsageMachineAccount | null => {

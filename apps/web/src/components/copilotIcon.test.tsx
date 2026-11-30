@@ -141,6 +141,8 @@ const DRIVER_ONLY_ICON_SITES = new Set([
   "apps/web/src/components/onboarding/ProjectsStep.tsx",
   // The reset ledger records a driver per account; each row's label names the agent.
   "apps/web/src/components/usage/subscriptions/ResetsTable.tsx",
+  // A work grant names a driver and a label only; the label picks the brand, else initials (1571).
+  "apps/web/src/components/settings/GrantSignInPicker.tsx",
 ]);
 
 describe("Copilot icon sources", () => {

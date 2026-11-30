@@ -7,7 +7,7 @@ import { useTx } from "../../i18n";
  */
 import { useAtomValue } from "@effect/atom-react";
 import { SearchIcon, Trash2Icon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
@@ -42,6 +42,7 @@ import { ScheduledTaskRow, confirmRoutineDelete, shownRevision } from "./Schedul
 import { SettingsRow, SettingsSection, useRelativeTimeTick } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { matchesScheduledTaskScope } from "./scheduledTasksSettings.logic";
+import { routineProviderChoices } from "./routineProviderChoices";
 import {
   DEFAULT_ROUTINE_FILTERS,
   ROUTINE_BUCKET_LABELS,
@@ -54,7 +55,9 @@ import {
   type RoutineGroupBy,
   type RoutineListEntry,
   type RoutineListFilters,
+  type RoutineProviderIdentity,
   type RoutineStateFilter,
+  sameProviderIdentity,
 } from "./routineList.logic";
 
 /** One machine's routines as the list sees them. */
@@ -62,8 +65,8 @@ interface EnvironmentRoutines {
   readonly status: "disconnected" | "loading" | "error" | "ready";
   readonly error: string | null;
   readonly tasks: readonly ScheduledTask[];
-  /** Provider instance id to its display name on that machine. */
-  readonly providerLabels: ReadonlyMap<string, string>;
+  /** Provider instance id to its name and mark on that machine. */
+  readonly providerLabels: ReadonlyMap<string, RoutineProviderIdentity>;
 }
 
 /** Same tasks and labels: a re-read that changed nothing must not re-render the list. */
@@ -74,8 +77,9 @@ function sameRoutines(a: EnvironmentRoutines | undefined, b: EnvironmentRoutines
     return false;
   }
   if (a.providerLabels.size !== b.providerLabels.size) return false;
-  for (const [key, label] of a.providerLabels) {
-    if (b.providerLabels.get(key) !== label) return false;
+  for (const [key, identity] of a.providerLabels) {
+    const other = b.providerLabels.get(key);
+    if (other === undefined || !sameProviderIdentity(identity, other)) return false;
   }
   return true;
 }
@@ -108,7 +112,19 @@ function EnvironmentRoutinesSource({
     () =>
       new Map(
         applyProviderInstanceSettings(deriveProviderInstanceEntries(providers), settings).map(
-          (entry) => [entry.instanceId as string, entry.displayName] as const,
+          (entry) =>
+            [
+              entry.instanceId as string,
+              {
+                label: entry.displayName,
+                driverKind: entry.driverKind,
+                acpRegistryAgentId: entry.acpRegistryAgentId,
+                acpRegistryIconUrl: entry.acpRegistryIconUrl,
+                openModelPreset: entry.openModelPreset,
+                enabled: entry.enabled,
+                installed: entry.installed,
+              } satisfies RoutineProviderIdentity,
+            ] as const,
         ),
       ),
     [providers, settings],
@@ -150,22 +166,39 @@ function FilterSelect({
   readonly label: string;
   readonly value: string;
   readonly allLabel: string;
-  readonly choices: readonly { key: string; label: string }[];
+  readonly choices: readonly {
+    key: string;
+    label: string;
+    icon?: ReactNode;
+    mark?: string | null;
+  }[];
   readonly onChange: (value: string) => void;
 }) {
-  const current = choices.find((choice) => choice.key === value)?.label ?? allLabel;
+  const chosen = choices.find((choice) => choice.key === value);
+  const current = chosen?.label ?? allLabel;
   return (
     <Select value={value} onValueChange={(next) => onChange(next ?? "all")}>
       <SelectTrigger size="sm" aria-label={label} className={FILTER_TRIGGER_CLASSNAME}>
         <SelectValue>
-          <span className="truncate">{current}</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            {chosen?.icon ?? null}
+            <span className="truncate">{current}</span>
+          </span>
         </SelectValue>
       </SelectTrigger>
       <SelectPopup>
         <SelectItem value="all">{allLabel}</SelectItem>
         {choices.map((choice) => (
           <SelectItem key={choice.key} value={choice.key}>
-            {choice.label}
+            <span className="flex min-w-0 items-center gap-2" data-filter-choice={choice.key}>
+              {choice.icon ?? null}
+              <span className="truncate">{choice.label}</span>
+              {choice.mark ? (
+                <span className="text-xs text-muted-foreground" data-provider-mark="">
+                  {choice.mark}
+                </span>
+              ) : null}
+            </span>
           </SelectItem>
         ))}
       </SelectPopup>
@@ -290,7 +323,8 @@ export function RoutineList({
           task,
           projectLabel: project?.title ?? "Unknown project",
           providerKey: instanceId,
-          providerLabel: source.providerLabels.get(instanceId) ?? instanceId,
+          providerLabel: source.providerLabels.get(instanceId)?.label ?? instanceId,
+          providerIdentity: source.providerLabels.get(instanceId),
         };
         // A linked routine stays in the main list so the deep link still lands on a visible row.
         if (project && isArchivedMember(project) && task.id !== taskId) archivedEntries.push(entry);
@@ -308,10 +342,7 @@ export function RoutineList({
     key: routineProjectKey(entry),
     label: multipleMachines ? `${entry.projectLabel} · ${entry.machineLabel}` : entry.projectLabel,
   }));
-  const providerChoices = routineFilterChoices(entries, (entry) => ({
-    key: entry.providerKey,
-    label: entry.providerLabel,
-  }));
+  const providerChoices = routineProviderChoices(entries);
   // A choice that is gone (its machine went offline, the scope narrowed to one project) stops
   // filtering instead of hiding everything behind a control that is no longer shown.
   const has = (choices: readonly { key: string }[], key: string) =>

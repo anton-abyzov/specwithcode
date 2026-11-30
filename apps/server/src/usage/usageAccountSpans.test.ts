@@ -4,8 +4,11 @@ import {
   type AccountSpanState,
   MAX_SPANS_PER_INSTANCE,
   SPAN_RETENTION_MS,
+  type ReadingState,
+  decodeReadingsFile,
   decodeSpansFile,
   encodeSpansFile,
+  keepReadings,
   makeAccountResolver,
   nearestReading,
   pruneSpans,
@@ -114,11 +117,14 @@ describe("makeAccountResolver", () => {
       currentAccountKey: B,
       unknownAccountKey: unknown,
     });
-    expect(resolve(t0 + HOUR)).toEqual({ accountKey: A, rule: "recorded" });
+    const strongA = { accountKey: A, rule: "recorded", strong: true };
+    expect(resolve(t0 + HOUR)).toEqual(strongA);
     // Asked twice, so the remembered answer is exercised too.
-    expect(resolve(t0 + HOUR + 1)).toEqual({ accountKey: A, rule: "recorded" });
-    expect(resolve(t0 + 4 * HOUR)).toEqual({ accountKey: B, rule: "recorded" });
-    expect(resolve(t0 + HOUR)).toEqual({ accountKey: A, rule: "recorded" });
+    expect(resolve(t0 + HOUR + 1)).toEqual(strongA);
+    expect(resolve(t0 + 4 * HOUR)).toEqual({ accountKey: B, rule: "recorded", strong: true });
+    expect(resolve(t0 + HOUR)).toEqual(strongA);
+    // Between two sign-ins the nearer one names it, but not strongly.
+    expect(resolve(t0 + 2.4 * HOUR)).toEqual({ accountKey: A, rule: "recorded" });
   });
 
   it("falls back to the limit history before spans were kept", () => {
@@ -128,7 +134,17 @@ describe("makeAccountResolver", () => {
       currentAccountKey: B,
       unknownAccountKey: unknown,
     });
-    expect(resolve(t0 - 19 * HOUR)).toEqual({ accountKey: A, rule: "history" });
+    expect(resolve(t0 - 19 * HOUR)).toEqual({ accountKey: A, rule: "history", strong: true });
+  });
+
+  it("names the only account ever read at any distance, but not strongly", () => {
+    const resolve = makeAccountResolver({
+      spans: [[]],
+      readings: [{ at: t0, accountKey: A }],
+      currentAccountKey: null,
+      unknownAccountKey: unknown,
+    });
+    expect(resolve(t0 - 40 * HOUR)).toEqual({ accountKey: A, rule: "history" });
   });
 
   it("names nothing far from any reading once the driver has read several accounts", () => {
@@ -141,7 +157,7 @@ describe("makeAccountResolver", () => {
       currentAccountKey: B,
       unknownAccountKey: unknown,
     });
-    expect(resolve(t0 - 12 * HOUR)).toEqual({ accountKey: A, rule: "history" });
+    expect(resolve(t0 - 12 * HOUR)).toEqual({ accountKey: A, rule: "history", strong: true });
     expect(resolve(t0 - 13 * HOUR)).toEqual({ accountKey: unknown, rule: "unknown" });
     expect(resolve(t0 + 15 * HOUR)).toEqual({ accountKey: unknown, rule: "unknown" });
   });
@@ -177,7 +193,54 @@ describe("makeAccountResolver", () => {
       unknownAccountKey: unknown,
     });
     expect(resolve(t0 + 4 * HOUR)).toEqual({ accountKey: B, rule: "current" });
-    expect(resolve(t0 + HOUR)).toEqual({ accountKey: A, rule: "recorded" });
+    expect(resolve(t0 + HOUR)).toEqual({ accountKey: A, rule: "recorded", strong: true });
+  });
+});
+
+describe("keepReadings", () => {
+  it("keeps one reading per account per hour and survives the history pruning", () => {
+    const readings: ReadingState = new Map();
+    const fresh = [
+      { at: t0 + 10 * 60_000, accountKey: A },
+      { at: t0 + 20 * 60_000, accountKey: A },
+      { at: t0 + 30 * 60_000, accountKey: B },
+      { at: t0 + 2 * HOUR, accountKey: A },
+    ];
+    expect(keepReadings(readings, "claudeAgent", fresh, t0 + 3 * HOUR)).toBe(true);
+    expect(readings.get("claudeAgent")).toEqual([
+      { at: t0 + 10 * 60_000, accountKey: A },
+      { at: t0 + 30 * 60_000, accountKey: B },
+      { at: t0 + 2 * HOUR, accountKey: A },
+    ]);
+    // The history has pruned them: nothing new, nothing lost.
+    expect(keepReadings(readings, "claudeAgent", [], t0 + 3 * HOUR)).toBe(false);
+    expect(readings.get("claudeAgent")).toHaveLength(3);
+    // A session long after the history pruned still finds its reading.
+    const resolve = makeAccountResolver({
+      spans: [[]],
+      readings: readings.get("claudeAgent")!,
+      currentAccountKey: null,
+      unknownAccountKey: "claudeAgent:unknown",
+    });
+    expect(resolve(t0 + 3 * HOUR).accountKey).toBe(A);
+  });
+
+  it("drops readings older than the span retention", () => {
+    const readings: ReadingState = new Map();
+    keepReadings(readings, "claudeAgent", [{ at: t0, accountKey: A }], t0);
+    expect(keepReadings(readings, "claudeAgent", [], t0 + SPAN_RETENTION_MS + HOUR)).toBe(true);
+    expect(readings.has("claudeAgent")).toBe(false);
+  });
+
+  it("round-trips through the spans file, which an older server still reads", () => {
+    const state: AccountSpanState = new Map();
+    recordSighting(state, "one", A, t0);
+    const readings: ReadingState = new Map();
+    keepReadings(readings, "claudeAgent", [{ at: t0 - HOUR, accountKey: B }], t0);
+    const raw = encodeSpansFile(state, readings);
+    expect(decodeSpansFile(raw)).toEqual(state);
+    expect(decodeReadingsFile(raw)).toEqual(readings);
+    expect(decodeReadingsFile(encodeSpansFile(state)).size).toBe(0);
   });
 });
 

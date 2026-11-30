@@ -3761,6 +3761,8 @@ export const OrchestrationV2Command = Schema.Union([
     completionWake: Schema.optional(Schema.Literals(["always", "settled_only"])),
     /** An advisor consult: the child is read-only and cannot consult or delegate. */
     purpose: Schema.optional(AdvisorTaskPurpose),
+    /** The child's own Advisor choice from the start; a review delegation starts with "off". */
+    advisorMode: Schema.optional(ThreadAdvisorMode),
     createdAt: Schema.optional(Schema.DateTimeUtc),
   }),
   Schema.Struct({

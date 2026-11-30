@@ -1,4 +1,5 @@
-import { driverLabel, sortDrivers } from "./usageScope";
+import { keepsProviderSource, providerKeyLabel, sortProviderKeys } from "./usageProviderFilter";
+import type { ProviderGroupSource } from "./subscriptions/providerGroups";
 import {
   AuthProvidersManageScope,
   type EnvironmentId,
@@ -473,7 +474,7 @@ export function UsageLimitsSection({
         <SubscriptionsView
           presentations={selected}
           now={now}
-          providerFilter={sortDrivers(drivers).map(driverLabel)}
+          providerFilter={sortProviderKeys(drivers).map(providerKeyLabel)}
           drivers={drivers}
         />
       )}
@@ -481,10 +482,10 @@ export function UsageLimitsSection({
   );
 }
 
-/** The same machines with only the providers whose driver is kept. */
+/** The same machines with only the providers the filter keeps (by provider key, 1571). */
 function keepDrivers<
   P extends {
-    readonly serverConfig: { readonly providers: readonly { readonly driver: unknown }[] } | null;
+    readonly serverConfig: { readonly providers: readonly ProviderGroupSource[] } | null;
   },
 >(
   presentations: ReadonlyMap<EnvironmentId, P>,
@@ -500,7 +501,7 @@ function keepDrivers<
             serverConfig: {
               ...presentation.serverConfig,
               providers: presentation.serverConfig.providers.filter((provider) =>
-                drivers.has(String(provider.driver)),
+                keepsProviderSource(drivers, provider),
               ),
             },
           },

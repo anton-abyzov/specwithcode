@@ -27,6 +27,8 @@ import {
 } from "../../providerInstances";
 import { useEnvironments } from "../../state/environments";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
+import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { providerIconIdentity } from "../chat/providerIconIdentity";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -348,10 +350,19 @@ export function TaskRoutingSettings() {
                       className="flex items-center justify-between gap-3 text-sm"
                       data-routing-provider={entry.instanceId}
                     >
-                      <span className="flex min-w-0 flex-col">
-                        <span className="truncate">{entry.displayName}</span>
-                        <span className="truncate text-xs text-muted-foreground">
-                          {entry.instanceId} · {routingProviderState(entry)}
+                      <span className="flex min-w-0 items-center gap-2">
+                        <ProviderInstanceIcon
+                          driverKind={entry.driverKind}
+                          displayName={entry.displayName}
+                          {...providerIconIdentity(entry)}
+                          className="size-4"
+                          iconClassName="size-4"
+                        />
+                        <span className="flex min-w-0 flex-col">
+                          <span className="truncate">{entry.displayName}</span>
+                          <span className="truncate text-xs text-muted-foreground">
+                            {entry.instanceId} · {routingProviderState(entry)}
+                          </span>
                         </span>
                       </span>
                       <Switch

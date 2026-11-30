@@ -36,12 +36,12 @@ import {
 import { usePrimaryEnvironmentId } from "../../../state/environments";
 import { environmentPresentations } from "../../../state/presentation";
 import { useMachineNicknames } from "../../../studio/machineNickname";
-import { getDriverOption } from "../../settings/providerDriverMeta";
 import {
   alertingAnnouncements,
   announcementDriver,
   useResetAnnouncements,
 } from "../subscriptions/resetAnnouncementsState";
+import { providerDisplayLabel } from "../subscriptions/providerGroups";
 import { subscriptionRows } from "../subscriptions/subscriptionRows";
 import { useUsageResetLedger } from "../subscriptions/usageResetLedgerState";
 import { replacesBankedNotice, resetExpiryNotices, resetExpiryAccounts } from "./resetExpiry";
@@ -67,8 +67,11 @@ export function planLabel(provider: string, plan: string | undefined): string {
   return named.toLowerCase().startsWith(provider.toLowerCase()) ? named : `${provider} ${named}`;
 }
 
-function alertLabel(account: LimitAccount | undefined, alert: QuotaAlert): string {
-  const provider = getDriverOption(alert.driver as LimitAccount["driver"])?.label ?? alert.driver;
+export function alertLabel(account: LimitAccount | undefined, alert: QuotaAlert): string {
+  // A registry account reads as its agent (GitHub Copilot, Gemini CLI), never "ACP Registry" (1571).
+  const provider = providerDisplayLabel(
+    account ?? { driver: alert.driver as LimitAccount["driver"] },
+  );
   return planLabel(provider, account?.limits.planLabel?.trim() || account?.plan?.trim());
 }
 

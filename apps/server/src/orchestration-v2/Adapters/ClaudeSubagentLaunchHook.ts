@@ -9,6 +9,20 @@ export const SUBAGENT_LAUNCH_CHECKPOINT_TIMEOUT = Duration.seconds(20);
 /** Launches remembered so each checkpoints once; old finished ones age out. */
 const MAX_SEEN_LAUNCHES = 2_000;
 
+/**
+ * Native subagents one run may launch, forks included. Each child starts
+ * with a large context of its own (a fork carries the parent's whole one),
+ * so a run that fans out further is told to finish with what it has.
+ */
+export const MAX_SUBAGENTS_PER_RUN = 10;
+
+/** Runs whose launch counts are kept; the oldest are forgotten first. */
+const MAX_COUNTED_RUNS = 500;
+
+export function subagentCapReason(max: number = MAX_SUBAGENTS_PER_RUN): string {
+  return `This turn already launched ${max} subagents, the most one turn may start. Finish with the results you have, or continue the remaining work yourself; a new message from the person starts a new count.`;
+}
+
 type HookOutput = Awaited<ReturnType<HookCallback>>;
 
 /** Resolves `{}` once `signal` aborts, so a stopped caller never waits. */
@@ -19,7 +33,8 @@ const untilAborted = (signal: AbortSignal) =>
   });
 
 /**
- * Checkpoints the parent thread before Claude launches a native child: the
+ * Caps native subagents at `maxPerRun` launches per thread and run, then
+ * checkpoints the parent thread before Claude launches a native child: the
  * Agent tool's PreToolUse hook waits for the checkpoint, once per tool use.
  * A repeated call for the same tool use waits on the same checkpoint. It
  * returns no decision, so approval and Stop work as before. A checkpoint that
@@ -28,8 +43,35 @@ const untilAborted = (signal: AbortSignal) =>
 export function makeSubagentLaunchHooks(
   checkpoint: (threadId: ThreadId) => Effect.Effect<void>,
   timeout: Duration.Duration = SUBAGENT_LAUNCH_CHECKPOINT_TIMEOUT,
+  maxPerRun: number = MAX_SUBAGENTS_PER_RUN,
 ) {
   const launches = new Map<string, { readonly wait: Promise<HookOutput>; done: boolean }>();
+  // Distinct launches per thread and run; a launch that was denied is not counted.
+  const launchedByRun = new Map<string, Set<string>>();
+  const overCap = (threadId: ThreadId, runId: string | undefined, key: string): boolean => {
+    if (runId === undefined) return false;
+    const scope = `${threadId}\u0000${runId}`;
+    let launched = launchedByRun.get(scope);
+    if (launched === undefined) {
+      launched = new Set();
+      launchedByRun.set(scope, launched);
+      for (const old of launchedByRun.keys()) {
+        if (launchedByRun.size <= MAX_COUNTED_RUNS) break;
+        launchedByRun.delete(old);
+      }
+    }
+    if (launched.has(key)) return false;
+    if (launched.size >= maxPerRun) return true;
+    launched.add(key);
+    return false;
+  };
+  const deny = (): HookOutput => ({
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: subagentCapReason(maxPerRun),
+    },
+  });
   const forgetFinished = () => {
     for (const [key, launch] of launches) {
       if (launches.size <= MAX_SEEN_LAUNCHES) return;
@@ -52,7 +94,7 @@ export function makeSubagentLaunchHooks(
       { signal },
     ).catch((): HookOutput => ({}));
   const hook =
-    (threadId: ThreadId): HookCallback =>
+    (threadId: ThreadId, currentRunId: () => string | undefined): HookCallback =>
     (input, toolUseId, { signal }) => {
       if (input.hook_event_name !== "PreToolUse" || input.tool_name !== "Agent")
         return Promise.resolve({});
@@ -61,6 +103,8 @@ export function makeSubagentLaunchHooks(
       const known = launches.get(key);
       if (known !== undefined)
         return known.done ? Promise.resolve({}) : Promise.race([known.wait, untilAborted(signal)]);
+      // Counted before the checkpoint wait, so parallel launches cannot all pass.
+      if (overCap(threadId, currentRunId(), key)) return Promise.resolve(deny());
       const launch = { wait: run(threadId, key, signal), done: false };
       launches.set(key, launch);
       void launch.wait.then(() => {
@@ -69,8 +113,16 @@ export function makeSubagentLaunchHooks(
       });
       return launch.wait;
     };
-  return (threadId: ThreadId, existing: Options["hooks"]): NonNullable<Options["hooks"]> => ({
+  /** `currentRunId` names the run a launch belongs to; unknown means no cap applies. */
+  return (
+    threadId: ThreadId,
+    existing: Options["hooks"],
+    currentRunId: () => string | undefined = () => undefined,
+  ): NonNullable<Options["hooks"]> => ({
     ...existing,
-    PreToolUse: [...(existing?.PreToolUse ?? []), { matcher: "Agent", hooks: [hook(threadId)] }],
+    PreToolUse: [
+      ...(existing?.PreToolUse ?? []),
+      { matcher: "Agent", hooks: [hook(threadId, currentRunId)] },
+    ],
   });
 }

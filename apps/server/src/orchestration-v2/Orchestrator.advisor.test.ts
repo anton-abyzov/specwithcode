@@ -248,6 +248,33 @@ it.effect("gives an ordinary delegated child neither the advisor choice nor the 
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("starts a review delegation's child with its advisor off, in the stored thread", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const parent = yield* threadWithRun("review-parent");
+    yield* orchestrator.dispatch({
+      type: "delegated_task.request",
+      commandId: CommandId.make("delegate-review-child"),
+      parentThreadId: parent.threadId,
+      parentRunId: parent.run.id,
+      parentNodeId: parent.run.rootNodeId as never,
+      task: "Review the change",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      completionWake: "settled_only",
+      advisorMode: "off",
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+    const task = (yield* projections.getThreadProjection(parent.threadId)).subagents[0]!;
+    const child = (yield* projections.getThreadProjection(task.childThreadId!)).thread;
+    assert.equal(child.advisorMode, "off");
+    assert.isUndefined(child.purpose);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("ends a stuck advisor child the way a consult does: no wake-up, stopped, archived", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;

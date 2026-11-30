@@ -82,6 +82,7 @@ import {
 import { useEnvironments } from "../../state/environments";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -101,6 +102,26 @@ import {
   useScopedSettingsMixed,
   useUpdateScopedSettings,
 } from "./useScopedSettings";
+
+/** A source's mark: its bundled logo, its registry icon, or its initials. */
+function SourceIcon({
+  provider,
+  name,
+}: {
+  readonly provider: ServerProvider;
+  readonly name: string;
+}) {
+  return (
+    <ProviderInstanceIcon
+      driverKind={provider.driver}
+      displayName={name}
+      acpRegistryIconUrl={provider.driver === "acpRegistry" ? provider.iconUrl : undefined}
+      openModelPreset={provider.openModelPreset}
+      className="size-4"
+      iconClassName="size-3.5"
+    />
+  );
+}
 
 type Tx = ReturnType<typeof useTx>;
 
@@ -639,6 +660,10 @@ function TrackCard(props: {
                         className="flex min-w-0 flex-wrap items-center gap-1"
                       >
                         {at > 0 && source.used ? <span aria-hidden>{tx("then")}</span> : null}
+                        <SourceIcon
+                          provider={source.provider}
+                          name={props.sourceName(source.provider)}
+                        />
                         <span className="text-foreground">{props.sourceName(source.provider)}</span>
                         {source.used ? (
                           source.usage !== null && source.status.state === "ready" ? (
@@ -894,6 +919,7 @@ function SourcesCard(props: {
               label={name}
               locked={row.hold !== null}
             >
+              <SourceIcon provider={row.provider} name={name} />
               <div className="min-w-0 flex-1">
                 <span className="truncate text-sm font-medium">{name}</span>
                 <p className="text-xs text-muted-foreground">{sourceKind(row, tx)}</p>

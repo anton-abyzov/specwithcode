@@ -238,6 +238,34 @@ describe("TaskRoutingSettings", () => {
     });
   });
 
+  it("draws each provider's logo, the registry agent's by its name, and initials otherwise", () => {
+    withPolicy({ mode: "auto" });
+    render();
+    const marks = renderer!.root
+      .findAll((node) => node.type === "li" && node.props["data-routing-provider"] !== undefined)
+      .map((row) => {
+        const brand = row.findAll(
+          (node) => typeof node.type === "string" && node.props["data-provider-brand"],
+        )[0]?.props["data-provider-brand"];
+        return [row.props["data-routing-provider"], brand ?? "fallback"];
+      });
+    expect(Object.fromEntries(marks)).toEqual({
+      claudeAgent: "claude",
+      acpRegistry_copilot: "copilot",
+      codex: "openai",
+      // No bundled mark for this driver: the neutral initials fallback, never nothing.
+      "copilot-0889": "fallback",
+    });
+    const fallback = renderer!.root.find(
+      (node) => node.type === "li" && node.props["data-routing-provider"] === "copilot-0889",
+    );
+    const texts = fallback
+      .findAllByType("span")
+      .map((span) => span.props.children)
+      .filter((children) => typeof children === "string");
+    expect(texts).toContain("GC");
+  });
+
   it("lists both Copilot providers side by side, each with its own state, and excludes one", () => {
     withPolicy({ mode: "auto" });
     render();

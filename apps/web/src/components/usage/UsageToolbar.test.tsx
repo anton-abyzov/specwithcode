@@ -36,6 +36,43 @@ vi.mock("../ui/menu", () => ({
 import { UsageCustomRange } from "./UsageRangeControl";
 import { UsageScopeBar } from "./UsageScopeBar";
 import { NO_USAGE_FILTERS, type UsageFilters } from "./usageFilters";
+import { providerFilterCatalog, providerFilterOptions } from "./usageProviderFilter";
+
+const REGISTRY_ICON = "https://cdn.agentclientprotocol.com/registry/v1/latest";
+// The owner's mix on November 30, 2026 (1571).
+const OWNER_OPTIONS = providerFilterOptions({
+  catalog: providerFilterCatalog([
+    { driver: "codex" as never, enabled: true, installed: true },
+    { driver: "claudeAgent" as never, enabled: true, installed: true },
+    {
+      driver: "acpRegistry" as never,
+      displayName: "GitHub Copilot",
+      iconUrl: `${REGISTRY_ICON}/github-copilot-cli.svg`,
+      enabled: true,
+      installed: true,
+    },
+    {
+      driver: "acpRegistry" as never,
+      displayName: "GitHub Copilot Enterprise",
+      iconUrl: `${REGISTRY_ICON}/github-copilot-cli.svg`,
+      enabled: true,
+      installed: true,
+    },
+    {
+      driver: "acpRegistry" as never,
+      displayName: "Gemini CLI",
+      iconUrl: `${REGISTRY_ICON}/gemini.svg`,
+      enabled: true,
+      installed: true,
+    },
+    { driver: "acpRegistry" as never, displayName: "Zed Helper", enabled: true, installed: true },
+    { driver: "cursor" as never, enabled: false, installed: true },
+    { driver: "pi" as never, enabled: true, installed: false },
+  ]),
+  // Cursor has use in the range, so it stays and says Off; Pi has none and is hidden.
+  used: ["codex", "claudeAgent", "cursor"],
+  selected: new Set(),
+});
 
 let root: Root;
 let host: HTMLDivElement;
@@ -109,7 +146,7 @@ describe("UsageScopeBar", () => {
             filters = typeof next === "function" ? next(filters) : next;
             render();
           }}
-          driverOptions={["codex", "claudeAgent", "copilot"]}
+          driverOptions={OWNER_OPTIONS}
           projectOptions={["specweave"]}
           periodLabel={null}
           notes={["Project is not applied on Cost: its records carry no project."]}
@@ -129,6 +166,37 @@ describe("UsageScopeBar", () => {
     expect([...filters.drivers]).toEqual(["codex"]);
     expect(host.textContent).toContain("Providers: Codex");
     expect(host.textContent).toContain("Clear filters");
+  });
+
+  it("names each registry agent with its logo, marks Off and hides unused Not installed", () => {
+    act(() =>
+      root.render(
+        <UsageScopeBar
+          metric="machines"
+          filters={NO_USAGE_FILTERS}
+          setFilters={() => {}}
+          driverOptions={OWNER_OPTIONS}
+          projectOptions={[]}
+          periodLabel={null}
+          notes={[]}
+        />,
+      ),
+    );
+    const rows = [...host.querySelectorAll("label")].map((label) => ({
+      text: label.textContent,
+      brand: label.querySelector("[data-provider-brand]")?.getAttribute("data-provider-brand"),
+    }));
+    expect(rows.slice(1)).toEqual([
+      { text: "Codex", brand: "openai" },
+      { text: "Claude Code", brand: "claude" },
+      { text: "CursorOff", brand: "cursor" },
+      { text: "Gemini CLI", brand: "gemini" },
+      { text: "GitHub Copilot", brand: "copilot" },
+      // No bundled brand and no registry icon: the neutral initials mark.
+      { text: "ZHZed Helper", brand: undefined },
+    ]);
+    expect(host.textContent).not.toContain("ACP Registry");
+    expect(host.textContent).not.toContain("Pi");
   });
 
   it("offers the Project menu on Delivered", () => {
