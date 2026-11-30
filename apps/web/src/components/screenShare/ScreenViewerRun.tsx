@@ -170,7 +170,9 @@ function ScreenViewerSessionRun({
 
   useEffect(() => {
     const session = new ScreenViewerSession({
-      ...browserScreenViewerDeps(environmentId),
+      ...browserScreenViewerDeps(environmentId, (result) => {
+        measure.announce = result;
+      }),
       onModel: setModel,
       draw: async (header, jpeg) => {
         const arrived = performance.now();

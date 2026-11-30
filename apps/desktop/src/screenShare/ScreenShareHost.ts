@@ -81,6 +81,7 @@ const deviceOf = (value: unknown): ScreenShareViewerDevice | null => {
   return {
     thumbprint: device.thumbprint,
     label: device.label,
+    ...(device.standIn === true ? { standIn: true as const } : {}),
     ...(device.claimedLabel === undefined ? {} : { claimedLabel: device.claimedLabel }),
     shortId: device.shortId,
     kind: device.kind,
