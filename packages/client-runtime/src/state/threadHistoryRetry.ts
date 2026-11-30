@@ -46,7 +46,7 @@ function isTransportFailure(error: unknown): boolean {
       return (
         typeof reason === "string" &&
         RELAY_UNREACHABLE_REASONS.has(reason) &&
-        !("deviceApprovalCode" in current)
+        (current as { readonly deviceApprovalCode?: unknown }).deviceApprovalCode === undefined
       );
     }
     current =
