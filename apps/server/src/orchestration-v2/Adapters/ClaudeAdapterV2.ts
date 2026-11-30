@@ -9339,6 +9339,10 @@ export function makeClaudeAdapterV2(
               // roster is not authoritative any more, and the orchestrator
               // settles the items the thread still shows.
               if (nativeThreadId === null) return;
+              // A wake stopped before its run attached: the Agent launches it
+              // made count toward no later run of this thread.
+              const appThreadId = turnInput.providerThread.appThreadId;
+              if (appThreadId !== null) subagentLaunchHooks.discardUnattached(appThreadId);
               if (existing === null || existing.nativeThreadId !== nativeThreadId) {
                 yield* clearWakeStateForNativeThread(nativeThreadId);
                 yield* resetBackgroundTaskStateForNativeThreadProcess(nativeThreadId, {

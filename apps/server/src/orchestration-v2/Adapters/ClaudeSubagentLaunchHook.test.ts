@@ -172,7 +172,9 @@ describe("Claude subagent cap per run", () => {
       runId.current = id;
       launchHooks.attachRun(parent, id);
     };
-    return Object.assign(call, { attach });
+    // Stop tears down a wake before any run attached.
+    const stopUnattached = () => launchHooks.discardUnattached(parent);
+    return Object.assign(call, { attach, stopUnattached });
   };
   const denied = {
     hookSpecificOutput: {
@@ -217,6 +219,17 @@ describe("Claude subagent cap per run", () => {
     for (let index = 0; index < 4; index++) expect(await call(`toolu_wake_${index}`)).toEqual({});
     call.attach("run:wake");
     // The person's next run starts a full count of its own.
+    call.attach("run:person");
+    for (let index = 0; index < MAX_SUBAGENTS_PER_RUN; index++)
+      expect(await call(`toolu_person_${index}`)).toEqual({});
+    expect(await call("toolu_person_extra")).toEqual(denied);
+  });
+
+  it("forgets a stopped wake's early launches", async () => {
+    const run = { current: undefined as string | undefined };
+    const call = capped(run);
+    expect(await call("toolu_stopped_wake")).toEqual({});
+    call.stopUnattached();
     call.attach("run:person");
     for (let index = 0; index < MAX_SUBAGENTS_PER_RUN; index++)
       expect(await call(`toolu_person_${index}`)).toEqual({});
