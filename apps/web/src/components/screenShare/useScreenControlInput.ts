@@ -68,9 +68,10 @@ export function useScreenControlInput(input: {
         sentAt = now;
         record = pending.takeRecord();
       }
-      // A modifier or button held with nothing else to send: an empty record keeps the machine
-      // holding it. A held letter repeats instead, so a letter whose key-up was missed is not kept.
-      if (pending.heldSilently && now - sentAt >= KEEP_HELD_MS) {
+      // Something held with nothing else to send: an empty record keeps the machine holding it.
+      // Only this side can tell a hold (key repeat off, a long drag) from a missed key-up, and it
+      // lets go of what the browser says is up, on blur, on a hidden page and on capture loss.
+      if (pending.held && now - sentAt >= KEEP_HELD_MS) {
         sendRef.current(displayId, []);
         sentAt = now;
       }
@@ -114,8 +115,9 @@ export function useScreenControlInput(input: {
       if (button === null || place === null) return;
       pending.push({ t: "button", button, down: false, ...place });
     };
-    // The picture lost the pointer (its mouse-up went elsewhere): what the browser says is up goes up.
-    const onLostCapture = (event: PointerEvent) => reconcile(event);
+    // The picture lost the pointer: its mouse-up may come where this page never hears it, so the
+    // buttons go up now rather than being kept held there.
+    const onLostCapture = () => pending.releaseButtons();
     const onWheel = (event: WheelEvent) => {
       reconcile(event);
       const place = at(event);

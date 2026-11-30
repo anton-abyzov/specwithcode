@@ -122,11 +122,14 @@ let modifierCodes: Set<String> = [
   "MetaRight", "CapsLock",
 ]
 
-/// What else is let go with a Command key let go: every held key that is not a modifier. macOS
-/// sends no key-up for a key pressed with Command held (Cmd+C), so it would stay held here.
-func keysLetGoWithCommand(_ code: String, held: Set<String>) -> [String] {
+/// What else is let go with a Command key let go: the keys first pressed while Command was held
+/// (`underCommand`) and still held, once no Command is left (`held` is after this key-up). macOS
+/// sends no key-up for a key pressed with Command held (Cmd+C), so it would stay held here; a key
+/// held from before Command is not touched.
+func keysLetGoWithCommand(_ code: String, held: Set<String>, underCommand: Set<String>) -> [String] {
   guard code == "MetaLeft" || code == "MetaRight" else { return [] }
-  return held.filter { !modifierCodes.contains($0) }.sorted()
+  guard !held.contains("MetaLeft") && !held.contains("MetaRight") else { return [] }
+  return held.intersection(underCommand).filter { !modifierCodes.contains($0) }.sorted()
 }
 
 /// What a release line lets go of. Normally only what this helper holds. A rescue line, sent to

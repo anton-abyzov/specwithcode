@@ -82,6 +82,8 @@ let modifierFlags: [String: CGEventFlags] = [
 
 
 var heldKeys: Set<String> = []
+/// Keys first pressed while a Command key was held: the last Command's key-up lets go of these.
+var underCommandKeys: Set<String> = []
 /// Caps Lock at the viewer, as its last key said (keys2); letters follow it.
 var capsOn = false
 var heldButtons: Set<String> = []
@@ -315,7 +317,15 @@ func endQuietGestures() {
 
 func postKey(_ code: String, down: Bool, repeating: Bool = false) {
   guard let virtual = keyCodes[code] else { return }
-  if down { heldKeys.insert(code) } else { heldKeys.remove(code) }
+  if down {
+    if !heldKeys.contains(code) && (heldKeys.contains("MetaLeft") || heldKeys.contains("MetaRight")) {
+      underCommandKeys.insert(code)
+    }
+    heldKeys.insert(code)
+  } else {
+    heldKeys.remove(code)
+    underCommandKeys.remove(code)
+  }
   guard let event = CGEvent(keyboardEventSource: nil, virtualKey: virtual, keyDown: down) else { return }
   // Only the key's own bits stay (numeric pad on arrows, Fn on F keys, non-coalesced); nothing
   // else a fresh event may carry, so no state on this Mac leaks in. The held modifiers are added.
@@ -324,7 +334,9 @@ func postKey(_ code: String, down: Bool, repeating: Bool = false) {
   event.post(tap: .cghidEventTap)
   // macOS sends no key-up for a key pressed with Command held: letting go of Command lets go of it.
   if !down {
-    for key in keysLetGoWithCommand(code, held: heldKeys) { postKey(key, down: false) }
+    for key in keysLetGoWithCommand(code, held: heldKeys, underCommand: underCommandKeys) {
+      postKey(key, down: false)
+    }
   }
 }
 

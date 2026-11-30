@@ -243,16 +243,32 @@ function ScreenViewerSessionRun({
     const timer = setTimeout(() => setUnsentKey(false), UNSENT_KEY_MS);
     return () => clearTimeout(timer);
   }, [unsentKey]);
-  // Keys go to the machine: this window's menu shortcuts stand aside until they come back.
-  const keysThere = keyboardHere && live !== null && model.control.mode === "controlling";
+  // While this device controls the machine, this window's menu shortcuts (Cmd+Q, Cmd+W, Cmd+H,
+  // Cmd+M) stand aside, and input goes there only once the app said they do: the first Cmd+Q
+  // after control starts can never quit or close anything here. Outside the desktop app there are
+  // no such shortcuts to move.
+  const controlling = live !== null && model.control.mode === "controlling";
+  const [shortcutsAside, setShortcutsAside] = useState(false);
   useEffect(() => {
     const bridge = window.desktopBridge?.screenShare;
-    if (!keysThere || bridge?.keysToMachine === undefined) return;
-    void bridge.keysToMachine(true).catch(() => {});
-    return () => void bridge.keysToMachine?.(false).catch(() => {});
-  }, [keysThere]);
+    if (!controlling) return;
+    if (bridge?.keysToMachine === undefined) {
+      setShortcutsAside(true);
+      return () => setShortcutsAside(false);
+    }
+    let current = true;
+    void bridge.keysToMachine(true).then(
+      () => current && setShortcutsAside(true),
+      () => {},
+    );
+    return () => {
+      current = false;
+      setShortcutsAside(false);
+      void bridge.keysToMachine?.(false).catch(() => {});
+    };
+  }, [controlling]);
   useScreenControlInput({
-    enabled: live !== null && !live.locked && model.control.mode === "controlling",
+    enabled: controlling && shortcutsAside && !live.locked,
     canvasRef,
     focusRef: areaRef,
     displayId: live?.displayId ?? null,
@@ -264,9 +280,6 @@ function ScreenViewerSessionRun({
       sessionRef.current?.sendInput(displayId, events, n, () => measure.dropped(n));
     },
     onKeyboard: (here) => {
-      // Said at once, not after the next render: Cmd+Q right after focus must already stand aside.
-      if (model.control.mode === "controlling")
-        void window.desktopBridge?.screenShare?.keysToMachine?.(here).catch(() => {});
       setKeyboardHere(here);
       // Keys no longer go there: the note about an unsent key no longer applies.
       if (!here) setUnsentKey(false);

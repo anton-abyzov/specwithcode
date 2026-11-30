@@ -227,16 +227,14 @@ describe("control input on the viewer (1519)", () => {
     expect(input.held).toBe(false);
   });
 
-  it("keeps only modifiers and buttons held by pinging; a letter keeps itself held by repeating", () => {
+  it("lets go of every button when the picture loses the pointer, keys stay", () => {
     const input = new ControlInput({ keys2: true });
     input.key({ code: "KeyA", down: true });
+    input.push({ t: "button", button: "left", down: true, x: 0.3, y: 0.4 });
+    input.take();
+    input.releaseButtons();
+    expect(input.take()).toEqual([{ t: "button", button: "left", down: false, x: 0.3, y: 0.4 }]);
     expect(input.held).toBe(true);
-    expect(input.heldSilently).toBe(false);
-    input.key({ code: "ShiftLeft", down: true });
-    expect(input.heldSilently).toBe(true);
-    input.key({ code: "ShiftLeft", down: false });
-    input.push({ t: "button", button: "left", down: true, x: 0.5, y: 0.5 });
-    expect(input.heldSilently).toBe(true);
   });
 
   describe("scrolling and gestures (machine reads gestures)", () => {
