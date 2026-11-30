@@ -1298,7 +1298,8 @@ export class ScreenShareSessions {
     // own events say is up. Only silence (the viewer gone) lets go here.
     const events = toHelperEvents(bounds, record.events);
     control.held.note(events);
-    control.link.post(events);
+    // A ping (no events) only keeps what is held; it is not sent, so a push it crosses goes on.
+    if (events.length > 0) control.link.post(events);
     if (record.n !== undefined) control.lastInput = record.n;
     // What the input changes is looked at soon, and the looks after it stay quick.
     if (quickLooks(session)) {

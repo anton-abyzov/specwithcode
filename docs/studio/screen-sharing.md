@@ -207,11 +207,12 @@ viewer sends the newer keys and fields only to a Mac that announces them (`keys2
 
 Command+Tab and Command+Space typed on a viewing Mac act on that Mac: macOS handles them before any
 window sees them. To reach the controlled Mac's switcher, hold Option and press Tab there (Option+Tab
-is sent as Command+Tab, Shift+Tab goes back, letting go of Option picks the app), or use the Keys bar.
+is sent as Command+Tab, Shift+Tab goes back, letting go of Option picks the app; a Command still held
+then stays held there), or use the Keys bar.
 While controlling a Mac that announces `actions`, the bar under the header has Dock, Mission Control,
 Apps, Spotlight and Desktop, a **Keys** menu (switch app, Force Quit, Screenshot, the menu bar,
 Control+Option+Escape, Lock screen, let go of all keys), and the Mac's open apps as icons, the front
-one marked. Each sends one named action: the Mac presses its own shortcut (Control+F3 for the Dock,
+one marked. Each sends one named action, refused on a locked Mac (each press reads the lock): the Mac presses its own shortcut (Control+F3 for the Dock,
 Control+F2 for the menu bar) or opens Mission Control or Apps; nothing changes a setting there. A
 click on an app brings it forward, and the bar says so when it did not come forward. Moving the
 pointer below the picture pushes past the Mac's bottom edge, so an auto-hidden Dock shows. When a

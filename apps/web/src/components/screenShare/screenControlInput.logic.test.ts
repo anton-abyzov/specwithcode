@@ -209,6 +209,48 @@ describe("control input on the viewer (1519)", () => {
     expect(input.held).toBe(false);
   });
 
+  it("keeps a physical Command still held when Option ends the chord", () => {
+    const k = (code: string, down: boolean) => ({ t: "key", code, down });
+    for (const side of ["MetaLeft", "MetaRight"] as const) {
+      const input = new ControlInput({ keys2: true });
+      input.key({ code: "AltLeft", down: true });
+      input.key({ code: "Tab", down: true });
+      input.key({ code: "Tab", down: false });
+      input.key({ code: side, down: true });
+      input.take();
+      // Option up with Command still down (the hook reconciles first, then the key).
+      const flags = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: true };
+      input.reconcile(flags, "AltLeft");
+      input.key({ code: "AltLeft", down: false });
+      expect(input.take()).toEqual(
+        side === "MetaLeft" ? [] : [k("MetaRight", true), k("MetaLeft", false)],
+      );
+      // The next shortcut still goes under Command, and that Command's key-up lets go of it.
+      input.reconcile(flags, "KeyC");
+      input.key({ code: "KeyC", down: true });
+      expect(input.take()).toEqual([k("KeyC", true)]);
+      input.reconcile(flags, side);
+      input.key({ code: side, down: false });
+      expect(input.take()).toEqual([k("KeyC", false), k(side, false)]);
+      expect(input.held).toBe(false);
+    }
+  });
+
+  it("does not keep a Command whose key-up was lost during the chord", () => {
+    const input = new ControlInput({ keys2: true });
+    input.key({ code: "AltLeft", down: true });
+    input.key({ code: "Tab", down: true });
+    input.key({ code: "MetaRight", down: true });
+    input.take();
+    input.reconcile({ shiftKey: false, ctrlKey: false, altKey: true, metaKey: false });
+    input.key({ code: "AltLeft", down: false });
+    expect(input.take()).toEqual([
+      { t: "key", code: "Tab", down: false },
+      { t: "key", code: "MetaLeft", down: false },
+    ]);
+    expect(input.held).toBe(false);
+  });
+
   it("keeps Option+Tab as typed when chords are off, or with Command already held", () => {
     const off = new ControlInput({ chords: false });
     off.key({ code: "AltRight", down: true });

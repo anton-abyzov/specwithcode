@@ -502,27 +502,33 @@ func handle(_ data: Data, stale: Bool) {
 
 // MARK: Named actions and open apps (1519 `actions`)
 
-/// Presses a fixed shortcut with its own flags: it does not touch what the viewer holds.
-func postChord(_ keys: [String]) {
+/// Presses a fixed shortcut with its own flags: it does not touch what the viewer holds. Each
+/// press reads the lock fresh: a Mac locked midway gets no more presses, and only the keys that
+/// went down are let go. Whether every key went down.
+func postChord(_ keys: [String]) -> Bool {
   var flags = CGEventFlags()
   var pressed: [(CGKeyCode, CGEventFlags)] = []
   for key in keys {
-    guard let virtual = keyCodes[key] else { return }
+    guard let virtual = keyCodes[key] else { return false }
     if let flag = modifierFlags[key] { flags.insert(flag) }
     pressed.append((virtual, flags))
   }
+  var down = 0
   for (virtual, flags) in pressed {
-    guard let event = CGEvent(keyboardEventSource: nil, virtualKey: virtual, keyDown: true) else { continue }
+    guard block(fresh: true) == nil else { break }
+    guard let event = CGEvent(keyboardEventSource: nil, virtualKey: virtual, keyDown: true) else { break }
     event.flags = event.flags.intersection(ownKeyFlags).union(flags)
     event.post(tap: .cghidEventTap)
+    down += 1
   }
   // Let go in reverse, each modifier's flag gone as it goes up.
-  for (index, (virtual, _)) in pressed.enumerated().reversed() {
+  for (index, (virtual, _)) in pressed.prefix(down).enumerated().reversed() {
     let flags = index > 0 ? pressed[index - 1].1 : CGEventFlags()
     guard let event = CGEvent(keyboardEventSource: nil, virtualKey: virtual, keyDown: false) else { continue }
     event.flags = event.flags.intersection(ownKeyFlags).union(flags)
     event.post(tap: .cghidEventTap)
   }
+  return down == pressed.count
 }
 
 func actionDone(_ name: String, ok: Bool, bundleId: String? = nil) {
@@ -543,8 +549,7 @@ func runAction(_ name: String, bundleId: String?, stale: Bool) {
     return tellApps()
   }
   if let chord = actionChord(name) {
-    postChord(chord)
-    return actionDone(name, ok: true)
+    return actionDone(name, ok: postChord(chord))
   }
   if let paths = actionApps(name) {
     guard let path = paths.first(where: { FileManager.default.fileExists(atPath: $0) }) else {
@@ -563,7 +568,10 @@ func runAction(_ name: String, bundleId: String?, stale: Bool) {
       return actionDone(name, ok: false, bundleId: bundleId)
     }
     // That running app itself, never a launch: an app that quit meanwhile is not opened again.
+    // Each request reads the lock fresh, as a key press does.
+    guard block(fresh: true) == nil else { return actionDone(name, ok: false, bundleId: bundleId) }
     app.unhide()
+    guard block(fresh: true) == nil else { return actionDone(name, ok: false, bundleId: bundleId) }
     app.activate()
     // Bringing an app forward is not guaranteed on recent macOS: say whether that same process came.
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {

@@ -201,6 +201,8 @@ export class ControlInput {
 
   /** The Option key whose Tab became Command+Tab, while it is held; null otherwise. */
   private chord: "AltLeft" | "AltRight" | null = null;
+  /** Physical Command keys held here during a chord: one still held takes over at its end. */
+  private readonly chordMeta = new Set<string>();
 
   private queue: Array<ScreenShareInputEvent> = [];
   /** When each press in the queue happened, in queue order (NaN when not told). Presses never fold. */
@@ -360,14 +362,13 @@ export class ControlInput {
    */
   private chordKey(sample: KeySample, at?: number): boolean {
     if (this.options.chords === false) return false;
-    if (this.chord !== null && (sample.code === "MetaLeft" || sample.code === "MetaRight"))
+    if (this.chord !== null && (sample.code === "MetaLeft" || sample.code === "MetaRight")) {
+      if (sample.down) this.chordMeta.add(sample.code);
+      else this.chordMeta.delete(sample.code);
       return true;
+    }
     if (this.chord !== null && sample.code === this.chord) {
-      if (!sample.down) {
-        this.chord = null;
-        this.letGoUnderCommand();
-        this.push({ t: "key", code: "MetaLeft", down: false });
-      }
+      if (!sample.down) this.endChord();
       return true;
     }
     if (sample.code !== "Tab" || !sample.down || this.chord !== null) return false;
@@ -381,6 +382,21 @@ export class ControlInput {
     this.push({ t: "key", code: option, down: false });
     this.push({ t: "key", code: "MetaLeft", down: true }, at);
     return false;
+  }
+
+  /**
+   * Option let go: the chord's Command goes up and picks the app. A physical Command still held
+   * here stays held there instead (pressed before its own Command-up), with the keys pressed
+   * under Command, so the next shortcut still has its Command.
+   */
+  private endChord(): void {
+    this.chord = null;
+    const kept = [...this.chordMeta];
+    this.chordMeta.clear();
+    for (const code of kept) if (code !== "MetaLeft") this.push({ t: "key", code, down: true });
+    if (kept.includes("MetaLeft")) return;
+    if (kept.length === 0) this.letGoUnderCommand();
+    this.push({ t: "key", code: "MetaLeft", down: false });
   }
 
   /** Queues one event; `at` is when it happened, kept for a press (1519). */
@@ -458,6 +474,8 @@ export class ControlInput {
    */
   reconcile(flags: HeldFlags, except?: string): void {
     // An Option+Tab chord holds Command there while Option is held here: Option let go ends it.
+    // A Command whose key-up was lost during the chord is not held at its end.
+    if (this.chord !== null && !flags.metaKey) this.chordMeta.clear();
     if (this.chord !== null && !flags.altKey && except !== this.chord)
       this.chordKey({ code: this.chord, down: false });
     for (const [flag, codes] of FLAG_CODES) {
@@ -480,6 +498,7 @@ export class ControlInput {
   /** Lets go of everything held here: queued as key and button ups, and gesture ends. */
   releaseAll(): void {
     this.chord = null;
+    this.chordMeta.clear();
     this.endScroll();
     this.endZoom();
     for (const code of [...this.keys]) this.push({ t: "key", code, down: false });
