@@ -89,6 +89,7 @@ import {
   CHAT_CONTEXT_ROLE,
   CHAT_MEMORY_REFUSAL,
   isScratchWorkspaceRoot,
+  withoutChatContext,
 } from "./scratchProject.ts";
 import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
 import * as ServerSettings from "../serverSettings.ts";
@@ -499,7 +500,10 @@ const make = Effect.gen(function* () {
   const readWorkspace = ({ projectId }: { projectId: ProjectId }) =>
     Effect.gen(function* () {
       const project = yield* requireProject(projectId);
-      const settings = project.workspaceSettings ?? DEFAULT_PROJECT_WORKSPACE_SETTINGS;
+      const stored = project.workspaceSettings ?? DEFAULT_PROJECT_WORKSPACE_SETTINGS;
+      const settings = isChatProject(project)
+        ? withoutChatContext({ workspaceSettings: stored }).workspaceSettings
+        : stored;
       const localOnly = localOnlyMemorySet(settings);
       // Rows an older build let a chat write stay stored, but no chat lists them.
       // For personal assistants, also scan content so the Memory view can badge

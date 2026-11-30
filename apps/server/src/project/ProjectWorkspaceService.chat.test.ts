@@ -9,6 +9,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -139,6 +140,21 @@ it.layer(layer)("ProjectWorkspaceService for chats without a project", (it) => {
       // The stored row is neither listed nor readable from a chat, and it is not deleted.
       const workspace = yield* service.readWorkspace({ projectId: chats });
       assert.deepEqual(workspace.memory.files, []);
+      assert.equal(workspace.settings.goal, "");
+      assert.equal(workspace.settings.instructions, "");
+      const store = yield* ProjectStore.ProjectStoreV2;
+      const shells = yield* store.listShells();
+      const shellOf = (id: ProjectId) => shells.find((shell) => shell.id === id);
+      assert.equal(shellOf(chats)?.workspaceSettings?.goal, "");
+      assert.equal(shellOf(chats)?.workspaceSettings?.instructions, "");
+      const chatShell = Option.getOrThrow(yield* store.getShell(chats));
+      assert.equal(chatShell.workspaceSettings?.goal, "");
+      assert.equal(shellOf(project)?.workspaceSettings?.goal, "Goal of real-project");
+      const shownProject = yield* service.readWorkspace({ projectId: project });
+      assert.equal(shownProject.settings.instructions, "Instructions of real-project");
+      // What was saved stays stored.
+      const stored = Option.getOrThrow(yield* store.get(chats));
+      assert.equal(stored.workspaceSettings?.goal, "Goal of no-project");
       const read = yield* Effect.exit(service.readMemory({ projectId: chats, name: "MEMORY.md" }));
       assert.isTrue(Exit.isFailure(read));
       const bulk = yield* Effect.flip(service.readMemoryFiles({ projectId: chats }));
