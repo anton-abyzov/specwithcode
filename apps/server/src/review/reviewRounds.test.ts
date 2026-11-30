@@ -9,7 +9,9 @@ import { adversarialReviewPrompt } from "./adversarialReviewPrompt.ts";
 import { type IncrementReviewRounds, readIncrementReviewRounds } from "./incrementReview.ts";
 import {
   MAX_AUTOMATIC_REVIEW_ROUNDS,
+  effectiveReviewRounds,
   messageFromPerson,
+  priorReviewRoundsByTitle,
   reviewDeltaLines,
   reviewRoundRefusal,
 } from "./reviewRounds.ts";
@@ -155,5 +157,36 @@ describe("messageFromPerson", () => {
     expect(messageFromPerson({ ...typed, peerMessage: {} as never })).toBe(false);
     expect(messageFromPerson({ ...typed, notification: {} as never })).toBe(false);
     expect(messageFromPerson({ role: "assistant" })).toBe(false);
+  });
+});
+
+describe("rounds of a pull request review without an increment", () => {
+  const review = (title: string | null, over: Record<string, unknown> = {}) =>
+    ({ origin: "app_owned", title, routing: { taskClass: "review" }, ...over }) as never;
+  const title = "PR #1099 review: Keys bar, open apps, Option+Tab, edge push";
+
+  it("counts this thread's earlier delegations under the same title", () => {
+    const tasks = [
+      review(title),
+      review(` ${title.toUpperCase()} `),
+      review(title),
+      review("PR #1103 review: key order and viewer IME"),
+      review(title, { purpose: "advisor" }),
+      review(title, { origin: "provider_native" }),
+      review(null),
+    ];
+    expect(priorReviewRoundsByTitle(tasks, title)).toBe(3);
+    expect(priorReviewRoundsByTitle(tasks, undefined)).toBe(0);
+  });
+
+  it("refuses the fourth round of #1099 the way the recorded cap does", () => {
+    const rounds = effectiveReviewRounds(null, 3);
+    expect(rounds).toEqual({ rounds: 3, latest: null });
+    expect(reviewRoundRefusal({ rounds, startedByPerson: false, reviewsThisRun: 0 })).toContain(
+      "round 4 is the owner's call",
+    );
+    // Recorded rounds still win when there are more of them.
+    expect(effectiveReviewRounds(ROUNDS(5), 2).rounds).toBe(5);
+    expect(effectiveReviewRounds(ROUNDS(1), 3)).toEqual({ ...ROUNDS(1), rounds: 3 });
   });
 });

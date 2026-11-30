@@ -1347,8 +1347,8 @@ export function claudeSessionAdvisorGuidance(input: {
  * Claude Code picks a subagent's model from the Agent tool's `model` argument,
  * then the agent definition's frontmatter (built-in agents name a cheaper
  * family), then `CLAUDE_CODE_SUBAGENT_MODEL`. Studio threads run the model the
- * person chose, so their Task/Agent subagents run it too: the variable names the
- * thread's model and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` makes it win over the
+ * person chose, so their Task/Agent subagents run it too (a Fable thread's run
+ * Opus 5.5, `subagentModelFor`): the variable names that model and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` makes it win over the
  * argument and the frontmatter (Claude Code 2.1.29x). A model set for the
  * provider in its own environment is the person's choice and is kept.
  */
@@ -1359,9 +1359,21 @@ export function withInheritedSubagentModel(
   if (environment.CLAUDE_CODE_SUBAGENT_MODEL?.trim()) return environment;
   return {
     ...InstanceEnvironment.withOpenModelSlots(environment, apiModelId),
-    CLAUDE_CODE_SUBAGENT_MODEL: apiModelId,
+    CLAUDE_CODE_SUBAGENT_MODEL: subagentModelFor(apiModelId),
     CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1",
   };
+}
+
+/** The model a Fable thread's native subagents run on. */
+export const FABLE_THREAD_SUBAGENT_MODEL = "claude-opus-5-5";
+
+/**
+ * A native subagent runs on its thread's model, except under Fable: Fable's
+ * weekly limit is small, and a thread's subagents (fact checks, searches,
+ * reviews) used it up alongside the thread, so they run on Opus 5.5.
+ */
+export function subagentModelFor(apiModelId: string): string {
+  return /^claude-fable-\d/u.test(apiModelId) ? FABLE_THREAD_SUBAGENT_MODEL : apiModelId;
 }
 
 /** How long Stop waits for the CLI to acknowledge an interrupt before closing it. */

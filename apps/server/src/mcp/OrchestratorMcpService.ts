@@ -10,7 +10,13 @@ import { simulatedUsageLimitInstances } from "../orchestration-v2/ProviderFailur
 import { ProviderFallbackEnv } from "../orchestration-v2/ProviderFallbackWorker.ts";
 import { usageLimitHeldInstances } from "../orchestration-v2/UnopenableHolds.ts";
 import { readIncrementReviewPolicy, readIncrementReviewRounds } from "../review/incrementReview.ts";
-import { messageFromPerson, reviewDeltaLines, reviewRoundRefusal } from "../review/reviewRounds.ts";
+import {
+  effectiveReviewRounds,
+  messageFromPerson,
+  priorReviewRoundsByTitle,
+  reviewDeltaLines,
+  reviewRoundRefusal,
+} from "../review/reviewRounds.ts";
 import { MODEL_FAMILY_LABELS } from "@specweave-studio/shared/fallbackOptions";
 import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
 import { type IncrementReviewPolicy, sameReviewModel } from "@specweave-studio/shared/reviewPolicy";
@@ -3726,12 +3732,18 @@ const make = Effect.gen(function* () {
             : yield* Effect.promise(() =>
                 readIncrementReviewRounds(reviewIncrement.increment!.specPath),
               );
-        if (reviewRounds !== null) {
+        const countedRounds = reviewTask
+          ? effectiveReviewRounds(
+              reviewRounds,
+              priorReviewRoundsByTitle(parent.subagents, input.title),
+            )
+          : null;
+        if (countedRounds !== null) {
           const startMessage = parent.messages?.find(
             (message) => message.id === parentRun.userMessageId,
           );
           const refusal = reviewRoundRefusal({
-            rounds: reviewRounds,
+            rounds: countedRounds,
             startedByPerson:
               parentRun.workStartedAt === undefined &&
               startMessage !== undefined &&
@@ -3740,7 +3752,10 @@ const make = Effect.gen(function* () {
               (task) =>
                 task.runId === parentRun.id &&
                 task.origin === "app_owned" &&
-                (task.routing?.taskClass === "review" || task.routing?.reviewFamily !== undefined),
+                task.purpose !== "advisor" &&
+                (task.routing?.taskClass === "review" ||
+                  task.routing?.reviewFamily !== undefined ||
+                  priorReviewRoundsByTitle([task], input.title) > 0),
             ).length,
           });
           if (refusal !== null) return yield* failure("invalid_request", refusal);
