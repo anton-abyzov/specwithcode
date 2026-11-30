@@ -254,6 +254,22 @@ final class SwitchedConnector: WebSocketConnector {
     #expect(await h.cache.cached(env).nicknames == nil)
   }
 
+  @Test func aLateConfigReplyNeverReplacesTheFollowedSettings() async throws {
+    let old = FakeMachine.config.replacingOccurrences(of: #""settings":{"#, with: #""settings":{"machineNicknames":{"env-1":{"name":"Old Office","color":"rose","updatedAt":"2026-10-20T10:00:00.000Z"}},"#)
+    let h = try await harness(config: old)
+    try #require(await until { h.model.machines.first?.displayName == "Old Office" && h.machine.requests("subscribeServerConfig").count == 1 })
+    let socket = try #require(h.connector.inner.connections.values.first)
+    let stream = try #require(h.machine.requests("subscribeServerConfig").first?["id"]?.intValue)
+    socket.push(FakeMachine.chunk(stream, #"{"version":1,"type":"settingsUpdated","payload":{"settings":{"machineNicknames":{"env-1":{"name":"New Office","color":"teal","updatedAt":"2026-10-20T11:00:00.000Z"}}}}}"#))
+    try #require(await until { h.model.machines.first?.displayName == "New Office" && h.model.machineColors[env] == .teal })
+    try #require(await untilAsync { await h.cache.cached(env).nicknames?[env]?.color == .teal })
+
+    let entry = try #require(h.engine.machines[env])
+    await h.engine.loadConfig(entry, try #require(entry.socket))
+    #expect(entry.settings?.machineNicknames[env]?.name == "New Office")
+    #expect(await h.cache.cached(env).nicknames?[env]?.color == .teal)
+  }
+
   @Test func theMachinesAideSettingIsSavedForTheNextLaunch() async throws {
     let h = try await harness(config: FakeMachine.aideConfig)
     #expect(await until { h.model.aideEnabled })

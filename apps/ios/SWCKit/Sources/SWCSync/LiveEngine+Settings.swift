@@ -301,6 +301,7 @@ extension LiveEngine {
   func settingsChanged(_ entry: MachineEntry, _ settings: ServerSettings) {
     guard machines[entry.environmentId] === entry else { return }
     entry.settings = settings
+    entry.settingsAreFollowed = true
     rememberSettings(entry)
     schedulePublish()
   }
