@@ -293,7 +293,11 @@ function getTraitsSectionVisibility(input: {
       showFastMode ||
       showContextWindow ||
       showAgent ||
-      (input.provider === "codex" && input.models.some(({ slug }) => slug === input.model)) ||
+      (input.provider === "codex" &&
+        input.models.some(
+          ({ slug, capabilities }) =>
+            slug === input.model && capabilities?.unavailableSpeed !== undefined,
+        )) ||
       (selected.modelIsUnavailable && selected.descriptors.length > 0),
   };
 }
@@ -747,17 +751,11 @@ export const TraitsMenuContent = memo(function TraitsMenuContentImpl({
           </div>
         );
       })}
-      {provider === "codex" &&
-      models.some(({ slug }) => slug === model) &&
-      !selectDescriptors.some(({ id }) => id === "serviceTier") ? (
-        unavailableSpeed ? (
-          <CodexUnavailableSpeedSection
-            speed={unavailableSpeed}
-            separated={selectDescriptors.length > 0}
-          />
-        ) : (
-          <CodexSpeedAvailability className="px-2 py-1.5 text-muted-foreground text-xs" />
-        )
+      {unavailableSpeed && !selectDescriptors.some(({ id }) => id === "serviceTier") ? (
+        <CodexUnavailableSpeedSection
+          speed={unavailableSpeed}
+          separated={selectDescriptors.length > 0}
+        />
       ) : null}
       {threadRef ? (
         <Suspense fallback={null}>
