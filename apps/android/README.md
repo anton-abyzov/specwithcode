@@ -85,7 +85,7 @@ Tests:
 - `wire/src/test` decodes the shared JSON fixtures in `wire/src/test/resources/fixtures` and checks that commands encode correctly and that unknown or malformed input is tolerated.
 - `sync/src/test` ports the iOS reducer and transcript tests (`ShellReducerTest`, `ThreadReducerTest`, `TranscriptMapperTest`) over the recorded fixtures, runs `LiveEngine` against a fake machine (snapshot then resume by sequence, thread stream, send with a stable command id, reconnect with a fresh snapshot), runs `FixtureEngine` under `kotlinx-coroutines-test`, ports the iOS model picker and options tests (`ModelPickerTest`), checks the composer's model draft (`ModelDraftTest`), and drives handoff (one attempt, journaled before it goes out), increment reads and withheld output against the fake machine. On the fake machine `LiveEngineTest` also covers project settings, Percy setup (`percyIsSetUp...`), the cached shell for offline start, the fleet roster, server paging of older history (`aBoundedThreadPagesItsOlderHistoryFromTheMachine`), archived thread links and the coordinator model; `ThreadHistoryTest` ports the merge rules of `threadHistoryMerge.ts`.
 - `app/src/test` runs the view models against `FixtureEngine` on the JVM (chat send, stop and queue, photos and dictation in the composer, approvals, offline sending, pairing, new thread, overview counts, sample-data switching, sign-in), the sealed credential store, the Connect sign-in against a fake account service, the DPoP key's raw signatures, plus pairing input and deep links, the Markdown parser and the Weave contrast checks, and the thread controls (`ThreadControlsTest`: model and options sent with the next message, access, the increment pill, withheld output, the saved handoff journal and every provider mark).
-- `app/src/androidTest` is a smoke UI test on sample data: it opens a thread and sends a message, picks another model and an option, opens the increment, handoff and thread info sheets, loads a withheld output, reaches the manual pairing fields, and on the `artifacts` sample draws Mermaid diagrams offline, opens one full screen, shows a table and pictures and pages earlier history.
+- `app/src/androidTest` is a smoke UI test on sample data: it opens a thread and sends a message, picks another model and an option, opens the increment, handoff and thread info sheets, loads a withheld output, reaches the manual pairing fields, and on the `artifacts` sample draws Mermaid diagrams offline, opens one full screen, shows a table and pictures and pages earlier history. `HostFileViewerSmokeTest` opens every host file kind the `artifacts` sample links (page, sheet, SVG, whiteboard, PDF, Markdown, picture), a file linked from inside a report and a thread link from it; pass `-e screenshots true` to `am instrument` to save a screenshot of each to the app's external files folder.
 
 ## App notes
 
@@ -123,10 +123,27 @@ Mermaid 11.17.2 is the iPhone app's bundled file: the `copyMermaidAssets` Gradle
 
 The chat lays out the newest 150 rows (`TranscriptWindow`); "Show earlier messages" (`chat.showEarlier`) reveals 150 more and keeps the reader's place. The `artifacts` sample scenario exercises all of this.
 
+## Host files and reports
+
+A tap on a link to a file on the conversation's machine (`[name](/abs/path)`, a `file://` URL or a backticked absolute path) opens `ui/files/HostFileViewer`, ported from the iPhone's `HostFileViewer.swift`. The machine signs one URL per file (`assets.createUrl`, `media-file`); text is fetched with a `Range` request and no cookies or cache, at most 2 MB (whiteboards 16 MB), and a PDF is downloaded to the app cache (at most 32 MB) and deleted when it closes. Only the sample data's own folder is ever read from the phone.
+
+| Kind | Shown as |
+| --- | --- |
+| `.md` | `MarkdownDocumentView`: frontmatter as a serif title and a property card (dates in words, lists as chips, `thread:`, `handoff:` and UUID IDs as one thread link), then the body; rules ported from `packages/shared/src/reportDocument.ts` in `MarkdownDocument` |
+| `.html` | A web view that runs the page's scripts with no JavaScript interface, no file, content or DOM storage access, no new windows; the page cannot leave itself, and a tapped web, mail or phone link opens in the system |
+| `.svg` | `MermaidSvgView`, JavaScript off, nothing loaded |
+| `.png`, `.jpg`, `.gif`, `.webp` | Zoomable picture |
+| `.csv`, `.tsv` | `CsvTableView`: pinned header, numeric columns right-aligned, at most 2,000 rows |
+| `.excalidraw` | `ExcalidrawView`, drawn natively, pinch to zoom, colours inverted in dark mode |
+| `.pdf` | `PdfPages` with the platform `PdfRenderer` |
+| `.txt`, `.json`, `.log`, `.yaml` and similar | Monospaced text, JSON pretty-printed |
+
+A file linked from a report opens on top and Close returns to the report; a thread link in a report closes the viewer and opens the thread. Share sends the path as text; the menu copies it.
+
 ## Not done yet
 
 - Push delivery (alerts and the activity card) to a real phone has not been tried; it needs the owner's Firebase project. The promoted card and its status bar chip are requested through notification extras (this build uses `androidx.core` 1.16); whether Android 16 promotes it is unverified on a device.
 - The iOS sidebar layout for wide screens.
 - Features not ported to `AppEngine` yet: device hub access.
-- The file viewer for host files (`.md`, `.html`, `.csv`, PDF): links to them stay text until it lands; pass `MarkdownLinks(onOpenFile = ...)` to turn them on.
+- File viewer: PDFs show page by page without pinch zoom; a page that redirects its signed URL is blocked.
 - Dictation follows the phone's language; the iPhone's dictation language setting is not ported.

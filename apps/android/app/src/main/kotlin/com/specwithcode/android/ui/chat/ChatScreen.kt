@@ -103,6 +103,8 @@ fun ChatScreen(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val chat = ui.chat
     val listState = rememberLazyListState()
+    // Files a reply linked to, open in the viewer: the top one shows, the ones below keep their place.
+    var hostFiles by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val actions = remember(viewModel) {
         RowActions(
             onDecision = viewModel::respond,
@@ -111,6 +113,7 @@ fun ChatScreen(
             onToggleFold = viewModel::toggleFold,
             onLoadWithheld = viewModel::loadWithheld,
             onOpenLink = { url, markdown -> viewModel.openThreadLink(url, markdown, onOpenThread) },
+            onOpenFile = { path -> hostFiles = hostFiles + path },
         )
     }
     // The open sheet: the model picker, its options, handoff, the increment or thread info.
@@ -250,6 +253,7 @@ fun ChatScreen(
         }
     }
     ChatSheets(sheet, ui, viewModel, thread, onOpenThread, context) { sheet = null }
+    ChatHostFiles(viewModel, hostFiles, imageLoader, onChange = { hostFiles = it }) { url, markdown -> viewModel.openThreadLink(url, markdown, onOpenThread) }
 }
 
 /** The sheets a thread opens over its chat. */
