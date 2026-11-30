@@ -243,7 +243,10 @@ export function useScreenControlInput(input: {
           .catch(() => {});
     };
     const startCapture = () => {
-      if (!sendShortcuts || !bridge?.captureKeys || !pictureFocused() || focus) return;
+      // 1519: keys typed as characters need this device's layout, which only the picture's own
+      // key events carry; the capture tap sends physical keys, so it stays off in that mode.
+      if (!sendShortcuts || characters || !bridge?.captureKeys || !pictureFocused() || focus)
+        return;
       focus = randomUUID();
       pulse();
     };

@@ -92,3 +92,52 @@ it("takes keys only from the armed, focused picture and restores DOM input after
     vi.useRealTimers();
   }
 });
+
+it("keeps the capture off while keys go as characters, so this device's layout decides", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const captureKeys = vi.fn(async () => {});
+  vi.stubGlobal("desktopBridge", {
+    screenShare: { captureKeys, onCaptureKey: () => () => {} },
+  });
+  const events: ScreenShareInputEvent[] = [];
+  const noop = () => {};
+  function Picture() {
+    const area = useRef<HTMLDivElement>(null);
+    const canvas = useRef<HTMLCanvasElement>(null);
+    useScreenControlInput({
+      enabled: true,
+      sendShortcuts: true,
+      characters: true,
+      onCapture: noop,
+      onToggleCapture: noop,
+      token: "test-view",
+      keys2: true,
+      focusRef: area,
+      canvasRef: canvas,
+      displayId: "1",
+      send: (_, input) => events.push(...input),
+    });
+    return (
+      <div ref={area} tabIndex={0}>
+        <canvas ref={canvas} />
+      </div>
+    );
+  }
+  try {
+    act(() => root.render(<Picture />));
+    expect(captureKeys).not.toHaveBeenCalled();
+    // A French layout: the key at the physical Q types "a".
+    for (const type of ["keydown", "keyup"])
+      host.firstChild!.dispatchEvent(
+        new KeyboardEvent(type, { code: "KeyQ", key: "a", bubbles: true, cancelable: true }),
+      );
+    expect(events.filter((e) => e.t === "text" || e.t === "key")).toEqual([
+      { t: "text", text: "a" },
+    ]);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});

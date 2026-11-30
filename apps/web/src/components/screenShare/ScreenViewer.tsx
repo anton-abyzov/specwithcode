@@ -165,7 +165,14 @@ export interface ScreenViewerViewProps {
   /** While controlling: keys go to the machine because the picture area has focus. */
   keyboardHere?: boolean;
   macShortcuts?:
-    | { captured: boolean; needsAccess: boolean; send: boolean; toggle: () => void }
+    | {
+        captured: boolean;
+        needsAccess: boolean;
+        send: boolean;
+        toggle: () => void;
+        /** 1519: keys go as characters, so the capture is off and the switch says why. */
+        asCharacters?: boolean;
+      }
     | undefined;
   /** While controlling: a key the machine cannot take was just pressed. */
   unsentKey?: boolean;
@@ -375,15 +382,19 @@ export function ScreenViewerView({
           type="button"
           className="self-start rounded border px-2 py-1 text-xs"
           aria-pressed={macShortcuts.send}
+          disabled={macShortcuts.asCharacters === true}
+          data-screen-mac-shortcuts=""
           title={tx("Toggle Mac shortcut capture")}
           onClick={() => {
             macShortcuts.toggle();
             areaRef?.current?.focus();
           }}
         >
-          {macShortcuts.captured && keyboardHere
-            ? tx("Mac shortcuts go to {machine}, including ⌘Tab", { machine })
-            : tx("Mac system shortcuts stay on this Mac")}
+          {macShortcuts.asCharacters === true
+            ? tx("Mac system shortcuts stay on this Mac while keys go as characters")
+            : macShortcuts.captured && keyboardHere
+              ? tx("Mac shortcuts go to {machine}, including ⌘Tab", { machine })
+              : tx("Mac system shortcuts stay on this Mac")}
         </button>
       ) : null}
       {controlling &&

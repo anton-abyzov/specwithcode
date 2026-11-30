@@ -219,6 +219,11 @@ from the browser's `key` value, so the viewing device's dead keys work as the br
 (Japanese, Chinese, Korean) cannot compose there: the picture area is not editable, so composed text
 is never available. For those, type as keys and let the Mac's input method compose.
 
+As characters, the desktop app's Mac shortcut capture stays off, and its switch says so: the
+capture tap sees physical keys only, so it would send this device's keys by position and type the
+Mac's layout instead. Command+Tab and Command+Space then act on the viewing Mac; send them with the
+**Keys** menu or Option+Tab, or switch back to keys.
+
 **Type text…** in the same menu opens a box. Text written or pasted there is typed on the Mac as
 characters when **Type** is clicked, as Jump Desktop's "Paste as keystrokes" does. It is not
 clipboard sharing: the clipboard is never read, and only what is in the box is sent. While the box

@@ -368,13 +368,15 @@ function ScreenViewerSessionRun({
     }),
     [measure, sessionRef],
   );
+  // 1519: as characters, Mac shortcuts stay here (the capture tap sends physical keys only).
+  const characters = text && keysMode === "characters";
   useScreenControlInput({
     token,
     sendShortcuts,
     onCapture: setCaptured,
     onToggleCapture: toggleShortcuts,
     enabled: controlling && shortcuts !== "here" && !live.locked && !typeTextOpen,
-    characters: text && keysMode === "characters",
+    characters,
     canvasRef,
     focusRef: areaRef,
     displayId: live?.displayId ?? null,
@@ -412,7 +414,8 @@ function ScreenViewerSessionRun({
           ? {
               captured: captured === "armed",
               needsAccess: captured === "needsAccess",
-              send: sendShortcuts,
+              send: sendShortcuts && !characters,
+              asCharacters: characters,
               toggle: toggleShortcuts,
             }
           : undefined
