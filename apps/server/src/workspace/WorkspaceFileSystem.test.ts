@@ -1110,6 +1110,47 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
     );
 
     it.effect.skipIf(!symlinksSupported)(
+      "never saves a sheet through a linked file or folder that leads outside the project",
+      () =>
+        Effect.gen(function* () {
+          const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const cwd = yield* makeTempDir;
+          const outside = yield* makeTempDir;
+          const folder = path.join(cwd, ".specweave", "artifacts");
+          yield* fileSystem.makeDirectory(folder, { recursive: true });
+          const body = (title: string) =>
+            `{"v":1,"kind":"sheet","title":"${title}","tabs":[{"name":"A","cells":{}}]}`;
+          const away = path.join(outside, "away.sheet.json");
+          yield* fileSystem.writeFileString(away, body("kept"));
+          yield* fileSystem.symlink(away, path.join(folder, "linked.sheet.json"));
+          yield* fileSystem.symlink(outside, path.join(folder, "team"));
+          // A link whose own name is not a sheet's still reaches one.
+          yield* fileSystem.symlink(away, path.join(cwd, "notes.txt"));
+          for (const relativePath of [
+            ".specweave/artifacts/linked.sheet.json",
+            ".specweave/artifacts/team/away.sheet.json",
+            "notes.txt",
+          ]) {
+            for (const expectedRevision of [undefined, sheetContentRevision(body("kept"))]) {
+              const refused = yield* workspaceFileSystem
+                .writeFile({
+                  cwd,
+                  relativePath,
+                  contents: body("changed"),
+                  ...(expectedRevision === undefined ? {} : { expectedRevision }),
+                })
+                .pipe(Effect.flip);
+              expect(String(refused.cause ?? refused), relativePath).toContain("outside");
+            }
+          }
+          expect(yield* fileSystem.readFileString(away)).toBe(body("kept"));
+          expect(yield* fileSystem.readDirectory(outside)).toEqual(["away.sheet.json"]);
+        }),
+    );
+
+    it.effect.skipIf(!symlinksSupported)(
       "refuses a new sheet whose name is a dangling link to a missing sheet in the project",
       () =>
         Effect.gen(function* () {

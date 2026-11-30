@@ -5,6 +5,7 @@ import {
   type SheetCellInput,
   type SheetDocument,
   SHEET_LIMITS,
+  overDeepFormula,
   SHEET_NAME_PATTERN,
   mergeSheetInput,
   parseCellAddress,
@@ -446,6 +447,20 @@ describe("sheet limits and validation", () => {
   it("stops a formula nested deeper than the limit", () => {
     const deep = `=${"(".repeat(80)}1${")".repeat(80)}`;
     expect(value(sheet({ A: { A1: deep } }), "A1")).toEqual({ error: "#LIMIT!" });
+  });
+
+  it("names the cell and the limit of a formula nested too deep to save", () => {
+    const deep = (levels: number) => `=${"(".repeat(levels)}1${")".repeat(levels)}`;
+    const tabs = (cell: string) => ({ tabs: [{ name: "Plan", cells: { A1: 1, B2: cell } }] });
+    const error = overDeepFormula(tabs(deep(SHEET_LIMITS.formulaDepth + 1)));
+    expect(error).toContain("B2");
+    expect(error).toContain("64 level limit");
+    expect(overDeepFormula(tabs(`=${"-".repeat(80)}1`))).not.toBeNull();
+    expect(overDeepFormula(tabs(deep(SHEET_LIMITS.formulaDepth)))).toBeNull();
+    // Long but flat, and text that only looks deep.
+    expect(overDeepFormula(tabs(`=1${"+1".repeat(200)}`))).toBeNull();
+    expect(overDeepFormula(tabs(`'${deep(80)}`))).toBeNull();
+    expect(overDeepFormula({ tabs: "none" })).toBeNull();
   });
 
   it("ends within the step budget when every cell sums a huge range", () => {

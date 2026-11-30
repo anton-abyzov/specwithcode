@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as DocumentSession from "../documents/DocumentSession.ts";
+import { overDeepFormula } from "@specweave-studio/shared/officeSheet";
 import { formResponseCount } from "@specweave-studio/shared/officeForm";
 
 import {
@@ -139,6 +140,13 @@ export const make = Effect.gen(function* () {
     writeSheet: (input) =>
       Effect.gen(function* () {
         const workspaceRoot = yield* locate(input.projectId, input.threadId);
+        const tooDeep = overDeepFormula(input.sheet);
+        if (tooDeep !== null)
+          return yield* new ProjectLibraryError({
+            projectId: input.projectId,
+            code: "invalid",
+            detail: tooDeep,
+          });
         const merged = yield* live.writeSheet({
           projectId: input.projectId,
           workspaceRoot,

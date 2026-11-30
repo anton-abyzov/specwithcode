@@ -452,6 +452,37 @@ export function parseFormula(source: string): FormulaNode {
   }
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * The first formula of a sheet being written that nests deeper than
+ * `SHEET_LIMITS.formulaDepth`, in words its writer can act on; null when none does. The
+ * input is untrusted and checked here only for depth. A file that already holds such a
+ * formula stays readable and shows `#LIMIT!` in that cell.
+ */
+export function overDeepFormula(sheet: unknown): string | null {
+  if (!isRecord(sheet) || !Array.isArray(sheet.tabs)) return null;
+  for (const tab of sheet.tabs) {
+    if (!isRecord(tab) || !isRecord(tab.cells)) continue;
+    for (const [cell, input] of Object.entries(tab.cells)) {
+      // Each level takes at least one character, so most formulas need no parse; one over
+      // the length limit is refused for that instead.
+      if (
+        typeof input !== "string" ||
+        !input.startsWith("=") ||
+        input.length <= SHEET_LIMITS.formulaDepth ||
+        input.length > SHEET_LIMITS.formulaChars
+      )
+        continue;
+      const node = parseFormula(input.slice(1));
+      if (node.k === "err" && node.code === "#LIMIT!")
+        return `Tab "${String(tab.name)}": the formula in ${cell} nests deeper than the ${SHEET_LIMITS.formulaDepth} level limit. Split it across cells.`;
+    }
+  }
+  return null;
+}
+
 /**
  * Returns true when `formula` (with or without leading `=`) parses cleanly
  * within `SHEET_LIMITS.formulaChars` and contains no unsupported function calls

@@ -35,6 +35,7 @@ export {
   SHEET_FUNCTIONS,
   isFormulaSupported,
   isSheetError,
+  overDeepFormula,
 } from "./formulaParser.ts";
 
 export interface FormulaReference {
