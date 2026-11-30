@@ -144,7 +144,8 @@ export function startScreenControlHelper(input: {
             continue;
           }
           blocks = (message.gate ?? 1) >= 2 ? BLOCKS : OLDER_HELPER_BLOCKS;
-          write({ t: "config" });
+          // `gate` 2: this host runs D-17; a new helper refuses presses from an older one.
+          write({ t: "config", gate: 2 });
           resolve({ kind: "ok", link });
         } else if (message.t === "gate" && started && !stopped) {
           const blocked =

@@ -59,7 +59,7 @@ describe("screen control helper", () => {
       spawn: () => helper.child as never,
     });
     expect(started.kind).toBe("ok");
-    expect(helper.lines).toContainEqual({ t: "config" });
+    expect(helper.lines).toContainEqual({ t: "config", gate: 2 });
     // A gate-2 helper never drops typing itself: anything but a lock is read as nothing blocking.
     for (const value of ["browser", "secure_input", "system_prompt", "locked", null])
       helper.child.stdout.write(`${JSON.stringify({ t: "gate", blocked: value })}\n`);
