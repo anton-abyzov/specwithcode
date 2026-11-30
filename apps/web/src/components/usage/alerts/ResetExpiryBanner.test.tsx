@@ -1,0 +1,93 @@
+// @vitest-environment jsdom
+import { EnvironmentId, ProviderInstanceId } from "@specweave-studio/contracts";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vite-plus/test";
+
+import { ResetExpiryBanner } from "./ResetExpiryBanner";
+import { resetBannerModel } from "./resetBanner.logic";
+
+vi.mock("../../../state/session", () => ({
+  readEnvironmentScope: () => true,
+  useEnvironmentScope: () => true,
+}));
+vi.mock("../../../state/server", () => ({ serverEnvironment: { consumeResetCredit: "consume" } }));
+const consume = vi.hoisted(() =>
+  vi.fn(async () => ({ _tag: "Success", value: { outcome: "reset" } })),
+);
+vi.mock("../../../state/use-atom-command", () => ({ useAtomCommand: () => consume }));
+
+afterEach(() => {
+  document.body.innerHTML = "";
+  consume.mockClear();
+});
+
+const now = Date.parse("2026-11-30T18:19:00.000Z");
+const model = (at: number) =>
+  resetBannerModel({
+    expiring: [
+      { id: "c1", expiresAt: "2026-11-30T20:15:00.000Z" },
+      { id: "c2", expiresAt: "2026-12-01T22:44:00.000Z" },
+    ],
+    available: 4,
+    laterExpiresAt: Date.parse("2026-12-12T22:38:00.000Z"),
+    weekly: { usedPercent: 61, resetsAt: Date.parse("2026-12-03T15:19:00.000Z") },
+    clock: { now: at, timeZone: "America/New_York", locale: "en-US" },
+  });
+
+it("offers one reset, confirms what it spends, and spends only that reset", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers({ now, toFake: ["Date"] });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const environmentId = EnvironmentId.make("studio-host");
+  const input = { instanceId: ProviderInstanceId.make("codex"), creditId: "c1" };
+  try {
+    await act(async () =>
+      root.render(
+        <ResetExpiryBanner
+          environmentId={environmentId}
+          input={input}
+          label="Codex Pro"
+          now={now}
+          model={model}
+        />,
+      ),
+    );
+    const rows = [...host.querySelectorAll('[data-testid="reset-expiry-row"]')];
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "Reset 1expires Mon, Nov 30 at 3:15 PM EST1 h 56 min leftUse reset 1",
+      "Reset 2expires Tue, Dec 1 at 5:44 PM EST1 d 4 h leftStays banked",
+    ]);
+    // One button for the whole banner: it can never read as "use both".
+    const buttons = host.querySelectorAll('[data-testid="reset-expiry-use"]');
+    expect(buttons).toHaveLength(1);
+
+    await act(async () => (buttons[0] as HTMLButtonElement).click());
+    expect(consume).not.toHaveBeenCalled();
+    const dialog = document.querySelector('[data-testid="reset-expiry-confirm"]');
+    expect(dialog?.textContent).toContain("Use reset 1 now?");
+    expect(dialog?.textContent).toContain(
+      "Spends 1 reset: reset 1, which expires Mon, Nov 30 at 3:15 PM EST.",
+    );
+    expect(dialog?.textContent).toContain("Weekly goes from 61% used to 0% used (100% left)");
+    expect(dialog?.textContent).toContain("3 resets stay banked");
+
+    const cancel = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "Cancel",
+    );
+    await act(async () => cancel!.click());
+    expect(consume).not.toHaveBeenCalled();
+
+    await act(async () => (buttons[0] as HTMLButtonElement).click());
+    const confirm = document.querySelector<HTMLButtonElement>(
+      '[data-testid="reset-expiry-confirm-use"]',
+    );
+    await act(async () => confirm!.click());
+    expect(consume).toHaveBeenCalledTimes(1);
+    expect(consume).toHaveBeenCalledWith({ environmentId, input });
+  } finally {
+    await act(async () => root.unmount());
+    vi.useRealTimers();
+  }
+});

@@ -359,7 +359,7 @@ export const CodexDriver: ProviderDriver<CodexSettings, CodexDriverEnv> = {
           Effect.provideService(Path.Path, pathService),
         );
       }
-      const consumeResetCredit: NonNullable<ProviderInstance["consumeResetCredit"]> = () =>
+      const consumeResetCredit: NonNullable<ProviderInstance["consumeResetCredit"]> = (creditId) =>
         resetCreditCoordinator
           .redeem(accountKey, (idempotencyKey) =>
             Effect.gen(function* () {
@@ -373,6 +373,8 @@ export const CodexDriver: ProviderDriver<CodexSettings, CodexDriverEnv> = {
               });
               const response = yield* client.request("account/rateLimitResetCredit/consume", {
                 idempotencyKey,
+                // The reset the person confirmed; without it Codex picks the next one.
+                ...(creditId ? { creditId } : {}),
               });
               return response.outcome;
             }).pipe(Effect.scoped, Effect.timeout("20 seconds")),

@@ -104,7 +104,19 @@ export function resetExpiryAccounts(presentations: LimitPresentations, now: numb
     const redeem =
       target && "sourceId" in target.input && first
         ? { environmentId: target.environmentId, input: { ...target.input, creditId: first.id } }
-        : { environmentId: account.environmentId, input: { instanceId: account.instanceId } };
+        : {
+            environmentId: account.environmentId,
+            // Pinned to the reset the banner names, so the one spent is the one shown.
+            input: {
+              instanceId: account.instanceId,
+              ...(first ? { creditId: first.id } : {}),
+            },
+          };
+    const expiringIds = new Set(expiring.map((credit) => credit.id));
+    const later = (credits.fullResetExpiries ?? [])
+      .filter((credit) => !expiringIds.has(credit.id) && Date.parse(credit.expiresAt) > now)
+      .map((credit) => Date.parse(credit.expiresAt))
+      .sort((a, b) => a - b);
     return {
       key,
       credits,
@@ -118,6 +130,7 @@ export function resetExpiryAccounts(presentations: LimitPresentations, now: numb
           )
         : null,
       weekly: account.weekly,
+      laterExpiresAt: later[0] ?? null,
       due: dueFullResetReminders(credits, now),
     };
   });

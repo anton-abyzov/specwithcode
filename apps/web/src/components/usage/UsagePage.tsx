@@ -76,7 +76,9 @@ import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { CursorEnableLimits, CursorEnableRow, ProviderMark } from "./CursorUsageEnable";
 import { resetExpiryAccounts } from "./alerts/resetExpiry";
-import { ResetCredits, UsageLimitsSection } from "./UsageLimits";
+import { UsageLimitsSection } from "./UsageLimits";
+import { ResetExpiryBanner } from "./alerts/ResetExpiryBanner";
+import { resetBannerModel } from "./alerts/resetBanner.logic";
 import { UsageMachinesSection } from "./machines/UsageMachinesSection";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
@@ -685,12 +687,22 @@ export function UsagePage({
                 : new Map([...presentations].filter(([id]) => selectedEnvironmentIds.has(id))),
               billingNow,
             ).map((warning) => (
-              <ResetCredits
+              <ResetExpiryBanner
                 key={warning.key}
                 {...warning.redeem}
-                credits={warning.credits}
+                label={warning.label}
                 now={billingNow}
-                banner={{ message: warning.message, label: warning.label }}
+                model={(now) =>
+                  resetBannerModel({
+                    expiring: warning.expiring.filter(
+                      (credit) => Date.parse(credit.expiresAt) > now,
+                    ),
+                    available: warning.credits.availableCount,
+                    laterExpiresAt: warning.laterExpiresAt,
+                    weekly: warning.weekly,
+                    clock: { now },
+                  })
+                }
               />
             ))}
             {selectedEnvironments.length > 0 ? (
