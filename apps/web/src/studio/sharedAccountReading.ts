@@ -38,12 +38,16 @@ export interface SharedAccountReading {
 
 /** The kinds a chip can't draw a reading from; a not-signed-in instance has no account. */
 export function needsSharedReading(state: ModelAvailability): boolean {
-  return state.kind === "unreported" || (state.kind === "unknown" && state.reason !== "notSignedIn");
+  return (
+    state.kind === "unreported" || (state.kind === "unknown" && state.reason !== "notSignedIn")
+  );
 }
 
 const ACP_REGISTRY = "acpRegistry";
 
-function readable(limits: ServerProviderUsageLimits | undefined): limits is ServerProviderUsageLimits {
+function readable(
+  limits: ServerProviderUsageLimits | undefined,
+): limits is ServerProviderUsageLimits {
   return limits !== undefined && limits.windows.length > 0 && limitsNotice(limits) === null;
 }
 

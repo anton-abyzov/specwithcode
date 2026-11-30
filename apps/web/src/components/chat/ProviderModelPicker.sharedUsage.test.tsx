@@ -18,7 +18,9 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 
+// The atom keeps its first value, so tests change this one array in place.
 const fleet = vi.hoisted(() => ({ providers: [] as unknown[] }));
+const setFleet = (...providers: unknown[]) => fleet.providers.splice(0, Infinity, ...providers);
 
 vi.mock("../../state/presentation", async (original) => {
   const actual = await original<typeof import("../../state/presentation")>();
@@ -123,31 +125,35 @@ function renderChip(surface: "thread" | "coordinator") {
   );
 }
 
-describe.each(["thread", "coordinator"] as const)("%s composer chip on managed Codex", (surface) => {
-  beforeEach(() => {
-    fleet.providers = [];
-  });
+describe.each(["thread", "coordinator"] as const)(
+  "%s composer chip on managed Codex",
+  (surface) => {
+    beforeEach(() => {
+      setFleet();
+    });
 
-  it("shows the ring from the same account's reading on another machine", () => {
-    fleet.providers = [nativeOnM4()];
-    const markup = renderChip(surface);
-    expect(markup).toContain('data-model-usage-meter="room"');
-    expect(markup).toContain('data-model-chip-part="usage-ring"');
-    expect(markup).toContain("32% of the weekly limit is left");
-    expect(markup).toContain("Read on m4, which is signed in to the same account.");
-  });
+    it("shows the ring from the same account's reading on another machine", () => {
+      setFleet(nativeOnM4());
+      const markup = renderChip(surface);
+      expect(markup).toContain('data-model-usage-meter="room"');
+      expect(markup).toContain('data-model-chip-part="usage-ring"');
+      expect(markup).toContain("32% of the weekly limit is left");
+      expect(markup).toContain("Read on m4, which is signed in to the same account.");
+    });
 
-  it("shows a muted Usage unknown ring when no machine reads the account", () => {
-    const markup = renderChip(surface);
-    expect(markup).toContain('data-model-usage-meter="unreported"');
-    expect(markup).toContain('data-model-chip-part="usage-ring"');
-    expect(markup).toContain("Usage isn&#x27;t readable with this sign-in");
-  });
+    it("shows a muted Usage unknown ring when no machine reads the account", () => {
+      const markup = renderChip(surface);
+      expect(markup).toContain('data-model-usage-meter="unreported"');
+      expect(markup).toContain('data-model-chip-part="usage-ring"');
+      expect(markup).toContain("Usage isn&#x27;t readable with this sign-in");
+    });
 
-  it("never borrows another account's reading", () => {
-    fleet.providers = [
-      { ...nativeOnM4(), auth: { status: "authenticated", email: "someone-else@example.com" } },
-    ];
-    expect(renderChip(surface)).toContain('data-model-usage-meter="unreported"');
-  });
-});
+    it("never borrows another account's reading", () => {
+      setFleet({
+        ...nativeOnM4(),
+        auth: { status: "authenticated", email: "someone-else@example.com" },
+      });
+      expect(renderChip(surface)).toContain('data-model-usage-meter="unreported"');
+    });
+  },
+);

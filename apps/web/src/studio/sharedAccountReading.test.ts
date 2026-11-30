@@ -128,7 +128,12 @@ describe("sharedAccountReading", () => {
                 id: "hub",
                 label: "Team hub",
                 accounts: [
-                  { id: "a.json", driver: ProviderDriverKind.make("codex"), email: EMAIL, usageLimits: reading(40) },
+                  {
+                    id: "a.json",
+                    driver: ProviderDriverKind.make("codex"),
+                    email: EMAIL,
+                    usageLimits: reading(40),
+                  },
                 ],
               },
             ] as never,
@@ -192,7 +197,11 @@ describe("withSharedReading", () => {
   const input = { provider: managed, model: null, nowMs: now };
 
   it("keeps the instance's own reading whenever it says something", () => {
-    const own = modelAvailability({ provider: provider({ usageLimits: reading(20) }), model: null, nowMs: now });
+    const own = modelAvailability({
+      provider: provider({ usageLimits: reading(20) }),
+      model: null,
+      nowMs: now,
+    });
     expect(own.kind).toBe("room");
     expect(withSharedReading(own, input, shared)).toBe(own);
     const offline = { kind: "offline", machineLabel: "M5" } as const;
@@ -218,7 +227,9 @@ describe("withSharedReading", () => {
   it("gives the same signature for an unchanged reading and a new one when it moves", () => {
     const a = { limits: reading(68), readOn: "m4" };
     expect(sharedReadingSignature(a)).toBe(sharedReadingSignature({ ...a }));
-    expect(sharedReadingSignature(a)).not.toBe(sharedReadingSignature({ limits: reading(69), readOn: "m4" }));
+    expect(sharedReadingSignature(a)).not.toBe(
+      sharedReadingSignature({ limits: reading(69), readOn: "m4" }),
+    );
     expect(sharedReadingSignature(null)).toBe("");
   });
 });
