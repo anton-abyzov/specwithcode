@@ -56,7 +56,8 @@ describe("screen sharing has no agent path", () => {
   });
 
   it("the server's HTTP routes reach it only through the two guarded sockets", () => {
-    const paths = /SCREEN_SHARE_(?:ROUTE_PREFIX|HOST_PATH|VIEW_PATH)|\/api\/screen-share/;
+    const paths =
+      /SCREEN_SHARE_(?:ROUTE_PREFIX|HOST_PATH|VIEW_PATH|READINESS_PATH|ASK_SETUP_PATH)|\/api\/screen-share/;
     const routed = filesUnder(serverSource)
       .filter((file) => !file.endsWith(".test.ts"))
       .filter((file) => paths.test(NodeFs.readFileSync(file, "utf8")))
@@ -71,6 +72,8 @@ describe("screen sharing has no agent path", () => {
     // reads the socket path, and the guard before any upgrade.
     expect(http.match(/router\.add\(/g)).toHaveLength(3);
     expect(http.match(/makeSetupHandler\(/g)).toHaveLength(2);
+    expect(http).toMatch(/makeSetupHandler\(\s*SCREEN_SHARE_READINESS_PATH,/);
+    expect(http).toMatch(/makeSetupHandler\(\s*SCREEN_SHARE_ASK_SETUP_PATH,/);
     expect(http).toContain("personDeviceOf(session.value, approvedNameFrom(services.trust))");
     expect(http.indexOf('if ("refusal" in caller) {')).toBeLessThan(http.indexOf("act({"));
     // An app whose proof no longer holds is dropped before a setup route reads or asks it.

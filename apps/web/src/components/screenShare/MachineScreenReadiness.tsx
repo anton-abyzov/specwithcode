@@ -17,6 +17,7 @@ import {
   askSetupWords,
   machineReadinessModel,
   type MachineReadinessAnswer,
+  readinessWithoutAsking,
 } from "./screenShareReadiness.logic";
 
 /** How often the card reads again while the page is visible. */
@@ -87,8 +88,9 @@ export function MachineScreenReadiness({
   const tx = useTx();
   const configs = useServerConfigs();
   // true: a Mac that shares. false: another system, which cannot (AC-25). Absent: an app
-  // from before screen sharing, which says nothing until it is updated.
-  const capability = configs.get(environmentId)?.environment.capabilities;
+  // from before screen sharing; on Windows or Linux it still cannot, on a Mac it needs an update.
+  const environment = configs.get(environmentId)?.environment;
+  const capability = environment?.capabilities;
   const shares = capability?.screenShare === true;
   const [answer, setAnswer] = useState<MachineReadinessAnswer | undefined>(undefined);
   const [asking, setAsking] = useState(false);
@@ -128,7 +130,7 @@ export function MachineScreenReadiness({
 
   if (!shares) {
     if (capability === undefined) return null;
-    const known: MachineReadinessAnswer = capability.screenShare === false ? "unsupported" : "old";
+    const known = environment === undefined ? "old" : readinessWithoutAsking(environment);
     return (
       <MachineScreenReadinessView answer={known} machine={name} asking={false} onAsk={() => {}} />
     );

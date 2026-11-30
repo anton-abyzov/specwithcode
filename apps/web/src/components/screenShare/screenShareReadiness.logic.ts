@@ -19,6 +19,19 @@ export type MachineReadinessAnswer =
   /** The machine says it cannot share its screen: Windows and Linux so far (AC-25). */
   | "unsupported";
 
+/**
+ * What a machine's card says without asking it, when it does not share: Windows and Linux
+ * cannot (AC-25), and a Mac without the capability runs an app from before screen sharing.
+ * An app that predates the capability still reports its system, so the system decides.
+ */
+export const readinessWithoutAsking = (environment: {
+  readonly capabilities?: { readonly screenShare?: boolean | undefined } | undefined;
+  readonly platform: { readonly os: string };
+}): MachineReadinessAnswer =>
+  environment.capabilities?.screenShare === false || environment.platform.os !== "darwin"
+    ? "unsupported"
+    : "old";
+
 /** Text with `{placeholders}`, for `tx`. */
 export interface ReadinessWords {
   readonly text: string;
