@@ -14,6 +14,7 @@ import {
   describeFallbackOrder,
   fallbackSelectionKey,
   type FallbackOrderEntry,
+  isPaidModelOn,
 } from "@specweave-studio/shared/providerFallback";
 
 type OrderInput = Parameters<typeof describeFallbackOrder>[0];
@@ -40,14 +41,31 @@ export function limitCardOrder(
   return [...own, ...daily];
 }
 
-/** The pick the card recommends when no automatic fallback exists, or null. */
+/**
+ * The pick the card recommends when no automatic fallback exists, or null.
+ * Review work gets none: its menu lists its own track's order, which is not
+ * the Review track, so a person picks a reviewer themselves. A model billed
+ * per token is never the main button, even when the person named it in the
+ * fallback list; it stays in the menu.
+ */
 export function recommendedLimitChoice(
   order: ReadonlyArray<FallbackOrderEntry>,
   choosable: (entry: FallbackOrderEntry) => boolean,
+  context: {
+    readonly providers: ReadonlyArray<ServerProvider>;
+    readonly review?: boolean | undefined;
+  },
 ): FallbackOrderEntry | null {
+  if (context.review === true) return null;
+  const free = (entry: FallbackOrderEntry) =>
+    choosable(entry) &&
+    !isPaidModelOn(
+      context.providers.find((provider) => provider.instanceId === entry.selection.instanceId),
+      entry.selection.model,
+    );
   return (
-    order.find((entry) => entry.unavailable === null && choosable(entry)) ??
-    order.find((entry) => entry.unavailable === "unverified" && choosable(entry)) ??
+    order.find((entry) => entry.unavailable === null && free(entry)) ??
+    order.find((entry) => entry.unavailable === "unverified" && free(entry)) ??
     null
   );
 }

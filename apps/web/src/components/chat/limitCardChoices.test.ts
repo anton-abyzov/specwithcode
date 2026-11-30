@@ -75,6 +75,10 @@ const order = (providers: ReadonlyArray<ServerProvider>) =>
     nowMs: now,
     belowPercent: 100,
   });
+const ctx = (providers: ReadonlyArray<ServerProvider>, review?: boolean) => ({
+  providers,
+  ...(review === undefined ? {} : { review }),
+});
 const keys = (entries: ReturnType<typeof order>) =>
   entries.map((entry) => [entry.selection.model, entry.unavailable]);
 
@@ -91,15 +95,15 @@ describe("the usage-limit card's choices (1579)", () => {
   it("recommends the first model with room, else the first with unread usage", () => {
     const all = () => true;
     expect(
-      recommendedLimitChoice(order([claudeSpent, codex(10, now - 60 * 60_000)]), all)?.selection
-        .model,
+      recommendedLimitChoice(order([claudeSpent, codex(10, now - 60 * 60_000)]), all, ctx([]))
+        ?.selection.model,
     ).toBe("gpt-6.2-astra");
     // Codex read now with room: Astra can run, so it is the pick.
-    expect(recommendedLimitChoice(order([claudeSpent, codex(10)]), all)?.selection.model).toBe(
-      "gpt-6.2-astra",
-    );
+    expect(
+      recommendedLimitChoice(order([claudeSpent, codex(10)]), all, ctx([]))?.selection.model,
+    ).toBe("gpt-6.2-astra");
     // Everything full: nothing is recommended, the menu still lists each with its reason.
-    expect(recommendedLimitChoice(order([claudeSpent, codex(100)]), all)).toBeNull();
+    expect(recommendedLimitChoice(order([claudeSpent, codex(100)]), all, ctx([]))).toBeNull();
   });
 
   it("keeps a Daily thread's card on Daily", () => {
@@ -113,5 +117,22 @@ describe("the usage-limit card's choices (1579)", () => {
       belowPercent: 100,
     });
     expect(daily.map((entry) => entry.selection.model)).not.toContain(FABLE);
+  });
+
+  it("recommends nothing for review work, and never a model billed per token", () => {
+    const all = () => true;
+    const ready = [claudeSpent, codex(10)];
+    expect(recommendedLimitChoice(order(ready), all, ctx(ready, true))).toBeNull();
+    // A model the person named in the fallback list but billed per token (the
+    // named-model exception lets it into the order): menu only, never the button.
+    const paidCodex = {
+      ...codex(10),
+      auth: { status: "authenticated", type: "apiKey" },
+    } as ServerProvider;
+    const named = [
+      { selection: { instanceId: id("codex"), model: "gpt-6.2-astra" }, unavailable: null },
+    ] as unknown as ReturnType<typeof order>;
+    expect(recommendedLimitChoice(named, all, ctx([claudeSpent, codex(10)]))).not.toBeNull();
+    expect(recommendedLimitChoice(named, all, ctx([claudeSpent, paidCodex]))).toBeNull();
   });
 });

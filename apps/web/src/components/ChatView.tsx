@@ -9707,7 +9707,10 @@ function useChatViewActions(
   // With no automatic fallback the card still preselects one: never a silent wait (1579).
   const limitFallbackRecommended =
     limitFallbackSelection === null
-      ? (recommendedLimitChoice(limitFallbackOrder, canSelectManualFallback)?.selection ?? null)
+      ? (recommendedLimitChoice(limitFallbackOrder, canSelectManualFallback, {
+          providers: providerStatuses,
+          review: activeThreadShell != null && isReviewWork(activeThreadShell),
+        })?.selection ?? null)
       : null;
   const limitFallbackProvider =
     limitFallbackSelection === null
@@ -15732,6 +15735,9 @@ export default function ChatView(props: ChatViewProps) {
       belowPercent: threadLimitRule.providerLimitSwitchAtPercent,
       anyReady: true,
       proven: provenFallbackSelection(activeThreadShell, activeCoordinatorShell),
+      // The worker's own reading of the thread, so the chip never names a move it declines.
+      review: isReviewWork(activeThreadShell),
+      lane: activeThreadShell.routing?.lane,
     });
     if (target === null) return null;
     if (target.instanceId === from.instanceId && target.model === from.model) return null;
