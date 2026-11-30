@@ -57,6 +57,11 @@ export interface UsageBinding {
   readonly resetsAt: number | null;
 }
 
+/**
+ * A reading's `readOn` names the machine or usage hub it came from when this
+ * instance can't read its own usage and another sign-in to the same account
+ * can (see sharedAccountReading). Absent for a reading of the instance itself.
+ */
 export type ModelAvailability =
   /** Room left on a fresh read. `binding` is the window with the least left. */
   | {
@@ -74,6 +79,7 @@ export type ModelAvailability =
         readonly tone: UsageTone;
         readonly binding: UsageBinding;
       };
+      readonly readOn?: string;
     }
   /**
    * A fresh read shows a spent window that applies to this model. Unless the
@@ -85,6 +91,7 @@ export type ModelAvailability =
       readonly binding: UsageBinding;
       readonly checkedAt: number;
       readonly providerAllows: boolean;
+      readonly readOn?: string;
     }
   /** The provider's own admission refuses turns (spend cap, rate limit), whatever the bars say. */
   | {
@@ -92,6 +99,7 @@ export type ModelAvailability =
       readonly detail: string | null;
       readonly resetsAt: number | null;
       readonly checkedAt: number;
+      readonly readOn?: string;
     }
   /** The last read is too old to rely on; `wasExhausted` when it showed the limit reached. */
   | {
@@ -102,6 +110,7 @@ export type ModelAvailability =
       readonly resetSinceRead: boolean;
       /** When the spent window it showed resets, if reported and still ahead. */
       readonly resetsAt?: number | null;
+      readonly readOn?: string;
     }
   /**
    * Signed in to a subscription but no usage read has arrived yet, or
@@ -377,13 +386,26 @@ const upperFirst = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
  */
 export function availabilityText(
   availability: ModelAvailability,
-  input: {
-    readonly provider: string;
-    readonly account?: string | null;
-    readonly machine?: string | null;
-    readonly nowMs: number;
-    readonly formatAt?: (ms: number) => string;
-  },
+  input: AvailabilityTextInput,
+): AvailabilityText {
+  const words = ownAvailabilityText(availability, input);
+  const readOn = "readOn" in availability ? availability.readOn : undefined;
+  return readOn
+    ? { ...words, long: `${words.long} Read on ${readOn}, which is signed in to the same account.` }
+    : words;
+}
+
+interface AvailabilityTextInput {
+  readonly provider: string;
+  readonly account?: string | null;
+  readonly machine?: string | null;
+  readonly nowMs: number;
+  readonly formatAt?: (ms: number) => string;
+}
+
+function ownAvailabilityText(
+  availability: ModelAvailability,
+  input: AvailabilityTextInput,
 ): AvailabilityText {
   const { provider, nowMs, formatAt } = input;
   const account = `the ${input.account?.trim() || provider} account${input.machine ? ` on ${input.machine}` : ""}`;
@@ -525,17 +547,18 @@ export function availabilityText(
         long: `This ${provider} sign-in is billed per token, not to a subscription, so it has no usage limit to show. It is never picked for you.`,
         tone: "muted",
       };
+    // No reader here or on another machine knows this account's limit.
     case "unreported":
       return availability.message
         ? {
-            short: "Usage not reported",
-            label: "usage not reported",
+            short: "Usage unknown",
+            label: "usage unknown",
             long: `${availability.message} The model stays selectable.`,
             tone: "muted",
           }
         : {
-            short: "Usage not reported",
-            label: "usage not reported",
+            short: "Usage unknown",
+            label: "usage unknown",
             long: `${provider} does not report usage limits, so its room is unknown until a turn runs.`,
             tone: "muted",
           };
