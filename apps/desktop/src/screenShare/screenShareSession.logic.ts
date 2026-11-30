@@ -1240,7 +1240,9 @@ export class ScreenShareSessions {
       control.blocked !== "locked" &&
       record.displayId === session.displayId &&
       bounds !== null &&
-      link.text === true;
+      link.text === true &&
+      // Its Return or Tab would let go of the same key held by other input: refused, not posted.
+      control.held.releasesIn(toHelperEvents(bounds, record.events)).length === 0;
     const id = control.typing.admit(typing, allowed, record.events.length);
     if (id === null || bounds === null)
       return this.sendTyped(session, { ...typing, ok: false, posted: 0 });

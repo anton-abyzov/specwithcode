@@ -464,11 +464,17 @@ let staleSeconds = 1.0
 /// The numbered command being handled ("Type text…"), if it is one.
 var typedCommand: TypedCommand? = nil
 
-func handleInput(_ events: [[String: Any]], stale: Bool) {
+func handleInput(_ events: [[String: Any]], stale: Bool, line: Int = 0) {
   // The gate decides (Gate.swift); what is read and posted stays here.
   func allows(_ event: GateEvent) -> Bool {
     let allowed = gateDecision(event, stale: stale, block: { fresh in block(fresh: fresh) }).allowed
-    return typedCommand == nil ? allowed : typedCommand!.take(event, allowed: allowed)
+    guard typedCommand != nil else { return allowed }
+    // 1519 `text`: the cutoff is read again for each event; a `typing_stop` read while this
+    // command runs stops the rest of it.
+    queueLock.lock()
+    let takenBack = typedCutoff.refused(line)
+    queueLock.unlock()
+    return typedCommand!.take(event, allowed: allowed, takenBack: takenBack)
   }
   for event in events {
     if stopping.value { return }
@@ -571,7 +577,7 @@ func handle(_ data: Data, stale: Bool, line: Int = 0) {
     if takenBack { typedCommand?.refuse() }
     if let events = command["events"] as? [[String: Any]] {
       if number != nil && events.count > 64 { typedCommand?.refuse() }
-      handleInput(Array(events.prefix(64)), stale: stale)
+      handleInput(Array(events.prefix(64)), stale: stale, line: line)
     } else {
       typedCommand?.refuse()
     }

@@ -48,10 +48,13 @@ export const parseTyping = (value: unknown): ScreenShareTyping | null | undefine
 };
 
 /**
- * Whether a "Type text…" record carries only what the dialog sends: text, and keys pressed and
- * let go at once (Return, Tab). It is typed past the held-key tracking of other input, so a key
- * left down there would stay down; anything else ends the session.
+ * Whether a "Type text…" record carries only what the dialog sends: text, and Return or Tab
+ * pressed and let go at once. It is typed past the held-key tracking of other input, so a key
+ * left down there would stay down, and any other key could let go of one held there; anything
+ * else ends the session.
  */
+const TYPING_KEYS: ReadonlySet<string> = new Set(["Enter", "Tab"]);
+
 export const isTypingEvents = (
   events: ReadonlyArray<{ readonly t: string; readonly code?: string; readonly down?: boolean }>,
 ): boolean => {
@@ -59,7 +62,8 @@ export const isTypingEvents = (
     const event = events[index]!;
     if (event.t === "text") continue;
     const up = events[index + 1];
-    if (event.t !== "key" || event.down !== true) return false;
+    if (event.t !== "key" || event.down !== true || !TYPING_KEYS.has(event.code ?? ""))
+      return false;
     if (up?.t !== "key" || up.down !== false || up.code !== event.code) return false;
     index += 1;
   }

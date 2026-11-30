@@ -143,6 +143,11 @@ describe("Type text on the machine (1519 text)", () => {
       ],
       [{ t: "key", code: "Enter", down: false }],
       [{ t: "move", x: 0.5, y: 0.5 }],
+      // Only Return and Tab: another key pressed and let go could let go of one held elsewhere.
+      [
+        { t: "key", code: "KeyA", down: true },
+        { t: "key", code: "KeyA", down: false },
+      ],
     ]) {
       const r = rig({ control: true });
       const viewer = await controlling(r);
@@ -164,6 +169,27 @@ describe("Type text on the machine (1519 text)", () => {
       ]),
     );
     expect(r.control.typedIds).toHaveLength(1);
+    expect(r.closes).toEqual([]);
+  });
+
+  it("refuses a record whose Return would let go of a Return held by other input", async () => {
+    const r = rig({ control: true });
+    const viewer = await controlling(r);
+    await viewer.tell(SCREEN_SHARE_RECORD.input, {
+      displayId: "1",
+      events: [{ t: "key", code: "Enter", down: true }],
+    });
+    const posted = r.control.posted.length;
+    await viewer.tell(
+      SCREEN_SHARE_RECORD.input,
+      record(1, 0, [
+        { t: "key", code: "Enter", down: true },
+        { t: "key", code: "Enter", down: false },
+      ]),
+    );
+    expect(viewer.typed.at(-1)).toEqual({ run: 1, seq: 0, ok: false, posted: 0 });
+    expect(r.control.posted).toHaveLength(posted);
+    expect(r.control.typedIds).toEqual([]);
     expect(r.closes).toEqual([]);
   });
 

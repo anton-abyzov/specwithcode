@@ -143,6 +143,14 @@ struct TypedCommand {
     return ok
   }
 
+  /// The same, read again before each event: a lock seen since the command arrived (`takenBack`,
+  /// the helper's own or the app's `typing_stop`) stops it there, even mid-command and even when
+  /// the Mac is unlocked again by the next event. A key it pressed still goes up.
+  mutating func take(_ event: GateEvent, allowed: Bool, takenBack: Bool) -> Bool {
+    if takenBack { ok = false }
+    return take(event, allowed: allowed)
+  }
+
   /// An event the helper could not read at all: the command is not typed whole.
   mutating func refuse() { ok = false }
 }

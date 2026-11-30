@@ -275,6 +275,17 @@ struct GateTests {
     cutoff.lockSeen()
     expect(cutoff.refused(third), "a second lock takes that one back too")
 
+    // A lock seen while a command is already running stops the rest of it, even unlocked again.
+    var running = TypedCutoff()
+    let runningLine = running.arrived()
+    var midway = TypedCommand()
+    expect(midway.take(.keyDown, allowed: true, takenBack: running.refused(runningLine)), "the first press goes")
+    _ = running.arrived()
+    running.lockSeen()
+    expect(!midway.take(.text, allowed: true, takenBack: running.refused(runningLine)), "text after the stop does not go, though unlocked")
+    expect(midway.take(.keyUp(held: true), allowed: true, takenBack: running.refused(runningLine)), "the pressed key still goes up")
+    expect(!midway.ok && midway.posted == 1, "the app hears the prefix that went, not the whole")
+
     var unread = TypedCommand()
     unread.refuse()
     expect(!unread.ok && !unread.take(.text, allowed: true), "an event that cannot be read stops the command")
