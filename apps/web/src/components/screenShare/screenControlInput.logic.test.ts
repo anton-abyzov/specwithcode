@@ -3,6 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   ControlInput,
+  EDGE_PUSH_MS,
+  EDGE_PUSH_Y,
   GESTURE_QUIET_MS,
   holdsPress,
   isControlKey,
@@ -157,6 +159,223 @@ describe("control input on the viewer (1519)", () => {
     input.push({ t: "key", code: "KeyC", down: true });
     input.push({ t: "key", code: "KeyD", down: true }, 30);
     expect(input.takeRecord().pressedAt).toBeUndefined();
+  });
+
+  it("sends Option+Tab as Command+Tab, cycling while Option is held (AC-39)", () => {
+    const input = new ControlInput({ keys2: true });
+    const k = (code: string, down: boolean) => ({ t: "key", code, down });
+    input.key({ code: "AltLeft", down: true });
+    input.key({ code: "Tab", down: true });
+    input.key({ code: "Tab", down: false });
+    input.key({ code: "ShiftLeft", down: true });
+    input.key({ code: "Tab", down: true });
+    input.key({ code: "Tab", down: false });
+    input.key({ code: "ShiftLeft", down: false });
+    input.key({ code: "AltLeft", down: false });
+    expect(input.take()).toEqual([
+      k("AltLeft", true),
+      k("AltLeft", false),
+      k("MetaLeft", true),
+      k("Tab", true),
+      k("Tab", false),
+      k("ShiftLeft", true),
+      k("Tab", true),
+      k("Tab", false),
+      k("ShiftLeft", false),
+      k("MetaLeft", false),
+    ]);
+    expect(input.held).toBe(false);
+  });
+
+  it("ignores the physical Command keys while an Option+Tab chord holds Command", () => {
+    const k = (code: string, down: boolean) => ({ t: "key", code, down });
+    const input = new ControlInput({ keys2: true });
+    input.key({ code: "AltLeft", down: true });
+    input.key({ code: "Tab", down: true });
+    input.key({ code: "Tab", down: false });
+    input.take();
+    input.key({ code: "MetaLeft", down: true });
+    input.key({ code: "MetaLeft", down: false });
+    input.key({ code: "MetaRight", down: true });
+    // The switcher stays open: the next Tab still goes under the chord's Command.
+    input.key({ code: "Tab", down: true });
+    input.key({ code: "Tab", down: false });
+    expect(input.take()).toEqual([k("Tab", true), k("Tab", false)]);
+    // Browser says no Command is down: the chord's own Command is not touched while Option is.
+    input.reconcile({ shiftKey: false, ctrlKey: false, altKey: true, metaKey: false });
+    expect(input.take()).toEqual([]);
+    input.key({ code: "AltLeft", down: false });
+    expect(input.take()).toEqual([k("MetaLeft", false)]);
+    expect(input.held).toBe(false);
+  });
+
+  it("keeps a physical Command still held when Option ends the chord", () => {
+    const k = (code: string, down: boolean) => ({ t: "key", code, down });
+    for (const side of ["MetaLeft", "MetaRight"] as const) {
+      const input = new ControlInput({ keys2: true });
+      input.key({ code: "AltLeft", down: true });
+      input.key({ code: "Tab", down: true });
+      input.key({ code: "Tab", down: false });
+      input.key({ code: side, down: true });
+      input.take();
+      // Option up with Command still down (the hook reconciles first, then the key).
+      const flags = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: true };
+      input.reconcile(flags, "AltLeft");
+      input.key({ code: "AltLeft", down: false });
+      // The chord's Command goes up (that picks the app there), then the held one goes down.
+      expect(input.take()).toEqual([k("MetaLeft", false), k(side, true)]);
+      // The next shortcut still goes under Command, and that Command's key-up lets go of it.
+      input.reconcile(flags, "KeyC");
+      input.key({ code: "KeyC", down: true });
+      expect(input.take()).toEqual([k("KeyC", true)]);
+      input.reconcile(flags, side);
+      input.key({ code: side, down: false });
+      expect(input.take()).toEqual([k("KeyC", false), k(side, false)]);
+      expect(input.held).toBe(false);
+    }
+  });
+
+  it("lets go of both Options when Option+Tab starts with both held", () => {
+    const input = new ControlInput({ keys2: true });
+    input.key({ code: "AltLeft", down: true });
+    input.key({ code: "AltRight", down: true });
+    input.take();
+    input.key({ code: "Tab", down: true });
+    expect(input.take()).toEqual([
+      { t: "key", code: "AltLeft", down: false },
+      { t: "key", code: "AltRight", down: false },
+      { t: "key", code: "MetaLeft", down: true },
+      { t: "key", code: "Tab", down: true },
+    ]);
+    // Left Option let go first: Command goes up (picks the app), the held Right Option goes down.
+    input.key({ code: "Tab", down: false });
+    input.take();
+    const flags = { shiftKey: false, ctrlKey: false, altKey: true, metaKey: false };
+    input.reconcile(flags, "AltLeft");
+    input.key({ code: "AltLeft", down: false });
+    expect(input.take()).toEqual([
+      { t: "key", code: "MetaLeft", down: false },
+      { t: "key", code: "AltRight", down: true },
+    ]);
+    // The next key goes under that Option, and its own key-up lets go of it.
+    input.reconcile(flags, "KeyA");
+    input.key({ code: "KeyA", down: true });
+    input.key({ code: "KeyA", down: false });
+    input.key({ code: "AltRight", down: false });
+    expect(input.take()).toEqual([
+      { t: "key", code: "KeyA", down: true },
+      { t: "key", code: "KeyA", down: false },
+      { t: "key", code: "AltRight", down: false },
+    ]);
+    expect(input.held).toBe(false);
+  });
+
+  it("starts a second Option+Tab on the Option still held when the other one ended the first", () => {
+    const input = new ControlInput({ keys2: true });
+    const flags = { shiftKey: false, ctrlKey: false, altKey: true, metaKey: false };
+    input.key({ code: "AltLeft", down: true });
+    input.key({ code: "AltRight", down: true });
+    input.key({ code: "Tab", down: true });
+    input.key({ code: "Tab", down: false });
+    input.reconcile(flags, "AltLeft");
+    input.key({ code: "AltLeft", down: false });
+    input.take();
+    input.reconcile(flags, "Tab");
+    input.key({ code: "Tab", down: true });
+    input.key({ code: "Tab", down: false });
+    expect(input.take()).toEqual([
+      { t: "key", code: "AltRight", down: false },
+      { t: "key", code: "MetaLeft", down: true },
+      { t: "key", code: "Tab", down: true },
+      { t: "key", code: "Tab", down: false },
+    ]);
+    input.key({ code: "AltRight", down: false });
+    expect(input.take()).toEqual([{ t: "key", code: "MetaLeft", down: false }]);
+    expect(input.held).toBe(false);
+  });
+
+  it("sends one Caps Lock tap for a browser that gives both edges of one press", () => {
+    const tap = (input: ControlInput, caps: boolean) => {
+      input.key({ code: "CapsLock", down: true, caps });
+      input.key({ code: "CapsLock", down: false, caps });
+      return input.take().filter((event) => event.t === "key" && event.down).length;
+    };
+    // Windows or Linux: down and up for each press, only the down is a change.
+    const elsewhere = new ControlInput({ keys2: true, capsEachEdge: false });
+    expect(tap(elsewhere, true)).toBe(1);
+    expect(tap(elsewhere, false)).toBe(1);
+    // A Mac gives the down turning it on and the up turning it off: each is one tap there.
+    const mac = new ControlInput({ keys2: true });
+    mac.key({ code: "CapsLock", down: true, caps: true });
+    expect(mac.take().filter((event) => event.t === "key" && event.down)).toHaveLength(1);
+    mac.key({ code: "CapsLock", down: false, caps: false });
+    expect(mac.take().filter((event) => event.t === "key" && event.down)).toHaveLength(1);
+  });
+
+  it("does not keep a Command whose key-up was lost during the chord", () => {
+    const input = new ControlInput({ keys2: true });
+    input.key({ code: "AltLeft", down: true });
+    input.key({ code: "Tab", down: true });
+    input.key({ code: "MetaRight", down: true });
+    input.take();
+    input.reconcile({ shiftKey: false, ctrlKey: false, altKey: true, metaKey: false });
+    input.key({ code: "AltLeft", down: false });
+    expect(input.take()).toEqual([
+      { t: "key", code: "Tab", down: false },
+      { t: "key", code: "MetaLeft", down: false },
+    ]);
+    expect(input.held).toBe(false);
+  });
+
+  it("keeps Option+Tab as typed when chords are off, or with Command already held", () => {
+    const off = new ControlInput({ chords: false });
+    off.key({ code: "AltRight", down: true });
+    off.key({ code: "Tab", down: true });
+    expect(off.take().map((event) => event.t === "key" && event.code)).toEqual(["AltRight", "Tab"]);
+    const withCommand = new ControlInput();
+    withCommand.key({ code: "MetaLeft", down: true });
+    withCommand.key({ code: "AltLeft", down: true });
+    withCommand.key({ code: "Tab", down: true });
+    expect(withCommand.take().map((event) => event.t === "key" && event.code)).toEqual([
+      "MetaLeft",
+      "AltLeft",
+      "Tab",
+    ]);
+  });
+
+  it("lets go of the chord's Command when everything is let go", () => {
+    const input = new ControlInput();
+    input.key({ code: "AltLeft", down: true });
+    input.key({ code: "Tab", down: true });
+    input.take();
+    input.releaseAll();
+    expect(input.take()).toEqual([
+      { t: "key", code: "MetaLeft", down: false },
+      { t: "key", code: "Tab", down: false },
+    ]);
+    // A new Option+Tab starts a new chord.
+    input.key({ code: "AltLeft", down: true });
+    input.key({ code: "Tab", down: true });
+    expect(input.take().at(-2)).toEqual({ t: "key", code: "MetaLeft", down: true });
+  });
+
+  it("pushes below the last row, as older machines took the last row", () => {
+    expect(EDGE_PUSH_Y).toBeGreaterThan(1);
+    expect(EDGE_PUSH_Y).toBeLessThanOrEqual(1.05);
+    expect(EDGE_PUSH_MS).toBeGreaterThanOrEqual(150);
+  });
+
+  it("keeps an Option+Tab chord's Command while Option is held, and ends it when Option is up", () => {
+    const input = new ControlInput({ keys2: true });
+    input.key({ code: "AltLeft", down: true });
+    input.key({ code: "Tab", down: true });
+    input.key({ code: "Tab", down: false });
+    input.take();
+    input.reconcile({ shiftKey: false, ctrlKey: false, altKey: true, metaKey: false, buttons: 0 });
+    expect(input.take()).toEqual([]);
+    input.reconcile({ shiftKey: false, ctrlKey: false, altKey: false, metaKey: false });
+    expect(input.take()).toEqual([{ t: "key", code: "MetaLeft", down: false }]);
+    expect(input.held).toBe(false);
   });
 
   it("sends no key-ups on a Command-up it never saw go down", () => {

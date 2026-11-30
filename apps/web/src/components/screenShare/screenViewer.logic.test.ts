@@ -1,5 +1,6 @@
 import {
   SCREEN_SHARE_CLOSE_ENDED,
+  SCREEN_SHARE_ACTION_NAMES,
   SCREEN_SHARE_CLOSE_REFUSED,
   SCREEN_SHARE_NO_PICTURE_MS,
   SCREEN_SHARE_RECORD,
@@ -11,6 +12,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   SCREEN_VIEWER_HEARTBEAT_MS,
+  SCREEN_VIEWER_KEY_BUTTONS,
+  SCREEN_VIEWER_KEY_MENU,
+  isSmallPng,
+  screenViewerActionNote,
+  screenViewerCanAct,
   formatScreenShareCode,
   initialScreenViewer,
   reduceScreenViewer,
@@ -702,5 +708,221 @@ describe("control (1519)", () => {
       } as ScreenShareSessionState),
     ]).model;
     expect(stray.phase).toMatchObject({ controlBlocked: null });
+  });
+});
+
+const reply = (type: number, value: unknown, now = T0): ScreenViewerEvent => ({
+  t: "record",
+  type,
+  data: encoder.encode(JSON.stringify(value)),
+  now,
+});
+
+/** A real 32 px PNG, and a PNG header saying 4000 px a side, as base64. */
+const ICON_32 =
+  "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGklEQVR4nO3BAQEAAACCIP+vbkhAAQAAAO8GECAAARlDNO4AAAAASUVORK5CYII=";
+const ICON_HUGE =
+  "iVBORw0KGgoAAAANSUhEUgAAD6AAAA+gCAYAAADuf+MCAAAACElEQVR4nAMAAAAAAUgGidIAAAAASUVORK5CYII=";
+
+describe("Keys bar and Apps strip (1519 actions)", () => {
+  const withActions = {
+    ...LIVE,
+    features: ["viewport", "control", "keys2", "actions"],
+  } as ScreenShareSessionState;
+  const controllingWith = (live: ScreenShareSessionState) =>
+    run([handshake(true), state(live), { t: "request_control" }, control({ mode: "controlling" })]);
+
+  it("asks the machine for its open apps when control begins, once", () => {
+    const on = controllingWith(withActions);
+    expect(sent(on.effects).at(-1)).toEqual({ type: SCREEN_SHARE_RECORD.action, name: "apps" });
+    expect(screenViewerCanAct(on.model)).toBe(true);
+    const again = run([control({ mode: "controlling" })], on.model);
+    expect(sent(again.effects)).toEqual([]);
+  });
+
+  it("sends a named action only while controlling a machine that reads them", () => {
+    const on = controllingWith(withActions);
+    const dock = run([{ t: "action", action: { name: "show_dock" } }], on.model);
+    expect(sent(dock.effects)).toEqual([{ type: SCREEN_SHARE_RECORD.action, name: "show_dock" }]);
+    const old = controllingWith({
+      ...LIVE,
+      features: ["viewport", "control", "keys2"],
+    } as ScreenShareSessionState);
+    expect(old.model.actions).toBeUndefined();
+    expect(sent(run([{ t: "action", action: { name: "show_dock" } }], old.model).effects)).toEqual(
+      [],
+    );
+    const viewing = run([control({ mode: "viewing" })], on.model);
+    expect(viewing.model.actions).toBeUndefined();
+    expect(sent(run([{ t: "action", action: { name: "lock" } }], viewing.model).effects)).toEqual(
+      [],
+    );
+    const locked = run([state({ phase: "locked" })], on.model);
+    expect(
+      sent(run([{ t: "action", action: { name: "spotlight" } }], locked.model).effects),
+    ).toEqual([]);
+  });
+
+  it("keeps the open apps and their icons, and says when an app did not come forward", () => {
+    const on = controllingWith(withActions);
+    const apps = run(
+      [
+        reply(SCREEN_SHARE_RECORD.apps, {
+          apps: [
+            {
+              bundleId: "com.apple.Notes",
+              name: "Notes",
+              active: true,
+              hidden: false,
+              icon: ICON_32,
+            },
+            { bundleId: "com.apple.Safari", name: "Safari", active: false, hidden: false },
+          ],
+        }),
+        // The next list sends no icon again: the one kept is used.
+        reply(SCREEN_SHARE_RECORD.apps, {
+          apps: [
+            { bundleId: "com.apple.Notes", name: "Notes", active: false, hidden: false },
+            { bundleId: "com.apple.Safari", name: "Safari", active: true, hidden: false },
+          ],
+        }),
+      ],
+      on.model,
+    ).model;
+    expect(apps.phase.kind).toBe("live");
+    expect(apps.actions?.apps.map((app) => [app.name, app.active])).toEqual([
+      ["Notes", false],
+      ["Safari", true],
+    ]);
+    expect(apps.actions?.icons).toEqual({ "com.apple.Notes": ICON_32 });
+    expect(screenViewerActionNote(apps)).toBeNull();
+    const failed = run(
+      [
+        reply(SCREEN_SHARE_RECORD.actionResult, {
+          name: "activate",
+          ok: false,
+          bundleId: "com.apple.Safari",
+        }),
+      ],
+      apps,
+    ).model;
+    expect(screenViewerActionNote(failed)).toBe("Safari did not come forward on {machine}.");
+    const refused = run(
+      [reply(SCREEN_SHARE_RECORD.actionResult, { name: "show_dock", ok: false })],
+      apps,
+    ).model;
+    expect(screenViewerActionNote(refused)).toContain("It may be locked");
+  });
+
+  it("keeps icons only of apps open now and only small PNGs, and ends on an oversized list", () => {
+    const on = controllingWith(withActions);
+    const app = (bundleId: string, icon?: string) => ({
+      bundleId,
+      name: bundleId,
+      active: false,
+      hidden: false,
+      ...(icon === undefined ? {} : { icon }),
+    });
+    const first = run(
+      [
+        reply(SCREEN_SHARE_RECORD.apps, {
+          apps: [app("a.one", ICON_32), app("a.huge", ICON_HUGE), app("a.text", "aGVsbG8=")],
+        }),
+      ],
+      on.model,
+    ).model;
+    expect(first.actions?.icons).toEqual({ "a.one": ICON_32 });
+    // An app that quit takes its icon with it.
+    const later = run([reply(SCREEN_SHARE_RECORD.apps, { apps: [app("a.two")] })], first).model;
+    expect(later.actions?.icons).toEqual({});
+    const many = run(
+      [
+        reply(SCREEN_SHARE_RECORD.apps, {
+          apps: Array.from({ length: 41 }, (_, i) => app(`a.n${i}`)),
+        }),
+      ],
+      on.model,
+    ).model;
+    expect(many.phase.kind === "ended" && many.phase.end.kind).toBe("handshake");
+    const longName = run(
+      [reply(SCREEN_SHARE_RECORD.apps, { apps: [{ ...app("a.one"), name: "x".repeat(81) }] })],
+      on.model,
+    ).model;
+    expect(longName.phase.kind === "ended" && longName.phase.end.kind).toBe("handshake");
+    expect(isSmallPng(ICON_32)).toBe(true);
+    expect(isSmallPng(ICON_HUGE)).toBe(false);
+    expect(isSmallPng("not base64!")).toBe(false);
+  });
+
+  it("shows one row per bundle id, and drops the app list at Stop and any list that crossed it", () => {
+    const on = controllingWith(withActions);
+    const app = (bundleId: string, icon?: string) => ({
+      bundleId,
+      name: bundleId,
+      active: false,
+      hidden: false,
+      ...(icon === undefined ? {} : { icon }),
+    });
+    const twice = run(
+      [
+        reply(SCREEN_SHARE_RECORD.apps, {
+          apps: [app("a.music", ICON_32), app("a.music"), app("a.notes")],
+        }),
+      ],
+      on.model,
+    ).model;
+    expect(twice.actions?.apps.map((each) => each.bundleId)).toEqual(["a.music", "a.notes"]);
+    const stopped = run(
+      [{ t: "stop_control" }, reply(SCREEN_SHARE_RECORD.apps, { apps: [app("a.late", ICON_32)] })],
+      twice,
+    ).model;
+    expect(stopped.actions).toBeUndefined();
+    expect(stopped.phase.kind).toBe("live");
+  });
+
+  it("asks for the open apps again when a lock refused the first ask", () => {
+    const on = controllingWith(withActions);
+    const refused = run(
+      [
+        state({ phase: "locked" }),
+        reply(SCREEN_SHARE_RECORD.actionResult, { name: "apps", ok: false }),
+      ],
+      on.model,
+    );
+    expect(refused.model.actions?.asked).toBe(false);
+    const unlocked = run([state(withActions)], refused.model);
+    expect(
+      sent(unlocked.effects).filter((record) => record.type === SCREEN_SHARE_RECORD.action),
+    ).toEqual([{ type: SCREEN_SHARE_RECORD.action, name: "apps" }]);
+    // Control that began while locked asks once the machine is unlocked.
+    const lockedFirst = run([
+      handshake(true),
+      state(withActions),
+      { t: "request_control" },
+      state({ phase: "locked" }),
+      control({ mode: "controlling" }),
+    ]);
+    expect(
+      sent(lockedFirst.effects).some((record) => record.type === SCREEN_SHARE_RECORD.action),
+    ).toBe(false);
+    const thenLive = run([state(withActions)], lockedFirst.model);
+    expect(sent(thenLive.effects).at(-1)).toEqual({
+      type: SCREEN_SHARE_RECORD.action,
+      name: "apps",
+    });
+  });
+
+  it("ends on an apps record it did not ask for, or one it cannot read", () => {
+    const viewing = run([handshake(true), state(withActions)]).model;
+    const unasked = run([reply(SCREEN_SHARE_RECORD.apps, { apps: [] })], viewing).model;
+    expect(unasked.phase.kind === "ended" && unasked.phase.end.kind).toBe("handshake");
+    const on = controllingWith(withActions).model;
+    const bad = run([reply(SCREEN_SHARE_RECORD.apps, { apps: [{ bundleId: 7 }] })], on).model;
+    expect(bad.phase.kind === "ended" && bad.phase.end.kind).toBe("handshake");
+  });
+
+  it("lists every Keys bar and menu action the machine knows", () => {
+    for (const item of [...SCREEN_VIEWER_KEY_BUTTONS, ...SCREEN_VIEWER_KEY_MENU])
+      expect(SCREEN_SHARE_ACTION_NAMES).toContain(item.name);
   });
 });

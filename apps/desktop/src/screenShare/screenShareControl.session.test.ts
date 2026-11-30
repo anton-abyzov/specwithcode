@@ -55,6 +55,7 @@ describe("control is announced only where it can work (AC-15)", () => {
       "control_status",
       "gestures",
       "keys2",
+      "actions",
     ]);
     expect(blockedOf(viewer)).toBeUndefined();
     // The viewer names the macOS list as this machine shows it.
@@ -69,7 +70,13 @@ describe("control is announced only where it can work (AC-15)", () => {
     const r = rig({ control: true });
     r.control.available = false;
     const viewer = await live(r, await makeDevice());
-    expect(featuresOf(viewer)).toEqual(["viewport", "control_status", "gestures", "keys2"]);
+    expect(featuresOf(viewer)).toEqual([
+      "viewport",
+      "control_status",
+      "gestures",
+      "keys2",
+      "actions",
+    ]);
     expect(blockedOf(viewer)).toBe("accessibility");
   });
 
@@ -99,6 +106,7 @@ describe("control is announced only where it can work (AC-15)", () => {
       "control_status",
       "gestures",
       "keys2",
+      "actions",
     ]);
     expect(blockedOf(viewer)).toBeUndefined();
   });
@@ -116,6 +124,7 @@ describe("control is announced only where it can work (AC-15)", () => {
       "control_status",
       "gestures",
       "keys2",
+      "actions",
     ]);
     expect(blockedOf(viewer)).toBe("accessibility");
     await viewer.tell(SCREEN_SHARE_RECORD.controlRequest, {});
@@ -376,7 +385,8 @@ describe("input while controlling (AC-13)", () => {
     r.state.grabs.push({ kind: "locked" });
     await r.advance(400);
     await viewer.tell(SCREEN_SHARE_RECORD.input, keyDown);
-    expect(r.control.posted).toEqual([]);
+    // The lock lets go of what was held; with nothing held that is an empty command, no input.
+    expect(r.control.posted.flat()).toEqual([]);
     expect(r.closes).toEqual([]);
   });
 
@@ -470,6 +480,14 @@ describe("every end of control lets go of what is held (AC-14)", () => {
     await r.advance(SCREEN_SHARE_HELD_SILENCE_MS);
     expect(r.control.releases).toEqual([{ keys: ["KeyB", "ShiftLeft", "KeyA"], buttons: [] }]);
     expect(r.control.controlled).toBe(true);
+  });
+
+  it("an empty record with nothing held writes nothing to the helper", async () => {
+    const r = rig({ control: true });
+    const viewer = await controlling(r, await makeDevice());
+    await viewer.tell(SCREEN_SHARE_RECORD.input, { displayId: "1", events: [] });
+    expect(r.control.keeps).toBe(0);
+    expect(r.control.posted).toEqual([]);
   });
 
   it("showing another display lets go first", async () => {

@@ -204,6 +204,21 @@ struct GateTests {
       keysLetGoWithCommand("MetaLeft", held: ["CapsLock", "AltLeft"], underCommand: ["AltLeft"])
         .isEmpty, "modifiers stay")
 
+    // Named actions: each shortcut ends on a key the helper knows, and opens nothing else.
+    for name in actionNames {
+      if let chord = actionChord(name) {
+        expect(!chord.isEmpty && actionApps(name) == nil, "\(name) is a shortcut only")
+        for key in chord.dropLast() { expect(modifierCodes.contains(key), "\(name): \(key) is a modifier") }
+        expect(!modifierCodes.contains(chord.last!), "\(name) ends on a key")
+      }
+    }
+    expect(actionChord("show_dock") == ["ControlLeft", "F3"], "the Dock by Ctrl-F3, never a setting")
+    expect(actionChord("run") == nil && actionApps("run") == nil, "an unknown name does nothing")
+    expect(!actionNames.contains("run"), "an unknown name is not an action")
+    for name in ["mission_control", "app_grid"] {
+      expect(actionApps(name)?.allSatisfy { $0.hasPrefix("/System/Applications/") } == true, "\(name) opens a system app")
+    }
+
     print("gate tests: \(checks - failures) of \(checks) passed")
     exit(failures == 0 ? 0 : 1)
   }

@@ -86,7 +86,27 @@ describe("screen control helper", () => {
     if (started.kind === "ok") started.link.stop();
   });
 
-  it("writes a keep line for a ping and no input for an empty batch", async () => {
+  it("writes an empty input command: the helper drops an edge push's remaining moves on it", async () => {
+    const helper = fakeHelper({ answerRelease: true, gate: 2 });
+    const started = await startScreenControlHelper({
+      path: "/helper",
+      onBlocked: () => {},
+      onExit: () => {},
+      spawn: () => helper.child as never,
+    });
+    expect(started.kind).toBe("ok");
+    if (started.kind !== "ok") return;
+    started.link.post([{ t: "move", x: 10, y: 20, push: true }]);
+    started.link.post([]);
+    await new Promise((done) => setImmediate(done));
+    expect(helper.lines.filter((line) => line.t === "input")).toEqual([
+      { t: "input", events: [{ t: "move", x: 10, y: 20, push: true }] },
+      { t: "input", events: [] },
+    ]);
+    started.link.stop();
+  });
+
+  it("writes a keep line for a ping, which leaves an edge push alone", async () => {
     const helper = fakeHelper({ answerRelease: true, gate: 2 });
     const started = await startScreenControlHelper({
       path: "/helper",
@@ -97,7 +117,6 @@ describe("screen control helper", () => {
     expect(started.kind).toBe("ok");
     if (started.kind !== "ok") return;
     started.link.keep?.();
-    started.link.post([]);
     await new Promise((done) => setImmediate(done));
     expect(helper.lines.filter((line) => line.t !== "config")).toEqual([{ t: "keep" }]);
     started.link.stop();

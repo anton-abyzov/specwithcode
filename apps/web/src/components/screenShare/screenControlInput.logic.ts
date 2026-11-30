@@ -27,6 +27,10 @@ import {
 /** How often batched input is sent while controlling. */
 export const CONTROL_SEND_MS = 33;
 const EDGE = 0.05;
+/** 1519: a push past the bottom edge goes at most this often (the machine posts each as three moves, 50 ms apart). */
+export const EDGE_PUSH_MS = 250;
+/** Below the last row: the machine reads it as a push (`actions`); older machines took it as the last row. */
+export const EDGE_PUSH_Y = 1 + EDGE;
 const SCROLL_MAX = 10_000;
 
 export interface PictureRect {
@@ -186,8 +190,30 @@ export const pinchScale = (deltaY: number): number =>
 
 /** Input waiting to be sent, and what is held down. */
 export class ControlInput {
-  /** `keys2`: the machine reads the newer keys, `repeat` and `caps` (November 30, 2026). */
-  constructor(private readonly options: { readonly keys2?: boolean } = {}) {}
+  /**
+   * `keys2`: the machine reads the newer keys, `repeat` and `caps` (November 30, 2026).
+   * `chords`: Option+Tab here is Command+Tab there (default on). Command+Tab typed here acts
+   * on this Mac, which the page never sees, so this is how the machine's app switcher is reached.
+   */
+  constructor(
+    private readonly options: {
+      readonly keys2?: boolean;
+      readonly chords?: boolean;
+      /**
+       * Each Caps Lock edge the browser gives is one lock change (a Mac: down turning it on, up
+       * turning it off). Elsewhere a tap gives a down and an up, and only the down changes it.
+       * Default on.
+       */
+      readonly capsEachEdge?: boolean;
+    } = {},
+  ) {}
+
+  /** The Option key whose Tab became Command+Tab, while it is held; null otherwise. */
+  private chord: "AltLeft" | "AltRight" | null = null;
+  /** Physical Command keys held here during a chord: one still held takes over at its end. */
+  private readonly chordMeta = new Set<string>();
+  /** The other Option, held here during a chord: still held at its end, it goes down again there. */
+  private readonly chordAlt = new Set<string>();
 
   private queue: Array<ScreenShareInputEvent> = [];
   /** When each press in the queue happened, in queue order (NaN when not told). Presses never fold. */
@@ -302,7 +328,9 @@ export class ControlInput {
       ...(keys2 && sample.down && sample.repeat === true ? { repeat: true as const } : {}),
       ...(keys2 && sample.caps !== undefined ? { caps: sample.caps } : {}),
     };
+    if (this.chordKey(sample, at)) return;
     if (keys2 && sample.code === "CapsLock") {
+      if (!sample.down && this.options.capsEachEdge === false) return;
       if (this.keys.has("CapsLock"))
         this.push({ t: "key", code: "CapsLock", down: false, ...extra });
       this.push({ t: "key", code: "CapsLock", down: true, ...extra }, at);
@@ -321,15 +349,76 @@ export class ControlInput {
     // The last Command let go: the keys pressed with it get no key-up of their own.
     if (!sample.down && meta && this.keys.has(sample.code)) {
       const other = sample.code === "MetaLeft" ? "MetaRight" : "MetaLeft";
-      if (!this.keys.has(other))
-        for (const code of [...this.underCommand])
-          this.push({ t: "key", code, down: false, ...extra });
+      if (!this.keys.has(other)) this.letGoUnderCommand(extra);
     }
     this.push({ t: "key", code: sample.code, down: sample.down, ...extra }, at);
   }
 
   private get commandHeld(): boolean {
     return this.keys.has("MetaLeft") || this.keys.has("MetaRight");
+  }
+
+  /** macOS gives no key-up for a key pressed with Command held: let go of those with Command. */
+  private letGoUnderCommand(extra: { readonly caps?: boolean } = {}): void {
+    for (const code of [...this.underCommand])
+      this.push({ t: "key", code, down: false, ...("caps" in extra ? { caps: extra.caps } : {}) });
+  }
+
+  /**
+   * Option+Tab as Command+Tab (Jump Desktop's chord): the first Tab with an Option held and no
+   * Command lets go of that Option there and holds Command instead; more Tabs (Shift for back)
+   * move through the switcher; letting go of the Option lets go of Command, which picks the app.
+   * While the chord holds Command, the physical Command keys are not sent: the chord's own
+   * Command is the one held there, and only Option's key-up lets go of it. Whether the key was
+   * taken here.
+   */
+  private chordKey(sample: KeySample, at?: number): boolean {
+    if (this.options.chords === false) return false;
+    if (this.chord !== null && (sample.code === "MetaLeft" || sample.code === "MetaRight")) {
+      if (sample.down) this.chordMeta.add(sample.code);
+      else this.chordMeta.delete(sample.code);
+      return true;
+    }
+    if (this.chord !== null && sample.code === this.chord) {
+      if (!sample.down) this.endChord();
+      return true;
+    }
+    if (this.chord !== null && (sample.code === "AltLeft" || sample.code === "AltRight")) {
+      if (sample.down) this.chordAlt.add(sample.code);
+      else this.chordAlt.delete(sample.code);
+      return true;
+    }
+    if (sample.code !== "Tab" || !sample.down || this.chord !== null) return false;
+    const option = this.keys.has("AltLeft")
+      ? "AltLeft"
+      : this.keys.has("AltRight")
+        ? "AltRight"
+        : null;
+    if (option === null || this.keys.has("MetaLeft") || this.keys.has("MetaRight")) return false;
+    this.chord = option;
+    // Both Options held: both go up there, so the Tab goes under Command alone; the other one,
+    // still held at the chord's end, goes down again then.
+    const other = option === "AltLeft" ? "AltRight" : "AltLeft";
+    if (this.keys.has(other)) this.chordAlt.add(other);
+    this.push({ t: "key", code: "AltLeft", down: false });
+    this.push({ t: "key", code: "AltRight", down: false });
+    this.push({ t: "key", code: "MetaLeft", down: true }, at);
+    return false;
+  }
+
+  /**
+   * Option let go: the chord's Command goes up, which picks the app there (with the keys pressed
+   * under it, as the machine's helper does). A physical Command still held here then goes down
+   * there again, so the next shortcut still has its Command.
+   */
+  private endChord(): void {
+    this.chord = null;
+    const kept = [...this.chordMeta, ...this.chordAlt];
+    this.chordMeta.clear();
+    this.chordAlt.clear();
+    this.letGoUnderCommand();
+    this.push({ t: "key", code: "MetaLeft", down: false });
+    for (const code of kept) this.push({ t: "key", code, down: true });
   }
 
   /** Queues one event; `at` is when it happened, kept for a press (1519). */
@@ -406,8 +495,14 @@ export class ControlInput {
    * as a drag; `except` is the event's own key or button, which keeps its own transition.
    */
   reconcile(flags: HeldFlags, except?: string): void {
+    // An Option+Tab chord holds Command there while Option is held here: Option let go ends it.
+    // A Command whose key-up was lost during the chord is not held at its end.
+    if (this.chord !== null && !flags.metaKey) this.chordMeta.clear();
+    if (this.chord !== null && !flags.altKey) this.chordAlt.clear();
+    if (this.chord !== null && !flags.altKey && except !== this.chord)
+      this.chordKey({ code: this.chord, down: false });
     for (const [flag, codes] of FLAG_CODES) {
-      if (flags[flag]) continue;
+      if (flags[flag] || (flag === "metaKey" && this.chord !== null)) continue;
       for (const code of codes)
         if (code !== except && this.keys.has(code)) this.key({ code, down: false });
     }
@@ -425,11 +520,18 @@ export class ControlInput {
 
   /** Lets go of everything held here: queued as key and button ups, and gesture ends. */
   releaseAll(): void {
+    this.chord = null;
+    this.chordMeta.clear();
+    this.chordAlt.clear();
     this.endScroll();
     this.endZoom();
     for (const code of [...this.keys]) this.push({ t: "key", code, down: false });
     for (const button of [...this.buttons])
       this.push({ t: "button", button, down: false, ...this.last });
+  }
+
+  get buttonsHeld(): boolean {
+    return this.buttons.size > 0;
   }
 
   get held(): boolean {

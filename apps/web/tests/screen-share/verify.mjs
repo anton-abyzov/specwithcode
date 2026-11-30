@@ -469,6 +469,98 @@ try {
     await page.close();
   }
 
+  // 1519 actions: the Keys bar, the open apps, Option+Tab and the bottom-edge push.
+  for (const theme of ["light", "dark"]) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await page.route("**/*", (route) =>
+      route.request().url().startsWith(origin) ? route.continue() : route.abort(),
+    );
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`${origin}/?case=control-apps&theme=${theme}`);
+    const bar = page.locator("[data-screen-actions]");
+    await bar.waitFor();
+    const actions = () =>
+      page.evaluate(() =>
+        window.__sent
+          .filter((record) => record.type === 24)
+          .map((record) => record.name + (record.bundleId ? `:${record.bundleId}` : "")),
+      );
+    const shot = NodePath.join(output, `control-apps-${theme}.png`);
+    await page.locator('[data-case="control-apps"]').screenshot({ path: shot });
+    receipt.screenshots.push(shot);
+    if (theme === "dark") {
+      NodeAssert.deepEqual(errors, []);
+      await page.close();
+      continue;
+    }
+    for (const name of ["show_dock", "mission_control", "app_grid", "spotlight", "show_desktop"])
+      await bar.locator(`[data-screen-action="${name}"]`).click();
+    await bar.locator("[data-screen-keys-menu]").click();
+    await page.locator('[data-screen-action="previous_app"]').click();
+    await bar.locator("[data-screen-keys-menu]").click();
+    await page.locator('[data-screen-action="release_keys"]').click();
+    NodeAssert.deepEqual(await actions(), [
+      "show_dock",
+      "mission_control",
+      "app_grid",
+      "spotlight",
+      "show_desktop",
+      "previous_app",
+      "release_keys",
+    ]);
+    check("control-apps: each Keys bar button and menu item sends its action");
+    const apps = bar.locator("[data-screen-app]");
+    NodeAssert.equal(await apps.count(), 3);
+    NodeAssert.equal(
+      await bar.locator('[data-screen-app="com.google.Chrome"]').getAttribute("aria-current"),
+      "true",
+    );
+    NodeAssert.equal(await bar.locator('[data-screen-app="com.apple.finder"] img').count(), 1);
+    await bar.locator('[data-screen-app="com.apple.Notes"]').click();
+    NodeAssert.equal((await actions()).at(-1), "activate:com.apple.Notes");
+    await bar
+      .locator("[data-screen-action-note]")
+      .getByText("Notes did not come forward on Mac Studio.")
+      .waitFor();
+    check(
+      "control-apps: the open apps show with icons and the front one marked; a click that fails says so",
+    );
+    // Option+Tab on this Mac is Command+Tab there; letting go of Option picks the app.
+    await page.locator("[data-screen-picture]").click({ position: { x: 300, y: 200 } });
+    const fromKeys = await page.evaluate(() => window.__keys.length);
+    await page.keyboard.down("Alt");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await page.keyboard.up("Alt");
+    await page.waitForTimeout(150);
+    NodeAssert.deepEqual(await page.evaluate((from) => window.__keys.slice(from), fromKeys), [
+      "AltLeft:down",
+      "AltLeft:up",
+      "MetaLeft:down",
+      "Tab:down",
+      "Tab:up",
+      "Tab:down",
+      "Tab:up",
+      "MetaLeft:up",
+    ]);
+    check("control-apps: Option+Tab goes as Command+Tab, held until Option is let go");
+    // The pointer below the picture pushes past the machine's bottom edge.
+    const box = await page.locator("[data-screen-picture]").boundingBox();
+    const fromMoves = await page.evaluate(() => window.__moves.length);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height - 5);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height + 10, { steps: 4 });
+    await page.waitForTimeout(150);
+    const pushed = await page.evaluate((from) => window.__moves.slice(from), fromMoves);
+    NodeAssert.ok(
+      pushed.some((move) => move.y > 1 && move.y <= 1.05),
+      JSON.stringify(pushed),
+    );
+    check("control-apps: the pointer below the picture pushes past the bottom edge");
+    NodeAssert.deepEqual(errors, []);
+    await page.close();
+  }
+
   await NodeFSP.writeFile(
     NodePath.join(output, "receipt.json"),
     `${JSON.stringify(receipt, null, 2)}\n`,

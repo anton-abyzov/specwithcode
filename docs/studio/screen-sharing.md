@@ -190,7 +190,7 @@ and typed with the Mac's own keyboard layout.
 
 A Mac on the app from November 30, 2026 also takes the keys older ones lacked (Help, the numeric
 pad's Clear, F20, the Japanese and Korean input keys, the context menu key), keeps Caps Lock as it is
-on the viewing device, marks a held key's repeats as repeats, and sets left and right modifier bits
+on the viewing device (one tap there per lock change, also from a Windows or Linux viewer), marks a held key's repeats as repeats, and sets left and right modifier bits
 the way a real keyboard does. Letting go of the last Command lets go of the keys pressed while it
 was held (macOS gives no key-up for the C of Cmd+C); a key held from before Command stays held, on
 the viewer and in the Mac's helper alike. A browser cannot tell Cmd+C let go in that order from
@@ -212,6 +212,19 @@ could not set them aside, input is sent anyway and the viewer says Cmd+Q and Cmd
 it. The window gets them back when control ends, when the page reloads or goes to another page, or
 when its renderer crashes. A
 viewer sends the newer keys and fields only to a Mac that announces them (`keys2`).
+
+Command+Tab and Command+Space typed on a viewing Mac act on that Mac: macOS handles them before any
+window sees them. To reach the controlled Mac's switcher, hold Option and press Tab there (Option+Tab
+is sent as Command+Tab, Shift+Tab goes back, letting go of Option sends the Command-up that picks the
+app, and a Command still held then goes down there again), or use the Keys bar.
+While controlling a Mac that announces `actions`, the bar under the header has Dock, Mission Control,
+Apps, Spotlight and Desktop, a **Keys** menu (switch app, Force Quit, Screenshot, the menu bar,
+Control+Option+Escape, Lock screen, let go of all keys), and the Mac's open apps as icons, the front
+one marked. Each sends one named action, refused on a locked Mac (each press reads the lock): the Mac presses its own shortcut (Control+F3 for the Dock,
+Control+F2 for the menu bar) or opens Mission Control or Apps; nothing changes a setting there. A
+click on an app brings it forward, and the bar says so when it did not come forward. Moving the
+pointer below the picture pushes past the Mac's bottom edge, so an auto-hidden Dock shows. When a
+display is added or removed on the Mac, the viewer's display list follows within a second.
 
 ## How it is protected
 

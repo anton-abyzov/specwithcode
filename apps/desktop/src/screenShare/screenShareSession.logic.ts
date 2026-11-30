@@ -72,6 +72,7 @@ import {
   type ScreenShareViewerDevice,
   type ScreenShareViewerMachine,
 } from "@specweave-studio/contracts";
+import type { ScreenShareActionResult, ScreenShareApp } from "@specweave-studio/contracts";
 import {
   acceptScreenShareProof,
   makeScreenShareOpener,
@@ -100,6 +101,12 @@ import {
   type Viewport,
 } from "./screenSharePicture.logic.ts";
 import type { ScreenShareStore } from "./ScreenShareStore.ts";
+import {
+  DISPLAYS_CHECK_MS,
+  isUnknownActionName,
+  parseAction,
+  sameDisplays,
+} from "./screenShareActions.logic.ts";
 import { namedViewerOf as who, viewerName } from "./screenShareViewerName.logic.ts";
 
 /** After input is read, the machine looks this soon: long enough for most apps to have drawn it. */
@@ -217,6 +224,8 @@ export interface ScreenShareControlDeps {
     readonly onBlocked: (blocked: ScreenShareTypingBlock | null) => void;
     /** The helper went away on its own. */
     readonly onExit: () => void;
+    readonly onApps?: (apps: ReadonlyArray<ScreenShareApp>) => void;
+    readonly onActionDone?: (result: ScreenShareActionResult) => void;
   }) => Promise<ScreenControlStart>;
   /** A display's place in global points, or null when it is gone. */
   readonly bounds: (displayId: string) => DisplayBounds | null;
@@ -249,6 +258,8 @@ interface Control {
   blocked: ScreenShareTypingBlock | null;
   /** 1519: the number of the last input record read, when the viewer numbers them. */
   lastInput?: number;
+  /** 1519 `actions`: the viewer sent an action, so it reads apps and action results. */
+  actionsHeard?: boolean;
   cancelAsk?: () => void;
   cancelHeld?: () => void;
 }
@@ -279,6 +290,8 @@ interface Session {
   grabbing: boolean;
   lastDigest: string | null;
   showingLocked: boolean;
+  /** When the displays were last compared with what the viewer was told (1519 T-11). */
+  displaysCheckedAt?: number;
   frames: number;
   lastHeard: number;
   /** 1519: the viewer's window and picture choice, once it said them. */
@@ -740,9 +753,13 @@ export class ScreenShareSessions {
         return this.applyViewport(session, viewport);
       }
       if (type === SCREEN_SHARE_RECORD.showDisplay && typeof body.displayId === "string") {
-        if (!session.displays.some((display) => display.id === body.displayId))
-          return this.end(session, "protocol_error");
         session.lastHeard = this.deps.now();
+        // A display removed as it was picked: the viewer gets the list as it is now.
+        if (!session.displays.some((display) => display.id === body.displayId))
+          return session.showingLocked ||
+            !takeViewportTurn(session.viewportTimes, session.lastHeard)
+            ? undefined
+            : this.sendLive(session);
         if (session.displayId === body.displayId) return;
         // Keys held on one display are let go before the picture moves to another.
         this.releaseHeld(session);
@@ -754,6 +771,7 @@ export class ScreenShareSessions {
       if (session.controlAvailable) {
         if (type === SCREEN_SHARE_RECORD.controlRequest) return this.requestControl(session);
         if (type === SCREEN_SHARE_RECORD.input) return this.input(session, body);
+        if (type === SCREEN_SHARE_RECORD.action) return this.action(session, body);
         if (type === SCREEN_SHARE_RECORD.controlEnd) {
           session.lastHeard = this.deps.now();
           if (session.control.mode !== "off") void this.stopControl(session, "ended");
@@ -822,6 +840,7 @@ export class ScreenShareSessions {
               SCREEN_SHARE_FEATURES.controlStatus,
               SCREEN_SHARE_FEATURES.gestures,
               SCREEN_SHARE_FEATURES.keys2,
+              SCREEN_SHARE_FEATURES.actions,
             ]
           : []),
       ],
@@ -892,6 +911,7 @@ export class ScreenShareSessions {
       session.pendingViewport = null;
     }
     const now = this.deps.now();
+    this.checkDisplays(session, now);
     // A viewer that turned to "classic" (or never said its viewport) after a quick look was
     // armed keeps slice 1's pace from the last look: the quick one does not run.
     const wait =
@@ -1237,6 +1257,9 @@ export class ScreenShareSessions {
       started = await deps.start({
         onBlocked: (blocked) => this.controlBlocked(session, blocked),
         onExit: () => this.helperGone(session),
+        onApps: (apps) => this.controlReply(session, SCREEN_SHARE_RECORD.apps, { apps }),
+        onActionDone: (result) =>
+          this.controlReply(session, SCREEN_SHARE_RECORD.actionResult, result),
       });
     } catch {
       started = { kind: "unavailable" };
@@ -1281,7 +1304,7 @@ export class ScreenShareSessions {
     control.held.note(events);
     // A ping (no events) only says the viewer is there: the helper's idle deadline is renewed.
     if (events.length > 0) control.link.post(events);
-    else control.link.keep?.();
+    else if (control.held.any) control.link.keep?.();
     if (record.n !== undefined) control.lastInput = record.n;
     // What the input changes is looked at soon, and the looks after it stay quick.
     if (quickLooks(session)) {
@@ -1297,12 +1320,64 @@ export class ScreenShareSessions {
       );
   }
 
+  /** 1519 `actions`: one named action from a controlling viewer, run by the helper. */
+  private action(session: Session, body: Record<string, unknown>): void {
+    const control = session.control;
+    if (!control.requested) return this.end(session, "protocol_error");
+    // An action a newer viewer knows and this machine does not is ignored (AC-50).
+    if (isUnknownActionName(body)) return;
+    const action = parseAction(body);
+    if (action === null) return this.end(session, "protocol_error");
+    const now = this.deps.now();
+    session.lastHeard = now;
+    // Like input: dropped after control ended, while locked, or past the rate.
+    if (control.mode !== "on" || control.link === undefined) return;
+    if (!takeInputTurn(control.inputTimes, now)) return;
+    control.actionsHeard = true;
+    if (action.name === "release_keys") return this.releaseHeld(session);
+    // Locked, or a helper built before actions (a mixed development build): not done.
+    if (session.showingLocked || control.link.actions !== true)
+      return this.controlReply(session, SCREEN_SHARE_RECORD.actionResult, { ...action, ok: false });
+    control.link.action(action);
+    if (quickLooks(session)) {
+      session.fastLooks = SCREEN_SHARE_FAST_LOOKS;
+      this.lookSoon(session, INPUT_LOOK_MS);
+    }
+  }
+
+  /** Apps and action results go only to a viewer that sent an action while in control. */
+  private controlReply(session: Session, type: number, body: unknown): void {
+    if (this.session !== session || session.control.mode !== "on") return;
+    if (session.control.actionsHeard !== true) return;
+    void this.sendSealed(session, type, encoder.encode(JSON.stringify(body)));
+  }
+
+  /** A display connected or removed during the session reaches the viewer's picker (T-11). */
+  private checkDisplays(session: Session, now: number): void {
+    const checked = session.displaysCheckedAt;
+    if (checked !== undefined && now - checked < DISPLAYS_CHECK_MS) return;
+    session.displaysCheckedAt = now;
+    const displays = this.deps.capture.displays();
+    if (displays.length === 0 || sameDisplays(displays, session.displays)) return;
+    session.displays = displays;
+    if (!displays.some((display) => display.id === session.displayId)) {
+      // The display shown went away: keys held on it are let go, and the main one is shown.
+      this.releaseHeld(session);
+      session.displayId = (displays.find((display) => display.primary) ?? displays[0]!).id;
+      session.lastDigest = null;
+    }
+    // While locked the list is kept up to date; the viewer gets it with the picture on unlock.
+    if (!session.showingLocked) this.sendLive(session);
+  }
+
   /** Lets go of every key and button held, and stays in control. */
   private releaseHeld(session: Session): void {
     const control = session.control;
     control.cancelHeld?.();
     delete control.cancelHeld;
-    if (control.mode !== "on" || control.link === undefined || !control.held.any) return;
+    if (control.mode !== "on" || control.link === undefined) return;
+    // Nothing held: an empty command still drops an edge push's remaining moves in the helper.
+    if (!control.held.any) return control.link.post([]);
     void this.track(control.link.release(control.held.take()));
   }
 
