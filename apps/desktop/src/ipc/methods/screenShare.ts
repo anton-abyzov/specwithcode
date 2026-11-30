@@ -499,16 +499,21 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
 
   // The app's own reading of Screen Recording holds until it restarts; a fresh process tells
   // whether it was allowed since, so Settings says "quit and reopen" instead of "not allowed".
+  // One probe at a time: reads that overlap share it, so an older answer never replaces a newer one.
   let recordingPending = false;
-  const readRecordingPending = async () => {
-    recordingPending =
-      process.platform === "darwin" &&
-      !screenRecordingGranted() &&
-      (await currentPermissions().then(
-        (fresh) => fresh.screenRecording,
-        () => false,
-      ));
-  };
+  let probing: Promise<void> | null = null;
+  const readRecordingPending = (): Promise<void> =>
+    (probing ??= (async () => {
+      recordingPending =
+        process.platform === "darwin" &&
+        !screenRecordingGranted() &&
+        (await currentPermissions().then(
+          (fresh) => fresh.screenRecording,
+          () => false,
+        ));
+    })().finally(() => {
+      probing = null;
+    }));
   const state = (): ScreenShareLocalState => ({
     supported: sessions.status().supported,
     enabled: store.enabled,

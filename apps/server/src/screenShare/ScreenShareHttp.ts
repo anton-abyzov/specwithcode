@@ -436,6 +436,8 @@ const NO_STORE = { "cache-control": "no-store" } as const;
  * reaches the screen; the ask only puts a notice up at the machine.
  */
 const makeSetupHandler = (
+  /** The registered route, for refusal lines: never anything taken from the request. */
+  route: string,
   services: Pick<Services, "relay" | "trust" | "secrets">,
   act: (device: ScreenShareViewerDevice) => unknown,
 ) =>
@@ -446,7 +448,7 @@ const makeSetupHandler = (
     if (Option.isNone(session)) {
       // Every refusal leaves a line (AC-18): the path only, nothing from the credential.
       yield* Effect.logInfo("Refused a screen sharing setup request: not signed in.", {
-        path: request.url.split("?")[0],
+        route,
       });
       return HttpServerResponse.text("Unauthorized", { status: 401 });
     }
@@ -471,7 +473,7 @@ const makeSetupHandler = (
     return HttpServerResponse.jsonUnsafe(body, { headers: NO_STORE });
   }).pipe(
     Effect.catchCause(() =>
-      Effect.logInfo("Refused a screen sharing setup request: it failed.").pipe(
+      Effect.logInfo("Refused a screen sharing setup request: it failed.", { route }).pipe(
         Effect.as(forbidden),
       ),
     ),
@@ -501,15 +503,19 @@ export const routeLayer = HttpRouter.use((router) =>
     yield* router.add(
       "POST",
       SCREEN_SHARE_READINESS_PATH,
-      makeSetupHandler({ relay, trust, secrets }, (): ScreenShareMachineReadiness =>
-        relay.readiness(),
+      makeSetupHandler(
+        SCREEN_SHARE_READINESS_PATH,
+        { relay, trust, secrets },
+        (): ScreenShareMachineReadiness => relay.readiness(),
       ),
     );
     yield* router.add(
       "POST",
       SCREEN_SHARE_ASK_SETUP_PATH,
-      makeSetupHandler({ relay, trust, secrets }, (device): ScreenShareAskSetupResult =>
-        relay.askSetup(device),
+      makeSetupHandler(
+        SCREEN_SHARE_ASK_SETUP_PATH,
+        { relay, trust, secrets },
+        (device): ScreenShareAskSetupResult => relay.askSetup(device),
       ),
     );
   }),

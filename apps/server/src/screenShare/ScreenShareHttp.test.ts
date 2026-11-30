@@ -54,6 +54,8 @@ import {
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as References from "effect/References";
 import type * as Scope from "effect/Scope";
 import { HttpRouter, HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
@@ -98,6 +100,21 @@ const makeDevice = Effect.promise(async () => {
 /** Another of the owner's machines, as this machine's fleet list holds it. */
 const OFFICE = "env-office-machine";
 
+/** 1519: what the screen sharing routes log about refusals, to prove each one leaves a line. */
+const refusalLines: Array<string> = [];
+const refusalLogger = Logger.layer(
+  [
+    Logger.make(({ message, fiber }) => {
+      const text = JSON.stringify(message);
+      if (!text.includes("Refused a screen sharing setup request")) return;
+      refusalLines.push(
+        `${text} ${JSON.stringify(fiber.getRef(References.CurrentLogAnnotations))}`,
+      );
+    }),
+  ],
+  { mergeWithExisting: false },
+);
+
 const startServer = (thumbprint: string) =>
   Effect.gen(function* () {
     const config = Layer.effect(
@@ -129,6 +146,7 @@ const startServer = (thumbprint: string) =>
         disableListenLog: true,
         disableLogger: true,
       }).pipe(
+        Layer.provide(refusalLogger),
         Layer.provideMerge(EnvironmentAuth.layer),
         Layer.provideMerge(SqlitePersistence.layerMemory),
         Layer.provideMerge(ServerSecretStore.layer),
@@ -822,6 +840,16 @@ describe("the readiness and setup-ask routes (1519)", () => {
             assert.include([401, 403], answer.status, `${path} let a caller in`);
             assert.notInclude(answer.body, "readiness");
           }
+        // Every refusal leaves a line naming its route, and nothing the request carried.
+        refusalLines.length = 0;
+        for (const path of [SCREEN_SHARE_READINESS_PATH, SCREEN_SHARE_ASK_SETUP_PATH]) {
+          const before = refusalLines.length;
+          const answer = yield* post(`${path}?token=MARKER-SECRET`, {});
+          assert.strictEqual(answer.status, 401);
+          assert.strictEqual(refusalLines.length, before + 1, `${path} left no refusal line`);
+          assert.include(refusalLines.at(-1), path);
+          assert.notInclude(refusalLines.at(-1), "MARKER-SECRET");
+        }
 
         // A person's device, with no app attached: the machine says so.
         const none = yield* post(
