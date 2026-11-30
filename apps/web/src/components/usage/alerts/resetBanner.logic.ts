@@ -64,13 +64,14 @@ export function formatResetMoment(at: number, clock: ResetBannerClock): string {
 const timeOnly = (at: number, clock: ResetBannerClock) =>
   parts(at, clock, { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
 
-/** "2 d 4 h left", "1 h 56 min left", "12 min left". */
+/** "1 d 4 h 25 min left", "1 h 56 min left", "12 min left": to the minute, as it ticks. */
 export function formatCountdown(ms: number): string {
   if (ms <= 0) return "expired";
   if (ms >= DAY) {
     const days = Math.floor(ms / DAY);
     const hours = Math.floor((ms % DAY) / HOUR);
-    return `${days} d${hours > 0 ? ` ${hours} h` : ""} left`;
+    const minutes = Math.floor((ms % HOUR) / MINUTE);
+    return `${days} d${hours > 0 || minutes > 0 ? ` ${hours} h` : ""}${minutes > 0 ? ` ${minutes} min` : ""} left`;
   }
   if (ms >= HOUR) {
     const hours = Math.floor(ms / HOUR);
@@ -83,11 +84,18 @@ export function formatCountdown(ms: number): string {
 const dayKey = (at: number, clock: ResetBannerClock) =>
   parts(at, { ...clock, locale: "en-CA" }, { year: "numeric", month: "2-digit", day: "2-digit" });
 
+/** The calendar day after a YYYY-MM-DD key; not now + 24 h, which skips a day across a clock change. */
+function nextDayKey(day: string): string {
+  const [year, month, date] = day.split("-").map(Number);
+  return dayKey(Date.UTC(year!, month! - 1, date! + 1, 12), { now: 0, timeZone: "UTC" });
+}
+
 /** "today", "tomorrow" or "on Wed, Dec 2", in the viewer's time zone. */
 function dayWord(at: number, clock: ResetBannerClock): string {
   const day = dayKey(at, clock);
-  if (day === dayKey(clock.now, clock)) return "today";
-  if (day === dayKey(clock.now + DAY, clock)) return "tomorrow";
+  const today = dayKey(clock.now, clock);
+  if (day === today) return "today";
+  if (day === nextDayKey(today)) return "tomorrow";
   return `on ${parts(at, clock, { weekday: "short", month: "short", day: "numeric" })}`;
 }
 

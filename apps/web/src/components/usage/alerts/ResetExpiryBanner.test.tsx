@@ -57,7 +57,7 @@ it("offers one reset, confirms what it spends, and spends only that reset", asyn
     const rows = [...host.querySelectorAll('[data-testid="reset-expiry-row"]')];
     expect(rows.map((row) => row.textContent)).toEqual([
       "Reset 1expires Mon, Nov 30 at 3:15 PM EST1 h 56 min leftUse reset 1",
-      "Reset 2expires Tue, Dec 1 at 5:44 PM EST1 d 4 h leftStays banked",
+      "Reset 2expires Tue, Dec 1 at 5:44 PM EST1 d 4 h 25 min leftStays banked",
     ]);
     // One button for the whole banner: it can never read as "use both".
     const buttons = host.querySelectorAll('[data-testid="reset-expiry-use"]');
@@ -139,6 +139,51 @@ it("spends the reset the dialog names after the first one expires on an open pag
       environmentId,
       input: { instanceId: "codex", creditId: "c2" },
     });
+  } finally {
+    await act(async () => root.unmount());
+    vi.useRealTimers();
+  }
+});
+
+it("closes an open confirmation when the reset it names expires, so it never spends another", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers({ now, toFake: ["Date", "setInterval", "clearInterval"] });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const credits = [
+    { id: "c1", expiresAt: "2026-11-30T18:20:30.000Z" },
+    { id: "c2", expiresAt: "2026-12-01T22:44:00.000Z" },
+  ];
+  try {
+    await act(async () =>
+      root.render(
+        <ResetExpiryBanner
+          environmentId={EnvironmentId.make("studio-host")}
+          input={{ instanceId: ProviderInstanceId.make("codex"), creditId: "c1" }}
+          label="Codex Pro"
+          now={now}
+          model={(at) =>
+            resetBannerModel({
+              expiring: credits.filter((credit) => Date.parse(credit.expiresAt) > at),
+              available: 2,
+              laterExpiresAt: null,
+              weekly: null,
+              clock: { now: at, timeZone: "America/New_York", locale: "en-US" },
+            })
+          }
+        />,
+      ),
+    );
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[data-testid="reset-expiry-use"]')!.click(),
+    );
+    expect(document.querySelector('[data-testid="reset-expiry-confirm"]')?.textContent).toContain(
+      "which expires Mon, Nov 30 at 1:20 PM EST",
+    );
+    // Two minute ticks: c1 expires while the dialog is open.
+    await act(async () => vi.advanceTimersByTime(120_000));
+    expect(document.querySelector('[data-testid="reset-expiry-confirm-use"]')).toBeNull();
+    expect(consume).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
     vi.useRealTimers();

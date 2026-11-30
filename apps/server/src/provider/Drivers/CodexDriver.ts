@@ -361,23 +361,27 @@ export const CodexDriver: ProviderDriver<CodexSettings, CodexDriverEnv> = {
       }
       const consumeResetCredit: NonNullable<ProviderInstance["consumeResetCredit"]> = (creditId) =>
         resetCreditCoordinator
-          .redeem(accountKey, (idempotencyKey) =>
-            Effect.gen(function* () {
-              const { client } = yield* withCodexAppServerClient({
-                binaryPath: effectiveConfig.binaryPath,
-                homePath: effectiveConfig.homePath,
-                launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, processEnv),
-                // Account-level request; any directory serves, same as the status probe.
-                cwd: process.cwd(),
-                environment: processEnv,
-              });
-              const response = yield* client.request("account/rateLimitResetCredit/consume", {
-                idempotencyKey,
-                // The reset the person confirmed; without it Codex picks the next one.
-                ...(creditId ? { creditId } : {}),
-              });
-              return response.outcome;
-            }).pipe(Effect.scoped, Effect.timeout("20 seconds")),
+          .redeem(
+            accountKey,
+            (idempotencyKey) =>
+              Effect.gen(function* () {
+                const { client } = yield* withCodexAppServerClient({
+                  binaryPath: effectiveConfig.binaryPath,
+                  homePath: effectiveConfig.homePath,
+                  launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, processEnv),
+                  // Account-level request; any directory serves, same as the status probe.
+                  cwd: process.cwd(),
+                  environment: processEnv,
+                });
+                const response = yield* client.request("account/rateLimitResetCredit/consume", {
+                  idempotencyKey,
+                  // The reset the person confirmed; without it Codex picks the next one.
+                  ...(creditId ? { creditId } : {}),
+                });
+                return response.outcome;
+              }).pipe(Effect.scoped, Effect.timeout("20 seconds")),
+            undefined,
+            creditId ?? "",
           )
           .pipe(
             Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),

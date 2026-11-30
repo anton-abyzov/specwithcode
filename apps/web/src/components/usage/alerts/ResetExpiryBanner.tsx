@@ -28,6 +28,7 @@ import type { ResetBannerModel } from "./resetBanner.logic";
 export function ResetExpiryBannerView({
   label,
   model,
+  confirmModel = model,
   busy = false,
   status = null,
   canUse = true,
@@ -37,6 +38,8 @@ export function ResetExpiryBannerView({
 }: {
   readonly label: string;
   readonly model: ResetBannerModel;
+  /** What the open confirmation names: frozen when it opened, so a minute tick cannot change it. */
+  readonly confirmModel?: ResetBannerModel;
   readonly busy?: boolean;
   readonly status?: string | null;
   readonly canUse?: boolean;
@@ -87,17 +90,18 @@ export function ResetExpiryBannerView({
       {model.laterNote ? <p className="text-muted-foreground">{model.laterNote}</p> : null}
       <p data-testid="reset-expiry-plan">{model.plan}</p>
       <p className="text-xs text-muted-foreground">
-        SpecWithCode never uses a reset by itself; each one needs your confirmation.
+        Use reset always asks first. A reset is used without asking only if a limit rule is set to
+        redeem resets.
       </p>
       {status ? <p className="text-foreground">{status}</p> : null}
       <AlertDialog open={confirming} onOpenChange={onConfirmingChange}>
         <AlertDialogPopup data-testid="reset-expiry-confirm">
           <AlertDialogHeader>
-            <AlertDialogTitle>{model.confirm.title}</AlertDialogTitle>
+            <AlertDialogTitle>{confirmModel.confirm.title}</AlertDialogTitle>
             <AlertDialogDescription render={<div />} className="flex flex-col gap-2">
-              <span>{model.confirm.spends}</span>
-              <span>{model.confirm.limit}</span>
-              <span>{model.confirm.banked}</span>
+              <span>{confirmModel.confirm.spends}</span>
+              <span>{confirmModel.confirm.limit}</span>
+              <span>{confirmModel.confirm.banked}</span>
               <span>This cannot be undone.</span>
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -140,14 +144,22 @@ export function ResetExpiryBanner({
 }) {
   const clock = useMinuteClock(now);
   const current = model(clock);
-  // Spend exactly the reset the dialog names, even when the page's own clock
-  // has not yet dropped one that just expired.
-  const next = current?.rows[0]?.creditId;
-  const pinned = next && "creditId" in input ? { ...input, creditId: next } : input;
+  // The confirmation names one reset and spends exactly that one: it is frozen
+  // when the dialog opens, and the dialog closes if that reset expires first.
+  const [frozen, setFrozen] = useState<ResetBannerModel | null>(null);
+  const target = (frozen ?? current)?.rows[0];
+  const pinned = target && "creditId" in input ? { ...input, creditId: target.creditId } : input;
   const { canManageProviders, confirming, setConfirming, busy, status, redeem } = useResetCredit(
     environmentId,
     pinned,
   );
+  const frozenExpired =
+    confirming && frozen !== null && target !== undefined && target.expiresAt <= clock;
+  useEffect(() => {
+    if (!frozenExpired) return;
+    setConfirming(false);
+    setFrozen(null);
+  }, [frozenExpired, setConfirming]);
   if (current === null && status === null && !busy) return null;
   if (current === null) return status ? <p className="mb-4 text-sm">{status}</p> : null;
   return (
@@ -158,10 +170,17 @@ export function ResetExpiryBanner({
       status={status}
       canUse={canManageProviders}
       confirming={confirming}
-      onConfirmingChange={(open) =>
-        setConfirming(open && readEnvironmentScope(environmentId, AuthProvidersManageScope))
-      }
-      onUse={() => void redeem()}
+      confirmModel={frozen ?? current}
+      onConfirmingChange={(open) => {
+        const allowed = open && readEnvironmentScope(environmentId, AuthProvidersManageScope);
+        setFrozen(allowed ? current : null);
+        setConfirming(allowed);
+      }}
+      onUse={() => {
+        // This render's input is pinned to the frozen reset; unfreeze after sending it.
+        void redeem();
+        setFrozen(null);
+      }}
     />
   );
 }

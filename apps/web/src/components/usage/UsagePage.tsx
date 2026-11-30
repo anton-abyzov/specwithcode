@@ -697,7 +697,16 @@ export function UsagePage({
                     expiring: warning.expiring.filter(
                       (credit) => Date.parse(credit.expiresAt) > now,
                     ),
-                    available: warning.credits.availableCount,
+                    // Resets that expired since the last reading are no longer banked.
+                    available: Math.max(
+                      0,
+                      warning.credits.availableCount -
+                        new Set(
+                          (warning.credits.fullResetExpiries ?? [])
+                            .filter((credit) => Date.parse(credit.expiresAt) <= now)
+                            .map((credit) => credit.id),
+                        ).size,
+                    ),
                     laterExpiresAt: warning.laterExpiresAt,
                     weekly: warning.weekly,
                     clock: { now },

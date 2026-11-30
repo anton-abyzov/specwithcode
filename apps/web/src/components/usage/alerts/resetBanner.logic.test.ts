@@ -32,7 +32,7 @@ describe("reset banner", () => {
     const { rows } = model();
     expect(rows.map((row) => [row.ordinal, row.when, row.countdown, row.next])).toEqual([
       [1, "Mon, Nov 30 at 3:15 PM EST", "1 h 56 min left", true],
-      [2, "Tue, Dec 1 at 5:44 PM EST", "1 d 4 h left", false],
+      [2, "Tue, Dec 1 at 5:44 PM EST", "1 d 4 h 25 min left", false],
     ]);
   });
 
@@ -101,5 +101,17 @@ describe("reset banner", () => {
     expect(formatCountdown(12 * 60_000)).toBe("12 min left");
     expect(formatCountdown(2 * 24 * 3_600_000)).toBe("2 d left");
     expect(formatCountdown(0)).toBe("expired");
+    expect(formatCountdown(24 * 3_600_000 + 59 * 60_000)).toBe("1 d 0 h 59 min left");
+  });
+
+  it("says tomorrow for the next calendar day across a clock change", () => {
+    // 11:30 PM EST on Saturday, March 7, 2026; clocks go forward on Sunday, March 8.
+    const sat = Date.parse("2026-03-08T04:30:00.000Z");
+    const sunNight = Date.parse("2026-03-09T03:30:00.000Z"); // Sun 11:30 PM EDT
+    const monEarly = Date.parse("2026-03-09T04:15:00.000Z"); // Mon 12:15 AM EDT
+    const plan = (at: number) =>
+      resetPlan([{ ordinal: 1, expiresAt: at }], null, { now: sat, ...zone });
+    expect(plan(sunNight)).toContain("before 11:30 PM EDT tomorrow");
+    expect(plan(monEarly)).toContain("before 12:15 AM EDT on Mon, Mar 9");
   });
 });
