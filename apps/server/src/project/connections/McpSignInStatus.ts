@@ -38,6 +38,8 @@ const clean = (text: string) =>
     .replace(/[^\P{C}\n]/gu, "")
     .trim();
 
+export const HIDDEN_DETAIL = "Details hidden because they may contain a sign-in.";
+
 /** One line, short, with anything that looks like a secret, address credentials or an address query removed. */
 export function safeLine(text: string, max = 200): string {
   const line =
@@ -45,15 +47,18 @@ export function safeLine(text: string, max = 200): string {
       .split(/\r?\n/u)
       .map((l) => l.trim())
       .find((l) => l.length > 0) ?? "";
-  return line
+  const scrubbed = line
     // Up to the last "@" before the path, so spaces or "@" inside a password go too.
     .replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/giu, "$1")
     .replace(/(https?:\/\/[^\s?#]+)[?#]\S*/giu, "$1")
     .replace(/\b(authorization)\s*:\s*.*$/giu, "$1: [hidden]")
     .replace(/\b(?:bearer|basic)\s+\S+/giu, "[hidden]")
     .replace(/\b(?:bearer|token|key|secret|code)\s*[:=]\s*\S+/giu, "[hidden]")
-    .replace(/\b[A-Za-z0-9_-]{32,}\b/gu, "[hidden]")
-    .slice(0, max);
+    .replace(/\b[A-Za-z0-9_-]{32,}\b/gu, "[hidden]");
+  // Address spellings parsers accept (no, one or three slashes) can still carry "user:pass@".
+  // Rather than chase each one, a line that still has "@" after a ":" is not shown at all.
+  if (/:[^@]*@/u.test(scrubbed)) return HIDDEN_DETAIL;
+  return scrubbed.slice(0, max);
 }
 
 const CODEX_STATES: Record<string, McpSignInState> = {

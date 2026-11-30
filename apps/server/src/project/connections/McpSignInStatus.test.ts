@@ -4,6 +4,7 @@ import {
   checkMcpSignIn,
   readClaudeGetStatus,
   readCodexAuthStatuses,
+  HIDDEN_DETAIL,
   safeLine,
   type McpToolRun,
 } from "./McpSignInStatus.ts";
@@ -110,6 +111,12 @@ describe("safeLine", () => {
     expect(safeLine("OPEN HTTPS://USER:PASS WORD@MCP.EXAMPLE/MCP?CODE=1")).toBe(
       "OPEN HTTPS://MCP.EXAMPLE/MCP",
     );
+    for (const odd of [
+      "Error: could not open https:user:dummy@mcp.example/mcp",
+      "Error: could not open https:/user:dummy@mcp.example/mcp",
+      "Error: could not open https:///user:dummy@mcp.example/mcp",
+    ])
+      expect(safeLine(odd)).toBe(HIDDEN_DETAIL);
     expect(safeLine("contact ops@example.com at https://mcp.example/mcp")).toBe(
       "contact ops@example.com at https://mcp.example/mcp",
     );
