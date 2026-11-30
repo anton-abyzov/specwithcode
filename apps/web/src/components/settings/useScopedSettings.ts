@@ -174,8 +174,11 @@ export function useRunScopedPlan() {
                 children: "Undo",
                 onClick: () => {
                   toastManager.close(id());
-                  feedback?.onUndone?.();
-                  void run(undo, { title: "Change undone" });
+                  const alsoUndone = feedback?.onUndone?.() || undefined;
+                  void run(undo, {
+                    title: "Change undone",
+                    ...(alsoUndone ? { description: alsoUndone } : {}),
+                  });
                 },
               })
             : undefined;

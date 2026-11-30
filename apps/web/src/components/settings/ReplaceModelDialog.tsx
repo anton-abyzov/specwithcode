@@ -374,8 +374,24 @@ export function ReplaceModelDialog(props: {
           withdrawWaiting(queue, from, to, ids),
         );
       };
-      // The machines this apply leaves waiting, as Undo names them.
-      let waitingLabels = waiting.map((machine) => machine.label);
+      // The machines Undo takes back, as it names them: only the ones this apply
+      // added to the queue, never ones an earlier request for the same change
+      // already left waiting. Until the queue write lands, judged from this
+      // window's copy of the queue; then from the stored queue it was written to.
+      const addedHere = (
+        machines: PendingModelReplacement["waiting"],
+        queue: ReadonlyArray<PendingModelReplacement>,
+      ) =>
+        machines.filter(
+          (machine) =>
+            !queue.some(
+              (request) =>
+                request.from.slug === from.slug &&
+                request.to.slug === to.slug &&
+                request.waiting.some((known) => known.environmentId === machine.environmentId),
+            ),
+        );
+      let waitingLabels = addedHere(waiting, pending).map((machine) => machine.label);
       const withdraw = () => {
         undone = true;
         takeBack();
@@ -458,20 +474,13 @@ export function ReplaceModelDialog(props: {
           label: machine.environment.label,
         }));
       const toQueue = [...waiting, ...unread, ...failed];
-      waitingLabels = toQueue.map((machine) => machine.label);
+      waitingLabels = addedHere(toQueue, pending).map((machine) => machine.label);
       if (toQueue.length > 0)
         // The queue as stored now: a request settled or cancelled meanwhile stays so.
         await updateStoredClientSetting("pendingModelReplacements", (queue) => {
           // Undo takes back only the machines this apply added, never an earlier request's.
-          queuedHere = toQueue.filter(
-            (machine) =>
-              !queue.some(
-                (request) =>
-                  request.from.slug === from.slug &&
-                  request.to.slug === to.slug &&
-                  request.waiting.some((known) => known.environmentId === machine.environmentId),
-              ),
-          );
+          queuedHere = addedHere(toQueue, queue);
+          waitingLabels = queuedHere.map((machine) => machine.label);
           return [...queueWaiting(queue, from, to, toQueue, new Date())];
         });
       if (undone) takeBack();

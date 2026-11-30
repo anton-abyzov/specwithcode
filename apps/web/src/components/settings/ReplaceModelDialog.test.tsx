@@ -357,14 +357,17 @@ describe("Undo of an apply", () => {
         .props.onClick();
     });
     const [, feedback] = state.run.mock.calls[0]!;
+    let said: unknown;
     await act(async () => {
-      feedback.onUndone();
+      said = feedback.onUndone();
     });
     expect(
       (state.pending as Array<{ waiting: Array<{ environmentId: string }> }>)[0]?.waiting.map(
         (machine) => machine.environmentId,
       ),
     ).toEqual(["win"]);
+    // win still waits for the earlier request, so Undo does not say it was taken back.
+    expect(said).toBeUndefined();
   });
 
   it("takes back the queued machines when Undo is pressed before the queue write lands", async () => {
