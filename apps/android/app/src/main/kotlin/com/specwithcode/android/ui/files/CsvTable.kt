@@ -30,7 +30,7 @@ data class CsvTable(val header: List<String>, val rows: List<List<String>>, val 
             val field = StringBuilder()
             var quoted = false
             var truncated = false
-            val source = if (text.startsWith("﻿")) text.substring(1) else text
+            val source = if (text.startsWith("\uFEFF")) text.substring(1) else text
 
             fun endField() {
                 // Cells past the column limit are dropped as they are read.

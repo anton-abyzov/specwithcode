@@ -268,7 +268,7 @@ data class MarkdownDocument(val title: String?, val properties: List<MarkdownPro
         private fun normalized(text: String): String {
             var source = text
             if (source.contains('\r')) source = source.replace("\r\n", "\n").replace('\r', '\n')
-            if (source.startsWith("﻿")) source = source.substring(1)
+            if (source.startsWith("\uFEFF")) source = source.substring(1)
             return source.trim()
         }
 

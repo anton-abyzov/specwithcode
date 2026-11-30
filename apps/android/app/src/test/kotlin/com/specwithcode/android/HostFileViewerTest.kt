@@ -273,7 +273,7 @@ class HostFileViewerTest {
     // Sheets
 
     @Test fun csvParsesQuotedFieldsAndPadsRows() {
-        val table = CsvTable.parse("﻿Name,Note,Count\n\"Smith, J\",\"said \"\"hi\"\"\n twice\",3\r\nShort\r\n\nLast,,10\n")
+        val table = CsvTable.parse("\uFEFFName,Note,Count\n\"Smith, J\",\"said \"\"hi\"\"\n twice\",3\r\nShort\r\n\nLast,,10\n")
         assertEquals(listOf("Name", "Note", "Count"), table.header)
         assertEquals(
             listOf(listOf("Smith, J", "said \"hi\"\n twice", "3"), listOf("Short", "", ""), listOf("Last", "", "10")),
