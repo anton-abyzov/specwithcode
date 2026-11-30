@@ -46,8 +46,9 @@ export function safeLine(text: string, max = 200): string {
       .map((l) => l.trim())
       .find((l) => l.length > 0) ?? "";
   return line
-    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@]*@/giu, "$1")
-    .replace(/(https?:\/\/[^\s?#]+)[?#]\S*/gu, "$1")
+    // Up to the last "@" before the path, so spaces or "@" inside a password go too.
+    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/giu, "$1")
+    .replace(/(https?:\/\/[^\s?#]+)[?#]\S*/giu, "$1")
     .replace(/\b(authorization)\s*:\s*.*$/giu, "$1: [hidden]")
     .replace(/\b(?:bearer|basic)\s+\S+/giu, "[hidden]")
     .replace(/\b(?:bearer|token|key|secret|code)\s*[:=]\s*\S+/giu, "[hidden]")

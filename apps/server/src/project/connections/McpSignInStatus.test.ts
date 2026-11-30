@@ -101,6 +101,15 @@ describe("safeLine", () => {
     expect(safeLine("dial wss://only-token@mcp.example:8443/ws?x=1 failed")).toBe(
       "dial wss://mcp.example:8443/ws?x=1 failed",
     );
+    expect(safeLine("open https://user:dummy@tail@mcp.example/mcp")).toBe(
+      "open https://mcp.example/mcp",
+    );
+    expect(safeLine("open https://user:dummy pass@mcp.example/mcp")).toBe(
+      "open https://mcp.example/mcp",
+    );
+    expect(safeLine("OPEN HTTPS://USER:PASS WORD@MCP.EXAMPLE/MCP?CODE=1")).toBe(
+      "OPEN HTTPS://MCP.EXAMPLE/MCP",
+    );
     expect(safeLine("contact ops@example.com at https://mcp.example/mcp")).toBe(
       "contact ops@example.com at https://mcp.example/mcp",
     );
