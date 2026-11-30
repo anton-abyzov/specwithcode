@@ -167,7 +167,9 @@ describe("sharedAccountReading", () => {
   it("matches ACP agents only by the same registry agent, never by email alone", () => {
     const acp = (icon: string | undefined, limits?: ServerProviderUsageLimits) =>
       provider({
-        instanceId: ProviderInstanceId.make(`acp-${icon ?? "none"}`),
+        instanceId: ProviderInstanceId.make(
+          `acp_${icon?.includes("gemini") ? "gemini" : icon ? "copilot" : "none"}`,
+        ),
         driver: ProviderDriverKind.make("acpRegistry"),
         auth: { status: "authenticated", email: EMAIL },
         ...(icon ? { iconUrl: icon } : {}),
