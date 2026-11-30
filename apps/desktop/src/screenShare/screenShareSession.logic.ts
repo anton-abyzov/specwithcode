@@ -818,7 +818,11 @@ export class ScreenShareSessions {
         SCREEN_SHARE_FEATURES.viewport,
         ...(session.controlAvailable ? [SCREEN_SHARE_FEATURES.control] : []),
         ...(canControl
-          ? [SCREEN_SHARE_FEATURES.controlStatus, SCREEN_SHARE_FEATURES.gestures]
+          ? [
+              SCREEN_SHARE_FEATURES.controlStatus,
+              SCREEN_SHARE_FEATURES.gestures,
+              SCREEN_SHARE_FEATURES.keys2,
+            ]
           : []),
       ],
       ...(canControl && blocked !== null ? { controlBlocked: blocked } : {}),
@@ -1271,9 +1275,13 @@ export class ScreenShareSessions {
     if (session.showingLocked || record.displayId !== session.displayId) return;
     const bounds = this.deps.control?.bounds(record.displayId) ?? null;
     if (bounds === null) return;
+    // The viewer says what is held: any record keeps it held, and the viewer lets go of what its
+    // own events say is up. Only silence (the viewer gone) lets go here.
     const events = toHelperEvents(bounds, record.events);
     control.held.note(events);
-    control.link.post(events);
+    // A ping (no events) only says the viewer is there: the helper's idle deadline is renewed.
+    if (events.length > 0) control.link.post(events);
+    else control.link.keep?.();
     if (record.n !== undefined) control.lastInput = record.n;
     // What the input changes is looked at soon, and the looks after it stay quick.
     if (quickLooks(session)) {

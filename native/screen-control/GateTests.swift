@@ -182,6 +182,28 @@ struct GateTests {
     expect(
       releaseTargets(named: [], held: [], rescue: false, known: known).isEmpty, "nothing held, nothing let go")
 
+    // Letting go of the last Command lets go of the keys pressed with it, and of nothing else.
+    expect(
+      keysLetGoWithCommand(
+        "MetaLeft", held: ["KeyC", "ShiftLeft", "KeyV"], underCommand: ["KeyC", "KeyV"])
+        == ["KeyC", "KeyV"],
+      "Command up lets go of C and V, not Shift")
+    expect(
+      keysLetGoWithCommand("MetaRight", held: ["KeyA"], underCommand: ["KeyA"]) == ["KeyA"],
+      "right Command too")
+    expect(
+      keysLetGoWithCommand("MetaLeft", held: ["KeyA"], underCommand: []).isEmpty,
+      "a key held from before Command stays")
+    expect(
+      keysLetGoWithCommand("MetaLeft", held: ["KeyC", "MetaRight"], underCommand: ["KeyC"]).isEmpty,
+      "the other Command is still down: nothing goes yet")
+    expect(
+      keysLetGoWithCommand("ShiftLeft", held: ["KeyA"], underCommand: ["KeyA"]).isEmpty,
+      "Shift up lets go of nothing else")
+    expect(
+      keysLetGoWithCommand("MetaLeft", held: ["CapsLock", "AltLeft"], underCommand: ["AltLeft"])
+        .isEmpty, "modifiers stay")
+
     print("gate tests: \(checks - failures) of \(checks) passed")
     exit(failures == 0 ? 0 : 1)
   }

@@ -12,6 +12,7 @@ import {
   CONTROL_KEY_CODES,
   HeldInput,
   parseHelperLine,
+  keysLetGoWithCommand,
   parseInputRecord,
   takeInputTurn,
   toDisplayPoint,
@@ -152,9 +153,55 @@ describe("screen control rules", () => {
     expect(held.take()).toEqual({ keys: [], buttons: [] });
   });
 
+  it("reads keys2: new keys, a repeat and Caps Lock, and nothing else in their place", () => {
+    const keys = (events: ReadonlyArray<unknown>) => parseInputRecord({ displayId: "1", events });
+    expect(
+      keys([
+        { t: "key", code: "ContextMenu", down: true },
+        { t: "key", code: "KeyA", down: true, repeat: true, caps: true },
+        { t: "key", code: "KeyA", down: false, caps: false },
+      ])?.events,
+    ).toEqual([
+      { t: "key", code: "ContextMenu", down: true },
+      { t: "key", code: "KeyA", down: true, repeat: true, caps: true },
+      { t: "key", code: "KeyA", down: false, caps: false },
+    ]);
+    expect(keys([{ t: "key", code: "KeyA", down: true, repeat: false }])).toBeNull();
+    expect(keys([{ t: "key", code: "KeyA", down: true, caps: "on" }])).toBeNull();
+    expect(keys([{ t: "key", code: "Fn", down: true }])).toBeNull();
+    // A ping: no events, only word that the viewer is still there.
+    expect(keys([])).toEqual({ displayId: "1", events: [] });
+  });
+
+  it("lets go of keys pressed with Command when Command is let go (keys2)", () => {
+    expect(keysLetGoWithCommand("MetaLeft", ["KeyC", "ShiftLeft", "KeyV"])).toEqual([
+      "KeyC",
+      "KeyV",
+    ]);
+    expect(keysLetGoWithCommand("ShiftLeft", ["KeyC"])).toEqual([]);
+    const held = new HeldInput();
+    held.note([
+      { t: "key", code: "MetaLeft", down: true },
+      { t: "key", code: "ShiftLeft", down: true },
+      { t: "key", code: "KeyC", down: true },
+      { t: "key", code: "MetaLeft", down: false },
+    ]);
+    // C stays a rescue target: the helper lets go of it, but may die before it posts that.
+    expect(held.take()).toEqual({ keys: ["ShiftLeft", "KeyC"], buttons: [] });
+  });
+
   it("reads only the helper's own replies", () => {
     expect(parseHelperLine('{"t":"ready","trusted":true}')).toEqual({ t: "ready", trusted: true });
     expect(parseHelperLine('{"t":"ready"}')).toEqual({ t: "ready", trusted: false });
+    expect(parseHelperLine('{"t":"ready","trusted":true,"gate":2}')).toEqual({
+      t: "ready",
+      trusted: true,
+      gate: 2,
+    });
+    expect(parseHelperLine('{"t":"ready","trusted":true,"gate":"2"}')).toEqual({
+      t: "ready",
+      trusted: true,
+    });
     expect(parseHelperLine('{"t":"gate","blocked":null}')).toEqual({ t: "gate", blocked: null });
     expect(parseHelperLine('{"t":"gate","blocked":7}')).toBeNull();
     // 1519: a host before November 30, 2026 named the app holding secure input; that is not read now.

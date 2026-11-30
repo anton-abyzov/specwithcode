@@ -24,6 +24,7 @@
 //     or "unit":"line" (a notched wheel: dx and dy in steps). Pixels keep their
 //     fractions: what is not a whole pixel yet is added to the next event.
 //     {"t":"zoom","phase":"begin"|"change"|"end","scale":0.05,"x":0,"y":0}  (a trackpad pinch)
+//   {"t":"keep"}   (the viewer is still there: renews the idle deadline, nothing else)
 //   {"t":"release","keys":["ShiftLeft"],"buttons":["left"]}   (keys and buttons optional)
 //     Lets go of what this helper holds. With "rescue":true (a fresh helper started after
 //     another went away) it also lets go of the named keys and buttons.
@@ -62,17 +63,30 @@ let keyCodes: [String: CGKeyCode] = [
   "Home": 0x73, "PageUp": 0x74, "Delete": 0x75, "F4": 0x76, "End": 0x77, "F2": 0x78,
   "PageDown": 0x79, "F1": 0x7A, "ArrowLeft": 0x7B, "ArrowRight": 0x7C, "ArrowDown": 0x7D,
   "ArrowUp": 0x7E,
+  // keys2 (November 30, 2026): sent only by a viewer that heard this machine announce it.
+  "NumpadClear": 0x47, "Help": 0x72, "F20": 0x5A, "IntlYen": 0x5D, "IntlRo": 0x5E,
+  "Lang1": 0x68, "Lang2": 0x66, "ContextMenu": 0x6E,
 ]
 
+// Each modifier's flag plus its left or right device bit (IOLLEvent.h NX_DEVICE*KEYMASK), as a
+// real keyboard sets them, so apps that tell Left from Right Shift or Option read it right.
 let modifierFlags: [String: CGEventFlags] = [
-  "ShiftLeft": .maskShift, "ShiftRight": .maskShift,
-  "ControlLeft": .maskControl, "ControlRight": .maskControl,
-  "AltLeft": .maskAlternate, "AltRight": .maskAlternate,
-  "MetaLeft": .maskCommand, "MetaRight": .maskCommand,
+  "ShiftLeft": [.maskShift, CGEventFlags(rawValue: 0x02)],
+  "ShiftRight": [.maskShift, CGEventFlags(rawValue: 0x04)],
+  "ControlLeft": [.maskControl, CGEventFlags(rawValue: 0x01)],
+  "ControlRight": [.maskControl, CGEventFlags(rawValue: 0x2000)],
+  "AltLeft": [.maskAlternate, CGEventFlags(rawValue: 0x20)],
+  "AltRight": [.maskAlternate, CGEventFlags(rawValue: 0x40)],
+  "MetaLeft": [.maskCommand, CGEventFlags(rawValue: 0x08)],
+  "MetaRight": [.maskCommand, CGEventFlags(rawValue: 0x10)],
 ]
 
 
 var heldKeys: Set<String> = []
+/// Keys first pressed while a Command key was held: the last Command's key-up lets go of these.
+var underCommandKeys: Set<String> = []
+/// Caps Lock at the viewer, as its last key said (keys2); letters follow it.
+var capsOn = false
 var heldButtons: Set<String> = []
 var lastGate: String? = "unset"
 var lastCommand = Date()
@@ -122,9 +136,12 @@ func block(fresh: Bool) -> String? {
   return value
 }
 
+let ownKeyFlags: CGEventFlags = [.maskNumericPad, .maskSecondaryFn, .maskNonCoalesced]
+
 func flags() -> CGEventFlags {
   var out = CGEventFlags()
   for key in heldKeys { if let flag = modifierFlags[key] { out.insert(flag) } }
+  if capsOn { out.insert(.maskAlphaShift) }
   return out
 }
 
@@ -299,12 +316,29 @@ func endQuietGestures() {
   if zoomOpen && Date().timeIntervalSince(lastZoomAt) > gestureQuietSeconds { endZoom() }
 }
 
-func postKey(_ code: String, down: Bool) {
+func postKey(_ code: String, down: Bool, repeating: Bool = false) {
   guard let virtual = keyCodes[code] else { return }
-  if down { heldKeys.insert(code) } else { heldKeys.remove(code) }
+  if down {
+    if !heldKeys.contains(code) && (heldKeys.contains("MetaLeft") || heldKeys.contains("MetaRight")) {
+      underCommandKeys.insert(code)
+    }
+    heldKeys.insert(code)
+  } else {
+    heldKeys.remove(code)
+    underCommandKeys.remove(code)
+  }
   guard let event = CGEvent(keyboardEventSource: nil, virtualKey: virtual, keyDown: down) else { return }
-  event.flags = flags()
+  // Only the key's own bits stay (numeric pad on arrows, Fn on F keys, non-coalesced); nothing
+  // else a fresh event may carry, so no state on this Mac leaks in. The held modifiers are added.
+  event.flags = event.flags.intersection(ownKeyFlags).union(flags())
+  if repeating { event.setIntegerValueField(.keyboardEventAutorepeat, value: 1) }
   event.post(tap: .cghidEventTap)
+  // macOS sends no key-up for a key pressed with Command held: letting go of Command lets go of it.
+  if !down {
+    for key in keysLetGoWithCommand(code, held: heldKeys, underCommand: underCommandKeys) {
+      postKey(key, down: false)
+    }
+  }
 }
 
 func releaseAll() {
@@ -387,7 +421,8 @@ func handleInput(_ events: [[String: Any]], stale: Bool) {
         let down = event["down"] as? Bool
       else { continue }
       guard allows(down ? .keyDown : .keyUp(held: heldKeys.contains(code))) else { continue }
-      postKey(code, down: down)
+      if let caps = event["caps"] as? Bool { capsOn = caps }
+      postKey(code, down: down, repeating: down && event["repeat"] as? Bool == true)
     default:
       continue
     }
@@ -407,6 +442,9 @@ func handle(_ data: Data, stale: Bool) {
     if let events = command["events"] as? [[String: Any]] {
       handleInput(Array(events.prefix(64)), stale: stale)
     }
+  case "keep":
+    // Any line renews the idle deadline (above); a keep line does nothing else.
+    return
   case "release":
     // Normally only what this helper pressed is let go of. A rescue line, to a fresh helper,
     // names keys and buttons another helper pressed before it went away: those too.

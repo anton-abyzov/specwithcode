@@ -35,6 +35,64 @@ describe("control input on the viewer (1519)", () => {
     expect(isControlKey("MediaPlayPause")).toBe(false);
   });
 
+  it("sends the newer keys, a repeat and Caps Lock only to a keys2 machine", () => {
+    expect(isControlKey("ContextMenu")).toBe(false);
+    expect(isControlKey("ContextMenu", true)).toBe(true);
+    const old = new ControlInput();
+    old.key({ code: "ContextMenu", down: true });
+    old.key({ code: "KeyA", down: true, caps: true });
+    old.key({ code: "KeyA", down: true, repeat: true, caps: true });
+    expect(old.take()).toEqual([
+      { t: "key", code: "KeyA", down: true },
+      { t: "key", code: "KeyA", down: true },
+    ]);
+    const now = new ControlInput({ keys2: true });
+    now.key({ code: "ContextMenu", down: true, caps: false });
+    now.key({ code: "KeyA", down: true, caps: true });
+    now.key({ code: "KeyA", down: true, repeat: true, caps: true });
+    now.key({ code: "KeyA", down: false, repeat: true, caps: true });
+    expect(now.take()).toEqual([
+      { t: "key", code: "ContextMenu", down: true, caps: false },
+      { t: "key", code: "KeyA", down: true, caps: true },
+      { t: "key", code: "KeyA", down: true, repeat: true, caps: true },
+      { t: "key", code: "KeyA", down: false, caps: true },
+    ]);
+  });
+
+  it("sends Caps Lock to a keys2 machine as a press and release, never held", () => {
+    const input = new ControlInput({ keys2: true });
+    // The browser says the lock went on with a keydown, and off with a keyup.
+    input.key({ code: "CapsLock", down: true, caps: true });
+    input.key({ code: "CapsLock", down: false, caps: false });
+    expect(input.take()).toEqual([
+      { t: "key", code: "CapsLock", down: true, caps: true },
+      { t: "key", code: "CapsLock", down: false, caps: true },
+      { t: "key", code: "CapsLock", down: true, caps: false },
+      { t: "key", code: "CapsLock", down: false, caps: false },
+    ]);
+    expect(input.held).toBe(false);
+  });
+
+  it("lets go of a key pressed with Command when Command is let go (AC-40)", () => {
+    for (const keys2 of [false, true]) {
+      const input = new ControlInput({ keys2 });
+      input.key({ code: "MetaLeft", down: true });
+      input.key({ code: "ShiftLeft", down: true });
+      input.key({ code: "KeyC", down: true });
+      // macOS gives the page no keyup for C while Command is held.
+      input.key({ code: "MetaLeft", down: false });
+      expect(input.take()).toEqual([
+        { t: "key", code: "MetaLeft", down: true },
+        { t: "key", code: "ShiftLeft", down: true },
+        { t: "key", code: "KeyC", down: true },
+        { t: "key", code: "KeyC", down: false },
+        { t: "key", code: "MetaLeft", down: false },
+      ]);
+      input.releaseAll();
+      expect(input.take()).toEqual([{ t: "key", code: "ShiftLeft", down: false }]);
+    }
+  });
+
   it("folds moves together, keeps order, and lets go of everything held", () => {
     const input = new ControlInput();
     input.push({ t: "move", x: 0.1, y: 0.1 });
@@ -99,6 +157,84 @@ describe("control input on the viewer (1519)", () => {
     input.push({ t: "key", code: "KeyC", down: true });
     input.push({ t: "key", code: "KeyD", down: true }, 30);
     expect(input.takeRecord().pressedAt).toBeUndefined();
+  });
+
+  it("sends no key-ups on a Command-up it never saw go down", () => {
+    const input = new ControlInput({ keys2: true });
+    input.key({ code: "KeyA", down: true });
+    input.key({ code: "MetaLeft", down: false });
+    expect(input.take()).toEqual([{ t: "key", code: "KeyA", down: true }]);
+    expect(input.held).toBe(true);
+  });
+
+  it("Command's key-up lets go only of keys pressed under it, and only when no Command is left", () => {
+    const k = (code: string, down: boolean) => ({ t: "key", code, down });
+    const input = new ControlInput({ keys2: true });
+    input.key({ code: "KeyA", down: true });
+    input.key({ code: "MetaLeft", down: true });
+    input.key({ code: "MetaRight", down: true });
+    input.key({ code: "KeyA", down: true, repeat: true });
+    input.key({ code: "KeyC", down: true });
+    input.take();
+    // One Command is still down: nothing else is let go.
+    input.key({ code: "MetaLeft", down: false });
+    expect(input.take()).toEqual([k("MetaLeft", false)]);
+    // The last one: C (pressed under Command) goes, A (held before Command) stays.
+    input.key({ code: "MetaRight", down: false });
+    expect(input.take()).toEqual([k("KeyC", false), k("MetaRight", false)]);
+    expect(input.held).toBe(true);
+  });
+
+  it("keeps the event's own key or button out of reconciling", () => {
+    const none = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
+    const input = new ControlInput({ keys2: true });
+    input.key({ code: "ShiftLeft", down: true });
+    input.push({ t: "button", button: "left", down: true, x: 0.1, y: 0.1 });
+    input.take();
+    // Shift's own key-up and the left button's own mouse-up stay theirs.
+    input.reconcile({ ...none, buttons: 1 }, "ShiftLeft");
+    input.reconcile({ ...none, buttons: 0 }, "left");
+    input.key({ code: "ShiftLeft", down: false });
+    input.push({ t: "button", button: "left", down: false, x: 0.7, y: 0.8 });
+    expect(input.take()).toEqual([
+      { t: "key", code: "ShiftLeft", down: false },
+      { t: "button", button: "left", down: false, x: 0.7, y: 0.8 },
+    ]);
+  });
+
+  it("lets go of a modifier or button the browser says is up (1519 PR 1098 review)", () => {
+    const none = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
+    const input = new ControlInput({ keys2: true });
+    input.key({ code: "ShiftLeft", down: true });
+    input.key({ code: "MetaLeft", down: true });
+    input.key({ code: "KeyC", down: true });
+    input.push({ t: "button", button: "left", down: true, x: 0.2, y: 0.3 });
+    input.take();
+    // Still held as the browser sees it: nothing changes.
+    input.reconcile({ ...none, shiftKey: true, metaKey: true, buttons: 1 });
+    expect(input.take()).toEqual([]);
+    // Command's key-up went elsewhere: Command and the key pressed with it go up; the mouse-up was
+    // lost too. A key event carries no buttons, so buttons stay as they are until a pointer event.
+    input.reconcile({ ...none, shiftKey: true });
+    expect(input.take()).toEqual([
+      { t: "key", code: "KeyC", down: false },
+      { t: "key", code: "MetaLeft", down: false },
+    ]);
+    input.reconcile({ ...none, shiftKey: true, buttons: 0 });
+    expect(input.take()).toEqual([{ t: "button", button: "left", down: false, x: 0.2, y: 0.3 }]);
+    input.reconcile(none);
+    expect(input.take()).toEqual([{ t: "key", code: "ShiftLeft", down: false }]);
+    expect(input.held).toBe(false);
+  });
+
+  it("lets go of every button when the picture loses the pointer, keys stay", () => {
+    const input = new ControlInput({ keys2: true });
+    input.key({ code: "KeyA", down: true });
+    input.push({ t: "button", button: "left", down: true, x: 0.3, y: 0.4 });
+    input.take();
+    input.releaseButtons();
+    expect(input.take()).toEqual([{ t: "button", button: "left", down: false, x: 0.3, y: 0.4 }]);
+    expect(input.held).toBe(true);
   });
 
   describe("scrolling and gestures (machine reads gestures)", () => {

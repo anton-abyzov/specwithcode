@@ -599,6 +599,21 @@ describe("control (1519)", () => {
     });
   });
 
+  it("sends an empty record while controlling: a ping that keeps a held key held (AC-41)", () => {
+    const on = run([
+      handshake(true),
+      state(offered),
+      { t: "request_control" },
+      control({ mode: "controlling" }),
+      { t: "input", displayId: "1", events: [] },
+    ]);
+    expect(sent(on.effects).at(-1)).toEqual({
+      type: SCREEN_SHARE_RECORD.input,
+      displayId: "1",
+      events: [],
+    });
+  });
+
   it("shows Request control disabled, with why, on a machine that says what blocks it", () => {
     const blocked = {
       ...LIVE,

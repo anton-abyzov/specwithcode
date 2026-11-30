@@ -49,7 +49,13 @@ describe("control is announced only where it can work (AC-15)", () => {
   it("a machine that can be controlled says so, and sends nothing about control to a viewer that never asks", async () => {
     const r = rig({ control: true });
     const viewer = await live(r, await makeDevice());
-    expect(featuresOf(viewer)).toEqual(["viewport", "control", "control_status", "gestures"]);
+    expect(featuresOf(viewer)).toEqual([
+      "viewport",
+      "control",
+      "control_status",
+      "gestures",
+      "keys2",
+    ]);
     expect(blockedOf(viewer)).toBeUndefined();
     // The viewer names the macOS list as this machine shows it.
     const state = viewer.states.findLast((each) => each.phase === "live");
@@ -63,7 +69,7 @@ describe("control is announced only where it can work (AC-15)", () => {
     const r = rig({ control: true });
     r.control.available = false;
     const viewer = await live(r, await makeDevice());
-    expect(featuresOf(viewer)).toEqual(["viewport", "control_status", "gestures"]);
+    expect(featuresOf(viewer)).toEqual(["viewport", "control_status", "gestures", "keys2"]);
     expect(blockedOf(viewer)).toBe("accessibility");
   });
 
@@ -87,7 +93,13 @@ describe("control is announced only where it can work (AC-15)", () => {
     r.control.available = true;
     await r.advance(SCREEN_SHARE_CONTROL_RECHECK_MS);
     await viewer.drain();
-    expect(featuresOf(viewer)).toEqual(["viewport", "control", "control_status", "gestures"]);
+    expect(featuresOf(viewer)).toEqual([
+      "viewport",
+      "control",
+      "control_status",
+      "gestures",
+      "keys2",
+    ]);
     expect(blockedOf(viewer)).toBeUndefined();
   });
 
@@ -98,7 +110,13 @@ describe("control is announced only where it can work (AC-15)", () => {
     await r.advance(SCREEN_SHARE_CONTROL_RECHECK_MS);
     await viewer.drain();
     // A viewer that saw `control` may still ask: it is not cut off for it.
-    expect(featuresOf(viewer)).toEqual(["viewport", "control", "control_status", "gestures"]);
+    expect(featuresOf(viewer)).toEqual([
+      "viewport",
+      "control",
+      "control_status",
+      "gestures",
+      "keys2",
+    ]);
     expect(blockedOf(viewer)).toBe("accessibility");
     await viewer.tell(SCREEN_SHARE_RECORD.controlRequest, {});
     await viewer.drain();
@@ -424,6 +442,33 @@ describe("every end of control lets go of what is held (AC-14)", () => {
     await viewer.tell(SCREEN_SHARE_RECORD.input, keyDown);
     await r.advance(SCREEN_SHARE_HELD_SILENCE_MS);
     expect(r.control.releases).toEqual([{ keys: ["KeyA"], buttons: [] }]);
+    expect(r.control.controlled).toBe(true);
+  });
+
+  it("pings keep everything the viewer holds, even a letter with key repeat off; silence lets go (AC-41)", async () => {
+    const r = rig({ control: true });
+    const viewer = await controlling(r, await makeDevice());
+    await viewer.tell(SCREEN_SHARE_RECORD.input, {
+      displayId: "1",
+      events: [
+        { t: "key", code: "KeyB", down: true },
+        { t: "key", code: "KeyB", down: true, repeat: true },
+        { t: "key", code: "ShiftLeft", down: true },
+        { t: "key", code: "KeyA", down: true },
+      ],
+    });
+    for (let second = 2; second <= 10; second += 2) {
+      await r.advance(2_000);
+      await viewer.tell(SCREEN_SHARE_RECORD.input, { displayId: "1", events: [] });
+    }
+    // Only the viewer can tell a hold from a missed key-up: nothing is let go while it pings.
+    expect(r.control.releases).toEqual([]);
+    // Each ping renews the helper's idle deadline, so a long hold does not end control.
+    expect(r.control.keeps).toBe(5);
+    expect(r.control.posted.flat().filter((event) => event.t === "key" && !event.down)).toEqual([]);
+    // The viewer went quiet: everything goes.
+    await r.advance(SCREEN_SHARE_HELD_SILENCE_MS);
+    expect(r.control.releases).toEqual([{ keys: ["KeyB", "ShiftLeft", "KeyA"], buttons: [] }]);
     expect(r.control.controlled).toBe(true);
   });
 

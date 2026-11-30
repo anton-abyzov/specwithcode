@@ -245,12 +245,39 @@ function ScreenViewerSessionRun({
     const timer = setTimeout(() => setUnsentKey(false), UNSENT_KEY_MS);
     return () => clearTimeout(timer);
   }, [unsentKey]);
+  // From asking for control until it ends, this window's menu shortcuts (Cmd+Q, Cmd+W, Cmd+H,
+  // Cmd+M) stand aside, so they are aside before control starts. Control shows as started, and
+  // input goes there, only once the app said they are: the first Cmd+Q can never quit or close
+  // anything here. If the app could not set them aside, input goes anyway and the viewer says
+  // they still act here. Outside the desktop app there are no such shortcuts to move.
+  const wantsControl = live !== null && model.control.mode !== "viewing";
+  const controlling = live !== null && model.control.mode === "controlling";
+  const [shortcuts, setShortcuts] = useState<"here" | "aside" | "failed">("here");
+  useEffect(() => {
+    const bridge = window.desktopBridge?.screenShare;
+    if (!wantsControl) return;
+    if (bridge?.keysToMachine === undefined) {
+      setShortcuts("aside");
+      return () => setShortcuts("here");
+    }
+    let current = true;
+    void bridge.keysToMachine(true).then(
+      () => current && setShortcuts("aside"),
+      () => current && setShortcuts("failed"),
+    );
+    return () => {
+      current = false;
+      setShortcuts("here");
+      void bridge.keysToMachine?.(false).catch(() => {});
+    };
+  }, [wantsControl]);
   useScreenControlInput({
-    enabled: live !== null && !live.locked && model.control.mode === "controlling",
+    enabled: controlling && shortcuts !== "here" && !live.locked,
     canvasRef,
     focusRef: areaRef,
     displayId: live?.displayId ?? null,
     gestures: live?.features.includes(SCREEN_SHARE_FEATURES.gestures) === true,
+    keys2: live?.features.includes(SCREEN_SHARE_FEATURES.keys2) === true,
     send: (displayId, events, pressedAt) => {
       const n = measure.input(events, pressedAt ?? performance.now());
       // A record dropped unsent (control, the lock or the display changed first) is not timed.
@@ -277,6 +304,8 @@ function ScreenViewerSessionRun({
       areaRef={areaRef}
       keyboardHere={keyboardHere}
       unsentKey={unsentKey}
+      controlStarting={controlling && shortcuts === "here"}
+      shortcutsHere={controlling && shortcuts === "failed"}
       picture={picture}
       onPicture={(next) => {
         setPicture(next);

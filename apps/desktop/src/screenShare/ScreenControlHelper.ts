@@ -104,6 +104,7 @@ export function startScreenControlHelper(input: {
       post: (events: ReadonlyArray<HelperEvent>) => {
         if (events.length > 0) write({ t: "input", events });
       },
+      keep: () => write({ t: "keep" }),
       release: (held, options) =>
         new Promise<void>((done) => {
           if (stopped) return done();

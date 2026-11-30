@@ -588,12 +588,12 @@ export function reduceScreenViewer(
           }
         : stay(model);
     case "input":
-      // Only while the machine says this device controls it, and only for the display shown.
+      // Only while the machine says this device controls it, and only for the display shown. A
+      // record with no events is a ping: a key is held and the machine keeps holding it.
       return phase.kind === "live" &&
         !phase.locked &&
         model.control.mode === "controlling" &&
-        event.displayId === phase.displayId &&
-        event.events.length > 0
+        event.displayId === phase.displayId
         ? {
             model,
             effects: [

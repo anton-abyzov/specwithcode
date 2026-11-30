@@ -19,6 +19,7 @@
 import {
   SCREEN_SHARE_INPUT_MAX_EVENTS,
   SCREEN_SHARE_KEY_CODES,
+  SCREEN_SHARE_KEY_CODES_2,
   type ScreenShareGesturePhase,
   type ScreenShareInputEvent,
 } from "@specweave-studio/contracts";
@@ -59,7 +60,54 @@ export const wheelPixels = (delta: number, deltaMode: number): number => {
   return Number.isFinite(pixels) ? clamp(Math.round(pixels), -SCROLL_MAX, SCROLL_MAX) : 0;
 };
 
-export const isControlKey = (code: string): boolean => SCREEN_SHARE_KEY_CODES.has(code);
+/** Whether a key can go to the machine: `keys2` machines take a few more. */
+export const isControlKey = (code: string, keys2 = false): boolean =>
+  (keys2 ? SCREEN_SHARE_KEY_CODES_2 : SCREEN_SHARE_KEY_CODES).has(code);
+
+/** With a key held and nothing else to send, a record this often keeps the machine holding it. */
+export const KEEP_HELD_MS = 2_000;
+
+const MODIFIER_CODES: ReadonlySet<string> = new Set([
+  "ShiftLeft",
+  "ShiftRight",
+  "ControlLeft",
+  "ControlRight",
+  "AltLeft",
+  "AltRight",
+  "MetaLeft",
+  "MetaRight",
+  "CapsLock",
+]);
+
+/** How a key event is told to `ControlInput.key`, as the browser gave it. */
+export interface KeySample {
+  readonly code: string;
+  readonly down: boolean;
+  /** The browser repeats a held key. */
+  readonly repeat?: boolean;
+  /** Caps Lock is on here. */
+  readonly caps?: boolean;
+}
+
+/** The modifier and button state the browser reports with each event. */
+export interface HeldFlags {
+  readonly shiftKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly altKey: boolean;
+  readonly metaKey: boolean;
+  /** `MouseEvent.buttons`: left 1, right 2, middle 4. Absent on key events. */
+  readonly buttons?: number;
+}
+
+const FLAG_CODES: ReadonlyArray<
+  readonly [keyof Omit<HeldFlags, "buttons">, ReadonlyArray<string>]
+> = [
+  ["shiftKey", ["ShiftLeft", "ShiftRight"]],
+  ["ctrlKey", ["ControlLeft", "ControlRight"]],
+  ["altKey", ["AltLeft", "AltRight"]],
+  ["metaKey", ["MetaLeft", "MetaRight"]],
+];
+const BUTTON_BITS = { left: 1, right: 2, middle: 4 } as const;
 
 /** Whether a record holds a key or button press: those are timed to the picture (1519). */
 export const holdsPress = (events: ReadonlyArray<ScreenShareInputEvent>): boolean =>
@@ -138,10 +186,15 @@ export const pinchScale = (deltaY: number): number =>
 
 /** Input waiting to be sent, and what is held down. */
 export class ControlInput {
+  /** `keys2`: the machine reads the newer keys, `repeat` and `caps` (November 30, 2026). */
+  constructor(private readonly options: { readonly keys2?: boolean } = {}) {}
+
   private queue: Array<ScreenShareInputEvent> = [];
   /** When each press in the queue happened, in queue order (NaN when not told). Presses never fold. */
   private pressTimes: Array<number> = [];
   private readonly keys = new Set<string>();
+  /** Keys pressed while Command was held: Command's key-up lets go of these (Cmd+C), no others. */
+  private readonly underCommand = new Set<string>();
   private readonly buttons = new Set<"left" | "middle" | "right">();
   private last = { x: 0.5, y: 0.5 };
   /** When the trackpad scroll or pinch under way last moved; null when none is. */
@@ -236,14 +289,60 @@ export class ControlInput {
     this.push({ t: "zoom", phase: "end", scale: 0, ...this.last });
   }
 
+  /**
+   * One key as the browser told it. For a `keys2` machine a repeat says so and every key says
+   * whether Caps Lock is on, and Caps Lock itself goes as a press and a release, never held (the
+   * browser tells a lock change, not the key). Letting go of Command lets go first of every other
+   * key still held: macOS gives no key-up for a key pressed with Command held (Cmd+C).
+   */
+  key(sample: KeySample, at?: number): void {
+    const keys2 = this.options.keys2 === true;
+    if (!isControlKey(sample.code, keys2)) return;
+    const extra = {
+      ...(keys2 && sample.down && sample.repeat === true ? { repeat: true as const } : {}),
+      ...(keys2 && sample.caps !== undefined ? { caps: sample.caps } : {}),
+    };
+    if (keys2 && sample.code === "CapsLock") {
+      if (this.keys.has("CapsLock"))
+        this.push({ t: "key", code: "CapsLock", down: false, ...extra });
+      this.push({ t: "key", code: "CapsLock", down: true, ...extra }, at);
+      this.push({ t: "key", code: "CapsLock", down: false, ...extra });
+      return;
+    }
+    const meta = sample.code === "MetaLeft" || sample.code === "MetaRight";
+    if (
+      sample.down &&
+      !meta &&
+      !MODIFIER_CODES.has(sample.code) &&
+      !this.keys.has(sample.code) &&
+      this.commandHeld
+    )
+      this.underCommand.add(sample.code);
+    // The last Command let go: the keys pressed with it get no key-up of their own.
+    if (!sample.down && meta && this.keys.has(sample.code)) {
+      const other = sample.code === "MetaLeft" ? "MetaRight" : "MetaLeft";
+      if (!this.keys.has(other))
+        for (const code of [...this.underCommand])
+          this.push({ t: "key", code, down: false, ...extra });
+    }
+    this.push({ t: "key", code: sample.code, down: sample.down, ...extra }, at);
+  }
+
+  private get commandHeld(): boolean {
+    return this.keys.has("MetaLeft") || this.keys.has("MetaRight");
+  }
+
   /** Queues one event; `at` is when it happened, kept for a press (1519). */
   push(event: ScreenShareInputEvent, at?: number): void {
     if (event.t === "key") {
-      if (!isControlKey(event.code)) return;
+      if (!isControlKey(event.code, this.options.keys2 === true)) return;
       // A key let go that was never pressed here is not sent.
       if (!event.down && !this.keys.has(event.code)) return;
       if (event.down) this.keys.add(event.code);
-      else this.keys.delete(event.code);
+      else {
+        this.keys.delete(event.code);
+        this.underCommand.delete(event.code);
+      }
       if (event.down) this.pressTimes.push(at ?? Number.NaN);
     } else {
       this.last = { x: event.x, y: event.y };
@@ -298,6 +397,30 @@ export class ControlInput {
       }
     }
     this.queue.push(event);
+  }
+
+  /**
+   * Lets go of a modifier or button held here that the browser says is up: its key-up or
+   * button-up went to another window or was lost, so no ping keeps it held there (1519). Called
+   * before the event's own input is queued, so that input is not sent under a stale modifier or
+   * as a drag; `except` is the event's own key or button, which keeps its own transition.
+   */
+  reconcile(flags: HeldFlags, except?: string): void {
+    for (const [flag, codes] of FLAG_CODES) {
+      if (flags[flag]) continue;
+      for (const code of codes)
+        if (code !== except && this.keys.has(code)) this.key({ code, down: false });
+    }
+    if (flags.buttons === undefined) return;
+    for (const button of [...this.buttons])
+      if (button !== except && (flags.buttons & BUTTON_BITS[button]) === 0)
+        this.push({ t: "button", button, down: false, ...this.last });
+  }
+
+  /** Lets go of every mouse button held here: the picture lost the pointer (1519). */
+  releaseButtons(): void {
+    for (const button of [...this.buttons])
+      this.push({ t: "button", button, down: false, ...this.last });
   }
 
   /** Lets go of everything held here: queued as key and button ups, and gesture ends. */

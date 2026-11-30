@@ -158,6 +158,10 @@ export interface ScreenViewerViewProps {
   keyboardHere?: boolean;
   /** While controlling: a key the machine cannot take was just pressed. */
   unsentKey?: boolean;
+  /** Control was given, and this window's menu shortcuts are not yet aside: no input goes yet. */
+  controlStarting?: boolean;
+  /** Control is on, but this window's menu shortcuts could not be set aside: they act here. */
+  shortcutsHere?: boolean;
   picture?: ScreenSharePicture;
   onPicture?: (picture: ScreenSharePicture) => void;
   /** Frames per second, size and delay, when the person asked to see them; null otherwise. */
@@ -184,6 +188,8 @@ export function ScreenViewerView({
   areaRef,
   keyboardHere = false,
   unsentKey = false,
+  controlStarting = false,
+  shortcutsHere = false,
   picture,
   onPicture,
   statsLine,
@@ -216,11 +222,15 @@ export function ScreenViewerView({
       screenViewerControlWords(control) ??
       (!controlling
         ? null
-        : unsentKey && keyboardHere
-          ? "That key cannot be sent to {machine}."
-          : keyboardHere
-            ? "Keys go to {machine}. Control+Option+Escape gives them back to this window."
-            : "Click the screen to type on {machine}."));
+        : controlStarting
+          ? "Starting control of {machine}…"
+          : unsentKey && keyboardHere
+            ? "That key cannot be sent to {machine}."
+            : keyboardHere && shortcutsHere
+              ? "Keys go to {machine}, but Cmd+Q and Cmd+W still act on this window. Control+Option+Escape gives the keys back."
+              : keyboardHere
+                ? "Keys go to {machine}. Control+Option+Escape gives them back to this window."
+                : "Click the screen to type on {machine}."));
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-screen-viewer={phase.kind}>
@@ -237,9 +247,11 @@ export function ScreenViewerView({
           >
             {phase.locked
               ? tx("Locked")
-              : controlling
-                ? tx("Live, you are controlling")
-                : tx("Live, view only")}
+              : controlling && controlStarting
+                ? tx("Starting control…")
+                : controlling
+                  ? tx("Live, you are controlling")
+                  : tx("Live, view only")}
           </Badge>
         ) : null}
         {live ? (

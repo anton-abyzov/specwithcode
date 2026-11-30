@@ -62,6 +62,7 @@ import { appendReceipt, isKeptReceipt } from "../../screenShare/screenShareRecei
 import { ScreenShareWindows } from "../../screenShare/ScreenShareWindows.ts";
 import { ScreenViewerWindows } from "../../screenShare/ScreenViewerWindows.ts";
 import { screenViewing } from "../../screenShare/screenViewing.logic.ts";
+import { viewerMenuShortcuts } from "../../screenShare/screenViewerKeys.logic.ts";
 import {
   SCREEN_SHARE_GET_STATE_CHANNEL,
   SCREEN_SHARE_REMOVE_GRANT_CHANNEL,
@@ -70,6 +71,7 @@ import {
   SCREEN_SHARE_END_VIEW_CHANNEL,
   SCREEN_SHARE_NOTE_VIEW_CHANNEL,
   SCREEN_SHARE_OPEN_VIEWER_CHANNEL,
+  SCREEN_SHARE_KEYS_TO_MACHINE_CHANNEL,
 } from "../channels.ts";
 import * as DesktopWindow from "../../window/DesktopWindow.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
@@ -258,6 +260,40 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
         event !== undefined && viewerWindows.owns(event.sender.id)
           ? Effect.succeed("invalid" as const)
           : Effect.promise(() => viewerWindows.open(input.environmentId, input.name)),
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: SCREEN_SHARE_KEYS_TO_MACHINE_CHANNEL,
+      payload: Schema.Boolean,
+      result: Schema.Void,
+      // While a viewer's keys go to the machine it controls, its own window's menu shortcuts
+      // (Cmd+Q, Cmd+W, Cmd+H) stay quiet, so they reach that machine instead of acting here.
+      // Only the asking window changes.
+      handler: (on, event) =>
+        Effect.sync(() => {
+          if (event === undefined) return;
+          const contents = Electron.webContents.fromId(event.sender.id);
+          if (contents === undefined) return;
+          viewerMenuShortcuts.set(
+            {
+              id: contents.id,
+              isDestroyed: () => contents.isDestroyed(),
+              setIgnoreMenuShortcuts: (ignore) => contents.setIgnoreMenuShortcuts(ignore),
+              on: (name, listener) => {
+                if (name === "did-navigate") contents.on(name, listener);
+                else if (name === "destroyed") contents.on(name, listener);
+                else contents.on(name, listener);
+              },
+              removeListener: (name, listener) => {
+                if (name === "did-navigate") contents.removeListener(name, listener);
+                else if (name === "destroyed") contents.removeListener(name, listener);
+                else contents.removeListener(name, listener);
+              },
+            },
+            on,
+          );
+        }),
     }),
   );
   yield* Effect.addFinalizer(() => Effect.sync(() => viewerWindows.closeAll()));

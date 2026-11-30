@@ -117,6 +117,21 @@ func gateDecision(_ event: GateEvent, stale: Bool, block: (_ fresh: Bool) -> Str
   }
 }
 
+let modifierCodes: Set<String> = [
+  "ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight", "AltLeft", "AltRight", "MetaLeft",
+  "MetaRight", "CapsLock",
+]
+
+/// What else is let go with a Command key let go: the keys first pressed while Command was held
+/// (`underCommand`) and still held, once no Command is left (`held` is after this key-up). macOS
+/// sends no key-up for a key pressed with Command held (Cmd+C), so it would stay held here; a key
+/// held from before Command is not touched.
+func keysLetGoWithCommand(_ code: String, held: Set<String>, underCommand: Set<String>) -> [String] {
+  guard code == "MetaLeft" || code == "MetaRight" else { return [] }
+  guard !held.contains("MetaLeft") && !held.contains("MetaRight") else { return [] }
+  return held.intersection(underCommand).filter { !modifierCodes.contains($0) }.sorted()
+}
+
 /// What a release line lets go of. Normally only what this helper holds. A rescue line, sent to
 /// a fresh helper after another one went away, also names what that one pressed: those are let
 /// go of too, when they are known keys or buttons.
