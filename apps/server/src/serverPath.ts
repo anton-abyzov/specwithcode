@@ -161,18 +161,22 @@ function fillRegistryValues(
 ): RegistryValues {
   const own = parseRegistryValues(output);
   const registry: RegistryValues = { ...machine, ...own };
-  const fill = (value: RegistryValue, depth: number): string =>
+  const fill = (value: RegistryValue, self: string, depth: number): string =>
     value.expand
       ? value.text.replace(/%([^%;]+)%/g, (whole, name: string) => {
           const key = name.toUpperCase();
           // PATH itself is what is being read: a reference to it adds nothing new.
-          const held = key === "PATH" ? undefined : registry[key];
+          // A variable that names itself means the machine's one.
+          const held = key === "PATH" ? undefined : (key === self ? machine : registry)[key];
           if (held === undefined) return environmentValue(environment, name) ?? whole;
-          return depth > 0 ? fill(held, depth - 1) : held.text;
+          return depth > 0 ? fill(held, key, depth - 1) : held.text;
         })
       : value.text;
   return Object.fromEntries(
-    Object.entries(own).map(([name, value]) => [name, { text: fill(value, 2), expand: false }]),
+    Object.entries(own).map(([name, value]) => [
+      name,
+      { text: fill(value, name, 2), expand: false },
+    ]),
   );
 }
 

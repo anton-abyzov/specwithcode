@@ -297,6 +297,7 @@ describe("Windows registry PATH", () => {
               "    PLAIN    REG_SZ    C:\\p\\%NVM_HOME%",
               "    Path    REG_EXPAND_SZ    %NVM_HOME%\\extra;%LOOP%\\x;%Path%;%PLAIN%;%NODE_BIN%",
               "    NODE_ROOT    REG_SZ    D:\\Workspace",
+              "    NVM_HOME    REG_EXPAND_SZ    %NVM_HOME%\\own",
             ]),
         "",
       ].join("\r\n");
@@ -310,7 +311,7 @@ describe("Windows registry PATH", () => {
     );
     assert.strictEqual(
       path,
-      "C:\\Windows\\system32;C:\\nvm;C:\\nvm4w\\nodejs;C:\\nvm\\extra;%LOOP%\\x;%Path%;C:\\p\\%NVM_HOME%;C:\\Node22\\bin",
+      "C:\\Windows\\system32;C:\\nvm;C:\\nvm4w\\nodejs;C:\\nvm\\own\\extra;%LOOP%\\x;%Path%;C:\\p\\%NVM_HOME%;C:\\Node22\\bin",
     );
     assert.isTrue(asked.every((args) => !args.includes("/v")));
   });
