@@ -421,6 +421,20 @@ describe("threadHistoryRetry", () => {
       cause: { _tag: "ConnectionTransientError", reason: "rate-limited", detail: "Slow down" },
     });
     expect(isRetryableThreadHistoryError(rateLimited)).toBe(false);
+    // A machine waiting to approve this device answered; asking again changes nothing.
+    const awaitingApproval = new RpcHttp.RemoteEnvironmentAuthFetchError({
+      message: "Could not authorize the environment request.",
+      cause: {
+        _tag: "ConnectionTransientError",
+        reason: "remote-unavailable",
+        detail: "Approve this device on the machine.",
+        deviceApprovalCode: "4821",
+      },
+    });
+    expect(isRetryableThreadHistoryError(awaitingApproval)).toBe(false);
+    expect(threadHistoryErrorMessage(awaitingApproval)).not.toBe(
+      THREAD_HISTORY_UNREACHABLE_MESSAGE,
+    );
     expect(threadHistoryErrorMessage(authorization)).toBe(
       "Could not authorize the environment request.",
     );

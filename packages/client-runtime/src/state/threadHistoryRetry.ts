@@ -40,7 +40,14 @@ function isTransportFailure(error: unknown): boolean {
   for (let depth = 0; current !== undefined && current !== null && depth < 6; depth += 1) {
     if (HttpClientError.isHttpClientError(current)) return true;
     if (tagOf(current) === "ConnectionTransientError") {
-      return (current as { readonly reason?: unknown }).reason !== "rate-limited";
+      // The relay or network gave no answer. "remote-unavailable" covers a
+      // machine that answered, such as one waiting to approve this device.
+      const reason = (current as { readonly reason?: unknown }).reason;
+      return (
+        typeof reason === "string" &&
+        RELAY_UNREACHABLE_REASONS.has(reason) &&
+        !("deviceApprovalCode" in current)
+      );
     }
     current =
       typeof current === "object" && "cause" in current
@@ -49,6 +56,13 @@ function isTransportFailure(error: unknown): boolean {
   }
   return false;
 }
+
+const RELAY_UNREACHABLE_REASONS: ReadonlySet<string> = new Set([
+  "network",
+  "timeout",
+  "transport",
+  "relay-unavailable",
+]);
 
 function tagOf(error: unknown): string | undefined {
   if (typeof error !== "object" || error === null || !("_tag" in error)) return undefined;
