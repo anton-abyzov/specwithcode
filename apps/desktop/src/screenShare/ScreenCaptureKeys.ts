@@ -1,0 +1,100 @@
+// @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalDate:off -- Electron owns the helper and its independent watchdog.
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+import type { ScreenCaptureKeyMessage } from "@specweave-studio/contracts";
+import { CAPTURE_POLL_MS, CAPTURE_WATCHDOG_MS } from "./screenCaptureKeys.logic.ts";
+
+/** A new instance per focused picture. A failed child stays down until another focus gesture. */
+export class ScreenCaptureKeys {
+  private readonly child;
+  private readonly timer;
+  private readonly lines;
+  private ended = false;
+  private ready = false;
+  private lastPulse = performance.now();
+
+  private readonly deadline: () => number | null;
+  private readonly deliver: (message: ScreenCaptureKeyMessage) => void;
+
+  constructor(
+    path: string,
+    deadline: () => number | null,
+    deliver: (message: ScreenCaptureKeyMessage) => void,
+  ) {
+    this.deadline = deadline;
+    this.deliver = deliver;
+    this.child = spawn(path, ["--capture"], { stdio: ["pipe", "pipe", "ignore"] });
+    this.lines = createInterface({ input: this.child.stdout });
+    this.child.once("error", () => this.stop());
+    this.child.once("exit", () => this.stop());
+    this.child.stdin.on("error", () => this.stop());
+    this.lines.on("line", (line) => {
+      if (this.ended) return;
+      if (this.deadline() === null) return this.stop();
+      let msg;
+      try {
+        msg = JSON.parse(line);
+      } catch {
+        return this.stop();
+      }
+      switch (msg?.t) {
+        case "captureReady":
+          this.ready = true;
+          this.lastPulse = performance.now();
+          this.tick();
+          break;
+        case "pulse":
+          this.lastPulse = performance.now();
+          break;
+        case "needsAccess":
+          return this.stop("needsAccess");
+        case "armed":
+        case "escape":
+        case "toggle":
+        case "reset":
+          this.deliver({ t: msg.t });
+          break;
+        case "key":
+          if (
+            typeof msg.code !== "string" ||
+            typeof msg.down !== "boolean" ||
+            typeof msg.repeat !== "boolean" ||
+            typeof msg.caps !== "boolean"
+          )
+            return this.stop();
+          this.deliver({
+            t: "key",
+            code: msg.code,
+            down: msg.down,
+            repeat: msg.repeat,
+            caps: msg.caps,
+          });
+          break;
+        default:
+          this.stop();
+      }
+    });
+    this.timer = setInterval(() => this.tick(), CAPTURE_POLL_MS);
+  }
+
+  private tick() {
+    const until = this.deadline();
+    // Startup gets longer because the child cannot install its tap until its first lease.
+    if (
+      until === null ||
+      performance.now() - this.lastPulse > (this.ready ? CAPTURE_WATCHDOG_MS : 3000)
+    )
+      return this.stop();
+    if (this.ready && !this.child.stdin.write(String(until) + "\n")) this.stop();
+  }
+
+  stop(reason: "disarmed" | "needsAccess" = "disarmed") {
+    if (this.ended) return;
+    this.ended = true;
+    clearInterval(this.timer);
+    this.lines.close();
+    this.child.kill("SIGKILL");
+    this.child.stdin.destroy();
+    this.deliver({ t: reason });
+  }
+}

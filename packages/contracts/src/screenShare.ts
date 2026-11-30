@@ -935,7 +935,26 @@ export type ScreenShareOpenViewerResult = typeof ScreenShareOpenViewerResult.Typ
  * this machine. It reaches only the machine the app runs on: a window showing
  * another machine has no way to that machine's switch.
  */
+export type ScreenCaptureKeyMessage =
+  | { readonly t: "armed" | "disarmed" | "escape" | "toggle" | "reset" | "needsAccess" }
+  | {
+      readonly t: "key";
+      readonly code: string;
+      readonly down: boolean;
+      readonly repeat: boolean;
+      readonly caps: boolean;
+    };
+
 export interface ScreenShareBridge {
+  readonly captureKeys?: (lease: {
+    token: string;
+    focus: string;
+    on: boolean;
+    heartbeat: number;
+  }) => Promise<void>;
+  readonly onCaptureKey?: (
+    listener: (focus: string, message: ScreenCaptureKeyMessage) => void,
+  ) => () => void;
   readonly getState: () => Promise<ScreenShareLocalState>;
   /** Turning on asks the system for Touch ID or the password; the answer says what is true afterwards. */
   readonly setEnabled: (enabled: boolean) => Promise<ScreenShareLocalState>;

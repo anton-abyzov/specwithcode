@@ -66,6 +66,12 @@ func read(_ session: [String: Any]?, front: String? = "com.apple.finder", prompt
 @main
 struct GateTests {
   static func main() {
+    expect(captureAllowed(front: 42, parent: 42, secure: false, now: 99, until: 100), "live capture lease")
+    expect(!captureAllowed(front: 43, parent: 42, secure: false, now: 99, until: 100), "another app")
+    expect(!captureAllowed(front: nil, parent: 42, secure: false, now: 99, until: 100), "unknown front app")
+    expect(!captureAllowed(front: 42, parent: 42, secure: true, now: 99, until: 100), "local secure input")
+    expect(!captureAllowed(front: 42, parent: 42, secure: false, now: 100, until: 100), "lease expired")
+    expect(!captureAllowed(front: 1, parent: 1, secure: false, now: 99, until: 100), "orphan helper")
     // What is on screen: only a lock blocks. A browser in front, secure input on and a
     // system prompt up block nothing (1490 D-04 removed, November 30, 2026).
     expect(screenBlock(unlocked) == nil, "an unlocked Mac blocks nothing")

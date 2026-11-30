@@ -18,6 +18,10 @@ import {
 } from "./screenControlInput.logic";
 
 export function useScreenControlInput(input: {
+  readonly token: string;
+  readonly sendShortcuts: boolean;
+  readonly onCapture: (state: "armed" | "disarmed" | "needsAccess") => void;
+  readonly onToggleCapture: () => void;
   readonly enabled: boolean;
   readonly canvasRef: RefObject<HTMLCanvasElement | null>;
   /** The element that takes focus, and keys, while controlling. */
@@ -42,6 +46,9 @@ export function useScreenControlInput(input: {
   readonly onUnsentKey?: () => void;
 }): void {
   const { enabled, canvasRef, focusRef, displayId } = input;
+  const { token, sendShortcuts, onCapture } = input;
+  const toggleRef = useRef(input.onToggleCapture);
+  toggleRef.current = input.onToggleCapture;
   const gestures = input.gestures === true;
   const keys2 = input.keys2 === true;
   const sendRef = useRef(input.send);
@@ -119,12 +126,70 @@ export function useScreenControlInput(input: {
       );
     };
     const onContextMenu = (event: Event) => event.preventDefault();
+    let armed = false;
+    let focus: string | null = null;
+    const bridge = window.desktopBridge?.screenShare;
+    const pictureFocused = () =>
+      document.activeElement === area && document.hasFocus() && !document.hidden;
+    const pulse = () => {
+      if (focus && pictureFocused())
+        void bridge
+          ?.captureKeys?.({ token, focus, on: true, heartbeat: Date.now() })
+          .catch(() => {});
+    };
+    const startCapture = () => {
+      if (!sendShortcuts || !bridge?.captureKeys || !pictureFocused() || focus) return;
+      focus = crypto.randomUUID();
+      pulse();
+    };
+    const stopCapture = () => {
+      if (focus)
+        void bridge
+          ?.captureKeys?.({ token, focus, on: false, heartbeat: Date.now() })
+          .catch(() => {});
+      focus = null;
+      const wasArmed = armed;
+      armed = false;
+      if (wasArmed) onCapture("disarmed");
+    };
+    const unsubscribe = bridge?.onCaptureKey?.((origin, message) => {
+      if (origin !== focus || !pictureFocused()) return;
+      if (message.t === "key") {
+        if (!armed) return;
+        if (!isControlKey(message.code, keys2)) {
+          unsentRef.current?.();
+          return;
+        }
+        if (message.down) keyPressRef.current?.();
+        pending.key(message, performance.now());
+      } else if (message.t === "escape") area.blur();
+      else if (message.t === "toggle") toggleRef.current();
+      else {
+        letGo();
+        if (message.t !== "reset") {
+          armed = message.t === "armed";
+          onCapture(message.t);
+        }
+      }
+    });
+    const heartbeat = setInterval(pulse, 250);
     const key = (down: boolean) => (event: KeyboardEvent) => {
       // Control+Option+Escape stays here: it gives the keyboard back to this window.
       if (event.code === "Escape" && event.ctrlKey && event.altKey) {
         event.preventDefault();
         event.stopPropagation();
         if (down) area.blur();
+        return;
+      }
+      if (armed) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      if (bridge?.captureKeys && event.code === "KeyK" && event.ctrlKey && event.altKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (down && !event.repeat) toggleRef.current();
         return;
       }
       if (!isControlKey(event.code, keys2)) {
@@ -155,13 +220,17 @@ export function useScreenControlInput(input: {
       pending.releaseAll();
       flush();
     };
-    const onAreaFocus = () => keyboardRef.current?.(true);
+    const onAreaFocus = () => {
+      keyboardRef.current?.(true);
+      startCapture();
+    };
     const onAreaBlur = () => {
+      stopCapture();
       letGo();
       keyboardRef.current?.(false);
     };
     const onVisibility = () => {
-      if (document.hidden) letGo();
+      if (document.hidden) onAreaBlur();
     };
 
     canvas.addEventListener("pointermove", onPointerMove);
@@ -174,11 +243,16 @@ export function useScreenControlInput(input: {
     area.addEventListener("keyup", onKeyUp);
     area.addEventListener("focus", onAreaFocus);
     area.addEventListener("blur", onAreaBlur);
-    window.addEventListener("blur", letGo);
+    window.addEventListener("blur", onAreaBlur);
+    const windowFocused = () => {
+      if (pictureFocused()) onAreaFocus();
+    };
+    window.addEventListener("focus", windowFocused);
     document.addEventListener("visibilitychange", onVisibility);
     area.focus({ preventScroll: true });
     // Already focused (a new display, the same area): no focus event comes, so say it here.
     keyboardRef.current?.(document.activeElement === area);
+    startCapture();
     return () => {
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerdown", onPointerDown);
@@ -190,11 +264,15 @@ export function useScreenControlInput(input: {
       area.removeEventListener("keyup", onKeyUp);
       area.removeEventListener("focus", onAreaFocus);
       area.removeEventListener("blur", onAreaBlur);
-      window.removeEventListener("blur", letGo);
+      window.removeEventListener("blur", onAreaBlur);
+      window.removeEventListener("focus", windowFocused);
+      stopCapture();
+      unsubscribe?.();
+      clearInterval(heartbeat);
       document.removeEventListener("visibilitychange", onVisibility);
       letGo();
       clearInterval(timer);
       keyboardRef.current?.(false);
     };
-  }, [enabled, canvasRef, focusRef, displayId, gestures, keys2]);
+  }, [enabled, canvasRef, focusRef, displayId, gestures, keys2, token, sendShortcuts, onCapture]);
 }

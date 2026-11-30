@@ -1,6 +1,7 @@
 import type {
   DesktopArtifactAppPowerEvent,
   DesktopBridge,
+  ScreenCaptureKeyMessage,
   DesktopConnectSignInState,
   DesktopPreviewPointerEvent,
   DesktopPreviewRecordingInputEvent,
@@ -175,6 +176,23 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     noteView: (token, receipt) =>
       ipcRenderer.invoke(IpcChannels.SCREEN_SHARE_NOTE_VIEW_CHANNEL, { token, receipt }),
     openViewer: (input) => ipcRenderer.invoke(IpcChannels.SCREEN_SHARE_OPEN_VIEWER_CHANNEL, input),
+    ...(process.platform === "darwin"
+      ? {
+          captureKeys: (lease) =>
+            ipcRenderer.invoke(IpcChannels.SCREEN_SHARE_CAPTURE_CHANNEL, lease),
+          onCaptureKey: (listener) => {
+            const receive = (
+              _event: Electron.IpcRendererEvent,
+              focus: string,
+              message: ScreenCaptureKeyMessage,
+            ) => listener(focus, message);
+            ipcRenderer.on(IpcChannels.SCREEN_SHARE_CAPTURE_EVENT, receive);
+            return () => {
+              ipcRenderer.removeListener(IpcChannels.SCREEN_SHARE_CAPTURE_EVENT, receive);
+            };
+          },
+        }
+      : {}),
     keysToMachine: (on) => ipcRenderer.invoke(IpcChannels.SCREEN_SHARE_KEYS_TO_MACHINE_CHANNEL, on),
   },
   commandLineTool: (action) => ipcRenderer.invoke(IpcChannels.COMMAND_LINE_TOOL_CHANNEL, action),
