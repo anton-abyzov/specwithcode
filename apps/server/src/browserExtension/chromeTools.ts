@@ -540,13 +540,24 @@ export class ChromeTools {
       for (const [index, file] of files.entries()) {
         const handle = await NodeFSP.open(file.path, "r");
         try {
+          // Never send more than the size that passed the checks: a file that
+          // grows or shrinks while it is read is refused before it is attached.
           const buffer = Buffer.alloc(UPLOAD_CHUNK_BYTES);
-          for (;;) {
-            const { bytesRead } = await handle.read(buffer, 0, UPLOAD_CHUNK_BYTES);
+          let sent = 0;
+          while (sent < file.size) {
+            const want = Math.min(UPLOAD_CHUNK_BYTES, file.size - sent);
+            const { bytesRead } = await handle.read(buffer, 0, want, sent);
             if (bytesRead === 0) break;
             const base64 = buffer.subarray(0, bytesRead).toString("base64");
             await this.evaluate(profile, tabId, appendChunkScript(uploadId, index, base64, href));
+            sent += bytesRead;
           }
+          const { bytesRead: extra } = await handle.read(buffer, 0, 1, sent);
+          if (sent !== file.size || extra !== 0)
+            throw new BrowserRelayError(
+              "invalid_request",
+              `${file.name} changed while it was being uploaded. Try again once it is complete.`,
+            );
         } finally {
           await handle.close();
         }

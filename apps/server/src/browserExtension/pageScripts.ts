@@ -238,6 +238,8 @@ export function setFilesScript(
   delete ${uploadBuffer(id)};
   if (missing || error) return { missing, error };
   if (location.href !== ${JSON.stringify(href)}) return { error: 'The page navigated during the upload. The files were not attached.' };
+  if (!input.multiple && ${JSON.stringify(files.length)} > 1)
+    return { error: 'The file input changed to one that takes one file during the upload. The files were not attached.' };
   const transfer = new DataTransfer();
   for (const [index, file] of ${JSON.stringify(files)}.entries()) {
     const built = new File(parts[index] ?? [], file.name, { type: file.type });
