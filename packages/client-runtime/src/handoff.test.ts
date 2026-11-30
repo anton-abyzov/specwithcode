@@ -158,6 +158,10 @@ describe("why the server switched a thread's model (1579)", () => {
     expect(
       limitSwitchReason({ messageId: "limit-fallback:t1:r1", from, providers, nowMs: now }),
     ).toEqual({ resetAt: Date.parse(reset) });
+    // A later hop moved on because the stand-in could not open or overflowed.
+    expect(
+      limitSwitchReason({ messageId: "limit-fallback:t1:hop-1:r1", from, providers, nowMs: now }),
+    ).toBeNull();
     // Opus was never limited: no reset for it.
     expect(
       limitSwitchReason({

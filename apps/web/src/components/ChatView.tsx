@@ -279,6 +279,7 @@ import {
   launchPickReportsNoUsage,
   resolveApiCreditSelections,
   describeFallbackOrder,
+  isPaidModelOn,
   resolveProviderFallback,
   shouldSwitchBeforeTurn,
   usageAtThreshold,
@@ -9660,7 +9661,7 @@ function useChatViewActions(
   );
   // The provider the stopped thread can continue on: the project's fallback,
   // its default model, or any other ready provider.
-  const limitFallbackSelection =
+  const limitFallbackResolved =
     serverRuntime?.status === "failed" &&
     serverRuntime.lastErrorClass === "usage_limit" &&
     activeThreadShell &&
@@ -9683,6 +9684,18 @@ function useChatViewActions(
           review: isReviewWork(activeThreadShell),
         })
       : null;
+  // Only the switch rule moves by itself. Under Ask or Wait the main button is
+  // the person's pick, and a model billed per token is never preselected for
+  // them: it stays in the menu (1579).
+  const limitFallbackSelection =
+    limitFallbackResolved !== null &&
+    activeProjectSettings.settings.providerLimitAction !== "switch" &&
+    isPaidModelOn(
+      providerStatuses.find((provider) => provider.instanceId === limitFallbackResolved.instanceId),
+      limitFallbackResolved.model,
+    )
+      ? null
+      : limitFallbackResolved;
   // The rest of the user's fallback order for the banner's menu, each with
   // the reason it cannot take the thread now. A person may pick one whose
   // usage was not read: the start's own admission check still applies.
@@ -11023,6 +11036,9 @@ export default function ChatView(props: ChatViewProps) {
           proven: activeThreadShell
             ? provenFallbackSelection(activeThreadShell, activeCoordinatorShell)
             : null,
+          // The worker's reading of the thread: review work never moves to Daily (1579).
+          review: activeThreadShell != null && isReviewWork(activeThreadShell),
+          lane: activeThreadShell?.routing?.lane,
         })
       : null;
   const approachingResetMs =

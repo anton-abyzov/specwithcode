@@ -125,6 +125,9 @@ export function limitSwitchReason(input: {
 }): { readonly resetAt: number | null } | null {
   if (input.messageId === undefined || limitContinuationKind(input.messageId) !== "fallback")
     return null;
+  // A later hop (`limit-fallback:<thread>:hop-N:<run>`) moved on because the
+  // stand-in could not open or ran out of context, not because of its limit.
+  if (/:hop-\d+:/.test(input.messageId)) return null;
   const provider = input.providers.find((entry) => entry.instanceId === input.from.instanceId);
   return { resetAt: usageResetAt(provider, 100, input.nowMs, input.from.model) };
 }

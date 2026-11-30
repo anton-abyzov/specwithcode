@@ -187,6 +187,18 @@ describe("a Fable-only limit on a Tracks project (1579)", () => {
       [window("seven_day", 60), window("seven_day_fable", 100, { modelScope: "fable" })],
     );
     expect(limitFallbackReturnCommand(onOpus as never, origin, [opusRoom], now)).toBeNull();
+    // A read that names only the stand-in's windows says nothing about Fable.
+    const opusOnly = source(
+      claudeId,
+      "claudeAgent",
+      [OPUS, FABLE, SONNET],
+      [window("seven_day", 58), window("seven_day_opus", 20, { modelScope: "opus" })],
+    );
+    expect(limitFallbackReturnCommand(onOpus as never, origin, [opusOnly], now)).toBeNull();
+    // Fable's recorded reset passing is enough on its own.
+    expect(
+      limitFallbackReturnCommand(onOpus as never, origin, [opusOnly], Date.parse(fableReset) + 1),
+    ).toMatchObject({ modelSelection: { model: FABLE } });
     // Fable's window reads as reset: the idle thread's next turn is Fable again.
     const fableBack = source(
       claudeId,
