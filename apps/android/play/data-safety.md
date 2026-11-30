@@ -13,6 +13,10 @@ Answers for Play Console > App content > Data safety, derived from this app's co
 | ML Kit barcode scanning (Google) | When the QR scanner is open | The model runs on the device, but the SDK may send Google diagnostics and usage data (device and app identifiers, performance) | `app/.../ui/pairing/QrScanner.kt`, [ML Kit data disclosure](https://developers.google.com/ml-kit/android-data-disclosure) |
 | The phone's speech service | When dictating | Audio goes to the phone's speech recognizer, a separate system service; the app asks for the on-device one first, and where that is missing Android may use a network recognizer (for example Google's). The app itself receives only the text | `app/.../app/AndroidSpeechEngine.kt` |
 
+| Web hosts named in a reply | When a reply shows a picture by web address | A normal image request (the phone's IP address and user agent) to that host, made by the image loader (Coil); pictures on the user's machine load through a URL the machine signs | `app/.../ui/components/markdown/MarkdownImage.kt` |
+
+The sign-in service also renews the Connect session token in the background while signed in (`ClerkConnectAccount.kt`). Push notifications carry thread titles, project names and status lines from the relay to the phone; that is data the phone receives, not data it collects.
+
 There are no ads, analytics, crash reporting or tracking SDKs of the app's own. CameraX frames never leave the phone.
 
 The phone registration (`ConnectDeviceRegistration`) sends: a random device id made by the app, the device label and model (`Build.MODEL`, `Build.MANUFACTURER`), the Android API level, the app version, the package name, the FCM token when there is one, and the notification preferences.
@@ -33,19 +37,22 @@ The phone registration (`ConnectDeviceRegistration`) sends: a random device id m
 | Personal info | Name | Yes | No | Yes | No | Account management (the sign-in service keeps the Google or GitHub profile name) |
 | Personal info | User IDs | Yes | No | Yes | No | Account management, App functionality |
 | Device or other IDs | Device or other IDs | Yes | No | No (Firebase and ML Kit identifiers) | No | App functionality, Analytics (ML Kit diagnostics) |
-| App activity | Other user-generated content (messages, approvals) | Yes | No | No | Yes | App functionality |
-| Photos and videos | Photos | Yes | No | Yes | Yes | App functionality |
+| Messages | Other in-app messages (chat messages, approvals, answers) | Yes | No | No | Yes | App functionality |
+| Photos and videos | Photos (with their file names) | Yes | No | Yes | Yes | App functionality |
+| Audio | Voice or sound recordings | Yes | No | Yes | Yes | App functionality (dictation; see below) |
 | App info and performance | Diagnostics | Yes | No | No | No | Analytics (ML Kit's SDK diagnostics, collected by Google) |
 
-Messages and photos are declared because they leave the phone, through the relay when a machine is reached with Connect (the relay forwards and does not store them) or directly to the user's machine. They are processed ephemerally by the developer's relay and kept only on the user's own machine.
+Messages and photos are declared because they leave the phone: through the relay when a machine is reached with Connect, or directly to the user's machine. "Processed ephemerally" describes the developer's side: the relay forwards them and does not store them. They are kept on the user's own machine, which the developer does not run or have access to; if Play review reads that as storage by the app, change "Processed ephemerally" to No for those rows.
 
-Not collected: location, financial info, health, contacts, calendar, SMS or call logs, files and docs, web history, installed apps. Audio: the app does not receive or send audio; dictation hands it to the phone's speech service, which is outside the app. If Play review disagrees, declare Audio > Voice or sound recordings, collected, ephemeral, App functionality.
+Audio is declared because dictation can stream it off the phone: the app asks for the on-device recognizer, but where that is missing Android's speech service may use a network recognizer. The app itself never stores or sends audio, only the resulting text.
+
+Not collected: location, financial info, health, contacts, calendar, SMS or call logs, files and docs (beyond the photo file names above), web history, installed apps.
 
 Shared: none. Service providers acting for the developer (the sign-in service, Firebase Cloud Messaging, the relay's host) do not count as sharing under Play's definitions. ML Kit's diagnostics go to Google under its own terms; Google's disclosure page says to declare them as collected, which the table does.
 
 ### Owner decision: content through the relay
 
-The table declares messages and photos as collected and ephemeral. If the Connect tunnel is end-to-end encrypted to the machine (the relay cannot read it) and direct pairing moves to HTTPS only, those rows and the "No" on encryption can change. Until then the table above is the honest answer.
+The table declares messages, photos and voice as collected and ephemeral. If the Connect tunnel is end-to-end encrypted to the machine (the relay cannot read it) and direct pairing moves to HTTPS only, those rows and the "No" on encryption can change. Until then the table above is the honest answer.
 
 Direct pairing never involves the developer: everything goes to the user's own machine.
 

@@ -18,16 +18,16 @@ The bundle is signed with the upload key when the signing properties file exists
 jarsigner -verify -verbose:summary app/build/outputs/bundle/release/app-release.aab   # "jar verified."
 ```
 
-CI (`.github/workflows/android.yml`) builds the bundle on every run. On a push to `main` or a manual run (Actions > Android > Run workflow, with the version inputs) and with the four repository secrets below, it also signs it and fails if the result is unsigned. Pull requests never get the secrets, so their bundle is unsigned, as is any run without the secrets. It never uploads. For extra protection, put the secrets in a GitHub environment with required reviewers.
+CI (`.github/workflows/android.yml`) builds an unsigned bundle on every run and never uploads. A signed one comes only from the `release-bundle` job: a manual run on `main` (Actions > Android > Run workflow, with `version_name` 1.0.0 and `version_code` 5) in the `android-release` environment. That job fails if the environment lacks a secret or the bundle comes out unsigned, and leaves `app-release.aab` in the `android-release-bundle` artifact.
 
-| Secret | Value |
+The secrets belong to the `android-release` environment, not the repository, so a workflow changed on a branch or a pull request cannot read them:
+
+| Environment secret | Value |
 | --- | --- |
 | `ANDROID_UPLOAD_KEYSTORE_BASE64` | `base64 < upload.jks` (one line) |
 | `ANDROID_UPLOAD_STORE_PASSWORD` | the keystore password |
 | `ANDROID_UPLOAD_KEY_ALIAS` | the key alias |
 | `ANDROID_UPLOAD_KEY_PASSWORD` | the key password |
-
-A manual run on `main` with the secrets set and `version_name` 1.0.0, `version_code` 5 gives an uploadable `app-release.aab` in the `android-builds` artifact.
 
 ## Listing
 
@@ -51,7 +51,7 @@ Screenshots come from the built-in sample data on an emulator (headless is fine)
 ## Only the owner can do these
 
 1. **Play Console.** Sign in to the developer account, create the app (package `com.specwithcode.android`, free, category Productivity), and complete the account checks Play asks for.
-2. **Signing.** Enrol in Play App Signing and create or register the upload key. Keep the keystore and passwords outside the repository (`~/.config/specwithcode/`), write the signing properties file, and, for signed CI bundles, add the four secrets above to the repository's Actions secrets.
+2. **Signing.** Enrol in Play App Signing and create or register the upload key. Keep the keystore and passwords outside the repository (`~/.config/specwithcode/`) and write the signing properties file. For signed CI bundles, create the `android-release` environment (Settings > Environments) with deployment branches limited to `main` and yourself as required reviewer, and add the four secrets above to it.
 3. **Firebase for push.** Create the Firebase project, add the Android app `com.specwithcode.android`, and keep `google-services.json` at `~/.config/specwithcode/specwithcode-android-google-services.json` for release builds (it never goes in the repository). Give the relay a service account of the same project as `FCM_SERVICE_ACCOUNT`. Without this, release builds have no push. Real push delivery to a phone has not been tested yet.
 4. **Data safety form.** Fill it in from `play/data-safety.md` and pick the answer for content passing through the relay (that file's "Owner decision").
 5. **Account deletion URL.** Play requires a web page where a user can ask for their SpecWithCode Connect account to be deleted without the app. None exists yet. It must name SpecWithCode as on the listing, let the user request deletion (a form, a link or a support email) and say what is deleted: the relay unlinks the account's machines, deletes their tunnels, phones and push registrations, then the account. Publish it on spec-weave.com (or as a section of https://spec-weave.com/privacy with an anchor) and enter it in App content > Data safety.
