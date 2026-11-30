@@ -320,7 +320,12 @@ export function limitFallbackReturnCommand(
     thread.latestRunId !== null &&
     (thread.latestRunId === origin.continuedByRunId ||
       nowMs - failedAtMs < LIMIT_STOP_MAX_AGE_MS ||
-      (Number.isFinite(resetMs) && failedAtMs < resetMs))
+      (Number.isFinite(resetMs) && failedAtMs < resetMs) ||
+      // The cooldown after a failed way back is what kept it waiting: a turn
+      // that failed since then still has its turn to finish (1579).
+      (origin.stoppedOnWayBack === true &&
+        Number.isFinite(wayBackStoppedAtMs) &&
+        failedAtMs > wayBackStoppedAtMs))
   ) {
     // The orchestrator continues only an interrupted or usage-limited latest
     // run, so anything else is a plain turn; the sweep resends a request

@@ -395,6 +395,29 @@ describe("a Fable-only limit on a Tracks project (1579)", () => {
     expect(
       limitFallbackReturnCommand(onSol as never, origin, [fableRoomLater], later),
     ).toMatchObject({ modelSelection: { model: FABLE } });
+    // A later Sol turn that failed after the refused way back, now over five
+    // hours old, is still continued on Fable rather than left in place.
+    const muchLater = later + 6 * 60 * 60_000;
+    const laterFailure = {
+      ...onSol,
+      status: "failed" as const,
+      latestRunId: RunId.make("r6"),
+      latestRunCompletedAt: DateTime.makeUnsafe(now + 60_000),
+    };
+    const fableRoomMuchLater = source(
+      claudeId,
+      "claudeAgent",
+      [OPUS, FABLE, SONNET],
+      [window("seven_day", 58), window("seven_day_fable", 0, { modelScope: "fable" })],
+      muchLater,
+    );
+    expect(
+      limitFallbackReturnCommand(laterFailure as never, origin, [fableRoomMuchLater], muchLater),
+    ).toMatchObject({
+      type: "message.dispatch",
+      messageId: "limit-return:t1:r6",
+      modelSelection: { model: FABLE },
+    });
     // The same reading taken before the way back stopped is the one that was wrong.
     const staleFableRoom = source(
       claudeId,
