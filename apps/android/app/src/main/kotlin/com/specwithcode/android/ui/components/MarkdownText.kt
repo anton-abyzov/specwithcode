@@ -230,7 +230,7 @@ fun CodeBlock(code: String, modifier: Modifier = Modifier, language: String? = n
 
 /**
  * Inline Markdown as styled text. Web, mail and phone links open in the system; thread links and
- * host files go to [links]; any other target, including the app's own `studio://`, `studio-dev://`
+ * host files (linked, or a backticked absolute path) go to [links]; any other target, including the app's own `studio://`, `studio-dev://`
  * and `specwithcode://` links, renders as plain text.
  */
 fun inlineString(text: String, colors: WeaveColors, links: MarkdownLinks = MarkdownLinks.None): AnnotatedString = buildAnnotatedString {
@@ -244,6 +244,10 @@ fun inlineString(text: String, colors: WeaveColors, links: MarkdownLinks = Markd
         )
         val url = span.url
         val annotation = when {
+            // A backticked absolute path to a viewable file is tappable too.
+            url == null && span.code -> links.onOpenFile?.let { open ->
+                HostFileLink.hostPath(span.text, decode = false)?.let { path -> LinkAnnotation.Clickable(path, linkStyle) { open(path) } }
+            }
             url == null -> null
             isSafeLink(url) -> LinkAnnotation.Url(url, linkStyle)
             else -> when (val target = linkTarget(url)) {

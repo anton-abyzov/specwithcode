@@ -85,4 +85,66 @@ object HostFileLink {
         if (scheme != null && scheme != "file") return null
         return hostPath(trimmed)
     }
+
+    private val inlineLink = Regex("(\\]\\()([^)\\s]+)((?:\\s+\"[^\"]*\")?\\))")
+    private val fence = Regex("^[ \\t]{0,3}(`{3,}|~{3,})")
+    private val schemePrefix = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
+
+    /**
+     * A file's Markdown with its relative links (`../spec.md`, `notes.md`) made absolute against
+     * the file's own folder, the way a document viewer follows them, so a report's links open the
+     * file they name. Links with a scheme, absolute paths, anchors and anything in a code fence
+     * stay as written; so does a target that climbs above the root. Ported from the iPhone.
+     */
+    fun resolvingRelativeLinks(markdown: String, documentPath: String): String {
+        if (!documentPath.startsWith("/") || !markdown.contains("](")) return markdown
+        val folder = documentPath.substringBeforeLast('/', "")
+        var fenceMarker: String? = null
+        val lines = markdown.split('\n').map { line ->
+            val opening = fence.find(line)
+            if (opening != null) {
+                val marker = opening.groupValues[1]
+                val open = fenceMarker
+                if (open == null) {
+                    fenceMarker = marker
+                } else if (marker.first() == open.first() && marker.length >= open.length) {
+                    fenceMarker = null
+                }
+                return@map line
+            }
+            if (fenceMarker != null || !line.contains("](")) return@map line
+            inlineLink.replace(line) { match ->
+                val absolute = absoluteTarget(match.groupValues[2], folder) ?: return@replace match.value
+                match.groupValues[1] + absolute + match.groupValues[3]
+            }
+        }
+        return lines.joinToString("\n")
+    }
+
+    private fun absoluteTarget(target: String, folder: String): String? {
+        if (target.startsWith("/") || target.startsWith("#") || target.startsWith("<")) return null
+        if (schemePrefix.containsMatchIn(target)) return null
+        var path = target
+        var suffix = ""
+        val hash = path.indexOf('#')
+        if (hash >= 0) {
+            suffix = path.substring(hash)
+            path = path.substring(0, hash)
+        }
+        if (path.isEmpty() || kind(percentDecode(path) ?: path) == null) return null
+        val parts = folder.split('/').filter { it.isNotEmpty() }.toMutableList()
+        for (component in path.split('/').filter { it.isNotEmpty() }) {
+            when (component) {
+                "." -> continue
+                ".." -> {
+                    if (parts.isEmpty()) return null
+                    parts.removeAt(parts.lastIndex)
+                }
+                else -> parts += component
+            }
+        }
+        // Folder names arrive literal and target names percent-encoded; encode only what would end the link.
+        val encoded = parts.map { it.replace(" ", "%20").replace("(", "%28").replace(")", "%29") }
+        return "/" + encoded.joinToString("/") + suffix
+    }
 }
