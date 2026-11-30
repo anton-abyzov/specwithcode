@@ -1,6 +1,7 @@
 import {
   type ModelSelection,
   type Project,
+  type ServerProvider,
   type TaskClass,
   OrchestratorMcpFailure,
 } from "@specweave-studio/contracts";
@@ -12,7 +13,14 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { withProjectTrackRowOptions } from "./ProjectDelegation.ts";
 
-/** Apply matching project row options and validate explicit speed on the launching machine. */
+/**
+ * A model a launch named, with the speed and Ultracode of the Tracks row it
+ * matches (`withProjectTrackRowOptions`), for `studio_thread_launch` and a
+ * launch on another machine. A review launch takes only its model and effort,
+ * as an unnamed one does (1441). Fails only when the launch names a Codex
+ * speed this machine's catalog says the model lacks; without settings or
+ * providers, or on a read error, the selection is kept as named.
+ */
 export const namedLaunchOnTrackRow = Effect.fn("project.namedLaunchOnTrackRow")(function* (input: {
   readonly project: Pick<Project, "id" | "defaultModelSelection"> | undefined;
   readonly selection: ModelSelection | undefined;
@@ -23,7 +31,10 @@ export const namedLaunchOnTrackRow = Effect.fn("project.namedLaunchOnTrackRow")(
   const settingsService = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const registry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
   if (Option.isNone(registry)) return selection;
-  const providers = yield* registry.value.getProviders;
+  const providers = yield* registry.value.getProviders.pipe(
+    Effect.orElseSucceed((): ReadonlyArray<ServerProvider> => []),
+  );
+  if (providers.length === 0) return selection;
   const provider = providers.find(({ instanceId }) => instanceId === selection.instanceId);
   if (provider?.driver === "codex") {
     const descriptors = provider.models.find(({ slug }) => slug === selection.model)?.capabilities

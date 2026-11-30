@@ -1,4 +1,3 @@
-import { fitCodexSpeed, withTrackEntryCodexSpeed } from "./codexSpeed.ts";
 /**
  * Model lanes: the user's two ordered model lists, one for complex or
  * creative work and one for routine work, and what each project learned
@@ -19,6 +18,7 @@ import { fitCodexSpeed, withTrackEntryCodexSpeed } from "./codexSpeed.ts";
  *
  * @module modelLanes
  */
+import { fitCodexSpeed, withTrackEntryCodexSpeed } from "./codexSpeed.ts";
 import {
   type LearnedModelPreference,
   type ModelLane,

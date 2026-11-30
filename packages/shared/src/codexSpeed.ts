@@ -16,15 +16,21 @@ export function supportsCodexUltrafast(descriptors?: ReadonlyArray<ProviderOptio
   return codexSpeedDescriptor(descriptors)?.options.some(({ id }) => id === "ultrafast") === true;
 }
 
+/**
+ * The speed a launch named that this model and sign-in do not offer, so the
+ * launch can be refused instead of quietly running slower. Standard is never
+ * refused: every model runs it, listed or not. A model whose catalog is not
+ * known here is not judged; `fitCodexSpeed` drops what it cannot confirm.
+ */
 export function requestedCodexSpeedUnavailable(
   options: ReadonlyArray<ProviderOptionSelection> | undefined,
   descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined,
 ): string | undefined {
   const tier = options?.find(({ id }) => id === "serviceTier")?.value;
-  return typeof tier === "string" &&
-    !codexSpeedDescriptor(descriptors)?.options.some(({ id }) => id === tier)
-    ? tier
-    : undefined;
+  if (typeof tier !== "string" || tier === "default" || descriptors === undefined) return undefined;
+  return codexSpeedDescriptor(descriptors)?.options.some(({ id }) => id === tier)
+    ? undefined
+    : tier;
 }
 
 /** A caller's explicit speed wins. A row contributes speed only to an eligible model. */

@@ -1,4 +1,3 @@
-import { fitCodexSpeed, withTrackEntryCodexSpeed } from "./codexSpeed.ts";
 /**
  * Model tracks: Daily, Complex and Review, the three ordered model lists.
  * A track names models; this module decides where each one runs. A model's
@@ -9,6 +8,7 @@ import { fitCodexSpeed, withTrackEntryCodexSpeed } from "./codexSpeed.ts";
  *
  * @module modelTracks
  */
+import { fitCodexSpeed, withTrackEntryCodexSpeed } from "./codexSpeed.ts";
 import {
   findEffortDescriptor,
   isEffortSelection,

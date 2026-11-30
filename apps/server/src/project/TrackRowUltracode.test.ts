@@ -12,7 +12,7 @@ import * as Layer from "effect/Layer";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { provider } from "../studio/fixtures.ts";
-import { withProjectTrackRowUltracode } from "./ProjectDelegation.ts";
+import { withProjectTrackRowOptions } from "./ProjectDelegation.ts";
 import { namedLaunchOnTrackRow } from "./TrackRowUltracode.ts";
 
 const projectId = ProjectId.make("project:track-row");
@@ -68,23 +68,23 @@ describe("a named launch on a Tracks row (1506)", () => {
 
   it("takes the row's Ultracode only on a Tracks project whose row has it on", () => {
     assert.deepEqual(
-      withProjectTrackRowUltracode(settingsWith("tracks", [medium, on]), project, named, providers)
+      withProjectTrackRowOptions(settingsWith("tracks", [medium, on]), project, named, providers)
         .options,
       [medium, on],
     );
     // One model for the project, or the row off: as named.
     assert.strictEqual(
-      withProjectTrackRowUltracode(settingsWith("model", [medium, on]), project, named, providers),
+      withProjectTrackRowOptions(settingsWith("model", [medium, on]), project, named, providers),
       named,
     );
     assert.strictEqual(
-      withProjectTrackRowUltracode(settingsWith("tracks", [medium]), project, named, providers),
+      withProjectTrackRowOptions(settingsWith("tracks", [medium]), project, named, providers),
       named,
     );
     // The caller's own off wins.
     const own = { ...named, options: [medium, off] };
     assert.strictEqual(
-      withProjectTrackRowUltracode(settingsWith("tracks", [medium, on]), project, own, providers),
+      withProjectTrackRowOptions(settingsWith("tracks", [medium, on]), project, own, providers),
       own,
     );
   });
@@ -110,6 +110,70 @@ describe("a named launch on a Tracks row (1506)", () => {
       assert.strictEqual(yield* launch("review"), named);
       // Nothing named: nothing to add.
       assert.isUndefined(yield* namedLaunchOnTrackRow({ project, selection: undefined }));
+    }),
+  );
+});
+
+describe("a named Codex launch with a speed (1570)", () => {
+  const codex = ProviderInstanceId.make("codex");
+  const tiers = (ultrafast: boolean) => ({
+    optionDescriptors: [
+      {
+        id: "serviceTier",
+        label: "Speed",
+        type: "select" as const,
+        options: [
+          { id: "default", label: "Standard", isDefault: true },
+          { id: "priority", label: "Fast" },
+          ...(ultrafast ? [{ id: "ultrafast", label: "Ultrafast" }] : []),
+        ],
+      },
+    ],
+  });
+  const codexProvider: ServerProvider = {
+    ...provider(codex, "codex"),
+    models: [
+      { slug: "gpt-6.2-sol", name: "GPT-6.2 Sol", isCustom: false, capabilities: tiers(true) },
+      { slug: "gpt-6.2-astra", name: "GPT-6.2 Astra", isCustom: false, capabilities: tiers(false) },
+      { slug: "my-custom", name: "my-custom", isCustom: true, capabilities: null },
+    ],
+  };
+  const named = (model: string, tier: string) => ({
+    instanceId: codex,
+    model,
+    options: [{ id: "serviceTier", value: tier }],
+  });
+  const launch = (
+    selection: ReturnType<typeof named>,
+    getProviders: Effect.Effect<ReadonlyArray<ServerProvider>, unknown> = Effect.succeed([
+      codexProvider,
+    ]),
+  ) =>
+    namedLaunchOnTrackRow({ project: undefined, selection }).pipe(
+      Effect.provide(
+        Layer.mock(ProviderRegistry.ProviderRegistry)({
+          getProviders: getProviders as never,
+        }),
+      ),
+    );
+
+  it.effect("refuses Ultrafast where the catalog does not offer it", () =>
+    Effect.gen(function* () {
+      const sol = named("gpt-6.2-sol", "ultrafast");
+      assert.strictEqual(yield* launch(sol), sol);
+      const failure = yield* launch(named("gpt-6.2-astra", "ultrafast")).pipe(Effect.flip);
+      assert.include(String(failure.message), 'Codex speed "ultrafast" is unavailable');
+    }),
+  );
+
+  it.effect("never refuses Standard, an unknown model or a failed provider read", () =>
+    Effect.gen(function* () {
+      const standard = named("my-custom", "default");
+      assert.strictEqual(yield* launch(standard), standard);
+      const unknown = named("not-listed", "ultrafast");
+      assert.strictEqual(yield* launch(unknown), unknown);
+      const astra = named("gpt-6.2-astra", "ultrafast");
+      assert.strictEqual(yield* launch(astra, Effect.fail("registry down")), astra);
     }),
   );
 });
