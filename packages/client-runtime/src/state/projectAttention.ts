@@ -182,7 +182,7 @@ export const SUBAGENT_QUESTION_WAIT = "Waiting for subagents";
  * fallback or resume starts a new run, which ends it. A copy handed to another
  * machine is that machine's to raise, and a subagent's stop is its lead's.
  */
-export function usageLimitStop(
+function usageLimitStop(
   thread: EnvironmentThreadShell,
 ): { reason: "limit"; id: string; createdAt: number | null } | null {
   const runtime = thread.runtime;

@@ -77,8 +77,8 @@ function thread(
 
 const running = { status: "running", activeRunId: "run-live" };
 const threads = [
-  thread("held", "Remote desktop to another machine", { minutes: 53, held: 2 }),
-  thread("limited", "Redesign the project README", {
+  thread("held", "Deploy the staging server", { minutes: 53, held: 2 }),
+  thread("limited", "Draft the onboarding guide", {
     minutes: 5,
     model: fable,
     runtime: {
@@ -88,13 +88,13 @@ const threads = [
       usageLimitResetAt: new Date(now + 4 * 86_400_000).toISOString(),
     },
   }),
-  thread("w1", "Finish the fast mode setting", { minutes: 1, runtime: running }),
-  thread("w2", "Expiring usage reminders", { minutes: 2, runtime: running }),
-  thread("w3", "Provider names in dropdowns", { minutes: 7, runtime: running }),
-  thread("i1", "Vendor lock-in video series", { minutes: 3 }),
-  thread("i2", "Top token spending review", { minutes: 33 }),
-  thread("m4-idle-1", "Disk cleanup on the other machine", { environmentId: other, minutes: 90 }),
-  thread("m4-idle-2", "Release notes draft", { environmentId: other, minutes: 120 }),
+  thread("w1", "Add the export button", { minutes: 1, runtime: running }),
+  thread("w2", "Translate the settings page", { minutes: 2, runtime: running }),
+  thread("w3", "Speed up the search index", { minutes: 7, runtime: running }),
+  thread("i1", "Sketch the pricing page", { minutes: 3 }),
+  thread("i2", "Tidy the test fixtures", { minutes: 33 }),
+  thread("m4-idle-1", "Rotate the log files", { environmentId: other, minutes: 90 }),
+  thread("m4-idle-2", "Write the changelog", { environmentId: other, minutes: 120 }),
   ...Array.from({ length: 10 }, (_, index) =>
     thread(`q${index + 1}`, `Question on the other machine ${index + 1}`, {
       environmentId: other,

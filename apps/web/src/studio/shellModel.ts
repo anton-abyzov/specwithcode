@@ -552,8 +552,12 @@ export function threadsSummary(
     shown && attention && attention.count > 0 && shown.count < attention.count
       ? `, ${shown.count} on ${shown.label}`
       : "";
+  // Items another machine's app alerts for are listed here but not counted, so the
+  // list never shows more than the header accounts for.
+  const elsewhere = attention?.elsewhere ?? 0;
+  const elsewhereScope = elsewhere > 0 ? `, ${elsewhere} more alerting on another machine` : "";
   if (attention)
-    return `${attention.complete && attention.count === 0 ? "Nothing needs you" : attention.label}${countedScope}${shownScope}${attention.working + dependencyCount > 0 ? ` · ${attention.working + dependencyCount} working` : ""}${attention.staleCount > 0 ? ` · ${attention.staleCount} last observed` : ""}.`;
+    return `${attention.complete && attention.count === 0 ? "Nothing needs you" : attention.label}${countedScope}${shownScope}${elsewhereScope}${attention.working + dependencyCount > 0 ? ` · ${attention.working + dependencyCount} working` : ""}${attention.staleCount > 0 ? ` · ${attention.staleCount} last observed` : ""}.`;
   const waiting = waitingCount(threads, unreachable);
   const working = threads.filter(
     (thread) =>

@@ -20,6 +20,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  GaugeIcon,
   LaptopIcon,
   ListChecksIcon,
   ListFilterIcon,
@@ -639,7 +640,8 @@ export function ThreadsPane({
   const waitingElsewhere =
     anyFilter && props.attention && !props.unattended
       ? hiddenWaiting({
-          total: props.attention.count,
+          // Rows include items another machine's app alerts for; the summary names those.
+          total: props.attention.count + (props.attention.elsewhere ?? 0),
           shown: shownWaitingCount,
           byMachine: machinesWaiting,
           machineLabel: (machineId) =>
@@ -1192,6 +1194,9 @@ export function ThreadsPane({
                                                 : undefined
                                             }
                                           >
+                                            {tone === "limited" ? (
+                                              <GaugeIcon aria-hidden className="sws-limit-icon" />
+                                            ) : null}
                                             {rowStatus}
                                           </span>
                                         );

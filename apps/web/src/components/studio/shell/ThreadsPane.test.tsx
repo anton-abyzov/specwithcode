@@ -603,4 +603,37 @@ describe("waiting threads a machine filter hides", () => {
     expect(needsYou().sort()).toEqual(["limited", "q1", "q2"]);
     expect(container.querySelector("[data-waiting-elsewhere]")).toBeNull();
   });
+
+  it("accounts for items another machine's app alerts for, so the list never outnumbers the header", async () => {
+    // q2 alerts on m4's own app: it is listed here, not counted.
+    const raised = aggregateProjectAttention({
+      members: ["host", "env-m4"].map((environmentId) => ({
+        environmentId,
+        projectId: "aide",
+        coordinatorThreadId: "coordinator",
+        freshness: "live" as const,
+        includeUserRoots: true,
+      })),
+      roots: threads,
+      threads,
+      raises: (row) => row.id !== "q2",
+    });
+    expect([raised.count, raised.elsewhere]).toEqual([2, 1]);
+    localStorage.setItem(
+      "studio:project-threads-machine:v1",
+      JSON.stringify({ "host:aide": "host" }),
+    );
+    await render(false, threads, false, { machineLabels: labels, attention: raised });
+
+    const summary = container.querySelector(".sws-threads-head [role=status]")!.textContent;
+    expect(summary).toContain("2 need you, 1 on M5, 1 more alerting on another machine");
+    const elsewhere = container.querySelector<HTMLButtonElement>("[data-waiting-elsewhere]")!;
+    expect(elsewhere.textContent?.replace(/\s+/g, " ").trim()).toBe("2 more on m4 · Show all");
+    const m4 = container.querySelector<HTMLButtonElement>('[data-machine-choice="env-m4"]')!;
+    expect(m4.querySelector(".sws-filter-waiting")?.textContent).toBe("2");
+
+    await act(async () => elsewhere.click());
+    // 1 shown + 2 more = the 2 counted + the 1 alerting elsewhere.
+    expect(container.querySelectorAll("[data-attention]")).toHaveLength(3);
+  });
 });
