@@ -45,6 +45,7 @@ export const timesOf = (values: ReadonlyArray<number>): ScreenShareTimes | undef
 };
 
 export class ScreenViewerMeasure {
+  announce?: ScreenShareViewReceipt["announce"];
   private readonly startedAt: number;
   private readonly samples: Record<Sample, Array<number>> = {
     confirm: [],
@@ -145,6 +146,7 @@ export class ScreenViewerMeasure {
     };
     return {
       v: 1,
+      ...(this.announce && { announce: this.announce }),
       route,
       picture,
       seconds: Math.round(seconds * 10) / 10,
