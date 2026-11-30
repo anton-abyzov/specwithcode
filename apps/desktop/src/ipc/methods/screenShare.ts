@@ -280,9 +280,13 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
               id: contents.id,
               isDestroyed: () => contents.isDestroyed(),
               setIgnoreMenuShortcuts: (ignore) => contents.setIgnoreMenuShortcuts(ignore),
-              once: (name, listener) => {
-                if (name === "did-start-navigation") contents.once(name, listener);
-                else contents.once(name, listener);
+              on: (name, listener) => {
+                if (name === "did-navigate") contents.on(name, listener);
+                else contents.on(name, listener);
+              },
+              removeListener: (name, listener) => {
+                if (name === "did-navigate") contents.removeListener(name, listener);
+                else contents.removeListener(name, listener);
               },
             },
             on,

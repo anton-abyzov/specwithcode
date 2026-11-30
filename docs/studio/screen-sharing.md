@@ -194,9 +194,13 @@ on the viewing device, marks a held key's repeats as repeats, and sets left and 
 the way a real keyboard does. Letting go of Command lets go of the key pressed with it (macOS gives
 no key-up for the C of Cmd+C). With a modifier or mouse button held and nothing else to send, the
 viewer sends an empty record every 2 seconds, so a held Shift or Option is not let go after 5
-seconds; a held letter keeps itself held by repeating. While the picture
-has the keys, the viewer window's own menu shortcuts (Cmd+Q, Cmd+W, Cmd+H, Cmd+M) stand aside, so
-they reach the Mac instead of closing or quitting anything on the viewing device. A viewer sends the
+seconds; a held letter keeps itself held by repeating, and the Mac lets go of a letter that has
+gone 5 seconds without a press or repeat even while those empty records come. A modifier or button
+the viewing browser reports as up on any key, pointer or wheel event is let go on the Mac too. While
+the picture has the keys, the viewer window's own menu shortcuts (Cmd+Q, Cmd+W, Cmd+H, Cmd+M) stand
+aside, so they reach the Mac instead of closing or quitting anything on the viewing device; the
+window gets them back when keys come back, when the page reloads or goes to another page, or when
+its renderer crashes. A viewer sends the
 newer keys and fields only to a Mac that announces them (`keys2`).
 
 ## How it is protected

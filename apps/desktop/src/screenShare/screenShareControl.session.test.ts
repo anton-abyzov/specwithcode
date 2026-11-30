@@ -445,6 +445,28 @@ describe("every end of control lets go of what is held (AC-14)", () => {
     expect(r.control.controlled).toBe(true);
   });
 
+  it("pings keep Shift held for ten seconds, but not a letter whose key-up was missed (AC-41)", async () => {
+    const r = rig({ control: true });
+    const viewer = await controlling(r, await makeDevice());
+    await viewer.tell(SCREEN_SHARE_RECORD.input, {
+      displayId: "1",
+      events: [
+        { t: "key", code: "ShiftLeft", down: true },
+        { t: "key", code: "KeyA", down: true },
+      ],
+    });
+    for (let second = 2; second <= 10; second += 2) {
+      await r.advance(2_000);
+      await viewer.tell(SCREEN_SHARE_RECORD.input, { displayId: "1", events: [] });
+    }
+    expect(r.control.releases).toEqual([]);
+    // A is let go on its own once it stopped repeating; Shift is still held.
+    const posted = r.control.posted.flat();
+    expect(posted).toContainEqual({ t: "key", code: "KeyA", down: false });
+    expect(posted).not.toContainEqual({ t: "key", code: "ShiftLeft", down: false });
+    expect(r.control.controlled).toBe(true);
+  });
+
   it("showing another display lets go first", async () => {
     const r = rig({ control: true });
     const viewer = await controlling(r, await makeDevice());

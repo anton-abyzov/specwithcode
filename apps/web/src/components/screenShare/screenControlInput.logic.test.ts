@@ -159,6 +159,39 @@ describe("control input on the viewer (1519)", () => {
     expect(input.takeRecord().pressedAt).toBeUndefined();
   });
 
+  it("sends no key-ups on a Command-up it never saw go down", () => {
+    const input = new ControlInput({ keys2: true });
+    input.key({ code: "KeyA", down: true });
+    input.key({ code: "MetaLeft", down: false });
+    expect(input.take()).toEqual([{ t: "key", code: "KeyA", down: true }]);
+    expect(input.held).toBe(true);
+  });
+
+  it("lets go of a modifier or button the browser says is up (1519 PR 1098 review)", () => {
+    const none = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
+    const input = new ControlInput({ keys2: true });
+    input.key({ code: "ShiftLeft", down: true });
+    input.key({ code: "MetaLeft", down: true });
+    input.key({ code: "KeyC", down: true });
+    input.push({ t: "button", button: "left", down: true, x: 0.2, y: 0.3 });
+    input.take();
+    // Still held as the browser sees it: nothing changes.
+    input.reconcile({ ...none, shiftKey: true, metaKey: true, buttons: 1 });
+    expect(input.take()).toEqual([]);
+    // Command's key-up went elsewhere: Command and the key pressed with it go up; the mouse-up was
+    // lost too. A key event carries no buttons, so buttons stay as they are until a pointer event.
+    input.reconcile({ ...none, shiftKey: true });
+    expect(input.take()).toEqual([
+      { t: "key", code: "KeyC", down: false },
+      { t: "key", code: "MetaLeft", down: false },
+    ]);
+    input.reconcile({ ...none, shiftKey: true, buttons: 0 });
+    expect(input.take()).toEqual([{ t: "button", button: "left", down: false, x: 0.2, y: 0.3 }]);
+    input.reconcile(none);
+    expect(input.take()).toEqual([{ t: "key", code: "ShiftLeft", down: false }]);
+    expect(input.held).toBe(false);
+  });
+
   it("keeps only modifiers and buttons held by pinging; a letter keeps itself held by repeating", () => {
     const input = new ControlInput({ keys2: true });
     input.key({ code: "KeyA", down: true });

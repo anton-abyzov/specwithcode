@@ -246,22 +246,44 @@ export const toHelperEvents = (
  * when the helper is gone.
  */
 export class HeldInput {
-  private readonly keys = new Set<string>();
+  /** Each held key, with when it was last pressed, repeated or kept held. */
+  private readonly keys = new Map<string, number>();
   private readonly buttons = new Set<"left" | "right" | "middle">();
 
-  note(events: ReadonlyArray<HelperEvent>): void {
+  /**
+   * What the helper was sent. A key pressed with Command stays here after Command is let go,
+   * though the helper lets go of it then: it is a rescue target until a release is answered,
+   * so a helper that dies before posting that key-up never leaves it down.
+   */
+  note(events: ReadonlyArray<HelperEvent>, now = 0): void {
     for (const event of events) {
       if (event.t === "key") {
-        if (event.down) this.keys.add(event.code);
-        // Only a Command that was held lets go of the keys pressed with it, as in the helper,
-        // which drops a key-up it never pressed: an unmatched Command-up forgets nothing here.
-        else if (this.keys.delete(event.code))
-          for (const key of keysLetGoWithCommand(event.code, this.keys)) this.keys.delete(key);
+        if (event.down) this.keys.set(event.code, now);
+        else this.keys.delete(event.code);
       } else if (event.t === "button") {
         if (event.down) this.buttons.add(event.button);
         else this.buttons.delete(event.button);
       }
     }
+  }
+
+  /**
+   * An empty record from the viewer: what sends nothing while held (a modifier; buttons are
+   * kept by any record) stays held. A held letter is kept only by its own repeats.
+   */
+  keepSilent(now: number): void {
+    for (const code of this.keys.keys())
+      if (CONTROL_MODIFIER_CODES.has(code)) this.keys.set(code, now);
+  }
+
+  /**
+   * Keys not pressed, repeated or kept for `ms`: let go of them one by one, the rest stay. A
+   * letter whose key-up was missed goes after `ms` though a button or modifier is still held.
+   */
+  takeStale(now: number, ms: number): Array<string> {
+    const stale = [...this.keys].filter(([, at]) => now - at >= ms).map(([code]) => code);
+    for (const code of stale) this.keys.delete(code);
+    return stale;
   }
 
   get any(): boolean {
@@ -270,7 +292,7 @@ export class HeldInput {
 
   /** What is held, then nothing. */
   take(): { readonly keys: ReadonlyArray<string>; readonly buttons: ReadonlyArray<string> } {
-    const held = { keys: [...this.keys], buttons: [...this.buttons] };
+    const held = { keys: [...this.keys.keys()], buttons: [...this.buttons] };
     this.keys.clear();
     this.buttons.clear();
     return held;

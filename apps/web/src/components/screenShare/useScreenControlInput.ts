@@ -79,9 +79,19 @@ export function useScreenControlInput(input: {
     const at = (event: { clientX: number; clientY: number }) =>
       pointerFraction(event.clientX, event.clientY, canvas.getBoundingClientRect());
 
+    // A modifier or button the browser says is up is let go there too: its release was lost.
+    const reconcile = (event: MouseEvent | KeyboardEvent) =>
+      pending.reconcile({
+        shiftKey: event.shiftKey,
+        ctrlKey: event.ctrlKey,
+        altKey: event.altKey,
+        metaKey: event.metaKey,
+        ...("buttons" in event ? { buttons: event.buttons } : {}),
+      });
     const onPointerMove = (event: PointerEvent) => {
       const place = at(event);
       if (place !== null) pending.push({ t: "move", ...place });
+      reconcile(event);
     };
     const onPointerDown = (event: PointerEvent) => {
       const button = pointerButton(event.button);
@@ -91,12 +101,14 @@ export function useScreenControlInput(input: {
       area.focus({ preventScroll: true });
       canvas.setPointerCapture(event.pointerId);
       pending.push({ t: "button", button, down: true, ...place }, performance.now());
+      reconcile(event);
     };
     const onPointerUp = (event: PointerEvent) => {
       const button = pointerButton(event.button);
       const place = at(event);
       if (button === null || place === null) return;
       pending.push({ t: "button", button, down: false, ...place });
+      reconcile(event);
     };
     const onWheel = (event: WheelEvent) => {
       const place = at(event);
@@ -117,6 +129,7 @@ export function useScreenControlInput(input: {
         performance.now(),
         gestures,
       );
+      reconcile(event);
     };
     const onContextMenu = (event: Event) => event.preventDefault();
     const key = (down: boolean) => (event: KeyboardEvent) => {
@@ -133,6 +146,7 @@ export function useScreenControlInput(input: {
         event.preventDefault();
         event.stopPropagation();
         if (down && !event.repeat) unsentRef.current?.();
+        reconcile(event);
         return;
       }
       // The key is the other machine's now, not this window's shortcut.
@@ -148,6 +162,7 @@ export function useScreenControlInput(input: {
         },
         performance.now(),
       );
+      reconcile(event);
     };
     const onKeyDown = key(true);
     const onKeyUp = key(false);
