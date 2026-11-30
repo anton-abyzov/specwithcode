@@ -17,8 +17,14 @@ import {
 } from "@specweave-studio/shared/usageAccountKey";
 import type { ShareReport } from "@specweave-studio/shared/usageMachineShare";
 
+import {
+  type ProviderGroupSource,
+  REGISTRY_DRIVER,
+  providerGroupOf,
+} from "../subscriptions/providerGroups";
+
 /** A driver that hosts many agents: each agent is its own column, named by the instance. */
-const HOST_DRIVERS = new Set(["acpRegistry"]);
+const HOST_DRIVERS = new Set<string>([REGISTRY_DRIVER]);
 
 export type GridSignIn = "in" | "out" | "unknown";
 
@@ -86,11 +92,16 @@ function labelOfDriver(driver: string): string {
   return PROVIDER_DISPLAY_NAMES[driver as ServerProvider["driver"]] ?? driver;
 }
 
-function columnOf(driver: string, instanceName: string | null): GridColumn {
-  if (HOST_DRIVERS.has(driver) && instanceName !== null) {
-    return { key: `${driver}:${instanceName.toLowerCase()}`, label: instanceName };
-  }
-  return { key: driver, label: labelOfDriver(driver) };
+/**
+ * A column is a Providers filter key (1571): a built-in driver, or one ACP
+ * Registry agent, so the page's filter keeps exactly the columns it names.
+ */
+function columnOf(source: ProviderGroupSource): GridColumn {
+  const group = providerGroupOf(source);
+  return {
+    key: group.key,
+    label: group.driver === REGISTRY_DRIVER ? group.label : labelOfDriver(String(source.driver)),
+  };
 }
 
 function entryOfProvider(provider: ServerProvider): GridEntry {
@@ -104,7 +115,7 @@ function entryOfProvider(provider: ServerProvider): GridEntry {
   const driver = String(provider.driver);
   const instanceName = provider.displayName?.trim() || String(provider.instanceId);
   return {
-    column: columnOf(driver, instanceName),
+    column: columnOf(provider),
     driver,
     account: {
       email: name === null ? null : (maskEmail(name) ?? name),
@@ -125,7 +136,10 @@ function entriesOfReport(report: ShareReport): GridEntry[] {
     const name = usageAccountKeyName(account.accountKey);
     return [
       {
-        column: columnOf(driver, account.label ?? null),
+        column: columnOf({
+          driver: account.driver as ServerProvider["driver"],
+          displayName: account.label ?? null,
+        }),
         driver,
         account: {
           email: name === null ? null : (maskEmail(name) ?? name),
@@ -143,7 +157,7 @@ const SIGN_IN_ORDER: Record<GridSignIn, number> = { in: 0, unknown: 1, out: 2 };
 
 export function buildAccountGrid(input: {
   readonly machines: readonly GridMachineSource[];
-  /** The page's provider filter; empty keeps every provider. */
+  /** The page's Providers filter keys; empty keeps every provider. */
   readonly drivers: ReadonlySet<string>;
   readonly sinceDay: string;
   readonly untilDay: string;
@@ -158,7 +172,7 @@ export function buildAccountGrid(input: {
         : entriesOfReport(machine.report);
     const byColumn = new Map<string, GridEntry[]>();
     for (const entry of entries) {
-      if (input.drivers.size > 0 && !input.drivers.has(entry.driver)) continue;
+      if (input.drivers.size > 0 && !input.drivers.has(entry.column.key)) continue;
       if (!columns.has(entry.column.key)) columns.set(entry.column.key, entry.column);
       const list = byColumn.get(entry.column.key) ?? [];
       list.push(entry);

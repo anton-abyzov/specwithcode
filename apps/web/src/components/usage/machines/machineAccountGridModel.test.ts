@@ -243,4 +243,29 @@ describe("buildAccountGrid", () => {
     expect(grid.rows[0]!.cells.map((cell) => cell!.usage!.costUsd)).toEqual([4, 3]);
     expect(grid.rows[0]!.cells[1]!.accounts[0]!.email).toBe("alexrivers");
   });
+
+  it("keeps the columns the Providers filter names, one registry agent at a time", () => {
+    const copilot = provider({
+      instanceId: "acpRegistry_copilot",
+      driver: "acpRegistry",
+      displayName: "GitHub Copilot",
+      auth: { login: "alexrivers" },
+    } as never);
+    const machines: GridMachineSource[] = [
+      {
+        machineId: "m4",
+        name: "m4",
+        online: true,
+        providers: [claude("admin@easychamp.com"), copilot],
+        report: null,
+      },
+    ];
+    const only = (key: string) =>
+      buildAccountGrid({ machines, ...range, drivers: new Set([key]) }).columns.map(
+        (column) => column.key,
+      );
+    expect(only("acpRegistry:copilot")).toEqual(["acpRegistry:copilot"]);
+    expect(only("claudeAgent")).toEqual(["claudeAgent"]);
+    expect(only("acpRegistry")).toEqual([]);
+  });
 });
