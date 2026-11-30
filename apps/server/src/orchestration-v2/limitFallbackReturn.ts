@@ -292,13 +292,19 @@ export function limitFallbackReturnCommand(
         windowAppliesToModel(window, origin.modelSelection.model),
     ) ??
       false);
-  // After a way back hit the limit again, a reading from before that stop
-  // still shows the room that sent it home: only a newer one counts (1579).
+  // After a way back hit the limit again, the reading that sent it home was
+  // wrong, and a later snapshot can still carry that window unchanged (a
+  // sparse update keeps it and moves only the snapshot's time). Windows carry
+  // no time of their own, so a reading counts only when it was taken after
+  // that stop and a session window has passed since: a wrong reading costs at
+  // most one turn per five hours, and a model that recovers still gets the
+  // thread back (1579).
   const wayBackStoppedAtMs = origin.wayBackStoppedAtMs ?? Number.NaN;
   const readAfterWayBack =
     origin.stoppedOnWayBack !== true ||
     !Number.isFinite(wayBackStoppedAtMs) ||
-    Date.parse(limits?.checkedAt ?? "") > wayBackStoppedAtMs;
+    (Date.parse(limits?.checkedAt ?? "") > wayBackStoppedAtMs &&
+      nowMs - wayBackStoppedAtMs >= LIMIT_STOP_MAX_AGE_MS);
   const readShowsNoLimit =
     readAfterWayBack &&
     limits !== undefined &&

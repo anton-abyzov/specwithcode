@@ -380,9 +380,21 @@ describe("a Fable-only limit on a Tracks project (1579)", () => {
       [OPUS, FABLE, SONNET],
       [window("seven_day", 58), window("seven_day_fable", 0, { modelScope: "fable" })],
     );
-    expect(limitFallbackReturnCommand(onSol as never, origin, [fableRoom], now)).toMatchObject({
-      modelSelection: { model: FABLE },
-    });
+    // Too soon after the failed way back: the snapshot may still carry the
+    // window that was wrong.
+    expect(limitFallbackReturnCommand(onSol as never, origin, [fableRoom], now)).toBeNull();
+    // A session window later, a reading of Fable's own window with room does.
+    const later = now - 10 * 60_000 + 5 * 60 * 60_000 + 1;
+    const fableRoomLater = source(
+      claudeId,
+      "claudeAgent",
+      [OPUS, FABLE, SONNET],
+      [window("seven_day", 58), window("seven_day_fable", 0, { modelScope: "fable" })],
+      later,
+    );
+    expect(
+      limitFallbackReturnCommand(onSol as never, origin, [fableRoomLater], later),
+    ).toMatchObject({ modelSelection: { model: FABLE } });
     // The same reading taken before the way back stopped is the one that was wrong.
     const staleFableRoom = source(
       claudeId,
