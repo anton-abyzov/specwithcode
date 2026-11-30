@@ -3,12 +3,61 @@ import type * as CodexClient from "@specweave-studio/effect-codex-app-server/cli
 import * as CodexErrors from "@specweave-studio/effect-codex-app-server/errors";
 import * as Effect from "effect/Effect";
 
-/** Codex 0.156 replaces count-based rollback with a boundary in paginated history. */
+type RevertClient = Pick<CodexClient.CodexAppServerClient["Service"], "request">;
+
+/**
+ * Where native history continues after `keepTurnId`: `found` with the turn
+ * just after it (undefined when it is the newest), or not found.
+ */
+const nativeTurnAfter = Effect.fn("revertCodexThread.nativeTurnAfter")(function* (
+  client: RevertClient,
+  threadId: string,
+  keepTurnId: string,
+) {
+  let newer: string | undefined;
+  let cursor: string | null = null;
+  const visited = new Set<string | null>();
+  do {
+    if (visited.has(cursor)) break;
+    visited.add(cursor);
+    const page: CodexSchema.V2ThreadTurnsListResponse = yield* client.request("thread/turns/list", {
+      threadId,
+      cursor,
+      limit: 100,
+      sortDirection: "desc",
+      itemsView: "notLoaded",
+    });
+    for (const turn of page.data) {
+      if (turn.id === keepTurnId) return { found: true as const, beforeTurnId: newer };
+      newer = turn.id;
+    }
+    cursor = page.nextCursor ?? null;
+  } while (cursor !== null);
+  return { found: false as const };
+});
+
+/**
+ * Codex 0.156 replaces count-based rollback with a boundary in paginated history.
+ *
+ * With `keepTurnId` (the native id of the turn to roll back to) the boundary
+ * comes from native history itself. The app's turn count can include turns
+ * Codex no longer holds, such as those a managed-sign-in repair reverted
+ * (1570), and counting them would cut past the target. The count is used
+ * only when that turn is not in native history.
+ */
 export const revertCodexThread = Effect.fn("revertCodexThread")(function* (
-  client: Pick<CodexClient.CodexAppServerClient["Service"], "request">,
+  client: RevertClient,
   threadId: string,
   numTurns: number,
+  keepTurnId?: string,
 ) {
+  if (keepTurnId !== undefined) {
+    const after = yield* nativeTurnAfter(client, threadId, keepTurnId);
+    if (after.found)
+      return after.beforeTurnId === undefined
+        ? yield* client.request("thread/read", { threadId, includeTurns: false })
+        : yield* client.request("thread/revert", { threadId, beforeTurnId: after.beforeTurnId });
+  }
   let remaining = numTurns;
   let beforeTurnId: string | undefined;
   let cursor: string | null = null;

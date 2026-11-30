@@ -1096,6 +1096,46 @@ describe("OrchestratorMcpService review delegation", () => {
     ),
   );
 
+  it.effect("refuses an explicit Ultrafast the policy's reviewer does not list (1570)", () =>
+    run({ providers: withCodex(3), reviewers }, (service, dispatched) =>
+      Effect.gen(function* () {
+        const failure = yield* service
+          .delegateTask(scope, {
+            task: "Review PR 345.",
+            taskClass: "review",
+            mode: "async",
+            clientRequestId: "review-ultrafast",
+            target: { options: [{ id: "serviceTier", value: "ultrafast" }] },
+          })
+          .pipe(Effect.flip);
+        assert.equal(failure.code, "invalid_request");
+        assert.include(failure.message, 'Codex speed "ultrafast" is unavailable for gpt-6.1-sol');
+        assert.isUndefined(yield* delegated(dispatched));
+      }),
+    ),
+  );
+
+  it.effect("launches the policy's reviewer on an explicit Standard (1570)", () =>
+    run({ providers: withCodex(3), reviewers }, (service, dispatched) =>
+      Effect.gen(function* () {
+        launchedOrThrow(
+          yield* service.delegateTask(scope, {
+            task: "Review PR 345.",
+            taskClass: "review",
+            mode: "async",
+            clientRequestId: "review-standard",
+            target: { options: [{ id: "serviceTier", value: "default" }] },
+          }),
+        );
+        const request = yield* delegated(dispatched);
+        assert.equal(request.modelSelection?.model, "gpt-6.1-sol");
+        const options = (request.modelSelection as { options?: ReadonlyArray<{ id: string }> })
+          .options;
+        assert.isFalse(options?.some(({ id }) => id === "serviceTier") ?? false);
+      }),
+    ),
+  );
+
   it.effect("runs a named same-family reviewer as asked and warns", () =>
     run({ providers: withCodex(3), reviewers }, (service, dispatched) =>
       Effect.gen(function* () {

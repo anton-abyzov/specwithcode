@@ -1,6 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as CodexSchema from "@specweave-studio/effect-codex-app-server/schema";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
 import * as Schema from "effect/Schema";
 
 import fixture from "./CodexSharedHistoryRepair.fixture.json" with { type: "json" };
@@ -39,6 +41,11 @@ const turns: ReadonlyArray<RepairTurn> = [
   },
   { id: "t3", error: { message: REJECTION }, items: [user("Continue where you left off.")] },
 ];
+
+const paginated = {
+  historyMode: Effect.succeed("paginated"),
+  keepRecap: () => {},
+};
 
 const fakeClient = (history: ReadonlyArray<RepairTurn>, calls: Array<string>) => ({
   request: ((
@@ -90,6 +97,7 @@ describe("repairing a Codex thread a managed sign-in rejects (1570)", () => {
         client: fakeClient(turns, calls),
         threadId: "thread",
         revert: (beforeTurnId) => Effect.sync(() => reverted.push(beforeTurnId)),
+        ...paginated,
       });
       assert.deepEqual(reverted, ["t2"]);
       assert.include(recap ?? "", "Complete the job.");
@@ -106,6 +114,7 @@ describe("repairing a Codex thread a managed sign-in rejects (1570)", () => {
         client: fakeClient(healthy, calls),
         threadId: "thread",
         revert: (beforeTurnId) => Effect.sync(() => reverted.push(beforeTurnId)),
+        ...paginated,
       });
       assert.isNull(recap);
       assert.deepEqual(reverted, []);
@@ -123,6 +132,75 @@ describe("repairing a Codex thread a managed sign-in rejects (1570)", () => {
         ),
         threadId: "thread",
         revert: (beforeTurnId) => Effect.sync(() => reverted.push(beforeTurnId)),
+        ...paginated,
+      });
+      assert.isNull(recap);
+      assert.deepEqual(reverted, []);
+    }),
+  );
+
+  it.effect("keeps the recap before reverting, so a failed revert or turn start keeps it", () =>
+    Effect.gen(function* () {
+      const kept: Array<string> = [];
+      const failed = yield* repairSharedSubscriptionHistory({
+        client: fakeClient(turns, []),
+        threadId: "thread",
+        historyMode: Effect.succeed("paginated"),
+        keepRecap: (recap) => kept.push(recap),
+        revert: () => Effect.fail("revert refused"),
+      }).pipe(Effect.flip);
+      assert.equal(failed, "revert refused");
+      assert.lengthOf(kept, 1);
+      assert.include(kept[0] ?? "", "Complete the job.");
+    }),
+  );
+
+  it.effect("leaves a legacy-history thread alone without reading its turns", () =>
+    Effect.gen(function* () {
+      const calls: Array<string> = [];
+      const recap = yield* repairSharedSubscriptionHistory({
+        client: fakeClient(turns, calls),
+        threadId: "thread",
+        historyMode: Effect.succeed("legacy"),
+        keepRecap: () => {},
+        revert: () => Effect.die("must not revert"),
+      });
+      assert.isNull(recap);
+      assert.deepEqual(calls, []);
+    }),
+  );
+
+  it.effect("gives up on a stalled read instead of holding the turn", () =>
+    Effect.gen(function* () {
+      const fiber = yield* repairSharedSubscriptionHistory({
+        client: { request: (() => Effect.never) as never },
+        threadId: "thread",
+        historyMode: Effect.succeed("paginated"),
+        keepRecap: () => {},
+        revert: () => Effect.die("must not revert"),
+      }).pipe(Effect.forkChild);
+      yield* TestClock.adjust("9 seconds");
+      assert.isNull(yield* Fiber.join(fiber));
+    }),
+  );
+
+  it.effect("does not revert when a newer turn started after the probe", () =>
+    Effect.gen(function* () {
+      const reverted: Array<string> = [];
+      const moved = [...turns, { id: "t4", items: [user("A newer turn.")] }];
+      const client = {
+        request: ((_method: string, params: { readonly limit?: number }) =>
+          Effect.succeed(
+            params.limit === 1
+              ? { data: [{ ...turns[2], items: [] }], nextCursor: null }
+              : { data: moved, nextCursor: null },
+          )) as never,
+      };
+      const recap = yield* repairSharedSubscriptionHistory({
+        client,
+        threadId: "thread",
+        revert: (beforeTurnId) => Effect.sync(() => reverted.push(beforeTurnId)),
+        ...paginated,
       });
       assert.isNull(recap);
       assert.deepEqual(reverted, []);
@@ -147,6 +225,7 @@ describe("the real poisoned thread (rollout 01a22da7, text redacted)", () => {
         client,
         threadId: "01a22da7-c755-7630-8734-4b61037f1520",
         revert: (beforeTurnId) => Effect.sync(() => reverted.push(beforeTurnId)),
+        ...paginated,
       });
       // The planning turn ran /root/picker and /root/tracks; it and the four
       // failed turns after it (Continue, the switch to Sol, "complete the job")

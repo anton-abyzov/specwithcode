@@ -1242,6 +1242,7 @@ import {
 import { upgradeLegacyUltracodeEffort } from "@specweave-studio/shared/model";
 import {
   fitCodexSpeed,
+  requestedCodexSpeed,
   requestedCodexSpeedUnavailable,
   withoutUnlistedCodexStandard,
   withTrackEntryCodexSpeed,
@@ -2284,9 +2285,29 @@ const make = Effect.gen(function* () {
     readonly selection: ModelSelection;
     readonly effort: string | undefined;
     readonly deep: boolean;
+    /** The caller's own options; only an explicit speed is taken from them (1570). */
+    readonly requested?: ReadonlyArray<ProviderOptionSelection> | undefined;
   }) => {
     // The entry's own options (its saved effort) travel with it; a named effort replaces them.
-    const saved = fitCodexSpeed(input.selection, input.providers).options;
+    const fitted = fitCodexSpeed(input.selection, input.providers).options;
+    // An explicit speed replaces the row's and is validated against the picked
+    // reviewer, so a policy pick never drops or silently downgrades it.
+    const requestedSpeed = input.requested?.find(({ id }) => id === "serviceTier");
+    const codexReviewer = input.providers.some(
+      ({ instanceId, driver }) => instanceId === input.selection.instanceId && driver === "codex",
+    );
+    const fasterTier = requestedCodexSpeed(input.requested);
+    if (!codexReviewer && fasterTier !== undefined)
+      return Effect.fail(
+        failure(
+          "invalid_request",
+          `Codex speed "${fasterTier}" is unavailable for ${input.selection.model} on ${input.selection.instanceId}.`,
+        ),
+      );
+    const saved =
+      requestedSpeed === undefined || !codexReviewer
+        ? fitted
+        : [...(fitted ?? []).filter(({ id }) => id !== "serviceTier"), requestedSpeed];
     const base = {
       providerInstanceId: input.selection.instanceId,
       model: input.selection.model,
@@ -3781,6 +3802,7 @@ const make = Effect.gen(function* () {
                   selection: reviewPick.selection,
                   effort: input.target?.effort,
                   deep: reviewPolicy?.depth === "deep",
+                  requested: input.target?.options,
                 }),
                 routing: null,
               }

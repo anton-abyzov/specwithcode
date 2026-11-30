@@ -1,6 +1,7 @@
 import type * as CodexClient from "@specweave-studio/effect-codex-app-server/client";
 import type * as CodexSchema from "@specweave-studio/effect-codex-app-server/schema";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 /**
  * Repair for a Codex thread that a managed ChatGPT sign-in (subscription
@@ -140,40 +141,82 @@ const readAllTurns = Effect.fn("CodexSharedHistoryRepair.readAllTurns")(function
   return turns;
 });
 
+/** How long the read-only check may hold a turn before it is skipped. */
+export const REPAIR_PROBE_DEADLINE = "8 seconds";
+
 /**
- * Checks the thread before a managed turn. Costs one one-turn read unless the
- * latest turn failed with the subscription-sharing rejection; then it reverts
- * the poisoned turns through `revert` and returns the recap for the next turn.
- * Returns null when there is nothing to repair.
+ * The turns to revert and their recap, from reads only, or null when there is
+ * nothing to repair. Costs one one-turn read on a healthy paginated thread.
+ */
+const planRepair = Effect.fn("CodexSharedHistoryRepair.plan")(function* (
+  client: TurnsClient,
+  threadId: string,
+) {
+  const latest = yield* client.request("thread/turns/list", {
+    threadId,
+    limit: 1,
+    sortDirection: "desc",
+    itemsView: "notLoaded",
+  });
+  const last = latest.data[0];
+  if (last === undefined || !isSubscriptionSharingRejection(last.error?.message)) return null;
+  const turns = yield* readAllTurns(client, threadId);
+  // A turn that started after the probe moves the tail: leave the thread alone.
+  if (turns.at(-1)?.id !== last.id) {
+    yield* Effect.logWarning("codex.shared-history-repair.tail-moved", { threadId });
+    return null;
+  }
+  const poisoned = poisonedTurnsOf(turns);
+  if (poisoned === null || poisoned[0] === undefined) {
+    yield* Effect.logWarning("codex.shared-history-repair.no-native-agent-turn", { threadId });
+    return null;
+  }
+  return { beforeTurnId: poisoned[0].id, poisoned };
+});
+
+/**
+ * Checks the thread before a managed turn. Unless the latest turn failed with
+ * the subscription-sharing rejection it changes nothing; then it reverts the
+ * poisoned turns through `revert` and returns the recap for the next turn.
+ *
+ * - Only paginated history can be reverted (Codex 0.172.0 refuses legacy), so
+ *   a legacy thread is left alone without reading its turns, which would
+ *   replay its whole rollout.
+ * - The reads give up after `REPAIR_PROBE_DEADLINE`, so a stalled read never
+ *   holds a healthy turn.
+ * - `keepRecap` receives the recap before the revert: the revert cannot be
+ *   undone, and the caller must still deliver the recap if the turn start
+ *   that follows fails.
  */
 export const repairSharedSubscriptionHistory = Effect.fn("repairSharedSubscriptionHistory")(
-  function* <E>(input: {
+  function* <E, H>(input: {
     readonly client: TurnsClient;
     readonly threadId: string;
+    readonly historyMode: Effect.Effect<string | undefined, H>;
+    readonly keepRecap: (recap: string) => void;
     /** `thread/revert`, run on a loaded thread. */
     readonly revert: (beforeTurnId: string) => Effect.Effect<unknown, E>;
   }) {
-    const latest = yield* input.client.request("thread/turns/list", {
-      threadId: input.threadId,
-      limit: 1,
-      sortDirection: "desc",
-      itemsView: "notLoaded",
-    });
-    const last = latest.data[0];
-    if (last === undefined || !isSubscriptionSharingRejection(last.error?.message)) return null;
-    const poisoned = poisonedTurnsOf(yield* readAllTurns(input.client, input.threadId));
-    if (poisoned === null || poisoned[0] === undefined) {
-      yield* Effect.logWarning("codex.shared-history-repair.no-native-agent-turn", {
+    const plan = yield* Effect.gen(function* () {
+      const mode = yield* input.historyMode;
+      return mode === "paginated" ? yield* planRepair(input.client, input.threadId) : null;
+    }).pipe(Effect.timeoutOption(REPAIR_PROBE_DEADLINE));
+    if (Option.isNone(plan)) {
+      yield* Effect.logWarning("codex.shared-history-repair.probe-timed-out", {
         threadId: input.threadId,
       });
       return null;
     }
-    yield* input.revert(poisoned[0].id);
+    if (plan.value === null) return null;
+    const { beforeTurnId, poisoned } = plan.value;
+    const recap = recapOfRevertedTurns(poisoned);
+    input.keepRecap(recap);
+    yield* input.revert(beforeTurnId);
     yield* Effect.logInfo("codex.shared-history-repair.reverted", {
       threadId: input.threadId,
-      beforeTurnId: poisoned[0].id,
+      beforeTurnId,
       turns: poisoned.length,
     });
-    return recapOfRevertedTurns(poisoned);
+    return recap;
   },
 );
