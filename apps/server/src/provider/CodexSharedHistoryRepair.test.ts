@@ -22,6 +22,7 @@ const REJECTION = JSON.stringify({
     message: "User subscription sharing currently supports only text, image, and file messages…",
   },
 });
+const decodeTurnsPage = Schema.decodeUnknownEffect(CodexSchema.V2ThreadTurnsListResponse);
 const user = (text: string) => ({ type: "userMessage", content: [{ type: "text", text }] });
 const said = (text: string) => ({ type: "agentMessage", text });
 const turns: ReadonlyArray<RepairTurn> = [
@@ -132,9 +133,7 @@ describe("repairing a Codex thread a managed sign-in rejects (1570)", () => {
 describe("the real poisoned thread (rollout 01a22da7, text redacted)", () => {
   it.effect("decodes with the generated schema and reverts before the planning turn", () =>
     Effect.gen(function* () {
-      const page = yield* Schema.decodeUnknownEffect(CodexSchema.V2ThreadTurnsListResponse)(
-        fixture,
-      );
+      const page = yield* decodeTurnsPage(fixture);
       const reverted: Array<string> = [];
       const client = {
         request: ((_method: string, params: { readonly limit?: number }) =>

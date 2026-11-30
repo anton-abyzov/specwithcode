@@ -7,6 +7,7 @@ import {
 import { useTx } from "../../i18n";
 import { CodexSpeedAvailability } from "../chat/CodexSpeedAvailability";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 export function TrackCodexSpeed({
   selection,
@@ -39,13 +40,21 @@ export function TrackCodexSpeed({
     const unavailable = model?.capabilities?.unavailableSpeed;
     if (unavailable)
       return (
-        <span
-          className="text-xs text-muted-foreground"
-          title={`${tx(unavailable.reason)} ${tx(unavailable.fix)}`}
-          aria-label={`${tx("Speed for")} ${name}: ${tx("Standard")}. ${tx(unavailable.reason)}`}
-        >
-          {tx("Standard")}
-        </span>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <span
+                className="text-xs text-muted-foreground"
+                aria-label={`${tx("Speed for")} ${name}: ${tx("Standard")}. ${tx(unavailable.reason)}`}
+              />
+            }
+          >
+            {tx("Standard")}
+          </TooltipTrigger>
+          <TooltipPopup side="top" className="max-w-72">
+            {tx(unavailable.reason)} {tx(unavailable.fix)}
+          </TooltipPopup>
+        </Tooltip>
       );
     return <CodexSpeedAvailability className="max-w-32 text-xs text-muted-foreground" />;
   }
