@@ -190,17 +190,51 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  /** Limit readings of each driver, from the history (14 days). */
+  const readHistoryReadings = Effect.gen(function* () {
+    const byDriver = new Map<string, AccountReading[]>();
+    const limitHistory = yield* history.read({ sinceHours: USAGE_MACHINE_REPORT_HOURLY_DAYS * 24 });
+    for (const series of limitHistory.series) {
+      const list = byDriver.get(series.driver) ?? [];
+      for (const sample of series.samples) {
+        const at = Date.parse(sample.at);
+        if (!Number.isNaN(at)) list.push({ at, accountKey: series.accountKey });
+      }
+      byDriver.set(series.driver, list);
+    }
+    return byDriver;
+  });
+
+  /** Keeps the history's readings past its 14 days. Returns them by driver. */
+  const keepHistoryReadings = Effect.gen(function* () {
+    const byDriver = yield* readHistoryReadings;
+    const now = yield* Clock.currentTimeMillis;
+    for (const [driver, list] of byDriver) {
+      if (keepReadings(keptReadings, driver, list, now)) version += 1;
+    }
+    return byDriver;
+  });
+
   // The registry stream carries changes only, so seed it with what is there now.
   yield* Stream.concat(Stream.fromEffect(providers.getProviders), providers.streamChanges).pipe(
     Stream.runForEach(sight),
     Effect.ignoreCause({ log: true }),
     Effect.forkScoped,
   );
+  let ticks = 0;
   const ticker = yield* Effect.forever(
     // A quiet registry still means the same accounts are signed in.
     Effect.sleep("60 seconds").pipe(
       Effect.andThen(providers.getProviders),
       Effect.flatMap(sight),
+      // Hourly, so a machine nobody asks for a report still keeps its readings.
+      Effect.andThen(
+        Effect.suspend(() =>
+          (ticks += 1) % 60 === 1
+            ? keepHistoryReadings.pipe(Effect.asVoid, Effect.ignoreCause({ log: true }))
+            : Effect.void,
+        ),
+      ),
       Effect.andThen(flush),
     ),
   ).pipe(Effect.forkScoped);
@@ -328,22 +362,15 @@ export const make = Effect.gen(function* () {
         ? usageAccountKey(provider)
         : null;
 
-    // Limit readings stand in for the time before spans were recorded.
-    const readingsByDriver = new Map<string, AccountReading[]>();
-    const limitHistory = yield* history.read({ sinceHours: USAGE_MACHINE_REPORT_HOURLY_DAYS * 24 });
-    for (const series of limitHistory.series) {
-      const list = readingsByDriver.get(series.driver) ?? [];
-      for (const sample of series.samples) {
-        const at = Date.parse(sample.at);
-        if (!Number.isNaN(at)) list.push({ at, accountKey: series.accountKey });
-      }
-      readingsByDriver.set(series.driver, list);
+    // Limit readings stand in for the time before spans were recorded. Kept
+    // readings outlive the history, so a session they named keeps its account.
+    const readingsByDriver = yield* keepHistoryReadings;
+    // Every live reading counts; kept ones, thinned to one an hour, only reach back before them.
+    for (const [driver, kept] of keptReadings) {
+      const live = readingsByDriver.get(driver) ?? [];
+      const firstLive = live.reduce((first, reading) => Math.min(first, reading.at), Infinity);
+      readingsByDriver.set(driver, [...kept.filter((reading) => reading.at < firstLive), ...live]);
     }
-    // Kept readings outlive the history, so a session they named keeps its account.
-    for (const [driver, list] of readingsByDriver) {
-      if (keepReadings(keptReadings, driver, list, now)) version += 1;
-    }
-    for (const [driver, list] of keptReadings) readingsByDriver.set(driver, list);
     for (const list of readingsByDriver.values()) list.sort((a, b) => a.at - b.at);
 
     const resolverFor = (
