@@ -700,6 +700,8 @@ it.live(
       assert.isTrue(Option.isSome(lease));
       const marker = JSON.parse(yield* fs.readFileString(markerPath));
       assert.equal(marker.reason, "app-restart");
+      // Older helpers check only the schema: version 2 fails their proof too.
+      assert.equal(marker.schemaVersion, 2);
       // Confirming the lease rewrites the record and keeps the reason.
       yield* hold.confirmLease(lease.pipe(Option.getOrThrow).leaseToken!, 120_000);
       assert.equal(JSON.parse(yield* fs.readFileString(markerPath)).reason, "app-restart");
@@ -707,7 +709,9 @@ it.live(
 
       // An install's lease writes the record the helper has always read.
       yield* hold.acquireIfUnheld(120_000);
-      assert.notProperty(JSON.parse(yield* fs.readFileString(markerPath)), "reason");
+      const installMarker = JSON.parse(yield* fs.readFileString(markerPath));
+      assert.notProperty(installMarker, "reason");
+      assert.equal(installMarker.schemaVersion, 1);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

@@ -172,14 +172,15 @@ const encodeHoldMarker = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknow
 
 /** What the hold records for the update helper: which process is held, and for how long. */
 export const holdMarkerContent = (hold: ServiceUpdateHoldState, pid: number) => ({
-  schemaVersion: 1,
+  // An app restart's lease admits the restarted app's login, so it must never
+  // prove an install hold: helpers of every release accept only schema 1
+  // (`update_service.assert_held`), and the current one also refuses the reason.
+  schemaVersion: hold.reason === "app-restart" ? 2 : 1,
   pid,
   holdId: hold.holdId,
   startedAt: DateTime.formatIso(DateTime.makeUnsafe(hold.startedAtMs)),
   expiresAt: DateTime.formatIso(DateTime.makeUnsafe(hold.expiresAtMs)),
   ...(hold.request === undefined ? {} : { request: hold.request }),
-  // An app restart's lease admits the restarted app's login, so it never proves
-  // an install hold to the update helper (`update_service.assert_held`).
   ...(hold.reason === "app-restart" ? { reason: hold.reason } : {}),
   ...(hold.carriedCeilingMs === undefined
     ? {}

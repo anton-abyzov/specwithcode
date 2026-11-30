@@ -13,7 +13,7 @@ export interface FollowLocalServiceInput {
   readonly attached: Effect.Effect<Option.Option<AttachedLocalService>>;
   /** Whether a server answers its descriptor at this origin. */
   readonly answers: (origin: string) => Effect.Effect<boolean>;
-  /** The same service at a new address, read from its own home. */
+  /** The same service at a new address or in a new process, read from its own home. */
   readonly relocate: (
     service: AttachedLocalService,
   ) => Effect.Effect<Option.Option<AttachedLocalService>>;
@@ -44,7 +44,14 @@ export const checkAttachedLocalService = Effect.fn("desktop.localService.checkAt
   const attached = yield* input.attached;
   if (Option.isNone(attached)) return 0;
   if (yield* input.answers(attached.value.httpBaseUrl.href)) {
-    // A restart on the same port never reaches `reattach`; without this, a
+    // Another process at the same address: a restart on the same port, perhaps
+    // between two checks. Attach to it, which also tells the windows.
+    const restarted = yield* input.relocate(attached.value);
+    if (Option.isSome(restarted)) {
+      yield* input.reattach(restarted.value);
+      return 0;
+    }
+    // The same process answers again after missed checks; without this, a
     // window that failed to reach it while it was down heard nothing.
     if (missed > 0 && input.recovered) yield* input.recovered(attached.value);
     return 0;

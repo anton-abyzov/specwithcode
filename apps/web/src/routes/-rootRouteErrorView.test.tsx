@@ -203,8 +203,13 @@ describe("a service that is starting after an update", () => {
     await renderError(error);
     expect(container.textContent).toContain("Starting…");
     await act(async () => vi.advanceTimersByTimeAsync(2 * 60_000));
-    expect(container.textContent).toContain("could not sign in to it for over 2 minutes");
+    expect(container.textContent).toContain("could not sign in to the service on this machine");
     expect(container.textContent).not.toContain("has not answered");
+
+    // The next attempt fails differently: its own words, not the sign-in ones.
+    await renderError(sessionReadFailure(503));
+    expect(container.textContent).toContain("has not answered for over 2 minutes");
+    expect(container.textContent).not.toContain("could not sign in");
   });
 
   it.each([401, 403, 500])("still shows the error screen for an HTTP %s answer", async (status) => {

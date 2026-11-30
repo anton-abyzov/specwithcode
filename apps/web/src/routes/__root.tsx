@@ -573,12 +573,12 @@ function RootRouteStartingView({ error }: { readonly error: unknown }) {
 
 /**
  * The window reaches the service with a login the desktop app provides. When
- * that is what failed, the service did answer: say so, since waiting longer
- * may not help and the details tell why.
+ * that is what failed, say so: waiting longer may not help, and the details
+ * tell why.
  */
 function startupFailureReason(error: unknown): string | undefined {
   return isPrimaryEnvironmentDesktopLoginError(error)
-    ? "The service on this machine is running, but the app could not sign in to it for over 2 minutes. Reload the app, or open the details if this keeps happening."
+    ? "The app could not sign in to the service on this machine for over 2 minutes. Reload the app, or open the details if this keeps happening."
     : undefined;
 }
 

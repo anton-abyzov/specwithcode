@@ -21,7 +21,8 @@ export function PrimaryServiceStarting({
   // A retry shows the pending view, which has no error of its own: keep the
   // last one, so the details do not vanish while the next attempt runs.
   const details = failureDetails ?? readStartupWait()?.details;
-  const reason = failureReason ?? readStartupWait()?.reason;
+  // A view with a failure of its own says only what that failure says.
+  const reason = failureDetails === undefined ? readStartupWait()?.reason : failureReason;
 
   return (
     <StandalonePage tone="brand">

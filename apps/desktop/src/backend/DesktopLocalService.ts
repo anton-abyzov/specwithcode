@@ -1010,9 +1010,12 @@ export const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const stateDir = service.stateDir ?? environment.path.join(service.baseDir, "userdata");
         const runtime = yield* readRuntime(stateDir);
+        // The same address is news only when another process serves it: a
+        // service that restarted on its own port must not keep the exited pid,
+        // whose command line the desktop reads to mint a login.
         if (
           runtime === null ||
-          runtime.origin === service.runtime.origin ||
+          (runtime.origin === service.runtime.origin && runtime.pid === service.runtime.pid) ||
           runtime.pid === process.pid ||
           !isProcessAlive(runtime.pid)
         )
