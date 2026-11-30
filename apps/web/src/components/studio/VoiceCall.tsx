@@ -158,7 +158,7 @@ async function speakReply(
     audioMs?: number;
     peak?: number;
     outcome: "audio" | "error";
-    error?: DesktopVoiceReplyRecord["error"];
+    error?: ReplyFailureCause;
   }) =>
     void bridge
       .recordVoiceReply?.({
