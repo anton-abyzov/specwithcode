@@ -250,10 +250,13 @@ function ControlReadiness({
  */
 function ScreenRecordingReadiness({
   allowed,
+  pending = false,
   onOpen,
   onRelaunch,
 }: {
   readonly allowed: boolean;
+  /** Allowed in macOS since the app started: it applies once the app is reopened. */
+  readonly pending?: boolean;
   readonly onOpen: (() => void) | undefined;
   readonly onRelaunch: (() => void) | undefined;
 }) {
@@ -261,26 +264,34 @@ function ScreenRecordingReadiness({
   return (
     <div
       className={`flex flex-wrap items-start gap-x-4 gap-y-2 ${ROW}`}
-      data-screen-share-recording-ready={allowed ? "ready" : "blocked"}
+      data-screen-share-recording-ready={allowed ? "ready" : pending ? "pending" : "blocked"}
     >
       <div className="min-w-0 flex-1 basis-72">
         <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
           {tx("Show this screen")}
           <Badge variant={allowed ? "success" : "warning"} size="sm">
-            {allowed ? tx("Allowed") : tx("Not allowed in macOS")}
+            {allowed
+              ? tx("Allowed")
+              : pending
+                ? tx("Allowed, reopen to apply")
+                : tx("Not allowed in macOS")}
           </Badge>
         </p>
         <p className="mt-0.5 text-xs text-muted-foreground">
           {allowed
             ? tx("macOS lets SpecWithCode record this screen, so a device can view it.")
-            : tx(
-                "Nothing can be shown until SpecWithCode may record this screen. Turn it on in System Settings > Privacy & Security > Screen & System Audio Recording, then quit and reopen SpecWithCode. Already on? Turn it off and on again, then quit and reopen.",
-              )}
+            : pending
+              ? tx(
+                  "macOS now lets SpecWithCode record this screen. It takes effect when SpecWithCode is quit and reopened.",
+                )
+              : tx(
+                  "Nothing can be shown until SpecWithCode may record this screen. Turn it on in System Settings > Privacy & Security > Screen & System Audio Recording, then quit and reopen SpecWithCode. Already on? Turn it off and on again, then quit and reopen.",
+                )}
         </p>
       </div>
       {allowed ? null : (
         <div className="flex shrink-0 flex-wrap gap-2">
-          {onOpen === undefined ? null : (
+          {onOpen === undefined || pending ? null : (
             <Button
               size="compact"
               variant="outline"
@@ -392,6 +403,7 @@ export function ScreenShareSettingsView({
 
         <ScreenRecordingReadiness
           allowed={state.screenRecording}
+          pending={state.screenRecordingPending === true}
           onOpen={onOpenScreenRecording}
           onRelaunch={onRelaunch}
         />

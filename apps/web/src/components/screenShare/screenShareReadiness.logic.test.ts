@@ -90,6 +90,11 @@ describe("machineReadinessModel (1519)", () => {
     expect(machineReadinessModel(attached({ supported: false }), MACHINE).summary.text).toContain(
       "cannot share",
     );
+    // A machine whose capabilities say it cannot share (Windows, Linux) says so on its card (AC-25).
+    const other = machineReadinessModel("unsupported", MACHINE);
+    expect(fill(other.summary)).toBe("Mac Studio cannot share its screen.");
+    expect(other.askable).toBe(false);
+    expect(other.steps).toEqual([]);
     const helper = machineReadinessModel(attached({}, { control: "helper_missing" }), MACHINE);
     expect(helper.steps.map(fill)).toEqual(["On Mac Studio: update SpecWithCode."]);
   });

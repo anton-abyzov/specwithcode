@@ -775,6 +775,11 @@ export const ScreenShareLocalState = Schema.Struct({
   link: ScreenShareHostLink,
   /** macOS Screen Recording for the app: without it nothing can be shown. */
   screenRecording: Schema.Boolean,
+  /**
+   * 1519: allowed in macOS since the app started, but not in effect until it
+   * is quit and reopened (macOS applies a new Screen Recording grant only then).
+   */
+  screenRecordingPending: Schema.optionalKey(Schema.Boolean),
   /** False when the store could not be read; sharing is then off until it is turned on again. */
   storeHealthy: Schema.Boolean,
   /** False while a change could not be written: a choice may not have been kept. */

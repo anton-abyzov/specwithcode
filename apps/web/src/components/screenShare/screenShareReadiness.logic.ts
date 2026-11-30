@@ -15,7 +15,9 @@ export type MachineReadinessAnswer =
   | ScreenShareMachineReadiness
   | "old"
   | "refused"
-  | "unreachable";
+  | "unreachable"
+  /** The machine says it cannot share its screen: Windows and Linux so far (AC-25). */
+  | "unsupported";
 
 /** Text with `{placeholders}`, for `tx`. */
 export interface ReadinessWords {
@@ -42,6 +44,13 @@ export function machineReadinessModel(
   const at = { machine };
   if (answer === "old")
     return { tone: "unknown", summary: { ...UPDATE, params: at }, steps: [], askable: false };
+  if (answer === "unsupported")
+    return {
+      tone: "unknown",
+      summary: { text: "{machine} cannot share its screen.", params: at },
+      steps: [],
+      askable: false,
+    };
   if (answer === "refused")
     return {
       tone: "unknown",

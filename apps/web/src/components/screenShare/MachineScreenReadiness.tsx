@@ -86,7 +86,10 @@ export function MachineScreenReadiness({
 }) {
   const tx = useTx();
   const configs = useServerConfigs();
-  const shares = configs.get(environmentId)?.environment.capabilities.screenShare === true;
+  // true: a Mac that shares. false: another system, which cannot (AC-25). Absent: an app
+  // from before screen sharing, which says nothing until it is updated.
+  const capability = configs.get(environmentId)?.environment.capabilities;
+  const shares = capability?.screenShare === true;
   const [answer, setAnswer] = useState<MachineReadinessAnswer | undefined>(undefined);
   const [asking, setAsking] = useState(false);
 
@@ -123,7 +126,13 @@ export function MachineScreenReadiness({
     };
   }, [environmentId, shares]);
 
-  if (!shares) return null;
+  if (!shares) {
+    if (capability === undefined) return null;
+    const known: MachineReadinessAnswer = capability.screenShare === false ? "unsupported" : "old";
+    return (
+      <MachineScreenReadinessView answer={known} machine={name} asking={false} onAsk={() => {}} />
+    );
+  }
   const ask = () => {
     setAsking(true);
     void askMachineToSetUp(environmentId)

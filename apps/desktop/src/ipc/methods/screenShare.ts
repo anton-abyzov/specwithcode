@@ -42,6 +42,7 @@ import { DESKTOP_WINDOW_ROLE_ARGUMENT, getDesktopUrl } from "../../electron/Elec
 import * as ElectronSafeStorage from "../../electron/ElectronSafeStorage.ts";
 import * as ElectronShell from "../../electron/ElectronShell.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
+import { currentPermissions } from "../../computerUse/MacComputerUse.ts";
 import { makeScreenCapture, screenRecordingGranted } from "../../screenShare/ScreenCapture.ts";
 import { makeScreenControlDeps } from "../../screenShare/ScreenControlDeps.ts";
 import { ScreenShareHost, type HostSocket } from "../../screenShare/ScreenShareHost.ts";
@@ -496,11 +497,24 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
     onSetupRequest: askedToSetUp,
   });
 
+  // The app's own reading of Screen Recording holds until it restarts; a fresh process tells
+  // whether it was allowed since, so Settings says "quit and reopen" instead of "not allowed".
+  let recordingPending = false;
+  const readRecordingPending = async () => {
+    recordingPending =
+      process.platform === "darwin" &&
+      !screenRecordingGranted() &&
+      (await currentPermissions().then(
+        (fresh) => fresh.screenRecording,
+        () => false,
+      ));
+  };
   const state = (): ScreenShareLocalState => ({
     supported: sessions.status().supported,
     enabled: store.enabled,
     link: host.state,
     screenRecording: screenRecordingGranted(),
+    ...(recordingPending && !screenRecordingGranted() ? { screenRecordingPending: true } : {}),
     storeHealthy: store.storeHealthy,
     storeWritable: store.storeWritable,
     grants: [...store.grants],
@@ -519,7 +533,9 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
       result: ScreenShareLocalState,
       // Settings reads this every few seconds: whether control could work is checked fresh.
       handler: () =>
-        Effect.promise(() => readiness.check().catch(() => null)).pipe(Effect.map(state)),
+        Effect.promise(() =>
+          Promise.all([readiness.check().catch(() => null), readRecordingPending()]),
+        ).pipe(Effect.map(state)),
     }),
   );
   yield* ipc.handle(

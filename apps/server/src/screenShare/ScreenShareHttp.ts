@@ -443,7 +443,13 @@ const makeSetupHandler = (
     const request = yield* HttpServerRequest.HttpServerRequest;
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
     const session = yield* auth.authenticateHttpRequest(request).pipe(Effect.option);
-    if (Option.isNone(session)) return HttpServerResponse.text("Unauthorized", { status: 401 });
+    if (Option.isNone(session)) {
+      // Every refusal leaves a line (AC-18): the path only, nothing from the credential.
+      yield* Effect.logInfo("Refused a screen sharing setup request: not signed in.", {
+        path: request.url.split("?")[0],
+      });
+      return HttpServerResponse.text("Unauthorized", { status: 401 });
+    }
     const caller = yield* personDeviceOf(session.value, approvedNameFrom(services.trust));
     if ("refusal" in caller) {
       yield* Effect.logInfo("Refused a screen sharing setup request.", {
@@ -463,7 +469,13 @@ const makeSetupHandler = (
       kind: device.kind,
     });
     return HttpServerResponse.jsonUnsafe(body, { headers: NO_STORE });
-  }).pipe(Effect.orElseSucceed(() => forbidden));
+  }).pipe(
+    Effect.catchCause(() =>
+      Effect.logInfo("Refused a screen sharing setup request: it failed.").pipe(
+        Effect.as(forbidden),
+      ),
+    ),
+  );
 
 /** One relay per server: the app's socket and the viewers' sockets meet in it. */
 export const routeLayer = HttpRouter.use((router) =>

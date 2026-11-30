@@ -282,6 +282,26 @@ try {
         /Update SpecWithCode on Mac Studio to see what screen sharing needs there/,
       );
       NodeAssert.equal(await at("card-old").locator("[data-screen-share-ask-setup]").count(), 0);
+      NodeAssert.match(
+        await at("card-unsupported").innerText(),
+        /Mac Studio cannot share its screen/,
+      );
+      NodeAssert.equal(
+        await at("card-unsupported").locator("[data-screen-share-ask-setup]").count(),
+        0,
+      );
+      const pending = at("recording-pending").locator(
+        '[data-screen-share-recording-ready="pending"]',
+      );
+      NodeAssert.match(await pending.innerText(), /Allowed, reopen to apply/);
+      NodeAssert.equal(
+        await pending.getByRole("button", { name: "Open System Settings" }).count(),
+        0,
+      );
+      NodeAssert.equal(await pending.getByRole("button", { name: "Quit and reopen" }).count(), 1);
+      check(
+        `${tag}: Windows and Linux say they cannot share; a new Screen Recording grant says reopen`,
+      );
       check(
         `${tag}: another machine's card says what it needs, each step on that machine, and asks once`,
       );
