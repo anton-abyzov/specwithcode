@@ -59,6 +59,8 @@ export function useScreenControlInput(input: {
     events: ReadonlyArray<ScreenShareInputEvent>,
     pressedAt?: number,
   ) => void;
+  /** An earlier record has not gone yet: what is queued here waits, in order, for the next tick. */
+  readonly busy?: () => boolean;
   /** Whether keys go to the other machine now: the picture area has focus. */
   readonly onKeyboard?: (here: boolean) => void;
   /** 1519: a key was pressed for the other machine, now, before it waits to be sent. */
@@ -72,6 +74,8 @@ export function useScreenControlInput(input: {
   const edge = input.edge === true;
   const sendRef = useRef(input.send);
   sendRef.current = input.send;
+  const busyRef = useRef(input.busy);
+  busyRef.current = input.busy;
   const keyboardRef = useRef(input.onKeyboard);
   keyboardRef.current = input.onKeyboard;
   const keyPressRef = useRef(input.onKeyPress);
@@ -90,8 +94,9 @@ export function useScreenControlInput(input: {
     const flush = (force = false) => {
       const now = performance.now();
       pending.tick(now);
+      const busy = busyRef.current?.() === true;
       // Each record goes with the time of its first press, so input to picture counts the wait.
-      for (const record of drainControlInput(pending, pacer, now, force)) {
+      for (const record of drainControlInput(pending, pacer, now, force, busy)) {
         sendRef.current(displayId, record.events, record.pressedAt);
         sentAt = now;
       }
@@ -101,6 +106,7 @@ export function useScreenControlInput(input: {
       if (
         pending.held &&
         !pending.pending &&
+        !busy &&
         now - sentAt >= KEEP_HELD_MS &&
         (force || pacer.take(now))
       ) {

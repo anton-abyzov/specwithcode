@@ -111,6 +111,8 @@ export class ScreenViewerSession {
   private quiet = false;
   /** Everything happens one after another, in the order it came. */
   private queue: Promise<void> = Promise.resolve();
+  /** Input records handed over and not yet through the queue (1519): the sender waits on these. */
+  private inputWaiting = 0;
   private readonly deps: ScreenViewerDeps;
 
   constructor(deps: ScreenViewerDeps) {
@@ -184,15 +186,31 @@ export class ScreenViewerSession {
     n?: number,
     dropped?: () => void,
   ): void {
+    this.inputWaiting += 1;
     this.enqueue(async () => {
-      const effects = await this.step(
-        n === undefined ? { t: "input", displayId, events } : { t: "input", displayId, events, n },
-      );
-      const sent = effects.some(
-        (effect) => effect.t === "send" && effect.type === SCREEN_SHARE_RECORD.input,
-      );
-      if (!sent) dropped?.();
+      try {
+        const effects = await this.step(
+          n === undefined
+            ? { t: "input", displayId, events }
+            : { t: "input", displayId, events, n },
+        );
+        const sent = effects.some(
+          (effect) => effect.t === "send" && effect.type === SCREEN_SHARE_RECORD.input,
+        );
+        if (!sent) dropped?.();
+      } finally {
+        this.inputWaiting -= 1;
+      }
     });
+  }
+
+  /**
+   * Whether an input record is still waiting behind other work here (a picture being drawn).
+   * The sender holds the next one until it has gone, so records leave at the pace they were
+   * let go and never reach the machine in a burst past its rate (1519).
+   */
+  get inputBusy(): boolean {
+    return this.inputWaiting > 0;
   }
 
   /** 1519 `actions`: a named action for the machine; dropped unless controlling a machine that reads them. */

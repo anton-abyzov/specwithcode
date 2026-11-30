@@ -284,6 +284,7 @@ function ScreenViewerSessionRun({
       // A record dropped unsent (control, the lock or the display changed first) is not timed.
       sessionRef.current?.sendInput(displayId, events, n, () => measure.dropped(n));
     },
+    busy: () => sessionRef.current?.inputBusy === true,
     onKeyboard: (here) => {
       setKeyboardHere(here);
       // Keys no longer go there: the note about an unsent key no longer applies.

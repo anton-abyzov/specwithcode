@@ -603,8 +603,12 @@ export const drainControlInput = (
   pacer: ControlSendPacer,
   now: number,
   force = false,
+  busy = false,
 ): Array<ReturnType<ControlInput["takeRecord"]>> => {
   const records: Array<ReturnType<ControlInput["takeRecord"]>> = [];
+  // An earlier record is still on its way (`busy`): one at a time then, so records never pile
+  // up behind other work and reach the machine in a burst past its rate.
+  if (busy && !force) return records;
   while (input.pending) {
     if (!pacer.take(now) && !force) break;
     records.push(input.takeRecord());
