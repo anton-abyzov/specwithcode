@@ -31,9 +31,7 @@ final class ViewerCapture {
       CGEvent.tapEnable(tap: tap, enable: true)
       // The viewer let go of everything; what the person still holds goes down again.
       let held = CGEventSource.flagsState(.hidSystemState)
-      for (code, flag) in [("ShiftLeft", CGEventFlags.maskShift), ("ControlLeft", .maskControl),
-                           ("AltLeft", .maskAlternate), ("MetaLeft", .maskCommand)]
-      where held.contains(flag) {
+      for code in heldModifierCodes(held.rawValue) {
         say(["t": "key", "code": code, "down": true, "caps": held.contains(.maskAlphaShift), "repeat": false])
       }
       return pass

@@ -10,7 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vite-plus/test";
 
 import { ScreenCaptureKeys } from "./ScreenCaptureKeys.ts";
-import { canCaptureKeys } from "./screenCaptureKeys.logic.ts";
+import { canCaptureKeys, captureWatchdogTick } from "./screenCaptureKeys.logic.ts";
 
 const live = { live: true, keyWindow: true, pictureFocused: true, heartbeat: 1000 };
 
@@ -22,6 +22,70 @@ describe("viewer capture lease", () => {
     expect(canCaptureKeys(live, 1999)).toBe(true);
     expect(canCaptureKeys(live, 2000)).toBe(false);
     expect(canCaptureKeys(live, 999)).toBe(false);
+  });
+});
+
+/**
+ * Runs the watchdog over a schedule of tick times. A healthy helper's pulse answers each write
+ * and is read before the next tick; a stopped helper never answers. Returns the kill time.
+ */
+function watch(ticks: ReadonlyArray<number>, stoppedAt: number): number | null {
+  let lastPulse = ticks[0]!;
+  let lastWrite: number | null = null;
+  let unanswered = 0;
+  for (const now of ticks) {
+    // The answer to the previous write, read before this tick, if the helper was still running.
+    if (lastWrite !== null && lastWrite < stoppedAt) lastPulse = lastWrite + 1;
+    const step = captureWatchdogTick({ now, ready: true, lastPulse, lastWrite, unanswered });
+    unanswered = step.unanswered;
+    if (step.kill) return now;
+    lastWrite = now;
+  }
+  return null;
+}
+const every = (from: number, to: number, step: number) =>
+  Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => from + i * step);
+
+describe("capture watchdog rounds", () => {
+  it("kills a stopped helper within 200 ms on time", () => {
+    const killed = watch(every(0, 1000, 25), 300);
+    expect(killed).not.toBeNull();
+    expect(killed! - 300).toBeLessThanOrEqual(200);
+  });
+  it("keeps a healthy helper through back-to-back stalls", () => {
+    const stalls = [0, 25, 50, 160, 270, 380, 490, 515, 540, 700, 860, 885];
+    expect(watch(stalls, Number.POSITIVE_INFINITY)).toBeNull();
+  });
+  it("still kills a stopped helper when every tick runs late", () => {
+    const late = every(0, 2000, 55);
+    const killed = watch(late, 220);
+    expect(killed).not.toBeNull();
+    expect(killed! - 220).toBeLessThan(450);
+  });
+  it("keeps a healthy helper whose one answer is read only after a late tick", () => {
+    // The write at 100 is answered at 101, but a 150 ms stall starts before it is read.
+    const late = captureWatchdogTick({
+      now: 250,
+      ready: true,
+      lastPulse: 76,
+      lastWrite: 100,
+      unanswered: 0,
+    });
+    expect(late).toEqual({ kill: false, unanswered: 1 });
+    // Both answers are read before the next tick: the round counts as answered again.
+    const next = captureWatchdogTick({
+      now: 275,
+      ready: true,
+      lastPulse: 251,
+      lastWrite: 250,
+      unanswered: late.unanswered,
+    });
+    expect(next).toEqual({ kill: false, unanswered: 0 });
+  });
+  it("gives startup three seconds", () => {
+    const base = { ready: false, lastPulse: 0, lastWrite: null, unanswered: 0 };
+    expect(captureWatchdogTick({ ...base, now: 3000 }).kill).toBe(false);
+    expect(captureWatchdogTick({ ...base, now: 3001 }).kill).toBe(true);
   });
 });
 

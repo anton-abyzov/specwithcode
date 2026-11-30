@@ -2,7 +2,7 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { ScreenCaptureKeyMessage } from "@specweave-studio/contracts";
-import { CAPTURE_POLL_MS, CAPTURE_WATCHDOG_MS } from "./screenCaptureKeys.logic.ts";
+import { CAPTURE_POLL_MS, captureWatchdogTick } from "./screenCaptureKeys.logic.ts";
 
 /** A new instance per focused picture. A failed child stays down until another focus gesture. */
 export class ScreenCaptureKeys {
@@ -12,7 +12,8 @@ export class ScreenCaptureKeys {
   private ended = false;
   private ready = false;
   private lastPulse = performance.now();
-  private lastTick = performance.now();
+  private lastWrite: number | null = null;
+  private unanswered = 0;
 
   private readonly deadline: () => number | null;
   private readonly deliver: (message: ScreenCaptureKeyMessage) => void;
@@ -80,18 +81,20 @@ export class ScreenCaptureKeys {
 
   private tick() {
     const now = performance.now();
-    // This tick itself ran late (the main process stalled): the helper's pulses may be unread
-    // yet, so it gets one more round. A stopped helper is still caught a tick later.
-    const late = now - this.lastTick > CAPTURE_POLL_MS * 2;
-    this.lastTick = now;
     const until = this.deadline();
-    // Startup gets longer because the child cannot install its tap until its first lease.
-    if (
-      until === null ||
-      (!late && now - this.lastPulse > (this.ready ? CAPTURE_WATCHDOG_MS : 3000))
-    )
-      return this.stop();
-    if (this.ready && !this.child.stdin.write(String(until) + "\n")) this.stop();
+    if (until === null) return this.stop();
+    const watch = captureWatchdogTick({
+      now,
+      ready: this.ready,
+      lastPulse: this.lastPulse,
+      lastWrite: this.lastWrite,
+      unanswered: this.unanswered,
+    });
+    this.unanswered = watch.unanswered;
+    if (watch.kill) return this.stop();
+    if (!this.ready) return;
+    this.lastWrite = performance.now();
+    if (!this.child.stdin.write(String(until) + "\n")) this.stop();
   }
 
   stop(reason: "disarmed" | "needsAccess" = "disarmed") {

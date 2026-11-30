@@ -72,6 +72,11 @@ struct GateTests {
     expect(!captureAllowed(front: 42, parent: 42, secure: true, now: 99, until: 100), "local secure input")
     expect(!captureAllowed(front: 42, parent: 42, secure: false, now: 100, until: 100), "lease expired")
     expect(!captureAllowed(front: 1, parent: 1, secure: false, now: 99, until: 100), "orphan helper")
+    expect(heldModifierCodes(0x20000 | 0x04) == ["ShiftRight"], "right Shift held after a reset")
+    expect(heldModifierCodes(0x100000 | 0x08 | 0x10) == ["MetaLeft", "MetaRight"], "both Commands held")
+    expect(heldModifierCodes(0x80000 | 0x40 | 0x40000 | 0x2000) == ["ControlRight", "AltRight"], "right Control and Option")
+    expect(heldModifierCodes(0x80000) == ["AltLeft"], "a family flag with no side bit goes as left")
+    expect(heldModifierCodes(0x04) == [], "a side bit without its family flag is not held")
     // What is on screen: only a lock blocks. A browser in front, secure input on and a
     // system prompt up block nothing (1490 D-04 removed, November 30, 2026).
     expect(screenBlock(unlocked) == nil, "an unlocked Mac blocks nothing")
