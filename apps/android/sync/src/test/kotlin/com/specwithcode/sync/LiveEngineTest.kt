@@ -102,6 +102,12 @@ class LiveEngineTest {
     /** Open `subscribeShell` streams: the peer and the request id. */
     private val shellStreams = CopyOnWriteArrayList<Pair<FakeMachineSocket, String>>()
 
+    /** What `subscribeDeviceState` sends as its first chunk; null answers as an unknown tag does. */
+    @Volatile private var deviceState: String? = null
+
+    /** `subscribeDeviceState` fails with the server's authorization error. */
+    @Volatile private var refuseDevices = false
+
     /** Photo bytes posted to signed upload URLs: path and body. */
     private val uploads = CopyOnWriteArrayList<Pair<String, ByteArray>>()
 
@@ -210,6 +216,11 @@ class LiveEngineTest {
                             fail(webSocket, id, "Thread not found.")
                         } else {
                             chunk(webSocket, id, TestData.text("threadEvents.json"))
+                        }
+                        "subscribeDeviceState" -> when {
+                            refuseDevices -> failAuthorization(id)
+                            deviceState != null -> chunk(webSocket, id, "[$deviceState]")
+                            else -> fail(webSocket, id, "Unknown method")
                         }
                         "orchestration.dispatchCommand" -> exit(webSocket, id, """{"sequence":300}""")
                         "server.updateSettings" -> exit(webSocket, id, updatedSettings)
@@ -1579,5 +1590,55 @@ class LiveEngineTest {
         val error = runCatching { live.setupAide() }.exceptionOrNull()
         assertIs<SyncError.NoMachineConnected>(error)
         assertTrue(payloads("projects.createNew").isEmpty())
+    }
+
+    @Test
+    fun deviceStateFollowsTheSocketAndTicketsReachTheHub() = runBlocking {
+        deviceState = """{"hosts":[{"id":"local","kind":"local","label":"M4"}],"devices":[{"hostId":"local","id":"emulator-5554","platform":"android","name":"Pixel 9","version":"Android 16"}],"sessions":[{"threadId":"thr_1","hostId":"local","deviceId":"emulator-5554","platform":"android"}],"hostStatus":"ready"}"""
+        val (live, model) = start()
+        val devices = eventually { model.value.devices["env-1"]?.takeIf { it.sessions.isNotEmpty() } }
+        assertEquals(DeviceSupport.Available, devices.support)
+        assertEquals("Pixel 9", devices.sessions.single().name)
+        assertEquals(listOf("Pixel 9"), model.value.deviceSessions(ThreadRef("env-1", "thr_1")).map { it.name })
+        val access = live.deviceHubAccess("env-1", "local")
+        assertEquals(base.trimEnd('/') + "/api/device-hub", access.httpBase)
+        assertEquals("tk.sig", access.query["wsTicket"])
+        assertEquals("local", access.query["hostId"])
+    }
+
+    @Test
+    fun aServerWithoutDevicesSaysSoAndRefusesAccess() = runBlocking {
+        val (live, model) = start()
+        val devices = eventually { model.value.devices["env-1"] }
+        assertEquals(MachineDevices.UNSUPPORTED_MESSAGE, devices.support.message)
+        val error = runCatching { live.deviceHubAccess("env-1", "local") }.exceptionOrNull()
+        assertEquals(MachineDevices.UNSUPPORTED_MESSAGE, error?.message)
+        // It keeps asking with backoff, so a server updated in place starts answering.
+        eventually { calls.count { it.first == "subscribeDeviceState" }.takeIf { it >= 2 } }
+        Unit
+    }
+
+    @Test
+    fun aReconnectToAServerWithoutDevicesDropsTheOldList() = runBlocking {
+        deviceState = """{"devices":[{"hostId":"local","id":"emulator-5554","platform":"android","name":"Pixel 9"}],"sessions":[{"threadId":"thr_1","hostId":"local","deviceId":"emulator-5554","platform":"android"}],"hubBasePath":"/old-hub"}"""
+        val (_, model) = start()
+        eventually { model.value.devices["env-1"]?.takeIf { it.sessions.isNotEmpty() } }
+        // The machine comes back on a build without device support.
+        deviceState = null
+        peers.first().socket?.close(1001, "going away")
+        val devices = eventually { model.value.devices["env-1"]?.takeIf { it.support.message != null } }
+        assertEquals(MachineDevices.UNSUPPORTED_MESSAGE, devices.support.message)
+        assertTrue(devices.sessions.isEmpty())
+        assertEquals(MachineDevices.DEFAULT_HUB_PATH, devices.hubPath)
+    }
+
+    @Test
+    fun aPairingThatMayNotReadDevicesStopsAsking() = runBlocking {
+        refuseDevices = true
+        val (_, model) = start()
+        val devices = eventually { model.value.devices["env-1"] }
+        assertEquals(MachineDevices.NOT_ALLOWED_MESSAGE, devices.support.message)
+        delay(400)
+        assertEquals(1, calls.count { it.first == "subscribeDeviceState" })
     }
 }

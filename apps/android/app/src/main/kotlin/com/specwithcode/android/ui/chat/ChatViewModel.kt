@@ -139,6 +139,8 @@ class ChatViewModel(
     private val recentModels: RecentModels = RecentModels(InMemorySettingsStore()),
     /** The recognizer behind the mic; the app passes Android's, tests a fake. */
     speech: () -> SpeechEngine = { UnavailableSpeechEngine },
+    /** The mic's language from Settings, read at each start; "" follows the phone. */
+    private val dictationLanguage: () -> String = { "" },
 ) : ViewModel() {
     private val session: ChatSession = model.session(target)
     private val local = MutableStateFlow(Local())
@@ -395,7 +397,7 @@ class ChatViewModel(
     /** Starts or stops the mic. [cursor] is where the words go, in UTF-16 offsets; null puts them at the end. */
     fun toggleDictation(cursor: Int?) {
         local.update { it.copy(error = null) }
-        dictation.toggle(language = "", draft = draftForDictation, cursor = cursor)
+        dictation.toggle(language = dictationLanguage(), draft = draftForDictation, cursor = cursor)
     }
 
     /** The microphone permission was refused. */

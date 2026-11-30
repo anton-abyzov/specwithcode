@@ -30,7 +30,13 @@ data class AppState(
     /** This phone as machines name it while they wait to approve it: its name and short ID. */
     val thisPhoneName: String? = null,
     val thisPhoneShortId: String? = null,
+    /** Simulators and emulators open on each machine, by machine id. A machine is missing until it answers. */
+    val devices: Map<String, MachineDevices> = emptyMap(),
 ) {
+    /** The devices [thread] has open on its machine. */
+    fun deviceSessions(thread: ThreadRef): List<DeviceSessionSummary> =
+        devices[thread.environmentId]?.sessions(thread.threadId) ?: emptyList()
+
     /** The reply style of a project on its machine, or null while unknown. */
     fun replyStyle(project: ProjectRef): ProjectReplyStyle? {
         val machine = replyStyles[project.environmentId] ?: return null

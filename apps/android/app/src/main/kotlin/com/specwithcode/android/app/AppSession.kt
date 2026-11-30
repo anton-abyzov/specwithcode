@@ -34,6 +34,12 @@ interface SettingsStore {
     /** Models picked on this phone, newest first, as `instanceId/slug`. */
     var recentModelIds: List<String>
 
+    /** The name computers list this phone by; empty uses the phone's model. Read when the app starts. */
+    var deviceName: String
+
+    /** The language the composer's mic hears, as a BCP 47 tag; empty follows the phone's language. */
+    var dictationLanguage: String
+
     /** Handoffs sent and not confirmed, by [com.specwithcode.sync.HandoffJournal.key]. */
     val handoffNotes: Map<String, String>
 
@@ -49,6 +55,8 @@ class InMemorySettingsStore(
     override var threadTimelineDetails: List<Pair<String, TimelineDetail>> = emptyList(),
     override var recentModelIds: List<String> = emptyList(),
     override var handoffNotes: Map<String, String> = emptyMap(),
+    override var deviceName: String = "",
+    override var dictationLanguage: String = "",
 ) : SettingsStore {
     override fun saveHandoffNotes(notes: Map<String, String>): Boolean {
         handoffNotes = notes
@@ -82,6 +90,14 @@ class SharedPreferencesSettingsStore(context: Context) : SettingsStore {
     override var recentModelIds: List<String>
         get() = prefs.getString("recent_models", null).orEmpty().lines().filter { it.isNotBlank() }
         set(value) = prefs.edit { putString("recent_models", value.joinToString("\n")) }
+
+    override var deviceName: String
+        get() = prefs.getString("device_name", null).orEmpty()
+        set(value) = prefs.edit { putString("device_name", value) }
+
+    override var dictationLanguage: String
+        get() = prefs.getString("dictation_language", null).orEmpty()
+        set(value) = prefs.edit { putString("dictation_language", value) }
 
     override val handoffNotes: Map<String, String>
         get() = SettingsHandoffJournal.decode(prefs.getString("handoff_notes", null))

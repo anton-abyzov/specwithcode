@@ -68,7 +68,7 @@ class LiveEngine(
     internal val clientLabel: String,
     internal val http: MachineHttp = MachineHttp(),
     private val connector: WebSocketConnector = OkHttpWebSocketConnector(),
-    private val configuration: MachineConnection.Configuration = MachineConnection.Configuration(),
+    internal val configuration: MachineConnection.Configuration = MachineConnection.Configuration(),
     /** SpecWithCode Connect; null when the build has no Connect configuration. */
     val connect: ConnectRuntime? = null,
     /** Handoffs dispatched and not confirmed; the app keeps them across restarts. */
@@ -161,6 +161,9 @@ class LiveEngine(
 
         /** The token of the socket in use may change settings and operate the machine; read when its config loads. */
         var settingsWritable = false
+
+        /** The machine's open devices, from `subscribeDeviceState`; null until the first socket asks. */
+        var devices: MachineDevices? = null
         val jobs = mutableListOf<Job>()
 
         val environmentId: String get() = record.environmentId
@@ -196,10 +199,12 @@ class LiveEngine(
                     if (socket == null || !loadConfig(this@MachineEntry, socket)) return@collectLatest
                     coroutineScope {
                         val settings = launch { followSettings(this@MachineEntry, socket) }
+                        val devices = launch { followDevices(this@MachineEntry, socket) }
                         try {
                             followShell(this@MachineEntry, socket)
                         } finally {
                             settings.cancel()
+                            devices.cancel()
                         }
                     }
                 }
@@ -388,6 +393,8 @@ class LiveEngine(
     override suspend fun connectDeleteAccount() = connectDeleteThisAccount()
 
     override suspend fun allowDeviceListing(machineId: String): AllowDeviceListing = allowDeviceListingOn(machineId)
+
+    override suspend fun deviceHubAccess(machineId: String, hostId: String): DeviceHubAccess = deviceHubAccessOn(machineId, hostId)
 
     override suspend fun allowDevice(code: String, machineId: String): AllowDeviceOutcome = allowDeviceOn(code, machineId)
 
@@ -767,6 +774,7 @@ class LiveEngine(
                 replyStyles = entries.mapNotNull { entry -> replyStyles(entry)?.let { entry.environmentId to it } }.toMap(),
                 thisPhoneName = clientLabel,
                 thisPhoneShortId = thisPhoneShortId,
+                devices = entries.mapNotNull { entry -> entry.devices?.let { entry.environmentId to it } }.toMap(),
             )
         }
     }
