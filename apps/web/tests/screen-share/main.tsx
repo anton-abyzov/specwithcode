@@ -129,6 +129,8 @@ const NO_ACCESSIBILITY: ScreenShareLocalState = {
 
 const STALE: ScreenShareLocalState = { ...NO_ACCESSIBILITY, controlWasAllowed: true };
 
+const ignoreCapture = () => {};
+
 /** Another machine's card line (1519), over a stand-in for its server's answers. */
 function CardLine({ answer }: { answer: MachineReadinessAnswer }) {
   const [asking, setAsking] = useState(false);
@@ -367,6 +369,10 @@ function ControlKeys() {
     if (canvasRef.current) drawTestPicture(canvasRef.current);
   }, []);
   useScreenControlInput({
+    token: "fixture-view",
+    sendShortcuts: false,
+    onCapture: ignoreCapture,
+    onToggleCapture: ignoreCapture,
     enabled: true,
     canvasRef,
     focusRef: areaRef,

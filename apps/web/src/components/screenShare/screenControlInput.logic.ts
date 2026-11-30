@@ -210,6 +210,8 @@ export class ControlInput {
 
   /** The Option key whose Tab became Command+Tab, while it is held; null otherwise. */
   private chord: "AltLeft" | "AltRight" | null = null;
+  /** Keys come from the Mac shortcut capture: Command+Tab itself arrives, no chord needed. */
+  private captured = false;
   /** Physical Command keys held here during a chord: one still held takes over at its end. */
   private readonly chordMeta = new Set<string>();
   /** The other Option, held here during a chord: still held at its end, it goes down again there. */
@@ -373,7 +375,7 @@ export class ControlInput {
    * taken here.
    */
   private chordKey(sample: KeySample, at?: number): boolean {
-    if (this.options.chords === false) return false;
+    if (this.options.chords === false || this.captured) return false;
     if (this.chord !== null && (sample.code === "MetaLeft" || sample.code === "MetaRight")) {
       if (sample.down) this.chordMeta.add(sample.code);
       else this.chordMeta.delete(sample.code);
@@ -419,6 +421,14 @@ export class ControlInput {
     this.letGoUnderCommand();
     this.push({ t: "key", code: "MetaLeft", down: false });
     for (const code of kept) this.push({ t: "key", code, down: true });
+  }
+
+  /**
+   * Whether keys come from the Mac shortcut capture. While they do, Option+Tab goes as typed:
+   * the real Command+Tab reaches the machine, so the fallback chord stands down.
+   */
+  setCaptured(on: boolean): void {
+    this.captured = on;
   }
 
   /** Queues one event; `at` is when it happened, kept for a press (1519). */

@@ -1,0 +1,39 @@
+export interface CaptureLease {
+  readonly live: boolean;
+  readonly keyWindow: boolean;
+  readonly pictureFocused: boolean;
+  readonly heartbeat: number;
+}
+
+export function canCaptureKeys(lease: CaptureLease, now: number): boolean {
+  const age = now - lease.heartbeat;
+  return lease.live && lease.keyWindow && lease.pictureFocused && age >= 0 && age < 1000;
+}
+
+// The child acknowledges on the same run loop as its active event tap.
+export const CAPTURE_POLL_MS = 25;
+export const CAPTURE_WATCHDOG_MS = 125;
+
+/**
+ * One watchdog tick. The helper answers each lease line with a pulse, and that answer is read
+ * before the next tick, so a tick that finds no pulse since the previous write counts a round
+ * unanswered. A stall in this process delays one answer at most; two unanswered rounds in a row
+ * with an old pulse mean the helper has stopped, however late the ticks run (1519 PR 1101).
+ */
+export function captureWatchdogTick(input: {
+  readonly now: number;
+  readonly ready: boolean;
+  readonly lastPulse: number;
+  /** When the previous lease line went to the helper, or null before the first. */
+  readonly lastWrite: number | null;
+  readonly unanswered: number;
+}): { readonly kill: boolean; readonly unanswered: number } {
+  // Startup gets longer because the child cannot install its tap until its first lease.
+  if (!input.ready) return { kill: input.now - input.lastPulse > 3000, unanswered: 0 };
+  const answered = input.lastWrite === null || input.lastPulse >= input.lastWrite;
+  const unanswered = answered ? 0 : input.unanswered + 1;
+  return {
+    kill: unanswered >= 2 && input.now - input.lastPulse > CAPTURE_WATCHDOG_MS,
+    unanswered,
+  };
+}

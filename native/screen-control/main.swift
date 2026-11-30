@@ -730,6 +730,8 @@ func drain() {
   DispatchQueue.main.async { drain() }
 }
 
+if CommandLine.arguments.dropFirst().first == "--capture" { ViewerCapture().run() }
+
 signal(SIGTERM, SIG_IGN)
 let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
 term.setEventHandler {
