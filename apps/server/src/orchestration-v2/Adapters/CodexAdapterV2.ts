@@ -7128,7 +7128,6 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
               hasStudioMcp: mcpSession !== undefined,
               browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
               deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,
-              omitServiceTier: adapterOptions.resolveRuntime !== undefined,
               ...(turnInput.manualCodexCreditIntent === undefined
                 ? {}
                 : { manualCodexCreditIntent: turnInput.manualCodexCreditIntent }),

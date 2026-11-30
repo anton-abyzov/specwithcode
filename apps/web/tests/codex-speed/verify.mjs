@@ -1,5 +1,5 @@
-// Headless check of the composer's Speed section for Codex (1570): a managed
-// Sol shows Speed disabled with the reason and the fix, a Codex CLI Sol offers
+// Headless check of the composer's Speed section for Codex (1570): a sign-in
+// without speed tiers shows Speed disabled with the reason and the fix, a Codex CLI Sol offers
 // Standard, Fast and Ultrafast, and Astra offers Standard and Fast with a note.
 // Always headless; serves the fixture only and aborts every other request.
 //   node node_modules/vite-plus/bin/vp build --config apps/web/tests/codex-speed/vite.config.ts
@@ -38,7 +38,7 @@ const browser = await chromium.launch({
 const problems = [];
 const report = [];
 try {
-  for (const model of ["managed-sol", "sol", "astra"]) {
+  for (const model of ["unavailable-sol", "sol", "astra"]) {
     for (const theme of ["light", "dark"]) {
       const page = await browser.newPage({
         viewport: { width: 760, height: 1100 },
@@ -69,9 +69,11 @@ try {
       const where = `${model} ${theme}`;
       if (errors.length) problems.push(`${where}: ${errors.join("; ")}`);
       if (!/Speed/.test(text)) problems.push(`${where}: no Speed section`);
-      if (model === "managed-sol") {
+      if (model === "unavailable-sol") {
         if (speedRows.length !== 3 || speedRows.some(({ disabled }) => !disabled))
-          problems.push(`${where}: managed rows must be Standard, Fast, Ultrafast, all disabled`);
+          problems.push(
+            `${where}: unavailable rows must be Standard, Fast, Ultrafast, all disabled`,
+          );
         if (!/codex login/.test(text)) problems.push(`${where}: the fix is missing`);
       } else {
         const want = model === "sol" ? 3 : 2;
