@@ -286,6 +286,22 @@ try {
       await openMenu(page);
       await page.getByRole("menuitemradio", { name: /^Concise/ }).click();
       row.projectReplies = true;
+      // Narrowest: the icon alone, highlighted for a thread with its own level, still named in full.
+      if (!wide) {
+        await openMenu(page);
+        await page.getByRole("menuitemradio", { name: /^This thread/ }).click();
+        await page.keyboard.press("Escape");
+        await page.setViewportSize({ width: 360, height });
+        await page.locator("[data-timeline-detail-label]").waitFor({ state: "hidden" });
+        NodeAssert.equal(await trigger.getAttribute("data-timeline-detail-own"), "true");
+        NodeAssert.equal(
+          await trigger.getAttribute("aria-label"),
+          "Agent replies: Concise. Show: Folded steps (this thread)",
+        );
+        await noOverflow(page, `360-${theme}`);
+        await page.screenshot({ path: shot("icon-360") });
+        row.iconAlone = true;
+      }
       receipt.push(row);
       await context.close();
     }

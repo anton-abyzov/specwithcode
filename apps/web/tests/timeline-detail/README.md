@@ -10,6 +10,8 @@ This renders the production `MessagesTimeline` under the production `ChatHeader`
 
 It checks the thread's own level too: each level is listed once; "This thread" pins the level on screen and keeps the menu open; the trigger's name then ends "(this thread)"; ⌥⌘O moves that level and the toast reads "Show in this thread: Results only" while the default stays; "Every thread" drops it. The menu must stay inside the window at both widths. With `?project=1` the thread belongs to a project (answered by `projectStubs.tsx`, the style kept in `localStorage`): the trigger reads "Concise · Folded steps" at desktop width and the level alone at 390 px, and choosing Detailed changes the trigger's name. `&replies=read-only` and `&replies=mixed` show those states.
 
+At 360 px the trigger is the icon alone, highlighted while the thread has its own level, with the full accessible name.
+
 It also checks that the trigger's accessible name follows the level, that away from Normal the trigger shows the level's name, that it sits at the header's end after the thread title, that the level survives a reload, that the shortcut wraps back to Normal, and that the page never scrolls sideways. The rows near the start of the thread are checked at desktop width only, because the list renders just the end of the thread on a phone.
 
 From the repository root, using Node 22.20:

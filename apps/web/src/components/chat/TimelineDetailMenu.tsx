@@ -239,7 +239,11 @@ function DetailMenu({
         >
           <TriggerIcon aria-hidden className={appearance === "chat" ? "size-3.5" : undefined} />
           {/* The reply style gives way first as the header narrows, then the level. */}
-          <span aria-hidden data-timeline-detail-label className="text-xs">
+          <span
+            aria-hidden
+            data-timeline-detail-label
+            className={cn("text-xs", appearance === "chat" && "max-[380px]:hidden")}
+          >
             {replyLabel ? (
               <span
                 data-timeline-detail-replies
