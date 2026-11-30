@@ -194,6 +194,20 @@ describe("isRecoverableNetworkError", () => {
     expect(isRecoverableNetworkError(new Error("socket hang up"))).toBe(true);
     expect(
       isRecoverableNetworkError(
+        new Error("socket hang up", {
+          cause: new TypeError("fetch failed", {
+            cause: makeErrnoError("read ECONNRESET", "ECONNRESET", "read"),
+          }),
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isRecoverableNetworkError(
+        new Error("socket hang up", { cause: new TypeError("Cannot read properties of undefined") }),
+      ),
+    ).toBe(false);
+    expect(
+      isRecoverableNetworkError(
         new AggregateError([
           makeErrnoError("connect ECONNREFUSED ::1:80", "ECONNREFUSED", "connect"),
           makeErrnoError("connect ECONNREFUSED 127.0.0.1:80", "ECONNREFUSED", "connect"),
@@ -450,6 +464,15 @@ describe("installDesktopProcessErrorGuards", () => {
     const cases: unknown[] = [
       makeMixedAggregate(),
       new Error("socket hang up", { cause: makeMixedAggregate() }),
+      new Error("socket hang up", { cause: new TypeError("Cannot read properties of undefined") }),
+      new Error("socket hang up", {
+        cause: new Error("wrapped", { cause: new RangeError("Invalid array length") }),
+      }),
+      new AggregateError(
+        [makeErrnoError("connect ECONNREFUSED 127.0.0.1:80", "ECONNREFUSED", "connect")],
+        "network-only aggregate over a programming error",
+        { cause: new TypeError("Cannot read properties of undefined") },
+      ),
       new AggregateError(
         [makeErrnoError("connect ECONNREFUSED 127.0.0.1:80", "ECONNREFUSED", "connect")],
         "outer network aggregate",
