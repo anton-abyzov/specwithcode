@@ -116,6 +116,7 @@ export function startScreenControlHelper(input: {
       },
       // An empty command is sent too: the helper drops an edge push's remaining moves on it.
       post: (events: ReadonlyArray<HelperEvent>) => write({ t: "input", events }),
+      keep: () => write({ t: "keep" }),
       release: (held, options) =>
         new Promise<void>((done) => {
           if (stopped) return done();

@@ -27,6 +27,7 @@
 //   {"t":"action","name":"show_dock"|"spotlight"|...,"bundleId":"com.apple.Notes"}  (1519 `actions`,
 //     names in Actions.swift; bundleId with "activate" only, and only an app now open)
 //     A move may carry "push":true: the pointer went past the bottom edge (posted as a push).
+//   {"t":"keep"}   (the viewer is still there: renews the idle deadline, nothing else)
 //   {"t":"release","keys":["ShiftLeft"],"buttons":["left"]}   (keys and buttons optional)
 //     Lets go of what this helper holds. With "rescue":true (a fresh helper started after
 //     another went away) it also lets go of the named keys and buttons.
@@ -482,6 +483,9 @@ func handle(_ data: Data, stale: Bool) {
     pushGeneration += 1
     guard let name = command["name"] as? String, actionNames.contains(name) else { return }
     runAction(name, bundleId: command["bundleId"] as? String, stale: stale)
+  case "keep":
+    // Any line renews the idle deadline (above); a keep line does nothing else.
+    return
   case "release":
     pushGeneration += 1
     // Normally only what this helper pressed is let go of. A rescue line, to a fresh helper,

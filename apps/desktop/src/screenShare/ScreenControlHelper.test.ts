@@ -106,6 +106,22 @@ describe("screen control helper", () => {
     started.link.stop();
   });
 
+  it("writes a keep line for a ping, which leaves an edge push alone", async () => {
+    const helper = fakeHelper({ answerRelease: true, gate: 2 });
+    const started = await startScreenControlHelper({
+      path: "/helper",
+      onBlocked: () => {},
+      onExit: () => {},
+      spawn: () => helper.child as never,
+    });
+    expect(started.kind).toBe("ok");
+    if (started.kind !== "ok") return;
+    started.link.keep?.();
+    await new Promise((done) => setImmediate(done));
+    expect(helper.lines.filter((line) => line.t !== "config")).toEqual([{ t: "keep" }]);
+    started.link.stop();
+  });
+
   it("a helper that never let go and had to be killed: a fresh one lets go of what it held", async () => {
     vi.useFakeTimers();
     try {

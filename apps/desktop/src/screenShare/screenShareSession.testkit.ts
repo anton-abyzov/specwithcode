@@ -135,6 +135,7 @@ export function rig(options?: {
     controlled: false,
     starts: 0,
     posted: [] as Array<ReadonlyArray<HelperEvent>>,
+    keeps: 0,
     releases: [] as Array<{
       readonly keys: ReadonlyArray<string>;
       readonly buttons: ReadonlyArray<string>;
@@ -234,6 +235,9 @@ export function rig(options?: {
                 link: {
                   post: (posted) => {
                     control.posted.push([...posted]);
+                  },
+                  keep: () => {
+                    control.keeps += 1;
                   },
                   release: (held) => {
                     control.releases.push(held);
