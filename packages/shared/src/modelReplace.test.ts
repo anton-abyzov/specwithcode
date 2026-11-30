@@ -432,6 +432,16 @@ describe("newerReleaseOffers", () => {
     expect(offers).toEqual([{ from: SOL_61, to: SOL_62, rows: 3 }]);
   });
 
+  it("offers nothing when Replace could change no row, as on a disabled source (AC-06)", () => {
+    const off = provider("codex", "codex", ["gpt-6.2-sol", "gpt-6.1-sol"], { enabled: false });
+    expect(
+      newerReleaseOffers({
+        settings: settings({ routine: [sel("codex", "gpt-6.1-sol")] }),
+        providers: [off],
+      }),
+    ).toEqual([]);
+  });
+
   it("never offers a release that costs money (AC-06)", () => {
     const paid = provider("codex", "codex", [
       { slug: "gpt-6.1-sol", name: "GPT-6.1 Sol", isCustom: false, capabilities: null },

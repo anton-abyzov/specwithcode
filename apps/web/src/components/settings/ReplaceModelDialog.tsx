@@ -85,7 +85,7 @@ function addModel(out: Model[], model: Model) {
 }
 
 /** Models saved on any track row of the connected machines, and the models their sources list. */
-function replaceChoices(environments: ReadonlyArray<ReplaceEnvironment>): {
+export function replaceChoices(environments: ReadonlyArray<ReplaceEnvironment>): {
   readonly saved: ReadonlyArray<Model>;
   readonly listed: ReadonlyArray<Model>;
 } {
@@ -104,7 +104,8 @@ function replaceChoices(environments: ReadonlyArray<ReplaceEnvironment>): {
       }
     for (const provider of config.providers)
       for (const model of provider.models)
-        if (!model.isCustom) addModel(listed, { slug: model.slug, name: model.name });
+        // A model the person added is a target too; the planner holds it without billing evidence.
+        addModel(listed, { slug: model.slug, name: model.name });
   }
   const byName = (a: Model, b: Model) => a.name.localeCompare(b.name);
   return { saved: [...saved].sort(byName), listed: [...listed].sort(byName) };
@@ -373,9 +374,32 @@ export function ReplaceModelDialog(props: {
           withdrawWaiting(queue, from, to, ids),
         );
       };
+      // The machines Undo takes back, as it names them: only the ones this apply
+      // added to the queue, never ones an earlier request for the same change
+      // already left waiting. Until the queue write lands, judged from this
+      // window's copy of the queue; then from the stored queue it was written to.
+      const addedHere = (
+        machines: PendingModelReplacement["waiting"],
+        queue: ReadonlyArray<PendingModelReplacement>,
+      ) =>
+        machines.filter(
+          (machine) =>
+            !queue.some(
+              (request) =>
+                request.from.slug === from.slug &&
+                request.to.slug === to.slug &&
+                request.waiting.some((known) => known.environmentId === machine.environmentId),
+            ),
+        );
+      let waitingLabels = addedHere(waiting, pending).map((machine) => machine.label);
       const withdraw = () => {
         undone = true;
         takeBack();
+        return waitingLabels.length === 0
+          ? undefined
+          : tx("{machines} will not take it when they reconnect.", {
+              machines: waitingLabels.join(", "),
+            });
       };
       // Read, planned and written while no waiting request is carried out on
       // this device, so neither writes lists the other has just changed.
@@ -450,19 +474,13 @@ export function ReplaceModelDialog(props: {
           label: machine.environment.label,
         }));
       const toQueue = [...waiting, ...unread, ...failed];
+      waitingLabels = addedHere(toQueue, pending).map((machine) => machine.label);
       if (toQueue.length > 0)
         // The queue as stored now: a request settled or cancelled meanwhile stays so.
         await updateStoredClientSetting("pendingModelReplacements", (queue) => {
           // Undo takes back only the machines this apply added, never an earlier request's.
-          queuedHere = toQueue.filter(
-            (machine) =>
-              !queue.some(
-                (request) =>
-                  request.from.slug === from.slug &&
-                  request.to.slug === to.slug &&
-                  request.waiting.some((known) => known.environmentId === machine.environmentId),
-              ),
-          );
+          queuedHere = addedHere(toQueue, queue);
+          waitingLabels = queuedHere.map((machine) => machine.label);
           return [...queueWaiting(queue, from, to, toQueue, new Date())];
         });
       if (undone) takeBack();

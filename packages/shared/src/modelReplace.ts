@@ -353,7 +353,7 @@ export function planChangesSomething(plan: ModelReplacementPlan): boolean {
 export interface NewerReleaseOffer {
   readonly from: Required<ReplaceModel>;
   readonly to: Required<ReplaceModel>;
-  /** Saved rows on this machine (its lists and its projects') that still name `from`. */
+  /** Saved rows on this machine (its lists and its projects') that Replace would change. */
   readonly rows: number;
 }
 
@@ -403,5 +403,17 @@ export function newerReleaseOffers(input: {
         rows: 1,
       });
     }
-  return [...offers.values()];
+  // Offered only where Replace would change a row: the planner's own rules
+  // (a disabled source, Complex or Review taking a free model, an open-model
+  // Review route) leave some rows as they are, and its count is what changes.
+  return [...offers.values()].flatMap((offer) => {
+    // Rows that name the old model; a later copy of the new one it drops is not one.
+    const rows = planModelReplacement({
+      settings,
+      providers,
+      from: offer.from,
+      to: offer.to,
+    }).rows.filter((row) => row.note !== "duplicate-removed").length;
+    return rows === 0 ? [] : [{ ...offer, rows }];
+  });
 }
