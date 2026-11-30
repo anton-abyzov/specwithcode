@@ -34,7 +34,9 @@ export const viewerHtml = (viewer: NamedViewer, bannerClaim?: string): string =>
   const machine = viewer.machine;
   if (machine === undefined) {
     const claim =
-      bannerClaim === undefined ? "" : `, calls itself "${escapeHtml(displayName(bannerClaim))}"`;
+      bannerClaim === undefined
+        ? ""
+        : `, calls itself "${escapeHtml(displayName(bannerClaim.replace(/["‘’“”()]/g, "")))}"`;
     return `${escapeHtml(displayName(viewer.label))}${claim} (${id})`;
   }
   const hex = machineColorHex(machine.color);

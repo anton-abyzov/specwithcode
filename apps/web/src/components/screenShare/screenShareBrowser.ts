@@ -41,6 +41,7 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 
 import { readStoredBrowserDpopKey, signBytesWithDeviceKey } from "../../cloud/dpop";
 import { connectionAtomRuntime } from "../../connection/runtime";
+import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { environmentSession, readPreparedConnection } from "../../state/session";
@@ -185,12 +186,16 @@ const requestMachine = async (
   body: unknown,
   signal?: AbortSignal,
 ): Promise<MachineAnswer> => {
-  const source = environmentSession.preparedConnectionValueAtom(environmentId);
-  const prepared = await waitForViewerValue(
-    appAtomRegistry,
-    Atom.make((get) => Option.getOrNull(get(source))),
-    signal,
-  );
+  const prepared =
+    signal === undefined
+      ? readPreparedConnection(environmentId)
+      : await waitForViewerValue(
+          appAtomRegistry,
+          Atom.make((get) =>
+            Option.getOrNull(get(environmentSession.preparedConnectionValueAtom(environmentId))),
+          ),
+          signal,
+        );
   if (prepared === null) return { status: "unreachable" };
   let requestUrl = "";
   const result = await executeAtomQuery(
@@ -246,7 +251,12 @@ const announceFrom = (
   environmentId: EnvironmentId,
   onAnnounce?: (result: ScreenShareViewerAnnounce) => void,
 ): ScreenViewerDeps["announce"] => {
-  if (typeof window === "undefined" || window.desktopBridge === undefined) return undefined;
+  if (
+    typeof window === "undefined" ||
+    window.desktopBridge === undefined ||
+    isLocalEnvironmentDisabled()
+  )
+    return undefined;
   return async () => {
     const result = await announceViewerMachine<EnvironmentId>(environmentId, {
       primary: (signal) => waitForViewerValue(appAtomRegistry, primaryEnvironmentIdAtom, signal),

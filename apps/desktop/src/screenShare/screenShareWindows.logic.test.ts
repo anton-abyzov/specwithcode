@@ -77,8 +77,13 @@ describe("the banner page", () => {
       'A Mac, calls itself "M5" (ID VEE7) is controlling',
     );
     const hostile = bannerHtml({ ...view, claimedLabel: '"><img>&' });
-    expect(hostile).toContain('calls itself "&#34;&#62;&#60;img&#62;&#38;"');
+    expect(hostile).toContain('calls itself "&#62;&#60;img&#62;&#38;"');
     expect(hostile).not.toContain("<img>");
+    for (const claim of ['M5" (Office Mac, ID Q4MX', "M5“”‘’ (Office Mac, ID Q4MX)"]) {
+      expect(bannerHtml({ ...view, claimedLabel: claim })).toContain(
+        'A Mac, calls itself "M5 Office Mac, ID Q4MX" (ID VEE7)',
+      );
+    }
   });
 
   it("says who is viewing and has Stop", () => {
