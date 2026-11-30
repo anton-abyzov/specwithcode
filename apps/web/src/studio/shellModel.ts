@@ -579,6 +579,41 @@ export function threadsSummary(
   return `${parts.join(" · ")}.`;
 }
 
+/**
+ * What a filtered Threads list leaves out of the project's waiting count, so the
+ * header can say where the rest wait and offer to list them. The count stays the
+ * project's (it matches the badge); this names the difference. Null when the list
+ * shows everything that waits.
+ */
+export function hiddenWaiting(input: {
+  /** The project's waiting count, as the badge and header say it. */
+  readonly total: number;
+  /** How many of them the filtered list and header still show. */
+  readonly shown: number;
+  /** Waiting threads the filters hide, by the machine they run on. */
+  readonly byMachine: ReadonlyMap<string, number>;
+  readonly machineLabel: (machineId: string) => string;
+  /** Only the machine filter is on, so whatever it hides runs on another machine. */
+  readonly machineOnly: boolean;
+}): { readonly count: number; readonly text: string } | null {
+  const count = input.total - input.shown;
+  if (count <= 0) return null;
+  const machines = [...input.byMachine].filter(([, waiting]) => waiting > 0);
+  const named = machines.reduce((sum, [, waiting]) => sum + waiting, 0);
+  // Every hidden item is accounted for by machine, so the header can say where.
+  if (named >= count && machines.length === 1)
+    return { count, text: `${count} more on ${input.machineLabel(machines[0]![0])}` };
+  if (named >= count && machines.length > 1)
+    return {
+      count,
+      text: input.machineOnly
+        ? `${count} more on other machines`
+        : `${count} more hidden by filters`,
+    };
+  // Something counted is not a row of this list; say so rather than guess a machine.
+  return { count, text: `${count} more not in this list` };
+}
+
 const ATTENTION_WORDS = {
   input: "Answer needed",
   message: "Reply needed",
@@ -586,6 +621,7 @@ const ATTENTION_WORDS = {
   held: "Queue held",
   plan: "Plan ready",
   approval: "Approval requested",
+  limit: "Usage limit reached",
 } as const;
 
 /** What an attention action asks of the person, in the rows' own words. */
@@ -618,6 +654,8 @@ export const THREAD_GROUPS_FOLDED_BY_DEFAULT: readonly ProjectThreadGroup[] = ["
 
 export type ThreadTone =
   | "waiting"
+  /** A usage limit stopped the turn: it needs the person, but asks no question. */
+  | "limited"
   | "working"
   | "background"
   | "failed"
@@ -636,6 +674,7 @@ export function threadTone(thread: EnvironmentThreadShell, hostOffline = false):
   if (group === "Resolved") return "resolved";
   if (hostOffline) return "unknown";
   if (status === "failed") return "failed";
+  if (status === "limited" && group === "Needs you") return "limited";
   if (group === "Needs you") return "waiting";
   if (threadRuntimeIsActive(thread.runtime)) return "working";
   if (threadDependencyWait(thread)) return "background";
@@ -699,6 +738,7 @@ export function runFailureReason(lastError: string | null | undefined): string |
 
 export const THREAD_TONE_LABELS: Record<ThreadTone, string> = {
   waiting: "Needs you",
+  limited: "Usage limit reached",
   working: "Working",
   background: "Waiting for background work",
   failed: "Run failed",

@@ -189,9 +189,11 @@ export function deriveSessions(
           projectByKey.get(`${thread.environmentId}:${thread.projectId}`)?.workspaceSettings
             ?.coordinatorThreadId ?? null,
         ) !== null;
-      const observedAttention: AttentionKind | null =
+      const observedReason =
         classifyProjectActions(observeProjectThread(thread, "live", questionGoesToLead))[0]
           ?.reason ?? null;
+      const observedAttention: AttentionKind | null =
+        observedReason === "limit" ? "limited" : observedReason;
       const settled = thread.settledOverride === "settled";
       const waitingOnStep =
         health?.state === "waiting" &&

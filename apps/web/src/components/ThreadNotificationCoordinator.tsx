@@ -389,7 +389,11 @@ function EnvironmentNotifications({
           coordinatorIds.current.get(thread.projectId) ?? null,
         ),
       );
-      const observedActions = classifyProjectActions(observation);
+      // A limit stop already alerts through the run's own "Usage limit reached"
+      // notice below, so its attention item raises no second one.
+      const observedActions = classifyProjectActions(observation).filter(
+        (action) => action.reason !== "limit",
+      );
       // Baseline absence must end persisted episodes too, including after every client restarted.
       for (const reason of ["plan", "held"] as const) {
         if (

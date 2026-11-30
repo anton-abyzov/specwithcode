@@ -40,6 +40,7 @@ vi.mock("./ModelBadge", () => ({
   useProviderEntriesByEnvironment: () => new Map(),
 }));
 
+import { aggregateProjectAttention } from "@specweave-studio/client-runtime/state/projectAttention";
 import { modelLabel } from "../../../studio/shellModel";
 import { toastManager } from "../../ui/toast";
 import { ThreadsPane } from "./ThreadsPane";
@@ -99,6 +100,7 @@ const render = (
       | "remoteWorkers"
       | "remoteWorkerCount"
       | "renderNotice"
+      | "attention"
     >
   > = {},
 ) =>
@@ -538,5 +540,67 @@ describe("the Agent filter", () => {
     } finally {
       localStorage.removeItem("studio:project-threads-filters:v1");
     }
+  });
+});
+
+// November 30, 2026: the badge said 11 while Needs you, narrowed to this machine, listed 1.
+describe("waiting threads a machine filter hides", () => {
+  const labels = new Map<string, string>([
+    ["host", "M5"],
+    ["env-m4", "m4"],
+  ]);
+  const limitStop = {
+    ...thread("limited", "Stopped on a limit"),
+    runtime: {
+      status: "failed",
+      lastErrorClass: "usage_limit",
+      lastErrorAt: "2026-11-30T19:00:00.000Z",
+    },
+  } as unknown as EnvironmentThreadShell;
+  const asking = (id: string) =>
+    ({
+      ...thread(id, `Question ${id}`),
+      environmentId: "env-m4",
+      hasPendingUserInput: true,
+    }) as unknown as EnvironmentThreadShell;
+  const threads = [limitStop, asking("q1"), asking("q2")];
+  const attention = aggregateProjectAttention({
+    members: ["host", "env-m4"].map((environmentId) => ({
+      environmentId,
+      projectId: "aide",
+      coordinatorThreadId: "coordinator",
+      freshness: "live" as const,
+      includeUserRoots: true,
+    })),
+    roots: threads,
+    threads,
+  });
+
+  it("names where the rest wait, counts them on the chip and lists them on one press", async () => {
+    expect(attention.count).toBe(3);
+    localStorage.setItem(
+      "studio:project-threads-machine:v1",
+      JSON.stringify({ "host:aide": "host" }),
+    );
+    await render(false, threads, false, { machineLabels: labels, attention });
+
+    const needsYou = () =>
+      [...container.querySelectorAll<HTMLElement>("[data-attention]")].map(
+        (row) => row.dataset.threadId,
+      );
+    expect(needsYou()).toEqual(["limited"]);
+    const limitedRow = container.querySelector<HTMLElement>('[data-thread-id="limited"]')!;
+    expect(limitedRow.dataset.tone).toBe("limited");
+    expect(limitedRow.textContent).toContain("Usage limit reached");
+
+    const elsewhere = container.querySelector<HTMLButtonElement>("[data-waiting-elsewhere]")!;
+    expect(elsewhere.textContent?.replace(/\s+/g, " ").trim()).toBe("2 more on m4 · Show all");
+    const m4 = container.querySelector<HTMLButtonElement>('[data-machine-choice="env-m4"]')!;
+    expect(m4.querySelector(".sws-filter-waiting")?.textContent).toBe("2");
+    expect(m4.getAttribute("aria-label")).toContain("2 need you");
+
+    await act(async () => elsewhere.click());
+    expect(needsYou().sort()).toEqual(["limited", "q1", "q2"]);
+    expect(container.querySelector("[data-waiting-elsewhere]")).toBeNull();
   });
 });

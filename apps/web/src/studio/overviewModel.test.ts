@@ -575,7 +575,9 @@ describe("native shells and explicit instance selection", () => {
       new Set(["host"]),
     );
     expect(views).toHaveLength(1);
-    expect(views[0]?.attention).toBeNull();
+    // November 30, 2026: a usage-limit stop needs the person until a run continues it.
+    expect(views[0]?.attention).toBe("limited");
+    expect(views[0]?.attentionLabel).toBe("Usage limit reached");
   });
   it("keeps disconnected cached work and approvals as history until the host reconnects", () => {
     const shells = [
