@@ -110,6 +110,7 @@ class FixtureEngine(
                     aide = if (aideEnabled) FixtureSample.aide else null,
                     projects = FixtureSample.projects,
                     threadsByProject = FixtureSample.threads(now).groupBy { it.projectRef ?: FixtureSample.specweave },
+                    devices = FixtureDevices.devices,
                     modelChoices = FixtureSample.machines.associate { it.id to FixtureSample.modelChoices },
                     replyStyles = FixtureSample.machines.associate { machine ->
                         val online = machine.status.isOnline
@@ -301,6 +302,9 @@ class FixtureEngine(
         rows[index] = rows[index].copy(kind = Kind.Access(current.copy(state = state)))
         refresh(target)
     }
+
+    override suspend fun deviceHubAccess(machineId: String, hostId: String): DeviceHubAccess =
+        throw SyncError.SendBlocked(FixtureDevices.NO_STREAM)
 
     override suspend fun perform(action: ThreadAction, thread: ThreadRef) {
         val model = requireModel()

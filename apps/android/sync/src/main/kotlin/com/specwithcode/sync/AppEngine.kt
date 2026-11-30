@@ -165,6 +165,13 @@ interface AppEngine {
     suspend fun allowDevice(code: String, machineId: String): AllowDeviceOutcome = AllowDeviceOutcome.NoLongerAllowed
 
     /**
+     * A fresh ticket and hub address for the device viewer, for a device on [hostId] of
+     * [machineId]. Throws with a readable message when the machine cannot show devices.
+     */
+    suspend fun deviceHubAccess(machineId: String, hostId: String): DeviceHubAccess =
+        throw SyncError.SendBlocked("Devices can't be shown from this connection.")
+
+    /**
      * The push token, once the system handed one over and notifications are allowed; null when
      * they are off. The engine registers this phone with the relay again.
      */
@@ -172,5 +179,5 @@ interface AppEngine {
 
     // Not ported yet from iOS (each keeps its iOS name so the port is a fill-in):
     // archivedThreadLinkMachines, connectSignIn / connectSignOut / connectPhones and the rest of
-    // SpecWithCode Connect, deviceHubAccess.
+    // SpecWithCode Connect.
 }

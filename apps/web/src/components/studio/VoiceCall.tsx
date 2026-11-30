@@ -16,6 +16,7 @@ import {
 import {
   WS_METHODS,
   type DesktopBridge,
+  type DesktopVoiceReplyRecord,
   type DesktopVoiceStatus,
   type EnvironmentId,
   type VoiceSettings as VoiceSettingsValue,
@@ -37,7 +38,7 @@ import {
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { CoordinatorReplyWaiter, type CoordinatorReplySnapshot } from "../../studio/voiceCallReply";
-import { openCallMicrophone, playCallAudio } from "../../studio/voiceCallAudio";
+import { measureCallAudio, openCallMicrophone, playCallAudio } from "../../studio/voiceCallAudio";
 import { canHostVoiceCall, isLinuxVoiceHost, voiceHostName } from "../../studio/voiceCallSupport";
 import {
   AlertDialog,
@@ -64,7 +65,7 @@ type VoiceBridge = Required<
     | "openMicrophoneSettings"
   >
 > &
-  Pick<DesktopBridge, "getSystemLocale">;
+  Pick<DesktopBridge, "getSystemLocale" | "recordVoiceReply">;
 
 function voiceBridge(): VoiceBridge | null {
   const bridge = typeof window === "undefined" ? undefined : window.desktopBridge;
@@ -98,24 +99,100 @@ const synthesizeOnServer = createEnvironmentRpcCommand(connectionAtomRuntime, {
  * Speaks a reply with the voice saved in the primary server's settings: the
  * server calls ElevenLabs with the key it keeps, or this Mac speaks it.
  */
+type ReplyFailureCause = NonNullable<DesktopVoiceReplyRecord["error"]>;
+
+/** The server's own ElevenLabs messages (apps/server/src/voice), each with its code. */
+const ELEVENLABS_FAILURES: ReadonlyMap<string, ReplyFailureCause> = new Map([
+  ["Could not read voice settings.", "settings-unreadable"],
+  ["ElevenLabs is not selected in Voice settings.", "not-configured"],
+  ["Add your ElevenLabs API key and voice ID in Voice settings.", "not-configured"],
+  ["Enter a valid ElevenLabs voice ID.", "not-configured"],
+  ["Your team's rules do not approve ElevenLabs for spoken replies.", "team-rules"],
+  ["ElevenLabs access was refused. Check the API key and voice access.", "refused"],
+  ["ElevenLabs is at its usage or request limit. Check your ElevenLabs account.", "limit"],
+  ["The selected ElevenLabs voice was not found. Check the voice ID.", "voice-not-found"],
+  ["ElevenLabs could not be reached. Check your connection and try again.", "unreachable"],
+  ["Voice call ended.", "unreachable"],
+  ["ElevenLabs returned an invalid audio response.", "interrupted"],
+  ["ElevenLabs returned no audio.", "interrupted"],
+  ["ElevenLabs audio was interrupted or too large. Try again.", "interrupted"],
+]);
+
+/**
+ * The cause of a failed ElevenLabs reply as one fixed code, by exact match on
+ * the server's messages, so no free text reaches the trace. Anything else is
+ * "failed".
+ */
+export function elevenLabsFailureCause(failure: unknown): ReplyFailureCause {
+  const detail = (failure as { readonly detail?: unknown } | null)?.detail;
+  return (typeof detail === "string" && ELEVENLABS_FAILURES.get(detail)) || "failed";
+}
+
 async function speakReply(
   bridge: VoiceBridge,
   environmentId: EnvironmentId | null,
   voice: VoiceSettingsValue,
   text: string,
+  language: string | undefined,
 ): Promise<Uint8Array> {
+  // The language only labels the reply's trace span; it never picks the voice.
+  const labelled = language ? { language } : {};
   if (voice.provider !== "elevenlabs") {
-    return bridge.synthesizeVoice({ text, voiceId: voice.localVoiceId, rate: voice.rate });
+    return bridge.synthesizeVoice({
+      text,
+      voiceId: voice.localVoiceId,
+      rate: voice.rate,
+      ...labelled,
+    });
   }
   if (environmentId === null) throw new Error("Voice settings are not available yet.");
+  const started = performance.now();
   const result = await runAtomCommand(
     appAtomRegistry,
     synthesizeOnServer,
-    { environmentId, input: { text } },
+    { environmentId, input: { text, ...labelled } },
     { reportFailure: false, reportDefect: false },
   );
-  if (result._tag !== "Success") throw squashAtomCommandFailure(result);
-  return Uint8Array.from(atob(result.value.audio), (char) => char.charCodeAt(0));
+  const engineMs = performance.now() - started;
+  const record = (fields: {
+    audioMs?: number;
+    peak?: number;
+    outcome: "audio" | "error";
+    error?: ReplyFailureCause;
+  }) =>
+    void bridge
+      .recordVoiceReply?.({
+        engine: "elevenlabs",
+        ...labelled,
+        characters: text.length,
+        engineMs: Math.min(engineMs, 3_600_000),
+        ...fields,
+      })
+      .catch(() => undefined);
+  if (result._tag !== "Success") {
+    const failure = squashAtomCommandFailure(result);
+    // The server's own fixed messages; a provider's body never reaches here.
+    record({ outcome: "error", error: elevenLabsFailureCause(failure) });
+    throw failure;
+  }
+  const audio = Uint8Array.from(atob(result.value.audio), (char) => char.charCodeAt(0));
+  // Measured off the reply's path, so playback never waits on the trace.
+  void measureCallAudio(audio).then((measured) =>
+    record(
+      measured === "undecodable"
+        ? { outcome: "error", error: "undecodable" }
+        : {
+            ...(measured === null
+              ? {}
+              : {
+                  audioMs: Math.min(Math.round(measured.seconds * 1000), 3_600_000),
+                  peak: measured.peak,
+                }),
+            outcome: "audio",
+          },
+    ),
+  );
+  return audio;
 }
 
 /**
@@ -336,7 +413,13 @@ export function useVoiceCall(
       },
       ask: (text, signal) => askRef.current(text, signal),
       synthesize: (text) =>
-        speakReply(bridge, voiceRef.current.environmentId, voiceRef.current.voice, text),
+        speakReply(
+          bridge,
+          voiceRef.current.environmentId,
+          voiceRef.current.voice,
+          text,
+          languageRef.current || locale,
+        ),
       play: playCallAudio,
       onStateChange: (next) => {
         setState(next);

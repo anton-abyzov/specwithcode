@@ -122,6 +122,10 @@ data class ProjectSummary(
     val hasUnread: Boolean = false,
     /** Each machine's copy of a project linked across machines, coordinator first. Empty for one machine. */
     val members: List<ProjectMember> = emptyList(),
+    /** Other machines the linked project names, from this copy's own member list (`linkedMachineIds` on the web). */
+    val linkedMachineIds: List<String> = emptyList(),
+    /** The machine that now runs this copy's coordinator, when it was handed off elsewhere. */
+    val coordinatorElsewhereId: String? = null,
 ) {
     val id: ProjectRef get() = ref
 

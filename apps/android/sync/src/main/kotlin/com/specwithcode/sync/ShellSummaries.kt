@@ -367,6 +367,29 @@ object ShellSummaries {
         return groups.values.toList()
     }
 
+    /**
+     * Where [copy]'s coordinator went when it was handed off, following later moves, as the
+     * web's `coordinatorElsewhere`. Null when the copy is not workers-only, names no successor,
+     * or the coordinator is on its own machine.
+     */
+    internal fun coordinatorElsewhere(copy: LinkedCopy, copies: List<LinkedCopy>): String? {
+        val first = copy.project.workspaceSettings?.coordinatorBinding ?: return null
+        if (first.state != CoordinatorBindingState.Transferred) return null
+        var successor = first.successor ?: return null
+        fun key(environmentId: String, projectId: String) = "$environmentId:$projectId"
+        val seen = mutableSetOf(key(copy.summary.ref.environmentId, copy.summary.ref.projectId))
+        while (true) {
+            val next = key(successor.environmentId, successor.projectId)
+            if (!seen.add(next)) return null
+            val binding = copies.firstOrNull { key(it.summary.ref.environmentId, it.summary.ref.projectId) == next }
+                ?.project?.workspaceSettings?.coordinatorBinding
+            val later = binding?.successor
+            if (binding == null || binding.state != CoordinatorBindingState.Transferred || later == null) break
+            successor = later
+        }
+        return successor.environmentId.takeIf { it != copy.summary.ref.environmentId }
+    }
+
     /** The active coordinator with the highest epoch among linked copies. */
     internal fun activeCoordinator(copies: List<LinkedCopy>): LinkedCopy? = copies
         .filter { it.project.workspaceSettings?.coordinatorBinding?.state == CoordinatorBindingState.Active }
@@ -394,9 +417,13 @@ object ShellSummaries {
                 folder = ProjectPinning.normalizePath(copy.project.workspaceRoot),
             )
         }
+        val here = primary.summary.ref.environmentId
         val summary = primary.summary.copy(
             title = groupLabel(copies, primary, logicalId),
             members = members,
+            linkedMachineIds = (primary.project.workspaceSettings?.logicalProject?.members ?: emptyList())
+                .map { it.environmentId }.filter { it != here }.distinct(),
+            coordinatorElsewhereId = coordinatorElsewhere(primary, copies),
             isPinned = copies.any { it.summary.isPinned },
             archived = live.isEmpty(),
             isAutomated = copies.all { it.summary.isAutomated },

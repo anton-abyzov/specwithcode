@@ -817,18 +817,16 @@ export const make = Effect.gen(function* () {
           // The sheet writer renames over the file, which Windows refuses while
           // the scan still holds it open.
           if (existing.kind === "text") await existing.handle.close();
-          // A whiteboard, a form or a new Sheet stays inside the project, also through a
-          // symlinked folder or a dangling link: the editor opens only files inside it.
+          // A Sheet, a whiteboard or a form stays inside the project, also through a
+          // symlinked folder or file: the editor opens only files inside it.
+          const realRoot = await NodeFSP.realpath(input.cwd);
+          const inside = NodePath.relative(realRoot, destination);
           if (
-            isWhiteboardPath(target.relativePath) ||
-            isFormPath(target.relativePath) ||
-            input.expectedRevision === NEW_FILE_REVISION
+            inside === ".." ||
+            inside.startsWith(`..${NodePath.sep}`) ||
+            NodePath.isAbsolute(inside)
           ) {
-            const realRoot = await NodeFSP.realpath(input.cwd);
-            const inside = NodePath.relative(realRoot, destination);
-            if (inside.startsWith("..") || NodePath.isAbsolute(inside)) {
-              throw new Error(`${target.relativePath} leads outside the project.`);
-            }
+            throw new Error(`${target.relativePath} leads outside the project.`);
           }
           // A new whiteboard or form may be the first file in its folder.
           if (existing.kind === "missing") {

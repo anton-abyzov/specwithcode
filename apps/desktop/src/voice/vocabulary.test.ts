@@ -12,6 +12,7 @@ import {
   looksSecret,
   parseVocabulary,
   productWords,
+  wavInfo,
   wavPeak,
   wavSeconds,
   whisperPrompt,
@@ -279,6 +280,44 @@ describe("silence", () => {
     expect(wavSeconds(new Uint8Array(44))).toBe(0);
   });
 
+  /** A WAV with `chunks` before `data`, as Core Audio's AVAudioFile writes it. */
+  function riff(format: { code: number; bits: number; rate: number }, data: Uint8Array) {
+    const pad = 4040;
+    const bytes = new Uint8Array(12 + 24 + 8 + pad + 8 + data.byteLength);
+    const view = new DataView(bytes.buffer);
+    const ascii = (offset: number, text: string) =>
+      [...text].forEach((char, index) => view.setUint8(offset + index, char.charCodeAt(0)));
+    ascii(0, "RIFF");
+    view.setUint32(4, bytes.byteLength - 8, true);
+    ascii(8, "WAVE");
+    ascii(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, format.code, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, format.rate, true);
+    view.setUint32(28, (format.rate * format.bits) / 8, true);
+    view.setUint16(32, format.bits / 8, true);
+    view.setUint16(34, format.bits, true);
+    ascii(36, "FLLR");
+    view.setUint32(40, pad, true);
+    ascii(44 + pad, "data");
+    view.setUint32(48 + pad, data.byteLength, true);
+    bytes.set(data, 52 + pad);
+    return bytes;
+  }
+
+  it("reads length and level from the data chunk wherever it sits", () => {
+    const silent16 = riff({ code: 1, bits: 16, rate: 22_050 }, new Uint8Array(44_100));
+    expect(wavInfo(silent16)).toEqual({ seconds: 1, peak: 0 });
+    const loud = new Float32Array(24_000);
+    loud[100] = -0.75;
+    const float32 = riff({ code: 3, bits: 32, rate: 24_000 }, new Uint8Array(loud.buffer));
+    expect(wavInfo(float32)).toEqual({ seconds: 1, peak: 0.75 });
+    expect(wavSeconds(float32)).toBe(1);
+    expect(wavPeak(float32)).toBe(0.75);
+    expect(wavInfo(new Uint8Array(44))).toBeNull();
+  });
+
   it("drops anything a recording with no speech level produced", () => {
     expect(
       judgeTranscript("I'm going to show you how to do it.", { prompt: "", peak: 0.01 }),
@@ -331,6 +370,30 @@ describe("silence", () => {
     expect(judgeTranscript("こんにちは", { prompt: "", peak: 0.5, language: "ja" }).text).toBe(
       "こんにちは",
     );
+  });
+
+  it("drops another alphabet in every language Whisper writes in its own script", () => {
+    const heard = (text: string, language: string) =>
+      judgeTranscript(text, { prompt: "", peak: 0.5, language });
+    // Greek pinned, Cyrillic heard: the case that used to pass.
+    expect(heard("Привет как дела", "el").dropped).toBe("script");
+    expect(heard("Καλημέρα σας", "el").text).toBe("Καλημέρα σας");
+    expect(heard("שלום עולם", "he").text).toBe("שלום עולם");
+    expect(heard("Привет как дела", "he").dropped).toBe("script");
+    expect(heard("مرحبا بالعالم", "ar").text).toBe("مرحبا بالعالم");
+    expect(heard("नमस्ते दुनिया", "hi").text).toBe("नमस्ते दुनिया");
+    expect(heard("नमस्ते दुनिया", "ar").dropped).toBe("script");
+    expect(heard("안녕하세요", "ko").text).toBe("안녕하세요");
+    expect(heard("こんにちは", "ko").dropped).toBe("script");
+    expect(heard("你好世界", "zh").text).toBe("你好世界");
+    expect(heard("スーパー", "ja").text).toBe("スーパー");
+    // Latin names and code words stay allowed everywhere.
+    expect(heard("SpecWeave verify", "el").text).toBe("SpecWeave verify");
+    // Languages written in two scripts keep both: Punjabi in Shahmukhi, Sindhi in Devanagari.
+    expect(heard("میں پنجابی بولدا آں", "pa-PK").text).toBe("میں پنجابی بولدا آں");
+    expect(heard("ਮੈਂ ਪੰਜਾਬੀ ਬੋਲਦਾ ਹਾਂ", "pa").text).toBe("ਮੈਂ ਪੰਜਾਬੀ ਬੋਲਦਾ ਹਾਂ");
+    expect(heard("मां सिन्धी गाल्हायां", "sd").text).toBe("मां सिन्धी गाल्हायां");
+    expect(heard("Привет как дела", "pa").dropped).toBe("script");
   });
 
   it("keeps a soft voice that Apple's recognizer heard", () => {

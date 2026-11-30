@@ -3370,9 +3370,11 @@ const make = Effect.gen(function* () {
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
         yield* assertCheckAllowed(input.check, [limits, existing]);
         // A coordinator cannot bind a routine to itself; it keeps its own thread.
+        // Asking for a thread of its own wins over binding, as it does at create.
         const bindToCurrentThread =
           input.bindToCurrentThread === true &&
-          callerIsCoordinator(parent, yield* requireProject(existing.projectId))
+          (input.ownThread === true ||
+            callerIsCoordinator(parent, yield* requireProject(existing.projectId)))
             ? undefined
             : input.bindToCurrentThread;
         if (
@@ -3422,7 +3424,13 @@ const make = Effect.gen(function* () {
             : { modelPinned: input.modelSelection !== null }),
           ...(input.check === undefined ? {} : { check: input.check }),
           ...(input.brief === undefined ? {} : { brief: input.brief }),
-          ...(input.ownThread === undefined ? {} : { ownThread: input.ownThread }),
+          // A rebind decides whose thread runs it, as create does: a worker's
+          // thread is the worker's, an unbound routine gets a thread of its own.
+          ...(input.ownThread !== undefined
+            ? { ownThread: input.ownThread }
+            : bindToCurrentThread === undefined
+              ? {}
+              : { ownThread: !bindToCurrentThread }),
           // The definition the caller read, and only that: the read above is not
           // what the caller saw, and would pass for whatever the routine is now.
           ...(input.definitionHash === undefined
