@@ -270,6 +270,17 @@ final class SwitchedConnector: WebSocketConnector {
       #expect(await until { h.model.machines.first?.displayName == "New Office" && h.model.machineColors[env] == .teal })
       #expect(await untilAsync { await h.cache.cached(env).nicknames?[env]?.color == .teal })
     }
+    // A rename without a color never lifts the older color to its stamp, where
+    // it would beat a newer choice another machine holds.
+    entry.settingsAreLive = false
+    h.engine.settingsChanged(entry, old)
+    var plain = old
+    plain.machineNicknames[env] = MachineNicknameEntry(name: "Renamed", updatedAt: "2026-10-20T12:00:00.000Z")
+    h.engine.settingsChanged(entry, plain)
+    #expect(entry.settings?.machineNicknames[env] == plain.machineNicknames[env])
+    let fleet = MachineNickname.mergeEntries([try #require(entry.settings).machineNicknames, new.machineNicknames])[env]
+    #expect(fleet?.name == "Renamed")
+    #expect(fleet?.color == .teal)
     // The next socket's first answer replaces what this one left.
     entry.settingsAreLive = false
     h.engine.settingsChanged(entry, old)

@@ -34,6 +34,11 @@ public enum MachineNickname {
     return merged
   }
 
+  /// Two readings of one machine's map: each entry as its newest stamp has it.
+  static func newestEntries(_ current: [String: MachineNicknameEntry], _ incoming: [String: MachineNicknameEntry]) -> [String: MachineNicknameEntry] {
+    current.merging(incoming) { newer($0, $1) }
+  }
+
   private static func newer(_ current: MachineNicknameEntry, _ incoming: MachineNicknameEntry) -> MachineNicknameEntry {
     let difference = stamp(incoming) - stamp(current)
     let incomingWins: Bool
