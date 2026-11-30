@@ -151,6 +151,29 @@ class DeviceViewerTest {
         assertEquals("Nope", viewer.streamError)
     }
 
+    @Test fun noPageStaysBehindAnErrorOrInTheBackground() {
+        val viewer = viewer()
+        assertTrue(viewer.showsPage)
+        viewer.background()
+        assertFalse(viewer.showsPage)
+        viewer.foreground()
+        assertTrue(viewer.showsPage)
+        viewer.received(DeviceStreamMessage.StatusChanged(Status.Error, "Lost the stream"))
+        assertFalse(viewer.showsPage)
+        // Back from the background after the error: still no page with the old ticket.
+        viewer.background()
+        viewer.foreground()
+        assertFalse(viewer.showsPage)
+        viewer.reconnect()
+        viewer.beginAttempt()
+        assertTrue(viewer.showsPage)
+        // A first crash reloads at once in a new page; a second one gives up and leaves none.
+        viewer.processTerminated()
+        assertTrue(viewer.showsPage)
+        viewer.processTerminated()
+        assertFalse(viewer.showsPage)
+    }
+
     @Test fun commandsReachThePage() {
         val scripts = mutableListOf<String>()
         viewer(scripts).command(DeviceCommand.Home)

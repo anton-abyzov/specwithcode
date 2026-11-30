@@ -43,6 +43,12 @@ class DeviceViewerState(
     private var processRetried = false
 
     /**
+     * Whether a page may exist: not in the background, not behind an error (it would keep the
+     * old ticket streaming until the person reconnects) and not the attempt whose process died.
+     */
+    val showsPage: Boolean get() = !paused && streamError == null && deadAttempt != attempt
+
+    /**
      * The app went to the background. The page is dropped rather than told to stop, since a page
      * still loading would ignore the stop and start streaming afterwards.
      */

@@ -160,7 +160,7 @@ fun DeviceViewerScreen(machineId: String, key: String, state: AppState, engine: 
         val colors = Weave.colors
         Box(Modifier.fillMaxSize().background(colors.sunken).testTag("device.viewer")) {
             val access = viewer.access
-            if (session != null && access != null && script != null && viewer.deadAttempt != viewer.attempt && !viewer.paused) {
+            if (session != null && access != null && script != null && viewer.showsPage) {
                 val html = remember(access, session.deviceId, session.isAndroid) {
                     DeviceStreamDocument.html(DeviceStreamDocument.configuration(access, session), script)
                 }
