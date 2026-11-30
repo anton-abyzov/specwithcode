@@ -20,6 +20,10 @@ import { describe, expect, it } from "vite-plus/test";
 import { provider } from "../studio/fixtures.ts";
 import { limitHandoffTrackState } from "./limitHandoffTrack.ts";
 import {
+  inheritedRunsLeftOnPreviousSelection,
+  queuedRunStartSelection,
+} from "./QueueFollowsThread.ts";
+import {
   apiCreditOrigin,
   LIMIT_FALLBACK_MESSAGE_PREFIX,
   limitFallbackReturnCommand,
@@ -204,6 +208,55 @@ describe("a Fable-only limit on a Tracks project (1579)", () => {
         LIMIT_FALLBACK_MESSAGE_PREFIX,
       ),
     ).toBeNull();
+  });
+
+  it("takes the README thread's shape: a failed Fable run with a wake and a send queued on Fable", () => {
+    // The README thread had a delegated wake queued 20 seconds before the stop.
+    const fable = { instanceId: claudeId, model: FABLE };
+    const queued = (id: string, ordinal: number, message: string) => ({
+      id: RunId.make(id),
+      ordinal,
+      status: "queued" as const,
+      providerInstanceId: claudeId,
+      modelSelection: fable,
+      userMessageId: message as never,
+    });
+    const wake = queued("r2", 2, "message:delegated-completion:t1");
+    const send = queued("r3", 3, "message:person:t1");
+    // Queued runs do not hold the stopped thread: the switch still dispatches.
+    expect(providerFallbackCommand(stopped as never, providers, rule as never, now)).toMatchObject({
+      commandId: "limit-fallback:t1:r1",
+      modelSelection: { model: OPUS },
+    });
+    const messages = [
+      {
+        id: "message:delegated-completion:t1",
+        createdBy: "agent",
+        creationSource: "server",
+        delegatedCompletion: { taskId: "task-1" },
+        text: "Task finished",
+        attachments: [],
+      },
+      {
+        id: "message:person:t1",
+        createdBy: "user",
+        creationSource: "client",
+        text: "Also check the badges",
+        attachments: [],
+      },
+    ];
+    const projection = {
+      thread: { modelSelection: fable },
+      runs: [wake, send],
+      messages,
+    } as never;
+    // A send that took the thread's Fable goes with the thread to Opus on the same login.
+    expect(inheritedRunsLeftOnPreviousSelection(projection, opus).map(({ run }) => run.id)).toEqual(
+      ["r3"],
+    );
+    // The wake follows the thread's selection when it starts, so it starts on Opus, not Fable.
+    const moved = { thread: { modelSelection: opus }, messages } as never;
+    expect(queuedRunStartSelection(moved, wake as never)).toEqual(opus);
   });
 
   it("still counts Complex as out here, so another machine with Complex goes first", () => {
