@@ -4,158 +4,165 @@
 
 <h1 align="center">SpecWithCode</h1>
 
-<p align="center"><b>One desktop app for Claude Code, Codex, Copilot and your other coding agents.</b><br/>Run tasks side by side on your own machines. Set a fallback so another provider can continue when one hits its limit.</p>
-
-<p align="center">Free and open source under MIT. Bring your own provider accounts or API keys.</p>
+<p align="center"><b>Your subscriptions. Your machines. One coordinator.</b><br/>Claude Code, Codex, GitHub Copilot and your other coding agents in one desktop app, on your own accounts.</p>
 
 <p align="center">
-  <img src="assets/readme/app-window.webp" width="800" alt="The real SpecWithCode desktop app with project navigation and coding-agent conversations." />
-  <br/><sub>Real app, demonstration project. <a href="https://specwithcode.com/?utm_source=github&utm_medium=readme&utm_campaign=stars-nov26">Watch the demo</a>.</sub>
+  <a href="https://specwithcode.com/?utm_source=github&utm_medium=readme&utm_campaign=stars-nov26">Website</a> ·
+  <a href="#install">Install</a> ·
+  <a href="docs/README.md">Docs</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 <p align="center">
-  <img src="assets/readme/demo.gif" width="800" alt="A real SpecWithCode run. Claude Code reaches its usage limit, the banner shows the reset time, and the thread continues on Codex in the same worktree." />
-  <br/><sub>Real run, 15 s. Claude Code reaches its usage limit and the thread continues on Codex under the project rule.</sub>
-</p>
-
-## Try it
-
-**Desktop:** download the [macOS, Windows or Linux app](https://github.com/anton-abyzov/specwithcode/releases/latest), open it, then connect a coding agent you already use.
-
-**One-command server install** on an Apple silicon Mac or Linux (x64 or arm64, glibc and systemd required on Linux):
-
-```sh
-curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/latest/download/install.sh | bash
-```
-
-This installs the local server and starts its background service, not the desktop app. [Read what the installer does](docs/user/install.md#command-line) before running it. Windows users should use the desktop installer. You need an installed, signed-in coding agent to start work.
-
-**First task:** open a project folder, choose your provider and model, and ask for one small change you can review.
-
-If this is useful for your workflow, [star SpecWithCode on GitHub](https://github.com/anton-abyzov/specwithcode) so you can find it again.
-
-<p align="center">
-  <a href="https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-000000?logo=apple&logoColor=white&style=for-the-badge" /></a>
-  <a href="https://github.com/anton-abyzov/specwithcode/releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-0078D4?logo=windows&logoColor=white&style=for-the-badge" /></a>
-  <a href="https://github.com/anton-abyzov/specwithcode/releases/latest"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-FCC624?logo=linux&logoColor=black&style=for-the-badge" /></a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.webp" />
+    <img src="assets/readme/hero-light.webp" width="760" alt="Animated diagram. You give the coordinator one goal. It writes a plan and starts three worker threads: Claude Code on a Mac, Codex on a Windows PC and GitHub Copilot on a Linux server. When the Claude plan reaches 99% used, the next task goes to a provider with room. In the second scene, Codex continues a Claude Code thread at 99% with its history." />
+  </picture>
+  <br/><sub>Illustration of the flow, 25 s loop. A thread moves on only to a provider you are signed in to, in the order you set.</sub>
 </p>
 
 <p align="center">
-  <a href="https://github.com/anton-abyzov/specwithcode/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/anton-abyzov/specwithcode?style=social" /></a>
+  <a href="https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-6D4FB5?logo=apple&logoColor=white&style=for-the-badge" /></a>
+  <a href="https://github.com/anton-abyzov/specwithcode/releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-6D4FB5?logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI2ZmZiIgZD0iTTAgMGgxMS40djExLjRIMHpNMTIuNiAwSDI0djExLjRIMTIuNnpNMCAxMi42aDExLjRWMjRIMHpNMTIuNiAxMi42SDI0VjI0SDEyLjZ6Ii8%2BPC9zdmc%2B&style=for-the-badge" /></a>
+  <a href="https://github.com/anton-abyzov/specwithcode/releases/latest"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-6D4FB5?logo=linux&logoColor=white&style=for-the-badge" /></a>
+  <br/>
+  <a href="https://apps.apple.com/app/specwithcode/id6824245458"><img alt="SpecWithCode on the App Store" src="https://img.shields.io/badge/iPhone-App_Store-6D4FB5?logo=appstore&logoColor=white&style=for-the-badge" /></a>
+  <a href="https://play.google.com/store/apps/details?id=com.specwithcode.android"><img alt="SpecWithCode on Google Play" src="https://img.shields.io/badge/Android-Google_Play-6D4FB5?logo=googleplay&logoColor=white&style=for-the-badge" /></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/anton-abyzov/specwithcode"><img alt="GitHub stars" src="https://img.shields.io/github/stars/anton-abyzov/specwithcode?style=social" /></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-blue" /></a>
   <a href="https://github.com/anton-abyzov/specwithcode/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/anton-abyzov/specwithcode" /></a>
-  <a href="https://specwithcode.com/?utm_source=github&utm_medium=readme&utm_campaign=stars-nov26"><img alt="Website" src="https://img.shields.io/badge/specwithcode.com-7C3AED" /></a>
 </p>
 
-<details>
-<summary>See an illustrated multi-machine workflow</summary>
+## Get more out of the plans you already pay for
+
+SpecWithCode gives every project one coordinator. It hands work to your Claude Code and Codex threads on any machine you join. When a plan hits its limit, the thread moves on to another provider you are already signed in to, in the order you set.
+
+- **Your subscriptions.** Sign in with the Claude, ChatGPT and GitHub Copilot plans you have, or use your own API keys. SpecWithCode sells no model access and adds no markup.
+- **One coordinator.** Give it a goal. It plans the work, starts the threads and reports back, so you review pull requests instead of chat logs.
+- **Your machines.** A Mac, a Windows PC or a Linux server you own can join and take threads. The work runs where your code and sign-ins already are.
+
+Free and open source under MIT. If it saves you time, a ⭐ helps other developers find it.
+
+## What you get
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/feature-coordinator-dark.webp" />
+  <img align="right" width="460" src="assets/readme/feature-coordinator-light.webp" alt="Illustration. On the left, the same project context pasted into six chats. On the right, a project keeps its goal, instructions and memory once, and the coordinator runs three threads on Claude Code, Codex and GitHub Copilot: one resolved, one working, one that needs you." />
+</picture>
+
+### Threads that already know the project
+
+A project keeps its goal, instructions and memory in one place. The coordinator splits a goal into threads, each on its own provider, model and git worktree, and every thread starts with that context. You paste nothing.
+
+[How projects work](docs/studio/project-orchestration.md)
+
+<br clear="both" />
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/feature-limits-dark.webp" />
+  <img align="left" width="460" src="assets/readme/feature-limits-light.webp" alt="Illustration of Usage, Limits. Claude Max is at 99% used, ChatGPT Pro at 58% and Claude Pro at 23%. Under When a provider runs out, Switch automatically is selected; the other choices are Offer the fallback and Wait for the reset." />
+</picture>
+
+### Never stuck on a limit
+
+Usage › Limits shows every account and when it resets. When a provider runs out, the project switches to another one you are signed in to, offers the switch, or waits for the reset. You choose which. It switches at 99% used by default, and the thread continues with its recent conversation.
+
+[When a provider runs out](docs/user/usage.md#when-a-provider-runs-out) · [Watch a real run, 15 s](assets/readme/demo.gif)
+
+<br clear="both" />
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/feature-machines-dark.webp" />
+  <img align="right" width="460" src="assets/readme/feature-machines-light.webp" alt="Illustration. Machines for workers, in order: Linux server, then Windows PC. A Mac with full access runs the coordinator, the Linux server is offline and skipped, and the Windows PC, supervised, takes the Email templates thread." />
+</picture>
+
+### Every machine you own, on the same job
+
+Add a spare laptop, a Windows PC or a Linux server. The coordinator places threads on them in the order you set, and each machine sets what other machines may run on it. Follow threads and answer approvals from the iPhone and Android apps.
+
+[Add a machine](docs/user/add-a-machine.md) · [Your own VPS](docs/user/linux-worker.md)
+
+<br clear="both" />
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/feature-agents-dark.webp" />
+  <img align="left" width="460" src="assets/readme/feature-agents-light.webp" alt="Illustration of one thread, Fix checkout rounding, with the model picker open: Claude Code, Codex, GitHub Copilot and Gemini CLI. Codex is selected and a note says Continued on Codex with the recent conversation." />
+</picture>
+
+### Every agent in one window
+
+Claude Code, Codex, GitHub Copilot, Cursor, Gemini CLI and more run side by side, each with its own sign-in, tools and approvals. Change the agent in the middle of a thread and it continues with the recent conversation.
+
+[Harnesses and models](docs/providers/harnesses.md) · [Provider setup](docs/studio/copilot-and-grok.md)
+
+<br clear="both" />
+
+**Also in the app:** the plan and the proof saved in your repository as [SpecWeave](https://github.com/anton-abyzov/specweave) files any agent can continue from · Percy, a personal assistant with routines and optional read-only Gmail, Calendar and Drive · a Designs canvas per project · skills managed per agent · a Telegram channel to the coordinator through your own bot.
+
+## The real app
 
 <p align="center">
-  <img src="assets/readme/hero-loop.gif" width="800" alt="A coordinator splits a goal into three tasks. Claude Code, DeepSeek and GitHub Copilot work on a Mac, a Windows PC and a Linux server. At 98% of its limit, Claude Code hands its thread to Codex on a free ChatGPT account with its history kept." />
-  <br/><sub>Illustration of the flow, 25 s loop (<a href="assets/readme/hero-loop.mp4">MP4</a>). <a href="assets/readme/app-window.webp">Screenshot of the real app</a> · <a href="https://specwithcode.com/?utm_source=github&utm_medium=readme&utm_campaign=stars-nov26">longer demo on the site</a></sub>
+  <img src="assets/readme/app-window.webp" width="800" alt="The real SpecWithCode desktop app: a project's coordinator conversation in the middle, its worker threads on Claude Code and Codex on the right." />
+  <br/><sub>Real app, demonstration project. The drawings above illustrate the same screens. <a href="assets/readme/demo.gif">Real run of a limit switch</a> · <a href="https://specwithcode.com/?utm_source=github&utm_medium=readme&utm_campaign=stars-nov26">longer demo on the site</a></sub>
 </p>
-
-</details>
-
-## Why
-
-You already pay for Claude Code, Codex or Copilot. SpecWithCode is one free, open-source (MIT) window that runs them together:
-
-- **Parallel agents, one conversation.** Give a goal to a coordinator. It splits the work into worker threads, each on its own provider, model and git worktree, and reports back. You review pull requests, not chat logs.
-- **Never stuck on a limit.** Every account's usage on one screen. When a provider runs out, a per-project rule moves the thread to another provider with its recent history, waits for the reset, or asks you.
-- **All your machines.** Pair a Linux box or a Windows PC over your network, SSH or Tailscale. Workers run where the code and the sign-ins already are.
-- **The spec lives in git.** What was asked, what counts as done and the proof are files in your repo ([SpecWeave](https://github.com/anton-abyzov/specweave), MIT), so any agent can continue the work.
-
-Free, no account, bring your own subscriptions or API keys. SpecWithCode sells no inference and adds no markup. If it saves you time, a ⭐ helps other developers find it.
-
-## Compared with what you use today
-
-| | One agent's own app | tmux and worktrees by hand | Cloud agents | **SpecWithCode** |
-|---|---|---|---|---|
-| Claude Code, Codex, Copilot and more in one window | One vendor | Yes, many terminals | One vendor | **Yes** |
-| A coordinator splits one goal into parallel tasks | Within one vendor | You do it | Within one vendor | **Yes, across vendors** |
-| Continues on another provider when one hits its limit | No | You re-explain the task | No | **Yes, history kept** |
-| Runs on your own machines and sign-ins | Yes, one machine | Yes | No, vendor cloud | **Yes, Mac, Linux and Windows** |
-| Plan and evidence saved in your repo | No | Only if you write it | No | **Yes, spec in git** |
-| Price | Your plan | Free | Your plan | **Free, MIT** |
-
-## What it does
-
-| Instead of                              | In SpecWithCode                                                                                                                                                                                                           |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude Code Projects, Codex cloud tasks | **Projects**: a coordinator splits a goal into tasks and hands them to workers, each on its own provider and model. Memory, a plan and verified tasks per project.                                                        |
-| One app per lab                         | **Every official agent** in one window, each with its own sign-in, approvals and limits. Switch a thread to another provider mid-conversation and the recent conversation carries over.                                   |
-| Waiting for a usage reset               | **Usage limits** for every account on one screen. When a provider runs out, a per-project rule offers another provider, waits for the reset or switches on its own.                                                       |
-| OpenAI Dots, Hermes, OpenClaw           | **Personal projects** with their own folder, memory and scheduled routines; local MCP tools granted one by one; a Telegram channel to the coordinator through your own bot; optional read-only Gmail, Calendar and Drive. |
-| A cloud container                       | **Your machines**. Work runs where your code, skills and folders already are. Pair more machines over your local network, an SSH tunnel or Tailscale.                                                                     |
-| Memory locked in one vendor             | **The record in git**. Specs, task evidence and handoffs are files any tool can continue from with `specweave pickup`.                                                                                                    |
-
-SpecWithCode is not a cloud service: work runs on the machine you choose and stops when it sleeps.
-
-## Built with itself
-
-SpecWithCode is developed in SpecWithCode. A coordinator thread holds each feature's brief, worker threads on Claude Code, Codex and Copilot write the change in their own worktrees and open the pull request, and the spec, acceptance criteria and task evidence are committed as SpecWeave increments. The numbers, from October 9 to November 7, 2026:
-
-| | Count | Where to check |
-|---|---|---|
-| SpecWithCode increments (spec.md, numbered acceptance criteria, task ledger) | **302**, 215 completed | [`.specweave/increments`](https://github.com/anton-abyzov/specweave-umb/tree/main/.specweave/increments) in the public planning repo, e.g. [thread handoff mode](https://github.com/anton-abyzov/specweave-umb/tree/main/.specweave/increments/0967-thread-handoff-mode) and [subscription change recovery](https://github.com/anton-abyzov/specweave-umb/tree/main/.specweave/increments/1071-same-cli-subscription-change-recovery) |
-| Pull requests merged into the app | **1,393**, including 169 release PRs | the development repository, private until the MIT switch on November 7; new work lands as public pull requests [here](https://github.com/anton-abyzov/specwithcode/pulls) |
-| Of those, linked in the app's own records to a SpecWithCode worker thread on the main Mac | **at least 418**, from 204 threads: 278 Claude Code, 127 Codex, 13 GitHub Copilot | thread records on that machine |
-| Machines | a Mac and a Linux server, paired over SpecWithCode Connect | [handoff end-to-end test](https://specwithcode.com/?utm_source=github&utm_medium=readme&utm_campaign=stars-nov26#built-with-itself) |
-
-The 418 is a floor, not the total: PRs from threads on the Linux worker, threads deleted since, and release automation are not in that count, and some changes were made outside the app.
 
 ## Install
 
-1. Download [SpecWithCode-arm64.dmg](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.dmg), the latest release (all versions are on [Releases](https://github.com/anton-abyzov/specwithcode/releases)). It runs on Apple silicon Macs with macOS 13 or later. Installers for Windows 10 and 11 (x64 and arm64) and Linux (x64 and arm64, AppImage and .deb) are added to the same release about 20 minutes after the Mac app; take them from the [latest release](https://github.com/anton-abyzov/specwithcode/releases/latest). They are not code-signed yet, so check them against `SHA256SUMS-windows-linux`. Intel Macs are not supported.
-2. Drag **SpecWithCode** to Applications. Releases are signed with an Apple Developer ID and notarized, so the app opens without a security override. An install from before 1.0.0, named SpecWeave Studio (Alpha), renames itself to SpecWithCode when it updates and keeps its settings and sign-ins.
-3. Install and sign in to at least one coding agent (for example Claude Code or Codex). You also need git, which comes with the Xcode Command Line Tools.
+1. **Download** [SpecWithCode-arm64.dmg](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.dmg) for an Apple silicon Mac (macOS 13 or later), or take the Windows or Linux installer from the [latest release](https://github.com/anton-abyzov/specwithcode/releases/latest).
+2. **Open it** and connect a coding agent you already use, for example Claude Code or Codex. You also need git.
+3. **Start small:** open a project folder, pick a provider and a model, and ask for one change you can review.
 
-The app updates itself from this repository's releases. Turn that off in **Settings → About**, or set `SPECWITHCODE_DISABLE_AUTO_UPDATE=true` (the older `STUDIO_DISABLE_AUTO_UPDATE` is still accepted).
+<details>
+<summary>Platform notes, the one-command server install and updates</summary>
 
-More: [install](docs/user/install.md), [first run](docs/user/welcome-wizard.md), [providers](docs/user/providers-claude.md), [remote access](docs/user/remote-access.md), [outside agents over MCP](docs/user/outside-agents.md), [your own VPS](docs/user/linux-worker.md), [updating](docs/user/updating.md).
-
-In **Settings > Providers**, a CLI's update action opens a machine selection plan. Choose only this CLI here, or explicitly include eligible connected machines. The app uses each configured executable's owning installer and reports each outcome; see [provider updates](docs/user/updating.md#provider-clis).
-
-To connect Copilot, Grok or Gemini, use **Add or manage providers** in the model picker. [Provider setup](docs/studio/copilot-and-grok.md) explains installation, sign-in and model discovery; a connected usage source only reports quota.
-
-## Use it
-
-The composer’s access selector also controls a provider’s **Allow All** setting. **Full access** enables it; all other access modes disable it. Agent mode and reasoning remain in the model-options menu. If the provider cannot confirm the permission change, the turn stops with an error.
-
-- **Start a thread**: pick a folder, a provider and a model, and talk to the agent. Plans, approvals, steering, queued turns and git checkpoints work as in the agent's own app.
-- **Start a project** when the work is bigger than one thread: give it a goal and let the coordinator hand tasks to workers. See [project orchestration](docs/studio/project-orchestration.md).
-- **Add a machine**: run SpecWithCode on it, then pair it. Being reachable is not permission; every machine and browser is paired separately. To pair a browser:
+- The Mac app is signed with an Apple Developer ID and notarized. Intel Macs are not supported.
+- Installers for Windows 10 and 11 (x64 and arm64) and Linux (x64 and arm64, AppImage and .deb) join each release about 20 minutes after the Mac app. They are not code-signed yet, so check them against `SHA256SUMS-windows-linux`.
+- Server only, on an Apple silicon Mac or Linux (x64 or arm64, glibc and systemd): this installs the local server and its background service, not the desktop app. [Read what the installer does](docs/user/install.md#command-line) first.
 
   ```sh
-  specwithcode auth pairing create --ttl 5m --label "My laptop" --base-url http://127.0.0.1:8319
+  curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/latest/download/install.sh | bash
   ```
 
-  The output is a credential. Keep it out of chat and screenshots.
+- The app updates itself from this repository's releases. Turn that off in **Settings → About** or set `SPECWITHCODE_DISABLE_AUTO_UPDATE=true`.
 
-The local service listens on `http://127.0.0.1:8319/` and keeps its data in `~/.specwithcode`; installs that started before that default keep using `~/.specweave-studio`. The command line tool is `specwithcode`, also installed under its original name `specweave-studio`.
+</details>
 
-Projects keep their coordinator in the main pane, with workers beside it. For short replies, use **Settings → Agents → Response style → Concise**. If the coordinator's model is unavailable, open its model picker to **Check again**, choose another model, or open setup for that machine; checking availability does not resend your message.
+More: [install](docs/user/install.md) · [first run](docs/user/welcome-wizard.md) · [using the app](docs/user/using-the-app.md) · [providers](docs/user/providers-claude.md) · [remote access](docs/user/remote-access.md) · [outside agents over MCP](docs/user/outside-agents.md) · [updating](docs/user/updating.md)
 
-The unreleased [project handoff model](docs/studio/logical-projects.md) keeps one named project and coordinator window across explicitly linked machines. Threads retain their execution machine and recorded model; earlier coordinator segments remain readable. Handoffs start a fresh provider session, and unreachable machines can have history that is temporarily unavailable. Existing independent projects require explicit association.
+## Compared with what you use today
 
-## Details
+|                                                       | One agent's own app | tmux and worktrees by hand | Cloud agents      | **SpecWithCode**                |
+| ----------------------------------------------------- | ------------------- | -------------------------- | ----------------- | ------------------------------- |
+| Claude Code, Codex, Copilot and more in one window    | One vendor          | Yes, many terminals        | One vendor        | **Yes**                         |
+| A coordinator splits one goal into parallel tasks     | Within one vendor   | You do it                  | Within one vendor | **Yes, across vendors**         |
+| Continues on another provider when one hits its limit | No                  | You re-explain the task    | No                | **Yes, recent history kept**    |
+| Runs on your own machines and sign-ins                | Yes, one machine    | Yes                        | No, vendor cloud  | **Yes, Mac, Linux and Windows** |
+| Plan and evidence saved in your repo                  | No                  | Only if you write it       | No                | **Yes, spec in git**            |
+| Price                                                 | Your plan           | Free                       | Your plan         | **Free, MIT**                   |
 
-Automatic fallback requires an explicit configured choice before selecting ACP agents whose billing is unknown. See [when a provider runs out](docs/user/usage.md#when-a-provider-runs-out).
+SpecWithCode is not a cloud service: work runs on the machine you choose and stops when it sleeps.
 
-HTML reports open from a compact preview into a focused reader. The conversation stays available through Show thread. See the [report experience](docs/reports/report-experience.md) for behavior and compatibility limits.
+<details>
+<summary><b>Built with itself:</b> the numbers from October 9 to November 7, 2026</summary>
 
-Settings > Skills manages versions and agent visibility. Claude plugin skills use the whole-plugin control; disabled plugins stay visible so you can turn them back on or Undo. Version updates require a fresh preview if the registry changes before confirmation.
+SpecWithCode is developed in SpecWithCode. A coordinator thread holds each feature's brief, worker threads on Claude Code, Codex and Copilot write the change in their own worktrees and open the pull request, and the spec, acceptance criteria and task evidence are committed as SpecWeave increments.
 
-**Settings → Connections** includes a read-only [MCP connections library](docs/connections-library.md) for Codex and Claude Code on each machine. Project **Environment** adds project declarations and overrides alongside SpecWithCode-managed tool grants. Configuration is shown separately from unverified authentication and session availability.
+|                                                                                           | Count                                                                             | Where to check                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SpecWithCode increments (spec.md, numbered acceptance criteria, task ledger)              | **302**, 215 completed                                                            | [`.specweave/increments`](https://github.com/anton-abyzov/specweave-umb/tree/main/.specweave/increments) in the public planning repo, e.g. [thread handoff mode](https://github.com/anton-abyzov/specweave-umb/tree/main/.specweave/increments/0967-thread-handoff-mode) and [subscription change recovery](https://github.com/anton-abyzov/specweave-umb/tree/main/.specweave/increments/1071-same-cli-subscription-change-recovery) |
+| Pull requests merged into the app                                                         | **1,393**, including 169 release PRs                                              | the development repository, private until the MIT switch on November 7; new work lands as public pull requests [here](https://github.com/anton-abyzov/specwithcode/pulls)                                                                                                                                                                                                                                                             |
+| Of those, linked in the app's own records to a SpecWithCode worker thread on the main Mac | **at least 418**, from 204 threads: 278 Claude Code, 127 Codex, 13 GitHub Copilot | thread records on that machine                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Machines                                                                                  | a Mac and a Linux server, paired over SpecWithCode Connect                        | [handoff end-to-end test](https://specwithcode.com/?utm_source=github&utm_medium=readme&utm_campaign=stars-nov26#built-with-itself)                                                                                                                                                                                                                                                                                                   |
 
-The model picker distinguishes the coding harness from the model and its billing source. See the [harness integration guide](docs/providers/harnesses.md) for OpenCode, Pi, native adapters and verification limits.
+The 418 is a floor, not the total: PRs from threads on the Linux worker, threads deleted since, and release automation are not in that count, and some changes were made outside the app.
 
-## Privacy
+</details>
 
-Folders, sessions and project data stay on your machine. Telemetry and the hosted relay are off by default. Model calls go to the providers you choose, as they would from your terminal. See [security boundaries](docs/studio/security.md) and [telemetry](docs/user/telemetry.md).
-
-## Build from source
+<details>
+<summary><b>Build from source</b></summary>
 
 Node 22.20 or later and pnpm 11.
 
@@ -165,13 +172,15 @@ pnpm dev            # server and web app
 pnpm dev:desktop    # desktop app
 ```
 
-For app-only work (most lanes), `pnpm run install:lane` installs everything except
-`infra/relay` — it skips the Alchemy/Cloudflare deploy toolchain (≈2 GiB of packages).
-Add the relay later with `pnpm run install:relay`. In an existing full checkout, run
-`pnpm run clean` first: pnpm will not shrink an already-linked tree on a scope switch.
-Release and CI always run the full install.
+For app-only work (most lanes), `pnpm run install:lane` installs everything except `infra/relay`: it skips the Alchemy/Cloudflare deploy toolchain (about 2 GiB of packages). Add the relay later with `pnpm run install:relay`. In an existing full checkout, run `pnpm run clean` first: pnpm will not shrink an already-linked tree on a scope switch. Release and CI always run the full install.
 
 Contributor notes, architecture and focused checks are in [AGENTS.md](AGENTS.md).
+
+</details>
+
+## Privacy
+
+Folders, sessions and project data stay on your machine. Telemetry and the hosted relay are off by default. Model calls go to the providers you choose, as they would from your terminal. See [security boundaries](docs/studio/security.md) and [telemetry](docs/user/telemetry.md).
 
 ## Status
 
@@ -183,6 +192,4 @@ Contributions are welcome. Start with an issue labelled [good first issue](https
 
 ## License
 
-SpecWithCode is open source under the [MIT License](LICENSE). Third-party code and assets keep their own licenses and notices in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-For umbrella projects with nested repositories, see [project transfer choices](docs/user/add-a-machine.md#projects-in-an-umbrella-folder).
+SpecWithCode is open source under the [MIT License](LICENSE). Third-party code and assets keep their own licenses and notices in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Provider names and logos belong to their owners; SpecWithCode is an independent project, not affiliated with or endorsed by them.

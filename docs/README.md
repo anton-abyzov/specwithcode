@@ -4,6 +4,7 @@
 
 - [Install SpecWithCode](./user/install.md)
 - [Welcome wizard](./user/welcome-wizard.md)
+- [Using the app](./user/using-the-app.md)
 - [Messages and context](./user/composer.md)
 - [Files in question answers](./user/question-attachments.md)
 - [Working with threads](./user/thread-sidebar.md)
