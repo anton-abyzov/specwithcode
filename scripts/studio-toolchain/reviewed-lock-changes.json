@@ -14618,7 +14618,7 @@
       "op": "add",
       "parent": ["importers:", "apps/desktop:", "dependencies:"],
       "lines": ["parse5:", "  specifier: 8.0.1", "  version: 8.0.1"],
-      "commit": "d9f75c3175ceb60c75ec3ea482dd18f7ca7cdb86",
+      "commit": "74baadba2de546d14630401691f8366f28d69a55",
       "pr": 1081,
       "reason": "PR #1081 reads an installed page's declared icon link with parse5, the HTML standard's parser, so the desktop shell finds the link a browser would. parse5 8.0.1 was already in the lock through jsdom."
     }
