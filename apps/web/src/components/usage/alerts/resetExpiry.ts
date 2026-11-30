@@ -38,7 +38,7 @@ export function resetExpiryMessage(count: number, first: string) {
   const date = at.toLocaleDateString(undefined, { month: "short", day: "numeric" });
   const time = at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   return count === 1
-    ? `1 full reset expires ${date} at ${time}. Use it or lose it.`
+    ? `1 full reset expires ${date} at ${time}.`
     : `${count} full resets expire within 48 hours. The first expires ${date} at ${time}.`;
 }
 
@@ -101,15 +101,32 @@ export function resetExpiryAccounts(presentations: LimitPresentations, now: numb
     const expiring = expiringFullResets(credits, now);
     const first = expiring[0];
     const target = pooled?.redeem;
+    const viaHub = Boolean(target && "sourceId" in target.input && first);
+    // An older host drops the id and lets Codex pick, so only a host that says
+    // it redeems the chosen credit gets one, and only then does the banner promise it.
+    const exact = viaHub || account.credits.redeemsChosenCredit === true;
     const redeem =
       target && "sourceId" in target.input && first
         ? { environmentId: target.environmentId, input: { ...target.input, creditId: first.id } }
-        : { environmentId: account.environmentId, input: { instanceId: account.instanceId } };
+        : {
+            environmentId: account.environmentId,
+            // Pinned to the reset the banner names, so the one spent is the one shown.
+            input: {
+              instanceId: account.instanceId,
+              ...(first && exact ? { creditId: first.id } : {}),
+            },
+          };
+    const expiringIds = new Set(expiring.map((credit) => credit.id));
+    const later = (credits.fullResetExpiries ?? [])
+      .filter((credit) => !expiringIds.has(credit.id) && Date.parse(credit.expiresAt) > now)
+      .map((credit) => Date.parse(credit.expiresAt))
+      .sort((a, b) => a - b);
     return {
       key,
       credits,
       expiring,
       redeem,
+      exact,
       label: account.label,
       message: first
         ? withHint(
@@ -118,6 +135,7 @@ export function resetExpiryAccounts(presentations: LimitPresentations, now: numb
           )
         : null,
       weekly: account.weekly,
+      laterExpiresAt: later[0] ?? null,
       due: dueFullResetReminders(credits, now),
     };
   });

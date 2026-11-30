@@ -58,6 +58,12 @@ export const ServerProviderResetCredits = Schema.Struct({
   fullResetExpiries: Schema.optional(
     Schema.Array(Schema.Struct({ id: TrimmedNonEmptyString, expiresAt: IsoDateTime })),
   ),
+  /**
+   * The host redeems the exact credit a client names. Older hosts drop the id
+   * and let the provider pick the next one, so clients must not promise a
+   * specific credit without this.
+   */
+  redeemsChosenCredit: Schema.optional(Schema.Literal(true)),
 });
 export type ServerProviderResetCredits = typeof ServerProviderResetCredits.Type;
 
@@ -216,7 +222,11 @@ export type UsageLimitSourceConsumeResetCreditInput =
   typeof UsageLimitSourceConsumeResetCreditInput.Type;
 
 export const ProviderConsumeResetCreditInput = Schema.Union([
-  Schema.Struct({ instanceId: ProviderInstanceId }),
+  Schema.Struct({
+    instanceId: ProviderInstanceId,
+    /** The reset to spend; without it the provider picks the next one. Older servers ignore it. */
+    creditId: Schema.optional(TrimmedNonEmptyString),
+  }),
   UsageLimitSourceConsumeResetCreditInput,
 ]);
 export type ProviderConsumeResetCreditInput = typeof ProviderConsumeResetCreditInput.Type;

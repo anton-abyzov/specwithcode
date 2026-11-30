@@ -250,15 +250,21 @@ export function useResetCredit(
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<ProviderConsumeResetCreditOutcome | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
 
   const redeem = async () => {
     setConfirming(false);
     if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
     setBusy(true);
     setStatus(null);
+    setOutcome(null);
+    setWarning(null);
     const result = await consume({ environmentId, input });
     setBusy(false);
     if (result._tag === "Success") {
+      setOutcome(result.value.outcome);
+      setWarning(result.value.warning ?? null);
       setStatus(result.value.warning ?? OUTCOME_TEXT[result.value.outcome]);
       return;
     }
@@ -269,7 +275,7 @@ export function useResetCredit(
     );
   };
 
-  return { canManageProviders, confirming, setConfirming, busy, status, redeem };
+  return { canManageProviders, confirming, setConfirming, busy, status, outcome, warning, redeem };
 }
 
 /**

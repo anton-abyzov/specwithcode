@@ -115,10 +115,9 @@ export interface ProviderInstance {
    * re-probe so the snapshot reflects the cleared windows. Account-level,
    * not thread-level, which is why it lives here rather than on the adapter.
    */
-  readonly consumeResetCredit?: () => Effect.Effect<
-    ProviderConsumeResetCreditOutcome,
-    ProviderDriverError
-  >;
+  readonly consumeResetCredit?: (
+    creditId?: string,
+  ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;
   /** What the Skills switches run or edit: Claude, Codex, Grok, OpenCode, Pi and ACP agents. */
   readonly skillsControl?: ProviderSkillsControl;
   readonly orchestrationAdapter: ProviderAdapterV2Shape;

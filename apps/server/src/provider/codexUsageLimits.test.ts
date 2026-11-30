@@ -558,8 +558,15 @@ describe("codexResetCreditsToContract", () => {
           { status: "available", expiresAt: 1_784_000_000 },
         ],
       }),
-    ).toEqual({ availableCount: 2, nextExpiresAt: "2026-07-14T03:33:20.000Z" });
-    expect(codexResetCreditsToContract({ availableCount: 0 })).toEqual({ availableCount: 0 });
+    ).toEqual({
+      availableCount: 2,
+      nextExpiresAt: "2026-07-14T03:33:20.000Z",
+      redeemsChosenCredit: true,
+    });
+    expect(codexResetCreditsToContract({ availableCount: 0 })).toEqual({
+      availableCount: 0,
+      redeemsChosenCredit: true,
+    });
     expect(codexResetCreditsToContract(null)).toBeUndefined();
   });
 
@@ -576,6 +583,7 @@ describe("codexResetCreditsToContract", () => {
       }),
     ).toEqual({
       availableCount: 2,
+      redeemsChosenCredit: true,
       nextCreditId: "first",
       nextExpiresAt: "1970-01-01T00:01:41.000Z",
       fullResetExpiries: [{ id: "first", expiresAt: "1970-01-01T00:01:41.000Z" }],
@@ -590,7 +598,7 @@ describe("codexResetCreditsToContract", () => {
           { id: "  first  ", status: "available", resetType: "codexRateLimits", expiresAt: null },
         ],
       }),
-    ).toEqual({ availableCount: 1, nextCreditId: "first" });
+    ).toEqual({ availableCount: 1, nextCreditId: "first", redeemsChosenCredit: true });
   });
 
   it("rides along on the probe's limits", () => {
@@ -600,7 +608,7 @@ describe("codexResetCreditsToContract", () => {
         snapshot: { primary: { usedPercent: 5, windowDurationMins: 300 } },
         resetCredits: { availableCount: 1 },
       }).resetCredits,
-    ).toEqual({ availableCount: 1 });
+    ).toEqual({ availableCount: 1, redeemsChosenCredit: true });
   });
 });
 

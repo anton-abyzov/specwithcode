@@ -366,6 +366,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
           account: { type: "chatgpt", email: "test@example.com", planType: "plus" },
           failRateLimitsRead: true,
           resetCreditOutcome: "alreadyRedeemed",
+          recordRequests: true,
         }),
       );
       const codexId = ProviderInstanceId.make("codex_reset");
@@ -391,6 +392,15 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       // The usage read fails, so the re-probe cannot confirm new limits.
       yield* codex!.snapshot.refresh;
       expect(yield* codex!.consumeResetCredit!()).toBe("alreadyRedeemed");
+      // The banner pins the reset it names; with no id Codex picks the next one.
+      expect(yield* codex!.consumeResetCredit!("credit-1")).toBe("alreadyRedeemed");
+      const consumed = (yield* fileSystem.readFileString(`${fixtures.codexScriptPath}.requests`))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as { method: string; params: Record<string, unknown> })
+        .filter((request) => request.method === "account/rateLimitResetCredit/consume")
+        .map((request) => request.params.creditId ?? null);
+      expect(consumed).toEqual([null, "credit-1"]);
     }).pipe(Effect.provide(layerTest)),
   );
 
