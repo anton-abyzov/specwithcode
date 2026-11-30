@@ -156,5 +156,9 @@ export function makeSubagentLaunchHooks(
       { matcher: "Agent", hooks: [hook(threadId, currentRunId)] },
     ],
   });
-  return Object.assign(install, { attachRun });
+  /** A wake was stopped before any run attached: its launches count toward no later run. */
+  const discardUnattached = (threadId: ThreadId) => {
+    unattachedByThread.delete(threadId);
+  };
+  return Object.assign(install, { attachRun, discardUnattached });
 }
