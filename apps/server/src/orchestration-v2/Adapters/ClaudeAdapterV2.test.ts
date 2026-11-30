@@ -3796,7 +3796,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             providerThread: harness.providerThread,
             now,
             attemptId: RunAttemptId.make(`attempt-keyword-waits:${ordinal}`),
-            text: `Request ${ordinal}`,
+            // The composer writes the selected keyword into the text itself.
+            text: effort === "ultrathink" ? `Ultrathink:\nRequest ${ordinal}` : `Request ${ordinal}`,
             attachments: [],
             providerTurnOrdinal: ordinal,
             modelSelection: {
@@ -3819,6 +3820,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         yield* Queue.take(harness.systemNoticeReceipts);
         assert.strictEqual(harness.getOpenedOptions(), originalOptions);
         assert.notInclude(prompt(1), "Ultrathink:");
+        assert.include(prompt(1), "Request 2");
         yield* harness.offerAndWait(turnOneResult);
         yield* Queue.take(harness.terminalReceipts);
 
@@ -3826,6 +3828,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         yield* harness.runtime.startTurn(turn(3, "ultrathink"));
         assert.notStrictEqual(harness.getOpenedOptions(), originalOptions);
         assert.include(prompt(2), "Ultrathink:");
+        assert.notInclude(prompt(2), "Ultrathink:\\nUltrathink:");
       }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
     ),
   );

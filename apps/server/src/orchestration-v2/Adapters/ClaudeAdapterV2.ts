@@ -60,7 +60,10 @@ import type { AdvisorRoute } from "@specweave-studio/shared/advisor";
 import { parseCliArgs } from "@specweave-studio/shared/cliArgs";
 import { isApiCreditExhaustedMessage } from "@specweave-studio/shared/providerFallback";
 import { HostProcessEnvironment } from "@specweave-studio/shared/hostProcess";
-import { applyClaudePromptEffortPrefix } from "@specweave-studio/shared/model";
+import {
+  applyClaudePromptEffortPrefix,
+  applyClaudePromptEffortPrefixForOpenedProcess,
+} from "@specweave-studio/shared/model";
 import {
   CLAUDE_RESUME_COMPACTION_NEVER_ANSWER,
   formatClaudeResumeCompactionQuestion,
@@ -9143,7 +9146,11 @@ export function makeClaudeAdapterV2(
               promptEffort: string | undefined,
             ) {
               return yield* makeClaudeUserMessageWithAttachments({
-                text: applyClaudePromptEffortPrefix(turnInput.message.text, promptEffort),
+                text: applyClaudePromptEffortPrefixForOpenedProcess(
+                  turnInput.message.text,
+                  promptEffort,
+                  selectedPromptEffort,
+                ),
                 attachments: turnInput.message.attachments,
                 origin: claudeHumanMessageOrigin(turnInput.message),
                 attachmentsDir,
@@ -9484,15 +9491,19 @@ export function makeClaudeAdapterV2(
               });
             }
             const userMessage = yield* makeClaudeUserMessageWithAttachments({
-              text: applyClaudePromptEffortPrefix(
-                turnInput.message.text,
-                existing.deferredSelectionKey !== null
-                  ? existing.openedPromptEffort
-                  : compileClaudeModelSelection(
-                      currentTurn.input.modelSelection,
-                      adapterOptions.modelCatalog?.(),
-                    ).promptEffort,
-              ),
+              text: (() => {
+                const selectedPromptEffort = compileClaudeModelSelection(
+                  currentTurn.input.modelSelection,
+                  adapterOptions.modelCatalog?.(),
+                ).promptEffort;
+                return existing.deferredSelectionKey !== null
+                  ? applyClaudePromptEffortPrefixForOpenedProcess(
+                      turnInput.message.text,
+                      existing.openedPromptEffort,
+                      selectedPromptEffort,
+                    )
+                  : applyClaudePromptEffortPrefix(turnInput.message.text, selectedPromptEffort);
+              })(),
               attachments: turnInput.message.attachments,
               origin: claudeHumanMessageOrigin(turnInput.message),
               priority: "now",

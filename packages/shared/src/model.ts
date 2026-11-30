@@ -588,3 +588,22 @@ export function applyClaudePromptEffortPrefix(
   }
   return `Ultrathink:\n${trimmed}`;
 }
+
+/**
+ * The prompt text for a process that keeps the effort it opened with while a
+ * newer selection waits (1306 AC-06). The composer already wrote the selected
+ * effort's "Ultrathink:" prefix into the text, so when the selection is
+ * Ultrathink and the live process is not, that prefix comes off before the
+ * opened effort's own prefix (if any) goes on.
+ */
+export function applyClaudePromptEffortPrefixForOpenedProcess(
+  text: string,
+  openedEffort: string | null | undefined,
+  selectedEffort: string | null | undefined,
+): string {
+  const withoutSelected =
+    selectedEffort === "ultrathink" && openedEffort !== "ultrathink"
+      ? text.trim().replace(/^Ultrathink:\s*/u, "")
+      : text;
+  return applyClaudePromptEffortPrefix(withoutSelected, openedEffort);
+}

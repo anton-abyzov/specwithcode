@@ -7,6 +7,7 @@ import {
 
 import {
   applyClaudePromptEffortPrefix,
+  applyClaudePromptEffortPrefixForOpenedProcess,
   buildExplicitProviderOptionSelectionsFromDescriptors,
   buildProviderOptionSelectionsFromDescriptors,
   createModelCapabilities,
@@ -227,6 +228,36 @@ describe("descriptor helpers", () => {
       }),
     ).toBe(false);
     expect(modelSelectionsEqual(left, { ...reordered, model: "gpt-5.5" })).toBe(false);
+  });
+});
+
+describe("applyClaudePromptEffortPrefixForOpenedProcess", () => {
+  it("drops the composer's Ultrathink prefix when the live process opened without it", () => {
+    expect(
+      applyClaudePromptEffortPrefixForOpenedProcess("Ultrathink:\nFix the bug", undefined, "ultrathink"),
+    ).toBe("Fix the bug");
+    expect(
+      applyClaudePromptEffortPrefixForOpenedProcess("Ultrathink: Fix the bug", null, "ultrathink"),
+    ).toBe("Fix the bug");
+  });
+
+  it("keeps the prefix when the live process opened with Ultrathink", () => {
+    expect(
+      applyClaudePromptEffortPrefixForOpenedProcess("Fix the bug", "ultrathink", undefined),
+    ).toBe("Ultrathink:\nFix the bug");
+    expect(
+      applyClaudePromptEffortPrefixForOpenedProcess(
+        "Ultrathink:\nFix the bug",
+        "ultrathink",
+        "ultrathink",
+      ),
+    ).toBe("Ultrathink:\nFix the bug");
+  });
+
+  it("leaves a prefix the person typed when the waiting selection is not Ultrathink", () => {
+    expect(
+      applyClaudePromptEffortPrefixForOpenedProcess("Ultrathink: Fix the bug", undefined, undefined),
+    ).toBe("Ultrathink: Fix the bug");
   });
 });
 
