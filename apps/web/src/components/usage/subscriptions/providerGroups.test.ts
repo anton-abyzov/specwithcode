@@ -1,7 +1,7 @@
 import { ProviderDriverKind } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { groupResolver, providerGroupOf } from "./providerGroups";
+import { groupResolver, providerDisplayLabel, providerGroupOf } from "./providerGroups";
 
 const acp = ProviderDriverKind.make("acpRegistry");
 const codex = ProviderDriverKind.make("codex");
@@ -83,5 +83,20 @@ describe("groupResolver", () => {
     const named = providerGroupOf({ driver: acp, displayName: "Copilot testing", iconUrl: icon });
     expect(named.key).toBe("acpRegistry:agent:new-agent");
     expect(named.key).toBe(night.key);
+  });
+});
+
+describe("providerDisplayLabel (1571)", () => {
+  const ICON = "https://cdn.agentclientprotocol.com/registry/v1/latest";
+  const registry = ProviderDriverKind.make("acpRegistry");
+  it("names a registry agent by what it is, never ACP Registry", () => {
+    expect(
+      providerDisplayLabel({ driver: registry, iconUrl: `${ICON}/github-copilot-cli.svg` }),
+    ).toBe("GitHub Copilot");
+    expect(providerDisplayLabel({ driver: registry, displayName: "Gemini CLI" })).toBe(
+      "Gemini CLI",
+    );
+    expect(providerDisplayLabel({ driver: registry })).toBe("Registry agent");
+    expect(providerDisplayLabel({ driver: ProviderDriverKind.make("codex") })).toBe("Codex");
   });
 });

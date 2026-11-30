@@ -92,6 +92,22 @@ export function providerGroupOf(source: ProviderGroupSource): ProviderGroup {
   return { key: REGISTRY_DRIVER, label: "Other registry agents", driver, iconUrl };
 }
 
+/** What one unidentified registry instance is called on its own row. */
+export const UNNAMED_REGISTRY_AGENT = "Registry agent";
+
+/**
+ * A provider's name for one row or sentence (1571): a registry agent by the
+ * agent it is (GitHub Copilot, Gemini CLI), never "ACP Registry"; a built-in
+ * driver by its own label.
+ */
+export function providerDisplayLabel(source: ProviderGroupSource): string {
+  if (source.driver !== REGISTRY_DRIVER) {
+    return getDriverOption(source.driver)?.label ?? String(source.driver);
+  }
+  const group = providerGroupOf(source);
+  return group.key === REGISTRY_DRIVER ? UNNAMED_REGISTRY_AGENT : group.label;
+}
+
 /**
  * The group of every account key the rows name, for ledger periods, which
  * carry an account key and a driver but no instance.

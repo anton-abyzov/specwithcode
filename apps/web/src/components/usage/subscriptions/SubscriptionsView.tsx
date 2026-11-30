@@ -15,14 +15,18 @@ import { useMemo, useState } from "react";
 import { usePrimarySettings, useUpdatePrimarySettings } from "../../../hooks/useSettings";
 import { useUsage } from "../../../state/usage";
 import { useMachineNicknames } from "../../../studio/machineNickname";
-import { getDriverOption } from "../../settings/providerDriverMeta";
 import { Button } from "../../ui/button";
 import { barColor } from "../UsageLimits";
 import { useUsageLimitHistory } from "../usageLimitHistoryState";
 import { SubscriptionsDashboard } from "./SubscriptionsDashboard";
 import { SubscriptionRow, formatDay } from "./SubscriptionRow";
 import type { EfficiencyPeriod } from "./efficiency";
-import { REGISTRY_DRIVER, groupResolver, providerGroupOf } from "./providerGroups";
+import {
+  REGISTRY_DRIVER,
+  groupResolver,
+  providerDisplayLabel,
+  providerGroupOf,
+} from "./providerGroups";
 import { accountProviderKeyResolver } from "../usageProviderFilter";
 import { resetReport, resetReportMarkdown, tokensLostAtReset } from "./resetReportModel";
 import { NoReadingRow } from "./NoReadingRow";
@@ -63,8 +67,16 @@ export function subscriptionLabel(account: LimitAccount): string {
     .join(" · ");
 }
 
-const driverLabel = (driver: LimitAccount["driver"]) =>
-  getDriverOption(driver)?.label ?? String(driver);
+// A registry agent reads as itself (GitHub Copilot, Gemini CLI), never "ACP Registry" (1571).
+const driverLabel = (
+  driver: LimitAccount["driver"],
+  provider?: { readonly displayName?: string | undefined; readonly iconUrl?: string | undefined },
+) =>
+  providerDisplayLabel({
+    driver,
+    displayName: provider?.displayName ?? null,
+    iconUrl: provider?.iconUrl ?? null,
+  });
 
 /**
  * Every subscription on every connected machine, then what each reset left

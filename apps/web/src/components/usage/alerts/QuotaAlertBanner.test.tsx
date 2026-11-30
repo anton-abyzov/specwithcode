@@ -2,7 +2,7 @@ import { quotaAlerts, visibleQuotaAlerts } from "@specweave-studio/shared/quotaA
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { QuotaAlertBanner, planLabel } from "./QuotaAlertBanner";
+import { QuotaAlertBanner, alertLabel, planLabel } from "./QuotaAlertBanner";
 import { quotaAlertNotified, recordQuotaAlertNotification } from "./quotaAlertNotifications";
 
 const HOUR = 3_600_000;
@@ -177,5 +177,20 @@ describe("quota alert notification record", () => {
     // The same reset re-read three seconds later is the same period.
     expect(quotaAlertNotified(key, now + 3000)).toBe(true);
     expect(quotaAlertNotified(key, now + 5 * HOUR)).toBe(false);
+  });
+});
+
+describe("alertLabel (1571)", () => {
+  it("names a registry account by its agent, not ACP Registry", () => {
+    const alert = { driver: "acpRegistry" } as Parameters<typeof alertLabel>[1];
+    const account = {
+      driver: "acpRegistry",
+      displayName: "GitHub Copilot Enterprise",
+      iconUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/github-copilot-cli.svg",
+      limits: { windows: [] },
+    } as unknown as Parameters<typeof alertLabel>[0];
+    expect(alertLabel(account, alert)).toBe("GitHub Copilot");
+    expect(alertLabel(undefined, alert)).toBe("Registry agent");
+    expect(alertLabel(undefined, { driver: "codex" } as typeof alert)).toBe("Codex");
   });
 });

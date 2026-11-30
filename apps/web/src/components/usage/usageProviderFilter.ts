@@ -176,6 +176,22 @@ export function providerFilterOptions(input: {
   return sortProviderKeys(keys, (key) => optionOf(key).label).map(optionOf);
 }
 
+/**
+ * The provider key of a Limits entry (1571): its own name and icon first; a
+ * registry entry that names neither (a history reading, an instance with no
+ * name) is looked up by its account key on every machine, so it lands under
+ * GitHub Copilot or Gemini CLI rather than "Other registry agents".
+ */
+export function limitEntryProviderKey(
+  entry: ProviderGroupSource,
+  accountKey: string | null,
+  resolveAccount: (accountKey: string, fallbackName?: string | null) => string,
+): string {
+  const key = providerFilterKeyOf(entry);
+  if (key !== REGISTRY_DRIVER || accountKey === null) return key;
+  return resolveAccount(accountKey, entry.displayName ?? null);
+}
+
 /** A provider instance with what its account key is made of. */
 export type ProviderAccountInstance = ProviderGroupSource & Parameters<typeof usageAccountKey>[0];
 
