@@ -133,17 +133,12 @@ export function repositoryName(urlOrPath: string): string {
  * case aside) plus the port, which it drops but which can name another server.
  */
 function originIdentity(url: string): string {
-  let port = "";
-  if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(url.trim())) {
-    try {
-      // URL reads bracketed IPv6 hosts too; it drops a scheme's default port.
-      const parsed = new URL(url.trim());
-      port = parsed.port;
-    } catch {
-      return url.trim();
-    }
-  }
-  return `${normalizeRemoteUrl(url)}${port === "" ? "" : `#${port}`}`;
+  const trimmed = url.trim();
+  // The port as written, read from the authority by hand: URL drops 80 and 443.
+  const authority = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/([^/]*)/.exec(trimmed)?.[1] ?? "";
+  const host = authority.slice(authority.lastIndexOf("@") + 1);
+  const port = /(?:^\[[^\]]*\]|^[^:[\]]*):(\d+)$/.exec(host)?.[1] ?? "";
+  return `${normalizeRemoteUrl(trimmed)}${port === "" ? "" : `#${port}`}`;
 }
 
 /**

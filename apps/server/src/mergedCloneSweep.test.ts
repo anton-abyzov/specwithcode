@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off - real clones of a local bare origin, real child processes and real file times.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
@@ -16,6 +17,7 @@ import {
   decideClone,
   decideDependencyPrune,
   findClones,
+  hasSocketFileIn,
   lsofListsFileInside,
   MERGED_CLONE_GRACE_MS,
   normalizeRemoteUrl,
@@ -811,37 +813,37 @@ describe("lsofListsFileInside", () => {
     assert.isTrue(lsofListsFileInside(listing, ["/Users/dev/Scratch/Repo"], true));
   });
 
-  it("reads the bytes lsof escapes in a name outside ASCII", () => {
+  it("compares names the way lsof spells them", () => {
     // Seen on macOS: a file held open under "café" in the C locale.
-    const escaped = ["p9", "f3", "tREG", "n/private/tmp/caf\\xc3\\xa9/held.txt"].join("\n");
+    const escaped = ["p9", "f3", "n/private/tmp/caf\\xc3\\xa9/held.txt"].join("\n");
     assert.isTrue(lsofListsFileInside(escaped, ["/private/tmp/café"], false));
     assert.isFalse(lsofListsFileInside(escaped, ["/private/tmp/cafe"], false));
-    // Control characters: "\\n" and "^A" stand for a newline and byte 1.
-    const control = ["p9", "f3", "tREG", "n/tmp/a\\nb/c^Ad/held.txt"].join("\n");
-    assert.isTrue(lsofListsFileInside(control, ["/tmp/a\nb/c\u0001d"], false));
+    // A real "^A" after escaped UTF-8, and control bytes.
+    const mixed = ["p9", "f3", "n/tmp/caf\\xc3\\xa9^A/held.txt"].join("\n");
+    assert.isTrue(lsofListsFileInside(mixed, ["/tmp/café^A"], false));
+    assert.isTrue(lsofListsFileInside(mixed, ["/tmp/café\u0001"], false));
+    const control = ["p9", "f3", "n/tmp/a\\nb/held.txt"].join("\n");
+    assert.isTrue(lsofListsFileInside(control, ["/tmp/a\nb"], false));
   });
 
-  it("cannot say while any Unix socket is bound by a relative name", () => {
-    const sockets = [
-      "p7",
-      "f4",
-      "tunix",
-      "n->0x1a2b3c4d5e6f",
-      "f5",
-      "tunix",
-      "n->(none)",
-      "f6",
-      "tunix",
-      "n/tmp/absolute.sock",
-    ].join("\n");
-    assert.isFalse(lsofListsFileInside(sockets, ["/Users/dev/scratch/repo"], false));
-    for (const name of ["listener.sock", "->listener.sock", "0x123abc"]) {
-      const relative = `${sockets}\nf7\ntunix\nn${name}`;
-      assert.isNull(lsofListsFileInside(relative, ["/Users/dev/scratch/repo"], false), name);
+  it("counts a socket file anywhere in the folder as open", async () => {
+    const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "sweep-socket-"));
+    try {
+      // Short names: macOS caps a socket path at 104 bytes.
+      NodeFS.mkdirSync(NodePath.join(folder, "d"), { recursive: true });
+      assert.isFalse(await hasSocketFileIn(folder));
+      const server = NodeNet.createServer();
+      await new Promise<void>((resolve) =>
+        server.listen(NodePath.join(folder, "d", "s.sock"), resolve),
+      );
+      try {
+        assert.isTrue(await hasSocketFileIn(folder));
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+      assert.isNull(await hasSocketFileIn(NodePath.join(folder, "missing")));
+    } finally {
+      NodeFS.rmSync(folder, { recursive: true, force: true });
     }
-    // A TCP name is not a path.
-    assert.isFalse(
-      lsofListsFileInside("p8\nf9\ntIPv4\nn127.0.0.1:8319", ["/Users/dev/scratch/repo"], false),
-    );
   });
 });

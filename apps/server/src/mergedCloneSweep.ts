@@ -313,80 +313,77 @@ export const ghMergedPullRequest: MergedPullRequestLookup = async ({ clone, bran
   }
 };
 
-const LSOF_ESCAPES: Readonly<Record<string, number>> = { b: 8, f: 12, n: 10, r: 13, t: 9 };
-
 /**
- * Undoes lsof's escapes in the C locale: `\xHH` for each byte outside
- * printable ASCII, `\b \f \n \r \t`, and `^X` for other control characters.
- * Callers compare the raw name too, since a real `\` or `^` stays as it is.
+ * A path as lsof writes it in the C locale: each byte outside printable ASCII
+ * as `\xHH`, `\b \f \n \r \t`, and `^X` for other control bytes. Two paths
+ * can share a spelling (a real `^A` and byte 1); that only makes the check keep
+ * more, never less.
  */
-function decodeLsofName(name: string): string {
-  if (!/[\\^]/.test(name)) return name;
-  const bytes: Array<number> = [];
-  for (let index = 0; index < name.length; ) {
-    const rest = name.slice(index);
-    const hex = /^\\x([0-9a-fA-F]{2})/.exec(rest);
-    const named = /^\\([bfnrt])/.exec(rest);
-    const control = /^\^([@A-Z[\\\]^_?])/.exec(rest);
-    if (hex !== null) {
-      bytes.push(Number.parseInt(hex[1]!, 16));
-      index += 4;
-    } else if (named !== null) {
-      bytes.push(LSOF_ESCAPES[named[1]!]!);
-      index += 2;
-    } else if (control !== null) {
-      const code = control[1]!.charCodeAt(0);
-      bytes.push(code === 63 ? 127 : code - 64);
-      index += 2;
-    } else {
-      for (const byte of Buffer.from(name[index]!, "utf8")) bytes.push(byte);
-      index += 1;
-    }
+export function lsofSpelling(path: string): string {
+  let out = "";
+  for (const byte of Buffer.from(path, "utf8")) {
+    if (byte === 8) out += "\\b";
+    else if (byte === 12) out += "\\f";
+    else if (byte === 10) out += "\\n";
+    else if (byte === 13) out += "\\r";
+    else if (byte === 9) out += "\\t";
+    else if (byte < 0x20) out += `^${String.fromCharCode(byte + 64)}`;
+    else if (byte === 0x7f) out += "^?";
+    else if (byte >= 0x80) out += `\\x${byte.toString(16).padStart(2, "0")}`;
+    else out += String.fromCharCode(byte);
   }
-  return Buffer.from(bytes).toString("utf8");
+  return out;
 }
 
 /**
- * Whether lsof's `-Ftn` listing shows a file open inside `folder` (or one of
- * its spellings), at any depth: true, false, or null when it cannot say. A
- * Unix socket named by anything but an absolute path, a peer's kernel address
- * (`->0x…`) or no peer (`->(none)`) may be a relative name in any folder its
- * process ever worked in, so one anywhere makes the answer null.
+ * Whether lsof's `-Fn` listing names an open file inside `folder` (or one of
+ * its spellings), at any depth. Names are compared as lsof writes them.
  */
 export function lsofListsFileInside(
   stdout: string,
   folders: ReadonlyArray<string>,
   foldCase: boolean,
-): boolean | null {
-  let type = "";
-  let unknown = false;
-  for (const line of stdout.split("\n")) {
-    if (line.startsWith("p")) type = "";
-    else if (line.startsWith("t")) type = line.slice(1);
-    else if (line.startsWith("n")) {
-      const raw = line.slice(1);
-      if (raw.startsWith("/")) {
-        const names = [raw, decodeLsofName(raw)];
-        if (names.some((name) => folders.some((folder) => pathInside(folder, name, foldCase))))
-          return true;
-      } else if (type === "unix" && !/^->(?:0x[0-9a-f]+|\(none\))$/i.test(raw)) {
-        // Only a peer's kernel address or no peer is known to name no file.
-        unknown = true;
-      }
-    }
-  }
-  return unknown ? null : false;
+): boolean {
+  const spelled = [...new Set(folders.flatMap((folder) => [folder, lsofSpelling(folder)]))];
+  return stdout
+    .split("\n")
+    .some(
+      (line) =>
+        line.startsWith("n/") &&
+        spelled.some((folder) => pathInside(folder, line.slice(1), foldCase)),
+    );
 }
 
 /**
- * Whether any process has a file open anywhere inside `folder`; null when lsof
- * could not say. It reads every process's open files once instead of `+D`,
- * which walks the whole tree and times out on a dependency install; a file
- * deep inside the clone counts the same as one at its top. Any failure,
- * timeout or oversized listing is null, which keeps the folder.
+ * Whether a Unix socket file sits anywhere inside `folder`; null when the walk
+ * fails. A listener bound by a relative name shows in lsof without the folder,
+ * but its socket file is here. Symlinks are not followed.
+ */
+export async function hasSocketFileIn(folder: string): Promise<boolean | null> {
+  const pending = [folder];
+  try {
+    while (pending.length > 0) {
+      const current = pending.pop()!;
+      for (const entry of await NodeFS.promises.readdir(current, { withFileTypes: true })) {
+        if (entry.isSocket()) return true;
+        if (entry.isDirectory()) pending.push(NodePath.join(current, entry.name));
+      }
+    }
+    return false;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether any process may have a file open anywhere inside `folder`; null when
+ * that cannot be ruled out. It reads every process's open files once instead
+ * of `+D`, which walks the whole tree and times out on a dependency install,
+ * and counts a socket file in the folder as open. Any failure, timeout or
+ * oversized listing is null, which keeps the folder.
  */
 export async function hasOpenFilesIn(folder: string): Promise<boolean | null> {
-  const result = await run("lsof", ["-n", "-P", "-w", "-Ftn"], undefined, 256 * 1024 * 1024);
+  const result = await run("lsof", ["-n", "-P", "-w", "-Fn"], undefined, 256 * 1024 * 1024);
   if (result.code !== 0 || result.stdout.length === 0) return null;
   const folders = [folder];
   try {
@@ -395,7 +392,9 @@ export async function hasOpenFilesIn(folder: string): Promise<boolean | null> {
   } catch {
     return null;
   }
-  return lsofListsFileInside(result.stdout, folders, process.platform === "darwin");
+  if (lsofListsFileInside(result.stdout, folders, process.platform === "darwin")) return true;
+  const socket = await hasSocketFileIn(folder);
+  return socket === false ? false : socket === true ? true : null;
 }
 
 export interface CloneSweepContext {
