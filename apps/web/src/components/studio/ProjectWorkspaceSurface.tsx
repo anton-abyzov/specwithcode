@@ -1892,6 +1892,7 @@ export function ProjectWorkspaceSurface({
                 <TimelineDetailMenu
                   appearance="project"
                   active={!(paneOpen && (paneExpanded || phone))}
+                  coordinator
                   threadKey={coordinatorRef ? scopedThreadKey(coordinatorRef) : null}
                   project={headerProject}
                 />

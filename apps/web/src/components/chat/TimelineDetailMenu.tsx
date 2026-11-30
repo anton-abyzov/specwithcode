@@ -101,6 +101,8 @@ type MenuProps = {
   threadKey?: string | null | undefined;
   /** Whether the conversation is visible to the shortcut while its pane stays mounted. */
   active?: boolean | undefined;
+  /** A project's coordinator: the shortcut moves an opened thread before it. */
+  coordinator?: boolean | undefined;
 };
 
 /**
@@ -161,13 +163,14 @@ function DetailMenu({
   appearance = "chat",
   threadKey = null,
   active = true,
+  coordinator = false,
   replies,
 }: MenuProps & { replies: ProjectReplies | null }) {
   const tx = useTx();
   const defaultDetail = useClientSettings((settings) => settings.timelineDetail);
   const detail = useClientSettings((settings) => resolveTimelineDetail(settings, threadKey));
   const ownLevel = useClientSettings((settings) => threadHasOwnTimelineDetail(settings, threadKey));
-  useShownTimelineThread(active ? threadKey : null);
+  useShownTimelineThread(active ? threadKey : null, coordinator);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const shortcutLabel = useMemo(
     () => shortcutLabelForCommand(keybindings, "timeline.cycleDetail"),
@@ -319,7 +322,10 @@ function DetailMenu({
               {scopeItem(SCOPE_EVERY, tx("Every thread"))}
             </MenuRadioGroup>
             {ownLevel ? (
-              <p data-timeline-detail-scope-note className="px-2 pt-1 text-muted-foreground text-xs">
+              <p
+                data-timeline-detail-scope-note
+                className="px-2 pt-1 text-muted-foreground text-xs"
+              >
                 {renderRich(tx("Other threads show {value}."), {
                   value: TIMELINE_DETAIL_LABELS[defaultDetail],
                 })}
