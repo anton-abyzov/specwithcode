@@ -22,6 +22,7 @@ import type {
   ModelSelection,
   ServerProvider,
 } from "@specweave-studio/contracts";
+import { ADVERSARIAL_REVIEW_TITLE_PREFIX } from "./adversarialReview.ts";
 import { tierOfModel } from "./modelTiers.ts";
 import { isFreeTrackModel } from "./modelTracks.ts";
 import { isOpenModelRoute } from "./openModelPresets.ts";
@@ -59,4 +60,26 @@ export function dailyEntryTakesComplexWork(
 ): boolean {
   if (isFreeTrackModel({ slug: selection.model })) return false;
   return !isOpenModelRoute(providers.find((entry) => entry.instanceId === selection.instanceId));
+}
+
+/**
+ * A review thread may fall back along the Review track; any other work never
+ * does, and review work never crosses to Daily. Review threads started before
+ * the routing marker existed carry only the title the review launcher gives
+ * them (`Adversarial review: ...`). The server's sweep and the usage-limit
+ * card read the same rule, so the card never promises a move the server
+ * declines.
+ */
+export function isReviewWork(thread: {
+  readonly routing?:
+    | { readonly taskClass?: string | null | undefined; readonly reviewFamily?: unknown }
+    | null
+    | undefined;
+  readonly title?: string | null | undefined;
+}): boolean {
+  return (
+    thread.routing?.taskClass === "review" ||
+    thread.routing?.reviewFamily !== undefined ||
+    (thread.routing == null && thread.title?.startsWith(ADVERSARIAL_REVIEW_TITLE_PREFIX) === true)
+  );
 }

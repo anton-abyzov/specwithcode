@@ -66,6 +66,7 @@ import {
   limitRecommendedChoice,
   recommendedLimitChoice,
 } from "./chat/limitCardChoices";
+import { isReviewWork } from "@specweave-studio/shared/dailyContinuation";
 import {
   accountChangeAutoContinues,
   accountChangedBannerItem,
@@ -9673,10 +9674,13 @@ function useChatViewActions(
           currentOptions: activeThreadShell.modelSelection.options,
           rule: activeProjectSettings.settings,
           nowMs: renderNowMs,
-          belowPercent: 100,
+          // The worker's own cutoff and review reading: the card never promises
+          // a move the server declines (1579).
+          belowPercent: activeProjectSettings.settings.providerLimitSwitchAtPercent ?? 100,
           anyReady: true,
           proven: provenFallbackSelection(activeThreadShell, activeCoordinatorShell),
           lane: activeThreadShell.routing?.lane,
+          review: isReviewWork(activeThreadShell),
         })
       : null;
   // The rest of the user's fallback order for the banner's menu, each with
@@ -9694,6 +9698,7 @@ function useChatViewActions(
           currentInstanceId: activeThreadShell.providerInstanceId,
           currentModel: activeThreadShell.modelSelection.model,
           lane: activeThreadShell.routing?.lane,
+          review: isReviewWork(activeThreadShell),
           rule: activeProjectSettings.settings,
           nowMs: renderNowMs,
           belowPercent: 100,

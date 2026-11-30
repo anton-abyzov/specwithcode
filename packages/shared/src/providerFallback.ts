@@ -943,6 +943,11 @@ function resolveProviderFallbackPass(input: {
   readonly anyReady?: boolean;
   /** Review work may fall back to the Review track; regular work never does. */
   readonly review?: boolean;
+  /**
+   * Review work that keeps its own track's order but never continues on Daily
+   * (a review worker's launch; see `crossesToDaily`).
+   */
+  readonly reviewWork?: boolean;
   /** Instances known to be limited whatever their usage read says (a current limit stop). */
   readonly limitedInstanceIds?: ReadonlySet<string>;
   /**
@@ -1090,7 +1095,8 @@ function resolveProviderFallbackPass(input: {
       !crossesToDaily({
         threadModelMode: input.rule.threadModelMode,
         modelLanes: input.rule.modelLanes,
-        review: input.review,
+        // Review work returned above; a review worker's launch keeps its own track too.
+        review: input.reviewWork,
         lane: input.lane,
         currentModel: input.currentModel,
       })
@@ -1534,6 +1540,7 @@ export function resolveWorkerLaunchSelection(input: {
     limitedInstanceIds: limited,
     ...(held === undefined ? {} : { excludedSelections: held }),
     rowUltracode: input.review !== true,
+    reviewWork: input.review === true,
   });
   if (target === null) return { selection: preferred, reason: "no-room" };
   const targetProvider = input.providers.find(

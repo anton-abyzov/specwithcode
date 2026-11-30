@@ -16,8 +16,12 @@ import {
 } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { crossesToDaily, ownTrackLane } from "./dailyContinuation.ts";
-import { type ProviderFallbackRule, resolveProviderFallback } from "./providerFallback.ts";
+import { crossesToDaily, isReviewWork, ownTrackLane } from "./dailyContinuation.ts";
+import {
+  type ProviderFallbackRule,
+  resolveProviderFallback,
+  resolveWorkerLaunchSelection,
+} from "./providerFallback.ts";
 
 const now = Date.parse("2026-11-30T19:26:00.000Z");
 const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
@@ -235,5 +239,29 @@ describe("a Fable limit on the Complex track (1579)", () => {
     expect(crossesToDaily({ threadModelMode: "tracks", currentModel: OPUS })).toBe(false);
     expect(ownTrackLane({ currentModel: FABLE })).toBe("complex");
     expect(ownTrackLane({ currentModel: FABLE, lane: "routine" })).toBe("routine");
+  });
+
+  it("starts a worker launch on Daily when Fable is out, but never a review worker", () => {
+    const launch = (review: boolean) =>
+      resolveWorkerLaunchSelection({
+        preferred: fable,
+        coordinator: null,
+        providers: [claude, codexStale],
+        rule: rule(),
+        nowMs: now,
+        review,
+      });
+    expect(pick(launch(false).selection)).toEqual(opus);
+    expect(launch(true)).toMatchObject({ selection: fable, reason: "no-room" });
+  });
+
+  it("reads review work the way the server's sweep does", () => {
+    expect(isReviewWork({ routing: { taskClass: "review" } })).toBe(true);
+    expect(isReviewWork({ routing: { taskClass: "code", reviewFamily: "openai" } })).toBe(true);
+    expect(isReviewWork({ routing: null, title: "Adversarial review: 1579" })).toBe(true);
+    expect(isReviewWork({ routing: { taskClass: "code" }, title: "Adversarial review: x" })).toBe(
+      false,
+    );
+    expect(isReviewWork({ title: "Redesign the GitHub README" })).toBe(false);
   });
 });

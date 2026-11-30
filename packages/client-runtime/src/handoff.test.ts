@@ -102,6 +102,17 @@ describe("sameProviderModelChanges", () => {
     ]);
   });
 
+  it("keeps the message that started the run after a steer into it (1579)", () => {
+    const steered = {
+      ...(onRun(2, to, "opus") as object),
+      userMessageId: "message-steer",
+      startMessageId: "limit-fallback:t1:run-1",
+    } as never;
+    expect(sameProviderModelChanges([onRun(1, to, "fable"), steered])[0]?.messageId).toBe(
+      "limit-fallback:t1:run-1",
+    );
+  });
+
   it("leaves a move between providers to its handoff row", () => {
     expect(sameProviderModelChanges([onRun(1, to, "opus"), onRun(2, from, "sol")])).toEqual([]);
   });

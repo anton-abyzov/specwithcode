@@ -82,7 +82,8 @@ export interface SameProviderModelChange {
  */
 export function sameProviderModelChanges(
   runs: ReadonlyArray<
-    HandoffTimelineRun & Partial<Pick<OrchestrationV2Run, "status" | "startedAt" | "userMessageId">>
+    HandoffTimelineRun &
+      Partial<Pick<OrchestrationV2Run, "status" | "startedAt" | "userMessageId" | "startMessageId">>
   >,
 ): ReadonlyArray<SameProviderModelChange> {
   const changes: Array<SameProviderModelChange> = [];
@@ -97,7 +98,8 @@ export function sameProviderModelChanges(
     ) {
       changes.push({
         runId: run.id,
-        messageId: run.userMessageId,
+        // A steer replaces the run's message; the one that started it names the move.
+        messageId: run.startMessageId ?? run.userMessageId,
         instanceId: run.providerInstanceId,
         fromModel: previous.modelSelection.model,
         toModel: run.modelSelection.model,

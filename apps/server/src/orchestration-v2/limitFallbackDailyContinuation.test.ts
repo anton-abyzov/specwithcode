@@ -19,6 +19,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { provider } from "../studio/fixtures.ts";
 import { limitHandoffTrackState } from "./limitHandoffTrack.ts";
+import { limitChainOnInstance } from "./unopenableFallback.ts";
 import {
   inheritedRunsLeftOnPreviousSelection,
   queuedRunStartSelection,
@@ -257,6 +258,27 @@ describe("a Fable-only limit on a Tracks project (1579)", () => {
     // The wake follows the thread's selection when it starts, so it starts on Opus, not Fable.
     const moved = { thread: { modelSelection: opus }, messages } as never;
     expect(queuedRunStartSelection(moved, wake as never)).toEqual(opus);
+  });
+
+  it("keeps the way back when a later Opus turn moves on again", () => {
+    // Fable stopped, the limit move put the thread on Opus on the same login,
+    // and a later Opus turn failed (context overflow or an open failure).
+    const run = (id: string, ordinal: number, model: string, message: string) => ({
+      id: RunId.make(id),
+      ordinal,
+      status: "completed" as const,
+      providerInstanceId: claudeId,
+      modelSelection: { instanceId: claudeId, model },
+      userMessageId: message as never,
+    });
+    const runs = [
+      run("r1", 1, FABLE, "message:delegated-task:t1"),
+      run("r2", 2, OPUS, `${LIMIT_FALLBACK_MESSAGE_PREFIX}t1:r1`),
+      run("r3", 3, OPUS, "message:person:t1"),
+    ];
+    expect(
+      limitChainOnInstance(ThreadId.make("t1"), claudeId, runs[2] as never, runs as never),
+    ).toEqual({ originRunId: "r1", nextHop: 1 });
   });
 
   it("still counts Complex as out here, so another machine with Complex goes first", () => {
