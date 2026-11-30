@@ -1,0 +1,81 @@
+/**
+ * How a thread's "Load earlier steps" request copes with a slow machine.
+ *
+ * Older steps live only on the thread's machine, so a page that does not arrive
+ * in time has no fallback. A busy machine (high load, slow disk reads) can take
+ * longer than a few seconds to answer even a small page, and the relay adds its
+ * own round trip. The request therefore gets a generous deadline, is retried a
+ * few times on failures that a later attempt can fix, and the timeline keeps
+ * everything it already shows while it waits.
+ */
+
+/** Deadline of each attempt. The first matches the thread snapshot's 20 s. */
+export const THREAD_HISTORY_ATTEMPT_TIMEOUTS_MS = [20_000, 30_000, 30_000] as const;
+/** Pause before the second and third attempts. */
+export const THREAD_HISTORY_RETRY_DELAYS_MS = [2_000, 5_000] as const;
+/** After this long without a page the timeline says the machine is slow. */
+export const THREAD_HISTORY_SLOW_AFTER_MS = 6_000;
+
+/** Shown when every attempt timed out. */
+export const THREAD_HISTORY_TIMEOUT_MESSAGE =
+  "The machine took too long to send earlier steps. Try again in a moment.";
+/** Shown when the machine could not be reached at all. */
+export const THREAD_HISTORY_UNREACHABLE_MESSAGE =
+  "Could not reach the machine for earlier steps. Try again in a moment.";
+/** Shown for any other failure whose own message is not meant for people. */
+export const THREAD_HISTORY_FAILED_MESSAGE = "Could not load earlier steps.";
+
+function tagOf(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null || !("_tag" in error)) return undefined;
+  const tag = (error as { readonly _tag: unknown })._tag;
+  return typeof tag === "string" ? tag : undefined;
+}
+
+function statusOf(error: unknown): number | undefined {
+  if (typeof error !== "object" || error === null || !("status" in error)) return undefined;
+  const status = (error as { readonly status: unknown }).status;
+  return typeof status === "number" ? status : undefined;
+}
+
+/**
+ * Whether another attempt may succeed: a timeout, a transport failure, or a
+ * gateway answer (5xx outside the API's declared errors) from the relay. A
+ * declared server error, a missing thread, a bad cursor, a refused credential
+ * and a rate limit (it has its own cooldown) are not retried.
+ */
+export function isRetryableThreadHistoryError(error: unknown): boolean {
+  switch (tagOf(error)) {
+    case "RemoteEnvironmentAuthTimeoutError":
+    case "RemoteEnvironmentAuthFetchError":
+      return true;
+    case "RemoteEnvironmentAuthUndeclaredStatusError": {
+      const status = statusOf(error);
+      return status !== undefined && status >= 500;
+    }
+    default:
+      return false;
+  }
+}
+
+/**
+ * What the timeline says after the last attempt failed. Request errors carry
+ * the endpoint URL in their message; it never reaches the timeline.
+ */
+export function threadHistoryErrorMessage(error: unknown): string {
+  switch (tagOf(error)) {
+    case "RemoteEnvironmentAuthTimeoutError":
+      return THREAD_HISTORY_TIMEOUT_MESSAGE;
+    case "RemoteEnvironmentAuthFetchError":
+      return THREAD_HISTORY_UNREACHABLE_MESSAGE;
+    case "RemoteEnvironmentAuthUndeclaredStatusError":
+    case "RemoteEnvironmentAuthInvalidJsonError":
+      return THREAD_HISTORY_FAILED_MESSAGE;
+    default:
+      break;
+  }
+  if (error instanceof Error) {
+    const message = error.message.trim();
+    if (message.length > 0 && !/https?:\/\//.test(message)) return message;
+  }
+  return THREAD_HISTORY_FAILED_MESSAGE;
+}

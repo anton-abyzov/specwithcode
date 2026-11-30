@@ -680,6 +680,8 @@ export interface MessagesTimelineHistoryControls {
   readonly hasMoreHistory: boolean;
   readonly loading: boolean;
   readonly error: string | null;
+  /** The page is late or being asked for again; rows stay and the control says so. */
+  readonly slow?: boolean;
   readonly onLoadEarlier: () => void;
   /**
    * Set when the thread opened inside one long turn: the prompt row with this
@@ -1171,15 +1173,21 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     historyControls?.hasMoreHistory === true ? (historyControls.windowTurnStartKey ?? null) : null;
   const historyGapLoading = historyControls?.loading ?? false;
   const historyGapError = historyControls?.error ?? null;
+  const historyGapSlow = historyGapLoading && historyControls?.slow === true;
   const rows = useMemo(
     () =>
       withHistoryGapRow(
         stableRows,
         historyGapKey === null
           ? null
-          : { turnStartKey: historyGapKey, loading: historyGapLoading, error: historyGapError },
+          : {
+              turnStartKey: historyGapKey,
+              loading: historyGapLoading,
+              slow: historyGapSlow,
+              error: historyGapError,
+            },
       ),
-    [historyGapError, historyGapKey, historyGapLoading, stableRows],
+    [historyGapError, historyGapKey, historyGapLoading, historyGapSlow, stableRows],
   );
   const hasHistoryGapRow = rows !== stableRows;
   // Row context stays stable while history loads; the row reads the latest controls.
@@ -1944,6 +1952,9 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   );
 });
 
+/** Shown while earlier history is late from a busy machine; loaded rows stay put. */
+const SLOW_HISTORY_PHRASE = "The machine is slow to answer. Still loading…";
+
 function TimelineHistoryControl(props: MessagesTimelineHistoryControls) {
   const tx = useTx();
   if (!props.hasMoreHistory && props.error === null) {
@@ -1964,7 +1975,11 @@ function TimelineHistoryControl(props: MessagesTimelineHistoryControls) {
             {props.loading ? tx("Loading earlier turns…") : tx("Load earlier turns")}
           </Button>
         ) : null}
-        {props.error !== null ? (
+        {props.loading && props.slow === true ? (
+          <p role="status" className="text-center text-muted-foreground text-xs">
+            {tx(SLOW_HISTORY_PHRASE)}
+          </p>
+        ) : props.error !== null ? (
           <p role="status" className="text-center text-muted-foreground text-xs">
             {props.error}
           </p>
@@ -3231,7 +3246,11 @@ function HistoryGapTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "his
       >
         {row.loading ? tx("Loading earlier steps…") : tx("Load earlier steps")}
       </Button>
-      {row.error !== null ? (
+      {row.loading && row.slow ? (
+        <p role="status" className="text-center text-muted-foreground text-xs">
+          {tx(SLOW_HISTORY_PHRASE)}
+        </p>
+      ) : row.error !== null ? (
         <p role="status" className="text-center text-muted-foreground text-xs">
           {row.error}
         </p>
@@ -3610,9 +3629,7 @@ function AssistantCopyButton({
     return null;
   }
 
-  return (
-    <MessageCopyButton text={assistantCopyState.text ?? ""} copyQuotedReply variant="ghost" />
-  );
+  return <MessageCopyButton text={assistantCopyState.text ?? ""} copyQuotedReply variant="ghost" />;
 }
 
 function ProposedPlanTimelineRow({

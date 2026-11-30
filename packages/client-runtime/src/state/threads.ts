@@ -39,12 +39,20 @@ import { followStreamInEnvironment } from "./runtime.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
 import { fetchEnvironmentThreadHistoryPage } from "./threadHistoryHttp.ts";
 import {
+  isRetryableThreadHistoryError,
+  THREAD_HISTORY_ATTEMPT_TIMEOUTS_MS,
+  THREAD_HISTORY_RETRY_DELAYS_MS,
+  THREAD_HISTORY_SLOW_AFTER_MS,
+  threadHistoryErrorMessage,
+} from "./threadHistoryRetry.ts";
+import {
   applyHistoryPageMeta,
   clearActiveHistoryLoading,
   EMPTY_THREAD_HISTORY_META,
   isActiveHistoryRequestCursor,
   mergeOlderHistoryIntoProjection,
   mergeOlderMessagesIntoProjection,
+  withoutSlowHistory,
   withWindowTurnStart,
   type ThreadHistoryMeta,
 } from "./threadHistoryMerge.ts";
@@ -80,13 +88,6 @@ function formatThreadError(cause: Cause.Cause<unknown>): string {
   return error instanceof Error && error.message.trim().length > 0
     ? error.message
     : "Could not synchronize the thread.";
-}
-
-function formatHistoryError(error: unknown): string {
-  if (error instanceof Error && error.message.trim().length > 0) {
-    return error.message;
-  }
-  return "Could not load earlier activity.";
 }
 
 function historyMetaFromCachedSnapshot(
@@ -732,7 +733,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
               true,
               {
                 ...latest,
-                history: { ...latest.history, loading: false, error: message },
+                history: { ...withoutSlowHistory(latest.history), loading: false, error: message },
               },
             ];
           },
@@ -746,16 +747,55 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         } satisfies ThreadHistoryController.ThreadHistoryLoadEarlierResult;
       }
 
-      const pageResult = yield* fetchEnvironmentThreadHistoryPage({
-        prepared: preparedOption.value,
-        threadId,
-        cursor: requestCursor,
-        signer: dpopSigner,
-        remoteAuthorization,
-      }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient.value), Effect.result);
+      const client = httpClient.value;
+      const fetchPage = (timeoutMs: number) =>
+        Effect.gen(function* () {
+          // A reconnect between attempts may have moved the machine's address.
+          const latestPrepared = yield* SubscriptionRef.get(supervisor.prepared);
+          return yield* fetchEnvironmentThreadHistoryPage({
+            prepared: Option.getOrElse(latestPrepared, () => preparedOption.value),
+            threadId,
+            cursor: requestCursor,
+            signer: dpopSigner,
+            remoteAuthorization,
+            timeoutMs,
+          });
+        }).pipe(Effect.provideService(HttpClient.HttpClient, client), Effect.result);
+      // Past the slow threshold, or on a retry, the timeline keeps its rows
+      // and says the machine is slow instead of failing.
+      const markSlow = SubscriptionRef.update(state, (latest) =>
+        isActiveHistoryRequestCursor(requestCursor, latest.history) &&
+        latest.history.loading &&
+        latest.history.slow !== true
+          ? { ...latest, history: { ...latest.history, slow: true } }
+          : latest,
+      );
+      const slowTimer = yield* Effect.sleep(THREAD_HISTORY_SLOW_AFTER_MS).pipe(
+        Effect.andThen(markSlow),
+        Effect.forkChild,
+      );
+
+      let pageResult = yield* fetchPage(THREAD_HISTORY_ATTEMPT_TIMEOUTS_MS[0]);
+      for (
+        let attempt = 1;
+        attempt < THREAD_HISTORY_ATTEMPT_TIMEOUTS_MS.length &&
+        Result.isFailure(pageResult) &&
+        isRetryableThreadHistoryError(pageResult.failure);
+        attempt += 1
+      ) {
+        yield* markSlow;
+        yield* Effect.sleep(THREAD_HISTORY_RETRY_DELAYS_MS[attempt - 1] ?? 0);
+        const latest = yield* SubscriptionRef.get(state);
+        if (!isActiveHistoryRequestCursor(requestCursor, latest.history)) {
+          yield* Fiber.interrupt(slowTimer);
+          return { _tag: "noop" } satisfies ThreadHistoryController.ThreadHistoryLoadEarlierResult;
+        }
+        pageResult = yield* fetchPage(THREAD_HISTORY_ATTEMPT_TIMEOUTS_MS[attempt] ?? 0);
+      }
+      yield* Fiber.interrupt(slowTimer);
 
       if (Result.isFailure(pageResult)) {
-        const message = formatHistoryError(pageResult.failure);
+        const message = threadHistoryErrorMessage(pageResult.failure);
         // Only mark error when this request's cursor is still active. Leave
         // stream/status/error alone so concurrent live updates stay intact.
         const stillCurrent = yield* SubscriptionRef.modify(
@@ -768,7 +808,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
               true,
               {
                 ...latest,
-                history: { ...latest.history, loading: false, error: message },
+                history: { ...withoutSlowHistory(latest.history), loading: false, error: message },
               },
             ];
           },
