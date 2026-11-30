@@ -83,18 +83,19 @@ export function orderNvmVersions(
 }
 
 /**
- * PATH's folders without the nvm versions at its end, where the server adds the
- * known folders itself (fixPath, newest first): those are searched last, in
- * nvm's order. `isAdded` says which folders the server adds. What a login shell
- * puts ahead of any other folder keeps its place.
+ * PATH's folders without nvm's versions, except those a login shell put ahead of
+ * the system's own folders. The server adds the others itself, newest first
+ * (fixPath's known folders): they are searched last, in nvm's order.
  */
 export function dropNvmFallbacks(
   dirs: ReadonlyArray<string>,
-  isAdded: (dir: string) => boolean,
+  managerDirs: ReadonlyArray<string>,
 ): ReadonlyArray<string> {
-  const added = dirs.findLastIndex((dir) => !isAdded(dir)) + 1;
+  const managed = new Set(managerDirs);
+  const system = dirs.findIndex((dir) => /^(?:\/usr)?\/bin\/*$/.test(dir));
   return dirs.filter(
-    (dir, index) => index < added || !(isAdded(dir) && /[\\/]versions[\\/]node[\\/]/.test(dir)),
+    (dir, index) =>
+      index < system || !(managed.has(dir) && /[\\/]versions[\\/]node[\\/]/.test(dir)),
   );
 }
 
