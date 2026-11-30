@@ -16,21 +16,25 @@ public enum MachineNickname {
     mergeEntries(maps).mapValues(\.name)
   }
 
-  /// `merge` with each machine's whole entry, its color included.
+  /// `merge` with each machine's whole entry. An entry that states no color
+  /// (a rename made on an older build) takes the newest one another entry
+  /// states, whatever order the machines are read in.
   public static func mergeEntries(_ maps: [[String: MachineNicknameEntry]]) -> [String: MachineNicknameEntry] {
     var merged: [String: MachineNicknameEntry] = [:]
+    var colored: [String: MachineNicknameEntry] = [:]
     for map in maps {
       for (environmentId, entry) in map {
-        merged[environmentId] = newer(merged[environmentId], entry)
+        merged[environmentId] = merged[environmentId].map { newer($0, entry) } ?? entry
+        if entry.color != nil { colored[environmentId] = colored[environmentId].map { newer($0, entry) } ?? entry }
       }
+    }
+    for (environmentId, entry) in colored where merged[environmentId]?.color == nil {
+      merged[environmentId]?.color = entry.color
     }
     return merged
   }
 
-  /// The winner keeps its own color and takes the other's where it states
-  /// none, so a rename made on an older build never loses the color.
-  static func newer(_ current: MachineNicknameEntry?, _ incoming: MachineNicknameEntry) -> MachineNicknameEntry {
-    guard let current else { return incoming }
+  private static func newer(_ current: MachineNicknameEntry, _ incoming: MachineNicknameEntry) -> MachineNicknameEntry {
     let difference = stamp(incoming) - stamp(current)
     let incomingWins: Bool
     if difference != 0 {
@@ -41,9 +45,7 @@ public enum MachineNickname {
     } else {
       incomingWins = (incoming.color?.rawValue ?? "") > (current.color?.rawValue ?? "")
     }
-    var winner = incomingWins ? incoming : current
-    winner.color = winner.color ?? (incomingWins ? current : incoming).color
-    return winner
+    return incomingWins ? incoming : current
   }
 
   /// Every known machine's color: the one picked for it, else a default from

@@ -122,7 +122,7 @@ public final class LiveEngine: AppEngine {
     fleetNicknameEntries.mapValues(\.name)
   }
   var fleetNicknameEntries: [String: MachineNicknameEntry] {
-    MachineNickname.mergeEntries(machineOrder.compactMap { machines[$0]?.settings?.machineNicknames })
+    MachineNickname.mergeEntries(machineOrder.compactMap { machines[$0] }.compactMap { $0.settings?.machineNicknames ?? $0.cachedNicknames })
   }
   var fleetLinking = false
   var connectionChanges: Set<String> = []
@@ -394,7 +394,7 @@ public final class LiveEngine: AppEngine {
       teamRulesChanged(entry, config.teamRules)
       if let settings = config.settings {
         entry.settings = settings
-        rememberAide(entry)
+        rememberSettings(entry)
       }
       rename(entry, config.environment.label)
       learnRoutes(entry, socket, config.directEndpoints.map(\.httpBaseUrl))
@@ -702,6 +702,8 @@ final class MachineEntry {
   var cachedSnapshot: ShellSnapshot?
   /// The machine's `aideEnabled` saved on the phone, used until `settings` arrive.
   var cachedAideEnabled: Bool?
+  /// The names and colors saved on the phone, used until `settings` arrive.
+  var cachedNicknames: [String: MachineNicknameEntry]?
   /// When the phone last had this machine connected.
   var lastSeenAt: Date?
   var shellSavedAt: ContinuousClock.Instant?

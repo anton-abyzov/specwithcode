@@ -234,6 +234,26 @@ final class SwitchedConnector: WebSocketConnector {
     #expect(await untilAsync { await h.cache.cached(env).aideEnabled == false })
   }
 
+  @Test func coldStartKeepsTheSavedMachineNameAndColor() async throws {
+    let office = MachineNicknameEntry(name: "Office", updatedAt: "2026-10-20T10:00:00.000Z", color: .rose)
+    let h = try await harness(cache: { cache in
+      await cache.saveSnapshot(try TestData.shell(), for: FakeMachine.environmentId)
+      await cache.setNicknames([FakeMachine.environmentId: office], for: FakeMachine.environmentId)
+    }, startOn: false)
+    #expect(await until { rows(h).count == 1 && h.model.machineColors[env] == .rose })
+    #expect(rows(h).first?.placement.label == "Office")
+    #expect(h.model.machines.first?.displayName == "Office")
+    #expect(h.model.machines.first?.color == .rose)
+
+    // The machine answers with no name of its own choosing: the live settings win and are saved.
+    h.power.set(true)
+    h.engine.reconnect(machineId: env)
+    #expect(await until { h.model.machines.first?.status == .connected && h.model.machines.first?.displayName == "M4" })
+    #expect(await untilAsync { await h.cache.cached(env).nicknames == [:] })
+    await h.cache.dismiss(env)
+    #expect(await h.cache.cached(env).nicknames == nil)
+  }
+
   @Test func theMachinesAideSettingIsSavedForTheNextLaunch() async throws {
     let h = try await harness(config: FakeMachine.aideConfig)
     #expect(await until { h.model.aideEnabled })

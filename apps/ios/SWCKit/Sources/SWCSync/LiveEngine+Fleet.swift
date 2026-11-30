@@ -24,16 +24,25 @@ extension LiveEngine {
       if entry.snapshot == nil { entry.cachedSnapshot = cached.snapshot }
       if entry.lastSeenAt == nil { entry.lastSeenAt = cached.lastSeenAt }
       entry.cachedAideEnabled = cached.aideEnabled
+      entry.cachedNicknames = cached.nicknames
     }
   }
 
-  /// Saves the machine's Percy switch when it changes, for the next cold start.
-  func rememberAide(_ entry: MachineEntry) {
-    guard let enabled = entry.settings?.aideEnabled, entry.cachedAideEnabled != enabled else { return }
-    entry.cachedAideEnabled = enabled
-    guard let fleetCache else { return }
+  /// Saves the machine's Percy switch and its machine names when they change,
+  /// for the next cold start.
+  func rememberSettings(_ entry: MachineEntry) {
+    guard let settings = entry.settings else { return }
     let env = entry.environmentId
-    Task { await fleetCache.setAideEnabled(enabled, for: env) }
+    if entry.cachedAideEnabled != settings.aideEnabled {
+      let enabled = settings.aideEnabled
+      entry.cachedAideEnabled = enabled
+      if let fleetCache { Task { await fleetCache.setAideEnabled(enabled, for: env) } }
+    }
+    if entry.cachedNicknames != settings.machineNicknames {
+      let nicknames = settings.machineNicknames
+      entry.cachedNicknames = nicknames
+      if let fleetCache { Task { await fleetCache.setNicknames(nicknames, for: env) } }
+    }
   }
 
   /// The machine was connected until now.

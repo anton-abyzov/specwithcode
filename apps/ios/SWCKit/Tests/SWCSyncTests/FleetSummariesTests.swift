@@ -306,6 +306,16 @@ import SWCWire
     }
   }
 
+  @Test func theNewestChosenColorWinsInAnyOrder() {
+    func entry(_ at: String, _ color: MachineColor?) -> [String: MachineNicknameEntry] { ["a": MachineNicknameEntry(name: "Office", updatedAt: "2026-10-20T\(at):00:00.000Z", color: color)] }
+    let rose = entry("10", .rose), teal = entry("11", .teal), plain = entry("12", nil)
+    for maps in [[rose, teal, plain], [rose, plain, teal], [teal, rose, plain], [teal, plain, rose], [plain, rose, teal], [plain, teal, rose]] {
+      let merged = MachineNickname.mergeEntries(maps)["a"]
+      #expect(merged?.color == .teal)
+      #expect(merged?.updatedAt == "2026-10-20T12:00:00.000Z")
+    }
+  }
+
   @Test func settingsCarryColorsAndSkipUnknownOnes() throws {
     let json = #"{"machineNicknames":{"a":{"name":"A","updatedAt":"2026-10-20T21:00:00.000Z","color":"teal"},"b":{"name":"B","updatedAt":"2026-10-20T21:00:00.000Z","color":"plaid"},"c":{"name":"C","updatedAt":"2026-10-20T21:00:00.000Z"}}}"#
     let settings = try WireCoding.decoder.decode(ServerSettings.self, from: Data(json.utf8))
