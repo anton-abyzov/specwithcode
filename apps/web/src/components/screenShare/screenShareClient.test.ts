@@ -70,11 +70,20 @@ async function rig(options?: {
           ],
         ],
   );
-  const state = { closed: false, ticks: null as (() => void) | null };
+  const state = {
+    closed: false,
+    ticks: null as (() => void) | null,
+    /** While set, drawing a frame waits on it. */
+    hold: null as Promise<void> | null,
+    /** The socket does not take what is sent (it is closing). */
+    decline: false,
+  };
   const socket: ScreenViewerSocket = {
     send: (bytes) => {
+      if (state.decline) return false;
       order.push(`send:${bytes[0]}`);
       sent.push(bytes);
+      return true;
     },
     close: () => {
       state.closed = true;
@@ -99,6 +108,7 @@ async function rig(options?: {
     draw: async (header) => {
       // Drawing takes a moment; the confirmation must wait for it.
       await Promise.resolve();
+      if (state.hold !== null) await state.hold;
       order.push(`draw:${header.seq}`);
       drawn.push(header.seq);
     },
@@ -157,14 +167,28 @@ async function rig(options?: {
     const sealer = makeScreenShareSealer(accepted.keys.toViewer, SID);
     const opener = makeScreenShareOpener(accepted.keys.toTarget, SID);
     let read = 2;
-    const say = async (type: number, data: Uint8Array) => {
+    /** Hands a record to the view without waiting for it to be read. */
+    const arrive = async (type: number, data: Uint8Array) => {
       const record = await sealer.seal(type, data);
       socket.onBinary?.(new Uint8Array([SCREEN_SHARE_WIRE.sealed, ...record]));
+    };
+    const say = async (type: number, data: Uint8Array) => {
+      await arrive(type, data);
       await session.idle();
     };
     return {
       code: accepted.code,
       knowsMachine: start.hello.knowsMachine,
+      say: (type: number, value: unknown) => say(type, encoder.encode(JSON.stringify(value))),
+      arrive: (type: number, value: unknown) => arrive(type, encoder.encode(JSON.stringify(value))),
+      frameArrives: (seq: number) =>
+        arrive(
+          SCREEN_SHARE_RECORD.frame,
+          encodeScreenShareFrame(
+            { seq, displayId: "1", width: 640, height: 400 },
+            new Uint8Array([0xff, 0xd8, seq]),
+          ),
+        ),
       state: (value: ScreenShareSessionState) =>
         say(SCREEN_SHARE_RECORD.state, encoder.encode(JSON.stringify(value))),
       frame: (seq: number) =>
@@ -452,5 +476,125 @@ describe("telling the machine which of the owner's machines this window is on", 
     release();
     await closing.session.idle();
     expect(closing.order).toEqual(["announce"]);
+  });
+});
+
+/** 1519 `text`: a view controlling a machine whose helper posts text. */
+async function typing() {
+  const r = await rig({ pin: "own" });
+  const machine = (await r.machine())!;
+  await machine.state({ ...r.live, features: ["viewport", "control", "text"] });
+  r.session.requestControl();
+  await r.session.idle();
+  await machine.say(SCREEN_SHARE_RECORD.control, { mode: "controlling", text: true });
+  await machine.heard();
+  const outcomes: Array<string> = [];
+  const send = (run: number, seq: number, text = "hello") =>
+    r.session.typeText("1", [{ t: "text", text }], undefined, { run, seq }, (outcome) =>
+      outcomes.push(`${run}:${seq}:${outcome}`),
+    );
+  const inputs = async () =>
+    (await machine.heard()).filter((record) => record.type === SCREEN_SHARE_RECORD.input);
+  return { r, machine, outcomes, send, inputs };
+}
+
+describe("Type text through the view's session (1519 text)", () => {
+  it("counts a record only once the machine says it was typed, and stops a run it refused", async () => {
+    const { r, machine, outcomes, send, inputs } = await typing();
+    const run = r.session.startTyping();
+    send(run, 0);
+    await r.session.idle();
+    expect((await inputs()).map((record) => record.body.typing)).toEqual([{ run, seq: 0 }]);
+    expect(outcomes).toEqual([]);
+    await machine.say(SCREEN_SHARE_RECORD.typed, { run, seq: 0, ok: true });
+    send(run, 1);
+    await r.session.idle();
+    await machine.say(SCREEN_SHARE_RECORD.typed, { run, seq: 1, ok: false });
+    // Refused: nothing more of that run goes.
+    send(run, 2);
+    await r.session.idle();
+    expect(outcomes).toEqual([`${run}:0:typed`, `${run}:1:refused`, `${run}:2:unsent`]);
+    expect(await inputs()).toHaveLength(1);
+  });
+
+  it("Stop cancels a record still waiting behind a picture being drawn", async () => {
+    const { r, machine, outcomes, send, inputs } = await typing();
+    let release: () => void = () => {};
+    r.state.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await machine.frameArrives(1);
+    const run = r.session.startTyping();
+    send(run, 0);
+    expect(r.session.inputBusy).toBe(true);
+    r.session.stopTyping(run);
+    r.state.hold = null;
+    release();
+    await r.session.idle();
+    expect(outcomes).toEqual([`${run}:0:unsent`]);
+    expect(await inputs()).toEqual([]);
+  });
+
+  it("stops the run as the Mac locks, before a record queued behind it, and after the unlock too", async () => {
+    const { r, machine, outcomes, send, inputs } = await typing();
+    let release: () => void = () => {};
+    r.state.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await machine.frameArrives(1);
+    // The helper says locked while the picture still shows the screen; the record was handed
+    // over before the dialog could hear of it.
+    await machine.arrive(SCREEN_SHARE_RECORD.control, {
+      mode: "controlling",
+      blocked: "locked",
+      text: true,
+    });
+    const run = r.session.startTyping();
+    send(run, 0);
+    r.state.hold = null;
+    release();
+    await r.session.idle();
+    await machine.say(SCREEN_SHARE_RECORD.control, { mode: "controlling", text: true });
+    send(run, 1);
+    await r.session.idle();
+    expect(outcomes).toEqual([`${run}:0:unsent`, `${run}:1:unsent`]);
+    expect(await inputs()).toEqual([]);
+    // A new run, after the unlock, types.
+    const next = r.session.startTyping();
+    send(next, 0);
+    await r.session.idle();
+    expect(await inputs()).toHaveLength(1);
+  });
+
+  it("says unsent when the socket did not take the record, or control ended before an answer", async () => {
+    const { r, machine, outcomes, send } = await typing();
+    const run = r.session.startTyping();
+    r.state.decline = true;
+    send(run, 0);
+    await r.session.idle();
+    r.state.decline = false;
+    const next = r.session.startTyping();
+    send(next, 0);
+    await r.session.idle();
+    await machine.say(SCREEN_SHARE_RECORD.control, { mode: "viewing" });
+    expect(outcomes).toEqual([`${run}:0:unsent`, `${next}:0:unsent`]);
+  });
+
+  it("sends no text while the machine's helper predates it", async () => {
+    const r = await rig({ pin: "own" });
+    const machine = (await r.machine())!;
+    await machine.state({ ...r.live, features: ["viewport", "control", "text"] });
+    r.session.requestControl();
+    await r.session.idle();
+    await machine.say(SCREEN_SHARE_RECORD.control, { mode: "controlling" });
+    await machine.heard();
+    const outcomes: Array<string> = [];
+    const run = r.session.startTyping();
+    r.session.typeText("1", [{ t: "text", text: "hi" }], undefined, { run, seq: 0 }, (outcome) =>
+      outcomes.push(outcome),
+    );
+    await r.session.idle();
+    expect(outcomes).toEqual(["unsent"]);
+    expect(await machine.heard()).toEqual([]);
   });
 });

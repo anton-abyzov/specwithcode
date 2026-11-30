@@ -1,0 +1,102 @@
+/**
+ * "Type text…" on the machine (1519 `text`), with no Electron and no helper in here.
+ *
+ * Each "Type text…" record carries its run and its place in the run. The machine types a run's
+ * records in order, each whole or not at all, and answers every one: typed, or refused. A run
+ * types nothing more after its first refusal or after a lock seen while it lasts, even once the
+ * machine is unlocked again, so the text on the machine never has a hole in the middle.
+ */
+import {
+  SCREEN_SHARE_FEATURES,
+  type ScreenShareTyped,
+  type ScreenShareTyping,
+} from "@specweave-studio/contracts";
+
+/** What the machine announces in its live state (1519). */
+export const liveFeatures = (input: {
+  /** Control could work now (Request control is offered). */
+  readonly controlAvailable: boolean;
+  /** This app can control the machine at all (the helper is here). */
+  readonly canControl: boolean;
+}): Array<string> => [
+  SCREEN_SHARE_FEATURES.viewport,
+  ...(input.controlAvailable ? [SCREEN_SHARE_FEATURES.control] : []),
+  ...(input.canControl
+    ? [
+        SCREEN_SHARE_FEATURES.controlStatus,
+        SCREEN_SHARE_FEATURES.gestures,
+        SCREEN_SHARE_FEATURES.keys2,
+        SCREEN_SHARE_FEATURES.actions,
+        // The machine reads `typing` records. Whether text is typed now is said in the
+        // controlling state (`text`), from the helper that runs.
+        SCREEN_SHARE_FEATURES.text,
+      ]
+    : []),
+];
+
+/** A record's `typing`, or undefined when it has none, or null when it is not what a viewer sends. */
+export const parseTyping = (value: unknown): ScreenShareTyping | null | undefined => {
+  if (value === undefined) return undefined;
+  if (typeof value !== "object" || value === null) return null;
+  const { run, seq } = value as Record<string, unknown>;
+  return Number.isSafeInteger(run) &&
+    (run as number) >= 1 &&
+    Number.isSafeInteger(seq) &&
+    (seq as number) >= 0
+    ? { run: run as number, seq: seq as number }
+    : null;
+};
+
+/** The "Type text…" runs of one control session on the machine. */
+export class HostTyping {
+  private run = 0;
+  private next = 0;
+  /** The run in progress types no more: a record was refused, or the machine locked. */
+  private stopped = false;
+  private nextId = 1;
+  /** Records with the helper, by the number the helper answers with. */
+  private readonly waiting = new Map<number, ScreenShareTyping>();
+
+  /**
+   * Takes one record: the number to give the helper with it, or null when it is refused. `allowed`
+   * says whether the machine could take input now (controlling, unlocked, the display shown, in
+   * the rate, a helper that posts text). A refusal stops its run.
+   */
+  admit(typing: ScreenShareTyping, allowed: boolean): number | null {
+    if (typing.run !== this.run) {
+      // A run starts at its first record; an older run, or one joined in the middle, is refused.
+      if (typing.run < this.run || typing.seq !== 0) return null;
+      this.run = typing.run;
+      this.next = 0;
+      this.stopped = false;
+    }
+    if (this.stopped || typing.seq !== this.next || !allowed) {
+      this.stopped = true;
+      return null;
+    }
+    this.next += 1;
+    const id = this.nextId++;
+    this.waiting.set(id, typing);
+    return id;
+  }
+
+  /** The helper answered: what to tell the viewer, or null for a number it was not given here. */
+  done(id: number, ok: boolean): ScreenShareTyped | null {
+    const typing = this.waiting.get(id);
+    if (typing === undefined) return null;
+    this.waiting.delete(id);
+    if (!ok && typing.run === this.run) this.stopped = true;
+    return { run: typing.run, seq: typing.seq, ok };
+  }
+
+  /** The machine locked: the run in progress types nothing more, now or after an unlock. */
+  locked(): void {
+    this.stopped = true;
+  }
+
+  /** Control ended: what was with the helper is not answered (the viewer is told control ended). */
+  clear(): void {
+    this.waiting.clear();
+    this.stopped = true;
+  }
+}

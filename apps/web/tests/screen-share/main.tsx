@@ -5,7 +5,7 @@ import {
   type ScreenShareLocalState,
   type ScreenShareSessionState,
 } from "@specweave-studio/contracts";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { MachineScreenReadinessView } from "../../src/components/screenShare/MachineScreenReadiness";
@@ -26,6 +26,7 @@ import {
   readKeysMode,
   writeKeysMode,
   type ScreenViewerKeysMode,
+  type TypeTextLink,
 } from "../../src/components/screenShare/screenViewerText.logic";
 import { TooltipProvider } from "../../src/components/ui/tooltip";
 import { applyThemePalette } from "../../src/themePalette";
@@ -549,8 +550,27 @@ function ControlApps() {
 }
 
 /** 1519 `text`: each "Type text…" record, with when it was sent (`performance.now()`). */
-const typed: Array<{ at: number; events: Array<string> }> = [];
-Object.assign(window, { __typed: typed });
+const typed: Array<{ at: number; events: Array<string>; run: number; seq: number }> = [];
+/**
+ * 1519 `text`: the view's session as "Type text…" sees it. `hold()` keeps records waiting, as a
+ * picture being drawn does in the session's queue; `release()` lets them go in order. The
+ * machine confirms each record shortly after, or refuses the one numbered `refuse`.
+ */
+const typeTextSession = {
+  holding: false,
+  waiting: [] as Array<() => void>,
+  refuse: -1,
+  stopped: 0,
+  runs: 0,
+  hold() {
+    this.holding = true;
+  },
+  release() {
+    this.holding = false;
+    for (const go of this.waiting.splice(0)) go();
+  },
+};
+Object.assign(window, { __typed: typed, __typeTextSession: typeTextSession });
 const QWERTY = ["q", "w", "e", "r", "t", "y", "a", "s", "z", "m", ";", "'", "[", ",", ".", "/"];
 const RUSSIAN = ["й", "ц", "у", "к", "е", "н", "ф", "ы", "я", "ь", "ж", "э", "х", "б", "ю", "."];
 const eventWords = (
@@ -566,13 +586,15 @@ const eventWords = (
 
 /**
  * 1519 `text`: controlling a Mac that types with ABC, from a device whose layout is Russian (or
- * cannot be read, `layout=none`), or a Mac from before `text` (`old=1`). The real input hook,
- * the Keys menu, the layout hint and "Type text…". This device's layout is given here: the
- * reader itself is unit-tested.
+ * cannot be read, `layout=none`), a Mac from before `text` (`old=1`), or one whose helper
+ * predates it (`old=helper`). The real input hook, the Keys menu, the layout hint and "Type
+ * text…". This device's layout is given here: the reader itself is unit-tested.
  */
 function ControlText() {
   const params = new URLSearchParams(location.search);
   const old = params.get("old") === "1";
+  // A Mac that reads text whose running helper was built before it (a mixed build).
+  const oldHelper = params.get("old") === "helper";
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const areaRef = useRef<HTMLDivElement | null>(null);
   const [model, setModel] = useState(() =>
@@ -594,7 +616,11 @@ function ControlText() {
       controlRecord(
         old
           ? { mode: "controlling" }
-          : { mode: "controlling", inputSource: { name: "ABC", keys: QWERTY } },
+          : {
+              mode: "controlling",
+              inputSource: { name: "ABC", keys: QWERTY },
+              ...(oldHelper ? {} : { text: true }),
+            },
       ),
       {
         t: "record",
@@ -608,7 +634,39 @@ function ControlText() {
   const [mode, setMode] = useState<ScreenViewerKeysMode>(() => readKeysMode(localStorage));
   const [typing, setTyping] = useState(false);
   const live = model.phase.kind === "live" ? model.phase : null;
-  const text = live?.features.includes("text") === true;
+  const text = live?.features.includes("text") === true && model.control.text === true;
+  const modelRef = useRef(model);
+  useEffect(() => {
+    modelRef.current = model;
+  }, [model]);
+  const typeText = useMemo(
+    (): TypeTextLink => ({
+      start: () => (typeTextSession.runs += 1),
+      busy: () => typeTextSession.waiting.length > 0,
+      stop: (run) => {
+        typeTextSession.stopped = Math.max(typeTextSession.stopped, run);
+      },
+      send: (typing, events, done) => {
+        // As the session does: a stopped run sends nothing, even a record already waiting, and
+        // nothing is sent unless controlling an unlocked Mac.
+        const go = () => {
+          if (typing.run <= typeTextSession.stopped) return done("unsent");
+          const step = reduceScreenViewer(modelRef.current, {
+            t: "input",
+            displayId: "1",
+            events: [...events],
+            typing,
+          });
+          if (!step.effects.some((effect) => effect.t === "send")) return done("unsent");
+          typed.push({ at: performance.now(), events: eventWords(events), ...typing });
+          setTimeout(() => done(typing.seq === typeTextSession.refuse ? "refused" : "typed"), 5);
+        };
+        if (typeTextSession.holding) typeTextSession.waiting.push(go);
+        else go();
+      },
+    }),
+    [],
+  );
   const controlling = live !== null && !live.locked && model.control.mode === "controlling";
   useEffect(() => {
     if (canvasRef.current) drawTestPicture(canvasRef.current);
@@ -659,17 +717,7 @@ function ControlText() {
             writeKeysMode(localStorage, next);
           }}
           ownLayout={params.get("layout") === "none" ? null : RUSSIAN}
-          onTypeText={(events, dropped) => {
-            // As the session does: nothing is sent unless controlling an unlocked Mac.
-            const step = reduceScreenViewer(model, {
-              t: "input",
-              displayId: "1",
-              events: [...events],
-            });
-            const body = step.effects.find((effect) => effect.t === "send");
-            if (body === undefined) return dropped();
-            typed.push({ at: performance.now(), events: eventWords(events) });
-          }}
+          typeText={typeText}
           onTypeTextOpen={setTyping}
           onEnd={() => calls.push("end")}
           onClose={() => calls.push("close")}

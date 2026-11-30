@@ -241,6 +241,24 @@ struct GateTests {
     expect(textUnits("\u{7F}") == nil && textUnits("\u{85}") == nil, "DEL and C1 controls are refused")
     expect(textUnits(42) == nil && textUnits(nil) == nil, "only a string is text")
 
+    // A "Type text…" command goes whole or stops at its first refused press; a held key still
+    // goes up after it, and the app hears it was not typed whole.
+    var whole = TypedCommand()
+    expect(whole.take(.text, allowed: true) && whole.take(.keyDown, allowed: true), "allowed events go")
+    expect(whole.take(.keyUp(held: true), allowed: true) && whole.ok, "a whole command is ok")
+    var cut = TypedCommand()
+    expect(cut.take(.keyDown, allowed: true), "Return goes down")
+    expect(!cut.take(.text, allowed: false) && !cut.ok, "locked text stops the command")
+    expect(cut.take(.keyUp(held: true), allowed: true), "the held Return still goes up")
+    expect(!cut.take(.text, allowed: true), "no text goes after the hole")
+    expect(!cut.take(.keyDown, allowed: true) && !cut.ok, "no key goes after the hole either")
+    var stale = TypedCommand()
+    let (staleDecision, _) = decide(.text, stale: true, block: nil)
+    expect(!stale.take(.text, allowed: staleDecision.allowed) && !stale.ok, "stale text is a refusal the app hears")
+    var unread = TypedCommand()
+    unread.refuse()
+    expect(!unread.ok && !unread.take(.text, allowed: true), "an event that cannot be read stops the command")
+
     // The input source: a name, and the sampled keys only when all of them were read.
     let keys16: [String?] = layoutSampleCodes.map { _ in "q" }
     expect(inputSourceReport(name: "ABC", keys: keys16)?["keys"] as? [String] == keys16.compactMap { $0 }, "all keys read")

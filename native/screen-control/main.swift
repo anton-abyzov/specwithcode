@@ -455,10 +455,14 @@ func number(_ value: Any?) -> Double? {
 /// Input that waited too long is not acted on: only what lets go of a key or button runs.
 let staleSeconds = 1.0
 
+/// The numbered command being handled ("Type text…"), if it is one.
+var typedCommand: TypedCommand? = nil
+
 func handleInput(_ events: [[String: Any]], stale: Bool) {
   // The gate decides (Gate.swift); what is read and posted stays here.
   func allows(_ event: GateEvent) -> Bool {
-    gateDecision(event, stale: stale, block: { fresh in block(fresh: fresh) }).allowed
+    let allowed = gateDecision(event, stale: stale, block: { fresh in block(fresh: fresh) }).allowed
+    return typedCommand == nil ? allowed : typedCommand!.take(event, allowed: allowed)
   }
   for event in events {
     if stopping.value { return }
@@ -518,13 +522,20 @@ func handleInput(_ events: [[String: Any]], stale: Bool) {
     case "key":
       guard let code = event["code"] as? String, keyCodes[code] != nil,
         let down = event["down"] as? Bool
-      else { continue }
+      else {
+        typedCommand?.refuse()
+        continue
+      }
       guard allows(down ? .keyDown : .keyUp(held: heldKeys.contains(code))) else { continue }
       if let caps = event["caps"] as? Bool { capsOn = caps }
       postKey(code, down: down, repeating: down && event["repeat"] as? Bool == true)
     case "text":
       // Gated like a key press: the lock is read fresh for each text event, and stale text is dropped.
-      guard let units = textUnits(event["text"]), allows(.text) else { continue }
+      guard let units = textUnits(event["text"]) else {
+        typedCommand?.refuse()
+        continue
+      }
+      guard allows(.text) else { continue }
       postText(units)
     default:
       continue
@@ -543,9 +554,18 @@ func handle(_ data: Data, stale: Bool) {
     _ = block(fresh: true)
   case "input":
     pushGeneration += 1
+    // 1519 `text`: a numbered command is answered, typed whole or not; one that waited too long
+    // is refused like any other text, and the app hears so instead of nothing.
+    let number = command["k"] as? Int
+    typedCommand = number == nil ? nil : TypedCommand()
     if let events = command["events"] as? [[String: Any]] {
+      if number != nil && events.count > 64 { typedCommand?.refuse() }
       handleInput(Array(events.prefix(64)), stale: stale)
+    } else {
+      typedCommand?.refuse()
     }
+    if let number = number { say(["t": "input_done", "k": number, "ok": typedCommand?.ok == true]) }
+    typedCommand = nil
   case "action":
     pushGeneration += 1
     guard let name = command["name"] as? String, actionNames.contains(name) else { return }

@@ -1,0 +1,144 @@
+/**
+ * What a screen sharing session on this machine is given (`ScreenShareSessions`): looks at the
+ * screen, the prompt and banner, the clock, and control. Types only; the rules are in
+ * `screenShareSession.logic.ts`, which exports these too.
+ */
+import type {
+  ScreenShareActionResult,
+  ScreenShareApp,
+  ScreenShareControlBlock,
+  ScreenShareControlList,
+  ScreenShareDisplay,
+  ScreenShareEndReason,
+  ScreenShareInputSource,
+  ScreenShareTypingBlock,
+  ScreenShareViewerMachine,
+} from "@specweave-studio/contracts";
+
+import type { DisplayBounds, ScreenControlStart } from "./screenControl.logic.ts";
+import type { Viewport } from "./screenSharePicture.logic.ts";
+import type { ScreenShareStore } from "./ScreenShareStore.ts";
+
+/** One look at a display. */
+export type ScreenShareGrab =
+  | {
+      readonly kind: "frame";
+      readonly jpeg: Uint8Array;
+      readonly width: number;
+      readonly height: number;
+      readonly pointer?: { readonly x: number; readonly y: number };
+      /** Equal for two pictures that are the same. */
+      readonly digest: string;
+      /** 1519: how long the look and the encode took, and the quality it was encoded at. */
+      readonly grabMs?: number;
+      readonly prepMs?: number;
+      readonly encodeMs?: number;
+      readonly quality?: number;
+    }
+  /** 1519: the picture is the one sent last (`previousDigest`); it was not encoded. */
+  | { readonly kind: "same" }
+  /** The machine is locked, or it cannot be told that it is not. */
+  | { readonly kind: "locked" }
+  /** No picture this time: the capture failed or the display is asleep. */
+  | { readonly kind: "none" };
+
+/** What one look asks of the capture (1519). */
+export interface ScreenShareLook {
+  /** The viewer's window and choice; null until it said them (slice 1's picture). */
+  readonly viewport: Viewport | null;
+  /** The digest of the picture sent last: a look that finds it again returns `same`. */
+  readonly previousDigest: string | null;
+}
+
+export interface ScreenSharePromptView {
+  readonly sid: string;
+  readonly label: string;
+  /** What the device calls itself now, when that is not the approved name. */
+  readonly claimedLabel?: string;
+  readonly shortId: string;
+  /** The owner's machine the device is linked to, as this machine's records name it. */
+  readonly machine?: ScreenShareViewerMachine;
+  /** `ask`: Deny, Allow once, Always allow. `code`: allowed; the code is being typed on the device. */
+  readonly stage: "ask" | "code";
+  /** 1519: the device asks to control the screen, not to view it. */
+  readonly kind?: "control";
+  /** First use only: the six digits to type on the device. */
+  readonly code?: string;
+  readonly expiresAt: number;
+}
+
+export interface ScreenShareBannerView {
+  readonly claimedLabel?: string;
+  readonly label: string;
+  readonly shortId: string;
+  readonly machine?: ScreenShareViewerMachine;
+  readonly startedAt: number;
+  /** 1519: the device controls the screen. */
+  readonly controlling?: boolean;
+}
+
+export interface ScreenShareSessionDeps {
+  readonly store: ScreenShareStore;
+  /** This build can share this system's screen at all. */
+  readonly platformSupported: boolean;
+  /** The Screen Recording grant, asked each time. */
+  readonly screenRecording: () => boolean;
+  readonly now: () => number;
+  /** Runs `run` once after `ms`; the result cancels it. */
+  readonly after: (ms: number, run: () => void) => () => void;
+  /** A handshake message or sealed record for the viewer of `sid`. */
+  readonly send: (sid: string, payload: Uint8Array) => void;
+  /** Tells the server the session is over, with the reason the viewer reads. */
+  readonly close: (sid: string, reason: ScreenShareEndReason) => void;
+  /** The system's own check that a person is here: Touch ID or the account password. */
+  readonly authenticate: (reason: string) => Promise<boolean>;
+  readonly prompt: {
+    readonly show: (view: ScreenSharePromptView) => void;
+    readonly hide: () => void;
+  };
+  readonly banner: {
+    /** False when the banner could not be put on screen. */
+    readonly show: (view: ScreenShareBannerView) => boolean;
+    readonly hide: () => void;
+  };
+  readonly capture: {
+    readonly displays: () => ReadonlyArray<ScreenShareDisplay>;
+    readonly grab: (displayId: string, look?: ScreenShareLook) => Promise<ScreenShareGrab>;
+    /** Keeps the display from sleeping while true. */
+    readonly keepAwake: (on: boolean) => void;
+  };
+  /** Something a window or the server shows has changed. */
+  readonly changed: () => void;
+  /** 1519: control of this screen. Absent where it cannot be controlled. */
+  readonly control?: ScreenShareControlDeps;
+}
+
+export interface ScreenShareControlDeps {
+  /**
+   * What stops control now, or null when it can work: the helper is here and
+   * the app has Accessibility. Cheap: it is asked every few seconds while a
+   * view is live.
+   */
+  readonly status: () => Promise<ScreenShareControlBlock | null>;
+  /** What this Mac's macOS calls the list that gives the app control; told to the viewer. */
+  readonly list?: ScreenShareControlList;
+  /** Starts the helper for one control session. */
+  readonly start: (events: {
+    readonly onBlocked: (blocked: ScreenShareTypingBlock | null) => void;
+    /** The helper went away on its own. */
+    readonly onExit: () => void;
+    readonly onApps?: (apps: ReadonlyArray<ScreenShareApp>) => void;
+    readonly onActionDone?: (result: ScreenShareActionResult) => void;
+    readonly onInputSource?: (source: ScreenShareInputSource) => void;
+    readonly onInputDone?: (id: number, ok: boolean) => void;
+  }) => Promise<ScreenControlStart>;
+  /** A display's place in global points, or null when it is gone. */
+  readonly bounds: (displayId: string) => DisplayBounds | null;
+  /** Lets go of keys and buttons a helper that went away still held. */
+  readonly releaseOrphaned: (held: {
+    readonly keys: ReadonlyArray<string>;
+    readonly buttons: ReadonlyArray<string>;
+  }) => void;
+  /** Computer use on this machine holds off while true. */
+  readonly controlled: (on: boolean) => void;
+}

@@ -9,7 +9,9 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   KEYS_MODE_STORAGE_KEY,
   TYPE_TEXT_EVENTS_PER_RECORD,
+  TYPE_TEXT_ANSWER_MS,
   TYPE_TEXT_MAX,
+  TYPE_TEXT_RECORD_MS,
   TypeTextRun,
   readKeysMode,
   readLayoutKeys,
@@ -174,33 +176,56 @@ describe("Type text… (1519 text)", () => {
     expect(huge.reduce((sum, record) => sum + record.characters, 0)).toBe(TYPE_TEXT_MAX);
   });
 
-  it("runs a record a step, and stops for good on the first record not sent", () => {
-    const run = new TypeTextRun(typeTextRecords("x".repeat(200)));
+  it("sends one record at a time, paced, and counts only what the machine confirmed", () => {
+    const run = new TypeTextRun(typeTextRecords("x".repeat(200)), 1);
     expect(run.total).toBe(200);
-    const sent: Array<() => void> = [];
-    run.step((_events, dropped) => sent.push(dropped));
-    run.step((_events, dropped) => sent.push(dropped));
-    expect(run.typed).toBe(160);
-    expect(run.state).toBe("typing");
-    // The second record was dropped (control ended): it is not counted, and nothing more goes.
-    sent[1]!();
-    expect(run.state).toBe("stopped");
+    const first = run.take(0);
+    expect(first?.seq).toBe(0);
+    // Not confirmed yet: nothing counts, and the next record waits however long it takes.
+    expect(run.typed).toBe(0);
+    expect(run.take(1_000)).toBeNull();
+    run.settle(0, "typed");
     expect(run.typed).toBe(80);
-    run.step(() => sent.push(() => {}));
-    expect(sent).toHaveLength(2);
+    expect(run.take(1_000)?.seq).toBe(1);
+    run.settle(1, "typed");
+    // Confirmed at once, but sooner than the pace after the last one went: still waits.
+    expect(run.take(1_000 + TYPE_TEXT_RECORD_MS - 1)).toBeNull();
+    expect(run.take(2_000)?.seq).toBe(2);
+    // Done only once the last record is confirmed.
+    expect(run.state).toBe("typing");
+    run.settle(2, "typed");
+    expect([run.state, run.typed]).toEqual(["done", 200]);
   });
 
-  it("finishes, and Stop sends nothing more", () => {
-    const done = new TypeTextRun(typeTextRecords("hello"));
-    done.step(() => {});
-    expect(done.state).toBe("done");
-    expect(done.typed).toBe(5);
-    const stopped = new TypeTextRun(typeTextRecords("x".repeat(200)));
-    stopped.step(() => {});
-    stopped.stop();
-    let more = 0;
-    stopped.step(() => (more += 1));
-    expect([stopped.state, more]).toEqual(["stopped", 0]);
-    expect(new TypeTextRun([]).state).toBe("done");
+  it("stops for good on a refusal, a record not sent, or no answer, without counting it", () => {
+    for (const outcome of ["refused", "unsent"] as const) {
+      const run = new TypeTextRun(typeTextRecords("x".repeat(200)), 1);
+      run.take(0);
+      run.settle(0, "typed");
+      run.take(100);
+      run.settle(1, outcome);
+      expect([run.state, run.reason, run.typed]).toEqual(["stopped", outcome, 80]);
+      expect(run.take(10_000)).toBeNull();
+    }
+    const silent = new TypeTextRun(typeTextRecords("x".repeat(200)), 1);
+    silent.take(0);
+    silent.expire(TYPE_TEXT_ANSWER_MS);
+    expect(silent.state).toBe("typing");
+    silent.expire(TYPE_TEXT_ANSWER_MS + 1);
+    expect([silent.state, silent.reason, silent.typed]).toEqual(["stopped", "no_answer", 0]);
+    // An answer after that is not counted: whether it was typed was already reported unknown.
+    silent.settle(0, "typed");
+    expect(silent.typed).toBe(0);
+  });
+
+  it("Stop sends nothing more, and counts a record already on its way once it is confirmed", () => {
+    const run = new TypeTextRun(typeTextRecords("x".repeat(200)), 1);
+    run.take(0);
+    run.stop();
+    expect([run.state, run.reason]).toEqual(["stopped", "stopped"]);
+    expect(run.take(1_000)).toBeNull();
+    run.settle(0, "typed");
+    expect([run.state, run.typed]).toEqual(["stopped", 80]);
+    expect(new TypeTextRun([], 1).state).toBe("done");
   });
 });

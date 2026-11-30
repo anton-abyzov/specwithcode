@@ -142,7 +142,7 @@ describe("control is announced only where it can work (AC-15)", () => {
   it("Accessibility turned off during control ends control and says why", async () => {
     const r = rig({ control: true });
     const viewer = await controlling(r, await makeDevice());
-    expect(viewer.controls.at(-1)).toEqual({ mode: "controlling" });
+    expect(viewer.controls.at(-1)).toEqual({ mode: "controlling", text: true });
     r.control.available = false;
     await r.advance(SCREEN_SHARE_CONTROL_RECHECK_MS);
     await viewer.drain();
@@ -209,7 +209,7 @@ describe("the control grant (AC-10, D-05)", () => {
     expect(r.control.controlled).toBe(true);
     expect(r.control.starts).toBe(1);
     expect(r.state.promptVisible).toBe(false);
-    expect(viewer.controls.at(-1)).toEqual({ mode: "controlling" });
+    expect(viewer.controls.at(-1)).toEqual({ mode: "controlling", text: true });
     expect(r.sessions.active()).toMatchObject({ controlling: true });
   });
 
@@ -231,7 +231,7 @@ describe("the control grant (AC-10, D-05)", () => {
     const viewer = await live(r, device);
     await viewer.tell(SCREEN_SHARE_RECORD.controlRequest, {});
     expect(r.prompts.filter((prompt) => prompt.kind === "control")).toEqual([]);
-    expect(viewer.controls.at(-1)).toEqual({ mode: "controlling" });
+    expect(viewer.controls.at(-1)).toEqual({ mode: "controlling", text: true });
     expect(r.store.audit.at(-1)?.control?.outcome).toBe("allowed_by_grant");
     await r.advance(120_000);
     expect(r.store.hasControlGrant(device.device.thumbprint)).toBe(true);
@@ -414,8 +414,8 @@ describe("input while controlling (AC-13)", () => {
     r.control.onBlocked?.(null);
     await viewer.drain();
     expect(viewer.controls.slice(-2)).toEqual([
-      { mode: "controlling", blocked: "locked" },
-      { mode: "controlling" },
+      { mode: "controlling", blocked: "locked", text: true },
+      { mode: "controlling", text: true },
     ]);
   });
 });

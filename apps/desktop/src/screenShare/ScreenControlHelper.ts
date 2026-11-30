@@ -61,6 +61,8 @@ export function startScreenControlHelper(input: {
   readonly onActionDone?: (result: ScreenShareActionResult) => void;
   /** 1519 `text`: the input source this Mac types with, at start and whenever it changes. */
   readonly onInputSource?: (source: ScreenShareInputSource) => void;
+  /** 1519 `text`: how a numbered input command ("Type text…") went. */
+  readonly onInputDone?: (id: number, ok: boolean) => void;
   readonly spawn?: Spawn;
   /** Off for the helper that itself lets go of an earlier one's keys. */
   readonly rescue?: boolean;
@@ -124,8 +126,12 @@ export function startScreenControlHelper(input: {
       },
       // An empty command is sent too: the helper drops an edge push's remaining moves on it.
       // A helper built before `text` (a mixed development build) is never sent a text event.
-      post: (events: ReadonlyArray<HelperEvent>) =>
-        write({ t: "input", events: withoutText(events, text) }),
+      post: (events: ReadonlyArray<HelperEvent>, id?: number) =>
+        write({
+          t: "input",
+          events: withoutText(events, text),
+          ...(id === undefined ? {} : { k: id }),
+        }),
       keep: () => write({ t: "keep" }),
       release: (held, options) =>
         new Promise<void>((done) => {
@@ -188,6 +194,8 @@ export function startScreenControlHelper(input: {
           input.onActionDone?.(message.result);
         } else if (message.t === "input_source" && started && !stopped) {
           input.onInputSource?.(message.source);
+        } else if (message.t === "input_done" && started && !stopped) {
+          input.onInputDone?.(message.id, message.ok);
         }
       }
     });

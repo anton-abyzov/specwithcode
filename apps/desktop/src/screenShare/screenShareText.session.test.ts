@@ -94,12 +94,14 @@ describe("text and the input source on the machine (1519 text)", () => {
     expect(viewer.controls.at(-2)).toEqual({
       mode: "controlling",
       inputSource: { name: "Russian" },
+      text: true,
     });
     // A block keeps the input source in the state.
     expect(viewer.controls.at(-1)).toEqual({
       mode: "controlling",
       blocked: "locked",
       inputSource: { name: "Russian" },
+      text: true,
     });
   });
 
@@ -120,6 +122,7 @@ describe("text and the input source on the machine (1519 text)", () => {
     expect(viewer.controls.find((control) => control.mode === "controlling")).toEqual({
       mode: "controlling",
       inputSource: { name: "ABC" },
+      text: true,
     });
   });
 });

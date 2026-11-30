@@ -18,6 +18,7 @@ import {
   isSmallPng,
   screenViewerActionNote,
   screenViewerCanAct,
+  screenViewerTextReady,
   formatScreenShareCode,
   initialScreenViewer,
   reduceScreenViewer,
@@ -937,8 +938,14 @@ describe("text and the input source (1519 text)", () => {
     ...LIVE,
     features: ["viewport", "control", "keys2", "actions"],
   } as ScreenShareSessionState;
-  const controllingWith = (live: ScreenShareSessionState) =>
-    run([handshake(true), state(live), { t: "request_control" }, control({ mode: "controlling" })]);
+  // The helper running there posts text exactly when the machine announced it, unless told.
+  const controllingWith = (live: ScreenShareSessionState, helperText = true) =>
+    run([
+      handshake(true),
+      state(live),
+      { t: "request_control" },
+      control({ mode: "controlling", ...(helperText ? { text: true } : {}) }),
+    ]);
   const typed = {
     t: "input",
     displayId: "1",
@@ -975,6 +982,50 @@ describe("text and the input source (1519 text)", () => {
     expect(sent(run([{ t: "input", displayId: "1", events: [] }], on.model).effects)).toHaveLength(
       1,
     );
+  });
+
+  it("never sends text while the machine's helper predates it, though the machine reads it", () => {
+    const on = controllingWith(withText, false);
+    expect(screenViewerTextReady(on.model)).toBe(false);
+    expect(sent(run([typed], on.model).effects)).toEqual([
+      {
+        type: SCREEN_SHARE_RECORD.input,
+        displayId: "1",
+        events: [typed.events[0], typed.events[2]],
+      },
+    ]);
+    const typing = { ...typed, typing: { run: 1, seq: 0 } } as const;
+    expect(sent(run([typing], on.model).effects)).toEqual([]);
+    expect(screenViewerTextReady(controllingWith(withText).model)).toBe(true);
+  });
+
+  it("sends a Type text record with its place, never while the helper says the Mac is locked", () => {
+    const on = controllingWith(withText);
+    const typing = { ...typed, typing: { run: 2, seq: 0 } } as const;
+    const went = run([typing], on.model);
+    expect(sent(went.effects)).toEqual([
+      {
+        type: SCREEN_SHARE_RECORD.input,
+        displayId: "1",
+        events: typed.events,
+        typing: { run: 2, seq: 0 },
+      },
+    ]);
+    expect(went.model.typingSent).toBe(true);
+    const locked = run([control({ mode: "controlling", blocked: "locked", text: true })], on.model);
+    expect(sent(run([typing], locked.model).effects)).toEqual([]);
+  });
+
+  it("reads the machine's answer only after a Type text record, and ends on one it cannot read", () => {
+    const on = controllingWith(withText);
+    const unasked = run([reply(SCREEN_SHARE_RECORD.typed, { run: 1, seq: 0, ok: true })], on.model);
+    expect(unasked.model.phase.kind === "ended" && unasked.model.phase.end.kind).toBe("handshake");
+    const typing = { ...typed, typing: { run: 1, seq: 0 } } as const;
+    const after = run([typing], on.model).model;
+    const answer = run([reply(SCREEN_SHARE_RECORD.typed, { run: 1, seq: 0, ok: false })], after);
+    expect(answer.effects).toEqual([{ t: "typed", typed: { run: 1, seq: 0, ok: false } }]);
+    const bad = run([reply(SCREEN_SHARE_RECORD.typed, { run: "1" })], after).model;
+    expect(bad.phase.kind === "ended" && bad.phase.end.kind).toBe("handshake");
   });
 
   it("keeps the input source the machine names, through a block", () => {

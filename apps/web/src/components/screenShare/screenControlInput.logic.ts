@@ -150,9 +150,24 @@ export interface CharacterSample {
 export const characterOf = (sample: CharacterSample): string | null => {
   if (sample.metaKey || sample.ctrlKey || sample.isComposing === true) return null;
   const { key } = sample;
-  // One code point: a letter outside the BMP is two UTF-16 units but one character.
-  if ([...key].length !== 1 || key === " ") return null;
-  return isScreenShareText(key) ? key : null;
+  // One character as a person sees it: a letter outside the BMP is two UTF-16 units, and a
+  // letter with marks the browser composed (U+1E0D U+0307) is several code points. A named key
+  // ("Enter", "F5", "Dead") is several characters, so it is never one.
+  if (key === " " || !isScreenShareText(key) || graphemeCount(key) !== 1) return null;
+  return key;
+};
+
+const graphemeSegmenter =
+  typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+    : null;
+
+/** How many characters a person sees in `text`; code points where the browser cannot say. */
+const graphemeCount = (text: string): number => {
+  if (graphemeSegmenter === null) return [...text].length;
+  let count = 0;
+  for (const _part of graphemeSegmenter.segment(text)) count += 1;
+  return count;
 };
 
 /** A trackpad scroll or pinch with no wheel event for this long has ended. */
@@ -394,6 +409,15 @@ export class ControlInput {
 
   private get commandHeld(): boolean {
     return this.keys.has("MetaLeft") || this.keys.has("MetaRight");
+  }
+
+  /**
+   * Whether Command is held on the machine now: a physical Command sent there, or the one an
+   * Option+Tab chord holds there in place of Option. A key typed then is a shortcut there (Q
+   * quits the app picked in the switcher), so it goes as a key, never as text (1519 `text`).
+   */
+  get commandThere(): boolean {
+    return this.chord !== null || this.commandHeld;
   }
 
   /** macOS gives no key-up for a key pressed with Command held: let go of those with Command. */

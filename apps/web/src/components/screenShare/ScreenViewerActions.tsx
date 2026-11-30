@@ -58,7 +58,11 @@ export function ScreenViewerActions({
   if (actions === undefined) return null;
   const note = screenViewerActionNote(model);
   const phase = model.phase;
-  const text = phase.kind === "live" && phase.features.includes(SCREEN_SHARE_FEATURES.text);
+  // 1519 `text`: only while the helper running on the machine posts text (an older one: keys).
+  const text =
+    phase.kind === "live" &&
+    phase.features.includes(SCREEN_SHARE_FEATURES.text) &&
+    model.control.text === true;
   const mode = text ? keysMode : "keys";
   const hint = text
     ? screenViewerLayoutHint({

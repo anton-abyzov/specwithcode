@@ -699,6 +699,34 @@ describe("control input on the viewer (1519)", () => {
   describe("typing as characters (1519 text)", () => {
     const plain = { metaKey: false, ctrlKey: false };
 
+    it("sends a letter the browser composed with its marks as one character", () => {
+      // U+1E0D U+0307: one character, two code points, already NFC (the UI Events example).
+      const composed = "\u1e0d\u0307";
+      expect(composed.normalize("NFC")).toBe(composed);
+      expect(characterOf({ key: composed, ...plain })).toBe(composed);
+      expect(characterOf({ key: "e\u0301", ...plain })).toBe("e\u0301");
+      expect(characterOf({ key: "👍🏽", ...plain })).toBe("👍🏽");
+      // Two characters are not one key's character, and nothing past the wire limit goes.
+      expect(characterOf({ key: "ab", ...plain })).toBeNull();
+      expect(characterOf({ key: "a" + "\u0301".repeat(20), ...plain })).toBeNull();
+      expect(characterOf({ key: composed, metaKey: true, ctrlKey: false })).toBeNull();
+    });
+
+    it("says Command is held on the machine while an Option+Tab chord holds it there", () => {
+      const input = new ControlInput({ keys2: true });
+      expect(input.commandThere).toBe(false);
+      input.key({ code: "AltLeft", down: true });
+      expect(input.commandThere).toBe(false);
+      input.key({ code: "Tab", down: true });
+      input.key({ code: "Tab", down: false });
+      // The browser says Option, not Command; the machine holds Command for the chord.
+      expect(input.commandThere).toBe(true);
+      input.key({ code: "AltLeft", down: false });
+      expect(input.commandThere).toBe(false);
+      input.key({ code: "MetaLeft", down: true });
+      expect(input.commandThere).toBe(true);
+    });
+
     it("sends the character a key typed here, and keys for shortcuts and keys that type none", () => {
       for (const key of ["a", "A", "й", "Й", "é", "™", "1", "!", "😀"])
         expect(characterOf({ key, ...plain }), key).toBe(key);

@@ -119,6 +119,29 @@ func gateDecision(_ event: GateEvent, stale: Bool, block: (_ fresh: Bool) -> Str
   }
 }
 
+/// 1519 `text`: how one numbered input command (a "Type text…" record) goes. It is typed whole or
+/// stops at its first refused press or text, so nothing lands after a hole; what lets go of a held
+/// key still goes. The app is told whether the whole command went (`input_done`).
+struct TypedCommand {
+  private(set) var ok = true
+
+  /// Whether this event goes, given what the gate decided for it.
+  mutating func take(_ event: GateEvent, allowed: Bool) -> Bool {
+    switch event {
+    case .keyUp, .buttonUp, .gestureEnd:
+      return allowed
+    default:
+      break
+    }
+    if !ok { return false }
+    if !allowed { ok = false }
+    return ok
+  }
+
+  /// An event the helper could not read at all: the command is not typed whole.
+  mutating func refuse() { ok = false }
+}
+
 let modifierCodes: Set<String> = [
   "ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight", "AltLeft", "AltRight", "MetaLeft",
   "MetaRight", "CapsLock",

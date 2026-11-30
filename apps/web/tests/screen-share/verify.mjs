@@ -742,6 +742,42 @@ try {
       "control-text: as characters, й and Й go as text with no key code; Command+C, arrows, Return and Space still go as keys",
     );
 
+    // A letter the browser composed with its marks (U+1E0D U+0307) goes as that one character.
+    from = await page.evaluate(() => window.__records.length);
+    // Chromium's input layer holds one code point in `key`, so the event the UI Events spec allows
+    // is dispatched on the focused picture as the browser would deliver it.
+    await page.evaluate(() => {
+      for (const type of ["keydown", "keyup"])
+        document.activeElement.dispatchEvent(
+          new KeyboardEvent(type, {
+            key: "\u1e0d\u0307",
+            code: "KeyD",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+    });
+    await page.waitForTimeout(100);
+    NodeAssert.deepEqual((await recordsSince(page, from)).flat(), ["text:\u1e0d\u0307"]);
+    // Option+Tab holds Command there: Q then goes as a key under it (quit in the switcher), not œ.
+    from = await page.evaluate(() => window.__records.length);
+    await page.keyboard.down("Alt");
+    await page.keyboard.press("Tab");
+    await cyrillicKey(cdp, "KeyQ", "œ", 1);
+    await page.keyboard.up("Alt");
+    await page.waitForTimeout(150);
+    const chord = (await recordsSince(page, from)).flat();
+    NodeAssert.ok(chord.includes("KeyQ:down"), JSON.stringify(chord));
+    NodeAssert.ok(!chord.some((word) => word.startsWith("text:")), JSON.stringify(chord));
+    NodeAssert.ok(
+      chord.indexOf("MetaLeft:down") < chord.indexOf("KeyQ:down") &&
+        chord.indexOf("KeyQ:down") < chord.lastIndexOf("MetaLeft:up"),
+      JSON.stringify(chord),
+    );
+    check(
+      "control-text: a composed letter goes as one character; under an Option+Tab chord's Command, Q goes as a key, not as text",
+    );
+
     // "Type text…": the text box is this window's while it is open; Type sends paced, bounded records.
     await keysMenu(page);
     await page.locator("[data-screen-type-text-item]").click();
@@ -787,6 +823,57 @@ try {
     );
     await page.screenshot({ path: NodePath.join(output, "control-text-typed.png") });
     receipt.screenshots.push("control-text-typed.png");
+    NodeAssert.deepEqual(
+      [...new Set(runs.map((record) => record.seq))],
+      runs.map((_record, index) => index),
+    );
+
+    // The machine refuses a record: the run stops there, and only what it confirmed counts.
+    const runOf = async () => (await page.evaluate(() => window.__typeTextSession.runs)) + 1;
+    let run = await runOf();
+    await box.fill("x".repeat(400));
+    await page.evaluate(() => (window.__typeTextSession.refuse = 1));
+    await dialog.locator("[data-screen-type-text-go]").click();
+    await dialog.locator('[data-screen-type-text-reason="refused"]').waitFor();
+    await page.waitForTimeout(300);
+    NodeAssert.deepEqual(
+      (await page.evaluate(() => window.__typed))
+        .filter((record) => record.run === run)
+        .map((record) => record.seq),
+      [0, 1],
+    );
+    NodeAssert.match(
+      await dialog.locator("[data-screen-type-text-progress]").innerText(),
+      /Mac Studio typed 80 of 400 characters and refused the rest/,
+    );
+    await page.evaluate(() => (window.__typeTextSession.refuse = -1));
+    check(
+      "control-text: a record the machine refuses stops Type text… there, counting only what it confirmed",
+    );
+
+    // Stop while a record waits in the session (behind a picture being drawn): it is never sent.
+    run = await runOf();
+    await page.evaluate(() => window.__typeTextSession.hold());
+    await dialog.locator("[data-screen-type-text-go]").click();
+    await page.waitForFunction(() => window.__typeTextSession.waiting.length === 1);
+    await page.waitForTimeout(150);
+    // One record at a time: nothing more is handed over while that one waits.
+    NodeAssert.equal(await page.evaluate(() => window.__typeTextSession.waiting.length), 1);
+    await dialog.locator("[data-screen-type-text-stop]").click();
+    await page.evaluate(() => window.__typeTextSession.release());
+    await dialog.locator('[data-screen-type-text-progress="stopped"]').waitFor();
+    await page.waitForTimeout(300);
+    NodeAssert.deepEqual(
+      (await page.evaluate(() => window.__typed)).filter((record) => record.run === run),
+      [],
+    );
+    NodeAssert.match(
+      await dialog.locator("[data-screen-type-text-progress]").innerText(),
+      /Stopped after 0 of 400 characters\./,
+    );
+    check(
+      "control-text: Stop cancels a Type text… record still waiting to be sent, and nothing of it goes",
+    );
 
     // A lock stops the rest, for good.
     await box.fill("x".repeat(4_000));
@@ -821,15 +908,16 @@ try {
       await page.close();
     }
 
-    // A Mac from before text: no characters, no Type text…, and the menu says why. Keys go as keys.
-    {
-      const { page, errors } = await open("&layout=russian&old=1");
+    // A Mac from before text, or one whose running helper predates it: no characters, no Type
+    // text…, and the menu says why. Keys go as keys.
+    for (const old of ["1", "helper"]) {
+      const { page, errors } = await open(`&layout=russian&old=${old}`);
       await page.evaluate(() =>
         localStorage.setItem("specwithcode:screen-share:keys", "characters"),
       );
       await page.reload();
       await page.locator("[data-screen-controlling]").waitFor();
-      NodeAssert.equal(await page.locator("[data-screen-layout-hint]").count(), 0);
+      if (old === "1") NodeAssert.equal(await page.locator("[data-screen-layout-hint]").count(), 0);
       await keysMenu(page);
       const item = page.locator("[data-screen-type-text-item]");
       NodeAssert.equal(await item.getAttribute("aria-disabled"), "true");
@@ -845,8 +933,9 @@ try {
         await page.locator("[data-screen-text-unavailable]").innerText(),
         /Update SpecWithCode on Mac Studio to type characters and text\./,
       );
-      await page.screenshot({ path: NodePath.join(output, "control-text-old-host.png") });
-      receipt.screenshots.push("control-text-old-host.png");
+      const shot = old === "1" ? "control-text-old-host.png" : "control-text-old-helper.png";
+      await page.screenshot({ path: NodePath.join(output, shot) });
+      receipt.screenshots.push(shot);
       await page.keyboard.press("Escape");
       await page.locator("[data-screen-picture]").click({ position: { x: 300, y: 200 } });
       const cdp = await page.context().newCDPSession(page);
@@ -856,7 +945,9 @@ try {
       NodeAssert.deepEqual(await recordsSince(page, from), [["KeyQ:down"], ["KeyQ:up"]]);
       NodeAssert.deepEqual(await page.evaluate(() => window.__typed), []);
       check(
-        "control-text: against a Mac from before text, characters and Type text… are disabled with the reason, and keys go as keys",
+        old === "1"
+          ? "control-text: against a Mac from before text, characters and Type text… are disabled with the reason, and keys go as keys"
+          : "control-text: against a Mac whose running helper predates text, characters and Type text… are disabled, and keys go as keys",
       );
       NodeAssert.deepEqual(errors, []);
       await page.close();

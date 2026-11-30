@@ -22,6 +22,7 @@ import {
 
 import { parseHelperActionDone, parseHelperApps } from "./screenShareActions.logic.ts";
 import { parseHelperInputSource, parseTextEvent } from "./screenShareText.logic.ts";
+import { parseTyping } from "./screenShareTyping.logic.ts";
 
 /** Physical keys the helper can press; the same list is the helper's key table (a test compares them). */
 export const CONTROL_KEY_CODES: ReadonlySet<string> = SCREEN_SHARE_KEY_CODES_2;
@@ -205,9 +206,15 @@ export const parseInputRecord = (value: unknown): ScreenShareInputRecord | null 
   }
   // 1519: the record's number; anything but a positive whole number is not a number here.
   const n = record.n;
-  return typeof n === "number" && Number.isSafeInteger(n) && n > 0
-    ? { displayId: record.displayId, events, n }
-    : { displayId: record.displayId, events };
+  // 1519 `text`: a "Type text…" record's run and place; anything else there is not a viewer's.
+  const typing = parseTyping(record.typing);
+  if (typing === null) return null;
+  return {
+    displayId: record.displayId,
+    events,
+    ...(typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? { n } : {}),
+    ...(typing === undefined ? {} : { typing }),
+  };
 };
 
 /** True when another input record may be read now; `times` is the session's own list. */
@@ -304,7 +311,11 @@ export class HeldInput {
 
 /** One running helper, for one control session. */
 export interface ScreenControlLink {
-  readonly post: (events: ReadonlyArray<HelperEvent>) => void;
+  /**
+   * `id`, 1519 `text`: a "Type text…" record. The helper types it whole or stops at its first
+   * refused event, and answers `input_done` with the id (`onInputDone`).
+   */
+  readonly post: (events: ReadonlyArray<HelperEvent>, id?: number) => void;
   /**
    * The viewer is still there (a ping while it holds something): renews the helper's idle
    * deadline, so a long hold does not end control. It says nothing about what is held.
@@ -355,6 +366,7 @@ export const parseHelperLine = (
   | { readonly t: "apps"; readonly apps: Array<ScreenShareApp> }
   | { readonly t: "action_done"; readonly result: ScreenShareActionResult }
   | { readonly t: "input_source"; readonly source: ScreenShareInputSource }
+  | { readonly t: "input_done"; readonly id: number; readonly ok: boolean }
   | null => {
   let value: unknown;
   try {
@@ -387,6 +399,12 @@ export const parseHelperLine = (
     const source = parseHelperInputSource(message);
     return source === null ? null : { t: "input_source", source };
   }
+  if (
+    message.t === "input_done" &&
+    Number.isSafeInteger(message.k) &&
+    typeof message.ok === "boolean"
+  )
+    return { t: "input_done", id: message.k as number, ok: message.ok };
   if (message.t === "gate" && (message.blocked === null || typeof message.blocked === "string"))
     return { t: "gate", blocked: message.blocked };
   return null;

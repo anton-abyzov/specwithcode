@@ -224,17 +224,20 @@ export function useScreenControlInput(input: {
         if (down) area.blur();
         return;
       }
+      // A Command held on the machine (an Option+Tab chord holds one there) makes this key a
+      // shortcut there: it goes as a key, as Command+key does here.
+      const command = event.metaKey || pending.commandThere;
       if (characters && down) {
         // A dead key here starts this layout's accent: it goes nowhere, and the next key brings
         // the accented letter, if the browser composed one.
-        if (event.key === "Dead" && !event.metaKey && !event.ctrlKey) {
+        if (event.key === "Dead" && !command && !event.ctrlKey) {
           event.preventDefault();
           event.stopPropagation();
           return;
         }
         const character = characterOf({
           key: event.key,
-          metaKey: event.metaKey,
+          metaKey: command,
           ctrlKey: event.ctrlKey,
           isComposing: event.isComposing,
         });

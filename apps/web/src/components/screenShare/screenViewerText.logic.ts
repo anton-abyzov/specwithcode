@@ -203,17 +203,59 @@ export const typeTextRecords = (text: string): Array<TypeTextRecord> => {
 export type TypeTextState = "typing" | "done" | "stopped";
 
 /**
- * One "Type text…" run: a record per step, until the text is typed or it is stopped. It stops
- * for good on the first record that was not sent (control ended, the Mac locked, the display
- * changed) and never goes on after an unlock: the rest of the text is not typed later.
+ * How one "Type text…" record went: typed whole on the machine (it said so), refused there (it
+ * said so), or never sent from here (the run was stopped, control ended, the Mac locked, the
+ * socket would not take it).
+ */
+export type TypeTextOutcome = "typed" | "refused" | "unsent";
+
+/** Why a run stopped before the end. */
+export type TypeTextStop = "stopped" | "refused" | "unsent" | "no_answer" | "ended";
+
+/**
+ * A record with no answer from the machine for this long stops the run: whether it was typed is
+ * not known. Well past the helper's one second for a command that waited, and a picture being
+ * drawn here first.
+ */
+export const TYPE_TEXT_ANSWER_MS = 5_000;
+
+/** What "Type text…" needs of the view's session. */
+export interface TypeTextLink {
+  /** A new run: its number. */
+  readonly start: () => number;
+  /** An earlier input record has not gone yet: the next one waits (it never piles up). */
+  readonly busy: () => boolean;
+  /** Sends one record; `done` is told once how it went. */
+  readonly send: (
+    typing: { readonly run: number; readonly seq: number },
+    events: ReadonlyArray<ScreenShareInputEvent>,
+    done: (outcome: TypeTextOutcome) => void,
+  ) => void;
+  /** Nothing more of the run is sent, including a record still waiting to go. */
+  readonly stop: (run: number) => void;
+}
+
+/**
+ * One "Type text…" run. One record at a time: the next goes only once the machine said the one
+ * before was typed, and at most one each `TYPE_TEXT_RECORD_MS`. Only what the machine confirmed
+ * counts as typed, and the run is done only once it confirmed the last record. A refusal, a
+ * record not sent, no answer in time, a lock or the end of control stops it for good: the rest
+ * of the text is never typed later, so it never lands with a hole in it.
  */
 export class TypeTextRun {
-  private next = 0;
+  private nextIndex = 0;
   private typedCharacters = 0;
   private current: TypeTextState;
+  private waiting: { readonly seq: number; readonly since: number } | null = null;
+  private sentAt = Number.NEGATIVE_INFINITY;
+  private stopReason: TypeTextStop | null = null;
   readonly total: number;
 
-  constructor(private readonly records: ReadonlyArray<TypeTextRecord>) {
+  constructor(
+    private readonly records: ReadonlyArray<TypeTextRecord>,
+    /** The run's number in the view's session. */
+    readonly run: number,
+  ) {
     this.total = records.reduce((sum, record) => sum + record.characters, 0);
     this.current = records.length === 0 ? "done" : "typing";
   }
@@ -222,32 +264,53 @@ export class TypeTextRun {
     return this.current;
   }
 
+  /** Characters the machine said it typed. */
   get typed(): number {
     return this.typedCharacters;
   }
 
-  /**
-   * Sends the next record. One the session did not send stops the run, even after the last
-   * record went out, and its characters are not counted as typed.
-   */
-  step(send: (events: ReadonlyArray<ScreenShareInputEvent>, dropped: () => void) => void): void {
-    if (this.current !== "typing") return;
-    const record = this.records[this.next];
-    if (record === undefined) {
-      this.current = "done";
-      return;
-    }
-    this.next += 1;
-    this.typedCharacters += record.characters;
-    if (this.next >= this.records.length) this.current = "done";
-    send(record.events, () => {
-      this.current = "stopped";
-      this.typedCharacters -= record.characters;
-    });
+  get reason(): TypeTextStop | null {
+    return this.stopReason;
   }
 
-  /** Nothing more is sent. */
-  stop(): void {
-    if (this.current === "typing") this.current = "stopped";
+  /** The next record to send now, or null: still waiting on the last one, too soon, or over. */
+  take(
+    now: number,
+  ): { readonly seq: number; readonly events: ReadonlyArray<ScreenShareInputEvent> } | null {
+    if (this.current !== "typing" || this.waiting !== null) return null;
+    if (now - this.sentAt < TYPE_TEXT_RECORD_MS) return null;
+    const record = this.records[this.nextIndex];
+    if (record === undefined) return null;
+    const seq = this.nextIndex;
+    this.nextIndex += 1;
+    this.waiting = { seq, since: now };
+    this.sentAt = now;
+    return { seq, events: record.events };
+  }
+
+  /**
+   * How record `seq` went. Typed: its characters count, even when Stop came after it was sent.
+   * Anything else stops the run.
+   */
+  settle(seq: number, outcome: TypeTextOutcome): void {
+    if (this.waiting?.seq !== seq) return;
+    this.waiting = null;
+    if (outcome !== "typed") return this.stop(outcome);
+    this.typedCharacters += this.records[seq]!.characters;
+    if (this.current === "typing" && this.nextIndex >= this.records.length) this.current = "done";
+  }
+
+  /** No answer in time: whether the record was typed is not known, and the run stops. */
+  expire(now: number): void {
+    if (this.waiting === null || now - this.waiting.since <= TYPE_TEXT_ANSWER_MS) return;
+    this.waiting = null;
+    this.stop("no_answer");
+  }
+
+  /** Nothing more is sent. An answer already on its way still counts. */
+  stop(reason: TypeTextStop = "stopped"): void {
+    if (this.current !== "typing") return;
+    this.current = "stopped";
+    this.stopReason = reason;
   }
 }

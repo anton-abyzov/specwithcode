@@ -46,7 +46,6 @@ import {
   SCREEN_SHARE_FAST_LOOKS,
   SCREEN_SHARE_FRAME_MIN_MS,
   SCREEN_SHARE_CONTROL_ASKS,
-  SCREEN_SHARE_FEATURES,
   SCREEN_SHARE_HELD_SILENCE_MS,
   SCREEN_SHARE_HANDSHAKE_MS,
   SCREEN_SHARE_PROMPT_MS,
@@ -61,7 +60,6 @@ import {
   type ScreenShareAuditEntry,
   type ScreenShareAuditOutcome,
   type ScreenShareControlBlock,
-  type ScreenShareControlList,
   type ScreenShareControlReason,
   type ScreenShareControlState,
   type ScreenShareDisplay,
@@ -73,7 +71,11 @@ import {
   type ScreenShareViewerDevice,
   type ScreenShareViewerMachine,
 } from "@specweave-studio/contracts";
-import type { ScreenShareActionResult, ScreenShareApp } from "@specweave-studio/contracts";
+import type {
+  ScreenShareInputRecord,
+  ScreenShareTyped,
+  ScreenShareTyping,
+} from "@specweave-studio/contracts";
 import {
   acceptScreenShareProof,
   makeScreenShareOpener,
@@ -90,7 +92,6 @@ import {
   parseInputRecord,
   takeInputTurn,
   toHelperEvents,
-  type DisplayBounds,
   type ScreenControlLink,
   type ScreenControlStart,
 } from "./screenControl.logic.ts";
@@ -101,7 +102,6 @@ import {
   takeViewportTurn,
   type Viewport,
 } from "./screenSharePicture.logic.ts";
-import type { ScreenShareStore } from "./ScreenShareStore.ts";
 import {
   DISPLAYS_CHECK_MS,
   isUnknownActionName,
@@ -110,6 +110,7 @@ import {
 } from "./screenShareActions.logic.ts";
 import { namedViewerOf as who, viewerName } from "./screenShareViewerName.logic.ts";
 import { controllingStateOf, sameInputSource } from "./screenShareText.logic.ts";
+import { HostTyping, liveFeatures } from "./screenShareTyping.logic.ts";
 
 /** After input is read, the machine looks this soon: long enough for most apps to have drawn it. */
 const INPUT_LOOK_MS = 16;
@@ -118,128 +119,20 @@ const INPUT_LOOK_MS = 16;
 const quickLooks = (session: { readonly viewport: Viewport | null }): boolean =>
   session.viewport !== null && session.viewport.picture !== "classic";
 
-/** One look at a display. */
-export type ScreenShareGrab =
-  | {
-      readonly kind: "frame";
-      readonly jpeg: Uint8Array;
-      readonly width: number;
-      readonly height: number;
-      readonly pointer?: { readonly x: number; readonly y: number };
-      /** Equal for two pictures that are the same. */
-      readonly digest: string;
-      /** 1519: how long the look and the encode took, and the quality it was encoded at. */
-      readonly grabMs?: number;
-      readonly prepMs?: number;
-      readonly encodeMs?: number;
-      readonly quality?: number;
-    }
-  /** 1519: the picture is the one sent last (`previousDigest`); it was not encoded. */
-  | { readonly kind: "same" }
-  /** The machine is locked, or it cannot be told that it is not. */
-  | { readonly kind: "locked" }
-  /** No picture this time: the capture failed or the display is asleep. */
-  | { readonly kind: "none" };
-
-/** What one look asks of the capture (1519). */
-export interface ScreenShareLook {
-  /** The viewer's window and choice; null until it said them (slice 1's picture). */
-  readonly viewport: Viewport | null;
-  /** The digest of the picture sent last: a look that finds it again returns `same`. */
-  readonly previousDigest: string | null;
-}
-
-export interface ScreenSharePromptView {
-  readonly sid: string;
-  readonly label: string;
-  /** What the device calls itself now, when that is not the approved name. */
-  readonly claimedLabel?: string;
-  readonly shortId: string;
-  /** The owner's machine the device is linked to, as this machine's records name it. */
-  readonly machine?: ScreenShareViewerMachine;
-  /** `ask`: Deny, Allow once, Always allow. `code`: allowed; the code is being typed on the device. */
-  readonly stage: "ask" | "code";
-  /** 1519: the device asks to control the screen, not to view it. */
-  readonly kind?: "control";
-  /** First use only: the six digits to type on the device. */
-  readonly code?: string;
-  readonly expiresAt: number;
-}
-
-export interface ScreenShareBannerView {
-  readonly claimedLabel?: string;
-  readonly label: string;
-  readonly shortId: string;
-  readonly machine?: ScreenShareViewerMachine;
-  readonly startedAt: number;
-  /** 1519: the device controls the screen. */
-  readonly controlling?: boolean;
-}
-
-export interface ScreenShareSessionDeps {
-  readonly store: ScreenShareStore;
-  /** This build can share this system's screen at all. */
-  readonly platformSupported: boolean;
-  /** The Screen Recording grant, asked each time. */
-  readonly screenRecording: () => boolean;
-  readonly now: () => number;
-  /** Runs `run` once after `ms`; the result cancels it. */
-  readonly after: (ms: number, run: () => void) => () => void;
-  /** A handshake message or sealed record for the viewer of `sid`. */
-  readonly send: (sid: string, payload: Uint8Array) => void;
-  /** Tells the server the session is over, with the reason the viewer reads. */
-  readonly close: (sid: string, reason: ScreenShareEndReason) => void;
-  /** The system's own check that a person is here: Touch ID or the account password. */
-  readonly authenticate: (reason: string) => Promise<boolean>;
-  readonly prompt: {
-    readonly show: (view: ScreenSharePromptView) => void;
-    readonly hide: () => void;
-  };
-  readonly banner: {
-    /** False when the banner could not be put on screen. */
-    readonly show: (view: ScreenShareBannerView) => boolean;
-    readonly hide: () => void;
-  };
-  readonly capture: {
-    readonly displays: () => ReadonlyArray<ScreenShareDisplay>;
-    readonly grab: (displayId: string, look?: ScreenShareLook) => Promise<ScreenShareGrab>;
-    /** Keeps the display from sleeping while true. */
-    readonly keepAwake: (on: boolean) => void;
-  };
-  /** Something a window or the server shows has changed. */
-  readonly changed: () => void;
-  /** 1519: control of this screen. Absent where it cannot be controlled. */
-  readonly control?: ScreenShareControlDeps;
-}
-
-export interface ScreenShareControlDeps {
-  /**
-   * What stops control now, or null when it can work: the helper is here and
-   * the app has Accessibility. Cheap: it is asked every few seconds while a
-   * view is live.
-   */
-  readonly status: () => Promise<ScreenShareControlBlock | null>;
-  /** What this Mac's macOS calls the list that gives the app control; told to the viewer. */
-  readonly list?: ScreenShareControlList;
-  /** Starts the helper for one control session. */
-  readonly start: (events: {
-    readonly onBlocked: (blocked: ScreenShareTypingBlock | null) => void;
-    /** The helper went away on its own. */
-    readonly onExit: () => void;
-    readonly onApps?: (apps: ReadonlyArray<ScreenShareApp>) => void;
-    readonly onActionDone?: (result: ScreenShareActionResult) => void;
-    readonly onInputSource?: (source: ScreenShareInputSource) => void;
-  }) => Promise<ScreenControlStart>;
-  /** A display's place in global points, or null when it is gone. */
-  readonly bounds: (displayId: string) => DisplayBounds | null;
-  /** Lets go of keys and buttons a helper that went away still held. */
-  readonly releaseOrphaned: (held: {
-    readonly keys: ReadonlyArray<string>;
-    readonly buttons: ReadonlyArray<string>;
-  }) => void;
-  /** Computer use on this machine holds off while true. */
-  readonly controlled: (on: boolean) => void;
-}
+export type {
+  ScreenShareBannerView,
+  ScreenShareControlDeps,
+  ScreenShareGrab,
+  ScreenShareLook,
+  ScreenSharePromptView,
+  ScreenShareSessionDeps,
+} from "./screenShareSession.deps.ts";
+import type {
+  ScreenShareBannerView,
+  ScreenShareGrab,
+  ScreenSharePromptView,
+  ScreenShareSessionDeps,
+} from "./screenShareSession.deps.ts";
 
 type ControlMode = "off" | "asking" | "authenticating" | "starting" | "on";
 
@@ -265,6 +158,8 @@ interface Control {
   actionsHeard?: boolean;
   /** 1519 `text`: the input source the helper last told; in every controlling state. */
   inputSource?: ScreenShareInputSource;
+  /** 1519 `text`: the "Type text…" runs. */
+  typing: HostTyping;
   cancelAsk?: () => void;
   cancelHeld?: () => void;
 }
@@ -479,6 +374,7 @@ export class ScreenShareSessions {
         held: new HeldInput(),
         inputTimes: [],
         blocked: null,
+        typing: new HostTyping(),
       },
       inbox: Promise.resolve(),
     };
@@ -837,19 +733,7 @@ export class ScreenShareSessions {
       displays: session.displays,
       displayId: session.displayId,
       endsAt: session.startedAt! + SCREEN_SHARE_SESSION_MAX_MS,
-      features: [
-        SCREEN_SHARE_FEATURES.viewport,
-        ...(session.controlAvailable ? [SCREEN_SHARE_FEATURES.control] : []),
-        ...(canControl
-          ? [
-              SCREEN_SHARE_FEATURES.controlStatus,
-              SCREEN_SHARE_FEATURES.gestures,
-              SCREEN_SHARE_FEATURES.keys2,
-              SCREEN_SHARE_FEATURES.actions,
-              SCREEN_SHARE_FEATURES.text,
-            ]
-          : []),
-      ],
+      features: liveFeatures({ controlAvailable: session.controlAvailable, canControl }),
       ...(canControl && blocked !== null ? { controlBlocked: blocked } : {}),
       ...(this.deps.control?.list === undefined ? {} : { controlList: this.deps.control.list }),
     });
@@ -952,6 +836,7 @@ export class ScreenShareSessions {
           session.fastLooks = fastLooksAfter(session.fastLooks, false);
           if (!session.showingLocked) {
             session.showingLocked = true;
+            session.control.typing.locked();
             this.releaseHeld(session);
             session.lastDigest = null;
             this.sendState(session, { phase: "locked" });
@@ -1267,6 +1152,7 @@ export class ScreenShareSessions {
         onActionDone: (result) =>
           this.controlReply(session, SCREEN_SHARE_RECORD.actionResult, result),
         onInputSource: (source) => this.inputSourceChanged(session, source),
+        onInputDone: (id, ok) => this.sendTyped(session, control.typing.done(id, ok)),
       });
     } catch {
       started = { kind: "unavailable" };
@@ -1301,6 +1187,7 @@ export class ScreenShareSessions {
     session.lastHeard = now;
     // Events that crossed the end of control on the way are dropped, not an error.
     if (control.mode !== "on" || control.link === undefined) return;
+    if (record.typing !== undefined) return this.typed(session, record, record.typing, now);
     const overRate = !takeInputTurn(control.inputTimes, now);
     if (session.showingLocked || record.displayId !== session.displayId) return;
     const bounds = this.deps.control?.bounds(record.displayId) ?? null;
@@ -1328,6 +1215,41 @@ export class ScreenShareSessions {
       control.cancelHeld = this.deps.after(SCREEN_SHARE_HELD_SILENCE_MS, () =>
         this.releaseHeld(session),
       );
+  }
+
+  /**
+   * 1519 `text`: one "Type text…" record, typed whole by the helper or refused, and the viewer is
+   * told which. Never dropped in silence: past the rate it is refused, and its run stops.
+   */
+  private typed(
+    session: Session,
+    record: ScreenShareInputRecord,
+    typing: ScreenShareTyping,
+    now: number,
+  ): void {
+    const control = session.control;
+    const link = control.link!;
+    const bounds = this.deps.control?.bounds(record.displayId) ?? null;
+    const allowed =
+      takeInputTurn(control.inputTimes, now) &&
+      !session.showingLocked &&
+      control.blocked !== "locked" &&
+      record.displayId === session.displayId &&
+      bounds !== null &&
+      link.text === true;
+    const id = control.typing.admit(typing, allowed);
+    if (id === null || bounds === null) return this.sendTyped(session, { ...typing, ok: false });
+    link.post(toHelperEvents(bounds, record.events), id);
+    if (record.n !== undefined) control.lastInput = record.n;
+    if (quickLooks(session)) {
+      session.fastLooks = SCREEN_SHARE_FAST_LOOKS;
+      this.lookSoon(session, INPUT_LOOK_MS);
+    }
+  }
+
+  private sendTyped(session: Session, typed: ScreenShareTyped | null): void {
+    if (typed === null || this.session !== session || session.control.mode !== "on") return;
+    void this.sendSealed(session, SCREEN_SHARE_RECORD.typed, encoder.encode(JSON.stringify(typed)));
   }
 
   /** 1519 `actions`: one named action from a controlling viewer, run by the helper. */
@@ -1396,6 +1318,8 @@ export class ScreenShareSessions {
     const control = session.control;
     if (control.blocked === blocked) return;
     control.blocked = blocked;
+    // A "Type text…" run types nothing more once the machine locked, even after an unlock.
+    if (blocked === "locked") control.typing.locked();
     if (control.mode === "on") this.sendControl(session, controllingStateOf(control));
   }
 
@@ -1457,6 +1381,7 @@ export class ScreenShareSessions {
     const link = control.link;
     delete control.link;
     const held = control.held.take();
+    control.typing.clear();
     if (link !== undefined) {
       // The release goes down the pipe before it closes; the helper also lets go as it exits.
       void this.track(link.release(held));

@@ -16,6 +16,7 @@ import {
   type ScreenShareActionResult,
   type ScreenShareApp,
   type ScreenShareInputSource,
+  type ScreenShareTyped,
   type ScreenShareTypingBlock,
   type ScreenShareViewerDevice,
 } from "@specweave-studio/contracts";
@@ -34,6 +35,7 @@ import {
   type ScreenShareGrab,
   type ScreenShareLook,
   type ScreenSharePromptView,
+  type ScreenShareSessionDeps,
 } from "./screenShareSession.logic.ts";
 import { ScreenShareStore, type ScreenShareStoreIo } from "./ScreenShareStore.ts";
 
@@ -74,6 +76,13 @@ export function rig(options?: {
   readonly supported?: boolean;
   /** 1519: the machine can be controlled (helper here, Accessibility on). */
   readonly control?: boolean;
+  /**
+   * 1519: starts the helper another way, such as the real helper adapter with a fake process,
+   * in place of the fake link below.
+   */
+  readonly helper?: (
+    events: Parameters<NonNullable<ScreenShareSessionDeps["control"]>["start"]>[0],
+  ) => Promise<ScreenControlStart>;
 }) {
   let now = START;
   const timers: Array<{ at: number; run: () => void; live: boolean }> = [];
@@ -155,6 +164,11 @@ export function rig(options?: {
     onActionDone: null as ((result: ScreenShareActionResult) => void) | null,
     /** 1519 `text`: the helper tells its input source. */
     onInputSource: null as ((source: ScreenShareInputSource) => void) | null,
+    /** 1519 `text`: the helper's ready line said it posts text (false: one built before it). */
+    helperText: true,
+    /** The numbers "Type text…" records went to the helper with, in order. */
+    typedIds: [] as Array<number>,
+    onInputDone: null as ((id: number, ok: boolean) => void) | null,
   };
   const sessions = new ScreenShareSessions({
     store,
@@ -231,14 +245,17 @@ export function rig(options?: {
               control.onApps = events.onApps ?? null;
               control.onActionDone = events.onActionDone ?? null;
               control.onInputSource = events.onInputSource ?? null;
+              control.onInputDone = events.onInputDone ?? null;
+              if (options.helper !== undefined) return options.helper(events);
               if (control.heldStart !== null) await control.heldStart;
               if (control.startResult !== "ok")
                 return { kind: control.startResult } as ScreenControlStart;
               return {
                 kind: "ok",
                 link: {
-                  post: (posted) => {
+                  post: (posted, id) => {
                     control.posted.push([...posted]);
+                    if (id !== undefined) control.typedIds.push(id);
                   },
                   keep: () => {
                     control.keeps += 1;
@@ -251,6 +268,7 @@ export function rig(options?: {
                     control.actions.push(action);
                   },
                   actions: control.helperActions,
+                  text: control.helperText,
                   stop: () => {
                     control.stops += 1;
                   },
@@ -357,6 +375,8 @@ export async function connect(
   const frames: Array<ReturnType<typeof decodeScreenShareFrame>> = [];
   /** 1519 `actions`: apps and action results, as sent. */
   const replies: Array<{ readonly type: number; readonly body: unknown }> = [];
+  /** 1519 `text`: how each "Type text…" record went, as the machine said. */
+  const typed: Array<ScreenShareTyped> = [];
   /** Opens everything the machine sent since the last call. */
   const drain = async () => {
     await settle(r);
@@ -373,6 +393,8 @@ export async function connect(
         record.type === SCREEN_SHARE_RECORD.actionResult
       )
         replies.push({ type: record.type, body: JSON.parse(decoder.decode(record.data)) });
+      else if (record.type === SCREEN_SHARE_RECORD.typed)
+        typed.push(JSON.parse(decoder.decode(record.data)) as ScreenShareTyped);
       else throw new Error(`record ${record.type} a viewer does not read`);
     }
   };
@@ -382,7 +404,7 @@ export async function connect(
     await drain();
   };
   await drain();
-  return { code: answer.code, states, frames, controls, replies, drain, tell, sealer, sid };
+  return { code: answer.code, states, frames, controls, replies, typed, drain, tell, sealer, sid };
 }
 
 /** A viewer that already knows the machine, allowed once by a person who authenticated. */

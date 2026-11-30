@@ -133,6 +133,11 @@ export const SCREEN_SHARE_RECORD = {
   apps: 35,
   /** Machine to viewer, 1519 `actions`: how an `action` went (`ScreenShareActionResult`). */
   actionResult: 36,
+  /**
+   * Machine to viewer, 1519 `text`: how one "Type text…" record went (`ScreenShareTyped`), only
+   * for a record that carried `typing`. An older viewer never sends one, so never gets this.
+   */
+  typed: 37,
 } as const;
 
 /**
@@ -515,6 +520,25 @@ export const ScreenShareActionResult = Schema.Struct({
 });
 export type ScreenShareActionResult = typeof ScreenShareActionResult.Type;
 
+/** 1519 `text`: which "Type text…" run a record is from, and its place in it. */
+export const ScreenShareTyping = Schema.Struct({
+  run: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  seq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+});
+export type ScreenShareTyping = typeof ScreenShareTyping.Type;
+
+/**
+ * Machine to viewer (`SCREEN_SHARE_RECORD.typed`): whether the helper typed the whole record.
+ * `ok: false` when it was refused (locked, over the input rate, out of order, a run already
+ * stopped, waited too long) or typed only in part; the viewer stops the run.
+ */
+export const ScreenShareTyped = Schema.Struct({
+  run: Schema.Int,
+  seq: Schema.Int,
+  ok: Schema.Boolean,
+});
+export type ScreenShareTyped = typeof ScreenShareTyped.Type;
+
 export const ScreenShareInputRecord = Schema.Struct({
   /** The display the events are on; events for another display than the one shown are dropped. */
   displayId: Schema.String,
@@ -526,6 +550,12 @@ export const ScreenShareInputRecord = Schema.Struct({
    * An older machine ignores it.
    */
   n: Schema.optionalKey(Schema.Int),
+  /**
+   * 1519 `text`: one "Type text…" record, numbered in its run (`seq` from 0). The machine answers
+   * each with `SCREEN_SHARE_RECORD.typed`, and types nothing more of a run after a refusal or a
+   * lock. Sent only while the controlling state says `text`.
+   */
+  typing: Schema.optionalKey(ScreenShareTyping),
 });
 export type ScreenShareInputRecord = typeof ScreenShareInputRecord.Type;
 
@@ -570,6 +600,11 @@ export const ScreenShareControlState = Schema.Union([
     holder: Schema.optionalKey(Schema.String),
     /** 1519 `text`: the input source the machine types with, in every controlling state once known. */
     inputSource: Schema.optionalKey(ScreenShareInputSource),
+    /**
+     * 1519 `text`: the helper running now posts `text` events (its ready line said so). Absent
+     * while a helper built before `text` runs: the viewer then sends keys, never text.
+     */
+    text: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.Struct({
     mode: Schema.Literal("viewing"),

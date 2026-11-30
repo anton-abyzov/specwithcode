@@ -5,7 +5,6 @@
  * is never read. Long text goes in paced records with progress; Stop, closing the dialog, the end
  * of control or a lock stops the rest.
  */
-import type { ScreenShareInputEvent } from "@specweave-studio/contracts";
 import { useEffect, useRef, useState } from "react";
 
 import { useTx } from "../../i18n";
@@ -22,57 +21,82 @@ import {
 import { Textarea } from "../ui/textarea";
 import {
   TYPE_TEXT_MAX,
-  TYPE_TEXT_RECORD_MS,
   TypeTextRun,
   typeTextRecords,
+  type TypeTextLink,
 } from "./screenViewerText.logic";
+
+/** How often the run looks whether its next record can go. */
+const TYPE_TEXT_TICK_MS = 20;
 
 export function ScreenViewerTypeText({
   machine,
   open,
   onOpenChange,
   ready,
-  send,
+  link,
 }: {
   machine: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Text can be typed now: this device controls the Mac, it is unlocked, and it reads `text`. */
   ready: boolean;
-  /** Sends one record; `dropped` is told when the session did not send it. */
-  send: (events: ReadonlyArray<ScreenShareInputEvent>, dropped: () => void) => void;
+  /** The view's session, for the records. */
+  link: TypeTextLink;
 }) {
   const tx = useTx();
   const [text, setText] = useState("");
   const [run, setRun] = useState<TypeTextRun | null>(null);
   // Bumped on each step, so the progress shows.
   const [, setSteps] = useState(0);
-  const sendRef = useRef(send);
+  const linkRef = useRef(link);
   const readyRef = useRef(ready);
   useEffect(() => {
-    sendRef.current = send;
+    linkRef.current = link;
     readyRef.current = ready;
   });
 
   useEffect(() => {
     if (run === null || run.state !== "typing") return;
+    const bump = () => setSteps((value) => value + 1);
     const timer = setInterval(() => {
-      // Control ended or the Mac locked: the rest is not typed, now or after an unlock.
-      if (readyRef.current) run.step((events, dropped) => sendRef.current(events, dropped));
-      else run.stop();
-      setSteps((value) => value + 1);
-      if (run.state !== "typing") clearInterval(timer);
-    }, TYPE_TEXT_RECORD_MS);
+      const link = linkRef.current;
+      const now = performance.now();
+      // Control ended or the Mac locked: the rest is not typed, now or after an unlock. (The
+      // session stops the run itself as soon as it hears so; this is what the dialog shows.)
+      if (!readyRef.current) run.stop("ended");
+      run.expire(now);
+      // One record at a time, each once the last was typed, and never behind other input.
+      const next = link.busy() ? null : run.take(now);
+      if (next !== null)
+        link.send({ run: run.run, seq: next.seq }, next.events, (outcome) => {
+          run.settle(next.seq, outcome);
+          bump();
+        });
+      if (run.state !== "typing") {
+        link.stop(run.run);
+        clearInterval(timer);
+      }
+      bump();
+    }, TYPE_TEXT_TICK_MS);
     return () => {
       clearInterval(timer);
       run.stop();
+      linkRef.current.stop(run.run);
     };
   }, [run]);
+
+  /** Stop and Close: what is not sent yet is not sent, including a record waiting in the session. */
+  const stopRun = () => {
+    if (run === null) return;
+    run.stop();
+    link.stop(run.run);
+  };
 
   // Closing the dialog stops the rest, and the next one starts with no progress shown.
   const openChange = (next: boolean) => {
     if (!next) {
-      run?.stop();
+      stopRun();
       setRun(null);
     }
     onOpenChange(next);
@@ -90,10 +114,20 @@ export function ScreenViewerTypeText({
           })
         : run.state === "done"
           ? tx("Typed {total} characters on {machine}.", { total: run.typed, machine })
-          : tx("Stopped after {typed} of {total} characters.", {
-              typed: run.typed,
-              total: run.total,
-            });
+          : run.reason === "refused"
+            ? tx(
+                "{machine} typed {typed} of {total} characters and refused the rest: it locked, or input came too fast.",
+                { typed: run.typed, total: run.total, machine },
+              )
+            : run.reason === "unsent" || run.reason === "no_answer"
+              ? tx(
+                  "Stopped after {typed} of {total} characters: {machine} did not confirm the rest.",
+                  { typed: run.typed, total: run.total, machine },
+                )
+              : tx("Stopped after {typed} of {total} characters.", {
+                  typed: run.typed,
+                  total: run.total,
+                });
 
   return (
     <Dialog open={open} onOpenChange={openChange}>
@@ -129,6 +163,7 @@ export function ScreenViewerTypeText({
               <p
                 className="text-xs text-muted-foreground tabular-nums"
                 data-screen-type-text-progress={run?.state}
+                data-screen-type-text-reason={run?.reason ?? undefined}
               >
                 {progress}
               </p>
@@ -147,7 +182,7 @@ export function ScreenViewerTypeText({
             <Button
               variant="outline"
               onClick={() => {
-                run?.stop();
+                stopRun();
                 setSteps((value) => value + 1);
               }}
               data-screen-type-text-stop=""
@@ -161,7 +196,7 @@ export function ScreenViewerTypeText({
           )}
           <Button
             disabled={!ready || typing || text === ""}
-            onClick={() => setRun(new TypeTextRun(typeTextRecords(text)))}
+            onClick={() => setRun(new TypeTextRun(typeTextRecords(text), link.start()))}
             data-screen-type-text-go=""
           >
             {tx("Type")}

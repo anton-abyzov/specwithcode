@@ -11,12 +11,11 @@
 import {
   SCREEN_SHARE_FEATURES,
   type EnvironmentId,
-  type ScreenShareInputEvent,
   type ScreenSharePicture,
   type ScreenShareTypingBlock,
   type ScreenShareViewReceipt,
 } from "@specweave-studio/contracts";
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 
 import { useTx } from "../../i18n";
 import { Button } from "../ui/button";
@@ -41,6 +40,7 @@ import {
   writeKeysMode,
   type LayoutKeyboard,
   type ScreenViewerKeysMode,
+  type TypeTextLink,
 } from "./screenViewerText.logic";
 
 /** Builds what the view measured, when the view ends (1519). */
@@ -320,7 +320,9 @@ function ScreenViewerSessionRun({
       void bridge.keysToMachine?.(false).catch(() => {});
     };
   }, [wantsControl]);
-  const text = live?.features.includes(SCREEN_SHARE_FEATURES.text) === true;
+  // 1519 `text`: as characters only while the helper running on the machine posts text.
+  const text =
+    live?.features.includes(SCREEN_SHARE_FEATURES.text) === true && model.control.text === true;
   const [keysMode, setKeysMode] = useState<ScreenViewerKeysMode>(() => readKeysMode(localStore()));
   const ownLayout = useOwnLayout(controlling && text);
   const displayRef = useRef<string | null>(null);
@@ -328,17 +330,24 @@ function ScreenViewerSessionRun({
   useEffect(() => {
     displayRef.current = displayId;
   }, [displayId]);
-  const typeText = useCallback(
-    (events: ReadonlyArray<ScreenShareInputEvent>, dropped: () => void) => {
-      const displayId = displayRef.current;
-      if (displayId === null) return dropped();
-      const n = measure.input(events, performance.now());
-      sessionRef.current?.sendInput(displayId, events, n, () => {
-        measure.dropped(n);
-        dropped();
-      });
-    },
-    [measure],
+  const typeText = useMemo(
+    (): TypeTextLink => ({
+      start: () => sessionRef.current?.startTyping() ?? 0,
+      busy: () => sessionRef.current?.inputBusy === true,
+      stop: (run) => sessionRef.current?.stopTyping(run),
+      send: (typing, events, done) => {
+        const displayId = displayRef.current;
+        const session = sessionRef.current;
+        if (displayId === null || session === null || session === undefined) return done("unsent");
+        const n = measure.input(events, performance.now());
+        session.typeText(displayId, events, n, typing, (outcome) => {
+          // A record that never went is not timed.
+          if (outcome === "unsent") measure.dropped(n);
+          done(outcome);
+        });
+      },
+    }),
+    [measure, sessionRef],
   );
   useScreenControlInput({
     enabled: controlling && shortcuts !== "here" && !live.locked && !typeTextOpen,
@@ -398,7 +407,7 @@ function ScreenViewerSessionRun({
         writeKeysMode(localStore(), mode);
       }}
       ownLayout={ownLayout}
-      onTypeText={typeText}
+      typeText={typeText}
       onTypeTextOpen={setTypeTextOpen}
       onTypedCode={(code) => sessionRef.current?.typedCode(code)}
       onChooseDisplay={(displayId) => sessionRef.current?.chooseDisplay(displayId)}

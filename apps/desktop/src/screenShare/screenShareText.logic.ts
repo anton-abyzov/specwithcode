@@ -55,14 +55,20 @@ export const sameInputSource = (
 ): boolean =>
   a?.name === b?.name && (a?.keys ?? []).join("\u0000") === (b?.keys ?? []).join("\u0000");
 
-/** The controlling state a viewer is sent: why input is off, if it is, and the input source. */
+/**
+ * The controlling state a viewer is sent: why input is off, if it is, the input source, and
+ * `text` only when the helper running now said in its ready line that it posts text. A helper
+ * built before `text` leaves it out, so the viewer sends keys, never text that would be lost.
+ */
 export const controllingStateOf = (control: {
   readonly blocked: ScreenShareTypingBlock | null;
   readonly inputSource?: ScreenShareInputSource;
+  readonly link?: { readonly text?: boolean };
 }): ScreenShareControlState => ({
   mode: "controlling",
   ...(control.blocked === null ? {} : { blocked: control.blocked }),
   ...(control.inputSource === undefined ? {} : { inputSource: control.inputSource }),
+  ...(control.link?.text === true ? { text: true } : {}),
 });
 
 /** Events a helper built before `text` can post: its text events are dropped, nothing else. */

@@ -35,6 +35,8 @@ import {
   type ScreenShareAction,
   type ScreenShareApp,
   ScreenShareSessionState,
+  ScreenShareTyped,
+  type ScreenShareTyping,
   decodeScreenShareFrame,
   type ScreenShareControlReason,
   type ScreenShareDisplay,
@@ -133,6 +135,8 @@ export interface ScreenViewerModel {
    * app, kept as they come once each) and how the last action went. Absent otherwise.
    */
   readonly actions?: ScreenViewerActions;
+  /** 1519 `text`: a "Type text…" record went, so the machine's answers are read. */
+  readonly typingSent?: true;
 }
 
 export interface ScreenViewerActions {
@@ -180,6 +184,8 @@ export interface ScreenViewerControl {
   readonly holder?: string;
   /** 1519 `text`: the input source the machine types with, once it said. */
   readonly inputSource?: ScreenShareInputSource;
+  /** 1519 `text`: the helper running there posts text (its controlling state said `text`). */
+  readonly text?: true;
   /** Back to viewing: why. */
   readonly reason?: ScreenShareControlReason;
 }
@@ -219,6 +225,8 @@ export type ScreenViewerEvent =
       readonly events: ReadonlyArray<ScreenShareInputEvent>;
       /** 1519: the record's number in this view, for timing input to picture. */
       readonly n?: number;
+      /** 1519 `text`: a "Type text…" record: its run and place, answered by the machine. */
+      readonly typing?: ScreenShareTyping;
     }
   /** 1519 `actions`: a named action for the machine (Dock, Spotlight, an app to bring forward). */
   | { readonly t: "action"; readonly action: ScreenShareAction }
@@ -241,7 +249,9 @@ export type ScreenViewerEffect =
     }
   | { readonly t: "save_machine_key"; readonly machineKey: string }
   | { readonly t: "clear_picture" }
-  | { readonly t: "close" };
+  | { readonly t: "close" }
+  /** 1519 `text`: the machine said how a "Type text…" record went. */
+  | { readonly t: "typed"; readonly typed: ScreenShareTyped };
 
 export interface ScreenViewerStep {
   readonly model: ScreenViewerModel;
@@ -324,6 +334,18 @@ const decodeState = Schema.decodeUnknownSync(ScreenShareSessionState);
 const decodeControl = Schema.decodeUnknownSync(ScreenShareControlState);
 const decodeApps = Schema.decodeUnknownSync(ScreenShareApps);
 const decodeActionResult = Schema.decodeUnknownSync(ScreenShareActionResult);
+const decodeTyped = Schema.decodeUnknownSync(ScreenShareTyped);
+
+/**
+ * 1519 `text`: whether text can go now: live, not locked, controlling, and the helper running on
+ * the machine posts text. A machine whose helper predates `text` gets keys only.
+ */
+export const screenViewerTextReady = (model: ScreenViewerModel): boolean =>
+  model.phase.kind === "live" &&
+  !model.phase.locked &&
+  model.phase.features.includes(SCREEN_SHARE_FEATURES.text) &&
+  model.control.mode === "controlling" &&
+  model.control.text === true;
 
 /** Whether this view may send named actions now: live, not locked, controlling, and the machine reads them. */
 export const screenViewerCanAct = (model: ScreenViewerModel): boolean =>
@@ -531,6 +553,7 @@ function onRecord(
                 ? { holder: state.holder.slice(0, 80) }
                 : {}),
               ...(state.inputSource === undefined ? {} : { inputSource: state.inputSource }),
+              ...(state.text === true ? { text: true as const } : {}),
             }
           : {
               mode: "viewing",
@@ -543,6 +566,19 @@ function onRecord(
       return stay(rest);
     }
     return askApps(next);
+  }
+  if (type === SCREEN_SHARE_RECORD.typed) {
+    // Only after this device typed text; one that crossed the end of control is dropped.
+    if (model.control.requested && model.control.mode !== "controlling") return stay(model);
+    if (model.typingSent !== true) return ended(model, { kind: "handshake" });
+    try {
+      return {
+        model,
+        effects: [{ t: "typed", typed: decodeTyped(JSON.parse(decoder.decode(data))) }],
+      };
+    } catch {
+      return ended(model, { kind: "handshake" });
+    }
   }
   if (type === SCREEN_SHARE_RECORD.apps || type === SCREEN_SHARE_RECORD.actionResult) {
     // Only after this device sent an action, and only while it controls. One that crossed this
@@ -713,13 +749,14 @@ export function reduceScreenViewer(
           }
         : stay(model);
     case "input": {
-      // 1519 `text`: text goes only to a machine that announced it; an older one ends the session
-      // on it. A record that held only text is not sent at all.
-      const events =
-        phase.kind === "live" && phase.features.includes(SCREEN_SHARE_FEATURES.text)
-          ? event.events
-          : event.events.filter((each) => each.t !== "text");
+      // 1519 `text`: text goes only while the machine's running helper posts it; an older
+      // machine ends the session on it. A record that held only text is not sent at all.
+      const text = screenViewerTextReady(model);
+      const events = text ? event.events : event.events.filter((each) => each.t !== "text");
       if (events.length === 0 && event.events.length > 0) return stay(model);
+      // "Type text…" goes whole or not at all: never once the helper says the Mac is locked.
+      const typing = event.typing;
+      if (typing !== undefined && (!text || model.control.blocked === "locked")) return stay(model);
       // Only while the machine says this device controls it, and only for the display shown. A
       // record with no events is a ping: a key is held and the machine keeps holding it.
       return phase.kind === "live" &&
@@ -727,7 +764,8 @@ export function reduceScreenViewer(
         model.control.mode === "controlling" &&
         event.displayId === phase.displayId
         ? {
-            model,
+            model:
+              typing === undefined || model.typingSent ? model : { ...model, typingSent: true },
             effects: [
               {
                 t: "send",
@@ -736,6 +774,7 @@ export function reduceScreenViewer(
                   displayId: event.displayId,
                   events,
                   ...(event.n === undefined ? {} : { n: event.n }),
+                  ...(typing === undefined ? {} : { typing }),
                 },
               },
             ],

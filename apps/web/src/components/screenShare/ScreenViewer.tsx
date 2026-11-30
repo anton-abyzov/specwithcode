@@ -7,12 +7,10 @@
  * tests/screen-share render the same thing. `ViewScreenButton.tsx` adds the
  * session and the overlay.
  */
-import {
-  SCREEN_SHARE_FEATURES,
-  type ScreenShareAction,
-  type ScreenShareFrameHeader,
-  type ScreenShareInputEvent,
-  type ScreenSharePicture,
+import type {
+  ScreenShareAction,
+  ScreenShareFrameHeader,
+  ScreenSharePicture,
 } from "@specweave-studio/contracts";
 import {
   ActivityIcon,
@@ -30,10 +28,11 @@ import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { ScreenViewerActions } from "./ScreenViewerActions";
 import { ScreenViewerTypeText } from "./ScreenViewerTypeText";
-import type { ScreenViewerKeysMode } from "./screenViewerText.logic";
+import type { ScreenViewerKeysMode, TypeTextLink } from "./screenViewerText.logic";
 import {
   screenShareCodeDigits,
   screenViewerCanRequestControl,
+  screenViewerTextReady,
   screenViewerControlBlockWords,
   screenViewerControlListName,
   screenViewerShowsControl,
@@ -186,8 +185,8 @@ export interface ScreenViewerViewProps {
   onKeysMode?: (mode: ScreenViewerKeysMode) => void;
   /** What this device's layout types on the sampled keys; null when it cannot be read. */
   ownLayout?: ReadonlyArray<string> | null;
-  /** 1519 `text`: sends one "Type text…" record; absent where it is not offered. */
-  onTypeText?: (events: ReadonlyArray<ScreenShareInputEvent>, dropped: () => void) => void;
+  /** 1519 `text`: the session "Type text…" sends through; absent where it is not offered. */
+  typeText?: TypeTextLink;
   /** "Type text…" opened or closed: the window's own shortcuts come back while it is open. */
   onTypeTextOpen?: (open: boolean) => void;
   onTypedCode: (code: string) => void;
@@ -220,7 +219,7 @@ export function ScreenViewerView({
   keysMode,
   onKeysMode,
   ownLayout,
-  onTypeText,
+  typeText,
   onTypeTextOpen,
   onTypedCode,
   onChooseDisplay,
@@ -375,21 +374,16 @@ export function ScreenViewerView({
           {...(keysMode === undefined ? {} : { keysMode })}
           {...(onKeysMode === undefined ? {} : { onKeysMode })}
           {...(ownLayout === undefined ? {} : { ownLayout })}
-          {...(onTypeText === undefined ? {} : { onTypeText: () => setTypeTextOpen(true) })}
+          {...(typeText === undefined ? {} : { onTypeText: () => setTypeTextOpen(true) })}
         />
       ) : null}
-      {onTypeText !== undefined ? (
+      {typeText !== undefined ? (
         <TypeTextWhileControlling
           machine={machine}
           open={typeTextOpen}
           onOpenChange={setTypeTextOpen}
-          ready={
-            controlling &&
-            !phase.locked &&
-            control.blocked !== "locked" &&
-            phase.features.includes(SCREEN_SHARE_FEATURES.text)
-          }
-          send={onTypeText}
+          ready={screenViewerTextReady(model) && control.blocked !== "locked"}
+          link={typeText}
           {...(onTypeTextOpen === undefined ? {} : { onOpen: onTypeTextOpen })}
         />
       ) : null}

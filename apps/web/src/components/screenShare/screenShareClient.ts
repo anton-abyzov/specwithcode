@@ -39,11 +39,14 @@ import {
   type ScreenViewerEvent,
   type ScreenViewerModel,
   type ScreenViewerViewport,
+  screenViewerTextReady,
 } from "./screenViewer.logic";
+import type { TypeTextOutcome } from "./screenViewerText.logic";
 
 /** A WebSocket, as little of one as a view needs. Binary only on the way out. */
 export interface ScreenViewerSocket {
-  readonly send: (bytes: Uint8Array<ArrayBuffer>) => void;
+  /** False when the bytes were not taken (the socket is not open). */
+  readonly send: (bytes: Uint8Array<ArrayBuffer>) => boolean | void;
   readonly close: () => void;
   onText: ((text: string) => void) | null;
   onBinary: ((bytes: Uint8Array) => void) | null;
@@ -113,6 +116,13 @@ export class ScreenViewerSession {
   private queue: Promise<void> = Promise.resolve();
   /** Input records handed over and not yet through the queue (1519): the sender waits on these. */
   private inputWaiting = 0;
+  /** 1519 `text`: the last "Type text…" run started; runs up to `typingStopped` send nothing more. */
+  private typingRun = 0;
+  private typingStopped = 0;
+  /** Records sent and not yet answered, by `run:seq`. */
+  private readonly typingWaiting = new Map<string, (outcome: TypeTextOutcome) => void>();
+  /** Whether the socket took the last record sent. */
+  private lastSendTaken = false;
   private readonly deps: ScreenViewerDeps;
 
   constructor(deps: ScreenViewerDeps) {
@@ -204,6 +214,60 @@ export class ScreenViewerSession {
     });
   }
 
+  /** 1519 `text`: starts a "Type text…" run; its number. */
+  startTyping(): number {
+    this.typingRun += 1;
+    return this.typingRun;
+  }
+
+  /**
+   * Stops a run at once, not in turn: a record of it still waiting here (behind a picture being
+   * drawn) is not sent. An answer for one already sent still comes.
+   */
+  stopTyping(run: number): void {
+    this.typingStopped = Math.max(this.typingStopped, run);
+  }
+
+  /**
+   * 1519 `text`: one "Type text…" record, through the same queue and wait as other input. `done`
+   * is told once: typed or refused as the machine says, or unsent. Nothing of a stopped run goes,
+   * and a run stops for good as the Mac locks or control ends, whatever the dialog saw yet.
+   */
+  typeText(
+    displayId: string,
+    events: ReadonlyArray<ScreenShareInputEvent>,
+    n: number | undefined,
+    typing: { readonly run: number; readonly seq: number },
+    done: (outcome: TypeTextOutcome) => void,
+  ): void {
+    this.inputWaiting += 1;
+    this.enqueue(async () => {
+      try {
+        if (typing.run <= this.typingStopped) return done("unsent");
+        this.lastSendTaken = false;
+        const effects = await this.step({
+          t: "input",
+          displayId,
+          events,
+          typing,
+          ...(n === undefined ? {} : { n }),
+        });
+        const sent =
+          this.lastSendTaken &&
+          effects.some(
+            (effect) => effect.t === "send" && effect.type === SCREEN_SHARE_RECORD.input,
+          );
+        if (!sent) {
+          this.typingStopped = Math.max(this.typingStopped, typing.run);
+          return done("unsent");
+        }
+        this.typingWaiting.set(`${typing.run}:${typing.seq}`, done);
+      } finally {
+        this.inputWaiting -= 1;
+      }
+    });
+  }
+
   /**
    * Whether an input record is still waiting behind other work here (a picture being drawn).
    * The sender holds the next one until it has gone, so records leave at the pace they were
@@ -225,9 +289,11 @@ export class ScreenViewerSession {
   /** The surface is gone: end it, stop everything, say nothing more to anyone. */
   dispose(): void {
     this.quiet = true;
+    this.typingStopped = this.typingRun;
     this.end();
     this.enqueue(async () => {
       this.disposed = true;
+      this.failTyping();
       this.stopTicks?.();
       this.stopTicks = null;
       this.socket?.close();
@@ -252,13 +318,38 @@ export class ScreenViewerSession {
     const step = reduceScreenViewer(this.current, event);
     const changed = step.model !== this.current;
     this.current = step.model;
+    this.latchTyping(step.model);
     if (changed && !this.quiet) this.deps.onModel(step.model);
     for (const effect of step.effects) await this.run(effect);
     return step.effects;
   }
 
+  /**
+   * 1519 `text`: the Mac locked, or text can no longer go: the run in progress sends nothing
+   * more, even after an unlock. Control or the view ended: no answer will come either.
+   */
+  private latchTyping(model: ScreenViewerModel): void {
+    const controlling = model.phase.kind === "live" && model.control.mode === "controlling";
+    if (controlling && screenViewerTextReady(model) && model.control.blocked !== "locked") return;
+    this.typingStopped = this.typingRun;
+    if (!controlling) this.failTyping();
+  }
+
+  private failTyping(): void {
+    const waiting = [...this.typingWaiting.values()];
+    this.typingWaiting.clear();
+    for (const done of waiting) done("unsent");
+  }
+
   private async run(effect: ScreenViewerEffect): Promise<void> {
     switch (effect.t) {
+      case "typed": {
+        const key = `${effect.typed.run}:${effect.typed.seq}`;
+        const done = this.typingWaiting.get(key);
+        this.typingWaiting.delete(key);
+        if (!effect.typed.ok) this.typingStopped = Math.max(this.typingStopped, effect.typed.run);
+        return done?.(effect.typed.ok ? "typed" : "refused");
+      }
       case "draw":
         // A picture that cannot be drawn is not confirmed as seen.
         return this.quiet ? undefined : this.deps.draw(effect.header, effect.jpeg);
@@ -278,7 +369,8 @@ export class ScreenViewerSession {
         );
         const message = wire(SCREEN_SHARE_WIRE.sealed, record);
         // The server ends a session on a larger one; nothing this device says is that long.
-        if (message.length <= SCREEN_SHARE_MAX_VIEWER_RECORD_BYTES) this.socket.send(message);
+        if (message.length <= SCREEN_SHARE_MAX_VIEWER_RECORD_BYTES)
+          this.lastSendTaken = this.socket.send(message) !== false;
       }
     }
   }
