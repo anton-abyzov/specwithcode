@@ -90,7 +90,12 @@ import {
 import { useUiStateStore } from "../uiStateStore";
 import { syncBrowserChromeTheme } from "../hooks/useTheme";
 import { configureClientTracing } from "../observability/clientTracing";
-import { resolveInitialServerAuthGateState } from "../environments/primary";
+import {
+  isPrimaryEnvironmentStartupError,
+  resolveInitialServerAuthGateState,
+} from "../environments/primary";
+import { PrimaryServiceStarting } from "../components/startup/PrimaryServiceStarting";
+import { endStartupWait, useStartupRetry } from "../lib/startupRetry";
 import { hasHostedPairingRequest, isHostedStaticApp } from "../hostedPairing";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 import { useAtomValue } from "@effect/atom-react";
@@ -137,6 +142,8 @@ export const Route = createRootRoute({
     }
 
     const authGateState = await resolveInitialServerAuthGateState();
+    // The service answered: a later outage starts its wait afresh.
+    endStartupWait();
     if (
       authGateState.status === "authenticated" &&
       getDesktopSnapShotBridge() &&
@@ -153,6 +160,8 @@ export const Route = createRootRoute({
     };
   },
   component: RootRouteView,
+  // The first gate run can poll a starting service for up to a minute.
+  pendingComponent: RootRoutePendingView,
   errorComponent: RootRouteErrorView,
   notFoundComponent: RootRouteNotFoundView,
   head: () => ({
@@ -537,7 +546,29 @@ function HostedStaticEnvironmentBootstrap() {
   return null;
 }
 
-function RootRouteErrorView({ error }: ErrorComponentProps) {
+function RootRoutePendingView() {
+  return <PrimaryServiceStarting />;
+}
+
+function RootRouteErrorView(props: ErrorComponentProps) {
+  // A service that is starting or restarting (after an update) is waited for,
+  // never shown as a failure: the window keeps trying until it answers.
+  if (isPrimaryEnvironmentStartupError(props.error)) {
+    return <RootRouteStartingView error={props.error} />;
+  }
+  return <RootRouteFailureView {...props} />;
+}
+
+function RootRouteStartingView({ error }: { readonly error: unknown }) {
+  const router = useRouter();
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const retryLoad = useCallback(() => router.invalidate(), [router]);
+  useStartupRetry(true, retryLoad);
+  const details = useMemo(() => errorReport(error, pathname, []), [error, pathname]);
+  return <PrimaryServiceStarting details={details} />;
+}
+
+function RootRouteFailureView({ error }: ErrorComponentProps) {
   const router = useRouter();
   const message = errorMessage(error);
   // Router pathname rather than window.location: desktop uses hash history, where the window path is always "/".

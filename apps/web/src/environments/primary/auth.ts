@@ -318,6 +318,16 @@ function waitForBootstrapRetry(delayMs: number): Promise<void> {
   });
 }
 
+/**
+ * The local service did not answer (no HTTP response from a transport
+ * failure, or a 502-504 from a proxy in front of it): it is starting or
+ * restarting, as after an update. The window waits for it instead of showing
+ * an error. An actual rejection or server error is not a startup error.
+ */
+export function isPrimaryEnvironmentStartupError(error: unknown): boolean {
+  return isPrimaryEnvironmentRequestError(error) && isTransientBootstrapError(error);
+}
+
 function isTransientBootstrapError(error: unknown): boolean {
   if (isPrimaryEnvironmentRequestError(error)) {
     return error.status === null
