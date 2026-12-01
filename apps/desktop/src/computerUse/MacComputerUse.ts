@@ -53,7 +53,7 @@ import {
   toWindowDisplayPoint,
 } from "./computerUseSteps.ts";
 import { isResettableBundleId, TCC_SERVICE, waitForPermission } from "./permissionWait.ts";
-import { makeScreenRecordingRequester } from "./screenRecordingRequest.ts";
+import { askThroughCapture, makeScreenRecordingRequester } from "./screenRecordingRequest.ts";
 
 const execFile = (file: string, args: ReadonlyArray<string>, timeoutMs: number, stdin?: string) =>
   new Promise<string>((resolve, reject) => {
@@ -152,16 +152,17 @@ const screenRecording = makeScreenRecordingRequester({
     ),
   markAsked: () => NodeFSP.writeFile(screenRecordingAskedMarker(), `${new Date().toISOString()}\n`),
   forgetAsked: () => NodeFSP.rm(screenRecordingAskedMarker(), { force: true }),
-  // The app's own first capture attempt: macOS shows its prompt the first time
-  // and adds SpecWithCode to the list (CGRequestScreenCaptureAccess underneath).
   // In the app's own process, so the prompt is charged to the app itself.
   showSystemPrompt: () =>
-    Promise.race([
-      Electron.desktopCapturer
-        .getSources({ types: ["screen"], thumbnailSize: { width: 1, height: 1 } })
-        .then(() => undefined),
-      sleep(SCREEN_RECORDING_REQUEST_MS),
-    ]).then(() => undefined),
+    askThroughCapture(
+      () =>
+        Electron.desktopCapturer.getSources({
+          types: ["screen"],
+          thumbnailSize: { width: 1, height: 1 },
+        }),
+      sleep,
+      SCREEN_RECORDING_REQUEST_MS,
+    ),
   openPrivacyPane: () =>
     void Electron.shell.openExternal(MAC_PERMISSION_SETTINGS_URLS["screen-recording"]),
 });
@@ -231,8 +232,8 @@ export async function resetPermission(
     throw new Error(`Refusing to reset permissions for ${bundleId || "an unknown app"}.`);
   }
   await execFile("/usr/bin/tccutil", ["reset", TCC_SERVICE[permission], bundleId], 10_000);
-  lastPermissionPrompt.delete(permission);
   if (permission === "screen-recording") await screenRecording.forget();
+  lastPermissionPrompt.delete(permission);
   return requestPermission(permission, onPrompt);
 }
 

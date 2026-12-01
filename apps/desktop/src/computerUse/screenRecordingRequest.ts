@@ -47,6 +47,14 @@ export function makeScreenRecordingRequester(
   // Set before any await, so a second press during the first never asks twice.
   let askedHere = false;
   let inFlight: Promise<ScreenRecordingRequestOutcome> | undefined;
+  // Requests and resets run one at a time, in the order they were made, so a
+  // reset never deletes a marker a request is writing, nor reads a stale one.
+  let queue: Promise<unknown> = Promise.resolve();
+  const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
+    const next = queue.then(task, task);
+    queue = next.catch(() => undefined);
+    return next;
+  };
 
   const openPane = (): ScreenRecordingRequestOutcome => {
     deps.openPrivacyPane();
@@ -78,17 +86,41 @@ export function makeScreenRecordingRequester(
 
   return {
     request: () => {
-      inFlight ??= run().finally(() => {
-        inFlight = undefined;
+      if (inFlight) return inFlight;
+      const current: Promise<ScreenRecordingRequestOutcome> = enqueue(run).finally(() => {
+        if (inFlight === current) inFlight = undefined;
       });
-      return inFlight;
+      inFlight = current;
+      return current;
     },
-    // Waits for a request already running, so the next one starts fresh and asks macOS.
-    // A marker that cannot be removed is an error: the reset would otherwise go to the pane.
-    forget: async () => {
-      await inFlight?.catch(() => undefined);
-      askedHere = false;
-      await deps.forgetAsked();
+    // Runs after any request already made, and a press after it starts a new
+    // request that asks macOS. A marker that cannot be removed is an error:
+    // the reset would otherwise go to the pane.
+    forget: () => {
+      inFlight = undefined;
+      return enqueue(async () => {
+        await deps.forgetAsked();
+        askedHere = false;
+      });
     },
   };
+}
+
+/**
+ * Asks macOS through the app's own first capture attempt, which calls
+ * `CGRequestScreenCaptureAccess` in the app's process. Electron rejects while
+ * access is missing ("Failed to get sources."), after it has asked, so a
+ * rejection counts as asked. Waits at most `waitMs`; macOS shows its prompt on
+ * its own. Only a call that cannot start (a synchronous throw) fails.
+ */
+export function askThroughCapture(
+  getSources: () => Promise<unknown>,
+  wait: (ms: number) => Promise<unknown>,
+  waitMs: number,
+): Promise<void> {
+  const asked = getSources().then(
+    () => undefined,
+    () => undefined,
+  );
+  return Promise.race([asked, wait(waitMs)]).then(() => undefined);
 }

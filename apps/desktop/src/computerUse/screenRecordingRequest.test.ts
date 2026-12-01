@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { makeScreenRecordingRequester } from "./screenRecordingRequest.ts";
+import { askThroughCapture, makeScreenRecordingRequester } from "./screenRecordingRequest.ts";
 
 /** A fake Mac: one marker file, the native request and the pane, all counted. */
 function fakeMac(options: { grantOnPrompt?: boolean; promptFails?: boolean } = {}) {
@@ -136,6 +136,31 @@ describe("makeScreenRecordingRequester", () => {
     expect(mac).toMatchObject({ prompts: 2, panes: 0 });
   });
 
+  it("a press made during a reset waits for it, and asks macOS", async () => {
+    const { mac, deps } = fakeMac();
+    let removeMarker: () => void = () => {};
+    const requester = makeScreenRecordingRequester({
+      ...deps,
+      forgetAsked: () =>
+        new Promise<void>((resolve) => {
+          removeMarker = () => {
+            mac.marker = false;
+            resolve();
+          };
+        }),
+    });
+    await requester.request();
+    expect(mac.marker).toBe(true);
+    const reset = requester.forget();
+    const press = requester.request();
+    // The marker is still there while the reset runs; the press must not read it.
+    await Promise.resolve();
+    removeMarker();
+    await reset;
+    expect(await press).toBe("system-prompt");
+    expect(mac).toMatchObject({ prompts: 2, panes: 0, marker: true });
+  });
+
   it("reports a marker that a reset cannot remove", async () => {
     const { deps } = fakeMac();
     const requester = makeScreenRecordingRequester({
@@ -158,5 +183,53 @@ describe("makeScreenRecordingRequester", () => {
     expect(await requester.request()).toBe("system-prompt");
     expect(await requester.request()).toBe("privacy-pane");
     expect(mac).toMatchObject({ prompts: 1, panes: 1 });
+  });
+});
+
+describe("askThroughCapture", () => {
+  const never = () => new Promise<never>(() => {});
+
+  it("counts Electron's refusal while access is missing as asked", async () => {
+    await expect(
+      askThroughCapture(() => Promise.reject(new Error("Failed to get sources.")), never, 3_000),
+    ).resolves.toBeUndefined();
+  });
+
+  it("goes on after the wait when the capture call does not settle", async () => {
+    await expect(askThroughCapture(never, async () => undefined, 3_000)).resolves.toBeUndefined();
+  });
+
+  it("fails only when the call cannot start", async () => {
+    expect(() =>
+      askThroughCapture(
+        () => {
+          throw new Error("no desktopCapturer");
+        },
+        never,
+        3_000,
+      ),
+    ).toThrow("no desktopCapturer");
+  });
+
+  it("keeps the marker when Electron refuses on the first press", async () => {
+    let marker = false;
+    let panes = 0;
+    const requester = makeScreenRecordingRequester({
+      granted: async () => false,
+      wasAsked: async () => marker,
+      markAsked: async () => {
+        marker = true;
+      },
+      forgetAsked: async () => {
+        marker = false;
+      },
+      showSystemPrompt: () =>
+        askThroughCapture(() => Promise.reject(new Error("Failed to get sources.")), never, 3_000),
+      openPrivacyPane: () => {
+        panes += 1;
+      },
+    });
+    expect(await requester.request()).toBe("system-prompt");
+    expect({ marker, panes }).toEqual({ marker: true, panes: 0 });
   });
 });
