@@ -6,6 +6,8 @@ import {
 import { assert, describe, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 
+import { BUNDLED_CLAUDE_MODEL_CATALOG } from "../../provider/ClaudeModelCatalog.ts";
+import { mergeClaudeNativeModels } from "../../provider/ClaudeNativeModels.ts";
 import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
 
 const DEFAULT_CLAUDE_SETTINGS = Schema.decodeSync(ClaudeSettings)({});
@@ -72,6 +74,36 @@ describe("ClaudeAdapterV2 selected context window", () => {
       meter(selection("claude-opus-5-5", "200k"), "600000").autoCompactThreshold,
       200_000,
     );
+  });
+
+  it("holds 200K through the catalog Claude Code reported, as the app runs it", () => {
+    const catalog = mergeClaudeNativeModels(BUNDLED_CLAUDE_MODEL_CATALOG, [
+      {
+        value: "claude-sonnet-5-5",
+        resolvedModel: "claude-sonnet-5-5",
+        displayName: "Sonnet 5.5",
+        description: "Native model",
+      },
+    ]);
+    const sonnet = selection("claude-sonnet-5-5");
+    const options = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: sonnet,
+      modelCatalog: catalog,
+      nativeThreadId: "native-thread-window-native-catalog",
+      resume: false,
+      cwd: "/workspace",
+      settings: DEFAULT_CLAUDE_SETTINGS,
+    });
+    assert.equal((options.settings as { autoCompactWindow?: number }).autoCompactWindow, 200_000);
+    const usage = ClaudeAdapterV2.claudeProviderTurnTokenUsage(
+      { input_tokens: 1_000, output_tokens: 100 },
+      sonnet,
+      "2026-12-01T00:00:00.000Z",
+      catalog,
+      { settings: DEFAULT_CLAUDE_SETTINGS, environment: {} },
+    );
+    assert.equal(usage.maxTokens, 200_000);
+    assert.equal(usage.autoCompactThreshold, 200_000);
   });
 
   it("leaves Claude Code in charge on auto", () => {

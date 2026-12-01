@@ -1013,10 +1013,10 @@ export type CodexSettings = typeof CodexSettings.Type;
 const CLAUDE_AUTO_COMPACT_WINDOW_PATTERN = /^(?:|auto|[1-9]\d{5}|1000000)$/;
 
 /**
- * Where Claude sessions compact when the setting is left empty. Claude Code
- * compacts at the smaller of this and the model's context window, so it only
- * changes 1M-context models, which would otherwise carry close to 1M cached
- * tokens on every turn before compacting.
+ * Where Claude sessions compact when the setting is left empty. The app
+ * passes the smaller of this and the selected context window, so it only
+ * changes sessions with 1M selected, which would otherwise carry close to 1M
+ * cached tokens on every turn before compacting.
  */
 export const DEFAULT_CLAUDE_AUTO_COMPACT_WINDOW = 400_000;
 
@@ -1071,7 +1071,7 @@ export const ClaudeSettings = makeProviderSettingsSchema(
       Schema.annotateKey({
         title: "Auto-compact after",
         description:
-          "Compact after 100,000 to 1,000,000 tokens. Empty means 400,000, which keeps 1M-context models from resending close to 1M tokens every turn. Enter auto for Claude Code's own setting. Applies to Claude sessions started after the change; a running thread keeps its value.",
+          "Compact after 100,000 to 1,000,000 tokens, never past the context window chosen for the model. Empty means 400,000, which keeps 1M-context models from resending close to 1M tokens every turn. Enter auto for Claude Code's own setting. Applies to Claude sessions started after the change; a running thread keeps its value.",
         providerSettingsForm: {
           placeholder: "400000",
           clearWhenEmpty: "omit",
