@@ -221,6 +221,8 @@ export function whiteboardRequestOf(search: {
  */
 export function useWhiteboardDeepLink(input: {
   readonly request: WhiteboardRequest;
+  /** The request names a checkout that is gone; it is dropped with a notice. */
+  readonly checkoutGone?: boolean;
   readonly environmentId: EnvironmentId;
   readonly workspaceRoot: string;
   readonly artifacts: ReadonlyArray<ProjectArtifact>;
@@ -228,7 +230,7 @@ export function useWhiteboardDeepLink(input: {
   /** Rereads the project's artifacts, so a new board is listed at once. */
   readonly onCreated?: () => void;
 }): ReactNode {
-  const { request, environmentId, workspaceRoot, artifacts, loaded } = input;
+  const { request, checkoutGone = false, environmentId, workspaceRoot, artifacts, loaded } = input;
   const navigate = useNavigate();
   const access = useEnvironmentScopeAccess(environmentId, AuthFilesystemWriteScope);
   const whiteboards = useCreateWhiteboard(environmentId, workspaceRoot);
@@ -244,13 +246,21 @@ export function useWhiteboardDeepLink(input: {
       return;
     }
     if (taken.current === request) return;
-    if (request === "new" ? access === "unknown" : !loaded) return;
+    if (!checkoutGone && (request === "new" ? access === "unknown" : !loaded)) return;
     taken.current = request;
     void navigate({
       to: ".",
       search: ({ new: _new, open: _open, ...rest }: Record<string, unknown>) => rest,
       replace: true,
     } as never);
+    if (checkoutGone) {
+      toastManager.add({
+        type: "error",
+        title: request === "new" ? "Could not create whiteboard" : "Could not open whiteboard",
+        description: "The checkout this link names is no longer part of this project.",
+      });
+      return;
+    }
     if (request !== "new") {
       const boards = artifacts.filter(
         (artifact) => artifact.kind === "whiteboard" && artifact.root === null,
@@ -276,6 +286,6 @@ export function useWhiteboardDeepLink(input: {
       openPath(path, path.split("/").pop() ?? path);
       createdRef.current?.();
     });
-  }, [access, artifacts, create, loaded, navigate, open, openPath, request]);
+  }, [access, artifacts, checkoutGone, create, loaded, navigate, open, openPath, request]);
   return opener.viewer;
 }

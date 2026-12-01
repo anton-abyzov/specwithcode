@@ -5,6 +5,7 @@ import {
   parseProjectWorkspaceSearch,
   projectKeyMoveSearch,
   projectWorkspaceSearch,
+  type ProjectWorkspaceSearch,
 } from "../studio/projectPaneThreads";
 import type { SelectProjectThread } from "../studio/useProjectPaneSelection";
 import { useHiddenAideRoute } from "../studio/hiddenAideRoute";
@@ -26,7 +27,15 @@ export const Route = createFileRoute("/projects/$projectKey")({
 function ProjectWorkspaceRoute() {
   const { projectKey } = Route.useParams();
   const search = Route.useSearch();
-  const { thread, checkout, threadEnvironment, restoreThread, increment } = search;
+  const {
+    thread,
+    checkout,
+    threadEnvironment,
+    restoreThread,
+    increment,
+    new: create,
+    open,
+  } = search;
   const navigate = Route.useNavigate();
   // A hidden personal assistant (Settings → General) has no page: links, history
   // and reloads that name it land on Overview instead. Nothing is deleted.
@@ -51,7 +60,14 @@ function ProjectWorkspaceRoute() {
       void navigate({
         to: "/projects/$projectKey",
         params: { projectKey },
-        search: projectWorkspaceSearch(next, checkout, options?.environmentId),
+        // The page correcting its own selection leaves a whiteboard request still waiting.
+        search: options?.replace
+          ? (previous: ProjectWorkspaceSearch) => ({
+              ...projectWorkspaceSearch(next, checkout, options.environmentId),
+              ...(previous.new ? { new: previous.new } : {}),
+              ...(previous.open ? { open: previous.open } : {}),
+            })
+          : projectWorkspaceSearch(next, checkout, options?.environmentId),
         ...(options?.replace ? { replace: true } : {}),
         // A quoted passage to land on in the opened thread.
         ...(options?.hash === undefined
@@ -73,10 +89,12 @@ function ProjectWorkspaceRoute() {
           threadEnvironment,
           restoreThread,
           increment,
+          new: create,
+          open,
         }),
         replace: true,
       }),
-    [navigate, thread, checkout, threadEnvironment, restoreThread, increment],
+    [navigate, thread, checkout, threadEnvironment, restoreThread, increment, create, open],
   );
   const selectCheckout = useCallback(
     (key: string) => {

@@ -269,8 +269,8 @@ export function projectWorkspaceSearch(
 
 /**
  * The search a project page keeps when its key is replaced by the project's
- * current one: the same thread, checkout and open increment, so a link made
- * under the old key still lands where it pointed.
+ * current one: the same thread, checkout, open increment and whiteboard request, so a
+ * link made under the old key still lands where it pointed.
  */
 export function projectKeyMoveSearch(search: {
   readonly [Key in keyof ProjectWorkspaceSearch]?: ProjectWorkspaceSearch[Key] | undefined;
@@ -279,6 +279,8 @@ export function projectKeyMoveSearch(search: {
     ...projectWorkspaceSearch(search.thread ?? null, search.checkout, search.threadEnvironment),
     ...(search.restoreThread ? { restoreThread: true } : {}),
     ...(search.increment ? { increment: search.increment } : {}),
+    ...(search.new ? { new: search.new } : {}),
+    ...(search.open ? { open: search.open } : {}),
   };
 }
 

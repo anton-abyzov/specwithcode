@@ -298,6 +298,7 @@ export function ProjectWorkspaceSurface({
   restoringThread = false,
   ownershipProblem = null,
   whiteboardRequest = null,
+  whiteboardCheckoutGone = false,
   setSelected,
 }: {
   project: EnvironmentProject;
@@ -319,6 +320,8 @@ export function ProjectWorkspaceSurface({
   restoringThread?: boolean;
   ownershipProblem?: string | null;
   whiteboardRequest?: WhiteboardRequest;
+  /** The link names another checkout than this page's, which is gone. */
+  whiteboardCheckoutGone?: boolean;
   setSelected: SelectProjectThread;
 }) {
   const projectTitle = logicalProjectTitle(project);
@@ -1680,6 +1683,7 @@ export function ProjectWorkspaceSurface({
   // `?new=whiteboard` and `?open=<path>` from the whiteboard picker make or open a board here.
   const newWhiteboard = useWhiteboardDeepLink({
     request: whiteboardRequest,
+    checkoutGone: whiteboardCheckoutGone,
     environmentId: project.environmentId,
     workspaceRoot: projectArtifacts.library?.workspaceRoot ?? project.workspaceRoot,
     artifacts: projectArtifacts.artifacts,

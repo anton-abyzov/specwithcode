@@ -797,6 +797,10 @@ describe("projectKeyMoveSearch", () => {
       increment: "0040-search",
     });
     expect(projectKeyMoveSearch({})).toEqual({});
+    expect(projectKeyMoveSearch({ new: "whiteboard", open: "a.excalidraw" })).toEqual({
+      new: "whiteboard",
+      open: "a.excalidraw",
+    });
   });
   it("drops the one-shot pane parameter", () => {
     expect(projectKeyMoveSearch({ pane: "artifacts", increment: "0040-search" })).toEqual({

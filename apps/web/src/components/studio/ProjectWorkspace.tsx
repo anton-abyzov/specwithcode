@@ -493,7 +493,10 @@ export function ProjectWorkspace({
           machine: machineName(ref.environmentId) ?? "Linked machine",
         }))}
         savedMachineMissing={savedMachineMissing}
-        whiteboardRequest={whiteboardRequest}
+        // A link made under an older key waits for the URL to carry the current one.
+        whiteboardRequest={projectKey === requestedKey ? whiteboardRequest : null}
+        // The page may fall back from a checkout that is gone; a request naming it never does.
+        whiteboardCheckoutGone={Boolean(checkoutKey) && checkoutKey !== currentMachine}
         onCheckout={machinesLoaded ? chooseMachine : null}
         restoringThread={restoringThread}
         selected={paneSelected}
