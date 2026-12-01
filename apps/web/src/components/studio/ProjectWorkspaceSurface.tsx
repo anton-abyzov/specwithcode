@@ -581,9 +581,11 @@ export function ProjectWorkspaceSurface({
   const navigate = useNavigate();
   const connected = environment?.connection.phase === "connected";
   const designs = useProjectDesigns(project.environmentId, project.id, connected);
-  // Design works on this machine's projects only, and not while the project's folder is missing.
+  // Design works on this machine's projects only, and not while the project's folder is missing,
+  // which the first design list says.
   const designProject =
     project.environmentId === primaryEnvironmentId &&
+    designs.loaded &&
     missingFolderProjects(designs.problems, [project]).size === 0
       ? project
       : undefined;

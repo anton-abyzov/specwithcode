@@ -39,7 +39,7 @@ import {
   deriveProviderInstanceEntries,
   sortProviderInstanceEntries,
 } from "~/providerInstances";
-import { useProjects } from "~/state/entities";
+import { useEnvironmentShellLive, useProjects } from "~/state/entities";
 import { useEnvironment, usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/state/server";
@@ -77,6 +77,7 @@ import { duplicateDesign, renameDesign, type Outcome as MenuOutcome } from "./de
 import {
   byRecentActivity,
   newDesignPresetFromSearch,
+  newDesignWaitsForOwner,
   resolveScope,
   searchForScope,
   ownerInputOf,
@@ -283,8 +284,11 @@ function ConnectedGallery({
     owner: DesignOwnerInput;
     systemId: DesignSystemId | null;
   } | null>(null);
-  const waitingForProjects =
-    search.owner !== undefined && search.owner !== "playground" && galleryProjects.length === 0;
+  const waitingForProjects = newDesignWaitsForOwner(
+    search,
+    galleryProjects,
+    useEnvironmentShellLive(environmentId),
+  );
   const presetTaken = useRef(false);
   useEffect(() => {
     const next = newDesignPresetFromSearch(search, galleryProjects);

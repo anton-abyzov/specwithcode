@@ -8,6 +8,7 @@ import {
   gallerySearchFor,
   groupByOwner,
   newDesignPresetFromSearch,
+  newDesignWaitsForOwner,
   ownerChips,
   parseDesignGallerySearch,
   resolveScope,
@@ -241,6 +242,18 @@ describe("the /design URL filter", () => {
     });
     expect(newDesignPresetFromSearch({ owner: "api" }, projects)).toBeNull();
     expect(withoutNewDesignSearch(search as never)).toEqual({ tab: "projects" });
+  });
+
+  it("waits for an unlisted owner only until the project list is in (1502)", () => {
+    const gone = { new: "slides", owner: "gone" } as const;
+    expect(newDesignWaitsForOwner(gone as never, [], false)).toBe(true);
+    expect(newDesignWaitsForOwner(gone as never, [], true)).toBe(false);
+    expect(newDesignWaitsForOwner(gone as never, projects, true)).toBe(false);
+    expect(newDesignWaitsForOwner({ new: "design", owner: "api" } as never, projects, false)).toBe(
+      false,
+    );
+    expect(newDesignWaitsForOwner({ new: "design", owner: "playground" }, [], false)).toBe(false);
+    expect(newDesignWaitsForOwner({ new: "design" }, [], false)).toBe(false);
   });
 
   it("?new=slides opens New slides for the owner, and other values open nothing", () => {
