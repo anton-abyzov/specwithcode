@@ -746,7 +746,10 @@ export function StudioOverview() {
               <span className="studio-state-dot amber" aria-hidden="true" />
               <Hinted
                 hint={missingMachines
-                  .flatMap(({ environmentId }) => hostHint(environmentId) ?? [])
+                  .flatMap(({ environmentId }) => {
+                    const why = reports.get(environmentId)?.error;
+                    return [hostHint(environmentId) ?? [], why ?? []].flat();
+                  })
                   .join(", ")}
               >
                 {staleNotice}

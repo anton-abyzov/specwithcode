@@ -44,6 +44,8 @@ export function createAllEnvironmentShellsBootstrappedAtom(input: {
     if (Option.isNone(catalog)) {
       return false;
     }
+    // Every machine is read on each pass, so their waits run side by side.
+    let settled = true;
     for (const environmentId of enabledEnvironmentIds(catalog.value)) {
       const connection = Option.getOrElse(
         AsyncResult.value(get(input.connectionAtom(environmentId))),
@@ -63,11 +65,9 @@ export function createAllEnvironmentShellsBootstrappedAtom(input: {
           get.addFinalizer(() => clearTimeout(timer));
         }
       }
-      if (environmentHoldsBootstrap(connection, arrived, readOver)) {
-        return false;
-      }
+      if (environmentHoldsBootstrap(connection, arrived, readOver)) settled = false;
     }
-    return true;
+    return settled;
   }).pipe(Atom.withLabel("web-all-environment-shells-bootstrapped"));
 }
 

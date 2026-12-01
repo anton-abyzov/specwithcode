@@ -1179,6 +1179,9 @@ describe("machines, status chips and rail order", () => {
       expect(container.querySelector(".studio-stale-notice")?.textContent).toContain(
         "Worker Mac is not answering",
       );
+      expect(
+        container.querySelector(".studio-stale-notice [data-hint]")?.getAttribute("data-hint"),
+      ).toBe("The chats could not be read.");
       expect(row().textContent).toContain("Chats and projects not counted");
       expect(row().textContent).not.toContain("0 projects");
       // A machine that reported no project of its own is empty, and stays so while it reconnects.
