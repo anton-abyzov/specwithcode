@@ -70,13 +70,26 @@ class NewThreadDrafts {
      * A project's unsent words, and why the last start failed if it did. [restored] words came
      * back from a failed start and were not edited since.
      */
-    data class Draft(val text: String = "", val error: String? = null, val restored: Boolean = false)
+    data class Draft(val text: String = "", val error: String? = null, val restored: Boolean = false, val sent: Long = 0)
+
+    /** One start: which [clear] it was sent under and its place among all starts, oldest first. */
+    data class Sent(val generation: Int, val order: Long)
 
     private val drafts = MutableStateFlow<Map<String, Draft>>(emptyMap())
 
     /** Bumped by [clear]; a start sent before a clear never puts words back after it. */
     @Volatile var generation = 0
         private set
+
+    private var order = 0L
+
+    /** Takes a project's words for a start; a failure gives them back through [restore]. */
+    @Synchronized
+    fun send(project: ProjectRef?): Sent {
+        order += 1
+        set(project, "")
+        return Sent(generation, order)
+    }
 
     private fun key(project: ProjectRef?) = project?.let { "${it.environmentId}\n${it.projectId}" } ?: ""
 
@@ -100,15 +113,17 @@ class NewThreadDrafts {
 
     /**
      * Puts back words whose start failed or never ran, with why, unless the person typed newer
-     * words or the drafts were cleared since the start was sent ([since] is the [generation] then).
-     * Words an earlier failure put back give way: the later message is the newer one.
+     * words or the drafts were cleared since the start was [sent].
+     * Words another failed start put back give way only to a start sent after it, whatever order
+     * the failures arrive in: the later message is the newer one.
      */
     @Synchronized
-    fun restore(project: ProjectRef?, text: String, error: String?, since: Int) {
-        if (generation != since) return
+    fun restore(project: ProjectRef?, text: String, error: String?, sent: Sent) {
+        if (generation != sent.generation) return
         drafts.update {
             val current = it[key(project)]
-            if (current == null || current.text.isEmpty() || current.restored) it + (key(project) to Draft(text, error, restored = true)) else it
+            val replaces = current == null || current.text.isEmpty() || (current.restored && current.sent < sent.order)
+            if (replaces) it + (key(project) to Draft(text, error, restored = true, sent = sent.order)) else it
         }
     }
 }
@@ -203,8 +218,7 @@ class NewThreadViewModel(
         local.update { it.copy(starting = true, error = null) }
         // Sent words leave the drafts now: a screen opened while the start is pending must not
         // offer them again. A failure puts them back if nothing newer was typed.
-        val since = drafts.generation
-        drafts.set(initialProject, "")
+        val sent = drafts.send(initialProject)
         (startScope ?: viewModelScope).launch {
             try {
                 val ref = model.engine.startThread(NewThreadRequest(project.ref, current.text.trim(), current.model, current.runtimeMode, current.options))
@@ -212,12 +226,12 @@ class NewThreadViewModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                drafts.restore(initialProject, current.text, error.readable(), since)
+                drafts.restore(initialProject, current.text, error.readable(), sent)
                 local.update { it.copy(starting = false, error = error.readable()) }
             }
         }.invokeOnCompletion { cause ->
             // Cancelled before it was sent, even before it ran: the words go back unless newer ones were typed.
-            if (cause is CancellationException) drafts.restore(initialProject, current.text, null, since)
+            if (cause is CancellationException) drafts.restore(initialProject, current.text, null, sent)
         }
     }
 }

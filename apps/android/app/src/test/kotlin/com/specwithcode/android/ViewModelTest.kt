@@ -277,7 +277,8 @@ class ViewModelTest {
         val model = fixtureModel()
         val drafts = NewThreadDrafts()
         // A start was sent; a new screen for the project opens, empty, before the start fails.
-        val since = drafts.generation
+        drafts.set(specweave, "Lost words")
+        val since = drafts.send(specweave)
         val reopened = make(NewThreadViewModel::class) { NewThreadViewModel(model, specweave, drafts = drafts) }
         advanceUntilIdle()
         assertEquals("", reopened.ui.value.text)
@@ -293,13 +294,21 @@ class ViewModelTest {
         // Newer words win over a late failure.
         drafts.restore(specweave, "Older words", null, since)
         assertEquals("Lost words, edited", drafts.text(specweave))
-        // Two starts that both fail: the later message replaces the earlier one's untouched words.
-        drafts.set(specweave, "")
-        drafts.restore(specweave, "First try", "Failed", since)
-        drafts.restore(specweave, "Second try", "Failed again", since)
-        assertEquals("Second try", drafts.text(specweave))
+        // Two starts that both fail: the later message wins whichever failure arrives first.
+        for (laterFailsFirst in listOf(false, true)) {
+            drafts.set(specweave, "First try")
+            val first = drafts.send(specweave)
+            drafts.set(specweave, "Second try")
+            val second = drafts.send(specweave)
+            if (laterFailsFirst) drafts.restore(specweave, "Second try", "Failed again", second)
+            drafts.restore(specweave, "First try", "Failed", first)
+            if (!laterFailsFirst) drafts.restore(specweave, "Second try", "Failed again", second)
+            assertEquals("Second try", drafts.text(specweave))
+            assertEquals("Failed again", drafts.draft(specweave).error)
+        }
         // After a sign-out or a data switch, a start sent before it never puts words back.
-        val beforeClear = drafts.generation
+        drafts.set(specweave, "Previous account's words")
+        val beforeClear = drafts.send(specweave)
         drafts.clear()
         drafts.restore(specweave, "Previous account's words", "Failed", beforeClear)
         assertEquals("", drafts.text(specweave))

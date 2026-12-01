@@ -244,4 +244,3 @@ internal fun ActionThreadRow(
 
 @OptIn(ExperimentalFoundationApi::class)
 private fun Modifier.combinedClickableButton(onClick: () -> Unit): Modifier = combinedClickable(role = Role.Button, onClick = onClick)
-

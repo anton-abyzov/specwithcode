@@ -108,7 +108,7 @@ fun ProjectSidebar(state: AppState, sidebar: SidebarState, actions: SidebarActio
     BackHandler(enabled = sidebar.searching) { sidebar.closeSearch() }
     Column(modifier.fillMaxSize()) {
         if (sidebar.searching) {
-            SidebarSearch(state, sidebar, actions)
+            SidebarSearch(state, sidebar, actions, host)
         } else {
             Row(
                 Modifier.fillMaxWidth().padding(start = WeaveSpacing.s4, end = WeaveSpacing.s2, top = WeaveSpacing.s4),
@@ -182,7 +182,7 @@ private fun ProjectList(state: AppState, overview: OverviewUi, sidebar: SidebarS
 
 /** Search over projects and threads, in place of the list. Port of the iPhone's `DrawerSearchView`. */
 @Composable
-private fun SidebarSearch(state: AppState, sidebar: SidebarState, actions: SidebarActions) {
+private fun SidebarSearch(state: AppState, sidebar: SidebarState, actions: SidebarActions, host: RowActionHost?) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val results = remember(state, sidebar.query) { SearchResults.of(sidebar.query, state) }
@@ -206,12 +206,14 @@ private fun SidebarSearch(state: AppState, sidebar: SidebarState, actions: Sideb
         TextButton(onClick = { sidebar.closeSearch() }, modifier = Modifier.heightIn(min = WeaveSize.minTap).testTag("drawer.searchCancel")) { Text("Cancel") }
     }
     LazyColumn(Modifier.fillMaxSize().testTag("drawer.searchResults"), contentPadding = PaddingValues(start = WeaveSpacing.s3, end = WeaveSpacing.s3, bottom = WeaveSpacing.s8)) {
-        if (results.isEmpty) {
+        // Before anything is typed the prompt sits above every project; typing narrows the list.
+        if (results.isEmpty || sidebar.query.isBlank()) {
             item("hint") {
                 val text = if (sidebar.query.isBlank()) "Type a project or thread name." else "No matches for “${sidebar.query}”."
                 Text(text, style = MaterialTheme.typography.bodyMedium, color = colors.muted, modifier = Modifier.padding(WeaveSpacing.s4).testTag("drawer.searchHint"))
             }
-        } else {
+        }
+        if (!results.isEmpty) {
             if (results.projects.isNotEmpty()) {
                 header("Projects")
                 items(results.projects, key = { "sp/${it.ref.environmentId}/${it.ref.projectId}" }) { project ->
@@ -221,7 +223,7 @@ private fun SidebarSearch(state: AppState, sidebar: SidebarState, actions: Sideb
             if (results.threads.isNotEmpty()) {
                 header("Threads")
                 items(results.threads, key = { "st/${it.ref.environmentId}/${it.ref.threadId}" }) { thread ->
-                    ActionThreadRow(thread, null, showProject = true, tagPrefix = "search.thread") { actions.onOpen(ChatTarget.Thread(thread.ref)) }
+                    ActionThreadRow(thread, host, showProject = true, tagPrefix = "search.thread") { actions.onOpen(ChatTarget.Thread(thread.ref)) }
                 }
             }
         }
