@@ -8,7 +8,11 @@
  * own hex values, never as text from outside.
  */
 import type { ScreenShareBannerView, ScreenSharePromptView } from "./screenShareSession.logic.ts";
-import { machineColorHex, type NamedViewer } from "./screenShareViewerName.logic.ts";
+import {
+  bannerClaimText,
+  machineColorHex,
+  type NamedViewer,
+} from "./screenShareViewerName.logic.ts";
 
 export const SCREEN_SHARE_PROMPT_SIZE = { width: 460, height: 268 } as const;
 /** Wide enough for a machine's name with its fleet label and ID; a longer line ends in an ellipsis. */
@@ -46,10 +50,8 @@ export const viewerHtmlParts = (
   const id = `ID ${escapeHtml(viewer.shortId)}`;
   const machine = viewer.machine;
   if (machine === undefined) {
-    const claim =
-      bannerClaim === undefined
-        ? ""
-        : `, calls itself "${escapeHtml(displayName(bannerClaim.replace(/["‘’“”()]/g, "")))}"`;
+    const shown = bannerClaimText(bannerClaim);
+    const claim = shown === undefined ? "" : `, calls itself "${escapeHtml(displayName(shown))}"`;
     return { name: `${escapeHtml(displayName(viewer.label))}${claim}`, id: ` (${id})` };
   }
   const hex = machineColorHex(machine.color);

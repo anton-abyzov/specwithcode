@@ -110,8 +110,17 @@ export type ScreenViewerLayoutHint =
       readonly theirs: string;
       readonly ours: string;
     }
-  /** This device's layout could not be read: the Mac's input source is named, and that this side is unknown. */
-  | { readonly kind: "name"; readonly name: string };
+  /**
+   * The keys cannot be compared: the Mac's input source is named alone. `ownRead` says whether
+   * this device's layout was read (the Mac sent no keys) or not (the browser cannot say);
+   * `ownName` names it when it was read and is a well-known one.
+   */
+  | {
+      readonly kind: "name";
+      readonly name: string;
+      readonly ownRead: boolean;
+      readonly ownName: string | null;
+    };
 
 /**
  * What the bar says about layouts while typing as keys: that the same keys type other characters
@@ -127,8 +136,9 @@ export const screenViewerLayoutHint = (input: {
   const { source, own, mode } = input;
   if (mode === "characters" || source === undefined) return null;
   const theirs = source.keys;
-  if (own === null || theirs === undefined || theirs.length !== own.length)
-    return { kind: "name", name: source.name };
+  if (own === null) return { kind: "name", name: source.name, ownRead: false, ownName: null };
+  if (theirs === undefined || theirs.length !== own.length)
+    return { kind: "name", name: source.name, ownRead: true, ownName: layoutNameOf(own) };
   const differ = own
     .map((key, index) => [theirs[index]!, key] as const)
     .filter(([there, here]) => there.toLowerCase() !== here.toLowerCase());
@@ -149,11 +159,18 @@ export const screenViewerLayoutHintText = (
   machine: string,
   tx: (text: string, values: Record<string, string>) => string,
 ): string => {
-  if (hint.kind === "name")
-    return tx("{machine} types with {name}; this device's layout cannot be read.", {
-      machine,
-      name: hint.name,
-    });
+  if (hint.kind === "name") {
+    const values = { machine, name: hint.name };
+    if (!hint.ownRead)
+      return tx("{machine} types with {name}; this device's layout cannot be read.", values);
+    return hint.ownName === null
+      ? tx("{machine} types with {name}.", values)
+      : // A name that ends in a full stop ("U.S.") ends the sentence too.
+        tx("{machine} types with {name}, this device uses {ownName}.", {
+          ...values,
+          ownName: hint.ownName,
+        }).replace(/\.\.$/u, ".");
+  }
   const values = { machine, name: hint.name, theirs: hint.theirs, ours: hint.ours };
   return hint.ownName === null
     ? tx(

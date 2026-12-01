@@ -173,6 +173,18 @@ describe("a session from a device linked to one of the owner's machines", () => 
     );
     expect(bannerClaimOf({ label: "Work Mac", claimedLabel: "work mac" })).toBeUndefined();
     expect(bannerClaimOf({ label: "Work Mac", claimedLabel: "  " })).toBeUndefined();
+    // Quotes and parentheses are dropped before comparing, as the banner drops them:
+    // nothing left, or the approved name again, adds no claim.
+    for (const claimedLabel of [
+      "()",
+      '""',
+      "\u201c\u201d",
+      '"Work Mac"',
+      "Work Mac()",
+      "(work  mac)",
+    ])
+      expect(bannerClaimOf({ label: "Work Mac", claimedLabel })).toBeUndefined();
+    expect(viewerHtml({ label: "Work Mac", shortId: "Q4MX" }, "()")).toBe("Work Mac (ID Q4MX)");
     expect(
       bannerClaimOf({ label: "A Mac", claimedLabel: "SpecWithCode Desktop", machine: M5 }),
     ).toBeUndefined();

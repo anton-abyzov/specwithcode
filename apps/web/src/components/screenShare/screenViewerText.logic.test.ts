@@ -111,9 +111,29 @@ describe("the layout hint (1519 text)", () => {
       "m1 types with Russian, this device with another layout: these keys type йцукен there and qwerty here.",
     );
     // No getLayoutMap here: the Mac's source, and that this device's layout is unknown.
-    expect(screenViewerLayoutHintText({ kind: "name", name: "Русская" }, "m1", tx)).toBe(
+    const unread = screenViewerLayoutHint({
+      source: { name: "Русская", keys: RUSSIAN },
+      own: null,
+      mode: "keys",
+    })!;
+    expect(screenViewerLayoutHintText(unread, "m1", tx)).toBe(
       "m1 types with Русская; this device's layout cannot be read.",
     );
+    // The Mac sent no keys, but this device's layout was read: it is named, never "cannot be read".
+    const noKeys = screenViewerLayoutHint({
+      source: { name: "Russian" },
+      own: QWERTY,
+      mode: "keys",
+    })!;
+    expect(screenViewerLayoutHintText(noKeys, "m1", tx)).toBe(
+      "m1 types with Russian, this device uses U.S.",
+    );
+    const noKeysUnnamed = screenViewerLayoutHint({
+      source: { name: "Russian" },
+      own: QWERTY.map((key, index) => (index === 10 ? "ñ" : key)),
+      mode: "keys",
+    })!;
+    expect(screenViewerLayoutHintText(noKeysUnnamed, "m1", tx)).toBe("m1 types with Russian.");
   });
 
   it("names well-known layouts from what their keys type, and nothing else", () => {
@@ -153,9 +173,9 @@ describe("the layout hint (1519 text)", () => {
         own: null,
         mode: "keys",
       }),
-    ).toEqual({ kind: "name", name: "Русская" });
+    ).toEqual({ kind: "name", name: "Русская", ownRead: false, ownName: null });
     expect(screenViewerLayoutHint({ source: { name: "ABC" }, own: RUSSIAN, mode: "keys" })).toEqual(
-      { kind: "name", name: "ABC" },
+      { kind: "name", name: "ABC", ownRead: true, ownName: "Russian" },
     );
     // Nothing from the Mac, or already typing as characters: no hint.
     expect(screenViewerLayoutHint({ source: undefined, own: RUSSIAN, mode: "keys" })).toBeNull();
