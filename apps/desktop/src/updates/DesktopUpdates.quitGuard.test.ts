@@ -67,7 +67,9 @@ describe("DesktopUpdates update quit guards", () => {
       never,
       DesktopState.DesktopState | DesktopUpdates.DesktopUpdates | Scope.Scope
     >,
-    options: { readonly stopBackend?: (harness: ReturnType<typeof makeHarness>) => Effect.Effect<void> } = {},
+    options: {
+      readonly stopBackend?: (harness: ReturnType<typeof makeHarness>) => Effect.Effect<void>;
+    } = {},
   ) =>
     Effect.gen(function* () {
       const harness: ReturnType<typeof makeHarness> = makeHarness({
@@ -195,29 +197,31 @@ describe("DesktopUpdates update quit guards", () => {
       ),
   );
 
-  it.effect("an install interrupted while the guard waits lets go of everything; a retry runs", () =>
-    run((harness) =>
-      Effect.gen(function* () {
-        const desktopState = yield* DesktopState.DesktopState;
-        const log: Array<string> = [];
-        const slow = fakeGuard(log);
-        yield* Ref.set(desktopState.updateQuitGuards, [slow.guard]);
-        const updates = yield* downloaded(harness);
+  it.effect(
+    "an install interrupted while the guard waits lets go of everything; a retry runs",
+    () =>
+      run((harness) =>
+        Effect.gen(function* () {
+          const desktopState = yield* DesktopState.DesktopState;
+          const log: Array<string> = [];
+          const slow = fakeGuard(log);
+          yield* Ref.set(desktopState.updateQuitGuards, [slow.guard]);
+          const updates = yield* downloaded(harness);
 
-        const install = yield* updates.installPrepared("1.2.4").pipe(Effect.forkScoped);
-        yield* settle;
-        yield* Fiber.interrupt(install);
-        assert.isTrue(slow.hold.aborted);
-        assert.equal(harness.quits(), 0);
-        assert.deepEqual(harness.installSteps, []);
-        assert.isFalse(yield* updates.isActionActive);
+          const install = yield* updates.installPrepared("1.2.4").pipe(Effect.forkScoped);
+          yield* settle;
+          yield* Fiber.interrupt(install);
+          assert.isTrue(slow.hold.aborted);
+          assert.equal(harness.quits(), 0);
+          assert.deepEqual(harness.installSteps, []);
+          assert.isFalse(yield* updates.isActionActive);
 
-        const next = fakeGuard(log);
-        next.answer(true);
-        yield* Ref.set(desktopState.updateQuitGuards, [next.guard]);
-        assert.isTrue((yield* updates.installPrepared("1.2.4")).accepted);
-      }),
-    ),
+          const next = fakeGuard(log);
+          next.answer(true);
+          yield* Ref.set(desktopState.updateQuitGuards, [next.guard]);
+          assert.isTrue((yield* updates.installPrepared("1.2.4")).accepted);
+        }),
+      ),
   );
 
   it.effect("an install interrupted during its idle proof releases its hold and reservation", () =>
