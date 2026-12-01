@@ -158,3 +158,39 @@ describe("windowPositionIsReported", () => {
     assert.isFalse(reported("linux", { XDG_SESSION_TYPE: "x11" }, "wayland"));
   });
 });
+
+describe("resolveRestoreMode", () => {
+  const mode = WindowPlacement.resolveRestoreMode;
+
+  it("puts full screen back only on its own monitor", () => {
+    assert.deepEqual(mode({ maximized: false, fullScreen: true }, true), {
+      fullScreen: true,
+      maximized: false,
+    });
+  });
+
+  it("opens maximized when the full-screen monitor is missing", () => {
+    assert.deepEqual(mode({ maximized: false, fullScreen: true }, false), {
+      fullScreen: false,
+      maximized: true,
+    });
+  });
+
+  it("keeps maximized under full screen", () => {
+    assert.deepEqual(mode({ maximized: true, fullScreen: true }, true), {
+      fullScreen: true,
+      maximized: true,
+    });
+  });
+
+  it("restores a plain or maximized window as saved", () => {
+    assert.deepEqual(mode({ maximized: true, fullScreen: false }, false), {
+      fullScreen: false,
+      maximized: true,
+    });
+    assert.deepEqual(mode({ maximized: false, fullScreen: false }, false), {
+      fullScreen: false,
+      maximized: false,
+    });
+  });
+});

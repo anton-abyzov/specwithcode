@@ -14,6 +14,7 @@ import {
   alertText,
 } from "./ProjectWorkspace.test-fixtures";
 import { ProjectWorkspace } from "./ProjectWorkspace";
+import { resetRestoredStartForTest, restoreLastLocation } from "../../lib/lastSessionLocation";
 
 /** Enter in the coordinator's composer, as a person sends a message. */
 async function enter() {
@@ -638,6 +639,42 @@ describe("a project that is not loaded", () => {
     state.projectLoaded = false;
     await render();
     expect(container.textContent).toContain("Project unavailable");
+  });
+
+  it("leaves a project reopened by a restart for Overview once the hosts say it is gone", async () => {
+    restoreLastLocation({
+      location: { hash: "", pathname: "/", search: "" },
+      replaceHash: () => undefined,
+      isMainWindow: true,
+      storage: { getItem: () => "/projects/atlas", setItem: () => undefined },
+    });
+    try {
+      state.projectLoaded = false;
+      state.shellsBootstrapped = false;
+      await render();
+      expect(state.navigate).not.toHaveBeenCalled();
+      state.shellsBootstrapped = true;
+      await render();
+      expect(state.navigate).toHaveBeenCalledWith({ to: "/", replace: true });
+    } finally {
+      resetRestoredStartForTest();
+    }
+  });
+
+  it("keeps a project reopened by a restart that is there", async () => {
+    restoreLastLocation({
+      location: { hash: "", pathname: "/", search: "" },
+      replaceHash: () => undefined,
+      isMainWindow: true,
+      storage: { getItem: () => "/projects/atlas", setItem: () => undefined },
+    });
+    try {
+      await render();
+      expect(state.navigate).not.toHaveBeenCalledWith({ to: "/", replace: true });
+      expect(container.querySelector("#project-prompt")).not.toBeNull();
+    } finally {
+      resetRestoredStartForTest();
+    }
   });
 });
 

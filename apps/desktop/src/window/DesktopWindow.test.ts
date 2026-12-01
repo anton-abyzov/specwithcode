@@ -153,6 +153,7 @@ function makeFakeBrowserWindow() {
     setBounds: window.setBounds,
     setFullScreen: window.setFullScreen,
     setOpacity: window.setOpacity,
+    unmaximize: window.unmaximize,
     webContentsListeners,
     webContentsOnce: webContents.once,
     windowListeners,
@@ -240,6 +241,7 @@ function layerTest(input: {
   readonly onReveal?: (window: Electron.BrowserWindow) => void;
   readonly focusedWindow?: Ref.Ref<Option.Option<Electron.BrowserWindow>>;
   readonly appWindows?: readonly Electron.BrowserWindow[];
+  readonly desktopState?: DesktopState.DesktopState["Service"];
 }) {
   let desktopSettings = input.desktopSettings ?? DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS;
   const layerDesktopAppSettings = Layer.succeed(DesktopAppSettings.DesktopAppSettings, {
@@ -319,7 +321,9 @@ function layerTest(input: {
         layerDesktopAppSettings,
         layerDesktopClientSettings,
         layerDesktopServerExposure,
-        DesktopState.layer,
+        input.desktopState
+          ? Layer.succeed(DesktopState.DesktopState, input.desktopState)
+          : DesktopState.layer,
         layerElectronApp,
         Layer.succeed(ElectronMenu.ElectronMenu, {
           setApplicationMenu: () => Effect.void,
@@ -927,8 +931,41 @@ describe("DesktopWindow", () => {
         if (!readyToShow) {
           return yield* Effect.die("window ready-to-show listener was not registered");
         }
+        fakeWindow.maximize.mockImplementation(() => {
+          fakeWindow.isMaximized.mockReturnValue(true);
+        });
         readyToShow();
         assert.equal(fakeWindow.maximize.mock.calls.length, 1);
+        yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve)));
+        // Held, so it is not asked again after the reveal.
+        assert.equal(fakeWindow.maximize.mock.calls.length, 1);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("asks again for a maximize dropped before the window was on screen", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount,
+        mainWindow,
+        desktopSettings: {
+          ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+          mainWindowBounds: { x: 120, y: 80, width: 1320, height: 880 },
+          mainWindowMaximized: true,
+        },
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:8319"));
+        // The hidden window ignores the first maximize.
+        fakeWindow.windowListeners.get("ready-to-show")?.();
+        yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve)));
+        assert.equal(fakeWindow.maximize.mock.calls.length, 2);
       }).pipe(Effect.provide(layer));
     }),
   );
@@ -1322,6 +1359,155 @@ describe("DesktopWindow", () => {
     }).pipe(
       Effect.ensuring(Effect.sync(() => vi.mocked(Electron.screen.getAllDisplays).mockReset())),
     ),
+  );
+
+  // M5 after an update restart: full screen on the external monitor, which is
+  // not listed at launch (unplugged or asleep).
+  const fullScreenOnMissingMonitor: DesktopAppSettings.DesktopSettings = {
+    ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+    mainWindowBounds: { x: -1574, y: 86, width: 1100, height: 780 },
+    mainWindowFullScreen: true,
+    mainWindowDisplay: { id: 3, bounds: { x: -2048, y: -115, width: 2048, height: 1152 } },
+  };
+  const screenListener = (eventName: string) =>
+    (
+      vi.mocked(Electron.screen.on).mock.calls as unknown as readonly [string, () => void][]
+    ).findLast(([name]) => name === eventName)?.[1];
+
+  it.effect("opens maximized while the saved full-screen monitor is missing", () =>
+    Effect.gen(function* () {
+      vi.mocked(Electron.screen.getAllDisplays).mockReturnValue(
+        asElectronDisplays([m4Displays[0]!]),
+      );
+      vi.mocked(Electron.screen.on).mockClear();
+      const fakeWindow = makeFakeBrowserWindow();
+      fakeWindow.maximize.mockImplementation(() => {
+        fakeWindow.isMaximized.mockReturnValue(true);
+      });
+      fakeWindow.unmaximize.mockImplementation(() => {
+        fakeWindow.isMaximized.mockReturnValue(false);
+      });
+      fakeWindow.setFullScreen.mockImplementation((value: boolean) => {
+        fakeWindow.isFullScreen.mockReturnValue(value);
+      });
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+      const mainWindowExtrasUpdates: DesktopAppSettings.DesktopWindowPlacementExtras[] = [];
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount,
+        mainWindow,
+        mainWindowExtrasUpdates,
+        desktopSettings: fullScreenOnMissingMonitor,
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:8319"));
+        fakeWindow.windowListeners.get("ready-to-show")?.();
+        yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve)));
+        assert.equal(fakeWindow.maximize.mock.calls.length, 1);
+        assert.equal(fakeWindow.setFullScreen.mock.calls.length, 0);
+
+        // The maximize the app made is not the user's: full screen stays saved.
+        fakeWindow.windowListeners.get("maximize")?.();
+        fakeWindow.windowListeners.get("resize")?.();
+        yield* TestClock.adjust(2_000);
+        yield* desktopWindow.flushMainWindowBounds;
+        assert.deepEqual(mainWindowExtrasUpdates, []);
+
+        // The monitor wakes and reports its size: back there, in full screen,
+        // and not left maximized under it (it was not maximized before).
+        const metricsChanged = screenListener("display-metrics-changed");
+        if (!metricsChanged) {
+          return yield* Effect.die("display-metrics-changed listener was not registered");
+        }
+        vi.mocked(Electron.screen.getAllDisplays).mockReturnValue(asElectronDisplays(m4Displays));
+        metricsChanged();
+        assert.equal(fakeWindow.unmaximize.mock.calls.length, 1);
+        assert.equal(fakeWindow.setBounds.mock.calls.length, 1);
+        assert.equal(fakeWindow.maximize.mock.calls.length, 1);
+        assert.deepEqual(fakeWindow.setFullScreen.mock.calls, [[true]]);
+        yield* desktopWindow.flushMainWindowBounds;
+        assert.equal(mainWindowExtrasUpdates.at(-1)?.fullScreen, true);
+      }).pipe(Effect.provide(layer));
+    }).pipe(
+      Effect.ensuring(Effect.sync(() => vi.mocked(Electron.screen.getAllDisplays).mockReset())),
+    ),
+  );
+
+  it.effect("saves a maximized window that enters full screen as maximized", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+      const mainWindowMaximizedUpdates: boolean[] = [];
+      const mainWindowExtrasUpdates: DesktopAppSettings.DesktopWindowPlacementExtras[] = [];
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount,
+        mainWindow,
+        mainWindowMaximizedUpdates,
+        mainWindowExtrasUpdates,
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:8319"));
+        fakeWindow.isMaximized.mockReturnValue(true);
+        fakeWindow.windowListeners.get("maximize")?.();
+        // Electron reads a full-screen window as not maximized.
+        fakeWindow.isMaximized.mockReturnValue(false);
+        fakeWindow.isFullScreen.mockReturnValue(true);
+        fakeWindow.windowListeners.get("enter-full-screen")?.();
+        yield* desktopWindow.flushMainWindowBounds;
+        assert.deepEqual(mainWindowMaximizedUpdates, [true]);
+        assert.equal(mainWindowExtrasUpdates.at(-1)?.fullScreen, true);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("saves nothing while a quit is under way, and again once an install fails", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      fakeWindow.getBounds.mockReturnValue({ x: 100, y: 100, width: 1200, height: 800 });
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+      const mainWindowBoundsUpdates: DesktopAppSettings.DesktopWindowBounds[] = [];
+      const desktopState = yield* Effect.provide(DesktopState.DesktopState, DesktopState.layer);
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount,
+        mainWindow,
+        mainWindowBoundsUpdates,
+        desktopState,
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:8319"));
+        // The quit flushes first, then sets nothing else in stone.
+        yield* Ref.set(desktopState.quitting, true);
+        yield* desktopWindow.flushMainWindowBounds;
+        assert.equal(mainWindowBoundsUpdates.length, 1);
+
+        // On the way out the window leaves full screen and closes.
+        fakeWindow.getBounds.mockReturnValue({ x: 0, y: 0, width: 1000, height: 700 });
+        fakeWindow.windowListeners.get("leave-full-screen")?.();
+        fakeWindow.windowListeners.get("resize")?.();
+        fakeWindow.windowListeners.get("close")?.();
+        yield* TestClock.adjust(2_000);
+        yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve)));
+        assert.equal(mainWindowBoundsUpdates.length, 1);
+
+        // An install that did not quit hands the window back to the user.
+        yield* Ref.set(desktopState.quitting, false);
+        fakeWindow.windowListeners.get("resize")?.();
+        yield* TestClock.adjust(2_000);
+        yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve)));
+        assert.deepEqual(mainWindowBoundsUpdates.at(-1), { x: 0, y: 0, width: 1000, height: 700 });
+      }).pipe(Effect.provide(layer));
+    }),
   );
 
   it.effect("keeps the saved monitor when it disconnects and macOS moves the window", () =>

@@ -494,9 +494,15 @@ describe("DesktopWindow project windows", () => {
         { x: options?.x, y: options?.y, width: options?.width, height: options?.height },
         { x: 300, y: 120, width: 1300, height: 900 },
       );
+      const raw = harness.created[1]!.raw;
+      raw.maximize.mockImplementation(() => {
+        raw.isMaximized.mockReturnValue(true);
+      });
       harness.created[1]?.emit("ready-to-show");
-      assert.equal(harness.created[1]?.raw.maximize.mock.calls.length, 1);
+      assert.equal(raw.maximize.mock.calls.length, 1);
 
+      // The user unmaximizes and moves it.
+      raw.isMaximized.mockReturnValue(false);
       harness.created[1]?.moveTo({ x: 500, y: 200, width: 1000, height: 700 });
       yield* TestClock.adjust(500);
       yield* Effect.promise(() => Promise.resolve());

@@ -6,7 +6,8 @@ import { ownSeatOfLinkedAssistant } from "./assistantEntries";
 import { ConnectLinkedMachine } from "./ConnectLinkedMachine";
 import { useEffect, useMemo, useState } from "react";
 import { useTx } from "../../i18n";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { isRestoredStart } from "../../lib/lastSessionLocation";
 import { type ThreadId } from "@specweave-studio/contracts";
 import { useSettingsProjectGroups } from "../settings/useSettingsProjectGroups";
 import {
@@ -326,6 +327,14 @@ export function ProjectWorkspace({
     shellsBootstrapped &&
     environmentCatalogReady &&
     (isHostedStaticApp() || primaryEnvironmentId !== null);
+  // Reopened by a restart (lastSessionLocation): a project gone since falls
+  // back to Overview once the hosts have answered, never while they load.
+  const navigate = useNavigate();
+  const restoredProjectGone =
+    isRestoredStart() && hostsAnswered && machinesLoaded && !project && !unknownRef;
+  useEffect(() => {
+    if (restoredProjectGone) void navigate({ to: "/", replace: true });
+  }, [navigate, restoredProjectGone]);
   // Until the hosts answer, a missing saved machine or unread choice may only be late.
   if ((!project || savedMachineMissing || unknownRef || !machinesLoaded) && !hostsAnswered)
     return (

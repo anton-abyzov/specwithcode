@@ -13,6 +13,7 @@ import { type DesktopSnapShotEvent, DEFAULT_CLIENT_SETTINGS } from "@specweave-s
 
 import * as DesktopAssets from "../app/DesktopAssets.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as DesktopState from "../app/DesktopState.ts";
 import { makeComponentLogger } from "../app/DesktopObservability.ts";
 import * as ElectronMenu from "../electron/ElectronMenu.ts";
 import {
@@ -462,6 +463,11 @@ export const make = Effect.gen(function* () {
   const context = yield* Effect.context<DesktopWindowRuntimeServices>();
   const runFork = Effect.runForkWith(context);
   const runPromise = Effect.runPromiseWith(context);
+  // Set by every quit (Quit, an update install, a relaunch, a signal) before
+  // it flushes window placement, and cleared again by an install that failed.
+  const desktopState = yield* Effect.serviceOption(DesktopState.DesktopState);
+  const quitBegun = () =>
+    Option.isSome(desktopState) && Effect.runSync(Ref.get(desktopState.value.quitting));
   // One pending-bounds flush per open app window, so quitting saves the
   // position of the main window and of every project window.
   const windowBoundsFlushers = new Map<number, Effect.Effect<void>>();
@@ -577,6 +583,7 @@ export const make = Effect.gen(function* () {
     // window lands when no monitor was recorded.
     const restoreFullScreen =
       persisted.fullScreen && placement.kind !== "default" && !placement.savedDisplayMissing;
+    const restoreMode = WindowPlacement.resolveRestoreMode(persisted, restoreFullScreen);
     const window = yield* electronWindow.create({
       ...initialBounds,
       minWidth: 840,
@@ -646,6 +653,13 @@ export const make = Effect.gen(function* () {
     // window opens does not save it as windowed.
     const isEffectivelyFullScreen = () =>
       window.isFullScreen() || fullScreenRestoreFiber !== undefined;
+    // Maximized or not outside full screen. Electron reads a full-screen window
+    // as not maximized, so this is what is saved while it is full screen.
+    let windowedMaximized = restoreMode.maximized;
+    const readMaximized = () => {
+      if (!isEffectivelyFullScreen()) windowedMaximized = window.isMaximized();
+      return windowedMaximized;
+    };
     const readPlacementExtras = (
       bounds: DesktopAppSettings.DesktopWindowBounds,
     ): DesktopAppSettings.DesktopWindowPlacementExtras => {
@@ -671,7 +685,7 @@ export const make = Effect.gen(function* () {
     // it is the user's and turns saving back on. Moving a full-screen window
     // to another monitor changes only the monitor, so that is compared too.
     let fallbackWindowBounds = boundsPersistenceEnabled ? null : readPersistableBounds();
-    let fallbackWindowMaximized = spec.persisted.maximized;
+    let fallbackWindowMaximized = restoreMode.maximized;
     // Full screen as restored; leaving or entering it is the user's change.
     let fallbackWindowFullScreen = restoreFullScreen;
     let fallbackWindowDisplayId =
@@ -727,7 +741,7 @@ export const make = Effect.gen(function* () {
               const bounds = readPersistableBounds();
               if (bounds === null) return;
               fallbackWindowBounds = bounds;
-              fallbackWindowMaximized = window.isMaximized();
+              fallbackWindowMaximized = readMaximized();
               fallbackWindowFullScreen = isEffectivelyFullScreen();
               fallbackWindowDisplayId = readPlacementExtras(bounds).display?.id ?? null;
             }),
@@ -753,7 +767,7 @@ export const make = Effect.gen(function* () {
       savedDisplay = extras.display;
       acceptedMissingDisplayId = null;
       pendingBoundsPersistFiber = runFork(
-        spec.persistBounds(bounds, window.isMaximized(), extras).pipe(
+        spec.persistBounds(bounds, readMaximized(), extras).pipe(
           Effect.asVoid,
           Effect.catch((error) =>
             logWindowWarning(`failed to persist ${windowLabel} bounds`, {
@@ -765,7 +779,11 @@ export const make = Effect.gen(function* () {
       return pendingBoundsPersistFiber;
     };
     const scheduleBoundsPersist = () => {
-      if (placementFrozen) {
+      // Read at the change itself: full screen may have begun by the save.
+      readMaximized();
+      // Once a quit has begun, its own flush saved the placement; windows
+      // leaving full screen or closing on the way out are not the user's.
+      if (placementFrozen || quitBegun()) {
         return;
       }
       if (displayRemovedSettleFiber !== undefined) {
@@ -778,7 +796,7 @@ export const make = Effect.gen(function* () {
           currentBounds === null ||
           (fallbackWindowBounds !== null &&
             windowBoundsEqual(currentBounds, fallbackWindowBounds) &&
-            window.isMaximized() === fallbackWindowMaximized &&
+            readMaximized() === fallbackWindowMaximized &&
             isEffectivelyFullScreen() === fallbackWindowFullScreen &&
             (readPlacementExtras(currentBounds).display?.id ?? null) === fallbackWindowDisplayId)
         ) {
@@ -1046,7 +1064,7 @@ export const make = Effect.gen(function* () {
     window.on("maximize", scheduleBoundsPersist);
     window.on("unmaximize", scheduleBoundsPersist);
     window.on("close", () => {
-      runFork(flushBoundsPersist);
+      if (!quitBegun()) runFork(flushBoundsPersist);
     });
     window.on("enter-full-screen", () => {
       stopFullScreenRestore();
@@ -1106,6 +1124,7 @@ export const make = Effect.gen(function* () {
         let waitFiber: Fiber.Fiber<void, never> | undefined;
         const stopWaiting = () => {
           screen.removeListener?.("display-added", onDisplayAdded);
+          screen.removeListener?.("display-metrics-changed", onDisplayAdded);
           if (waitFiber !== undefined) {
             const fiber = waitFiber;
             waitFiber = undefined;
@@ -1126,10 +1145,12 @@ export const make = Effect.gen(function* () {
           }
           if (next.kind === "default" || next.savedDisplayMissing) return;
           stopWaiting();
-          const maximized = window.isMaximized();
-          if (maximized) window.unmaximize();
+          // Maximized only in place of the missing full screen: back to the
+          // saved state before full screen is asked for again.
+          if (window.isMaximized()) window.unmaximize();
           window.setBounds(next.bounds);
-          if (maximized) window.maximize();
+          if (spec.persisted.maximized) window.maximize();
+          windowedMaximized = spec.persisted.maximized;
           boundsPersistenceEnabled = true;
           if (spec.persisted.fullScreen) {
             if (revealedWindows.has(window)) requestSavedFullScreen();
@@ -1138,6 +1159,8 @@ export const make = Effect.gen(function* () {
           runFork(logWindowInfo(`${windowLabel} moved to its saved display`));
         };
         screen.on("display-added", onDisplayAdded);
+        // A waking monitor can be listed before it reports its real size.
+        screen.on("display-metrics-changed", onDisplayAdded);
         waitFiber = runFork(
           Effect.sleep(SAVED_DISPLAY_WAIT_MS).pipe(
             Effect.andThen(
@@ -1284,12 +1307,21 @@ export const make = Effect.gen(function* () {
       }
       // Reveal the real window, then close the connecting splash (if any) so the
       // two don't overlap and there's no blank gap between them.
-      if (spec.persisted.maximized) {
+      if (restoreMode.maximized) {
         window.maximize();
       }
       // Full screen only once the window is on screen: macOS ignores or
-      // half-applies it on a window that is not ordered in yet.
+      // half-applies it on a window that is not ordered in yet. A maximize
+      // asked of a window not yet on screen is checked and asked again too.
       const enterSavedFullScreen = Effect.sync(() => {
+        if (
+          restoreMode.maximized &&
+          !window.isDestroyed() &&
+          !window.isMaximized() &&
+          !window.isFullScreen()
+        ) {
+          window.maximize();
+        }
         if (fullScreenOnReveal) requestSavedFullScreen();
       });
       void runPromise(
