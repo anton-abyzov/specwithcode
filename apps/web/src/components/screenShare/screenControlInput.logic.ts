@@ -616,11 +616,14 @@ export class ControlInput {
     if (this.chord !== null && !flags.altKey) this.chordAlt.clear();
     if (this.chord !== null && !flags.altKey && except !== this.chord)
       this.chordKey({ code: this.chord, down: false });
-    for (const [flag, codes] of FLAG_CODES) {
-      if (flags[flag] || (flag === "metaKey" && this.chord !== null)) continue;
-      for (const code of codes)
-        if (code !== except && this.keys.has(code)) this.key({ code, down: false });
-    }
+    // Keys from the Mac shortcut capture are its to let go: it reads this Mac's keyboard, and a
+    // pointer event's flags can arrive before its Command key-up and cut a held C short.
+    if (!this.captured)
+      for (const [flag, codes] of FLAG_CODES) {
+        if (flags[flag] || (flag === "metaKey" && this.chord !== null)) continue;
+        for (const code of codes)
+          if (code !== except && this.keys.has(code)) this.key({ code, down: false });
+      }
     if (flags.buttons === undefined) return;
     for (const button of [...this.buttons])
       if (button !== except && (flags.buttons & BUTTON_BITS[button]) === 0)

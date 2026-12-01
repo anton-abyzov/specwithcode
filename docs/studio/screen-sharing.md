@@ -290,9 +290,11 @@ does not repeat it).
 
 With the Mac shortcut capture on (the desktop app on a Mac, Accessibility granted, keys not as
 characters), the capture also reads the viewing Mac's own keyboard (`CGEventSourceKeyState`, the
-hardware state) for the keys it sent down, and acts only on what it has seen. Every 250 ms while
-anything is held, a key that a look found down and a later look finds up goes up on the Mac: its
-key-up was missed. A key no look ever saw down is left to its own key-up, a blur or a release. At
+hardware state) for the keys it sent down. Every 250 ms while anything is held it looks, and a key
+two looks in a row find up goes up on the Mac: its key-up was missed (a quick tap included, since
+the press itself is the evidence). A key held stays held however long, and a sampled key-up never
+overtakes a key event the capture had already queued. While the capture is on, the browser's
+modifier flags on pointer and wheel events no longer let go of keys; they still let go of buttons. At
 the last Command's key-up the capture says which other keys are still down: those stay held on the
 Mac (Command let go before C), and the rest pressed under Command go up as before. A Mac from
 December 1, 2026 names `held_keys` and reads `keepPressed` on that Command key-up, so its helper lets go of
@@ -412,7 +414,8 @@ display is added or removed on the Mac, the viewer's display list follows within
 - The keyboard reading on a real viewing Mac: that `CGEventSourceKeyState` answers truthfully for
   the capture under an Accessibility grant alone, for letters and for each side's modifiers, that
   the capture's tap gets C's key-up after Command's (Command let go first), and a missed key-up
-  ending within about 250 ms. Measured with the gate tests (a fake keyboard), the viewer's tests and
+  ending within about 250 to 500 ms. A key posted by software rather than typed (a text expander)
+  reads up on the keyboard, so if it is held longer than that it goes up early on the Mac. Measured with the gate tests (a fake keyboard), the viewer's tests and
   the session tests only.
 - The banner's Stop on an installed build. It depends on a small file packaged beside the app's
   main code; the app checks the file is there and shows nothing without it, but that the packaged

@@ -21,8 +21,11 @@ describe("keys still down at a Command key-up (1519 follow-up)", () => {
     expect(isHeldList("KeyC")).toBe(false);
     expect(isHeldList([1])).toBe(false);
     expect(isHeldList([""])).toBe(false);
-    expect(isHeldList(["K".repeat(33)])).toBe(false);
-    expect(isHeldList(Array.from({ length: 17 }, () => "KeyC"))).toBe(false);
+    expect(isHeldList(["NotAKey"])).toBe(false);
+    expect(isHeldList(["KeyC", "KeyC"])).toBe(false);
+    // A rollover keyboard may hold many keys at once: 17 different ones are fine.
+    const many = [..."ABCDEFGHIJKLMNOPQ"].map((letter) => `Key${letter}`);
+    expect(isHeldList(many)).toBe(true);
   });
 });
 

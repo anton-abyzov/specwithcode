@@ -62,7 +62,13 @@ export class ScreenCaptureKeys {
             typeof msg.down !== "boolean" ||
             typeof msg.repeat !== "boolean" ||
             typeof msg.caps !== "boolean" ||
-            !(msg.held === undefined || isHeldList(msg.held))
+            // Only a Command key-up says what is still held.
+            !(
+              msg.held === undefined ||
+              (isHeldList(msg.held) &&
+                !msg.down &&
+                (msg.code === "MetaLeft" || msg.code === "MetaRight"))
+            )
           )
             return this.stop();
           this.deliver({

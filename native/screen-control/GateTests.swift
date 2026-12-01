@@ -310,31 +310,42 @@ struct GateTests {
     expect(inputSourceReport(name: "  ", keys: keys16) == nil, "no name: nothing to tell")
     expect((inputSourceReport(name: String(repeating: "x", count: 99), keys: [])?["name"] as? String)?.count == 64, "a long name is cut")
 
-    // Physical key state on the viewing Mac (1519 follow-up): only positive evidence acts.
+    // Physical key state on the viewing Mac (1519 follow-up).
     var keys = PhysicalKeys()
     keys.pressed("KeyA")
-    expect(keys.sample { _ in false }.isEmpty, "a key no sample saw down is never let go by sampling")
     expect(keys.sample { _ in true }.isEmpty, "a key still down stays held")
-    expect(keys.sample { _ in false } == ["KeyA"], "a missed key-up: seen down, now up, let go")
+    expect(keys.sample { _ in false }.isEmpty, "one look up is not enough")
+    expect(keys.sample { _ in true }.isEmpty && keys.held["KeyA"] == 0, "down again: held, count reset")
+    expect(keys.sample { _ in false }.isEmpty, "up once more")
+    expect(keys.sample { _ in false } == ["KeyA"], "a missed key-up: two looks up in a row, let go")
     expect(keys.isEmpty, "a key let go by sampling is forgotten")
     expect(keys.sample { _ in false }.isEmpty, "let go once only")
+    // A quick tap whose key-up was missed before any look saw it down: the press is the evidence.
+    keys.pressed("KeyT")
+    _ = keys.sample { _ in false }
+    expect(keys.sample { _ in false } == ["KeyT"], "a quick tap's missed key-up is caught")
     keys.pressed("KeyB")
-    _ = keys.sample { _ in true }
     keys.released("KeyB")
+    _ = keys.sample { _ in false }
     expect(keys.sample { _ in false }.isEmpty, "a key-up that came is not sent again")
     keys.pressed("KeyC")
-    _ = keys.sample { _ in true }
+    _ = keys.sample { _ in false }
     keys.pressed("KeyC")
-    expect(keys.held["KeyC"] == true, "a repeat keeps what the samples saw")
-    keys.released("KeyC")
-    keys.pressed("KeyC")
-    expect(keys.held["KeyC"] == false, "a fresh press needs a fresh sample")
+    expect(keys.held["KeyC"] == 0, "a repeat is a press: the count starts again")
+    // Order: a look that finds Command up only marks it; a key-down the tap had queued is handled
+    // before the next look, so it still goes under Command.
+    keys.reset()
+    keys.pressed("MetaLeft")
+    expect(keys.sample { _ in false }.isEmpty, "Command found up once: nothing sent yet")
+    keys.pressed("KeyV")
+    keys.released("MetaLeft")
+    expect(keys.sample { $0 == "KeyV" }.isEmpty && keys.held["MetaLeft"] == nil, "the tap's own Command key-up came")
     keys.reset()
     // AC-41: a modifier held 10 s with no other input stays held (40 samples, 250 ms apart).
     keys.pressed("ShiftLeft")
     var letGo: [String] = []
     for _ in 0..<40 { letGo += keys.sample { $0 == "ShiftLeft" } }
-    expect(letGo.isEmpty && keys.held["ShiftLeft"] == true, "AC-41: a modifier held 10 s stays held")
+    expect(letGo.isEmpty && keys.held["ShiftLeft"] == 0, "AC-41: a modifier held 10 s stays held")
     expect(physicalSampleTicks * 25 == 250, "samples every 250 ms")
     expect(Set(heldModifierKeys + ["CapsLock"]) == modifierCodes, "the capture's modifiers are the helper's")
     // Command let go before C: C is still down here, so the viewer keeps it.
@@ -343,13 +354,13 @@ struct GateTests {
     keys.released("MetaLeft")
     expect(keys.stillDown(except: modifierCodes) { $0 == "KeyC" || $0 == "ShiftLeft" } == ["KeyC"],
            "at Command's key-up only keys still down here, never modifiers")
-    expect(keys.held["KeyC"] == true, "a key seen down at Command's key-up counts as seen")
+    expect(keys.held["KeyC"] == 0, "a key seen down at Command's key-up starts its count again")
     expect(keys.stillDown(except: modifierCodes) { _ in false }.isEmpty, "C let go first: nothing kept")
     // A Command key-up a sample found (before the tap's own) carries `held` too, so a C still
     // down is kept either way; other key-ups carry nothing more.
     keys.reset()
     for code in ["MetaLeft", "KeyC"] { keys.pressed(code) }
-    _ = keys.sample { _ in true }
+    _ = keys.sample { $0 == "KeyC" }
     let sampled = keys.sample { $0 == "KeyC" }.map { code in
       captureKeyMessage(code, down: false, caps: false) {
         keys.stillDown(except: Set(heldModifierKeys + ["CapsLock"])) { $0 == "KeyC" }

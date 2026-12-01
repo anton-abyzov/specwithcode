@@ -25,19 +25,20 @@ func heldModifierCodes(_ flags: UInt64) -> [String] {
 }
 
 /// The keys this capture told the viewer were pressed, checked against the viewing Mac's own
-/// keyboard (1519 follow-up). It acts only on positive evidence: a key goes up here only after a
-/// sample has seen it down since its press and a later sample sees it up. A key no sample ever
-/// saw down (no reading at all, a remapper, a posted key) is never let go by sampling; its own
-/// key-up, a blur or a release still lets go of it.
+/// keyboard (1519 follow-up). The tap's key-down is the evidence of a press, so a quick tap whose
+/// key-up the tap missed is caught too. A key goes up by sampling only after two looks in a row,
+/// 250 ms apart, find it up: a key held stays held however long, and any key event the tap had
+/// queued before the first look has been handled by the second, so a sampled key-up never
+/// overtakes an earlier edge (Command let go while V's key-down still waited).
 struct PhysicalKeys {
-  /// Each key reported down, and whether a sample has seen it down since that press.
-  private(set) var held: [String: Bool] = [:]
+  /// Each key reported down, with how many looks in a row have found it up (0 or 1).
+  private(set) var held: [String: Int] = [:]
 
   var isEmpty: Bool { held.isEmpty }
 
-  /// A press reported to the viewer. A repeat keeps what the samples saw.
+  /// A press or a repeat reported to the viewer, or a key found held as capture starts.
   mutating func pressed(_ code: String) {
-    if held[code] == nil { held[code] = false }
+    held[code] = 0
   }
 
   /// A key-up reported to the viewer.
@@ -49,13 +50,14 @@ struct PhysicalKeys {
     held.removeAll()
   }
 
-  /// One sample of the keyboard. What it returns has been let go since a sample saw it down:
-  /// those key-ups go to the viewer, in a stable order.
+  /// One look at the keyboard. What it returns was found up on this look and the one before: those
+  /// key-ups go to the viewer, in a stable order.
   mutating func sample(_ isDown: (String) -> Bool) -> [String] {
     var up: [String] = []
     for code in held.keys.sorted() {
-      if isDown(code) { held[code] = true }
-      else if held[code] == true {
+      if isDown(code) { held[code] = 0 }
+      else if held[code] == 0 { held[code] = 1 }
+      else {
         up.append(code)
         held[code] = nil
       }
@@ -69,7 +71,7 @@ struct PhysicalKeys {
   mutating func stillDown(except modifiers: Set<String>, _ isDown: (String) -> Bool) -> [String] {
     var down: [String] = []
     for code in held.keys.sorted() where !modifiers.contains(code) && isDown(code) {
-      held[code] = true
+      held[code] = 0
       down.append(code)
     }
     return down

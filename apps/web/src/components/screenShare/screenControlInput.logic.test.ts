@@ -279,6 +279,26 @@ describe("control input on the viewer (1519)", () => {
       expect(old.take()).toEqual([k("KeyC", false), k("MetaLeft", false)]);
     });
 
+    it("a pointer event's flags never let go of captured keys: C stays held past Command", () => {
+      const input = captured(true);
+      // The pointer moved after Command went up here, before the capture's Command key-up came.
+      input.reconcile({ shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, buttons: 0 });
+      expect(input.take()).toEqual([]);
+      input.key({ code: "MetaLeft", down: false, held: ["KeyC"] });
+      expect(input.take()).toEqual([k("MetaLeft", false, { keepPressed: true })]);
+      input.key({ code: "KeyC", down: false });
+      expect(input.take()).toEqual([k("KeyC", false)]);
+    });
+
+    it("buttons still follow the pointer's flags while keys come from the capture", () => {
+      const input = new ControlInput({ keys2: true, heldKeys: true });
+      input.setCaptured(true);
+      input.push({ t: "button", button: "left", down: true, x: 0.5, y: 0.5 });
+      input.take();
+      input.reconcile({ shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, buttons: 0 });
+      expect(input.take()).toEqual([{ t: "button", button: "left", down: false, x: 0.5, y: 0.5 }]);
+    });
+
     it("the first of two Commands let go keeps everything, with no keep", () => {
       const input = captured(true);
       input.key({ code: "MetaRight", down: true });
