@@ -1172,12 +1172,12 @@ describe("machines, status chips and rail order", () => {
         } as never,
       ];
       await render();
-      expect(row().textContent).toContain("Catching up");
+      expect(row().textContent).toContain("Not answering");
       expect(row().querySelector(".studio-machine-state")?.getAttribute("data-hint")).toBe(
         "The chats could not be read.",
       );
       expect(container.querySelector(".studio-stale-notice")?.textContent).toContain(
-        "Worker Mac is catching up",
+        "Worker Mac is not answering",
       );
       expect(row().textContent).toContain("Chats and projects not counted");
       expect(row().textContent).not.toContain("0 projects");

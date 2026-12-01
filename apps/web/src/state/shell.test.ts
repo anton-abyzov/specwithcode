@@ -1,4 +1,5 @@
 import {
+  AVAILABLE_CONNECTION_STATE,
   BearerConnectionTarget,
   PrimaryConnectionTarget,
 } from "@specweave-studio/client-runtime/connection";
@@ -6,14 +7,16 @@ import type { EnvironmentCatalogState } from "@specweave-studio/client-runtime/s
 import type { EnvironmentShellState } from "@specweave-studio/client-runtime/state/shell";
 import { EnvironmentId } from "@specweave-studio/contracts";
 import * as Option from "effect/Option";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   createAllEnvironmentProjectSnapshotsReadyAtom,
+  createAllEnvironmentShellsBootstrappedAtom,
   createEnvironmentShellReportsAtom,
   SHELL_REFRESH_GRACE_MS,
 } from "./shell";
+import { BOOTSTRAP_READ_MS } from "./shellBootstrap";
 
 const LOCAL = EnvironmentId.make("local");
 const REMOTE = EnvironmentId.make("remote");
@@ -157,19 +160,69 @@ describe("environment shell reports", () => {
       expect(remote()).toMatchObject({ arrived: true, live: true, refreshing: false });
       registry.set(shells(REMOTE), shellState("synchronizing"));
       expect(remote()).toMatchObject({ arrived: true, live: false, refreshing: true });
-      // A failed try between two others does not start the wait again.
       vi.advanceTimersByTime(SHELL_REFRESH_GRACE_MS - 1);
-      registry.set(shells(REMOTE), { ...shellState("cached"), error: Option.some("Failed.") });
-      expect(remote()).toMatchObject({ refreshing: true, error: "Failed." });
+      expect(remote()?.refreshing).toBe(true);
       vi.advanceTimersByTime(1);
       expect(remote()).toMatchObject({ arrived: true, live: false, refreshing: false });
       registry.set(shells(REMOTE), shellState("live"));
       expect(remote()).toMatchObject({ live: true, refreshing: false });
       registry.set(shells(REMOTE), shellState("synchronizing"));
       expect(remote()?.refreshing).toBe(true);
+      // A read that failed is said at once, and through the tries that follow.
+      registry.set(shells(REMOTE), { ...shellState("cached"), error: Option.some("Failed.") });
+      expect(remote()).toMatchObject({ refreshing: false, error: "Failed." });
+      registry.set(shells(REMOTE), shellState("synchronizing"));
+      expect(remote()).toMatchObject({ refreshing: false, error: "Failed." });
+      registry.set(shells(REMOTE), shellState("live"));
+      expect(remote()).toMatchObject({ live: true, error: null });
     } finally {
       registry.dispose();
       vi.useRealTimers();
     }
+  });
+});
+
+describe("first load of chats", () => {
+  function firstLoad() {
+    const { catalog, shells, registry } = makeHarness();
+    const settled = createAllEnvironmentShellsBootstrappedAtom({
+      catalogAtom: Atom.make((get) => AsyncResult.success(get(catalog))),
+      connectionAtom: Atom.family((_environmentId: EnvironmentId) =>
+        Atom.make(
+          AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE, phase: "connected" as const }),
+        ),
+      ),
+      shellStateValueAtom: shells,
+    });
+    registry.set(catalog, catalogState([LOCAL, REMOTE]));
+    registry.set(shells(LOCAL), shellState("live"));
+    registry.mount(settled);
+    return { shells, registry, settled };
+  }
+
+  it("settles without a connected machine that never sends its chats", () => {
+    vi.useFakeTimers();
+    const { shells, registry, settled } = firstLoad();
+    try {
+      expect(registry.get(settled)).toBe(false);
+      vi.advanceTimersByTime(BOOTSTRAP_READ_MS - 1);
+      // Another machine's news does not start the wait again.
+      registry.set(shells(LOCAL), shellState("synchronizing"));
+      expect(registry.get(settled)).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(registry.get(settled)).toBe(true);
+    } finally {
+      registry.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it("settles when a connected machine's chats cannot be read, and stays settled", () => {
+    const { shells, registry, settled } = firstLoad();
+    registry.set(shells(REMOTE), { ...shellState("empty"), error: Option.some("Failed.") });
+    expect(registry.get(settled)).toBe(true);
+    registry.set(shells(REMOTE), shellState("empty"));
+    expect(registry.get(settled)).toBe(true);
+    registry.dispose();
   });
 });

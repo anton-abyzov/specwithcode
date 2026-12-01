@@ -45,10 +45,18 @@ export function overviewMachineState(input: {
   readonly reach: MachineReachState;
   readonly reported: boolean;
   readonly stale: boolean;
+  /** It answers, but its chats could not be read. */
+  readonly failed?: boolean;
   /** Why it is down beyond its reach state: signed out of Connect, or only this window cut off. */
   readonly note?: HostDownNote | null;
 }): OverviewMachineState {
-  const reach = input.reach === "connected" && input.stale ? "catching-up" : input.reach;
+  const answers = input.reach === "connected" || input.reach === "catching-up";
+  const reach =
+    answers && input.failed
+      ? "not-answering"
+      : input.reach === "connected" && input.stale
+        ? "catching-up"
+        : input.reach;
   if (reach === "connected")
     return { state: "Online", tone: "moss", word: "online", counted: input.reported };
   return {

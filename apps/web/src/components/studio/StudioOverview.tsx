@@ -487,6 +487,7 @@ export function StudioOverview() {
       reach: hostReachOr(reachStates.get(environmentId), environment.connection),
       reported: report?.arrived === true,
       stale,
+      failed: (report?.error ?? null) !== null,
       note: hostNotes.get(environmentId) ?? null,
     });
     return {
@@ -495,7 +496,7 @@ export function StudioOverview() {
       state: reach.state,
       stateWord: reach.word,
       tone: reach.tone,
-      error: environment.connection.error ?? (report?.arrived ? null : (report?.error ?? null)),
+      error: environment.connection.error ?? report?.error ?? null,
       version: machineVersionState({
         serverVersion: config?.environment.serverVersion ?? null,
         // "Update to" names the newest release known, which may be ahead of this app.

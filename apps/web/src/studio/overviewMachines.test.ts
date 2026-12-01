@@ -25,6 +25,15 @@ describe("overviewMachineState", () => {
       );
   });
 
+  it("says a machine whose chats could not be read is not answering", () => {
+    expect(
+      overviewMachineState({ reach: "connected", reported: false, stale: true, failed: true }),
+    ).toMatchObject({ state: "Not answering", tone: "amber", word: "not answering" });
+    expect(
+      overviewMachineState({ reach: "offline", reported: false, stale: true, failed: true }).state,
+    ).toBe("Offline");
+  });
+
   it("reads a machine that just dropped as reconnecting, not offline", () => {
     expect(overviewMachineState({ reach: "reconnecting", reported: true, stale: true })).toEqual({
       state: "Reconnecting",
