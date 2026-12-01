@@ -62,6 +62,10 @@ export class ScreenShareWindows {
     { ready: boolean; timer: ReturnType<typeof setTimeout> | undefined }
   >();
   private readyWaiters: Array<(ready: boolean) => void> = [];
+  /** Which display each banner covers. */
+  private readonly displayOf = new Map<Electron.BrowserWindow, number>();
+  /** The session the banners up now belong to (its viewer and start); another's never retire into it. */
+  private owner: string | undefined;
   /** The banner's page while banners are up, for a display that arrives later. */
   private bannerUrl: string | undefined;
   private readonly onMessage: (event: Electron.IpcMainEvent, message: unknown) => void;
@@ -160,9 +164,13 @@ export class ScreenShareWindows {
       return false;
     }
     // The banners up now stay until the new ones are ready (1519 security review): a change of
-    // wording never leaves the screen without a working Stop. One that never got ready goes now.
+    // wording never leaves the screen without a working Stop. One that never got ready goes now,
+    // and so does every banner of another session: they never stand in for this one's.
+    const owner = `${view.shortId}:${view.startedAt}`;
+    const same = this.owner === owner;
+    this.owner = owner;
     const up = [...this.retiring, ...this.banners];
-    this.retiring = up.filter((window) => this.isReady(window));
+    this.retiring = same ? up.filter((window) => this.isReady(window)) : [];
     this.banners = [];
     this.destroy(up.filter((window) => !this.retiring.includes(window)));
     const html = dataUrl(bannerHtml(view));
@@ -187,9 +195,18 @@ export class ScreenShareWindows {
    * one they replace.
    */
   ready(): boolean {
-    const all = (windows: ReadonlyArray<Electron.BrowserWindow>) =>
-      windows.length > 0 && windows.every((window) => this.isReady(window));
-    return all(this.banners) || all(this.retiring);
+    // Every display of the current set is covered: by its own ready banner, or, while that one
+    // loads, by a ready one of this same session on that display. A display added since has none.
+    return (
+      this.banners.length > 0 &&
+      this.banners.every(
+        (window) =>
+          this.isReady(window) ||
+          this.retiring.some(
+            (old) => this.isReady(old) && this.displayOf.get(old) === this.displayOf.get(window),
+          ),
+      )
+    );
   }
 
   /** True once every banner last shown is ready; false when one is lost or they are taken down. */
@@ -228,6 +245,7 @@ export class ScreenShareWindows {
       const state = this.readiness.get(window);
       if (state !== undefined) clearTimeout(state.timer);
       this.readiness.delete(window);
+      this.displayOf.delete(window);
       if (!window.isDestroyed()) window.destroy();
     }
   }
@@ -253,6 +271,7 @@ export class ScreenShareWindows {
     });
     overEverything(window);
     this.banners.push(window);
+    this.displayOf.set(window, display.id);
     const lost = () => {
       if (!this.banners.includes(window) && !this.retiring.includes(window)) return;
       this.settleWaiters(false);
@@ -272,6 +291,7 @@ export class ScreenShareWindows {
 
   hideBanner(): void {
     this.bannerUrl = undefined;
+    this.owner = undefined;
     Electron.screen.removeListener("display-added", this.onDisplayAdded);
     const windows = [...this.banners, ...this.retiring];
     // Emptied first, so their closing is not taken for a lost banner.

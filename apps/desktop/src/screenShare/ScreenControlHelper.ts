@@ -302,6 +302,25 @@ export async function releaseWithFreshHelper(
     ...(spawn === undefined ? {} : { spawn }),
   });
   if (started.kind !== "ok") return;
-  await started.link.release(held, { rescue: true });
+  // The helper reads at most `RESCUE_BATCH` key names from one line: more go in more lines, each
+  // answered before the helper is stopped (1519 security review round 2).
+  for (const batch of rescueBatches(held)) await started.link.release(batch, { rescue: true });
   await started.link.stop();
+}
+
+/** Key names one release line may carry: the helper reads no more (`main.swift`, `release`). */
+export const RESCUE_BATCH = 64;
+
+/** A rescue in lines the helper reads whole: keys in groups of `RESCUE_BATCH`, buttons in the first. */
+export function rescueBatches(held: {
+  readonly keys: ReadonlyArray<string>;
+  readonly buttons: ReadonlyArray<string>;
+}): Array<{ readonly keys: ReadonlyArray<string>; readonly buttons: ReadonlyArray<string> }> {
+  const batches: Array<{ keys: ReadonlyArray<string>; buttons: ReadonlyArray<string> }> = [];
+  for (let start = 0; start === 0 || start < held.keys.length; start += RESCUE_BATCH)
+    batches.push({
+      keys: held.keys.slice(start, start + RESCUE_BATCH),
+      buttons: start === 0 ? held.buttons : [],
+    });
+  return batches;
 }

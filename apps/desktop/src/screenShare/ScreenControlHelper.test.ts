@@ -4,7 +4,12 @@ import * as NodeStream from "node:stream";
 
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { startScreenControlHelper } from "./ScreenControlHelper.ts";
+import {
+  RESCUE_BATCH,
+  releaseWithFreshHelper,
+  rescueBatches,
+  startScreenControlHelper,
+} from "./ScreenControlHelper.ts";
 
 /** A helper process that answers as the real one does, and records what it was told. */
 const fakeHelper = (options: {
@@ -568,5 +573,27 @@ describe("1519 security review: Stop cuts the helper's input off out of band", (
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("1519 security review round 2: a rescue the helper reads whole", () => {
+  it("more keys than one line carries go in more lines, buttons in the first", () => {
+    const keys = Array.from({ length: RESCUE_BATCH + 1 }, (_, index) => `Key${index}`);
+    expect(rescueBatches({ keys, buttons: ["left"] })).toEqual([
+      { keys: keys.slice(0, RESCUE_BATCH), buttons: ["left"] },
+      { keys: keys.slice(RESCUE_BATCH), buttons: [] },
+    ]);
+    expect(rescueBatches({ keys: [], buttons: ["left"] })).toEqual([
+      { keys: [], buttons: ["left"] },
+    ]);
+  });
+
+  it("a fresh helper is sent every batch, each answered, before it is stopped", async () => {
+    const helper = fakeHelper({ answerRelease: true, gate: 2 });
+    const keys = Array.from({ length: 65 }, (_, index) => `Key${index}`);
+    await releaseWithFreshHelper("/helper", { keys, buttons: [] }, () => helper.child as never);
+    const releases = helper.lines.filter((line) => line.t === "release");
+    expect(releases.map((line) => (line.keys as Array<string>).length)).toEqual([64, 1]);
+    expect(releases.every((line) => line.rescue === true)).toBe(true);
   });
 });

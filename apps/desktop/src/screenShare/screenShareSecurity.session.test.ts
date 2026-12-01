@@ -75,22 +75,77 @@ describe("Stop keeps the indicator until the helper is gone (major 2)", () => {
     expect(viewer.controls.at(-1)).toEqual({ mode: "viewing", reason: "ended" });
   });
 
-  it("a late hide never takes down the next session's banner", async () => {
+  it("no new session opens while the last one's helper is still on its way out", async () => {
     const r = rig({ control: true });
     await controlling(r);
     const exit = deferred();
     r.control.heldExit = exit.promise;
     r.sessions.stop();
-    // The first session's last record and close are out before the next one starts.
     await vi.waitFor(() => expect(r.closes).toHaveLength(1));
     expect(r.state.bannerVisible).toBe(true);
-    // The next session goes live while the first helper is still on its way out.
-    const next = (await connect(r, await makeDevice("Phone"), { sid: SID2 }))!;
-    await r.sessions.answerPrompt(SID2, "once");
+    expect(r.sessions.status().busy).toBe(true);
+    // Its banner still says who controlled: nobody else's session starts under it.
+    expect(await connect(r, await makeDevice("Phone"), { sid: SID2 })).toBeNull();
+    expect(r.closes.at(-1)).toEqual({ sid: SID2, reason: "busy" });
     exit.resolve();
-    await next.drain();
-    expect(next.states.at(-1)?.phase).toBe("live");
+    await r.sessions.controlGone();
+    expect(r.state.bannerVisible).toBe(false);
+    expect(r.sessions.status().busy).toBe(false);
+  });
+
+  it("a second end while the helper is still on its way out keeps the banner too (round 2)", async () => {
+    const r = rig({ control: true });
+    const viewer = await controlling(r);
+    const exit = deferred();
+    r.control.heldExit = exit.promise;
+    // The viewer ends control, then the owner presses Stop before the helper is gone.
+    await send(viewer, r, SCREEN_SHARE_RECORD.controlEnd, {});
+    await vi.waitFor(() => expect(r.control.stops).toBe(1));
+    r.sessions.stop();
+    await vi.waitFor(() => expect(r.closes).toHaveLength(1));
     expect(r.state.bannerVisible).toBe(true);
+    expect(r.banners.at(-1)?.controlling).toBe(true);
+    exit.resolve();
+    await r.sessions.controlGone();
+    expect(r.state.bannerVisible).toBe(false);
+  });
+});
+
+describe("one control attempt at a time (round 2)", () => {
+  it("an attempt cancelled while its banner loads never starts a helper on the next one's readiness", async () => {
+    const r = rig({ control: true });
+    const viewer = await controlling(r);
+    await viewer.tell(SCREEN_SHARE_RECORD.controlEnd, {});
+    expect(r.control.starts).toBe(1);
+    // With the saved grant: ask, cancel while the banner loads, ask again; one readiness for both.
+    const ready = deferred<boolean>();
+    r.state.heldBannerReady = ready.promise;
+    await send(viewer, r, SCREEN_SHARE_RECORD.controlRequest, {});
+    await send(viewer, r, SCREEN_SHARE_RECORD.controlEnd, {});
+    r.state.heldBannerReady = ready.promise;
+    await send(viewer, r, SCREEN_SHARE_RECORD.controlRequest, {});
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    ready.resolve(true);
+    await viewer.drain();
+    expect(r.control.starts).toBe(2);
+    expect(r.control.stops).toBe(1);
+    expect(viewer.controls.at(-1)).toEqual({ mode: "controlling", text: true });
+  });
+});
+
+describe("a frame in flight when the banner stops counting is dropped (round 2)", () => {
+  it("a look that finishes after readiness dropped sends nothing", async () => {
+    const r = rig();
+    const grab = deferred<ReturnType<typeof frame>>();
+    // The first look, taken as the view goes live, waits; the banner stops counting meanwhile.
+    r.state.heldGrab = grab.promise;
+    const going = live(r, await makeDevice());
+    await vi.waitFor(() => expect(r.state.grabbed).toHaveLength(1));
+    r.state.bannerReady = false;
+    grab.resolve(frame("late"));
+    const viewer = await going;
+    expect(viewer.states.at(-1)?.phase).toBe("live");
+    expect(viewer.frames).toEqual([]);
   });
 });
 

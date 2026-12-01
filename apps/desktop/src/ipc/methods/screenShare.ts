@@ -719,6 +719,8 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
         sessions.shutdown();
         // Long enough for the last word to reach the viewer, never a reason to hang the quit.
         await Promise.race([sessions.idle(), new Promise((resolve) => setTimeout(resolve, 500))]);
+        // The banner stays until a control helper is gone; its stop is bounded at a few seconds.
+        await sessions.controlGone();
         host.stop();
         windows.dispose();
         capture.dispose();

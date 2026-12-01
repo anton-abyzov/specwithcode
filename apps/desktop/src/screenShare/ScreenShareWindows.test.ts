@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 const mocks = vi.hoisted(() => ({
   listeners: [] as Array<(event: unknown, message: unknown) => void>,
   windows: [] as Array<unknown>,
+  displayAdded: null as ((event: unknown, display: unknown) => void) | null,
 }));
 
 vi.mock("node:fs", () => ({ existsSync: () => true }));
@@ -21,9 +22,11 @@ vi.mock("electron", () => ({
     removeListener: () => {},
   },
   screen: {
-    getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1512, height: 944 } }],
-    getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1512, height: 944 } }),
-    on: () => {},
+    getAllDisplays: () => [{ id: 1, workArea: { x: 0, y: 0, width: 1512, height: 944 } }],
+    getPrimaryDisplay: () => ({ id: 1, workArea: { x: 0, y: 0, width: 1512, height: 944 } }),
+    on: (_name: string, listener: (event: unknown, display: unknown) => void) => {
+      mocks.displayAdded = listener;
+    },
     removeListener: () => {},
   },
 }));
@@ -162,5 +165,28 @@ describe("banner readiness", () => {
     windows.hideBanner();
     await expect(waiting).resolves.toBe(false);
     expect(lost).toBe(0);
+  });
+
+  it("another session's banner never stands in while this one's loads (round 2)", () => {
+    windows.showBanner(view);
+    const first = mocks.windows[0] as FakeWindow;
+    say(first, "ready");
+    expect(windows.showBanner({ ...view, shortId: "Z9ZZ", startedAt: 1 })).toBe(true);
+    expect(first.isDestroyed()).toBe(true);
+    expect(windows.ready()).toBe(false);
+  });
+
+  it("a display added while a replacement loads is not covered by the old banner (round 2)", () => {
+    windows.showBanner(view);
+    say(mocks.windows[0] as FakeWindow, "ready");
+    windows.showBanner({ ...view, controlling: true });
+    // The same session's old banner covers its display meanwhile.
+    expect(windows.ready()).toBe(true);
+    mocks.displayAdded?.({}, { id: 2, workArea: { x: 1512, y: 0, width: 2560, height: 1440 } });
+    expect(windows.ready()).toBe(false);
+    say(mocks.windows[1] as FakeWindow, "ready");
+    expect(windows.ready()).toBe(false);
+    say(mocks.windows[2] as FakeWindow, "ready");
+    expect(windows.ready()).toBe(true);
   });
 });

@@ -164,6 +164,11 @@ interface Control {
   typing: HostTyping;
   cancelAsk?: () => void;
   cancelHeld?: () => void;
+  /**
+   * 1519 security review round 2: each start of control is one attempt. Its waits, its helper and
+   * the helper's callbacks count only while it is still the latest; a cancelled one stops there.
+   */
+  attempt: number;
 }
 
 type Phase = "hello" | "proof" | "prompt" | "authenticating" | "code" | "live";
@@ -285,6 +290,11 @@ export class ScreenShareSessions {
   private switchUses = 0;
   /** The session whose banner is up. A late hide of an ended session never takes down a newer one's. */
   private bannerOf: Session | null = null;
+  /**
+   * 1519 security review: a control helper told to stop and not yet gone. Until it is, its banner
+   * stays, every later end waits on it too, no new helper starts and no new session opens.
+   */
+  private exiting: Promise<void> | null = null;
   private readonly deps: ScreenShareSessionDeps;
 
   constructor(deps: ScreenShareSessionDeps) {
@@ -321,8 +331,22 @@ export class ScreenShareSessions {
     return {
       enabled: store.enabled,
       supported: platformSupported && store.supported,
-      busy: this.session !== null,
+      busy: this.session !== null || this.exiting !== null,
     };
+  }
+
+  /** Resolves once no control helper is on its way out (each stop is bounded). The app waits on it before quitting. */
+  async controlGone(): Promise<void> {
+    while (this.exiting !== null) await this.exiting;
+  }
+
+  /** Keeps a stopping helper's exit until it resolves; the returned promise is the one to wait on. */
+  private noteExit(gone: Promise<void>): Promise<void> {
+    const exiting: Promise<void> = gone.then(() => {
+      if (this.exiting === exiting) this.exiting = null;
+    });
+    this.exiting = exiting;
+    return exiting;
   }
 
   /** The device viewing right now, for the settings page. */
@@ -352,7 +376,8 @@ export class ScreenShareSessions {
       this.audit({ id: sid, device, outcome: "refused", reason, endedAt: this.deps.now() });
       this.deps.close(sid, reason);
     };
-    if (this.session !== null) return this.deps.close(sid, "busy");
+    // A helper from the last session still on its way out: its banner is still up, so this waits.
+    if (this.session !== null || this.exiting !== null) return this.deps.close(sid, "busy");
     if (!platformSupported || !store.supported) return refuse("unsupported");
     if (!store.enabled) return refuse("off");
     if (!this.deps.screenRecording()) return refuse("no_permission");
@@ -394,6 +419,7 @@ export class ScreenShareSessions {
         inputTimes: [],
         blocked: null,
         typing: new HostTyping(),
+        attempt: 0,
       },
       inbox: Promise.resolve(),
       inboxQueue: [],
@@ -903,6 +929,9 @@ export class ScreenShareSessions {
           return;
         }
         if (session.showingLocked) this.sendLive(session);
+        // The banner may have stopped counting while this look ran (a display added): the picture
+        // is dropped before it takes a number, and the next look tries again.
+        if (!this.deps.banner.ready()) return;
         const changed = grab.kind === "frame" && grab.digest !== session.lastDigest;
         session.fastLooks = fastLooksAfter(session.fastLooks, changed);
         if (grab.kind !== "frame" || !changed) return;
@@ -1185,6 +1214,16 @@ export class ScreenShareSessions {
     const deps = this.deps.control;
     if (deps === undefined) return;
     control.mode = "starting";
+    control.attempt += 1;
+    const attempt = control.attempt;
+    const current = () =>
+      this.session === session && control.mode === "starting" && control.attempt === attempt;
+    /** A callback of this attempt's helper; nothing once a later attempt or an end replaced it. */
+    const mine =
+      <A extends Array<unknown>>(run: (...args: A) => void) =>
+      (...args: A) => {
+        if (control.attempt === attempt) run(...args);
+      };
     const backToViewing = (reason: ScreenShareControlReason) => {
       control.mode = "off";
       if (!this.deps.banner.show(this.bannerView(session, false)))
@@ -1197,8 +1236,13 @@ export class ScreenShareSessions {
     // 1519 security review: the "is controlling" banner's own page must say it is drawn with a
     // working Stop before anything else; until then the earlier banner stays up.
     const shown = await this.deps.banner.whenReady();
-    if (this.session !== session || control.mode !== "starting") return;
+    if (!current()) return;
     if (!shown) return this.end(session, "banner_lost");
+    // An earlier helper still on its way out: the new one starts after it is gone.
+    if (this.exiting !== null) {
+      await this.controlGone();
+      if (!current()) return;
+    }
     control.outcome = outcome;
     control.startedAt = this.deps.now();
     delete control.endedAt;
@@ -1220,21 +1264,23 @@ export class ScreenShareSessions {
     let started: ScreenControlStart;
     try {
       started = await deps.start({
-        onBlocked: (blocked) => this.controlBlocked(session, blocked),
-        onExit: () => this.helperGone(session),
-        onApps: (apps) => this.controlReply(session, SCREEN_SHARE_RECORD.apps, { apps }),
-        onActionDone: (result) =>
+        onBlocked: mine((blocked) => this.controlBlocked(session, blocked)),
+        onExit: mine(() => this.helperGone(session)),
+        onApps: mine((apps) => this.controlReply(session, SCREEN_SHARE_RECORD.apps, { apps })),
+        onActionDone: mine((result) =>
           this.controlReply(session, SCREEN_SHARE_RECORD.actionResult, result),
-        onInputSource: (source) => this.inputSourceChanged(session, source),
-        onInputDone: (id, ok, posted) =>
+        ),
+        onInputSource: mine((source) => this.inputSourceChanged(session, source)),
+        onInputDone: mine((id, ok, posted) =>
           this.sendTyped(session, control.typing.done(id, ok, posted)),
+        ),
       });
     } catch {
       started = { kind: "unavailable" };
     }
-    // Ended, or control stopped, while the helper was starting.
-    if (this.session !== session || control.mode !== "starting") {
-      if (started.kind === "ok") void started.link.stop();
+    // Ended, control stopped, or a later attempt took over, while the helper was starting.
+    if (!current()) {
+      if (started.kind === "ok") void this.noteExit(started.link.stop());
       return;
     }
     if (started.kind !== "ok") {
@@ -1473,12 +1519,13 @@ export class ScreenShareSessions {
     delete control.cancelAsk;
     control.cancelHeld?.();
     delete control.cancelHeld;
+    // An earlier helper still on its way out is waited on by every later end too.
     if (control.mode === "asking" || control.mode === "authenticating") {
       control.mode = "off";
       this.deps.prompt.hide();
-      return null;
+      return this.exiting;
     }
-    if (control.mode === "off") return null;
+    if (control.mode === "off") return this.exiting;
     const link = control.link;
     delete control.link;
     const held = control.held.take();
@@ -1487,7 +1534,7 @@ export class ScreenShareSessions {
     if (link !== undefined) {
       // The release goes down the pipe before it closes; the helper also lets go as it exits.
       void this.track(link.release(held));
-      gone = link.stop();
+      gone = this.noteExit(link.stop());
     } else if (held.keys.length > 0 || held.buttons.length > 0)
       this.deps.control?.releaseOrphaned(held);
     control.mode = "off";
@@ -1495,7 +1542,7 @@ export class ScreenShareSessions {
     if (control.startedAt !== undefined && control.endedAt === undefined)
       control.endedAt = this.deps.now();
     this.deps.control?.controlled(false);
-    return gone;
+    return gone ?? this.exiting;
   }
 
   private audit(input: {
