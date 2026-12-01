@@ -65,8 +65,13 @@ export const GUIDED_TOUR_STEPS: readonly GuidedTourStep[] = [
   {
     id: "projects",
     route: "/",
-    // The two optional sidebars mark their own projects part.
-    targets: ["#sws-side-projects", '[data-guided-tour="projects"]'],
+    // The two optional sidebars mark their own projects part; a search in the inbox sidebar
+    // hides it, so the project tools beside the search stand in.
+    targets: [
+      "#sws-side-projects",
+      '[data-guided-tour="projects"]',
+      '[data-guided-tour="projects-tools"]',
+    ],
     required: true,
     title: "Projects",
     body: "Each project keeps its chats here, and a chat's menu holds Project settings for it.",

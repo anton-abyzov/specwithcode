@@ -5812,15 +5812,16 @@ export default function Sidebar() {
               </DndContext>
             </TooltipProvider>
           ) : null}
-          {!isSearchingThreads &&
-          (sidebarView === "recent" || projects.length === 0) &&
-          visibleDraftSessionCount === 0 &&
-          pinnedThreads.length +
-            activeThreads.length +
-            workingThreads.length +
-            snoozedThreads.length +
-            settledThreads.length ===
-            0 ? (
+          {projects.length === 0 ||
+          (!isSearchingThreads &&
+            sidebarView === "recent" &&
+            visibleDraftSessionCount === 0 &&
+            pinnedThreads.length +
+              activeThreads.length +
+              workingThreads.length +
+              snoozedThreads.length +
+              settledThreads.length ===
+              0) ? (
             <div
               className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground"
               data-guided-tour={projects.length === 0 ? "projects" : undefined}

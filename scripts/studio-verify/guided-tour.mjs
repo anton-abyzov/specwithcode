@@ -355,10 +355,16 @@ try {
 
       if (desktop) {
         // Each optional sidebar marks its own projects part, not a toolbar around it.
-        for (const [sidebar, text] of [
-          ["inboxSidebarEnabled", withProject ? "Projects" : "No projects yet"],
-          ["legacySidebarEnabled", "Projects"],
+        for (const [sidebar, searching] of [
+          ["inboxSidebarEnabled", false],
+          ["inboxSidebarEnabled", true],
+          ["legacySidebarEnabled", false],
         ]) {
+          const inbox = sidebar === "inboxSidebarEnabled";
+          const label = `${sidebar}${searching ? " while searching" : ""}`;
+          const tools = searching && withProject;
+          const text = tools ? "" : inbox && !withProject ? "No projects yet" : "Projects";
+
           const stored = await page.evaluate(
             () => localStorage.getItem("studio:client-settings:v1") ?? "{}",
           );
@@ -371,6 +377,7 @@ try {
             [stored, sidebar],
           );
           await page.goto(`${origin}/`);
+          if (searching) await page.getByRole("combobox", { name: "Search threads" }).fill("zzz");
           await page.getByRole("button", { name: "Quick guides", exact: true }).click();
           await page.getByRole("button", { name: "Take the tour", exact: true }).click();
           await overlay.waitFor({ timeout: 5000 });
@@ -379,29 +386,39 @@ try {
             .locator('[data-tour-step="projects"]:not([data-tour-target="waiting"])')
             .waitFor({ timeout: 8000 });
           await page.waitForTimeout(250);
-          const marked = await page.evaluate(() => {
-            const ring = document.querySelector("[data-guided-tour-spotlight]");
-            const target = document.querySelector('[data-guided-tour="projects"]');
-            const a = ring?.getBoundingClientRect();
-            const b = target?.getBoundingClientRect();
-            return {
-              text: target?.textContent ?? "",
-              ringed:
-                !!a &&
-                !!b &&
-                a.left <= b.left &&
-                a.right >= b.right &&
-                a.top <= b.top &&
-                a.bottom >= b.bottom,
-            };
-          });
+          const marked = await page.evaluate(
+            (selector) => {
+              const ring = document.querySelector("[data-guided-tour-spotlight]");
+              const target = document.querySelector(selector);
+              const a = ring?.getBoundingClientRect();
+              const b = target?.getBoundingClientRect();
+              return {
+                text: target?.textContent ?? "",
+                ringed:
+                  !!a &&
+                  !!b &&
+                  a.left <= b.left &&
+                  a.right >= b.right &&
+                  a.top <= b.top &&
+                  a.bottom >= b.bottom,
+                shadow: ring ? getComputedStyle(ring).boxShadow : "",
+              };
+            },
+            `[data-guided-tour="${tools ? "projects-tools" : "projects"}"]`,
+          );
           await page.screenshot({
-            path: NodePath.join(out, `02-projects-${sidebar}-${name}.png`),
+            path: NodePath.join(
+              out,
+              `02-projects-${sidebar}${searching ? "-search" : ""}-${name}.png`,
+            ),
             animations: "disabled",
           });
           check(
-            `${name}: ${sidebar} rings its projects part`,
-            marked.ringed && marked.text.startsWith(text),
+            `${name}: ${label} rings its projects part`,
+            marked.ringed &&
+              marked.text.startsWith(text) &&
+              // The accent outline, then the dim layer around it.
+              /0px 0px 0px 2px.*0px 0px 0px 9999px/.test(marked.shadow),
             marked,
           );
           await page.keyboard.press("Escape");

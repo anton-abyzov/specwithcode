@@ -396,13 +396,13 @@ function GuidedTourOverlay({ index }: { readonly index: number }) {
           aria-hidden="true"
           data-guided-tour-decor=""
           data-guided-tour-spotlight=""
-          className="pointer-events-none absolute rounded-xl ring-2 ring-primary motion-safe:transition-[top,left,width,height] motion-safe:duration-200"
+          className="pointer-events-none absolute rounded-xl motion-safe:transition-[top,left,width,height] motion-safe:duration-200"
           style={{
             top: spotlit.top,
             left: spotlit.left,
             width: spotlit.width,
             height: spotlit.height,
-            boxShadow: "0 0 0 9999px rgb(0 0 0 / 0.55)",
+            boxShadow: "0 0 0 2px var(--color-primary), 0 0 0 9999px rgb(0 0 0 / 0.55)",
           }}
         />
       ) : null}
