@@ -22,3 +22,11 @@ export const windowsSystem32Dir = (env: NodeJS.ProcessEnv = process.env): string
 
 export const windowsPowerShellPath = (env: NodeJS.ProcessEnv = process.env): string =>
   windowsSystem32Path(NodePath.win32.join("WindowsPowerShell", "v1.0", "powershell.exe"), env);
+
+/** PowerShell 7 from its fixed install folder; a bare `pwsh.exe` is read from the working folder first. */
+export const windowsPwshPath = (env: NodeJS.ProcessEnv = process.env): string => {
+  const programFiles = [env["ProgramFiles"], env["ProgramW6432"]]
+    .map((value) => value?.trim() ?? "")
+    .find((value) => /^[A-Za-z]:[\\/]/u.test(value));
+  return NodePath.win32.join(programFiles ?? "C:\\Program Files", "PowerShell", "7", "pwsh.exe");
+};

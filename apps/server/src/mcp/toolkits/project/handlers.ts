@@ -501,6 +501,12 @@ const assertProjectWorktree = Effect.fn("mcp.assertProjectWorktree")(function* (
         const text = new TextDecoder().decode(otherRecord.value);
         const trimmed = text.split("\0")[0]!.trimEnd();
         const folder = trimmed.replace(/[\\/]\.git$/u, "");
+        // A share or device spelling (\\host, //?/C:) or a rooted path with no
+        // drive is not one this check can place: count it as naming the folder.
+        if (/^[A-Za-z]:[\\/]/u.test(slots) && /^[\\/]/u.test(folder)) {
+          naming += 1;
+          continue;
+        }
         const absolute =
           folder.startsWith("/") || /^[A-Za-z]:[\\/]/u.test(folder)
             ? folder
