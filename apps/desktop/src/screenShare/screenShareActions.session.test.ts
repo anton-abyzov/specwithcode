@@ -110,6 +110,22 @@ describe("named actions and open apps (1519 AC-36, AC-49, AC-50)", () => {
     expect(r.control.releases.length).toBeGreaterThan(0);
   });
 
+  it("runs nothing while the helper reads the machine locked, before the picture does (AC-36)", async () => {
+    const r = rig({ control: true });
+    const viewer = await controlling(r);
+    r.control.onBlocked?.("locked");
+    await viewer.tell(SCREEN_SHARE_RECORD.action, { name: "spotlight" });
+    expect(r.control.actions).toEqual([]);
+    expect(viewer.replies).toContainEqual({
+      type: SCREEN_SHARE_RECORD.actionResult,
+      body: { name: "spotlight", ok: false },
+    });
+    // Unlocked again: the next action runs.
+    r.control.onBlocked?.(null);
+    await viewer.tell(SCREEN_SHARE_RECORD.action, { name: "spotlight" });
+    expect(r.control.actions).toEqual([{ name: "spotlight" }]);
+  });
+
   it("release_keys with nothing held still drops an edge push's remaining moves", async () => {
     const r = rig({ control: true });
     const viewer = await controlling(r);

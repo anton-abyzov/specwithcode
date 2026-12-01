@@ -53,6 +53,13 @@ import * as Schema from "effect/Schema";
 
 /** How often the last "frame received" is repeated while nothing new arrives. */
 export const SCREEN_VIEWER_HEARTBEAT_MS = 20_000;
+
+/**
+ * The most bytes of records from the machine that wait here to be read. A machine paces its
+ * pictures (one waits for the last to be confirmed), so only a machine that ignores that, or a
+ * view that froze for long, gets near it; past it the view ends rather than drop a record.
+ */
+export const SCREEN_VIEWER_INBOUND_MAX_BYTES = 64 * 1024 * 1024;
 /** The server's close for a sign-in that ended. */
 export const SCREEN_VIEWER_CLOSE_SIGNED_OUT = 4401;
 
@@ -146,7 +153,22 @@ export interface ScreenViewerActions {
   readonly last?: ScreenShareActionResult;
   /** The open apps were asked for and the machine has not refused. */
   readonly asked: boolean;
+  /**
+   * The open apps were refused this many times in a row with no list since (an ask that waited
+   * too long in the helper, or a lock as control began).
+   */
+  readonly refusals?: number;
+  /** When a refused ask is tried again by the ticks, while this view can act. */
+  readonly retryAt?: number;
 }
+
+/**
+ * A refused open-apps ask is tried again after this long, then twice as long, up to
+ * `SCREEN_VIEWER_APPS_RETRIES` times (#1099 round 6): an ask that expired in the helper's queue
+ * does not leave the Apps strip empty. A state or control record still asks again past that.
+ */
+export const SCREEN_VIEWER_APPS_RETRY_MS = 2_000;
+export const SCREEN_VIEWER_APPS_RETRIES = 3;
 
 /** The largest app icon kept, in pixels a side (the machine sends 32). */
 export const SCREEN_VIEWER_ICON_MAX_PX = 64;
@@ -213,8 +235,17 @@ export type ScreenViewerEvent =
     }
   | { readonly t: "handshake_failed"; readonly failure: string }
   | { readonly t: "no_device_key" }
-  /** A sealed record from the machine, opened. */
-  | { readonly t: "record"; readonly type: number; readonly data: Uint8Array; readonly now: number }
+  /**
+   * A sealed record from the machine, opened. `stale`: a frame with a newer frame already opened
+   * behind it (the viewer fell behind); it is checked and confirmed like any other, not drawn.
+   */
+  | {
+      readonly t: "record";
+      readonly type: number;
+      readonly data: Uint8Array;
+      readonly now: number;
+      readonly stale?: true;
+    }
   | { readonly t: "typed_code"; readonly text: string }
   | { readonly t: "choose_display"; readonly displayId: string }
   /** The picture area changed size, or the picture choice changed. */
@@ -373,8 +404,13 @@ const withoutActions = (model: ScreenViewerModel): ScreenViewerModel => {
   return rest;
 };
 
+/** Whether the open apps can be asked for: this view can act and the helper reads unlocked too. */
+const canAskApps = (model: ScreenViewerModel): boolean =>
+  screenViewerCanAct(model) &&
+  !(model.control.mode === "controlling" && model.control.blocked === "locked");
+
 const askApps = (model: ScreenViewerModel): ScreenViewerStep =>
-  screenViewerCanAct(model) && model.actions?.asked !== true
+  canAskApps(model) && model.actions?.asked !== true
     ? {
         model: { ...model, actions: { apps: [], icons: {}, ...model.actions, asked: true } },
         effects: [actionSend({ name: "apps" })],
@@ -512,6 +548,7 @@ function onRecord(
   type: number,
   data: Uint8Array,
   now: number,
+  stale = false,
 ): ScreenViewerStep {
   if (type === SCREEN_SHARE_RECORD.state) {
     let state: ScreenShareSessionState;
@@ -593,9 +630,23 @@ function onRecord(
       const body: unknown = JSON.parse(decoder.decode(data));
       if (type === SCREEN_SHARE_RECORD.actionResult) {
         const last = decodeActionResult(body);
-        // The open apps were refused (locked as control began): asked again once it can act.
-        const asked = actions.asked && !(last.name === "apps" && !last.ok);
-        return stay({ ...model, actions: { ...actions, last, asked } });
+        if (last.name !== "apps" || last.ok) return stay({ ...model, actions: { ...actions, last } });
+        // The open apps were refused (locked as control began, or the ask waited too long in the
+        // helper): asked again once it can act, and by the ticks a few times with a wait.
+        const refusals = (actions.refusals ?? 0) + 1;
+        const { retryAt: _old, ...rest } = actions;
+        return stay({
+          ...model,
+          actions: {
+            ...rest,
+            last,
+            asked: false,
+            refusals,
+            ...(refusals <= SCREEN_VIEWER_APPS_RETRIES
+              ? { retryAt: now + SCREEN_VIEWER_APPS_RETRY_MS * 2 ** (refusals - 1) }
+              : {}),
+          },
+        });
       }
       // One row per app: a second row with the same bundle id is not shown.
       const ids = new Set<string>();
@@ -610,9 +661,11 @@ function onRecord(
         const icon = app.icon ?? actions.icons[app.bundleId];
         if (icon !== undefined && isSmallPng(icon)) icons[app.bundleId] = icon;
       }
+      // A list came: the refusals in a row are over.
+      const { refusals: _refusals, retryAt: _retryAt, ...rest } = actions;
       return stay({
         ...model,
-        actions: { ...actions, icons, apps: apps.map(({ icon: _icon, ...app }) => app) },
+        actions: { ...rest, icons, apps: apps.map(({ icon: _icon, ...app }) => app) },
       });
     } catch {
       return ended(model, { kind: "handshake" });
@@ -631,8 +684,9 @@ function onRecord(
     const { header, jpeg } = frame;
     if (header.seq <= model.lastSeq || header.width <= 0 || header.height <= 0)
       return ended(model, { kind: "handshake" });
-    // A frame of the display just left: confirmed so the machine moves on, not drawn.
-    if (header.displayId !== phase.displayId)
+    // A frame of the display just left, or one a newer frame already replaced: confirmed so the
+    // machine moves on, not drawn.
+    if (header.displayId !== phase.displayId || stale)
       return {
         model: { ...model, lastSeq: header.seq, lastSaidAt: now },
         effects: [frameSeen(header.seq)],
@@ -697,7 +751,7 @@ export function reduceScreenViewer(
       // Sealed records mean the handshake finished; before that there is no session to read.
       return model.machineKey === null
         ? ended(model, { kind: "handshake" })
-        : onRecord(model, event.type, event.data, event.now);
+        : onRecord(model, event.type, event.data, event.now, event.stale === true);
     case "typed_code": {
       if (phase.kind !== "needs_code" || phase.sent || model.code === null) return stay(model);
       if (!screenShareCodeMatches(event.text, model.code)) {
@@ -803,6 +857,20 @@ export function reduceScreenViewer(
       return ended(model, screenViewerEndOfClose(event.code, event.reason, event.opened), []);
     case "tick": {
       if (phase.kind !== "live") return stay(model);
+      // A refused open-apps ask is tried again when its wait is over and this view can act; while
+      // it cannot (locked, not controlling) the wait does not count against it.
+      const retryAt = model.actions?.retryAt;
+      if (
+        retryAt !== undefined &&
+        model.actions?.asked === false &&
+        event.now >= retryAt &&
+        canAskApps(model)
+      ) {
+        const { retryAt: _due, ...actions } = model.actions;
+        const retried = askApps({ ...model, actions });
+        const rest = reduceScreenViewer(retried.model, event);
+        return { model: rest.model, effects: [...retried.effects, ...rest.effects] };
+      }
       const noPicture =
         !phase.locked &&
         !model.hasPicture &&

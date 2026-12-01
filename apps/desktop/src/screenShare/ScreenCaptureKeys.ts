@@ -2,7 +2,11 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { ScreenCaptureKeyMessage } from "@specweave-studio/contracts";
-import { CAPTURE_POLL_MS, captureWatchdogTick } from "./screenCaptureKeys.logic.ts";
+import {
+  CAPTURE_POLL_MS,
+  captureTickLate,
+  captureWatchdogTick,
+} from "./screenCaptureKeys.logic.ts";
 
 /** A new instance per focused picture. A failed child stays down until another focus gesture. */
 export class ScreenCaptureKeys {
@@ -14,6 +18,10 @@ export class ScreenCaptureKeys {
   private lastPulse = performance.now();
   private lastWrite: number | null = null;
   private unanswered = 0;
+  /** When the interval last fired, to tell a late tick. */
+  private lastInterval: number | null = null;
+  /** A late tick's check waits on `setImmediate`; the interval adds no other meanwhile. */
+  private deferred = false;
 
   private readonly deadline: () => number | null;
   private readonly deliver: (message: ScreenCaptureKeyMessage) => void;
@@ -76,10 +84,27 @@ export class ScreenCaptureKeys {
           this.stop();
       }
     });
-    this.timer = setInterval(() => this.tick(), CAPTURE_POLL_MS);
+    this.timer = setInterval(() => this.onInterval(), CAPTURE_POLL_MS);
   }
 
-  private tick() {
+  /**
+   * A late interval tick checks after this turn's poll phase (`setImmediate`): pulses the helper
+   * sent while this process stalled are read first. `captureReady` calls `tick` directly.
+   */
+  private onInterval() {
+    const now = performance.now();
+    const late = captureTickLate(this.lastInterval, now);
+    this.lastInterval = now;
+    if (this.deferred) return;
+    if (!late) return this.tick();
+    this.deferred = true;
+    setImmediate(() => {
+      this.deferred = false;
+      if (!this.ended) this.tick();
+    });
+  }
+
+  private tick(recheck = false) {
     const now = performance.now();
     const until = this.deadline();
     if (until === null) return this.stop();
@@ -90,6 +115,17 @@ export class ScreenCaptureKeys {
       lastWrite: this.lastWrite,
       unanswered: this.unanswered,
     });
+    if (watch.kill && !recheck) {
+      // A kill is decided only after this turn's poll phase has read any pulse already waiting
+      // (PR 1186 review): the same check runs again on `setImmediate`, nothing written meanwhile.
+      if (this.deferred) return;
+      this.deferred = true;
+      setImmediate(() => {
+        this.deferred = false;
+        if (!this.ended) this.tick(true);
+      });
+      return;
+    }
     this.unanswered = watch.unanswered;
     if (watch.kill) return this.stop();
     if (!this.ready) return;

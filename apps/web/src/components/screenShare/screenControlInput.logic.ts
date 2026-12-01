@@ -24,6 +24,7 @@ import {
   SCREEN_SHARE_INPUT_PER_SECOND,
   SCREEN_SHARE_KEY_CODES,
   SCREEN_SHARE_KEY_CODES_2,
+  SCREEN_SHARE_KEY_CODES_3,
   type ScreenShareGesturePhase,
   type ScreenShareInputEvent,
 } from "@specweave-studio/contracts";
@@ -74,9 +75,14 @@ export const wheelPixels = (delta: number, deltaMode: number): number => {
   return Number.isFinite(pixels) ? clamp(Math.round(pixels), -SCROLL_MAX, SCROLL_MAX) : 0;
 };
 
-/** Whether a key can go to the machine: `keys2` machines take a few more. */
-export const isControlKey = (code: string, keys2 = false): boolean =>
-  (keys2 ? SCREEN_SHARE_KEY_CODES_2 : SCREEN_SHARE_KEY_CODES).has(code);
+/** Whether a key can go to the machine: `keys2` machines take a few more, `fn` ones Fn too. */
+export const isControlKey = (code: string, keys2 = false, fn = false): boolean =>
+  (keys2 && fn
+    ? SCREEN_SHARE_KEY_CODES_3
+    : keys2
+      ? SCREEN_SHARE_KEY_CODES_2
+      : SCREEN_SHARE_KEY_CODES
+  ).has(code);
 
 /** With a key held and nothing else to send, a record this often keeps the machine holding it. */
 export const KEEP_HELD_MS = 2_000;
@@ -91,6 +97,7 @@ const MODIFIER_CODES: ReadonlySet<string> = new Set([
   "MetaLeft",
   "MetaRight",
   "CapsLock",
+  "Fn",
 ]);
 
 /** How a key event is told to `ControlInput.key`, as the browser gave it. */
@@ -251,6 +258,8 @@ export class ControlInput {
   constructor(
     private readonly options: {
       readonly keys2?: boolean;
+      /** The machine reads Fn (`fn`). */
+      readonly fn?: boolean;
       readonly chords?: boolean;
       /**
        * Each Caps Lock edge the browser gives is one lock change (a Mac: down turning it on, up
@@ -378,7 +387,7 @@ export class ControlInput {
    */
   key(sample: KeySample, at?: number): void {
     const keys2 = this.options.keys2 === true;
-    if (!isControlKey(sample.code, keys2)) return;
+    if (!isControlKey(sample.code, keys2, this.options.fn === true)) return;
     const extra = {
       ...(keys2 && sample.down && sample.repeat === true ? { repeat: true as const } : {}),
       ...(keys2 && sample.caps !== undefined ? { caps: sample.caps } : {}),
@@ -506,7 +515,7 @@ export class ControlInput {
     if (event.t === "text") {
       this.pressTimes.push(at ?? Number.NaN);
     } else if (event.t === "key") {
-      if (!isControlKey(event.code, this.options.keys2 === true)) return;
+      if (!isControlKey(event.code, this.options.keys2 === true, this.options.fn === true)) return;
       // A key let go that was never pressed here is not sent.
       if (!event.down && !this.keys.has(event.code)) return;
       if (event.down) this.keys.add(event.code);

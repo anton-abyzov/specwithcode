@@ -58,6 +58,7 @@ describe("control is announced only where it can work (AC-15)", () => {
       "keys2",
       "actions",
       "text",
+      "fn",
     ]);
     expect(blockedOf(viewer)).toBeUndefined();
     // The viewer names the macOS list as this machine shows it.
@@ -79,6 +80,7 @@ describe("control is announced only where it can work (AC-15)", () => {
       "keys2",
       "actions",
       "text",
+      "fn",
     ]);
     expect(blockedOf(viewer)).toBe("accessibility");
   });
@@ -111,6 +113,7 @@ describe("control is announced only where it can work (AC-15)", () => {
       "keys2",
       "actions",
       "text",
+      "fn",
     ]);
     expect(blockedOf(viewer)).toBeUndefined();
   });
@@ -130,6 +133,7 @@ describe("control is announced only where it can work (AC-15)", () => {
       "keys2",
       "actions",
       "text",
+      "fn",
     ]);
     expect(blockedOf(viewer)).toBe("accessibility");
     await viewer.tell(SCREEN_SHARE_RECORD.controlRequest, {});

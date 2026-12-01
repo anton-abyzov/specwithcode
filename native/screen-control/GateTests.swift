@@ -77,6 +77,69 @@ struct GateTests {
     expect(heldModifierCodes(0x80000 | 0x40 | 0x40000 | 0x2000) == ["ControlRight", "AltRight"], "right Control and Option")
     expect(heldModifierCodes(0x80000) == ["AltLeft"], "a family flag with no side bit goes as left")
     expect(heldModifierCodes(0x04) == [], "a side bit without its family flag is not held")
+    expect(heldModifierCodes(0x800000) == ["Fn"], "Fn held after a reset")
+    // A modifier's flagsChanged on this Mac (AC-44, PR 1186 review): side bits decide; the shared
+    // family flag alone counts as the left key, down once and up once.
+    func run(_ steps: [(String, UInt64)], from start: Set<String> = []) -> (edges: [String], held: Set<String>) {
+      var held = start
+      var out: [String] = []
+      for (code, flags) in steps {
+        for edge in modifierEdges(code, flags: flags, held: held) ?? [] {
+          if edge.down { held.insert(edge.code) } else { held.remove(edge.code) }
+          out.append("\(edge.code)\(edge.down ? "+" : "-")")
+        }
+      }
+      return (out, held)
+    }
+    let sidelessSteps: [(String, UInt64)] = [
+      ("ShiftLeft", 0x20000), ("ShiftRight", 0x20000), ("ShiftLeft", 0x20000), ("ShiftRight", 0),
+    ]
+    let sideless = run(sidelessSteps)
+    expect(sideless.edges == ["ShiftLeft+", "ShiftLeft-"], "side-less overlap: Shift down once, up once")
+    expect(sideless.held.isEmpty, "side-less overlap: nothing left held")
+    let sidedSteps: [(String, UInt64)] = [
+      ("ShiftLeft", 0x20000 | 0x02), ("ShiftRight", 0x20000 | 0x06), ("ShiftLeft", 0x20000 | 0x04),
+      ("ShiftRight", 0),
+    ]
+    let sided = run(sidedSteps)
+    expect(
+      sided.edges == ["ShiftLeft+", "ShiftRight+", "ShiftLeft-", "ShiftRight-"], "with side bits each key is its own")
+    expect(sided.held.isEmpty, "with side bits nothing left held")
+    let resetSteps: [(String, UInt64)] = [("ShiftRight", 0)]
+    let afterReset = run(resetSteps, from: Set(heldModifierCodes(0x20000)))
+    expect(afterReset.edges == ["ShiftLeft-"] && afterReset.held.isEmpty, "a reset's left Shift goes up with a right-hand release")
+    let mixedSteps: [(String, UInt64)] = [("ShiftLeft", 0x20000), ("ShiftRight", 0x20000 | 0x04)]
+    let mixed = run(mixedSteps)
+    expect(mixed.edges == ["ShiftLeft+", "ShiftRight+", "ShiftLeft-"], "a side-less left let go once sides show it up")
+    let fnSteps: [(String, UInt64)] = [("Fn", 0x800000), ("Fn", 0)]
+    expect(run(fnSteps).edges == ["Fn+", "Fn-"], "Fn by its own flag")
+    expect(modifierEdges("KeyA", flags: 0x20000, held: []) == nil, "not a modifier")
+    // Posted flags (AC-44): each held modifier with its own side bit; Fn's flag while Fn is held.
+    expect(
+      heldFlagBits(held: ["ShiftLeft", "ShiftRight"], capsOn: false) == 0x20000 | 0x02 | 0x04,
+      "both Shifts held carry both side bits")
+    expect(
+      heldFlagBits(held: ["ShiftRight"], capsOn: false) == 0x20000 | 0x04,
+      "left Shift let go with right held: Shift stays with the right bit only")
+    expect(heldFlagBits(held: ["Fn"], capsOn: false) == 0x800000, "Fn held")
+    expect(heldFlagBits(held: [], capsOn: true) == 0x10000, "Caps Lock on")
+    let freshArrow: UInt64 = 0x200000 | 0x800000 | 0x100
+    expect(
+      postedKeyFlags(code: "ArrowLeft", fresh: freshArrow | 0x20000, held: [], capsOn: false) == freshArrow,
+      "an arrow keeps its own numeric pad and Fn bits; a stray Shift from this Mac does not leak")
+    expect(
+      postedKeyFlags(code: "KeyE", fresh: 0x100, held: ["Fn"], capsOn: false) == 0x100 | 0x800000,
+      "a key pressed with Fn held carries Fn")
+    expect(
+      postedKeyFlags(code: "KeyE", fresh: 0x100, held: [], capsOn: false) == 0x100,
+      "no Fn once Fn is let go")
+    expect(
+      postedKeyFlags(code: "Fn", fresh: 0x800000 | 0x100, held: [], capsOn: false) == 0x100,
+      "Fn's own key-up carries no Fn")
+    expect(
+      postedKeyFlags(code: "Fn", fresh: 0x100, held: ["Fn"], capsOn: false) == 0x100 | 0x800000,
+      "Fn's own key-down carries Fn")
+    expect(modifierCodes.contains("Fn"), "Fn is not let go with Command")
     // What is on screen: only a lock blocks. A browser in front, secure input on and a
     // system prompt up block nothing (1490 D-04 removed, November 30, 2026).
     expect(screenBlock(unlocked) == nil, "an unlocked Mac blocks nothing")
@@ -103,6 +166,23 @@ struct GateTests {
     expect(
       screenBlock(facts(front: "com.apple.ScreenSaver.Engine")) == "locked",
       "a screen saver in front counts as locked, as the picture side counts it")
+    // D-02 (December 1, 2026): a running saver blocks whatever app reads as front; with no saver
+    // running nothing changes.
+    expect(
+      screenBlock(screenFactsFrom(
+        session: unlockedSession, front: "com.apple.finder", secureInput: false, promptWindows: [],
+        saverRunning: true)) == "locked",
+      "a screen saver running behind another front app counts as locked")
+    expect(
+      screenBlock(screenFactsFrom(
+        session: session(["CGSSessionScreenIsLocked": 1]), front: "com.apple.finder", secureInput: false,
+        promptWindows: [], saverRunning: true)) == "locked",
+      "a password screen saver (session locked) counts as locked")
+    expect(
+      screenBlock(screenFactsFrom(
+        session: unlockedSession, front: "com.apple.finder", secureInput: false, promptWindows: [],
+        saverRunning: false)) == nil,
+      "no saver running blocks nothing")
     // A lock stops input (D-02), and what cannot be read counts as locked.
     expect(screenBlock(facts(locked: true)) == "locked", "a locked session")
     expect(screenBlock(facts(locked: true, front: "com.google.Chrome")) == "locked", "locked with a browser")
@@ -145,9 +225,24 @@ struct GateTests {
         expect(decision.allowed == (block != "locked"), "\(event) with \(block ?? "nothing") reported")
       }
     }
-    // Presses, drags and steps read the block fresh; a plain move may use a recent reading.
-    for event in presses { expect(decide(event, block: nil).1 == [true], "\(event) reads the block fresh") }
-    expect(decide(.move(dragging: false), block: nil).1 == [false], "plain move may use a recent reading")
+    // Presses, drags, steps and plain moves read the block fresh (v1.1.12 security review).
+    for event in presses + [.move(dragging: false)] {
+      expect(decide(event, block: nil).1 == [true], "\(event) reads the block fresh")
+    }
+    // A lock seen while a button is held lets go of it in place, once.
+    expect(
+      buttonsToReleaseOnLock(wasLocked: false, nowLocked: true, held: ["right", "left"]) == ["left", "right"],
+      "turning locked lets go of every held button")
+    expect(
+      buttonsToReleaseOnLock(wasLocked: true, nowLocked: true, held: ["left"]).isEmpty,
+      "already locked: nothing again")
+    expect(
+      buttonsToReleaseOnLock(wasLocked: false, nowLocked: false, held: ["left"]).isEmpty,
+      "unlocked: a drag stays held")
+    let lockedUp = buttonReleasePoint(requested: (10, 20), last: (300, 400), locked: true)
+    expect(lockedUp.x == 300 && lockedUp.y == 400, "a release after a lock goes up where the pointer was")
+    let unlockedUp = buttonReleasePoint(requested: (10, 20), last: (300, 400), locked: false)
+    expect(unlockedUp.x == 10 && unlockedUp.y == 20, "an unlocked release goes where the viewer dropped")
 
     // The browser and secure-input end to end: what is on screen, through the gate, to a key.
     for screen in [facts(front: "com.google.Chrome"), facts(front: "com.google.Chrome", secure: true), facts(secure: true)] {
@@ -223,6 +318,68 @@ struct GateTests {
         expect(!modifierCodes.contains(chord.last!), "\(name) ends on a key")
       }
     }
+    // Pressing a shortcut (AC-50): flags build up on the way down; every modifier pressed is let
+    // go in reverse, each up carrying only what is still down.
+    let lock = chordPlan(["ControlLeft", "MetaLeft", "KeyQ"], held: [])
+    let ctrl = modifierBits["ControlLeft"]!
+    let cmd = modifierBits["MetaLeft"]!
+    expect(lock.map(\.downFlags) == [ctrl, ctrl | cmd, ctrl | cmd], "lock: flags build up")
+    expect(
+      chordReleases(lock, pressed: 3).map(\.code) == ["KeyQ", "MetaLeft", "ControlLeft"],
+      "lock: everything let go, in reverse")
+    expect(
+      chordReleases(lock, pressed: 3).map(\.upFlags) == [ctrl | cmd, ctrl, 0],
+      "lock: each up carries only what is still down")
+    for pressed in 0...3 {
+      let ups = chordReleases(lock, pressed: pressed)
+      expect(
+        ups.map(\.code) == Array(lock.prefix(pressed).map(\.code).reversed()),
+        "lock stopped after \(pressed) presses lets go of exactly those, in reverse")
+    }
+    for name in actionNames {
+      guard let chord = actionChord(name) else { continue }
+      let plan = chordPlan(chord, held: [])
+      let ups = chordReleases(plan, pressed: plan.count)
+      expect(ups.map(\.code) == Array(chord.reversed()), "\(name): every key let go in reverse")
+      expect(ups.last?.upFlags == 0, "\(name): no modifier flag left after the last up")
+    }
+    // A Command the viewer holds (Spotlight while Command is down): not pressed, not let go,
+    // and its flag stays on every event.
+    let spotlight = chordPlan(["MetaLeft", "Space"], held: ["MetaLeft"])
+    expect(spotlight.map(\.own) == [false, true], "a held Command is not pressed again")
+    expect(chordReleases(spotlight, pressed: 2).map(\.code) == ["Space"], "a held Command stays down")
+    expect(spotlight[1].upFlags == cmd, "the held Command's flag stays on the Space up")
+
+    // Edge push (AC-48): the same point on the last row, each move pushing down.
+    let moves = pushMoves(x: 640, y: 899)
+    expect(moves.count == pushSteps, "an edge push is \(pushSteps) moves")
+    expect(moves.allSatisfy { $0.x == 640 && $0.y == 899 && $0.deltaX == 0 }, "on the same last-row point")
+    expect(moves.allSatisfy { $0.deltaY > 0 }, "each with a positive deltaY")
+    expect(moves.map(\.after) == [0, 0.05, 0.1], "spaced 50 ms apart")
+
+    // Autorepeat (AC-43): set on a held key's repeat only.
+    expect(keyAutorepeat(down: true, repeating: true) == 1, "a repeat says so")
+    expect(keyAutorepeat(down: true, repeating: false) == 0, "a first press is not a repeat")
+    expect(keyAutorepeat(down: false, repeating: true) == 0, "a key-up is never a repeat")
+    // Caps Lock (AC-42) is AlphaShift on every posted key.
+    expect(
+      postedKeyFlags(code: "KeyA", fresh: 0, held: [], capsOn: true) == alphaShiftFlag,
+      "Caps Lock on: AlphaShift on a letter")
+
+    // Actions on a locked Mac (AC-36): all refused but letting go; a stale one too.
+    for name in actionNames {
+      for block in blocks {
+        let reader = Reader(block)
+        let allowed = actionAllowed(name, stale: false, block: reader.read)
+        expect(
+          allowed == (name == "release_keys" || block != "locked"),
+          "\(name) with \(block ?? "nothing") in the way")
+      }
+      expect(
+        actionAllowed(name, stale: true, block: { _ in nil }) == (name == "release_keys"),
+        "\(name) that waited too long")
+    }
+
     expect(actionChord("show_dock") == ["ControlLeft", "F3"], "the Dock by Ctrl-F3, never a setting")
     expect(actionChord("run") == nil && actionApps("run") == nil, "an unknown name does nothing")
     expect(!actionNames.contains("run"), "an unknown name is not an action")

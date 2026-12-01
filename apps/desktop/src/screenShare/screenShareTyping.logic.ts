@@ -30,6 +30,7 @@ export const liveFeatures = (input: {
         // The machine reads `typing` records. Whether text is typed now is said in the
         // controlling state (`text`), from the helper that runs.
         SCREEN_SHARE_FEATURES.text,
+        SCREEN_SHARE_FEATURES.fn,
       ]
     : []),
 ];

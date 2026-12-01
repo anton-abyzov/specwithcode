@@ -3,6 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import {
+  SCREEN_SHARE_ACTION_NAMES,
   SCREEN_SHARE_INPUT_MAX_EVENTS,
   SCREEN_SHARE_INPUT_PER_SECOND,
 } from "@specweave-studio/contracts";
@@ -34,6 +35,18 @@ describe("screen control rules", () => {
       [...table.matchAll(/"([A-Za-z0-9]+)":\s*0x/g)].map((match) => match[1]),
     );
     expect([...swiftKeys].sort()).toEqual([...CONTROL_KEY_CODES].sort());
+  });
+
+  it("knows exactly the actions the helper runs (AC-50)", () => {
+    const actions = NodeFS.readFileSync(
+      NodePath.join(import.meta.dirname, "../../../../native/screen-control/Actions.swift"),
+      "utf8",
+    );
+    const start = actions.indexOf("let actionNames: Set<String> = [");
+    const table = actions.slice(start, actions.indexOf("]", start));
+    const swiftNames = [...table.matchAll(/"([a-z_]+)"/g)].map((match) => match[1]);
+    expect(start).toBeGreaterThan(-1);
+    expect([...swiftNames].sort()).toEqual([...SCREEN_SHARE_ACTION_NAMES].sort());
   });
 
   it("reads trackpad phases, wheel steps and pinch, and keeps their fractions", () => {
@@ -170,9 +183,17 @@ describe("screen control rules", () => {
     ]);
     expect(keys([{ t: "key", code: "KeyA", down: true, repeat: false }])).toBeNull();
     expect(keys([{ t: "key", code: "KeyA", down: true, caps: "on" }])).toBeNull();
-    expect(keys([{ t: "key", code: "Fn", down: true }])).toBeNull();
+    expect(keys([{ t: "key", code: "MediaPlayPause", down: true }])).toBeNull();
     // A ping: no events, only word that the viewer is still there.
     expect(keys([])).toEqual({ displayId: "1", events: [] });
+  });
+
+  it("reads Fn (fn) and holds it like a modifier: letting go of Command keeps it", () => {
+    const keys = (events: ReadonlyArray<unknown>) => parseInputRecord({ displayId: "1", events });
+    expect(keys([{ t: "key", code: "Fn", down: true }])?.events).toEqual([
+      { t: "key", code: "Fn", down: true },
+    ]);
+    expect(keysLetGoWithCommand("MetaLeft", ["Fn", "KeyE"])).toEqual(["KeyE"]);
   });
 
   it("lets go of keys pressed with Command when Command is let go (keys2)", () => {
