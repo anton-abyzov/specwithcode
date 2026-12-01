@@ -1179,13 +1179,13 @@ export const make = Effect.gen(function* () {
         // would otherwise wait on that window. A live session is never ended for an update, and a
         // helper whose exit is not confirmed leaves the install for later too. This comes before
         // the idle proof, so nothing waits between that proof and the quit.
-        const refuse = (detail?: string) =>
+        const refuseAttempt = (detail?: string) =>
           Effect.gen(function* () {
             yield* giveUpAttempt;
             if (detail !== undefined) yield* markRestartStep("app-install", { detail });
             return { accepted: false, completed: false, failed: false, reason: "busy" as const };
           });
-        if (!(yield* quietForUpdateQuit(attempt))) return yield* refuse("not-quiet");
+        if (!(yield* quietForUpdateQuit(attempt))) return yield* refuseAttempt("not-quiet");
 
         // The updater quit destroys windows without a close event, so the last move, monitor and
         // full-screen state are saved first. These writes come before the idle proof, so nothing
@@ -1198,11 +1198,11 @@ export const make = Effect.gen(function* () {
 
         // Automatic installs fence admission only after staging has finished.
         // A refused fence must not leave a watchdog or action reservation behind.
-        if (beforeQuit !== undefined && !(yield* beforeQuit)) return yield* refuse();
+        if (beforeQuit !== undefined && !(yield* beforeQuit)) return yield* refuseAttempt();
         // Nothing waits from here to the first backend stop. Recovery or a later attempt may have
         // taken this one meanwhile, or a hold lost its rest: then nothing stops and nothing quits.
         if (!(yield* ownsInstall(attempt)) || !(yield* commitQuitHolds(attempt)))
-          return yield* refuse("not-quiet");
+          return yield* refuseAttempt("not-quiet");
         handedOff = true;
         yield* Ref.set(desktopState.quitting, true);
 
