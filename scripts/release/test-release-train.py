@@ -186,6 +186,37 @@ class Commands(unittest.TestCase):
         self.assertEqual(len(bodies), 1)
         self.assertIn('#### SHA-256', bodies[0])
 
+    def test_a_newer_build_that_does_not_check_out_never_holds_back_an_older_good_one(self):
+        def broken(repo, version):
+            return 'latest.yml digest differs' if version == '1.1.3' else None
+        bodies = []
+        real = release_train.edit_body
+        release_train.edit_body = lambda repo, version, body, *flags, run=None: bodies.append((version, flags))
+        try:
+            run, calls = self.fake([release('1.1.3', 1), release('1.1.2', 2), stable('1.1.0', 80, 60)])
+            self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run, now=NOW, verify_attach=broken), 0)
+        finally:
+            release_train.edit_body = real
+        self.assertEqual([version for version, _ in bodies], ['1.1.2'])
+
+    def test_files_are_checked_again_just_before_the_edit(self):
+        answers = iter([None, 'latest-linux.yml lists a file the release lacks'])
+        run, calls = self.fake([release('1.1.2', 1), stable('1.1.0', 80, 60)])
+        self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run, now=NOW,
+                                            verify_attach=lambda repo, version: next(answers)), 0)
+        self.assertFalse(self.edits(calls))
+
+    def test_npm_next_is_the_oldest_promoted_build_npm_lacks(self):
+        releases = [release('1.1.4', 1), stable('1.1.3'), stable('1.1.2'), stable('1.1.1'), stable('1.0.400')]
+        self.assertEqual(release_train.npm_next(releases, {'1.1.1'}, '1.1.1'), '1.1.2')
+        self.assertIsNone(release_train.npm_next(releases, {'1.1.1', '1.1.2', '1.1.3'}, '1.1.3'))
+        # Older than npm's latest: release-npm.yml would refuse it, so it is not asked for.
+        self.assertIsNone(release_train.npm_next(releases, {'1.1.3'}, '1.1.3'))
+        self.assertEqual(release_train.npm_next(releases, set(), None), '1.1.1')
+        run, _ = self.fake(releases)
+        self.assertEqual(release_train.main(['npm-next', '--repo', 'o/r'], run=run, now=NOW,
+                                            npm=lambda: ({'1.1.1', '1.1.2'}, '1.1.2')), 0)
+
     def test_bad_versions_are_refused(self):
         run, _ = self.fake([])
         self.assertEqual(release_train.main(['promote', '--repo', 'o/r', '--version', '1.1'], run=run, now=NOW, verify_attach=OK), 2)

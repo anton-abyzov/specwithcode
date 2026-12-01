@@ -80,24 +80,23 @@ jobs:
           python3 -B scripts/release/release_train.py "${args[@]}"
 
       # A release flipped from prerelease sends no `published` event, and release-npm.yml leaves a
-      # prerelease alone, so this asks for the npm package: for the version just promoted, and on
-      # every later run for the current Latest until npm has it, so a failed dispatch or publish is
-      # retried within the hour. Nothing is asked while a Release npm run is queued or running.
-      # release-npm.yml also skips a version that is already on npm.
-      - name: Publish the Latest version to npm
-        if: (steps.train.outputs.action == 'promote' || steps.train.outputs.action == 'noop') && inputs.dry_run != true
+      # prerelease alone, so this asks for the npm package. Every run picks the oldest promoted
+      # build npm lacks (release_train.py npm-next), so a failed dispatch or publish is retried
+      # within the hour and two promotions during one npm run are both published, in order.
+      # Nothing is asked while a Release npm run is queued or running; release-npm.yml also skips
+      # a version that is already on npm.
+      - name: Publish promoted builds to npm
+        if: steps.train.outcome == 'success' && inputs.dry_run != true
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.train.outputs.version }}
         shell: bash
         run: |
           set -euo pipefail
-          case "$VERSION" in 1.0.* | 0.* | "") exit 0 ;; esac
-          code="$(curl -s -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/specwithcode/$VERSION" || true)"
-          if [ "$code" = 200 ]; then echo "specwithcode $VERSION is on npm."; exit 0; fi
-          if [ "$code" != 404 ]; then echo "::warning::npm answered $code for specwithcode $VERSION; trying again next hour."; exit 0; fi
+          python3 -B scripts/release/release_train.py npm-next --repo "$GITHUB_REPOSITORY" | tee "$RUNNER_TEMP/npm-next.txt"
+          version="$(sed -n 's/^npm: v\([0-9.]*\) is promoted.*/\1/p' "$RUNNER_TEMP/npm-next.txt")"
+          if [ -z "$version" ]; then exit 0; fi
           active="$(gh run list -R "$GITHUB_REPOSITORY" --workflow release-npm.yml --limit 20 --json status \
             --jq '[.[] | select(.status != "completed")] | length')"
-          if [ "$active" != 0 ]; then echo "A Release npm run is under way; not asking again."; exit 0; fi
-          gh workflow run release-npm.yml -R "$GITHUB_REPOSITORY" --ref main -f version="$VERSION" -f dry_run=false
-          echo "Asked release-npm.yml to publish $VERSION." >> "$GITHUB_STEP_SUMMARY"
+          if [ "$active" != 0 ]; then echo "A Release npm run is under way; asking for $version next hour."; exit 0; fi
+          gh workflow run release-npm.yml -R "$GITHUB_REPOSITORY" --ref main -f version="$version" -f dry_run=false
+          echo "Asked release-npm.yml to publish $version." >> "$GITHUB_STEP_SUMMARY"

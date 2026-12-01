@@ -41,13 +41,15 @@ Latest; it stays on that build and updates again when Latest passes it.
    - has a Windows and Linux attach that checks out: every asset uploaded, each digest matching
      `SHA256SUMS-windows-linux`, the feeds naming this version (`release-state` in
      `scripts/release-windows-linux.ts`). An attach whose verification failed, or a `replace=true`
-     repair still uploading, fails this check, and the build waits for a later run, and
-   - is not held, read again just before the edit.
+     repair still uploading, fails this check. That build is passed over with a warning naming
+     the repair, and the next newest build that checks out is promoted instead, and
+   - is not held. The release is read and its files checked again just before the edit.
 
    It promotes the same release: no rebuild, not a prerelease, Latest. The notes list the builds it
-   includes when it passes over some. Then it asks `release-npm.yml` to publish that version. Every
-   later run checks npm for the current Latest and asks again while it is missing and no Release npm
-   run is under way, so a failed dispatch or publish is retried within the hour.
+   includes when it passes over some. Then it asks `release-npm.yml` for the oldest promoted build
+   npm does not have yet (`release_train.py npm-next`), unless a Release npm run is under way. Every
+   run does this, so a failed dispatch or publish is retried within the hour, and two promotions
+   during one npm run are both published, oldest first.
 
 There is no soak, no daily limit and no hotfix path. Release train also runs every hour, so a
 missed dispatch costs an hour at most. A run with nothing to promote ends green.

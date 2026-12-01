@@ -24,6 +24,7 @@ cannot be recalled, so ship a fix instead.
     python3 -B scripts/release/release_train.py hold --repo OWNER/NAME --version X.Y.Z --reason TEXT
     python3 -B scripts/release/release_train.py unhold --repo OWNER/NAME --version X.Y.Z
     python3 -B scripts/release/release_train.py status --repo OWNER/NAME
+    python3 -B scripts/release/release_train.py npm-next --repo OWNER/NAME
 
 promote writes action, version and reason to $GITHUB_OUTPUT and a line to $GITHUB_STEP_SUMMARY.
 Exit 0 promoted or nothing to do, 1 refused (a --version that cannot be promoted), 2 bad arguments.
@@ -96,11 +97,15 @@ def outcome(action, version='', reason='', included=()):
     return {'action': action, 'version': version, 'reason': reason, 'included': list(included)}
 
 
-def decide(releases, requested=''):
-    """What promote does: the newest complete, unheld build above the current Latest."""
+def decide(releases, requested='', passed_over=None):
+    """What promote does: the newest complete, unheld build above the current Latest. passed_over
+    maps a version to why its Windows and Linux files did not check out; the next one is tried."""
     stable, _ = current_stable(releases)
-    skipped = []
+    passed_over = passed_over or {}
+    skipped = [f'v{version} files do not check out ({why})' for version, why in passed_over.items()]
     for version, release in builds(releases):
+        if version in passed_over:
+            continue
         if not release.get('prerelease') or key(version) < TRAIN_SINCE:
             continue
         if stable and key(version) <= key(stable):
@@ -198,6 +203,31 @@ def attach_problems(repo, version):
     return '; '.join(lines[:3]) or f'release-state exited {done.returncode}'
 
 
+NPM_PACKAGE_URL = 'https://registry.npmjs.org/specwithcode'
+
+
+def read_npm(url=NPM_PACKAGE_URL):
+    """npm's published versions and `latest` dist-tag for the package."""
+    import urllib.request
+    request = urllib.request.Request(url, headers={'Accept': 'application/vnd.npm.install-v1+json'})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        document = json.load(response)
+    return set(document.get('versions') or {}), (document.get('dist-tags') or {}).get('latest')
+
+
+def npm_next(releases, versions, latest):
+    """The oldest promoted 1.1+ release above npm's latest that npm lacks, or None. Oldest first:
+    release-npm.yml refuses a version older than npm's latest, so a version promoted while another
+    was publishing is published before the newer one."""
+    for version, release in reversed(builds(releases)):
+        if release.get('prerelease') or key(version) < TRAIN_SINCE or version in versions:
+            continue
+        if latest and plain(latest) and key(version) <= key(plain(latest)):
+            continue
+        return version
+    return None
+
+
 def release_of(releases, version):
     for found, release in builds(releases):
         if found == version:
@@ -223,10 +253,10 @@ def announce(line, refused):
     print(f"::{'error' if refused else 'notice'}::{line}")
 
 
-def main(argv=None, run=gh, now=None, verify_attach=attach_problems):
+def main(argv=None, run=gh, now=None, verify_attach=attach_problems, npm=read_npm):
     parser = argparse.ArgumentParser(description=__doc__.split('\n', 1)[0])
     commands = parser.add_subparsers(dest='command', required=True)
-    for name in ('promote', 'hold', 'unhold', 'status'):
+    for name in ('promote', 'hold', 'unhold', 'status', 'npm-next'):
         command = commands.add_parser(name)
         command.add_argument('--repo', required=True)
         command.add_argument('--version', default='')
@@ -245,6 +275,14 @@ def main(argv=None, run=gh, now=None, verify_attach=attach_problems):
         return 2
     now = now or datetime.datetime.now(datetime.timezone.utc)
     releases = read_releases(args.repo, run)
+
+    if args.command == 'npm-next':
+        versions, latest = npm()
+        version = npm_next(releases, versions, latest)
+        write_output([('version', version or '')])
+        print(f'npm: v{version} is promoted and not on npm yet' if version
+              else f'npm: every promoted build is on npm (latest {latest or "none"})')
+        return 0
 
     if args.command == 'status':
         stable, _ = current_stable(releases)
@@ -269,17 +307,28 @@ def main(argv=None, run=gh, now=None, verify_attach=attach_problems):
         print(f"v{requested} {'held' if args.command == 'hold' else 'no longer held'}")
         return 0
 
-    result = decide(releases, requested)
-    if result['action'] == 'promote':
+    # The newest build whose Windows and Linux files check out: one whose verification failed, or
+    # that a repair is replacing, is passed over (and named), so it never holds back an older good one.
+    passed_over = {}
+    while True:
+        result = decide(releases, requested, passed_over)
+        if result['action'] != 'promote':
+            break
         problems = verify_attach(args.repo, result['version'])
-        if problems:
-            stable, _ = current_stable(releases)
-            result = outcome('refuse' if requested else 'noop', result['version'] if requested else (stable or ''),
+        if not problems:
+            break
+        if requested:
+            result = outcome('refuse', result['version'],
                              f"v{result['version']} waits: its Windows and Linux files do not check out ({problems})")
+            break
+        passed_over[result['version']] = problems
+    for version, why in passed_over.items():
+        print(f'::warning::v{version} is not promoted: its Windows and Linux files do not check out ({why}). '
+              f'Repair it: run Release Windows and Linux with version={version}, dry_run=false and replace=true.')
     if result['action'] == 'promote' and not args.dry_run:
-        # Read the release again just before the edit: a hold, a repair or another promotion since
-        # the list above wins. GitHub has no compare-and-set on a release, so one request's window
-        # remains (docs/studio/release-train.md).
+        # Read and check the release again just before the edit: a hold, a repair or another
+        # promotion since the list above wins. GitHub has no compare-and-set on a release, so one
+        # request's window remains (docs/studio/release-train.md).
         release = read_release(args.repo, result['version'], run=run)
         why = None
         if not release.get('prerelease') or release.get('draft'):
@@ -288,6 +337,10 @@ def main(argv=None, run=gh, now=None, verify_attach=attach_problems):
             why = f'was held ({held(release)})'
         elif missing_manifests(release):
             why = 'lost ' + ', '.join(missing_manifests(release))
+        else:
+            problems = verify_attach(args.repo, result['version'])
+            if problems:
+                why = f'no longer checks out ({problems})'
         if why:
             stable, _ = current_stable(releases)
             result = outcome('refuse' if requested else 'noop', result['version'] if requested else (stable or ''),
