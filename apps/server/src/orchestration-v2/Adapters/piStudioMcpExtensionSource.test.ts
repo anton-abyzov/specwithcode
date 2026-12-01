@@ -14,8 +14,8 @@ import {
   STUDIO_MCP_BEARER_ENV,
   STUDIO_MCP_URL_ENV,
   STUDIO_PI_ADVISOR_GUIDANCE_ENV,
+  STUDIO_PI_RESPONSE_STYLE_COMMAND,
   STUDIO_PI_RESPONSE_STYLE_ENV,
-  STUDIO_PI_RESPONSE_STYLE_REQUEST,
   STUDIO_PI_RUNTIME_MODE_ENV,
 } from "./piStudioMcpExtensionSource.ts";
 
@@ -41,27 +41,19 @@ async function loadHandlers(env: Record<string, string> = {}) {
     NodeCrypto,
     pi: {
       on: (name: string, handler: (...args: never[]) => unknown) => handlers.set(name, handler),
+      registerCommand: (name: string, command: { handler: (...args: never[]) => unknown }) =>
+        handlers.set(`/${name}`, command.handler),
     },
   });
   return handlers;
 }
 
-async function styleHook(
-  env: Record<string, string>,
-  input: (title: string) => Promise<string | undefined>,
-): Promise<() => Promise<string>> {
+async function systemPromptFor(env: Record<string, string> = {}): Promise<string> {
   const hook = (await loadHandlers(env)).get("before_agent_start") as
-    | ((
-        event: { systemPrompt: string },
-        ctx: { ui: { input: typeof input } },
-      ) => Promise<{ systemPrompt: string }>)
+    | ((event: { systemPrompt: string }) => { systemPrompt: string })
     | undefined;
   assert.isDefined(hook);
-  return async () => (await hook!({ systemPrompt: "PI_BASE" }, { ui: { input } })).systemPrompt;
-}
-
-async function systemPromptFor(env: Record<string, string> = {}): Promise<string> {
-  return (await styleHook(env, async () => undefined))();
+  return hook!({ systemPrompt: "PI_BASE" }).systemPrompt;
 }
 
 describe("Pi response style", () => {
@@ -78,21 +70,21 @@ describe("Pi response style", () => {
     assert.notInclude(detailed, STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS);
   });
 
-  it("asks for the turn's style before each run of the same process and waits for it", async () => {
-    let answer: string | undefined;
-    const titles: Array<string> = [];
-    const prompt = await styleHook({ [STUDIO_PI_RESPONSE_STYLE_ENV]: "concise" }, async (title) => {
-      titles.push(title);
-      await Promise.resolve();
-      return answer;
-    });
-    answer = "detailed";
-    const detailed = await prompt();
-    assert.include(detailed, STUDIO_DETAILED_RESPONSE_STYLE_INSTRUCTIONS);
-    assert.notInclude(detailed, STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS);
-    answer = "concise";
-    assert.include(await prompt(), STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS);
-    assert.deepEqual(titles, [STUDIO_PI_RESPONSE_STYLE_REQUEST, STUDIO_PI_RESPONSE_STYLE_REQUEST]);
+  it("takes another style while the same process runs, either way", async () => {
+    const handlers = await loadHandlers({ [STUDIO_PI_RESPONSE_STYLE_ENV]: "concise" });
+    const hook = handlers.get("before_agent_start") as unknown as (event: {
+      systemPrompt: string;
+    }) => { systemPrompt: string };
+    const set = handlers.get(`/${STUDIO_PI_RESPONSE_STYLE_COMMAND}`) as unknown as (
+      args: string,
+    ) => Promise<void>;
+    const prompt = () => hook({ systemPrompt: "PI_BASE" }).systemPrompt;
+    assert.include(prompt(), STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS);
+    await set("detailed");
+    assert.include(prompt(), STUDIO_DETAILED_RESPONSE_STYLE_INSTRUCTIONS);
+    assert.notInclude(prompt(), STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS);
+    await set("concise");
+    assert.include(prompt(), STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS);
   });
 });
 
@@ -173,7 +165,10 @@ async function loadRequestHook(): Promise<RequestHook> {
   await NodeVM.runInNewContext(`${source}\nstudioMcpExtension(pi)`, {
     process: { env: {} },
     NodeCrypto,
-    pi: { on: (name: string, handler: RequestHook) => handlers.set(name, handler) },
+    pi: {
+      on: (name: string, handler: RequestHook) => handlers.set(name, handler),
+      registerCommand: () => undefined,
+    },
   });
   const hook = handlers.get("before_provider_request");
   assert.isDefined(hook);

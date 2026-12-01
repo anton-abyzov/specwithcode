@@ -45,6 +45,7 @@ import {
   type OrchestrationV2UserInputQuestion,
   type ProviderApprovalDecision,
   type ProviderInstanceId,
+  type ResponseStyle,
   type OrchestrationV2ProviderTurnTokenUsage,
 } from "@specweave-studio/contracts";
 import * as Cause from "effect/Cause";
@@ -98,7 +99,7 @@ import {
 } from "./piStudioMcpInjection.ts";
 import {
   PI_FILE_CHANGE_TOOLS,
-  STUDIO_PI_RESPONSE_STYLE_REQUEST,
+  STUDIO_PI_RESPONSE_STYLE_COMMAND,
 } from "./piStudioMcpExtensionSource.ts";
 
 export const PI_PROVIDER = ProviderDriverKind.make("pi");
@@ -419,8 +420,6 @@ export function makePiAdapterV2(
       if (!resolvedLaunchArgs.ok) {
         return yield* protocolError(resolvedLaunchArgs.message);
       }
-      // The style of the turn that runs, for the extension's question before each run.
-      let responseStyle = input.runtimePolicy.responseStyle ?? "concise";
       const launch = buildPiRpcLaunch({
         launchArgs: resolvedLaunchArgs.args,
         environment: withManualWorktreeGuard(
@@ -433,7 +432,7 @@ export function makePiAdapterV2(
         mcpSession,
         extensionPath,
         runtimeMode: input.runtimePolicy.runtimeMode,
-        responseStyle,
+        responseStyle: input.runtimePolicy.responseStyle,
         advisorGuidance: input.runtimePolicy.advisorGuidance,
         isCoordinator: input.runtimePolicy.isCoordinator,
       });
@@ -521,6 +520,9 @@ export function makePiAdapterV2(
       // explicitly.
       let baselineModel: { provider: string; modelId: string } | null = null;
       let baselineThinking: string | null = null;
+      /** The style Pi's process runs with; null while a change is unconfirmed. */
+      let appliedResponseStyle: ResponseStyle | null =
+        input.runtimePolicy.responseStyle ?? "concise";
       /** Context window of the model Pi currently runs, from get_state and set_model. */
       let contextWindow: number | null = null;
       const modelContextWindows = new Map<string, number>();
@@ -1230,14 +1232,6 @@ export function makePiAdapterV2(
           return;
         }
         if (nativeRequestId === undefined) return;
-        if (method === "input" && event["title"] === STUDIO_PI_RESPONSE_STYLE_REQUEST) {
-          yield* connection.send({
-            type: "extension_ui_response",
-            id: nativeRequestId,
-            value: responseStyle,
-          });
-          return;
-        }
         const approvalTitle = recordString(event, "title") ?? "";
         const approvalKey = `${approvalTitle.length}:${approvalTitle}${recordString(event, "message") ?? ""}`;
         if (method === "confirm" && sessionApprovals.has(approvalKey)) {
@@ -2020,6 +2014,31 @@ export function makePiAdapterV2(
 
       // ── session runtime ───────────────────────────────────
 
+      /**
+       * Pi acknowledges an extension command once it has run. Unknown commands
+       * would reach the model as text, so a Pi without this one refuses the turn.
+       */
+      const applyResponseStyle = Effect.fnUntraced(function* (style: ResponseStyle) {
+        if (style === appliedResponseStyle) return;
+        const available = recordField(yield* request({ type: "get_commands" }), "commands");
+        if (
+          !Array.isArray(available) ||
+          !available.some(
+            (command) =>
+              recordString(command, "name") === STUDIO_PI_RESPONSE_STYLE_COMMAND &&
+              recordString(command, "source") === "extension",
+          )
+        ) {
+          return yield* protocolError("Pi cannot change its reply style: extension not loaded");
+        }
+        appliedResponseStyle = null;
+        yield* request({
+          type: "prompt",
+          message: `/${STUDIO_PI_RESPONSE_STYLE_COMMAND} ${style}`,
+        });
+        appliedResponseStyle = style;
+      });
+
       const registerThread = Effect.fnUntraced(function* (
         threadInput: ProviderAdapter.ProviderAdapterV2EnsureThreadInput,
         publish = true,
@@ -2313,6 +2332,7 @@ export function makePiAdapterV2(
             // Future session updates must retain that authoritative identity.
             state.providerThread = turnInput.providerThread;
             yield* applySelection(turnInput.modelSelection);
+            yield* applyResponseStyle(turnInput.runtimePolicy.responseStyle ?? "concise");
             // Mirror the thread title into pi's session name so the session
             // stays identifiable in pi's own /resume listing. Best-effort:
             // naming must never block a turn.
@@ -2385,7 +2405,6 @@ export function makePiAdapterV2(
             // and answered instead of deadlocking the caller.
             yield* Effect.gen(function* () {
               state.activeTurn = activeTurn;
-              responseStyle = turnInput.runtimePolicy.responseStyle ?? "concise";
               if (compactCommand !== null) {
                 yield* connection.send(compactRpcRecord(compactCommand));
                 pendingCompactResponses.push({

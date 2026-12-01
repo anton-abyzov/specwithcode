@@ -43,8 +43,8 @@ import { handoffBudget } from "../ContextHandoffBudget.ts";
 import { makePiAdapterV2, PI_PROVIDER } from "./PiAdapterV2.ts";
 import { makePiRpcConnection, type PiRpcRecord } from "./PiRpc.ts";
 import {
+  STUDIO_PI_RESPONSE_STYLE_COMMAND,
   STUDIO_PI_RESPONSE_STYLE_ENV,
-  STUDIO_PI_RESPONSE_STYLE_REQUEST,
 } from "./piStudioMcpExtensionSource.ts";
 
 const layerServerConfig = ServerConfig.layerTest(process.cwd(), {
@@ -466,7 +466,7 @@ const expectModelFailure = (errorMessage: string) =>
   }).pipe(Effect.scoped, Effect.provide(layerTest));
 
 describe("PiAdapterV2", () => {
-  it.effect("answers the extension with the reply style of the turn that runs", () =>
+  it.effect("gives the running session a turn's reply style before its prompt", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;
       const { runtime, takeEvent } = yield* openRuntime(fake);
@@ -476,45 +476,54 @@ describe("PiAdapterV2", () => {
         runtimePolicy,
       });
       assert.strictEqual(fake.lastSpawn().env[STUDIO_PI_RESPONSE_STYLE_ENV], "concise");
-      const ask = (id: string) =>
-        Effect.gen(function* () {
-          yield* fake.emit({
-            type: "extension_ui_request",
-            id,
-            method: "input",
-            title: STUDIO_PI_RESPONSE_STYLE_REQUEST,
-          });
-          const response = yield* fake.takeRequest("extension_ui_response");
-          assert.strictEqual(response["id"], id);
-          return response["value"];
-        });
-      // Asked between turns, the style the session started with stands.
-      assert.strictEqual(yield* ask("before"), "concise");
-      for (const [index, responseStyle] of (
-        ["detailed", "concise", "detailed"] as const
-      ).entries()) {
-        yield* startTurn(
+      yield* fake.takeRequest("get_commands");
+      const styleCommand = {
+        commands: [{ name: STUDIO_PI_RESPONSE_STYLE_COMMAND, source: "extension" }],
+      };
+      const start = (ordinal: number, responseStyle: "concise" | "detailed") =>
+        startTurn(
           runtime,
           providerThread,
           "default",
           [],
-          `Turn ${index}`,
+          `Turn ${ordinal}`,
           undefined,
-          index + 1,
+          ordinal,
           THREAD_ID,
           ProviderAdapterV2RuntimePolicy.make({ ...runtimePolicy, responseStyle }),
         );
-        yield* fake.takeRequest("prompt");
-        assert.strictEqual(yield* ask(`style-${index}`), responseStyle);
-        yield* fake.emit({ type: "agent_start" });
-        yield* fake.emit({ type: "agent_end", messages: [], willRetry: false });
-        yield* fake.emit({ type: "agent_settled" });
-        // The question never shows as one for the person.
-        yield* takeEvent((event) => {
-          assert.notStrictEqual(event.type, "runtime_request.updated");
-          return event.type === "turn.terminal";
+      const prompts = () =>
+        fake
+          .allRequests()
+          .filter(({ type }) => type === "prompt")
+          .map(({ message }) => message);
+      const turn = (ordinal: number, responseStyle: "concise" | "detailed") =>
+        Effect.gen(function* () {
+          const before = prompts().length;
+          yield* start(ordinal, responseStyle);
+          while (prompts().at(-1) !== `Turn ${ordinal}`) yield* fake.takeRequest("prompt");
+          yield* fake.emit({ type: "agent_start" });
+          yield* fake.emit({ type: "agent_end", messages: [], willRetry: false });
+          yield* fake.emit({ type: "agent_settled" });
+          yield* takeEvent((event) => event.type === "turn.terminal");
+          return prompts().slice(before);
         });
-      }
+      const set = (style: string) => `/${STUDIO_PI_RESPONSE_STYLE_COMMAND} ${style}`;
+      // The style the session started with needs no message.
+      assert.deepEqual(yield* turn(1, "concise"), ["Turn 1"]);
+      fake.queueCommands(styleCommand);
+      assert.deepEqual(yield* turn(2, "detailed"), [set("detailed"), "Turn 2"]);
+      assert.deepEqual(yield* turn(3, "detailed"), ["Turn 3"]);
+      fake.queueCommands(styleCommand);
+      assert.deepEqual(yield* turn(4, "concise"), [set("concise"), "Turn 4"]);
+      // Pi without the command refuses the turn: nothing reaches the model.
+      const before = prompts().length;
+      const failure = yield* start(5, "detailed").pipe(Effect.flip);
+      assert.include(String((failure.cause as { detail?: string }).detail), "reply style");
+      assert.strictEqual(prompts().length, before);
+      // The refused turn is not left running, and the next change still lands.
+      fake.queueCommands(styleCommand);
+      assert.deepEqual(yield* turn(6, "detailed"), [set("detailed"), "Turn 6"]);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
