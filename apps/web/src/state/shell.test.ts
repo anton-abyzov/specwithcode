@@ -7,9 +7,13 @@ import type { EnvironmentShellState } from "@specweave-studio/client-runtime/sta
 import { EnvironmentId } from "@specweave-studio/contracts";
 import * as Option from "effect/Option";
 import { Atom, AtomRegistry } from "effect/reactivity";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { createAllEnvironmentProjectSnapshotsReadyAtom } from "./shell";
+import {
+  createAllEnvironmentProjectSnapshotsReadyAtom,
+  createEnvironmentShellReportsAtom,
+  SHELL_REFRESH_GRACE_MS,
+} from "./shell";
 
 const LOCAL = EnvironmentId.make("local");
 const REMOTE = EnvironmentId.make("remote");
@@ -133,5 +137,39 @@ describe("project snapshot readiness", () => {
     registry.set(catalog, catalogState([LOCAL]));
     expect(registry.get(ready)).toBe(true);
     registry.dispose();
+  });
+});
+
+describe("environment shell reports", () => {
+  it("calls a short read-again refreshing, and a long one not", () => {
+    vi.useFakeTimers();
+    const { catalog, shells, registry } = makeHarness();
+    const reports = createEnvironmentShellReportsAtom({
+      catalogValueAtom: catalog,
+      shellStateValueAtom: shells,
+    });
+    try {
+      registry.mount(reports);
+      registry.set(catalog, catalogState([LOCAL, REMOTE]));
+      const remote = () => registry.get(reports).get(REMOTE);
+      expect(remote()).toEqual({ arrived: false, live: false, refreshing: false, error: null });
+      registry.set(shells(REMOTE), shellState("live"));
+      expect(remote()).toMatchObject({ arrived: true, live: true, refreshing: false });
+      registry.set(shells(REMOTE), shellState("synchronizing"));
+      expect(remote()).toMatchObject({ arrived: true, live: false, refreshing: true });
+      // A failed try between two others does not start the wait again.
+      vi.advanceTimersByTime(SHELL_REFRESH_GRACE_MS - 1);
+      registry.set(shells(REMOTE), { ...shellState("cached"), error: Option.some("Failed.") });
+      expect(remote()).toMatchObject({ refreshing: true, error: "Failed." });
+      vi.advanceTimersByTime(1);
+      expect(remote()).toMatchObject({ arrived: true, live: false, refreshing: false });
+      registry.set(shells(REMOTE), shellState("live"));
+      expect(remote()).toMatchObject({ live: true, refreshing: false });
+      registry.set(shells(REMOTE), shellState("synchronizing"));
+      expect(remote()?.refreshing).toBe(true);
+    } finally {
+      registry.dispose();
+      vi.useRealTimers();
+    }
   });
 });

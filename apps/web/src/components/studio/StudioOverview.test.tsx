@@ -23,7 +23,7 @@ const state = vi.hoisted(() => ({
   aideEnabled: true,
   /** Every machine has reported or had its tries; and whether this machine's chats are in. */
   allReported: true,
-  reports: new Map<string, { arrived: boolean; live: boolean; error: string | null }>(),
+  reports: new Map<string, import("../../state/shell").EnvironmentShellReport>(),
   primaryLive: true,
   /** Nicknames by machine, as Settings > Machines saves them. */
   nicknames: {} as Record<string, string>,
@@ -301,7 +301,7 @@ vi.mock("./CapacityFleet", () => ({
 
 import { StudioOverview } from "./StudioOverview";
 const reportedBy = (...ids: string[]) =>
-  new Map(ids.map((id) => [id, { arrived: true, live: true, error: null }]));
+  new Map(ids.map((id) => [id, { arrived: true, live: true, refreshing: false, error: null }]));
 let root: Root, container: HTMLDivElement;
 beforeEach(() => {
   (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -1157,9 +1157,12 @@ describe("machines, status chips and rail order", () => {
       )!;
     try {
       // Connected, and its config read: its chats and projects are still on the way.
-      state.reports = new Map<string, { arrived: boolean; live: boolean; error: string | null }>([
+      state.reports = new Map<string, import("../../state/shell").EnvironmentShellReport>([
         ...reportedBy("host-local"),
-        ["host-worker", { arrived: false, live: false, error: "The chats could not be read." }],
+        [
+          "host-worker",
+          { arrived: false, live: false, refreshing: false, error: "The chats could not be read." },
+        ],
       ]);
       state.environments = [
         environments[0]!,
@@ -1302,6 +1305,55 @@ describe("machines, status chips and rail order", () => {
       expect(named?.getAttribute("data-hint")).toBe("Worker Mac");
     } finally {
       state.environments = environments;
+    }
+  });
+
+  it("keeps the notice back while a machine only reads its chats again", async () => {
+    const { projects } = state;
+    state.projects = [];
+    const again = (refreshing: boolean) =>
+      new Map([
+        ...reportedBy("host-local"),
+        ["host-worker", { arrived: true, live: false, refreshing, error: null }] as const,
+      ]);
+    try {
+      state.reports = again(true);
+      await render();
+      expect(container.querySelector(".studio-stale-notice")).toBeNull();
+      expect(container.textContent).toContain("Catching up");
+      state.reports = again(false);
+      await render();
+      expect(container.querySelector(".studio-stale-notice")?.textContent).toContain(
+        "Worker Mac is catching up",
+      );
+    } finally {
+      state.projects = projects;
+    }
+  });
+
+  it("waits for nothing from a machine turned off here", async () => {
+    const { environments, projects } = state;
+    state.environments = [
+      environments[0]!,
+      {
+        ...environments[1]!,
+        entry: { enabled: false },
+        connection: { phase: "available" },
+      } as never,
+    ];
+    state.reports = reportedBy("host-local");
+    try {
+      await render();
+      expect(container.querySelector(".studio-stale-notice")).toBeNull();
+      state.projects = [];
+      await render();
+      expect(container.querySelector(".studio-stale-notice")).toBeNull();
+      state.allReported = false;
+      await render();
+      expect(container.querySelector(".studio-intro")?.textContent).not.toContain("still reading");
+    } finally {
+      state.environments = environments;
+      state.projects = projects;
     }
   });
 

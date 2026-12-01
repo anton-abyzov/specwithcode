@@ -159,9 +159,25 @@ export function StudioOverview() {
     () => visibleWithAide(catalogProjects, aideEnabled),
     [catalogProjects, aideEnabled],
   );
-  const attentionMembers = useAttentionMembers(projects);
+  const allAttentionMembers = useAttentionMembers(projects);
+  const { environments, isReady, networkStatus } = useEnvironments();
+  // A machine turned off here is listed, but nothing waits for it.
+  const watched = useMemo(
+    () => environments.filter((environment) => environment.entry?.enabled !== false),
+    [environments],
+  );
+  const attentionMembers = useMemo(() => {
+    const off = new Set<string>(
+      environments
+        .filter((environment) => environment.entry?.enabled === false)
+        .map((environment) => environment.environmentId),
+    );
+    return off.size === 0
+      ? allAttentionMembers
+      : allAttentionMembers.filter((member) => !off.has(member.environmentId));
+  }, [allAttentionMembers, environments]);
   // Alerts read the remote worker launchers from here instead of polling their own.
-  usePublishRemoteWorkerLaunchers("overview", attentionMembers);
+  usePublishRemoteWorkerLaunchers("overview", allAttentionMembers);
   const currentIds = useMemo(
     () =>
       new Set(
@@ -214,7 +230,6 @@ export function StudioOverview() {
       ? allShells
       : allShells.filter((thread) => !hidden.has(`${thread.environmentId}:${thread.projectId}`));
   }, [allShells, projectGroups, scratchRootFor]);
-  const { environments, isReady, networkStatus } = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   // Every machine has reported or had its tries. Until then the lists show what
   // has arrived once this machine's own chats are in, and say who is still missing.
@@ -279,11 +294,12 @@ export function StudioOverview() {
   const attention = splitRaisedAttention(sessions, raisedHere, null).here;
   // Counted as the Working list shows them: a running chat that needs you is listed there.
   const working = sessions.filter((s) => s.working && s.attention === null).length;
-  const connected = connectedIds.size;
-  // With no projects, no sessions and every host connected, nothing is left unobserved.
+  // With no projects, no sessions and every watched host connected, nothing is left unobserved.
   const observationsComplete =
     attentionComplete ||
-    (attentionMembers.length === 0 && allShells.length === 0 && connected === environments.length);
+    (attentionMembers.length === 0 &&
+      allShells.length === 0 &&
+      watched.every((environment) => connectedIds.has(environment.environmentId)));
   const hostNames = new Map(
     environments.map((e) => [e.environmentId, machineOf(e.environmentId).identity.name]),
   );
@@ -426,16 +442,21 @@ export function StudioOverview() {
       (s.project?.title ?? "").toLowerCase().includes(query),
   );
   const recentShown = recent.slice(0, recentLimit);
-  // Machines whose chats this page cannot currently vouch for. One turned off here is not awaited.
-  const staleMachines = environments.filter(
+  // Machines whose chats this page cannot currently vouch for.
+  const staleMachines = watched.filter(
     (environment) =>
-      environment.entry?.enabled !== false &&
-      (environment.connection.phase !== "connected" ||
-        reports.get(environment.environmentId)?.live !== true ||
-        attentionMembers.some(
-          (member) =>
-            member.environmentId === environment.environmentId && member.freshness !== "live",
-        )),
+      environment.connection.phase !== "connected" ||
+      reports.get(environment.environmentId)?.live !== true ||
+      attentionMembers.some(
+        (member) =>
+          member.environmentId === environment.environmentId && member.freshness !== "live",
+      ),
+  );
+  // The notice leaves out one that is only reading its chats again: that takes a moment.
+  const missingMachines = staleMachines.filter(
+    (environment) =>
+      environment.connection.phase !== "connected" ||
+      reports.get(environment.environmentId)?.refreshing !== true,
   );
   const registry = useContext(RegistryContext);
   const reachStates = useHostReachStates();
@@ -446,7 +467,7 @@ export function StudioOverview() {
   // Checks each machine the notice names again: a disconnected one retries its
   // connection now, a connected one reads its chats again from the start.
   const recheckStaleMachines = () => {
-    for (const environment of staleMachines) {
+    for (const environment of missingMachines) {
       if (environment.connection.phase === "connected")
         registry.refresh(environmentShell.stateAtom(environment.environmentId));
       else void retryEnvironment(environment.environmentId);
@@ -564,7 +585,13 @@ export function StudioOverview() {
     </button>
   );
   // This machine's chats are in; these have not answered yet.
-  const stillReading = allReported ? [] : machines.filter((machine) => machine.tone !== "moss");
+  const stillReading = allReported
+    ? []
+    : machines.filter(
+        (machine) =>
+          machine.tone !== "moss" &&
+          watched.some((environment) => environment.environmentId === machine.environmentId),
+      );
   const summary = !bootstrapped ? (
     tx("Each connected machine reports its chats.")
   ) : (
@@ -609,15 +636,17 @@ export function StudioOverview() {
   const machineStatusWord = (environmentId: string) =>
     tx(machines.find((m) => m.environmentId === environmentId)?.stateWord ?? "");
   const staleNotice =
-    allReported && isReady && (staleMachines.length > 0 || !observationsComplete)
-      ? staleMachines.length === 1
+    allReported &&
+    isReady &&
+    (missingMachines.length > 0 || (staleMachines.length === 0 && !observationsComplete))
+      ? missingMachines.length === 1
         ? tx("{machine} is {status}, so its chats may be missing from these counts.", {
-            machine: hostNames.get(staleMachines[0]!.environmentId) ?? staleMachines[0]!.label,
-            status: machineStatusWord(staleMachines[0]!.environmentId),
+            machine: hostNames.get(missingMachines[0]!.environmentId) ?? missingMachines[0]!.label,
+            status: machineStatusWord(missingMachines[0]!.environmentId),
           })
-        : staleMachines.length > 1
+        : missingMachines.length > 1
           ? tx("{machines} are not current, so their chats may be missing from these counts.", {
-              machines: staleMachines
+              machines: missingMachines
                 .map(
                   (environment) =>
                     `${hostNames.get(environment.environmentId) ?? environment.label} (${machineStatusWord(
@@ -715,20 +744,22 @@ export function StudioOverview() {
             <p className="studio-notice studio-stale-notice" role="status">
               <span className="studio-state-dot amber" aria-hidden="true" />
               <Hinted
-                hint={staleMachines
+                hint={missingMachines
                   .flatMap(({ environmentId }) => hostHint(environmentId) ?? [])
                   .join(", ")}
               >
                 {staleNotice}
               </Hinted>
-              <Button
-                variant="outline"
-                size="xs"
-                className="ml-auto shrink-0 max-[760px]:ml-0"
-                onClick={recheckStaleMachines}
-              >
-                {tx("Check connection")}
-              </Button>
+              {missingMachines.length > 0 && (
+                <Button
+                  variant="outline"
+                  size="xs"
+                  className="ml-auto shrink-0 max-[760px]:ml-0"
+                  onClick={recheckStaleMachines}
+                >
+                  {tx("Check connection")}
+                </Button>
+              )}
             </p>
           )}
           <WhatYouCanDo
