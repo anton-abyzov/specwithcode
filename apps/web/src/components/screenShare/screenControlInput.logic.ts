@@ -423,7 +423,13 @@ export class ControlInput {
       }
     }
     this.push(
-      { t: "key", code: sample.code, down: sample.down, ...extra, ...(keep ? { keep: true as const } : {}) },
+      {
+        t: "key",
+        code: sample.code,
+        down: sample.down,
+        ...extra,
+        ...(keep ? { keep: true as const } : {}),
+      },
       at,
     );
   }

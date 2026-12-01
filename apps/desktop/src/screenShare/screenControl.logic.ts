@@ -187,7 +187,9 @@ const parseEvent = (value: unknown): ScreenShareInputEvent | null => {
         ...(event.repeat === true ? { repeat: true as const } : {}),
         ...(typeof event.caps === "boolean" ? { caps: event.caps } : {}),
         // Only a Command key-up keeps anything; elsewhere it means nothing and is not passed on.
-        ...(event.keep === true && !event.down && (event.code === "MetaLeft" || event.code === "MetaRight")
+        ...(event.keep === true &&
+        !event.down &&
+        (event.code === "MetaLeft" || event.code === "MetaRight")
           ? { keep: true as const }
           : {}),
       };
