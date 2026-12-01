@@ -143,12 +143,7 @@ export function trackLastLocation(router: {
   ) => () => void;
 }): () => void {
   return router.subscribe("onResolved", ({ toLocation }) => {
-    let hrefPathname: string;
-    try {
-      hrefPathname = decodeURI(pathnameOf(toLocation.href));
-    } catch {
-      hrefPathname = pathnameOf(toLocation.href);
-    }
+    const hrefPathname = pathnameOf(toLocation.href);
     if (restoredPathname !== null && hrefPathname !== restoredPathname) {
       restoredPathname = null;
     }
