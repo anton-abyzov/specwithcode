@@ -153,6 +153,21 @@ const blockedCard = (overrides: Partial<ProjectBoardCard> = {}): ProjectBoardCar
   ...overrides,
 });
 
+it.each(["planned", "backlog"])("keeps %s cards parked despite historical blockers", (status) => {
+  const parked = blockedCard({
+    status,
+    column: "planned",
+    blocked: true,
+    blockedTasks: 1,
+    blockers: [
+      { taskId: "T-01", title: "Work", note: "Waiting", by: null, at: null, leased: false },
+    ],
+  });
+  expect(boardRestCanContinue(parked)).toBe(false);
+  expect(boardReasons(parked)).toEqual([]);
+  expect(boardAsk(parked)?.label).toBe("Start");
+});
+
 describe("threads that show work", () => {
   it("counts working, background, waiting and failed threads as work", () => {
     for (const tone of ["working", "background", "waiting", "failed"])

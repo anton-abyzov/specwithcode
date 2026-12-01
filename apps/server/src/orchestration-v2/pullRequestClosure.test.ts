@@ -83,6 +83,26 @@ describe("increment closure wake", () => {
     ).toBe("close-increment");
   });
 
+  it("matches stack links through a Forgejo authority with a nondefault port", () => {
+    const hosted = (number: number): ThreadPullRequestLink => ({
+      ...pr(number, "merged"),
+      host: "forgejo.local",
+      url: `http://forgejo.local:3000/owner/repository/pulls/${number}`,
+    });
+    const current: ThreadPullRequestLink = {
+      ...hosted(2),
+      stack: {
+        kind: "native",
+        id: "forgejo-stack",
+        number: 2,
+        url: hosted(2).url,
+        base: "main",
+        layers: [{ number: 1, headBranch: "parent", state: "open" }],
+      },
+    };
+    expect(mergedWatchDisposition(current, [hosted(1), current])).toBe("close-increment");
+  });
+
   it("checks the bound increment and task state before waking the owner", () => {
     const ready = {
       incrementId: "1599-automatic-board-completion",

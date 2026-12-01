@@ -314,6 +314,7 @@ export const make = Effect.gen(function* () {
     target: WatchTarget,
     next: ThreadPullRequestWatch | null,
     wake?: { readonly text: string; readonly notification: OrchestrationV2Notification },
+    finishMergedDelivery?: true,
   ) =>
     Effect.gen(function* () {
       const uuid = yield* crypto.randomUUIDv4;
@@ -324,6 +325,7 @@ export const make = Effect.gen(function* () {
         ...identityOf(target.link),
         startedAt: target.watch.startedAt,
         watch: next,
+        ...(finishMergedDelivery === undefined ? {} : { finishMergedDelivery }),
         ...(wake === undefined
           ? {}
           : { wake: { ...wake, messageId: MessageId.make(`message:pr-watch:${uuid}`) } }),
@@ -447,36 +449,29 @@ export const make = Effect.gen(function* () {
             .pipe(
               Effect.map((result) => result.threads.find((entry) => entry.threadId === thread.id)),
             );
-    if (disposition === "close-increment") {
-      for (const sibling of visibleThreadPullRequests(thread.pullRequests ?? [])) {
-        if (
-          sibling.watch === undefined ||
-          threadPullRequestKeyOf(sibling) === threadPullRequestKeyOf(link)
-        )
-          continue;
-        const target = { thread, link: sibling, watch: sibling.watch };
-        yield* record(target, null);
-        yield* ended(target, "merged");
-      }
-    }
     if (increment !== undefined && incrementReadyForClosurePass(increment)) {
-      yield* record(target, null, {
-        text: [
-          `The watched delivery for SpecWeave increment ${increment.incrementId} has merged.`,
-          "Finish closure in the owning checkout. Confirm the increment is still yours and unparked, all delivery PRs are merged, and the current tasks and acceptance criteria are satisfied.",
-          "Honor any outstanding manual acceptance, runtime, release or handoff gates. Reuse qualifying verification and independent review recorded after verify for the shipped task files. If a gate is outstanding, leave the increment open and report the remaining gate.",
-          `When the closure gates pass, run specweave complete ${increment.incrementId} with normal validation and publish the scoped increment record through the project's normal workflow.`,
-        ].join(" "),
-        notification: {
-          source: { kind: "monitor" },
-          replySources: [{ kind: "pull_request", url: link.url, title: `PR #${link.number}` }],
-          outcome: "updated",
-          summary: `#${link.number}: merged, finish increment closure`,
+      yield* record(
+        target,
+        null,
+        {
+          text: [
+            `The watched delivery for SpecWeave increment ${increment.incrementId} has merged.`,
+            "Finish closure in the owning checkout. Confirm the increment is still yours and unparked, all delivery PRs are merged, and the current tasks and acceptance criteria are satisfied.",
+            "Honor any outstanding manual acceptance, runtime, release or handoff gates. Reuse qualifying verification and independent review recorded after verify for the shipped task files. If a gate is outstanding, leave the increment open and report the remaining gate.",
+            `When the closure gates pass, run specweave complete ${increment.incrementId} with normal validation and publish the scoped increment record through the project's normal workflow.`,
+          ].join(" "),
+          notification: {
+            source: { kind: "monitor" },
+            replySources: [{ kind: "pull_request", url: link.url, title: `PR #${link.number}` }],
+            outcome: "updated",
+            summary: `#${link.number}: merged, finish increment closure`,
+          },
         },
-      });
+        true,
+      );
       yield* woke(target);
     } else {
-      yield* record(target, null);
+      yield* record(target, null, undefined, disposition === "close-increment" ? true : undefined);
     }
     yield* ended(target, "merged");
   });

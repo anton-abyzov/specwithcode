@@ -1,5 +1,6 @@
 import type { ThreadIncrementProgress, ThreadPullRequestLink } from "@specweave-studio/contracts";
 import {
+  normalizeThreadPullRequestKey,
   threadPullRequestKeyOf,
   threadPullRequestKeysEqual,
   visibleThreadPullRequests,
@@ -30,16 +31,18 @@ export function mergedWatchDisposition(
             layer.state !== "merged" &&
             !delivery.some(
               (sibling) =>
-                threadPullRequestKeysEqual(sibling, { ...link, number: layer.number }) &&
-                sibling.snapshot?.state === "merged",
+                threadPullRequestKeysEqual(sibling, {
+                  ...normalizeThreadPullRequestKey(link),
+                  number: layer.number,
+                }) && sibling.snapshot?.state === "merged",
             ),
         ),
     )
   ) {
     return "finish";
   }
-  // Select from the active watches. The selected watch consumes its siblings
-  // before it queues the wake, so a failed dispatch can retry without duplicates.
+  // Select from the active watches. The selected watch clears all watches in
+  // the same transaction as its wake.
   return delivery.some(
     (link) =>
       link.watch !== undefined && threadPullRequestKeyOf(link) < threadPullRequestKeyOf(current),

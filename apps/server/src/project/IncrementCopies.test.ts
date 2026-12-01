@@ -138,6 +138,34 @@ describe("the newest copy of an increment", () => {
     },
   );
 
+  it("does not let a newer metadata-only stub hide a real park or restart", async () => {
+    const id = "0002-parking-with-stub";
+    const { root, first, cacheDir } = await behindProject(async (at) => {
+      await writeIncrement(at, id, {
+        tasks: 2,
+        ledger: doneLedger(2),
+        metadata: { status: "active", lastActivity: "2026-11-10T00:00:00Z" },
+      });
+    });
+    const lane = await worktree(root, "parking-with-stub", first, roots);
+    const folder = folderOf(root, id);
+    await NodeFSP.mkdir(folder, { recursive: true });
+    await NodeFSP.writeFile(
+      NodePath.join(folder, "metadata.json"),
+      JSON.stringify({
+        id,
+        status: "planned",
+        updated: "2026-11-14T00:00:00Z",
+      }),
+    );
+    await writeIncrement(lane, id, {
+      tasks: 2,
+      ledger: [],
+      metadata: { status: "paused", lastActivity: "2026-11-11T00:00:00Z" },
+    });
+    expect(await cardOf(root, id, cacheDir)).toMatchObject({ status: "paused", column: "planned" });
+  });
+
   it("shows the remote branch's copy over a project-folder stub, with the folder's reviews (the 1407 shape)", async () => {
     const id = "1407-simplify-init";
     const { root, cacheDir } = await behindProject(
