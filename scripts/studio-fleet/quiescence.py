@@ -27,6 +27,7 @@ import re
 import signal
 import struct
 import subprocess
+import sys
 import time
 
 import relay_ownership
@@ -614,14 +615,32 @@ def _reap_inventory(pid, uid, executable, supervisor_argv, process_reader, argv_
 
 
 # A normal update's fallback (update.py idle_agent_refusal): the provider servers the service
-# keeps open between turns, by the name they run as and the subcommand that starts them. Studio
+# keeps open between turns, by the name they run as and the arguments that start them. Studio
 # starts Codex as `codex app-server [launch args]` (apps/server/src/provider/codexLaunchArgs.ts),
-# the native binary or the npm script run by node. Only a direct child of the service running one
-# of these, and the processes beneath it, may be stopped this way. A terminal is a shell the
-# service starts itself (node-pty), so a terminal, and anything a person runs in one, never
-# qualifies, nor does any process this table does not name: those keep the update waiting.
-IDLE_PROVIDER_SERVERS = {'codex': 'app-server'}
-IDLE_PROVIDER_MAX_SERVERS = 8
+# the native binary or the npm script run by node; its helpers (codex-code-mode-host, node_repl,
+# MCP servers) run beneath it. Claude runs through the Claude Agent SDK as `claude --output-format
+# stream-json --verbose --input-format stream-json [...]`, one warm process per thread. Only a
+# direct child of the service running one of these may be stopped this way. A Claude process
+# with anything beneath it holds a background shell a turn left running (a watcher, a server), so
+# it keeps the update waiting, as Codex's helpers do not. A Claude process younger than
+# IDLE_CLAUDE_MIN_AGE may be a capability probe still starting (ClaudeProvider: 25 s deadline),
+# so it keeps the update waiting too, and so does any server the kernel shows with a controlling
+# terminal or cannot read (kernel_process; off macOS nothing qualifies). A terminal is a shell the service
+# starts itself (node-pty), so a terminal, and anything a person runs in one, never qualifies,
+# nor does any process this table does not name: those keep the update waiting.
+# name: (leading arguments, whether processes beneath the server belong to it).
+IDLE_PROVIDER_SERVERS = {
+    'codex': (('app-server',), True),
+    'claude': (('--output-format', 'stream-json', '--verbose', '--input-format', 'stream-json'), False),
+}
+# The helpers an idle Codex app-server keeps (M3 and m1): its code-mode host, node_repl, and
+# node MCP servers directly beneath it; deeper down only the host and node_repl. Anything else
+# beneath Codex (a command an MCP helper started after its tool returned) is live work. Helpers
+# are known by executable basename only: a live command that names itself node_repl or
+# codex-code-mode-host beneath Codex, with no durable item for its work, would still qualify.
+CODEX_HELPERS = ({'codex-code-mode-host', 'node_repl', 'node'}, {'codex-code-mode-host', 'node_repl'})
+IDLE_CLAUDE_MIN_AGE = 120  # seconds
+IDLE_PROVIDER_MAX_SERVERS = 16
 IDLE_PROVIDER_MAX_PROCESSES = 256
 
 
@@ -637,13 +656,63 @@ def idle_provider_server(arguments, kernel):
         name, program = posixpath.basename(arguments[0]), posixpath.basename(kernel)
         if program != name and not program.startswith(name + '-'):  # Homebrew: codex -> codex-aarch64-apple-darwin
             return None
-    return name if rest and IDLE_PROVIDER_SERVERS.get(name) == rest[0] else None
+    lead = IDLE_PROVIDER_SERVERS.get(name, ((None,), False))[0]
+    return name if tuple(rest[:len(lead)]) == lead else None
 
 
-def idle_provider_trees(processes, root_pid, uid, others, spared, argv_reader, executable_reader):
+def kernel_process(pid):
+    """(birth in epoch seconds, has a terminal) from the kernel (Darwin PROC_PIDTBSDINFO), else
+    None. Birth is UTC with microseconds, so no time zone or DST reading applies; a process with a
+    controlling terminal is one a person may be using (a shell in an app terminal can exec
+    anything and keep its pid and parent)."""
+    if sys.platform != 'darwin':
+        return None
+    try:
+        library = ctypes.CDLL('/usr/lib/libproc.dylib', use_errno=True)
+        value = relay_ownership.BsdInfo()
+        if library.proc_pidinfo(pid, 3, 0, ctypes.byref(value), ctypes.sizeof(value)) != ctypes.sizeof(value):
+            return None
+    except (OSError, AttributeError):
+        return None
+    if value.pid != pid or value.seconds <= 0:
+        return None
+    terminal = (value.tdev != relay_ownership.NODEV or value.flags & relay_ownership.TTY_FLAGS != 0
+                or value.tpgid != 0)
+    return value.seconds + value.micros / 1e6, terminal
+
+
+def process_gone(pid):
+    """True once `pid` no longer exists (a helper that exited between ps and the kernel read)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+KERNEL_PROCESS = kernel_process  # Tests replace these two.
+PROCESS_GONE = process_gone
+
+
+def _idle_server(item, name, now):
+    """A provider server may be stopped only when the kernel shows it has no terminal, and a
+    Claude one only once it is IDLE_CLAUDE_MIN_AGE old (a capability probe ends within 25 s)."""
+    known = KERNEL_PROCESS(item['pid'])
+    if known is None:
+        return None
+    birth, terminal = known
+    if terminal or (name == 'claude' and now - birth < IDLE_CLAUDE_MIN_AGE):
+        return None
+    return name
+
+
+def idle_provider_trees(processes, root_pid, uid, others, spared, argv_reader, executable_reader, now=None):
     """{pid: provider} for every process beneath the service's own idle provider servers (its
     server browser aside). Raises when anything else runs beneath the service: a terminal, what
-    a person started in one, or a process this module cannot name."""
+    a person started in one, a background shell beneath a Claude server, or a process this
+    module cannot name."""
     servers, found = {}, {}
     for item in others:
         if item['pid'] in spared or _exited(item):
@@ -654,19 +723,33 @@ def idle_provider_trees(processes, root_pid, uid, others, spared, argv_reader, e
         if top['pid'] not in servers:
             if top['uid'] != uid:
                 raise UnexpectedDescendants([top])
-            servers[top['pid']] = idle_provider_server(argv_reader(top['pid']), executable_reader(top['pid']))
-        if servers[top['pid']] is None or item['uid'] != uid:
+            name = idle_provider_server(argv_reader(top['pid']), executable_reader(top['pid']))
+            if name is not None:
+                name = _idle_server(top, name, time.time() if now is None else now)
+            servers[top['pid']] = name
+        name = servers[top['pid']]
+        if name is None or item['uid'] != uid or (item is not top and not IDLE_PROVIDER_SERVERS[name][1]):
             raise UnexpectedDescendants([item])
-        found[item['pid']] = servers[top['pid']]
+        if item is not top and name == 'codex' and posixpath.basename(item['executable']) not in \
+                CODEX_HELPERS[0 if item['parent'] == top['pid'] else 1]:
+            raise UnexpectedDescendants([item])
+        if item is not top:  # A helper on a terminal (Codex runs commands on a PTY) is live work.
+            known = KERNEL_PROCESS(item['pid'])
+            if known is None and PROCESS_GONE(item['pid']):
+                continue
+            if known is None or known[1]:
+                raise UnexpectedDescendants([item])
+        found[item['pid']] = name
     if len(servers) > IDLE_PROVIDER_MAX_SERVERS or len(found) > IDLE_PROVIDER_MAX_PROCESSES:
         raise UnexpectedDescendants([item for item in others if item['pid'] in found])
     return found
 
 
 def idle_providers(pid, uid, executable, supervisor_argv, *, process_reader=None, argv_reader=None,
-                   executable_reader=None):
+                   executable_reader=None, servers=None):
     """The idle provider servers beneath a verified service, as {provider: servers}; raises as
-    idle_provider_trees does. Read-only: nothing is signalled."""
+    idle_provider_trees does. `servers`, when given, receives {pid: kernel birth} of each
+    server, so a caller can tell a server started since. Read-only: nothing is signalled."""
     argv_reader = argv_reader or read_argv
     processes, _, others, spared = _reap_inventory(pid, uid, executable, supervisor_argv,
                                                    process_reader or read_processes, argv_reader)
@@ -675,6 +758,11 @@ def idle_providers(pid, uid, executable, supervisor_argv, *, process_reader=None
     for item_pid, name in found.items():
         if processes[item_pid]['parent'] == pid:
             names[name] = names.get(name, 0) + 1
+            if servers is not None:
+                known = KERNEL_PROCESS(item_pid)
+                if known is None:
+                    raise UnexpectedDescendants([processes[item_pid]])
+                servers[item_pid] = known[0]
     return names
 
 

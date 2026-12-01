@@ -17,11 +17,13 @@ import functools
 import importlib.util
 import io
 import json
+import os
 import pathlib
 import signal
 import sqlite3
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -39,6 +41,19 @@ NODE = '/verified/node22'
 CODEX = '/Users/someone/.specwithcode/m4/userdata/providers/codex/0.130.0/bin/codex'
 START = 'Mon Oct 19 09:00:00 2026'
 APP_SERVER = [CODEX, 'app-server', '-c', 'model_provider="openai_token_sharing"']
+CLAUDE = ('/Users/someone/.local/share/specweave/provider-releases/claude-2.1.332-7QUCWk/node_modules/'
+          '@anthropic-ai/claude-code-darwin-arm64/claude')
+# How the Claude Agent SDK starts Claude Code for a thread (sdk.mjs: the fixed arguments first).
+SDK_CLAUDE = [CLAUDE, '--output-format', 'stream-json', '--verbose', '--input-format', 'stream-json',
+              '--model', 'claude-opus-5-5']
+
+
+# quiescence.kernel_process: (birth in epoch seconds, has a terminal). Processes default to old
+# and terminal-free; a test sets KERNEL[pid] for anything else.
+KERNEL = {}
+GONE = set()
+quiescence.KERNEL_PROCESS = lambda pid: KERNEL.get(pid, (0.0, False))
+quiescence.PROCESS_GONE = lambda pid: pid in GONE
 
 
 def process(pid, parent, executable, uid=501, started=START):
@@ -64,6 +79,8 @@ class FakeHost(object):
 
     def __init__(self, table, home):
         self.table, self.signals, self.now, self.before_signal = table, [], 0.0, None
+        KERNEL.clear()
+        GONE.clear()
         self.argv = {101: ['/usr/bin/caffeinate', '-s', home + '/launch.sh'], 110: list(APP_SERVER)}
         self.args = self.argv[101]
 
@@ -120,6 +137,9 @@ class IdleProviderServer(unittest.TestCase):
             with self.subTest(case=name):
                 self.assertEqual(quiescence.idle_provider_server(arguments, kernel), 'codex')
 
+    def test_claude_as_the_agent_sdk_starts_it(self):
+        self.assertEqual(quiescence.idle_provider_server(SDK_CLAUDE, CLAUDE), 'claude')
+
     def test_anything_else_is_not_a_provider_server(self):
         cases = {
             'a terminal': (['-zsh'], '/bin/zsh'),
@@ -129,8 +149,9 @@ class IdleProviderServer(unittest.TestCase):
             'app-server not first': ([CODEX, '-c', 'x', 'app-server'], CODEX),
             'named codex, runs a shell': ([CODEX, 'app-server'], '/bin/zsh'),
             'named codex, runs another program': ([CODEX, 'app-server'], '/usr/local/bin/codexx'),
-            'another provider': (['/Users/someone/.local/bin/claude', '--output-format', 'stream-json'],
-                                 '/Users/someone/.local/share/claude/versions/2.1.0'),
+            'claude not started by the agent SDK': ([CLAUDE, '-p', 'hello'], CLAUDE),
+            'claude with only part of the SDK arguments': ([CLAUDE, '--output-format', 'stream-json'], CLAUDE),
+            'named claude, runs another program': (SDK_CLAUDE, '/Users/someone/.local/share/claude/versions/2.1.0'),
             'node running something else': (['node', '/srv/app/server.js', 'app-server'], '/usr/local/bin/node'),
             'node with no script': (['node'], '/usr/local/bin/node'),
             'no arguments': ([], CODEX),
@@ -141,6 +162,31 @@ class IdleProviderServer(unittest.TestCase):
 
 
 HOME = '/private/owned/m3'
+
+
+@unittest.skipUnless(sys.platform == 'darwin', 'Darwin kernel reader')
+class KernelProcess(unittest.TestCase):
+    """quiescence.kernel_process on real processes: birth and terminal from the kernel."""
+
+    def test_a_process_on_a_terminal_and_one_without(self):
+        import pty
+        import subprocess
+        started = time.time()
+        plain = subprocess.Popen(['/bin/sleep', '5'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)
+        self.addCleanup(plain.wait)
+        self.addCleanup(plain.kill)
+        child, descriptor = pty.fork()
+        if child == 0:
+            os.execv('/bin/sleep', ['/bin/sleep', '5'])
+        self.addCleanup(os.close, descriptor)
+        self.addCleanup(os.waitpid, child, 0)
+        self.addCleanup(os.kill, child, signal.SIGKILL)
+        birth, terminal = quiescence.kernel_process(plain.pid)
+        self.assertFalse(terminal)
+        self.assertLess(abs(birth - started), 5)
+        self.assertTrue(quiescence.kernel_process(child)[1])
+        self.assertIsNone(quiescence.kernel_process(2 ** 22 + 7))
 
 
 class SelectiveReap(unittest.TestCase):
@@ -238,10 +284,22 @@ CREATE TABLE orchestration_v2_projection_runs(run_id TEXT PRIMARY KEY, thread_id
 CREATE TABLE orchestration_v2_projection_runtime_requests(request_id TEXT, status TEXT);
 CREATE TABLE orchestration_v2_effect_outbox(effect_id TEXT, status TEXT);
 CREATE TABLE orchestration_v2_projection_provider_sessions(session_id TEXT, status TEXT);
+CREATE TABLE orchestration_v2_projection_nodes(node_id TEXT PRIMARY KEY, thread_id TEXT, run_id TEXT, kind TEXT, status TEXT, started_at TEXT);
+CREATE TABLE orchestration_v2_projection_provider_threads(provider_thread_id TEXT PRIMARY KEY, thread_id TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT PRIMARY KEY, deleted_at TEXT, archived_at TEXT);
+CREATE TABLE orchestration_v2_projection_turn_items(turn_item_id TEXT PRIMARY KEY, thread_id TEXT, run_id TEXT, type TEXT, status TEXT, payload_json TEXT);
 CREATE TABLE orchestration_v2_thread_history_compactions(thread_id TEXT PRIMARY KEY, kind TEXT);
 CREATE TABLE unguarded_cache(value TEXT);
 """
 T0 = datetime.datetime(2026, 10, 19, 9, 0, tzinfo=datetime.timezone.utc)
+
+
+def m1_tree(table):
+    """What m1 showed on December 1, 2026, beside M3's Codex tree: warm Claude Code processes
+    the service keeps for idle threads, directly beneath it, with nothing beneath them."""
+    for pid in (150, 151, 152):
+        table[pid] = process(pid, 100, CLAUDE)
+    return table
 
 
 class SnapshotFallback(unittest.TestCase):
@@ -266,6 +324,7 @@ class SnapshotFallback(unittest.TestCase):
         self.service = {'owner': mock.Mock(uid=501), 'home': self.home, 'own': self.own, 'node': pathlib.Path(NODE),
                         'content': {'ProgramArguments': self.host.args}, 'runtime': {'pid': 100}}
         for name, value in (('_service', mock.Mock(return_value=self.service)),
+                            ('read_processes', self.host.processes),
                             ('idle_providers', functools.partial(quiescence.idle_providers, **self.host.readers())),
                             ('reap_descendants', mock.Mock(side_effect=functools.partial(
                                 quiescence.reap_descendants, signaler=self.host.kill, clock=lambda: self.host.now,
@@ -403,6 +462,234 @@ class SnapshotFallback(unittest.TestCase):
                       installCancelledAt='2026-10-19T07:00:00Z')
         self.refuse(0)
         self.assertEqual(self.refuse(10), 'REFUSAL idle-agents codex=1 stopped=9')
+
+    def m1(self):
+        m1_tree(self.host.table)
+        for pid in (150, 151, 152):
+            self.host.argv[pid] = list(SDK_CLAUDE)
+
+    def test_warm_idle_codex_and_claude_with_no_active_turn_is_quiet(self):
+        """m1: Pause running work off, a requested install, nothing running, waiting or queued."""
+        self.m1()
+        self.settings(installAutomatically=True, installMode='normal', quietMinutes=10,
+                      installRequestedAt='2026-10-19T08:00:00Z', installCancelledAt='2026-10-18T08:00:00Z')
+        self.assertEqual(self.refuse(0), 'REFUSAL idle-agents claude=3 codex=1 wait=600')
+        self.assertEqual(self.host.signals, [])
+        self.assertEqual(self.refuse(10), 'REFUSAL idle-agents claude=3 codex=1 stopped=12')
+        self.assertEqual(sorted({pid for pid, _ in self.host.signals}),
+                         [110, 111, 112, 113, 114, 115, 116, 117, 118, 150, 151, 152])
+        for pid in (100, 101, 200):
+            self.assertIn(pid, self.host.table)
+        quiescence._owned_tree(self.host.processes(), 100, 501, NODE, str(self.own))
+
+    def test_an_active_turn_is_busy(self):
+        self.m1()
+        self.refuse(0)
+        self.sql("INSERT INTO orchestration_v2_projection_runs VALUES ('r1', 't', 'running');")
+        with self.assertRaisesRegex(AssertionError, idle_agents.NOT_ALLOWED):
+            self.refuse(10)
+        self.assertFalse(self.marker.exists())
+        update.reap_descendants.assert_not_called()
+        self.assertEqual(self.host.signals, [])
+
+    def test_an_open_user_terminal_beside_warm_providers_is_busy(self):
+        self.m1()
+        self.refuse(0)
+        self.host.table[130] = process(130, 100, '/bin/zsh')  # node-pty shell the person has open.
+        self.host.argv[130] = ['-zsh']
+        with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
+            self.refuse(10)
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(self.host.signals, [])
+
+    def test_a_subagent_or_background_task_after_its_turn_is_busy(self):
+        """A Claude subagent can outlive its root turn with no process of its own and no
+        pendingBackgroundTasks entry (review of #1169, rounds 1 to 4): every live one counts."""
+        cases = {
+            'a live subagent of a working run': (
+                "INSERT INTO orchestration_v2_projection_runs VALUES ('r2', 't2', 'waiting');"
+                "INSERT INTO orchestration_v2_projection_nodes VALUES ('n', 't2', 'r2', 'subagent', 'running', NULL);"),
+            'a live subagent of a completed run': (
+                "INSERT INTO orchestration_v2_projection_nodes VALUES ('n', 't', 'r0', 'subagent', 'running', NULL);"
+                "INSERT INTO orchestration_v2_projection_provider_threads VALUES ('p', 't', '{\"pendingBackgroundTasks\": []}');"),
+            'a pending subagent dated before the service started': (
+                "INSERT INTO orchestration_v2_projection_nodes VALUES ('n', 't', 'r0', 'subagent', 'pending', '2020-01-01T00:00:00Z');"),
+            'pending background tasks': (
+                "INSERT INTO orchestration_v2_projection_provider_threads VALUES "
+                "('p', 't', '{\"pendingBackgroundTasks\": [{\"id\": \"a\"}]}');"),
+        }
+        for name, script in cases.items():
+            with self.subTest(work=name):
+                self.setUp()
+                self.m1()
+                self.refuse(0)
+                self.sql(script)
+                with self.assertRaisesRegex(AssertionError, idle_agents.NOT_ALLOWED):
+                    self.refuse(10)
+                update.reap_descendants.assert_not_called()
+                self.assertEqual(self.host.signals, [])
+        # Finished subagents and empty background rosters do not count.
+        self.setUp()
+        self.m1()
+        self.sql("INSERT INTO orchestration_v2_projection_nodes VALUES ('n1', 't', 'r0', 'subagent', 'completed', NULL);"
+                 "INSERT INTO orchestration_v2_projection_provider_threads VALUES ('p', 't', '{\"pendingBackgroundTasks\": []}');")
+        self.refuse(0)
+        self.assertEqual(self.refuse(10), 'REFUSAL idle-agents claude=3 codex=1 stopped=12')
+
+    def test_a_provider_with_a_controlling_terminal_is_a_person_s_terminal(self):
+        """Review round 4: a shell in an app terminal can exec Claude (or Codex) with the SDK's
+        arguments and keep its pid, parent and terminal."""
+        for pid in (152, 110):
+            with self.subTest(pid=pid):
+                self.setUp()
+                self.m1()
+                KERNEL[pid] = (0.0, True)
+                with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
+                    self.refuse(0)
+                self.assertEqual(self.host.signals, [])
+
+    def test_a_command_on_a_terminal_beneath_codex_is_live_work(self):
+        """Review round 5: Codex keeps a command running on a PTY after its turn completes."""
+        self.m1()
+        self.refuse(0)
+        KERNEL[115] = (0.0, True)
+        with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
+            self.refuse(10)
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(self.host.signals, [])
+
+    def test_only_codex_s_own_helpers_may_sit_beneath_it(self):
+        """Review round 6: an MCP helper can start a command that outlives its tool call, with no
+        terminal and no item; only the helpers an idle Codex keeps are stopped with it."""
+        for pid, parent, executable in ((160, 114, '/bin/sleep'), (160, 110, '/bin/sleep'),
+                                        (160, 114, '/opt/homebrew/bin/node'), (160, 110, '/bin/zsh')):
+            with self.subTest(parent=parent, executable=executable):
+                self.setUp()
+                self.m1()
+                self.refuse(0)
+                self.host.table[pid] = process(pid, parent, executable)
+                with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
+                    self.refuse(10)
+                self.assertEqual(self.host.signals, [])
+
+    def test_a_helper_the_kernel_cannot_read_waits_unless_it_exited(self):
+        self.m1()
+        quiescence.KERNEL_PROCESS, saved = (lambda pid: None if pid == 116 else (0.0, False)), quiescence.KERNEL_PROCESS
+        self.addCleanup(setattr, quiescence, 'KERNEL_PROCESS', saved)
+        with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
+            self.refuse(0)
+        GONE.add(116)  # It exited between ps and the kernel read: nothing to stop.
+        self.assertEqual(self.refuse(1), 'REFUSAL idle-agents claude=3 codex=1 wait=600')
+
+    def test_running_background_items_after_the_turn_are_busy(self):
+        cases = {
+            'a command Codex keeps running': ('command_execution', 'running', '{}', 'r0'),
+            'a dynamic tool': ('dynamic_tool', 'running', '{"input": {}}', 'r0'),
+            'a persistent monitor (it keeps the session open)': (
+                'dynamic_tool', 'running', '{"input": {"persistent": true}}', 'r0'),
+            'an archived thread': ('command_execution', 'running', '{}', 'r0'),
+            'a deleted thread (its detach may have failed)': ('dynamic_tool', 'running', '{"input": {"persistent": true}}', 'r0'),
+            'a subagent item': ('subagent', 'waiting', '{}', None),
+        }
+        for name, (kind, status, payload, run) in cases.items():
+            with self.subTest(item=name):
+                self.setUp()
+                self.m1()
+                self.refuse(0)
+                db = sqlite3.connect(str(self.db))
+                if name == 'an archived thread':  # Its work may still run.
+                    db.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t', NULL, '2026-10-19T08:00:00Z')")
+                if name.startswith('a deleted thread'):
+                    db.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t', '2026-10-19T08:00:00Z', NULL)")
+                db.execute("INSERT INTO orchestration_v2_projection_turn_items VALUES ('i', 't', ?, ?, ?, ?)",
+                           (run, kind, status, payload))
+                db.commit()
+                db.close()
+                with self.assertRaisesRegex(AssertionError, idle_agents.NOT_ALLOWED):
+                    self.refuse(10)
+                self.assertEqual(self.host.signals, [])
+        # Finished items and a rolled-back run's item do not count.
+        self.setUp()
+        self.m1()
+        self.sql("INSERT INTO orchestration_v2_projection_runs VALUES ('rb', 't', 'rolled_back');"
+                 "INSERT INTO orchestration_v2_projection_turn_items VALUES ('a', 't', 'r0', 'command_execution', 'completed', '{}');"
+                 "INSERT INTO orchestration_v2_projection_turn_items VALUES ('b', 't', 'rb', 'command_execution', 'running', '{}');")
+        self.refuse(0)
+        self.assertEqual(self.refuse(10), 'REFUSAL idle-agents claude=3 codex=1 stopped=12')
+
+    def test_a_server_started_during_the_window_starts_it_again(self):
+        """Review round 5: a capability probe that starts late in the window, even with a clock
+        step that makes its birth look old, is a new server: the window starts again."""
+        self.m1()
+        self.assertEqual(self.refuse(0), 'REFUSAL idle-agents claude=3 codex=1 wait=600')
+        self.host.table[153] = process(153, 100, CLAUDE)
+        self.host.argv[153] = list(SDK_CLAUDE)
+        KERNEL[153] = (time.time() - 3600, False)
+        self.assertEqual(self.refuse(10), 'REFUSAL idle-agents claude=4 codex=1 wait=600')
+        self.assertEqual(self.host.signals, [])
+
+    def test_a_server_started_during_the_reap_stops_it(self):
+        self.m1()
+        self.refuse(0)
+
+        def server_appears(pid, number):
+            if 153 not in self.host.table:
+                self.host.table[153] = process(153, 100, CLAUDE)
+                self.host.argv[153] = list(SDK_CLAUDE)
+        self.host.before_signal = server_appears
+        with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
+            self.refuse(10)
+        self.assertIn(153, self.host.table)
+        self.assertNotIn(153, {pid for pid, _ in self.host.signals})
+
+    def test_a_provider_the_kernel_cannot_read_keeps_waiting(self):
+        self.m1()
+        quiescence.KERNEL_PROCESS, saved = (lambda pid: None if pid == 151 else (0.0, False)), quiescence.KERNEL_PROCESS
+        self.addCleanup(setattr, quiescence, 'KERNEL_PROCESS', saved)
+        with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
+            self.refuse(0)
+        self.assertEqual(self.host.signals, [])
+
+    def test_a_shell_that_starts_during_the_reap_stops_it(self):
+        self.m1()
+        self.refuse(0)
+        started = []
+
+        def shell_appears(pid, number):
+            if not started and pid in (110, 111, 112, 113, 114, 115, 116, 117, 118, 150, 151, 152):
+                started.append(pid)
+                self.host.table[160] = process(160, 152, '/bin/zsh')
+        self.host.before_signal = shell_appears
+        with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
+            self.refuse(10)
+        for pid in (152, 160):
+            self.assertIn(pid, self.host.table)
+        self.assertNotIn(152, {pid for pid, _ in self.host.signals})
+
+    def test_a_claude_that_just_started_is_not_idle(self):
+        """The capability probe also runs as the SDK starts Claude; it lasts at most 25 s."""
+        self.m1()
+        KERNEL[152] = (time.time() - 5, False)
+        with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
+            self.refuse(0)
+        # Its age comes from the kernel's UTC birth: a TZ override changes nothing.
+        with mock.patch.dict(os.environ, {'TZ': 'JST-9'}):
+            with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
+                self.refuse(0)
+        self.assertEqual(self.host.signals, [])
+
+    def test_a_background_shell_beneath_a_warm_claude_is_busy(self):
+        """m1: idle Claude threads held `sleep` loops and a merge watcher a turn left running."""
+        self.m1()
+        self.host.table[160] = process(160, 151, '/bin/zsh')
+        self.host.table[161] = process(161, 160, '/usr/bin/python3')
+        for minutes in (0, 10):
+            with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
+                self.refuse(minutes)
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(self.host.signals, [])
+        for pid in (150, 151, 152, 160, 161):
+            self.assertIn(pid, self.host.table)
 
     def test_a_terminal_keeps_waiting_and_restarts_the_window(self):
         self.refuse(0)

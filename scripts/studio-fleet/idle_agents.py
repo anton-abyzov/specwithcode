@@ -15,7 +15,13 @@ lets a normal update stop them, but only when all of this holds:
 - the database shows no work: no running run, queued message, pending request, unfinished
   effect or active provider session (the snapshot's own idle predicate);
 - every process beneath the service, its server browser aside, belongs to one of its own idle
-  provider servers (quiescence.idle_provider_trees): a terminal keeps the update waiting;
+  provider servers (quiescence.idle_provider_trees): a terminal keeps the update waiting. m1,
+  2026-12-01: warm Claude Code processes of idle threads kept a requested install waiting, so
+  a Claude server with nothing beneath it, at least two minutes old by its kernel birth, counts
+  too (no provider server with a controlling terminal ever does); one
+  holding a background shell does not, and nothing is stopped while a thread still works in the
+  background (a live subagent or pending background task, BACKGROUND_SQL). Right before every
+  signal the database and the whole process tree are read again;
 - the same service has shown the same row counts (the update agent's own measure of work,
   its bookkeeping logs left out) for the quiet window, `quietMinutes` of the update settings,
   across at least two snapshots. The first sighting is recorded in updates/idle-agents.json.
@@ -93,6 +99,38 @@ def idle(work):
     return all(type(work.get(key)) is int and work[key] == 0 for key in WORK_KEYS)
 
 
+# Work in the background that no count above shows, on every thread, deleted ones included
+# (deletion's detach can fail and leave the native work running):
+# - live subagent nodes, whatever their run's status: a Claude subagent can outlive its root
+#   turn with no process of its own and no pendingBackgroundTasks entry;
+# - provider threads that report pending background tasks (ServiceUpdatePreparation.
+#   selectBackgroundBusyThreads);
+# - active background turn items (a command Codex keeps running after its turn, a dynamic tool,
+#   persistent monitors included since they keep the provider session open, a subagent item),
+#   except items of rolled-back runs, as derivePendingBackgroundWork reads them.
+# Startup recovery settles what an earlier service process left on the threads it recovers; a
+# stale row it skips (a deleted or archived thread) keeps the fallback waiting, which stops nothing.
+BACKGROUND_SQL = """
+SELECT (SELECT count(*) FROM orchestration_v2_projection_nodes
+         WHERE kind = 'subagent' AND status IN ('pending', 'running', 'waiting'))
+     + (SELECT count(*) FROM orchestration_v2_projection_provider_threads
+         WHERE thread_id IS NOT NULL AND json_array_length(payload_json, '$.pendingBackgroundTasks') > 0)
+     + (SELECT count(*) FROM orchestration_v2_projection_turn_items i
+         WHERE i.type IN ('command_execution', 'dynamic_tool', 'subagent')
+           AND i.status IN ('pending', 'running', 'waiting')
+           AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_runs r
+                            WHERE r.run_id = i.run_id AND r.status = 'rolled_back'))
+"""
+
+def background_work(connect, state):
+    """Background work by BACKGROUND_SQL, read-only."""
+    db = connect(state / 'statev2.sqlite')
+    try:
+        return db.execute(BACKGROUND_SQL).fetchone()[0]
+    finally:
+        db.close()
+
+
 def work_digest(counts):
     """A hash of the guarded tables' row counts, the bookkeeping logs left out."""
     kept = {table: count for table, count in counts.items() if table not in BOOKKEEPING_COUNTS}
@@ -157,11 +195,24 @@ def refusal_fallback(u, identity, error, report=None, now=None):
         assert (read_json(runtime_path) or {}).get('pid') == pid, 'Owned service process identity changed'
         config = read_json(config_path)
         assert allowed(config) and idle(u.native_work_counts(own / 'userdata')), NOT_ALLOWED
+        assert background_work(u.live_database.connect, own / 'userdata') == 0, NOT_ALLOWED
         return config
+
+    servers = {}
+
+    def still_idle():  # Before every signal: a shell, or a server, started since stops the reap.
+        settled()
+        current = {}
+        u.idle_providers(pid, uid, node, arguments, servers=current)
+        assert all(servers.get(item) == birth for item, birth in current.items()), \
+            'Owned service has unexpected descendants'
     try:
         config = settled()
-        digest = work_digest(u.guarded_row_counts(own / 'userdata'))
-        providers = u.idle_providers(pid, uid, node, arguments)
+        counts = u.guarded_row_counts(own / 'userdata')
+        providers = u.idle_providers(pid, uid, node, arguments, servers=servers)
+        # A server started since the window opened (a capability probe, a new thread's process)
+        # starts it again: kernel births, not wall-clock ages, decide.
+        digest = work_digest(dict(counts, providerServers=sorted('%d:%.6f' % item for item in servers.items())))
     except BaseException as reason:
         restart_window(reason)
         raise
@@ -178,7 +229,7 @@ def refusal_fallback(u, identity, error, report=None, now=None):
     receipts.mkdir(mode=0o700, exist_ok=True)
     record = u.safe_path(receipts / ('idle-agents-%s-%s.json' % (now.strftime('%Y%m%dT%H%M%SZ'), u.uuid.uuid4().hex[:8])), home)
     try:
-        u.reap_descendants(pid, uid, node, arguments, report=report, guard=settled, select=u.idle_provider_trees)
+        u.reap_descendants(pid, uid, node, arguments, report=report, guard=still_idle, select=u.idle_provider_trees)
         report['result'] = 'reaped'
     finally:  # Whatever was signalled is recorded, even when the reap stopped part way.
         report['observedAt'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
