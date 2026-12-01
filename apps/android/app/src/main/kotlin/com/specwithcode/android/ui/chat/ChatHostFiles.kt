@@ -19,7 +19,7 @@ fun ChatHostFiles(
     stack: List<String>,
     imageLoader: MarkdownImageLoader,
     onChange: (List<String>) -> Unit,
-    onOpenThreadLink: (url: String, markdown: String?) -> Unit,
+    onOpenThreadLink: (url: String, label: String?) -> Unit,
 ) {
     if (stack.isEmpty()) return
     val context = LocalContext.current
@@ -36,9 +36,9 @@ fun ChatHostFiles(
         imageLoader = imageLoader,
         onPush = { path -> onChange(stack + path) },
         onPop = { onChange(stack.dropLast(1)) },
-        onOpenThread = { url, markdown ->
+        onOpenThread = { url, label ->
             onChange(emptyList())
-            onOpenThreadLink(url, markdown)
+            onOpenThreadLink(url, label)
         },
     )
 }

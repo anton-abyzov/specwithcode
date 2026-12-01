@@ -93,6 +93,10 @@ class HostFileFetch(
         private val sharedClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
                 .cookieJar(CookieJar.NO_COOKIES)
+                // A signed URL is the file itself: a redirect anywhere else is refused, not followed,
+                // so opening a file contacts only the machine that signed it.
+                .followRedirects(false)
+                .followSslRedirects(false)
                 .cache(null)
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(30, TimeUnit.SECONDS)

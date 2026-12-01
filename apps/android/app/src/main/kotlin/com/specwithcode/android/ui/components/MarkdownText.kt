@@ -73,12 +73,12 @@ const val COLLAPSE_THRESHOLD = 1_200
  * Where taps on links go. Web, mail and phone links open in the system; everything else needs a
  * handler here, or it stays plain text. Nothing in a reply can reach the app's pairing links.
  *
- * @param onOpenThread A `studio://thread/...` link, as written.
+ * @param onOpenThread A `studio://thread/...` link, as written, with the label the reader tapped.
  * @param onOpenFile An absolute path on the conversation's machine a reply links to. Null leaves
  *   such links as text, never handing the path to the system.
  */
 class MarkdownLinks(
-    val onOpenThread: ((String) -> Unit)? = null,
+    val onOpenThread: ((url: String, label: String?) -> Unit)? = null,
     val onOpenFile: ((String) -> Unit)? = null,
 ) {
     companion object {
@@ -251,7 +251,11 @@ fun inlineString(text: String, colors: WeaveColors, links: MarkdownLinks = Markd
             url == null -> null
             isSafeLink(url) -> LinkAnnotation.Url(url, linkStyle)
             else -> when (val target = linkTarget(url)) {
-                is LinkTarget.Thread -> links.onOpenThread?.let { open -> LinkAnnotation.Clickable(url, linkStyle) { open(target.url) } }
+                is LinkTarget.Thread -> links.onOpenThread?.let { open ->
+                    // The tapped link's own label is the last resort for a stale ID.
+                    val label = span.text.trim().takeIf { it.isNotEmpty() && it != url }
+                    LinkAnnotation.Clickable(url, linkStyle) { open(target.url, label) }
+                }
                 is LinkTarget.File -> links.onOpenFile?.let { open -> LinkAnnotation.Clickable(url, linkStyle) { open(target.path) } }
                 null -> null
             }

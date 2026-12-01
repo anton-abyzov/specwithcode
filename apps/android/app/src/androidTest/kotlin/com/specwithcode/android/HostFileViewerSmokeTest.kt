@@ -8,7 +8,9 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
@@ -113,8 +115,12 @@ class HostFileViewerSmokeTest {
             compose.waitUntil(5_000) { !compose.has("hostFile.sheet") && compose.has("markdown.properties") }
             compose.onNodeWithTag("markdown.properties", useUnmergedTree = true).assertIsDisplayed()
 
-            // A thread link in the report closes the viewer and opens the thread.
-            tapLinkInViewer("Ship it.", "studio://thread/t-release")
+            // The report's thread property names an ID that no longer exists; its title, the
+            // link's label, still finds the thread. The viewer closes and the thread opens.
+            compose.onAllNodes(hasText("Release 3.1 checklist") and hasAnyAncestor(hasTestTag("markdown.properties")), useUnmergedTree = true)
+                .onFirst().performFirstLinkClick { range ->
+                    (range.item as? LinkAnnotation.Clickable)?.tag?.endsWith("thread%3Asample-review-1563") == true
+                }
             compose.waitUntilDoesNotExist(hasTestTag("hostFile.viewer"), timeoutMillis = 5_000)
             compose.waitUntilExactlyOneExists(hasTestTag("chat.transcript"), timeoutMillis = 10_000)
             // The thread the link names, not the one the report came from.

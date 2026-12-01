@@ -493,16 +493,15 @@ class ChatViewModel(
 
     /**
      * Opens a `studio://thread/...` link from a reply: the thread it names on its machine, then by
-     * title or the link's label in [markdown]. A link that cannot open shows why above the composer.
+     * title or the tapped link's [label]. A link that cannot open shows why above the composer.
      * A new tap replaces one still resolving.
      */
-    fun openThreadLink(url: String, markdown: String?, onOpen: (ThreadRef) -> Unit) {
+    fun openThreadLink(url: String, label: String?, onOpen: (ThreadRef) -> Unit) {
         val route = MarkdownThreadLink.route(url)
         if (route == null) {
             local.update { it.copy(error = "This thread link is invalid.") }
             return
         }
-        val label = markdown?.let { MarkdownThreadLink.label(url, it) }
         openingLink?.cancel()
         openingLink = viewModelScope.launch {
             try {

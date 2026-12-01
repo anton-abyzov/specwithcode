@@ -137,7 +137,7 @@ A tap on a link to a file on the conversation's machine (`[name](/abs/path)`, a 
 | Kind | Shown as |
 | --- | --- |
 | `.md` | `MarkdownDocumentView`: frontmatter as a serif title and a property card (dates in words, lists as chips, `thread:`, `handoff:` and UUID IDs as one thread link), then the body; rules ported from `packages/shared/src/reportDocument.ts` in `MarkdownDocument` |
-| `.html` | A web view that runs the page's scripts with no JavaScript interface, no file, content or DOM storage access, no new windows; the page cannot leave itself, and a tapped web, mail or phone link opens in the system |
+| `.html` | A web view that runs the page's scripts with no JavaScript interface, no file, content or DOM storage access, no new windows; the app fetches the page and hands it over under a Content-Security-Policy that keeps every load, redirect and connection on the page's own host and posts nothing; a tapped web, mail or phone link asks before it opens in the system |
 | `.svg` | `MermaidSvgView`, JavaScript off, nothing loaded |
 | `.png`, `.jpg`, `.gif`, `.webp` | Zoomable picture |
 | `.csv`, `.tsv` | `CsvTableView`: pinned header, numeric columns right-aligned, at most 2,000 rows |
@@ -150,5 +150,5 @@ A file linked from a report opens on top and Close returns to the report; a thre
 ## Not done yet
 
 - Push delivery (alerts and the activity card) to a real phone has not been tried; it needs the owner's Firebase project. The promoted card and its status bar chip are requested through notification extras (this build uses `androidx.core` 1.16); whether Android 16 promotes it is unverified on a device.
-- File viewer: PDFs show page by page without pinch zoom; a page that redirects its signed URL is blocked.
+- File viewer: PDFs show page by page without pinch zoom; a page, text, sheet, whiteboard or PDF whose signed URL redirects is refused, not followed (pictures load through the image loader, which follows redirects); a page's pictures, styles and scripts from other hosts do not load (the iPhone loads them).
 - The device viewer has been checked on sample data only; a stream from a real machine's simulator or emulator has not been watched on Android yet.

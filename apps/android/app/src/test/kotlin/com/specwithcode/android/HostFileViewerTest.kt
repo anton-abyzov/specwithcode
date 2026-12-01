@@ -220,7 +220,7 @@ class HostFileViewerTest {
         val document = MarkdownDocument.page(FixtureArtifacts.REPORT, us, utc)
         assertEquals("Android rendering review", document.title)
         assertEquals(listOf("Thread", "Saved at", "Reviewer", "Date", "Status", "Areas"), document.properties.map { it.label })
-        assertEquals(Text("[Review Android rendering](studio://thread/thread%3Asample-review-1563)"), document.properties[0].value)
+        assertEquals(Text("[Release 3.1 checklist](studio://thread/thread%3Asample-review-1563)"), document.properties[0].value)
         assertEquals(Text("November 28, 2026"), document.properties[3].value)
         val notes = MarkdownDocument.page(FixtureArtifacts.NOTES)
         assertEquals("Notes", notes.title)
@@ -268,6 +268,23 @@ class HostFileViewerTest {
         // A linked file opens too; a relative one stays text.
         val linked = inlineString("[r](/Users/me/report.md) and [x](notes.md)", WeaveColors.Light, links)
         assertEquals(1, linked.getLinkAnnotations(0, linked.length).size)
+    }
+
+    @Test fun aThreadLinkCarriesTheLabelTheReaderTapped() {
+        val opened = mutableListOf<Pair<String, String?>>()
+        val links = MarkdownLinks(onOpenThread = { url, label -> opened += url to label })
+        // A titled link and a stale ID used twice: each tap names its own label.
+        val text = "[First](studio://thread/old \"A title\") then [Second](studio://thread/old) and <studio://thread/old>"
+        val styled = inlineString(text, WeaveColors.Light, links)
+        styled.getLinkAnnotations(0, styled.length).forEach { range ->
+            val clickable = assertIs<LinkAnnotation.Clickable>(range.item)
+            clickable.linkInteractionListener!!.onClick(clickable)
+        }
+        assertEquals("First", opened.first().second)
+        assertEquals("studio://thread/old", opened.first().first)
+        assertEquals("Second", opened[1].second)
+        // A bare link has no label of its own.
+        if (opened.size > 2) assertEquals(null, opened[2].second)
     }
 
     // Sheets
@@ -378,6 +395,33 @@ class HostFileViewerTest {
         }
     }
 
+    @Test fun aPageIsFetchedFromItsSignedUrlAndNeverFollowsARedirect() = runTest {
+        MockWebServer().use { machine ->
+            MockWebServer().use { elsewhere ->
+                machine.enqueue(MockResponse().setResponseCode(200).setBody("<p>Report</p>"))
+                machine.enqueue(MockResponse().setResponseCode(302).setHeader("Location", elsewhere.url("/page.html")))
+                machine.enqueue(MockResponse().setResponseCode(301).setHeader("Location", elsewhere.url("/notes.md")))
+                val cache = Files.createTempDirectory("cache").toFile()
+                val source = HostFileSource(url = { machine.url("/media$it?sig=1").toString() }, fixtureFolder = null, cacheFolder = cache)
+                val page = assertIs<HostFileState.Page>(load("/r/report.html", source)).page
+                assertEquals(HostPage.Remote(machine.url("/media/r/report.html?sig=1").toString(), "<p>Report</p>"), page)
+                assertIs<HostFileState.Failed>(load("/r/moved.html", source))
+                assertIs<HostFileState.Failed>(load("/r/notes.md", source))
+                assertEquals(3, machine.requestCount)
+                assertEquals(0, elsewhere.requestCount)
+                cache.deleteRecursively()
+            }
+        }
+    }
+
+    @Test fun aFetchedPageIsServedWithItsWholePolicyInTheHeader() {
+        val policy = HostPageRules.policy("https://machine.example:3773/media/abc?sig=1")
+        val header = HostPageRules.headers(policy).getValue("Content-Security-Policy")
+        assertEquals("$policy; sandbox allow-scripts", header)
+        assertTrue(header.startsWith("default-src https://machine.example:3773 "), header)
+        assertFalse(header.contains("$"), header)
+    }
+
     @Test fun downloadsRefuseFilesPastTheLimit() = runTest {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody(Buffer().write(ByteArray(64))))
@@ -456,12 +500,39 @@ class HostFileViewerTest {
         assertTrue(HostPageRules.opensOutside("https://example.com/release", "about:blank", gesture = true))
     }
 
-    @Test fun aPageLoadsItsOwnPicturesButNoFramesOrPosts() {
-        assertTrue(HostPageRules.allowsSubresource("GET", mapOf("Accept" to "image/webp,*/*")))
-        assertTrue(HostPageRules.allowsSubresource("GET", null))
-        assertFalse(HostPageRules.allowsSubresource("POST", mapOf("Accept" to "*/*")))
-        assertFalse(HostPageRules.allowsSubresource("GET", mapOf("Accept" to "text/html,application/xhtml+xml")))
-        assertFalse(HostPageRules.allowsSubresource("GET", mapOf("Sec-Fetch-Dest" to "iframe")))
+    @Test fun aPageLoadsOnlyItsOwnHostsPicturesAndNoFramesOrPosts() {
+        val start = "https://machine.example:3773/media/abc?sig=1"
+        val own = "https://machine.example:3773/media/logo.png"
+        assertTrue(HostPageRules.allowsSubresource(own, start, "GET", mapOf("Accept" to "image/webp,*/*")))
+        assertTrue(HostPageRules.allowsSubresource(own, start, "GET", null))
+        assertTrue(HostPageRules.allowsSubresource("data:image/png;base64,AA==", start, "GET", null))
+        // A script's background fetch to another host: empty destination, accepts anything.
+        assertFalse(HostPageRules.allowsSubresource("https://tracker.example/beacon", start, "GET", mapOf("Accept" to "*/*")))
+        assertFalse(HostPageRules.allowsSubresource("https://machine.example:9999/x.png", start, "GET", null))
+        assertFalse(HostPageRules.allowsSubresource("http://machine.example:3773/x.png", start, "GET", null))
+        // A sample page loaded as data has no host: nothing from the network.
+        assertFalse(HostPageRules.allowsSubresource("https://example.com/x.png", "about:blank", "GET", null))
+        assertFalse(HostPageRules.allowsSubresource(own, start, "POST", mapOf("Accept" to "*/*")))
+        assertFalse(HostPageRules.allowsSubresource(own, start, "GET", mapOf("Accept" to "text/html,application/xhtml+xml")))
+        assertFalse(HostPageRules.allowsSubresource(own, start, "GET", mapOf("Sec-Fetch-Dest" to "iframe")))
+        assertTrue(HostPageRules.sameOrigin("https://Machine.example/a", "https://machine.example:443/b"))
+        assertFalse(HostPageRules.sameOrigin("file:///etc/hosts", "file:///etc/x"))
+    }
+
+    @Test fun aPageRunsUnderAPolicyThatKeepsItOnItsOwnHost() {
+        val policy = HostPageRules.policy("https://Machine.example:3773/media/abc?sig=1")
+        assertContains(policy, "default-src https://machine.example:3773 data: blob:")
+        assertContains(policy, "connect-src https://machine.example:3773 wss://machine.example:3773;")
+        for (part in listOf("frame-src 'none'", "object-src 'none'", "form-action 'none'", "base-uri 'none'")) assertContains(policy, part)
+        assertEquals("http://machine.example:80", HostPageRules.origin("http://machine.example/a"))
+        // A sample page has no host: nothing from the network.
+        assertContains(HostPageRules.policy(null), "connect-src 'none';")
+        assertFalse(HostPageRules.policy(null).contains("http"))
+        // The policy comes before anything the page runs, after its doctype.
+        val meta = "<head><meta http-equiv=\"Content-Security-Policy\" content=\"a 'b'\"></head>"
+        assertEquals("<!DOCTYPE html>$meta<script>x()</script>", HostPageRules.withPolicy("<!DOCTYPE html><script>x()</script>", "a 'b'"))
+        assertEquals("$meta<!-- <head> --><head><title>t</title>", HostPageRules.withPolicy("<!-- <head> --><head><title>t</title>", "a 'b'"))
+        assertEquals("$meta<p>", HostPageRules.withPolicy("\uFEFF<p>", "a 'b'"))
     }
 
     @Test fun headerAndTextHelpers() {
