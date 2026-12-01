@@ -41,6 +41,7 @@ vi.mock("../../state/terminalSessions", async () => {
 });
 const showTerminal = vi.fn();
 let worktreePending = false;
+let terminalCount = 0;
 const started = {
   _tag: "Success" as const,
   value: { status: "running", exitCode: null, history: "" },
@@ -69,7 +70,7 @@ function Harness({ thread = "thread-a" }: { readonly thread?: string }) {
     runtimeMode: "auto",
     interactionMode: "default",
     hasTerminalWriteAccess: () => true,
-    allocateTerminalId: () => "t-1",
+    allocateTerminalId: () => `t-${++terminalCount}`,
     env: undefined,
     worktreePending,
     showTerminal,
@@ -81,6 +82,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   session = { status: "running", exitCode: null, text: "" };
   worktreePending = false;
+  terminalCount = 0;
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   host = document.createElement("div");
   document.body.append(host);
@@ -295,4 +297,50 @@ it("does not open while the selected worktree does not exist", () => {
   act(() => openButton()?.click());
   expect(openTerminal).not.toHaveBeenCalled();
   expect(alertText()).toContain("worktree does not exist yet");
+});
+
+it("keeps a launch of one thread apart from another's that answered first", async () => {
+  const clearA = vi.fn();
+  const clearB = vi.fn();
+  hook.composer.clearDraft = clearA;
+  act(() => {
+    hook.intercept("/ship", vi.fn());
+  });
+  act(() => openButton()?.click());
+  const resolveA = resolveOpen;
+
+  act(() => root.render(<Harness thread="thread-b" />));
+  hook.composer.clearDraft = clearB;
+  act(() => {
+    hook.intercept("/steward", vi.fn());
+  });
+  act(() => openButton()?.click());
+  await act(async () => {
+    resolveOpen?.(started);
+  });
+  await act(async () => {
+    resolveA?.(started);
+  });
+  session = { ...session, text: CLAUDE_SHIP_LAUNCH_LINE };
+  act(() => root.render(<Harness thread="thread-b" />));
+  act(() => vi.advanceTimersByTime(3_100));
+  expect(clearA).toHaveBeenCalledWith("/ship");
+  expect(clearB).toHaveBeenCalledWith("/steward");
+  expect(openButton()).toBeNull();
+});
+
+it("leaves a newer card and its draft on the same thread alone", async () => {
+  const clearDraft = vi.fn();
+  await startLaunch(clearDraft);
+  act(() => root.render(<Harness thread="thread-b" />));
+  act(() => root.render(<Harness />));
+  act(() => {
+    hook.intercept("/steward", vi.fn());
+  });
+  session = { ...session, text: CLAUDE_SHIP_LAUNCH_LINE };
+  act(() => root.render(<Harness />));
+  act(() => vi.advanceTimersByTime(3_100));
+  expect(clearDraft).not.toHaveBeenCalled();
+  expect(openButton()?.disabled).toBe(false);
+  expect(document.querySelector('[data-testid="claude-ship-line"]')?.textContent).toBe("/steward");
 });

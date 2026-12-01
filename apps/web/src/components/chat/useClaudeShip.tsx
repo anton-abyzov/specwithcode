@@ -38,9 +38,77 @@ interface ClaudeShipLaunch {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly terminalId: string;
-  /** The thread that asked, and what finishes its launch there. */
-  readonly askedFrom: string;
   readonly onStarted: () => void;
+  readonly onFailed: (message: string) => void;
+}
+
+interface ClaudeShipCard {
+  /** One card's own id: a launch speaks only for the card that asked for it. */
+  readonly id: number;
+  readonly line: ClaudeShipLine;
+  readonly text: string;
+  readonly threadKey: string;
+  readonly opening: boolean;
+  readonly error: string | null;
+}
+
+/**
+ * Watches one launch. The open answers once the shell started; a missing program
+ * or a refused session ends that shell a moment later, so the launch counts as
+ * started only when Claude Code has stayed up. The session is watched without a
+ * folder: an attach that names none never starts a shell.
+ */
+function ClaudeShipLaunchWatcher(props: {
+  readonly launch: ClaudeShipLaunch;
+  readonly onDone: () => void;
+}): null {
+  const { launch } = props;
+  const onDoneRef = useLatestRef(props.onDone);
+  const terminal = useMemo(
+    () => ({ threadId: launch.threadId, terminalId: launch.terminalId }),
+    [launch],
+  );
+  const session = useAttachedTerminalSession({ environmentId: launch.environmentId, terminal });
+  const output = terminalOutputText(session.output);
+  // Closing a terminal clears its buffer, so the last output seen is what explains the failure.
+  const lastOutputRef = useRef("");
+  const seenRef = useRef(false);
+  const doneRef = useRef(false);
+  useEffect(() => {
+    if (output !== "") lastOutputRef.current = output;
+    if (session.status !== "closed") seenRef.current = true;
+    const ended =
+      session.status === "exited" ||
+      session.status === "error" ||
+      (session.status === "closed" && seenRef.current);
+    if (!ended || doneRef.current) return;
+    doneRef.current = true;
+    launch.onFailed(
+      claudeShipLaunchFailure({
+        exitCode: session.exitCode,
+        output: lastOutputRef.current || (session.error ?? ""),
+      }),
+    );
+    onDoneRef.current();
+  }, [launch, onDoneRef, output, session.error, session.exitCode, session.status]);
+  const confirmed = output.includes(CLAUDE_SHIP_LAUNCH_LINE);
+  useEffect(() => {
+    const timer = setTimeout(
+      () => {
+        if (doneRef.current) return;
+        doneRef.current = true;
+        if (confirmed) launch.onStarted();
+        else
+          launch.onFailed(
+            "Claude Code has not started yet. Check its terminal tab. Your draft is kept.",
+          );
+        onDoneRef.current();
+      },
+      confirmed ? LAUNCH_SETTLE_MS : LAUNCH_UNCONFIRMED_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [launch, confirmed, onDoneRef]);
+  return null;
 }
 
 const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
@@ -95,16 +163,14 @@ export function useClaudeShip(context: ClaudeShipContext): {
   // across threads, so a card left open is dropped when the thread changes,
   // and its actions never run on another thread's folder, session or draft.
   const threadKey = `${context.environmentId}\u0000${context.threadId ?? ""}`;
-  const [card, setCard] = useState<{
-    readonly line: ClaudeShipLine;
-    readonly text: string;
-    readonly threadKey: string;
-  } | null>(null);
-  const line = card !== null && card.threadKey === threadKey ? card.line : null;
-  const setLine = (next: ClaudeShipLine | null) =>
-    setCard(next === null ? null : { line: next, text: next.line, threadKey });
-  const [opening, setOpening] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [card, setCard] = useState<ClaudeShipCard | null>(null);
+  const cardRef = useLatestRef(card);
+  const nextCardId = useRef(0);
+  const shown = card !== null && card.threadKey === threadKey ? card : null;
+  const closeCard = () => setCard(null);
+  const updateCard = (id: number, change: Partial<Pick<ClaudeShipCard, "opening" | "error">>) =>
+    setCard((current) => (current?.id === id ? { ...current, ...change } : current));
+  const [launches, setLaunches] = useState<ReadonlyArray<ClaudeShipLaunch>>([]);
   const composer = useRef<ClaudeShipComposerHandlers>({}).current;
   const sendAsWrittenRef = useRef<(() => void) | null>(null);
 
@@ -113,8 +179,15 @@ export function useClaudeShip(context: ClaudeShipContext): {
       const parsed = parseClaudeShipCommand(text);
       if (parsed === null) return false;
       sendAsWrittenRef.current = sendAsWritten;
-      setError(null);
-      setCard({ line: parsed, text, threadKey });
+      nextCardId.current += 1;
+      setCard({
+        id: nextCardId.current,
+        line: parsed,
+        text,
+        threadKey,
+        opening: false,
+        error: null,
+      });
       return true;
     },
     [threadKey],
@@ -125,68 +198,6 @@ export function useClaudeShip(context: ClaudeShipContext): {
     sendAsWrittenRef.current = null;
     setCard(null);
   }, [threadKey, card]);
-  // An open still in flight from the last thread no longer speaks for this one.
-  const threadKeyRef = useLatestRef(threadKey);
-  useEffect(() => {
-    setOpening(false);
-    setError(null);
-  }, [threadKey]);
-
-  // The open answers once the shell started. A missing program or a refused
-  // session ends that shell a moment later, so the draft is kept until Claude
-  // Code has stayed up. The session is watched without a folder: an attach that
-  // names none never starts a shell.
-  const [launch, setLaunch] = useState<ClaudeShipLaunch | null>(null);
-  const launchTerminal = useMemo(
-    () => (launch === null ? null : { threadId: launch.threadId, terminalId: launch.terminalId }),
-    [launch],
-  );
-  const launched = useAttachedTerminalSession({
-    environmentId: launch?.environmentId ?? null,
-    terminal: launchTerminal,
-  });
-  const launchOutput = launch === null ? "" : terminalOutputText(launched.output);
-  // Closing a terminal clears its buffer, so the last output seen is what explains the failure.
-  const lastOutputRef = useRef("");
-  const launchSeenRef = useRef(false);
-  useEffect(() => {
-    if (launch === null) return;
-    if (launchOutput !== "") lastOutputRef.current = launchOutput;
-    if (launched.status !== "closed") launchSeenRef.current = true;
-    const ended =
-      launched.status === "exited" ||
-      launched.status === "error" ||
-      (launched.status === "closed" && launchSeenRef.current);
-    if (!ended) return;
-    setLaunch(null);
-    if (threadKeyRef.current !== launch.askedFrom) return;
-    setOpening(false);
-    setError(
-      claudeShipLaunchFailure({
-        exitCode: launched.exitCode,
-        output: lastOutputRef.current || (launched.error ?? ""),
-      }),
-    );
-  }, [launch, launched.error, launched.exitCode, launched.status, launchOutput, threadKeyRef]);
-  const launchConfirmed = launchOutput.includes(CLAUDE_SHIP_LAUNCH_LINE);
-  useEffect(() => {
-    if (launch === null) return;
-    const timer = setTimeout(
-      () => {
-        setLaunch(null);
-        if (launchConfirmed) {
-          launch.onStarted();
-          return;
-        }
-        if (threadKeyRef.current !== launch.askedFrom) return;
-        setOpening(false);
-        setError("Claude Code has not started yet. Check its terminal tab. Your draft is kept.");
-      },
-      launchConfirmed ? LAUNCH_SETTLE_MS : LAUNCH_UNCONFIRMED_MS,
-    );
-    return () => clearTimeout(timer);
-  }, [launch, launchConfirmed, threadKeyRef]);
-
   const plan = claudeShipPlan({
     cliVersion: context.cliVersion,
     interactionMode: context.interactionMode,
@@ -196,7 +207,9 @@ export function useClaudeShip(context: ClaudeShipContext): {
   });
 
   const onOpenTerminal = async () => {
-    if (line === null) return;
+    if (shown === null) return;
+    const cardId = shown.id;
+    const setError = (error: string) => updateCard(cardId, { opening: false, error });
     const { threadId, threadTarget, cwd } = context;
     if (threadId === null || threadTarget === null || cwd === null) {
       setError("This thread has no folder to open a terminal in.");
@@ -227,11 +240,9 @@ export function useClaudeShip(context: ClaudeShipContext): {
     // another thread while the terminal opens: clear the draft of the thread
     // that asked, never the one shown when the open finishes.
     const clearDraft = composer.clearDraft;
-    const sentText = card?.text ?? line.line;
-    const askedFrom = threadKey;
+    const { text: sentText, threadKey: askedFrom } = shown;
     const { showTerminal } = context;
-    setOpening(true);
-    setError(null);
+    updateCard(cardId, { opening: true, error: null });
     const terminalId = context.allocateTerminalId();
     const result = await openTerminal({
       environmentId: context.environmentId,
@@ -250,10 +261,13 @@ export function useClaudeShip(context: ClaudeShipContext): {
         command,
       },
     });
-    const stillHere = threadKeyRef.current === askedFrom;
+    // Every answer below goes to the card that asked. One opened since, on this
+    // thread or another, is left alone.
     if (result._tag === "Failure") {
-      if (stillHere) setOpening(false);
-      if (isAtomCommandInterrupted(result) || !stillHere) return;
+      if (isAtomCommandInterrupted(result)) {
+        updateCard(cardId, { opening: false });
+        return;
+      }
       const cause = squashAtomCommandFailure(result);
       setError(cause instanceof Error ? cause.message : "The terminal could not open.");
       return;
@@ -261,53 +275,65 @@ export function useClaudeShip(context: ClaudeShipContext): {
     // A shell that could not start still answers, with its snapshot saying so.
     const snapshot = result.value;
     if (snapshot.status === "error" || snapshot.status === "exited") {
-      if (!stillHere) return;
-      setOpening(false);
       setError(claudeShipLaunchFailure({ exitCode: snapshot.exitCode, output: snapshot.history }));
       return;
     }
     // Handed to the drawer at once, so moving to another thread or leaving the
     // view never strands the session. Only the draft waits for the start.
     showTerminal(threadTarget, terminalId);
-    lastOutputRef.current = "";
-    launchSeenRef.current = false;
-    setLaunch({
+    const launch: ClaudeShipLaunch = {
       environmentId: context.environmentId,
       threadId,
       terminalId,
-      askedFrom,
       onStarted: () => {
-        clearDraft?.(sentText);
-        if (threadKeyRef.current === askedFrom) setOpening(false);
-        // Only the asking thread's card closes; a card opened since on another thread stays.
-        setCard((current) => (current?.threadKey === askedFrom ? null : current));
+        // A newer card on this thread took the draft again: the draft is that card's.
+        const current = cardRef.current;
+        if (current === null || current.id === cardId || current.threadKey !== askedFrom) {
+          clearDraft?.(sentText);
+        }
+        setCard((open) => (open?.id === cardId ? null : open));
       },
-    });
+      onFailed: setError,
+    };
+    setLaunches((current) => [...current, launch]);
   };
 
   const onSendAnyway = () => {
-    if (line === null) return;
+    if (shown === null) return;
     const sendAsWritten = sendAsWrittenRef.current;
     sendAsWrittenRef.current = null;
-    setLine(null);
+    closeCard();
     sendAsWritten?.();
   };
 
-  const dialog =
-    line === null ? null : (
+  const cardDialog =
+    shown === null ? null : (
       <ClaudeShipDialog
         open
         onOpenChange={(next) => {
-          if (!next && !opening) setLine(null);
+          if (!next && !shown.opening) closeCard();
         }}
-        line={line}
+        line={shown.line}
         plan={plan}
-        opening={opening}
-        error={error}
+        opening={shown.opening}
+        error={shown.error}
         onOpenTerminal={() => void onOpenTerminal()}
         onSendAnyway={onSendAnyway}
       />
     );
+
+  const dialog = (
+    <>
+      {cardDialog}
+      {launches.map((launch) => (
+        <ClaudeShipLaunchWatcher
+          key={`${launch.environmentId}:${launch.threadId}:${launch.terminalId}`}
+          launch={launch}
+          onDone={() => setLaunches((current) => current.filter((entry) => entry !== launch))}
+        />
+      ))}
+    </>
+  );
 
   return { intercept, composer, dialog };
 }
