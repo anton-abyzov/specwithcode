@@ -6,7 +6,9 @@ import {
   claudeShipPlan,
   ClaudeShipCommandError,
   isClaudeVersionAtLeast,
+  claudeShipLaunchFailure,
   parseClaudeShipCommand,
+  queuesBehindActiveRun,
 } from "./claudeShip.logic";
 
 describe("parseClaudeShipCommand", () => {
@@ -148,4 +150,23 @@ describe("buildClaudeShipTerminalCommand", () => {
       }),
     ).toThrow(ClaudeShipCommandError);
   });
+});
+
+it("treats only a queue send during a run as queued", () => {
+  expect(queuesBehindActiveRun("running", "queue")).toBe(true);
+  expect(queuesBehindActiveRun("running", "auto")).toBe(false);
+  expect(queuesBehindActiveRun("running", "steer")).toBe(false);
+  expect(queuesBehindActiveRun("ready", "queue")).toBe(false);
+});
+
+it("says why the launch failed, without escape sequences", () => {
+  expect(
+    claudeShipLaunchFailure({
+      exitCode: 127,
+      output: "\u001b]0;title\u0007\u001b[31mnope\u001b[0m",
+    }),
+  ).toBe("Claude Code did not start (exit code 127). Your draft is kept.\nnope");
+  expect(claudeShipLaunchFailure({ exitCode: null, output: "" })).toBe(
+    "Claude Code did not start. Your draft is kept.",
+  );
 });

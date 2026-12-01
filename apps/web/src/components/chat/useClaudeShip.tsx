@@ -2,6 +2,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@specweave-studio/client-runtime/state/runtime";
+import { terminalOutputText } from "@specweave-studio/client-runtime/state/terminal";
 import type {
   EnvironmentId,
   ProviderInstanceId,
@@ -10,20 +11,36 @@ import type {
   ThreadId,
 } from "@specweave-studio/contracts";
 import { defaultInstanceIdForDriver, ProviderDriverKind } from "@specweave-studio/contracts";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useLatestRef } from "../../hooks/useLatestRef";
 import { terminalEnvironment } from "../../state/terminal";
+import { useAttachedTerminalSession } from "../../state/terminalSessions";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ClaudeShipDialog } from "./ClaudeShipDialog";
 import {
   buildClaudeShipTerminalCommand,
+  claudeShipLaunchFailure,
   claudeShipPermissionMode,
   claudeShipPlan,
   ClaudeShipCommandError,
   parseClaudeShipCommand,
   type ClaudeShipLine,
 } from "./claudeShip.logic";
+
+/** How long Claude Code must stay up after its first output to count as started. */
+const LAUNCH_SETTLE_MS = 2_000;
+/** A launch that prints nothing (a slow shell profile) counts as started after this. */
+const LAUNCH_SILENT_MS = 15_000;
+
+interface ClaudeShipLaunch {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly terminalId: string;
+  /** The thread that asked, and what finishes its launch there. */
+  readonly askedFrom: string;
+  readonly onStarted: () => void;
+}
 
 const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
 
@@ -47,9 +64,10 @@ export interface ClaudeShipContext {
   readonly allocateTerminalId: () => string;
   /** The project's script environment, as every other thread terminal gets. */
   readonly env: Record<string, string> | undefined;
+  /** New worktree is chosen and not made yet, so the folder is still the project's own checkout. */
+  readonly worktreePending: boolean;
+  /** Adds the tab. Called only for a terminal that opened, so its attach never starts a shell. */
   readonly showTerminal: (threadTarget: ScopedThreadRef, terminalId: string) => void;
-  /** Removes a tab whose terminal did not open. */
-  readonly dropTerminal: (threadTarget: ScopedThreadRef, terminalId: string) => void;
 }
 
 /** Set by the composer each render: clears the draft once the terminal opened. */
@@ -113,6 +131,55 @@ export function useClaudeShip(context: ClaudeShipContext): {
     setError(null);
   }, [threadKey]);
 
+  // The open answers once the shell started. A missing program or a refused
+  // session ends that shell a moment later, so the draft is kept until Claude
+  // Code has stayed up. The session is watched without a folder: an attach that
+  // names none never starts a shell.
+  const [launch, setLaunch] = useState<ClaudeShipLaunch | null>(null);
+  const launchTerminal = useMemo(
+    () => (launch === null ? null : { threadId: launch.threadId, terminalId: launch.terminalId }),
+    [launch],
+  );
+  const launched = useAttachedTerminalSession({
+    environmentId: launch?.environmentId ?? null,
+    terminal: launchTerminal,
+  });
+  const launchOutput = launch === null ? "" : terminalOutputText(launched.output);
+  // Closing a terminal clears its buffer, so the last output seen is what explains the failure.
+  const lastOutputRef = useRef("");
+  const launchSeenRef = useRef(false);
+  useEffect(() => {
+    if (launch === null) return;
+    if (launchOutput !== "") lastOutputRef.current = launchOutput;
+    if (launched.status !== "closed") launchSeenRef.current = true;
+    const ended =
+      launched.status === "exited" ||
+      launched.status === "error" ||
+      (launched.status === "closed" && launchSeenRef.current);
+    if (!ended) return;
+    setLaunch(null);
+    if (threadKeyRef.current !== launch.askedFrom) return;
+    setOpening(false);
+    setError(
+      claudeShipLaunchFailure({
+        exitCode: launched.exitCode,
+        output: lastOutputRef.current || (launched.error ?? ""),
+      }),
+    );
+  }, [launch, launched.error, launched.exitCode, launched.status, launchOutput, threadKeyRef]);
+  const launchPrinted = launchOutput !== "";
+  useEffect(() => {
+    if (launch === null) return;
+    const timer = setTimeout(
+      () => {
+        setLaunch(null);
+        launch.onStarted();
+      },
+      launchPrinted ? LAUNCH_SETTLE_MS : LAUNCH_SILENT_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [launch, launchPrinted]);
+
   const plan = claudeShipPlan({
     cliVersion: context.cliVersion,
     interactionMode: context.interactionMode,
@@ -126,6 +193,12 @@ export function useClaudeShip(context: ClaudeShipContext): {
     const { threadId, threadTarget, cwd } = context;
     if (threadId === null || threadTarget === null || cwd === null) {
       setError("This thread has no folder to open a terminal in.");
+      return;
+    }
+    if (context.worktreePending) {
+      setError(
+        "New worktree is selected, and this thread's worktree does not exist yet. Send a first message to create it, or choose the project folder, then try again.",
+      );
       return;
     }
     if (!context.hasTerminalWriteAccess()) {
@@ -149,9 +222,10 @@ export function useClaudeShip(context: ClaudeShipContext): {
     const clearDraft = composer.clearDraft;
     const sentText = card?.text ?? line.line;
     const askedFrom = threadKey;
+    const { showTerminal } = context;
     setOpening(true);
+    setError(null);
     const terminalId = context.allocateTerminalId();
-    context.showTerminal(threadTarget, terminalId);
     const result = await openTerminal({
       environmentId: context.environmentId,
       input: {
@@ -170,17 +244,36 @@ export function useClaudeShip(context: ClaudeShipContext): {
       },
     });
     const stillHere = threadKeyRef.current === askedFrom;
-    if (stillHere) setOpening(false);
     if (result._tag === "Failure") {
-      context.dropTerminal(threadTarget, terminalId);
+      if (stillHere) setOpening(false);
       if (isAtomCommandInterrupted(result) || !stillHere) return;
       const cause = squashAtomCommandFailure(result);
       setError(cause instanceof Error ? cause.message : "The terminal could not open.");
       return;
     }
-    clearDraft?.(sentText);
-    // Only the asking thread's card closes; a card opened since on another thread stays.
-    setCard((current) => (current?.threadKey === askedFrom ? null : current));
+    // A shell that could not start still answers, with its snapshot saying so.
+    const snapshot = result.value;
+    if (snapshot.status === "error" || snapshot.status === "exited") {
+      if (!stillHere) return;
+      setOpening(false);
+      setError(claudeShipLaunchFailure({ exitCode: snapshot.exitCode, output: snapshot.history }));
+      return;
+    }
+    lastOutputRef.current = "";
+    launchSeenRef.current = false;
+    setLaunch({
+      environmentId: context.environmentId,
+      threadId,
+      terminalId,
+      askedFrom,
+      onStarted: () => {
+        showTerminal(threadTarget, terminalId);
+        clearDraft?.(sentText);
+        if (threadKeyRef.current === askedFrom) setOpening(false);
+        // Only the asking thread's card closes; a card opened since on another thread stays.
+        setCard((current) => (current?.threadKey === askedFrom ? null : current));
+      },
+    });
   };
 
   const onSendAnyway = () => {

@@ -13,6 +13,39 @@ const openTerminal = vi.fn(
 );
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => openTerminal }));
 
+let session: { status: string; exitCode: number | null; text: string } = {
+  status: "running",
+  exitCode: null,
+  text: "",
+};
+const attached = vi.fn();
+vi.mock("../../state/terminalSessions", async () => {
+  const { EMPTY_TERMINAL_SESSION_STATE } =
+    await import("@specweave-studio/client-runtime/state/terminal");
+  return {
+    useAttachedTerminalSession: (input: { terminal: unknown }) => {
+      attached(input.terminal);
+      return input.terminal === null
+        ? EMPTY_TERMINAL_SESSION_STATE
+        : {
+            ...EMPTY_TERMINAL_SESSION_STATE,
+            status: session.status,
+            exitCode: session.exitCode,
+            output: {
+              ...EMPTY_TERMINAL_SESSION_STATE.output,
+              chunks: session.text === "" ? [] : [{ startOffset: 0, data: session.text }],
+            },
+          };
+    },
+  };
+});
+const showTerminal = vi.fn();
+let worktreePending = false;
+const started = {
+  _tag: "Success" as const,
+  value: { status: "running", exitCode: null, history: "" },
+};
+
 const { useClaudeShip } = await import("./useClaudeShip");
 
 let host: HTMLDivElement;
@@ -37,13 +70,16 @@ function Harness({ thread = "thread-a" }: { readonly thread?: string }) {
     hasTerminalWriteAccess: () => true,
     allocateTerminalId: () => "t-1",
     env: undefined,
-    showTerminal: () => {},
-    dropTerminal: () => {},
+    worktreePending,
+    showTerminal,
   });
   return hook.dialog as ReactNode;
 }
 
 beforeEach(() => {
+  vi.useFakeTimers();
+  session = { status: "running", exitCode: null, text: "" };
+  worktreePending = false;
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   host = document.createElement("div");
   document.body.append(host);
@@ -56,6 +92,9 @@ afterEach(() => {
   host.remove();
   resolveOpen = null;
   openTerminal.mockClear();
+  showTerminal.mockClear();
+  attached.mockClear();
+  vi.useRealTimers();
 });
 
 it("clears the draft of the thread that asked, not the one shown when the terminal opens", async () => {
@@ -66,17 +105,17 @@ it("clears the draft of the thread that asked, not the one shown when the termin
     hook.intercept("/ship", vi.fn());
   });
   act(() =>
-    document
-      .querySelector<HTMLButtonElement>('[data-testid="claude-ship-open-terminal"]')
-      ?.click(),
+    document.querySelector<HTMLButtonElement>('[data-testid="claude-ship-open-terminal"]')?.click(),
   );
   expect(openTerminal).toHaveBeenCalledTimes(1);
 
   // The view moved to thread B while the open was in flight.
   hook.composer.clearDraft = clearThreadB;
   await act(async () => {
-    resolveOpen?.({ _tag: "Success", value: undefined });
+    resolveOpen?.(started);
   });
+  expect(clearThreadA).not.toHaveBeenCalled();
+  act(() => vi.advanceTimersByTime(15_000));
 
   expect(clearThreadA).toHaveBeenCalledTimes(1);
   // The composer checks this text, so a newer draft typed meanwhile is kept.
@@ -120,8 +159,9 @@ it("leaves a card opened on the next thread alone when the last thread's open fi
   expect(openButton()?.disabled).toBe(false);
 
   await act(async () => {
-    resolveOpen?.({ _tag: "Success", value: undefined });
+    resolveOpen?.(started);
   });
+  act(() => vi.advanceTimersByTime(15_000));
   expect(document.querySelector('[data-testid="claude-ship-dialog"]')).not.toBeNull();
   expect(openButton()?.disabled).toBe(false);
 });
@@ -131,14 +171,94 @@ it("opens only in the thread's own folder, never the project root as a fallback"
     hook.intercept("/ship", vi.fn());
   });
   act(() =>
-    document
-      .querySelector<HTMLButtonElement>('[data-testid="claude-ship-open-terminal"]')
-      ?.click(),
+    document.querySelector<HTMLButtonElement>('[data-testid="claude-ship-open-terminal"]')?.click(),
   );
-  const request = (openTerminal.mock.calls[0] as unknown as [{ input: Record<string, unknown> }])[0];
+  const request = (
+    openTerminal.mock.calls[0] as unknown as [{ input: Record<string, unknown> }]
+  )[0];
   expect(request.input.cwd).toBe("/work/thread-a");
   expect(request.input).not.toHaveProperty("fallbackCwd");
   await act(async () => {
-    resolveOpen?.({ _tag: "Success", value: undefined });
+    resolveOpen?.(started);
   });
+});
+
+const openButton = () =>
+  document.querySelector<HTMLButtonElement>('[data-testid="claude-ship-open-terminal"]');
+const alertText = () => document.querySelector('[role="alert"]')?.textContent ?? null;
+
+async function startLaunch(clearDraft: () => void) {
+  hook.composer.clearDraft = clearDraft;
+  act(() => {
+    hook.intercept("/ship", vi.fn());
+  });
+  act(() => openButton()?.click());
+  expect(showTerminal).not.toHaveBeenCalled();
+  await act(async () => {
+    resolveOpen?.(started);
+  });
+}
+
+it("shows the tab and clears the draft only once Claude Code stayed up", async () => {
+  const clearDraft = vi.fn();
+  await startLaunch(clearDraft);
+  // Watched without a folder: such an attach never starts a shell.
+  expect(attached).toHaveBeenLastCalledWith({ threadId: "thread-a", terminalId: "t-1" });
+  session = { ...session, text: "Claude Code" };
+  act(() => root.render(<Harness />));
+  act(() => vi.advanceTimersByTime(1_900));
+  expect(clearDraft).not.toHaveBeenCalled();
+  expect(showTerminal).not.toHaveBeenCalled();
+  act(() => vi.advanceTimersByTime(200));
+  expect(clearDraft).toHaveBeenCalledWith("/ship");
+  expect(showTerminal).toHaveBeenCalledTimes(1);
+  expect(openButton()).toBeNull();
+});
+
+it("keeps the draft and shows the output when the program is missing", async () => {
+  const clearDraft = vi.fn();
+  await startLaunch(clearDraft);
+  session = {
+    status: "exited",
+    exitCode: 127,
+    text: "\u001b[31menv: claude: No such file or directory\u001b[0m\r\n",
+  };
+  act(() => root.render(<Harness />));
+  act(() => vi.advanceTimersByTime(20_000));
+  expect(clearDraft).not.toHaveBeenCalled();
+  expect(showTerminal).not.toHaveBeenCalled();
+  expect(alertText()).toContain("exit code 127");
+  expect(alertText()).toContain("env: claude: No such file or directory");
+  expect(alertText()).not.toContain("\u001b");
+  expect(openButton()?.disabled).toBe(false);
+});
+
+it("keeps the draft when the open answers with a failed terminal", async () => {
+  const clearDraft = vi.fn();
+  hook.composer.clearDraft = clearDraft;
+  act(() => {
+    hook.intercept("/ship", vi.fn());
+  });
+  act(() => openButton()?.click());
+  await act(async () => {
+    resolveOpen?.({
+      _tag: "Success",
+      value: { status: "error", exitCode: null, history: "spawn failed" },
+    });
+  });
+  act(() => vi.advanceTimersByTime(20_000));
+  expect(clearDraft).not.toHaveBeenCalled();
+  expect(showTerminal).not.toHaveBeenCalled();
+  expect(alertText()).toContain("spawn failed");
+});
+
+it("does not open while the selected worktree does not exist", () => {
+  worktreePending = true;
+  act(() => root.render(<Harness />));
+  act(() => {
+    hook.intercept("/ship", vi.fn());
+  });
+  act(() => openButton()?.click());
+  expect(openTerminal).not.toHaveBeenCalled();
+  expect(alertText()).toContain("worktree does not exist yet");
 });

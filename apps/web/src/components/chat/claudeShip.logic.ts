@@ -179,3 +179,29 @@ export function buildClaudeShipTerminalCommand(input: {
     input.sessionId === null ? "" : ` --resume ${quote(input.sessionId)} --fork-session`;
   return `env ${unset} -- ${program} --permission-mode ${quote(input.permissionMode)}${resume}`;
 }
+
+// Escape sequences: OSC (title, links), CSI (colors, cursor) and two-character ones.
+// eslint-disable-next-line no-control-regex
+const ESCAPES = /\u001b(?:\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_=>])/g;
+
+/** A send the composer queues behind the active run. Queued lines never open the card. */
+export function queuesBehindActiveRun(phase: string, dispatchMode: string): boolean {
+  return phase === "running" && dispatchMode === "queue";
+}
+
+/** What to say when the terminal ended before Claude Code was up, with the end of its output. */
+export function claudeShipLaunchFailure(input: {
+  readonly exitCode: number | null;
+  readonly output: string;
+}): string {
+  const tail = input.output
+    .replace(ESCAPES, "")
+    .split(/[\r\n]+/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "")
+    .slice(-4)
+    .join("\n")
+    .slice(-600);
+  const code = input.exitCode === null ? "" : ` (exit code ${input.exitCode})`;
+  return `Claude Code did not start${code}. Your draft is kept.${tail === "" ? "" : `\n${tail}`}`;
+}

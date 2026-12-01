@@ -5,6 +5,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => vi.fn() }));
+vi.mock("../../state/terminalSessions", async () => {
+  const { EMPTY_TERMINAL_SESSION_STATE } =
+    await import("@specweave-studio/client-runtime/state/terminal");
+  return { useAttachedTerminalSession: () => EMPTY_TERMINAL_SESSION_STATE };
+});
 
 const { useClaudeShip } = await import("./useClaudeShip");
 
@@ -30,8 +35,8 @@ function Harness() {
     hasTerminalWriteAccess: () => true,
     allocateTerminalId: () => "t-1",
     env: undefined,
+    worktreePending: false,
     showTerminal: () => {},
-    dropTerminal: () => {},
   });
   return hook.dialog as ReactNode;
 }

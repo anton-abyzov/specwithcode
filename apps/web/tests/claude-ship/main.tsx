@@ -22,7 +22,11 @@ const plan = claudeShipPlan(
       ? { ...base, cliVersion: "2.1.302" }
       : base,
 );
-const line = parseClaudeShipCommand(kind === "steward" ? "/steward 41 +my-lint-bot" : "/ship")!;
+const line = parseClaudeShipCommand(
+  kind === "steward"
+    ? "/steward https://github.com/acme/internal-dashboard/pull/131 +release-bot"
+    : "/ship",
+)!;
 createRoot(document.getElementById("root")!).render(
   <ClaudeShipDialog
     open

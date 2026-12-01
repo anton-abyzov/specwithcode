@@ -121,7 +121,7 @@ export function ClaudeShipDialog(props: ClaudeShipDialogProps) {
               </p>
               <div className="flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-2">
                 <code
-                  className="min-w-0 flex-1 truncate font-mono text-sm"
+                  className="min-w-0 flex-1 break-words font-mono text-sm [overflow-wrap:anywhere]"
                   data-testid="claude-ship-line"
                 >
                   {props.line.line}
@@ -156,7 +156,10 @@ export function ClaudeShipDialog(props: ClaudeShipDialogProps) {
               )}
             </p>
             {props.error !== null && (
-              <p className="text-sm text-destructive-foreground" role="alert">
+              <p
+                className="whitespace-pre-wrap text-sm text-destructive-foreground [overflow-wrap:anywhere]"
+                role="alert"
+              >
                 {props.error}
               </p>
             )}

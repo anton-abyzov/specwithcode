@@ -842,6 +842,7 @@ import {
 import type { ThreadOrigin } from "./chat/ThreadMetaRow";
 import { ProjectedThreadMetaRow } from "./chat/ProjectedThreadMetaRow";
 import { useThreadMachine } from "./chat/threadMachine";
+import { queuesBehindActiveRun } from "./chat/claudeShip.logic";
 import { claudeShipContextValues, useClaudeShip } from "./chat/useClaudeShip";
 import { useActionMachineFor } from "../studio/actionMachine";
 import {
@@ -6421,47 +6422,6 @@ function useChatViewActions(
     storeNewTerminal,
     setTerminalFocusRequestId,
   ]);
-  const claudeShipCwd = gitCwd ?? activeProject?.workspaceRoot ?? null;
-  const claudeShip = useClaudeShip({
-    environmentId,
-    threadId: activeThreadId,
-    threadTarget: activeThreadTarget,
-    cwd: claudeShipCwd,
-    fallbackCwd: activeProject?.workspaceRoot ?? null,
-    worktreePath: activeThreadWorktreePath ?? null,
-    ...claudeShipContextValues({
-      projection: serverProjection,
-      driverKind: selectedProvider,
-      providerInstanceId: activeProviderInstanceId,
-      providerStatus: activeProviderStatus,
-      providerInstances: settings.providerInstances,
-      legacyProviders: settings.providers as Readonly<Record<string, unknown>>,
-      platformOs: serverConfig?.environment.platform.os ?? null,
-    }),
-    runtimeMode,
-    interactionMode,
-    hasTerminalWriteAccess,
-    allocateTerminalId,
-    env: activeProject
-      ? projectScriptRuntimeEnv({
-          project: { cwd: activeProject.workspaceRoot },
-          worktreePath: activeThreadWorktreePath,
-        })
-      : undefined,
-    showTerminal: (threadTarget, terminalId) => {
-      if (activeThreadId && claudeShipCwd) {
-        setTerminalUiLaunchContext({
-          threadId: activeThreadId,
-          cwd: claudeShipCwd,
-          worktreePath: activeThreadWorktreePath ?? null,
-        });
-      }
-      storeSetTerminalOpen(threadTarget, true);
-      storeNewTerminal(threadTarget, terminalId);
-      setTerminalFocusRequestId((value) => value + 1);
-    },
-    dropTerminal: (threadTarget, terminalId) => storeCloseTerminal(threadTarget, terminalId),
-  });
   const closeTerminal = useCallback(
     (terminalId: string) => {
       if (!hasTerminalWriteAccess() || !activeThreadId || !activeThreadTarget) return;
@@ -8673,6 +8633,48 @@ function useChatViewActions(
   const sendEnvMode = resolveSendEnvMode({
     requestedEnvMode: envMode,
     isGitRepo,
+  });
+  const claudeShipCwd = gitCwd ?? activeProject?.workspaceRoot ?? null;
+  const claudeShip = useClaudeShip({
+    environmentId,
+    threadId: activeThreadId,
+    threadTarget: activeThreadTarget,
+    cwd: claudeShipCwd,
+    fallbackCwd: activeProject?.workspaceRoot ?? null,
+    worktreePath: activeThreadWorktreePath ?? null,
+    // New worktree is chosen or being made, and does not exist yet.
+    worktreePending: sendEnvMode === "worktree" && activeWorktreePath === null,
+    ...claudeShipContextValues({
+      projection: serverProjection,
+      driverKind: selectedProvider,
+      providerInstanceId: activeProviderInstanceId,
+      providerStatus: activeProviderStatus,
+      providerInstances: settings.providerInstances,
+      legacyProviders: settings.providers as Readonly<Record<string, unknown>>,
+      platformOs: serverConfig?.environment.platform.os ?? null,
+    }),
+    runtimeMode,
+    interactionMode,
+    hasTerminalWriteAccess,
+    allocateTerminalId,
+    env: activeProject
+      ? projectScriptRuntimeEnv({
+          project: { cwd: activeProject.workspaceRoot },
+          worktreePath: activeThreadWorktreePath,
+        })
+      : undefined,
+    showTerminal: (threadTarget, terminalId) => {
+      if (activeThreadId && claudeShipCwd) {
+        setTerminalUiLaunchContext({
+          threadId: activeThreadId,
+          cwd: claudeShipCwd,
+          worktreePath: activeThreadWorktreePath ?? null,
+        });
+      }
+      storeSetTerminalOpen(threadTarget, true);
+      storeNewTerminal(threadTarget, terminalId);
+      setTerminalFocusRequestId((value) => value + 1);
+    },
   });
   const localCheckoutBranchMismatch = useMemo(
     () =>
@@ -13211,6 +13213,8 @@ export default function ChatView(props: ChatViewProps) {
       !directAnnotation &&
       !composerHasNonPromptContent &&
       multipleModelSelections === null &&
+      // A queued message waits for the turn as usual and never opens the card.
+      !queuesBehindActiveRun(phase, dispatchMode) &&
       sendOptions?.skipClaudeShip !== true &&
       claudeShip.intercept(
         trimmed,
@@ -13446,7 +13450,7 @@ export default function ChatView(props: ChatViewProps) {
     );
     const messageIdForSend = newMessageId();
     const messageCreatedAt = new Date().toISOString();
-    const shouldQueueBehindActiveRun = phase === "running" && dispatchMode === "queue";
+    const shouldQueueBehindActiveRun = queuesBehindActiveRun(phase, dispatchMode);
     const outgoingMessageText = formatOutgoingPrompt({
       provider: ctxSelectedProvider,
       model: ctxSelectedModel,
