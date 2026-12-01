@@ -45,6 +45,7 @@ import {
   type OrchestrationV2UserInputQuestion,
   type ProviderApprovalDecision,
   type ProviderInstanceId,
+  type ResponseStyle,
   type OrchestrationV2ProviderTurnTokenUsage,
 } from "@specweave-studio/contracts";
 import * as Cause from "effect/Cause";
@@ -419,7 +420,23 @@ export function makePiAdapterV2(
           .makeTempFileScoped({ prefix: "studio-pi-reply-style-" })
           .pipe(Scope.provide(scope)),
       );
-      let appliedResponseStyle = input.runtimePolicy.responseStyle ?? "concise";
+      // Written on every turn: a temp cleaner may have taken the file or its
+      // folder. A turn whose style cannot be handed over fails instead of
+      // running under the old one.
+      const writeResponseStyle = (style: ResponseStyle) =>
+        options.fileSystem.writeFileString(responseStyleFile, style).pipe(
+          Effect.catch(() =>
+            options.fileSystem
+              .makeDirectory(responseStyleFile.replace(/[\\/][^\\/]*$/, ""), { recursive: true })
+              .pipe(
+                Effect.andThen(options.fileSystem.remove(responseStyleFile, { force: true })),
+                Effect.andThen(options.fileSystem.writeFileString(responseStyleFile, style)),
+              ),
+          ),
+          Effect.mapError((cause) =>
+            protocolError("Pi could not be given the turn's reply style", cause),
+          ),
+        );
       const resolvedLaunchArgs = resolvePiLaunchArgs(options.settings.launchArgs);
       if (!resolvedLaunchArgs.ok) {
         return yield* protocolError(resolvedLaunchArgs.message);
@@ -436,7 +453,7 @@ export function makePiAdapterV2(
         mcpSession,
         extensionPath,
         runtimeMode: input.runtimePolicy.runtimeMode,
-        responseStyle: appliedResponseStyle,
+        responseStyle: input.runtimePolicy.responseStyle,
         responseStyleFile,
         advisorGuidance: input.runtimePolicy.advisorGuidance,
         isCoordinator: input.runtimePolicy.isCoordinator,
@@ -2309,17 +2326,7 @@ export function makePiAdapterV2(
             // Future session updates must retain that authoritative identity.
             state.providerThread = turnInput.providerThread;
             yield* applySelection(turnInput.modelSelection);
-            const responseStyle = turnInput.runtimePolicy.responseStyle ?? "concise";
-            if (responseStyle !== appliedResponseStyle) {
-              yield* options.fileSystem.writeFileString(responseStyleFile, responseStyle).pipe(
-                Effect.tap(() => Effect.sync(() => (appliedResponseStyle = responseStyle))),
-                Effect.catch((error) =>
-                  Effect.logWarning("Could not hand Pi the turn's reply style.").pipe(
-                    Effect.annotateLogs({ threadId: turnInput.threadId, error: String(error) }),
-                  ),
-                ),
-              );
-            }
+            yield* writeResponseStyle(turnInput.runtimePolicy.responseStyle ?? "concise");
             // Mirror the thread title into pi's session name so the session
             // stays identifiable in pi's own /resume listing. Best-effort:
             // naming must never block a turn.

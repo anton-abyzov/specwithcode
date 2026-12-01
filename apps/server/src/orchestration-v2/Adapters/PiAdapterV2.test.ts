@@ -502,10 +502,36 @@ describe("PiAdapterV2", () => {
           yield* takeEvent((event) => event.type === "turn.terminal");
           return style;
         });
-      // Empty until the style changes: the session started with it.
-      assert.strictEqual(yield* turn(1, "concise"), "");
+      assert.strictEqual(yield* turn(1, "concise"), "concise");
       assert.strictEqual(yield* turn(2, "detailed"), "detailed");
       assert.strictEqual(yield* turn(3, "concise"), "concise");
+      // A read-only file, a lost file and a lost folder are all made good before the prompt.
+      yield* fileSystem.chmod(file!, 0o444);
+      assert.strictEqual(yield* turn(4, "detailed"), "detailed");
+      yield* fileSystem.remove(file!);
+      assert.strictEqual(yield* turn(5, "detailed"), "detailed");
+      const folder = file!.slice(0, Math.max(file!.lastIndexOf("/"), file!.lastIndexOf("\\")));
+      yield* fileSystem.remove(folder, { recursive: true });
+      assert.strictEqual(yield* turn(6, "detailed"), "detailed");
+      // Where it cannot be made good, no prompt goes out under the old style.
+      yield* fileSystem.remove(folder, { recursive: true });
+      yield* fileSystem.writeFileString(folder, "in the way");
+      const prompts = () => fake.allRequests().filter(({ type }) => type === "prompt").length;
+      const sent = prompts();
+      const failure = yield* startTurn(
+        runtime,
+        providerThread,
+        "default",
+        [],
+        "Turn 7",
+        undefined,
+        7,
+      ).pipe(Effect.flip);
+      assert.include(String((failure.cause as { detail?: string }).detail), "reply style");
+      assert.strictEqual(prompts(), sent);
+      // The refused turn is not left running.
+      yield* fileSystem.remove(folder);
+      assert.strictEqual(yield* turn(8, "detailed"), "detailed");
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
