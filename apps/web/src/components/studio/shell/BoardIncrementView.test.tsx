@@ -1101,7 +1101,7 @@ describe("BoardIncrementView", () => {
       [
         "Start",
         makeCard({ column: "planned", status: "planned", tasks: { total: 3, done: 0 } }),
-        `Start work on increment ${ID}: read its spec and begin with the first task.`,
+        `Start increment ${ID} and pick up its next open task.`,
       ],
       [
         "Review and close",

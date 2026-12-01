@@ -298,6 +298,17 @@ function serverConfigsByHost() {
   return keptServerConfigs.configs;
 }
 const noUnreachableEnvironments = vi.hoisted(() => new Set<string>());
+vi.mock("../../studio/unreachableHosts", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../studio/unreachableHosts")>();
+  return {
+    ...actual,
+    useUnreachableHosts: () =>
+      new Set([...noUnreachableEnvironments, ...state.offlineHosts]),
+    useHostOffline: (environmentId: string) =>
+      state.offlineHosts.includes(environmentId),
+  };
+});
 // Retired machine records come from Connect and the fleet; none in these fixtures.
 vi.mock("../settings/useReplacedMachineRecords", () => ({
   useRetiredMachineRecords: () => new Map(),
@@ -331,7 +342,8 @@ vi.mock("../../state/environments", () => ({
     ],
   }),
   usePrimaryEnvironmentId: () => (state.primaryRegistered ? "primary" : null),
-  useUnreachableEnvironmentIds: () => noUnreachableEnvironments,
+  useUnreachableEnvironmentIds: () =>
+    new Set([...noUnreachableEnvironments, ...state.offlineHosts]),
   // This window is not signed in to SpecWithCode Connect in these tests.
   useRelayEnvironmentDiscovery: () => noRelayDiscovery,
   useEnvironment: (environmentId: string) => ({

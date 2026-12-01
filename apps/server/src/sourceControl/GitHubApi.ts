@@ -214,6 +214,16 @@ export function repositoryOfPath(path: string): string | undefined {
 }
 
 /** Whether GitHub refused a write because the credential has no write access to the repository. */
+/** The fields a refusal carries, to rebuild it with the login it was sent as. */
+function refusalOf(error: GitHubApiResponseError | GitHubApiNotFoundError) {
+  return {
+    host: error.host,
+    operation: error.operation,
+    ...(error.repository === undefined ? {} : { repository: error.repository }),
+    ...(error.credentialSource === undefined ? {} : { credentialSource: error.credentialSource }),
+  };
+}
+
 export function isWriteRefusal(error: {
   readonly _tag: string;
   readonly status?: number;
@@ -679,28 +689,41 @@ export const make = Effect.gen(function* () {
     if (owner === undefined || (input.method ?? "GET") === "GET") return once;
     // A refused write sent as another gh login retries once as the owner-named login. The login
     // list is read again first: a gh call that failed or timed out earlier left it empty for a
-    // minute, which silently sent the write as the active login.
+    // minute, which silently sent the write as the active login and left the refusal unnamed.
+    // A 404 counts too: GitHub answers a login that cannot see a private repository with 404.
+    const ownerLogin = owner.toLowerCase();
     return once.pipe(
       Effect.catchIf(
-        (error): error is GitHubApiResponseError =>
-          error._tag === "GitHubApiResponseError" &&
-          isWriteRefusal(error) &&
+        (error): error is GitHubApiResponseError | GitHubApiNotFoundError =>
+          (error._tag === "GitHubApiNotFoundError" ||
+            (error._tag === "GitHubApiResponseError" && isWriteRefusal(error))) &&
           error.credentialSource === "gh" &&
-          error.account?.toLowerCase() !== owner.toLowerCase(),
+          error.account?.toLowerCase() !== ownerLogin,
         (refused) =>
-          credentials
-            .logins(normalizeHost(input.host), { fresh: true })
-            .pipe(
-              Effect.flatMap((logins) =>
-                logins.some(
-                  (login) =>
-                    login.login.toLowerCase() === owner.toLowerCase() &&
-                    login.login.toLowerCase() !== refused.account?.toLowerCase(),
-                )
-                  ? once
-                  : Effect.fail(refused),
-              ),
-            ),
+          credentials.logins(normalizeHost(input.host), { fresh: true }).pipe(
+            Effect.flatMap((logins) => {
+              // gh hands the active login's token without naming it, so a stale list left the
+              // refusal unnamed: the fresh list's active login is who the request went out as.
+              const sentAs = refused.account ?? logins.find((login) => login.active)?.login;
+              const named =
+                sentAs === undefined || refused.account !== undefined
+                  ? refused
+                  : refused._tag === "GitHubApiNotFoundError"
+                    ? new GitHubApiNotFoundError({ ...refusalOf(refused), account: sentAs })
+                    : new GitHubApiResponseError({
+                        ...refusalOf(refused),
+                        status: refused.status,
+                        ...(refused.githubErrors === undefined
+                          ? {}
+                          : { githubErrors: refused.githubErrors }),
+                        account: sentAs,
+                      });
+              const retry =
+                sentAs?.toLowerCase() !== ownerLogin &&
+                logins.some((login) => login.login.toLowerCase() === ownerLogin);
+              return retry ? once : Effect.fail(named);
+            }),
+          ),
       ),
     );
   };

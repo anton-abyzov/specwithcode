@@ -51,20 +51,23 @@ describe("Project thread lifecycle", () => {
       ),
     ).toBe("Resolved");
   });
-  it.each(["usage_limit", "provider_error"])(
-    "resolves historical %s failures until reopened",
-    (lastErrorClass) => {
-      const failed = thread({
-        runtime: { status: "failed", lastErrorClass } as EnvironmentThreadShell["runtime"],
-      });
-      expect(projectThreadGroup(failed)).toBe("Idle");
-      expect(projectThreadGroup({ ...failed, settledOverride: "settled" })).toBe("Resolved");
-      expect(projectThreadGroup({ ...failed, settledOverride: "active" })).toBe("Idle");
-    },
-  );
-  it("waits on the user while a quiet thread holds queued messages", () => {
+  it.each([
+    ["usage_limit", "Needs you"],
+    ["provider_error", "Idle"],
+  ] as const)("resolves historical %s failures until reopened", (lastErrorClass, open) => {
+    const failed = thread({
+      runtime: { status: "failed", lastErrorClass } as EnvironmentThreadShell["runtime"],
+    });
+    // November 30, 2026: a usage-limit stop waits on the person; other failures stay Idle.
+    expect(projectThreadGroup(failed)).toBe(open);
+    expect(projectThreadGroup({ ...failed, settledOverride: "settled" })).toBe("Resolved");
+    expect(projectThreadGroup({ ...failed, settledOverride: "active" })).toBe(open);
+  });
+  // December 1, 2026: the owner asked for Needs you only when a person must act.
+  it("names a quiet thread's held queue without putting it under Needs you", () => {
     const held = thread({ heldQueuedCount: 13, settledOverride: "settled" });
-    expect(projectThreadGroup(held)).toBe("Needs you");
+    expect(projectThreadGroup(held)).toBe("Resolved");
+    expect(projectThreadGroup({ ...held, settledOverride: null })).toBe("Idle");
     expect(threadHeldQueue(held)).toBe("13 queued messages held");
     expect(threadAttentionNote(held)).toBe(
       "13 queued messages held. Open the thread to resume or discard them.",

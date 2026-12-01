@@ -41,6 +41,27 @@ describe("control input on the viewer (1519)", () => {
     expect(isControlKey("MediaPlayPause")).toBe(false);
   });
 
+  it("sends Fn only to a machine that names fn (skew: an older one ends on a key it does not know)", () => {
+    expect(isControlKey("Fn")).toBe(false);
+    expect(isControlKey("Fn", true)).toBe(false);
+    expect(isControlKey("Fn", true, true)).toBe(true);
+    const older = new ControlInput({ keys2: true });
+    older.key({ code: "Fn", down: true, caps: false });
+    older.key({ code: "Fn", down: false, caps: false });
+    expect(older.take()).toEqual([]);
+    const now = new ControlInput({ keys2: true, fn: true });
+    now.key({ code: "Fn", down: true, caps: false });
+    now.key({ code: "KeyE", down: true, caps: false });
+    now.key({ code: "KeyE", down: false, caps: false });
+    now.key({ code: "Fn", down: false, caps: false });
+    expect(now.take()).toEqual([
+      { t: "key", code: "Fn", down: true, caps: false },
+      { t: "key", code: "KeyE", down: true, caps: false },
+      { t: "key", code: "KeyE", down: false, caps: false },
+      { t: "key", code: "Fn", down: false, caps: false },
+    ]);
+  });
+
   it("sends the newer keys, a repeat and Caps Lock only to a keys2 machine", () => {
     expect(isControlKey("ContextMenu")).toBe(false);
     expect(isControlKey("ContextMenu", true)).toBe(true);
@@ -211,6 +232,162 @@ describe("control input on the viewer (1519)", () => {
     input.key({ code: "AltLeft", down: false });
     expect(input.take()).toEqual([k("MetaLeft", false)]);
     expect(input.held).toBe(false);
+  });
+
+  describe("physical key state from the Mac shortcut capture (1519 follow-up)", () => {
+    const k = (code: string, down: boolean, more: { keepPressed?: true } = {}) => ({
+      t: "key",
+      code,
+      down,
+      ...more,
+    });
+    const captured = (heldKeys: boolean, sampling = true) => {
+      const input = new ControlInput({ keys2: true, heldKeys });
+      input.setCaptured(true, sampling);
+      input.key({ code: "MetaLeft", down: true });
+      input.key({ code: "KeyC", down: true });
+      input.take();
+      return input;
+    };
+
+    it("keeps C held when Command is let go first and C is still down here", () => {
+      const input = captured(true);
+      input.key({ code: "MetaLeft", down: false, held: ["KeyC"] });
+      expect(input.take()).toEqual([k("MetaLeft", false, { keepPressed: true })]);
+      expect(input.held).toBe(true);
+      // C's own key-up, later, lets go of it there.
+      input.key({ code: "KeyC", down: false });
+      expect(input.take()).toEqual([k("KeyC", false)]);
+      expect(input.held).toBe(false);
+    });
+
+    it("lets go of C with Command when the keyboard says C is up (its key-up was missed)", () => {
+      const input = captured(true);
+      input.key({ code: "MetaLeft", down: false, held: [] });
+      expect(input.take()).toEqual([k("KeyC", false), k("MetaLeft", false, { keepPressed: true })]);
+      // The key-up that does come later sends nothing more.
+      input.key({ code: "KeyC", down: false });
+      expect(input.take()).toEqual([]);
+    });
+
+    it("lets go of a key whose key-up the capture missed when the keyboard says it is up", () => {
+      const input = new ControlInput({ keys2: true, heldKeys: true });
+      input.setCaptured(true);
+      input.key({ code: "KeyA", down: true });
+      input.key({ code: "KeyB", down: true });
+      input.take();
+      // The capture's slow look at the keyboard found A up: it sends A's key-up, and only A's.
+      input.key({ code: "KeyA", down: false });
+      expect(input.take()).toEqual([k("KeyA", false)]);
+      expect(input.held).toBe(true);
+    });
+
+    it("an older machine (no held_keys) gets no keepPressed, and C goes up with Command as before", () => {
+      const input = captured(false);
+      input.key({ code: "MetaLeft", down: false, held: ["KeyC"] });
+      expect(input.take()).toEqual([k("KeyC", false), k("MetaLeft", false)]);
+    });
+
+    it("keys from the browser, or from a helper that read nothing, keep today's rule", () => {
+      const browser = new ControlInput({ keys2: true, heldKeys: true });
+      browser.key({ code: "MetaLeft", down: true });
+      browser.key({ code: "KeyC", down: true });
+      browser.take();
+      browser.key({ code: "MetaLeft", down: false });
+      expect(browser.take()).toEqual([k("KeyC", false), k("MetaLeft", false)]);
+      const old = captured(true);
+      old.key({ code: "MetaLeft", down: false });
+      expect(old.take()).toEqual([k("KeyC", false), k("MetaLeft", false)]);
+    });
+
+    const up = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, buttons: 0 };
+
+    it("a pointer's flags let go of Command first, and C waits for the capture's Command key-up", () => {
+      const input = captured(true);
+      // The pointer moved after Command went up here, before the capture's Command key-up came.
+      input.reconcile(up);
+      expect(input.take()).toEqual([k("MetaLeft", false, { keepPressed: true })]);
+      // C is still down here: it stays held there until its own key-up.
+      input.key({ code: "MetaLeft", down: false, held: ["KeyC"] });
+      expect(input.take()).toEqual([]);
+      input.key({ code: "KeyC", down: false });
+      expect(input.take()).toEqual([k("KeyC", false)]);
+    });
+
+    it("the capture's late Command key-up lets go of C when the keyboard says C is up", () => {
+      const input = captured(true);
+      input.reconcile(up);
+      input.take();
+      input.key({ code: "MetaLeft", down: false, held: [] });
+      expect(input.take()).toEqual([k("KeyC", false)]);
+    });
+
+    it("with two Commands let go here first, the last capture key-up decides C", () => {
+      const input = new ControlInput({ keys2: true, heldKeys: true });
+      input.setCaptured(true, true);
+      for (const code of ["MetaLeft", "MetaRight", "KeyC"]) input.key({ code, down: true });
+      input.take();
+      input.reconcile(up);
+      expect(input.take()).toEqual([
+        k("MetaLeft", false),
+        k("MetaRight", false, { keepPressed: true }),
+      ]);
+      // Left went up with C still down; C then went up, and right followed.
+      input.key({ code: "MetaLeft", down: false, held: ["KeyC"] });
+      expect(input.take()).toEqual([]);
+      input.key({ code: "MetaRight", down: false, held: [] });
+      expect(input.take()).toEqual([k("KeyC", false)]);
+    });
+
+    it("a plain click after Shift went up here is never a Shift-click there", () => {
+      const input = captured(true);
+      input.key({ code: "MetaLeft", down: false, held: [] });
+      input.key({ code: "ShiftLeft", down: true });
+      input.take();
+      // The click's flags say Shift is up before the capture's Shift key-up came.
+      input.reconcile(up, "left");
+      input.push({ t: "button", button: "left", down: true, x: 0.5, y: 0.5 });
+      expect(input.take()).toEqual([
+        k("ShiftLeft", false),
+        { t: "button", button: "left", down: true, x: 0.5, y: 0.5 },
+      ]);
+      // The capture's own Shift key-up, later, sends nothing more.
+      input.key({ code: "ShiftLeft", down: false });
+      expect(input.take()).toEqual([]);
+    });
+
+    it("an older capture helper (no sampling) keeps today's rule: pointer flags let go of all", () => {
+      const input = captured(true, false);
+      input.reconcile(up);
+      expect(input.take()).toEqual([k("KeyC", false), k("MetaLeft", false)]);
+      // And a Command key-up with held from it would not keep anything either.
+      const again = captured(true, false);
+      again.key({ code: "MetaLeft", down: false, held: ["KeyC"] });
+      expect(again.take()).toEqual([k("KeyC", false), k("MetaLeft", false)]);
+    });
+
+    it("buttons still follow the pointer's flags while keys come from the capture", () => {
+      const input = new ControlInput({ keys2: true, heldKeys: true });
+      input.setCaptured(true);
+      input.push({ t: "button", button: "left", down: true, x: 0.5, y: 0.5 });
+      input.take();
+      input.reconcile({
+        shiftKey: false,
+        ctrlKey: false,
+        altKey: false,
+        metaKey: false,
+        buttons: 0,
+      });
+      expect(input.take()).toEqual([{ t: "button", button: "left", down: false, x: 0.5, y: 0.5 }]);
+    });
+
+    it("the first of two Commands let go keeps everything, with no keep", () => {
+      const input = captured(true);
+      input.key({ code: "MetaRight", down: true });
+      input.take();
+      input.key({ code: "MetaLeft", down: false, held: [] });
+      expect(input.take()).toEqual([k("MetaLeft", false)]);
+    });
   });
 
   it("keeps a physical Command still held when Option ends the chord", () => {

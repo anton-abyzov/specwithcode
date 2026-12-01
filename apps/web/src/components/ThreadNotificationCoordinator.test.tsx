@@ -966,27 +966,33 @@ describe("alerts when a thread needs you", () => {
   it.each([
     ["another machine", "env-2", true],
     ["the window's own machine", "env-1", false],
-  ] as const)("names the machine Open thread goes to when it is %s", async (_name, primary, named) => {
-    useDesktopShell();
-    state.inApp = true;
-    state.primary = primary;
-    state.environmentLabel = "studio-host";
-    state.executionMachineLabel = "build-box";
-    await render();
-    state.input = true;
-    await render();
-    const toast = state.add.mock.calls.at(-1)?.[0] as
-      | { title: unknown; actionProps: { onClick: () => void } }
-      | undefined;
-    toast?.actionProps.onClick();
-    expect(state.navigate).toHaveBeenLastCalledWith(
-      expect.objectContaining({ params: { environmentId: "env-1", threadId: "thread-1" } }),
-    );
-    const markup = renderToStaticMarkup(<>{toast?.title as ReactNode}</>);
-    expect(markup).not.toContain("build-box");
-    if (named) expect(markup).toMatch(/Input needed on <span[^>]*data-machine-color="teal"[^>]*>studio-host</);
-    else expect(toast?.title).toBe("Input needed");
-  });
+  ] as const)(
+    "names the machine Open thread goes to when it is %s",
+    async (_name, primary, named) => {
+      useDesktopShell();
+      state.inApp = true;
+      state.primary = primary;
+      state.environmentLabel = "studio-host";
+      state.executionMachineLabel = "build-box";
+      await render();
+      state.input = true;
+      await render();
+      const toast = state.add.mock.calls.at(-1)?.[0] as
+        | { title: unknown; actionProps: { onClick: () => void } }
+        | undefined;
+      toast?.actionProps.onClick();
+      expect(state.navigate).toHaveBeenLastCalledWith(
+        expect.objectContaining({ params: { environmentId: "env-1", threadId: "thread-1" } }),
+      );
+      const markup = renderToStaticMarkup(<>{toast?.title as ReactNode}</>);
+      expect(markup).not.toContain("build-box");
+      if (named)
+        expect(markup).toMatch(
+          /Input needed on <span[^>]*data-machine-color="teal"[^>]*>studio-host</,
+        );
+      else expect(toast?.title).toBe("Input needed");
+    },
+  );
 
   it("leaves the app quiet while focused when in-app and input alerts are off", async () => {
     useDesktopShell();
@@ -1389,32 +1395,37 @@ describe("1040 action delivery contract", () => {
     expect(state.add).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["plan", "held"] as const)(
-    "delivers %s only on a witnessed transition, not unrelated revisions",
-    async (reason) => {
-      state.idle = true;
-      if (reason === "plan") state.plan = true;
-      else state.held = 1;
-      await render();
-      expect(state.add).not.toHaveBeenCalled();
-      state.revision = "2026-09-13T09:01:00.000Z";
-      await render();
-      expect(state.add).not.toHaveBeenCalled();
-      state.plan = false;
-      state.held = 0;
-      await render();
-      if (reason === "plan") state.plan = true;
-      else state.held = 1;
-      await render();
-      expect(state.add).toHaveBeenCalledTimes(1);
-      state.revision = "2026-09-13T09:02:00.000Z";
-      await render();
-      expect(state.add).toHaveBeenCalledTimes(1);
-    },
-  );
+  it("delivers a plan only on a witnessed transition, not unrelated revisions", async () => {
+    state.idle = true;
+    state.plan = true;
+    await render();
+    expect(state.add).not.toHaveBeenCalled();
+    state.revision = "2026-09-13T09:01:00.000Z";
+    await render();
+    expect(state.add).not.toHaveBeenCalled();
+    state.plan = false;
+    await render();
+    state.plan = true;
+    await render();
+    expect(state.add).toHaveBeenCalledTimes(1);
+    state.revision = "2026-09-13T09:02:00.000Z";
+    await render();
+    expect(state.add).toHaveBeenCalledTimes(1);
+  });
 
-  it.each(["resume", "discard", "active", "revision"])(
-    "revalidates a held action before delivery after %s",
+  // December 1, 2026: a held queue alone asks the person nothing, so it never pops up.
+  it("never alerts for a held queue", async () => {
+    state.idle = true;
+    await render();
+    state.held = 1;
+    await render();
+    state.revision = "2026-09-13T09:01:00.000Z";
+    await render();
+    expect(state.add).not.toHaveBeenCalled();
+  });
+
+  it.each(["resume", "discard", "revision"])(
+    "revalidates a plan action before delivery after %s",
     async (change) => {
       state.idle = true;
       await render();
@@ -1431,10 +1442,10 @@ describe("1040 action delivery contract", () => {
                 }),
         },
       });
-      state.held = 1;
+      state.plan = true;
       await render();
       const original = callbacks.shift()!;
-      if (change === "resume" || change === "discard") state.held = 0;
+      if (change === "resume" || change === "discard") state.plan = false;
       if (change === "active") state.idle = false;
       if (change === "revision") state.revision = "2026-09-13T09:03:00.000Z";
       await render();
@@ -1536,7 +1547,7 @@ it("preserves the native plan banner when a simultaneous input action resolves",
   expect(closeThreadNotification).toHaveBeenCalledTimes(replacedCount + 1);
 });
 
-it.each(["plan", "held"] as const)(
+it.each(["plan"] as const)(
   "ends persisted %s episodes from an inactive restart baseline",
   async (reason) => {
     state.idle = true;

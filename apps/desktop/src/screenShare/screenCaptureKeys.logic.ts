@@ -1,3 +1,5 @@
+import { CONTROL_KEY_CODES } from "./screenControl.logic.ts";
+
 export interface CaptureLease {
   readonly live: boolean;
   readonly keyWindow: boolean;
@@ -36,4 +38,24 @@ export function captureWatchdogTick(input: {
     kill: unanswered >= 2 && input.now - input.lastPulse > CAPTURE_WATCHDOG_MS,
     unanswered,
   };
+}
+
+/**
+ * A Command key-up's `held`: the keys still down on this Mac, each a key the machine can take and
+ * none twice. Any number of them may be held (a rollover keyboard), so the bound is every key.
+ */
+export const isHeldList = (value: unknown): value is ReadonlyArray<string> =>
+  Array.isArray(value) &&
+  value.length <= CONTROL_KEY_CODES.size &&
+  new Set(value).size === value.length &&
+  value.every((code) => typeof code === "string" && CONTROL_KEY_CODES.has(code));
+
+/**
+ * Whether an interval tick ran late (1519 PR 1101 round 3): this process stalled, so answers the
+ * helper sent during the stall may still wait to be read. The kill check of a late tick runs on
+ * `setImmediate`, after the poll phase has read them, so a healthy helper that missed one answer
+ * just before the stall is not killed for it.
+ */
+export function captureTickLate(previousTick: number | null, now: number): boolean {
+  return previousTick !== null && now - previousTick > CAPTURE_POLL_MS * 2;
 }

@@ -4100,6 +4100,7 @@ export const de: PhraseCatalog = {
   "No recent activity": "Keine aktuelle Aktivität",
   "Plan ready to review": "Plan bereit zur Prüfung",
   "Queued messages held": "Wartende Nachrichten angehalten",
+  "Queue held": "Warteschlange angehalten",
   "Reply needed": "Rückmeldung nötig",
   "Sign-in needed": "Anmeldung nötig",
   "Usage limit reached": "Nutzungslimit erreicht",

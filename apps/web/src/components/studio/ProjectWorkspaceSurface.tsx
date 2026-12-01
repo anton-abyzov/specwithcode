@@ -2471,8 +2471,8 @@ export function ProjectWorkspaceSurface({
                   unattended={unattended}
                   onOpenAction={(threadId, environmentId, reason) => {
                     if (threadId === mainCoordinatorId && environmentId === project.environmentId) {
-                      // Asked only in its message: there is no request to open.
-                      if (reason === "message") openCoordinator();
+                      // Asked only in its message, or stopped on a limit: there is no request to open.
+                      if (reason === "message" || reason === "limit") openCoordinator();
                       else openCoordinatorPage();
                     } else
                       void navigate({

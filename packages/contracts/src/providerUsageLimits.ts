@@ -91,6 +91,12 @@ export const ServerProviderUsageLimits = Schema.Struct({
   windows: ForwardCompatibleArray(ServerProviderUsageWindow),
   /** Full native read only; sparse window updates never renew this proof. */
   nativeAllowanceObservedAt: Schema.optional(IsoDateTime),
+  /**
+   * When `resetCredits` was read, when that is earlier than `checkedAt`: a
+   * window-only update moves `checkedAt` but carries the balance unread.
+   * Absent means the balance was read at `checkedAt`.
+   */
+  resetCreditsObservedAt: Schema.optional(IsoDateTime),
   /** Main-bucket negative notification only; never grants or renews permission. */
   nativeDenialObservedAt: Schema.optional(IsoDateTime),
   /** Claude rejection persists through unsupported probes until a complete valid read. */

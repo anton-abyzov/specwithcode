@@ -1,11 +1,12 @@
 import { createFileRoute, useLocation, useNavigate } from "@tanstack/react-router";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 
 import { decodeSystemKey } from "~/components/design/designKey";
 import { SystemMessage, SystemPage } from "~/components/design/systems/workspace/SystemPage";
 import { SidebarInset } from "~/components/ui/sidebar";
-import { useProjects } from "~/state/entities";
+import { useAllEnvironmentShellsBootstrapped, useProjects } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
+import { isRestoredStart } from "~/lib/lastSessionLocation";
 
 export const Route = createFileRoute("/design/systems/$systemKey")({ component: SystemRoute });
 
@@ -14,6 +15,7 @@ function SystemRoute() {
   const decoded = useMemo(() => decodeSystemKey(systemKey), [systemKey]);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const projects = useProjects();
+  const shellsBootstrapped = useAllEnvironmentShellsBootstrapped();
   const navigate = useNavigate();
   const hash = useLocation({ select: (location) => location.hash.replace(/^#/, "") });
   // The section in view is a view of the page, not history: it replaces the entry.
@@ -44,6 +46,15 @@ function SystemRoute() {
       : decoded.owner.kind === "project"
         ? (project?.environmentId ?? null)
         : primaryEnvironmentId;
+  useEffect(() => {
+    if (
+      isRestoredStart() &&
+      (decoded === null ||
+        (shellsBootstrapped && environmentId === null))
+    ) {
+      void navigate({ to: "/", replace: true });
+    }
+  }, [decoded, environmentId, navigate, shellsBootstrapped]);
 
   let body;
   if (decoded === null)
@@ -71,6 +82,9 @@ function SystemRoute() {
         systemId={decoded.systemId}
         hash={hash}
         onHashChange={onHashChange}
+        {...(isRestoredStart()
+          ? { onNotFound: () => void navigate({ to: "/", replace: true }) }
+          : {})}
       />
     );
 

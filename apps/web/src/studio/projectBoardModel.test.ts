@@ -153,6 +153,21 @@ const blockedCard = (overrides: Partial<ProjectBoardCard> = {}): ProjectBoardCar
   ...overrides,
 });
 
+it.each(["planned", "backlog"])("keeps %s cards parked despite historical blockers", (status) => {
+  const parked = blockedCard({
+    status,
+    column: "planned",
+    blocked: true,
+    blockedTasks: 1,
+    blockers: [
+      { taskId: "T-01", title: "Work", note: "Waiting", by: null, at: null, leased: false },
+    ],
+  });
+  expect(boardRestCanContinue(parked)).toBe(false);
+  expect(boardReasons(parked)).toEqual([]);
+  expect(boardAsk(parked)?.label).toBe("Start");
+});
+
 describe("threads that show work", () => {
   it("counts working, background, waiting and failed threads as work", () => {
     for (const tone of ["working", "background", "waiting", "failed"])
@@ -582,13 +597,18 @@ describe("cards moved into Active by their threads", () => {
       card("0002-b", "planned"),
       card("0003-c", "planned"),
       card("0004-d", "review"),
-      card("0005-e", "planned"),
+      { ...card("0005-e", "planned"), status: "planned" },
+      { ...card("0006-f", "planned"), status: "backlog" },
+      { ...card("0007-g", "planned"), status: "paused" },
     ];
     const threads = new Map([
       ["0001-a", [{ tone: "idle" }, { tone: "working" }]],
       ["0002-b", [{ tone: "idle" }, { tone: "resolved" }, { tone: "unknown" }]],
       ["0003-c", [{ tone: "waiting" }]],
       ["0004-d", [{ tone: "working" }]],
+      ["0005-e", [{ tone: "working" }]],
+      ["0006-f", [{ tone: "working" }]],
+      ["0007-g", [{ tone: "working" }]],
     ]);
     expect(boardThreadEvidence(cards, threads)).toEqual(["0001-a", "0003-c"]);
   });
@@ -624,14 +644,14 @@ describe("cards moved into Active by their threads", () => {
     const result = {
       cards: [
         card("0001-a", "planned"),
-        card("0002-b", "planned"),
+        { ...card("0002-b", "planned"), status: "backlog" },
         card("0003-c", "active"),
         card("0004-d", "review"),
         card("0005-e", "done"),
       ],
       counts: { planned: 2, active: 1, review: 1, done: 9 },
     };
-    const moved = boardWithPromotions(result, new Set(["0001-a", "0004-d", "0005-e"]));
+    const moved = boardWithPromotions(result, new Set(["0001-a", "0002-b", "0004-d", "0005-e"]));
     expect(moved.cards.map((entry) => [entry.incrementId, entry.column])).toEqual([
       ["0001-a", "active"],
       ["0002-b", "planned"],

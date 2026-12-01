@@ -2391,6 +2391,86 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       assert.isUndefined(yield* watchOf);
       const { messages } = yield* orchestrator.getThreadRecords(threadId, ["messages"]);
       assert.deepEqual(messages, []);
+
+      const keys = [7, 8].map((number) => ({ ...key, number }));
+      for (const pr of keys) {
+        yield* orchestrator.dispatch({
+          type: "thread.pull-request.watch",
+          commandId: CommandId.make(`pr-watch-merge-start-${pr.number}`),
+          threadId,
+          ...pr,
+          watching: true,
+          link: {
+            url: `https://github.com/anton-abyzov/specwithcode/pull/${pr.number}`,
+            source: "agent",
+          },
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.pull-request-link.sync",
+          commandId: CommandId.make(`pr-watch-merge-seen-${pr.number}`),
+          threadId,
+          ...pr,
+          stack: null,
+          snapshot: {
+            state: "merged",
+            title: "Merged work",
+            headBranch: "feature",
+            baseBranch: "main",
+            isDraft: false,
+            mergedAt: "2026-12-01T00:00:00Z",
+            updatedAt: "2026-12-01T00:00:00Z",
+            syncedAt: "2026-12-01T00:00:01Z",
+          },
+        });
+      }
+      const linked = (yield* orchestrator.getThreadShell(threadId))?.pullRequests ?? [];
+      const elected = linked.find((pr) => pr.number === 7)?.watch;
+      if (elected === undefined) throw new Error("expected an elected watch");
+      const outcome = {
+        type: "thread.pull-request-watch.sync" as const,
+        threadId,
+        ...key,
+        watch: null,
+        finishMergedDelivery: true as const,
+        wake: {
+          messageId: MessageId.make("pr-watch-merged-wake"),
+          text: "Check increment closure",
+          notification: {
+            source: { kind: "monitor" as const },
+            outcome: "updated" as const,
+            summary: "Merged",
+          },
+        },
+      };
+      const refused = yield* orchestrator
+        .dispatch({
+          ...outcome,
+          commandId: CommandId.make("pr-watch-merged-stale"),
+          startedAt: "2026-11-01T00:00:00Z",
+        })
+        .pipe(Effect.flip);
+      assert.equal(refused._tag, "OrchestratorDispatchError");
+      assert.equal(
+        (yield* orchestrator.getThreadShell(threadId))?.pullRequests?.filter((pr) => pr.watch)
+          .length,
+        2,
+      );
+      yield* orchestrator.dispatch({
+        ...outcome,
+        commandId: CommandId.make("pr-watch-merged-accepted"),
+        startedAt: elected.startedAt,
+      });
+      assert.equal(
+        (yield* orchestrator.getThreadShell(threadId))?.pullRequests?.filter((pr) => pr.watch)
+          .length,
+        0,
+      );
+      const mergedRecords = yield* orchestrator.getThreadRecords(threadId, ["messages"]);
+      assert.equal(
+        mergedRecords.messages.filter((message) => message.notification?.summary === "Merged")
+          .length,
+        1,
+      );
     }),
   );
 

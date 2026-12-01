@@ -101,7 +101,7 @@ describe("boardColumn", () => {
     expect(boardColumn("unknown", { total: 0, done: 0 })).toBe("planned");
     expect(boardColumn("active", { total: 3, done: 1 })).toBe("active");
     expect(boardColumn("in-progress", { total: 0, done: 0 })).toBe("active");
-    expect(boardColumn("paused", { total: 3, done: 1 })).toBe("active");
+    expect(boardColumn("paused", { total: 3, done: 1 })).toBe("planned");
     expect(boardColumn("active", { total: 3, done: 3 })).toBe("review");
     expect(boardColumn("ready_for_review", { total: 3, done: 1 })).toBe("review");
     expect(boardColumn("completed", { total: 3, done: 1 })).toBe("done");
@@ -118,11 +118,11 @@ describe("boardColumn", () => {
     expect(boardStatus("something else")).toBe("planned");
   });
 
-  it("lets ledger evidence move a planned increment, and says why", () => {
+  it("honors explicit parking before inferred ledger progress", () => {
     const none = { finished: 0, blocked: 0, active: 0 };
     expect(boardPlacement("planned", { total: 3, done: 1 }, { ...none, finished: 1 })).toEqual({
-      column: "active",
-      reason: "ledger",
+      column: "planned",
+      reason: "status",
     });
     expect(boardPlacement("unknown", { total: 3, done: 0 }, { ...none, active: 1 })).toEqual({
       column: "active",
@@ -133,11 +133,11 @@ describe("boardColumn", () => {
       reason: "status",
     });
     expect(boardPlacement("planned", { total: 2, done: 2 }, { ...none, finished: 2 })).toEqual({
-      column: "review",
-      reason: "tasks",
+      column: "planned",
+      reason: "status",
     });
     expect(boardPlacement("paused", { total: 2, done: 2 })).toEqual({
-      column: "active",
+      column: "planned",
       reason: "status",
     });
     expect(boardPlacement("active", { total: 3, done: 1 })).toEqual({
@@ -152,7 +152,7 @@ describe("boardColumn", () => {
       column: "done",
       reason: "status",
     });
-    expect(boardColumn("planned", { total: 3, done: 0 }, { ...none, blocked: 1 })).toBe("active");
+    expect(boardColumn("backlog", { total: 3, done: 0 }, { ...none, blocked: 1 })).toBe("planned");
   });
 });
 
@@ -210,7 +210,7 @@ describe("readProjectBoard", () => {
     const board = await readProjectBoard(root, { now: NOW });
     const card = (id: string) => board.cards.find((entry) => entry.incrementId === id);
 
-    expect(board.counts).toEqual({ planned: 1, active: 2, review: 1, done: 1 });
+    expect(board.counts).toEqual({ planned: 2, active: 1, review: 1, done: 1 });
     expect(board.cards.map((entry) => entry.incrementId).toSorted()).toEqual([
       "0001-planned",
       "0002-active",
@@ -235,7 +235,7 @@ describe("readProjectBoard", () => {
     expect(card("0003-review")).toMatchObject({ column: "review", tasks: { total: 1, done: 1 } });
     expect(card("0004-done")).toMatchObject({ column: "done", blocked: false });
     expect(card("0006-paused")).toMatchObject({
-      column: "active",
+      column: "planned",
       blocked: true,
       tasks: { total: 0, done: 0 },
       specPath: null,
@@ -399,7 +399,7 @@ describe("readProjectBoard", () => {
   const cardOf = async (root: string, id: string, now = NOW) =>
     (await readProjectBoard(root, { now })).cards.find((entry) => entry.incrementId === id);
 
-  it("moves a planned increment to Active only on real ledger work", async () => {
+  it("keeps planned and backlog cards parked, including completed and blocked tasks", async () => {
     const root = await project();
     await increment(root, "0001-one-done", {
       status: "planned",
@@ -417,15 +417,16 @@ describe("readProjectBoard", () => {
       ledger: [event("T-01", "skip", { note: "not needed" })],
     });
     await increment(root, "0004-blocked", {
-      status: "planned",
+      status: "backlog",
       tasks: 3,
       ledger: [event("T-01", "block", { note: "waiting for keys" })],
     });
     await increment(root, "0005-untouched", { status: "planned", tasks: 3, ledger: [] });
 
     expect(await cardOf(root, "0001-one-done")).toMatchObject({
-      column: "active",
-      columnReason: "ledger",
+      column: "planned",
+      columnReason: "status",
+      tasks: { done: 1 },
     });
     expect(await cardOf(root, "0002-stale-claim")).toMatchObject({
       column: "planned",
@@ -437,9 +438,9 @@ describe("readProjectBoard", () => {
       tasks: { done: 1 },
     });
     expect(await cardOf(root, "0004-blocked")).toMatchObject({
-      column: "active",
-      columnReason: "ledger",
-      blocked: true,
+      column: "planned",
+      columnReason: "status",
+      blocked: false,
       blockedTasks: 1,
     });
     expect(await cardOf(root, "0005-untouched")).toMatchObject({
@@ -456,7 +457,7 @@ describe("readProjectBoard", () => {
   it("drops a claim from Active once its lease ends, with no file change", async () => {
     const root = await project();
     await increment(root, "0001-claimed", {
-      status: "planned",
+      status: "unknown",
       tasks: 2,
       ledger: [event("T-01", "claim", at("2026-11-14T11:00:00.000Z"))],
     });
@@ -476,7 +477,7 @@ describe("readProjectBoard", () => {
   it("counts done tasks apart from skipped ones", async () => {
     const root = await project();
     await increment(root, "0001-skipped", {
-      status: "planned",
+      status: "active",
       tasks: 4,
       ledger: [
         event("T-01", "skip", { note: "not needed" }),
@@ -490,7 +491,7 @@ describe("readProjectBoard", () => {
     });
   });
 
-  it("keeps a paused increment in Active even with every task done", async () => {
+  it("keeps a paused increment out of Active and In review when all tasks are done", async () => {
     const root = await project();
     await increment(root, "0001-paused", {
       status: "paused",
@@ -503,7 +504,7 @@ describe("readProjectBoard", () => {
     });
     const card = await cardOf(root, "0001-paused");
     expect(card).toMatchObject({
-      column: "active",
+      column: "planned",
       columnReason: "status",
       paused: true,
       blocked: true,
@@ -530,7 +531,7 @@ describe("readProjectBoard", () => {
       ],
     });
     expect(await cardOf(root, "0001-stuck")).toMatchObject({
-      column: "active",
+      column: "planned",
       blocked: true,
       paused: true,
       pausedReason: "Waiting on keys",

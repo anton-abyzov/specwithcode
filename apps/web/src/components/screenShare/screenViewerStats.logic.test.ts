@@ -38,4 +38,29 @@ describe("screenViewerStatsLine (1519)", () => {
     });
     expect(line).toBe("1.0 fps · 200 KB · input 40/121 ms · lan");
   });
+
+  it("names the machine's prepare time between capture and encode, when it sent one (AC-28)", () => {
+    const header = {
+      seq: 1,
+      displayId: "1",
+      width: 2560,
+      height: 1440,
+      stats: { grabMs: 30, prepMs: 7, encodeMs: 12, quality: 70, confirmMs: 95 },
+    };
+    expect(
+      screenViewerStatsLine({ drawnAt: [0, 500], bytes: 100 * 1024, header }, 1_000, {
+        route: "relay",
+      }),
+    ).toBe(
+      "1.0 fps · 100 KB · 95 ms · 2560x1440 · capture 30 ms · prepare 7 ms · encode 12 ms · q70 · relay",
+    );
+    // An older machine sends no prepare time: the segment is left out.
+    const { prepMs: _prep, ...older } = header.stats;
+    expect(
+      screenViewerStatsLine(
+        { drawnAt: [0, 500], bytes: 100 * 1024, header: { ...header, stats: older } },
+        1_000,
+      ),
+    ).toBe("1.0 fps · 100 KB · 95 ms · 2560x1440 · capture 30 ms · encode 12 ms · q70");
+  });
 });

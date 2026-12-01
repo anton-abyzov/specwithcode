@@ -661,6 +661,24 @@ describe("a project that is not loaded", () => {
     }
   });
 
+  it("keeps a restored project while a remote host is offline", async () => {
+    restoreLastLocation({
+      location: { hash: "", pathname: "/", search: "" },
+      replaceHash: () => undefined,
+      isMainWindow: true,
+      storage: { getItem: () => "/projects/atlas", setItem: () => undefined },
+    });
+    try {
+      state.projectLoaded = false;
+      state.offlineHosts = ["host"];
+      state.shellsBootstrapped = true;
+      await render();
+      expect(state.navigate).not.toHaveBeenCalled();
+    } finally {
+      resetRestoredStartForTest();
+    }
+  });
+
   it("keeps a project reopened by a restart that is there", async () => {
     restoreLastLocation({
       location: { hash: "", pathname: "/", search: "" },

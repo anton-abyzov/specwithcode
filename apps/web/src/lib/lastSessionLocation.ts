@@ -56,8 +56,21 @@ export function rememberLastLocation(
   storage: StorageLike | null = defaultStorage(),
 ): void {
   if (storage === null || !isReopenablePath(location.pathname)) return;
-  const href = withoutWhiteboardRequest(location.href);
   try {
+    const stripRestoreMarker = (href: string): string => {
+      const hashAt = href.indexOf("#");
+      const base = hashAt === -1 ? href : href.slice(0, hashAt);
+      const hash = hashAt === -1 ? "" : href.slice(hashAt);
+      const queryAt = base.indexOf("?");
+      if (queryAt === -1) return href;
+      const pathname = base.slice(0, queryAt);
+      const params = new URLSearchParams(base.slice(queryAt + 1));
+      if (!params.has("restoreThread")) return href;
+      params.delete("restoreThread");
+      const query = params.toString();
+      return `${pathname}${query ? `?${query}` : ""}${hash}`;
+    };
+    const href = stripRestoreMarker(withoutWhiteboardRequest(location.href));
     if (storage.getItem(STORAGE_KEY) === href) return;
     storage.setItem(STORAGE_KEY, href);
   } catch {
@@ -67,14 +80,20 @@ export function rememberLastLocation(
 
 function pathnameOf(href: string): string {
   const end = href.search(/[?#]/);
-  return end === -1 ? href : href.slice(0, end);
+  const pathname = end === -1 ? href : href.slice(0, href.search(/[?#]/));
+  try {
+    return decodeURI(pathname);
+  } catch {
+    return pathname;
+  }
 }
 
 // A project page reopens its thread through the same correction a sidebar
 // return uses (`restoreThread`), so a thread that is gone falls back to the
 // project instead of a problem page.
 function withThreadRestore(href: string): string {
-  const pathname = pathnameOf(href);
+  const end = href.search(/[?#]/);
+  const pathname = end === -1 ? href : href.slice(0, end);
   if (!pathname.startsWith("/projects/")) return href;
   const rest = href.slice(pathname.length);
   const hashAt = rest.indexOf("#");
@@ -141,7 +160,8 @@ export function trackLastLocation(router: {
   ) => () => void;
 }): () => void {
   return router.subscribe("onResolved", ({ toLocation }) => {
-    if (restoredPathname !== null && toLocation.pathname !== restoredPathname) {
+    const hrefPathname = pathnameOf(toLocation.href);
+    if (restoredPathname !== null && hrefPathname !== restoredPathname) {
       restoredPathname = null;
     }
     rememberLastLocation(toLocation);

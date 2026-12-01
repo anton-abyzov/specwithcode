@@ -10,6 +10,7 @@ import {
   type ProjectBoardColumn,
   type ProjectBoardResult,
 } from "@specweave-studio/contracts";
+import { isParkedIncrementStatus } from "@specweave-studio/shared/specweaveIncrement";
 
 export const BOARD_COLUMN_LABELS: Record<ProjectBoardColumn, string> = {
   planned: "Planned",
@@ -161,7 +162,10 @@ export function boardCardPaused(card: {
  */
 export function boardCardBlocked(card: BlockedFields): boolean {
   if (card.column === "done") return false;
-  return card.blocked || boardCardPaused(card) || (card.blockedTasks ?? 0) > 0;
+  return (
+    boardCardPaused(card) ||
+    (!isParkedIncrementStatus(card.status) && (card.blocked || (card.blockedTasks ?? 0) > 0))
+  );
 }
 
 const tasksBlocked = (count: number) => `${count} ${count === 1 ? "task" : "tasks"} blocked`;
@@ -181,7 +185,13 @@ export function boardBlockedChip(card: BlockedFields): string | null {
 /** Some tasks are stuck but others are still open, so work can go on. */
 export function boardRestCanContinue(card: BlockedFields): boolean {
   const blocked = card.blockedTasks ?? 0;
-  if (card.column === "done" || blocked === 0 || boardCardPaused(card)) return false;
+  if (
+    card.column === "done" ||
+    blocked === 0 ||
+    boardCardPaused(card) ||
+    isParkedIncrementStatus(card.status)
+  )
+    return false;
   return card.tasks.total - card.tasks.done > blocked;
 }
 
@@ -198,7 +208,8 @@ export interface BoardReason {
 export function boardReasons(
   card: Pick<ProjectBoardCard, "column" | "status" | "paused" | "pausedReason" | "blockers">,
 ): BoardReason[] {
-  if (card.column === "done") return [];
+  if (card.column === "done" || (isParkedIncrementStatus(card.status) && !boardCardPaused(card)))
+    return [];
   const reasons: BoardReason[] = [];
   if (boardCardPaused(card) && card.paused !== undefined)
     reasons.push({
@@ -220,13 +231,14 @@ export function boardReasons(
  * whose ledger shows work; the thread list is only known here.
  */
 export function boardThreadEvidence(
-  cards: ReadonlyArray<Pick<ProjectBoardCard, "incrementId" | "column">>,
+  cards: ReadonlyArray<Pick<ProjectBoardCard, "incrementId" | "column" | "status">>,
   threads: ReadonlyMap<string, ReadonlyArray<{ readonly tone: string }>>,
 ): string[] {
   return cards
     .filter(
       (card) =>
         card.column === "planned" &&
+        !isParkedIncrementStatus(card.status) &&
         (threads.get(card.incrementId) ?? []).some((thread) => threadShowsWork(thread.tone)),
     )
     .map((card) => card.incrementId);
@@ -269,7 +281,12 @@ export function boardWithPromotions<R extends Pick<ProjectBoardResult, "cards" |
 ): R {
   let moved = 0;
   const cards = result.cards.map((card) => {
-    if (card.column !== "planned" || !promoted.has(card.incrementId)) return card;
+    if (
+      card.column !== "planned" ||
+      isParkedIncrementStatus(card.status) ||
+      !promoted.has(card.incrementId)
+    )
+      return card;
     moved += 1;
     return { ...card, column: "active" as const };
   });
@@ -301,6 +318,12 @@ export function boardAsk(
     return {
       label: "Resume",
       prompt: `Resume increment ${card.incrementId}: it is paused${reason ? ` ("${reason}")` : ""}. Check whether that still holds, then pick up its next open task.`,
+    };
+  }
+  if (card.status !== undefined && isParkedIncrementStatus(card.status)) {
+    return {
+      label: "Start",
+      prompt: `Start increment ${card.incrementId} and pick up its next open task.`,
     };
   }
   if (card.column === "review")
@@ -462,7 +485,7 @@ export function boardCardOnMachine(
  * only known once every thread has said which increment it works on.
  */
 export function boardMachineOptions(
-  cards: ReadonlyArray<Pick<ProjectBoardCard, "incrementId" | "column">>,
+  cards: ReadonlyArray<Pick<ProjectBoardCard, "incrementId" | "column" | "status">>,
   threads: ReadonlyMap<string, ReadonlyArray<BoardMachineThread>>,
   answered: boolean,
 ): BoardMachineOption[] {

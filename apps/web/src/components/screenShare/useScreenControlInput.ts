@@ -54,6 +54,10 @@ export function useScreenControlInput(input: {
   readonly gestures?: boolean;
   /** The machine reads newer keys, repeats and Caps Lock (`keys2`). */
   readonly keys2?: boolean;
+  /** The machine reads `keepPressed` on a Command key-up (`held_keys`). */
+  readonly heldKeys?: boolean;
+  /** The machine reads Fn (`fn`). */
+  readonly fn?: boolean;
   /**
    * The machine reads `actions`, and with them a pointer pushed past the picture's bottom
    * (an auto-hidden Dock shows): the pointer below the picture, on this window, pushes.
@@ -86,6 +90,8 @@ export function useScreenControlInput(input: {
   toggleRef.current = input.onToggleCapture;
   const gestures = input.gestures === true;
   const keys2 = input.keys2 === true;
+  const heldKeys = input.heldKeys === true;
+  const fn = input.fn === true;
   const edge = input.edge === true;
   const characters = input.characters === true;
   const sendRef = useRef(input.send);
@@ -103,7 +109,12 @@ export function useScreenControlInput(input: {
     const canvas = canvasRef.current;
     const area = focusRef.current;
     if (!enabled || canvas === null || area === null || displayId === null) return;
-    const pending = new ControlInput({ keys2, capsEachEdge: isMacPlatform(navigator.platform) });
+    const pending = new ControlInput({
+      keys2,
+      heldKeys,
+      fn,
+      capsEachEdge: isMacPlatform(navigator.platform),
+    });
     const pacer = new ControlSendPacer();
     let sentAt = performance.now();
     // `force`: control ends or the view goes away, so what is queued goes past the pacer.
@@ -266,7 +277,7 @@ export function useScreenControlInput(input: {
       if (origin !== focus || !pictureFocused()) return;
       if (message.t === "key") {
         if (!armed) return;
-        if (!isControlKey(message.code, keys2)) {
+        if (!isControlKey(message.code, keys2, fn)) {
           unsentRef.current?.();
           return;
         }
@@ -280,7 +291,7 @@ export function useScreenControlInput(input: {
         letGo();
         if (message.t !== "reset") {
           armed = message.t === "armed";
-          pending.setCaptured(armed);
+          pending.setCaptured(armed, message.t === "armed" && message.sampling === true);
           onCapture(message.t);
           // The helper went away on its own (a stall, the lease, secure input here): a fresh
           // one starts after 2 seconds while the picture still has focus.
@@ -345,7 +356,7 @@ export function useScreenControlInput(input: {
           return;
         }
       }
-      if (!isControlKey(event.code, keys2)) {
+      if (!isControlKey(event.code, keys2, fn)) {
         // A key the machine cannot take does not act on this window either (a context menu
         // key, a media key): the person hears once that it was not sent.
         event.preventDefault();
@@ -460,6 +471,8 @@ export function useScreenControlInput(input: {
     displayId,
     gestures,
     keys2,
+    heldKeys,
+    fn,
     edge,
     characters,
     token,

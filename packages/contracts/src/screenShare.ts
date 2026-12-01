@@ -182,6 +182,19 @@ export const SCREEN_SHARE_FEATURES = {
    * there posts it): an older machine ends the session on an event it does not know.
    */
   text: "text",
+  /**
+   * 1519 follow-up, December 1, 2026: the machine reads `keepPressed` on a Command key-up. A viewing Mac
+   * that reads its own keyboard sends it, so C held after Command is let go stays held there. A
+   * viewer sends `keepPressed` only to a machine that names this; an older machine lets go of every key
+   * pressed under Command with the last Command, as before.
+   */
+  heldKeys: "held_keys",
+  /**
+   * 1519, December 1, 2026: the machine reads the Fn (Globe) key, `SCREEN_SHARE_KEY_CODES_3`, and
+   * holds it like a modifier: keys pressed while it is held carry macOS's Fn flag. A viewer sends
+   * Fn only to a machine that names this: an older one ends the session on a key it does not know.
+   */
+  fn: "fn",
 } as const;
 
 /**
@@ -299,6 +312,12 @@ export const SCREEN_SHARE_KEY_CODES_2: ReadonlySet<string> = new Set([
   "Lang1",
   "Lang2",
   "ContextMenu",
+]);
+
+/** 1519 `fn`: `SCREEN_SHARE_KEY_CODES_2` and the Fn (Globe) key. */
+export const SCREEN_SHARE_KEY_CODES_3: ReadonlySet<string> = new Set([
+  ...SCREEN_SHARE_KEY_CODES_2,
+  "Fn",
 ]);
 
 /**
@@ -420,6 +439,12 @@ export const ScreenShareInputEvent = Schema.Union([
     repeat: Schema.optionalKey(Schema.Literal(true)),
     /** `keys2` only: whether Caps Lock is on at the viewer, so letters on the machine follow it. */
     caps: Schema.optionalKey(Schema.Boolean),
+    /**
+     * `held_keys` only, on a Command key-up: the viewer read its own keyboard, let go of the keys
+     * pressed under Command that are up and keeps the ones still down, so the machine lets go of
+     * nothing else with this key-up.
+     */
+    keepPressed: Schema.optionalKey(Schema.Literal(true)),
   }),
   /**
    * `text` only: characters, posted on the machine as typed text with no key code, whatever its
@@ -1169,21 +1194,32 @@ export const ScreenShareOpenViewerResult = Schema.Literals([
 ]);
 export type ScreenShareOpenViewerResult = typeof ScreenShareOpenViewerResult.Type;
 
-/**
- * What the app's own window may ask its main process about screen sharing on
- * this machine. It reaches only the machine the app runs on: a window showing
- * another machine has no way to that machine's switch.
- */
+/** What the capture helper tells the focused picture: a key, or a change of capture. */
 export type ScreenCaptureKeyMessage =
-  | { readonly t: "armed" | "disarmed" | "escape" | "toggle" | "reset" | "needsAccess" }
+  | {
+      readonly t: "armed";
+      /** The capture reads this Mac's keyboard (1519 follow-up). Absent from an older helper. */
+      readonly sampling?: true;
+    }
+  | { readonly t: "disarmed" | "escape" | "toggle" | "reset" | "needsAccess" }
   | {
       readonly t: "key";
       readonly code: string;
       readonly down: boolean;
       readonly repeat: boolean;
       readonly caps: boolean;
+      /**
+       * On a Command key-up only: the keys other than modifiers that this Mac's keyboard says are
+       * down now. Absent from an older helper.
+       */
+      readonly held?: ReadonlyArray<string>;
     };
 
+/**
+ * What the app's own window may ask its main process about screen sharing on
+ * this machine. It reaches only the machine the app runs on: a window showing
+ * another machine has no way to that machine's switch.
+ */
 export interface ScreenShareBridge {
   readonly captureKeys?: (lease: {
     token: string;

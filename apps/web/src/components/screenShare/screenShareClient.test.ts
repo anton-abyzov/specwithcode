@@ -52,6 +52,7 @@ async function rig(options?: {
   /** A machine key saved on this device before: this machine's own, or some other. */
   readonly pin?: "own" | "another";
   readonly deviceKey?: boolean;
+  readonly inboundMaxBytes?: number;
 }) {
   const device = await makeDeviceKey();
   const machineKey = newScreenShareMachineKey();
@@ -113,6 +114,7 @@ async function rig(options?: {
       drawn.push(header.seq);
     },
     clear: () => void order.push("clear"),
+    ...(options?.inboundMaxBytes === undefined ? {} : { inboundMaxBytes: options.inboundMaxBytes }),
   });
   session.start();
   await session.idle();
@@ -515,6 +517,62 @@ describe("Type text through the view's session (1519 text)", () => {
     await r.session.idle();
     expect(outcomes).toEqual([`${run}:0:typed`, `${run}:1:refused`, `${run}:2:unsent`]);
     expect(await inputs()).toHaveLength(1);
+  });
+
+  it("falls behind by frames only: a frame a newer one replaced is confirmed undrawn, every other record is read in order", async () => {
+    const r = await rig({ pin: "own" });
+    const machine = (await r.machine())!;
+    await machine.state(r.live);
+    await machine.heard();
+    let release: () => void = () => {};
+    r.state.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await machine.frameArrives(1);
+    await machine.frameArrives(2);
+    await machine.frameArrives(3);
+    await machine.arrive(SCREEN_SHARE_RECORD.state, { ...r.live, endsAt: r.live.endsAt + 60_000 });
+    await machine.frameArrives(4);
+    await machine.frameArrives(5);
+    r.state.hold = null;
+    release();
+    await r.session.idle();
+    // 2 was replaced by 3 before anything else came; 3 is drawn before the state that followed
+    // it; 4 was replaced by 5.
+    expect(r.drawn).toEqual([1, 3, 5]);
+    expect(r.session.model.phase).toMatchObject({ kind: "live", endsAt: r.live.endsAt + 60_000 });
+    expect(
+      (await machine.heard())
+        .filter((record) => record.type === SCREEN_SHARE_RECORD.frameReceived)
+        .map((record) => record.body.seq),
+    ).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("ends the view, instead of growing or dropping a record, when too much waits to be read", async () => {
+    const r = await rig({ pin: "own", inboundMaxBytes: 4096 });
+    const machine = (await r.machine())!;
+    await machine.state(r.live);
+    let release: () => void = () => {};
+    r.state.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await machine.frameArrives(1);
+    for (let index = 0; index < 8; index += 1)
+      await machine.arrive(SCREEN_SHARE_RECORD.apps, { apps: [], pad: "x".repeat(1024) });
+    expect(r.state.closed).toBe(true);
+    // Ended while the picture is still being drawn (the draw never settles here).
+    await Promise.resolve();
+    expect(r.session.model.phase).toEqual({ kind: "ended", end: { kind: "connection_lost" } });
+    expect(r.state.ticks).toBeNull();
+    const before = r.sent.length;
+    r.state.hold = null;
+    release();
+    r.socket.onClose?.(1006, "");
+    await r.session.idle();
+    // The draw already under way finishes; it confirms nothing, and nothing else is drawn.
+    expect(r.sent.length).toBe(before);
+    expect(r.drawn).toEqual([1]);
+    expect(r.session.model.phase).toEqual({ kind: "ended", end: { kind: "connection_lost" } });
   });
 
   it("Stop cancels a record still waiting behind a picture being drawn", async () => {

@@ -787,6 +787,32 @@ describe("ThreadSettlementServiceV2 worker", () => {
     stack: null,
   } as const;
 
+  it("lets the merge watch finish before automatic settlement", () => {
+    const watch = {
+      startedAt: NOW,
+      headSha: null,
+      failedChecks: [],
+      passed: false,
+      passedChecks: [],
+      remarksThrough: NOW,
+      remarkIds: [],
+      conflicting: false,
+      wakes: 0,
+    };
+    expect(
+      ThreadSettlementService.isAutoSettlementCandidate(
+        shell({ pullRequests: [{ ...mergedLink, watch }] }),
+        NOW_MS,
+      ),
+    ).toBe(false);
+    expect(
+      ThreadSettlementService.isAutoSettlementCandidate(
+        shell({ pullRequests: [mergedLink] }),
+        NOW_MS,
+      ),
+    ).toBe(true);
+  });
+
   it.effect.each([
     { name: "linked merge", merge: true, receipt: null, expected: "merge" },
     {

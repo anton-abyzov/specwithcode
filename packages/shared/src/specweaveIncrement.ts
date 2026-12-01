@@ -22,3 +22,8 @@ export function compareIncrementFolders(left: string, right: string): number {
 export function compareIncrementFoldersNewestFirst(left: string, right: string): number {
   return compareIncrementFolders(right, left);
 }
+
+/** Explicit parking overrides progress inferred from task or thread activity. */
+export function isParkedIncrementStatus(status: string): boolean {
+  return /^(planned|backlog|paused)$/iu.test(status.trim());
+}

@@ -412,6 +412,75 @@ describe("project conversation aggregation", () => {
   });
 });
 
+// November 30, 2026: a usage-limit stop waits on the person until a run continues it.
+describe("usage-limit stops", () => {
+  const stopped = {
+    runtime: {
+      status: "failed",
+      lastErrorClass: "usage_limit",
+      lastErrorAt: "2026-11-30T19:00:00.000Z",
+    } as EnvironmentThreadShell["runtime"],
+    latestRun: { runId: "run-7" } as EnvironmentThreadShell["latestRun"],
+  };
+  const reasons = (row: EnvironmentThreadShell) =>
+    classifyProjectActions(observeProjectThread(row)).map((action) => action.reason);
+
+  it("is one limit action keyed by the stopped run", () => {
+    const actions = classifyProjectActions(observeProjectThread(thread("a", stopped)));
+    expect(actions.map((action) => action.reason)).toEqual(["limit"]);
+    expect(actions[0]?.requestId).toBe("limit:run-7");
+    // A new revision of the same stop is the same item, so nothing alerts again.
+    const later = classifyProjectActions(
+      observeProjectThread(thread("a", { ...stopped, updatedAt: "2026-11-30T19:05:00Z" })),
+    );
+    expect(later[0]?.requestId).toBe("limit:run-7");
+  });
+  it("counts once in the project's attention", () => {
+    const row = thread("a", stopped);
+    const result = aggregateProjectAttention({ members: [member], roots: [row], threads: [row] });
+    expect(result.count).toBe(1);
+    expect(result.roots[0]?.actions.map((action) => action.reason)).toEqual(["limit"]);
+  });
+  it("is gone once a run continues the thread", () => {
+    expect(
+      reasons(
+        thread("a", {
+          ...stopped,
+          runtime: { ...stopped.runtime!, status: "running" },
+        }),
+      ),
+    ).toEqual([]);
+  });
+  it("stays with the machine a handed-off thread runs on", () => {
+    expect(reasons(thread("a", { ...stopped, executionMachineId: "elsewhere" as never }))).toEqual(
+      [],
+    );
+    expect(reasons(thread("a", { ...stopped, executionState: "fenced" as never }))).toEqual([]);
+  });
+  it("leaves a provider subagent's stop to its parent", () => {
+    expect(
+      reasons(child("c", "a", { ...stopped, source: { creationSource: "provider" } as never })),
+    ).toEqual([]);
+  });
+  it("lets a resolve settle an earlier stop, not a later one", () => {
+    const resolved = { ...stopped, settledOverride: "settled" as const };
+    expect(reasons(thread("a", { ...resolved, settledAt: "2026-11-30T20:00:00Z" }))).toEqual([]);
+    expect(reasons(thread("a", { ...resolved, settledAt: "2026-11-30T18:00:00Z" }))).toEqual([
+      "limit",
+    ]);
+  });
+  it("gives way to the person's own open request", () => {
+    expect(
+      reasons(
+        thread("a", {
+          ...stopped,
+          source: { pendingRuntimeRequest: { id: "auth", kind: "auth_refresh" } } as never,
+        }),
+      ),
+    ).toEqual(["signin"]);
+  });
+});
+
 describe("one thread list aggregated for several projects", () => {
   const other: AttentionMember = { ...member, projectId: "other", coordinatorThreadId: null };
   const ask = { reportedBlocker: "Ship it now, or wait for the review?" };
@@ -464,14 +533,23 @@ describe("native child and fallback generations", () => {
     expect(result.count).toBe(1);
     expect(result.roots[0]?.actions[0]?.projectId).toBe("provider-project");
   });
-  it("invalidates a prior held generation after discard and requeue in the same run", () => {
-    const before = classifyProjectActions(
-      observeProjectThread(thread("a", { heldQueuedCount: 1 })),
-    )[0]!;
-    const after = classifyProjectActions(
-      observeProjectThread(thread("a", { heldQueuedCount: 1, updatedAt: "2026-10-23T01:00:00Z" })),
-    )[0]!;
-    expect(before.key).not.toBe(after.key);
+  // December 1, 2026: a held queue alone, the thread's own or a subagent's, asks nothing.
+  it("counts no held queue, on the thread or on a subagent folded into it", () => {
+    expect(
+      classifyProjectActions(observeProjectThread(thread("a", { heldQueuedCount: 1 }))),
+    ).toEqual([]);
+    const worker = thread("worker");
+    const staleChild = child("old-attempt", "worker", {
+      heldQueuedCount: 1,
+      runtime: { status: "failed" } as EnvironmentThreadShell["runtime"],
+    });
+    const result = aggregateProjectAttention({
+      members: [{ ...member, includeUserRoots: true }],
+      roots: [worker],
+      threads: [worker, staleChild],
+    });
+    expect(result.count).toBe(0);
+    expect(result.roots[0]?.actions).toEqual([]);
   });
   it("trusts an authoritative empty request over stale legacy flags", () => {
     expect(

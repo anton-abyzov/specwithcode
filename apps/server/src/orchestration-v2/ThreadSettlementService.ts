@@ -130,6 +130,12 @@ export function isAutoSettlementCandidate(
   // A live run, or background work that will wake the agent, is not
   // staleness. A dev server left running is: the agent is done.
   if (thread.activityRunStatus != null) return false;
+  // The watch owns the merge follow-up and ends atomically with queuing it.
+  if (
+    visibleThreadPullRequests(thread.pullRequests ?? []).some((link) => link.watch !== undefined)
+  ) {
+    return false;
+  }
   if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])) return false;
   if (threadHasQueuedTurnStart(thread, nowMs)) return false;
   const snoozedUntilMs = toMillis(thread.snoozedUntil);

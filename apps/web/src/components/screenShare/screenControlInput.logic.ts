@@ -24,6 +24,7 @@ import {
   SCREEN_SHARE_INPUT_PER_SECOND,
   SCREEN_SHARE_KEY_CODES,
   SCREEN_SHARE_KEY_CODES_2,
+  SCREEN_SHARE_KEY_CODES_3,
   type ScreenShareGesturePhase,
   type ScreenShareInputEvent,
 } from "@specweave-studio/contracts";
@@ -74,9 +75,14 @@ export const wheelPixels = (delta: number, deltaMode: number): number => {
   return Number.isFinite(pixels) ? clamp(Math.round(pixels), -SCROLL_MAX, SCROLL_MAX) : 0;
 };
 
-/** Whether a key can go to the machine: `keys2` machines take a few more. */
-export const isControlKey = (code: string, keys2 = false): boolean =>
-  (keys2 ? SCREEN_SHARE_KEY_CODES_2 : SCREEN_SHARE_KEY_CODES).has(code);
+/** Whether a key can go to the machine: `keys2` machines take a few more, `fn` ones Fn too. */
+export const isControlKey = (code: string, keys2 = false, fn = false): boolean =>
+  (keys2 && fn
+    ? SCREEN_SHARE_KEY_CODES_3
+    : keys2
+      ? SCREEN_SHARE_KEY_CODES_2
+      : SCREEN_SHARE_KEY_CODES
+  ).has(code);
 
 /** With a key held and nothing else to send, a record this often keeps the machine holding it. */
 export const KEEP_HELD_MS = 2_000;
@@ -91,6 +97,7 @@ const MODIFIER_CODES: ReadonlySet<string> = new Set([
   "MetaLeft",
   "MetaRight",
   "CapsLock",
+  "Fn",
 ]);
 
 /** How a key event is told to `ControlInput.key`, as the browser gave it. */
@@ -101,6 +108,11 @@ export interface KeySample {
   readonly repeat?: boolean;
   /** Caps Lock is on here. */
   readonly caps?: boolean;
+  /**
+   * A Command key-up from the Mac shortcut capture: the keys this Mac's keyboard says are still
+   * down then. Absent from the browser and from an older helper.
+   */
+  readonly held?: ReadonlyArray<string>;
 }
 
 /** The modifier and button state the browser reports with each event. */
@@ -251,6 +263,8 @@ export class ControlInput {
   constructor(
     private readonly options: {
       readonly keys2?: boolean;
+      /** The machine reads Fn (`fn`). */
+      readonly fn?: boolean;
       readonly chords?: boolean;
       /**
        * Each Caps Lock edge the browser gives is one lock change (a Mac: down turning it on, up
@@ -258,6 +272,11 @@ export class ControlInput {
        * Default on.
        */
       readonly capsEachEdge?: boolean;
+      /**
+       * `held_keys`: the machine reads `keepPressed` on a Command key-up. With keys from the capture,
+       * which reads this Mac's keyboard, a key still down when Command goes up stays held there.
+       */
+      readonly heldKeys?: boolean;
     } = {},
   ) {}
 
@@ -265,6 +284,14 @@ export class ControlInput {
   private chord: "AltLeft" | "AltRight" | null = null;
   /** Keys come from the Mac shortcut capture: Command+Tab itself arrives, no chord needed. */
   private captured = false;
+  /** The capture reads this Mac's keyboard (a helper from December 1, 2026 says so when armed). */
+  private sampling = false;
+  /**
+   * Command keys the browser said were up before the capture's own key-up for them came: each went
+   * up there already (`keepPressed`), and the keys pressed under Command wait for the last of
+   * those key-ups, which says which of them are still down.
+   */
+  private readonly lateCommands = new Set<string>();
   /** Physical Command keys held here during a chord: one still held takes over at its end. */
   private readonly chordMeta = new Set<string>();
   /** The other Option, held here during a chord: still held at its end, it goes down again there. */
@@ -378,7 +405,7 @@ export class ControlInput {
    */
   key(sample: KeySample, at?: number): void {
     const keys2 = this.options.keys2 === true;
-    if (!isControlKey(sample.code, keys2)) return;
+    if (!isControlKey(sample.code, keys2, this.options.fn === true)) return;
     const extra = {
       ...(keys2 && sample.down && sample.repeat === true ? { repeat: true as const } : {}),
       ...(keys2 && sample.caps !== undefined ? { caps: sample.caps } : {}),
@@ -401,12 +428,42 @@ export class ControlInput {
       this.commandHeld
     )
       this.underCommand.add(sample.code);
+    if (meta && sample.down) this.lateCommands.delete(sample.code);
+    // The capture's own key-up for a Command the browser already let go of: when it is the last
+    // of them, only the keys pressed under Command that are up go now.
+    if (!sample.down && meta && !this.keys.has(sample.code) && this.lateCommands.has(sample.code)) {
+      this.lateCommands.delete(sample.code);
+      if (this.lateCommands.size === 0 && !this.commandHeld)
+        this.letGoUnderCommand(extra, sample.held === undefined ? undefined : new Set(sample.held));
+      return;
+    }
     // The last Command let go: the keys pressed with it get no key-up of their own.
+    let keep = false;
     if (!sample.down && meta && this.keys.has(sample.code)) {
       const other = sample.code === "MetaLeft" ? "MetaRight" : "MetaLeft";
-      if (!this.keys.has(other)) this.letGoUnderCommand(extra);
+      if (!this.keys.has(other)) {
+        this.lateCommands.clear();
+        // The capture read this Mac's keyboard: only keys it says are up go up with Command,
+        // and one still down (Command let go before C) stays held until its own key-up.
+        keep = this.keepsPressed && sample.held !== undefined;
+        this.letGoUnderCommand(extra, keep ? new Set(sample.held) : undefined);
+      }
     }
-    this.push({ t: "key", code: sample.code, down: sample.down, ...extra }, at);
+    this.push(
+      {
+        t: "key",
+        code: sample.code,
+        down: sample.down,
+        ...extra,
+        ...(keep ? { keepPressed: true as const } : {}),
+      },
+      at,
+    );
+  }
+
+  /** Whether a Command other than `code` is held here. */
+  private commandHeldBut(code: string): boolean {
+    return code === "MetaLeft" ? this.keys.has("MetaRight") : this.keys.has("MetaLeft");
   }
 
   private get commandHeld(): boolean {
@@ -422,10 +479,18 @@ export class ControlInput {
     return this.chord !== null || this.commandHeld;
   }
 
-  /** macOS gives no key-up for a key pressed with Command held: let go of those with Command. */
-  private letGoUnderCommand(extra: { readonly caps?: boolean } = {}): void {
-    for (const code of [...this.underCommand])
+  /**
+   * macOS gives no key-up for a key pressed with Command held: let go of those with Command,
+   * except the ones `stillDown` names.
+   */
+  private letGoUnderCommand(
+    extra: { readonly caps?: boolean } = {},
+    stillDown?: ReadonlySet<string>,
+  ): void {
+    for (const code of [...this.underCommand]) {
+      if (stillDown?.has(code)) continue;
       this.push({ t: "key", code, down: false, ...("caps" in extra ? { caps: extra.caps } : {}) });
+    }
   }
 
   /**
@@ -497,8 +562,15 @@ export class ControlInput {
    * Whether keys come from the Mac shortcut capture. While they do, Option+Tab goes as typed:
    * the real Command+Tab reaches the machine, so the fallback chord stands down.
    */
-  setCaptured(on: boolean): void {
+  setCaptured(on: boolean, sampling = false): void {
     this.captured = on;
+    this.sampling = on && sampling;
+    this.lateCommands.clear();
+  }
+
+  /** Keys come from a capture that reads this Mac's keyboard, to a machine that reads `keepPressed`. */
+  private get keepsPressed(): boolean {
+    return this.captured && this.sampling && this.options.heldKeys === true;
   }
 
   /** Queues one event; `at` is when it happened, kept for a press (1519). */
@@ -506,7 +578,7 @@ export class ControlInput {
     if (event.t === "text") {
       this.pressTimes.push(at ?? Number.NaN);
     } else if (event.t === "key") {
-      if (!isControlKey(event.code, this.options.keys2 === true)) return;
+      if (!isControlKey(event.code, this.options.keys2 === true, this.options.fn === true)) return;
       // A key let go that was never pressed here is not sent.
       if (!event.down && !this.keys.has(event.code)) return;
       if (event.down) this.keys.add(event.code);
@@ -585,6 +657,23 @@ export class ControlInput {
       this.chordKey({ code: this.chord, down: false });
     for (const [flag, codes] of FLAG_CODES) {
       if (flags[flag] || (flag === "metaKey" && this.chord !== null)) continue;
+      // Command found up before the capture's own key-up: it goes up there now, so the input that
+      // follows is not a Command shortcut, but the keys pressed under it wait for that key-up,
+      // which says whether each is still down (Command let go before C).
+      if (flag === "metaKey" && this.keepsPressed) {
+        for (const code of codes)
+          if (code !== except && this.keys.has(code)) {
+            this.push({
+              t: "key",
+              code,
+              down: false,
+              ...(this.commandHeldBut(code) ? {} : { keepPressed: true as const }),
+            });
+            this.lateCommands.add(code);
+          }
+        if (this.commandHeld || this.underCommand.size === 0) this.lateCommands.clear();
+        continue;
+      }
       for (const code of codes)
         if (code !== except && this.keys.has(code)) this.key({ code, down: false });
     }
@@ -603,6 +692,7 @@ export class ControlInput {
   /** Lets go of everything held here: queued as key and button ups, and gesture ends. */
   releaseAll(): void {
     this.chord = null;
+    this.lateCommands.clear();
     this.chordMeta.clear();
     this.chordAlt.clear();
     this.endScroll();

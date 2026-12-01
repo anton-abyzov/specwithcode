@@ -4076,6 +4076,7 @@ export const ru: PhraseCatalog = {
   "No recent activity": "Нет недавней активности",
   "Plan ready to review": "План готов к проверке",
   "Queued messages held": "Очередь сообщений на паузе",
+  "Queue held": "Очередь на паузе",
   "Reply needed": "Ждёт ответа",
   "Sign-in needed": "Нужен вход",
   "Usage limit reached": "Лимит использования исчерпан",
