@@ -587,9 +587,10 @@ describe("a project's Threads pane", () => {
     expect(threadStatusWord(thread({ hasPendingUserInput: true }))).toBe("Answer needed");
     expect(threadStatusWord(thread())).toBeNull();
     expect(threadStatusWord(thread({ settledOverride: "settled" }))).toBeNull();
-    // Held messages never start on their own, so the row says so and the dot asks.
+    // Held messages say so on the row, in their own quiet tone: nobody is asked anything.
     expect(threadStatusWord(thread({ heldQueuedCount: 3 }))).toBe("Queue held");
-    expect(threadTone(thread({ heldQueuedCount: 3 }))).toBe("waiting");
+    expect(threadTone(thread({ heldQueuedCount: 3 }))).toBe("held");
+    expect(waitingCount([thread({ heldQueuedCount: 3 })])).toBe(0);
   });
   it("names the subagent that puts a quiet parent under Needs you", () => {
     const parent = thread({ id: "parent" });
@@ -943,7 +944,8 @@ describe("a turn that ended with live background work", () => {
 
   it.each([
     ["a real blocker", { reportedBlocker: "Which channel should this go to?" }, "Needs you"],
-    ["a held queue", { heldQueuedCount: 1 }, "Needs you"],
+    // December 1, 2026: a held queue names itself, but no longer asks the person.
+    ["a held queue", { heldQueuedCount: 1 }, "Idle"],
     ["a settled mark", { settledOverride: "settled" }, "Resolved"],
   ] as const)("lets %s outrank the wait", (_name, overrides, group) => {
     const row = worker(overrides as unknown as ThreadOverrides);

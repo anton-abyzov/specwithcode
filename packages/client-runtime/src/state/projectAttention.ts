@@ -245,8 +245,10 @@ export function observeProjectThread(
     });
   const limitStop = usageLimitStop(thread);
   if (limitStop !== null && !person) requests.push(limitStop);
-  if ((thread.heldQueuedCount ?? 0) > 0)
-    requests.push({ reason: "held", id: `held:${thread.updatedAt}`, createdAt: null });
+  // A held queue is not a request to the person (owner, December 1, 2026): an
+  // agent or the person resumes it, and the row says "Queue held". Only an open
+  // question, a permission or sign-in prompt, a plan, a report's own Blockers or
+  // a usage-limit stop counts.
   return {
     environmentId: thread.environmentId,
     projectId: thread.projectId,

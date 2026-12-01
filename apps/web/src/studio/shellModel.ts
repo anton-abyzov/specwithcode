@@ -660,6 +660,8 @@ export type ThreadTone =
   | "waiting"
   /** A usage limit stopped the turn: it needs the person, but asks no question. */
   | "limited"
+  /** Messages wait in a held queue: nothing runs, but nobody is asked anything. */
+  | "held"
   | "working"
   | "background"
   | "failed"
@@ -681,6 +683,7 @@ export function threadTone(thread: EnvironmentThreadShell, hostOffline = false):
   if (status === "limited" && group === "Needs you") return "limited";
   if (group === "Needs you") return "waiting";
   if (threadRuntimeIsActive(thread.runtime)) return "working";
+  if (threadHeldQueue(thread) !== null) return "held";
   if (threadDependencyWait(thread)) return "background";
   return group === "Working" ? "working" : "idle";
 }
@@ -743,6 +746,7 @@ export function runFailureReason(lastError: string | null | undefined): string |
 export const THREAD_TONE_LABELS: Record<ThreadTone, string> = {
   waiting: "Needs you",
   limited: "Usage limit reached",
+  held: "Queue held",
   working: "Working",
   background: "Waiting for background work",
   failed: "Run failed",

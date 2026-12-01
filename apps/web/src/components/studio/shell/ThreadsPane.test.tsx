@@ -665,3 +665,50 @@ describe("waiting threads a machine filter hides", () => {
     expect(container.querySelectorAll("[data-attention]")).toHaveLength(3);
   });
 });
+
+// December 1, 2026: "Remote desktop to m1" sat under Needs you because a failed first
+// attempt it had delegated still held one queued message, while the worker moved on.
+describe("a held queue alone", () => {
+  it("is not counted, listed under Needs you or offered as a subagent request", async () => {
+    const worker = { ...thread("worker", "Remote work") } as unknown as EnvironmentThreadShell;
+    const staleAttempt = {
+      ...thread("attempt-1", "First attempt"),
+      heldQueuedCount: 1,
+      runtime: { status: "failed" },
+      lineage: {
+        parentThreadId: "worker",
+        relationshipToParent: "subagent",
+        rootThreadId: "worker",
+      },
+    } as unknown as EnvironmentThreadShell;
+    const heldRoot = {
+      ...thread("held-root", "Stopped with messages queued"),
+      heldQueuedCount: 2,
+    } as unknown as EnvironmentThreadShell;
+    const rows = [worker, staleAttempt, heldRoot];
+    const attention = aggregateProjectAttention({
+      members: [
+        {
+          environmentId: "host",
+          projectId: "aide",
+          coordinatorThreadId: "coordinator",
+          freshness: "live",
+          includeUserRoots: true,
+        },
+      ],
+      roots: [worker, heldRoot],
+      threads: rows,
+    });
+    expect(attention.count).toBe(0);
+    await render(false, [worker, heldRoot], false, { attention });
+
+    expect(container.querySelectorAll("[data-attention]")).toHaveLength(0);
+    expect(container.querySelector("[data-attention-requests]")).toBeNull();
+    const held = container.querySelector<HTMLElement>('[data-thread-id="held-root"]')!;
+    expect(held.dataset.tone).toBe("held");
+    expect(held.textContent).toContain("Queue held");
+    expect(container.querySelector(".sws-threads-head [role=status]")!.textContent).toContain(
+      "Nothing needs you",
+    );
+  });
+});

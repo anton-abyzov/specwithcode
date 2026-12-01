@@ -80,8 +80,6 @@ export function projectThreadGroup(
   if (thread.archivedAt !== null) return "Resolved";
   if (hostOffline) return thread.settledOverride === "settled" ? "Resolved" : "Offline";
   if (classifyProjectActions(observeProjectThread(thread)).length > 0) return "Needs you";
-  // Undelivered messages outrank a resolved mark: nothing else will start them.
-  if (threadHeldQueue(thread) !== null) return "Needs you";
   if (thread.settledOverride === "settled") return "Resolved";
   if (threadDependencyWait(thread)) return "Working";
   if (threadRuntimeIsActive(thread.runtime)) return "Working";

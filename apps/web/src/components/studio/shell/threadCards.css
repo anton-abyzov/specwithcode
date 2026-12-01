@@ -477,3 +477,12 @@ a.sws-coordinator-message-ref:hover {
   font-variant-numeric: tabular-nums;
   color: var(--shell-waiting);
 }
+
+/* A held queue: nothing runs and nobody is asked, so a quiet ring, not the needs-you color. */
+.sws-dot[data-tone="held"] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--muted-foreground);
+}
+.sws-thread-status[data-tone="held"] {
+  color: var(--muted-foreground);
+}

@@ -63,9 +63,11 @@ describe("Project thread lifecycle", () => {
     expect(projectThreadGroup({ ...failed, settledOverride: "settled" })).toBe("Resolved");
     expect(projectThreadGroup({ ...failed, settledOverride: "active" })).toBe(open);
   });
-  it("waits on the user while a quiet thread holds queued messages", () => {
+  // December 1, 2026: the owner asked for Needs you only when a person must act.
+  it("names a quiet thread's held queue without putting it under Needs you", () => {
     const held = thread({ heldQueuedCount: 13, settledOverride: "settled" });
-    expect(projectThreadGroup(held)).toBe("Needs you");
+    expect(projectThreadGroup(held)).toBe("Resolved");
+    expect(projectThreadGroup({ ...held, settledOverride: null })).toBe("Idle");
     expect(threadHeldQueue(held)).toBe("13 queued messages held");
     expect(threadAttentionNote(held)).toBe(
       "13 queued messages held. Open the thread to resume or discard them.",

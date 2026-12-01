@@ -4039,6 +4039,7 @@ export const ko: PhraseCatalog = {
   "No recent activity": "최근 활동 없음",
   "Plan ready to review": "계획 검토 대기",
   "Queued messages held": "대기 메시지 보류됨",
+  "Queue held": "대기열 보류됨",
   "Reply needed": "회신 필요",
   "Sign-in needed": "로그인 필요",
   "Usage limit reached": "사용 한도 도달",
