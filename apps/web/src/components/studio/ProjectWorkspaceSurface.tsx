@@ -536,6 +536,7 @@ export function ProjectWorkspaceSurface({
     selected,
     selectedEnvironmentId,
     restoringThread,
+    whiteboardRequested: whiteboardRequest !== null,
     setSelected,
     setOverviewOpen,
     lastOpened,

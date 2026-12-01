@@ -208,7 +208,7 @@ export interface ProjectWorkspaceSearch {
 /** A project-relative `.excalidraw` path, with no way out of the project. */
 export function safeWhiteboardPath(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  const path = value.trim();
+  const path = value;
   if (path.length === 0 || path.length > 1024 || !path.toLowerCase().endsWith(".excalidraw")) {
     return null;
   }

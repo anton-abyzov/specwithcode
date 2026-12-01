@@ -136,4 +136,33 @@ describe("remembered project pane selection", () => {
       expect.objectContaining({ to: "/$environmentId/$threadId" }),
     );
   });
+  it.each(["new", "a.excalidraw"])(
+    "keeps the page for a whiteboard request (%s) that names a foreign thread",
+    async (request) => {
+      state.shells = [];
+      state.shellsBootstrapped = false;
+      const select = vi.fn();
+      const render = (whiteboardRequest: string | null) =>
+        act(async () =>
+          root.render(
+            <ProjectWorkspace
+              projectKey="atlas"
+              selectedThreadId={selected}
+              onSelectThread={select}
+              whiteboardRequest={whiteboardRequest}
+            />,
+          ),
+        );
+      const left = () =>
+        state.navigate.mock.calls.filter(([to]) => to.to === "/$environmentId/$threadId");
+      await render(request);
+      // The request is taken before the thread's project is known.
+      await render(null);
+      state.shells = [shell("worker", { projectId: "foreign" as never })];
+      state.shellsBootstrapped = true;
+      await render(null);
+      expect(left()).toEqual([]);
+      expect(select).toHaveBeenCalledWith(null, { replace: true });
+    },
+  );
 });

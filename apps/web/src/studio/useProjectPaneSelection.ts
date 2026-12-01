@@ -37,6 +37,8 @@ export function useProjectPaneSelection(input: {
   readonly selected: ThreadId | null;
   readonly selectedEnvironmentId?: string | null;
   readonly restoringThread?: boolean;
+  /** The URL also asks for a whiteboard here, which a thread it names never takes away. */
+  readonly whiteboardRequested?: boolean;
   readonly setSelected: SelectProjectThread;
   readonly setOverviewOpen: (open: boolean) => void;
   /** Where to hand the keyboard back when the opened thread is left. */
@@ -190,6 +192,13 @@ export function useProjectPaneSelection(input: {
     if (selected === null) shownInPane.current = null;
     else if (decision?.kind === "pane") shownInPane.current = selected;
   }, [decision?.kind, selected]);
+  // A whiteboard asked for with a thread keeps this page, also once it has been taken.
+  const whiteboardWith = useRef<ThreadId | null>(null);
+  const whiteboardRequested = input.whiteboardRequested === true;
+  useEffect(() => {
+    if (whiteboardRequested) whiteboardWith.current = selected;
+    else if (selected === null) whiteboardWith.current = null;
+  }, [selected, whiteboardRequested]);
   const closeReason = decision?.kind === "deleted" ? "deleted" : "missing";
   const restoring = input.restoringThread === true;
   useEffect(() => {
@@ -207,6 +216,8 @@ export function useProjectPaneSelection(input: {
               ? "It was deleted."
               : "No connected machine has it. It may have been removed, or its machine is not connected to this device.",
         });
+      setSelected(null, { replace: true });
+    } else if (whiteboardWith.current === selected) {
       setSelected(null, { replace: true });
     } else if (correctionEnvironment !== null)
       void navigate({
