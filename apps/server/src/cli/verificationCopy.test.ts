@@ -188,6 +188,18 @@ describe("verification copy", () => {
     assert.strictEqual(copyOf().path, first.path);
   });
 
+  it("gives local repositories without an origin a copy each, .git or not", () => {
+    git(source, "remote", "remove", "origin");
+    const plain = copyOf();
+    const bare = NodePath.join(root, "checkout.git");
+    git(root, "clone", "--quiet", "--bare", source, bare);
+    git(bare, "remote", "remove", "origin");
+    const other = ensureVerificationCopy({ source: bare, home, env });
+    assert.notStrictEqual(other.path, plain.path);
+    assert.strictEqual(git(plain.path, "remote", "get-url", "source"), source);
+    assert.strictEqual(git(other.path, "remote", "get-url", "source"), bare);
+  });
+
   it("gives a written SSH port its own copy, since ssh_config may set another", () => {
     const first = copyOf();
     git(source, "remote", "set-url", "origin", "ssh://git@example.com:22/acme/widgets.git");

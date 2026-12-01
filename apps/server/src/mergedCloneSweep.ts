@@ -506,7 +506,8 @@ export async function decideClone(
   const branch = await git(clone, "symbolic-ref", "--quiet", "--short", "HEAD");
   facts.branch = branch.code === 0 && branch.stdout.length > 0 ? branch.stdout : null;
 
-  const status = await git(clone, "status", "--porcelain");
+  // Named in full so `status.showUntrackedFiles=no` cannot hide a file from the check.
+  const status = await git(clone, "status", "--porcelain", "--untracked-files=all");
   if (status.code !== 0) return keep("git status failed");
   if (status.stdout.length > 0)
     return keep(`uncommitted or untracked files (${status.stdout.split("\n").length})`);

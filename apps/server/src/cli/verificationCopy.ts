@@ -149,6 +149,15 @@ const DEFAULT_PORTS: Readonly<Record<string, string>> = {
  */
 function originIdentity(url: string): string {
   const trimmed = url.trim();
+  // A path on this machine is its own repository: `/work/widgets` and
+  // `/work/widgets.git` are two, so nothing is stripped. Three entries keep it
+  // apart from any URL's two.
+  if (/^file:/i.test(trimmed) || /^(?:[\\/]|[A-Za-z]:[\\/]|\.\.?[\\/])/.test(trimmed))
+    return JSON.stringify([
+      "path",
+      trimmed.replace(/^file:\/\//i, "").replace(/[\\/]+$/, ""),
+      "",
+    ]);
   const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):\/\//.exec(trimmed)?.[1]?.toLowerCase() ?? "";
   const authority = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/([^/]*)/.exec(trimmed)?.[1] ?? "";
   const host = authority.slice(authority.lastIndexOf("@") + 1);
