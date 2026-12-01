@@ -12,8 +12,19 @@ const state = vi.hoisted(() => ({
   read: vi.fn(),
   openFile: vi.fn(),
   markdown: vi.fn(),
+  body: vi.fn(),
   isNotFile: false,
 }));
+vi.mock("../files/LinkedFileBody", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../files/LinkedFileBody")>();
+  return {
+    ...actual,
+    LinkedFileBody: (props: Parameters<typeof actual.LinkedFileBody>[0]) => {
+      state.body(props);
+      return actual.LinkedFileBody(props);
+    },
+  };
+});
 vi.mock("../files/projectFilesQueryState", () => ({
   useProjectFileQuery: (environmentId: string, cwd: string, path: string | null) => {
     state.read(environmentId, cwd, path);
@@ -118,4 +129,22 @@ it("does not point at a panel it cannot offer for a folder no thread owns", asyn
   await render(libraryFile);
   expect(content.textContent).toContain("This is a folder, so there is nothing to read here.");
   expect(content.textContent).not.toContain("Open it in the panel");
+});
+
+it("keeps a file opened from another machine off the thread's panel and links", async () => {
+  // A thread on this machine opened the file from the office machine.
+  const threadRef = scopeThreadRef(environmentId, ThreadId.make("thread-1"));
+  const office = "office-host" as EnvironmentId;
+  const fromOffice = { ...libraryFile, environmentId: office, threadRef, cwd: "" };
+  await render({ ...fromOffice, path: "/Users/me/reports/notes.md" });
+  expect(state.read).toHaveBeenCalledWith(office, "", "/Users/me/reports/notes.md");
+  expect(buttons()).not.toContain("Open in panel");
+  // Its own links read the office machine, not the thread's.
+  expect(state.markdown).toHaveBeenCalledWith(
+    expect.objectContaining({ environmentId: office, threadRef: undefined }),
+  );
+  // Previews keep the thread: an absolute path is signed by the office machine for it.
+  expect(state.body).toHaveBeenCalledWith(
+    expect.objectContaining({ environmentId: office, threadRef }),
+  );
 });

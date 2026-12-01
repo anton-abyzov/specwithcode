@@ -142,6 +142,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { Button } from "./ui/button";
 import { MorphIcon } from "~/components/MorphIcon";
 import { ContextChip } from "./ContextChip";
+import { type RemoteFileMachine, useMachineName, useRemoteFileMachine } from "./chat/fileMachines";
 import { StudioThreadLink } from "./StudioThreadLink";
 import {
   STUDIO_THREAD_HREF_PREFIX,
@@ -193,6 +194,7 @@ import { useTheme } from "../hooks/useTheme";
 import { getClientSettings, useClientSettings } from "../hooks/useSettings";
 import { remarkDisplayDates } from "../markdown-display-dates";
 import { remarkBareDomainLinks } from "../markdown-bare-domains";
+import { remarkProseFilePaths } from "../proseFilePaths";
 import { remarkPreserveWindowsPathText } from "../markdown-windows-paths";
 import { InsideMarkdownTable, MarkdownTable } from "./MarkdownTable";
 import { chatMarkdownClipboardPayload } from "../markdown-clipboard";
@@ -603,7 +605,12 @@ const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
   attributes: {
     ...defaultSchema.attributes,
     "*": (defaultSchema.attributes?.["*"] ?? []).filter((attribute) => attribute !== "title"),
-    code: [...(defaultSchema.attributes?.code ?? []), "dataCodeMeta", "dataInlineCode"],
+    code: [
+      ...(defaultSchema.attributes?.code ?? []),
+      "dataCodeMeta",
+      "dataInlineCode",
+      "dataProsePath",
+    ],
     time: [...(defaultSchema.attributes?.time ?? []), "dateTime", "dataMarkdownCopy"],
     th: [...(defaultSchema.attributes?.th ?? []), "scope"],
     blockquote: [...(defaultSchema.attributes?.blockquote ?? []), "dataAlert"],
@@ -638,6 +645,7 @@ const CHAT_MARKDOWN_REMARK_PLUGINS = [
   remarkNormalizeListItemIndentation,
   remarkCodexDirectives,
   remarkPreserveCodeMeta,
+  remarkProseFilePaths,
   remarkNormalizeLinksAndTagInlineCode,
 ] satisfies NonNullable<ReactMarkdownOptions["remarkPlugins"]>;
 
@@ -651,6 +659,7 @@ const CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS = [
   remarkCodexDirectives,
   remarkBreaks,
   remarkPreserveCodeMeta,
+  remarkProseFilePaths,
   remarkNormalizeLinksAndTagInlineCode,
 ] satisfies NonNullable<ReactMarkdownOptions["remarkPlugins"]>;
 
@@ -1405,6 +1414,10 @@ interface MarkdownFileLinkProps {
   /** Platform-specific menu label ("Reveal in Finder", ...); required for the
       reveal item to show. */
   revealLabel?: string | undefined;
+  /** Opens the file in the app the host machine uses for its type. */
+  onOpenWithDefaultApp?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
+  /** The machine the file is on, when it is not the one being viewed from. */
+  machine?: RemoteFileMachine | null | undefined;
 }
 
 const MARKDOWN_FILE_LINK_CLASS_NAME = "chat-markdown-file-link";
@@ -2189,6 +2202,8 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
   onOpenDocument,
   onReveal,
   revealLabel,
+  onOpenWithDefaultApp,
+  machine,
 }: MarkdownFileLinkProps) {
   const handleOpenInEditor = useCallback(() => {
     if (!onOpen) {
@@ -2228,7 +2243,22 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
     })();
   }, [onOpen, targetPath]);
 
+  // A file on a machine that cannot be reached now says so, never opens blank:
+  // true when it said so and the open should stop.
+  const saidOffline = useCallback(() => {
+    if (!machine?.offline) return false;
+    toastManager.add(
+      stackedThreadToast({
+        type: "warning",
+        title: `${machine.name} is offline`,
+        description: `${targetPath}\nTry again once ${machine.name} is back online.`,
+      }),
+    );
+    return true;
+  }, [machine, targetPath]);
+
   const handleOpenInFilePreview = useCallback(() => {
+    if (saidOffline()) return;
     if (onOpenDocument) {
       onOpenDocument();
       return;
@@ -2248,6 +2278,7 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
     canOpenFiles,
     handleOpenInEditor,
     line,
+    saidOffline,
     onOpenDocument,
     onOpenInPanel,
     onOpenMedia,
@@ -2330,6 +2361,35 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
     })();
   }, [onReveal, targetPath]);
 
+  const handleOpenWithDefaultApp = useCallback(() => {
+    if (!onOpenWithDefaultApp) return;
+    void (async () => {
+      let failure: unknown;
+      try {
+        const result = await onOpenWithDefaultApp();
+        if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
+        reportMarkdownActionFailure(
+          { operation: "open-file-in-default-app", target: targetPath },
+          result.cause,
+        );
+        failure = squashAtomCommandFailure(result);
+      } catch (cause) {
+        reportMarkdownActionFailure(
+          { operation: "open-file-in-default-app", target: targetPath },
+          cause,
+        );
+        failure = cause;
+      }
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: "Unable to open file",
+          description: failure instanceof Error ? failure.message : "An error occurred.",
+        }),
+      );
+    })();
+  }, [onOpenWithDefaultApp, targetPath]);
+
   const handleCopy = useCallback(
     (value: string, title: string) => {
       if (typeof window === "undefined" || !navigator.clipboard?.writeText) {
@@ -2382,6 +2442,9 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
             ...(onOpenInBrowser
               ? ([{ id: "open-in-browser", label: "Open in integrated browser" }] as const)
               : []),
+            ...(onOpenWithDefaultApp
+              ? ([{ id: "open-default", label: "Open with default app" }] as const)
+              : []),
             ...(onReveal && revealLabel ? ([{ id: "reveal", label: revealLabel }] as const) : []),
             ...(relativePath !== null
               ? ([{ id: "copy-relative", label: "Copy relative path" }] as const)
@@ -2391,6 +2454,8 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
           position,
         );
 
+        // Copying a path needs no machine; every other item opens the file there.
+        if (clicked !== "copy-relative" && clicked !== "copy-full" && saidOffline()) return;
         if (clicked === "preview-media") {
           onOpenMedia?.();
           return;
@@ -2401,6 +2466,10 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
         }
         if (clicked === "open-in-browser") {
           handleOpenInBrowser();
+          return;
+        }
+        if (clicked === "open-default") {
+          handleOpenWithDefaultApp();
           return;
         }
         if (clicked === "reveal") {
@@ -2426,10 +2495,13 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
       handleOpenInBrowser,
       handleOpenInEditor,
       handleRevealInFileManager,
+      handleOpenWithDefaultApp,
       onOpenInBrowser,
       onOpenMedia,
       onOpen,
+      onOpenWithDefaultApp,
       onReveal,
+      saidOffline,
       openInEditorMenuLabel,
       relativePath,
       revealLabel,
@@ -2469,6 +2541,11 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
     canOpenInPanel,
   });
 
+  // A file on another machine says which, and whether that machine is reachable.
+  const chipLabel = machine
+    ? `${label} · ${machine.offline ? `${machine.name}, offline` : `on ${machine.name}`}`
+    : label;
+
   return (
     <Tooltip>
       <TooltipTrigger
@@ -2482,6 +2559,7 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
               onClick={(event) => {
                 event.preventDefault();
                 event.stopPropagation();
+                if (saidOffline()) return;
                 if (onOpen && shouldOpenMarkdownFileLinkInEditor(event)) {
                   handleOpenInEditor();
                   return;
@@ -2494,7 +2572,7 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
               }}
               onContextMenu={handleContextMenu}
             >
-              <FileTagChipContent path={iconPath} label={label} theme={theme} />
+              <FileTagChipContent path={iconPath} label={chipLabel} theme={theme} />
             </ContextChip>
           ) : (
             <ContextChip
@@ -2507,7 +2585,7 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
               onClick={handleContextMenu}
               onContextMenu={handleContextMenu}
             >
-              <FileTagChipContent path={iconPath} label={label} theme={theme} />
+              <FileTagChipContent path={iconPath} label={chipLabel} theme={theme} />
             </ContextChip>
           )
         }
@@ -2518,6 +2596,13 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
         <div className="overflow-x-auto whitespace-nowrap scrollbar-thumb-border/78 scrollbar-track-transparent [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border/78 [&::-webkit-scrollbar-track]:bg-transparent">
           {targetPath}
         </div>
+        {machine ? (
+          <div data-file-machine={machine.name}>
+            {machine.offline
+              ? `On ${machine.name}, which is offline now`
+              : `On ${machine.name}, opened read-only from there`}
+          </div>
+        ) : null}
       </TooltipPopup>
     </Tooltip>
   );
@@ -2545,7 +2630,10 @@ function areMarkdownFileLinkPropsEqual(
     previous.onOpenMedia === next.onOpenMedia &&
     previous.onOpenDocument === next.onOpenDocument &&
     previous.onReveal === next.onReveal &&
-    previous.revealLabel === next.revealLabel
+    previous.revealLabel === next.revealLabel &&
+    previous.onOpenWithDefaultApp === next.onOpenWithDefaultApp &&
+    previous.machine?.name === next.machine?.name &&
+    previous.machine?.offline === next.machine?.offline
   );
 }
 
@@ -2605,6 +2693,10 @@ function useChatMarkdownState({
   const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
   const remoteOpen = useRemoteOpenResolution(environmentId);
+  // Paths in a thread's messages are on that thread's machine; on another
+  // machine than this one, chips name it and say when it is offline.
+  const remoteFileMachine = useRemoteFileMachine(environmentId);
+  const machineName = useMachineName(environmentId);
   const canUseShellActions =
     canOperateHost &&
     canUseMarkdownFileShellActions(environmentId, remoteOpen.state.mode, remoteOpen.isResolved);
@@ -2704,6 +2796,19 @@ function useChatMarkdownState({
     },
     [environmentId, openInEditor],
   );
+  // A file opens in the app its machine uses for its type.
+  const openFileWithDefaultApp = useCallback(
+    (filePath: string) =>
+      openInEditor({
+        environmentId: environmentId!,
+        input: { cwd: filePath, editor: "file-manager" },
+      }),
+    [environmentId, openInEditor],
+  );
+  const canOpenWithDefaultApp =
+    canUseShellActions &&
+    environmentId !== null &&
+    serverConfig?.availableEditors.includes("file-manager") === true;
   // A folder opens in the file manager; where the host cannot open one, its
   // path is copied so it can still be found.
   const openFolder = useCallback(
@@ -3029,12 +3134,14 @@ function useChatMarkdownState({
       toastManager.add(
         stackedThreadToast({
           type: "warning",
-          title: `${meta.basename} was not found`,
+          title: machineName
+            ? `File not found on ${machineName}`
+            : `${meta.basename} was not found`,
           description: `Looked in:\n${tried.join("\n")}`,
         }),
       );
     },
-    [cwd],
+    [cwd, machineName],
   );
   const fileLinkChip = useCallback(
     (fileLinkMeta: MarkdownFileLinkMeta, copyMarkdown: string, mediaSource?: string) => {
@@ -3088,8 +3195,7 @@ function useChatMarkdownState({
           // A file outside the workspace has no relative path: its display
           // falls back to the full path, so copying it would repeat that.
           relativePath={
-            fileLinkMeta.workspaceRelativePath !== null ||
-            !isAbsolutePath(fileLinkMeta.filePath)
+            fileLinkMeta.workspaceRelativePath !== null || !isAbsolutePath(fileLinkMeta.filePath)
               ? fileLinkMeta.displayPath
               : null
           }
@@ -3134,6 +3240,12 @@ function useChatMarkdownState({
               : undefined
           }
           revealLabel={revealInFileManagerLabel}
+          onOpenWithDefaultApp={
+            canOpenWithDefaultApp && !isDirectory
+              ? () => openFileWithDefaultApp(fileLinkMeta.filePath)
+              : undefined
+          }
+          machine={remoteFileMachine}
           onOpenInBrowser={
             threadRef &&
             !isDirectory &&
@@ -3150,8 +3262,11 @@ function useChatMarkdownState({
     [
       canUseShellActions,
       canOperatePreview,
+      canOpenWithDefaultApp,
       cwd,
       fileLinkParentSuffixByPath,
+      openFileWithDefaultApp,
+      remoteFileMachine,
       fileOpensFrom,
       openFileInPanel,
       openFolder,
@@ -3691,6 +3806,9 @@ const CHAT_MARKDOWN_COMPONENTS = {
     const insideTable = use(InsideMarkdownTable);
     if (node?.properties?.dataInlineCode != null) {
       const codeText = nodeToPlainText(children);
+      // A path the message wrote as prose copies as prose, and stays prose if it is no file link.
+      const prose = node.properties.dataProsePath != null;
+      const copyText = prose ? codeText : `\`${codeText}\``;
       const known = inlineCodeFileLinkMetaByText.get(
         codeText.replace(/[ \t]*\n[ \t]*/g, " ").trim(),
       );
@@ -3717,10 +3835,11 @@ const CHAT_MARKDOWN_COMPONENTS = {
       if (fileLinkMeta && !fileLinkMeta.glob && !fileLinkMeta.expansions) {
         return fileLinkChip(
           fileLinkMeta,
-          `\`${codeText}\``,
+          copyText,
           inlineCodeFilePathCandidate(codeText) ?? codeText.trim(),
         );
       }
+      if (prose) return codeText;
       // Each word is one box, so a report table can wrap a command at its
       // spaces without splitting a path at a dash or slash. Find still reads
       // the boxes as one run of text.

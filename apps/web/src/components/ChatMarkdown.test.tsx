@@ -1050,7 +1050,15 @@ describe("ChatMarkdown Windows file links", () => {
           parseRawHtml={parseRawHtml}
         />,
       );
-      expect(html).toContain(text);
+      // Prose paths are file chips (1583) that keep every separator, and copy as written.
+      for (const path of [
+        String.raw`C:\Users\shawn\.claude\settings.json`,
+        String.raw`D:\project\_cache\result.json`,
+      ]) {
+        expect(html).toContain(`data-markdown-copy="${path}"`);
+      }
+      expect(html).toContain("Read ");
+      expect(html).toContain("</a> and <a");
     },
   );
 

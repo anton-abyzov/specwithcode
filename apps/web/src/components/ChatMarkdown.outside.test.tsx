@@ -2,7 +2,7 @@ import { EnvironmentId, ThreadId } from "@specweave-studio/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { act, type ComponentProps, type ReactNode } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({
   openInEditor: vi.fn(),
@@ -11,6 +11,12 @@ const state = vi.hoisted(() => ({
   openFile: vi.fn(),
   mint: vi.fn(),
   toast: vi.fn(),
+  machine: null as { environmentId: string; name: string; offline: boolean } | null,
+}));
+vi.mock("./chat/fileMachines", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./chat/fileMachines")>()),
+  useMachineName: () => "Studio Mac",
+  useRemoteFileMachine: () => state.machine,
 }));
 vi.mock("./ui/toast", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./ui/toast")>();
@@ -155,6 +161,7 @@ beforeEach(() => {
   state.openInEditor.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.openFile.mockReset();
   state.toast.mockReset();
+  state.machine = null;
   state.listEntries.mockReset();
   state.mint
     .mockReset()
@@ -386,7 +393,7 @@ it("marks a file the shorthand names but the host lacks as not found", async () 
   await click("findings-D.md");
   expect(state.toast).toHaveBeenCalledWith(
     expect.objectContaining({
-      title: "findings-D.md was not found",
+      title: "File not found on Studio Mac",
       description: expect.stringContaining(`${AUDIT}/findings-D.md`),
     }),
   );
@@ -521,4 +528,35 @@ it("leaves a media link in a Library document to the file menu, not the text pan
   } finally {
     useViewerOverlayStore.getState().close("library");
   }
+});
+
+describe("a path from a thread on another machine", () => {
+  const PATH = `${WORKTREE}/${SOURCE}`;
+  const NAME = "coordinator-capture-source.md";
+  const office = { environmentId: "outside-environment", name: "Office Mac" };
+
+  it("names the machine and opens the file from it", async () => {
+    state.machine = { ...office, offline: false };
+    await render(`Provenance: \`${PATH}\`.`);
+    await click(`${NAME} · on Office Mac`);
+    expect(
+      renderer!.root.findAll((node) => node.props["data-document-reader"] === PATH),
+    ).toHaveLength(1);
+    expect(state.toast).not.toHaveBeenCalled();
+  });
+
+  it("says the machine is offline instead of opening nothing", async () => {
+    state.machine = { ...office, offline: true };
+    await render(`Provenance: \`${PATH}\`.`);
+    await click(`${NAME} · Office Mac, offline`);
+    expect(state.toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Office Mac is offline",
+        description: expect.stringContaining(PATH),
+      }),
+    );
+    expect(
+      renderer!.root.findAll((node) => node.props["data-document-reader"] !== undefined),
+    ).toHaveLength(0);
+  });
 });

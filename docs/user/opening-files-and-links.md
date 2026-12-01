@@ -1,0 +1,70 @@
+# Opening files and links
+
+Agents name files in their replies: `/Users/you/project/reports/summary.md`, `~/Downloads/clip.mp4`
+or `C:\Users\you\notes.txt`. SpecWithCode turns each one into a file chip. A path in backticks or in a
+Markdown link is always a chip. A path written as plain text becomes one when it is a full path
+(starting with `/`, `~/` or a drive letter) that ends in a file name with an extension, or in `/`
+for a folder. Put a path with spaces in backticks. Click a chip to open the file in the viewer. The viewer shows HTML pages, Markdown, images, video, PDF and JSON.
+
+## On this machine
+
+- **Click** a chip to open the file in the viewer. A Markdown file opens as a document beside the
+  conversation.
+- **Right-click** a chip for more actions: **Open with default app**, **Reveal in Finder** (File
+  Explorer on Windows, the file manager on Linux), your editor, and **Copy full path**.
+- The viewer's header has the same actions: the folder button reveals the file, and the **⋯** menu
+  has **Open with default app**.
+
+### Links inside HTML and Markdown files
+
+An HTML page opened in the viewer works like a page on disk, within limits:
+
+- Images, video and audio load from the page's own folder. A page inside an increment's
+  `reports/` folder can also load from anywhere in that `reports/` folder, for example
+  `../out/clip.mp4` from `reports/gallery/index.html`.
+- Click a link to another file, such as `../scripts/edl.json` or `notes.md`, to open it in the
+  viewer. The same folders apply. A link that leads anywhere else does nothing, and a notice
+  shows the path it pointed to.
+- `http` and `https` links open in your browser. A `#section` link scrolls the page.
+- Scripts in the page do not run.
+
+In a Markdown file, relative links and images resolve from the file's own folder.
+
+## On another machine
+
+A thread runs on one machine, and the paths in its replies are paths on that machine. If you read
+a thread that runs on another of your machines, its chips name that machine, for example
+`summary.md · on Office Mac`. Clicking one opens the file read-only, fetched over that machine's
+connection. You cannot edit it from here.
+
+**Reveal** and **Open with default app** act on the machine that has the file. They appear only
+for files on the machine you are using.
+
+## On the phone
+
+In the SpecWithCode phone app, a path in backticks or a Markdown link is a file chip. Press and
+hold a chip for **Open in file viewer**, **Save or share** and **Copy full path**. The file is
+read from the machine the thread runs on, read-only. The phone has no **Reveal** or **Open with
+default app**.
+
+The phone app does not make chips from paths written as plain text or paths that start with `~/`.
+Copy the path and open it from that machine, or open the thread on a computer, where those paths
+are chips too.
+
+A phone browser signed in to SpecWithCode works like a computer that is not the thread's machine:
+see [On another machine](#on-another-machine).
+
+## When a file cannot be opened
+
+The viewer always says why a file did not open:
+
+- **File not found on Office Mac** means the path does not exist on the thread's machine. The
+  notice shows the full path and suggests files with similar names. If another of your machines
+  has a file at that path, the notice names that machine and offers **Open from** with the
+  machine's name.
+- **Office Mac is offline** means the machine that has the file cannot be reached right now, so
+  the file cannot be read. Start the machine, or check its network or SpecWithCode service, then
+  click the file again.
+- **The link leads outside this page's folder** means a link in an HTML page points outside the
+  folders described in [Links inside HTML and Markdown files](#links-inside-html-and-markdown-files).
+  Open the file from the chat or the file tree instead.
