@@ -214,11 +214,16 @@ export function withProductVocabulary(
   const settled = new Set<string>();
   const lead = product.map((term) => {
     const key = termKey(term.phrase);
-    // A built-in alias ("spec wave" for "SpecWeave") follows their line for the word it writes.
-    const mine =
-      own.get(key) ??
-      (term.replacement === undefined ? undefined : own.get(termKey(term.replacement)));
+    // A built-in alias ("spec wave" for "SpecWeave") follows their line for the word it
+    // writes, unless their line for the alias itself says something.
+    const direct = own.get(key);
+    const target =
+      term.replacement === undefined ? undefined : own.get(termKey(term.replacement));
+    const says = (line: VocabularyTerm | undefined) =>
+      line !== undefined && (line.replacement !== undefined || !isLowercase(line.phrase));
+    const mine = says(direct) ? direct : says(target) ? target : (direct ?? target);
     if (mine === undefined) return term;
+    if (direct !== undefined) settled.add(key);
     settled.add(termKey(mine.phrase));
     if (mine.replacement === undefined && isLowercase(mine.phrase)) return term;
     // Their spelling, on the built-in term's pattern, so its split forms still match.
@@ -372,28 +377,32 @@ function ownScript(code: string): RegExp | null {
 }
 
 /**
- * Noise heard in a pinned language can still come back in another alphabet. Latin
- * is allowed everywhere, because names and code words are written in it.
+ * Noise heard in a pinned language can still come back in another alphabet,
+ * alone or after words that were said (Whisper's stock sign-off). Each stretch
+ * between the language's own letters and digits that holds a letter of another
+ * alphabet goes; Latin is allowed everywhere, because names and code words are
+ * written in it. The text stays as it is when the language is not known.
  */
-function inForeignScript(text: string, language: string | undefined): boolean {
+function withoutForeignScript(text: string, language: string | undefined): string {
   const code = language?.split(/[-_]/)[0]?.toLowerCase() ?? "";
   const own = ownScript(code);
-  if (own === null) return false;
-  const letters = text.match(/\p{L}/gu) ?? [];
-  const foreign = letters.filter((letter) => !own.test(letter)).length;
-  return foreign * 2 > letters.length;
-}
-
-/**
- * The transcript without its sentences in another alphabet: Whisper appends a
- * stock sign-off in whatever script it likes, even after words that were said.
- */
-function withoutForeignSentences(text: string, language: string | undefined): string {
-  const sentences = text.match(/[^.!?。！？؟।\n]*(?:[.!?。！？؟।]+|\n|$)/gu) ?? [text];
-  return sentences
-    .filter((sentence) => !inForeignScript(sentence, language))
-    .join("")
-    .trim();
+  if (own === null) return text;
+  let kept = "";
+  let stretch = "";
+  let foreign = false;
+  for (const char of text) {
+    if (own.test(char) || /\p{N}/u.test(char)) {
+      kept += foreign ? " " : stretch;
+      stretch = "";
+      foreign = false;
+      kept += char;
+    } else {
+      stretch += char;
+      if (/\p{L}/u.test(char)) foreign = true;
+    }
+  }
+  if (!foreign) kept += stretch;
+  return kept.replace(/\s{2,}/g, " ").trim();
 }
 
 export interface WavInfo {
@@ -509,8 +518,9 @@ export function judgeTranscript(
   }
   if (peak < SPEECH_PEAK) return { text: "", dropped: "quiet" };
   if (INVENTIONS.test(trimmed)) return { text: "", dropped: "invented" };
-  const kept = withoutForeignSentences(trimmed, language);
-  if (!kept) return { text: "", dropped: "script" };
+  const kept = withoutForeignScript(trimmed, language);
+  // Only another alphabet's letters were heard; a bare number stays.
+  if (kept !== trimmed && !/[\p{L}\p{N}]/u.test(kept)) return { text: "", dropped: "script" };
   // What is left is judged again, so a stock sign-off cannot hide behind a foreign one.
   if (kept !== trimmed) return judgeTranscript(kept, recording);
   // Whisper can repeat its hint list on noise; ordinary speech is not a run of it.
