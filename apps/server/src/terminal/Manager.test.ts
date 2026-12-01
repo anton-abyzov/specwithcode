@@ -2121,7 +2121,7 @@ it.layer(
         expect(
           ptyAdapter.spawnInputs.some(
             (input) =>
-              input.shell === "pwsh.exe" ||
+              input.shell === "C:\\Program Files\\PowerShell\\7\\pwsh.exe" ||
               input.shell === "powershell.exe" ||
               input.shell === "cmd.exe",
           ),
@@ -2150,7 +2150,7 @@ it.layer(
 
       expect(ptyAdapter.spawnInputs[0]).toEqual(
         expect.objectContaining({
-          shell: "pwsh.exe",
+          shell: "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
           args: ["-NoLogo"],
         }),
       );
@@ -2299,14 +2299,14 @@ it.layer(
       }).pipe(Effect.provide(layerWithHostPlatform("win32")));
       ptyAdapter.spawnFailures.push(
         new Error("spawn custom-shell.exe ENOENT"),
-        new Error("spawn pwsh.exe ENOENT"),
+        new Error("spawn pwsh ENOENT"),
       );
 
       yield* manager.open(openInput());
 
       expect(ptyAdapter.spawnInputs.map((input) => input.shell)).toEqual([
         "C:\\missing\\custom-shell.exe",
-        "pwsh.exe",
+        "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
         "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
       ]);
       expect(ptyAdapter.spawnInputs[1]?.args).toEqual(["-NoLogo"]);
@@ -2315,7 +2315,13 @@ it.layer(
   );
 
   // A bare name is looked up in the terminal's folder before PATH.
-  it.effect.each(["C:\\Windows\\System32\\cmd.exe", "cmd.exe", "Windows\\System32\\cmd.exe"])(
+  it.effect.each([
+    "C:\\Windows\\System32\\cmd.exe",
+    "cmd.exe",
+    "Windows\\System32\\cmd.exe",
+    "C:\\Users\\victim\\repo\\cmd.exe",
+    "C:\\Windows\\System32\\..\\..\\Temp\\evil.exe",
+  ])(
     "falls back on Windows only to the System32 copies of PowerShell and cmd (ComSpec %s)",
     (comSpec) =>
       Effect.gen(function* () {
@@ -2337,7 +2343,7 @@ it.layer(
 
         expect(ptyAdapter.spawnInputs.map((input) => input.shell)).toEqual([
           "C:\\missing\\custom-shell.exe",
-          "pwsh.exe",
+          "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
           "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
           "C:\\Windows\\System32\\cmd.exe",
         ]);
