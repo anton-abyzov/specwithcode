@@ -248,7 +248,7 @@ CREATE TABLE orchestration_v2_projection_runs(run_id TEXT PRIMARY KEY, thread_id
 CREATE TABLE orchestration_v2_projection_runtime_requests(request_id TEXT, status TEXT);
 CREATE TABLE orchestration_v2_effect_outbox(effect_id TEXT, status TEXT);
 CREATE TABLE orchestration_v2_projection_provider_sessions(session_id TEXT, status TEXT);
-CREATE TABLE orchestration_v2_projection_nodes(node_id TEXT PRIMARY KEY, thread_id TEXT, run_id TEXT, kind TEXT, status TEXT);
+CREATE TABLE orchestration_v2_projection_nodes(node_id TEXT PRIMARY KEY, thread_id TEXT, run_id TEXT, kind TEXT, status TEXT, started_at TEXT);
 CREATE TABLE orchestration_v2_projection_provider_threads(provider_thread_id TEXT PRIMARY KEY, thread_id TEXT, payload_json TEXT);
 CREATE TABLE orchestration_v2_thread_history_compactions(thread_id TEXT PRIMARY KEY, kind TEXT);
 CREATE TABLE unguarded_cache(value TEXT);
@@ -286,6 +286,7 @@ class SnapshotFallback(unittest.TestCase):
         self.service = {'owner': mock.Mock(uid=501), 'home': self.home, 'own': self.own, 'node': pathlib.Path(NODE),
                         'content': {'ProgramArguments': self.host.args}, 'runtime': {'pid': 100}}
         for name, value in (('_service', mock.Mock(return_value=self.service)),
+                            ('read_processes', self.host.processes),
                             ('idle_providers', functools.partial(quiescence.idle_providers, **self.host.readers())),
                             ('reap_descendants', mock.Mock(side_effect=functools.partial(
                                 quiescence.reap_descendants, signaler=self.host.kill, clock=lambda: self.host.now,
@@ -464,11 +465,20 @@ class SnapshotFallback(unittest.TestCase):
         self.assertEqual(self.host.signals, [])
 
     def test_a_subagent_or_background_task_after_its_turn_is_busy(self):
-        """A Claude subagent can outlive its root turn with no process of its own (review of #1169)."""
+        """A Claude subagent can outlive its root turn with no process of its own and no
+        pendingBackgroundTasks entry (review of #1169, rounds 1 and 2)."""
+        after = datetime.datetime.fromtimestamp(quiescence.latest_start(START) + 300, datetime.timezone.utc).isoformat()
         cases = {
             'a live subagent of a working run': (
                 "INSERT INTO orchestration_v2_projection_runs VALUES ('r2', 't2', 'waiting');"
-                "INSERT INTO orchestration_v2_projection_nodes VALUES ('n', 't2', 'r2', 'subagent', 'running');"),
+                "INSERT INTO orchestration_v2_projection_nodes VALUES ('n', 't2', 'r2', 'subagent', 'running', '%s');"
+                % after),
+            'a live subagent of a completed run': (
+                "INSERT INTO orchestration_v2_projection_nodes VALUES ('n', 't', 'r0', 'subagent', 'running', '%s');"
+                "INSERT INTO orchestration_v2_projection_provider_threads VALUES ('p', 't', '{\"pendingBackgroundTasks\": []}');"
+                % after),
+            'a live subagent with no start time': (
+                "INSERT INTO orchestration_v2_projection_nodes VALUES ('n', 't', 'r0', 'subagent', 'pending', NULL);"),
             'pending background tasks': (
                 "INSERT INTO orchestration_v2_projection_provider_threads VALUES "
                 "('p', 't', '{\"pendingBackgroundTasks\": [{\"id\": \"a\"}]}');"),
@@ -479,15 +489,19 @@ class SnapshotFallback(unittest.TestCase):
                 self.m1()
                 self.refuse(0)
                 self.sql(script)
-                with self.assertRaises(AssertionError):
+                with self.assertRaisesRegex(AssertionError, idle_agents.NOT_ALLOWED):
                     self.refuse(10)
                 update.reap_descendants.assert_not_called()
                 self.assertEqual(self.host.signals, [])
-        # Finished background work and a subagent of a finished run do not count.
+        # Finished subagents, no pending tasks, and a node left over from an earlier service
+        # process (started before this service, 09:00 local) do not count.
         self.setUp()
         self.m1()
-        self.sql("INSERT INTO orchestration_v2_projection_nodes VALUES ('n', 't', 'r0', 'subagent', 'running');"
-                 "INSERT INTO orchestration_v2_projection_provider_threads VALUES ('p', 't', '{\"pendingBackgroundTasks\": []}');")
+        before = datetime.datetime.fromtimestamp(quiescence.latest_start(START) - 3600, datetime.timezone.utc)
+        self.sql("INSERT INTO orchestration_v2_projection_nodes VALUES ('n1', 't', 'r0', 'subagent', 'completed', NULL);"
+                 "INSERT INTO orchestration_v2_projection_nodes VALUES ('n2', 't', 'r0', 'subagent', 'running', '%s');"
+                 "INSERT INTO orchestration_v2_projection_provider_threads VALUES ('p', 't', '{\"pendingBackgroundTasks\": []}');"
+                 % before.isoformat())
         self.refuse(0)
         self.assertEqual(self.refuse(10), 'REFUSAL idle-agents claude=3 codex=1 stopped=12')
 
