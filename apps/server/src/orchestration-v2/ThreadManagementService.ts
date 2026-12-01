@@ -351,6 +351,8 @@ export interface ThreadManagementServiceShape {
     readonly threadId: ThreadId;
     readonly commandId: CommandId;
     readonly reason?: string | undefined;
+    /** `delegated_cancel` when a coordinator cancelled the task above them. */
+    readonly cause?: "delegated_cancel" | undefined;
   }) => Effect.Effect<void, Orchestrator.OrchestratorV2Error>;
   readonly getThreadEventSequence: Orchestrator.OrchestratorV2["Service"]["getThreadEventSequence"];
   readonly recoverDelegatedTask: Orchestrator.OrchestratorV2["Service"]["recoverDelegatedTask"];
@@ -869,6 +871,7 @@ const make = Effect.gen(function* () {
           commandId: CommandId.make(`${input.commandId}:stop:${threadId}`),
           threadId,
           ...(input.reason === undefined ? {} : { reason: input.reason }),
+          ...(input.cause === undefined ? {} : { cause: input.cause }),
         }).pipe(
           Effect.andThen(
             disarmLimitResume({ threadId, commandId: input.commandId }).pipe(

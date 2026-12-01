@@ -10,7 +10,13 @@ import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vite-plus/test";
 
 import { ScreenCaptureKeys } from "./ScreenCaptureKeys.ts";
-import { canCaptureKeys, captureWatchdogTick, isHeldList } from "./screenCaptureKeys.logic.ts";
+import {
+  CAPTURE_POLL_MS,
+  canCaptureKeys,
+  captureTickLate,
+  captureWatchdogTick,
+  isHeldList,
+} from "./screenCaptureKeys.logic.ts";
 
 const live = { live: true, keyWindow: true, pictureFocused: true, heartbeat: 1000 };
 
@@ -96,6 +102,11 @@ describe("capture watchdog rounds", () => {
       unanswered: late.unanswered,
     });
     expect(next).toEqual({ kill: false, unanswered: 0 });
+  });
+  it("calls a tick late only after more than two intervals", () => {
+    expect(captureTickLate(null, 1000)).toBe(false);
+    expect(captureTickLate(1000, 1000 + CAPTURE_POLL_MS * 2)).toBe(false);
+    expect(captureTickLate(1000, 1000 + CAPTURE_POLL_MS * 2 + 1)).toBe(true);
   });
   it("gives startup three seconds", () => {
     const base = { ready: false, lastPulse: 0, lastWrite: null, unanswered: 0 };
@@ -204,6 +215,101 @@ require("node:readline").createInterface({input:process.stdin}).on("line", () =>
       helper.stop();
       observer?.kill("SIGKILL");
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+/** A fake helper that answers every lease line with a pulse except the ones `skip` names. */
+const fakeHelper = (dir: string, skip: string) => {
+  const executable = join(dir, "capture");
+  writeFileSync(
+    executable,
+    `#!/usr/bin/env node
+const fs = require("node:fs");
+fs.writeFileSync(process.argv[1] + ".pid", String(process.pid));
+const send = t => console.log(JSON.stringify({t}));
+send("captureReady");
+let lines = 0;
+const skip = ${skip};
+require("node:readline").createInterface({input:process.stdin}).on("line", () => {
+ lines += 1;
+ if (lines === 1) send("armed");
+ if (!skip(lines)) send("pulse");
+});
+`,
+    { mode: 0o700 },
+  );
+  return executable;
+};
+
+const blockFor = (ms: number) => {
+  const until = performance.now() + ms;
+  while (performance.now() < until) {
+    // This process stalls, as a busy main process does.
+  }
+};
+
+// 1519 PR 1101 round 3: one answer missed just before a main-process stall used to kill a
+// healthy helper, because the first tick after the stall ran before the waiting pulses were read.
+describe.skipIf(process.platform === "win32")("watchdog after a stall", () => {
+  it.each([45, 200])("keeps a healthy helper that missed one answer right before a %i ms stall", async (stall) => {
+    const dir = mkdtempSync(join(tmpdir(), "capture-stall-"));
+    let disarmed = false;
+    const helper = new ScreenCaptureKeys(
+      fakeHelper(dir, "(n) => n === 6"),
+      () => Date.now() + 900,
+      (message) => {
+        if (message.t === "disarmed") disarmed = true;
+      },
+    );
+    const view = helper as unknown as { unanswered: number };
+    try {
+      const start = performance.now();
+      // Wait for the tick that counted the skipped answer (it has just written the next line).
+      while (view.unanswered !== 1 && !disarmed && performance.now() - start < 3000)
+        await new Promise((resolve) => setImmediate(resolve));
+      expect(view.unanswered).toBe(1);
+      blockFor(stall);
+      await delay(150);
+      expect(disarmed).toBe(false);
+      expect(view.unanswered).toBe(0);
+    } finally {
+      helper.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("still kills a helper that stops answering, with or without a stall", async () => {
+    for (const stall of [0, 200]) {
+      const dir = mkdtempSync(join(tmpdir(), "capture-mute-"));
+      let disarmed = false;
+      let at = 0;
+      const helper = new ScreenCaptureKeys(
+        fakeHelper(dir, "(n) => n >= 6"),
+        () => Date.now() + 900,
+        (message) => {
+          if (message.t === "disarmed" && !disarmed) {
+            disarmed = true;
+            at = performance.now();
+          }
+        },
+      );
+      const view = helper as unknown as { unanswered: number };
+      try {
+        const start = performance.now();
+        while (view.unanswered !== 1 && !disarmed && performance.now() - start < 3000)
+          await new Promise((resolve) => setImmediate(resolve));
+        const mute = performance.now();
+        if (stall > 0) blockFor(stall);
+        while (!disarmed && performance.now() - mute < 1000) await delay(2);
+        expect(disarmed).toBe(true);
+        // About 125 ms after the last pulse once ticks run again; the margin is for a loaded CI
+        // runner (the old late-tick rule took a second or more, or never).
+        expect(at - mute).toBeLessThan(stall + 500);
+      } finally {
+        helper.stop();
+        rmSync(dir, { recursive: true, force: true });
+      }
     }
   });
 });

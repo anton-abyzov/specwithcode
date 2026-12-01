@@ -383,6 +383,7 @@ function ScreenViewerSessionRun({
     gestures: live?.features.includes(SCREEN_SHARE_FEATURES.gestures) === true,
     keys2: live?.features.includes(SCREEN_SHARE_FEATURES.keys2) === true,
     heldKeys: live?.features.includes(SCREEN_SHARE_FEATURES.heldKeys) === true,
+    fn: live?.features.includes(SCREEN_SHARE_FEATURES.fn) === true,
     edge: live?.features.includes(SCREEN_SHARE_FEATURES.actions) === true,
     send: (displayId, events, pressedAt) => {
       const n = measure.input(events, pressedAt ?? performance.now());

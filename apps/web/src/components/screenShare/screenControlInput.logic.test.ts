@@ -41,6 +41,27 @@ describe("control input on the viewer (1519)", () => {
     expect(isControlKey("MediaPlayPause")).toBe(false);
   });
 
+  it("sends Fn only to a machine that names fn (skew: an older one ends on a key it does not know)", () => {
+    expect(isControlKey("Fn")).toBe(false);
+    expect(isControlKey("Fn", true)).toBe(false);
+    expect(isControlKey("Fn", true, true)).toBe(true);
+    const older = new ControlInput({ keys2: true });
+    older.key({ code: "Fn", down: true, caps: false });
+    older.key({ code: "Fn", down: false, caps: false });
+    expect(older.take()).toEqual([]);
+    const now = new ControlInput({ keys2: true, fn: true });
+    now.key({ code: "Fn", down: true, caps: false });
+    now.key({ code: "KeyE", down: true, caps: false });
+    now.key({ code: "KeyE", down: false, caps: false });
+    now.key({ code: "Fn", down: false, caps: false });
+    expect(now.take()).toEqual([
+      { t: "key", code: "Fn", down: true, caps: false },
+      { t: "key", code: "KeyE", down: true, caps: false },
+      { t: "key", code: "KeyE", down: false, caps: false },
+      { t: "key", code: "Fn", down: false, caps: false },
+    ]);
+  });
+
   it("sends the newer keys, a repeat and Caps Lock only to a keys2 machine", () => {
     expect(isControlKey("ContextMenu")).toBe(false);
     expect(isControlKey("ContextMenu", true)).toBe(true);

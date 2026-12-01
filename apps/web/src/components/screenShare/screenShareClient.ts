@@ -33,6 +33,7 @@ import {
 } from "@specweave-studio/shared/screenShareChannel";
 
 import {
+  SCREEN_VIEWER_INBOUND_MAX_BYTES,
   initialScreenViewer,
   reduceScreenViewer,
   type ScreenViewerEffect,
@@ -83,6 +84,8 @@ export interface ScreenViewerDeps {
   /** Puts a frame on screen. The frame is confirmed to the machine once this resolves. */
   readonly draw: (header: ScreenShareFrameHeader, jpeg: Uint8Array) => Promise<void>;
   readonly clear: () => void;
+  /** Tests only: the inbound limit in place of `SCREEN_VIEWER_INBOUND_MAX_BYTES`. */
+  readonly inboundMaxBytes?: number;
 }
 
 const encoder = new TextEncoder();
@@ -122,6 +125,16 @@ export class ScreenViewerSession {
   private quiet = false;
   /** Everything happens one after another, in the order it came. */
   private queue: Promise<void> = Promise.resolve();
+  /** Records from the machine handed over and not yet through the queue. */
+  private inboundWaiting = 0;
+  /** Their bytes: past `SCREEN_VIEWER_INBOUND_MAX_BYTES` the view ends (sealed order is kept). */
+  private inboundBytes = 0;
+  private inboundOverflow = false;
+  /**
+   * The newest frame opened while more records waited behind it. It is drawn once nothing waits,
+   * or before the next record that is not a frame; a newer frame replaces it, confirmed undrawn.
+   */
+  private heldFrame: Extract<ScreenViewerEvent, { readonly t: "record" }> | null = null;
   /** Input records handed over and not yet through the queue (1519): the sender waits on these. */
   private inputWaiting = 0;
   /** 1519 `text`: the last "Type text…" run started; runs up to `typingStopped` send nothing more. */
@@ -167,7 +180,7 @@ export class ScreenViewerSession {
         return this.apply({ t: "closed", code: 1006, reason: "", opened: false });
       this.socket = socket;
       socket.onText = (text) => this.enqueue(() => this.heardText(text));
-      socket.onBinary = (bytes) => this.enqueue(() => this.heardBinary(bytes));
+      socket.onBinary = (bytes) => this.heard(bytes);
       socket.onClose = (code, reason) =>
         this.enqueue(() => this.apply({ t: "closed", code, reason, opened: this.opened }));
       this.stopTicks = this.deps.every(1000, () =>
@@ -358,6 +371,8 @@ export class ScreenViewerSession {
   }
 
   private async run(effect: ScreenViewerEffect): Promise<void> {
+    // After an inbound overflow only answers to "Type text…" still reach their callers.
+    if (this.inboundOverflow && effect.t !== "typed") return;
     switch (effect.t) {
       case "typed": {
         const key = `${effect.typed.run}:${effect.typed.seq}`;
@@ -461,6 +476,56 @@ export class ScreenViewerSession {
     );
   }
 
+  /**
+   * A record from the machine joins the queue. Every one is opened in the order it came (the
+   * seal refuses any other), and none but a frame replaced by a newer one is skipped. A backlog
+   * past `SCREEN_VIEWER_INBOUND_MAX_BYTES` ends the view instead of growing without end.
+   */
+  private heard(bytes: Uint8Array): void {
+    if (this.inboundOverflow) return;
+    this.inboundWaiting += 1;
+    this.inboundBytes += bytes.byteLength;
+    if (this.inboundBytes > (this.deps.inboundMaxBytes ?? SCREEN_VIEWER_INBOUND_MAX_BYTES)) {
+      this.inboundOverflow = true;
+      this.heldFrame = null;
+      this.stopTicks?.();
+      this.stopTicks = null;
+      this.socket?.close();
+      // Ended now, not behind the queue: a picture whose drawing never finishes cannot keep the
+      // view live. What waits in the queue then finds it over, and nothing more is drawn or sent.
+      void this.step({ t: "closed", code: 1006, reason: "", opened: this.opened }).catch(
+        () => undefined,
+      );
+      return;
+    }
+    this.enqueue(async () => {
+      this.inboundWaiting -= 1;
+      this.inboundBytes -= bytes.byteLength;
+      if (this.inboundOverflow) return;
+      await this.heardBinary(bytes);
+    });
+  }
+
+  /** A record opened: frames that a newer one replaced while the queue caught up are not drawn. */
+  private async heardRecord(
+    event: Extract<ScreenViewerEvent, { readonly t: "record" }>,
+  ): Promise<void> {
+    const older = this.heldFrame;
+    if (event.type === SCREEN_SHARE_RECORD.frame) {
+      this.heldFrame = null;
+      if (older !== null) await this.apply({ ...older, stale: true });
+      if (this.inboundWaiting > 0) {
+        this.heldFrame = event;
+        return;
+      }
+      return this.apply(event);
+    }
+    // Nothing passes a frame that came before it.
+    this.heldFrame = null;
+    if (older !== null) await this.apply(older);
+    return this.apply(event);
+  }
+
   private async heardBinary(bytes: Uint8Array): Promise<void> {
     const type = bytes[0];
     const body = bytes.subarray(1);
@@ -506,7 +571,7 @@ export class ScreenViewerSession {
         // Changed on the way, replayed or out of order: the session is not trusted further.
         return this.fail("malformed");
       }
-      return this.apply({
+      return this.heardRecord({
         t: "record",
         type: record.type,
         data: record.data,

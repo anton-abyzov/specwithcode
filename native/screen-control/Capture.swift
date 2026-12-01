@@ -7,6 +7,8 @@ final class ViewerCapture {
   init(parent: pid_t = getppid()) { self.parent = parent }
   var until: UInt64 = 0
   var retried = false
+  /// Modifiers this capture reported down, for `modifierEdges`.
+  var heldModifiers: Set<String> = []
   var tap: CFMachPort!
   let codes = Dictionary(uniqueKeysWithValues: keyCodes.map { ($1, $0) })
   /// What this capture told the viewer is held, checked against the keyboard here.
@@ -25,6 +27,7 @@ final class ViewerCapture {
   func pressHeldModifiers() {
     for code in heldModifierKeys where isDown(code) {
       physical.pressed(code)
+      heldModifiers.insert(code)
       say(["t": "key", "code": code, "down": true, "caps": capsOn(), "repeat": false])
     }
   }
@@ -32,6 +35,7 @@ final class ViewerCapture {
   /// Keys the keyboard says were let go since a sample saw them down: their key-ups were missed.
   func samplePhysical() {
     for code in physical.sample(isDown) {
+      heldModifiers.remove(code)
       say(captureKeyMessage(code, down: false, caps: capsOn(), held: stillDown))
     }
   }
@@ -63,6 +67,7 @@ final class ViewerCapture {
       // The viewer let go of everything; what the person still holds goes down again.
       physical.reset()
       let held = CGEventSource.flagsState(.hidSystemState)
+      heldModifiers = Set(heldModifierCodes(held.rawValue))
       for code in heldModifierCodes(held.rawValue) {
         physical.pressed(code)
         say(["t": "key", "code": code, "down": true, "caps": held.contains(.maskAlphaShift), "repeat": false])
@@ -86,20 +91,29 @@ final class ViewerCapture {
       DispatchQueue.main.async { self.finish("disarmed") }
       return nil
     }
-    let down: Bool
-    if type == .flagsChanged {
-      if code == "CapsLock" { down = true }
-      else if let modifier = modifierFlags[code] { down = flags.contains(modifier) }
-      else { return pass }
-    } else { down = type == .keyDown }
+    let caps = flags.contains(.maskAlphaShift)
+    let repeating = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+    // A Command let go says which other keys are still down here, so the viewer keeps those held
+    // on the machine (Command let go before C) and lets go of the rest pressed under Command.
+    if type == .flagsChanged && code != "CapsLock" {
+      guard let edges = modifierEdges(code, flags: flags.rawValue, held: heldModifiers) else { return pass }
+      for edge in edges {
+        if edge.down {
+          heldModifiers.insert(edge.code)
+          physical.pressed(edge.code)
+        } else {
+          heldModifiers.remove(edge.code)
+          physical.released(edge.code)
+        }
+        say(captureKeyMessage(edge.code, down: edge.down, caps: caps, held: stillDown))
+      }
+      return nil
+    }
+    let down = type == .flagsChanged ? true : type == .keyDown
     if code != "CapsLock" {
       if down { physical.pressed(code) } else { physical.released(code) }
     }
-    // A Command let go says which other keys are still down here, so the viewer keeps those held
-    // on the machine (Command let go before C) and lets go of the rest pressed under Command.
-    say(captureKeyMessage(code, down: down, caps: flags.contains(.maskAlphaShift),
-                          repeating: event.getIntegerValueField(.keyboardEventAutorepeat) != 0,
-                          held: stillDown))
+    say(captureKeyMessage(code, down: down, caps: caps, repeating: repeating, held: stillDown))
     return nil
   }
 

@@ -115,4 +115,19 @@ describe("what a view measures (1519)", () => {
       keysBlocked: {},
     });
   });
+
+  it("keeps how announcing this device's machine went, with its failed step (AC-52)", () => {
+    const measure = new ScreenViewerMeasure(0);
+    expect(measure.receipt("lan", "auto", 100)).not.toHaveProperty("announce");
+    measure.announce = { outcome: "failed", step: "sign" };
+    expect(measure.receipt("lan", "auto", 100).announce).toEqual({
+      outcome: "failed",
+      step: "sign",
+    });
+    measure.announce = { outcome: "linked", step: "deliver" };
+    expect(measure.receipt("lan", "auto", 100).announce).toEqual({
+      outcome: "linked",
+      step: "deliver",
+    });
+  });
 });

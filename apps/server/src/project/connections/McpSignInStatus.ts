@@ -106,8 +106,9 @@ export function readClaudeGetStatus(run: McpToolRun): {
   if (status === undefined)
     return { state: "unknown", detail: shown(text, "Claude Code did not report a status.") };
   if (/needs auth/iu.test(status)) return { state: "needs-sign-in" };
-  if (/\bconnected\b/iu.test(status) && !/fail|not connected|disconnected/iu.test(status))
-    return { state: "signed-in" };
+  // Only Claude Code's own success line counts: "Not yet connected" or any other wording
+  // that merely contains the word stays unknown, never signed in.
+  if (/^(?:[✔✓]\s*)?connected$/iu.test(status)) return { state: "signed-in" };
   if (/fail|error/iu.test(status)) return { state: "failed", detail: shown(status, "") };
   return { state: "unknown", detail: shown(status, "") };
 }

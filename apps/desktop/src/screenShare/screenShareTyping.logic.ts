@@ -31,6 +31,7 @@ export const liveFeatures = (input: {
         // controlling state (`text`), from the helper that runs.
         SCREEN_SHARE_FEATURES.text,
         SCREEN_SHARE_FEATURES.heldKeys,
+        SCREEN_SHARE_FEATURES.fn,
       ]
     : []),
 ];

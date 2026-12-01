@@ -9,7 +9,7 @@
  */
 import {
   SCREEN_SHARE_INPUT_MAX_EVENTS,
-  SCREEN_SHARE_KEY_CODES_2,
+  SCREEN_SHARE_KEY_CODES_3,
   SCREEN_SHARE_INPUT_PER_SECOND,
   type ScreenShareAction,
   type ScreenShareActionResult,
@@ -25,7 +25,7 @@ import { parseHelperInputSource, parseTextEvent } from "./screenShareText.logic.
 import { parseTyping } from "./screenShareTyping.logic.ts";
 
 /** Physical keys the helper can press; the same list is the helper's key table (a test compares them). */
-export const CONTROL_KEY_CODES: ReadonlySet<string> = SCREEN_SHARE_KEY_CODES_2;
+export const CONTROL_KEY_CODES: ReadonlySet<string> = SCREEN_SHARE_KEY_CODES_3;
 
 /** Keys that change other keys. Letting go of Command lets go of every other key still held. */
 export const CONTROL_MODIFIER_CODES: ReadonlySet<string> = new Set([
@@ -38,6 +38,7 @@ export const CONTROL_MODIFIER_CODES: ReadonlySet<string> = new Set([
   "MetaLeft",
   "MetaRight",
   "CapsLock",
+  "Fn",
 ]);
 
 /**

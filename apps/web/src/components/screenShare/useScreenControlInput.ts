@@ -56,6 +56,8 @@ export function useScreenControlInput(input: {
   readonly keys2?: boolean;
   /** The machine reads `keepPressed` on a Command key-up (`held_keys`). */
   readonly heldKeys?: boolean;
+  /** The machine reads Fn (`fn`). */
+  readonly fn?: boolean;
   /**
    * The machine reads `actions`, and with them a pointer pushed past the picture's bottom
    * (an auto-hidden Dock shows): the pointer below the picture, on this window, pushes.
@@ -89,6 +91,7 @@ export function useScreenControlInput(input: {
   const gestures = input.gestures === true;
   const keys2 = input.keys2 === true;
   const heldKeys = input.heldKeys === true;
+  const fn = input.fn === true;
   const edge = input.edge === true;
   const characters = input.characters === true;
   const sendRef = useRef(input.send);
@@ -109,6 +112,7 @@ export function useScreenControlInput(input: {
     const pending = new ControlInput({
       keys2,
       heldKeys,
+      fn,
       capsEachEdge: isMacPlatform(navigator.platform),
     });
     const pacer = new ControlSendPacer();
@@ -273,7 +277,7 @@ export function useScreenControlInput(input: {
       if (origin !== focus || !pictureFocused()) return;
       if (message.t === "key") {
         if (!armed) return;
-        if (!isControlKey(message.code, keys2)) {
+        if (!isControlKey(message.code, keys2, fn)) {
           unsentRef.current?.();
           return;
         }
@@ -352,7 +356,7 @@ export function useScreenControlInput(input: {
           return;
         }
       }
-      if (!isControlKey(event.code, keys2)) {
+      if (!isControlKey(event.code, keys2, fn)) {
         // A key the machine cannot take does not act on this window either (a context menu
         // key, a media key): the person hears once that it was not sent.
         event.preventDefault();
@@ -468,6 +472,7 @@ export function useScreenControlInput(input: {
     gestures,
     keys2,
     heldKeys,
+    fn,
     edge,
     characters,
     token,
