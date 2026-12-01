@@ -109,6 +109,120 @@ describe("verification copy", () => {
     assert.strictEqual(installs(), 1);
   });
 
+  it("gives a second repository with the same name its own copy and leaves the first alone", () => {
+    const first = copyOf();
+    const firstHead = git(first.path, "rev-parse", "HEAD");
+    // org-b/widgets: same folder name, another origin.
+    const other = NodePath.join(root, "other", "widgets");
+    NodeFS.mkdirSync(other, { recursive: true });
+    git(other, "init", "--quiet", "--initial-branch=main");
+    git(other, "remote", "add", "origin", "git@example.com:org-b/widgets.git");
+    NodeFS.writeFileSync(NodePath.join(other, "readme.md"), "org-b\n");
+    git(other, "add", "-A");
+    git(other, "commit", "--quiet", "-m", "org-b");
+    const second = ensureVerificationCopy({ source: other, home, env });
+    assert.notStrictEqual(second.path, first.path);
+    assert.match(NodePath.basename(second.path), /^widgets-[0-9a-f]{8}$/);
+    assert.strictEqual(
+      git(second.path, "remote", "get-url", "origin"),
+      "git@example.com:org-b/widgets.git",
+    );
+    // The first copy keeps its remote and commit.
+    assert.strictEqual(
+      git(first.path, "remote", "get-url", "origin"),
+      "https://example.com/acme/widgets.git",
+    );
+    assert.strictEqual(git(first.path, "rev-parse", "HEAD"), firstHead);
+    // Each repository comes back to its own copy.
+    assert.strictEqual(copyOf().path, first.path);
+    assert.strictEqual(ensureVerificationCopy({ source: other, home, env }).path, second.path);
+  });
+
+  it("tells origins apart by port and never reuses a hashed folder of another origin", () => {
+    const first = copyOf();
+    const make = (folder: string, origin: string) => {
+      const path = NodePath.join(root, folder, "widgets");
+      NodeFS.mkdirSync(path, { recursive: true });
+      git(path, "init", "--quiet", "--initial-branch=main");
+      git(path, "remote", "add", "origin", origin);
+      NodeFS.writeFileSync(NodePath.join(path, "readme.md"), `${folder}\n`);
+      git(path, "add", "-A");
+      git(path, "commit", "--quiet", "-m", folder);
+      return path;
+    };
+    const port2222 = make("p2222", "ssh://git@example.com:2222/acme/widgets.git");
+    const port2223 = make("p2223", "ssh://git@example.com:2223/acme/widgets.git");
+    const ipv6a = make("v6a", "ssh://git@[::1]:2222/acme/widgets.git");
+    const ipv6b = make("v6b", "ssh://git@[::1]:2223/acme/widgets.git");
+    assert.notStrictEqual(
+      ensureVerificationCopy({ source: ipv6a, home, env }).path,
+      ensureVerificationCopy({ source: ipv6b, home, env }).path,
+    );
+    const a = ensureVerificationCopy({ source: port2222, home, env });
+    const b = ensureVerificationCopy({ source: port2223, home, env });
+    assert.notStrictEqual(a.path, first.path);
+    assert.notStrictEqual(b.path, a.path);
+    assert.notStrictEqual(b.path, first.path);
+    assert.strictEqual(
+      git(a.path, "remote", "get-url", "origin"),
+      "ssh://git@example.com:2222/acme/widgets.git",
+    );
+    // A stranger squatting the hashed folder pushes the next call to a longer hash.
+    const squatted = ensureVerificationCopy({ source: port2223, home, env }).path;
+    assert.strictEqual(squatted, b.path);
+    git(b.path, "remote", "set-url", "origin", "https://example.com/other/widgets.git");
+    const moved = ensureVerificationCopy({ source: port2223, home, env });
+    assert.notStrictEqual(moved.path, b.path);
+    assert.strictEqual(
+      git(b.path, "remote", "get-url", "origin"),
+      "https://example.com/other/widgets.git",
+    );
+  });
+
+  it("keeps using the plain copy when the same origin is spelled another way", () => {
+    const first = copyOf();
+    git(source, "remote", "set-url", "origin", "git@example.com:acme/widgets");
+    assert.strictEqual(copyOf().path, first.path);
+    // HTTPS always means 443, written or not.
+    git(source, "remote", "set-url", "origin", "https://example.com:443/acme/widgets.git");
+    assert.strictEqual(copyOf().path, first.path);
+  });
+
+  it("gives a written SSH port its own copy, since ssh_config may set another", () => {
+    const first = copyOf();
+    git(source, "remote", "set-url", "origin", "ssh://git@example.com:22/acme/widgets.git");
+    const explicit = copyOf();
+    assert.notStrictEqual(explicit.path, first.path);
+    assert.strictEqual(
+      git(first.path, "remote", "get-url", "origin"),
+      "https://example.com/acme/widgets.git",
+    );
+    // The same written port under HTTPS is another server again.
+    git(source, "remote", "set-url", "origin", "https://example.com:22/acme/widgets.git");
+    const https22 = copyOf();
+    assert.notStrictEqual(https22.path, explicit.path);
+    assert.notStrictEqual(https22.path, first.path);
+    assert.strictEqual(
+      git(explicit.path, "remote", "get-url", "origin"),
+      "ssh://git@example.com:22/acme/widgets.git",
+    );
+    // git+ssh with the same port is the same SSH server.
+    git(source, "remote", "set-url", "origin", "git+ssh://git@example.com:22/acme/widgets.git");
+    assert.strictEqual(copyOf().path, explicit.path);
+  });
+
+  it("never lets a path that spells a port match a real port", () => {
+    git(source, "remote", "set-url", "origin", "ssh://git@example.com:22/repos/22.git");
+    const real = copyOf();
+    git(source, "remote", "set-url", "origin", "git@example.com:repos/22#ssh:22.git");
+    const spelled = copyOf();
+    assert.notStrictEqual(spelled.path, real.path);
+    assert.strictEqual(
+      git(real.path, "remote", "get-url", "origin"),
+      "ssh://git@example.com:22/repos/22.git",
+    );
+  });
+
   it("moves to a new commit without reinstalling while the lockfile is unchanged", () => {
     copyOf();
     write("src/index.ts", "export const one = 2;\n");

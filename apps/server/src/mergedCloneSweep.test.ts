@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off - real clones of a local bare origin, real child processes and real file times.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
@@ -16,6 +17,8 @@ import {
   decideClone,
   decideDependencyPrune,
   findClones,
+  hasSocketFileIn,
+  lsofListsFileInside,
   MERGED_CLONE_GRACE_MS,
   normalizeRemoteUrl,
   planCloneSweep,
@@ -781,3 +784,71 @@ function bindingOf(path: string) {
     cleanupFailed: false,
   };
 }
+
+describe("lsofListsFileInside", () => {
+  const listing = [
+    "p123",
+    "fcwd",
+    "n/Users/dev/other",
+    "p456",
+    "f12",
+    "n/Users/dev/scratch/repo/apps/web/node_modules/vite/dist/index.js",
+  ].join("\n");
+
+  it("finds a file open deep inside the folder, not only at its top", () => {
+    assert.isTrue(lsofListsFileInside(listing, ["/Users/dev/scratch/repo"], false));
+    assert.isTrue(lsofListsFileInside(listing, ["/Users/dev/scratch/repo/apps"], false));
+  });
+
+  it("ignores neighbours that only share a name prefix", () => {
+    assert.isFalse(lsofListsFileInside(listing, ["/Users/dev/scratch/rep"], false));
+    assert.isFalse(lsofListsFileInside(listing, ["/Users/dev/scratch/repo-2"], false));
+  });
+
+  it("checks every spelling of the folder and folds case where the disk does", () => {
+    assert.isTrue(
+      lsofListsFileInside(listing, ["/private/link", "/Users/dev/scratch/repo"], false),
+    );
+    assert.isFalse(lsofListsFileInside(listing, ["/Users/dev/Scratch/Repo"], false));
+    assert.isTrue(lsofListsFileInside(listing, ["/Users/dev/Scratch/Repo"], true));
+  });
+
+  it("compares names the way lsof spells them", () => {
+    // Seen on macOS: a file held open under "café" in the C locale.
+    const escaped = ["p9", "f3", "n/private/tmp/caf\\xc3\\xa9/held.txt"].join("\n");
+    assert.isTrue(lsofListsFileInside(escaped, ["/private/tmp/café"], false));
+    assert.isFalse(lsofListsFileInside(escaped, ["/private/tmp/cafe"], false));
+    // A real "^A" after escaped UTF-8, and control bytes.
+    const mixed = ["p9", "f3", "n/tmp/caf\\xc3\\xa9^A/held.txt"].join("\n");
+    assert.isTrue(lsofListsFileInside(mixed, ["/tmp/café^A"], false));
+    assert.isTrue(lsofListsFileInside(mixed, ["/tmp/café\u0001"], false));
+    const control = ["p9", "f3", "n/tmp/a\\nb/held.txt"].join("\n");
+    assert.isTrue(lsofListsFileInside(control, ["/tmp/a\nb"], false));
+    // macOS writes DEL as \x7f; ^? is accepted too.
+    const del = ["p9", "f3", "n/tmp/a\\x7fb/held.txt"].join("\n");
+    assert.isTrue(lsofListsFileInside(del, ["/tmp/a\u007fb"], false));
+    const caretDel = ["p9", "f3", "n/tmp/a^?b/held.txt"].join("\n");
+    assert.isTrue(lsofListsFileInside(caretDel, ["/tmp/a\u007fb"], false));
+  });
+
+  it("counts a socket file anywhere in the folder as open", async () => {
+    const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "sweep-socket-"));
+    try {
+      // Short names: macOS caps a socket path at 104 bytes.
+      NodeFS.mkdirSync(NodePath.join(folder, "d"), { recursive: true });
+      assert.isFalse(await hasSocketFileIn(folder));
+      const server = NodeNet.createServer();
+      await new Promise<void>((resolve) =>
+        server.listen(NodePath.join(folder, "d", "s.sock"), resolve),
+      );
+      try {
+        assert.isTrue(await hasSocketFileIn(folder));
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+      assert.isNull(await hasSocketFileIn(NodePath.join(folder, "missing")));
+    } finally {
+      NodeFS.rmSync(folder, { recursive: true, force: true });
+    }
+  });
+});

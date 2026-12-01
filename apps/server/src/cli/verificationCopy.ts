@@ -20,6 +20,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import { normalizeRemoteUrl } from "../mergedCloneSweep.ts";
 import { CHECKS_COPY_STALE_PACK_MS, removeStaleGitPacks } from "../staleGitPacks.ts";
 
 /** Replaces the detected install command (tests, unusual repositories). Run through the shell in the copy. */
@@ -127,6 +128,82 @@ export function repositoryName(urlOrPath: string): string {
   return name.length === 0 || name === "." || name === ".." ? "repository" : name;
 }
 
+/**
+ * Ports a scheme always uses when none is written, so naming one changes
+ * nothing. SSH is absent: without a written port it takes the `Port` from
+ * ssh_config, so a written `:22` may reach another server than none, and a
+ * separate copy is the safe answer.
+ */
+const DEFAULT_PORTS: Readonly<Record<string, string>> = {
+  http: "80",
+  https: "443",
+  git: "9418",
+};
+
+/**
+ * One spelling of an origin: `normalizeRemoteUrl` (host and path, `.git`, case
+ * and scheme aside, as git hosts serve one repository over HTTPS and SSH) plus
+ * any written port but the scheme's fixed default, with its protocol, as it
+ * may name another server. The port is read as written: URL would also drop it, but only for
+ * http and https.
+ */
+function originIdentity(url: string): string {
+  const trimmed = url.trim();
+  const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):\/\//.exec(trimmed)?.[1]?.toLowerCase() ?? "";
+  const authority = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/([^/]*)/.exec(trimmed)?.[1] ?? "";
+  const host = authority.slice(authority.lastIndexOf("@") + 1);
+  const written = /(?:^\[[^\]]*\]|^[^:[\]]*):(\d+)$/.exec(host)?.[1] ?? "";
+  const port = written === "" ? "" : String(Number(written));
+  const named = port !== "" && port !== DEFAULT_PORTS[scheme];
+  // The same port under SSH and HTTPS can be two servers, so a written port is
+  // keyed with its protocol; ssh, git+ssh and ssh+git are one protocol. A JSON
+  // tuple keeps a path that spells a port suffix from matching a real port.
+  const protocol = /(^|\+)ssh(\+|$)/.test(scheme) ? "ssh" : scheme;
+  return JSON.stringify([normalizeRemoteUrl(trimmed), named ? `${protocol}:${port}` : ""]);
+}
+
+/**
+ * The folder for a repository's copy. The first repository with a name keeps
+ * `<home>/verify/<name>`, so existing copies never move. Another repository
+ * with the same name (`org-a/tool` after `org-b/tool`) gets
+ * `<name>-<hash of its origin>` instead of repointing the first copy's remote,
+ * and a longer hash when that folder holds yet another repository. Every
+ * folder is reused only for the same origin. `identity` is the origin URL, or
+ * the local path of a source without one.
+ */
+export function verificationCopyPath(
+  home: string,
+  identity: string,
+  env?: NodeJS.ProcessEnv,
+): string {
+  const name = repositoryName(identity);
+  const wanted = originIdentity(identity);
+  const hash = NodeCrypto.createHash("sha256").update(wanted).digest("hex");
+  const candidates = [
+    name,
+    `${name}-${hash.slice(0, 8)}`,
+    `${name}-${hash.slice(0, 16)}`,
+    `${name}-${hash}`,
+  ];
+  for (const [index, candidate] of candidates.entries()) {
+    const folder = NodePath.join(home, "verify", candidate);
+    if (!NodeFS.existsSync(folder)) return folder;
+    if (!NodeFS.existsSync(NodePath.join(folder, ".git"))) {
+      // The plain folder keeps its old refusal ("exists and is not a git checkout").
+      if (index === 0) return folder;
+      continue;
+    }
+    const held =
+      gitOrNull(folder, ["remote", "get-url", "origin"], env) ??
+      gitOrNull(folder, ["remote", "get-url", "source"], env);
+    if (held !== null && originIdentity(held) === wanted) return folder;
+  }
+  throw new VerificationCopyError(
+    "failed",
+    `Every verification copy folder for ${name} under ${NodePath.join(home, "verify")} holds another repository.`,
+  );
+}
+
 const isLocalPath = (source: string) =>
   !/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(source) && !/^[^/\\]+@[^/\\]+:/.test(source);
 
@@ -186,7 +263,7 @@ export function ensureVerificationCopy(options: VerificationCopyOptions): Verifi
     throw new VerificationCopyError("failed", `${source} is not a git checkout.`);
 
   const origin = local ? gitOrNull(source, ["remote", "get-url", "origin"], env) : source;
-  const copy = NodePath.join(options.home, "verify", repositoryName(origin ?? source));
+  const copy = verificationCopyPath(options.home, origin ?? source, env);
   // A local source is fetched through its own path, so commits that were never pushed are reachable.
   const remote = local ? "source" : "origin";
 

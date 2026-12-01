@@ -82,6 +82,7 @@ function run(
   file: string,
   args: ReadonlyArray<string>,
   cwd: string | undefined,
+  maxBuffer = 16 * 1024 * 1024,
 ): Promise<CommandResult> {
   return new Promise((resolve) => {
     NodeChildProcess.execFile(
@@ -91,7 +92,7 @@ function run(
         cwd,
         encoding: "utf8",
         timeout: COMMAND_TIMEOUT_MS,
-        maxBuffer: 16 * 1024 * 1024,
+        maxBuffer,
         // Reading a clone must not touch it: `git status` would otherwise rewrite the index.
         env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" },
       },
@@ -312,13 +313,99 @@ export const ghMergedPullRequest: MergedPullRequestLookup = async ({ clone, bran
   }
 };
 
-/** Whether any process has a file open directly in `folder`; null when lsof could not say. */
+/**
+ * The ways lsof may write a path in the C locale: bytes from 0x80 as `\xHH`;
+ * control bytes as `\b \f \n \r \t`, as `^X`, or as `\xHH`; DEL as `\x7f`
+ * (seen on macOS) or `^?`. Collisions between spellings only make the check
+ * keep more, never less.
+ */
+export function lsofSpellings(path: string): ReadonlyArray<string> {
+  const named: Readonly<Record<number, string>> = { 8: "b", 12: "f", 10: "n", 13: "r", 9: "t" };
+  const hex = (byte: number) => `\\x${byte.toString(16).padStart(2, "0")}`;
+  const styles: ReadonlyArray<(byte: number) => string> = [
+    (byte) =>
+      named[byte] !== undefined
+        ? `\\${named[byte]}`
+        : byte < 0x20
+          ? `^${String.fromCharCode(byte + 64)}`
+          : hex(byte),
+    (byte) => (named[byte] !== undefined ? `\\${named[byte]}` : byte === 0x7f ? "^?" : hex(byte)),
+    hex,
+  ];
+  const bytes = [...Buffer.from(path, "utf8")];
+  return [
+    ...new Set(
+      styles.map((style) =>
+        bytes
+          .map((byte) =>
+            byte >= 0x20 && byte < 0x7f ? String.fromCharCode(byte) : style(byte),
+          )
+          .join(""),
+      ),
+    ),
+  ];
+}
+
+/**
+ * Whether lsof's `-Fn` listing names an open file inside `folder` (or one of
+ * its spellings), at any depth. Names are compared as lsof writes them.
+ */
+export function lsofListsFileInside(
+  stdout: string,
+  folders: ReadonlyArray<string>,
+  foldCase: boolean,
+): boolean {
+  const spelled = [...new Set(folders.flatMap((folder) => [folder, ...lsofSpellings(folder)]))];
+  return stdout
+    .split("\n")
+    .some(
+      (line) =>
+        line.startsWith("n/") &&
+        spelled.some((folder) => pathInside(folder, line.slice(1), foldCase)),
+    );
+}
+
+/**
+ * Whether a Unix socket file sits anywhere inside `folder`; null when the walk
+ * fails. A listener bound by a relative name shows in lsof without the folder,
+ * but its socket file is here. Symlinks are not followed.
+ */
+export async function hasSocketFileIn(folder: string): Promise<boolean | null> {
+  const pending = [folder];
+  try {
+    while (pending.length > 0) {
+      const current = pending.pop()!;
+      for (const entry of await NodeFS.promises.readdir(current, { withFileTypes: true })) {
+        if (entry.isSocket()) return true;
+        if (entry.isDirectory()) pending.push(NodePath.join(current, entry.name));
+      }
+    }
+    return false;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether any process may have a file open anywhere inside `folder`; null when
+ * that cannot be ruled out. It reads every process's open files once instead
+ * of `+D`, which walks the whole tree and times out on a dependency install,
+ * and counts a socket file in the folder as open. Any failure, timeout or
+ * oversized listing is null, which keeps the folder.
+ */
 export async function hasOpenFilesIn(folder: string): Promise<boolean | null> {
-  const result = await run("lsof", ["-n", "-P", "-w", "-Fn", "+d", folder], undefined);
-  // lsof exits 1 with no output when nothing is open there.
-  if (result.code === 1 && result.stdout.length === 0) return false;
-  if (result.code !== 0 && result.stdout.length === 0) return null;
-  return result.stdout.split("\n").some((line) => line.startsWith("n"));
+  const result = await run("lsof", ["-n", "-P", "-w", "-Fn"], undefined, 256 * 1024 * 1024);
+  if (result.code !== 0 || result.stdout.length === 0) return null;
+  const folders = [folder];
+  try {
+    const real = NodeFS.realpathSync(folder);
+    if (real !== folder) folders.push(real);
+  } catch {
+    return null;
+  }
+  if (lsofListsFileInside(result.stdout, folders, process.platform === "darwin")) return true;
+  const socket = await hasSocketFileIn(folder);
+  return socket === false ? false : socket === true ? true : null;
 }
 
 export interface CloneSweepContext {
