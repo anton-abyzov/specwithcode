@@ -292,6 +292,15 @@ class ApplyRecoveryTests(updater_base.ApplyRecovery):
   result=json.loads(self.output.read_text());self.assertEqual(result['phase'],'restart-requested');self.assertEqual(result['rollback'],'held-for-safe-review');self.assertEqual(len(self.restart_calls),1)
   self.assertEqual(json.loads((self.own/'installation.json').read_text())['archiveSha256'],self.sha);self.assertTrue(pathlib.Path(result['backup']).is_dir());self.assertIn('expectedNewHashes',result)
   self.assertEqual(result['helperPid'],os.getpid())  # The desktop waits while this process lives.
+ def test_a_failure_receipt_is_written_before_the_cleanup_that_may_outlive_the_helper(self):
+  # A helper killed while the cleanup deletes its kept lines must leave a failure, never a bare
+  # restart-requested receipt the agent reads as an install that landed (landed_unproven).
+  self.scenario='postrestart-active';seen=[]
+  def die(*args,**kwargs):
+   seen.append(json.loads(self.output.read_text()));raise SystemExit('killed during cleanup')
+  with patch.object(update.after_proof,'abandon',die),self.assertRaises(SystemExit):self.execute()
+  self.assertEqual(len(seen),1);self.assertEqual(seen[0]['phase'],'restart-requested')
+  self.assertEqual((seen[0]['result'],seen[0]['rollback'],seen[0]['pointers']),('update-failed','held-for-safe-review','new-release'))
  def test_rejected_restart_with_exact_old_process_restores_pointers_without_second_restart(self):
   self.scenario='restart-failed'
   with self.assertRaises(AssertionError):self.execute()
