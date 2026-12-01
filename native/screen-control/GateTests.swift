@@ -91,21 +91,28 @@ struct GateTests {
       }
       return (out, held)
     }
-    let sideless = run([("ShiftLeft", 0x20000), ("ShiftRight", 0x20000), ("ShiftLeft", 0x20000), ("ShiftRight", 0)])
+    let sidelessSteps: [(String, UInt64)] = [
+      ("ShiftLeft", 0x20000), ("ShiftRight", 0x20000), ("ShiftLeft", 0x20000), ("ShiftRight", 0),
+    ]
+    let sideless = run(sidelessSteps)
     expect(sideless.edges == ["ShiftLeft+", "ShiftLeft-"], "side-less overlap: Shift down once, up once")
     expect(sideless.held.isEmpty, "side-less overlap: nothing left held")
-    let sided = run([
+    let sidedSteps: [(String, UInt64)] = [
       ("ShiftLeft", 0x20000 | 0x02), ("ShiftRight", 0x20000 | 0x06), ("ShiftLeft", 0x20000 | 0x04),
       ("ShiftRight", 0),
-    ])
+    ]
+    let sided = run(sidedSteps)
     expect(
       sided.edges == ["ShiftLeft+", "ShiftRight+", "ShiftLeft-", "ShiftRight-"], "with side bits each key is its own")
     expect(sided.held.isEmpty, "with side bits nothing left held")
-    let afterReset = run([("ShiftRight", 0)], from: Set(heldModifierCodes(0x20000)))
+    let resetSteps: [(String, UInt64)] = [("ShiftRight", 0)]
+    let afterReset = run(resetSteps, from: Set(heldModifierCodes(0x20000)))
     expect(afterReset.edges == ["ShiftLeft-"] && afterReset.held.isEmpty, "a reset's left Shift goes up with a right-hand release")
-    let mixed = run([("ShiftLeft", 0x20000), ("ShiftRight", 0x20000 | 0x04)])
+    let mixedSteps: [(String, UInt64)] = [("ShiftLeft", 0x20000), ("ShiftRight", 0x20000 | 0x04)]
+    let mixed = run(mixedSteps)
     expect(mixed.edges == ["ShiftLeft+", "ShiftRight+", "ShiftLeft-"], "a side-less left let go once sides show it up")
-    expect(run([("Fn", 0x800000), ("Fn", 0)]).edges == ["Fn+", "Fn-"], "Fn by its own flag")
+    let fnSteps: [(String, UInt64)] = [("Fn", 0x800000), ("Fn", 0)]
+    expect(run(fnSteps).edges == ["Fn+", "Fn-"], "Fn by its own flag")
     expect(modifierEdges("KeyA", flags: 0x20000, held: []) == nil, "not a modifier")
     // Posted flags (AC-44): each held modifier with its own side bit; Fn's flag while Fn is held.
     expect(
