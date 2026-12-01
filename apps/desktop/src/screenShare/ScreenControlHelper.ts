@@ -134,8 +134,7 @@ export function startScreenControlHelper(input: {
     };
     const readyTimer = setTimeout(() => {
       if (started) return;
-      stop();
-      resolve({ kind: "unavailable" });
+      resolve({ kind: "unavailable", exited: stop() });
     }, READY_MS);
     // Set from the ready line, before the link is handed out.
     let actions = false;
@@ -208,8 +207,7 @@ export function startScreenControlHelper(input: {
           started = true;
           clearTimeout(readyTimer);
           if (!message.trusted) {
-            stop();
-            resolve({ kind: "no_permission" });
+            resolve({ kind: "no_permission", exited: stop() });
             continue;
           }
           blocks = (message.gate ?? 1) >= 2 ? BLOCKS : OLDER_HELPER_BLOCKS;
@@ -300,7 +298,11 @@ export async function releaseWithFreshHelper(
     rescue: false,
     ...(spawn === undefined ? {} : { spawn }),
   });
-  if (started.kind !== "ok") return false;
+  if (started.kind !== "ok") {
+    // A rescue helper that never came up is still waited on until its process is gone.
+    await started.exited;
+    return false;
+  }
   // The helper reads at most `RESCUE_BATCH` key names from one line: more go in more lines, each
   // waited on before the helper is stopped (1519 security review rounds 2 and 3).
   let answered = true;

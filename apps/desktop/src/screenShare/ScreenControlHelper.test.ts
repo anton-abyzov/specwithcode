@@ -668,3 +668,69 @@ describe("1519 security review round 3: a stop covers the rescue, and a rescue s
     }
   });
 });
+
+describe("1519 security review round 3: a helper that never came up is waited on", () => {
+  /** A spawned helper that says nothing until told to, and exits only when the test says so. */
+  const silentHelper = () => {
+    const helper = fakeHelper({ answerRelease: false, gate: 2 });
+    // Swapped before the fake's own ready line is written, so nothing reaches the app.
+    helper.child.stdout = new NodeStream.PassThrough();
+    const signals: Array<string> = [];
+    helper.child.kill = (signal: string) => {
+      signals.push(signal);
+      return true;
+    };
+    return { helper, signals };
+  };
+
+  it("no ready line in time: unavailable, with an exit wait that settles only on a real exit", async () => {
+    vi.useFakeTimers();
+    try {
+      const { helper, signals } = silentHelper();
+      const started = startScreenControlHelper({
+        path: "/helper",
+        onBlocked: () => {},
+        onExit: () => {},
+        spawn: () => helper.child as never,
+      });
+      await vi.advanceTimersByTimeAsync(3_000);
+      const result = await started;
+      expect(result.kind).toBe("unavailable");
+      if (result.kind === "ok" || result.exited === undefined) throw new Error("no exit wait");
+      let gone = false;
+      void result.exited.then(() => {
+        gone = true;
+      });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(signals).toEqual(["SIGTERM", "SIGKILL"]);
+      expect(gone).toBe(false);
+      helper.child.emit("exit", null, "SIGKILL");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(gone).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("an untrusted ready line: no_permission, with the same exit wait", async () => {
+    const { helper } = silentHelper();
+    const started = startScreenControlHelper({
+      path: "/helper",
+      onBlocked: () => {},
+      onExit: () => {},
+      spawn: () => helper.child as never,
+    });
+    helper.child.stdout.write(`${JSON.stringify({ t: "ready", trusted: false })}\n`);
+    const result = await started;
+    expect(result.kind).toBe("no_permission");
+    if (result.kind === "ok" || result.exited === undefined) throw new Error("no exit wait");
+    let gone = false;
+    void result.exited.then(() => {
+      gone = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(gone).toBe(false);
+    helper.child.emit("exit", 0, null);
+    await result.exited;
+  });
+});

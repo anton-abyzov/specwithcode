@@ -148,7 +148,7 @@ export interface ScreenShareControlDeps {
   readonly releaseOrphaned: (held: {
     readonly keys: ReadonlyArray<string>;
     readonly buttons: ReadonlyArray<string>;
-  }) => void;
+  }) => Promise<unknown>;
   /** Computer use on this machine holds off while true. */
   readonly controlled: (on: boolean) => void;
 }

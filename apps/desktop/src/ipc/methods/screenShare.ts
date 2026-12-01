@@ -26,10 +26,12 @@ import { currentScreenShareHostProof } from "@specweave-studio/shared/desktopBoo
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Electron from "electron";
 
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
+import * as DesktopState from "../../app/DesktopState.ts";
 import * as DesktopBackendPool from "../../backend/DesktopBackendPool.ts";
 import * as DesktopLocalEnvironmentAuth from "../../backend/DesktopLocalEnvironmentAuth.ts";
 import * as DesktopLocalService from "../../backend/DesktopLocalService.ts";
@@ -64,6 +66,7 @@ import {
 import { ScreenShareSessions } from "../../screenShare/screenShareSession.logic.ts";
 import { ScreenShareStore } from "../../screenShare/ScreenShareStore.ts";
 import { appendReceipt, isKeptReceipt } from "../../screenShare/screenShareReceipt.ts";
+import { screenShareUpdateQuitGuard } from "../../screenShare/screenShareUpdateQuit.ts";
 import { ScreenShareWindows } from "../../screenShare/ScreenShareWindows.ts";
 import { ScreenViewerWindows } from "../../screenShare/ScreenViewerWindows.ts";
 import { screenViewing } from "../../screenShare/screenViewing.logic.ts";
@@ -709,6 +712,25 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
           return state();
         }),
     }),
+  );
+
+  // 1519 security review: Electron's updater quits without this shutdown and waits on every
+  // window, and the banner is one only its owner closes. So the install first stops new sessions,
+  // ends a live one when a person asked for it, waits for the control helper to be gone and takes
+  // the banner down. A helper whose exit is not confirmed keeps its banner and leaves the install
+  // for later.
+  const updateQuitGuard = screenShareUpdateQuitGuard({
+    sessions,
+    hideBanner: () => windows.hideBanner(),
+    controlWaitMs: QUIT_CONTROL_WAIT_MS,
+  });
+  const desktopState = yield* DesktopState.DesktopState;
+  yield* Effect.acquireRelease(
+    Ref.update(desktopState.updateQuitGuards, (guards) => [...guards, updateQuitGuard]),
+    () =>
+      Ref.update(desktopState.updateQuitGuards, (guards) =>
+        guards.filter((guard) => guard !== updateQuitGuard),
+      ),
   );
 
   yield* Effect.acquireRelease(

@@ -486,8 +486,12 @@ export interface ScreenControlLink {
 export type ScreenControlStart =
   | { readonly kind: "ok"; readonly link: ScreenControlLink }
   /** The helper runs but macOS has not given the app Accessibility. */
-  | { readonly kind: "no_permission" }
-  | { readonly kind: "unavailable" };
+  | { readonly kind: "no_permission"; readonly exited?: Promise<void> }
+  /**
+   * `exited`, on a failure after the process was spawned (1519 security review round 3): settles
+   * once that process really exited. Until then it is waited on like any other helper's exit.
+   */
+  | { readonly kind: "unavailable"; readonly exited?: Promise<void> };
 
 /** What a helper line says, or null when it says nothing the app reads. */
 export const parseHelperLine = (

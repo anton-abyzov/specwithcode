@@ -297,6 +297,8 @@ export class ScreenShareSessions {
    * stays, every end waits on all of them, no new helper starts and no new session opens.
    */
   private readonly teardowns = new Set<Promise<void>>();
+  /** An app update is about to quit the app: no session opens until it went ahead or gave up. */
+  private updateFence = false;
   private readonly deps: ScreenShareSessionDeps;
 
   constructor(deps: ScreenShareSessionDeps) {
@@ -333,8 +335,28 @@ export class ScreenShareSessions {
     return {
       enabled: store.enabled,
       supported: platformSupported && store.supported,
-      busy: this.session !== null || this.teardowns.size > 0,
+      busy: this.session !== null || this.teardowns.size > 0 || this.updateFence,
     };
+  }
+
+  /**
+   * Before the updater's quit: no session opens from here, and a live one ends only when a person
+   * asked for the install. Returns whether no session is left; its helper may still be going.
+   */
+  fenceForUpdate(endLive: boolean): boolean {
+    if (!this.updateFence) {
+      this.updateFence = true;
+      this.deps.changed();
+    }
+    if (this.session !== null && endLive) this.end(this.session, "app_quit");
+    return this.session === null;
+  }
+
+  /** The update did not quit the app: sessions open again. */
+  resumeAfterUpdate(): void {
+    if (!this.updateFence) return;
+    this.updateFence = false;
+    this.deps.changed();
   }
 
   /**
@@ -354,6 +376,9 @@ export class ScreenShareSessions {
     this.teardowns.add(piece);
     void piece.then(() => {
       this.teardowns.delete(piece);
+      // The relay keeps the last status it was told: busy until the last helper went, so the
+      // way back to idle is published too, or the next viewer is turned away as busy.
+      if (this.teardowns.size === 0 && this.session === null) this.deps.changed();
     });
   }
 
@@ -390,7 +415,8 @@ export class ScreenShareSessions {
       this.deps.close(sid, reason);
     };
     // A helper from the last session still on its way out: its banner is still up, so this waits.
-    if (this.session !== null || this.teardowns.size > 0) return this.deps.close(sid, "busy");
+    if (this.session !== null || this.teardowns.size > 0 || this.updateFence)
+      return this.deps.close(sid, "busy");
     if (!platformSupported || !store.supported) return refuse("unsupported");
     if (!store.enabled) return refuse("off");
     if (!this.deps.screenRecording()) return refuse("no_permission");
@@ -1237,6 +1263,9 @@ export class ScreenShareSessions {
     const control = session.control;
     const deps = this.deps.control;
     if (deps === undefined) return;
+    // Round 3: an earlier helper still starting or on its way out may never confirm its exit.
+    // This attempt is refused now rather than left waiting on it.
+    if (this.teardowns.size > 0) return this.refuseWhileTearingDown(session);
     control.mode = "starting";
     control.attempt += 1;
     const attempt = control.attempt;
@@ -1262,11 +1291,9 @@ export class ScreenShareSessions {
     const shown = await this.deps.banner.whenReady();
     if (!current()) return;
     if (!shown) return this.end(session, "banner_lost");
-    // An earlier helper still starting or on its way out: the new one starts after it is gone.
-    if (this.teardowns.size > 0) {
-      await this.controlGone();
-      if (!current()) return;
-    }
+    // An earlier helper that began starting or stopping meanwhile: refused, as above. Its banner
+    // says "is controlling" until that helper is gone.
+    if (this.teardowns.size > 0) return this.refuseWhileTearingDown(session);
     control.outcome = outcome;
     control.startedAt = this.deps.now();
     delete control.endedAt;
@@ -1300,6 +1327,22 @@ export class ScreenShareSessions {
     }
   }
 
+  /**
+   * 1519 security review round 3: control asked for while an earlier helper is still starting or
+   * on its way out. The viewer hears at once that it is unavailable. The barrier is untouched, and
+   * the banner keeps saying "is controlling" until that helper is gone.
+   */
+  private refuseWhileTearingDown(session: Session): void {
+    const control = session.control;
+    control.mode = "off";
+    this.sendControl(session, { mode: "viewing", reason: "unavailable" });
+    this.deps.changed();
+    void this.controlGone().then(() => {
+      if (this.session === session && control.mode === "off")
+        this.deps.banner.show(this.bannerView(session, false));
+    });
+  }
+
   /** The helper start of one control attempt (`startControl`). */
   private async startHelper(
     session: Session,
@@ -1328,6 +1371,9 @@ export class ScreenShareSessions {
     } catch {
       started = { kind: "unavailable" };
     }
+    // Round 3: a helper that was spawned and did not come up is waited on until it is gone, on
+    // every path below; this start is still in the barrier while that is registered.
+    if (started.kind !== "ok" && started.exited !== undefined) this.teardown(started.exited);
     // Ended, control stopped, or a later attempt took over, while the helper was starting.
     if (!current()) {
       if (started.kind === "ok") this.teardown(started.link.stop());
@@ -1592,8 +1638,10 @@ export class ScreenShareSessions {
       // The release goes down the pipe before it closes; the helper also lets go as it exits.
       void this.track(link.release(held));
       this.teardown(link.stop());
-    } else if (held.keys.length > 0 || held.buttons.length > 0)
-      this.deps.control?.releaseOrphaned(held);
+    } else if (this.deps.control && (held.keys.length > 0 || held.buttons.length > 0))
+      // Round 3: an older helper's rescue is part of the barrier too, so no new helper presses a
+      // key while a fresh one is still letting go of it.
+      this.teardown(this.deps.control.releaseOrphaned(held));
     control.mode = "off";
     control.blocked = null;
     if (control.startedAt !== undefined && control.endedAt === undefined)

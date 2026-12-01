@@ -163,6 +163,10 @@ export function rig(options?: {
     stops: 0,
     /** The link has a fresh helper let go of what it could have left down (it hears acks). */
     helperRescues: false,
+    /** A failed start's process is still on its way out until this settles. */
+    startExited: null as Promise<void> | null,
+    /** When set, the fresh helper letting go of an older helper's keys finishes on this. */
+    heldOrphanRelease: null as Promise<boolean> | null,
     /** When set, the fake helper's exit after `stop` waits on this. */
     heldExit: null as Promise<void> | null,
     onBlocked: null as ((blocked: ScreenShareTypingBlock | null) => void) | null,
@@ -182,7 +186,9 @@ export function rig(options?: {
     /** Times the session told the helper to drop the Type text records it still has. */
     typingStops: 0,
   };
-  const sessions = new ScreenShareSessions({
+  /** Every busy flag the host would publish to the relay, in order (the relay keeps the last). */
+  const published: Array<boolean> = [];
+  const sessions: ScreenShareSessions = new ScreenShareSessions({
     store,
     platformSupported: options?.supported !== false,
     screenRecording: () => state.screenRecording,
@@ -246,7 +252,9 @@ export function rig(options?: {
         state.awake = on;
       },
     },
-    changed: () => {},
+    changed: () => {
+      published.push(sessions.status().busy);
+    },
     ...(options?.control === undefined
       ? {}
       : {
@@ -267,7 +275,10 @@ export function rig(options?: {
               if (options.helper !== undefined) return options.helper(events);
               if (control.heldStart !== null) await control.heldStart;
               if (control.startResult !== "ok")
-                return { kind: control.startResult } as ScreenControlStart;
+                return {
+                  kind: control.startResult,
+                  ...(control.startExited === null ? {} : { exited: control.startExited }),
+                } as ScreenControlStart;
               return {
                 kind: "ok",
                 link: {
@@ -308,6 +319,7 @@ export function rig(options?: {
                   : null,
             releaseOrphaned: (held) => {
               control.orphaned.push(held);
+              return control.heldOrphanRelease ?? Promise.resolve(true);
             },
             controlled: (on) => {
               control.controlled = on;
@@ -332,6 +344,7 @@ export function rig(options?: {
   };
   return {
     sessions,
+    published,
     store,
     file,
     state,

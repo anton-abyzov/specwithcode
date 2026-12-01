@@ -892,6 +892,27 @@ export const make = Effect.gen(function* () {
       Effect.withSpan("desktop.updates.stageForInstall"),
     );
 
+  // The updater's quit skips the app's own shutdown and waits on every window. Work that holds a
+  // window only its owner closes is brought to rest first, or the install waits.
+  const resumeAfterUpdateQuit = Effect.gen(function* () {
+    for (const guard of yield* Ref.get(desktopState.updateQuitGuards)) {
+      yield* Effect.sync(() => guard.resume());
+    }
+  }).pipe(Effect.catchCause(() => Effect.void));
+  const quietForUpdateQuit = (endLive: boolean) =>
+    Effect.gen(function* () {
+      for (const guard of yield* Ref.get(desktopState.updateQuitGuards)) {
+        const quiet = yield* Effect.promise(() =>
+          guard.quiet({ endLive }).catch(() => false),
+        );
+        if (!quiet) {
+          yield* resumeAfterUpdateQuit;
+          return false;
+        }
+      }
+      return true;
+    });
+
   const recoverFailedInstall = Effect.fn("desktop.updates.recoverFailedInstall")(function* (
     message: string,
   ) {
@@ -907,6 +928,7 @@ export const make = Effect.gen(function* () {
     // bring a window back, and a later quit is the app's own, in order.
     yield* Ref.set(desktopState.shutdownBegun, false);
     yield* Ref.set(desktopState.updaterQuitAllowed, false);
+    yield* resumeAfterUpdateQuit;
     yield* removeUpdateRestartMarker;
     yield* removeInstallAttempt;
     const failedVersion = (yield* Ref.get(updateStateRef)).downloadedVersion;
@@ -1077,6 +1099,17 @@ export const make = Effect.gen(function* () {
           installAttempt++;
           yield* finishUpdateAction("install");
           yield* activation.applyActivation;
+          return { accepted: false, completed: false, failed: false, reason: "busy" as const };
+        }
+        // Screen sharing's banner and control helper are gone before the updater's quit, which
+        // would otherwise wait on that window. A person's install ends a live session; an
+        // automatic one waits for it. A helper whose exit is not confirmed leaves the install
+        // for later.
+        if (!(yield* quietForUpdateQuit(beforeQuit === undefined))) {
+          installAttempt++;
+          yield* finishUpdateAction("install");
+          yield* activation.applyActivation;
+          yield* markRestartStep("app-install", { detail: "not-quiet" });
           return { accepted: false, completed: false, failed: false, reason: "busy" as const };
         }
         yield* Ref.set(desktopState.quitting, true);

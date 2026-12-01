@@ -8,6 +8,7 @@ import { SCREEN_SHARE_RECORD, SCREEN_SHARE_WIRE } from "@specweave-studio/contra
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { INBOX_BYTES, INBOX_RECORDS } from "./screenShareSession.logic.ts";
+import { screenShareUpdateQuitGuard } from "./screenShareUpdateQuit.ts";
 import {
   encoder,
   frame,
@@ -301,5 +302,164 @@ describe("round 3: one barrier for every helper not yet gone", () => {
     const viewer = await live(r, await makeDevice());
     expect(viewer.frames).toEqual([]);
     expect(r.closes.at(-1)?.reason).toBe("banner_lost");
+  });
+});
+
+describe("fixes review round 3: updates, idle and teardown", () => {
+  it("the relay hears idle once the last helper is gone, and the next viewer gets in", async () => {
+    const r = rig({ control: true });
+    await controlling(r);
+    const exit = deferred();
+    r.control.heldExit = exit.promise;
+    r.sessions.stop();
+    await vi.waitFor(() => expect(r.closes).toHaveLength(1));
+    // The relay keeps the last status it was told, and that was busy.
+    expect(r.published.at(-1)).toBe(true);
+    exit.resolve();
+    await r.sessions.controlGone();
+    await vi.waitFor(() => expect(r.published.at(-1)).toBe(false));
+    expect(await connect(r, await makeDevice("Phone"), { sid: SID2 })).not.toBeNull();
+  });
+
+  const guardOf = (r: Rig, controlWaitMs = 1_000) => {
+    const hides = { count: 0 };
+    const guard = screenShareUpdateQuitGuard({
+      sessions: r.sessions,
+      hideBanner: () => {
+        hides.count += 1;
+      },
+      controlWaitMs,
+    });
+    return { guard, hides };
+  };
+
+  it("a person's update ends control, waits for the helper, then takes the banner down", async () => {
+    const r = rig({ control: true });
+    await controlling(r);
+    const exit = deferred();
+    r.control.heldExit = exit.promise;
+    const { guard, hides } = guardOf(r);
+    let quiet: boolean | undefined;
+    const asked = guard.quiet({ endLive: true }).then((answer) => {
+      quiet = answer;
+    });
+    await vi.waitFor(() => expect(r.control.stops).toBe(1));
+    expect(r.closes.at(-1)?.reason).toBe("app_quit");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    // The helper is still on its way out: the banner stays and nothing new opens.
+    expect(quiet).toBeUndefined();
+    expect(hides.count).toBe(0);
+    expect(r.state.bannerVisible).toBe(true);
+    expect(await connect(r, await makeDevice("Phone"), { sid: SID2 })).toBeNull();
+    expect(r.closes.at(-1)).toEqual({ sid: SID2, reason: "busy" });
+    exit.resolve();
+    await asked;
+    expect(quiet).toBe(true);
+    expect(hides.count).toBe(1);
+    // Until the app quits, nobody gets in either.
+    expect(r.sessions.status().busy).toBe(true);
+  });
+
+  it("an automatic update never ends a live session; it waits for later", async () => {
+    const r = rig({ control: true });
+    await controlling(r);
+    const { guard, hides } = guardOf(r);
+    expect(await guard.quiet({ endLive: false })).toBe(false);
+    expect(r.control.stops).toBe(0);
+    expect(r.closes).toHaveLength(0);
+    expect(hides.count).toBe(0);
+    guard.resume();
+    expect(r.sessions.status().busy).toBe(true);
+    expect(r.sessions.active()).not.toBeNull();
+  });
+
+  it("a helper whose exit is not confirmed in time keeps its banner, and the update waits", async () => {
+    const r = rig({ control: true });
+    await controlling(r);
+    const exit = deferred();
+    r.control.heldExit = exit.promise;
+    const { guard, hides } = guardOf(r, 20);
+    expect(await guard.quiet({ endLive: true })).toBe(false);
+    expect(hides.count).toBe(0);
+    expect(r.state.bannerVisible).toBe(true);
+    guard.resume();
+    // Still fail-closed on the helper, not on the update.
+    expect(r.sessions.status().busy).toBe(true);
+    exit.resolve();
+    await r.sessions.controlGone();
+    await vi.waitFor(() => expect(r.published.at(-1)).toBe(false));
+  });
+
+  it("an update that did not quit opens the machine to viewers again", async () => {
+    const r = rig();
+    const { guard } = guardOf(r);
+    expect(await guard.quiet({ endLive: true })).toBe(true);
+    expect(r.published.at(-1)).toBe(true);
+    expect(await connect(r, await makeDevice("Phone"), { sid: SID2 })).toBeNull();
+    guard.resume();
+    expect(r.published.at(-1)).toBe(false);
+    expect(await connect(r, await makeDevice("Phone"), { sid: SID2 })).not.toBeNull();
+  });
+
+  it("control asked for while a helper's exit is unconfirmed is refused at once; the banner stays", async () => {
+    const r = rig({ control: true });
+    const viewer = await controlling(r);
+    const exit = deferred();
+    r.control.heldExit = exit.promise;
+    await send(viewer, r, SCREEN_SHARE_RECORD.controlEnd, {});
+    await vi.waitFor(() => expect(r.control.stops).toBe(1));
+    // With the saved grant, asked again before that helper is gone.
+    await send(viewer, r, SCREEN_SHARE_RECORD.controlRequest, {});
+    await vi.waitFor(() =>
+      expect(viewer.controls.at(-1)).toEqual({ mode: "viewing", reason: "unavailable" }),
+    );
+    expect(r.control.starts).toBe(1);
+    expect(r.banners.at(-1)?.controlling).toBe(true);
+    exit.resolve();
+    await r.sessions.controlGone();
+    await vi.waitFor(() => expect(r.banners.at(-1)?.controlling).toBeUndefined());
+    // Once it is gone, control starts again.
+    await send(viewer, r, SCREEN_SHARE_RECORD.controlRequest, {});
+    await vi.waitFor(() => expect(r.control.starts).toBe(2));
+  });
+
+  it("a helper spawned that never came up is waited on until its process is gone", async () => {
+    const r = rig({ control: true });
+    const viewer = await live(r, await makeDevice());
+    r.control.startResult = "unavailable";
+    const exit = deferred();
+    r.control.startExited = exit.promise;
+    await viewer.tell(SCREEN_SHARE_RECORD.controlRequest, {});
+    await r.sessions.answerPrompt(SID, "always");
+    await vi.waitFor(() =>
+      expect(viewer.controls.at(-1)).toEqual({ mode: "viewing", reason: "unavailable" }),
+    );
+    expect(r.sessions.status().busy).toBe(true);
+    r.sessions.stop();
+    await vi.waitFor(() => expect(r.closes).toHaveLength(1));
+    expect(r.sessions.status().busy).toBe(true);
+    exit.resolve();
+    await r.sessions.controlGone();
+    await vi.waitFor(() => expect(r.published.at(-1)).toBe(false));
+  });
+
+  it("an older helper's rescue is part of the barrier: nothing new starts until it let go", async () => {
+    const r = rig({ control: true });
+    const viewer = await controlling(r);
+    const rescue = deferred<boolean>();
+    r.control.heldOrphanRelease = rescue.promise;
+    await viewer.tell(SCREEN_SHARE_RECORD.input, keyDown);
+    r.control.onExit?.();
+    await vi.waitFor(() => expect(r.control.orphaned).toEqual([{ keys: ["KeyA"], buttons: [] }]));
+    expect(r.sessions.status().busy).toBe(true);
+    await send(viewer, r, SCREEN_SHARE_RECORD.controlRequest, {});
+    await vi.waitFor(() =>
+      expect(viewer.controls.at(-1)).toEqual({ mode: "viewing", reason: "unavailable" }),
+    );
+    expect(r.control.starts).toBe(1);
+    rescue.resolve(true);
+    await r.sessions.controlGone();
+    await send(viewer, r, SCREEN_SHARE_RECORD.controlRequest, {});
+    await vi.waitFor(() => expect(r.control.starts).toBe(2));
   });
 });
