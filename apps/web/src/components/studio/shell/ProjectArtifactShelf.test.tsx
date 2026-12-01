@@ -44,7 +44,17 @@ vi.mock("../../files/projectFilesQueryState", () => ({
 }));
 vi.mock("../../office/newSheetEntry", () => ({ useNewSheetEntry: () => runtime.sheetEntry }));
 vi.mock("./newDocumentEntry", () => ({ useNewDocumentEntry: () => null }));
-vi.mock("./newDesignEntries", () => ({ useNewDesignEntries: () => [] }));
+vi.mock("./newDesignEntries", () => ({
+  useNewDesignEntries: (project: unknown) =>
+    project === undefined
+      ? []
+      : ["design", "slides", "design-system"].map((id) => ({
+          id,
+          label: id,
+          icon: null,
+          create: async () => null,
+        })),
+}));
 vi.mock("./Tip", () => ({ Tip: ({ children }: { children: unknown }) => children }));
 
 import { artifactPreviewCache, artifactPreviewKey } from "../../../studio/artifactPreview";
@@ -101,6 +111,7 @@ const render = (artifacts: ProjectArtifact[], handlers: Partial<Record<string, u
         onPin={(handlers.onPin as never) ?? vi.fn()}
         onViewAll={(handlers.onViewAll as never) ?? vi.fn()}
         onOpenThread={vi.fn()}
+        designProject={handlers.designProject as never}
       />,
     ),
   );
@@ -156,6 +167,23 @@ it("keeps New and Import findable in an empty project, and opens what New made",
   });
   expect(create).toHaveBeenCalledOnce();
   expect(runtime.viewer).toHaveBeenLastCalledWith(".specweave/reports/untitled-sheet.sheet.json");
+});
+
+it("adds the design kinds to New only with a design project (1502)", async () => {
+  runtime.sheetEntry = { id: "sheet", label: "Sheet", icon: null, create: async () => null };
+  const kinds = async () => {
+    await act(async () => container.querySelector<HTMLElement>("[data-artifact-new]")!.click());
+    return [...document.querySelectorAll<HTMLElement>("[data-artifact-new-item]")].map(
+      (item) => item.dataset.artifactNewItem,
+    );
+  };
+  await render([], { designProject: { id: "atlas" } });
+  const offered = await kinds();
+  expect(offered[0]).toBe("sheet");
+  expect(offered.slice(-3)).toEqual(["design", "slides", "design-system"]);
+  await render([]);
+  const left = [...document.querySelectorAll<HTMLElement>("[data-artifact-new-item]")];
+  expect(left.map((item) => item.dataset.artifactNewItem)).not.toContain("design");
 });
 
 it("lists cards newest first, pinned first, each with its age", async () => {
