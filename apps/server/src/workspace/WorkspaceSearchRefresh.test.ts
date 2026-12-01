@@ -244,7 +244,7 @@ describe("watchSearchRoot", () => {
     }
   });
 
-  it("replaces a failed watch and keeps both subscribed indexes", () => {
+  it("backs off between failed watches and keeps both subscribed indexes", () => {
     const opens: Array<{
       error: () => void;
       change: (path: string) => void;
@@ -271,23 +271,31 @@ describe("watchSearchRoot", () => {
     const before = watchedSearchRootCount();
     const first = vi.fn();
     const second = vi.fn();
+    vi.useFakeTimers();
     const stopFirst = watchSearchRoot("recovered-watch", first, openWatch);
     const stopSecond = watchSearchRoot("recovered-watch", second, openWatch);
     try {
       expect(opens).toHaveLength(1);
       opens[0]!.error();
       expect(opens[0]!.close).toHaveBeenCalledOnce();
+      expect(opens).toHaveLength(1);
+      vi.advanceTimersByTime(1_000);
       expect(opens).toHaveLength(2);
+      opens[1]!.error();
+      expect(opens).toHaveLength(2);
+      vi.advanceTimersByTime(1_000);
+      expect(opens).toHaveLength(3);
       expect(watchedSearchRootCount()).toBe(before + 1);
       opens[0]!.change("stale.ts");
-      opens[1]!.change("new.ts");
-      expect(first.mock.calls).toEqual([[null], ["new.ts"]]);
-      expect(second.mock.calls).toEqual([[null], ["new.ts"]]);
+      opens[2]!.change("new.ts");
+      expect(first.mock.calls).toEqual([[null], [null], ["new.ts"]]);
+      expect(second.mock.calls).toEqual([[null], [null], ["new.ts"]]);
     } finally {
       stopFirst();
       stopSecond();
+      vi.useRealTimers();
     }
-    expect(opens[1]!.close).toHaveBeenCalledOnce();
+    expect(opens[2]!.close).toHaveBeenCalledOnce();
     expect(watchedSearchRootCount()).toBe(before);
   });
 

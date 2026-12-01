@@ -123,7 +123,7 @@ const runCommand = Command.make("run", {
             paths: machineHeavyCheckPaths(),
             command: flags.command.map(String),
             label: Option.getOrNull(flags.label),
-            expectedRef,
+            ...(expectedRef === undefined ? {} : { expectedRef }),
             waitTimeoutMs,
             log: (line) => process.stderr.write(`${line}\n`),
           }),

@@ -204,17 +204,22 @@ export function watchSearchRoot(
         if (created.watcher !== watcher) return;
         created.watcher = undefined;
         watcher.close();
-        recover();
+        scheduleRecovery();
       });
       return true;
+    }
+
+    function scheduleRecovery(): void {
+      if (sharedWatches.get(root) !== created) return;
+      created.retry = setTimeout(recover, WATCH_RETRY_MS);
+      created.retry.unref();
     }
 
     function recover(): void {
       created.retry = undefined;
       if (sharedWatches.get(root) !== created) return;
       if (!attach()) {
-        created.retry = setTimeout(recover, WATCH_RETRY_MS);
-        created.retry.unref();
+        scheduleRecovery();
         return;
       }
       // A replacement watch cannot report changes made while the old one was down.
@@ -256,5 +261,5 @@ export const watchSearchRootOnLinux: SearchRootWatch = (root, onChange) =>
     };
   });
 
-/** Roots watched right now. */
+/** Roots with active listeners, including watches recovering after an error. */
 export const watchedSearchRootCount = (): number => sharedWatches.size;

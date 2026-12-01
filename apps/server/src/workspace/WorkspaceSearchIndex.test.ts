@@ -1,4 +1,4 @@
-import { createRequire } from "node:module";
+import * as NodeModule from "node:module";
 
 import type { FileItem, GrepCursor, GrepOptions, GrepResult } from "@ff-labs/fff-node";
 import { afterEach, expect, it } from "@effect/vitest";
@@ -13,7 +13,9 @@ import * as WorkspaceSearchIndex from "./WorkspaceSearchIndex.ts";
 // These tests mock fff in this thread; the worker backend has its own tests.
 // Use the same CommonJS entry as the in-process backend.
 type FileFinder = import("@ff-labs/fff-node").FileFinder;
-const { FileFinder } = createRequire(import.meta.url)("@ff-labs/fff-node") as typeof import("@ff-labs/fff-node");
+const { FileFinder } = NodeModule.createRequire(import.meta.url)(
+  "@ff-labs/fff-node",
+) as typeof import("@ff-labs/fff-node");
 const inProcess = { backend: inProcessFinderBackend };
 
 afterEach(() => {

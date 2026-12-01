@@ -401,7 +401,9 @@ export async function hasOpenFilesIn(folder: string): Promise<boolean | null> {
   } catch {
     return null;
   }
-  if (lsofListsFileInside(result.stdout, folders, process.platform === "darwin")) return true;
+  // oxlint-disable-next-line studio/no-global-process-runtime -- this plain Node probe runs outside Effect.
+  const foldCase = process.platform === "darwin";
+  if (lsofListsFileInside(result.stdout, folders, foldCase)) return true;
   const socket = await hasSocketFileIn(folder);
   return socket === false ? false : socket === true ? true : null;
 }

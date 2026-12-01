@@ -418,7 +418,7 @@ export async function acquireHeavyCheckLock(options: AcquireOptions): Promise<Ac
           pid: process.pid,
           startedAt,
           host,
-          machineIdentity: identity,
+          ...(identity === undefined ? {} : { machineIdentity: identity }),
           label,
           command: options.command,
           cwd,
@@ -472,12 +472,13 @@ export function tryAcquireHeavyCheckLock(
   const { paths } = options;
   NodeFS.mkdirSync(paths.queueDir, { recursive: true });
   if (readQueue(paths, options.probe).length > 0) return null;
+  const identity = machineIdentity();
   const record: HeavyCheckRecord = {
     id: NodeCrypto.randomUUID(),
     pid: process.pid,
     startedAt: processStartTime(process.pid),
     host: NodeOS.hostname(),
-    machineIdentity: machineIdentity(),
+    ...(identity === undefined ? {} : { machineIdentity: identity }),
     label: options.label ?? null,
     command: options.command,
     cwd: options.cwd ?? process.cwd(),
