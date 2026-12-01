@@ -73,9 +73,21 @@ export class GitHubApiRateLimitError extends Schema.TaggedError<GitHubApiRateLim
   }
 }
 
+/**
+ * Who a refused request was sent as, for messages that say which login to fix: a gh login's
+ * name, or the token's source. Never token text.
+ */
+const refusalFields = {
+  /** `owner/name` when the request path named a repository. */
+  repository: Schema.optionalKey(Schema.String),
+  /** The gh login, `Settings` for a token saved there, or the environment variable's name. */
+  account: Schema.optionalKey(Schema.String),
+  credentialSource: Schema.optionalKey(GitHubCredentials.GitHubCredentialSource),
+} as const;
+
 export class GitHubApiNotFoundError extends Schema.TaggedError<GitHubApiNotFoundError>()(
   "GitHubApiNotFoundError",
-  { host: Schema.String, operation: Schema.String },
+  { host: Schema.String, operation: Schema.String, ...refusalFields },
 ) {
   override get message(): string {
     return "GitHub could not find the requested resource, or the credential cannot see it.";
@@ -94,6 +106,7 @@ export class GitHubApiResponseError extends Schema.TaggedError<GitHubApiResponse
     operation: Schema.String,
     status: Schema.Int,
     githubErrors: Schema.optionalKey(Schema.Array(Schema.String)),
+    ...refusalFields,
   },
 ) {
   override get message(): string {
@@ -184,6 +197,38 @@ export function repositoryOwnerOfPath(path: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** `owner/name` from a repository path (`repos/<owner>/<name>/...`), or undefined. */
+export function repositoryOfPath(path: string): string | undefined {
+  const match = /^\/*repos\/([^/?#]+)\/([^/?#]+)(?:[/?#]|$)/.exec(path);
+  if (match === null) return undefined;
+  try {
+    const owner = decodeURIComponent(match[1] ?? "");
+    const name = decodeURIComponent(match[2] ?? "");
+    return owner && name ? `${owner}/${name}` : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * GitHub's words when the credential may read a repository but not write to it: opening a pull
+ * request from a branch of a repository the login cannot push to answers 422 "must be a
+ * collaborator"; other writes answer 403.
+ */
+export const GITHUB_WRITE_REFUSAL =
+  /must be a collaborator|must have (?:push|write|admin) access|resource not accessible by|not permitted to|permission to .* denied/i;
+
+/** Whether GitHub refused a write because the credential has no write access to the repository. */
+export function isWriteRefusal(error: {
+  readonly _tag: string;
+  readonly status?: number;
+  readonly githubErrors?: ReadonlyArray<string>;
+}): boolean {
+  if (error._tag !== "GitHubApiResponseError") return false;
+  if (error.status !== 403 && error.status !== 422) return false;
+  return (error.githubErrors ?? []).some((message) => GITHUB_WRITE_REFUSAL.test(message));
 }
 
 /**
@@ -376,32 +421,79 @@ export const make = Effect.gen(function* () {
   const limits = yield* SourceControlRateLimit.SourceControlRateLimit;
   const gate = yield* Semaphore.make(CONCURRENCY);
 
-  const credential: GitHubApi["Service"]["credential"] = Effect.fn("GitHubApi.credential")(
-    function* (host, options) {
-      const normalized = normalizeHost(host);
-      // The request URL is built from this text, so a host that is not a bare host[:port]
-      // never gets a token.
-      if (!GitHubCredentials.isGitHubHost(normalized)) {
+  /** The credential a request carries, with what is known about whose it is. */
+  const held = Effect.fn("GitHubApi.held")(function* (
+    host: string,
+    options?: GitHubCredentials.GitHubCredentialOptions,
+  ) {
+    const normalized = normalizeHost(host);
+    // The request URL is built from this text, so a host that is not a bare host[:port]
+    // never gets a token.
+    if (!GitHubCredentials.isGitHubHost(normalized)) {
+      return yield* new GitHubApiAuthenticationError({
+        host: normalized,
+        operation: "credential",
+      });
+    }
+    const pinned = yield* PinnedGitHubCredential;
+    if (pinned !== null) {
+      // A pinned page only ever talks to the host it verified.
+      if (pinned.host !== normalized) {
         return yield* new GitHubApiAuthenticationError({
           host: normalized,
           operation: "credential",
         });
       }
-      const pinned = yield* PinnedGitHubCredential;
-      if (pinned !== null) {
-        // A pinned page only ever talks to the host it verified.
-        if (pinned.host !== normalized) {
-          return yield* new GitHubApiAuthenticationError({
-            host: normalized,
-            operation: "credential",
-          });
-        }
-        return { token: pinned.token, fingerprint: pinned.credentialFingerprint };
-      }
-      const held = yield* credentials.get(normalized, options);
-      return { token: held.token, fingerprint: held.fingerprint };
-    },
-  );
+      return {
+        token: pinned.token,
+        fingerprint: pinned.credentialFingerprint,
+        source: undefined,
+        login: undefined,
+        environmentVariable: undefined,
+      };
+    }
+    const found = yield* credentials.get(normalized, options);
+    return {
+      token: found.token,
+      fingerprint: found.fingerprint,
+      source: found.source,
+      login: found.login,
+      environmentVariable: found.environmentVariable,
+    };
+  });
+
+  const credential: GitHubApi["Service"]["credential"] = (host, options) =>
+    held(host, options).pipe(
+      Effect.map((found) => ({ token: found.token, fingerprint: found.fingerprint })),
+    );
+
+  /** Who a refused request went out as: the login, or where the token came from. */
+  const refusedAs = (
+    host: string,
+    found: Effect.Success<ReturnType<typeof held>>,
+  ): Effect.Effect<{
+    readonly account?: string;
+    readonly credentialSource?: GitHubCredentials.GitHubCredentialSource;
+  }> => {
+    if (found.source === undefined) return Effect.succeed({});
+    if (found.source === "settings")
+      return Effect.succeed({ account: "Settings", credentialSource: "settings" });
+    if (found.source === "env")
+      return Effect.succeed({
+        account: found.environmentVariable ?? "GH_TOKEN",
+        credentialSource: "env",
+      });
+    if (found.login !== undefined)
+      return Effect.succeed({ account: found.login, credentialSource: "gh" });
+    return credentials.logins(host).pipe(
+      Effect.map((logins) => {
+        const active = logins.find((login) => login.active)?.login;
+        return active === undefined
+          ? { credentialSource: "gh" as const }
+          : { account: active, credentialSource: "gh" as const };
+      }),
+    );
+  };
 
   /**
    * Sends one request under the host's rate-limit pause and fails a refusal with the error that
@@ -419,6 +511,8 @@ export const make = Effect.gen(function* () {
     readonly graphql?: boolean;
     /** The owner of the repository a REST path names. */
     readonly owner?: string | undefined;
+    /** `owner/name` of the repository a REST path names, for refusal messages. */
+    readonly repository?: string | undefined;
   }) {
     const host = normalizeHost(input.host);
     // Only the path: a query string can carry a SHA or a branch, and never needs to be in a trace.
@@ -429,10 +523,16 @@ export const make = Effect.gen(function* () {
       "http.request.method": input.request.method,
       "url.path": new URL(input.request.url).pathname,
     });
-    const { token, fingerprint } = yield* credential(
-      host,
-      input.owner === undefined ? undefined : { owner: input.owner },
-    );
+    const found = yield* held(host, input.owner === undefined ? undefined : { owner: input.owner });
+    const { token, fingerprint } = found;
+    /** What a refusal records about where it was sent and as whom. */
+    const refusal = () =>
+      refusedAs(host, found).pipe(
+        Effect.map((who) => ({
+          ...(input.repository === undefined ? {} : { repository: input.repository }),
+          ...who,
+        })),
+      );
     const scope = yield* SourceControlRateLimit.CredentialScope;
     const key = { provider: "github" as const, host };
     const run = Effect.gen(function* () {
@@ -525,14 +625,24 @@ export const make = Effect.gen(function* () {
             credentials
               .invalidate(host)
               .pipe(Effect.andThen(Effect.fail(new GitHubApiAuthenticationError(context)))),
-          NotFound: () => Effect.fail(new GitHubApiNotFoundError(context)),
+          NotFound: () =>
+            refusal().pipe(
+              Effect.flatMap((who) =>
+                Effect.fail(new GitHubApiNotFoundError({ ...context, ...who })),
+              ),
+            ),
           Failed: ({ messages }) =>
-            Effect.fail(
-              new GitHubApiResponseError({
-                ...context,
-                status,
-                ...(messages === undefined ? {} : { githubErrors: messages }),
-              }),
+            refusal().pipe(
+              Effect.flatMap((who) =>
+                Effect.fail(
+                  new GitHubApiResponseError({
+                    ...context,
+                    status,
+                    ...(messages === undefined ? {} : { githubErrors: messages }),
+                    ...who,
+                  }),
+                ),
+              ),
             ),
         },
       );
@@ -556,7 +666,8 @@ export const make = Effect.gen(function* () {
       input.body === undefined
         ? withEtag
         : withEtag.pipe(HttpClientRequest.bodyJsonUnsafe(input.body));
-    return AllowGitHubReserve.pipe(
+    const owner = repositoryOwnerOfPath(input.path);
+    const once = AllowGitHubReserve.pipe(
       Effect.flatMap((interactive) =>
         send({
           host: input.host,
@@ -566,8 +677,36 @@ export const make = Effect.gen(function* () {
           timeout: input.timeout,
           allowReserve: input.allowReserve ?? interactive,
           acceptNotModified: input.ifNoneMatch !== undefined,
-          owner: repositoryOwnerOfPath(input.path),
+          owner,
+          repository: repositoryOfPath(input.path),
         }),
+      ),
+    );
+    if (owner === undefined) return once;
+    // A refused write sent as another gh login retries once as the owner-named login. The login
+    // list is read again first: a gh call that failed or timed out earlier left it empty for a
+    // minute, which silently sent the write as the active login.
+    return once.pipe(
+      Effect.catchIf(
+        (error): error is GitHubApiResponseError =>
+          error._tag === "GitHubApiResponseError" &&
+          isWriteRefusal(error) &&
+          error.credentialSource === "gh" &&
+          error.account?.toLowerCase() !== owner.toLowerCase(),
+        (refused) =>
+          credentials
+            .logins(normalizeHost(input.host), { fresh: true })
+            .pipe(
+              Effect.flatMap((logins) =>
+                logins.some(
+                  (login) =>
+                    login.login.toLowerCase() === owner.toLowerCase() &&
+                    login.login.toLowerCase() !== refused.account?.toLowerCase(),
+                )
+                  ? once
+                  : Effect.fail(refused),
+              ),
+            ),
       ),
     );
   };

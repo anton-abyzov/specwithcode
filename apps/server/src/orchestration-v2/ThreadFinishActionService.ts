@@ -56,6 +56,7 @@ import * as IdAllocator from "./IdAllocator.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
+import { explainPullRequestOpenFailure } from "./pullRequestOpenFailure.ts";
 
 const UNFINISHED_RUN_STATUSES: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
   "queued",
@@ -79,7 +80,7 @@ const NOTICE_TITLE: Record<FinishNoticeKind, string> = {
   opened: "Pull request opened",
   "auto-merge": "Auto-merge on",
   merged: "Merged",
-  blocked: "Not merged",
+  blocked: "Pull request blocked",
 };
 
 /** The latest run that actually started: the turn that just finished, when nothing follows it. */
@@ -264,8 +265,12 @@ export function failureNotice(
   const fields =
     typeof error === "object" && error !== null ? (error as Record<string, unknown>) : {};
   const message = fields.message === undefined ? String(error) : String(fields.message);
+  // GitHub's refusal in plain words first; the provider's own text stays below for the inspector.
+  const explained = explainPullRequestOpenFailure(error);
   const lines = [
-    `${summary}: ${errorDetail(error)}`,
+    ...(explained === null
+      ? [`${summary}: ${errorDetail(error)}`]
+      : [`${summary}: ${explained.cause}`, `Fix: ${explained.fix}`]),
     "",
     `Branch: ${context.branch}`,
     `Worktree: ${context.worktree}`,
@@ -280,8 +285,17 @@ export function failureNotice(
     if (typeof value === "string" || typeof value === "number") lines.push(`${label}: ${value}`);
   }
   const full = message.trim();
-  if (full !== errorDetail(error)) lines.push("", full);
+  if (explained !== null || full !== errorDetail(error)) lines.push("", full);
   return scrubLogSecrets(lines.join("\n"));
+}
+
+/**
+ * A worktree set's failure notice: each repository's one-line cause on the first line, then
+ * each repository's own block, so one block's details never run into the next one's cause.
+ */
+export function worktreeSetFailureNotice(problems: ReadonlyArray<string>): string {
+  const heads = problems.map((problem) => problem.split("\n", 1)[0] ?? problem);
+  return [`Could not open every pull request: ${heads.join("; ")}`, ...problems].join("\n\n");
 }
 
 interface PendingMerge {
@@ -599,7 +613,7 @@ export const make = Effect.gen(function* () {
       const detail = problems.join("; ");
       reported.set(thread.id, { checkout, detail, at: startedAt });
       if (failureNoticeDue(previous, checkout, detail))
-        yield* notice(thread.id, "blocked", `Could not open every pull request: ${detail}`);
+        yield* notice(thread.id, "blocked", worktreeSetFailureNotice(problems));
     } else reported.delete(thread.id);
   });
 

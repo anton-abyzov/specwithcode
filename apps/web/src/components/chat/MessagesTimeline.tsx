@@ -7238,7 +7238,11 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             <span
               className={cn(
                 answerPreview ? "min-w-0" : "min-w-0 flex-1",
-                pathLabel ? "flex items-baseline gap-1 overflow-hidden" : "truncate",
+                pathLabel
+                  ? "flex items-baseline gap-1 overflow-hidden"
+                  : workEntry.itemType === "system_notice"
+                    ? "whitespace-normal break-words"
+                    : "truncate",
                 headingClass,
               )}
               title={

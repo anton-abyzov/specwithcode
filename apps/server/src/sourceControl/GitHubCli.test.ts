@@ -10,6 +10,7 @@ import { ChildProcessSpawner } from "effect/process";
 
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
+import { explainPullRequestOpenFailure } from "../orchestration-v2/pullRequestOpenFailure.ts";
 import * as GitHubApi from "./GitHubApi.ts";
 import * as GitHubCli from "./GitHubCli.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
@@ -464,6 +465,45 @@ describe("GitHubCli writes", () => {
         body: "Body",
         maintainer_can_modify: true,
       });
+    }).pipe(Effect.provide(Layer.merge(layer, NodeServices.layer)), Effect.scoped);
+  });
+
+  it.effect("keeps GitHub's refusal, its login and repository on a failed create", () => {
+    const { layer } = harness({
+      remotes: remotesOutput(["origin", "https://github.com/anton-abyzov/specweave-umb.git"]),
+      api: {
+        rest: () =>
+          Effect.fail(
+            new GitHubApi.GitHubApiResponseError({
+              host: "github.com",
+              operation: "createPullRequest",
+              status: 422,
+              githubErrors: ["Validation Failed", "must be a collaborator"],
+              repository: "anton-abyzov/specweave-umb",
+              account: "abycrash",
+              credentialSource: "gh",
+            }),
+          ),
+      },
+    });
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const bodyFile = yield* fs.makeTempFileScoped({ suffix: ".md" });
+      yield* fs.writeFileString(bodyFile, "Body");
+      const gh = yield* GitHubCli.GitHubCli;
+      const error = yield* Effect.flip(
+        gh.createPullRequest({
+          cwd: "/repo",
+          baseBranch: "main",
+          headSelector: "feature",
+          title: "Title",
+          bodyFile,
+        }),
+      );
+      assert.strictEqual(
+        explainPullRequestOpenFailure(error)?.cause,
+        "GitHub login abycrash cannot write to anton-abyzov/specweave-umb",
+      );
     }).pipe(Effect.provide(Layer.merge(layer, NodeServices.layer)), Effect.scoped);
   });
 
