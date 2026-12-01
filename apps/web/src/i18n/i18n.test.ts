@@ -4,6 +4,7 @@ import * as NodeFS from "node:fs";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- a test that reads source files.
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
+import { MODEL_TRACK_LABELS } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { FULL_DISK_ACCESS_UNLOCKS, fullDiskAccessRiskLine } from "@specweave-studio/contracts";
@@ -219,8 +220,11 @@ describe("phrases", () => {
       needle.length < PREFIX
         ? sources.includes(needle)
         : (atQuote.get(needle.slice(0, PREFIX)) ?? []).some((at) => sources.startsWith(needle, at));
+    // The app shows these from the shared contracts package, which is not read here.
+    const fromContracts = new Set<string>(Object.values(MODEL_TRACK_LABELS));
     const stale = reference.filter(
-      (phrase) => !occurs(JSON.stringify(phrase)) && !occurs(`'${phrase}'`),
+      (phrase) =>
+        !occurs(JSON.stringify(phrase)) && !occurs(`'${phrase}'`) && !fromContracts.has(phrase),
     );
     expect(stale).toEqual([]);
   });

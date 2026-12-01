@@ -22,7 +22,7 @@ export interface GuidedTourStep {
   readonly route: GuidedTourRoute;
   /** CSS selectors tried in order; the first one on the page is spotlit. Empty: a centred card. */
   readonly targets: readonly string[];
-  /** A required target missing at desktop width is a bug the verifier fails on. */
+  /** A required target missing at desktop width is a bug the verifier fails on; a phone has no sidebar. */
   readonly required: boolean;
   readonly title: string;
   readonly body: string;
@@ -50,6 +50,8 @@ export const GUIDED_TOUR_NEXT = "Next";
 export const GUIDED_TOUR_BACK = "Back";
 export const GUIDED_TOUR_DONE = "Done";
 export const GUIDED_TOUR_SKIP = "Skip tour";
+/** The skill rollout's own label (SkillRollout.tsx). */
+export const GUIDED_TOUR_ALSO_ADD_ON = "Also add on";
 
 export const GUIDED_TOUR_STEPS: readonly GuidedTourStep[] = [
   {
@@ -63,7 +65,8 @@ export const GUIDED_TOUR_STEPS: readonly GuidedTourStep[] = [
   {
     id: "projects",
     route: "/",
-    targets: ["#sws-side-projects"],
+    // The two optional sidebars mark their own projects part.
+    targets: ["#sws-side-projects", '[data-guided-tour="projects"]'],
     required: true,
     title: "Projects",
     body: "Each project keeps its chats here, and a chat's menu holds Project settings for it.",
@@ -114,7 +117,8 @@ export const GUIDED_TOUR_STEPS: readonly GuidedTourStep[] = [
     ],
     required: false,
     title: "Turn skills on and share them",
-    body: "Each skill turns on or off per agent, and after an install Also add on puts the same copy on your other machines.",
+    body: "Each skill turns on or off per agent, and after an install {also} puts the same copy on your other machines.",
+    labels: { also: GUIDED_TOUR_ALSO_ADD_ON },
   },
   {
     id: "track-daily",
@@ -166,7 +170,7 @@ export const GUIDED_TOUR_STEPS: readonly GuidedTourStep[] = [
     targets: [sectionHeader("handoff-mode")],
     required: true,
     title: "Moving work between machines",
-    body: "Move thread… in a chat's menu runs it on another machine, and Move running threads… hands off the running chats marked Keep ready to move.",
+    body: "Move thread… in a chat's menu runs it on another machine, and Move running threads… hands off the running chats marked Keep ready to move; with one machine, nothing here needs setting until you join another.",
   },
   {
     id: "again",
