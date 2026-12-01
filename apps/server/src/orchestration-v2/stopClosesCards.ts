@@ -9,19 +9,23 @@
  *   no one left to read its result, so its questions are declined too.
  *
  * Only cards whose answer is just a message to the agent are closed here:
- * `ask_user` questions and reopened approvals. Cards with their own effect on
+ * `ask_user` questions, questions an update asked again, and reopened
+ * approvals. Cards with their own effect on
  * answer (a project action, a Gmail send) keep their own close path. A person
  * who stops a thread themselves can still answer its agent's questions.
  *
  * They are declined, not dismissed: a declined card counts as answered, so a
  * later update's reopen pass never asks it again.
  */
-import type { OrchestrationV2RuntimeRequest } from "@specweave-studio/contracts";
+import {
+  isPersonOnlyQuestionCard,
+  type OrchestrationV2RuntimeRequest,
+} from "@specweave-studio/contracts";
 
 /** `REOPENED_APPROVAL_PREFIX` in serviceUpdate/ServiceUpdateClosedQuestions.ts. */
 const REOPENED_APPROVAL = /^update-reopen-approval:/u;
-/** An `ask_user` question, as asked or as an update asked it again. */
-const ASK_USER = /^(?:update-reopen(?:-approval)?:)*ask-user:/u;
+/** An `ask_user` question, or any question an update asked again (native ones included). */
+const AGENT_QUESTION = /^(?:update-reopen(?:-approval)?:|ask-user:)/u;
 
 export function cardsClosedByStop(
   requests: ReadonlyArray<
@@ -34,6 +38,9 @@ export function cardsClosedByStop(
       request.status === "pending" &&
       request.kind === "user_input" &&
       request.responseCapability.type === "message" &&
-      (REOPENED_APPROVAL.test(request.id) || (stop.cancelledTask && ASK_USER.test(request.id))),
+      (REOPENED_APPROVAL.test(request.id) ||
+        (stop.cancelledTask &&
+          AGENT_QUESTION.test(request.id) &&
+          !isPersonOnlyQuestionCard(request.id))),
   );
 }

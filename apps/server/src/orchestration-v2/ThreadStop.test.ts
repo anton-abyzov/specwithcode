@@ -663,6 +663,8 @@ const CARDS = [
   "update-reopen-approval:step",
   "update-reopen:ask-user:question",
   "ask-user:decision",
+  // A provider's own question an update asked again.
+  "update-reopen:toolu_native",
   // A card with its own effect on answer keeps its own close path.
   "project-action:delete",
 ];
@@ -682,6 +684,7 @@ it.effect("a person's Stop declines only the approval an update reopened", () =>
     });
     assert.deepEqual(yield* cardStates(threadId, CARDS), [
       "decline",
+      "pending",
       "pending",
       "pending",
       "pending",
@@ -759,8 +762,8 @@ it.effect.each([
     // parent leaves the task's questions to them.
     const expected =
       how === "parent"
-        ? ["decline", "pending", "pending", "pending"]
-        : ["decline", "decline", "decline", "pending"];
+        ? ["decline", "pending", "pending", "pending", "pending"]
+        : ["decline", "decline", "decline", "decline", "pending"];
     assert.deepEqual(yield* cardStates(childThreadId, CARDS), expected);
     assert.deepEqual(yield* cardStates(grandchildThreadId, CARDS), expected);
   }).pipe(Effect.provide(layerTest)),

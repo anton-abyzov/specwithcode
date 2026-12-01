@@ -10950,6 +10950,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     readonly projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "subagents">;
     readonly cohortRunIds: ReadonlyArray<RunId>;
     readonly now: DateTime.Utc;
+    /**
+     * A coordinator cancelled this task. Passed apart from the command's cause,
+     * which stays a person's when they stopped the turn first.
+     */
+    readonly cancelledTask: boolean;
   }) =>
     Effect.gen(function* () {
       const emitEvent = emit(input.events, input.command);
@@ -11001,8 +11006,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const { runtimeRequests } = yield* projectionStore
           .getThreadRecords(thread.id, ["runtimeRequests"])
           .pipe(mapDispatchError(input.command));
-        const cancelledTask = input.command.cause === "delegated_cancel";
-        for (const request of cardsClosedByStop(runtimeRequests, { cancelledTask })) {
+        for (const request of cardsClosedByStop(runtimeRequests, input)) {
           yield* dispatchRuntimeRequestRespond(
             {
               type: "runtime-request.respond",
@@ -11205,11 +11209,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         requested.runId,
       );
       const command =
-        // A coordinator's cancel is a Stop no restart continues either, and it
-        // also closes the task's cards, so it keeps its cause.
-        userStop === undefined ||
-        (requested.cause ?? "user") === "user" ||
-        requested.cause === "delegated_cancel"
+        userStop === undefined || (requested.cause ?? "user") === "user"
           ? requested
           : { ...requested, reason: userStop.message, cause: "user" as const };
       const projection = yield* loadProjectionForCommand(
@@ -11291,6 +11291,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               projection,
               cohortRunIds: [completionCohortRunId],
               now,
+              cancelledTask: requested.cause === "delegated_cancel",
             })
           : Effect.gen(function* () {
               yield* disposeDelegatedCompletionCohort({
@@ -11692,7 +11693,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       for (const run of reached.values()) {
         yield* markStoppedRun({ command, events, thread: projection.thread, run, now });
       }
-      yield* holdStoppedThread({ command, events, projection, cohortRunIds: [], now });
+      yield* holdStoppedThread({
+        command,
+        events,
+        projection,
+        cohortRunIds: [],
+        now,
+        cancelledTask: command.cause === "delegated_cancel",
+      });
       return undefined;
     });
 
