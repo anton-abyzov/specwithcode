@@ -41,6 +41,8 @@ describe("prosePathMatches", () => {
       "GET /api/v1/schema.json?format=compact",
       "/tmp/a.md#section",
       "/tmp/notes/a.b c.md",
+      "/tmp/notes/a.b c final.md",
+      "/tmp/notes/a.b  c.md",
     ]) {
       expect(paths(text), text).toEqual([]);
     }

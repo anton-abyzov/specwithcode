@@ -4,7 +4,7 @@ Agents name files in their replies: `/Users/you/project/reports/summary.md`, `~/
 or `C:\Users\you\notes.txt`. SpecWithCode turns each one into a file chip. A path in backticks or in a
 Markdown link is always a chip. A path written as plain text becomes one when it is a full path
 (starting with `/`, `~/` or a drive letter) that ends in a file name with an extension, or in `/`
-for a folder. Click a chip to open the file in the viewer. The viewer shows HTML pages, Markdown, images, video, PDF and JSON.
+for a folder. Put a path with spaces in backticks. Click a chip to open the file in the viewer. The viewer shows HTML pages, Markdown, images, video, PDF and JSON.
 
 ## On this machine
 
