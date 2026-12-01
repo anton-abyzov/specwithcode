@@ -99,7 +99,10 @@ def idle(work):
     return all(type(work.get(key)) is int and work[key] == 0 for key in WORK_KEYS)
 
 
-# Work in the background that no count above shows. A Claude subagent can outlive its root turn
+# Work in the background that no count above shows. Running background turn items (a command
+# Codex keeps on a PTY after its turn, a dynamic tool, a subagent item) count as in
+# derivePendingBackgroundWork (packages/shared/src/orchestrationV2PendingBackgroundWork.ts),
+# except items of rolled-back runs and persistent dynamic-tool monitors. A Claude subagent can outlive its root turn
 # (its run completed, the subagent node still running) with no process of its own and no
 # pendingBackgroundTasks entry, so every live subagent node counts, whatever its run's status.
 # Startup recovery settles the subagents an earlier service process left. Provider threads that
@@ -109,6 +112,12 @@ SELECT (SELECT count(*) FROM orchestration_v2_projection_nodes
          WHERE kind = 'subagent' AND status IN ('pending', 'running', 'waiting'))
      + (SELECT count(*) FROM orchestration_v2_projection_provider_threads
          WHERE thread_id IS NOT NULL AND json_array_length(payload_json, '$.pendingBackgroundTasks') > 0)
+     + (SELECT count(*) FROM orchestration_v2_projection_turn_items i
+         WHERE i.type IN ('command_execution', 'dynamic_tool', 'subagent')
+           AND i.status IN ('pending', 'running', 'waiting')
+           AND NOT (i.type = 'dynamic_tool' AND json_extract(i.payload_json, '$.input.persistent') IS 1)
+           AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_runs r
+                            WHERE r.run_id = i.run_id AND r.status = 'rolled_back'))
 """
 
 
@@ -188,13 +197,21 @@ def refusal_fallback(u, identity, error, report=None, now=None):
         assert background_work(u.live_database.connect, own / 'userdata') == 0, NOT_ALLOWED
         return config
 
-    def still_idle():  # Before every signal: a shell started beneath a provider since stops the reap.
+    servers = {}
+
+    def still_idle():  # Before every signal: a shell, or a server, started since stops the reap.
         settled()
-        u.idle_providers(pid, uid, node, arguments)
+        current = {}
+        u.idle_providers(pid, uid, node, arguments, servers=current)
+        assert all(servers.get(item) == birth for item, birth in current.items()), \
+            'Owned service has unexpected descendants'
     try:
         config = settled()
-        digest = work_digest(u.guarded_row_counts(own / 'userdata'))
-        providers = u.idle_providers(pid, uid, node, arguments)
+        counts = u.guarded_row_counts(own / 'userdata')
+        providers = u.idle_providers(pid, uid, node, arguments, servers=servers)
+        # A server started since the window opened (a capability probe, a new thread's process)
+        # starts it again: kernel births, not wall-clock ages, decide.
+        digest = work_digest(dict(counts, providerServers=sorted('%d:%.6f' % item for item in servers.items())))
     except BaseException as reason:
         restart_window(reason)
         raise

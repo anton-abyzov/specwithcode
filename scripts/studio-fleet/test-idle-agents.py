@@ -51,7 +51,9 @@ SDK_CLAUDE = [CLAUDE, '--output-format', 'stream-json', '--verbose', '--input-fo
 # quiescence.kernel_process: (birth in epoch seconds, has a terminal). Processes default to old
 # and terminal-free; a test sets KERNEL[pid] for anything else.
 KERNEL = {}
+GONE = set()
 quiescence.KERNEL_PROCESS = lambda pid: KERNEL.get(pid, (0.0, False))
+quiescence.PROCESS_GONE = lambda pid: pid in GONE
 
 
 def process(pid, parent, executable, uid=501, started=START):
@@ -78,6 +80,7 @@ class FakeHost(object):
     def __init__(self, table, home):
         self.table, self.signals, self.now, self.before_signal = table, [], 0.0, None
         KERNEL.clear()
+        GONE.clear()
         self.argv = {101: ['/usr/bin/caffeinate', '-s', home + '/launch.sh'], 110: list(APP_SERVER)}
         self.args = self.argv[101]
 
@@ -283,6 +286,7 @@ CREATE TABLE orchestration_v2_effect_outbox(effect_id TEXT, status TEXT);
 CREATE TABLE orchestration_v2_projection_provider_sessions(session_id TEXT, status TEXT);
 CREATE TABLE orchestration_v2_projection_nodes(node_id TEXT PRIMARY KEY, thread_id TEXT, run_id TEXT, kind TEXT, status TEXT, started_at TEXT);
 CREATE TABLE orchestration_v2_projection_provider_threads(provider_thread_id TEXT PRIMARY KEY, thread_id TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_turn_items(turn_item_id TEXT PRIMARY KEY, thread_id TEXT, run_id TEXT, type TEXT, status TEXT, payload_json TEXT);
 CREATE TABLE orchestration_v2_thread_history_compactions(thread_id TEXT PRIMARY KEY, kind TEXT);
 CREATE TABLE unguarded_cache(value TEXT);
 """
@@ -542,6 +546,80 @@ class SnapshotFallback(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
                     self.refuse(0)
                 self.assertEqual(self.host.signals, [])
+
+    def test_a_command_on_a_terminal_beneath_codex_is_live_work(self):
+        """Review round 5: Codex keeps a command running on a PTY after its turn completes."""
+        self.m1()
+        self.refuse(0)
+        KERNEL[115] = (0.0, True)
+        with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
+            self.refuse(10)
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(self.host.signals, [])
+
+    def test_a_helper_the_kernel_cannot_read_waits_unless_it_exited(self):
+        self.m1()
+        quiescence.KERNEL_PROCESS, saved = (lambda pid: None if pid == 116 else (0.0, False)), quiescence.KERNEL_PROCESS
+        self.addCleanup(setattr, quiescence, 'KERNEL_PROCESS', saved)
+        with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
+            self.refuse(0)
+        GONE.add(116)  # It exited between ps and the kernel read: nothing to stop.
+        self.assertEqual(self.refuse(1), 'REFUSAL idle-agents claude=3 codex=1 wait=600')
+
+    def test_running_background_items_after_the_turn_are_busy(self):
+        cases = {
+            'a command Codex keeps running': ('command_execution', 'running', '{}', 'r0'),
+            'a dynamic tool': ('dynamic_tool', 'running', '{"input": {}}', 'r0'),
+            'a subagent item': ('subagent', 'waiting', '{}', None),
+        }
+        for name, (kind, status, payload, run) in cases.items():
+            with self.subTest(item=name):
+                self.setUp()
+                self.m1()
+                self.refuse(0)
+                db = sqlite3.connect(str(self.db))
+                db.execute("INSERT INTO orchestration_v2_projection_turn_items VALUES ('i', 't', ?, ?, ?, ?)",
+                           (run, kind, status, payload))
+                db.commit()
+                db.close()
+                with self.assertRaisesRegex(AssertionError, idle_agents.NOT_ALLOWED):
+                    self.refuse(10)
+                self.assertEqual(self.host.signals, [])
+        # Finished items, a rolled-back run's item and a persistent monitor do not count.
+        self.setUp()
+        self.m1()
+        self.sql("INSERT INTO orchestration_v2_projection_runs VALUES ('rb', 't', 'rolled_back');"
+                 "INSERT INTO orchestration_v2_projection_turn_items VALUES ('a', 't', 'r0', 'command_execution', 'completed', '{}');"
+                 "INSERT INTO orchestration_v2_projection_turn_items VALUES ('b', 't', 'rb', 'command_execution', 'running', '{}');"
+                 "INSERT INTO orchestration_v2_projection_turn_items VALUES ('c', 't', 'r0', 'dynamic_tool', 'running', "
+                 "'{\"input\": {\"persistent\": true}}');")
+        self.refuse(0)
+        self.assertEqual(self.refuse(10), 'REFUSAL idle-agents claude=3 codex=1 stopped=12')
+
+    def test_a_server_started_during_the_window_starts_it_again(self):
+        """Review round 5: a capability probe that starts late in the window, even with a clock
+        step that makes its birth look old, is a new server: the window starts again."""
+        self.m1()
+        self.assertEqual(self.refuse(0), 'REFUSAL idle-agents claude=3 codex=1 wait=600')
+        self.host.table[153] = process(153, 100, CLAUDE)
+        self.host.argv[153] = list(SDK_CLAUDE)
+        KERNEL[153] = (time.time() - 3600, False)
+        self.assertEqual(self.refuse(10), 'REFUSAL idle-agents claude=4 codex=1 wait=600')
+        self.assertEqual(self.host.signals, [])
+
+    def test_a_server_started_during_the_reap_stops_it(self):
+        self.m1()
+        self.refuse(0)
+
+        def server_appears(pid, number):
+            if 153 not in self.host.table:
+                self.host.table[153] = process(153, 100, CLAUDE)
+                self.host.argv[153] = list(SDK_CLAUDE)
+        self.host.before_signal = server_appears
+        with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
+            self.refuse(10)
+        self.assertIn(153, self.host.table)
+        self.assertNotIn(153, {pid for pid, _ in self.host.signals})
 
     def test_a_provider_the_kernel_cannot_read_keeps_waiting(self):
         self.m1()

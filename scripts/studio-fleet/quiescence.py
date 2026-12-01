@@ -675,7 +675,19 @@ def kernel_process(pid):
     return value.seconds + value.micros / 1e6, terminal
 
 
-KERNEL_PROCESS = kernel_process  # Tests replace it.
+def process_gone(pid):
+    """True once `pid` no longer exists (a helper that exited between ps and the kernel read)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+KERNEL_PROCESS = kernel_process  # Tests replace these two.
+PROCESS_GONE = process_gone
 
 
 def _idle_server(item, name, now):
@@ -712,6 +724,12 @@ def idle_provider_trees(processes, root_pid, uid, others, spared, argv_reader, e
         name = servers[top['pid']]
         if name is None or item['uid'] != uid or (item is not top and not IDLE_PROVIDER_SERVERS[name][1]):
             raise UnexpectedDescendants([item])
+        if item is not top:  # A helper on a terminal (Codex runs commands on a PTY) is live work.
+            known = KERNEL_PROCESS(item['pid'])
+            if known is None and PROCESS_GONE(item['pid']):
+                continue
+            if known is None or known[1]:
+                raise UnexpectedDescendants([item])
         found[item['pid']] = name
     if len(servers) > IDLE_PROVIDER_MAX_SERVERS or len(found) > IDLE_PROVIDER_MAX_PROCESSES:
         raise UnexpectedDescendants([item for item in others if item['pid'] in found])
@@ -719,9 +737,10 @@ def idle_provider_trees(processes, root_pid, uid, others, spared, argv_reader, e
 
 
 def idle_providers(pid, uid, executable, supervisor_argv, *, process_reader=None, argv_reader=None,
-                   executable_reader=None):
+                   executable_reader=None, servers=None):
     """The idle provider servers beneath a verified service, as {provider: servers}; raises as
-    idle_provider_trees does. Read-only: nothing is signalled."""
+    idle_provider_trees does. `servers`, when given, receives {pid: kernel birth} of each
+    server, so a caller can tell a server started since. Read-only: nothing is signalled."""
     argv_reader = argv_reader or read_argv
     processes, _, others, spared = _reap_inventory(pid, uid, executable, supervisor_argv,
                                                    process_reader or read_processes, argv_reader)
@@ -730,6 +749,11 @@ def idle_providers(pid, uid, executable, supervisor_argv, *, process_reader=None
     for item_pid, name in found.items():
         if processes[item_pid]['parent'] == pid:
             names[name] = names.get(name, 0) + 1
+            if servers is not None:
+                known = KERNEL_PROCESS(item_pid)
+                if known is None:
+                    raise UnexpectedDescendants([processes[item_pid]])
+                servers[item_pid] = known[0]
     return names
 
 
