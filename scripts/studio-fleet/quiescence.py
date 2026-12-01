@@ -635,7 +635,9 @@ IDLE_PROVIDER_SERVERS = {
 }
 # The helpers an idle Codex app-server keeps (M3 and m1): its code-mode host, node_repl, and
 # node MCP servers directly beneath it; deeper down only the host and node_repl. Anything else
-# beneath Codex (a command an MCP helper started after its tool returned) is live work.
+# beneath Codex (a command an MCP helper started after its tool returned) is live work. Helpers
+# are known by executable basename only: a live command that names itself node_repl or
+# codex-code-mode-host beneath Codex, with no durable item for its work, would still qualify.
 CODEX_HELPERS = ({'codex-code-mode-host', 'node_repl', 'node'}, {'codex-code-mode-host', 'node_repl'})
 IDLE_CLAUDE_MIN_AGE = 120  # seconds
 IDLE_PROVIDER_MAX_SERVERS = 16

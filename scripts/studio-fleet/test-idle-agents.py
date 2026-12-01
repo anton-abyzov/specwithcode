@@ -588,6 +588,7 @@ class SnapshotFallback(unittest.TestCase):
             'a persistent monitor (it keeps the session open)': (
                 'dynamic_tool', 'running', '{"input": {"persistent": true}}', 'r0'),
             'an archived thread': ('command_execution', 'running', '{}', 'r0'),
+            'a deleted thread (its detach may have failed)': ('dynamic_tool', 'running', '{"input": {"persistent": true}}', 'r0'),
             'a subagent item': ('subagent', 'waiting', '{}', None),
         }
         for name, (kind, status, payload, run) in cases.items():
@@ -596,8 +597,10 @@ class SnapshotFallback(unittest.TestCase):
                 self.m1()
                 self.refuse(0)
                 db = sqlite3.connect(str(self.db))
-                if name == 'an archived thread':  # Archived is not deleted: its work may still run.
+                if name == 'an archived thread':  # Its work may still run.
                     db.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t', NULL, '2026-10-19T08:00:00Z')")
+                if name.startswith('a deleted thread'):
+                    db.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t', '2026-10-19T08:00:00Z', NULL)")
                 db.execute("INSERT INTO orchestration_v2_projection_turn_items VALUES ('i', 't', ?, ?, ?, ?)",
                            (run, kind, status, payload))
                 db.commit()
@@ -605,17 +608,12 @@ class SnapshotFallback(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, idle_agents.NOT_ALLOWED):
                     self.refuse(10)
                 self.assertEqual(self.host.signals, [])
-        # Finished items, a rolled-back run's item and anything left on a deleted thread do not count.
+        # Finished items and a rolled-back run's item do not count.
         self.setUp()
         self.m1()
         self.sql("INSERT INTO orchestration_v2_projection_runs VALUES ('rb', 't', 'rolled_back');"
-                 "INSERT INTO orchestration_v2_projection_threads VALUES ('gone', '2026-10-19T08:00:00Z', NULL);"
                  "INSERT INTO orchestration_v2_projection_turn_items VALUES ('a', 't', 'r0', 'command_execution', 'completed', '{}');"
-                 "INSERT INTO orchestration_v2_projection_turn_items VALUES ('b', 't', 'rb', 'command_execution', 'running', '{}');"
-                 "INSERT INTO orchestration_v2_projection_turn_items VALUES ('c', 'gone', 'r9', 'command_execution', 'running', '{}');"
-                 "INSERT INTO orchestration_v2_projection_nodes VALUES ('n', 'gone', 'r9', 'subagent', 'running', NULL);"
-                 "INSERT INTO orchestration_v2_projection_provider_threads VALUES "
-                 "('p', 'gone', '{\"pendingBackgroundTasks\": [{\"id\": \"a\"}]}');")
+                 "INSERT INTO orchestration_v2_projection_turn_items VALUES ('b', 't', 'rb', 'command_execution', 'running', '{}');")
         self.refuse(0)
         self.assertEqual(self.refuse(10), 'REFUSAL idle-agents claude=3 codex=1 stopped=12')
 
