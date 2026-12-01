@@ -88,7 +88,7 @@ describe("lastSessionLocation", () => {
         return () => undefined;
       },
     });
-    listener?.({
+    listener!({
       toLocation: {
         pathname: "/projects/My Projects",
         href: "/projects/My%20Projects?thread=thread-1",
