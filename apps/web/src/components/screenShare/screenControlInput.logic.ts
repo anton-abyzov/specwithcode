@@ -81,6 +81,12 @@ export const isControlKey = (code: string, keys2 = false): boolean =>
 /** With a key held and nothing else to send, a record this often keeps the machine holding it. */
 export const KEEP_HELD_MS = 2_000;
 
+/**
+ * How long input waits, after the browser says Command is up, for the Mac shortcut capture's own
+ * key events to arrive (they travel separately and happened first). Usually a few milliseconds.
+ */
+export const COMMAND_WAIT_MS = 100;
+
 const MODIFIER_CODES: ReadonlySet<string> = new Set([
   "ShiftLeft",
   "ShiftRight",
@@ -278,11 +284,19 @@ export class ControlInput {
   /** The capture reads this Mac's keyboard (a helper from December 1, 2026 says so when armed). */
   private sampling = false;
   /**
-   * The browser said Command was up before the capture's own Command key-up came: Command went up
-   * there already (`keepPressed`), and the keys pressed under it wait for that key-up, which says
-   * which of them are still down.
+   * Command keys let go there before the capture's own key-up for them came (the wait below ran
+   * out). The keys pressed under Command wait for the last of those key-ups, which says which of
+   * them are still down.
    */
-  private sweepPending = false;
+  private readonly lateCommands = new Set<string>();
+  /**
+   * The browser said Command was up while the capture had not said so yet: its key events may still
+   * be on their way, and happened before that pointer event. What comes after `at` waits, and the
+   * capture's keys go in at `at`, until the capture lets go of the last Command or `until` passes.
+   */
+  private barrier: { at: number; readonly until: number } | null = null;
+  /** `reconcile` is queuing what the browser's flags say: that goes after, never at the barrier. */
+  private fromFlags = false;
   /** Physical Command keys held here during a chord: one still held takes over at its end. */
   private readonly chordMeta = new Set<string>();
   /** The other Option, held here during a chord: still held at its end, it goes down again there. */
@@ -372,6 +386,22 @@ export class ControlInput {
 
   /** Ends a trackpad scroll or pinch that has gone quiet. */
   tick(now: number): void {
+    // The capture's Command key-up never came in time: Command goes up there now, ahead of what
+    // waited, and the keys pressed under it wait for that key-up when it comes (`lateCommands`).
+    if (this.barrier !== null && now >= this.barrier.until) {
+      for (const code of ["MetaLeft", "MetaRight"])
+        if (this.keys.has(code)) {
+          this.push({
+            t: "key",
+            code,
+            down: false,
+            ...(this.commandHeldBut(code) ? {} : { keepPressed: true as const }),
+          });
+          this.lateCommands.add(code);
+        }
+      if (this.underCommand.size === 0) this.lateCommands.clear();
+      this.barrier = null;
+    }
     if (this.scrollAt !== null && now - this.scrollAt > GESTURE_QUIET_MS) this.endScroll();
     if (this.zoomAt !== null && now - this.zoomAt > GESTURE_QUIET_MS) this.endZoom();
   }
@@ -419,14 +449,13 @@ export class ControlInput {
       this.commandHeld
     )
       this.underCommand.add(sample.code);
-    if (meta && sample.down) this.sweepPending = false;
-    // The capture's Command key-up after the browser already let go of Command: only the keys
-    // pressed under it that are up go now.
-    if (!sample.down && meta && !this.keys.has(sample.code) && this.sweepPending) {
-      if (!this.commandHeld) {
-        this.sweepPending = false;
+    if (meta && sample.down) this.lateCommands.delete(sample.code);
+    // The capture's own key-up for a Command already let go there: when it is the last of them,
+    // only the keys pressed under Command that are up go now.
+    if (!sample.down && meta && !this.keys.has(sample.code) && this.lateCommands.has(sample.code)) {
+      this.lateCommands.delete(sample.code);
+      if (this.lateCommands.size === 0 && !this.commandHeld)
         this.letGoUnderCommand(extra, sample.held === undefined ? undefined : new Set(sample.held));
-      }
       return;
     }
     // The last Command let go: the keys pressed with it get no key-up of their own.
@@ -434,7 +463,7 @@ export class ControlInput {
     if (!sample.down && meta && this.keys.has(sample.code)) {
       const other = sample.code === "MetaLeft" ? "MetaRight" : "MetaLeft";
       if (!this.keys.has(other)) {
-        this.sweepPending = false;
+        this.lateCommands.clear();
         // The capture read this Mac's keyboard: only keys it says are up go up with Command,
         // and one still down (Command let go before C) stays held until its own key-up.
         keep = this.keepsPressed && sample.held !== undefined;
@@ -451,6 +480,8 @@ export class ControlInput {
       },
       at,
     );
+    // The capture let go of the last Command: what waited behind the barrier goes now.
+    if (this.barrier !== null && !this.commandHeld) this.barrier = null;
   }
 
   /** Whether a Command other than `code` is held here. */
@@ -557,7 +588,8 @@ export class ControlInput {
   setCaptured(on: boolean, sampling = false): void {
     this.captured = on;
     this.sampling = on && sampling;
-    this.sweepPending = false;
+    this.lateCommands.clear();
+    this.barrier = null;
   }
 
   /** Keys come from a capture that reads this Mac's keyboard, to a machine that reads `keepPressed`. */
@@ -567,8 +599,22 @@ export class ControlInput {
 
   /** Queues one event; `at` is when it happened, kept for a press (1519). */
   push(event: ScreenShareInputEvent, at?: number): void {
+    // The capture's own keys, while input waits on the barrier, go in at it: they came first.
+    const insertAt =
+      (event.t === "key" || event.t === "text") && this.barrier !== null && !this.fromFlags
+        ? this.barrier.at
+        : null;
+    const notePress = () => {
+      if (insertAt === null) this.pressTimes.push(at ?? Number.NaN);
+      else
+        this.pressTimes.splice(
+          this.queue.slice(0, insertAt).filter(isPress).length,
+          0,
+          at ?? Number.NaN,
+        );
+    };
     if (event.t === "text") {
-      this.pressTimes.push(at ?? Number.NaN);
+      notePress();
     } else if (event.t === "key") {
       if (!isControlKey(event.code, this.options.keys2 === true)) return;
       // A key let go that was never pressed here is not sent.
@@ -578,7 +624,7 @@ export class ControlInput {
         this.keys.delete(event.code);
         this.underCommand.delete(event.code);
       }
-      if (event.down) this.pressTimes.push(at ?? Number.NaN);
+      if (event.down) notePress();
     } else {
       this.last = { x: event.x, y: event.y };
       if (event.t === "button") {
@@ -587,7 +633,11 @@ export class ControlInput {
         else this.buttons.delete(event.button);
         if (event.down) this.pressTimes.push(at ?? Number.NaN);
       }
-      const previous = this.queue.at(-1);
+      // Nothing that waits merges into what may go: the barrier keeps its place.
+      const previous =
+        this.barrier !== null && this.queue.length <= this.barrier.at
+          ? undefined
+          : this.queue.at(-1);
       if (event.t === "move" && previous?.t === "move") {
         this.queue[this.queue.length - 1] = event;
         return;
@@ -631,7 +681,10 @@ export class ControlInput {
         return;
       }
     }
-    this.queue.push(event);
+    if (insertAt !== null && this.barrier !== null) {
+      this.queue.splice(insertAt, 0, event);
+      this.barrier.at += 1;
+    } else this.queue.push(event);
   }
 
   /**
@@ -640,7 +693,16 @@ export class ControlInput {
    * before the event's own input is queued, so that input is not sent under a stale modifier or
    * as a drag; `except` is the event's own key or button, which keeps its own transition.
    */
-  reconcile(flags: HeldFlags, except?: string): void {
+  reconcile(flags: HeldFlags, except?: string, now?: number): void {
+    this.fromFlags = true;
+    try {
+      this.reconcileFlags(flags, except, now);
+    } finally {
+      this.fromFlags = false;
+    }
+  }
+
+  private reconcileFlags(flags: HeldFlags, except?: string, now?: number): void {
     // An Option+Tab chord holds Command there while Option is held here: Option let go ends it.
     // A Command whose key-up was lost during the chord is not held at its end.
     if (this.chord !== null && !flags.metaKey) this.chordMeta.clear();
@@ -649,19 +711,13 @@ export class ControlInput {
       this.chordKey({ code: this.chord, down: false });
     for (const [flag, codes] of FLAG_CODES) {
       if (flags[flag] || (flag === "metaKey" && this.chord !== null)) continue;
-      // Command found up before the capture's own key-up: it goes up there now, so the input that
-      // follows is not a Command shortcut, but the keys pressed under it wait for that key-up,
-      // which says whether each is still down (Command let go before C).
+      // Command found up before the capture said so: the capture's key events may still be on
+      // their way (V of Cmd+V, then Command's key-up), so this event and what follows wait for
+      // them, at most `COMMAND_WAIT_MS`. Command then goes up in its place, and the keys pressed
+      // under it go only as that key-up says (Command let go before C).
       if (flag === "metaKey" && this.keepsPressed) {
-        for (const code of codes)
-          if (code !== except && this.keys.has(code))
-            this.push({
-              t: "key",
-              code,
-              down: false,
-              ...(this.commandHeldBut(code) ? {} : { keepPressed: true as const }),
-            });
-        if (!this.commandHeld && this.underCommand.size > 0) this.sweepPending = true;
+        if (this.commandHeld && this.barrier === null)
+          this.barrier = { at: this.queue.length, until: (now ?? 0) + COMMAND_WAIT_MS };
         continue;
       }
       for (const code of codes)
@@ -682,7 +738,8 @@ export class ControlInput {
   /** Lets go of everything held here: queued as key and button ups, and gesture ends. */
   releaseAll(): void {
     this.chord = null;
-    this.sweepPending = false;
+    this.lateCommands.clear();
+    this.barrier = null;
     this.chordMeta.clear();
     this.chordAlt.clear();
     this.endScroll();
@@ -704,15 +761,20 @@ export class ControlInput {
    * Whether the queue holds a key or a button, pressed or let go: then it is sent now, not at the
    * next tick, with the moves queued before it going first in the same record (1519).
    */
+  /** How many queued events may go now: those before the barrier, or all. */
+  private get sendable(): number {
+    return this.barrier === null ? this.queue.length : this.barrier.at;
+  }
+
   get urgent(): boolean {
-    return this.queue.some(
+    return this.queue.slice(0, this.sendable).some(
       (event) => event.t === "key" || event.t === "button" || event.t === "text",
     );
   }
 
   /** Whether anything waits to be sent. */
   get pending(): boolean {
-    return this.queue.length > 0;
+    return this.sendable > 0;
   }
 
   /** The next record's events, oldest first; the rest wait for the next send. */
@@ -722,8 +784,10 @@ export class ControlInput {
 
   /** The next record and when its first press happened, if it holds one whose time was told. */
   takeRecord(): { readonly events: Array<ScreenShareInputEvent>; readonly pressedAt?: number } {
-    const events = this.queue.slice(0, SCREEN_SHARE_INPUT_MAX_EVENTS);
-    this.queue = this.queue.slice(SCREEN_SHARE_INPUT_MAX_EVENTS);
+    const count = Math.min(SCREEN_SHARE_INPUT_MAX_EVENTS, this.sendable);
+    const events = this.queue.slice(0, count);
+    this.queue = this.queue.slice(count);
+    if (this.barrier !== null) this.barrier.at -= count;
     // Counted as `push` counts them, so each record's first press keeps its own time.
     const presses = events.filter(isPress).length;
     const first = this.pressTimes.splice(0, presses)[0];

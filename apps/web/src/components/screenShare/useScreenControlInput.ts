@@ -158,6 +158,7 @@ export function useScreenControlInput(input: {
           ...("buttons" in event ? { buttons: event.buttons } : {}),
         },
         except,
+        performance.now(),
       );
     const onPointerMove = (event: PointerEvent) => {
       reconcile(event);
