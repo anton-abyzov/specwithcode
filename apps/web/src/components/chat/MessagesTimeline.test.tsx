@@ -3866,6 +3866,8 @@ describe("messages another agent sent (1068)", () => {
   });
 
   it("folds a long one as 1043 does in Normal and opens it in Verbose", async () => {
+    // Its prose paths are file chips (1583); their icons need the sprite, already in the page here.
+    vi.stubGlobal("document", { ...document, getElementById: () => ({}) });
     const normal = await render("normal", [agentEntry(REPORT)]);
     expect(normal).toContain('"data-worker-message":"folded"');
     expect(normal).not.toContain("ENOSPC");

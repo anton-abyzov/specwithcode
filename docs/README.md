@@ -6,6 +6,7 @@
 - [Welcome wizard](./user/welcome-wizard.md)
 - [Messages and context](./user/composer.md)
 - [Files in question answers](./user/question-attachments.md)
+- [Opening files and links](./user/opening-files-and-links.md)
 - [Working with threads](./user/thread-sidebar.md)
 - [Threads from older SpecWithCode versions](./user/thread-migration.md)
 - [Permission modes](./user/permission-modes.md)

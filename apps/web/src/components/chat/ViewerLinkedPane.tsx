@@ -31,6 +31,7 @@ import { hostFilePreview } from "../files/hostFilePreview";
 import { useProjectFileQuery } from "../files/projectFilesQueryState";
 import { PullRequestDetailPanel } from "../pullRequest/PullRequestDetailPanel";
 import { Button } from "../ui/button";
+import { openFileFromMachine } from "./fileMachines";
 import { mayBeMissing, MissingFileNotice } from "./MissingFileNotice";
 
 function fileName(target: ViewerFileTarget): string {
@@ -204,6 +205,9 @@ function LinkedFile(props: {
             path={missingPath}
             error={file.error}
             actions={actions("outline")}
+            onOpenFrom={(machine, missing) =>
+              openFileFromMachine(machine, missing, { threadRef: target.threadRef })
+            }
             onOpen={(path) =>
               openFileInFront({
                 environmentId: target.environmentId,

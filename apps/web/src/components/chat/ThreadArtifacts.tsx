@@ -43,6 +43,7 @@ import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { openFileInFront, stepOutOfViewerOverlay } from "~/lib/openInFront";
 import { resolvePathLinkTarget } from "~/terminal-links";
+import { openFileFromMachine } from "./fileMachines";
 import { readLocalApi } from "~/localApi";
 import {
   ARTIFACT_KIND_LABEL,
@@ -1068,6 +1069,9 @@ function ArtifactBody(props: {
         path={path}
         error={null}
         actions={<CopyPathButton path={path} />}
+        onOpenFrom={(machine, missing) =>
+          openFileFromMachine(machine, missing, { threadRef: props.threadRef })
+        }
       />
     );
   }
@@ -1147,6 +1151,9 @@ function ArtifactBody(props: {
         path={path}
         error={`${artifact.name} could not be loaded from the host.`}
         actions={<CopyPathButton path={path} />}
+        onOpenFrom={(machine, missing) =>
+          openFileFromMachine(machine, missing, { threadRef: props.threadRef })
+        }
       />
     );
   }
@@ -1251,6 +1258,9 @@ function ArtifactText(props: {
         path={meta.filePath}
         error={file.error}
         actions={<CopyPathButton path={meta.filePath} />}
+        onOpenFrom={(machine, missing) =>
+          openFileFromMachine(machine, missing, { threadRef: props.threadRef })
+        }
       />
     );
   }

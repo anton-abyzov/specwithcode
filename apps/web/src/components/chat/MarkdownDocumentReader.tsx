@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 
 import { useProjectFileQuery } from "../files/projectFilesQueryState";
 import { Button } from "../ui/button";
+import { openFileFromMachine } from "./fileMachines";
 import { mayBeMissing, MissingFileNotice } from "./MissingFileNotice";
 import { MarkdownDocumentView, ReportReader } from "./ReportReader";
 
@@ -79,6 +80,9 @@ export function MarkdownDocumentReader(props: {
           error={file.error}
           onOpen={props.onOpenFile}
           actions={openExternally}
+          onOpenFrom={(machine, missing) =>
+            openFileFromMachine(machine, missing, { threadRef: props.threadRef ?? null })
+          }
         />
       ) : file.error !== null ? (
         <div className="flex flex-col items-start gap-3 font-sans text-sm" role="alert">

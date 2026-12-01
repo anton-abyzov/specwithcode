@@ -43,6 +43,10 @@ vi.mock("./chat/ThreadArtifacts", () => ({
   ),
 }));
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => null }));
+vi.mock("./chat/fileMachines", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./chat/fileMachines")>()),
+  useMachineName: () => "Studio Mac",
+}));
 vi.mock("../hooks/useTheme", () => ({ useTheme: () => ({ resolvedTheme: "dark" }) }));
 vi.mock("../hooks/useSettings", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../hooks/useSettings")>();
@@ -221,7 +225,10 @@ it("keeps a missing path with a folder as a link that says where it looked", asy
     link!.props.onClick({ preventDefault: vi.fn(), stopPropagation: vi.fn() });
   });
   expect(state.toast).toHaveBeenCalledWith(
-    expect.objectContaining({ title: "llms.txt was not found" }),
+    expect.objectContaining({
+      title: "File not found on Studio Mac",
+      description: expect.stringContaining("llms.txt"),
+    }),
   );
 });
 

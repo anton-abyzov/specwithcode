@@ -5,12 +5,28 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({
   folders: new Map<string, ReadonlyArray<string>>(),
+  /** Folders on the other machine, `office`. */
+  officeFolders: new Map<string, ReadonlyArray<string>>(),
+  reach: new Map<string, string>([
+    ["host", "connected"],
+    ["office", "connected"],
+  ]),
 }));
 vi.mock("./useExistingFileLinks", () => ({
-  folderEntriesOnHost: async (_environmentId: unknown, folder: string) => {
-    const names = state.folders.get(folder);
+  folderEntriesOnHost: async (environmentId: unknown, folder: string) => {
+    const names = (environmentId === "office" ? state.officeFolders : state.folders).get(folder);
     return names ? names.map((path) => ({ path, kind: "file" })) : null;
   },
+}));
+vi.mock("../../state/machineReach", () => ({
+  useMachineReachStates: () => state.reach,
+  isEnvironmentUnreachable: (reach: string) => reach === "offline",
+}));
+vi.mock("../../studio/machineIdentity", () => ({
+  useMachineIdentities: () => (id: string) => ({
+    environmentId: id,
+    name: id === "host" ? "Studio Mac" : "Office Mac",
+  }),
 }));
 
 import { mayBeMissing, MissingFileNotice, similarFileNames } from "./MissingFileNotice";
@@ -22,6 +38,11 @@ const environmentId = EnvironmentId.make("host");
 let renderer: ReactTestRenderer | undefined;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  state.officeFolders = new Map();
+  state.reach = new Map([
+    ["host", "connected"],
+    ["office", "connected"],
+  ]);
   state.folders = new Map([
     [
       AUDIT,
@@ -43,10 +64,21 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function render(path: string, onOpen = vi.fn(), error: string | null = "Failed") {
+async function render(
+  path: string,
+  onOpen = vi.fn(),
+  error: string | null = "Failed",
+  onOpenFrom?: (machine: { environmentId: string; name: string }, path: string) => void,
+) {
   await act(async () => {
     renderer = create(
-      <MissingFileNotice environmentId={environmentId} path={path} error={error} onOpen={onOpen} />,
+      <MissingFileNotice
+        environmentId={environmentId}
+        path={path}
+        error={error}
+        onOpen={onOpen}
+        onOpenFrom={onOpenFrom}
+      />,
     );
   });
   return onOpen;
@@ -58,7 +90,7 @@ function text() {
 
 it("offers the real files beside a shorthand path that is not a file", async () => {
   const onOpen = await render(BRACE);
-  expect(text()).toContain("findings-{B,C,D,E}.md was not found.");
+  expect(text()).toContain("File not found on Studio Mac.");
   expect(text()).toContain(BRACE);
   const buttons = renderer!.root.findAllByType("button");
   expect(buttons.map((button) => button.props.children)).toEqual([
@@ -74,12 +106,12 @@ it("offers the real files beside a shorthand path that is not a file", async () 
 
 it("says when the folder itself is not there", async () => {
   await render("/Users/me/gone/report.md");
-  expect(text()).toContain("report.md was not found: its folder does not exist");
+  expect(text()).toContain("File not found on Studio Mac: its folder does not exist");
 });
 
 it("explains a file the list knows is missing even when its folder is gone too", async () => {
   await render("/Users/me/gone/report.md", vi.fn(), null);
-  expect(text()).toContain("report.md was not found: its folder does not exist");
+  expect(text()).toContain("File not found on Studio Mac: its folder does not exist");
   expect(text()).toContain("/Users/me/gone/report.md");
   expect(renderer!.root.findAll((node) => node.props.role === "alert")).toHaveLength(0);
 });
@@ -87,7 +119,41 @@ it("explains a file the list knows is missing even when its folder is gone too",
 it("keeps the server's words when the file is there but did not read", async () => {
   await render(`${AUDIT}/brief.md`, vi.fn(), "Failed to read file 'x'.");
   expect(text()).toContain("Failed to read file 'x'.");
-  expect(text()).not.toContain("was not found");
+  expect(text()).not.toContain("File not found");
+});
+
+it("offers the file from another machine that has it, read-only", async () => {
+  state.officeFolders = new Map([["/Users/me/reports", ["gallery.html"]]]);
+  const onOpenFrom = vi.fn();
+  await render("/Users/me/reports/gallery.html", vi.fn(), "Failed", onOpenFrom);
+  expect(text()).toContain("File not found on Studio Mac");
+  expect(text()).toContain("gallery.html is on Office Mac.");
+  const open = renderer!.root
+    .findAllByType("button")
+    .find((button) => button.props.children === "Open from Office Mac");
+  expect(open).toBeDefined();
+  await act(async () => open!.props.onClick());
+  expect(onOpenFrom).toHaveBeenCalledWith(
+    { environmentId: "office", name: "Office Mac" },
+    "/Users/me/reports/gallery.html",
+  );
+});
+
+it("does not look on other machines without a way to open from them", async () => {
+  state.officeFolders = new Map([["/Users/me/reports", ["gallery.html"]]]);
+  await render("/Users/me/reports/gallery.html");
+  expect(text()).not.toContain("Open from");
+});
+
+it("says the machine is offline instead of reading it", async () => {
+  state.reach = new Map([
+    ["host", "offline"],
+    ["office", "connected"],
+  ]);
+  await render(`${AUDIT}/brief.md`, vi.fn(), null, vi.fn());
+  expect(text()).toContain("Studio Mac is offline, so brief.md cannot be opened now.");
+  expect(text()).toContain(`${AUDIT}/brief.md`);
+  expect(text()).not.toContain("File not found");
 });
 
 it("picks similar names by extension and shared start", () => {
