@@ -40,6 +40,7 @@ describe("prosePathMatches", () => {
       "x/Users/me/a.md",
       "GET /api/v1/schema.json?format=compact",
       "/tmp/a.md#section",
+      "/tmp/notes/a.b c.md",
     ]) {
       expect(paths(text), text).toEqual([]);
     }
@@ -50,6 +51,10 @@ describe("prosePathMatches", () => {
       "/tmp/reports/東京.csv",
       "~/Отчёты/итог.md",
     ]);
+    // A decomposed accent (e + U+0301) stays inside the name.
+    expect(paths("See /tmp/cafe\u0301/menu.md now")).toEqual(["/tmp/cafe\u0301/menu.md"]);
+    // A following word that is not a file name keeps the path.
+    expect(paths("Wrote /tmp/a.md and b")).toEqual(["/tmp/a.md"]);
   });
 
   it("reports where each path sits", () => {

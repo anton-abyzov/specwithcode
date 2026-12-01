@@ -2454,8 +2454,10 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
           position,
         );
 
+        // Copying a path needs no machine; every other item opens the file there.
+        if (clicked !== "copy-relative" && clicked !== "copy-full" && saidOffline()) return;
         if (clicked === "preview-media") {
-          if (!saidOffline()) onOpenMedia?.();
+          onOpenMedia?.();
           return;
         }
         if (clicked === "open") {

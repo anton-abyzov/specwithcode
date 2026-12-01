@@ -270,7 +270,9 @@ function LinkedFile(props: {
             pathKey={target.path}
             text={contents}
             environmentId={target.environmentId}
-            threadRef={threadRef}
+            // Previews sign an absolute path, which any machine serves for any
+            // thread; only the panel and links are tied to the thread's machine.
+            threadRef={target.threadRef}
             cwd={target.cwd}
             revealLine={target.line}
             renderMarkdown={renderMarkdown}
