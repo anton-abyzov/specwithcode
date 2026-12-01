@@ -129,6 +129,10 @@ export function rig(options?: {
     awake: false,
     promptVisible: false,
     bannerVisible: false,
+    /** 1519 security review: the banner's page said it is drawn with a working Stop. */
+    bannerReady: true,
+    /** When set, the next wait for a banner to be ready waits on this. */
+    heldBannerReady: null as Promise<boolean> | null,
     displays: [
       { id: "1", label: "Built-in display", primary: true },
       { id: "2", label: "Studio Display", primary: false },
@@ -155,6 +159,10 @@ export function rig(options?: {
       readonly buttons: ReadonlyArray<string>;
     }>,
     stops: 0,
+    /** The link has a fresh helper let go of what it could have left down (it hears acks). */
+    helperRescues: false,
+    /** When set, the fake helper's exit after `stop` waits on this. */
+    heldExit: null as Promise<void> | null,
     onBlocked: null as ((blocked: ScreenShareTypingBlock | null) => void) | null,
     onExit: null as (() => void) | null,
     actions: [] as Array<ScreenShareAction>,
@@ -216,6 +224,12 @@ export function rig(options?: {
       hide: () => {
         state.bannerVisible = false;
       },
+      ready: () => state.bannerVisible && state.bannerReady,
+      whenReady: () => {
+        const held = state.heldBannerReady;
+        state.heldBannerReady = null;
+        return held ?? Promise.resolve(state.bannerReady);
+      },
     },
     capture: {
       displays: () => state.displays,
@@ -270,12 +284,16 @@ export function rig(options?: {
                     control.actions.push(action);
                   },
                   actions: control.helperActions,
+                  rescues: control.helperRescues,
                   text: control.helperText,
                   stopTyping: () => {
                     control.typingStops += 1;
                   },
                   stop: () => {
                     control.stops += 1;
+                    const held = control.heldExit;
+                    control.heldExit = null;
+                    return held ?? Promise.resolve();
                   },
                 },
               };

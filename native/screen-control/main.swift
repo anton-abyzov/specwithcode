@@ -36,7 +36,9 @@
 //     another went away) it also lets go of the named keys and buttons.
 // Replies (helper to app):
 //   {"t":"ready","trusted":true,"gate":2,"actions":true,"text":true}   (gate 2: only a lock stops
-//                                       input; actions: runs named actions; text: posts text)
+//                                       input; actions: runs named actions; text: posts text;
+//                                       ack: answers a line carrying "a":N with "handled")
+//   {"t":"handled","a":7}   (line 7 and every line before it are done; not sent while stopping)
 //   {"t":"input_source","name":"ABC","keys":["q","w",...]}  (at start and when it changes: the
 //     input source's name as macOS shows it, and what the layout types on each sampled key)
 //   {"t":"gate","blocked":null|"locked"}  (when it changes)
@@ -558,6 +560,10 @@ func handleInput(_ events: [[String: Any]], stale: Bool, line: Int = 0) {
 func handle(_ data: Data, stale: Bool, line: Int = 0) {
   guard let command = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
   else { return }
+  // 1519 security review: a numbered line ("a") is acknowledged once handled, so the app keeps
+  // what it could have pressed as a rescue target until then. Not while stopping: `finish()` lets go.
+  let ack = command["a"] as? Int
+  defer { if let ack, !stopping.value { say(["t": "handled", "a": ack]) } }
   lastCommand = Date()
   commandNumber += 1
   switch command["t"] as? String {
@@ -915,6 +921,8 @@ Thread.detachNewThread {
 }
 
 // `gate: 2`: only a lock stops input here (D-17); an older helper also stopped typing itself.
-say(["t": "ready", "trusted": AXIsProcessTrusted(), "gate": 2, "actions": true, "text": true])
+say([
+  "t": "ready", "trusted": AXIsProcessTrusted(), "gate": 2, "actions": true, "text": true, "ack": true,
+])
 tellInputSource()
 RunLoop.main.run()

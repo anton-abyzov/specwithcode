@@ -48,6 +48,8 @@ import {
   SCREEN_SHARE_CONTROL_ASKS,
   SCREEN_SHARE_HELD_SILENCE_MS,
   SCREEN_SHARE_HANDSHAKE_MS,
+  SCREEN_SHARE_INPUT_PER_SECOND,
+  SCREEN_SHARE_MAX_BUFFER_BYTES,
   SCREEN_SHARE_PROMPT_MS,
   SCREEN_SHARE_RECORD,
   SCREEN_SHARE_SESSION_MAX_MS,
@@ -227,11 +229,26 @@ interface Session {
   lastLookAt?: number;
   /** Viewer records are handled one after another, in the order they came. */
   inbox: Promise<void>;
+  /** Viewer records waiting their turn, and their bytes; bounded (`INBOX_RECORDS`, `INBOX_BYTES`). */
+  inboxQueue: Array<Uint8Array>;
+  inboxBytes: number;
+  inboxRunning: boolean;
 }
 
 const encoder = new TextEncoder();
 const wire = encodeScreenShareWire;
 const jsonBody = decodeScreenShareJson;
+
+/**
+ * 1519 security review: what may wait to be opened from one viewer at once. Records are opened one
+ * after another, and a viewer that sends faster than they open would otherwise grow the queue
+ * without end. The bytes are the bound that matters: no more than the relay itself may hold for
+ * one peer. The record count is generous: a viewer sends input below the host's rate plus a
+ * frame confirmation per frame and a few viewports, so a main process that stalled for several
+ * seconds still takes the burst. Past either the session ends and its backlog is dropped.
+ */
+export const INBOX_RECORDS = SCREEN_SHARE_INPUT_PER_SECOND * 32;
+export const INBOX_BYTES = SCREEN_SHARE_MAX_BUFFER_BYTES;
 
 /** How often a session checks again whether this machine could be controlled. */
 export const SCREEN_SHARE_CONTROL_RECHECK_MS = 3_000;
@@ -266,6 +283,8 @@ export class ScreenShareSessions {
   private notPresentAt = Number.NEGATIVE_INFINITY;
   /** Counts every use of the switch, so an old answer cannot undo a newer choice. */
   private switchUses = 0;
+  /** The session whose banner is up. A late hide of an ended session never takes down a newer one's. */
+  private bannerOf: Session | null = null;
   private readonly deps: ScreenShareSessionDeps;
 
   constructor(deps: ScreenShareSessionDeps) {
@@ -377,6 +396,9 @@ export class ScreenShareSessions {
         typing: new HostTyping(),
       },
       inbox: Promise.resolve(),
+      inboxQueue: [],
+      inboxBytes: 0,
+      inboxRunning: false,
     };
     this.session = session;
     this.checkControl(session);
@@ -390,11 +412,39 @@ export class ScreenShareSessions {
   received(sid: string, payload: Uint8Array): void {
     const session = this.session;
     if (session === null || session.sid !== sid || payload.length === 0) return;
-    session.inbox = this.track(
-      session.inbox
-        .then(() => (this.session === session ? this.handle(session, payload) : undefined))
-        .catch(() => this.end(session, "protocol_error")),
-    );
+    // Counted before the payload is kept: a viewer over the budget ends its session, and what
+    // it queued is let go of, not opened.
+    if (
+      session.inboxQueue.length >= INBOX_RECORDS ||
+      session.inboxBytes + payload.length > INBOX_BYTES
+    )
+      return this.end(session, "protocol_error");
+    session.inboxQueue.push(payload);
+    session.inboxBytes += payload.length;
+    if (session.inboxRunning) return;
+    session.inboxRunning = true;
+    // Never handled inside this call: the first record waits a turn, as every later one does.
+    session.inbox = this.track(session.inbox.then(() => this.drainInbox(session)));
+  }
+
+  private async drainInbox(session: Session): Promise<void> {
+    try {
+      while (this.session === session && session.inboxQueue.length > 0) {
+        const payload = session.inboxQueue.shift()!;
+        session.inboxBytes -= payload.length;
+        try {
+          await this.handle(session, payload);
+        } catch {
+          this.end(session, "protocol_error");
+        }
+      }
+    } finally {
+      session.inboxRunning = false;
+      if (this.session !== session) {
+        session.inboxQueue.length = 0;
+        session.inboxBytes = 0;
+      }
+    }
   }
 
   /** The viewer's socket closed. */
@@ -692,14 +742,16 @@ export class ScreenShareSessions {
     if (displays.length === 0) return this.end(session, "no_permission");
     const view = this.bannerView(session, false);
     const { startedAt } = view;
-    // The banner goes up first. If it cannot, nothing is shown to anyone.
+    // The banner goes up first. If it cannot, nothing is shown to anyone. No look is taken until
+    // its page said it is ready (`tick`).
     if (!banner.show(view)) return this.end(session, "banner_lost");
+    this.bannerOf = session;
     // The list of sessions is the record of who saw this screen. One that cannot
     // be written is one that would not be on it, so it does not start.
     if (
       !this.audit({ id: session.sid, device: session.device, outcome: session.outcome, startedAt })
     ) {
-      banner.hide();
+      this.hideBanner(session);
       return this.end(session, "unsupported");
     }
     session.phase = "live";
@@ -820,6 +872,8 @@ export class ScreenShareSessions {
     session.cancelTick = this.deps.after(delay, () => this.tick(session));
     // One frame on its way at a time: a slow viewer gets fewer frames, never a queue.
     if (wait > 0 || session.unconfirmed !== null || session.grabbing) return;
+    // 1519 security review: no look while no banner's page said it is drawn with a working Stop.
+    if (!this.deps.banner.ready()) return;
     session.grabbing = true;
     const displayId = session.displayId;
     const startedAt = now;
@@ -928,20 +982,35 @@ export class ScreenShareSessions {
     );
   }
 
+  /** Takes down this session's banner, and nothing that a newer session put up. */
+  private hideBanner(session: Session): void {
+    if (this.bannerOf !== session) return;
+    this.bannerOf = null;
+    this.deps.banner.hide();
+  }
+
   private end(session: Session, reason: ScreenShareEndReason): void {
     if (this.session !== session) return;
     this.session = null;
-    const { store, capture, banner, prompt } = this.deps;
+    const { store, capture, prompt } = this.deps;
     session.cancelStage?.();
     session.cancelLimit?.();
     session.cancelTick?.();
     session.cancelControlCheck?.();
     const wasLive = session.phase === "live";
     // Control ends first: every key let go, computer use back, before the banner goes.
-    this.endControl(session);
+    const helperGone = this.endControl(session);
+    // The receive queue is dropped, not opened.
+    session.inboxQueue.length = 0;
+    session.inboxBytes = 0;
     if (wasLive) {
       capture.keepAwake(false);
-      banner.hide();
+      // 1519 security review: the banner stays until the helper has exited. Its input was cut off
+      // out of band, but an event it was posting as Stop came is still shown as control.
+      // Not tracked by `idle()`: the wait is bounded by the link itself (`stop`), and a newer
+      // session's work must not wait on it.
+      if (helperGone === null) this.hideBanner(session);
+      else void helperGone.then(() => this.hideBanner(session));
     } else {
       prompt.hide();
       // Counted only once the device proved its key and a person was made to look.
@@ -1125,6 +1194,11 @@ export class ScreenShareSessions {
     };
     if (!this.deps.banner.show(this.bannerView(session, true)))
       return this.end(session, "banner_lost");
+    // 1519 security review: the "is controlling" banner's own page must say it is drawn with a
+    // working Stop before anything else; until then the earlier banner stays up.
+    const shown = await this.deps.banner.whenReady();
+    if (this.session !== session || control.mode !== "starting") return;
+    if (!shown) return this.end(session, "banner_lost");
     control.outcome = outcome;
     control.startedAt = this.deps.now();
     delete control.endedAt;
@@ -1160,7 +1234,7 @@ export class ScreenShareSessions {
     }
     // Ended, or control stopped, while the helper was starting.
     if (this.session !== session || control.mode !== "starting") {
-      if (started.kind === "ok") started.link.stop();
+      if (started.kind === "ok") void started.link.stop();
       return;
     }
     if (started.kind !== "ok") {
@@ -1200,8 +1274,10 @@ export class ScreenShareSessions {
     // own events say is up. Only silence (the viewer gone) lets go here. Past the rate only what
     // lets go of something held goes: a dropped key-up would leave the key down.
     const all = toHelperEvents(bounds, record.events);
-    const events = overRate ? control.held.releasesIn(all) : all;
-    if (overRate && events.length === 0) return;
+    // No banner ready (1519 security review): only what lets go of something held goes, as past the rate.
+    const onlyReleases = overRate || !this.deps.banner.ready();
+    const events = onlyReleases ? control.held.releasesIn(all) : all;
+    if (onlyReleases && events.length === 0) return;
     control.held.note(events);
     // A ping (no events) only says the viewer is there: the helper's idle deadline is renewed.
     if (events.length > 0) control.link.post(events);
@@ -1238,6 +1314,7 @@ export class ScreenShareSessions {
       takeInputTurn(control.inputTimes, now) &&
       !session.showingLocked &&
       control.blocked !== "locked" &&
+      this.deps.banner.ready() &&
       record.displayId === session.displayId &&
       bounds !== null &&
       link.text === true &&
@@ -1274,8 +1351,8 @@ export class ScreenShareSessions {
     if (!takeInputTurn(control.inputTimes, now)) return;
     control.actionsHeard = true;
     if (action.name === "release_keys") return this.releaseHeld(session);
-    // Locked, or a helper built before actions (a mixed development build): not done.
-    if (session.showingLocked || control.link.actions !== true)
+    // Locked, no banner ready, or a helper built before actions (a mixed development build): not done.
+    if (session.showingLocked || !this.deps.banner.ready() || control.link.actions !== true)
       return this.controlReply(session, SCREEN_SHARE_RECORD.actionResult, { ...action, ok: false });
     control.link.action(action);
     if (quickLooks(session)) {
@@ -1356,6 +1433,9 @@ export class ScreenShareSessions {
   /** The helper went away on its own: a fresh one lets go of what it held, and control ends. */
   private helperGone(session: Session): void {
     if (this.session !== session || session.control.mode !== "on") return;
+    // A link that rescues (it heard every line acknowledged) already had a fresh helper let go of
+    // all it could have left down; a second rescue here would only post stray key-ups.
+    if (session.control.link?.rescues === true) session.control.held.take();
     delete session.control.link;
     this.stopControl(session, "unavailable");
   }
@@ -1366,9 +1446,17 @@ export class ScreenShareSessions {
     if (control.mode === "off") return;
     if (control.mode === "asking" || control.mode === "authenticating")
       return this.refuseControl(session, reason, false);
-    this.endControl(session);
-    if (!this.deps.banner.show(this.bannerView(session, false)))
-      return this.end(session, "banner_lost");
+    const helperGone = this.endControl(session);
+    // 1519 security review: "is controlling" stays until the helper has exited.
+    // Skipped only when control came back meanwhile: a new ask still gets the viewing banner.
+    const backToViewing = () => {
+      const mode = session.control.mode;
+      if (this.session !== session || mode === "starting" || mode === "on") return;
+      if (!this.deps.banner.show(this.bannerView(session, false))) this.end(session, "banner_lost");
+    };
+    if (helperGone === null) backToViewing();
+    else void helperGone.then(backToViewing);
+    if (this.session !== session) return;
     this.auditLive(session);
     this.sendControl(session, { mode: "viewing", reason });
     this.deps.changed();
@@ -1376,9 +1464,10 @@ export class ScreenShareSessions {
 
   /**
    * Ends control at once, saying nothing to anyone: every held key and button
-   * let go, the helper gone, computer use here back.
+   * let go, the helper gone, computer use here back. What it returns resolves once the helper
+   * has exited; null when there was none to wait for.
    */
-  private endControl(session: Session): void {
+  private endControl(session: Session): Promise<void> | null {
     const control = session.control;
     control.cancelAsk?.();
     delete control.cancelAsk;
@@ -1387,17 +1476,18 @@ export class ScreenShareSessions {
     if (control.mode === "asking" || control.mode === "authenticating") {
       control.mode = "off";
       this.deps.prompt.hide();
-      return;
+      return null;
     }
-    if (control.mode === "off") return;
+    if (control.mode === "off") return null;
     const link = control.link;
     delete control.link;
     const held = control.held.take();
     control.typing.clear();
+    let gone: Promise<void> | null = null;
     if (link !== undefined) {
       // The release goes down the pipe before it closes; the helper also lets go as it exits.
       void this.track(link.release(held));
-      link.stop();
+      gone = link.stop();
     } else if (held.keys.length > 0 || held.buttons.length > 0)
       this.deps.control?.releaseOrphaned(held);
     control.mode = "off";
@@ -1405,6 +1495,7 @@ export class ScreenShareSessions {
     if (control.startedAt !== undefined && control.endedAt === undefined)
       control.endedAt = this.deps.now();
     this.deps.control?.controlled(false);
+    return gone;
   }
 
   private audit(input: {

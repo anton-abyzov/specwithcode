@@ -1,3 +1,4 @@
+// @effect-diagnostics globalTimers:off -- The banner readiness bound is a plain timer in the main process.
 /**
  * The two windows the viewed machine shows for screen sharing (1490): the
  * prompt and the banner. Both belong to the main process: frameless, always
@@ -8,7 +9,7 @@
  * system to authenticate a person before anything is allowed.
  */
 // @effect-diagnostics-next-line nodeBuiltinImport:off - one existence check of the app's own preload file.
-import * as NodeFs from "node:fs";
+import * as NodeFS from "node:fs";
 
 import * as Electron from "electron";
 
@@ -31,6 +32,12 @@ export interface ScreenShareWindowHandlers {
   readonly bannerLost: () => void;
 }
 
+/**
+ * 1519 security review: how long a banner's page may take to say it is drawn with a working Stop.
+ * Past it the banner counts as lost and the session ends; until then capture and control wait.
+ */
+export const BANNER_READY_MS = 5_000;
+
 const dataUrl = (html: string) => `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 
 const overEverything = (window: Electron.BrowserWindow) => {
@@ -47,6 +54,14 @@ const overEverything = (window: Electron.BrowserWindow) => {
 export class ScreenShareWindows {
   private prompt: Electron.BrowserWindow | undefined;
   private banners: Array<Electron.BrowserWindow> = [];
+  /** The banners being replaced: they stay up until every one in `banners` is ready. */
+  private retiring: Array<Electron.BrowserWindow> = [];
+  /** Banners whose own page said it is loaded with its Stop wired, and the wait for those that did not yet. */
+  private readonly readiness = new Map<
+    Electron.BrowserWindow,
+    { ready: boolean; timer: ReturnType<typeof setTimeout> | undefined }
+  >();
+  private readyWaiters: Array<(ready: boolean) => void> = [];
   /** The banner's page while banners are up, for a display that arrives later. */
   private bannerUrl: string | undefined;
   private readonly onMessage: (event: Electron.IpcMainEvent, message: unknown) => void;
@@ -66,7 +81,10 @@ export class ScreenShareWindows {
         event.senderFrame === window.webContents.mainFrame;
       if (action.window === "prompt") {
         if (from(this.prompt)) this.handlers.answer(action.sid, action.answer);
-      } else if (this.banners.some(from)) {
+      } else if (action.action === "ready") {
+        const window = this.banners.find(from);
+        if (window !== undefined) this.markReady(window);
+      } else if (this.banners.some(from) || this.retiring.some(from)) {
         this.handlers.stop();
       }
     };
@@ -137,8 +155,16 @@ export class ScreenShareWindows {
    * that carries its Stop button is missing: a banner that cannot stop is not one.
    */
   showBanner(view: ScreenShareBannerView): boolean {
-    this.hideBanner();
-    if (!NodeFs.existsSync(this.preload)) return false;
+    if (!NodeFS.existsSync(this.preload)) {
+      this.hideBanner();
+      return false;
+    }
+    // The banners up now stay until the new ones are ready (1519 security review): a change of
+    // wording never leaves the screen without a working Stop. One that never got ready goes now.
+    const up = [...this.retiring, ...this.banners];
+    this.retiring = up.filter((window) => this.isReady(window));
+    this.banners = [];
+    this.destroy(up.filter((window) => !this.retiring.includes(window)));
     const html = dataUrl(bannerHtml(view));
     try {
       for (const display of Electron.screen.getAllDisplays()) this.addBanner(display, html);
@@ -151,8 +177,59 @@ export class ScreenShareWindows {
       return false;
     }
     this.bannerUrl = html;
+    Electron.screen.removeListener("display-added", this.onDisplayAdded);
     Electron.screen.on("display-added", this.onDisplayAdded);
     return true;
+  }
+
+  /**
+   * A banner is up whose page said it is ready: every current one, or, while they load, every
+   * one they replace.
+   */
+  ready(): boolean {
+    const all = (windows: ReadonlyArray<Electron.BrowserWindow>) =>
+      windows.length > 0 && windows.every((window) => this.isReady(window));
+    return all(this.banners) || all(this.retiring);
+  }
+
+  /** True once every banner last shown is ready; false when one is lost or they are taken down. */
+  whenReady(): Promise<boolean> {
+    if (this.banners.length === 0) return Promise.resolve(false);
+    if (this.banners.every((window) => this.isReady(window))) return Promise.resolve(true);
+    return new Promise((resolve) => this.readyWaiters.push(resolve));
+  }
+
+  private isReady(window: Electron.BrowserWindow): boolean {
+    return this.readiness.get(window)?.ready === true && !window.isDestroyed();
+  }
+
+  private markReady(window: Electron.BrowserWindow): void {
+    const state = this.readiness.get(window);
+    if (state === undefined || state.ready) return;
+    state.ready = true;
+    clearTimeout(state.timer);
+    if (!this.banners.every((each) => this.isReady(each))) return;
+    // The new set is up and working: the one it replaces goes.
+    const retiring = this.retiring;
+    this.retiring = [];
+    this.destroy(retiring);
+    this.settleWaiters(true);
+  }
+
+  private settleWaiters(ready: boolean): void {
+    const waiters = this.readyWaiters;
+    this.readyWaiters = [];
+    for (const waiter of waiters) waiter(ready);
+  }
+
+  /** Takes windows down that are no longer in any list, so their closing is not a lost banner. */
+  private destroy(windows: ReadonlyArray<Electron.BrowserWindow>): void {
+    for (const window of windows) {
+      const state = this.readiness.get(window);
+      if (state !== undefined) clearTimeout(state.timer);
+      this.readiness.delete(window);
+      if (!window.isDestroyed()) window.destroy();
+    }
   }
 
   private addBanner(display: Electron.Display, html: string): void {
@@ -177,8 +254,15 @@ export class ScreenShareWindows {
     overEverything(window);
     this.banners.push(window);
     const lost = () => {
-      if (this.banners.includes(window)) this.handlers.bannerLost();
+      if (!this.banners.includes(window) && !this.retiring.includes(window)) return;
+      this.settleWaiters(false);
+      this.handlers.bannerLost();
     };
+    // A page that never says it is ready is a banner that does not work.
+    const timer = setTimeout(() => {
+      if (!this.isReady(window)) lost();
+    }, BANNER_READY_MS);
+    this.readiness.set(window, { ready: false, timer });
     window.once("closed", lost);
     window.on("hide", lost);
     window.webContents.once("render-process-gone", lost);
@@ -189,10 +273,12 @@ export class ScreenShareWindows {
   hideBanner(): void {
     this.bannerUrl = undefined;
     Electron.screen.removeListener("display-added", this.onDisplayAdded);
-    const windows = this.banners;
+    const windows = [...this.banners, ...this.retiring];
     // Emptied first, so their closing is not taken for a lost banner.
     this.banners = [];
-    for (const window of windows) if (!window.isDestroyed()) window.destroy();
+    this.retiring = [];
+    this.destroy(windows);
+    this.settleWaiters(false);
   }
 
   dispose(): void {

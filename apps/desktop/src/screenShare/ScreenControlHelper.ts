@@ -16,6 +16,7 @@ import type {
 } from "@specweave-studio/contracts";
 
 import {
+  HelperRescue,
   parseHelperLine,
   type HelperEvent,
   type ScreenControlLink,
@@ -28,8 +29,10 @@ export const SCREEN_CONTROL_HELPER_NAME = "studio-screen-control";
 const READY_MS = 3_000;
 /** How long a release may take before the app goes on without the helper's word. */
 const RELEASE_MS = 500;
-/** After stdin closes, how long before the helper is killed. */
+/** After the helper is told to stop (SIGTERM, stdin closed), how long before it is killed. */
 const EXIT_MS = 1_000;
+/** `stop()` resolves by then even if the exit was never reported. */
+const STOP_WAIT_MS = EXIT_MS * 3;
 
 /** Only a lock stops input now (D-02); the owner removed the typing blocks of 1490 D-04 on November 30, 2026. */
 /** What a helper that lets every key through (`gate` 2, D-17) can report: only a lock. */
@@ -77,6 +80,15 @@ export function startScreenControlHelper(input: {
     let started = false;
     let blocks = BLOCKS;
     let stopped = false;
+    // 1519 security review: set from the ready line. A helper that acknowledges lines keeps its
+    // rescue state until it says it handled them; an older one gets today's release-only rescue.
+    let acks = false;
+    const rescueState = new HelperRescue();
+    let exited = false;
+    let markExited: () => void = () => {};
+    const exit = new Promise<void>((resolve) => {
+      markExited = resolve;
+    });
     let buffered = "";
     let releaseWaiters: Array<() => void> = [];
     // Each release the helper has not answered yet, oldest first. It answers each one
@@ -95,19 +107,34 @@ export function startScreenControlHelper(input: {
         // A helper that went away is reported by its exit.
       }
     };
-    const stop = () => {
-      if (stopped) return;
+    /** A numbered line: `a` only to a helper that acknowledges, so an older one is sent what it knows. */
+    const numbered = (command: Record<string, unknown>, number: () => number) =>
+      acks && !stopped && !child.stdin.destroyed ? { ...command, a: number() } : command;
+    const gone = (): Promise<void> =>
+      exited
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+            const bound = setTimeout(resolve, STOP_WAIT_MS);
+            void exit.then(() => {
+              clearTimeout(bound);
+              resolve();
+            });
+          });
+    const stop = (): Promise<void> => {
+      if (stopped) return gone();
       stopped = true;
       for (const waiter of releaseWaiters) waiter();
       releaseWaiters = [];
       child.stdin.end();
-      // Then SIGTERM, then SIGKILL: a helper never outlives its session by more than two seconds.
-      const term = setTimeout(() => child.kill("SIGTERM"), EXIT_MS);
-      const kill = setTimeout(() => child.kill("SIGKILL"), EXIT_MS * 2);
-      child.once("exit", () => {
-        clearTimeout(term);
-        clearTimeout(kill);
-      });
+      if (!exited) {
+        // 1519 security review: SIGTERM at once, out of band from the lines still queued for the
+        // helper: its handler sets the stop flag off the input queue, so nothing queued is posted
+        // after this, and it lets go of what it holds as it exits. SIGKILL if it does not.
+        child.kill("SIGTERM");
+        const kill = setTimeout(() => child.kill("SIGKILL"), EXIT_MS);
+        void exit.then(() => clearTimeout(kill));
+      }
+      return gone();
     };
     const readyTimer = setTimeout(() => {
       if (started) return;
@@ -126,12 +153,14 @@ export function startScreenControlHelper(input: {
       },
       // An empty command is sent too: the helper drops an edge push's remaining moves on it.
       // A helper built before `text` (a mixed development build) is never sent a text event.
-      post: (events: ReadonlyArray<HelperEvent>, id?: number) =>
-        write({
-          t: "input",
-          events: withoutText(events, text),
-          ...(id === undefined ? {} : { k: id }),
-        }),
+      post: (events: ReadonlyArray<HelperEvent>, id?: number) => {
+        const sent = withoutText(events, text);
+        write(
+          numbered({ t: "input", events: sent, ...(id === undefined ? {} : { k: id }) }, () =>
+            rescueState.input(sent),
+          ),
+        );
+      },
       keep: () => write({ t: "keep" }),
       // Numbered input still waiting in the helper is refused there, not posted after an unlock.
       stopTyping: () => {
@@ -148,14 +177,23 @@ export function startScreenControlHelper(input: {
           }
           releaseWaiters.push(finish);
           unanswered.push({ keys: [...held.keys], buttons: [...held.buttons], settle: finish });
-          write({
-            t: "release",
-            keys: held.keys,
-            buttons: held.buttons,
-            ...(options?.rescue === true ? { rescue: true } : {}),
-          });
+          write(
+            numbered(
+              {
+                t: "release",
+                keys: held.keys,
+                buttons: held.buttons,
+                ...(options?.rescue === true ? { rescue: true } : {}),
+              },
+              () => rescueState.release(held),
+            ),
+          );
         }),
-      action: (action) => write({ t: "action", ...action }),
+      action: (action) =>
+        write(numbered({ t: "action", ...action }, () => rescueState.action(action.name))),
+      get rescues() {
+        return acks && (input.rescue ?? true);
+      },
       stop,
     };
     child.stderr.resume();
@@ -181,6 +219,7 @@ export function startScreenControlHelper(input: {
           blocks = (message.gate ?? 1) >= 2 ? BLOCKS : OLDER_HELPER_BLOCKS;
           actions = message.actions === true;
           text = message.text === true;
+          acks = message.ack === true;
           // `gate` 2: this host runs D-17; a new helper refuses presses from an older one.
           write({ t: "config", gate: 2 });
           resolve({ kind: "ok", link });
@@ -192,6 +231,8 @@ export function startScreenControlHelper(input: {
           input.onBlocked(blocked);
         } else if (message.t === "released") {
           unanswered.shift()?.settle();
+        } else if (message.t === "handled") {
+          rescueState.handled(message.through);
         } else if (message.t === "apps" && started && !stopped) {
           input.onApps?.(message.apps);
         } else if (message.t === "action_done" && started && !stopped) {
@@ -207,20 +248,31 @@ export function startScreenControlHelper(input: {
       clearTimeout(readyTimer);
       if (!started) resolve({ kind: "unavailable" });
     });
-    child.once("exit", () => {
+    child.once("exit", (code: number | null, signal: NodeJS.Signals | null) => {
       clearTimeout(readyTimer);
+      exited = true;
+      markExited();
       const unexpected = !stopped;
-      // Gone, stopped or not, before it answered a release: the session no longer holds
-      // those keys, so a fresh helper lets go of them. What the session still holds it
-      // lets go of itself.
-      if (started && (input.rescue ?? true) && unanswered.length > 0) {
+      // A clean exit (0, no signal) is the helper's own `finish()`, which let go of everything it
+      // held first: nothing to rescue. Any other exit, stopped or not, may have left keys down.
+      const clean = code === 0 && signal === null;
+      if (started && !clean && (input.rescue ?? true)) {
+        // A helper that acknowledges lines: everything a line it never acknowledged could have
+        // pressed, plus what acknowledged lines left down. An older one: only releases it never
+        // answered; what the session still holds, the session lets go of itself.
         const keys = new Set(unanswered.flatMap((entry) => entry.keys));
         const buttons = new Set(unanswered.flatMap((entry) => entry.buttons));
-        void releaseWithFreshHelper(
-          input.path,
-          { keys: [...keys], buttons: [...buttons] },
-          input.spawn,
-        ).catch(() => undefined);
+        if (acks) {
+          const targets = rescueState.targets();
+          for (const key of targets.keys) keys.add(key);
+          for (const button of targets.buttons) buttons.add(button);
+        }
+        if (keys.size > 0 || buttons.size > 0)
+          void releaseWithFreshHelper(
+            input.path,
+            { keys: [...keys], buttons: [...buttons] },
+            input.spawn,
+          ).catch(() => undefined);
       }
       unanswered.length = 0;
       stopped = true;
@@ -251,5 +303,5 @@ export async function releaseWithFreshHelper(
   });
   if (started.kind !== "ok") return;
   await started.link.release(held, { rescue: true });
-  started.link.stop();
+  await started.link.stop();
 }

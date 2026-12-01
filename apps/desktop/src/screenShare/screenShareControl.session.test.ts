@@ -446,8 +446,9 @@ describe("every end of control lets go of what is held (AC-14)", () => {
     expect(r.control.releases).toEqual([{ keys: [], buttons: ["left"] }]);
     expect(r.control.stops).toBe(1);
     expect(r.control.controlled).toBe(false);
-    expect(r.state.bannerVisible).toBe(false);
+    // The banner goes once the helper has exited (1519 security review), not before.
     await r.sessions.idle();
+    expect(r.state.bannerVisible).toBe(false);
     expect(r.closes.at(-1)?.reason).toBe("stopped_at_machine");
   });
 

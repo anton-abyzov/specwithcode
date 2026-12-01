@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- A fake child process needs plain streams.
+// @effect-diagnostics nodeBuiltinImport:off globalTimers:off -- A fake child process needs plain streams; tests wait a few real milliseconds for them.
 import * as NodeEvents from "node:events";
 import * as NodeStream from "node:stream";
 
@@ -13,8 +13,14 @@ const fakeHelper = (options: {
   gate?: number;
   /** 1519: the ready line says the helper posts `text` events. */
   text?: boolean;
+  /**
+   * 1519 security review: the ready line says the helper acknowledges numbered lines, and it
+   * answers `handled` for each until this says no (the helper died before handling that line).
+   */
+  handles?: (command: Record<string, unknown>) => boolean;
 }) => {
   let answered = 0;
+  let dead = false;
   const child = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
     stdin: NodeStream.PassThrough;
     stdout: NodeStream.PassThrough;
@@ -37,6 +43,10 @@ const fakeHelper = (options: {
         answered += 1;
         child.stdout.write(`${JSON.stringify({ t: "released" })}\n`);
       }
+      if (typeof command.a === "number" && options.handles !== undefined) {
+        if (!options.handles(command)) dead = true;
+        if (!dead) child.stdout.write(`${JSON.stringify({ t: "handled", a: command.a })}\n`);
+      }
     }
   });
   child.stdin.on("finish", () => {
@@ -48,7 +58,7 @@ const fakeHelper = (options: {
   };
   queueMicrotask(() =>
     child.stdout.write(
-      `${JSON.stringify({ t: "ready", trusted: true, ...(options.gate === undefined ? {} : { gate: options.gate }), ...(options.text === true ? { text: true } : {}) })}\n`,
+      `${JSON.stringify({ t: "ready", trusted: true, ...(options.gate === undefined ? {} : { gate: options.gate }), ...(options.text === true ? { text: true } : {}), ...(options.handles === undefined ? {} : { ack: true }) })}\n`,
     ),
   );
   return { child, lines };
@@ -377,5 +387,186 @@ describe("screen control helper", () => {
     started.link.stop();
     await new Promise<void>((done) => queueMicrotask(done));
     expect(spawned).toBe(1);
+  });
+});
+
+describe("1519 security review: a release the app counted is never lost with the helper", () => {
+  /** Starts a helper that acknowledges lines until `handles` says no, then crashes it. */
+  async function crashAfter(
+    handles: (command: Record<string, unknown>) => boolean,
+    drive: (link: import("./screenControl.logic.ts").ScreenControlLink) => void,
+    exit: { code: number | null; signal: string | null } = { code: null, signal: "SIGSEGV" },
+  ) {
+    const helpers: Array<ReturnType<typeof fakeHelper>> = [];
+    const started = await startScreenControlHelper({
+      path: "/helper",
+      onBlocked: () => {},
+      onExit: () => {},
+      spawn: () => {
+        const helper =
+          helpers.length === 0
+            ? fakeHelper({ answerRelease: false, gate: 2, text: true, handles })
+            : fakeHelper({ answerRelease: true, gate: 2 });
+        helpers.push(helper);
+        return helper.child as never;
+      },
+    });
+    if (started.kind !== "ok") throw new Error("not started");
+    expect(started.link.rescues).toBe(true);
+    drive(started.link);
+    // The lines and their answers cross real streams.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    helpers[0]!.child.emit("exit", exit.code, exit.signal);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    return helpers;
+  }
+  const rescueOf = (helpers: Array<ReturnType<typeof fakeHelper>>) =>
+    helpers[1]?.lines.find((line) => line.t === "release" && line.rescue === true);
+
+  it("a key: down handled, up written, helper gone before the up: a fresh helper lets go of it", async () => {
+    const helpers = await crashAfter(
+      (command) => !(command.events as Array<{ down?: boolean }>).some((e) => e.down === false),
+      (link) => {
+        link.post([{ t: "key", code: "KeyA", down: true }]);
+        link.post([{ t: "key", code: "KeyA", down: false }]);
+      },
+    );
+    expect(helpers[0]!.lines.filter((line) => line.t === "input").map((line) => line.a)).toEqual([
+      1, 2,
+    ]);
+    expect(rescueOf(helpers)).toEqual({ t: "release", keys: ["KeyA"], buttons: [], rescue: true });
+  });
+
+  it("a mouse button: down handled, up written, helper gone before the up: let go", async () => {
+    const helpers = await crashAfter(
+      (command) => !(command.events as Array<{ down?: boolean }>).some((e) => e.down === false),
+      (link) => {
+        link.post([{ t: "button", button: "left", down: true, x: 5, y: 5 }]);
+        link.post([{ t: "button", button: "left", down: false, x: 9, y: 9 }]);
+      },
+    );
+    expect(rescueOf(helpers)).toEqual({ t: "release", keys: [], buttons: ["left"], rescue: true });
+  });
+
+  it("a shortcut action: helper gone before it was handled: every key of its chord is let go", async () => {
+    const helpers = await crashAfter(
+      (command) => command.t !== "action",
+      (link) => link.action({ name: "spotlight" }),
+    );
+    expect(rescueOf(helpers)).toEqual({
+      t: "release",
+      keys: ["MetaLeft", "Space"],
+      buttons: [],
+      rescue: true,
+    });
+  });
+
+  it("a typed character not yet handled: its key is let go; a whole press handled is not", async () => {
+    const helpers = await crashAfter(
+      (command) => !(command.events as Array<{ t: string }>).some((e) => e.t === "text"),
+      (link) => {
+        link.post([
+          { t: "key", code: "KeyB", down: true },
+          { t: "key", code: "KeyB", down: false },
+        ]);
+        link.post([{ t: "text", text: "é" }]);
+      },
+    );
+    expect(rescueOf(helpers)).toEqual({ t: "release", keys: ["KeyA"], buttons: [], rescue: true });
+  });
+
+  it("everything handled and up: no fresh helper", async () => {
+    const helpers = await crashAfter(
+      () => true,
+      (link) => {
+        link.post([{ t: "key", code: "KeyA", down: true }]);
+        link.post([{ t: "key", code: "KeyA", down: false }]);
+      },
+    );
+    expect(helpers).toHaveLength(1);
+  });
+
+  it("a clean exit (the helper's own finish, which let go first) starts no rescue", async () => {
+    const helpers = await crashAfter(
+      () => false,
+      (link) => link.post([{ t: "key", code: "KeyA", down: true }]),
+      { code: 0, signal: null },
+    );
+    expect(helpers).toHaveLength(1);
+  });
+
+  it("an older helper (no ack on its ready line) gets no numbered lines and no rescue of input", async () => {
+    const helper = fakeHelper({ answerRelease: true, gate: 2 });
+    const started = await startScreenControlHelper({
+      path: "/helper",
+      onBlocked: () => {},
+      onExit: () => {},
+      spawn: () => helper.child as never,
+    });
+    if (started.kind !== "ok") throw new Error("not started");
+    expect(started.link.rescues).toBe(false);
+    started.link.post([{ t: "key", code: "KeyA", down: true }]);
+    await vi.waitFor(() =>
+      expect(helper.lines).toContainEqual({
+        t: "input",
+        events: [{ t: "key", code: "KeyA", down: true }],
+      }),
+    );
+  });
+});
+
+describe("1519 security review: Stop cuts the helper's input off out of band", () => {
+  it("SIGTERM goes at once, before any queued line is answered, and stop resolves on exit", async () => {
+    const signals: Array<string> = [];
+    const helper = fakeHelper({ answerRelease: false, gate: 2 });
+    helper.child.kill = (signal: string) => {
+      signals.push(signal);
+      if (signal === "SIGTERM") queueMicrotask(() => helper.child.emit("exit", 0, null));
+      return true;
+    };
+    const started = await startScreenControlHelper({
+      path: "/helper",
+      onBlocked: () => {},
+      onExit: () => {},
+      spawn: () => helper.child as never,
+    });
+    if (started.kind !== "ok") throw new Error("not started");
+    started.link.post([{ t: "key", code: "KeyA", down: true }]);
+    let exited = false;
+    const stopping = started.link.stop().then(() => {
+      exited = true;
+    });
+    // Not after a wait: in the same turn as Stop.
+    expect(signals).toEqual(["SIGTERM"]);
+    expect(exited).toBe(false);
+    await stopping;
+    expect(exited).toBe(true);
+  });
+
+  it("stop resolves within a bound even when no exit is ever reported", async () => {
+    vi.useFakeTimers();
+    try {
+      const helper = fakeHelper({ answerRelease: false, gate: 2 });
+      helper.child.kill = () => true;
+      const started = startScreenControlHelper({
+        path: "/helper",
+        onBlocked: () => {},
+        onExit: () => {},
+        spawn: () => helper.child as never,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      const link = await started;
+      if (link.kind !== "ok") throw new Error("not started");
+      let done = false;
+      void link.link.stop().then(() => {
+        done = true;
+      });
+      await vi.advanceTimersByTimeAsync(2_900);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(done).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

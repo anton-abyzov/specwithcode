@@ -290,6 +290,15 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
         heartbeat: Schema.Number,
       }),
       result: Schema.Void,
+      // What this process can check, it checks: the caller is the main frame of a live app or
+      // page window (`DesktopIpc.ts` `isAppWindowSender`, before every handler), that window is
+      // a viewer window here, holds the view it names, has its shortcuts set aside (asked for
+      // control, reset on navigation, a crash or close), is focused, and keeps renewing a short
+      // lease. Whether the remote machine granted control and whether the picture has DOM focus
+      // are known only to the viewer's page: its sealed channel ends in the renderer
+      // (`apps/web/src/components/screenShare/screenShareClient.ts`), never here, so those two
+      // rest on a trusted renderer (1519 security review, minor). The native tap's own
+      // frontmost-process, secure-input and lease checks (`CaptureGate.swift`) are the fail-safe.
       handler: (lease, event) =>
         Effect.sync(() => {
           const id = event?.sender.id;
@@ -538,7 +547,12 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
         () => false,
       ),
     prompt: { show: (view) => windows.showPrompt(view), hide: () => windows.hidePrompt() },
-    banner: { show: (view) => windows.showBanner(view), hide: () => windows.hideBanner() },
+    banner: {
+      show: (view) => windows.showBanner(view),
+      hide: () => windows.hideBanner(),
+      ready: () => windows.ready(),
+      whenReady: () => windows.whenReady(),
+    },
     capture,
     changed: () => host.publishStatus(),
     control: controlDeps,
