@@ -37,7 +37,11 @@ what is missing and ask that person, nothing more.
 - **At the Mac**, Settings > Machines > Screen sharing has one row per need: the switch, "Show this
   screen" (Screen Recording) and "Control from your devices". Each blocked row says Not allowed in
   macOS and has **Open System Settings**, which shows macOS's own prompt the first time and then
-  opens the pane. Screen Recording also has **Quit and reopen**, because macOS applies a new grant
+  opens the pane. For Screen Recording the app cannot read whether macOS has asked yet, so it asks
+  once (its own first capture attempt, which calls `CGRequestScreenCaptureAccess`), remembers that in a `screen-recording-asked` file in its
+  user data folder, and opens the pane on every later press; Reset clears the file. A Mac whose list
+  already held SpecWithCode before this change gets no prompt on the first press: press again for
+  the pane. Screen Recording also has **Quit and reopen**, because macOS applies a new grant
   only after the app restarts. The rows read again every 5 seconds and at once when you come back to
   the window.
 - **A switch that reads as on but does not work.** First turn SpecWithCode off and on again in the
