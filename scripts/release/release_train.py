@@ -1,33 +1,33 @@
 #!/usr/bin/env python3
-"""The daily stable train (docs/studio/release-train.md): the only way a 1.1+ build becomes stable.
+"""Promotion to Latest (docs/studio/release-train.md): how a build reaches everyone.
 
-Every release run publishes a 1.1+ build as an Insiders build, a GitHub prerelease that never takes
-Latest (scripts/studio-projects/release-flags.mjs). Once a day, at the cut time in
-.github/workflows/release-train.yml, `promote` picks the newest Insiders build that
+There is one channel. Release macOS publishes every 1.1+ build as a GitHub prerelease that never
+takes Latest (scripts/studio-projects/release-flags.mjs), because the Windows and Linux apps are
+attached 20 to 60 minutes later and a Mac-only Latest would break the website's
+`releases/latest/download/` links for them. `promote` picks the newest build that
 
-  - is above the current stable release and at or above 1.1.0,
-  - was published at least --soak-hours before the run (24 by default),
-  - carries the macOS, Windows and Linux update manifests (the Windows and Linux apps are attached
-    after the macOS release), and
-  - is not held (`hold`),
+  - is above the current Latest release and at or above 1.1.0,
+  - carries the macOS, Windows and Linux update manifests, fully uploaded,
+  - has a Windows and Linux attach that checks out against its own checksum file (release-state in
+    scripts/release-windows-linux.ts: a failed verification or a repair in progress waits), and
+  - is not held (`hold`), read again just before the edit,
 
-and promotes that same release to stable: not a draft, not a prerelease, Latest, with notes that
-list the Insiders builds it includes. Nothing is rebuilt, so stable users get the exact files the
-fleet ran. A run that finds nothing to promote, or runs within --min-hours of the last promotion,
-ends green and changes nothing.
+and promotes that same release: not a draft, not a prerelease, Latest, with notes that list the
+builds it includes. Nothing is rebuilt. There is no soak and no daily limit: Release Windows and
+Linux starts the promotion as soon as it has attached its files, and an hourly run catches anything
+that was missed. A run that finds nothing to promote ends green and changes nothing.
 
-A hotfix (--hotfix-pr N) skips the soak and the interval: the pull request must be merged and carry
-the `hotfix` label, and the newest complete, unheld Insiders build that holds its merge commit is
-promoted. Build one first (scripts/release/request-release.sh --hotfix N does both).
+`hold` keeps a build from being promoted. It works only before promotion: a build that is Latest
+cannot be recalled, so ship a fix instead.
 
-    python3 -B scripts/release/release_train.py promote --repo OWNER/NAME [--version X.Y.Z]
-                                               [--hotfix-pr N] [--soak-hours 24] [--dry-run]
+    python3 -B scripts/release/release_train.py promote --repo OWNER/NAME [--version X.Y.Z] [--dry-run]
     python3 -B scripts/release/release_train.py hold --repo OWNER/NAME --version X.Y.Z --reason TEXT
     python3 -B scripts/release/release_train.py unhold --repo OWNER/NAME --version X.Y.Z
     python3 -B scripts/release/release_train.py status --repo OWNER/NAME
+    python3 -B scripts/release/release_train.py npm-next --repo OWNER/NAME
 
 promote writes action, version and reason to $GITHUB_OUTPUT and a line to $GITHUB_STEP_SUMMARY.
-Exit 0 promoted or nothing to do, 1 refused (a bad hotfix or --version), 2 bad arguments.
+Exit 0 promoted or nothing to do, 1 refused (a --version that cannot be promoted), 2 bad arguments.
 Tests: test-release-train.py.
 """
 import argparse
@@ -42,9 +42,7 @@ import tempfile
 VERSION_RE = re.compile(r'^v?((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))$')
 TRAIN_SINCE = (1, 1, 0)
 MANIFESTS = ('latest-mac.yml', 'latest.yml', 'latest-linux.yml', 'latest-linux-arm64.yml')
-HOLD_RE = re.compile(r'^<!-- release-train: hold: (.*) -->\n(?:\*\*Held from stable:\*\*.*\n)?', re.MULTILINE)
-PROMOTED_RE = re.compile(r'<!-- release-train: promoted (\S+) -->')
-HOTFIX_LABEL = 'hotfix'
+HOLD_RE = re.compile(r'^<!-- release-train: hold: (.*) -->\n(?:\*\*Held(?: from stable)?:\*\*.*\n)?', re.MULTILINE)
 NOTES_LIMIT = 120_000  # GitHub refuses release bodies over 125,000 characters.
 
 
@@ -70,11 +68,6 @@ def held(release):
     return match.group(1) if match else None
 
 
-def promoted_at(release):
-    match = PROMOTED_RE.search(release.get('body') or '')
-    return parse_time(match.group(1)) if match else None
-
-
 def builds(releases):
     """Published releases with plain versions, newest first, as (version, release)."""
     found = []
@@ -93,7 +86,10 @@ def current_stable(releases):
 
 
 def missing_manifests(release):
-    names = {asset.get('name') for asset in release.get('assets') or []}
+    """Manifests the release lacks or holds only partly: a failed upload can leave an asset in the
+    `starter` state, or an empty one, under its final name."""
+    names = {asset.get('name') for asset in release.get('assets') or []
+             if asset.get('state', 'uploaded') == 'uploaded' and (asset.get('size') is None or asset['size'] > 0)}
     return [name for name in MANIFESTS if name not in names]
 
 
@@ -101,25 +97,15 @@ def outcome(action, version='', reason='', included=()):
     return {'action': action, 'version': version, 'reason': reason, 'included': list(included)}
 
 
-def decide(releases, now, soak_hours=24.0, min_hours=20.0, requested='', hotfix=None):
-    """What promote does. hotfix: None, or {'number', 'merged', 'labels', 'contains': set of
-    versions whose tag holds the merge commit} as read from GitHub."""
-    stable, stable_release = current_stable(releases)
-    if hotfix is not None:
-        if not hotfix['merged']:
-            return outcome('refuse', reason=f"pull request #{hotfix['number']} is not merged")
-        if HOTFIX_LABEL not in hotfix['labels']:
-            return outcome('refuse', reason=(
-                f"pull request #{hotfix['number']} has no `{HOTFIX_LABEL}` label; a hotfix needs "
-                f"Anton's yes and the label (docs/studio/release-train.md)"))
-    else:
-        last = promoted_at(stable_release) if stable_release else None
-        if last and now - last < datetime.timedelta(hours=min_hours):
-            return outcome('noop', stable, (
-                f'v{stable} was promoted at {iso(last)}, less than {min_hours:g} hours ago; '
-                f'one stable release a day'))
-    skipped = []
+def decide(releases, requested='', passed_over=None):
+    """What promote does: the newest complete, unheld build above the current Latest. passed_over
+    maps a version to why its Windows and Linux files did not check out; the next one is tried."""
+    stable, _ = current_stable(releases)
+    passed_over = passed_over or {}
+    skipped = [f'v{version} files do not check out ({why})' for version, why in passed_over.items()]
     for version, release in builds(releases):
+        if version in passed_over:
+            continue
         if not release.get('prerelease') or key(version) < TRAIN_SINCE:
             continue
         if stable and key(version) <= key(stable):
@@ -131,10 +117,6 @@ def decide(releases, now, soak_hours=24.0, min_hours=20.0, requested='', hotfix=
             why = f'held ({held(release)})'
         elif missing_manifests(release):
             why = 'missing ' + ', '.join(missing_manifests(release))
-        elif hotfix is not None and version not in hotfix['contains']:
-            why = f"does not hold pull request #{hotfix['number']}"
-        elif hotfix is None and now - parse_time(release['published_at']) < datetime.timedelta(hours=soak_hours):
-            why = f"published {release['published_at']}, soaking until {soak_hours:g} hours have passed"
         if why and requested:
             return outcome('refuse', version, f'v{version} {why}')
         if why:
@@ -142,17 +124,11 @@ def decide(releases, now, soak_hours=24.0, min_hours=20.0, requested='', hotfix=
             continue
         included = [v for v, r in builds(releases) if r.get('prerelease') and key(v) <= key(version)
                     and key(v) >= TRAIN_SINCE and (stable is None or key(v) > key(stable))]
-        label = f"hotfix #{hotfix['number']}" if hotfix is not None else f'soaked {soak_hours:g} hours'
-        return outcome('promote', version, f'promoting v{version} to stable ({label})', included)
+        return outcome('promote', version, f'promoting v{version} to Latest (complete on every platform)', included)
     if requested:
-        return outcome('refuse', requested, f'v{requested} is not an Insiders build above the current stable')
-    if hotfix is not None:
-        return outcome('refuse', reason=(
-            f"no complete, unheld Insiders build holds pull request #{hotfix['number']} yet"
-            + (f" ({'; '.join(skipped[:3])})" if skipped else '')
-            + '; request a release first (scripts/release/request-release.sh --hotfix)'))
+        return outcome('refuse', requested, f'v{requested} is not an unpromoted build above the current Latest')
     return outcome('noop', stable or '', 'nothing to promote'
-                   + (f": {'; '.join(skipped[:5])}" if skipped else ': no Insiders build above the current stable'))
+                   + (f": {'; '.join(skipped[:5])}" if skipped else ': no build above the current Latest'))
 
 
 def stable_notes(version, release, releases, included, now):
@@ -162,12 +138,12 @@ def stable_notes(version, release, releases, included, now):
     since = f' since {stable}' if stable and key(stable) >= TRAIN_SINCE else ''
     others = [v for v in included if v != version]
     lines = [f'<!-- release-train: promoted {iso(now)} -->',
-             f'**Stable release.** Promoted from Insiders by the daily train on {now:%B} {now.day}, {now.year}.']
+             f'Complete on macOS, Windows and Linux; made the Latest release on {now:%B} {now.day}, {now.year}.']
     if not stable or key(stable) < TRAIN_SINCE:
-        lines.append(f'SpecWithCode {version} starts the 1.1 line, the first stable release. 1.0.x is '
+        lines.append(f'SpecWithCode {version} starts the 1.1 line. 1.0.x is '
                      f'frozen at {stable or "its last release"}; 1.0 installs update to this one.')
     if others:
-        lines.append(f'Includes the Insiders builds {", ".join(sorted(others, key=key))}{since}.')
+        lines.append(f'Includes the builds {", ".join(sorted(others, key=key))}{since}.')
     lines.append('')
     lines.append(HOLD_RE.sub('', release.get('body') or '').strip())
     for other in sorted(others, key=key, reverse=True):
@@ -176,7 +152,7 @@ def stable_notes(version, release, releases, included, now):
             lines += ['', f'<details><summary>From {other}</summary>', '', body, '', '</details>']
     text = '\n'.join(lines).strip() + '\n'
     if len(text) > NOTES_LIMIT:
-        text = text[:NOTES_LIMIT].rsplit('\n', 1)[0] + '\n\n(Notes shortened; see each Insiders release.)\n'
+        text = text[:NOTES_LIMIT].rsplit('\n', 1)[0] + '\n\n(Notes shortened; see each included release.)\n'
     return text
 
 
@@ -193,24 +169,8 @@ def gh(*args, stdin=None):
 def read_releases(repo, run=gh):
     pages = run('api', '--paginate', '--slurp', f'repos/{repo}/releases?per_page=100')
     releases = [release for page in json.loads(pages) for release in page]
-    # The newest 300 are plenty: a stable release more than a few days back is promoted already.
+    # The newest 300 are plenty: the current Latest is never that far back.
     return releases[:300]
-
-
-def read_hotfix(repo, number, releases, run=gh):
-    pull = json.loads(run('api', f'repos/{repo}/pulls/{number}'))
-    merge = pull.get('merge_commit_sha') if pull.get('merged') else None
-    contains = set()
-    if merge:
-        for version, release in builds(releases):
-            if not release.get('prerelease') or key(version) < TRAIN_SINCE:
-                continue
-            status = run('api', f'repos/{repo}/compare/{merge}...v{version}', '--jq', '.status').strip()
-            if status not in ('ahead', 'identical'):
-                break  # Older builds than the first one without it cannot hold it either.
-            contains.add(version)
-    return {'number': number, 'merged': bool(pull.get('merged')),
-            'labels': [label.get('name') for label in pull.get('labels') or []], 'contains': contains}
 
 
 def edit_body(repo, version, body, *flags, run=gh):
@@ -221,6 +181,85 @@ def edit_body(repo, version, body, *flags, run=gh):
         run('release', 'edit', f'v{version}', '-R', repo, '--notes-file', path, *flags)
     finally:
         os.unlink(path)
+
+
+def read_release(repo, version, run=gh):
+    return json.loads(run('api', f'repos/{repo}/releases/tags/v{version}'))
+
+
+ATTACH_TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'release-windows-linux.ts')
+
+
+def attach_problems(repo, version):
+    """None when the Windows and Linux attach of the release is complete and consistent: every asset
+    uploaded, each digest matching SHA256SUMS-windows-linux, the feeds naming this version and only
+    files the release has (release-windows-linux.ts release-state). Otherwise what is wrong. A failed
+    verification or a repair that is replacing files fails it, so the build waits."""
+    done = subprocess.run(['node', ATTACH_TOOL, 'release-state', '--version', version, '--repo', repo,
+                           '--allow-prerelease'], capture_output=True, text=True, check=False)
+    lines = [line.replace('::error::', '') for line in (done.stdout + done.stderr).splitlines() if line.strip()]
+    if done.returncode == 0:
+        return None
+    if done.returncode in (3, 4):  # 3: no Windows or Linux files; 4: an inconsistent attach.
+        return '; '.join(lines[:3]) or f'release-state exited {done.returncode}'
+    # Anything else (a GitHub read or network error) proves nothing about the files: the run fails
+    # and the next one tries again, instead of passing the build over.
+    raise RuntimeError(f"could not check v{version}'s Windows and Linux files: {'; '.join(lines[-3:])}")
+
+
+NPM_PACKAGE_URL = 'https://registry.npmjs.org/specwithcode'
+
+
+def read_npm(url=NPM_PACKAGE_URL):
+    """npm's published versions and `latest` dist-tag for the package."""
+    import urllib.request
+    request = urllib.request.Request(url, headers={'Accept': 'application/vnd.npm.install-v1+json'})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        document = json.load(response)
+    return set(document.get('versions') or {}), (document.get('dist-tags') or {}).get('latest')
+
+
+NPM_ATTEMPTS = 3
+
+
+def npm_next(releases, versions, latest, failed=None):
+    """The oldest promoted 1.1+ release above npm's latest that npm lacks, or None, and the versions
+    passed by. Oldest first: release-npm.yml refuses a version older than npm's latest, so a version
+    promoted while another was publishing is published before the newer one. A version whose
+    Release npm run failed NPM_ATTEMPTS times is passed by, so it never blocks a newer one; it is
+    named on every run until someone publishes it or a newer version passes it on npm."""
+    failed = failed or {}
+    passed = []
+    for version, release in reversed(builds(releases)):
+        if release.get('prerelease') or key(version) < TRAIN_SINCE or version in versions:
+            continue
+        if latest and plain(latest) and key(version) <= key(plain(latest)):
+            continue
+        if failed.get(version, 0) >= NPM_ATTEMPTS:
+            passed.append(version)
+            continue
+        return version, passed
+    return None, passed
+
+
+def npm_runs(repo, run=gh):
+    """Release npm runs by version (from the run name `Release npm X.Y.Z`): failures, and whether any
+    run is queued or running."""
+    runs = json.loads(run('run', 'list', '-R', repo, '--workflow', 'release-npm.yml', '--limit', '100',
+                          '--json', 'displayTitle,status,conclusion'))
+    failed, active = {}, False
+    for entry in runs:
+        if entry.get('status') != 'completed':
+            active = True
+            continue
+        match = re.match(r'^Release npm v?(\d+\.\d+\.\d+)$', entry.get('displayTitle') or '')
+        if match and entry.get('conclusion') == 'failure':
+            failed[match.group(1)] = failed.get(match.group(1), 0) + 1
+    return failed, active
+
+
+def asset_ids(release):
+    return sorted((a.get('name'), a.get('id'), a.get('digest'), a.get('state')) for a in release.get('assets') or [])
 
 
 def release_of(releases, version):
@@ -248,17 +287,14 @@ def announce(line, refused):
     print(f"::{'error' if refused else 'notice'}::{line}")
 
 
-def main(argv=None, run=gh, now=None):
+def main(argv=None, run=gh, now=None, verify_attach=attach_problems, npm=read_npm):
     parser = argparse.ArgumentParser(description=__doc__.split('\n', 1)[0])
     commands = parser.add_subparsers(dest='command', required=True)
-    for name in ('promote', 'hold', 'unhold', 'status'):
+    for name in ('promote', 'hold', 'unhold', 'status', 'npm-next'):
         command = commands.add_parser(name)
         command.add_argument('--repo', required=True)
         command.add_argument('--version', default='')
         if name == 'promote':
-            command.add_argument('--hotfix-pr', type=int, default=0)
-            command.add_argument('--soak-hours', type=float, default=24.0)
-            command.add_argument('--min-hours', type=float, default=20.0)
             command.add_argument('--dry-run', action='store_true')
         if name == 'hold':
             command.add_argument('--reason', required=True)
@@ -274,34 +310,96 @@ def main(argv=None, run=gh, now=None):
     now = now or datetime.datetime.now(datetime.timezone.utc)
     releases = read_releases(args.repo, run)
 
+    if args.command == 'npm-next':
+        versions, latest = npm()
+        failed, active = npm_runs(args.repo, run=run)
+        version, passed = npm_next(releases, versions, latest, failed)
+        for skipped in passed:
+            print(f'::error::v{skipped} is Latest-promoted but not on npm: Release npm failed for it '
+                  f'{failed[skipped]} times. Fix it and run Release npm by hand with version={skipped}.')
+        if version and active:
+            print(f'npm: v{version} waits for the Release npm run under way')
+            version = None
+        write_output([('version', version or '')])
+        print(f'npm: v{version} is promoted and not on npm yet' if version
+              else f'npm: nothing to ask for (npm latest {latest or "none"})')
+        return 0
+
     if args.command == 'status':
         stable, _ = current_stable(releases)
-        print(f'stable: v{stable}' if stable else 'stable: none')
+        print(f'latest: v{stable}' if stable else 'latest: none')
         for version, release in builds(releases)[:20]:
             if release.get('prerelease') and key(version) >= TRAIN_SINCE:
                 state = held(release) and f'held: {held(release)}' or (
                     'missing ' + ', '.join(missing_manifests(release)) if missing_manifests(release) else 'complete')
-                print(f"insiders: v{version} published {release['published_at']} ({state})")
+                print(f"waiting: v{version} published {release['published_at']} ({state})")
         return 0
 
     if args.command in ('hold', 'unhold'):
-        release = release_of(releases, requested)
+        release_of(releases, requested)
+        # Read the release just before the edit, and again after it: a promotion that landed in
+        # between makes the hold too late, and the command says so instead of reporting success.
+        release = read_release(args.repo, requested, run=run)
         if not release.get('prerelease'):
-            print(f'release_train.py: v{requested} is stable already; ship a fix instead', file=sys.stderr)
+            print(f'release_train.py: v{requested} is Latest already and cannot be held; ship a fix instead', file=sys.stderr)
             return 1
         body = HOLD_RE.sub('', release.get('body') or '')
         if args.command == 'hold':
             reason = ' '.join(args.reason.split()).replace('-->', '')[:200]
-            body = f'<!-- release-train: hold: {reason} -->\n**Held from stable:** {reason}\n\n' + body.lstrip('\n')
+            body = f'<!-- release-train: hold: {reason} -->\n**Held:** {reason}\n\n' + body.lstrip('\n')
         edit_body(args.repo, requested, body, run=run)
+        after = read_release(args.repo, requested, run=run)
+        if args.command == 'hold' and (not after.get('prerelease') or held(after) is None):
+            print(f'release_train.py: v{requested} was promoted to Latest while the hold was written; it is '
+                  f'not held. Ship a fix instead, and check its notes', file=sys.stderr)
+            return 1
         print(f"v{requested} {'held' if args.command == 'hold' else 'no longer held'}")
         return 0
 
-    hotfix = read_hotfix(args.repo, args.hotfix_pr, releases, run) if args.hotfix_pr else None
-    result = decide(releases, now, args.soak_hours, args.min_hours, requested, hotfix)
+    # The newest build whose Windows and Linux files check out: one whose verification failed, or
+    # that a repair is replacing, is passed over (and named), so it never holds back an older good one.
+    passed_over = {}
+    while True:
+        result = decide(releases, requested, passed_over)
+        if result['action'] != 'promote':
+            break
+        problems = verify_attach(args.repo, result['version'])
+        if not problems:
+            break
+        if requested:
+            result = outcome('refuse', result['version'],
+                             f"v{result['version']} waits: its Windows and Linux files do not check out ({problems})")
+            break
+        passed_over[result['version']] = problems
+    for version, why in passed_over.items():
+        print(f'::warning::v{version} is not promoted: its Windows and Linux files do not check out ({why}). '
+              f'Repair it: run Release Windows and Linux with version={version}, dry_run=false and replace=true.')
+    if result['action'] == 'promote' and not args.dry_run:
+        # Check the files again, then read the release once more just before the edit and require
+        # the very assets the check saw (same ids and digests): a hold, a repair that replaced or
+        # removed a file, or another promotion since the list above wins. The notes come from that
+        # last read. GitHub has no compare-and-set on a release, so one request's window remains
+        # (docs/studio/release-train.md).
+        before = read_release(args.repo, result['version'], run=run)
+        problems = verify_attach(args.repo, result['version'])
+        release = read_release(args.repo, result['version'], run=run)
+        why = None
+        if not release.get('prerelease') or release.get('draft'):
+            why = 'is no longer an unpromoted build'
+        elif held(release) is not None:
+            why = f'was held ({held(release)})'
+        elif missing_manifests(release):
+            why = 'lost ' + ', '.join(missing_manifests(release))
+        elif problems:
+            why = f'no longer checks out ({problems})'
+        elif asset_ids(before) != asset_ids(release):
+            why = 'had files replaced or removed while it was checked'
+        if why:
+            stable, _ = current_stable(releases)
+            result = outcome('refuse' if requested else 'noop', result['version'] if requested else (stable or ''),
+                             f"v{result['version']} {why} since the train read it")
     write_output([('action', result['action']), ('version', result['version']), ('reason', result['reason'])])
     if result['action'] == 'promote' and not args.dry_run:
-        release = release_of(releases, result['version'])
         notes = stable_notes(result['version'], release, releases, result['included'], now)
         edit_body(args.repo, result['version'], notes, '--prerelease=false', '--latest', run=run)
         state = json.loads(run('release', 'view', f"v{result['version']}", '-R', args.repo,

@@ -15,7 +15,7 @@
  *   node release-windows-linux.ts signed-names --version X.Y.Z --dir DIR
  *   node release-windows-linux.ts check-public [--rules FILE] --dir DIR
  *   node release-windows-linux.ts plan-upload --version X.Y.Z --dir DIR --existing FILE [--replace]
- *   node release-windows-linux.ts release-state --version X.Y.Z --repo OWNER/REPO
+ *   node release-windows-linux.ts release-state --version X.Y.Z --repo OWNER/REPO [--allow-prerelease]
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -163,7 +163,8 @@ export function versionFreeAssetNames(platform: Platform, arch: Arch = "x64"): s
 
 /** Every version-free installer a release carries, both platforms and both arches. */
 export const VERSION_FREE_ASSETS: ReadonlyArray<string> = (["win", "linux"] as const).flatMap(
-  (platform) => (["x64", "arm64"] as const).flatMap((arch) => versionFreeAssetNames(platform, arch)),
+  (platform) =>
+    (["x64", "arm64"] as const).flatMap((arch) => versionFreeAssetNames(platform, arch)),
 );
 
 /**
@@ -506,8 +507,10 @@ export function attachState(input: {
   readonly texts: ReadonlyMap<string, string>;
   readonly draft?: boolean;
   readonly prerelease?: boolean;
+  /** A build not promoted to Latest yet is a prerelease (docs/studio/release-train.md). */
+  readonly allowPrerelease?: boolean;
 }): AttachState {
-  if (input.draft === true || input.prerelease === true)
+  if (input.draft === true || (input.prerelease === true && input.allowPrerelease !== true))
     return {
       state: "broken",
       problems: ["stable release must be published, not draft or prerelease"],
@@ -651,8 +654,8 @@ function parseArgs(argv: ReadonlyArray<string>) {
   const positional: string[] = [];
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]!;
-    if (arg === "--replace") {
-      values.set("replace", ["true"]);
+    if (arg === "--replace" || arg === "--allow-prerelease") {
+      values.set(arg.slice(2), ["true"]);
     } else if (arg.startsWith("--")) {
       const value = argv[index + 1];
       if (value === undefined || value.startsWith("--")) throw new Error(`${arg} needs a value`);
@@ -842,11 +845,16 @@ function main(argv: ReadonlyArray<string>): void {
     }
     // Exit 0 when the release holds a complete, consistent attach, 3 when it holds none of it,
     // 4 when it holds part of one or an inconsistent one (listed, with how to repair it).
+    // --allow-prerelease accepts a build not promoted to Latest yet (release_train.py, catch-up).
     case "release-state": {
       const version = args.one("version");
       const repo = args.one("repo");
       const release = readPublishedRelease(repo, version);
-      const result = attachState({ version, ...release });
+      const result = attachState({
+        version,
+        ...release,
+        allowPrerelease: args.values.has("allow-prerelease"),
+      });
       if (result.state === "complete") {
         console.log(
           `v${version} on ${repo} has every Windows and Linux asset, matching ${WINDOWS_LINUX_SUMS}.`,

@@ -478,9 +478,8 @@ A worker's app alone is updated by hand with the commands in
 ## Versions
 
 The 0.1.x and 0.2.x releases were the alpha line. 1.0.x was the first line; it is frozen at its last
-release once 1.1.0 exists, and 1.1.0 is the first stable release of the
-[daily release train](./release-train.md): from 1.1.0 every build is an Insiders build and only the
-train or a labelled hotfix makes one stable. `scripts/studio-projects/version.mjs` and `scripts/studio-fleet/release_policy.py`
+release once 1.1.0 exists. There is [one release channel](./release-train.md): from 1.1.0 every build is
+published as a prerelease and becomes Latest as soon as it is complete. `scripts/studio-projects/version.mjs` and `scripts/studio-fleet/release_policy.py`
 accept exactly these; 0.3.x, 2.x and suffixed versions such as `1.0.0-rc.1` are refused by the
 service installer and updater. The update agent runs the incoming release's own helpers, so a
 release that widens the gate can install itself.
@@ -499,9 +498,9 @@ node scripts/studio-projects/release-flags.mjs 1.0.37   # --latest --prerelease=
 
 A plain `1.0.x` gets `--latest --prerelease=false`, so `releases/latest` and the
 `releases/latest/download/SpecWithCode-arm64.dmg` link in the README and on the website resolve to
-it. From 1.1.0 a plain version gets `--prerelease --latest=false`: it is an Insiders build until
-`scripts/release/release_train.py` promotes the same release to stable and Latest
-([release train](./release-train.md)). A suffixed version gets `--prerelease --latest=false`. Drafts are ignored by every updater.
+it. From 1.1.0 a plain version gets `--prerelease --latest=false`: it stays a prerelease until its
+Windows and Linux files are attached, then `scripts/release/release_train.py` promotes the same
+release to Latest ([release channel](./release-train.md)). A suffixed version gets `--prerelease --latest=false`. Drafts are ignored by every updater.
 Signed builds that update through electron-updater never see pre-releases.
 
 ### npm
@@ -951,4 +950,4 @@ Inspect the plan with `python3 scripts/release/staging_retention.py --root ~/.sp
 
 ## Requesting a release (agent summary)
 
-Releases follow the daily train (docs/studio/release-train.md): from 1.1.0 every requested release is an Insiders build (a GitHub prerelease), and only the Release train workflow promotes one to stable, once a day after a 24-hour soak, or at once for a merged pull request with the `hotfix` label (`bash scripts/release/request-release.sh --hotfix <pr>`; the label needs Anton's yes). Never make a release Latest or stable by hand. Requesting: `bash scripts/release/request-release.sh --by "<session or thread>"`. It joins the run already waiting for its turn, or dispatches Release macOS with no version; the workflow picks the version, runs wait in one queue, and a run that finds main already released ends green, so never choose a version or check for a running release first, and never dispatch a version you computed. Confirm a change shipped with `bash scripts/release/request-release.sh --released <commit>`; `--dry-run` prints what a run would decide, and `--wait` (in the background) stays until the run ends. Pass a version only to continue a failed release (`-f version=X.Y.Z -f resume=true`). `bash scripts/release/release.sh <version>` on a Mac is the fallback when Actions cannot run, with nothing queued or running in Release macOS. The runbook is docs/studio/releasing.md.
+There is one release channel (docs/studio/release-train.md). Every requested release is published as a GitHub prerelease and becomes Latest by itself as soon as its Windows and Linux files are attached, 20 to 60 minutes later; there is no soak, no daily limit and no hotfix path. `release-daily.yml` requests a release of main once a day (15:00 UTC) when main holds unreleased commits; request one yourself at any time when a fix should not wait. Never make a release Latest by hand. Requesting: `bash scripts/release/request-release.sh --by "<session or thread>"`. It joins the run already waiting for its turn, or dispatches Release macOS with no version; the workflow picks the version, runs wait in one queue, and a run that finds main already released ends green, so never choose a version or check for a running release first, and never dispatch a version you computed. Confirm a change shipped with `bash scripts/release/request-release.sh --released <commit>`; `--dry-run` prints what a run would decide, and `--wait` (in the background) stays until the run ends. Pass a version only to continue a failed release (`-f version=X.Y.Z -f resume=true`). `bash scripts/release/release.sh <version>` on a Mac is the fallback when Actions cannot run, with nothing queued or running in Release macOS. The runbook is docs/studio/releasing.md.

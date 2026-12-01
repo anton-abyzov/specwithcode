@@ -30,6 +30,8 @@ export interface UpdatesHarnessOptions {
     ElectronUpdater.ElectronUpdaterCheckForUpdatesError
   >;
   readonly beforeSetUpdateChannel?: Effect.Effect<void>;
+  /** The running build's version; a `-nightly` one is a developer build. Defaults to 1.2.3. */
+  readonly appVersion?: string;
   readonly setUpdateChannelError?: DesktopAppSettings.DesktopSettingsWriteError;
   readonly setDisableDifferentialDownload?: Effect.Effect<void>;
   readonly downloadUpdate?: Effect.Effect<void, ElectronUpdater.ElectronUpdaterDownloadUpdateError>;
@@ -73,6 +75,9 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
   const installOnQuitValues: boolean[] = [];
   const disableDifferentialValues: boolean[] = [];
   let allowDowngrade = false;
+  // Every value the updater was given, so a test can show none was ever true.
+  const allowDowngradeValues: boolean[] = [];
+  const allowPrereleaseValues: boolean[] = [];
   let fullChangelog = false;
   const feedUrls: ElectronUpdater.ElectronUpdaterFeedUrl[] = [];
   const listeners = new Map<string, Set<(...args: readonly unknown[]) => void>>();
@@ -114,11 +119,15 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
             installOnQuitValues.push(value);
           }),
         setChannel: () => Effect.void,
-        setAllowPrerelease: () => Effect.void,
+        setAllowPrerelease: (value) =>
+          Effect.sync(() => {
+            allowPrereleaseValues.push(value);
+          }),
         allowDowngrade: Effect.sync(() => allowDowngrade),
         setAllowDowngrade: (value) =>
           Effect.sync(() => {
             allowDowngrade = value;
+            allowDowngradeValues.push(value);
           }),
         setFullChangelog: (value) =>
           Effect.sync(() => {
@@ -228,7 +237,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     homeDirectory: `/tmp/studio-desktop-updates-home-${process.pid}`,
     platform: options.platform ?? "darwin",
     processArch: "x64",
-    appVersion: "1.2.3",
+    appVersion: options.appVersion ?? "1.2.3",
     appPath: "/repo",
     isPackaged: options.isPackaged ?? true,
     resourcesPath: "/missing/resources",
@@ -249,6 +258,8 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
 
   let testSettings: DesktopAppSettings.DesktopSettings = {
     ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+    updateChannel: DesktopAppSettings.resolveDefaultDesktopSettings(options.appVersion ?? "1.2.3")
+      .updateChannel,
   };
   const setUpdateChannelError = options.setUpdateChannelError;
   const layerSettings =
@@ -380,6 +391,8 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     disableDifferentialDownload: (): boolean | undefined => disableDifferentialValues.at(-1),
     feedUrls: (): ElectronUpdater.ElectronUpdaterFeedUrl[] => feedUrls,
     fullChangelog: () => fullChangelog,
+    allowDowngradeValues,
+    allowPrereleaseValues,
     listenerCount: () =>
       Array.from(listeners.values()).reduce(
         (total, eventListeners) => total + eventListeners.size,

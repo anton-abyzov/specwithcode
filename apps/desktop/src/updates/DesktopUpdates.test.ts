@@ -287,7 +287,7 @@ describe("DesktopUpdates", () => {
   });
 
   it.effect("enables nightly full changelog release notes and broadcasts summaries", () => {
-    const harness = makeHarness();
+    const harness = makeHarness({ appVersion: "1.2.3-nightly.20260709.1" });
 
     return Effect.scoped(
       Effect.gen(function* () {
@@ -642,8 +642,9 @@ describe("DesktopUpdates", () => {
         assert.equal(failedState.errorContext, "download");
         assert.equal(failedState.message, "Desktop update download action failed unexpectedly.");
 
+        // The action is over: a channel request is answered, and a released build stays on Stable.
         const changedState = yield* updates.setChannel("nightly");
-        assert.equal(changedState.channel, "nightly");
+        assert.equal(changedState.channel, "latest");
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
@@ -834,8 +835,9 @@ describe("DesktopUpdates", () => {
         assert.equal(failedState.errorContext, "install");
         assert.equal(failedState.message, "Desktop update install action failed unexpectedly.");
 
+        // The action is over: a channel request is answered, and a released build stays on Stable.
         const changedState = yield* updates.setChannel("nightly");
-        assert.equal(changedState.channel, "nightly");
+        assert.equal(changedState.channel, "latest");
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
@@ -1103,8 +1105,8 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
-  it.effect("persists channel changes through the settings service", () => {
-    const harness = makeHarness();
+  it.effect("persists a developer build's channel change through the settings service", () => {
+    const harness = makeHarness({ appVersion: "1.2.3-nightly.20260709.1" });
 
     return Effect.scoped(
       Effect.gen(function* () {
@@ -1112,11 +1114,11 @@ describe("DesktopUpdates", () => {
         const updates = yield* DesktopUpdates.DesktopUpdates;
         yield* updates.configure;
 
-        const state = yield* updates.setChannel("nightly");
+        const state = yield* updates.setChannel("latest");
         const persistedSettings = yield* settings.get;
 
-        assert.equal(state.channel, "nightly");
-        assert.equal(persistedSettings.updateChannel, "nightly");
+        assert.equal(state.channel, "latest");
+        assert.equal(persistedSettings.updateChannel, "latest");
         assert.equal(persistedSettings.updateChannelConfiguredByUser, true);
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
@@ -1180,6 +1182,7 @@ describe("DesktopUpdates", () => {
       const channelChangeStarted = yield* Deferred.make<void>();
       const releaseChannelChange = yield* Deferred.make<void>();
       const harness = makeHarness({
+        appVersion: "1.2.3-nightly.20260709.1",
         beforeSetUpdateChannel: Deferred.succeed(channelChangeStarted, undefined).pipe(
           Effect.andThen(Deferred.await(releaseChannelChange)),
         ),
@@ -1190,7 +1193,7 @@ describe("DesktopUpdates", () => {
           const updates = yield* DesktopUpdates.DesktopUpdates;
           yield* updates.configure;
 
-          const channelFiber = yield* updates.setChannel("nightly").pipe(Effect.forkScoped);
+          const channelFiber = yield* updates.setChannel("latest").pipe(Effect.forkScoped);
           yield* Deferred.await(channelChangeStarted);
 
           const checkResult = yield* updates.check("manual");
@@ -1200,7 +1203,7 @@ describe("DesktopUpdates", () => {
           yield* Deferred.succeed(releaseChannelChange, undefined);
           const state = yield* Fiber.join(channelFiber);
 
-          assert.equal(state.channel, "nightly");
+          assert.equal(state.channel, "latest");
           assert.equal(harness.checkCount(), 1);
         }),
       ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
@@ -1214,20 +1217,23 @@ describe("DesktopUpdates", () => {
       path: "/tmp/settings.json",
       cause: diskFailure,
     });
-    const harness = makeHarness({ setUpdateChannelError: settingsFailure });
+    const harness = makeHarness({
+      appVersion: "1.2.3-nightly.20260709.1",
+      setUpdateChannelError: settingsFailure,
+    });
 
     return Effect.scoped(
       Effect.gen(function* () {
         const updates = yield* DesktopUpdates.DesktopUpdates;
         yield* updates.configure;
 
-        const error = yield* updates.setChannel("nightly").pipe(Effect.flip);
+        const error = yield* updates.setChannel("latest").pipe(Effect.flip);
 
         assert.instanceOf(error, DesktopUpdates.DesktopUpdateChannelPersistenceError);
-        assert.equal(error.channel, "nightly");
+        assert.equal(error.channel, "latest");
         assert.strictEqual(error.cause, settingsFailure);
         assert.strictEqual(error.cause.cause, diskFailure);
-        assert.equal(error.message, "Failed to persist the nightly desktop update channel.");
+        assert.equal(error.message, "Failed to persist the latest desktop update channel.");
         assert.notInclude(error.message, diskFailure.message);
 
         const checkResult = yield* updates.check("manual");

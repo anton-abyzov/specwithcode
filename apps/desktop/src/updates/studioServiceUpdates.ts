@@ -355,8 +355,13 @@ function withPauseWorkAfter(saved: DesktopUpdatePreferences) {
     : { pauseWorkAfterMinutes: saved.pauseWorkAfterMinutes };
 }
 
-export function agentChannel(channel: DesktopUpdateChannel): "stable" | "preview" {
-  return channel === "nightly" ? "preview" : "stable";
+/**
+ * What the service's update agent is told: always `stable`. There is one release channel
+ * (docs/studio/release-train.md). Written on every sync, the one at startup included, so an agent
+ * that was told `preview` by the retired Insiders track moves to Stable.
+ */
+export function agentChannel(_channel: DesktopUpdateChannel): "stable" {
+  return "stable";
 }
 
 /** Fields one request changes in the agent config; the rest carry over. */

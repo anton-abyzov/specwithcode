@@ -91,6 +91,18 @@ export function isNewerRelease(version: string | null, runningVersion: string): 
   );
 }
 
+/**
+ * True when a feed offers the running version or an older one. Nothing installs an older build:
+ * a machine that ran the retired Insiders track can be ahead of the Latest release.
+ */
+export function isDowngrade(version: string, runningVersion: string): boolean {
+  return (
+    parseSemver(version) !== null &&
+    parseSemver(runningVersion) !== null &&
+    compareSemverVersions(version, runningVersion) <= 0
+  );
+}
+
 /** The newest of `versions` that is newer than the running app, or null. */
 export function newestRelease(
   versions: ReadonlyArray<string | null>,

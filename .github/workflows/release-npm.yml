@@ -1,4 +1,7 @@
 name: Release npm
+# The version in the run name: release_train.py npm-next counts failed runs per version.
+# A dry run says so in its name and is never counted.
+run-name: "${{ inputs.version && format('Release npm {0}{1}', inputs.version, inputs.dry_run && ' (dry run)' || '') || github.event.release.name || 'Release npm' }}"
 
 # Publishes the `specwithcode` npm package for a SpecWithCode release, so `npm i -g specwithcode`
 # installs the release that was just published. The package is built from the release's own

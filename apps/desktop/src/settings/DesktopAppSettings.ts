@@ -24,7 +24,10 @@ import {
   normalizeLinuxPasswordStorePreference,
   type LinuxPasswordStorePreference,
 } from "../linuxSecretStorage.ts";
-import { resolveDefaultDesktopUpdateChannel } from "../updates/updateChannels.ts";
+import {
+  resolveDefaultDesktopUpdateChannel,
+  resolveDesktopUpdateChannel,
+} from "../updates/updateChannels.ts";
 import { isValidDistroName } from "../wsl/wslPathParsing.ts";
 
 export interface DesktopSettings {
@@ -431,9 +434,15 @@ function normalizeDesktopSettingsDocument(
   const mainWindowBounds = normalizeMainWindowBounds(parsed.mainWindowBounds);
   const parsedUpdateChannel = Option.fromNullishOr(parsed.updateChannel);
   const isLegacySettings = parsed.updateChannelConfiguredByUser === undefined;
+  // The Insiders track is retired: a saved `nightly` on a released build is no choice any more
+  // and reads as the default, Stable. Only a `-nightly` developer build keeps it.
+  const savedInsiders =
+    Option.contains(parsedUpdateChannel, "nightly") &&
+    resolveDesktopUpdateChannel(appVersion, "nightly") !== "nightly";
   const updateChannelConfiguredByUser =
-    parsed.updateChannelConfiguredByUser === true ||
-    (isLegacySettings && Option.contains(parsedUpdateChannel, "nightly"));
+    !savedInsiders &&
+    (parsed.updateChannelConfiguredByUser === true ||
+      (isLegacySettings && Option.contains(parsedUpdateChannel, "nightly")));
 
   // Newer form wins when both are present; otherwise fall back to the legacy
   // `wslMode === "wsl"` signal so users coming off the swap-mode build keep

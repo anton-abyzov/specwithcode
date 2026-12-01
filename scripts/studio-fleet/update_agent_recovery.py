@@ -56,6 +56,9 @@ def _metadata(agent, release):
             'checkedAt': agent.state['checkedAt']}
     if release.get(CHANNEL_KEY):
         meta['channel'] = release[CHANNEL_KEY]
+    # Whether GitHub still marked it unpromoted when it was found: load_release passes by a cached
+    # record of a 1.1+ build that was (or that predates this key) unless a request names it.
+    meta['prerelease'] = bool(release.get('prerelease'))
     directory = ua.ensure_dir(agent.release_dir(version), agent.home)
     if ua.PLAN_ASSET not in assets:
         meta['manual'] = 'SpecWithCode %s needs a manual upgrade: the release has no update plan.' % version
@@ -118,16 +121,16 @@ def github_releases(agent):
 TRAIN_SINCE = (1, 1, 0)
 
 
-def insiders_only(agent, release, version):
-    """True when the stable channel must pass this release by: from 1.1.0 on, GitHub's prerelease
-    flag marks an Insiders build that the daily train has not promoted yet
-    (docs/studio/release-train.md). The `preview` channel takes it, and so does an install request
-    bound to its exact version (a fleet rollout names it). Before 1.1.0 the version alone decides:
-    the 0.2.x alphas were published as prereleases and still count as stable."""
+def unpromoted(agent, release, version):
+    """True when this release is not out yet and must be passed by: from 1.1.0 on, GitHub's
+    prerelease flag marks a build whose Windows and Linux files are not attached yet; it is
+    promoted to Latest once they are (docs/studio/release-train.md). There is one channel: a
+    config that still says `preview` (the retired Insiders track) is read as `stable`. Only an
+    install request bound to this exact version takes it (a fleet rollout names it). Before
+    1.1.0 the version alone decides: the 0.2.x alphas were published as prereleases and still
+    count."""
     ua = _ua(agent)
     if not release.get('prerelease') or ua.version_tuple(version) < TRAIN_SINCE:
-        return False
-    if agent.config.get('channel') == 'preview':
         return False
     return requested_version(agent) != version
 
@@ -145,7 +148,7 @@ def check(agent):
         version = ua.tag_version(release.get('tag_name'))
         if version is None or ua.version_tuple(version) < installed:
             continue
-        if ua.version_tuple(version) > installed and insiders_only(agent, release, version):
+        if ua.version_tuple(version) > installed and unpromoted(agent, release, version):
             continue
         ua._refuse_if(version in seen, 'The release feed contains ambiguous duplicate versions')
         seen.add(version)
@@ -196,6 +199,9 @@ def load_release(agent, version):
             return None
         if meta.get('channel') == 'candidate' and requested_version(agent) != version:
             return None  # A candidate is only ever installed for the request that named it.
+        if (meta.get('prerelease') is not False and ua.version_tuple(version) >= TRAIN_SINCE
+                and requested_version(agent) != version):
+            return None  # Unpromoted when found, or cached by the retired Insiders track: check again.
         if meta.get('plan') is not None:
             ua.validate_plan(meta['plan'], version)
             data = ua.read_owned(agent.release_dir(version) / ua.PLAN_ASSET, agent.home, ua.LIMITS[ua.PLAN_ASSET])

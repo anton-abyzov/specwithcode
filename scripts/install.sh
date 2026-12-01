@@ -440,9 +440,10 @@ resolve_version() {
       *) fail "STUDIO_CHANNEL must be stable, nightly, or preview" ;;
     esac
     tmp_index="$(mktemp "${TMPDIR:-/tmp}/specwithcode-releases.XXXXXX")"
-    # Stable reads GitHub's Latest release: from 1.1.0 every build is first an Insiders build (a
-    # prerelease with a plain version), and only the daily train makes one Latest
-    # (docs/studio/release-train.md).
+    # Stable reads GitHub's Latest release only: from 1.1.0 every build is first a prerelease with
+    # a plain version, and becomes Latest once every platform's files are attached
+    # (docs/studio/release-train.md). A Latest without this platform's archive fails below
+    # naming the platform; pass --version then.
     index_url="https://api.github.com/repos/${repo}/releases?per_page=100"
     [ "$channel" != stable ] || index_url="https://api.github.com/repos/${repo}/releases/latest"
     fetch "$index_url" "$tmp_index" ||

@@ -151,6 +151,7 @@ describe("studioServiceUpdates", () => {
   it("writes preferences and keeps requests and the quiet period from before", () => {
     const config = buildServiceAgentConfig({
       previous: {
+        channel: "preview",
         quietMinutes: 25,
         installRequestedAt: "2026-10-10T01:00:00.000Z",
         repository: "acme/studio",
@@ -164,7 +165,8 @@ describe("studioServiceUpdates", () => {
       checkAutomatically: true,
       downloadInBackground: true,
       installAutomatically: false,
-      channel: "preview",
+      // A desktop that saved Insiders still tells the agent Stable.
+      channel: "stable",
       quietMinutes: 25,
       installRequestedAt: "2026-10-10T01:00:00.000Z",
       checkRequestedAt: "2026-10-10T02:00:00.000Z",

@@ -401,8 +401,9 @@ describe("DesktopSettings", () => {
             serverExposureMode: "network-accessible",
             tailscaleServeEnabled: true,
             tailscaleServePort: 8443,
-            updateChannel: "nightly",
-            updateChannelConfiguredByUser: true,
+            // A saved Insiders choice reads as Stable: the track is retired.
+            updateChannel: "latest",
+            updateChannelConfiguredByUser: false,
             updatePreferences: DesktopAppSettings.DEFAULT_UPDATE_PREFERENCES,
             wslBackendEnabled: false,
             wslOnly: false,

@@ -335,8 +335,8 @@ def emit(result, main_sha):
                   for name, value in result.items()] + [('main_sha', main_sha)])
     track = ''
     if result['action'] == 'release' and key(result['version']) >= (1, 1, 0):
-        track = (' Published as an Insiders build (a prerelease); the daily train promotes it to stable '
-                 'after its soak (docs/studio/release-train.md).')
+        track = (' Published as a prerelease; it becomes Latest as soon as its Windows and Linux files '
+                 'are attached (docs/studio/release-train.md).')
     headline = {
         'release': f"Release macOS: {result['version']} ({result['mode']}). {result['reason']}.{track}",
         'noop': f"Release macOS: nothing to do. {result['reason']}.",
