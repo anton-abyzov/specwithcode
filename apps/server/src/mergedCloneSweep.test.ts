@@ -171,6 +171,17 @@ describe("merged clone sweep", () => {
     assert.strictEqual((await decide(ignored)).action, "remove");
   });
 
+  it("keeps a clone whose Git config hides untracked files", async () => {
+    const path = clone((repo) => {
+      git(repo, "config", "status.showUntrackedFiles", "no");
+      NodeFS.mkdirSync(NodePath.join(repo, "notes"));
+      NodeFS.writeFileSync(NodePath.join(repo, "notes", "findings.md"), "notes\n");
+    });
+    const decision = await decide(path);
+    assert.strictEqual(decision.action, "keep");
+    assert.strictEqual(decision.reason, "uncommitted or untracked files (1)");
+  });
+
   it("keeps a clone with a stash", async () => {
     const path = clone((repo) => {
       NodeFS.writeFileSync(NodePath.join(repo, "readme.md"), "stashed\n");
