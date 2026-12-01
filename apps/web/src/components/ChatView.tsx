@@ -8656,7 +8656,9 @@ function useChatViewActions(
     runtimeMode,
     interactionMode,
     hasTerminalWriteAccess,
-    allocateTerminalId,
+    // Not the next free number: the tab is added after the open answers, and another
+    // terminal opened meanwhile must not get this one's id.
+    allocateTerminalId: () => nextTerminalId(terminalUiState.terminalIds, randomUUID()),
     env: activeProject
       ? projectScriptRuntimeEnv({
           project: { cwd: activeProject.workspaceRoot },

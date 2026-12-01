@@ -18,12 +18,28 @@ let session: { status: string; exitCode: number | null; text: string } = {
   exitCode: null,
   text: "",
 };
+const sessionListeners = new Set<() => void>();
+function setSession(next: Partial<typeof session>) {
+  act(() => {
+    session = { ...session, ...next };
+    for (const listener of sessionListeners) listener();
+  });
+}
+const currentSession = () => session;
 const attached = vi.fn();
 vi.mock("../../state/terminalSessions", async () => {
   const { EMPTY_TERMINAL_SESSION_STATE } =
     await import("@specweave-studio/client-runtime/state/terminal");
+  const { useSyncExternalStore } = await import("react");
   return {
     useAttachedTerminalSession: (input: { terminal: unknown }) => {
+      const session = useSyncExternalStore(
+        (listener) => {
+          sessionListeners.add(listener);
+          return () => sessionListeners.delete(listener);
+        },
+        () => currentSession(),
+      );
       attached(input.terminal);
       return input.terminal === null
         ? EMPTY_TERMINAL_SESSION_STATE
@@ -48,10 +64,12 @@ const started = {
 };
 
 const { CLAUDE_SHIP_LAUNCH_LINE } = await import("./claudeShip.logic");
+const { ClaudeShipLaunchHost } = await import("./claudeShipLaunches");
 const { useClaudeShip } = await import("./useClaudeShip");
 
 let host: HTMLDivElement;
 let root: Root;
+let hostRoot: Root;
 let hook: ReturnType<typeof useClaudeShip>;
 
 function Harness({ thread = "thread-a" }: { readonly thread?: string }) {
@@ -87,11 +105,15 @@ beforeEach(() => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
+  hostRoot = createRoot(document.createElement("div"));
+  act(() => hostRoot.render(<ClaudeShipLaunchHost />));
   act(() => root.render(<Harness />));
 });
 
 afterEach(() => {
+  act(() => vi.advanceTimersByTime(60_000));
   act(() => root.unmount());
+  act(() => hostRoot.unmount());
   host.remove();
   resolveOpen = null;
   openTerminal.mockClear();
@@ -119,8 +141,7 @@ it("clears the draft of the thread that asked, not the one shown when the termin
   });
   expect(clearThreadA).not.toHaveBeenCalled();
   expect(showTerminal).toHaveBeenCalledTimes(1);
-  session = { ...session, text: CLAUDE_SHIP_LAUNCH_LINE };
-  act(() => root.render(<Harness />));
+  setSession({ text: CLAUDE_SHIP_LAUNCH_LINE });
   act(() => vi.advanceTimersByTime(3_100));
 
   expect(clearThreadA).toHaveBeenCalledTimes(1);
@@ -167,8 +188,7 @@ it("leaves a card opened on the next thread alone when the last thread's open fi
   await act(async () => {
     resolveOpen?.(started);
   });
-  session = { ...session, text: CLAUDE_SHIP_LAUNCH_LINE };
-  act(() => root.render(<Harness thread="thread-b" />));
+  setSession({ text: CLAUDE_SHIP_LAUNCH_LINE });
   act(() => vi.advanceTimersByTime(3_100));
   expect(document.querySelector('[data-testid="claude-ship-dialog"]')).not.toBeNull();
   expect(openButton()?.disabled).toBe(false);
@@ -213,8 +233,7 @@ it("shows the tab once open and clears the draft only once Claude Code stayed up
   expect(showTerminal).toHaveBeenCalledTimes(1);
   // Watched without a folder: such an attach never starts a shell.
   expect(attached).toHaveBeenLastCalledWith({ threadId: "thread-a", terminalId: "t-1" });
-  session = { ...session, text: `banner\r\n${CLAUDE_SHIP_LAUNCH_LINE}\r\n` };
-  act(() => root.render(<Harness />));
+  setSession({ text: `banner\r\n${CLAUDE_SHIP_LAUNCH_LINE}\r\n` });
   act(() => vi.advanceTimersByTime(2_900));
   expect(clearDraft).not.toHaveBeenCalled();
   act(() => vi.advanceTimersByTime(200));
@@ -225,16 +244,14 @@ it("shows the tab once open and clears the draft only once Claude Code stayed up
 it("keeps the draft when a slow profile prints a banner and the program is missing", async () => {
   const clearDraft = vi.fn();
   await startLaunch(clearDraft);
-  session = { ...session, text: "Welcome\r\n" };
-  act(() => root.render(<Harness />));
+  setSession({ text: "Welcome\r\n" });
   act(() => vi.advanceTimersByTime(10_000));
   expect(clearDraft).not.toHaveBeenCalled();
-  session = {
+  setSession({
     status: "exited",
     exitCode: 127,
     text: "Welcome\r\n\u001b[31mclaude: program not found\u001b[0m\r\n",
-  };
-  act(() => root.render(<Harness />));
+  });
   act(() => vi.advanceTimersByTime(40_000));
   expect(clearDraft).not.toHaveBeenCalled();
   expect(alertText()).toContain("exit code 127");
@@ -321,8 +338,7 @@ it("keeps a launch of one thread apart from another's that answered first", asyn
   await act(async () => {
     resolveA?.(started);
   });
-  session = { ...session, text: CLAUDE_SHIP_LAUNCH_LINE };
-  act(() => root.render(<Harness thread="thread-b" />));
+  setSession({ text: CLAUDE_SHIP_LAUNCH_LINE });
   act(() => vi.advanceTimersByTime(3_100));
   expect(clearA).toHaveBeenCalledWith("/ship");
   expect(clearB).toHaveBeenCalledWith("/steward");
@@ -337,10 +353,18 @@ it("leaves a newer card and its draft on the same thread alone", async () => {
   act(() => {
     hook.intercept("/steward", vi.fn());
   });
-  session = { ...session, text: CLAUDE_SHIP_LAUNCH_LINE };
-  act(() => root.render(<Harness />));
+  setSession({ text: CLAUDE_SHIP_LAUNCH_LINE });
   act(() => vi.advanceTimersByTime(3_100));
   expect(clearDraft).not.toHaveBeenCalled();
   expect(openButton()?.disabled).toBe(false);
   expect(document.querySelector('[data-testid="claude-ship-line"]')?.textContent).toBe("/steward");
+});
+
+it("clears the draft of a chat left while Claude Code was starting", async () => {
+  const clearDraft = vi.fn();
+  await startLaunch(clearDraft);
+  act(() => root.render(null));
+  setSession({ text: CLAUDE_SHIP_LAUNCH_LINE });
+  act(() => vi.advanceTimersByTime(3_100));
+  expect(clearDraft).toHaveBeenCalledWith("/ship");
 });
