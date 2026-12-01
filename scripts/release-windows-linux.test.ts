@@ -604,7 +604,11 @@ describe("attachState", () => {
       );
     resum(files);
     expect(
-      attachState({ version: VERSION, assets: [...macOnly, ...listed(files)], texts: texts(files) }),
+      attachState({
+        version: VERSION,
+        assets: [...macOnly, ...listed(files)],
+        texts: texts(files),
+      }),
     ).toEqual({ state: "complete", problems: [] });
     files.set("SpecWithCode-x64.exe", "an older build");
     resum(files);
@@ -772,12 +776,21 @@ describe("release-state", () => {
   const state = (
     files: ReadonlyMap<string, string> | null,
     flags: { draft?: boolean; prerelease?: boolean } = {},
+    extra: ReadonlyArray<string> = [],
   ) => {
     const root = tempRoot("release-state fixture-");
     const bin = stubGh(root, { specwithcode: files }, flags);
     return NodeChildProcess.spawnSync(
       process.execPath,
-      [SCRIPT, "release-state", "--version", VERSION, "--repo", "anton-abyzov/specwithcode"],
+      [
+        SCRIPT,
+        "release-state",
+        "--version",
+        VERSION,
+        "--repo",
+        "anton-abyzov/specwithcode",
+        ...extra,
+      ],
       { encoding: "utf8", env: stubEnv(root, bin) },
     );
   };
@@ -798,6 +811,11 @@ describe("release-state", () => {
       expect(result.stdout).toContain("not draft or prerelease");
     },
   );
+
+  it("accepts a complete build that is not promoted yet only with --allow-prerelease", () => {
+    expect(state(attach("first"), { prerelease: true }, ["--allow-prerelease"]).status).toBe(0);
+    expect(state(attach("first"), { draft: true }, ["--allow-prerelease"]).status).toBe(4);
+  });
 
   it("exits 0 for a complete attach, 3 for none and 4 with repair steps for a broken one", () => {
     expect(state(attach("first")).status).toBe(0);
@@ -1057,7 +1075,9 @@ describe("install.ps1", () => {
     );
     expect(script).toContain("https://github.com/anton-abyzov/specwithcode/issues/new?title=");
     expect(script).toContain("[Uri]::EscapeDataString($body)");
-    expect(script).toMatch(/\n\} catch \{\n  Report-Failure \$_\.Exception\.Message\n  throw\n\}\n$/);
+    expect(script).toMatch(
+      /\n\} catch \{\n  Report-Failure \$_\.Exception\.Message\n  throw\n\}\n$/,
+    );
     // Under `irm | iex` a trap would stay armed in the person's session and `exit` would close it.
     expect(script).not.toMatch(/^\s*trap\b/m);
     expect(script).not.toMatch(/^\s*exit\b/m);
@@ -1470,11 +1490,17 @@ describe("release-windows-linux.yml", () => {
 
   it("signs each release's own SHA256SUMS without changing it", () => {
     const job = workflow.slice(workflow.indexOf("\n  mac-sums-signature:\n"));
-    expect(workflow.indexOf("\n  publish:\n")).toBeLessThan(workflow.indexOf("\n  mac-sums-signature:\n"));
+    expect(workflow.indexOf("\n  publish:\n")).toBeLessThan(
+      workflow.indexOf("\n  mac-sums-signature:\n"),
+    );
     expect(job).toContain("needs: [plan, publish]");
-    expect(job).toContain('gh release download "v$VERSION" -R "$repo" -D "$dir" --clobber -p SHA256SUMS\n');
+    expect(job).toContain(
+      'gh release download "v$VERSION" -R "$repo" -D "$dir" --clobber -p SHA256SUMS\n',
+    );
     expect(job).toContain('gpgv --keyring "$keyring" "$dir/SHA256SUMS.asc" "$dir/SHA256SUMS"');
-    expect(job).toContain('gh release upload "v$VERSION" -R "$repo" --clobber "$dir/SHA256SUMS.asc"');
+    expect(job).toContain(
+      'gh release upload "v$VERSION" -R "$repo" --clobber "$dir/SHA256SUMS.asc"',
+    );
     expect(job).toContain(`trap 'gpgconf --kill gpg-agent; rm -rf "$GNUPGHOME"' EXIT`);
     expect(job).not.toMatch(/upload[^\n]*\/SHA256SUMS"/);
   });
@@ -1485,7 +1511,9 @@ describe("release-windows-linux.yml", () => {
       /always\(\) && needs\.plan\.result == 'success' && needs\.plan\.outputs\.dry_run != 'true' &&\n\s+\(needs\.publish\.result == 'success' \|\| needs\.plan\.outputs\.skip == 'true'\)/,
     );
     // The skip path still names the version the job signs.
-    expect(workflow).toContain('{ echo "skip=true"; echo "version=$version"; echo "dry_run=false"; } >> "$GITHUB_OUTPUT"');
+    expect(workflow).toContain(
+      '{ echo "skip=true"; echo "version=$version"; echo "dry_run=false"; } >> "$GITHUB_OUTPUT"',
+    );
   });
 
   it("never names the macOS feed except to check it is unchanged", () => {

@@ -219,7 +219,7 @@ jobs:
             states=""
             for repo in $RELEASE_REPOSITORIES; do
               status=0
-              node "$TOOL" release-state --version "$version" --repo "$repo" || status=$?
+              node "$TOOL" release-state --version "$version" --repo "$repo" --allow-prerelease || status=$?
               case "$status" in 0 | 3) states="$states$status" ;; *) exit "$status" ;; esac
             done
             if [ -z "${states//0/}" ]; then
@@ -1062,7 +1062,7 @@ jobs:
             states=""
             for repo in $RELEASE_REPOSITORIES; do
               status=0
-              node "$TOOL" release-state --version "$VERSION" --repo "$repo" || status=$?
+              node "$TOOL" release-state --version "$VERSION" --repo "$repo" --allow-prerelease || status=$?
               case "$status" in 0 | 3) states="$states$status" ;; *) exit "$status" ;; esac
             done
             if [ -z "${states//0/}" ]; then
@@ -1191,7 +1191,7 @@ jobs:
           # checked against its own checksum file and feeds.
           if [ "$ALREADY" = true ]; then
             for repo in $RELEASE_REPOSITORIES; do
-              node "$TOOL" release-state --version "$VERSION" --repo "$repo"
+              node "$TOOL" release-state --version "$VERSION" --repo "$repo" --allow-prerelease
             done
             exit 0
           fi
@@ -1227,10 +1227,13 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_GH_TOKEN }}
         run: |
           set -euo pipefail
+          # The table is built first and the notes are read again just before the edit, so a hold
+          # written meanwhile is kept. GitHub has no compare-and-set on a release body, so one
+          # request's window remains (docs/studio/release-train.md).
           for repo in $RELEASE_REPOSITORIES; do
             body="$RUNNER_TEMP/notes-${repo//\//-}.md"
-            gh release view "v$VERSION" -R "$repo" --json body -q .body > "$body"
-            if grep -q '^#### SHA-256$' "$body"; then continue; fi
+            table="$RUNNER_TEMP/sha-table-${repo//\//-}.md"
+            if gh release view "v$VERSION" -R "$repo" --json body -q .body | grep -q '^#### SHA-256$'; then continue; fi
             sums="$RUNNER_TEMP/sums-${repo//\//-}"
             mkdir -p "$sums"
             gh release download "v$VERSION" -R "$repo" -D "$sums" --clobber -p SHA256SUMS -p SHA256SUMS-windows-linux
@@ -1243,7 +1246,10 @@ jobs:
               cat "$sums"/SHA256SUMS "$sums"/SHA256SUMS-windows-linux |
                 awk '$2 ~ /\.(dmg|exe|AppImage|deb)$|-arm64\.zip$|win32-(x64|arm64)\.zip$/ { printf "| `%s` | `%s` |\n", $2, $1 }' |
                 sort -u
-            } >> "$body"
+            } > "$table"
+            gh release view "v$VERSION" -R "$repo" --json body -q .body > "$body"
+            if grep -q '^#### SHA-256$' "$body"; then continue; fi
+            cat "$table" >> "$body"
             gh release edit "v$VERSION" -R "$repo" --notes-file "$body"
           done
 
@@ -1404,7 +1410,7 @@ jobs:
           states=""
           for repo in $RELEASE_REPOSITORIES; do
             status=0
-            node "$TOOL" release-state --version "$version" --repo "$repo" || status=$?
+            node "$TOOL" release-state --version "$version" --repo "$repo" --allow-prerelease || status=$?
             case "$status" in
               0 | 3) states="$states$status" ;;
               4) by_hand=""; exit 4 ;;

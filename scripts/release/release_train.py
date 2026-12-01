@@ -7,8 +7,10 @@ attached 20 to 60 minutes later and a Mac-only Latest would break the website's
 `releases/latest/download/` links for them. `promote` picks the newest build that
 
   - is above the current Latest release and at or above 1.1.0,
-  - carries the macOS, Windows and Linux update manifests, and
-  - is not held (`hold`),
+  - carries the macOS, Windows and Linux update manifests, fully uploaded,
+  - has a Windows and Linux attach that checks out against its own checksum file (release-state in
+    scripts/release-windows-linux.ts: a failed verification or a repair in progress waits), and
+  - is not held (`hold`), read again just before the edit,
 
 and promotes that same release: not a draft, not a prerelease, Latest, with notes that list the
 builds it includes. Nothing is rebuilt. There is no soak and no daily limit: Release Windows and
@@ -83,7 +85,10 @@ def current_stable(releases):
 
 
 def missing_manifests(release):
-    names = {asset.get('name') for asset in release.get('assets') or []}
+    """Manifests the release lacks or holds only partly: a failed upload can leave an asset in the
+    `starter` state, or an empty one, under its final name."""
+    names = {asset.get('name') for asset in release.get('assets') or []
+             if asset.get('state', 'uploaded') == 'uploaded' and (asset.get('size') is None or asset['size'] > 0)}
     return [name for name in MANIFESTS if name not in names]
 
 
@@ -173,6 +178,26 @@ def edit_body(repo, version, body, *flags, run=gh):
         os.unlink(path)
 
 
+def read_release(repo, version, run=gh):
+    return json.loads(run('api', f'repos/{repo}/releases/tags/v{version}'))
+
+
+ATTACH_TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'release-windows-linux.ts')
+
+
+def attach_problems(repo, version):
+    """None when the Windows and Linux attach of the release is complete and consistent: every asset
+    uploaded, each digest matching SHA256SUMS-windows-linux, the feeds naming this version and only
+    files the release has (release-windows-linux.ts release-state). Otherwise what is wrong. A failed
+    verification or a repair that is replacing files fails it, so the build waits."""
+    done = subprocess.run(['node', ATTACH_TOOL, 'release-state', '--version', version, '--repo', repo,
+                           '--allow-prerelease'], capture_output=True, text=True, check=False)
+    if done.returncode == 0:
+        return None
+    lines = [line.replace('::error::', '') for line in (done.stdout + done.stderr).splitlines() if line.strip()]
+    return '; '.join(lines[:3]) or f'release-state exited {done.returncode}'
+
+
 def release_of(releases, version):
     for found, release in builds(releases):
         if found == version:
@@ -198,7 +223,7 @@ def announce(line, refused):
     print(f"::{'error' if refused else 'notice'}::{line}")
 
 
-def main(argv=None, run=gh, now=None):
+def main(argv=None, run=gh, now=None, verify_attach=attach_problems):
     parser = argparse.ArgumentParser(description=__doc__.split('\n', 1)[0])
     commands = parser.add_subparsers(dest='command', required=True)
     for name in ('promote', 'hold', 'unhold', 'status'):
@@ -245,9 +270,30 @@ def main(argv=None, run=gh, now=None):
         return 0
 
     result = decide(releases, requested)
+    if result['action'] == 'promote':
+        problems = verify_attach(args.repo, result['version'])
+        if problems:
+            stable, _ = current_stable(releases)
+            result = outcome('refuse' if requested else 'noop', result['version'] if requested else (stable or ''),
+                             f"v{result['version']} waits: its Windows and Linux files do not check out ({problems})")
+    if result['action'] == 'promote' and not args.dry_run:
+        # Read the release again just before the edit: a hold, a repair or another promotion since
+        # the list above wins. GitHub has no compare-and-set on a release, so one request's window
+        # remains (docs/studio/release-train.md).
+        release = read_release(args.repo, result['version'], run=run)
+        why = None
+        if not release.get('prerelease') or release.get('draft'):
+            why = 'is no longer an unpromoted build'
+        elif held(release) is not None:
+            why = f'was held ({held(release)})'
+        elif missing_manifests(release):
+            why = 'lost ' + ', '.join(missing_manifests(release))
+        if why:
+            stable, _ = current_stable(releases)
+            result = outcome('refuse' if requested else 'noop', result['version'] if requested else (stable or ''),
+                             f"v{result['version']} {why} since the train read it")
     write_output([('action', result['action']), ('version', result['version']), ('reason', result['reason'])])
     if result['action'] == 'promote' and not args.dry_run:
-        release = release_of(releases, result['version'])
         notes = stable_notes(result['version'], release, releases, result['included'], now)
         edit_body(args.repo, result['version'], notes, '--prerelease=false', '--latest', run=run)
         state = json.loads(run('release', 'view', f"v{result['version']}", '-R', args.repo,

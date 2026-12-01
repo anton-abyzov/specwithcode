@@ -37,11 +37,17 @@ Latest; it stays on that build and updates again when Latest passes it.
 3. Release train promotes the newest build that
    - is above the current Latest release and at or above 1.1.0,
    - carries all four update manifests (`latest-mac.yml`, `latest.yml`, `latest-linux.yml`,
-     `latest-linux-arm64.yml`), and
-   - is not held.
+     `latest-linux-arm64.yml`), each fully uploaded,
+   - has a Windows and Linux attach that checks out: every asset uploaded, each digest matching
+     `SHA256SUMS-windows-linux`, the feeds naming this version (`release-state` in
+     `scripts/release-windows-linux.ts`). An attach whose verification failed, or a `replace=true`
+     repair still uploading, fails this check, and the build waits for a later run, and
+   - is not held, read again just before the edit.
 
    It promotes the same release: no rebuild, not a prerelease, Latest. The notes list the builds it
-   includes when it passes over some. Then it asks `release-npm.yml` to publish that version, once.
+   includes when it passes over some. Then it asks `release-npm.yml` to publish that version. Every
+   later run checks npm for the current Latest and asks again while it is missing and no Release npm
+   run is under way, so a failed dispatch or publish is retried within the hour.
 
 There is no soak, no daily limit and no hotfix path. Release train also runs every hour, so a
 missed dispatch costs an hour at most. A run with nothing to promote ends green.
@@ -65,7 +71,10 @@ python3 -B scripts/release/release_train.py unhold --repo anton-abyzov/specwithc
 python3 -B scripts/release/release_train.py status --repo anton-abyzov/specwithcode
 ```
 
-`hold` works only before promotion, which is a window of 20 to 60 minutes. A build that is Latest
+`hold` works only before promotion, which is a window of 20 to 60 minutes. The attach job and the
+train both read the notes again right before they write them, so a hold written meanwhile is kept.
+GitHub has no compare-and-set on a release, so a hold that lands in the second between that read and
+the write can still be lost: check `status` after holding. A build that is Latest
 cannot be held or recalled: electron-updater has no recall, so the fix for a bad release is a
 higher version. Request one.
 

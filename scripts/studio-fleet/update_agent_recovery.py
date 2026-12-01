@@ -56,6 +56,9 @@ def _metadata(agent, release):
             'checkedAt': agent.state['checkedAt']}
     if release.get(CHANNEL_KEY):
         meta['channel'] = release[CHANNEL_KEY]
+    # Whether GitHub still marked it unpromoted when it was found: load_release passes by a cached
+    # record of a 1.1+ build that was (or that predates this key) unless a request names it.
+    meta['prerelease'] = bool(release.get('prerelease'))
     directory = ua.ensure_dir(agent.release_dir(version), agent.home)
     if ua.PLAN_ASSET not in assets:
         meta['manual'] = 'SpecWithCode %s needs a manual upgrade: the release has no update plan.' % version
@@ -196,6 +199,9 @@ def load_release(agent, version):
             return None
         if meta.get('channel') == 'candidate' and requested_version(agent) != version:
             return None  # A candidate is only ever installed for the request that named it.
+        if (meta.get('prerelease') is not False and ua.version_tuple(version) >= TRAIN_SINCE
+                and requested_version(agent) != version):
+            return None  # Unpromoted when found, or cached by the retired Insiders track: check again.
         if meta.get('plan') is not None:
             ua.validate_plan(meta['plan'], version)
             data = ua.read_owned(agent.release_dir(version) / ua.PLAN_ASSET, agent.home, ua.LIMITS[ua.PLAN_ASSET])

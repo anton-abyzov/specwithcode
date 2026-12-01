@@ -13,6 +13,10 @@ NOW = datetime.datetime(2026, 11, 20, 15, 0, tzinfo=datetime.timezone.utc)
 ALL = list(release_train.MANIFESTS)
 
 
+def OK(repo, version):
+    return None
+
+
 def at(hours_ago):
     return release_train.iso(NOW - datetime.timedelta(hours=hours_ago))
 
@@ -83,13 +87,19 @@ class Decide(unittest.TestCase):
 
 
 class Commands(unittest.TestCase):
-    def fake(self, releases):
+    def fake(self, releases, fresh=None):
+        """fresh: the release as a second read returns it (changed since the list), by version."""
         calls = []
 
         def run(*args, stdin=None):
             calls.append(args)
             if args[:2] == ('api', '--paginate'):
                 return json.dumps([releases])
+            if args[0] == 'api' and '/releases/tags/v' in args[1]:
+                version = args[1].rsplit('/v', 1)[1]
+                if fresh and version in fresh:
+                    return json.dumps(fresh[version])
+                return json.dumps(next(r for r in releases if r['tag_name'] == f'v{version}'))
             if args[:2] == ('release', 'view'):
                 return json.dumps({'isPrerelease': False, 'isDraft': False})
             return ''
@@ -97,7 +107,7 @@ class Commands(unittest.TestCase):
 
     def test_promote_edits_the_release_to_latest(self):
         run, calls = self.fake([release('1.1.2', 0.1), stable('1.1.0', 80, 60)])
-        self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run, now=NOW), 0)
+        self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run, now=NOW, verify_attach=OK), 0)
         edit = [call for call in calls if call[:2] == ('release', 'edit')]
         self.assertEqual(len(edit), 1)
         self.assertIn('--prerelease=false', edit[0])
@@ -105,9 +115,9 @@ class Commands(unittest.TestCase):
 
     def test_dry_run_and_noop_edit_nothing(self):
         run, calls = self.fake([release('1.1.2', 30), stable('1.1.0', 80, 60)])
-        self.assertEqual(release_train.main(['promote', '--repo', 'o/r', '--dry-run'], run=run, now=NOW), 0)
+        self.assertEqual(release_train.main(['promote', '--repo', 'o/r', '--dry-run'], run=run, now=NOW, verify_attach=OK), 0)
         run2, calls2 = self.fake([release('1.1.2', 3, assets=['latest-mac.yml']), stable('1.1.0', 80, 60)])
-        self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run2, now=NOW), 0)
+        self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run2, now=NOW, verify_attach=OK), 0)
         self.assertFalse([call for call in calls + calls2 if call[:2] == ('release', 'edit')])
 
     def test_hold_and_unhold_mark_the_release_body(self):
@@ -120,16 +130,65 @@ class Commands(unittest.TestCase):
         release_train.edit_body = capture
         try:
             self.assertEqual(release_train.main(['hold', '--repo', 'o/r', '--version', '1.1.2', '--reason',
-                                                 'breaks -->login'], run=run, now=NOW), 0)
+                                                 'breaks -->login'], run=run, now=NOW, verify_attach=OK), 0)
         finally:
             release_train.edit_body = real
         self.assertEqual(release_train.held({'body': bodies[0]}), 'breaks login')
         self.assertTrue(bodies[0].rstrip().endswith('notes'))
         self.assertIsNone(release_train.held({'body': release_train.HOLD_RE.sub('', bodies[0])}))
 
+    def edits(self, calls):
+        return [call for call in calls if call[:2] == ('release', 'edit')]
+
+    def test_a_partly_uploaded_or_empty_manifest_waits(self):
+        starter = release('1.1.2', 1)
+        starter['assets'][1] = {'name': 'latest.yml', 'state': 'starter', 'size': 0}
+        empty = release('1.1.2', 1)
+        empty['assets'][2] = {'name': 'latest-linux.yml', 'state': 'uploaded', 'size': 0}
+        for broken in (starter, empty):
+            run, calls = self.fake([broken, stable('1.1.0', 80, 60)])
+            self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run, now=NOW, verify_attach=OK), 0)
+            self.assertFalse(self.edits(calls))
+
+    def test_an_attach_that_does_not_check_out_waits(self):
+        """A failed digest verification or a repair replacing files: every name is there, but
+        release-state refuses it, so nothing is promoted and a named version is refused."""
+        seen = []
+
+        def broken(repo, version):
+            seen.append(version)
+            return 'latest.yml is sha256:aa on the release; SHA256SUMS-windows-linux says sha256:bb'
+        run, calls = self.fake([release('1.1.2', 1), stable('1.1.0', 80, 60)])
+        self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run, now=NOW, verify_attach=broken), 0)
+        self.assertEqual(seen, ['1.1.2'])
+        self.assertFalse(self.edits(calls))
+        run, calls = self.fake([release('1.1.2', 1), stable('1.1.0', 80, 60)])
+        self.assertEqual(release_train.main(['promote', '--repo', 'o/r', '--version', '1.1.2'], run=run, now=NOW,
+                                            verify_attach=broken), 1)
+        self.assertFalse(self.edits(calls))
+
+    def test_a_hold_after_the_list_was_read_wins(self):
+        held_now = release('1.1.2', 1, body='<!-- release-train: hold: breaks login -->\n**Held:** breaks login\n')
+        run, calls = self.fake([release('1.1.2', 1), stable('1.1.0', 80, 60)], fresh={'1.1.2': held_now})
+        self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run, now=NOW, verify_attach=OK), 0)
+        self.assertFalse(self.edits(calls))
+
+    def test_promotion_uses_the_body_read_just_before_the_edit(self):
+        fresh = release('1.1.2', 1, body='notes\n#### SHA-256\n')
+        run, calls = self.fake([release('1.1.2', 1, body='notes'), stable('1.1.0', 80, 60)], fresh={'1.1.2': fresh})
+        bodies = []
+        real = release_train.edit_body
+        release_train.edit_body = lambda repo, version, body, *flags, run=None: bodies.append(body)
+        try:
+            self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run, now=NOW, verify_attach=OK), 0)
+        finally:
+            release_train.edit_body = real
+        self.assertEqual(len(bodies), 1)
+        self.assertIn('#### SHA-256', bodies[0])
+
     def test_bad_versions_are_refused(self):
         run, _ = self.fake([])
-        self.assertEqual(release_train.main(['promote', '--repo', 'o/r', '--version', '1.1'], run=run, now=NOW), 2)
+        self.assertEqual(release_train.main(['promote', '--repo', 'o/r', '--version', '1.1'], run=run, now=NOW, verify_attach=OK), 2)
 
 
 if __name__ == '__main__':

@@ -41,7 +41,9 @@ describe("release-windows-linux.yml retry job", () => {
     expect(names.at(-1)).toBe("retry");
     // Every build job, not the macOS checksums signature: a signature that failed is redone by the
     // next daily run (mac-sums-signature), never by building the version again.
-    expect(retry?.needs).toEqual(names.filter((name) => name !== "retry" && name !== "mac-sums-signature"));
+    expect(retry?.needs).toEqual(
+      names.filter((name) => name !== "retry" && name !== "mac-sums-signature"),
+    );
     // A job that ran into its timeout ends cancelled and failure() does not see it. cancelled()
     // is the run a person cancelled.
     expect(retry?.if).toBe(
@@ -200,7 +202,7 @@ exit "$FAKE_STATE_FEED"
       expect(result.calls).toContain("--event workflow_dispatch");
       expect(result.calls).toContain("gh api repos/owner/repo/releases/tags/v1.0.304 ");
       expect(result.calls).toContain(
-        "node release-windows-linux.ts release-state --version 1.0.304 --repo owner/repo\n",
+        "node release-windows-linux.ts release-state --version 1.0.304 --repo owner/repo --allow-prerelease\n",
       );
     });
 

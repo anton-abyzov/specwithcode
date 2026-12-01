@@ -4,6 +4,7 @@
 A machine that ran the retired Insiders track can hold a build newer than GitHub's Latest release.
 It stays on that build until Latest passes it. Temporary homes and the loopback fixture only."""
 import importlib.util
+import json
 import pathlib
 import sys
 import unittest
@@ -47,6 +48,42 @@ class NeverDowngrade(fixture.AgentCase):
         self.config(channel='preview', downloadInBackground=False)
         self.assertEqual(self.run_agent(), 0, self.log)
         self.assertEqual(self.state()['availableVersion'], '1.1.6')
+
+
+class CachedBuild(fixture.AgentCase):
+    """A build staged while it was unpromoted (or by the Insiders track, whose records carry no
+    prerelease key) is never installed from the cache: the agent checks the feed again first."""
+
+    def stage(self):
+        self.write_installation('1.1.5', fixture.OLD_COMMIT)
+        added = self.fake.add_release(version='1.1.6', prerelease=False)
+        self.config(channel='stable', downloadInBackground=True, installAutomatically=False)
+        self.assertEqual(self.run_agent(), 0, self.log)
+        self.assertEqual(self.state()['downloadedVersion'], '1.1.6')
+        return added['release']
+
+    def test_a_legacy_cached_build_that_is_unpromoted_now_is_not_installed(self):
+        release = self.stage()
+        record = self.updates / 'downloads' / '1.1.6' / 'release.json'
+        meta = json.loads(record.read_text())
+        del meta['prerelease']  # As the Insiders track wrote it.
+        record.write_text(json.dumps(meta))
+        release['prerelease'] = True
+        self.config(channel='stable', downloadInBackground=True, installAutomatically=True)
+        api_before = len([r for r in self.fake.requests if r[0] == 'api'])
+        self.assertEqual(self.run_agent(), 0, self.log)
+        self.assertEqual(self.apply_calls(), [])
+        self.assertGreater(len([r for r in self.fake.requests if r[0] == 'api']), api_before)
+        self.assertIsNone(self.state()['availableVersion'])
+
+    def test_a_cached_build_found_after_promotion_is_reused(self):
+        self.stage()
+        record = self.updates / 'downloads' / '1.1.6' / 'release.json'
+        self.assertIs(json.loads(record.read_text())['prerelease'], False)
+        api_before = len([r for r in self.fake.requests if r[0] == 'api'])
+        self.assertEqual(self.run_agent(), 0, self.log)
+        self.assertEqual(len([r for r in self.fake.requests if r[0] == 'api']), api_before)
+        self.assertEqual(self.state()['downloadedVersion'], '1.1.6')
 
 
 if __name__ == '__main__':
