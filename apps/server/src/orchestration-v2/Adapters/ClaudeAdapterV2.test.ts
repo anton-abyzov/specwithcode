@@ -108,6 +108,11 @@ const CLAUDE_TEST_MODEL_SELECTION = {
   model: "claude-sonnet-4-6",
   options: [{ id: "effort", value: "ultrathink" }],
 } satisfies ModelSelection;
+// The 1M choice, so Studio's compaction setting is not capped by a 200K window.
+const CLAUDE_1M_TEST_MODEL_SELECTION = {
+  ...CLAUDE_TEST_MODEL_SELECTION,
+  options: [...CLAUDE_TEST_MODEL_SELECTION.options, { id: "contextWindow", value: "1m" }],
+} satisfies ModelSelection;
 const CLAUDE_TEST_RUNTIME_POLICY = ProviderAdapterV2RuntimePolicy.make({
   runtimeMode: "full-access",
   interactionMode: "default",
@@ -641,7 +646,7 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
       result: "continue" as const,
     });
     const options = ClaudeAdapterV2.makeClaudeQueryOptions({
-      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      modelSelection: CLAUDE_1M_TEST_MODEL_SELECTION,
       nativeThreadId: "native-thread-auto-compact",
       resume: true,
       cwd: "/workspace",
@@ -677,7 +682,7 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     ["1000000", 1_000_000],
   ] as const)("compacts Claude sessions with the setting %j at %s tokens", (value, expected) => {
     const options = ClaudeAdapterV2.makeClaudeQueryOptions({
-      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      modelSelection: CLAUDE_1M_TEST_MODEL_SELECTION,
       nativeThreadId: `native-thread-auto-compact-${value || "default"}`,
       resume: false,
       cwd: "/workspace",
