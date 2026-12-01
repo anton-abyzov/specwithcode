@@ -451,3 +451,29 @@ a.sws-coordinator-message-ref:hover {
   padding-left: 10px;
   border-left: 2px solid var(--border);
 }
+
+/* A usage limit stopped the turn: a gauge read to the top, in the needs-you color. */
+.sws-dot[data-tone="limited"] {
+  background: conic-gradient(var(--shell-waiting) 0 300deg, transparent 300deg);
+  box-shadow: inset 0 0 0 1.5px var(--shell-waiting);
+}
+.sws-thread-status[data-tone="limited"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-style: italic;
+}
+.sws-limit-icon {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+/* A machine chip counts the waiting threads the filter hides there. */
+.sws-filter-waiting {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--shell-waiting);
+}

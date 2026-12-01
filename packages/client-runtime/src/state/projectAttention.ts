@@ -176,6 +176,30 @@ export function attentionLeadThreadId(thread: EnvironmentThreadShell): string | 
 /** The words a root goes by while a subagent's question waits on its lead. */
 export const SUBAGENT_QUESTION_WAIT = "Waiting for subagents";
 
+/**
+ * A turn a usage limit stopped, with nothing run since: the person decides
+ * whether to switch model or account, or wait for the reset. An automatic
+ * fallback or resume starts a new run, which ends it. A copy handed to another
+ * machine is that machine's to raise, and a subagent's stop is its lead's.
+ */
+function usageLimitStop(
+  thread: EnvironmentThreadShell,
+): { reason: "limit"; id: string; createdAt: number | null } | null {
+  const runtime = thread.runtime;
+  if (runtime?.status !== "failed" || runtime.lastErrorClass !== "usage_limit") return null;
+  if (
+    thread.executionState === "fenced" ||
+    (thread.executionMachineId !== undefined && thread.executionMachineId !== thread.environmentId)
+  )
+    return null;
+  if (reportsToParentAgent(thread)) return null;
+  return {
+    reason: "limit",
+    id: `limit:${thread.latestRun?.runId ?? runtime.activeRunId ?? "legacy"}`,
+    createdAt: millis(runtime.lastErrorAt ?? thread.latestRun?.completedAt),
+  };
+}
+
 export function observeProjectThread(
   thread: EnvironmentThreadShell,
   freshness: AttentionFreshness = "live",
@@ -219,6 +243,8 @@ export function observeProjectThread(
       id: `blocker:${thread.reportedBlocker}`,
       createdAt: null,
     });
+  const limitStop = usageLimitStop(thread);
+  if (limitStop !== null && !person) requests.push(limitStop);
   if ((thread.heldQueuedCount ?? 0) > 0)
     requests.push({ reason: "held", id: `held:${thread.updatedAt}`, createdAt: null });
   return {

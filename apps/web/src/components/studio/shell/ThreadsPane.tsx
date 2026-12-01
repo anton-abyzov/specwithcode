@@ -1,4 +1,7 @@
-import type { ProjectAttention } from "@specweave-studio/client-runtime/state/projectAttention";
+import {
+  needsYouLabel,
+  type ProjectAttention,
+} from "@specweave-studio/client-runtime/state/projectAttention";
 /**
  * The project's Threads pane: what is waiting on the person first, then what
  * is idle or done. Each row names who runs the thread and on which model. In
@@ -17,6 +20,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  GaugeIcon,
   LaptopIcon,
   ListChecksIcon,
   ListFilterIcon,
@@ -70,6 +74,7 @@ import {
   THREAD_SORTS,
   THREAD_TONE_LABELS,
   attentionActionWord,
+  hiddenWaiting,
   threadAttentionWord,
   threadsSummary,
   threadStatusWord,
@@ -632,15 +637,26 @@ export function ThreadsPane({
     machineFilter === null
       ? null
       : (machineRow.find((choice) => choice.machineId === machineFilter)?.label ?? null);
+  const shownWaitingCount =
+    (shownGroups.find((entry) => entry.group === "Needs you")?.threads.length ?? 0) +
+    coordinatorAsks.filter((ask) => machineFilter === null || ask.machineId === machineFilter)
+      .length;
   const shownWaiting =
-    filteredMachine === null
-      ? undefined
-      : {
-          label: filteredMachine,
-          count:
-            (shownGroups.find((entry) => entry.group === "Needs you")?.threads.length ?? 0) +
-            coordinatorAsks.filter((ask) => ask.machineId === machineFilter).length,
-        };
+    filteredMachine === null ? undefined : { label: filteredMachine, count: shownWaitingCount };
+  // What the filters leave out of the count, where it waits, and one press to list it.
+  const waitingElsewhere =
+    anyFilter && props.attention && !props.unattended
+      ? hiddenWaiting({
+          // Rows include items another machine's app alerts for; the summary names those.
+          total: props.attention.count + (props.attention.elsewhere ?? 0),
+          shown: shownWaitingCount,
+          byMachine: machinesWaiting,
+          machineLabel: (machineId) =>
+            machineRow.find((choice) => choice.machineId === machineId)?.label ??
+            machineNames.name(machineId),
+          machineOnly: activeMenuFilters === 0,
+        })
+      : null;
 
   return (
     <>
@@ -797,6 +813,17 @@ export function ThreadsPane({
                   ),
                 )}
           </p>
+          {waitingElsewhere ? (
+            <button
+              type="button"
+              className="sws-threads-ask"
+              data-waiting-elsewhere={waitingElsewhere.count}
+              onClick={clearFilters}
+            >
+              <span className="sws-dot" data-tone="waiting" aria-hidden />
+              {say(waitingElsewhere.text)} · {say("Show all")}
+            </button>
+          ) : null}
           {coordinatorAsks.map(({ action, machine }) => (
             <button
               key={`${action.environmentId}:${action.threadId}`}
@@ -851,9 +878,9 @@ export function ThreadsPane({
                       <Tip
                         key={choice.machineId}
                         label={
-                          choice.current
+                          (choice.current
                             ? tx("{machine} · this window", { machine: choice.label })
-                            : choice.label
+                            : choice.label) + (waiting > 0 ? ` · ${needsYouLabel(waiting)}` : "")
                         }
                       >
                         <button
@@ -870,7 +897,10 @@ export function ThreadsPane({
                           }
                         >
                           {waiting > 0 ? (
-                            <span className="sws-dot" data-tone="waiting" aria-hidden />
+                            <span className="sws-filter-waiting" aria-hidden>
+                              <span className="sws-dot" data-tone="waiting" />
+                              {waiting}
+                            </span>
                           ) : null}
                           <span className="sws-filter-choice-name">{choice.label}</span>
                           <span className="sws-filter-count">{choice.count}</span>
@@ -1171,6 +1201,9 @@ export function ThreadsPane({
                                                 : undefined
                                             }
                                           >
+                                            {tone === "limited" ? (
+                                              <GaugeIcon aria-hidden className="sws-limit-icon" />
+                                            ) : null}
                                             {rowStatus}
                                           </span>
                                         );

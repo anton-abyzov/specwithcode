@@ -1,9 +1,18 @@
 /** User action is independent of activity, failures, unread history and availability. */
 /**
  * "message" is a decision asked only in a thread's last message: there is no
- * request to respond to, and replying to the thread clears it.
+ * request to respond to, and replying to the thread clears it. "limit" is a
+ * turn a usage limit stopped that nothing has continued yet: the person picks
+ * another model, waits for the reset or resolves it.
  */
-export type AttentionReason = "approval" | "input" | "message" | "signin" | "plan" | "held";
+export type AttentionReason =
+  | "approval"
+  | "input"
+  | "message"
+  | "signin"
+  | "plan"
+  | "held"
+  | "limit";
 export type AttentionFreshness =
   | "empty"
   | "cached"

@@ -51,17 +51,18 @@ describe("Project thread lifecycle", () => {
       ),
     ).toBe("Resolved");
   });
-  it.each(["usage_limit", "provider_error"])(
-    "resolves historical %s failures until reopened",
-    (lastErrorClass) => {
-      const failed = thread({
-        runtime: { status: "failed", lastErrorClass } as EnvironmentThreadShell["runtime"],
-      });
-      expect(projectThreadGroup(failed)).toBe("Idle");
-      expect(projectThreadGroup({ ...failed, settledOverride: "settled" })).toBe("Resolved");
-      expect(projectThreadGroup({ ...failed, settledOverride: "active" })).toBe("Idle");
-    },
-  );
+  it.each([
+    ["usage_limit", "Needs you"],
+    ["provider_error", "Idle"],
+  ] as const)("resolves historical %s failures until reopened", (lastErrorClass, open) => {
+    const failed = thread({
+      runtime: { status: "failed", lastErrorClass } as EnvironmentThreadShell["runtime"],
+    });
+    // November 30, 2026: a usage-limit stop waits on the person; other failures stay Idle.
+    expect(projectThreadGroup(failed)).toBe(open);
+    expect(projectThreadGroup({ ...failed, settledOverride: "settled" })).toBe("Resolved");
+    expect(projectThreadGroup({ ...failed, settledOverride: "active" })).toBe(open);
+  });
   it("waits on the user while a quiet thread holds queued messages", () => {
     const held = thread({ heldQueuedCount: 13, settledOverride: "settled" });
     expect(projectThreadGroup(held)).toBe("Needs you");

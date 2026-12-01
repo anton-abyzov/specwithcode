@@ -3,6 +3,7 @@ import { PROJECT_THREAD_GROUPS } from "./projectWorkspaceModel";
 import { describe, expect, it } from "vite-plus/test";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 import {
+  attentionActionWord,
   buildChatGroups,
   buildThreadPaneGroups,
   chatListEmptyMessage,
@@ -10,6 +11,7 @@ import {
   compactAge,
   dateBucket,
   DEFAULT_CHAT_LIST_OPTIONS,
+  hiddenWaiting,
   isOrchestratorThreadId,
   modelLabel,
   nowFromMinute,
@@ -660,7 +662,10 @@ describe("resolved historical failures", () => {
       expect(waitingCount([resolved])).toBe(0);
       expect(threadTone(resolved)).toBe("resolved");
       expect(threadStatusWord(resolved)).toBeNull();
-      expect(waitingCount([{ ...resolved, settledOverride: "active" }])).toBe(0);
+      // Reopened, a limit stop waits on the person again; another failure does not.
+      expect(waitingCount([{ ...resolved, settledOverride: "active" }])).toBe(
+        lastErrorClass === "usage_limit" ? 1 : 0,
+      );
     },
   );
 });
@@ -692,6 +697,7 @@ describe("failed runs", () => {
       lastErrorClass: "usage_limit",
     } as EnvironmentThreadShell["runtime"];
     expect(threadStatusWord(thread({ runtime: limited }))).toBe("Usage limit reached");
+    expect(threadTone(thread({ runtime: limited }))).toBe("limited");
     const asking = thread({ runtime: failed, hasPendingApprovals: true });
     expect(threadStatusWord(asking)).toBe("Approval requested");
     expect(buildThreadPaneGroups([asking], "activity")[0]?.threads).toEqual([asking]);
@@ -1100,5 +1106,107 @@ describe("runFailureReason", () => {
     expect(runFailureReason("x".repeat(300))?.length).toBe(140);
     expect(runFailureReason("  ")).toBeNull();
     expect(runFailureReason(undefined)).toBeNull();
+  });
+});
+
+// November 30, 2026: "Usage limit reached" sat under Idle, and the owner asked for
+// it under Needs you, with its own look, unless it already moved on by itself.
+describe("usage-limit stops", () => {
+  const limited = (props: Partial<EnvironmentThreadShell["runtime"] & object> = {}) =>
+    ({
+      status: "failed",
+      lastErrorClass: "usage_limit",
+      lastErrorAt: "2026-11-30T19:00:00.000Z",
+      ...props,
+    }) as EnvironmentThreadShell["runtime"];
+  const groupsOf = (rows: EnvironmentThreadShell[]) =>
+    buildThreadPaneGroups(rows, "activity")
+      .filter((g) => g.threads.length > 0)
+      .map((g) => g.group);
+
+  it("are listed and counted under Needs you with a limit tone", () => {
+    const row = thread({ runtime: limited() });
+    expect(groupsOf([row])).toEqual(["Needs you"]);
+    expect(waitingCount([row])).toBe(1);
+    expect(threadTone(row)).toBe("limited");
+    expect(threadStatusWord(row)).toBe("Usage limit reached");
+    expect(attentionActionWord("limit")).toBe("Usage limit reached");
+  });
+  it("leave Needs you once a fallback, resume or message starts a run", () => {
+    const moved = thread({
+      runtime: limited({ status: "running" } as never),
+    });
+    expect(groupsOf([moved])).toEqual(["Working"]);
+    expect(waitingCount([moved])).toBe(0);
+  });
+  it("stay out when the thread runs on another machine now", () => {
+    const handedOff = thread({
+      runtime: limited(),
+      executionMachineId: "other-machine" as never,
+    });
+    expect(waitingCount([handedOff])).toBe(0);
+    expect(threadTone(handedOff)).not.toBe("limited");
+  });
+  it("leave a resolved thread resolved unless the limit stopped it after", () => {
+    const resolved = thread({
+      runtime: limited(),
+      settledOverride: "settled",
+      settledAt: "2026-11-30T20:00:00.000Z",
+    });
+    expect(groupsOf([resolved])).toEqual(["Resolved"]);
+    expect(groupsOf([{ ...resolved, settledAt: "2026-11-30T18:00:00.000Z" }])).toEqual([
+      "Needs you",
+    ]);
+  });
+});
+
+describe("hiddenWaiting", () => {
+  const label = (id: string) => (id === "m4-id" ? "m4" : id === "lm-id" ? "linux-mini" : id);
+  it("names the one machine the filter hides waiting threads on", () => {
+    expect(
+      hiddenWaiting({
+        total: 11,
+        shown: 1,
+        byMachine: new Map([["m4-id", 10]]),
+        machineLabel: label,
+        machineOnly: true,
+      }),
+    ).toEqual({ count: 10, text: "10 more on m4" });
+  });
+  it("says other machines when they are on several", () => {
+    expect(
+      hiddenWaiting({
+        total: 11,
+        shown: 1,
+        byMachine: new Map([
+          ["m4-id", 7],
+          ["lm-id", 3],
+        ]),
+        machineLabel: label,
+        machineOnly: true,
+      })?.text,
+    ).toBe("10 more on other machines");
+  });
+  it("names a remainder it cannot place instead of guessing a machine", () => {
+    expect(
+      hiddenWaiting({
+        total: 11,
+        shown: 1,
+        byMachine: new Map([["m4-id", 4]]),
+        machineLabel: label,
+        machineOnly: true,
+      })?.text,
+    ).toBe("10 more not in this list");
+  });
+  it("is null when the list shows everything that waits", () => {
+    expect(
+      hiddenWaiting({
+        total: 1,
+        shown: 1,
+        byMachine: new Map(),
+        machineLabel: label,
+        machineOnly: true,
+      }),
+    ).toBeNull();
   });
 });
