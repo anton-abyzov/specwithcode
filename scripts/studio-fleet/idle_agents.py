@@ -99,30 +99,34 @@ def idle(work):
     return all(type(work.get(key)) is int and work[key] == 0 for key in WORK_KEYS)
 
 
-# Work in the background that no count above shows. Running background turn items (a command
-# Codex keeps on a PTY after its turn, a dynamic tool, a subagent item) count as in
-# derivePendingBackgroundWork (packages/shared/src/orchestrationV2PendingBackgroundWork.ts),
-# except items of rolled-back runs and persistent dynamic-tool monitors. A Claude subagent can outlive its root turn
-# (its run completed, the subagent node still running) with no process of its own and no
-# pendingBackgroundTasks entry, so every live subagent node counts, whatever its run's status.
-# Startup recovery settles the subagents an earlier service process left. Provider threads that
-# report pending background tasks count as in ServiceUpdatePreparation.selectBackgroundBusyThreads.
+# Work in the background that no count above shows, on any thread not deleted (deletion stops a
+# thread's work, and startup recovery skips deleted threads, so their rows can stay open):
+# - live subagent nodes, whatever their run's status: a Claude subagent can outlive its root
+#   turn with no process of its own and no pendingBackgroundTasks entry;
+# - provider threads that report pending background tasks (ServiceUpdatePreparation.
+#   selectBackgroundBusyThreads);
+# - active background turn items (a command Codex keeps running after its turn, a dynamic tool,
+#   persistent monitors included since they keep the provider session open, a subagent item),
+#   except items of rolled-back runs, as derivePendingBackgroundWork reads them.
+# Startup recovery settles what an earlier service process left on threads it recovers.
+LIVE_THREAD = ("NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_threads t "
+               "WHERE t.thread_id = %s.thread_id AND t.deleted_at IS NOT NULL)")
 BACKGROUND_SQL = """
-SELECT (SELECT count(*) FROM orchestration_v2_projection_nodes
-         WHERE kind = 'subagent' AND status IN ('pending', 'running', 'waiting'))
-     + (SELECT count(*) FROM orchestration_v2_projection_provider_threads
-         WHERE thread_id IS NOT NULL AND json_array_length(payload_json, '$.pendingBackgroundTasks') > 0)
+SELECT (SELECT count(*) FROM orchestration_v2_projection_nodes n
+         WHERE n.kind = 'subagent' AND n.status IN ('pending', 'running', 'waiting') AND {n})
+     + (SELECT count(*) FROM orchestration_v2_projection_provider_threads p
+         WHERE p.thread_id IS NOT NULL AND json_array_length(p.payload_json, '$.pendingBackgroundTasks') > 0
+           AND {p})
      + (SELECT count(*) FROM orchestration_v2_projection_turn_items i
          WHERE i.type IN ('command_execution', 'dynamic_tool', 'subagent')
-           AND i.status IN ('pending', 'running', 'waiting')
-           AND NOT (i.type = 'dynamic_tool' AND json_extract(i.payload_json, '$.input.persistent') IS 1)
+           AND i.status IN ('pending', 'running', 'waiting') AND {i}
            AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_runs r
                             WHERE r.run_id = i.run_id AND r.status = 'rolled_back'))
-"""
+""".format(n=LIVE_THREAD % 'n', p=LIVE_THREAD % 'p', i=LIVE_THREAD % 'i')
 
 
 def background_work(connect, state):
-    """Live subagents plus threads with pending background tasks, read-only."""
+    """Background work by BACKGROUND_SQL, read-only."""
     db = connect(state / 'statev2.sqlite')
     try:
         return db.execute(BACKGROUND_SQL).fetchone()[0]

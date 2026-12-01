@@ -286,6 +286,7 @@ CREATE TABLE orchestration_v2_effect_outbox(effect_id TEXT, status TEXT);
 CREATE TABLE orchestration_v2_projection_provider_sessions(session_id TEXT, status TEXT);
 CREATE TABLE orchestration_v2_projection_nodes(node_id TEXT PRIMARY KEY, thread_id TEXT, run_id TEXT, kind TEXT, status TEXT, started_at TEXT);
 CREATE TABLE orchestration_v2_projection_provider_threads(provider_thread_id TEXT PRIMARY KEY, thread_id TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT PRIMARY KEY, deleted_at TEXT, archived_at TEXT);
 CREATE TABLE orchestration_v2_projection_turn_items(turn_item_id TEXT PRIMARY KEY, thread_id TEXT, run_id TEXT, type TEXT, status TEXT, payload_json TEXT);
 CREATE TABLE orchestration_v2_thread_history_compactions(thread_id TEXT PRIMARY KEY, kind TEXT);
 CREATE TABLE unguarded_cache(value TEXT);
@@ -557,6 +558,20 @@ class SnapshotFallback(unittest.TestCase):
         self.assertFalse(self.marker.exists())
         self.assertEqual(self.host.signals, [])
 
+    def test_only_codex_s_own_helpers_may_sit_beneath_it(self):
+        """Review round 6: an MCP helper can start a command that outlives its tool call, with no
+        terminal and no item; only the helpers an idle Codex keeps are stopped with it."""
+        for pid, parent, executable in ((160, 114, '/bin/sleep'), (160, 110, '/bin/sleep'),
+                                        (160, 114, '/opt/homebrew/bin/node'), (160, 110, '/bin/zsh')):
+            with self.subTest(parent=parent, executable=executable):
+                self.setUp()
+                self.m1()
+                self.refuse(0)
+                self.host.table[pid] = process(pid, parent, executable)
+                with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
+                    self.refuse(10)
+                self.assertEqual(self.host.signals, [])
+
     def test_a_helper_the_kernel_cannot_read_waits_unless_it_exited(self):
         self.m1()
         quiescence.KERNEL_PROCESS, saved = (lambda pid: None if pid == 116 else (0.0, False)), quiescence.KERNEL_PROCESS
@@ -570,6 +585,9 @@ class SnapshotFallback(unittest.TestCase):
         cases = {
             'a command Codex keeps running': ('command_execution', 'running', '{}', 'r0'),
             'a dynamic tool': ('dynamic_tool', 'running', '{"input": {}}', 'r0'),
+            'a persistent monitor (it keeps the session open)': (
+                'dynamic_tool', 'running', '{"input": {"persistent": true}}', 'r0'),
+            'an archived thread': ('command_execution', 'running', '{}', 'r0'),
             'a subagent item': ('subagent', 'waiting', '{}', None),
         }
         for name, (kind, status, payload, run) in cases.items():
@@ -578,6 +596,8 @@ class SnapshotFallback(unittest.TestCase):
                 self.m1()
                 self.refuse(0)
                 db = sqlite3.connect(str(self.db))
+                if name == 'an archived thread':  # Archived is not deleted: its work may still run.
+                    db.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t', NULL, '2026-10-19T08:00:00Z')")
                 db.execute("INSERT INTO orchestration_v2_projection_turn_items VALUES ('i', 't', ?, ?, ?, ?)",
                            (run, kind, status, payload))
                 db.commit()
@@ -585,14 +605,17 @@ class SnapshotFallback(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, idle_agents.NOT_ALLOWED):
                     self.refuse(10)
                 self.assertEqual(self.host.signals, [])
-        # Finished items, a rolled-back run's item and a persistent monitor do not count.
+        # Finished items, a rolled-back run's item and anything left on a deleted thread do not count.
         self.setUp()
         self.m1()
         self.sql("INSERT INTO orchestration_v2_projection_runs VALUES ('rb', 't', 'rolled_back');"
+                 "INSERT INTO orchestration_v2_projection_threads VALUES ('gone', '2026-10-19T08:00:00Z', NULL);"
                  "INSERT INTO orchestration_v2_projection_turn_items VALUES ('a', 't', 'r0', 'command_execution', 'completed', '{}');"
                  "INSERT INTO orchestration_v2_projection_turn_items VALUES ('b', 't', 'rb', 'command_execution', 'running', '{}');"
-                 "INSERT INTO orchestration_v2_projection_turn_items VALUES ('c', 't', 'r0', 'dynamic_tool', 'running', "
-                 "'{\"input\": {\"persistent\": true}}');")
+                 "INSERT INTO orchestration_v2_projection_turn_items VALUES ('c', 'gone', 'r9', 'command_execution', 'running', '{}');"
+                 "INSERT INTO orchestration_v2_projection_nodes VALUES ('n', 'gone', 'r9', 'subagent', 'running', NULL);"
+                 "INSERT INTO orchestration_v2_projection_provider_threads VALUES "
+                 "('p', 'gone', '{\"pendingBackgroundTasks\": [{\"id\": \"a\"}]}');")
         self.refuse(0)
         self.assertEqual(self.refuse(10), 'REFUSAL idle-agents claude=3 codex=1 stopped=12')
 

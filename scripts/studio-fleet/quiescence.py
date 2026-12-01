@@ -633,6 +633,10 @@ IDLE_PROVIDER_SERVERS = {
     'codex': (('app-server',), True),
     'claude': (('--output-format', 'stream-json', '--verbose', '--input-format', 'stream-json'), False),
 }
+# The helpers an idle Codex app-server keeps (M3 and m1): its code-mode host, node_repl, and
+# node MCP servers directly beneath it; deeper down only the host and node_repl. Anything else
+# beneath Codex (a command an MCP helper started after its tool returned) is live work.
+CODEX_HELPERS = ({'codex-code-mode-host', 'node_repl', 'node'}, {'codex-code-mode-host', 'node_repl'})
 IDLE_CLAUDE_MIN_AGE = 120  # seconds
 IDLE_PROVIDER_MAX_SERVERS = 16
 IDLE_PROVIDER_MAX_PROCESSES = 256
@@ -723,6 +727,9 @@ def idle_provider_trees(processes, root_pid, uid, others, spared, argv_reader, e
             servers[top['pid']] = name
         name = servers[top['pid']]
         if name is None or item['uid'] != uid or (item is not top and not IDLE_PROVIDER_SERVERS[name][1]):
+            raise UnexpectedDescendants([item])
+        if item is not top and name == 'codex' and posixpath.basename(item['executable']) not in \
+                CODEX_HELPERS[0 if item['parent'] == top['pid'] else 1]:
             raise UnexpectedDescendants([item])
         if item is not top:  # A helper on a terminal (Codex runs commands on a PTY) is live work.
             known = KERNEL_PROCESS(item['pid'])
