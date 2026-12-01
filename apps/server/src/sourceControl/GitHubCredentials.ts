@@ -38,6 +38,13 @@ export interface GitHubCredential {
   readonly fingerprint: string;
   /** The gh login the token belongs to, set only when it was picked for a repository's owner. */
   readonly account?: string;
+  /**
+   * The gh login the token belongs to whenever it is known: the owner-named login or the account
+   * pinned in Settings. Absent for gh's active login (ask `logins` for it), Settings and env tokens.
+   */
+  readonly login?: string;
+  /** For an environment token, the variable it came from (`GH_TOKEN`, `GITHUB_TOKEN`, ...). */
+  readonly environmentVariable?: string;
 }
 
 /** A login `gh` holds for a host and can hand a token for. */
@@ -162,6 +169,14 @@ export function environmentToken(
   host: string,
   env: Readonly<Record<string, string | undefined>>,
 ): string | null {
+  return environmentTokenSource(host, env)?.value ?? null;
+}
+
+/** The environment variable that holds the host's token and its value, or null. */
+function environmentTokenSource(
+  host: string,
+  env: Readonly<Record<string, string | undefined>>,
+): { readonly name: string; readonly value: string } | null {
   if (!isGitHubHost(host)) return null;
   const names = isGitHubDotCom(host)
     ? ["GH_TOKEN", "GITHUB_TOKEN"]
@@ -170,7 +185,7 @@ export function environmentToken(
       : [];
   for (const name of names) {
     const value = env[name]?.trim();
-    if (value) return value;
+    if (value) return { name, value };
   }
   return null;
 }
@@ -263,25 +278,36 @@ export const make = Effect.gen(function* () {
         source: "gh",
         fingerprint: yield* fingerprintOf(host, token),
         account: choice,
+        login: choice,
       } satisfies GitHubCredential;
     }
     // An environment token wins over a pinned account, exactly as it does in gh.
-    const fromEnv = environmentToken(host, environment);
+    const envSource = environmentTokenSource(host, environment);
+    const fromEnv = envSource?.value ?? null;
     // A pinned login gh no longer holds (logged out, expired) falls back to the active one,
     // which is what discovery reports as the account in use.
-    const token =
-      fromEnv ??
-      (yield* fromGh(host, choice).pipe(
-        Effect.catchTags({
-          GitHubNotSignedInError: (error) =>
-            choice === undefined ? Effect.fail(error) : fromGh(host, undefined),
-        }),
-      ));
+    const fromCli =
+      fromEnv !== null
+        ? null
+        : yield* fromGh(host, choice).pipe(
+            Effect.map((token) => ({ token, login: choice })),
+            Effect.catchTags({
+              GitHubNotSignedInError: (error) =>
+                choice === undefined
+                  ? Effect.fail(error)
+                  : fromGh(host, undefined).pipe(
+                      Effect.map((token) => ({ token, login: undefined })),
+                    ),
+            }),
+          );
+    const token = fromEnv ?? fromCli?.token ?? "";
     return {
       host,
       token: Redacted.make(token),
       source: fromEnv !== null ? "env" : "gh",
       fingerprint: yield* fingerprintOf(host, token),
+      ...(fromCli?.login === undefined ? {} : { login: fromCli.login }),
+      ...(envSource === null ? {} : { environmentVariable: envSource.name }),
     } satisfies GitHubCredential;
   });
 

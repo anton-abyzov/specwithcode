@@ -1,4 +1,9 @@
-import { RunId, ThreadId, TurnItemId, type OrchestrationV2TurnItem } from "@specweave-studio/contracts";
+import {
+  RunId,
+  ThreadId,
+  TurnItemId,
+  type OrchestrationV2TurnItem,
+} from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -89,6 +94,40 @@ describe("runtime diagnostics in the v2 work log", () => {
     expect(entry.label).toBe(retainedMessage);
     expect(workEntryDisplayLabel(entry, undefined)).toBe(retainedMessage);
     expect(entry.detail).toBeUndefined();
+  });
+
+  it("shows a notice's cause and fix in the row and keeps the details for the inspector", () => {
+    const message = [
+      "specweave-umb: GitHub login abycrash cannot write to anton-abyzov/specweave-umb",
+      "Fix: Run `gh auth login` on this machine with a GitHub account that can write to it.",
+      "",
+      "Branch: server-access-hardening",
+    ].join("\n");
+    const entry = workEntry({
+      ...baseItem,
+      id: TurnItemId.make("turn-item:run:run-1:signal:finish-blocked"),
+      type: "system_notice",
+      title: "Pull request blocked",
+      message,
+    });
+    expect(entry.label).toBe(
+      "specweave-umb: GitHub login abycrash cannot write to anton-abyzov/specweave-umb\nFix: Run `gh auth login` on this machine with a GitHub account that can write to it.",
+    );
+    expect(entry.label).not.toContain("Branch:");
+    expect(entry.sourceActivityKind).toBe("runtime.warning");
+  });
+
+  it("does not flag a pull request the finish action opened or merged as a warning", () => {
+    for (const kind of ["opened", "merged", "auto-merge"]) {
+      const entry = workEntry({
+        ...baseItem,
+        id: TurnItemId.make(`turn-item:run:run-1:signal:finish-${kind}`),
+        type: "system_notice",
+        title: "Pull request opened",
+        message: "Opened specweave-umb #430; each merges on its own checks",
+      });
+      expect(entry.sourceActivityKind).toBeUndefined();
+    }
   });
 
   it("keeps retry progress visible while retaining its diagnostic detail", () => {

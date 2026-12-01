@@ -121,6 +121,8 @@ describe("GitHubCredentials", () => {
       const credentials = yield* GitHubCredentials.GitHubCredentials;
       const credential = yield* credentials.get("github.com");
       expect(Redacted.value(credential.token)).toBe("token-for-work");
+      // The login is known, so a refusal can name it.
+      expect(credential.login).toBe("work");
       expect(calls).toEqual([["auth", "token", "--hostname", "github.com", "--user", "work"]]);
     }).pipe(Effect.provide(layer));
   });
@@ -146,6 +148,8 @@ describe("GitHubCredentials", () => {
       const credential = yield* credentials.get("github.com");
       expect(Redacted.value(credential.token)).toBe("from-env");
       expect(credential.source).toBe("env");
+      expect(credential.environmentVariable).toBe("GH_TOKEN");
+      expect(credential.login).toBeUndefined();
       expect(calls).toEqual([]);
     }).pipe(Effect.provide(layer));
   });
@@ -178,7 +182,10 @@ describe("GitHubCredentials", () => {
     const { layer, calls } = harness({ "github.com": { account: "gone" } }, ["gone"]);
     return Effect.gen(function* () {
       const credentials = yield* GitHubCredentials.GitHubCredentials;
-      expect(Redacted.value((yield* credentials.get("github.com")).token)).toBe("active-token");
+      const credential = yield* credentials.get("github.com");
+      expect(Redacted.value(credential.token)).toBe("active-token");
+      // The active login's name is not known here; the pinned one must not be claimed.
+      expect(credential.login).toBeUndefined();
       expect(calls).toEqual([
         ["auth", "token", "--hostname", "github.com", "--user", "gone"],
         ["auth", "token", "--hostname", "github.com"],
@@ -299,7 +306,10 @@ describe("GitHubCredentials", () => {
     });
 
     it.effect("never replaces a token saved in Settings", () => {
-      const { layer, calls } = harness({}, [], { "github.com": "saved-token" }, undefined, ["other", "acme"]);
+      const { layer, calls } = harness({}, [], { "github.com": "saved-token" }, undefined, [
+        "other",
+        "acme",
+      ]);
       return Effect.gen(function* () {
         const credentials = yield* GitHubCredentials.GitHubCredentials;
         const credential = yield* credentials.get("github.com", { owner: "acme" });

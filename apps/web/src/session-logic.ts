@@ -320,6 +320,22 @@ export function hasActionableProposedPlan(plan: LatestProposedPlanState | null):
   return plan?.status === "active";
 }
 
+/** The finish action's opened, merged and auto-merge notices (`...:signal:finish-<kind>`). */
+const FINISH_SUCCESS_NOTICE = /:signal:finish-(?:opened|merged|auto-merge)$/;
+
+/**
+ * A system notice's row text: its first paragraph (for a blocked finish notice, the cause and
+ * its Fix line). Branch, worktree and the provider's own words follow a blank line and are for
+ * the inspector, which shows the whole message.
+ */
+function systemNoticeLabel(message: string): string {
+  const paragraph = message
+    .trim()
+    .split(/\n\s*\n/, 1)[0]
+    ?.trim();
+  return paragraph === undefined || paragraph === "" ? message : paragraph;
+}
+
 const STANDALONE_V2_ITEM_TYPES = new Set<OrchestrationV2ProjectedTurnItem["item"]["type"]>([
   "fork",
   "handoff",
@@ -526,8 +542,9 @@ function projectedWorkEntry(row: OrchestrationV2ProjectedTurnItem): WorkLogEntry
     case "system_notice":
       return {
         ...common,
-        label: item.message,
-        sourceActivityKind: "runtime.warning",
+        label: systemNoticeLabel(item.message),
+        // A pull request the finish action opened or merged is good news, not an alert.
+        ...(FINISH_SUCCESS_NOTICE.test(item.id) ? {} : { sourceActivityKind: "runtime.warning" }),
       };
     case "error": {
       const presentation = providerErrorPresentation(item);
