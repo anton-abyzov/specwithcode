@@ -8,7 +8,8 @@
  *
  * Each viewer remembers its choice. The layout hint compares what the same keys type on both
  * sides, never layout names: names come in each Mac's own language, and two layouts with
- * different names can type the same letters (ABC and U.S.).
+ * different names can type the same letters (ABC and U.S.). The hint names both sides: the Mac's
+ * input source as it said it, and this device's layout when its keys match a well-known one.
  */
 import {
   isWellFormedText,
@@ -70,21 +71,62 @@ export const readLayoutKeys = async (
 /** At most this many differing keys are shown in the hint. */
 const HINT_KEYS = 6;
 
+/**
+ * Layouts this device can name from what its keys type, for the hint's "this device uses …"
+ * (1519 AC-46). The browser gives no input source name, so a layout outside this list is shown
+ * by the characters its keys type instead. Each pattern follows
+ * `SCREEN_SHARE_LAYOUT_SAMPLE_CODES` (Q W E R T Y A S Z M ; ' [ , . /); `_` matches any key,
+ * for punctuation that moves between variants of one language's layout. Layouts that type the
+ * same sampled keys (ABC, U.S., British) share the first name.
+ */
+const KNOWN_LAYOUTS: ReadonlyArray<{ readonly name: string; readonly pattern: string }> = [
+  { name: "U.S.", pattern: "qwertyaszm;'[,./" },
+  { name: "Russian", pattern: "йцукенфыяьжэ____" },
+  { name: "Ukrainian", pattern: "йцукенфіяьжє____" },
+  { name: "German", pattern: "qwertzasym\u00f6\u00e4____" },
+  { name: "French", pattern: "azertyqsw,m_____" },
+];
+
+/** The name of this device's layout when it is a well-known one, else null. */
+export const layoutNameOf = (keys: ReadonlyArray<string> | null): string | null => {
+  if (keys === null || keys.length !== SCREEN_SHARE_LAYOUT_SAMPLE_CODES.length) return null;
+  const typed = keys.map((key) => key.toLowerCase());
+  return (
+    KNOWN_LAYOUTS.find(({ pattern }) =>
+      [...pattern].every((key, index) => key === "_" || key === typed[index]),
+    )?.name ?? null
+  );
+};
+
 export type ScreenViewerLayoutHint =
-  /** The same keys type different characters here and there. */
+  /**
+   * The same keys type different characters here and there. `ownName` names this device's layout
+   * when it is a well-known one; otherwise the keys it types (`ours`) stand for it.
+   */
   | {
       readonly kind: "differs";
       readonly name: string;
+      readonly ownName: string | null;
       readonly theirs: string;
       readonly ours: string;
     }
-  /** This device's layout could not be read: only the Mac's input source is named. */
-  | { readonly kind: "name"; readonly name: string };
+  /**
+   * The keys cannot be compared: the Mac's input source is named alone. `ownRead` says whether
+   * this device's layout was read (the Mac sent no keys) or not (the browser cannot say);
+   * `ownName` names it when it was read and is a well-known one.
+   */
+  | {
+      readonly kind: "name";
+      readonly name: string;
+      readonly ownRead: boolean;
+      readonly ownName: string | null;
+    };
 
 /**
  * What the bar says about layouts while typing as keys: that the same keys type other characters
- * there, with the keys that differ, or only the Mac's input source when this device's layout
- * cannot be read. Nothing when they match, when the Mac did not say, or when typing as characters.
+ * there, naming both sides, with the keys that differ; or the Mac's input source and that this
+ * device's layout cannot be read. Nothing when they match, when the Mac did not say, or when
+ * typing as characters.
  */
 export const screenViewerLayoutHint = (input: {
   readonly source: ScreenShareInputSource | undefined;
@@ -94,8 +136,9 @@ export const screenViewerLayoutHint = (input: {
   const { source, own, mode } = input;
   if (mode === "characters" || source === undefined) return null;
   const theirs = source.keys;
-  if (own === null || theirs === undefined || theirs.length !== own.length)
-    return { kind: "name", name: source.name };
+  if (own === null) return { kind: "name", name: source.name, ownRead: false, ownName: null };
+  if (theirs === undefined || theirs.length !== own.length)
+    return { kind: "name", name: source.name, ownRead: true, ownName: layoutNameOf(own) };
   const differ = own
     .map((key, index) => [theirs[index]!, key] as const)
     .filter(([there, here]) => there.toLowerCase() !== here.toLowerCase());
@@ -104,9 +147,40 @@ export const screenViewerLayoutHint = (input: {
   return {
     kind: "differs",
     name: source.name,
+    ownName: layoutNameOf(own),
     theirs: shown.map(([there]) => there).join(""),
     ours: shown.map(([, here]) => here).join(""),
   };
+};
+
+/** The hint as one sentence, with `machine` the controlled Mac's name; `tx` translates. */
+export const screenViewerLayoutHintText = (
+  hint: ScreenViewerLayoutHint,
+  machine: string,
+  tx: (text: string, values: Record<string, string>) => string,
+): string => {
+  if (hint.kind === "name") {
+    const values = { machine, name: hint.name };
+    if (!hint.ownRead)
+      return tx("{machine} types with {name}; this device's layout cannot be read.", values);
+    return hint.ownName === null
+      ? tx("{machine} types with {name}.", values)
+      : // A name that ends in a full stop ("U.S.") ends the sentence too.
+        tx("{machine} types with {name}, this device uses {ownName}.", {
+          ...values,
+          ownName: hint.ownName,
+        }).replace(/\.\.$/u, ".");
+  }
+  const values = { machine, name: hint.name, theirs: hint.theirs, ours: hint.ours };
+  return hint.ownName === null
+    ? tx(
+        "{machine} types with {name}, this device with another layout: these keys type {theirs} there and {ours} here.",
+        values,
+      )
+    : tx(
+        "{machine} types with {name}, this device uses {ownName}: these keys type {theirs} there and {ours} here.",
+        { ...values, ownName: hint.ownName },
+      );
 };
 
 /** The most text "Type text…" takes, in UTF-16 code units. */

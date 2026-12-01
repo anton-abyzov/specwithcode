@@ -371,6 +371,10 @@ const controlRecord = (value: unknown): ScreenViewerEvent => ({
 function ControlKeys() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const areaRef = useRef<HTMLDivElement | null>(null);
+  // 1519 AC-39 (`shortcuts=off`): the desktop app's capture is off because this Mac has not
+  // allowed SpecWithCode in Accessibility; the chip says so and the link asks for it.
+  const shortcutsOff = new URLSearchParams(location.search).get("shortcuts") === "off";
+  const [sendShortcuts, setSendShortcuts] = useState(true);
   const [model] = useState(() =>
     through([
       known,
@@ -432,6 +436,19 @@ function ControlKeys() {
           areaRef={areaRef}
           keyboardHere={here}
           unsentKey={unsent}
+          macShortcuts={
+            shortcutsOff
+              ? {
+                  captured: false,
+                  needsAccess: true,
+                  send: sendShortcuts,
+                  toggle: () => {
+                    calls.push("toggle-shortcuts");
+                    setSendShortcuts((value) => !value);
+                  },
+                }
+              : undefined
+          }
           onTypedCode={() => {}}
           onChooseDisplay={() => {}}
           onRequestControl={() => {}}
@@ -740,6 +757,18 @@ function ControlText() {
 }
 
 const only = new URLSearchParams(location.search).get("case");
+
+// A stand-in desktop bridge with only the Accessibility request, for `shortcuts=off`: it records
+// the ask and grants nothing.
+if (only === "control-keys" && new URLSearchParams(location.search).get("shortcuts") === "off")
+  Object.assign(window, {
+    desktopBridge: {
+      requestComputerUsePermission: async (permission: string) => {
+        calls.push(`request-permission:${permission}`);
+        return { screenRecording: false, accessibility: false };
+      },
+    },
+  });
 
 createRoot(document.getElementById("root")!).render(
   only === "control-text" ? (

@@ -108,7 +108,7 @@ import {
   parseAction,
   sameDisplays,
 } from "./screenShareActions.logic.ts";
-import { namedViewerOf as who, viewerName } from "./screenShareViewerName.logic.ts";
+import { bannerClaimOf, namedViewerOf as who, viewerName } from "./screenShareViewerName.logic.ts";
 import { controllingStateOf, sameInputSource } from "./screenShareText.logic.ts";
 import { HostTyping, isTypingEvents, liveFeatures } from "./screenShareTyping.logic.ts";
 
@@ -1011,11 +1011,10 @@ export class ScreenShareSessions {
   }
 
   private bannerView(session: Session, controlling: boolean): ScreenShareBannerView {
+    const claimed = bannerClaimOf(session.device);
     return {
       ...who(session.device),
-      ...(session.device.standIn && !session.device.machine && session.device.claimedLabel
-        ? { claimedLabel: session.device.claimedLabel }
-        : {}),
+      ...(claimed === undefined ? {} : { claimedLabel: claimed }),
       startedAt: session.startedAt ?? this.deps.now(),
       ...(controlling ? { controlling: true } : {}),
     };

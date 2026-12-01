@@ -178,7 +178,10 @@ export interface ScreenViewerControl {
   readonly mode: "viewing" | "requesting" | "asking" | "controlling";
   /** This device asked at least once, so it reads the machine's control records. */
   readonly requested: boolean;
-  /** While controlling: why typing is off on the machine. */
+  /**
+   * While controlling: why the machine is not taking input now. Under D-17 that is its lock (keys
+   * and clicks both stop); the other reasons come only from a machine on an older SpecWithCode.
+   */
   readonly blocked?: ScreenShareTypingBlock;
   /** With `secure_input`: the app on the machine that turned it on, when it was named. */
   readonly holder?: string;

@@ -155,3 +155,73 @@ it("keeps the capture off while keys go as characters, so this device's layout d
     vi.unstubAllGlobals();
   }
 });
+
+it("keeps a held modifier held past the machine's 5 s silence with its own pings (AC-41)", () => {
+  vi.useFakeTimers();
+  // The hook times its pings with performance.now; follow the fake clock.
+  vi.spyOn(performance, "now").mockImplementation(() => Date.now());
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const sent: Array<{ at: number; events: ReadonlyArray<ScreenShareInputEvent> }> = [];
+  const noop = () => {};
+  function Picture() {
+    const area = useRef<HTMLDivElement>(null);
+    const canvas = useRef<HTMLCanvasElement>(null);
+    useScreenControlInput({
+      enabled: true,
+      sendShortcuts: false,
+      onCapture: noop,
+      onToggleCapture: noop,
+      token: "test-view",
+      focusRef: area,
+      canvasRef: canvas,
+      displayId: "1",
+      send: (_, events) => sent.push({ at: Date.now(), events }),
+    });
+    return (
+      <div ref={area} tabIndex={0}>
+        <canvas ref={canvas} />
+      </div>
+    );
+  }
+  const key = (code: string, down: boolean) =>
+    host.firstChild!.dispatchEvent(
+      new KeyboardEvent(down ? "keydown" : "keyup", {
+        code,
+        key: "Shift",
+        shiftKey: down,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  try {
+    act(() => root.render(<Picture />));
+    const start = Date.now();
+    act(() => void key("ShiftLeft", true));
+    expect(sent.flatMap((record) => record.events)).toEqual([
+      { t: "key", code: "ShiftLeft", down: true },
+    ]);
+    // Nothing else happens here for 12 s: the hook alone sends the empty records.
+    act(() => vi.advanceTimersByTime(12_000));
+    const pings = sent.slice(1);
+    expect(pings.length).toBeGreaterThanOrEqual(5);
+    expect(pings.every((record) => record.events.length === 0)).toBe(true);
+    // The machine lets go after SCREEN_SHARE_HELD_SILENCE_MS (5 s) without a record; no gap
+    // between records comes near it, and none is a key-up.
+    const times = [start, ...pings.map((record) => record.at)];
+    const gaps = times.slice(1).map((at, index) => at - times[index]!);
+    expect(Math.max(...gaps)).toBeLessThan(2_500);
+    expect(Date.now() - times.at(-1)!).toBeLessThan(2_500);
+    // Let go here: the key-up goes, and the pings stop.
+    act(() => void key("ShiftLeft", false));
+    const released = sent.length;
+    expect(sent.at(-1)!.events).toEqual([{ t: "key", code: "ShiftLeft", down: false }]);
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(sent).toHaveLength(released);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  }
+});
