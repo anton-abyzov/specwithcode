@@ -548,11 +548,15 @@ describe("1519 security review: Stop cuts the helper's input off out of band", (
     expect(exited).toBe(true);
   });
 
-  it("stop resolves within a bound even when no exit is ever reported", async () => {
+  it("stop resolves only on a real exit, never on a timer (round 3)", async () => {
     vi.useFakeTimers();
     try {
       const helper = fakeHelper({ answerRelease: false, gate: 2 });
-      helper.child.kill = () => true;
+      const signals: Array<string> = [];
+      helper.child.kill = (signal: string) => {
+        signals.push(signal);
+        return true;
+      };
       const started = startScreenControlHelper({
         path: "/helper",
         onBlocked: () => {},
@@ -566,9 +570,11 @@ describe("1519 security review: Stop cuts the helper's input off out of band", (
       void link.link.stop().then(() => {
         done = true;
       });
-      await vi.advanceTimersByTimeAsync(2_900);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(signals).toEqual(["SIGTERM", "SIGKILL"]);
       expect(done).toBe(false);
-      await vi.advanceTimersByTimeAsync(200);
+      helper.child.emit("exit", null, "SIGKILL");
+      await vi.advanceTimersByTimeAsync(0);
       expect(done).toBe(true);
     } finally {
       vi.useRealTimers();
@@ -595,5 +601,70 @@ describe("1519 security review round 2: a rescue the helper reads whole", () => 
     const releases = helper.lines.filter((line) => line.t === "release");
     expect(releases.map((line) => (line.keys as Array<string>).length)).toEqual([64, 1]);
     expect(releases.every((line) => line.rescue === true)).toBe(true);
+  });
+});
+
+describe("1519 security review round 3: a stop covers the rescue, and a rescue says whether it was answered", () => {
+  it("after an abnormal exit, stop resolves only once the fresh helper let go and exited", async () => {
+    const helpers: Array<ReturnType<typeof fakeHelper>> = [];
+    let releaseRescue: () => void = () => {};
+    const rescueAnswer = new Promise<void>((resolve) => {
+      releaseRescue = resolve;
+    });
+    const started = await startScreenControlHelper({
+      path: "/helper",
+      onBlocked: () => {},
+      onExit: () => {},
+      spawn: () => {
+        const helper =
+          helpers.length === 0
+            ? fakeHelper({ answerRelease: false, gate: 2, handles: () => true })
+            : fakeHelper({ answerRelease: false, gate: 2 });
+        if (helpers.length > 0)
+          helper.child.stdin.on("data", () => {
+            void rescueAnswer.then(() => {
+              helper.child.stdout.write(`${JSON.stringify({ t: "released" })}\n`);
+            });
+          });
+        if (helpers.length > 0)
+          helper.child.kill = (signal: string) => {
+            if (signal === "SIGTERM") queueMicrotask(() => helper.child.emit("exit", 0, null));
+            return true;
+          };
+        helpers.push(helper);
+        return helper.child as never;
+      },
+    });
+    if (started.kind !== "ok") throw new Error("not started");
+    started.link.post([{ t: "key", code: "KeyA", down: true }]);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    helpers[0]!.child.emit("exit", null, "SIGSEGV");
+    let done = false;
+    void started.link.stop().then(() => {
+      done = true;
+    });
+    await vi.waitFor(() => expect(helpers).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(done).toBe(false);
+    releaseRescue();
+    await vi.waitFor(() => expect(done).toBe(true));
+  });
+
+  it("a rescue whose release goes unanswered says so, after the longer wait", async () => {
+    vi.useFakeTimers();
+    try {
+      const helper = fakeHelper({ answerRelease: false, gate: 2 });
+      const result = releaseWithFreshHelper(
+        "/helper",
+        { keys: ["KeyA"], buttons: [] },
+        () => helper.child as never,
+      );
+      await vi.advanceTimersByTimeAsync(2_900);
+      expect(helper.lines.filter((line) => line.t === "release")).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1_200);
+      await expect(result).resolves.toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

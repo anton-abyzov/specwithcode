@@ -55,8 +55,7 @@ describe("Stop keeps the indicator until the helper is gone (major 2)", () => {
     await new Promise((resolve) => setTimeout(resolve, 5));
     expect(r.state.bannerVisible).toBe(true);
     exit.resolve();
-    await r.sessions.idle();
-    expect(r.state.bannerVisible).toBe(false);
+    await vi.waitFor(() => expect(r.state.bannerVisible).toBe(false));
     expect(r.closes.at(-1)?.reason).toBe("stopped_at_machine");
   });
 
@@ -89,7 +88,7 @@ describe("Stop keeps the indicator until the helper is gone (major 2)", () => {
     expect(r.closes.at(-1)).toEqual({ sid: SID2, reason: "busy" });
     exit.resolve();
     await r.sessions.controlGone();
-    expect(r.state.bannerVisible).toBe(false);
+    await vi.waitFor(() => expect(r.state.bannerVisible).toBe(false));
     expect(r.sessions.status().busy).toBe(false);
   });
 
@@ -107,7 +106,7 @@ describe("Stop keeps the indicator until the helper is gone (major 2)", () => {
     expect(r.banners.at(-1)?.controlling).toBe(true);
     exit.resolve();
     await r.sessions.controlGone();
-    expect(r.state.bannerVisible).toBe(false);
+    await vi.waitFor(() => expect(r.state.bannerVisible).toBe(false));
   });
 });
 
@@ -256,5 +255,51 @@ describe("one owner for the rescue of a helper that went away (major 1)", () => 
     r.control.onExit?.();
     await viewer.drain();
     expect(r.control.orphaned).toEqual([{ keys: ["KeyA"], buttons: [] }]);
+  });
+});
+
+describe("round 3: one barrier for every helper not yet gone", () => {
+  it("a start cancelled while its helper launches holds the banner until that helper is gone", async () => {
+    const r = rig({ control: true });
+    const viewer = await controlling(r);
+    await viewer.tell(SCREEN_SHARE_RECORD.controlEnd, {});
+    // With the saved grant: ask again, and the helper takes its time to say it is ready.
+    const launch = deferred();
+    r.control.heldStart = launch.promise;
+    await send(viewer, r, SCREEN_SHARE_RECORD.controlRequest, {});
+    await vi.waitFor(() => expect(r.control.starts).toBe(2));
+    // Cancelled while it launches, then the owner presses Stop.
+    await send(viewer, r, SCREEN_SHARE_RECORD.controlEnd, {});
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    r.sessions.stop();
+    await vi.waitFor(() => expect(r.closes).toHaveLength(1));
+    expect(r.state.bannerVisible).toBe(true);
+    expect(r.sessions.status().busy).toBe(true);
+    // The helper comes up stale and is told to stop; its exit is still on its way.
+    const exit = deferred();
+    r.control.heldExit = exit.promise;
+    r.control.heldStart = null;
+    launch.resolve();
+    await vi.waitFor(() => expect(r.control.stops).toBe(2));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(r.state.bannerVisible).toBe(true);
+    exit.resolve();
+    await r.sessions.controlGone();
+    await vi.waitFor(() => expect(r.state.bannerVisible).toBe(false));
+    expect(r.sessions.status().busy).toBe(false);
+  });
+
+  it("a frame whose banner stopped counting while it was sealed ends the session; it is not sent", async () => {
+    const r = rig();
+    r.state.grabs.push(frame("a"));
+    // Readiness is read as the look starts, as it finishes, and right before sending.
+    let reads = 0;
+    r.state.readyHook = () => {
+      reads += 1;
+      return reads < 3;
+    };
+    const viewer = await live(r, await makeDevice());
+    expect(viewer.frames).toEqual([]);
+    expect(r.closes.at(-1)?.reason).toBe("banner_lost");
   });
 });

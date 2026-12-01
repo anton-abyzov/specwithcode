@@ -83,6 +83,9 @@ import {
 import * as DesktopWindow from "../../window/DesktopWindow.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 
+/** How long the quit waits for a control helper to exit, and any rescue after it, before going on. */
+const QUIT_CONTROL_WAIT_MS = 8_000;
+
 export const SCREEN_SHARE_STORE_FILE = "screen-share.bin";
 export const SCREEN_VIEWER_PLACES_FILE = "screen-viewer-windows.json";
 /** The version on which this app last saw control allowed (1519): a hint at a stale switch. */
@@ -719,8 +722,13 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
         sessions.shutdown();
         // Long enough for the last word to reach the viewer, never a reason to hang the quit.
         await Promise.race([sessions.idle(), new Promise((resolve) => setTimeout(resolve, 500))]);
-        // The banner stays until a control helper is gone; its stop is bounded at a few seconds.
-        await sessions.controlGone();
+        // The banner stays until a control helper is gone (the quit's `destroyAll` leaves it). A
+        // helper's exit is not waited on for ever: SIGKILL goes after a second, a rescue after an
+        // abnormal exit gets a few seconds, and the quit goes on after that.
+        await Promise.race([
+          sessions.controlGone(),
+          new Promise((resolve) => setTimeout(resolve, QUIT_CONTROL_WAIT_MS)),
+        ]);
         host.stop();
         windows.dispose();
         capture.dispose();

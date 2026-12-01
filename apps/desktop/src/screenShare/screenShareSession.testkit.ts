@@ -131,6 +131,8 @@ export function rig(options?: {
     bannerVisible: false,
     /** 1519 security review: the banner's page said it is drawn with a working Stop. */
     bannerReady: true,
+    /** When set, also asked each time readiness is read (a test that flips it at a given read). */
+    readyHook: null as (() => boolean) | null,
     /** When set, the next wait for a banner to be ready waits on this. */
     heldBannerReady: null as Promise<boolean> | null,
     displays: [
@@ -224,7 +226,7 @@ export function rig(options?: {
       hide: () => {
         state.bannerVisible = false;
       },
-      ready: () => state.bannerVisible && state.bannerReady,
+      ready: () => state.bannerVisible && state.bannerReady && (state.readyHook?.() ?? true),
       whenReady: () => {
         const held = state.heldBannerReady;
         state.heldBannerReady = null;
@@ -278,7 +280,7 @@ export function rig(options?: {
                   },
                   release: (held) => {
                     control.releases.push(held);
-                    return Promise.resolve();
+                    return Promise.resolve(true);
                   },
                   action: (action) => {
                     control.actions.push(action);

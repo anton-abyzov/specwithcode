@@ -15,6 +15,7 @@ import * as Schema from "effect/Schema";
 import * as Electron from "electron";
 import { createDesktopBrowserWindow, isDesktopOffscreenTest } from "./DesktopOffscreen.ts";
 import { withLinuxDesktopName } from "./LinuxWindowIdentity.ts";
+import { isClosedOnlyByOwner } from "./ownerClosedWindows.ts";
 
 import {
   activateWindowsForeground,
@@ -435,6 +436,8 @@ export const make = Effect.gen(function* () {
     destroyAll: Effect.gen(function* () {
       let firstFailure: Cause.Cause<never> | undefined;
       for (const window of yield* listWindows) {
+        // The screen sharing banner is taken down by its own module, once control has ended.
+        if (isClosedOnlyByOwner(window)) continue;
         const exit = yield* Effect.exit(
           Effect.try({
             try: () => window.destroy(),

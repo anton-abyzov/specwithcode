@@ -449,7 +449,8 @@ export interface ScreenControlLink {
    */
   readonly stopTyping?: () => void;
   /**
-   * Lets go of everything this helper holds; resolves once it said so, or after a short wait.
+   * Lets go of everything this helper holds; resolves true once it said so, false after a short
+   * wait or when it is gone.
    * `rescue`: a fresh helper letting go of what another one pressed before it went away; only
    * then does it also release the named keys and buttons it never pressed itself.
    */
@@ -458,8 +459,9 @@ export interface ScreenControlLink {
       readonly keys: ReadonlyArray<string>;
       readonly buttons: ReadonlyArray<string>;
     },
-    options?: { readonly rescue?: boolean },
-  ) => Promise<void>;
+    /** `waitMs`: how long to wait for the answer (a rescue waits longer). */
+    options?: { readonly rescue?: boolean; readonly waitMs?: number },
+  ) => Promise<boolean>;
   /** 1519 `actions`: one named action; `apps` also starts the helper telling the open apps. */
   readonly action: (action: ScreenShareAction) => void;
   /** The helper said it runs actions (its ready line); an older one does not. */
@@ -475,7 +477,8 @@ export interface ScreenControlLink {
   /**
    * Ends the helper. Its input is cut off at once, out of band from the lines still queued for it
    * (SIGTERM sets its stop flag off its input queue), and it lets go of anything still held as it
-   * exits. Resolves once it has exited, or after a bounded wait.
+   * exits. Resolves only once it really exited and any rescue after an abnormal exit finished;
+   * never on a timer, so a caller that must not hang bounds the wait itself.
    */
   readonly stop: () => Promise<void>;
 }

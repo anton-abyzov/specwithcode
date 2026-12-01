@@ -14,6 +14,7 @@ import * as NodeFS from "node:fs";
 import * as Electron from "electron";
 
 import { createDesktopBrowserWindow } from "../electron/DesktopOffscreen.ts";
+import { closeOnlyByOwner } from "../electron/ownerClosedWindows.ts";
 import { SCREEN_SHARE_WINDOW_CHANNEL } from "../ipc/channels.ts";
 import type { ScreenShareBannerView, ScreenSharePromptView } from "./screenShareSession.logic.ts";
 import {
@@ -270,6 +271,8 @@ export class ScreenShareWindows {
       webPreferences: this.webPreferences(),
     });
     overEverything(window);
+    // The quit's `destroyAll` leaves it: `dispose` takes it down once control has ended.
+    closeOnlyByOwner(window);
     this.banners.push(window);
     this.displayOf.set(window, display.id);
     const lost = () => {
