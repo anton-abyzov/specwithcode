@@ -66,6 +66,26 @@ describe("lastSessionLocation", () => {
     );
   });
 
+  it("compares encoded project keys using decoded pathnames", () => {
+    const storage = memoryStorage();
+    rememberLastLocation({
+      pathname: "/projects/My%20Projects",
+      href: "/projects/My%20Projects?thread=thread-1",
+    }, storage);
+    expect(launch("", storage).opened).toBe("/projects/My%20Projects?thread=thread-1&restoreThread=true");
+  });
+
+  it("does not persist restoreThread in the remembered route", () => {
+    const storage = memoryStorage();
+    rememberLastLocation({
+      pathname: "/projects/atlas",
+      href: "/projects/atlas?thread=thread-1&restoreThread=true",
+    }, storage);
+    expect(storage.values.get("studio:last-location:v1")).toBe(
+      "/projects/atlas?thread=thread-1",
+    );
+  });
+
   it("reopens a project without a thread as it was", () => {
     const storage = memoryStorage();
     rememberLastLocation({ pathname: "/projects/atlas", href: "/projects/atlas" }, storage);

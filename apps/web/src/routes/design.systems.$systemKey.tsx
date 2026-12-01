@@ -1,11 +1,12 @@
 import { createFileRoute, useLocation, useNavigate } from "@tanstack/react-router";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 
 import { decodeSystemKey } from "~/components/design/designKey";
 import { SystemMessage, SystemPage } from "~/components/design/systems/workspace/SystemPage";
 import { SidebarInset } from "~/components/ui/sidebar";
 import { useProjects } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
+import { isRestoredStart } from "~/lib/lastSessionLocation";
 
 export const Route = createFileRoute("/design/systems/$systemKey")({ component: SystemRoute });
 
@@ -44,6 +45,11 @@ function SystemRoute() {
       : decoded.owner.kind === "project"
         ? (project?.environmentId ?? null)
         : primaryEnvironmentId;
+  useEffect(() => {
+    if (isRestoredStart() && (environmentId === null || decoded === null)) {
+      void navigate({ to: "/", replace: true });
+    }
+  }, [decoded, environmentId, navigate]);
 
   let body;
   if (decoded === null)
@@ -71,6 +77,9 @@ function SystemRoute() {
         systemId={decoded.systemId}
         hash={hash}
         onHashChange={onHashChange}
+        {...(isRestoredStart()
+          ? { onNotFound: () => void navigate({ to: "/", replace: true }) }
+          : {})}
       />
     );
 

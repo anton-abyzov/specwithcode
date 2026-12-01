@@ -1081,6 +1081,7 @@ describe("DesktopWindow", () => {
         desktopSettings: {
           ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
           mainWindowBounds: savedBounds,
+          mainWindowFullScreen: true,
           mainWindowDisplay: { id: 2, bounds: m4Displays[1]!.bounds },
         },
       });
@@ -1096,6 +1097,10 @@ describe("DesktopWindow", () => {
         if (!displayAdded) {
           return yield* Effect.die("display-added listener was not registered");
         }
+        fakeWindow.windowListeners.get("ready-to-show")?.();
+        // A pre-show maximize can be dropped, and the window may emit resize
+        // while the window manager is still applying the fallback maximize.
+        fakeWindow.windowListeners.get("resize")?.();
         vi.mocked(Electron.screen.getAllDisplays).mockReturnValue(asElectronDisplays(m4Displays));
         displayAdded();
         assert.deepEqual(fakeWindow.setBounds.mock.calls, [[savedBounds]]);
@@ -1456,8 +1461,11 @@ describe("DesktopWindow", () => {
         yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:8319"));
         fakeWindow.isMaximized.mockReturnValue(true);
         fakeWindow.windowListeners.get("maximize")?.();
-        // Electron reads a full-screen window as not maximized.
+        // Native full-screen entry can unmaximize and resize before Electron
+        // emits enter-full-screen.
         fakeWindow.isMaximized.mockReturnValue(false);
+        fakeWindow.windowListeners.get("unmaximize")?.();
+        fakeWindow.windowListeners.get("resize")?.();
         fakeWindow.isFullScreen.mockReturnValue(true);
         fakeWindow.windowListeners.get("enter-full-screen")?.();
         yield* desktopWindow.flushMainWindowBounds;
