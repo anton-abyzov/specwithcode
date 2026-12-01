@@ -3934,6 +3934,7 @@ export const zh: PhraseCatalog = {
   "No recent activity": "近期无活动",
   "Plan ready to review": "计划待审阅",
   "Queued messages held": "排队消息已暂停",
+  "Queue held": "队列已暂停",
   "Reply needed": "需要回复",
   "Sign-in needed": "需要登录",
   "Usage limit reached": "已达用量上限",

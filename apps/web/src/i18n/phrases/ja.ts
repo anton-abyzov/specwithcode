@@ -4081,6 +4081,7 @@ export const ja: PhraseCatalog = {
   "No recent activity": "最近の動きなし",
   "Plan ready to review": "プランの確認待ち",
   "Queued messages held": "キューのメッセージを保留中",
+  "Queue held": "キュー保留中",
   "Reply needed": "返信が必要",
   "Sign-in needed": "サインインが必要",
   "Usage limit reached": "利用上限に到達",
