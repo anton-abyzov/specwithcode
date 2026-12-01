@@ -44,7 +44,7 @@ import { makePiAdapterV2, PI_PROVIDER } from "./PiAdapterV2.ts";
 import { makePiRpcConnection, type PiRpcRecord } from "./PiRpc.ts";
 import {
   STUDIO_PI_RESPONSE_STYLE_ENV,
-  STUDIO_PI_RESPONSE_STYLE_FILE_ENV,
+  STUDIO_PI_RESPONSE_STYLE_REQUEST,
 } from "./piStudioMcpExtensionSource.ts";
 
 const layerServerConfig = ServerConfig.layerTest(process.cwd(), {
@@ -466,9 +466,8 @@ const expectModelFailure = (errorMessage: string) =>
   }).pipe(Effect.scoped, Effect.provide(layerTest));
 
 describe("PiAdapterV2", () => {
-  it.effect("hands each turn's reply style to the running session", () =>
+  it.effect("answers the extension with the reply style of the turn that runs", () =>
     Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
       const fake = yield* makeFakePi;
       const { runtime, takeEvent } = yield* openRuntime(fake);
       const providerThread = yield* runtime.ensureThread({
@@ -476,62 +475,46 @@ describe("PiAdapterV2", () => {
         modelSelection: modelSelection("default"),
         runtimePolicy,
       });
-      const { env } = fake.lastSpawn();
-      assert.strictEqual(env[STUDIO_PI_RESPONSE_STYLE_ENV], "concise");
-      const file = env[STUDIO_PI_RESPONSE_STYLE_FILE_ENV];
-      assert.isDefined(file);
-      const turn = (ordinal: number, responseStyle: "concise" | "detailed") =>
+      assert.strictEqual(fake.lastSpawn().env[STUDIO_PI_RESPONSE_STYLE_ENV], "concise");
+      const ask = (id: string) =>
         Effect.gen(function* () {
-          yield* startTurn(
-            runtime,
-            providerThread,
-            "default",
-            [],
-            `Turn ${ordinal}`,
-            undefined,
-            ordinal,
-            THREAD_ID,
-            ProviderAdapterV2RuntimePolicy.make({ ...runtimePolicy, responseStyle }),
-          );
-          yield* fake.takeRequest("prompt");
-          // Read as the extension reads it, once the prompt has arrived.
-          const style = yield* fileSystem.readFileString(file!);
-          yield* fake.emit({ type: "agent_start" });
-          yield* fake.emit({ type: "agent_end", messages: [], willRetry: false });
-          yield* fake.emit({ type: "agent_settled" });
-          yield* takeEvent((event) => event.type === "turn.terminal");
-          return style;
+          yield* fake.emit({
+            type: "extension_ui_request",
+            id,
+            method: "input",
+            title: STUDIO_PI_RESPONSE_STYLE_REQUEST,
+          });
+          const response = yield* fake.takeRequest("extension_ui_response");
+          assert.strictEqual(response["id"], id);
+          return response["value"];
         });
-      assert.strictEqual(yield* turn(1, "concise"), "concise");
-      assert.strictEqual(yield* turn(2, "detailed"), "detailed");
-      assert.strictEqual(yield* turn(3, "concise"), "concise");
-      // A read-only file, a lost file and a lost folder are all made good before the prompt.
-      yield* fileSystem.chmod(file!, 0o444);
-      assert.strictEqual(yield* turn(4, "detailed"), "detailed");
-      yield* fileSystem.remove(file!);
-      assert.strictEqual(yield* turn(5, "detailed"), "detailed");
-      const folder = file!.slice(0, Math.max(file!.lastIndexOf("/"), file!.lastIndexOf("\\")));
-      yield* fileSystem.remove(folder, { recursive: true });
-      assert.strictEqual(yield* turn(6, "detailed"), "detailed");
-      // Where it cannot be made good, no prompt goes out under the old style.
-      yield* fileSystem.remove(folder, { recursive: true });
-      yield* fileSystem.writeFileString(folder, "in the way");
-      const prompts = () => fake.allRequests().filter(({ type }) => type === "prompt").length;
-      const sent = prompts();
-      const failure = yield* startTurn(
-        runtime,
-        providerThread,
-        "default",
-        [],
-        "Turn 7",
-        undefined,
-        7,
-      ).pipe(Effect.flip);
-      assert.include(String((failure.cause as { detail?: string }).detail), "reply style");
-      assert.strictEqual(prompts(), sent);
-      // The refused turn is not left running.
-      yield* fileSystem.remove(folder);
-      assert.strictEqual(yield* turn(8, "detailed"), "detailed");
+      // Asked between turns, the style the session started with stands.
+      assert.strictEqual(yield* ask("before"), "concise");
+      for (const [index, responseStyle] of (
+        ["detailed", "concise", "detailed"] as const
+      ).entries()) {
+        yield* startTurn(
+          runtime,
+          providerThread,
+          "default",
+          [],
+          `Turn ${index}`,
+          undefined,
+          index + 1,
+          THREAD_ID,
+          ProviderAdapterV2RuntimePolicy.make({ ...runtimePolicy, responseStyle }),
+        );
+        yield* fake.takeRequest("prompt");
+        assert.strictEqual(yield* ask(`style-${index}`), responseStyle);
+        yield* fake.emit({ type: "agent_start" });
+        yield* fake.emit({ type: "agent_end", messages: [], willRetry: false });
+        yield* fake.emit({ type: "agent_settled" });
+        // The question never shows as one for the person.
+        yield* takeEvent((event) => {
+          assert.notStrictEqual(event.type, "runtime_request.updated");
+          return event.type === "turn.terminal";
+        });
+      }
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 

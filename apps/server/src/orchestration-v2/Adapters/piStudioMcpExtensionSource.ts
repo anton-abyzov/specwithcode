@@ -24,10 +24,11 @@ export const STUDIO_PI_RUNTIME_MODE_ENV = "STUDIO_PI_RUNTIME_MODE";
 /** The response style this session started with: "concise" (default) or "detailed". */
 export const STUDIO_PI_RESPONSE_STYLE_ENV = "STUDIO_PI_RESPONSE_STYLE";
 /**
- * A file holding the response style of the current turn. The process outlives a
- * turn, so a style changed between turns reaches it here, not in its environment.
+ * Title of the extension's question for the current turn's response style. The
+ * process outlives a turn, so a style changed between turns is not in its
+ * environment. The adapter answers itself; no one sees the question.
  */
-export const STUDIO_PI_RESPONSE_STYLE_FILE_ENV = "STUDIO_PI_RESPONSE_STYLE_FILE";
+export const STUDIO_PI_RESPONSE_STYLE_REQUEST = "specwithcode:response-style";
 /**
  * When to consult the advisor (`runtimePolicy.advisorGuidance`). Set only while
  * the thread's advisor is on and the studio-code server is wired; the
@@ -46,7 +47,6 @@ export const PI_FILE_CHANGE_TOOLS = ["edit", "write"] as const;
 export const PI_STUDIO_MCP_EXTENSION_SOURCE = `\
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import * as NodeCrypto from "node:crypto";
-import * as NodeFS from "node:fs";
 import { Type } from "typebox";
 
 const URL_ENV = ${JSON.stringify(STUDIO_MCP_URL_ENV)};
@@ -56,7 +56,7 @@ const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(studioOrchestrationInstructi
 const COORDINATOR_ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(studioOrchestrationInstructionsForRole(true).trim())};
 const COORDINATOR_ENV = ${JSON.stringify(STUDIO_PI_COORDINATOR_ENV)};
 const RESPONSE_STYLE_ENV = ${JSON.stringify(STUDIO_PI_RESPONSE_STYLE_ENV)};
-const RESPONSE_STYLE_FILE_ENV = ${JSON.stringify(STUDIO_PI_RESPONSE_STYLE_FILE_ENV)};
+const RESPONSE_STYLE_REQUEST = ${JSON.stringify(STUDIO_PI_RESPONSE_STYLE_REQUEST)};
 const ADVISOR_GUIDANCE_ENV = ${JSON.stringify(STUDIO_PI_ADVISOR_GUIDANCE_ENV)};
 const CONCISE_RESPONSE_STYLE = ${JSON.stringify(STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS)};
 const DETAILED_RESPONSE_STYLE = ${JSON.stringify(STUDIO_DETAILED_RESPONSE_STYLE_INSTRUCTIONS)};
@@ -100,21 +100,8 @@ function advisorInstructions(): Array<string> {
   return guidance.length === 0 ? [] : ["<advisor>\\n" + guidance + "\\n</advisor>"];
 }
 
-function responseStyle(): string | undefined {
-  const file = env(RESPONSE_STYLE_FILE_ENV);
-  if (file !== undefined) {
-    try {
-      const style = NodeFS.readFileSync(file, "utf8").trim();
-      if (style.length > 0) return style;
-    } catch {
-      // The style the session started with still stands.
-    }
-  }
-  return env(RESPONSE_STYLE_ENV);
-}
-
-function responseStyleInstructions(): string {
-  return responseStyle() === "detailed" ? DETAILED_RESPONSE_STYLE : CONCISE_RESPONSE_STYLE;
+function responseStyleInstructions(style: string | undefined): string {
+  return style === "detailed" ? DETAILED_RESPONSE_STYLE : CONCISE_RESPONSE_STYLE;
 }
 
 // SpecWithCode keys "Always allow this session" on this text, so a cut summary ends
@@ -318,10 +305,12 @@ export default async function studioMcpExtension(pi: ExtensionAPI) {
   // SpecWithCode MCP server) through pi's real system-prompt channel. Wrapping the
   // first user message instead would stop it from starting with "/" and
   // silently break slash-command expansion.
-  pi.on("before_agent_start", (event) => ({
+  // Pi waits for this hook, so a run never starts before its style is known.
+  // Without a client to ask (print mode), the style the process started with stands.
+  pi.on("before_agent_start", async (event, ctx) => ({
     systemPrompt: [
       event.systemPrompt,
-      responseStyleInstructions(),
+      responseStyleInstructions((await ctx.ui.input(RESPONSE_STYLE_REQUEST)) ?? env(RESPONSE_STYLE_ENV)),
       MEDIA_INSTRUCTIONS,
       HEADLESS_INSTRUCTIONS,
       ...(hasStudioMcp
