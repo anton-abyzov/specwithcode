@@ -16,6 +16,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.test.espresso.Espresso
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -65,12 +66,21 @@ class HomeLayoutSmokeTest {
             openDrawer()
             compose.onNodeWithTag("drawer.search").performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("drawer.searchField"), timeoutMillis = 5_000)
+            // Blank: the prompt shows above every project.
+            compose.waitUntilExactlyOneExists(hasTestTag("drawer.searchHint") and hasText("Type a project or thread name."), timeoutMillis = 5_000)
+            compose.waitUntilAtLeastOneExists(hasTestTag("search.project.specweave"), timeoutMillis = 5_000)
             compose.onNodeWithTag("drawer.searchField").performTextInput("zzz-nothing")
-            compose.waitUntilExactlyOneExists(hasTestTag("drawer.searchHint"), timeoutMillis = 5_000)
+            compose.waitUntilExactlyOneExists(hasTestTag("drawer.searchHint") and hasText("No matches for “zzz-nothing”."), timeoutMillis = 5_000)
             compose.onNodeWithTag("drawer.searchCancel").performClick()
             compose.onNodeWithTag("drawer.search").performClick()
             compose.onNodeWithTag("drawer.searchField").performTextInput("release")
             compose.waitUntilExactlyOneExists(hasTestTag("search.thread.t-release"), timeoutMillis = 5_000)
+            // A found thread offers the same actions as anywhere else.
+            compose.onNodeWithTag("search.thread.t-release").performTouchInput { longClick() }
+            compose.waitUntilExactlyOneExists(hasTestTag("rowAction.pin"), timeoutMillis = 5_000)
+            compose.onNodeWithTag("rowAction.resolve").assertIsDisplayed()
+            Espresso.pressBack()
+            compose.waitUntilDoesNotExist(hasTestTag("rowAction.pin"), timeoutMillis = 5_000)
             compose.onNodeWithTag("search.thread.t-release").performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("chat.transcript"), timeoutMillis = 10_000)
         }
