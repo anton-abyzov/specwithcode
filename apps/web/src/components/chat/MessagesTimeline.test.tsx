@@ -1365,6 +1365,34 @@ describe("MessagesTimeline", () => {
     expect(markup).toContain('data-maintain-scroll-at-end-threshold="0"');
   });
 
+  it("wraps a system notice row instead of cutting its cause and Fix: line", () => {
+    const notice =
+      "Could not open a pull request: GitHub login abycrash cannot write to acme/web\nFix: run gh auth login";
+    const markup = renderToStaticMarkup(
+      <MessagesTimeline
+        {...buildProps()}
+        timelineEntries={[
+          {
+            id: "entry-notice",
+            kind: "work",
+            createdAt: MESSAGE_CREATED_AT,
+            entry: {
+              id: "work-notice",
+              createdAt: MESSAGE_CREATED_AT,
+              label: notice,
+              tone: "info",
+              itemType: "system_notice",
+            },
+          },
+        ]}
+      />,
+    );
+    expect(markup).toContain("cannot write to acme/web");
+    // WorkLogLine's nowrap would override the label's pre-line and clip the second line.
+    expect(markup).not.toContain("[&amp;_*]:whitespace-nowrap");
+    expect(markup).toContain("whitespace-pre-line");
+  });
+
   it("keeps the end band one viewport tall while following the live edge", () => {
     const markup = renderToStaticMarkup(
       <MessagesTimeline {...buildProps()} timelineEntries={[buildUserTimelineEntry("Status?")]} />,
