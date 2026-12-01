@@ -13,6 +13,7 @@ import { HttpClient, HttpClientRequest, type HttpClientResponse } from "effect/h
 import { collectUint8StreamText } from "../stream/collectUint8StreamText.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubGraphQlBudget from "./githubGraphQlBudget.ts";
+import { GITHUB_WRITE_REFUSAL } from "./gitHubWriteRefusal.ts";
 import * as SourceControlRateLimit from "./SourceControlRateLimit.ts";
 
 const DEFAULT_TIMEOUT = Duration.seconds(30);
@@ -211,14 +212,6 @@ export function repositoryOfPath(path: string): string | undefined {
     return undefined;
   }
 }
-
-/**
- * GitHub's words when the credential may read a repository but not write to it: opening a pull
- * request from a branch of a repository the login cannot push to answers 422 "must be a
- * collaborator"; other writes answer 403.
- */
-export const GITHUB_WRITE_REFUSAL =
-  /must be a collaborator|must have (?:push|write|admin) access|resource not accessible by|not permitted to|permission to .* denied/i;
 
 /** Whether GitHub refused a write because the credential has no write access to the repository. */
 export function isWriteRefusal(error: {

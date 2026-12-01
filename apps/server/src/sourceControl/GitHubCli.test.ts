@@ -10,7 +10,7 @@ import { ChildProcessSpawner } from "effect/process";
 
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
-import { explainPullRequestOpenFailure } from "../orchestration-v2/pullRequestOpenFailure.ts";
+import { explainPullRequestOpenFailure } from "../orchestration-v2/ThreadFinishActionService.ts";
 import * as GitHubApi from "./GitHubApi.ts";
 import * as GitHubCli from "./GitHubCli.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";

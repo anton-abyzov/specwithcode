@@ -3,8 +3,11 @@ import { GitManagerError, SourceControlProviderError } from "@specweave-studio/c
 
 import * as GitHubApi from "../sourceControl/GitHubApi.ts";
 import { GitHubCliCommandError, GitHubCliRateLimitError } from "../sourceControl/GitHubCli.ts";
-import { explainPullRequestOpenFailure } from "./pullRequestOpenFailure.ts";
-import { failureNotice, worktreeSetFailureNotice } from "./ThreadFinishActionService.ts";
+import {
+  explainPullRequestOpenFailure,
+  failureNotice,
+  worktreeSetFailureNotice,
+} from "./ThreadFinishActionService.ts";
 
 const WORKTREE = "/Users/me/.specwithcode/worktrees/specweave-umb/server-access-hardening";
 
