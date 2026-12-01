@@ -32,8 +32,9 @@ export const ARTIFACT_APP_RESERVED_NAMES: ReadonlyArray<string> = [
 // Unpaired surrogates cannot be encoded in a file name on any OS.
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 // Format characters (zero-width joiners, bidi overrides) are invisible spoofing tools: drop them.
+const INVISIBLE = /[\p{Cf}]/gu;
 // Hangul fillers, the blank Braille pattern and the grapheme joiner draw nothing either.
-const INVISIBLE = /[\p{Cf}\u034F\u115F\u1160\u2800\u3164\uFFA0]/gu;
+const BLANK = /[\u034F\u115F\u1160\u2800\u3164\uFFA0]/gu;
 // What is left when a name holds nothing a person can see (variation selectors alone, say).
 const VISIBLE = /[^\s\p{Default_Ignorable_Code_Point}]/u;
 // Control characters, line separators and characters no file system accepts become spaces.
@@ -65,6 +66,20 @@ function codePointLength(value: string): number {
 }
 
 export function sanitizeArtifactAppName(title: string): string {
+  // Blank characters go first and again after normalizing, which can turn one into another.
+  const name = sanitizeFileName(title.replace(BLANK, "").normalize("NFKC").replace(BLANK, ""));
+  return VISIBLE.test(name) ? name : ARTIFACT_APP_UNTITLED;
+}
+
+/**
+ * Whether a recorded name is safe as a file name. Looser than what new installs get, so a
+ * page installed under an earlier rule is still found and can be uninstalled.
+ */
+export function isArtifactAppFileName(name: string): boolean {
+  return name.length > 0 && sanitizeFileName(name) === name;
+}
+
+function sanitizeFileName(title: string): string {
   // Invisible characters go before normalizing, or a base and mark they separate would only
   // compose on a second pass and the result would not sanitize to itself.
   let name = title
@@ -77,7 +92,7 @@ export function sanitizeArtifactAppName(title: string): string {
   name = trimToFixpoint(name);
   name = name.replace(WINDOWS_DEVICE_NAME, `$1${ARTIFACT_APP_LOOKALIKE_SUFFIX}`);
   name = trimToFixpoint(capCodePoints(name, ARTIFACT_APP_NAME_MAX));
-  return VISIBLE.test(name) ? name : ARTIFACT_APP_UNTITLED;
+  return name.length === 0 ? ARTIFACT_APP_UNTITLED : name;
 }
 
 // Capitals that look like a Latin capital but lowercase to a letter that does
@@ -226,10 +241,13 @@ export function resolveArtifactAppName(input: {
   const takenFolded = new Set(
     input.takenNames.map(foldArtifactAppName).filter((folded) => folded.length > 0),
   );
+  const folded = foldArtifactAppName(base);
   const isTaken = (name: string) =>
-    taken.has(comparisonKey(name)) || takenFolded.has(foldArtifactAppName(name));
+    taken.has(comparisonKey(name)) ||
+    takenFolded.has(foldArtifactAppName(name)) ||
+    reserved.has(foldArtifactAppName(name));
   const imitates =
-    reserved.has(foldArtifactAppName(base)) || (isTaken(base) && !taken.has(comparisonKey(base)));
+    reserved.has(folded) || (takenFolded.has(folded) && !taken.has(comparisonKey(base)));
   const marker = imitates ? ARTIFACT_APP_LOOKALIKE_SUFFIX : "";
   const name = marker === "" ? base : withSuffix(base, marker);
   if (!isTaken(name)) return name;

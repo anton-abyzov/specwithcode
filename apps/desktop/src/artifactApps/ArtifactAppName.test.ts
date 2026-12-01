@@ -6,6 +6,7 @@ import {
   ARTIFACT_APP_RESERVED_NAMES,
   ARTIFACT_APP_UNTITLED,
   foldArtifactAppName,
+  isArtifactAppFileName,
   resolveArtifactAppName,
   sanitizeArtifactAppName,
 } from "./ArtifactAppName.ts";
@@ -78,6 +79,11 @@ describe("sanitizeArtifactAppName", () => {
     for (const title of ["\u3164", "\u115F\u1160", "\uFFA0 \u3164", "\u2800", "\uFE0F", "\u034F"]) {
       expect(sanitizeArtifactAppName(title)).toBe("Untitled page");
     }
+    // A page installed before this rule keeps its recorded name.
+    for (const name of ["Q\u2800A", "\u3164", "Board"]) {
+      expect(isArtifactAppFileName(name.normalize("NFKC"))).toBe(true);
+    }
+    for (const name of ["", "a/b", "CON", ".x"]) expect(isArtifactAppFileName(name)).toBe(false);
     expect(sanitizeArtifactAppName("Find\u3164er")).toBe("Finder");
     expect(sanitizeArtifactAppName("\u2764\uFE0F")).toBe("\u2764\uFE0F");
   });
@@ -230,7 +236,14 @@ describe("resolveArtifactAppName", () => {
         takenNames: ["Budget", "Budg\u0435t (Page)"],
       }),
     ).toBe("Budg\u0435t (Page) 2");
-    // A counter never lands on a look-alike either.
+    // A counter never lands on a look-alike or another app's name either.
+    expect(
+      resolveArtifactAppName({
+        title: "Budget",
+        reservedNames: ["Budget 2"],
+        takenNames: ["Budget"],
+      }),
+    ).toBe("Budget 3");
     expect(
       resolveArtifactAppName({ title: "Budget", takenNames: ["Budget", "Budg\u0435t 2"] }),
     ).toBe("Budget 3");

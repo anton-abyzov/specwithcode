@@ -49,6 +49,8 @@ export interface HostCalls {
   readonly unreadableShortcuts: Set<string>;
   /** The system refuses to open an app and Electron to make a window while set. */
   opensFail: boolean;
+  /** An app that was started gets no window (the window limit, say) while set. */
+  windowRefused: boolean;
   /** Bundles whose executable was changed after signing: they no longer verify. */
   readonly tampered: Set<string>;
 }
@@ -67,6 +69,7 @@ export const newCalls = (): HostCalls => ({
   refusedShortcuts: new Set(),
   unreadableShortcuts: new Set(),
   opensFail: false,
+  windowRefused: false,
   tampered: new Set(),
 });
 
@@ -246,6 +249,7 @@ export const windowsLayer = (
   opened: Array<string>,
   closed: Array<string>,
   opensFail: () => boolean = () => false,
+  windowRefused: () => boolean = () => false,
 ) =>
   Layer.succeed(
     ArtifactAppWindows.ArtifactAppWindows,
@@ -258,7 +262,10 @@ export const windowsLayer = (
           return "opened" as const;
         }),
       installIdForWebContents: () => Effect.succeedNone,
-      windowForInstall: () => Effect.succeedNone,
+      windowForInstall: () =>
+        Effect.sync(() =>
+          windowRefused() ? Option.none() : Option.some({} as unknown as Electron.BrowserWindow),
+        ),
       setVersionUrl: () => Effect.void,
       isFrameOnVersion: () => Effect.succeed(false),
       onClosed: () => Effect.void,
@@ -312,7 +319,12 @@ export const harness = (
         Layer.provideMerge(
           Layer.mergeAll(
             hostLayer({ ...options, home, calls, fileSystem }),
-            windowsLayer(opened, closed, () => calls.opensFail),
+            windowsLayer(
+              opened,
+              closed,
+              () => calls.opensFail,
+              () => calls.windowRefused,
+            ),
             iconFilesLayer(icons, {
               ...(options.icon === undefined ? {} : { icon: options.icon }),
               ...(options.iconsUnmarked === undefined ? {} : { unmarked: options.iconsUnmarked }),

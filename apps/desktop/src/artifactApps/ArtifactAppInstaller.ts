@@ -215,6 +215,10 @@ const SHORTCUT_HEADER = [
   0x4c, 0, 0, 0, 0x01, 0x14, 0x02, 0, 0, 0, 0, 0, 0xc0, 0, 0, 0, 0, 0, 0, 0x46,
 ];
 
+// How long a started app gets to connect and open its window; a first start can be slow.
+const WINDOW_CHECK_INTERVAL = "100 millis";
+const WINDOW_CHECKS = 200;
+
 const GENERIC_FAILURE = "SpecWithCode could not install this page as an app. Try again.";
 
 const installedTime = (app: DesktopArtifactApp) => {
@@ -852,9 +856,14 @@ const make = Effect.gen(function* () {
           return;
         }
         case "windows-shortcuts":
-          if (yield* owned(location.path)) yield* removeFile(location.path);
-          if (location.desktopPath !== null && (yield* owned(location.desktopPath))) {
-            yield* removeFile(location.desktopPath);
+          // Both are checked before either goes, so one that cannot be read stops the whole
+          // removal. The Start menu one is the launcher, so it goes last.
+          {
+            const ownsLauncher = yield* owned(location.path);
+            if (location.desktopPath !== null && (yield* owned(location.desktopPath))) {
+              yield* removeFile(location.desktopPath);
+            }
+            if (ownsLauncher) yield* removeFile(location.path);
           }
           return;
         case "linux-entry":
@@ -887,7 +896,9 @@ const make = Effect.gen(function* () {
         });
         return "unconfirmed" as const;
       }
-      return (yield* host.openApp(location.path)) ? ("opened" as const) : ("not-opened" as const);
+      // The app connects back and gets its window from here, or is turned away (the window
+      // limit, say), so starting it is not yet success.
+      return (yield* host.openApp(location.path)) ? ("started" as const) : ("not-opened" as const);
     }
     const opened = yield* windows.open(installId);
     if (opened !== "opened" && opened !== "focused") {
@@ -895,6 +906,29 @@ const make = Effect.gen(function* () {
       return "not-opened" as const;
     }
     return "opened" as const;
+  });
+
+  // Whether the window of an app that was started appears in time.
+  const windowAppears = Effect.fn("desktop.artifactApps.windowAppears")(function* (
+    installId: string,
+  ) {
+    for (let check = 0; check < WINDOW_CHECKS; check += 1) {
+      if (Option.isSome(yield* windows.windowForInstall(installId))) return true;
+      yield* Effect.sleep(WINDOW_CHECK_INTERVAL);
+    }
+    yield* logWarning("installed page app started without a window", { installId });
+    return false;
+  });
+
+  // The result to give once the app's window appeared. The wait happens after the install
+  // lock is released: launchers are rebuilt under it before an app may connect.
+  const whenOpened = (
+    opened: "opened" | "started",
+    app: DesktopArtifactApp,
+    result: DesktopArtifactAppInstallResult,
+  ) => ({
+    result,
+    waitFor: opened === "started" ? Option.some(app) : Option.none<DesktopArtifactApp>(),
   });
 
   const sameInstall = (app: DesktopArtifactApp, input: DesktopArtifactAppInstallInput) =>
@@ -967,7 +1001,7 @@ const make = Effect.gen(function* () {
         if (opened === "unconfirmed") return failed(UNCONFIRMED_LAUNCHER_FAILURE);
         if (opened === "not-opened") return failed(artifactAppNotOpenedFailure(existing.name));
         if (!desktopWritten) return failed(artifactAppDesktopShortcutFailure(existing.name));
-        return { status: "already-installed", app: existing } as const;
+        return whenOpened(opened, existing, { status: "already-installed", app: existing });
       }
       // A removal a failed Trash left pending is finished first; when it cannot
       // be, the install fails and the record stays for uninstall to retry.
@@ -979,6 +1013,11 @@ const make = Effect.gen(function* () {
         if ((yield* pendingRemovals(location.value, existing.installId)).length > 0) {
           return failed("This page's earlier app is still being removed. Try again.");
         }
+      }
+      // A Desktop shortcut still there is this install's: it goes with the record, and when it
+      // cannot be read or removed the record stays.
+      if (Option.isSome(location) && location.value.kind === "windows-shortcuts") {
+        yield* removeLauncher(location.value, existing.installId);
       }
       // The launcher was deleted or replaced by hand: forget the stale record and install again.
       yield* logInfo("forgetting an install whose launcher is gone", {
@@ -1002,7 +1041,7 @@ const make = Effect.gen(function* () {
         const opened = yield* openInstall(other.installId, otherLocation);
         if (opened === "unconfirmed") return failed(artifactAppOtherUnconfirmedFailure(other.name));
         if (opened === "not-opened") return failed(artifactAppNotOpenedFailure(other.name));
-        return { status: "already-installed", app: other } as const;
+        return whenOpened(opened, other, { status: "already-installed", app: other });
       }
       if (answer !== 1) return { status: "cancelled" } as const;
       confirmed = true;
@@ -1077,11 +1116,12 @@ const make = Effect.gen(function* () {
     });
     const desktopWritten = yield* writeDesktopShortcut(location);
     // The launcher and its record stay, so the app can be opened or installed again.
-    if ((yield* openInstall(installId, location)) !== "opened") {
+    const opened = yield* openInstall(installId, location);
+    if (opened === "unconfirmed" || opened === "not-opened") {
       return failed(artifactAppNotOpenedFailure(name));
     }
     if (!desktopWritten) return failed(artifactAppDesktopShortcutFailure(name));
-    return { status: "installed", app } as const;
+    return whenOpened(opened, app, { status: "installed", app });
   });
 
   const failed = (message: string) => ({ status: "failed", message }) as const;
@@ -1090,6 +1130,15 @@ const make = Effect.gen(function* () {
     installLock
       .withPermits(1)(installUnlocked(input, options?.owner ?? Option.none()))
       .pipe(
+        Effect.flatMap((outcome) =>
+          Effect.gen(function* () {
+            if (!("waitFor" in outcome)) return outcome;
+            const { result, waitFor } = outcome;
+            return Option.isNone(waitFor) || (yield* windowAppears(waitFor.value.installId))
+              ? result
+              : failed(artifactAppNotOpenedFailure(waitFor.value.name));
+          }),
+        ),
         Effect.catchTags({
           ArtifactAppInstallFolderUnsafeError: (error) =>
             logWarning("installed pages folder is not a plain folder", {
@@ -1207,7 +1256,8 @@ const make = Effect.gen(function* () {
     ) {
       return false;
     }
-    return (yield* openInstall(installId, location.value)) === "opened";
+    const opened = yield* openInstall(installId, location.value);
+    return opened === "opened" || (opened === "started" && (yield* windowAppears(installId)));
   });
 
   const sameShim = (

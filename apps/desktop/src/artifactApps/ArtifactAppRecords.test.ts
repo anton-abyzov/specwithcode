@@ -170,6 +170,7 @@ describe("ArtifactAppRecords", () => {
           { title: "" },
           { installedAt: "yesterday" },
           { installedAt: "2026-13-45T12:00:00.000Z" },
+          { installedAt: "2026-02-30T12:00:00.000Z" },
           { installedAt: "" },
         ];
         for (const overrides of bad) {

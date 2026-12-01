@@ -1,3 +1,5 @@
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 /**
@@ -19,7 +21,13 @@ const BoundedId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(
 const VisibleText = Schema.String.check(Schema.isPattern(/\S/));
 const InstalledAt = Schema.String.check(
   Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/),
-  Schema.makeFilter((value: string) => !Number.isNaN(Date.parse(value))),
+  // A day that does not exist (February 30) parses as another one, so it must read back the same.
+  Schema.makeFilter((value: string) =>
+    Option.match(DateTime.make(value), {
+      onNone: () => false,
+      onSome: (time) => DateTime.formatIso(time).slice(0, 19) === value.slice(0, 19),
+    }),
+  ),
 );
 
 /** What the client asks the shell to install. */

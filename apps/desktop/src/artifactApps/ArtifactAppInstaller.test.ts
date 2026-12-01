@@ -1032,11 +1032,39 @@ describe("ArtifactAppInstaller on Windows", () => {
         }
         assert.isFalse(yield* h.installer.uninstall(result.app.installId));
         assert.equal((yield* h.records.list).length, 1);
+        assert.deepEqual(recording.removed, []);
+        // Installing again meanwhile keeps the one record, whichever shortcut is missing.
+        if (path === DESKTOP_LINK) {
+          recording.existing.delete(START_LINK);
+          assert.equal((yield* h.installer.install(input)).status, "failed");
+          assert.deepEqual(yield* h.records.list, [result.app]);
+          recording.existing.add(START_LINK);
+        }
 
         h.calls.unreadableShortcuts.clear();
         assert.isTrue(yield* h.installer.uninstall(result.app.installId));
         assert.deepEqual([...recording.removed].toSorted(), [START_LINK, DESKTOP_LINK].toSorted());
         assert.deepEqual(yield* h.records.list, []);
+      }),
+    ),
+  );
+
+  it.effect("takes its Desktop shortcut along when its Start menu one is gone", () =>
+    withHome(({ home, recordsPath, fileSystem: real }) =>
+      Effect.gen(function* () {
+        const recording = recordingFileSystem(real, recordsPath);
+        const h = yield* harness(
+          { platform: "win32", fileSystem: recording.fileSystem },
+          home,
+          recordsPath,
+        );
+        const result = yield* h.installer.install(input);
+        if (result.status !== "installed") return assert.fail(JSON.stringify(result));
+        recording.existing.add(DESKTOP_LINK);
+        const again = yield* h.installer.install(input);
+        assert.equal(again.status, "installed");
+        assert.deepEqual(recording.removed, [DESKTOP_LINK]);
+        assert.equal((yield* h.records.list).length, 1);
       }),
     ),
   );
