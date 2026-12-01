@@ -1,5 +1,5 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { ProjectWorkspace } from "../components/studio/ProjectWorkspace";
 import {
   parseProjectWorkspaceSearch,
@@ -26,7 +26,9 @@ export const Route = createFileRoute("/projects/$projectKey")({
 });
 function ProjectWorkspaceRoute() {
   const { projectKey } = Route.useParams();
-  const search = Route.useSearch();
+  // The router keeps fields that validateSearch left out, so the page reads only the parsed ones.
+  const raw = Route.useSearch();
+  const search = useMemo(() => parseProjectWorkspaceSearch({ ...raw }), [raw]);
   const {
     thread,
     checkout,
@@ -62,11 +64,14 @@ function ProjectWorkspaceRoute() {
         params: { projectKey },
         // The page correcting its own selection leaves a whiteboard request still waiting.
         search: options?.replace
-          ? (previous: ProjectWorkspaceSearch) => ({
-              ...projectWorkspaceSearch(next, checkout, options.environmentId),
-              ...(previous.new ? { new: previous.new } : {}),
-              ...(previous.open ? { open: previous.open } : {}),
-            })
+          ? (previous: ProjectWorkspaceSearch) => {
+              const request = parseProjectWorkspaceSearch(previous as Record<string, unknown>);
+              return {
+                ...projectWorkspaceSearch(next, checkout, options.environmentId),
+                ...(request.new ? { new: request.new } : {}),
+                ...(request.open ? { open: request.open } : {}),
+              };
+            }
           : projectWorkspaceSearch(next, checkout, options?.environmentId),
         ...(options?.replace ? { replace: true } : {}),
         // A quoted passage to land on in the opened thread.

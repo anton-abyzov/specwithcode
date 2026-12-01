@@ -223,8 +223,8 @@ export function useWhiteboardLinkSettled(request: WhiteboardRequest): boolean {
     select: ({ search }) => {
       const raw = search as Record<string, unknown>;
       const parsed = parseProjectWorkspaceSearch(raw);
-      return (["pane", "thread"] as const).some(
-        (key) => raw[key] !== undefined && parsed[key] === undefined,
+      return (["pane", "thread", "threadEnvironment", "checkout"] as const).some(
+        (key) => raw[key] !== undefined && raw[key] !== parsed[key],
       );
     },
   });
