@@ -10696,9 +10696,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         },
       }).pipe(mapDispatchError(input.command));
       yield* Ref.update(input.events, (events) => [...events, ...cascaded]);
+      // A request this command already answered (a Stop's declined card) keeps that answer.
+      const answeredHere = new Set(
+        (yield* Ref.get(input.events)).flatMap((event) =>
+          event.type === "runtime-request.updated" && event.payload.status !== "pending"
+            ? [event.payload.id]
+            : [],
+        ),
+      );
       for (const request of input.projection.runtimeRequests) {
         if (
           request.status !== "pending" ||
+          answeredHere.has(request.id) ||
           !input.projection.nodes.some(
             (node) => node.id === request.nodeId && node.runId === run.id,
           )
@@ -10992,8 +11001,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const { runtimeRequests } = yield* projectionStore
           .getThreadRecords(thread.id, ["runtimeRequests"])
           .pipe(mapDispatchError(input.command));
-        const subagent = thread.lineage.relationshipToParent === "subagent";
-        for (const request of cardsClosedByStop(runtimeRequests, { subagent })) {
+        const cancelledTask = input.command.cause === "delegated_cancel";
+        for (const request of cardsClosedByStop(runtimeRequests, { cancelledTask })) {
           yield* dispatchRuntimeRequestRespond(
             {
               type: "runtime-request.respond",
@@ -11196,7 +11205,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         requested.runId,
       );
       const command =
-        userStop === undefined || (requested.cause ?? "user") === "user"
+        // A coordinator's cancel is a Stop no restart continues either, and it
+        // also closes the task's cards, so it keeps its cause.
+        userStop === undefined ||
+        (requested.cause ?? "user") === "user" ||
+        requested.cause === "delegated_cancel"
           ? requested
           : { ...requested, reason: userStop.message, cause: "user" as const };
       const projection = yield* loadProjectionForCommand(

@@ -663,6 +663,8 @@ const CARDS = [
   "update-reopen-approval:step",
   "update-reopen:ask-user:question",
   "ask-user:decision",
+  // A card with its own effect on answer keeps its own close path.
+  "project-action:delete",
 ];
 
 it.effect("a person's Stop declines only the approval an update reopened", () =>
@@ -678,7 +680,12 @@ it.effect("a person's Stop declines only the approval an update reopened", () =>
       commandId: CommandId.make("stop-reopened"),
       threadId,
     });
-    assert.deepEqual(yield* cardStates(threadId, CARDS), ["decline", "pending", "pending"]);
+    assert.deepEqual(yield* cardStates(threadId, CARDS), [
+      "decline",
+      "pending",
+      "pending",
+      "pending",
+    ]);
   }).pipe(Effect.provide(layerTest)),
 );
 
@@ -696,7 +703,10 @@ it.effect("a service update's Stop declines no card", () =>
       threadId,
       cause: "service_update",
     });
-    assert.deepEqual(yield* cardStates(threadId, CARDS), ["pending", "pending", "pending"]);
+    assert.deepEqual(
+      yield* cardStates(threadId, CARDS),
+      CARDS.map(() => "pending"),
+    );
   }).pipe(Effect.provide(layerTest)),
 );
 
@@ -704,7 +714,7 @@ it.effect.each([
   ["cancelled by its coordinator", "cancel"],
   ["stopped with its parent", "parent"],
   ["stopped by the person after an earlier Stop", "twice"],
-] as const)("a delegated task %s declines every card it holds", ([, how]) =>
+] as const)("a delegated task %s closes the cards nobody can answer", ([, how]) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const threads = yield* ThreadManagementService.ThreadManagementService;
@@ -742,11 +752,17 @@ it.effect.each([
       yield* threads.stopDelegatedTasks({
         threadId: childThreadId,
         commandId: CommandId.make(`stop-cards-child:${how}`),
+        cause: "delegated_cancel",
       });
     }
-    const declined = CARDS.map(() => "decline");
-    assert.deepEqual(yield* cardStates(childThreadId, CARDS), declined);
-    assert.deepEqual(yield* cardStates(grandchildThreadId, CARDS), declined);
+    // A coordinator's cancel declines every question; a person's Stop of the
+    // parent leaves the task's questions to them.
+    const expected =
+      how === "parent"
+        ? ["decline", "pending", "pending", "pending"]
+        : ["decline", "decline", "decline", "pending"];
+    assert.deepEqual(yield* cardStates(childThreadId, CARDS), expected);
+    assert.deepEqual(yield* cardStates(grandchildThreadId, CARDS), expected);
   }).pipe(Effect.provide(layerTest)),
 );
 
