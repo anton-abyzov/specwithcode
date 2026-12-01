@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useNavigate: () => mocks.navigate,
+  useLocation: ({ select }: { select: (location: object) => unknown }) => select({ search: {} }),
 }));
 vi.mock("../../../state/session", async (importOriginal) => ({
   ...(await importOriginal<object>()),

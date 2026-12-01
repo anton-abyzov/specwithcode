@@ -242,16 +242,23 @@ export function parseProjectWorkspaceSearch(raw: Record<string, unknown>): Proje
   const pane = projectPaneTabOf(raw.pane);
   const named = valid(raw.increment, MAX_INCREMENT_ID_LENGTH);
   const increment = named && INCREMENT_FOLDER.test(named) ? named : null;
+  // A whiteboard opens over the page, and a later change of the page's thread closes it. So with
+  // one asked for, nothing else in the link may clear the thread: a tab (`pane`) is dropped, and
+  // an increment, which takes the panel, comes without a thread.
+  const create = raw.new === "whiteboard";
+  const open = safeWhiteboardPath(raw.open);
+  const whiteboard = create || open !== null;
+  const panelThread = whiteboard && increment ? null : thread;
   return {
-    ...(thread && raw.restoreThread === true ? { restoreThread: true } : {}),
-    ...(thread
-      ? { thread: ThreadId.make(thread), ...(threadEnvironment ? { threadEnvironment } : {}) }
+    ...(panelThread && raw.restoreThread === true ? { restoreThread: true } : {}),
+    ...(panelThread
+      ? { thread: ThreadId.make(panelThread), ...(threadEnvironment ? { threadEnvironment } : {}) }
       : {}),
     ...(checkout && checkout.includes(":") ? { checkout } : {}),
-    ...(pane ? { pane } : {}),
+    ...(pane && !whiteboard ? { pane } : {}),
     ...(increment ? { increment } : {}),
-    ...(raw.new === "whiteboard" ? { new: "whiteboard" as const } : {}),
-    ...(safeWhiteboardPath(raw.open) !== null ? { open: safeWhiteboardPath(raw.open)! } : {}),
+    ...(create ? { new: "whiteboard" as const } : {}),
+    ...(open !== null ? { open } : {}),
   };
 }
 

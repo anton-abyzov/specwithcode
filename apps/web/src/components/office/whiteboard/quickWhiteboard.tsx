@@ -18,7 +18,7 @@ import {
 } from "@specweave-studio/contracts";
 import { isWhiteboardPath } from "@specweave-studio/shared/officeWhiteboard";
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo, useRef } from "react";
 
 import { openCommandPalette } from "../../../commandPaletteBus";
@@ -28,6 +28,7 @@ import { useEnvironmentQuery } from "../../../state/query";
 import { primaryServerKeybindingsAtom } from "../../../state/server";
 import { useEnvironmentScopeAccess } from "../../../state/session";
 import type { ProjectArtifact } from "../../../studio/projectArtifacts";
+import { parseProjectWorkspaceSearch } from "../../../studio/projectPaneThreads";
 import { projectWorkspace } from "../../../studio/projectWorkspace";
 import { useArtifactOpener } from "../../studio/shell/ProjectArtifactShelf";
 import { toastManager } from "../../ui/toast";
@@ -213,6 +214,34 @@ export function whiteboardRequestOf(search: {
 }
 
 /**
+ * Whether the URL of a whiteboard request says only what the page reads of it. The route drops
+ * the parts that would clear the page's thread (see parseProjectWorkspaceSearch), but the URL
+ * keeps them and they would act, or close the board, once the request is gone. They go first.
+ */
+export function useWhiteboardLinkSettled(request: WhiteboardRequest): boolean {
+  const stray = useLocation({
+    select: ({ search }) => {
+      const raw = search as Record<string, unknown>;
+      const parsed = parseProjectWorkspaceSearch(raw);
+      return (["pane", "thread"] as const).some(
+        (key) => raw[key] !== undefined && parsed[key] === undefined,
+      );
+    },
+  });
+  const navigate = useNavigate();
+  const clean = request !== null && stray;
+  useEffect(() => {
+    if (!clean) return;
+    void navigate({
+      to: ".",
+      search: (previous: Record<string, unknown>) => parseProjectWorkspaceSearch(previous),
+      replace: true,
+    } as never);
+  }, [clean, navigate]);
+  return !clean;
+}
+
+/**
  * Takes a project page's one-shot whiteboard request once. `?new=whiteboard`
  * waits until this window's write access is known, makes the board and opens
  * it; without write access it says why and makes nothing. `?open=<path>` waits
@@ -242,6 +271,7 @@ export function useWhiteboardDeepLink(input: {
     loaded,
   } = input;
   const navigate = useNavigate();
+  const linkSettled = useWhiteboardLinkSettled(request);
   const access = useEnvironmentScopeAccess(environmentId, AuthFilesystemWriteScope);
   const whiteboards = useCreateWhiteboard(environmentId, workspaceRoot);
   const opener = useArtifactOpener(environmentId, workspaceRoot);
@@ -255,7 +285,7 @@ export function useWhiteboardDeepLink(input: {
       taken.current = null;
       return;
     }
-    if (taken.current === request || !ready) return;
+    if (taken.current === request || !ready || !linkSettled) return;
     if (!checkoutGone && (request === "new" ? access === "unknown" : !loaded)) return;
     taken.current = request;
     void navigate({
@@ -296,6 +326,18 @@ export function useWhiteboardDeepLink(input: {
       openPath(path, path.split("/").pop() ?? path);
       createdRef.current?.();
     });
-  }, [access, artifacts, checkoutGone, create, loaded, navigate, open, openPath, ready, request]);
+  }, [
+    access,
+    artifacts,
+    checkoutGone,
+    create,
+    linkSettled,
+    loaded,
+    navigate,
+    open,
+    openPath,
+    ready,
+    request,
+  ]);
   return opener.viewer;
 }

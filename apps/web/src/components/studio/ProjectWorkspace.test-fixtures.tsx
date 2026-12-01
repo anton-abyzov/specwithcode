@@ -666,6 +666,7 @@ vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => state.navigate,
   // No `?pane=` deep link in these tests.
   useSearch: () => null,
+  useLocation: ({ select }: { select: (location: object) => unknown }) => select({ search: {} }),
   useRouter: () => ({ navigate: state.navigate }),
   Link: ({ children, ...p }: React.PropsWithChildren) => <a {...p}>{children}</a>,
 }));
