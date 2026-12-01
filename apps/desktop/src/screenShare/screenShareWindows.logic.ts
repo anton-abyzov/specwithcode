@@ -193,7 +193,9 @@ ${DOT_STYLE}`,
 
 export type ScreenShareWindowAction =
   | { readonly window: "prompt"; readonly sid: string; readonly answer: "deny" | "once" | "always" }
-  | { readonly window: "banner"; readonly action: "stop" };
+  | { readonly window: "banner"; readonly action: "stop" }
+  /** 1519 security review: the banner's page is loaded and its Stop button is wired. */
+  | { readonly window: "banner"; readonly action: "ready" };
 
 /** What a window's preload may send. Anything else is dropped. */
 export const parseWindowAction = (value: unknown): ScreenShareWindowAction | null => {
@@ -201,6 +203,8 @@ export const parseWindowAction = (value: unknown): ScreenShareWindowAction | nul
   const message = value as Record<string, unknown>;
   if (message.window === "banner" && message.action === "stop")
     return { window: "banner", action: "stop" };
+  if (message.window === "banner" && message.action === "ready")
+    return { window: "banner", action: "ready" };
   if (
     message.window === "prompt" &&
     typeof message.sid === "string" &&

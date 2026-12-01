@@ -97,9 +97,19 @@ export interface ScreenShareSessionDeps {
     readonly hide: () => void;
   };
   readonly banner: {
-    /** False when the banner could not be put on screen. */
+    /**
+     * False when the banner could not be put on screen. A banner already up stays until this one
+     * is ready, so a change of wording never leaves the screen without one.
+     */
     readonly show: (view: ScreenShareBannerView) => boolean;
     readonly hide: () => void;
+    /**
+     * 1519 security review: a banner is up whose own page said it is drawn and its Stop works.
+     * A window that is merely visible does not count. Capture and control pause while false.
+     */
+    readonly ready: () => boolean;
+    /** Resolves true once the banner last shown is ready, false when it never will be (bounded). */
+    readonly whenReady: () => Promise<boolean>;
   };
   readonly capture: {
     readonly displays: () => ReadonlyArray<ScreenShareDisplay>;
@@ -138,7 +148,7 @@ export interface ScreenShareControlDeps {
   readonly releaseOrphaned: (held: {
     readonly keys: ReadonlyArray<string>;
     readonly buttons: ReadonlyArray<string>;
-  }) => void;
+  }) => Promise<unknown>;
   /** Computer use on this machine holds off while true. */
   readonly controlled: (on: boolean) => void;
 }

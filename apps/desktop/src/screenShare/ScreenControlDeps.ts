@@ -120,7 +120,7 @@ export function makeScreenControlDeps(input: {
         .find((candidate) => String(candidate.id) === displayId);
       return display === undefined ? null : display.bounds;
     },
-    releaseOrphaned: (held) => void releaseWithFreshHelper(path, held).catch(() => undefined),
+    releaseOrphaned: (held) => releaseWithFreshHelper(path, held).catch(() => false),
     controlled: (on) => screenControlled.set(on),
   };
 }
