@@ -111,6 +111,61 @@ describe("copyBatches", () => {
 });
 
 describe("the newest copy of an increment", () => {
+  it.each(["planned", "backlog", "paused"])(
+    "honors a newer %s status over a longer stale ledger and honors a later restart",
+    async (status) => {
+      const id = "0001-parking";
+      const { root, first, cacheDir } = await behindProject(async (at) => {
+        await writeIncrement(at, id, {
+          tasks: 2,
+          ledger: doneLedger(2),
+          metadata: { status: "active", lastActivity: "2026-11-10T00:00:00Z" },
+        });
+      });
+      const lane = await worktree(root, "parking-lane", first, roots);
+      await writeIncrement(root, id, {
+        tasks: 2,
+        ledger: [],
+        metadata: { status, lastActivity: "2026-11-11T00:00:00Z" },
+      });
+      expect(await cardOf(root, id, cacheDir)).toMatchObject({ status, column: "planned" });
+      await writeIncrement(lane, id, {
+        tasks: 2,
+        ledger: [],
+        metadata: { status: "active", lastActivity: "2026-11-12T00:00:00Z" },
+      });
+      expect(await cardOf(root, id, cacheDir)).toMatchObject({ status: "active" });
+    },
+  );
+
+  it("does not let a newer metadata-only stub hide a real park or restart", async () => {
+    const id = "0002-parking-with-stub";
+    const { root, first, cacheDir } = await behindProject(async (at) => {
+      await writeIncrement(at, id, {
+        tasks: 2,
+        ledger: doneLedger(2),
+        metadata: { status: "active", lastActivity: "2026-11-10T00:00:00Z" },
+      });
+    });
+    const lane = await worktree(root, "parking-with-stub", first, roots);
+    const folder = folderOf(root, id);
+    await NodeFSP.mkdir(folder, { recursive: true });
+    await NodeFSP.writeFile(
+      NodePath.join(folder, "metadata.json"),
+      JSON.stringify({
+        id,
+        status: "planned",
+        updated: "2026-11-14T00:00:00Z",
+      }),
+    );
+    await writeIncrement(lane, id, {
+      tasks: 2,
+      ledger: [],
+      metadata: { status: "paused", lastActivity: "2026-11-11T00:00:00Z" },
+    });
+    expect(await cardOf(root, id, cacheDir)).toMatchObject({ status: "paused", column: "planned" });
+  });
+
   it("shows the remote branch's copy over a project-folder stub, with the folder's reviews (the 1407 shape)", async () => {
     const id = "1407-simplify-init";
     const { root, cacheDir } = await behindProject(
@@ -210,7 +265,11 @@ describe("the newest copy of an increment", () => {
       ["0003-planned-in-a-thread", "worktree", "fix-lane"],
       ["0002-merged-elsewhere", "remote", "origin/main"],
     ]);
-    expect(board.cards[0]).toMatchObject({ column: "active", columnReason: "ledger" });
+    expect(board.cards[0]).toMatchObject({
+      column: "planned",
+      columnReason: "status",
+      tasks: { done: 1 },
+    });
     expect(board.cards[0]?.specPath).toBe(
       NodePath.join(folderOf(lane, "0003-planned-in-a-thread"), "spec.md"),
     );

@@ -7,6 +7,7 @@
  * what is missing in one sentence. A labelled region, not a dialog: the board
  * beside it stays usable.
  */
+import { isParkedIncrementStatus } from "@specweave-studio/shared/specweaveIncrement";
 import type {
   EnvironmentId,
   ProjectBoardBlocker,
@@ -229,7 +230,9 @@ export function BoardIncrementView(props: BoardIncrementViewProps) {
   const criteria = detail?.criteria ?? [];
   const metCriteria = criteria.filter((entry) => entry.met).length;
   const blockers: ReadonlyArray<ProjectBoardBlocker> =
-    done || missing ? [] : (detail?.blockers ?? card?.blockers ?? []);
+    done || missing || (card !== null && isParkedIncrementStatus(card.status) && !paused)
+      ? []
+      : (detail?.blockers ?? card?.blockers ?? []);
   const why = card
     ? columnWhy({ card, movedByThreads: props.movedByThreads, threadsAtWork: atWork })
     : null;

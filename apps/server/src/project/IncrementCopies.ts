@@ -35,6 +35,7 @@
  * worktrees.
  */
 import * as NodeChildProcess from "node:child_process";
+import { isParkedIncrementStatus } from "@specweave-studio/shared/specweaveIncrement";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 
@@ -1022,6 +1023,35 @@ export function rankCopies(left: CopyRank, right: CopyRank): number {
   );
 }
 
+/** Pick a real copy with a newer explicit parking or restart status. */
+async function latestParkingCopy(
+  copies: BoardCopies,
+  id: string,
+  order: ReadonlyArray<IncrementCopy>,
+  first: IncrementCopy,
+): Promise<IncrementCopy> {
+  if (isClosed(first.meta) || !order.some((copy) => isParkedIncrementStatus(copy.meta.status))) {
+    return first;
+  }
+  const peers = order.filter((copy) => {
+    if (
+      copy.meta.reopened !== first.meta.reopened ||
+      (copy.meta.updatedAt ?? "") <= (first.meta.updatedAt ?? "")
+    )
+      return false;
+    const status = boardStatus(copy.meta.status);
+    return isParkedIncrementStatus(copy.meta.status) || status === "active" || status === "review";
+  });
+  peers.sort((left, right) =>
+    (right.meta.updatedAt ?? "").localeCompare(left.meta.updatedAt ?? ""),
+  );
+  const latest = await firstWithSpec(copies, id, peers);
+  return latest !== null &&
+    (isParkedIncrementStatus(first.meta.status) || isParkedIncrementStatus(latest.meta.status))
+    ? latest
+    : first;
+}
+
 const isDropped = (copy: IncrementCopy) => boardStatus(copy.meta.status) === "dropped";
 
 /** The first copy with a `spec.md`, in the order given; null when none has one. */
@@ -1109,8 +1139,9 @@ export async function chooseCopy(
   );
   ranked.sort((left, right) => rankCopies(left.rank, right.rank) || left.index - right.index);
   const order = ranked.map((entry) => entry.copy);
-  // A stub never hides a copy that has a spec.
-  return (await firstWithSpec(copies, id, order)) ?? order[0]!;
+  // A stub never hides a copy that has a spec or supplies its parking status.
+  const first = await firstWithSpec(copies, id, order);
+  return first === null ? order[0]! : latestParkingCopy(copies, id, order, first);
 }
 
 /** The root holding a copy's folder; a remote copy is written to the cache first. Null when it cannot be. */

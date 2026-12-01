@@ -267,6 +267,7 @@ import {
   stopIntent,
   stopSettlement,
 } from "./SubagentSettlement.ts";
+import { mergedWatchDisposition } from "./pullRequestClosure.ts";
 import { defersPullRequestWatchToParent } from "./pullRequestWatchPolicy.ts";
 
 export class OrchestratorDispatchError extends Schema.TaggedError<OrchestratorDispatchError>()(
@@ -3292,6 +3293,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: "The pull request watch ended or its thread settled while it was read.",
         });
       }
+      if (
+        command.finishMergedDelivery &&
+        (link === undefined ||
+          command.watch !== null ||
+          mergedWatchDisposition(link, threadPullRequestsOf(thread)) !== "close-increment")
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "The watched delivery changed while its closure was being checked.",
+        });
+      }
       yield* dispatchThreadMutation(command, events, effects);
       if (command.wake === undefined) return;
       yield* dispatchMessage(
@@ -4189,7 +4202,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return {
             ...thread,
             pullRequests: links.map((link) =>
-              link === existing ? withPullRequestWatch(link, watch) : link,
+              command.type === "thread.pull-request-watch.sync" && command.finishMergedDelivery
+                ? withPullRequestWatch(link, undefined)
+                : link === existing
+                  ? withPullRequestWatch(link, watch)
+                  : link,
             ),
             // A user or agent starting or stopping a watch is activity; recorded progress is not.
             updatedAt: command.type === "thread.pull-request.watch" ? now : thread.updatedAt,

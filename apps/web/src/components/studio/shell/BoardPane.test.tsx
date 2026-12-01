@@ -501,7 +501,7 @@ describe("BoardPane", () => {
       button("Review and close 0003 Title 0003-check with the coordinator")!.click(),
     );
     expect(asked).toEqual([
-      "Start work on increment 0001-plan: read its spec and begin with the first task.",
+      "Start increment 0001-plan and pick up its next open task.",
       "Continue increment 0002-build: pick up its next open task.",
       "Verify, review and close increment 0003-check.",
     ]);
@@ -671,23 +671,29 @@ describe("BoardPane", () => {
   });
 
   describe("column by thread evidence", () => {
-    it("shows a planned card with a working, waiting, failed or background thread under Active", async () => {
+    it("promotes cards without a recorded status and leaves explicit parking in place", async () => {
       runtime.reply = board([
-        card("0001-a", "planned"),
-        card("0002-b", "planned"),
-        card("0003-c", "planned"),
-        card("0004-d", "planned"),
+        card("0001-a", "planned", { status: "unknown" }),
+        card("0002-b", "planned", { status: "unknown" }),
+        card("0003-c", "planned", { status: "unknown" }),
+        card("0004-d", "planned", { status: "unknown" }),
         card("0005-e", "planned"),
         card("0006-f", "active"),
+        card("0007-g", "planned", { status: "backlog" }),
+        card("0008-h", "planned", { status: "paused" }),
       ]);
       runtime.working = threadsOn([
         ["0001-a", [working("t1", "working")]],
         ["0002-b", [working("t2", "waiting")]],
         ["0003-c", [working("t3", "failed")]],
         ["0004-d", [working("t4", "background")]],
+        ["0005-e", [working("t5", "working")]],
+        ["0007-g", [working("t7", "working")]],
+        ["0008-h", [working("t8", "working")]],
       ]);
       await render();
-      expect(cardIds("planned")).toEqual(["0005-e"]);
+      expect(cardIds("planned")).toEqual(["0005-e", "0007-g"]);
+      expect(cardIds("blocked")).toEqual(["0008-h"]);
       expect(cardIds("active").toSorted()).toEqual([
         "0001-a",
         "0002-b",
@@ -696,7 +702,7 @@ describe("BoardPane", () => {
         "0006-f",
       ]);
       expect([heading("planned"), heading("active")]).toEqual([
-        "Planned1 increment",
+        "Planned2 increments",
         "Active5 increments",
       ]);
     });
@@ -722,7 +728,10 @@ describe("BoardPane", () => {
     });
 
     it("keeps a moved card in Active until the next refresh after its thread goes idle", async () => {
-      runtime.reply = board([card("0001-a", "planned"), card("0002-b", "planned")]);
+      runtime.reply = board([
+        card("0001-a", "planned", { status: "unknown" }),
+        card("0002-b", "planned"),
+      ]);
       runtime.working = threadsOn([["0001-a", [working("t1", "working")]]]);
       await render();
       expect(cardIds("active")).toEqual(["0001-a"]);
@@ -747,7 +756,7 @@ describe("BoardPane", () => {
     });
 
     it("moves nothing before the threads have answered", async () => {
-      runtime.reply = board([card("0001-a", "planned")]);
+      runtime.reply = board([card("0001-a", "planned", { status: "unknown" })]);
       runtime.working = threadsOn([], false);
       await render();
       expect(cardIds("planned")).toEqual(["0001-a"]);

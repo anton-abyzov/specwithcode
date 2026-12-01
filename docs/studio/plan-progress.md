@@ -118,3 +118,9 @@ Criteria carry optional `acceptance` (`met`, `mixed`, `skipped-accepted`, `open`
 This mirrors SpecWeave's task-derived acceptance: `mixed` means the criterion was already met or declared and also has accepted skips; `skipped-accepted` requires a waiver and no unfinished covering task. The ledger does not contain independent pass receipts for every named check, so the UI does not claim them.
 
 Ship and verify the app reader before writing these events into a live increment. The app never invokes the CLI or rewrites ledgers, verification failures, or spec checkboxes while reading them.
+
+### Park or finish an increment
+
+Run `specweave pause <increment-id> --reason "why it is parked"` to park active work in SpecWeave 3.2.6. Paused cards appear under Blocked with their reason. Explicitly planned and backlog cards stay under Planned. Task history stays visible. Run `specweave start <increment-id>` or `specweave resume <increment-id>` to put it back in Active.
+
+Watch the delivery's pull requests from its owning thread. When all linked delivery PRs land and the thread's linked increment has finished its tasks, SpecWithCode wakes the owner for closure. The owner checks acceptance, verification, and the independent review of the shipped code, then runs `specweave complete`. The Board shows Done when the completed increment record reaches the Board's source.

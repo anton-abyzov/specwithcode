@@ -31,10 +31,13 @@ import {
   PullRequestProviderError,
 } from "../pullRequest/PullRequestProvider.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
+import { ThreadIncrementProgressService } from "../project/ThreadIncrementProgressService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { incrementReadyForClosurePass, mergedWatchDisposition } from "./pullRequestClosure.ts";
+import { defersPullRequestWatchToParent } from "./pullRequestWatchPolicy.ts";
 import { evaluatePullRequestWatch, pullRequestWatchMessage } from "./pullRequestWatch.ts";
 
 /**
@@ -239,6 +242,7 @@ export const make = Effect.gen(function* () {
   const crypto = yield* Crypto.Crypto;
   // A watch can wake its thread with a new turn; it waits out a service update.
   const updateHold = yield* ServiceUpdateHold.optional;
+  const increments = yield* Effect.serviceOption(ThreadIncrementProgressService);
   const bootedAt = yield* Clock.currentTimeMillis;
   const lives = new Map<string, WatchLife>();
 
@@ -310,6 +314,7 @@ export const make = Effect.gen(function* () {
     target: WatchTarget,
     next: ThreadPullRequestWatch | null,
     wake?: { readonly text: string; readonly notification: OrchestrationV2Notification },
+    finishMergedDelivery?: true,
   ) =>
     Effect.gen(function* () {
       const uuid = yield* crypto.randomUUIDv4;
@@ -320,6 +325,7 @@ export const make = Effect.gen(function* () {
         ...identityOf(target.link),
         startedAt: target.watch.startedAt,
         watch: next,
+        ...(finishMergedDelivery === undefined ? {} : { finishMergedDelivery }),
         ...(wake === undefined
           ? {}
           : { wake: { ...wake, messageId: MessageId.make(`message:pr-watch:${uuid}`) } }),
@@ -423,15 +429,52 @@ export const make = Effect.gen(function* () {
 
   /** Why a watch ends without a host read; the rest are read once per pull request. */
   const endsWithoutRead = ({ thread, link }: WatchTarget): WatchEndReason | undefined =>
-    // A merged pull request cannot reopen. Settling and archiving end watches, and a subagent
-    // cannot start one; a watch left from before those rules ends here.
-    link.snapshot?.state === "merged"
-      ? "merged"
-      : thread.settledOverride === "settled" || thread.settledAt !== null
-        ? "settled"
-        : thread.lineage.relationshipToParent === "subagent"
-          ? "subagent"
+    thread.settledOverride === "settled" || thread.settledAt !== null
+      ? "settled"
+      : defersPullRequestWatchToParent(thread)
+        ? "subagent"
+        : link.snapshot?.state === "merged"
+          ? "merged"
           : undefined;
+
+  const merged = Effect.fn("PullRequestWatchReactor.merged")(function* (target: WatchTarget) {
+    const { thread, link } = target;
+    const disposition = mergedWatchDisposition(link, thread.pullRequests ?? []);
+    if (disposition === "wait") return;
+    const increment =
+      disposition !== "close-increment" || Option.isNone(increments)
+        ? undefined
+        : yield* increments.value
+            .read({ projectId: thread.projectId, threadIds: [thread.id] })
+            .pipe(
+              Effect.map((result) => result.threads.find((entry) => entry.threadId === thread.id)),
+            );
+    if (increment !== undefined && incrementReadyForClosurePass(increment)) {
+      yield* record(
+        target,
+        null,
+        {
+          text: [
+            `The watched delivery for SpecWeave increment ${increment.incrementId} has merged.`,
+            "Finish closure in the owning checkout. Confirm the increment is still yours and unparked, all delivery PRs are merged, and the current tasks and acceptance criteria are satisfied.",
+            "Honor any outstanding manual acceptance, runtime, release or handoff gates. Reuse qualifying verification and independent review recorded after verify for the shipped task files. If a gate is outstanding, leave the increment open and report the remaining gate.",
+            `When the closure gates pass, run specweave complete ${increment.incrementId} with normal validation and publish the scoped increment record through the project's normal workflow.`,
+          ].join(" "),
+          notification: {
+            source: { kind: "monitor" },
+            replySources: [{ kind: "pull_request", url: link.url, title: `PR #${link.number}` }],
+            outcome: "updated",
+            summary: `#${link.number}: merged, finish increment closure`,
+          },
+        },
+        true,
+      );
+      yield* woke(target);
+    } else {
+      yield* record(target, null, undefined, disposition === "close-increment" ? true : undefined);
+    }
+    yield* ended(target, "merged");
+  });
 
   /**
    * Runs one thread's step for each thread in a group, so one refusal does not skip the rest.
@@ -541,7 +584,8 @@ export const make = Effect.gen(function* () {
       return yield* eachTarget(group, (target) =>
         detail.state === "closed"
           ? closed(target)
-          : record(target, null).pipe(Effect.tap(() => ended(target, "merged"))),
+          : // Sync persists the host's merge along with the thread's other PRs.
+            Effect.void,
       );
     }
 
@@ -623,8 +667,10 @@ export const make = Effect.gen(function* () {
     yield* Effect.forEach(
       ending,
       ([target, reason]) =>
-        record(target, null).pipe(
-          Effect.tap(() => ended(target, reason)),
+        (reason === "merged"
+          ? merged(target)
+          : record(target, null).pipe(Effect.tap(() => ended(target, reason)))
+        ).pipe(
           Effect.catchCause(
             logFailure("pull request watch stop failed", {
               threadId: target.thread.id,
