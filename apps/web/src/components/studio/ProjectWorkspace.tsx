@@ -335,10 +335,14 @@ export function ProjectWorkspace({
     hostsAnswered &&
     machinesLoaded &&
     !project &&
-    members.length === 0 &&
     !unknownRef &&
     (!checkoutEnvironmentId || checkoutProjectsLive) &&
-    (!savedEnvironmentId || savedProjectsLive);
+    (!savedEnvironmentId || savedProjectsLive) &&
+    !environments.some(
+      (environment) =>
+        environment.environmentId !== primaryEnvironmentId &&
+        unreachable.has(environment.environmentId),
+    );
   useEffect(() => {
     if (restoredProjectGone) void navigate({ to: "/", replace: true });
   }, [navigate, restoredProjectGone]);

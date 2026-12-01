@@ -36,6 +36,7 @@ function DesignRoute() {
   const decoded = useMemo(() => decodeDesignKey(designKey), [designKey]);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const projects = useProjects();
+  const navigate = useNavigate();
   const projectId = decoded?.owner.kind === "project" ? decoded.owner.projectId : null;
   const project =
     projectId === null

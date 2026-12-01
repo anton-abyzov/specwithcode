@@ -77,11 +77,9 @@ function SystemRoute() {
         systemId={decoded.systemId}
         hash={hash}
         onHashChange={onHashChange}
-        onNotFound={
-          isRestoredStart()
-            ? () => void navigate({ to: "/", replace: true })
-            : undefined
-        }
+        {...(isRestoredStart()
+          ? { onNotFound: () => void navigate({ to: "/", replace: true }) }
+          : {})}
       />
     );
 

@@ -653,13 +653,43 @@ export const make = Effect.gen(function* () {
     // Maximized or not outside full screen. Electron reads a full-screen window
     // as not maximized, so this is what is saved while it is full screen.
     let windowedMaximized = restoreMode.maximized;
-    let fullScreenTransitionWindowUntil = 0;
     let windowBeforeFullScreenTransitionMaximized = windowedMaximized;
+    let fullScreenTransitionMaximizedPending = false;
+    let fullScreenTransitionMaximizedFiber: Fiber.Fiber<void, never> | undefined;
+    const stopFullScreenTransitionMaximized = () => {
+      fullScreenTransitionMaximizedPending = false;
+      if (fullScreenTransitionMaximizedFiber === undefined) return;
+      const fiber = fullScreenTransitionMaximizedFiber;
+      fullScreenTransitionMaximizedFiber = undefined;
+      runFork(Fiber.interrupt(fiber));
+    };
+    const deferMaximizeUpdateForFullScreenTransition = () => {
+      if (
+        isEffectivelyFullScreen() ||
+        !windowedMaximized ||
+        window.isMaximized() ||
+        fullScreenTransitionMaximizedPending
+      )
+        return;
+      windowBeforeFullScreenTransitionMaximized = windowedMaximized;
+      fullScreenTransitionMaximizedPending = true;
+      fullScreenTransitionMaximizedFiber = runFork(
+        Effect.sleep(500).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              fullScreenTransitionMaximizedFiber = undefined;
+              fullScreenTransitionMaximizedPending = false;
+              if (!isEffectivelyFullScreen()) windowedMaximized = window.isMaximized();
+            }),
+          ),
+        ),
+      );
+    };
     const readMaximized = () => {
       if (placementFrozen || quitBegun()) return windowedMaximized;
       if (!isEffectivelyFullScreen()) {
         const nativeMaximized = window.isMaximized();
-        if (!nativeMaximized && windowedMaximized && Date.now() < fullScreenTransitionWindowUntil) {
+        if (!nativeMaximized && fullScreenTransitionMaximizedPending) {
           return windowedMaximized;
         }
         windowedMaximized = nativeMaximized;
@@ -1072,24 +1102,13 @@ export const make = Effect.gen(function* () {
       window.setTitle(title);
     });
     window.on("resize", () => {
-      if (
-        windowedMaximized &&
-        !window.isFullScreen() &&
-        !window.isMaximized() &&
-        fullScreenTransitionWindowUntil < Date.now()
-      ) {
-        windowBeforeFullScreenTransitionMaximized = windowedMaximized;
-        fullScreenTransitionWindowUntil = Date.now() + 3000;
-      }
+      deferMaximizeUpdateForFullScreenTransition();
       scheduleBoundsPersist();
     });
     window.on("move", scheduleBoundsPersist);
     window.on("maximize", scheduleBoundsPersist);
     window.on("unmaximize", () => {
-      if (!isEffectivelyFullScreen() && windowedMaximized) {
-        windowBeforeFullScreenTransitionMaximized = windowedMaximized;
-        fullScreenTransitionWindowUntil = Date.now() + 3000;
-      }
+      deferMaximizeUpdateForFullScreenTransition();
       scheduleBoundsPersist();
     });
     window.on("close", () => {
@@ -1099,10 +1118,10 @@ export const make = Effect.gen(function* () {
       stopFullScreenRestore();
       const initialFullScreenEvent = restoringInitialFullScreen;
       restoringInitialFullScreen = false;
-      if (Date.now() < fullScreenTransitionWindowUntil) {
+      if (fullScreenTransitionMaximizedPending) {
         windowedMaximized = windowBeforeFullScreenTransitionMaximized;
         maximizeOnReveal = windowBeforeFullScreenTransitionMaximized;
-        fullScreenTransitionWindowUntil = 0;
+        stopFullScreenTransitionMaximized();
       }
       try {
         fullScreenDisplay = WindowPlacement.toSavedDisplay(
@@ -1119,6 +1138,7 @@ export const make = Effect.gen(function* () {
     window.on("leave-full-screen", () => {
       // Leaving full screen is the user's choice; stop asking for it.
       stopFullScreenRestore();
+      stopFullScreenTransitionMaximized();
       fullScreenDisplay = null;
       scheduleBoundsPersist();
       if (environment.platform === "darwin") {
