@@ -180,7 +180,10 @@ import { missingFolderProjects } from "../design/gallery/boardOwner";
 import { useProjectDesigns } from "../design/useProjectDesigns";
 import { useBoardIncrementRoute } from "../../studio/useBoardIncrementRoute";
 import { useProjectPaneDeepLink } from "../../studio/useProjectPaneDeepLink";
-import { useWhiteboardDeepLink } from "../office/whiteboard/quickWhiteboard";
+import {
+  useWhiteboardDeepLink,
+  type WhiteboardRequest,
+} from "../office/whiteboard/quickWhiteboard";
 import { PullRequestsPane } from "./shell/PullRequestsPane";
 import { ScheduledPane } from "./shell/ScheduledPane";
 import type { ProjectPaneBarProps } from "./shell/ProjectPaneBar";
@@ -294,6 +297,8 @@ export function ProjectWorkspaceSurface({
   selectedEnvironmentId = null,
   restoringThread = false,
   ownershipProblem = null,
+  whiteboardRequest = null,
+  whiteboardCheckoutGone = false,
   setSelected,
 }: {
   project: EnvironmentProject;
@@ -314,6 +319,9 @@ export function ProjectWorkspaceSurface({
   selectedEnvironmentId?: string | null;
   restoringThread?: boolean;
   ownershipProblem?: string | null;
+  whiteboardRequest?: WhiteboardRequest;
+  /** The link names another checkout than this page's, which is gone. */
+  whiteboardCheckoutGone?: boolean;
   setSelected: SelectProjectThread;
 }) {
   const projectTitle = logicalProjectTitle(project);
@@ -522,20 +530,22 @@ export function ProjectWorkspaceSurface({
     (hostId: ThreadId, subagentId: ThreadId) => setSubagentPeek({ hostId, subagentId }),
     [],
   );
-  const { selectedThread, openThreadInPane, openThread } = useProjectPaneSelection({
-    shells,
-    scope: paneScope,
-    selected,
-    selectedEnvironmentId,
-    restoringThread,
-    setSelected,
-    setOverviewOpen,
-    lastOpened,
-    // Another machine's thread in the URL waits for this project's remote workers.
-    threadsLoaded: threadsLoaded && remoteWorkersLoaded,
-    onShowCoordinator: showCoordinator,
-    onPeekSubagent: peekSubagent,
-  });
+  const { selectedThread, selectionSettled, openThreadInPane, openThread } =
+    useProjectPaneSelection({
+      shells,
+      scope: paneScope,
+      selected,
+      selectedEnvironmentId,
+      restoringThread,
+      whiteboardRequested: whiteboardRequest !== null,
+      setSelected,
+      setOverviewOpen,
+      lastOpened,
+      // Another machine's thread in the URL waits for this project's remote workers.
+      threadsLoaded: threadsLoaded && remoteWorkersLoaded,
+      onShowCoordinator: showCoordinator,
+      onPeekSubagent: peekSubagent,
+    });
   // A thread renames on its own machine, which need not be the viewed project's.
   const selectedThreadEnvironment = useEnvironment(selectedThread?.environmentId ?? null);
   // Each pane wears the machine that runs it on its leading edge: the coordinator's here,
@@ -1674,6 +1684,9 @@ export function ProjectWorkspaceSurface({
   });
   // `?new=whiteboard` and `?open=<path>` from the whiteboard picker make or open a board here.
   const newWhiteboard = useWhiteboardDeepLink({
+    request: whiteboardRequest,
+    ready: selectionSettled,
+    checkoutGone: whiteboardCheckoutGone,
     environmentId: project.environmentId,
     workspaceRoot: projectArtifacts.library?.workspaceRoot ?? project.workspaceRoot,
     artifacts: projectArtifacts.artifacts,

@@ -178,6 +178,17 @@ describe("readProjectLibrary", () => {
     ]);
   });
 
+  it("lists boards up to 4 subfolder levels deep", async () => {
+    const root = await project();
+    const deepest = ".specweave/artifacts/a/b/c/d";
+    await NodeFSP.mkdir(NodePath.join(root, deepest, "e"), { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(root, deepest, "x.excalidraw"), "x");
+    await NodeFSP.writeFile(NodePath.join(root, deepest, "e/too-deep.excalidraw"), "x");
+    expect((await readProjectLibrary(root)).outputs?.map((output) => output.path)).toEqual([
+      `${deepest}/x.excalidraw`,
+    ]);
+  });
+
   it("keeps every whiteboard listed next to more reports than the report limit", async () => {
     const root = await project();
     const reports = NodePath.join(root, ".specweave/reports");

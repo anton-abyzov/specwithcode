@@ -18,7 +18,7 @@ import {
 } from "@specweave-studio/contracts";
 import { isWhiteboardPath } from "@specweave-studio/shared/officeWhiteboard";
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo, useRef } from "react";
 
 import { openCommandPalette } from "../../../commandPaletteBus";
@@ -63,24 +63,48 @@ export function asksForWhiteboard(query: string): boolean {
     );
 }
 
+/**
+ * The project page's search for a whiteboard request. On that project's own page the open thread
+ * and pane stay; from anywhere else nothing of the page left behind comes along, since its
+ * checkout and thread belong to another project.
+ */
+const requestSearch =
+  (
+    target: { readonly samePage: boolean; readonly checkout: string | null },
+    request: { readonly new: "whiteboard" } | { readonly open: string },
+  ) =>
+  (previous: Record<string, unknown>): Record<string, unknown> => {
+    const { new: _new, open: _open, ...rest } = previous;
+    return {
+      ...(target.samePage ? rest : {}),
+      ...(target.checkout === null ? {} : { checkout: target.checkout }),
+      ...request,
+    };
+  };
+
+export interface WhiteboardTarget {
+  readonly projectKey: string;
+  /** Whether this project's page is the one open now. */
+  readonly samePage: boolean;
+  /** The copy to open it on; null for a project not on screen, which opens on its own. */
+  readonly checkout: string | null;
+}
+
 /** The navigation that makes and opens a new whiteboard in a project. */
-export function newWhiteboardDestination(projectKey: string) {
+export function newWhiteboardDestination(target: WhiteboardTarget) {
   return {
     to: "/projects/$projectKey",
-    params: { projectKey },
-    search: (previous: Record<string, unknown>) => ({ ...previous, new: "whiteboard" as const }),
+    params: { projectKey: target.projectKey },
+    search: requestSearch(target, { new: "whiteboard" }),
   } as const;
 }
 
 /** The navigation that opens one of a project's whiteboards. */
-export function openWhiteboardDestination(projectKey: string, path: string) {
+export function openWhiteboardDestination(target: WhiteboardTarget, path: string) {
   return {
     to: "/projects/$projectKey",
-    params: { projectKey },
-    search: (previous: Record<string, unknown>) => {
-      const { new: _new, ...rest } = previous;
-      return { ...rest, open: path };
-    },
+    params: { projectKey: target.projectKey },
+    search: requestSearch(target, { open: path }),
   } as const;
 }
 
@@ -176,6 +200,48 @@ export function useWhiteboardShortcut(): void {
 }
 
 /**
+ * A project page's whiteboard request: "new", a board's path to open, or none. The route reads
+ * it for the page it names and passes it down, so a page being left that is still shown while
+ * its popups close never sees the next page's request.
+ */
+export type WhiteboardRequest = "new" | (string & {}) | null;
+
+export function whiteboardRequestOf(search: {
+  readonly new?: string | undefined;
+  readonly open?: string | undefined;
+}): WhiteboardRequest {
+  return search.new === "whiteboard" ? "new" : (search.open ?? null);
+}
+
+/**
+ * Whether the URL of a whiteboard request says only what the page reads of it. The route drops
+ * the parts that would clear the page's thread (see parseProjectWorkspaceSearch), but the URL
+ * keeps them and they would act, or close the board, once the request is gone. They go first.
+ */
+export function useWhiteboardLinkSettled(request: WhiteboardRequest): boolean {
+  const stray = useLocation({
+    select: ({ search }) => {
+      const raw = search as Record<string, unknown>;
+      const parsed = parseProjectWorkspaceSearch(raw);
+      return (["pane", "thread", "threadEnvironment", "checkout"] as const).some(
+        (key) => raw[key] !== undefined && raw[key] !== parsed[key],
+      );
+    },
+  });
+  const navigate = useNavigate();
+  const clean = request !== null && stray;
+  useEffect(() => {
+    if (!clean) return;
+    void navigate({
+      to: ".",
+      search: (previous: Record<string, unknown>) => parseProjectWorkspaceSearch(previous),
+      replace: true,
+    } as never);
+  }, [clean, navigate]);
+  return !clean;
+}
+
+/**
  * Takes a project page's one-shot whiteboard request once. `?new=whiteboard`
  * waits until this window's write access is known, makes the board and opens
  * it; without write access it says why and makes nothing. `?open=<path>` waits
@@ -183,6 +249,11 @@ export function useWhiteboardShortcut(): void {
  * stepping through the project's other boards. Returns the editor overlay.
  */
 export function useWhiteboardDeepLink(input: {
+  readonly request: WhiteboardRequest;
+  /** The thread beside the page is settled: changing it later would close the board. */
+  readonly ready: boolean;
+  /** The request names a checkout that is gone; it is dropped with a notice. */
+  readonly checkoutGone?: boolean;
   readonly environmentId: EnvironmentId;
   readonly workspaceRoot: string;
   readonly artifacts: ReadonlyArray<ProjectArtifact>;
@@ -190,15 +261,17 @@ export function useWhiteboardDeepLink(input: {
   /** Rereads the project's artifacts, so a new board is listed at once. */
   readonly onCreated?: () => void;
 }): ReactNode {
-  const { environmentId, workspaceRoot, artifacts, loaded } = input;
-  const request = useSearch({
-    strict: false,
-    select: (search) => {
-      const parsed = parseProjectWorkspaceSearch(search as Record<string, unknown>);
-      return parsed.new === "whiteboard" ? "new" : (parsed.open ?? null);
-    },
-  });
+  const {
+    request,
+    ready,
+    checkoutGone = false,
+    environmentId,
+    workspaceRoot,
+    artifacts,
+    loaded,
+  } = input;
   const navigate = useNavigate();
+  const linkSettled = useWhiteboardLinkSettled(request);
   const access = useEnvironmentScopeAccess(environmentId, AuthFilesystemWriteScope);
   const whiteboards = useCreateWhiteboard(environmentId, workspaceRoot);
   const opener = useArtifactOpener(environmentId, workspaceRoot);
@@ -212,14 +285,22 @@ export function useWhiteboardDeepLink(input: {
       taken.current = null;
       return;
     }
-    if (taken.current === request) return;
-    if (request === "new" ? access === "unknown" : !loaded) return;
+    if (taken.current === request || !ready || !linkSettled) return;
+    if (!checkoutGone && (request === "new" ? access === "unknown" : !loaded)) return;
     taken.current = request;
     void navigate({
       to: ".",
       search: ({ new: _new, open: _open, ...rest }: Record<string, unknown>) => rest,
       replace: true,
     } as never);
+    if (checkoutGone) {
+      toastManager.add({
+        type: "error",
+        title: request === "new" ? "Could not create whiteboard" : "Could not open whiteboard",
+        description: "The checkout this link names is no longer part of this project.",
+      });
+      return;
+    }
     if (request !== "new") {
       const boards = artifacts.filter(
         (artifact) => artifact.kind === "whiteboard" && artifact.root === null,
@@ -245,6 +326,18 @@ export function useWhiteboardDeepLink(input: {
       openPath(path, path.split("/").pop() ?? path);
       createdRef.current?.();
     });
-  }, [access, artifacts, create, loaded, navigate, open, openPath, request]);
+  }, [
+    access,
+    artifacts,
+    checkoutGone,
+    create,
+    linkSettled,
+    loaded,
+    navigate,
+    open,
+    openPath,
+    ready,
+    request,
+  ]);
   return opener.viewer;
 }

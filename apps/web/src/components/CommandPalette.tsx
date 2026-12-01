@@ -57,7 +57,7 @@ import {
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   resolveEnvironmentMachineKind,
 } from "@specweave-studio/contracts";
-import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
+import { useLocation, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import {
   ArrowRightLeftIcon,
@@ -120,7 +120,7 @@ import { PALETTE_TITLE } from "./studio/firstFeature/firstFeature.logic";
 import { ADVERSARIAL_REVIEW_DESCRIPTION, ADVERSARIAL_REVIEW_LABEL } from "./threadActionMenu.logic";
 import { useOpenPanelPullRequestUrl } from "../hooks/useOpenPanelPullRequestUrl";
 import { writeTextToClipboard } from "../hooks/useCopyToClipboard";
-import { useAideEnabled, useClientSettings } from "../hooks/useSettings";
+import { useAideEnabled, useAideSettingSettled, useClientSettings } from "../hooks/useSettings";
 import { useTheme } from "../hooks/useTheme";
 import { useCustomThemes } from "../hooks/useCustomThemes";
 import { useEnvironmentThemeDefinitions } from "../hooks/useEnvironmentTheme";
@@ -191,7 +191,13 @@ import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/
 import { useMachineNicknames } from "../studio/machineNickname";
 import { isAssistantGroup, projectPickerMembers } from "../studio/projectListVisibility";
 import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
-import { useProjects, useServerConfigs, useThreadShells, waitForProject } from "../state/entities";
+import {
+  useEnvironmentShellLive,
+  useProjects,
+  useServerConfigs,
+  useThreadShells,
+  waitForProject,
+} from "../state/entities";
 import { useThreadSearch } from "../state/queries";
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
 import {
@@ -217,9 +223,20 @@ import {
   asksForWhiteboard,
   newWhiteboardDestination,
   openWhiteboardDestination,
+  type WhiteboardTarget,
   useProjectWhiteboards,
   useWhiteboardShortcut,
 } from "./office/whiteboard/quickWhiteboard";
+import { whiteboardCheckout } from "./office/whiteboard/whiteboardCheckout";
+import { chatsProjectRoute } from "../studio/chatsProjectRoute.logic";
+import { isHiddenAideRoute } from "../studio/hiddenAideRoute";
+import {
+  checkoutAnsweredMissing,
+  checkoutKeyEnvironmentId,
+  coordinatorMachineKey,
+} from "../studio/projectCoordinatorMachine";
+import { parseProjectWorkspaceSearch } from "../studio/projectPaneThreads";
+import { useUnreachableHosts } from "../studio/unreachableHosts";
 import {
   limitGroupItems,
   WHITEBOARD_PICKER_GROUP,
@@ -896,6 +913,17 @@ function OpenCommandPaletteDialog(props: {
     strict: false,
     select: (params) => params.projectKey ?? null,
   });
+  const routeCheckout = useSearch({
+    strict: false,
+    select: (search) =>
+      parseProjectWorkspaceSearch(search as Record<string, unknown>).checkout ?? null,
+  });
+  const unreachableHosts = useUnreachableHosts();
+  const routeCheckoutLive = useEnvironmentShellLive(
+    routeCheckout === null ? null : checkoutKeyEnvironmentId(routeCheckout),
+  );
+  const serverConfigs = useServerConfigs();
+  const aideSettingSettled = useAideSettingSettled();
   const { clearOpenIntent, onFolderCopies, openIntent, openOverlayMode, setOpen } = props;
   const [query, setQuery] = useState(openIntent?.kind === "search" ? openIntent.query : "");
   const [linkedThreadSearch, setLinkedThreadSearch] = useState(
@@ -3113,53 +3141,115 @@ function OpenCommandPaletteDialog(props: {
         : null) ??
       projectGroups[0] ??
       null);
-  // New whiteboard: the project in context first, and each other project when the query asks.
+  // A whiteboard goes to the project on screen (its page, or the open thread's or draft's), never
+  // to a default: with none on screen the picker asks. Only projects with a page can hold one.
+  const whiteboardGroups = projectGroups.filter(
+    (group) =>
+      chatsProjectRoute({
+        group,
+        scratchRootFor: (environmentId) => {
+          const config = serverConfigs.get(environmentId as EnvironmentId);
+          return config === undefined ? undefined : (config.scratchWorkspaceRoot ?? null);
+        },
+      }) === "project" && !isHiddenAideRoute({ group, aideEnabled, settled: aideSettingSettled }),
+  );
+  const onScreenProjectKey =
+    routeProjectKey ??
+    ((activeThread || activeDraftThread) && contextualProjectRef
+      ? projectGroupByTargetKey.get(
+          `${contextualProjectRef.environmentId}:${contextualProjectRef.projectId}`,
+        )?.projectKey
+      : undefined);
+  const whiteboardGroup =
+    whiteboardGroups.find((group) => group.projectKey === onScreenProjectKey) ?? null;
+  // The copy of that project whose boards are listed, and which they open on.
+  const onWhiteboardPage = whiteboardGroup !== null && routeProjectKey !== null;
+  const whiteboardProject = whiteboardGroup
+    ? whiteboardCheckout({
+        members: whiteboardGroup.memberProjects,
+        page: onWhiteboardPage
+          ? {
+              checkout: checkoutAnsweredMissing({
+                key: routeCheckout,
+                projects: allProjects,
+                environments,
+                unreachable: unreachableHosts,
+                projectsLive: routeCheckoutLive,
+              })
+                ? null
+                : routeCheckout,
+            }
+          : null,
+        thread: contextualProjectRef,
+        lastViewed: clientSettings.projectCoordinatorMachines[whiteboardGroup.projectKey],
+        primaryEnvironmentId,
+        unreachable: unreachableHosts,
+      })
+    : undefined;
+  const whiteboardTarget: WhiteboardTarget | null =
+    whiteboardGroup && whiteboardProject
+      ? {
+          projectKey: whiteboardGroup.projectKey,
+          samePage: onWhiteboardPage,
+          checkout: coordinatorMachineKey(whiteboardProject),
+        }
+      : null;
+  // New whiteboard: the project on screen first, and each other project when the query asks.
+  // With none on screen the picker offers every project, so Enter makes a board there too.
   const newWhiteboardItems: CommandPaletteActionItem[] = [];
-  for (const group of projectGroups) {
-    const inContext = group.projectKey === contextualProjectGroup?.projectKey;
-    if (!inContext && !asksForWhiteboard(deferredQuery)) continue;
-    newWhiteboardItems.push({
+  const pickerOnlyWhiteboardItems: CommandPaletteActionItem[] = [];
+  for (const group of whiteboardGroups) {
+    const inContext = group === whiteboardGroup;
+    const asked = inContext || asksForWhiteboard(deferredQuery);
+    if (!asked && whiteboardGroup !== null) continue;
+    // The page shows no copy: say so in the picker, and never make a board on another machine.
+    const unavailable = inContext && whiteboardTarget === null;
+    (asked && !unavailable ? newWhiteboardItems : pickerOnlyWhiteboardItems).push({
       kind: "action",
       value: `action:new-whiteboard:${group.projectKey}`,
       searchTerms: ["new", "create", ...NEW_WHITEBOARD_TERMS, group.displayName],
       title: inContext ? "New whiteboard" : `New whiteboard in ${group.displayName}`,
-      description: group.displayName,
+      description: unavailable
+        ? `The ${group.displayName} checkout on this page is unavailable`
+        : group.displayName,
       icon: <ShapesIcon className={ITEM_ICON_CLASS} />,
+      ...(unavailable ? { disabled: true } : {}),
       run: async () => {
-        await navigate(newWhiteboardDestination(group.projectKey) as never);
+        if (unavailable) return;
+        await navigate(
+          newWhiteboardDestination(
+            inContext && whiteboardTarget
+              ? whiteboardTarget
+              : { projectKey: group.projectKey, samePage: false, checkout: null },
+          ) as never,
+        );
       },
     });
   }
   actionItems.push(...newWhiteboardItems);
-  // The project in context's boards: the picker lists them all, a typed query finds them by name.
-  const contextualWhiteboards = useProjectWhiteboards(
-    contextualProjectGroup
-      ? {
-          environmentId: contextualProjectGroup.environmentId,
-          projectId: contextualProjectGroup.id,
-        }
+  // The boards of the project on screen: the picker lists them all, a typed query finds them by name.
+  const whiteboards = useProjectWhiteboards(
+    whiteboardProject
+      ? { environmentId: whiteboardProject.environmentId, projectId: whiteboardProject.id }
       : null,
   );
-  const whiteboardItems = contextualProjectGroup
-    ? whiteboardBoardItems({
-        projectKey: contextualProjectGroup.projectKey,
-        projectName: contextualProjectGroup.displayName,
-        boards: contextualWhiteboards,
-        icon: <ShapesIcon className={ITEM_ICON_CLASS} />,
-        openBoard: async (path) => {
-          await navigate(
-            openWhiteboardDestination(contextualProjectGroup.projectKey, path) as never,
-          );
-        },
-      })
-    : [];
+  const whiteboardItems =
+    whiteboardGroup && whiteboardTarget
+      ? whiteboardBoardItems({
+          projectKey: whiteboardGroup.projectKey,
+          projectName: whiteboardGroup.displayName,
+          boards: whiteboards,
+          icon: <ShapesIcon className={ITEM_ICON_CLASS} />,
+          openBoard: async (path) => {
+            await navigate(openWhiteboardDestination(whiteboardTarget, path) as never);
+          },
+        })
+      : [];
   const whiteboardPickerGroups: CommandPaletteGroup[] = [
     {
       value: WHITEBOARD_PICKER_GROUP,
-      label: contextualProjectGroup
-        ? `Whiteboards · ${contextualProjectGroup.displayName}`
-        : "Whiteboards",
-      items: [...newWhiteboardItems, ...whiteboardItems],
+      label: whiteboardGroup ? `Whiteboards · ${whiteboardGroup.displayName}` : "Whiteboards",
+      items: [...newWhiteboardItems, ...pickerOnlyWhiteboardItems, ...whiteboardItems],
     },
   ];
   const openWhiteboardPicker = useCallback(() => {
