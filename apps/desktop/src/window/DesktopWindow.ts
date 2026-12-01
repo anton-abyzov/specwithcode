@@ -674,12 +674,16 @@ export const make = Effect.gen(function* () {
       windowBeforeFullScreenTransitionMaximized = windowedMaximized;
       fullScreenTransitionMaximizedPending = true;
       fullScreenTransitionMaximizedFiber = runFork(
-        Effect.sleep(500).pipe(
+        Effect.sleep(1500).pipe(
           Effect.andThen(
             Effect.sync(() => {
               fullScreenTransitionMaximizedFiber = undefined;
               fullScreenTransitionMaximizedPending = false;
-              if (!isEffectivelyFullScreen()) windowedMaximized = window.isMaximized();
+              if (window.isDestroyed()) return;
+              if (!isEffectivelyFullScreen()) {
+                windowedMaximized = window.isMaximized();
+                scheduleBoundsPersist();
+              }
             }),
           ),
         ),
@@ -733,6 +737,38 @@ export const make = Effect.gen(function* () {
       placement.savedDisplayMissing &&
       restoreMode.maximized &&
       !boundsPersistenceEnabled;
+    let fallbackMaximizeSettleFiber: Fiber.Fiber<void, never> | undefined;
+    const stopFallbackMaximizeSettle = () => {
+      if (fallbackMaximizeSettleFiber === undefined) return;
+      const fiber = fallbackMaximizeSettleFiber;
+      fallbackMaximizeSettleFiber = undefined;
+      runFork(Fiber.interrupt(fiber));
+    };
+    const settleFallbackMaximize = () => {
+      if (!applyingFallbackMaximize || window.isDestroyed() || !window.isMaximized()) return;
+      const bounds = readPersistableBounds();
+      if (bounds !== null) {
+        fallbackWindowBounds = bounds;
+        fallbackWindowMaximized = readMaximized();
+        fallbackWindowFullScreen = isEffectivelyFullScreen();
+        fallbackWindowDisplayId = readPlacementExtras(bounds).display?.id ?? null;
+      }
+      applyingFallbackMaximize = false;
+      stopFallbackMaximizeSettle();
+    };
+    const startFallbackMaximizeSettle = () => {
+      if (!applyingFallbackMaximize || fallbackMaximizeSettleFiber !== undefined) return;
+      fallbackMaximizeSettleFiber = runFork(
+        Effect.sleep(1500).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              fallbackMaximizeSettleFiber = undefined;
+              settleFallbackMaximize();
+            }),
+          ),
+        ),
+      );
+    };
     // The monitor last saved for this window.
     let savedDisplay = persisted.display;
     // Running while macOS moves the window off a monitor that just went away.
@@ -906,6 +942,7 @@ export const make = Effect.gen(function* () {
           }
           finished = true;
           fullScreenRestoreFiber = undefined;
+          restoringInitialFullScreen = false;
           if (!window.isDestroyed() && !placementFrozen && !window.isFullScreen()) {
             yield* logWindowWarning(`${windowLabel} could not be put back into full screen`);
           }
@@ -1106,12 +1143,17 @@ export const make = Effect.gen(function* () {
       scheduleBoundsPersist();
     });
     window.on("move", scheduleBoundsPersist);
-    window.on("maximize", scheduleBoundsPersist);
+    window.on("maximize", () => {
+      settleFallbackMaximize();
+      scheduleBoundsPersist();
+    });
     window.on("unmaximize", () => {
       deferMaximizeUpdateForFullScreenTransition();
       scheduleBoundsPersist();
     });
     window.on("close", () => {
+      stopFullScreenTransitionMaximized();
+      stopFallbackMaximizeSettle();
       if (!quitBegun()) runFork(flushBoundsPersist);
     });
     window.on("enter-full-screen", () => {
@@ -1355,14 +1397,6 @@ export const make = Effect.gen(function* () {
       // half-applies it on a window that is not ordered in yet. A maximize
       // asked of a window not yet on screen is checked and asked again too.
       const enterSavedFullScreen = Effect.sync(() => {
-        applyingFallbackMaximize = false;
-        const bounds = readPersistableBounds();
-        if (bounds !== null) {
-          fallbackWindowBounds = bounds;
-          fallbackWindowMaximized = readMaximized();
-          fallbackWindowFullScreen = isEffectivelyFullScreen();
-          fallbackWindowDisplayId = readPlacementExtras(bounds).display?.id ?? null;
-        }
         if (
           maximizeOnReveal &&
           !window.isDestroyed() &&
@@ -1370,6 +1404,11 @@ export const make = Effect.gen(function* () {
           !window.isFullScreen()
         ) {
           window.maximize();
+        }
+        if (window.isMaximized()) {
+          settleFallbackMaximize();
+        } else {
+          startFallbackMaximizeSettle();
         }
         if (fullScreenOnReveal) requestSavedFullScreen();
       });

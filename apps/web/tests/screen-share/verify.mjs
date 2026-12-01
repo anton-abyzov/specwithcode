@@ -555,6 +555,38 @@ try {
     await page.close();
   }
 
+  // 1519 AC-39: Mac shortcuts are off because this Mac has not allowed SpecWithCode in
+  // Accessibility. The chip says they stay here, and the link asks macOS for Accessibility.
+  {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await page.route("**/*", (route) =>
+      route.request().url().startsWith(origin) ? route.continue() : route.abort(),
+    );
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`${origin}/?case=control-keys&shortcuts=off`);
+    await page.locator("[data-screen-controlling]").waitFor();
+    const chip = page.locator("[data-screen-mac-shortcuts]");
+    NodeAssert.equal((await chip.innerText()).trim(), "Mac system shortcuts stay on this Mac");
+    NodeAssert.equal(await chip.getAttribute("aria-pressed"), "true");
+    const access = page.getByRole("button", {
+      name: "Allow SpecWithCode in Accessibility to send Mac shortcuts",
+    });
+    NodeAssert.equal(await access.count(), 1);
+    await page.screenshot({ path: NodePath.join(output, "control-keys-shortcuts-off.png") });
+    receipt.screenshots.push("control-keys-shortcuts-off.png");
+    await access.click();
+    await page.waitForTimeout(100);
+    NodeAssert.ok(
+      (await page.evaluate(() => window.__calls)).includes("request-permission:accessibility"),
+    );
+    check(
+      "control-keys: with Mac shortcuts off the chip says they stay here, and the link asks for Accessibility",
+    );
+    NodeAssert.deepEqual(errors, []);
+    await page.close();
+  }
+
   // 1519 actions: the Keys bar, the open apps, Option+Tab and the bottom-edge push.
   for (const theme of ["light", "dark"]) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -684,7 +716,7 @@ try {
     NodeAssert.equal(await hint.getAttribute("data-screen-layout-hint"), "differs");
     NodeAssert.match(
       await hint.innerText(),
-      /Mac Studio types with ABC: these keys type qwerty there and йцукен here\./,
+      /Mac Studio types with ABC, this device uses Russian: these keys type qwerty there and йцукен here\./,
     );
     await page.screenshot({ path: NodePath.join(output, "control-text-hint.png") });
     receipt.screenshots.push("control-text-hint.png");
@@ -914,7 +946,10 @@ try {
       const { page, errors } = await open("&layout=none");
       const hint = page.locator("[data-screen-layout-hint]");
       NodeAssert.equal(await hint.getAttribute("data-screen-layout-hint"), "name");
-      NodeAssert.equal((await hint.innerText()).trim(), "Mac Studio types with ABC.");
+      NodeAssert.equal(
+        (await hint.innerText()).trim(),
+        "Mac Studio types with ABC; this device's layout cannot be read.",
+      );
       NodeAssert.equal(await page.locator("[data-screen-switch-characters]").count(), 0);
       check(
         "control-text: with this device's layout unreadable, only the Mac's input source is named",

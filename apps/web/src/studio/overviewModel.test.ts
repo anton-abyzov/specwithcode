@@ -342,7 +342,8 @@ describe("native shells and explicit instance selection", () => {
     expect(views.find((s) => s.thread.id === "input")?.attention).toBe("input");
     expect(views.find((s) => s.thread.id === "waiting")?.state).toBe("Waiting for background work");
   });
-  it("asks the user about a held queue on a quiet thread, even a resolved one", () => {
+  // December 1, 2026: a held queue names itself but no longer asks the person.
+  it("names a held queue on a quiet thread without asking the user", () => {
     const views = deriveSessions(
       [
         shell({
@@ -361,7 +362,7 @@ describe("native shells and explicit instance selection", () => {
       new Set(["host"]),
     );
     const held = views.find((s) => s.thread.id === "held");
-    expect(held?.attention).toBe("held");
+    expect(held?.attention).toBeNull();
     expect(held?.state).toBe("13 queued messages held · Resume or discard");
     expect(attentionLabel("held")).toBe("Queued messages held");
     // While it works the run speaks for the thread; the held row shows once it stops.

@@ -17,6 +17,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as Electron from "electron";
 
+import { currentPermissions } from "../permissions/currentPermissions.ts";
 import { MAC_PERMISSION_SETTINGS_URLS, type MacPermission } from "../permissions/MacPermission.ts";
 import {
   actionSteps,
@@ -53,6 +54,9 @@ import {
   toWindowDisplayPoint,
 } from "./computerUseSteps.ts";
 import { isResettableBundleId, TCC_SERVICE, waitForPermission } from "./permissionWait.ts";
+import { askThroughCapture, makeScreenRecordingRequester } from "./screenRecordingRequest.ts";
+
+export { currentPermissions };
 
 const execFile = (file: string, args: ReadonlyArray<string>, timeoutMs: number, stdin?: string) =>
   new Promise<string>((resolve, reject) => {
@@ -77,44 +81,6 @@ const execFile = (file: string, args: ReadonlyArray<string>, timeoutMs: number, 
     }
   });
 
-// The main process reads Screen Recording once at launch (CGPreflightScreenCaptureAccess
-// caches it), so a grant made later reads as missing until the app reopens. A new child
-// process has the app's identity and reads the current grant; screencapture and osascript,
-// which perform the actions, are such children too.
-const PERMISSION_PROBE_SCRIPT = `
-ObjC.import("CoreGraphics");
-ObjC.import("ApplicationServices");
-ObjC.bindFunction("CGPreflightScreenCaptureAccess", ["bool", []]);
-ObjC.bindFunction("AXIsProcessTrusted", ["bool", []]);
-JSON.stringify({ screenRecording: $.CGPreflightScreenCaptureAccess(), accessibility: $.AXIsProcessTrusted() });`;
-
-function launchPermissions(): ComputerUsePermissions {
-  return {
-    screenRecording: Electron.systemPreferences.getMediaAccessStatus("screen") === "granted",
-    accessibility: Electron.systemPreferences.isTrustedAccessibilityClient(false),
-  };
-}
-
-/** The app's current grants, including ones made after it launched. */
-export async function currentPermissions(): Promise<ComputerUsePermissions> {
-  const known = launchPermissions();
-  if (known.screenRecording && known.accessibility) return known;
-  try {
-    const output = await execFile(
-      "/usr/bin/osascript",
-      ["-l", "JavaScript", "-e", PERMISSION_PROBE_SCRIPT],
-      5_000,
-    );
-    const probed = JSON.parse(output.trim()) as Partial<ComputerUsePermissions>;
-    return {
-      screenRecording: known.screenRecording || probed.screenRecording === true,
-      accessibility: known.accessibility || probed.accessibility === true,
-    };
-  } catch {
-    return known;
-  }
-}
-
 function primaryDisplay(): DisplayGeometry {
   const { width, height } = Electron.screen.getPrimaryDisplay().size;
   return { width, height };
@@ -135,6 +101,37 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Asks for a permission at most once a minute, however often an agent retries. */
 const lastPermissionPrompt = new Map<MacPermission, number>();
 
+/** How long the first request may take before the press goes on; macOS shows its prompt on its own. */
+const SCREEN_RECORDING_REQUEST_MS = 3_000;
+
+/** Remembers that this app asked macOS for Screen Recording, across launches. */
+const screenRecordingAskedMarker = () =>
+  NodePath.join(Electron.app.getPath("userData"), "screen-recording-asked");
+
+const screenRecording = makeScreenRecordingRequester({
+  granted: () => permissionGranted("screen-recording"),
+  wasAsked: () =>
+    NodeFSP.access(screenRecordingAskedMarker()).then(
+      () => true,
+      () => false,
+    ),
+  markAsked: () => NodeFSP.writeFile(screenRecordingAskedMarker(), `${new Date().toISOString()}\n`),
+  forgetAsked: () => NodeFSP.rm(screenRecordingAskedMarker(), { force: true }),
+  // In the app's own process, so the prompt is charged to the app itself.
+  showSystemPrompt: () =>
+    askThroughCapture(
+      () =>
+        Electron.desktopCapturer.getSources({
+          types: ["screen"],
+          thumbnailSize: { width: 1, height: 1 },
+        }),
+      sleep,
+      SCREEN_RECORDING_REQUEST_MS,
+    ),
+  openPrivacyPane: () =>
+    void Electron.shell.openExternal(MAC_PERMISSION_SETTINGS_URLS["screen-recording"]),
+});
+
 /**
  * Asks macOS for a missing permission the way it expects: its own prompt the
  * first time, which also adds the app to the list, then the matching Privacy
@@ -146,16 +143,12 @@ export async function requestPermission(
 ): Promise<ComputerUsePermissions> {
   if (await permissionGranted(permission)) return currentPermissions();
   lastPermissionPrompt.set(permission, Date.now());
-  if (permission === "accessibility") {
-    // Shows the system prompt and adds the app to the Accessibility list.
-    Electron.systemPreferences.isTrustedAccessibilityClient(true);
-  } else if (Electron.systemPreferences.getMediaAccessStatus("screen") === "not-determined") {
-    // A first capture attempt shows the system prompt and adds the app to the list.
-    await Electron.desktopCapturer
-      .getSources({ types: ["screen"], thumbnailSize: { width: 1, height: 1 } })
-      .catch(() => []);
-    if (await permissionGranted(permission)) return currentPermissions();
+  if (permission === "screen-recording") {
+    if ((await screenRecording.request()) === "privacy-pane") onPrompt(permission);
+    return currentPermissions();
   }
+  // Shows the system prompt and adds the app to the Accessibility list.
+  Electron.systemPreferences.isTrustedAccessibilityClient(true);
   void Electron.shell.openExternal(MAC_PERMISSION_SETTINGS_URLS[permission]);
   onPrompt(permission);
   return currentPermissions();
@@ -167,14 +160,15 @@ async function ensurePermission(
   onPrompt: (permission: MacPermission) => void,
 ) {
   if (await permissionGranted(permission)) return;
+  // Stop a little before the server does, leaving the last check and the
+  // action itself inside the server's deadline. The request counts against it.
+  const deadline = Date.now() + COMPUTER_USE_PERMISSION_WAIT_MS - PERMISSION_WAIT_MARGIN_MS;
   if (Date.now() - (lastPermissionPrompt.get(permission) ?? 0) >= 60_000) {
     await requestPermission(permission, onPrompt);
   }
   const granted = await waitForPermission({
     granted: () => permissionGranted(permission),
-    // Stop a little before the server does, leaving the last check and the
-    // action itself inside the server's deadline.
-    waitMs: COMPUTER_USE_PERMISSION_WAIT_MS - PERMISSION_WAIT_MARGIN_MS,
+    waitMs: Math.max(0, deadline - Date.now()),
     now: Date.now,
     sleep,
   });
@@ -203,6 +197,7 @@ export async function resetPermission(
     throw new Error(`Refusing to reset permissions for ${bundleId || "an unknown app"}.`);
   }
   await execFile("/usr/bin/tccutil", ["reset", TCC_SERVICE[permission], bundleId], 10_000);
+  if (permission === "screen-recording") await screenRecording.forget();
   lastPermissionPrompt.delete(permission);
   return requestPermission(permission, onPrompt);
 }

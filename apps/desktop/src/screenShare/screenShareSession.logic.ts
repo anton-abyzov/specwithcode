@@ -110,7 +110,7 @@ import {
   parseAction,
   sameDisplays,
 } from "./screenShareActions.logic.ts";
-import { namedViewerOf as who, viewerName } from "./screenShareViewerName.logic.ts";
+import { bannerClaimOf, namedViewerOf as who, viewerName } from "./screenShareViewerName.logic.ts";
 import { controllingStateOf, sameInputSource } from "./screenShareText.logic.ts";
 import { HostTyping, isTypingEvents, liveFeatures } from "./screenShareTyping.logic.ts";
 
@@ -1109,11 +1109,10 @@ export class ScreenShareSessions {
   }
 
   private bannerView(session: Session, controlling: boolean): ScreenShareBannerView {
+    const claimed = bannerClaimOf(session.device);
     return {
       ...who(session.device),
-      ...(session.device.standIn && !session.device.machine && session.device.claimedLabel
-        ? { claimedLabel: session.device.claimedLabel }
-        : {}),
+      ...(claimed === undefined ? {} : { claimedLabel: claimed }),
       startedAt: session.startedAt ?? this.deps.now(),
       ...(controlling ? { controlling: true } : {}),
     };
@@ -1397,8 +1396,14 @@ export class ScreenShareSessions {
     if (!takeInputTurn(control.inputTimes, now)) return;
     control.actionsHeard = true;
     if (action.name === "release_keys") return this.releaseHeld(session);
-    // Locked, no banner ready, or a helper built before actions (a mixed development build): not done.
-    if (session.showingLocked || !this.deps.banner.ready() || control.link.actions !== true)
+    // Locked (the picture's lock or the helper's own reading, as for input), no banner ready, or a
+    // helper built before actions (a mixed development build): not done.
+    if (
+      session.showingLocked ||
+      control.blocked === "locked" ||
+      !this.deps.banner.ready() ||
+      control.link.actions !== true
+    )
       return this.controlReply(session, SCREEN_SHARE_RECORD.actionResult, { ...action, ok: false });
     control.link.action(action);
     if (quickLooks(session)) {

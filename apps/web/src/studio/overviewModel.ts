@@ -206,8 +206,9 @@ export function deriveSessions(
       const [observedState, observedDetail]: [string, string | null] =
         stall !== null && observedAttention === null
           ? [`No activity for ${formatMinutes(stall.idleMs)}`, stall.label]
-          : observedAttention === "held"
-            ? [`${heldQueueCountLabel(thread.heldQueuedCount ?? 0)} · Resume or discard`, null]
+          : observedAttention === null && !observedWorking && (thread.heldQueuedCount ?? 0) > 0
+            ? // Held messages are named, but they are not a request to the person.
+              [`${heldQueueCountLabel(thread.heldQueuedCount ?? 0)} · Resume or discard`, null]
             : observedAttention
               ? [sessionAttentionLabel(observedAttention, thread), null]
               : status === "waiting"

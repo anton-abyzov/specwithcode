@@ -946,6 +946,12 @@ describe("DesktopWindow", () => {
   it.effect("asks again for a maximize dropped before the window was on screen", () =>
     Effect.gen(function* () {
       const fakeWindow = makeFakeBrowserWindow();
+      fakeWindow.maximize.mockImplementation(() => {
+        if (fakeWindow.maximize.mock.calls.length >= 2) {
+          fakeWindow.isMaximized.mockReturnValue(true);
+          fakeWindow.windowListeners.get("maximize")?.();
+        }
+      });
       const createCount = yield* Ref.make(0);
       const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
       const layer = layerTest({

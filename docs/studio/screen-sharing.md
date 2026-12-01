@@ -37,7 +37,11 @@ what is missing and ask that person, nothing more.
 - **At the Mac**, Settings > Machines > Screen sharing has one row per need: the switch, "Show this
   screen" (Screen Recording) and "Control from your devices". Each blocked row says Not allowed in
   macOS and has **Open System Settings**, which shows macOS's own prompt the first time and then
-  opens the pane. Screen Recording also has **Quit and reopen**, because macOS applies a new grant
+  opens the pane. For Screen Recording the app cannot read whether macOS has asked yet, so it asks
+  once (its own first capture attempt, which calls `CGRequestScreenCaptureAccess`), remembers that in a `screen-recording-asked` file in its
+  user data folder, and opens the pane on every later press; Reset clears the file. A Mac whose list
+  already held SpecWithCode before this change gets no prompt on the first press: press again for
+  the pane. Screen Recording also has **Quit and reopen**, because macOS applies a new grant
   only after the app restarts. The rows read again every 5 seconds and at once when you come back to
   the window.
 - **A switch that reads as on but does not work.** First turn SpecWithCode off and on again in the
@@ -92,7 +96,8 @@ is turned off, or when the app quits. One device views at a time.
 
 While the Mac is locked the viewer shows "This Mac is locked" and no picture. Unlocking it is done
 at the machine. A running screen saver counts as locked too, even one without a password, so it is
-woken at the machine as well.
+woken at the machine as well. The Mac's input helper counts the saver as running while macOS's
+screen saver app is open, whatever app reads as front.
 
 ## What the viewer gets
 
@@ -295,6 +300,18 @@ it. The window gets them back when control ends, when the page reloads or goes t
 when its renderer crashes. A
 viewer sends the newer keys and fields only to a Mac that announces them (`keys2`).
 
+A Mac on the app from December 1, 2026 also takes the Fn (Globe) key (`fn`): it is held like a
+modifier, and keys pressed while it is held carry macOS's Fn flag. Whether a browser reports Fn at
+all depends on the browser and keyboard; with "Mac shortcuts here" captured, the Mac's own key tap
+reports it. When the Mac reads a modifier from its own keyboard, a keyboard that sets only the
+shared Shift (or Control, Option, Command) flag with no left or right bit counts as the left key.
+
+The viewer reads what the Mac sends in the order it came. When it falls behind (a picture still
+being drawn), a picture that a newer one already replaced is confirmed and not drawn; nothing
+else is skipped. If more than 64 MB waits to be read, the view ends instead of growing. A refused
+Apps list ask (it waited too long on the Mac) is asked again after 2, 4 and 8 seconds while control
+lasts.
+
 Command+Tab and Command+Space typed on a viewing Mac act on that Mac: macOS handles them before any
 window sees them. To reach the controlled Mac's switcher, hold Option and press Tab there (Option+Tab
 is sent as Command+Tab, Shift+Tab goes back, letting go of Option sends the Command-up that picks the
@@ -344,7 +361,9 @@ display is added or removed on the Mac, the viewer's display list follows within
   drag, and blocks unless it reads an unlocked desktop: the session readable, not locked, on the
   console and logged in, and a front app that is read and is not the login window or a screen
   saver (`native/screen-control/Gate.swift`). It reads that for each command, the session last,
-  and refuses input from a host older than the one it ships with. A system prompt never stands in for that. Input that waited more than a second
+  and refuses input from a host older than the one it ships with. Every pointer move reads the lock
+  fresh, and when it first reads the Mac locked it lets go of any held button where the pointer
+  already is, so a drag never ends at a position sent after the lock. A system prompt never stands in for that. Input that waited more than a second
   is dropped, except what lets go of a key or button, and at most 256 lines wait at once. It exits
   when the pipe closes or after 2 minutes without a command, and the app kills it 2 seconds after
   the session ends at the latest.

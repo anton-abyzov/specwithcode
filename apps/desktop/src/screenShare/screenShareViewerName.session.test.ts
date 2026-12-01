@@ -17,7 +17,9 @@ import {
   SID2,
   START,
 } from "./screenShareSession.testkit.ts";
+import { viewerHtml } from "./screenShareWindows.logic.ts";
 import {
+  bannerClaimOf,
   machineColorHex,
   namedViewerOf,
   parseViewerMachine,
@@ -135,16 +137,57 @@ describe("a session from a device linked to one of the owner's machines", () => 
     expect(r.store.controlGrants).toMatchObject([{ label: "A Mac", machine: M5 }]);
   });
 
-  it("adds the claim to an unlinked banner only for an approved stand-in", async () => {
+  it("adds the claim to an unlinked banner whenever it differs from the approved name (AC-52)", async () => {
     const base = unlinked(await linkedDevice());
+    // A stand-in approval and one under a real name both show what the device claims.
     for (const standIn of [true, false]) {
       const r = rig();
       await live(r, {
         ...base,
         device: { ...base.device, ...(standIn ? { standIn: true as const } : {}) },
       });
-      expect(r.banners.at(-1)?.claimedLabel).toBe(standIn ? base.device.claimedLabel : undefined);
+      expect(r.banners.at(-1)?.claimedLabel).toBe(base.device.claimedLabel);
     }
+    // The same name again, in other case or spacing, or no claim at all: nothing to add.
+    for (const claimedLabel of [" a  MAC ", undefined]) {
+      const r = rig();
+      const { claimedLabel: _claim, ...rest } = base.device;
+      await live(r, {
+        ...base,
+        device: { ...rest, ...(claimedLabel === undefined ? {} : { claimedLabel }) },
+      });
+      expect(r.banners.at(-1)).not.toHaveProperty("claimedLabel");
+    }
+    // A linked device is named by its machine; its claim is not repeated on the banner.
+    const r = rig();
+    await live(r, await linkedDevice());
+    expect(r.banners.at(-1)).not.toHaveProperty("claimedLabel");
+  });
+
+  it("labels the claim on the banner as the device's own words, beside the approved name", () => {
+    expect(bannerClaimOf({ label: "Work Mac", claimedLabel: "SpecWithCode Desktop" })).toBe(
+      "SpecWithCode Desktop",
+    );
+    expect(viewerHtml({ label: "Work Mac", shortId: "Q4MX" }, "SpecWithCode Desktop")).toBe(
+      'Work Mac, calls itself "SpecWithCode Desktop" (ID Q4MX)',
+    );
+    expect(bannerClaimOf({ label: "Work Mac", claimedLabel: "work mac" })).toBeUndefined();
+    expect(bannerClaimOf({ label: "Work Mac", claimedLabel: "  " })).toBeUndefined();
+    // Quotes and parentheses are dropped before comparing, as the banner drops them:
+    // nothing left, or the approved name again, adds no claim.
+    for (const claimedLabel of [
+      "()",
+      '""',
+      "\u201c\u201d",
+      '"Work Mac"',
+      "Work Mac()",
+      "(work  mac)",
+    ])
+      expect(bannerClaimOf({ label: "Work Mac", claimedLabel })).toBeUndefined();
+    expect(viewerHtml({ label: "Work Mac", shortId: "Q4MX" }, "()")).toBe("Work Mac (ID Q4MX)");
+    expect(
+      bannerClaimOf({ label: "A Mac", claimedLabel: "SpecWithCode Desktop", machine: M5 }),
+    ).toBeUndefined();
   });
 
   it("gives a grant made under the stand-in the machine's name on the next view, with no new prompt", async () => {

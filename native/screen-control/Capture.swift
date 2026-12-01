@@ -7,6 +7,8 @@ final class ViewerCapture {
   init(parent: pid_t = getppid()) { self.parent = parent }
   var until: UInt64 = 0
   var retried = false
+  /// Modifiers this capture reported down, for `modifierEdges`.
+  var heldModifiers: Set<String> = []
   var tap: CFMachPort!
   let codes = Dictionary(uniqueKeysWithValues: keyCodes.map { ($1, $0) })
 
@@ -31,6 +33,7 @@ final class ViewerCapture {
       CGEvent.tapEnable(tap: tap, enable: true)
       // The viewer let go of everything; what the person still holds goes down again.
       let held = CGEventSource.flagsState(.hidSystemState)
+      heldModifiers = Set(heldModifierCodes(held.rawValue))
       for code in heldModifierCodes(held.rawValue) {
         say(["t": "key", "code": code, "down": true, "caps": held.contains(.maskAlphaShift), "repeat": false])
       }
@@ -53,14 +56,18 @@ final class ViewerCapture {
       DispatchQueue.main.async { self.finish("disarmed") }
       return nil
     }
-    let down: Bool
-    if type == .flagsChanged {
-      if code == "CapsLock" { down = true }
-      else if let modifier = modifierFlags[code] { down = flags.contains(modifier) }
-      else { return pass }
-    } else { down = type == .keyDown }
-    say(["t": "key", "code": code, "down": down, "caps": flags.contains(.maskAlphaShift),
-         "repeat": event.getIntegerValueField(.keyboardEventAutorepeat) != 0])
+    let caps = flags.contains(.maskAlphaShift)
+    let repeating = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+    if type == .flagsChanged && code != "CapsLock" {
+      guard let edges = modifierEdges(code, flags: flags.rawValue, held: heldModifiers) else { return pass }
+      for edge in edges {
+        if edge.down { heldModifiers.insert(edge.code) } else { heldModifiers.remove(edge.code) }
+        say(["t": "key", "code": edge.code, "down": edge.down, "caps": caps, "repeat": false])
+      }
+      return nil
+    }
+    let down = type == .flagsChanged ? true : type == .keyDown
+    say(["t": "key", "code": code, "down": down, "caps": caps, "repeat": repeating])
     return nil
   }
 

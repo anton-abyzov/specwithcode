@@ -533,14 +533,23 @@ describe("native child and fallback generations", () => {
     expect(result.count).toBe(1);
     expect(result.roots[0]?.actions[0]?.projectId).toBe("provider-project");
   });
-  it("invalidates a prior held generation after discard and requeue in the same run", () => {
-    const before = classifyProjectActions(
-      observeProjectThread(thread("a", { heldQueuedCount: 1 })),
-    )[0]!;
-    const after = classifyProjectActions(
-      observeProjectThread(thread("a", { heldQueuedCount: 1, updatedAt: "2026-10-23T01:00:00Z" })),
-    )[0]!;
-    expect(before.key).not.toBe(after.key);
+  // December 1, 2026: a held queue alone, the thread's own or a subagent's, asks nothing.
+  it("counts no held queue, on the thread or on a subagent folded into it", () => {
+    expect(
+      classifyProjectActions(observeProjectThread(thread("a", { heldQueuedCount: 1 }))),
+    ).toEqual([]);
+    const worker = thread("worker");
+    const staleChild = child("old-attempt", "worker", {
+      heldQueuedCount: 1,
+      runtime: { status: "failed" } as EnvironmentThreadShell["runtime"],
+    });
+    const result = aggregateProjectAttention({
+      members: [{ ...member, includeUserRoots: true }],
+      roots: [worker],
+      threads: [worker, staleChild],
+    });
+    expect(result.count).toBe(0);
+    expect(result.roots[0]?.actions).toEqual([]);
   });
   it("trusts an authoritative empty request over stale legacy flags", () => {
     expect(

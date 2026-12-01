@@ -42,7 +42,7 @@ import { DESKTOP_WINDOW_ROLE_ARGUMENT, getDesktopUrl } from "../../electron/Elec
 import * as ElectronSafeStorage from "../../electron/ElectronSafeStorage.ts";
 import * as ElectronShell from "../../electron/ElectronShell.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
-import { currentPermissions } from "../../computerUse/MacComputerUse.ts";
+import { currentPermissions } from "../../permissions/currentPermissions.ts";
 import { coalescedProbe } from "../../screenShare/coalescedProbe.ts";
 import { makeScreenCapture, screenRecordingGranted } from "../../screenShare/ScreenCapture.ts";
 import { ScreenCaptureKeys } from "../../screenShare/ScreenCaptureKeys.ts";

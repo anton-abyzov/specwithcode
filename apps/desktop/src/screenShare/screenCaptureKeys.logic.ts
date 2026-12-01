@@ -37,3 +37,13 @@ export function captureWatchdogTick(input: {
     unanswered,
   };
 }
+
+/**
+ * Whether an interval tick ran late (1519 PR 1101 round 3): this process stalled, so answers the
+ * helper sent during the stall may still wait to be read. The kill check of a late tick runs on
+ * `setImmediate`, after the poll phase has read them, so a healthy helper that missed one answer
+ * just before the stall is not killed for it.
+ */
+export function captureTickLate(previousTick: number | null, now: number): boolean {
+  return previousTick !== null && now - previousTick > CAPTURE_POLL_MS * 2;
+}

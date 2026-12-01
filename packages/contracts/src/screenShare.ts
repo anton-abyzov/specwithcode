@@ -182,6 +182,12 @@ export const SCREEN_SHARE_FEATURES = {
    * there posts it): an older machine ends the session on an event it does not know.
    */
   text: "text",
+  /**
+   * 1519, December 1, 2026: the machine reads the Fn (Globe) key, `SCREEN_SHARE_KEY_CODES_3`, and
+   * holds it like a modifier: keys pressed while it is held carry macOS's Fn flag. A viewer sends
+   * Fn only to a machine that names this: an older one ends the session on a key it does not know.
+   */
+  fn: "fn",
 } as const;
 
 /**
@@ -299,6 +305,12 @@ export const SCREEN_SHARE_KEY_CODES_2: ReadonlySet<string> = new Set([
   "Lang1",
   "Lang2",
   "ContextMenu",
+]);
+
+/** 1519 `fn`: `SCREEN_SHARE_KEY_CODES_2` and the Fn (Globe) key. */
+export const SCREEN_SHARE_KEY_CODES_3: ReadonlySet<string> = new Set([
+  ...SCREEN_SHARE_KEY_CODES_2,
+  "Fn",
 ]);
 
 /**
@@ -1169,11 +1181,7 @@ export const ScreenShareOpenViewerResult = Schema.Literals([
 ]);
 export type ScreenShareOpenViewerResult = typeof ScreenShareOpenViewerResult.Type;
 
-/**
- * What the app's own window may ask its main process about screen sharing on
- * this machine. It reaches only the machine the app runs on: a window showing
- * another machine has no way to that machine's switch.
- */
+/** What the capture helper tells the focused picture: a key, or a change of capture. */
 export type ScreenCaptureKeyMessage =
   | { readonly t: "armed" | "disarmed" | "escape" | "toggle" | "reset" | "needsAccess" }
   | {
@@ -1184,6 +1192,11 @@ export type ScreenCaptureKeyMessage =
       readonly caps: boolean;
     };
 
+/**
+ * What the app's own window may ask its main process about screen sharing on
+ * this machine. It reaches only the machine the app runs on: a window showing
+ * another machine has no way to that machine's switch.
+ */
 export interface ScreenShareBridge {
   readonly captureKeys?: (lease: {
     token: string;

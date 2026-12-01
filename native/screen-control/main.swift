@@ -81,20 +81,13 @@ let keyCodes: [String: CGKeyCode] = [
   // keys2 (November 30, 2026): sent only by a viewer that heard this machine announce it.
   "NumpadClear": 0x47, "Help": 0x72, "F20": 0x5A, "IntlYen": 0x5D, "IntlRo": 0x5E,
   "Lang1": 0x68, "Lang2": 0x66, "ContextMenu": 0x6E,
+  // fn (December 1, 2026): sent only by a viewer that heard this machine announce it.
+  "Fn": 0x3F,
 ]
 
-// Each modifier's flag plus its left or right device bit (IOLLEvent.h NX_DEVICE*KEYMASK), as a
-// real keyboard sets them, so apps that tell Left from Right Shift or Option read it right.
-let modifierFlags: [String: CGEventFlags] = [
-  "ShiftLeft": [.maskShift, CGEventFlags(rawValue: 0x02)],
-  "ShiftRight": [.maskShift, CGEventFlags(rawValue: 0x04)],
-  "ControlLeft": [.maskControl, CGEventFlags(rawValue: 0x01)],
-  "ControlRight": [.maskControl, CGEventFlags(rawValue: 0x2000)],
-  "AltLeft": [.maskAlternate, CGEventFlags(rawValue: 0x20)],
-  "AltRight": [.maskAlternate, CGEventFlags(rawValue: 0x40)],
-  "MetaLeft": [.maskCommand, CGEventFlags(rawValue: 0x08)],
-  "MetaRight": [.maskCommand, CGEventFlags(rawValue: 0x10)],
-]
+// Each modifier's flag plus its left or right device bit, and Fn's flag (`modifierBits` in
+// Gate.swift), as a real keyboard sets them.
+let modifierFlags: [String: CGEventFlags] = modifierBits.mapValues { CGEventFlags(rawValue: $0) }
 
 
 var heldKeys: Set<String> = []
@@ -128,14 +121,17 @@ func say(_ object: [String: Any]) {
 /// D-17), and the session last: a lock that lands while the front app is read is still seen.
 func screenFacts() -> ScreenFacts {
   let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+  let saver = !NSRunningApplication.runningApplications(withBundleIdentifier: screenSaverEngine).isEmpty
   let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-  return screenFactsFrom(session: session, front: front, secureInput: false, promptWindows: [])
+  return screenFactsFrom(
+    session: session, front: front, secureInput: false, promptWindows: [], saverRunning: saver)
 }
 
 /// What stops input right now, read fresh: "locked", or nil when nothing does.
 func currentBlock() -> String? { screenBlock(screenFacts()) }
 
-/// What the gate reads, fresh, or for a plain move the reading taken for the same command.
+/// What the gate reads, fresh (every pointer move too, since the v1.1.12 security review), or
+/// for a caller that asks for less the reading taken for the same command.
 /// Until the host says it runs D-17 (`config` with `gate` 2), every press and move is refused: an
 /// older host would offer control under consent words that no longer say what passes.
 func block(fresh: Bool) -> String? {
@@ -150,6 +146,13 @@ func block(fresh: Bool) -> String? {
     typedCutoff.lockSeen()
     queueLock.unlock()
   }
+  // Turning locked lets go of held buttons where the pointer already is: a drag never ends at a
+  // position chosen after the lock (the cleanup path; the viewer's own up then finds nothing held).
+  for button in buttonsToReleaseOnLock(
+    wasLocked: lastGate == "locked", nowLocked: value == "locked", held: heldButtons)
+  {
+    postButton(button, down: false, at: lastPoint)
+  }
   if value != lastGate {
     lastGate = value
     say(["t": "gate", "blocked": value.map { $0 as Any } ?? NSNull()])
@@ -157,13 +160,8 @@ func block(fresh: Bool) -> String? {
   return value
 }
 
-let ownKeyFlags: CGEventFlags = [.maskNumericPad, .maskSecondaryFn, .maskNonCoalesced]
-
 func flags() -> CGEventFlags {
-  var out = CGEventFlags()
-  for key in heldKeys { if let flag = modifierFlags[key] { out.insert(flag) } }
-  if capsOn { out.insert(.maskAlphaShift) }
-  return out
+  CGEventFlags(rawValue: heldFlagBits(held: heldKeys, capsOn: capsOn))
 }
 
 func mouseType(_ button: String, down: Bool) -> (CGEventType, CGMouseButton) {
@@ -205,12 +203,18 @@ func postMove(_ point: CGPoint, delta: CGPoint? = nil) {
 func postPush(_ point: CGPoint) {
   pushGeneration += 1
   let mine = pushGeneration
-  postMove(point, delta: CGPoint(x: 0, y: Double(pushDelta)))
-  for step in 1..<pushSteps {
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05 * Double(step)) {
+  let moves = pushMoves(x: point.x, y: point.y)
+  let post = { (move: PushMove) in
+    postMove(
+      CGPoint(x: move.x, y: move.y), delta: CGPoint(x: Double(move.deltaX), y: Double(move.deltaY)))
+  }
+  guard let first = moves.first else { return }
+  post(first)
+  for move in moves.dropFirst() {
+    DispatchQueue.main.asyncAfter(deadline: .now() + move.after) {
       if stopping.value || !heldButtons.isEmpty || pushGeneration != mine { return }
       guard block(fresh: true) == nil else { return }
-      postMove(point, delta: CGPoint(x: 0, y: Double(pushDelta)))
+      post(move)
     }
   }
 }
@@ -376,9 +380,12 @@ func postKey(_ code: String, down: Bool, repeating: Bool = false) {
   }
   guard let event = CGEvent(keyboardEventSource: nil, virtualKey: virtual, keyDown: down) else { return }
   // Only the key's own bits stay (numeric pad on arrows, Fn on F keys, non-coalesced); nothing
-  // else a fresh event may carry, so no state on this Mac leaks in. The held modifiers are added.
-  event.flags = event.flags.intersection(ownKeyFlags).union(flags())
-  if repeating { event.setIntegerValueField(.keyboardEventAutorepeat, value: 1) }
+  // else a fresh event may carry, so no state on this Mac leaks in. The held modifiers are added
+  // (Gate.swift `postedKeyFlags`).
+  event.flags = CGEventFlags(
+    rawValue: postedKeyFlags(code: code, fresh: event.flags.rawValue, held: heldKeys, capsOn: capsOn))
+  let autorepeat = keyAutorepeat(down: down, repeating: repeating)
+  if autorepeat != 0 { event.setIntegerValueField(.keyboardEventAutorepeat, value: autorepeat) }
   event.post(tap: .cghidEventTap)
   // macOS sends no key-up for a key pressed with Command held: letting go of Command lets go of it.
   if !down {
@@ -494,8 +501,14 @@ func handleInput(_ events: [[String: Any]], stale: Bool, line: Int = 0) {
         let name = event["button"] as? String, ["left", "right", "middle"].contains(name),
         let down = event["down"] as? Bool
       else { continue }
+      // A release reads the lock first: a lock seen now lets go of held buttons in place (above),
+      // and this up then finds nothing held. Its position is the viewer's only while unlocked.
+      let locked = down ? false : block(fresh: true) == "locked"
       guard allows(down ? .buttonDown : .buttonUp(held: heldButtons.contains(name))) else { continue }
-      postButton(name, down: down, at: CGPoint(x: x, y: y))
+      let point = buttonReleasePoint(
+        requested: (Double(x), Double(y)), last: (Double(lastPoint.x), Double(lastPoint.y)),
+        locked: locked)
+      postButton(name, down: down, at: CGPoint(x: point.x, y: point.y))
     case "scroll":
       let phase = event["phase"] as? String
       // The end of a gesture is always posted, like a key let go: no app stays mid-scroll.
@@ -626,36 +639,24 @@ func handle(_ data: Data, stale: Bool, line: Int = 0) {
 /// stays on every event. Each press reads the lock fresh: a Mac locked midway gets no more
 /// presses, and only the keys that went down are let go. Whether every key went down.
 func postChord(_ keys: [String]) -> Bool {
-  var flags = CGEventFlags()
-  var kept = CGEventFlags()
-  var pressed: [(virtual: CGKeyCode, flags: CGEventFlags, own: Bool)] = []
-  for key in keys {
-    guard let virtual = keyCodes[key] else { return false }
-    let own = !heldKeys.contains(key)
-    if let flag = modifierFlags[key] {
-      flags.insert(flag)
-      if !own { kept.insert(flag) }
-    }
-    pressed.append((virtual, flags, own))
+  guard keys.allSatisfy({ keyCodes[$0] != nil }) else { return false }
+  let plan = chordPlan(keys, held: heldKeys)
+  let post = { (code: String, down: Bool, flags: UInt64) -> Bool in
+    guard let event = CGEvent(keyboardEventSource: nil, virtualKey: keyCodes[code]!, keyDown: down)
+    else { return false }
+    event.flags = CGEventFlags(rawValue: (event.flags.rawValue & ownKeyBits) | flags)
+    event.post(tap: .cghidEventTap)
+    return true
   }
   var down = 0
-  for entry in pressed {
+  for step in plan {
     guard block(fresh: true) == nil else { break }
-    if entry.own {
-      guard let event = CGEvent(keyboardEventSource: nil, virtualKey: entry.virtual, keyDown: true) else { break }
-      event.flags = event.flags.intersection(ownKeyFlags).union(entry.flags)
-      event.post(tap: .cghidEventTap)
-    }
+    if step.own && !post(step.code, true, step.downFlags) { break }
     down += 1
   }
   // Let go in reverse, each modifier's flag gone as it goes up; a held key's flag stays.
-  for (index, entry) in pressed.prefix(down).enumerated().reversed() where entry.own {
-    let flags = (index > 0 ? pressed[index - 1].flags : CGEventFlags()).union(kept)
-    guard let event = CGEvent(keyboardEventSource: nil, virtualKey: entry.virtual, keyDown: false) else { continue }
-    event.flags = event.flags.intersection(ownKeyFlags).union(flags)
-    event.post(tap: .cghidEventTap)
-  }
-  return down == pressed.count
+  for step in chordReleases(plan, pressed: down) { _ = post(step.code, false, step.upFlags) }
+  return down == plan.count
 }
 
 func actionDone(_ name: String, ok: Bool, bundleId: String? = nil) {
@@ -666,8 +667,13 @@ func actionDone(_ name: String, ok: Bool, bundleId: String? = nil) {
 
 func runAction(_ name: String, bundleId: String?, stale: Bool) {
   // An action is gated like a key press: dropped when it waited too long or the Mac is locked.
-  guard gateDecision(.keyDown, stale: stale, block: { fresh in block(fresh: fresh) }).allowed else {
+  // Only letting go goes whatever the lock says (Actions.swift `actionAllowed`).
+  guard actionAllowed(name, stale: stale, block: { fresh in block(fresh: fresh) }) else {
     return actionDone(name, ok: false, bundleId: bundleId)
+  }
+  if name == "release_keys" {
+    releaseAll()
+    return actionDone(name, ok: true)
   }
   if name == "apps" {
     appsWanted = true
@@ -870,7 +876,7 @@ let silence = DispatchSource.makeTimerSource(queue: .main)
 silence.schedule(deadline: .now() + 1, repeating: 1)
 silence.setEventHandler {
   if Date().timeIntervalSince(lastCommand) > silenceSeconds { finish() }
-  // The viewer learns why typing is off before it types.
+  // The viewer learns of a lock, the one thing that stops input (D-17), within a second.
   _ = block(fresh: true)
   tellInputSource()
 }
