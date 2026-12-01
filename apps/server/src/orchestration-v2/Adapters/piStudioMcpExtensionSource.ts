@@ -21,8 +21,13 @@ export const PI_STUDIO_MCP_EXTENSION_FILENAME = "pi-studio-mcp-extension.ts";
 export const STUDIO_MCP_URL_ENV = "STUDIO_MCP_URL";
 export const STUDIO_MCP_BEARER_ENV = "STUDIO_MCP_BEARER_TOKEN";
 export const STUDIO_PI_RUNTIME_MODE_ENV = "STUDIO_PI_RUNTIME_MODE";
-/** The response style chosen for this session: "concise" (default) or "detailed". */
+/** The response style this session started with: "concise" (default) or "detailed". */
 export const STUDIO_PI_RESPONSE_STYLE_ENV = "STUDIO_PI_RESPONSE_STYLE";
+/**
+ * A file holding the response style of the current turn. The process outlives a
+ * turn, so a style changed between turns reaches it here, not in its environment.
+ */
+export const STUDIO_PI_RESPONSE_STYLE_FILE_ENV = "STUDIO_PI_RESPONSE_STYLE_FILE";
 /**
  * When to consult the advisor (`runtimePolicy.advisorGuidance`). Set only while
  * the thread's advisor is on and the studio-code server is wired; the
@@ -41,6 +46,7 @@ export const PI_FILE_CHANGE_TOOLS = ["edit", "write"] as const;
 export const PI_STUDIO_MCP_EXTENSION_SOURCE = `\
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 import { Type } from "typebox";
 
 const URL_ENV = ${JSON.stringify(STUDIO_MCP_URL_ENV)};
@@ -50,6 +56,7 @@ const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(studioOrchestrationInstructi
 const COORDINATOR_ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(studioOrchestrationInstructionsForRole(true).trim())};
 const COORDINATOR_ENV = ${JSON.stringify(STUDIO_PI_COORDINATOR_ENV)};
 const RESPONSE_STYLE_ENV = ${JSON.stringify(STUDIO_PI_RESPONSE_STYLE_ENV)};
+const RESPONSE_STYLE_FILE_ENV = ${JSON.stringify(STUDIO_PI_RESPONSE_STYLE_FILE_ENV)};
 const ADVISOR_GUIDANCE_ENV = ${JSON.stringify(STUDIO_PI_ADVISOR_GUIDANCE_ENV)};
 const CONCISE_RESPONSE_STYLE = ${JSON.stringify(STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS)};
 const DETAILED_RESPONSE_STYLE = ${JSON.stringify(STUDIO_DETAILED_RESPONSE_STYLE_INSTRUCTIONS)};
@@ -93,8 +100,21 @@ function advisorInstructions(): Array<string> {
   return guidance.length === 0 ? [] : ["<advisor>\\n" + guidance + "\\n</advisor>"];
 }
 
+function responseStyle(): string | undefined {
+  const file = env(RESPONSE_STYLE_FILE_ENV);
+  if (file !== undefined) {
+    try {
+      const style = NodeFS.readFileSync(file, "utf8").trim();
+      if (style.length > 0) return style;
+    } catch {
+      // The style the session started with still stands.
+    }
+  }
+  return env(RESPONSE_STYLE_ENV);
+}
+
 function responseStyleInstructions(): string {
-  return env(RESPONSE_STYLE_ENV) === "detailed" ? DETAILED_RESPONSE_STYLE : CONCISE_RESPONSE_STYLE;
+  return responseStyle() === "detailed" ? DETAILED_RESPONSE_STYLE : CONCISE_RESPONSE_STYLE;
 }
 
 // SpecWithCode keys "Always allow this session" on this text, so a cut summary ends

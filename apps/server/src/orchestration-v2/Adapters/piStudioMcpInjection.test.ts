@@ -11,6 +11,7 @@ import {
   STUDIO_PI_ADVISOR_GUIDANCE_ENV,
   STUDIO_PI_COORDINATOR_ENV,
   STUDIO_PI_RESPONSE_STYLE_ENV,
+  STUDIO_PI_RESPONSE_STYLE_FILE_ENV,
   STUDIO_PI_RUNTIME_MODE_ENV,
 } from "./piStudioMcpExtensionSource.ts";
 import {
@@ -134,6 +135,19 @@ describe("pi Studio MCP injection", () => {
     assert.equal(launch(), "concise");
     assert.equal(launch("concise"), "concise");
     assert.equal(launch("detailed"), "detailed");
+  });
+
+  it("names the session's own style file and never an inherited one", () => {
+    const launch = (responseStyleFile?: string) =>
+      buildPiRpcLaunch({
+        launchArgs: [],
+        environment: { [STUDIO_PI_RESPONSE_STYLE_FILE_ENV]: "/tmp/other-session" },
+        mcpSession: undefined,
+        extensionPath: "/tmp/cache/pi-studio-mcp-extension.ts",
+        ...(responseStyleFile === undefined ? {} : { responseStyleFile }),
+      }).env[STUDIO_PI_RESPONSE_STYLE_FILE_ENV];
+    assert.isUndefined(launch());
+    assert.equal(launch("/tmp/this-session"), "/tmp/this-session");
   });
 
   it("passes the advisor guidance only with the studio-code server and never an inherited one", () => {

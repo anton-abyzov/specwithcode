@@ -57,6 +57,7 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/process";
 
@@ -412,6 +413,13 @@ export function makePiAdapterV2(
       const extensionPath = yield* provideCacheFs(
         materializePiStudioMcpExtension(options.serverConfig.providerStatusCacheDir),
       );
+      // The process outlives a turn; each turn writes its style here for the extension to read.
+      const responseStyleFile = yield* provideCacheFs(
+        options.fileSystem
+          .makeTempFileScoped({ prefix: "studio-pi-reply-style-" })
+          .pipe(Scope.provide(scope)),
+      );
+      let appliedResponseStyle = input.runtimePolicy.responseStyle ?? "concise";
       const resolvedLaunchArgs = resolvePiLaunchArgs(options.settings.launchArgs);
       if (!resolvedLaunchArgs.ok) {
         return yield* protocolError(resolvedLaunchArgs.message);
@@ -428,7 +436,8 @@ export function makePiAdapterV2(
         mcpSession,
         extensionPath,
         runtimeMode: input.runtimePolicy.runtimeMode,
-        responseStyle: input.runtimePolicy.responseStyle,
+        responseStyle: appliedResponseStyle,
+        responseStyleFile,
         advisorGuidance: input.runtimePolicy.advisorGuidance,
         isCoordinator: input.runtimePolicy.isCoordinator,
       });
@@ -2300,6 +2309,17 @@ export function makePiAdapterV2(
             // Future session updates must retain that authoritative identity.
             state.providerThread = turnInput.providerThread;
             yield* applySelection(turnInput.modelSelection);
+            const responseStyle = turnInput.runtimePolicy.responseStyle ?? "concise";
+            if (responseStyle !== appliedResponseStyle) {
+              yield* options.fileSystem.writeFileString(responseStyleFile, responseStyle).pipe(
+                Effect.tap(() => Effect.sync(() => (appliedResponseStyle = responseStyle))),
+                Effect.catch((error) =>
+                  Effect.logWarning("Could not hand Pi the turn's reply style.").pipe(
+                    Effect.annotateLogs({ threadId: turnInput.threadId, error: String(error) }),
+                  ),
+                ),
+              );
+            }
             // Mirror the thread title into pi's session name so the session
             // stays identifiable in pi's own /resume listing. Best-effort:
             // naming must never block a turn.

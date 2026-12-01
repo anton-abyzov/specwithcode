@@ -13,6 +13,7 @@ import {
   STUDIO_PI_ADVISOR_GUIDANCE_ENV,
   STUDIO_PI_COORDINATOR_ENV,
   STUDIO_PI_RESPONSE_STYLE_ENV,
+  STUDIO_PI_RESPONSE_STYLE_FILE_ENV,
   STUDIO_PI_RUNTIME_MODE_ENV,
 } from "./piStudioMcpExtensionSource.ts";
 
@@ -265,6 +266,8 @@ export function buildPiRpcLaunch(input: {
   readonly disableTools?: boolean;
   readonly runtimeMode?: "approval-required" | "auto-accept-edits" | "auto" | "full-access";
   readonly responseStyle?: ResponseStyle | undefined;
+  /** Holds the style of the current turn, once the session is running. */
+  readonly responseStyleFile?: string | undefined;
   /** `runtimePolicy.advisorGuidance`; reaches Pi only with the studio-code server. */
   readonly advisorGuidance?: string | undefined;
   readonly isCoordinator?: boolean | undefined;
@@ -308,6 +311,8 @@ export function buildPiRpcLaunch(input: {
   const advisorGuidance = input.advisorGuidance?.trim() ?? "";
   // The role belongs to this thread, never to the parent process.
   delete environment[STUDIO_PI_COORDINATOR_ENV];
+  // Another session's style must not decide this one's.
+  delete environment[STUDIO_PI_RESPONSE_STYLE_FILE_ENV];
 
   return {
     args,
@@ -321,6 +326,9 @@ export function buildPiRpcLaunch(input: {
         : {}),
       ...(hasStudioExtension
         ? { [STUDIO_PI_RESPONSE_STYLE_ENV]: input.responseStyle ?? "concise" }
+        : {}),
+      ...(hasStudioExtension && input.responseStyleFile !== undefined
+        ? { [STUDIO_PI_RESPONSE_STYLE_FILE_ENV]: input.responseStyleFile }
         : {}),
       ...(hasStudioExtension && input.isCoordinator === true
         ? { [STUDIO_PI_COORDINATOR_ENV]: "1" }

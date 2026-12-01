@@ -15,12 +15,14 @@ import {
   STUDIO_MCP_URL_ENV,
   STUDIO_PI_ADVISOR_GUIDANCE_ENV,
   STUDIO_PI_RESPONSE_STYLE_ENV,
+  STUDIO_PI_RESPONSE_STYLE_FILE_ENV,
   STUDIO_PI_RUNTIME_MODE_ENV,
 } from "./piStudioMcpExtensionSource.ts";
 
 // The extension imports Node's crypto module inside Pi. This loader strips that
 // import, so the same built-in module is handed to the sandbox here.
 const NodeCrypto = process.getBuiltinModule("node:crypto");
+const NodeFS = process.getBuiltinModule("node:fs");
 
 type RequestHook = (
   event: { payload: unknown },
@@ -33,11 +35,13 @@ async function loadHandlers(env: Record<string, string> = {}) {
   const source = NodeModule.stripTypeScriptTypes(
     PI_STUDIO_MCP_EXTENSION_SOURCE.replace('import { Type } from "typebox";', "")
       .replace('import * as NodeCrypto from "node:crypto";', "")
+      .replace('import * as NodeFS from "node:fs";', "")
       .replace("export default async function", "async function"),
   );
   await NodeVM.runInNewContext(`${source}\nstudioMcpExtension(pi)`, {
     process: { env },
     NodeCrypto,
+    NodeFS,
     pi: {
       on: (name: string, handler: (...args: never[]) => unknown) => handlers.set(name, handler),
     },
@@ -65,6 +69,33 @@ describe("Pi response style", () => {
     const detailed = await systemPromptFor({ [STUDIO_PI_RESPONSE_STYLE_ENV]: "detailed" });
     assert.include(detailed, STUDIO_DETAILED_RESPONSE_STYLE_INSTRUCTIONS);
     assert.notInclude(detailed, STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS);
+  });
+
+  it("follows the turn's style file while the same process runs, either way", async () => {
+    const dir = NodeFS.mkdtempSync(`${process.env.TMPDIR ?? "/tmp"}/pi-style-`);
+    const file = `${dir}/style`;
+    try {
+      const hook = (
+        await loadHandlers({
+          [STUDIO_PI_RESPONSE_STYLE_ENV]: "concise",
+          [STUDIO_PI_RESPONSE_STYLE_FILE_ENV]: file,
+        })
+      ).get("before_agent_start") as unknown as (event: { systemPrompt: string }) => {
+        systemPrompt: string;
+      };
+      const prompt = () => hook({ systemPrompt: "PI_BASE" }).systemPrompt;
+      // No file and an empty one both keep the style the session started with.
+      assert.include(prompt(), STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS);
+      NodeFS.writeFileSync(file, "");
+      assert.include(prompt(), STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS);
+      NodeFS.writeFileSync(file, "detailed");
+      assert.include(prompt(), STUDIO_DETAILED_RESPONSE_STYLE_INSTRUCTIONS);
+      assert.notInclude(prompt(), STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS);
+      NodeFS.writeFileSync(file, "concise");
+      assert.include(prompt(), STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS);
+    } finally {
+      NodeFS.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -140,11 +171,13 @@ async function loadRequestHook(): Promise<RequestHook> {
   const source = NodeModule.stripTypeScriptTypes(
     PI_STUDIO_MCP_EXTENSION_SOURCE.replace('import { Type } from "typebox";', "")
       .replace('import * as NodeCrypto from "node:crypto";', "")
+      .replace('import * as NodeFS from "node:fs";', "")
       .replace("export default async function", "async function"),
   );
   await NodeVM.runInNewContext(`${source}\nstudioMcpExtension(pi)`, {
     process: { env: {} },
     NodeCrypto,
+    NodeFS,
     pi: { on: (name: string, handler: RequestHook) => handlers.set(name, handler) },
   });
   const hook = handlers.get("before_provider_request");

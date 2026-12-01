@@ -42,6 +42,10 @@ import {
 import { handoffBudget } from "../ContextHandoffBudget.ts";
 import { makePiAdapterV2, PI_PROVIDER } from "./PiAdapterV2.ts";
 import { makePiRpcConnection, type PiRpcRecord } from "./PiRpc.ts";
+import {
+  STUDIO_PI_RESPONSE_STYLE_ENV,
+  STUDIO_PI_RESPONSE_STYLE_FILE_ENV,
+} from "./piStudioMcpExtensionSource.ts";
 
 const layerServerConfig = ServerConfig.layerTest(process.cwd(), {
   prefix: "studio-pi-v2-adapter-",
@@ -397,6 +401,7 @@ const startTurn = Effect.fnUntraced(function* (
   selection?: ModelSelection,
   runOrdinal = 1,
   threadId = THREAD_ID,
+  policy = runtimePolicy,
 ) {
   const appThread = yield* makeAppThread(model, threadId);
   const runId = RunId.make(`run:${threadId}:${runOrdinal}`);
@@ -417,7 +422,7 @@ const startTurn = Effect.fnUntraced(function* (
       creationSource: "web",
     },
     modelSelection: selection ?? modelSelection(model),
-    runtimePolicy,
+    runtimePolicy: policy,
   });
 });
 
@@ -461,6 +466,49 @@ const expectModelFailure = (errorMessage: string) =>
   }).pipe(Effect.scoped, Effect.provide(layerTest));
 
 describe("PiAdapterV2", () => {
+  it.effect("hands each turn's reply style to the running session", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      const { env } = fake.lastSpawn();
+      assert.strictEqual(env[STUDIO_PI_RESPONSE_STYLE_ENV], "concise");
+      const file = env[STUDIO_PI_RESPONSE_STYLE_FILE_ENV];
+      assert.isDefined(file);
+      const turn = (ordinal: number, responseStyle: "concise" | "detailed") =>
+        Effect.gen(function* () {
+          yield* startTurn(
+            runtime,
+            providerThread,
+            "default",
+            [],
+            `Turn ${ordinal}`,
+            undefined,
+            ordinal,
+            THREAD_ID,
+            ProviderAdapterV2RuntimePolicy.make({ ...runtimePolicy, responseStyle }),
+          );
+          yield* fake.takeRequest("prompt");
+          // Read as the extension reads it, once the prompt has arrived.
+          const style = yield* fileSystem.readFileString(file!);
+          yield* fake.emit({ type: "agent_start" });
+          yield* fake.emit({ type: "agent_end", messages: [], willRetry: false });
+          yield* fake.emit({ type: "agent_settled" });
+          yield* takeEvent((event) => event.type === "turn.terminal");
+          return style;
+        });
+      // Empty until the style changes: the session started with it.
+      assert.strictEqual(yield* turn(1, "concise"), "");
+      assert.strictEqual(yield* turn(2, "detailed"), "detailed");
+      assert.strictEqual(yield* turn(3, "concise"), "concise");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("stops provider-initiated work that has no Studio turn owner", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;
