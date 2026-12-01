@@ -23,7 +23,7 @@ import { SidebarInset } from "~/components/ui/sidebar";
 import { Spinner } from "~/components/ui/spinner";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isElectron } from "~/env";
-import { useProjects } from "~/state/entities";
+import { useAllEnvironmentShellsBootstrapped, useProjects } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { isRestoredStart } from "~/lib/lastSessionLocation";
 
@@ -36,6 +36,7 @@ function DesignRoute() {
   const decoded = useMemo(() => decodeDesignKey(designKey), [designKey]);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const projects = useProjects();
+  const shellsBootstrapped = useAllEnvironmentShellsBootstrapped();
   const navigate = useNavigate();
   const projectId = decoded?.owner.kind === "project" ? decoded.owner.projectId : null;
   const project =
@@ -59,16 +60,38 @@ function DesignRoute() {
   );
   const loaded = useAppDesignDocument(environmentId, address);
   useEffect(() => {
+    if (isRestoredStart() && decoded === null) {
+      void navigate({ to: "/", replace: true });
+      return;
+    }
+    if (
+      isRestoredStart() &&
+      decoded?.owner.kind === "project" &&
+      !shellsBootstrapped &&
+      environmentId === null
+    ) {
+      return;
+    }
+    if (
+      isRestoredStart() &&
+      decoded?.owner.kind === "project" &&
+      shellsBootstrapped &&
+      environmentId === null
+    ) {
+      void navigate({ to: "/", replace: true });
+      return;
+    }
     if (
       isRestoredStart() &&
       environmentId !== null &&
       loaded.initial === null &&
       !loaded.isPending &&
-      (loaded.notFound || loaded.error !== null)
+      loaded.movedTo === null &&
+      loaded.notFound
     ) {
       void navigate({ to: "/", replace: true });
     }
-  }, [environmentId, loaded.error, loaded.initial, loaded.isPending, loaded.notFound, navigate]);
+  }, [decoded, environmentId, shellsBootstrapped, loaded.initial, loaded.isPending, loaded.movedTo, loaded.notFound, navigate]);
   // A design that moved into a project answers its old link with where it went.
   useMovedDesignRedirect(loaded.movedTo);
   const ownerLabel =
