@@ -19,9 +19,8 @@ const server = NodeHttp.createServer(async (req, res) => {
     const pathname = new URL(req.url, "http://localhost").pathname;
     const file = NodePath.resolve(site, `.${pathname === "/" ? "/index.html" : pathname}`);
     if (!file.startsWith(site + NodePath.sep)) return void res.writeHead(403).end();
-    res
-      .writeHead(200, { "Content-Type": MIME[NodePath.extname(file)] ?? "text/html" })
-      .end(await NodeFSP.readFile(file));
+    const body = await NodeFSP.readFile(file);
+    res.writeHead(200, { "Content-Type": MIME[NodePath.extname(file)] ?? "text/html" }).end(body);
   } catch {
     res.writeHead(404).end();
   }
@@ -48,9 +47,14 @@ for (const [kind, theme, width] of [
   const facts = await page.evaluate(() => ({
     disabled: document.querySelector('[data-testid="claude-ship-open-terminal"]')?.disabled,
     line: document.querySelector('[data-testid="claude-ship-line"]')?.textContent,
+    clipped: (() => {
+      const line = document.querySelector('[data-testid="claude-ship-line"]');
+      return line !== null && line.scrollWidth > line.clientWidth;
+    })(),
     sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth,
   }));
   if (facts.sideways) problems.push(`${kind}/${theme}/${width}: sideways scroll`);
+  if (facts.clipped) problems.push(`${kind}/${theme}/${width}: command line clipped`);
   if ((kind === "outdated") !== Boolean(facts.disabled))
     problems.push(`${kind}: Open disabled=${facts.disabled}`);
   await page.screenshot({

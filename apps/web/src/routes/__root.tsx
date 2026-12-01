@@ -33,6 +33,7 @@ import { AwayDialogHost } from "../components/away/AwayDialog";
 import { MachineToolInstallDialogHost } from "../components/machineTools/MachineToolInstallDialog";
 import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
 import { SignInViewerHost } from "../components/signIn/SignInViewer";
+import { ClaudeShipLaunchHost } from "../components/chat/claudeShipLaunches";
 import {
   DeviceApprovalNoticesHost,
   DeviceApprovalPromptHost,
@@ -285,6 +286,7 @@ function RootRouteView() {
           {/* Setup can start Restart to update, which asks before stopping running work. */}
           <ConfirmDialogHost />
           <SignInViewerHost />
+          <ClaudeShipLaunchHost />
           {/* 1327: a device can ask this machine, or wait on another, during setup too. */}
           {primaryEnvironmentAuthenticated ? <DeviceApprovalPromptHost /> : null}
           <DeviceWaitingForApprovalHost />
@@ -361,6 +363,7 @@ function RootRouteView() {
           <ReopenClosedViewShortcut />
           <ConfirmDialogHost />
           <SignInViewerHost />
+          <ClaudeShipLaunchHost />
           {primaryEnvironmentAuthenticated ? <DeviceApprovalPromptHost /> : null}
           <DeviceWaitingForApprovalHost />
           <DeviceApprovalNoticesHost />
