@@ -76,55 +76,59 @@ describe("DesktopUpdates update quit guards", () => {
       );
     });
 
-  it.effect("work not at rest leaves the install for later: no idle proof, quit or backend stop", () =>
-    run((harness) =>
-      Effect.gen(function* () {
-        const desktopState = yield* DesktopState.DesktopState;
-        const log: Array<string> = [];
-        const busy = fakeGuard(log);
-        busy.answer(false);
-        yield* Ref.set(desktopState.updateQuitGuards, [busy.guard]);
-        const updates = yield* downloaded(harness);
+  it.effect(
+    "work not at rest leaves the install for later: no idle proof, quit or backend stop",
+    () =>
+      run((harness) =>
+        Effect.gen(function* () {
+          const desktopState = yield* DesktopState.DesktopState;
+          const log: Array<string> = [];
+          const busy = fakeGuard(log);
+          busy.answer(false);
+          yield* Ref.set(desktopState.updateQuitGuards, [busy.guard]);
+          const updates = yield* downloaded(harness);
 
-        const result = yield* updates.installPrepared("1.2.4", {
-          beforeQuit: Effect.sync(() => {
-            log.push("beforeQuit");
-            return true;
-          }),
-        });
-        assert.isFalse(result.accepted);
-        assert.equal(result.reason, "busy");
-        assert.deepEqual(log, ["quiet"]);
-        assert.equal(harness.quits(), 0);
-        assert.deepEqual(harness.installSteps, []);
-        assert.isFalse(yield* Ref.get(desktopState.quitting));
-        assert.isFalse(yield* updates.isActionActive);
-      }),
-    ),
+          const result = yield* updates.installPrepared("1.2.4", {
+            beforeQuit: Effect.sync(() => {
+              log.push("beforeQuit");
+              return true;
+            }),
+          });
+          assert.isFalse(result.accepted);
+          assert.equal(result.reason, "busy");
+          assert.deepEqual(log, ["quiet"]);
+          assert.equal(harness.quits(), 0);
+          assert.deepEqual(harness.installSteps, []);
+          assert.isFalse(yield* Ref.get(desktopState.quitting));
+          assert.isFalse(yield* updates.isActionActive);
+        }),
+      ),
   );
 
-  it.effect("the guard waits before the idle proof; nothing waits between the proof and the quit", () =>
-    run((harness) =>
-      Effect.gen(function* () {
-        const desktopState = yield* DesktopState.DesktopState;
-        const log: Array<string> = [];
-        const quiet = fakeGuard(log);
-        quiet.answer(true);
-        yield* Ref.set(desktopState.updateQuitGuards, [quiet.guard]);
-        const updates = yield* downloaded(harness);
+  it.effect(
+    "the guard waits before the idle proof; nothing waits between the proof and the quit",
+    () =>
+      run((harness) =>
+        Effect.gen(function* () {
+          const desktopState = yield* DesktopState.DesktopState;
+          const log: Array<string> = [];
+          const quiet = fakeGuard(log);
+          quiet.answer(true);
+          yield* Ref.set(desktopState.updateQuitGuards, [quiet.guard]);
+          const updates = yield* downloaded(harness);
 
-        const result = yield* updates.installPrepared("1.2.4", {
-          beforeQuit: Effect.sync(() => {
-            log.push("beforeQuit");
-            return true;
-          }),
-        });
-        assert.isTrue(result.accepted);
-        assert.deepEqual(log, ["quiet", "beforeQuit", "commit"]);
-        assert.deepEqual(harness.installSteps, ["quitAndInstall"]);
-        assert.equal(quiet.hold.releases, 0);
-      }),
-    ),
+          const result = yield* updates.installPrepared("1.2.4", {
+            beforeQuit: Effect.sync(() => {
+              log.push("beforeQuit");
+              return true;
+            }),
+          });
+          assert.isTrue(result.accepted);
+          assert.deepEqual(log, ["quiet", "beforeQuit", "commit"]);
+          assert.deepEqual(harness.installSteps, ["quitAndInstall"]);
+          assert.equal(quiet.hold.releases, 0);
+        }),
+      ),
   );
 
   it.effect("an idle proof that fails after the guard lets go of the hold", () =>
@@ -150,38 +154,40 @@ describe("DesktopUpdates update quit guards", () => {
     ),
   );
 
-  it.effect("an updater error while the guard waits: the hold goes, nothing quits, a later install can", () =>
-    run((harness) =>
-      Effect.gen(function* () {
-        const desktopState = yield* DesktopState.DesktopState;
-        const log: Array<string> = [];
-        const slow = fakeGuard(log);
-        yield* Ref.set(desktopState.updateQuitGuards, [slow.guard]);
-        const updates = yield* downloaded(harness);
+  it.effect(
+    "an updater error while the guard waits: the hold goes, nothing quits, a later install can",
+    () =>
+      run((harness) =>
+        Effect.gen(function* () {
+          const desktopState = yield* DesktopState.DesktopState;
+          const log: Array<string> = [];
+          const slow = fakeGuard(log);
+          yield* Ref.set(desktopState.updateQuitGuards, [slow.guard]);
+          const updates = yield* downloaded(harness);
 
-        const install = yield* updates.installPrepared("1.2.4").pipe(Effect.forkScoped);
-        yield* settle;
-        assert.deepEqual(log, ["quiet"]);
-        harness.emit("error", new Error("updater failed"));
-        yield* settle;
-        // Recovery took the attempt; the guard's late hold is let go of at once.
-        slow.answer(true);
-        const result = yield* Fiber.join(install);
-        assert.isFalse(result.accepted);
-        assert.deepEqual(log, ["quiet", "release"]);
-        assert.equal(slow.hold.commits, 0);
-        assert.equal(harness.quits(), 0);
-        assert.isFalse(harness.installSteps.includes("quitAndInstall"));
-        assert.isFalse(yield* updates.isActionActive);
+          const install = yield* updates.installPrepared("1.2.4").pipe(Effect.forkScoped);
+          yield* settle;
+          assert.deepEqual(log, ["quiet"]);
+          harness.emit("error", new Error("updater failed"));
+          yield* settle;
+          // Recovery took the attempt; the guard's late hold is let go of at once.
+          slow.answer(true);
+          const result = yield* Fiber.join(install);
+          assert.isFalse(result.accepted);
+          assert.deepEqual(log, ["quiet", "release"]);
+          assert.equal(slow.hold.commits, 0);
+          assert.equal(harness.quits(), 0);
+          assert.isFalse(harness.installSteps.includes("quitAndInstall"));
+          assert.isFalse(yield* updates.isActionActive);
 
-        // A later attempt gets its own hold and goes ahead.
-        const next = fakeGuard(log);
-        next.answer(true);
-        yield* Ref.set(desktopState.updateQuitGuards, [next.guard]);
-        assert.isTrue((yield* updates.installPrepared("1.2.4")).accepted);
-        assert.equal(next.hold.commits, 1);
-      }),
-    ),
+          // A later attempt gets its own hold and goes ahead.
+          const next = fakeGuard(log);
+          next.answer(true);
+          yield* Ref.set(desktopState.updateQuitGuards, [next.guard]);
+          assert.isTrue((yield* updates.installPrepared("1.2.4")).accepted);
+          assert.equal(next.hold.commits, 1);
+        }),
+      ),
   );
 
   it.effect("an install interrupted while the guard waits aborts it, and nothing quits", () =>
