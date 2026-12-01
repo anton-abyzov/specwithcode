@@ -13,6 +13,7 @@ import { ThreadRouteProblem } from "./ThreadRouteProblem";
 import { resolveDraftPromotionNavigationTarget, threadHasStarted } from "./ChatView.logic";
 import { waitForDraftHeroTransition } from "./chat/draftHeroTransition";
 import { SidebarInset } from "./ui/sidebar";
+import { isRestoredStart } from "../lib/lastSessionLocation";
 import {
   composerDraftHasUserContent,
   finalizePromotedDraftThreadByRef,
@@ -50,6 +51,8 @@ import {
  */
 export function ThreadRouteView({ target }: { target: ThreadRouteTarget }) {
   const navigate = useNavigate();
+  // Reopened by a restart (lastSessionLocation): a thread gone since falls back to Overview.
+  const restoredStart = isRestoredStart();
   const legacySidebarEnabled = useLegacySidebarEnabled();
   const projectGroups = useSettingsProjectGroups();
   const draftId = target.kind === "draft" ? target.draftId : null;
@@ -239,11 +242,19 @@ export function ThreadRouteView({ target }: { target: ThreadRouteTarget }) {
     if (renderState === "missing") {
       const { clearPendingFileDropsForThread } = useSidebarPendingFileDropStore.getState();
       clearPendingFileDropsForThread(target.threadRef);
-      if (shownThreadKey === serverThreadKey) {
+      if (shownThreadKey === serverThreadKey || restoredStart) {
         void navigate({ to: "/", replace: true });
       }
     }
-  }, [bootstrapComplete, navigate, renderState, serverThreadKey, shownThreadKey, target]);
+  }, [
+    bootstrapComplete,
+    navigate,
+    renderState,
+    restoredStart,
+    serverThreadKey,
+    shownThreadKey,
+    target,
+  ]);
 
   useEffect(() => {
     if (target.kind !== "server" || !serverThreadStarted || !draftThread) {

@@ -212,3 +212,22 @@ export function windowPositionIsReported(input: {
     (Boolean(input.env.WAYLAND_DISPLAY) && !input.env.DISPLAY)
   );
 }
+
+export interface WindowRestoreMode {
+  readonly fullScreen: boolean;
+  readonly maximized: boolean;
+}
+
+// How a window opens at launch. Full screen comes back only on the monitor it
+// was on (`fullScreenOnSavedDisplay`). A window saved in full screen whose
+// monitor is not there yet (unplugged, or asleep while an update restarts the
+// app) opens maximized instead of as a small window; it goes back to full
+// screen when that monitor appears. `maximized` is the state under full
+// screen, so leaving full screen later lands on a maximized window too.
+export function resolveRestoreMode(
+  saved: { readonly maximized: boolean; readonly fullScreen: boolean },
+  fullScreenOnSavedDisplay: boolean,
+): WindowRestoreMode {
+  const fullScreen = saved.fullScreen && fullScreenOnSavedDisplay;
+  return { fullScreen, maximized: saved.maximized || (saved.fullScreen && !fullScreen) };
+}
