@@ -492,13 +492,16 @@ def newer_release_after_rollback(agent, verified):
     and no rollback error, and the installation is the one that attempt started from. Or after
     a refusal that changed nothing (refused_unchanged): on M4, November 18, 2026, a routine that
     rewrote its row during the 1.0.344 snapshot refused it in preflight, its bounded retry was
-    voided by a cancel two minutes later, and 1.0.345 to 1.0.356 were all held for a day."""
+    voided by a cancel two minutes later, and 1.0.345 to 1.0.356 were all held for a day.
+    Or after an install that landed but whose helper died before its checks (landed_unproven)."""
     ua = _ua(agent)
     last = agent.state.get('lastInstall') or {}
     try:
         failed, offered = ua.version_tuple(last.get('version')), ua.version_tuple(verified['version'])
+        landed = (last.get('version') == agent.inst['version']
+                  and last.get('sourceCommit') == agent.inst['sourceCommit'])
         if (last.get('result') != 'failed' or failed is None or offered is None or offered <= failed
-                or last.get('previousSourceCommit') != agent.inst['sourceCommit']
+                or (last.get('previousSourceCommit') != agent.inst['sourceCommit'] and not landed)
                 or verified['binding']['installedSourceCommit'] != agent.inst['sourceCommit']):
             return False
         path = ua.owned(pathlib.Path(last['receipt']), agent.home)
@@ -512,10 +515,48 @@ def newer_release_after_rollback(agent, verified):
         rolled_back = (value.get('identity') == agent.identity and value.get('result') == 'update-failed'
                        and value.get('pointers') == 'previous-release' and value.get('rollback') in CLEAN_ROLLBACKS
                        and 'rollbackError' not in value)
-        return ((rolled_back or refused_unchanged(ua, value, agent.identity))
-                and installation_fingerprint(agent) is not None)
+        proven = landed_unproven(agent, value, last) if landed else \
+            (rolled_back or refused_unchanged(ua, value, agent.identity))
+        return proven and installation_fingerprint(agent) is not None
     except (ua.AgentError, OSError, ValueError, KeyError, TypeError, AttributeError):
         return False
+
+
+def landed_unproven(agent, value, last):
+    """The helper restarted the service into the attempted release and died before its checks
+    ran: the receipt stops at restart-requested with no result, error, pointers or rollback,
+    names the installed archive and the commit the attempt started from, and its helper is gone.
+    On M4, November 30, 2026, a power-button reset during the readiness check of 1.1.4 left
+    this receipt; 1.1.4 ran after the boot, but the agent held 1.1.9 as a failure of 1.1.4.
+    The newer release's own snapshot and preflight still check the running service before it
+    installs. A helper that may still run (a timed-out pass leaves it) keeps the hold; a pass's
+    leftover marker is settled before this runs (settle_interrupted), and the pass's own marker
+    exists while it rechecks before the apply (automatic_withdrawn)."""
+    ua = _ua(agent)
+    installed = ua.read_json(agent.own / 'installation.json', agent.home)
+    before, pid, archive = value.get('before'), value.get('helperPid'), value.get('newArchiveSha256')
+    return (value.get('identity') == agent.identity and value.get('phase') == 'restart-requested'
+            and not any(key in value for key in ('result', 'error', 'pointers', 'rollback', 'rollbackError'))
+            and isinstance(archive, str) and ua.HEX64.fullmatch(archive) is not None
+            and archive == installed.get('archiveSha256')
+            and installed.get('sourceCommit') == agent.inst['sourceCommit']
+            and isinstance(before, dict) and before.get('identity') == agent.identity
+            and before.get('artifactSourceCommit') == last.get('previousSourceCommit')
+            and before.get('artifactSourceCommit') != agent.inst['sourceCommit']
+            and type(pid) is int and helper_gone(pid))
+
+
+def helper_gone(pid):
+    """True only when no process has this pid; one that exists, even another user's, may be it."""
+    if pid <= 1:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    return False
 
 
 def automatic_retry(agent, verified):
