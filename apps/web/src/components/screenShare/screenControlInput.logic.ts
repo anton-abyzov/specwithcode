@@ -655,7 +655,12 @@ export class ControlInput {
       if (flag === "metaKey" && this.keepsPressed) {
         for (const code of codes)
           if (code !== except && this.keys.has(code))
-            this.push({ t: "key", code, down: false, ...(this.commandHeldBut(code) ? {} : { keepPressed: true as const }) });
+            this.push({
+              t: "key",
+              code,
+              down: false,
+              ...(this.commandHeldBut(code) ? {} : { keepPressed: true as const }),
+            });
         if (!this.commandHeld && this.underCommand.size > 0) this.sweepPending = true;
         continue;
       }
