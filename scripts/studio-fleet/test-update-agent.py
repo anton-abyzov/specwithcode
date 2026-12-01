@@ -108,6 +108,14 @@ receipt['sourceCommit'] = control.get('newCommit', 'b' * 40)
 receipt['archiveSha256'] = args.sha256
 receipt['release'] = str(home / '.specwithcode/install/releases' / args.sha256[:20])
 path.write_text(json.dumps(receipt))
+if applies <= control.get('applyDieAfterSwitch', 0):
+    # What update.py leaves when the machine resets during the readiness check (m4, 1.1.4).
+    pathlib.Path(args.output).write_text(json.dumps(dict({
+        'identity': args.identity, 'phase': 'restart-requested', 'newArchiveSha256': args.sha256,
+        'before': {'schemaVersion': 1, 'identity': args.identity, 'artifactSourceCommit': prestate['artifactSourceCommit']},
+        'helperPid': 999999, 'restartStartedAt': '2026-11-30T20:16:13+00:00', 'stateBackupMethod': 'clone'},
+        **control.get('dieReceipt', {}))))
+    sys.exit(1)
 if control.get('applyFailAfterSwitch'):
     pathlib.Path(args.output).write_text(json.dumps({'result': 'update-failed', 'rollback': 'held-for-safe-review',
                                                      **control.get('switchReceipt', {})}))

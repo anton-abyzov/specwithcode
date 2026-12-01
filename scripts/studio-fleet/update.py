@@ -1172,17 +1172,22 @@ def _apply(identity, expected, archive, archive_sha, output, *, allow_existing_b
         progress_file.finish('verified', timings)
         clear_install_gate(own, home)
     except BaseException as error:
-        lap('untilFailure')  # The phase that failed, up to the failure.
+        failure = {**progress, 'result': 'update-failed', 'rollback': 'held-for-safe-review',
+                   'error': describe_error(error), 'attemptedAfter': after}
+        if restart_requested and service_started:
+            failure['pointers'] = 'new-release'  # Until a rollback step below switches them.
+        # Before any progress write or cleanup: a helper that dies during them leaves this failure, never a bare
+        # restart-requested receipt (update_agent_recovery.landed_unproven).
+        output.write_text(json.dumps(failure, indent=2) + '\n')
+        lap('untilFailure')  # The phase that failed, up to the failure (writes the progress file).
         after_proof.abandon(held, kept)  # The reader, the reference image and the kept lines, whichever exist.
         progress_file.rollback()
         if restart_requested and not service_started:
             # launchd refused the job or did not answer: the new release may run only if it is loaded.
             restart_requested = service_started = job_loaded(domain, before['serviceLabel'])
-        failure = {**progress, 'result': 'update-failed', 'rollback': 'held-for-safe-review',
-                   'error': describe_error(error), 'attemptedAfter': after}
-        if restart_requested:
-            failure['pointers'] = 'new-release'  # Until a rollback step below switches them.
-        output.write_text(json.dumps(failure, indent=2) + '\n')
+            if restart_requested:
+                failure['pointers'] = 'new-release'
+                output.write_text(json.dumps(failure, indent=2) + '\n')
         # A failed proof never authorizes killing native work that appeared meanwhile.
         try:
             plist = home / 'Library/LaunchAgents' / (before['serviceLabel'] + '.plist')
