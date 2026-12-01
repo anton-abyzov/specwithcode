@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -66,10 +67,14 @@ describe("DesktopUpdates update quit guards", () => {
       never,
       DesktopState.DesktopState | DesktopUpdates.DesktopUpdates | Scope.Scope
     >,
+    options: { readonly stopBackend?: (harness: ReturnType<typeof makeHarness>) => Effect.Effect<void> } = {},
   ) =>
     Effect.gen(function* () {
-      const harness = makeHarness({
+      const harness: ReturnType<typeof makeHarness> = makeHarness({
         checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
+        ...(options.stopBackend === undefined
+          ? {}
+          : { stopBackend: Effect.suspend(() => options.stopBackend!(harness)) }),
       });
       yield* Effect.scoped(body(harness)).pipe(
         Effect.provide(Layer.merge(TestClock.layer(), harness.layer)),
@@ -190,7 +195,7 @@ describe("DesktopUpdates update quit guards", () => {
       ),
   );
 
-  it.effect("an install interrupted while the guard waits aborts it, and nothing quits", () =>
+  it.effect("an install interrupted while the guard waits lets go of everything; a retry runs", () =>
     run((harness) =>
       Effect.gen(function* () {
         const desktopState = yield* DesktopState.DesktopState;
@@ -205,7 +210,115 @@ describe("DesktopUpdates update quit guards", () => {
         assert.isTrue(slow.hold.aborted);
         assert.equal(harness.quits(), 0);
         assert.deepEqual(harness.installSteps, []);
+        assert.isFalse(yield* updates.isActionActive);
+
+        const next = fakeGuard(log);
+        next.answer(true);
+        yield* Ref.set(desktopState.updateQuitGuards, [next.guard]);
+        assert.isTrue((yield* updates.installPrepared("1.2.4")).accepted);
       }),
+    ),
+  );
+
+  it.effect("an install interrupted during its idle proof releases its hold and reservation", () =>
+    run((harness) =>
+      Effect.gen(function* () {
+        const desktopState = yield* DesktopState.DesktopState;
+        const log: Array<string> = [];
+        const quiet = fakeGuard(log);
+        quiet.answer(true);
+        yield* Ref.set(desktopState.updateQuitGuards, [quiet.guard]);
+        const updates = yield* downloaded(harness);
+
+        const install = yield* updates
+          .installPrepared("1.2.4", { beforeQuit: Effect.never })
+          .pipe(Effect.forkScoped);
+        yield* settle;
+        assert.deepEqual(log, ["quiet"]);
+        yield* Fiber.interrupt(install);
+        assert.equal(quiet.hold.releases, 1);
+        assert.equal(quiet.hold.commits, 0);
+        assert.isFalse(yield* updates.isActionActive);
+        assert.deepEqual(harness.installSteps, []);
+
+        const next = fakeGuard(log);
+        next.answer(true);
+        yield* Ref.set(desktopState.updateQuitGuards, [next.guard]);
+        assert.isTrue((yield* updates.installPrepared("1.2.4")).accepted);
+      }),
+    ),
+  );
+
+  it.effect("an old attempt's late idle refusal leaves a later attempt's reservation alone", () =>
+    run((harness) =>
+      Effect.gen(function* () {
+        const desktopState = yield* DesktopState.DesktopState;
+        const log: Array<string> = [];
+        const first = fakeGuard(log);
+        first.answer(true);
+        yield* Ref.set(desktopState.updateQuitGuards, [first.guard]);
+        const updates = yield* downloaded(harness);
+
+        // A waits on its idle proof; the updater fails and recovery takes A.
+        const proofA = yield* Deferred.make<boolean>();
+        const installA = yield* updates
+          .installPrepared("1.2.4", { beforeQuit: Deferred.await(proofA) })
+          .pipe(Effect.forkScoped);
+        yield* settle;
+        harness.emit("error", new Error("updater failed"));
+        yield* settle;
+        assert.equal(first.hold.releases, 1);
+
+        // B takes the updater and waits on its own idle proof.
+        const second = fakeGuard(log);
+        second.answer(true);
+        yield* Ref.set(desktopState.updateQuitGuards, [second.guard]);
+        const proofB = yield* Deferred.make<boolean>();
+        const installB = yield* updates
+          .installPrepared("1.2.4", { beforeQuit: Deferred.await(proofB) })
+          .pipe(Effect.forkScoped);
+        yield* settle;
+        assert.isTrue(yield* updates.isActionActive);
+
+        // A's proof comes back refused: B keeps its reservation and its hold.
+        yield* Deferred.succeed(proofA, false);
+        assert.isFalse((yield* Fiber.join(installA)).accepted);
+        assert.isTrue(yield* updates.isActionActive);
+        assert.equal(second.hold.releases, 0);
+
+        yield* Deferred.succeed(proofB, true);
+        assert.isTrue((yield* Fiber.join(installB)).accepted);
+        assert.equal(second.hold.commits, 1);
+        assert.equal(first.hold.commits, 0);
+        assert.equal(harness.installSteps.filter((step) => step === "quitAndInstall").length, 1);
+      }),
+    ),
+  );
+
+  it.effect("recovery while the backends stop: they start again and nothing quits", () =>
+    run(
+      (harness) =>
+        Effect.gen(function* () {
+          const desktopState = yield* DesktopState.DesktopState;
+          const log: Array<string> = [];
+          const quiet = fakeGuard(log);
+          quiet.answer(true);
+          yield* Ref.set(desktopState.updateQuitGuards, [quiet.guard]);
+          const updates = yield* downloaded(harness);
+
+          const result = yield* updates.installPrepared("1.2.4");
+          assert.isTrue(result.failed);
+          assert.isFalse(harness.installSteps.includes("quitAndInstall"));
+          assert.isTrue(harness.installSteps.includes("startBackend"));
+          assert.equal(quiet.hold.releases, 1);
+          assert.isFalse(yield* Ref.get(desktopState.quitting));
+        }),
+      {
+        stopBackend: (harness) =>
+          Effect.sync(() => harness.emit("error", new Error("updater failed"))).pipe(
+            Effect.andThen(settle),
+          ),
+      },
     ),
   );
 });

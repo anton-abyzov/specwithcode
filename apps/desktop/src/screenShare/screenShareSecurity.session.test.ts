@@ -518,8 +518,8 @@ describe("fixes review round 3: updates, idle and teardown", () => {
     exit.resolve();
     await r.sessions.controlGone();
     await viewer.drain();
-    // Back to viewing once for the end, once for the refusals: not once per ask.
-    expect(r.banners.length - shown).toBeLessThanOrEqual(2);
+    // Back to viewing once for that teardown: Stop and every refused ask share it.
+    expect(r.banners.length - shown).toBe(1);
     expect(r.banners.at(-1)?.controlling).toBeUndefined();
   });
 
@@ -538,5 +538,20 @@ describe("fixes review round 3: updates, idle and teardown", () => {
     await r.sessions.controlGone();
     await viewer.tell(SCREEN_SHARE_RECORD.controlRequest, {});
     await vi.waitFor(() => expect(r.control.starts).toBe(2));
+  });
+
+  it("a hold aborted after it came back, before the updater took it, still lifts its fence", async () => {
+    const r = rig();
+    const { guard, hides } = guardOf(r);
+    const abort = new AbortController();
+    const hold = await guard.quiet(abort.signal);
+    expect(hold).not.toBeNull();
+    expect(r.published.at(-1)).toBe(true);
+    // Interrupted in the handoff: nobody holds this hold, but the abort still reaches the guard.
+    abort.abort();
+    expect(r.published.at(-1)).toBe(false);
+    expect(hold!.commit()).toBe(false);
+    expect(hides.count).toBe(0);
+    expect(await connect(r, await makeDevice("Phone"), { sid: SID2 })).not.toBeNull();
   });
 });

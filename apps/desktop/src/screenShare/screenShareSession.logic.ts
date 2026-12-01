@@ -1346,12 +1346,21 @@ export class ScreenShareSessions {
     control.mode = "off";
     this.sendControl(session, { mode: "viewing", reason: "unavailable" });
     this.deps.changed();
-    // One wait per session however often it asks (fixes round 4).
+    this.viewingOnceGone(session);
+  }
+
+  /**
+   * The viewing banner, once every helper is gone: one wait per session, shared by Stop and every
+   * refused ask during that teardown (fixes rounds 4 and 5). Skipped when control came back
+   * meanwhile; a banner that cannot be shown ends the session.
+   */
+  private viewingOnceGone(session: Session): void {
     if (this.restoreAfterTeardown === session) return;
     this.restoreAfterTeardown = session;
     void this.controlGone().then(() => {
       if (this.restoreAfterTeardown === session) this.restoreAfterTeardown = null;
-      if (this.session !== session || control.mode !== "off") return;
+      const mode = session.control.mode;
+      if (this.session !== session || mode === "starting" || mode === "on") return;
       if (!this.deps.banner.show(this.bannerView(session, false))) this.end(session, "banner_lost");
     });
   }
@@ -1619,13 +1628,9 @@ export class ScreenShareSessions {
     const helperGone = this.endControl(session);
     // 1519 security review: "is controlling" stays until the helper has exited.
     // Skipped only when control came back meanwhile: a new ask still gets the viewing banner.
-    const backToViewing = () => {
-      const mode = session.control.mode;
-      if (this.session !== session || mode === "starting" || mode === "on") return;
-      if (!this.deps.banner.show(this.bannerView(session, false))) this.end(session, "banner_lost");
-    };
-    if (helperGone === null) backToViewing();
-    else void helperGone.then(backToViewing);
+    if (helperGone !== null) this.viewingOnceGone(session);
+    else if (this.session === session && !this.deps.banner.show(this.bannerView(session, false)))
+      this.end(session, "banner_lost");
     if (this.session !== session) return;
     this.auditLive(session);
     this.sendControl(session, { mode: "viewing", reason });

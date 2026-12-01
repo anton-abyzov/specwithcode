@@ -715,10 +715,10 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
   );
 
   // 1519 security review: Electron's updater quits without this shutdown and waits on every
-  // window, and the banner is one only its owner closes. So the install first stops new sessions,
-  // ends a live one when a person asked for it, waits for the control helper to be gone and takes
-  // the banner down. A helper whose exit is not confirmed keeps its banner and leaves the install
-  // for later.
+  // window, and the banner is one only its owner closes. So the install first stops new sessions
+  // and waits for the control helper to be gone; the banner goes down only right before the quit.
+  // A live session is never ended for an update, and a helper whose exit is not confirmed keeps
+  // its banner: either leaves the install for later.
   const updateQuitGuard = screenShareUpdateQuitGuard({
     sessions,
     hideBanner: () => windows.hideBanner(),

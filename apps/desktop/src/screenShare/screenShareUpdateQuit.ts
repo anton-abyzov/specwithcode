@@ -39,6 +39,8 @@ export function screenShareUpdateQuitGuard(deps: {
       const fence = sessions.fenceForUpdate();
       if (fence === null) return null;
       const lift = () => sessions.liftUpdateFence(fence);
+      // Kept for the hold's whole life: an abort after the hold was returned, before the updater
+      // took it (fixes round 5), or once the attempt lets go, still lifts this fence.
       signal.addEventListener("abort", lift, { once: true });
       await within(sessions.idle(), LAST_WORD_MS, undefined);
       const gone = await within(
@@ -46,7 +48,6 @@ export function screenShareUpdateQuitGuard(deps: {
         deps.controlWaitMs,
         false,
       );
-      signal.removeEventListener("abort", lift);
       if (!gone || signal.aborted || !sessions.holdsUpdateFence(fence)) {
         lift();
         return null;
