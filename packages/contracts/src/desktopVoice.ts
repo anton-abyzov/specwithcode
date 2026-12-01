@@ -111,18 +111,20 @@ export const DesktopLocalVoicePreviewSchema = Schema.Struct({
   rate: Schema.Number.check(Schema.isBetween({ minimum: 0.35, maximum: 0.6 })),
 });
 
+const TRACE_LANGUAGE_NAMES = new Intl.DisplayNames(["en"], { type: "language", fallback: "none" });
+
 /**
  * A voice language as it may appear in a trace span: the language subtag
- * (2 or 3 letters) and a region, nothing else, so no other text can ride in
- * the field. Anything else is dropped.
+ * alone (2 or 3 letters) that the platform has a name for. One code from a
+ * closed list, so no text can ride in the field: a region is left out, since
+ * two codes side by side can spell words ("is-IT").
  */
 export function voiceTraceLanguage(value: string | null | undefined): string | undefined {
   if (!value) return undefined;
   try {
-    const locale = new Intl.Locale(value.trim().replace(/_/g, "-"));
-    if (!/^[a-z]{2,3}$/.test(locale.language)) return undefined;
-    const region = locale.region !== undefined && /^(?:[A-Z]{2}|\d{3})$/.test(locale.region);
-    return region ? `${locale.language}-${locale.region}` : locale.language;
+    const { language } = new Intl.Locale(value.trim().replace(/_/g, "-"));
+    if (!/^[a-z]{2,3}$/.test(language)) return undefined;
+    return TRACE_LANGUAGE_NAMES.of(language) === undefined ? undefined : language;
   } catch {
     return undefined;
   }

@@ -70,7 +70,7 @@ it("records an ElevenLabs reply's span without its words or audio", () => {
   });
   NodeAssert.deepEqual(trace, {
     "voice.engine": "elevenlabs",
-    "voice.language": "en-US",
+    "voice.language": "en",
     "voice.characters": 20,
     "voice.engineMs": 812,
     // 16,000 bytes of 128 kb/s MP3 is one second.
@@ -87,7 +87,7 @@ it("records an ElevenLabs reply's span without its words or audio", () => {
   NodeAssert.equal(failed["voice.outcome"], "error");
   NodeAssert.equal(failed["voice.error"], "ElevenLabs is not selected in Voice settings.");
   NodeAssert.ok(!("voice.language" in failed));
-  // Only a language and region reach the trace, never other text in the field.
+  // Only one language code reaches the trace, never other text in the field.
   const smuggled = elevenLabsReplyTrace({
     text: "x",
     language: "Keep the blue branch",

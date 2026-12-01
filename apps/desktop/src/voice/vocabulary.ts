@@ -214,9 +214,17 @@ export function withProductVocabulary(
   const settled = new Set<string>();
   const lead = product.map((term) => {
     const key = termKey(term.phrase);
-    const mine = own.get(key);
+    // A built-in alias ("spec wave" for "SpecWeave") follows their line for the word it
+    // writes, unless their line for the alias itself says something.
+    const direct = own.get(key);
+    const target =
+      term.replacement === undefined ? undefined : own.get(termKey(term.replacement));
+    const says = (line: VocabularyTerm | undefined) =>
+      line !== undefined && (line.replacement !== undefined || !isLowercase(line.phrase));
+    const mine = says(direct) ? direct : says(target) ? target : (direct ?? target);
     if (mine === undefined) return term;
-    settled.add(key);
+    if (direct !== undefined) settled.add(key);
+    settled.add(termKey(mine.phrase));
     if (mine.replacement === undefined && isLowercase(mine.phrase)) return term;
     // Their spelling, on the built-in term's pattern, so its split forms still match.
     const written = mine.replacement ?? mine.phrase;
@@ -278,9 +286,10 @@ export const SPEECH_PEAK = 0.02;
 /**
  * What Whisper writes when nobody spoke: sound tags, a lone "you", and the
  * sign-offs of the videos it learned from. Nobody dictates these as a whole phrase.
+ * A sound tag has no digits: "(42 dollars)" is something said in brackets.
  */
 const INVENTIONS =
-  /^(?:\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|[\p{P}\p{S}\s]+|you|(?:thanks|thank you)(?: so much)? for watching|(?:(?:we|i)(?:'ll| will) )?see you (?:in the next (?:video|one)|next time)|subtitles by .*|(?:please |don't forget to )?(?:like and )?subscribe(?: to (?:my|the|our) channel)?|спасибо за просмотр|продолжение следует|субтитры .*)[.!…]*$/iu;
+  /^(?:\[[^\]\d]*\]|\([^)\d]*\)|\*[^*\d]*\*|[\p{P}\p{S}\s]+|you|(?:thanks|thank you)(?: so much)? for watching|(?:(?:we|i)(?:'ll| will) )?see you (?:in the next (?:video|one)|next time)|subtitles by .*|(?:please |don't forget to )?(?:like and )?subscribe(?: to (?:my|the|our) channel)?|спасибо за просмотр|продолжение следует|субтитры .*)[.!…]*$/iu;
 
 /** Real words when spoken, and what a recognizer makes of a near-silent recording. */
 const QUIET_WORDS = /^(?:thank you|thanks|bye|спасибо)[.!]?$/iu;
@@ -369,16 +378,33 @@ function ownScript(code: string): RegExp | null {
 }
 
 /**
- * Noise heard in a pinned language can still come back in another alphabet. Latin
- * is allowed everywhere, because names and code words are written in it.
+ * Noise heard in a pinned language can still come back in another alphabet,
+ * alone or after words that were said (Whisper's stock sign-off). In each
+ * stretch between the language's own letters and digits, everything from the
+ * first letter of another alphabet on goes; Latin is allowed everywhere, because names and code words are
+ * written in it. The text stays as it is when the language is not known.
  */
-function inForeignScript(text: string, language: string | undefined): boolean {
+function withoutForeignScript(text: string, language: string | undefined): string {
   const code = language?.split(/[-_]/)[0]?.toLowerCase() ?? "";
   const own = ownScript(code);
-  if (own === null) return false;
-  const letters = text.match(/\p{L}/gu) ?? [];
-  const foreign = letters.filter((letter) => !own.test(letter)).length;
-  return foreign * 2 > letters.length;
+  if (own === null) return text;
+  // What comes before a stretch's first foreign letter stays: "C++. ", a mark.
+  let kept = "";
+  let stretch = "";
+  let cut = -1;
+  for (const char of text) {
+    if (own.test(char) || /\p{N}/u.test(char)) {
+      kept += cut < 0 ? stretch : `${stretch.slice(0, cut)} `;
+      stretch = "";
+      cut = -1;
+      kept += char;
+    } else {
+      if (cut < 0 && /\p{L}/u.test(char)) cut = stretch.length;
+      stretch += char;
+    }
+  }
+  kept += cut < 0 ? stretch : stretch.slice(0, cut);
+  return kept.replace(/\s{2,}/g, " ").trim();
 }
 
 export interface WavInfo {
@@ -494,7 +520,11 @@ export function judgeTranscript(
   }
   if (peak < SPEECH_PEAK) return { text: "", dropped: "quiet" };
   if (INVENTIONS.test(trimmed)) return { text: "", dropped: "invented" };
-  if (inForeignScript(trimmed, language)) return { text: "", dropped: "script" };
+  const kept = withoutForeignScript(trimmed, language);
+  // Only another alphabet's letters were heard; a bare number stays.
+  if (kept !== trimmed && !/[\p{L}\p{N}]/u.test(kept)) return { text: "", dropped: "script" };
+  // What is left is judged again, so a stock sign-off cannot hide behind a foreign one.
+  if (kept !== trimmed) return judgeTranscript(kept, recording);
   // Whisper can repeat its hint list on noise; ordinary speech is not a run of it.
   const unpunctuated = (value: string) => value.trim().replace(/[.!]+$/, "");
   const bare = unpunctuated(trimmed);
