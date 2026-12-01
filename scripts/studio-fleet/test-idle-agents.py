@@ -22,6 +22,7 @@ import signal
 import sqlite3
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -247,6 +248,8 @@ CREATE TABLE orchestration_v2_projection_runs(run_id TEXT PRIMARY KEY, thread_id
 CREATE TABLE orchestration_v2_projection_runtime_requests(request_id TEXT, status TEXT);
 CREATE TABLE orchestration_v2_effect_outbox(effect_id TEXT, status TEXT);
 CREATE TABLE orchestration_v2_projection_provider_sessions(session_id TEXT, status TEXT);
+CREATE TABLE orchestration_v2_projection_nodes(node_id TEXT PRIMARY KEY, thread_id TEXT, run_id TEXT, kind TEXT, status TEXT);
+CREATE TABLE orchestration_v2_projection_provider_threads(provider_thread_id TEXT PRIMARY KEY, thread_id TEXT, payload_json TEXT);
 CREATE TABLE orchestration_v2_thread_history_compactions(thread_id TEXT PRIMARY KEY, kind TEXT);
 CREATE TABLE unguarded_cache(value TEXT);
 """
@@ -458,6 +461,58 @@ class SnapshotFallback(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
             self.refuse(10)
         self.assertFalse(self.marker.exists())
+        self.assertEqual(self.host.signals, [])
+
+    def test_a_subagent_or_background_task_after_its_turn_is_busy(self):
+        """A Claude subagent can outlive its root turn with no process of its own (review of #1169)."""
+        cases = {
+            'a live subagent of a working run': (
+                "INSERT INTO orchestration_v2_projection_runs VALUES ('r2', 't2', 'waiting');"
+                "INSERT INTO orchestration_v2_projection_nodes VALUES ('n', 't2', 'r2', 'subagent', 'running');"),
+            'pending background tasks': (
+                "INSERT INTO orchestration_v2_projection_provider_threads VALUES "
+                "('p', 't', '{\"pendingBackgroundTasks\": [{\"id\": \"a\"}]}');"),
+        }
+        for name, script in cases.items():
+            with self.subTest(work=name):
+                self.setUp()
+                self.m1()
+                self.refuse(0)
+                self.sql(script)
+                with self.assertRaises(AssertionError):
+                    self.refuse(10)
+                update.reap_descendants.assert_not_called()
+                self.assertEqual(self.host.signals, [])
+        # Finished background work and a subagent of a finished run do not count.
+        self.setUp()
+        self.m1()
+        self.sql("INSERT INTO orchestration_v2_projection_nodes VALUES ('n', 't', 'r0', 'subagent', 'running');"
+                 "INSERT INTO orchestration_v2_projection_provider_threads VALUES ('p', 't', '{\"pendingBackgroundTasks\": []}');")
+        self.refuse(0)
+        self.assertEqual(self.refuse(10), 'REFUSAL idle-agents claude=3 codex=1 stopped=12')
+
+    def test_a_shell_that_starts_during_the_reap_stops_it(self):
+        self.m1()
+        self.refuse(0)
+        started = []
+
+        def shell_appears(pid, number):
+            if not started and pid in (110, 111, 112, 113, 114, 115, 116, 117, 118, 150, 151, 152):
+                started.append(pid)
+                self.host.table[160] = process(160, 152, '/bin/zsh')
+        self.host.before_signal = shell_appears
+        with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
+            self.refuse(10)
+        for pid in (152, 160):
+            self.assertIn(pid, self.host.table)
+        self.assertNotIn(152, {pid for pid, _ in self.host.signals})
+
+    def test_a_claude_that_just_started_is_not_idle(self):
+        """The capability probe also runs as the SDK starts Claude; it lasts at most 25 s."""
+        self.m1()
+        self.host.table[152]['startedAt'] = time.strftime('%a %b %d %H:%M:%S %Y', time.localtime())
+        with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
+            self.refuse(0)
         self.assertEqual(self.host.signals, [])
 
     def test_a_background_shell_beneath_a_warm_claude_is_busy(self):

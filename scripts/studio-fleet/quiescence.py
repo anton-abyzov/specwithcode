@@ -621,7 +621,9 @@ def _reap_inventory(pid, uid, executable, supervisor_argv, process_reader, argv_
 # stream-json --verbose --input-format stream-json [...]`, one warm process per thread. Only a
 # direct child of the service running one of these may be stopped this way. A Claude process
 # with anything beneath it holds a background shell a turn left running (a watcher, a server), so
-# it keeps the update waiting, as Codex's helpers do not. A terminal is a shell the service
+# it keeps the update waiting, as Codex's helpers do not. A Claude process younger than
+# IDLE_CLAUDE_MIN_AGE may be a capability probe still starting (ClaudeProvider: 25 s deadline),
+# so it keeps the update waiting too. A terminal is a shell the service
 # starts itself (node-pty), so a terminal, and anything a person runs in one, never qualifies,
 # nor does any process this table does not name: those keep the update waiting.
 # name: (leading arguments, whether processes beneath the server belong to it).
@@ -629,6 +631,7 @@ IDLE_PROVIDER_SERVERS = {
     'codex': (('app-server',), True),
     'claude': (('--output-format', 'stream-json', '--verbose', '--input-format', 'stream-json'), False),
 }
+IDLE_CLAUDE_MIN_AGE = 120  # seconds
 IDLE_PROVIDER_MAX_SERVERS = 16
 IDLE_PROVIDER_MAX_PROCESSES = 256
 
@@ -649,7 +652,12 @@ def idle_provider_server(arguments, kernel):
     return name if tuple(rest[:len(lead)]) == lead else None
 
 
-def idle_provider_trees(processes, root_pid, uid, others, spared, argv_reader, executable_reader):
+def _old_enough(item, now):
+    started = latest_start(item['startedAt'])
+    return started is not None and now - started >= IDLE_CLAUDE_MIN_AGE
+
+
+def idle_provider_trees(processes, root_pid, uid, others, spared, argv_reader, executable_reader, now=None):
     """{pid: provider} for every process beneath the service's own idle provider servers (its
     server browser aside). Raises when anything else runs beneath the service: a terminal, what
     a person started in one, a background shell beneath a Claude server, or a process this
@@ -664,7 +672,10 @@ def idle_provider_trees(processes, root_pid, uid, others, spared, argv_reader, e
         if top['pid'] not in servers:
             if top['uid'] != uid:
                 raise UnexpectedDescendants([top])
-            servers[top['pid']] = idle_provider_server(argv_reader(top['pid']), executable_reader(top['pid']))
+            name = idle_provider_server(argv_reader(top['pid']), executable_reader(top['pid']))
+            if name == 'claude' and not _old_enough(top, time.time() if now is None else now):
+                name = None
+            servers[top['pid']] = name
         name = servers[top['pid']]
         if name is None or item['uid'] != uid or (item is not top and not IDLE_PROVIDER_SERVERS[name][1]):
             raise UnexpectedDescendants([item])
