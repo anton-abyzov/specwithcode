@@ -331,7 +331,14 @@ export function ProjectWorkspace({
   // back to Overview once the hosts have answered, never while they load.
   const navigate = useNavigate();
   const restoredProjectGone =
-    isRestoredStart() && hostsAnswered && machinesLoaded && !project && !unknownRef;
+    isRestoredStart() &&
+    hostsAnswered &&
+    machinesLoaded &&
+    !project &&
+    members.length === 0 &&
+    !unknownRef &&
+    (!checkoutEnvironmentId || checkoutProjectsLive) &&
+    (!savedEnvironmentId || savedProjectsLive);
   useEffect(() => {
     if (restoredProjectGone) void navigate({ to: "/", replace: true });
   }, [navigate, restoredProjectGone]);
