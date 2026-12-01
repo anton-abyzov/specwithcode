@@ -17,6 +17,7 @@ import functools
 import importlib.util
 import io
 import json
+import os
 import pathlib
 import signal
 import sqlite3
@@ -502,8 +503,53 @@ class SnapshotFallback(unittest.TestCase):
                  "INSERT INTO orchestration_v2_projection_nodes VALUES ('n2', 't', 'r0', 'subagent', 'running', '%s');"
                  "INSERT INTO orchestration_v2_projection_provider_threads VALUES ('p', 't', '{\"pendingBackgroundTasks\": []}');"
                  % before.isoformat())
-        self.refuse(0)
-        self.assertEqual(self.refuse(10), 'REFUSAL idle-agents claude=3 codex=1 stopped=12')
+        with mock.patch.dict(os.environ):  # Read as the update agent runs it: TZ unset.
+            os.environ.pop('TZ', None)
+            self.refuse(0)
+            self.assertEqual(self.refuse(10), 'REFUSAL idle-agents claude=3 codex=1 stopped=12')
+
+    @contextlib.contextmanager
+    def new_york(self):
+        """The C library's zone set to New York while TZ stays unset, as the update agent runs it."""
+        saved = os.environ.get('TZ')
+        os.environ['TZ'] = 'America/New_York'
+        time.tzset()
+        del os.environ['TZ']
+        try:
+            yield
+        finally:
+            if saved is None:
+                os.environ.pop('TZ', None)
+            else:
+                os.environ['TZ'] = saved
+            time.tzset()
+
+    def test_a_service_started_in_a_repeated_hour_still_counts_live_subagents(self):
+        """Review round 3: New York, November 1, 2026. The service started at 05:30Z, which ps
+        shows as 01:30 (the first, daylight time, 01:30); a live subagent started at 05:45Z."""
+        with self.new_york():
+            self.assertEqual(quiescence.earliest_start('Sun Nov  1 01:30:00 2026'),
+                             datetime.datetime(2026, 11, 1, 5, 30, tzinfo=datetime.timezone.utc).timestamp())
+            self.m1()
+            self.host.table[100]['startedAt'] = 'Sun Nov  1 01:30:00 2026'
+            self.sql("INSERT INTO orchestration_v2_projection_nodes VALUES "
+                     "('n', 't', 'r0', 'subagent', 'running', '2026-11-01T05:45:00Z');")
+            for minutes in (0, 10):
+                with self.assertRaisesRegex(AssertionError, idle_agents.NOT_ALLOWED):
+                    self.refuse(minutes)
+            update.reap_descendants.assert_not_called()
+            self.assertEqual(self.host.signals, [])
+
+    def test_a_service_start_read_under_a_tz_override_counts_every_live_subagent(self):
+        self.m1()
+        before = datetime.datetime.fromtimestamp(quiescence.latest_start(START) - 3600, datetime.timezone.utc)
+        self.sql("INSERT INTO orchestration_v2_projection_nodes VALUES ('n', 't', 'r0', 'subagent', 'running', '%s');"
+                 % before.isoformat())
+        with mock.patch.dict(os.environ, {'TZ': 'UTC0'}):
+            self.assertIsNone(quiescence.earliest_start(START))
+            with self.assertRaisesRegex(AssertionError, idle_agents.NOT_ALLOWED):
+                self.refuse(0)
+        self.assertEqual(self.host.signals, [])
 
     def test_a_shell_that_starts_during_the_reap_stops_it(self):
         self.m1()

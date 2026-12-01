@@ -102,7 +102,9 @@ def idle(work):
 # (its run completed, the subagent node still running) with no process of its own and no
 # pendingBackgroundTasks entry, so every live subagent node counts, whatever its run's status,
 # unless it started before the running service did: such a node is left over from an earlier
-# service process, whose provider processes are gone. A node whose start cannot be read counts.
+# service process, whose provider processes are gone. The service's start is its earliest
+# possible reading (quiescence.earliest_start: a repeated DST hour gives the earlier one); a
+# start it cannot place, or a node whose start cannot be read, makes the node count.
 # Provider threads that report pending background tasks count as in
 # ServiceUpdatePreparation.selectBackgroundBusyThreads.
 LIVE_SUBAGENTS_SQL = ("SELECT started_at FROM orchestration_v2_projection_nodes "
@@ -187,7 +189,7 @@ def refusal_fallback(u, identity, error, report=None, now=None):
     config_path = u.safe_path(own / 'updates' / 'config.json', home)
     runtime_path = u.safe_path(own / 'userdata' / 'server-runtime.json', home)
 
-    service_started = u.latest_start((u.read_processes().get(pid) or {}).get('startedAt', ''))
+    service_started = u.earliest_start((u.read_processes().get(pid) or {}).get('startedAt', ''))
 
     def settled():  # Checked first, and again right before every signal.
         assert (read_json(runtime_path) or {}).get('pid') == pid, 'Owned service process identity changed'

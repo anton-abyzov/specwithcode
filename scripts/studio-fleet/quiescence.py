@@ -730,6 +730,25 @@ def latest_start(started):
     return max(readings) + 1 if readings else None
 
 
+def earliest_start(started):
+    """The earliest instant, in epoch seconds, a ps start time can name (the second's start, and
+    in a repeated hour the earlier reading); None for one it cannot place or with TZ set, when
+    this process could read ps's local times in another zone."""
+    if 'TZ' in os.environ:
+        return None
+    ends = latest_start(started)
+    if ends is None:
+        return None
+    parsed = time.strptime(started, '%a %b %d %H:%M:%S %Y')
+    readings = []
+    for dst in (0, 1):
+        moment = time.mktime(parsed[:8] + (dst,))
+        local = time.localtime(moment)
+        if local[:6] == parsed[:6] and local.tm_isdst == dst:
+            readings.append(moment)
+    return min(readings) if readings else None
+
+
 def started_before(cutoff):
     """A reap_descendants `select` for Update now's early reap (update.py --reap --stale): only
     the processes that started before `cutoff` (the hold's start, epoch seconds), and only when

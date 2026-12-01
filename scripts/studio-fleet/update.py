@@ -33,7 +33,7 @@ from auth_heartbeat import (bind_auth, encoded, prove_restart_heartbeat,
                             utc_timestamp, verify_restart_witness)
 from quiescence import (SERVICE_EXITED, VANISHED_READS, capture_quiescence, assert_quiescence, quiescence_core, read_processes,
                         reap_descendants, idle_providers, idle_provider_trees, started_before, offender_names,
-                        latest_start)
+                        earliest_start)
 from release_retention import held_state_backups, prune_releases, prune_state_backups, prune_update_leftovers
 import after_proof
 import update_admission
