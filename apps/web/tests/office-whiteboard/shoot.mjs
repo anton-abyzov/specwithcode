@@ -731,6 +731,19 @@ const waitForSaves = async (page, count) => {
       `Cmd/Ctrl+${shiftKey ? "Shift+" : ""}Z on a Russian layout ${shiftKey ? "redoes" : "undoes"} (${live(await lastSave(page)).length})`,
     );
   }
+  // Ctrl+Y redoes on every platform, a Mac included.
+  await page.locator('[data-whiteboard-export="png"]').focus();
+  await page.keyboard.press("ControlOrMeta+z");
+  await page.waitForTimeout(1_200);
+  const undone = live(await lastSave(page)).length;
+  await page.locator('[data-whiteboard-export="png"]').focus();
+  await page.keyboard.press("Control+y");
+  await page.waitForTimeout(1_200);
+  check(
+    where,
+    undone === 1 && live(await lastSave(page)).length === 2,
+    `Ctrl+Y from the toolbar redoes (${undone} then ${live(await lastSave(page)).length})`,
+  );
   await page.locator('[data-whiteboard-export="png"]').focus();
   await page.keyboard.press("ControlOrMeta+a");
   await page.waitForTimeout(300);

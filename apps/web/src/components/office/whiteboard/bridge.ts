@@ -6,6 +6,8 @@
  * on the iframe element; the frame answers with its API.
  */
 
+import { isMacPlatform } from "@specweave-studio/shared/keybindings";
+
 export type WhiteboardTheme = "light" | "dark";
 
 export interface WhiteboardFrameApi {
@@ -47,15 +49,20 @@ function pressedLetter(event: WhiteboardKey): string {
  * frame, such as on the view's own toolbar: Cmd/Ctrl+Z, Shift+Z, Y and A.
  * Without this they would run the app's own shortcut (Cmd+Z undoes the last
  * thread action) or select the page's text. The key comes back as its Latin letter, which is
- * what Excalidraw matches; null for any other press.
+ * what Excalidraw matches, under the modifier it reads on this platform (Ctrl+Y on a Mac is
+ * redo here too); null for any other press.
  */
-export function whiteboardEditorKey(event: WhiteboardKey): WhiteboardKey | null {
+export function whiteboardEditorKey(
+  event: WhiteboardKey,
+  platform: string = navigator.platform,
+): WhiteboardKey | null {
   const { code, metaKey, ctrlKey, shiftKey, altKey } = event;
   if (!(metaKey || ctrlKey) || altKey) return null;
   const letter = pressedLetter(event);
   if (letter !== "z" && letter !== "a" && !(letter === "y" && !shiftKey)) return null;
   const key = shiftKey ? letter.toUpperCase() : letter;
-  return { key, code, metaKey, ctrlKey, shiftKey, altKey };
+  const mac = isMacPlatform(platform);
+  return { key, code, metaKey: mac, ctrlKey: !mac, shiftKey, altKey };
 }
 
 export interface WhiteboardFrameHost {

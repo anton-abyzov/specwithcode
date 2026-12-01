@@ -165,8 +165,24 @@ describe("whiteboardCheckout", () => {
     expect(whiteboardCheckout({ ...base, page: { checkout: null }, lastViewed: "m4:a4" })?.id).toBe(
       "a4",
     );
-    // The page drops a checkout its machine no longer has.
-    expect(whiteboardCheckout({ ...base, page: { checkout: "m4:gone" } })?.id).toBe("a1");
+    // A checkout this device cannot read leaves the page empty, never another copy's boards.
+    expect(whiteboardCheckout({ ...base, page: { checkout: "m5:a5" } })).toBeUndefined();
+    const linked = [
+      {
+        ...members[0]!,
+        workspaceSettings: {
+          logicalProject: { members: [{ environmentId: "m5", projectId: "a5" }] },
+        },
+      } as never as SidebarProjectGroupMember,
+    ];
+    expect(
+      whiteboardCheckout({
+        ...base,
+        members: linked,
+        page: { checkout: null },
+        lastViewed: "m5:a5",
+      }),
+    ).toBeUndefined();
   });
 
   it("is the open thread's copy away from the page", () => {
@@ -255,29 +271,46 @@ describe("the project's whiteboards", () => {
 });
 
 describe("keys handed to the editor from outside its frame", () => {
+  const editorKey = (event: ReturnType<typeof press>) => whiteboardEditorKey(event, "Win32");
   it("are undo, redo and select all, with Cmd on a Mac or Ctrl elsewhere", () => {
     for (const mod of [{ metaKey: true }, { ctrlKey: true }]) {
-      expect(whiteboardEditorKey(press({ ...mod, key: "z" }))).not.toBeNull();
-      expect(whiteboardEditorKey(press({ ...mod, key: "Z", shiftKey: true }))).not.toBeNull();
-      expect(whiteboardEditorKey(press({ ...mod, key: "y" }))).not.toBeNull();
-      expect(whiteboardEditorKey(press({ ...mod, key: "a" }))).not.toBeNull();
-      expect(whiteboardEditorKey(press({ ...mod, key: "w" }))).toBeNull();
-      expect(whiteboardEditorKey(press({ ...mod, altKey: true, key: "z" }))).toBeNull();
+      expect(editorKey(press({ ...mod, key: "z" }))).not.toBeNull();
+      expect(editorKey(press({ ...mod, key: "Z", shiftKey: true }))).not.toBeNull();
+      expect(editorKey(press({ ...mod, key: "y" }))).not.toBeNull();
+      expect(editorKey(press({ ...mod, key: "a" }))).not.toBeNull();
+      expect(editorKey(press({ ...mod, key: "w" }))).toBeNull();
+      expect(editorKey(press({ ...mod, altKey: true, key: "z" }))).toBeNull();
     }
-    expect(whiteboardEditorKey(press({ key: "z" }))).toBeNull();
+    expect(editorKey(press({ key: "z" }))).toBeNull();
+  });
+
+  it("carry the modifier the editor reads on the platform", () => {
+    for (const mod of [{ metaKey: true }, { ctrlKey: true }]) {
+      const redo = press({ ...mod, key: "y", code: "KeyY" });
+      expect(whiteboardEditorKey(redo, "MacIntel")).toMatchObject({
+        key: "y",
+        metaKey: true,
+        ctrlKey: false,
+      });
+      expect(whiteboardEditorKey(redo, "Win32")).toMatchObject({
+        key: "y",
+        metaKey: false,
+        ctrlKey: true,
+      });
+    }
   });
 
   it("come from the physical key on a layout without Latin letters, as Latin keys", () => {
     const russian = (key: string, code: string, shiftKey = false) =>
-      whiteboardEditorKey(press({ ctrlKey: true, key, code, shiftKey }));
+      editorKey(press({ ctrlKey: true, key, code, shiftKey }));
     expect(russian("я", "KeyZ")).toMatchObject({ key: "z", code: "KeyZ", ctrlKey: true });
     expect(russian("Я", "KeyZ", true)).toMatchObject({ key: "Z", shiftKey: true });
     expect(russian("ф", "KeyA")).toMatchObject({ key: "a" });
     expect(russian("н", "KeyY")).toMatchObject({ key: "y" });
     expect(russian("ц", "KeyW")).toBeNull();
     // A Latin layout decides by its own letter, not by the position.
-    expect(whiteboardEditorKey(press({ ctrlKey: true, key: "q", code: "KeyA" }))).toBeNull();
-    expect(whiteboardEditorKey(press({ ctrlKey: true, key: "a", code: "KeyQ" }))).not.toBeNull();
+    expect(editorKey(press({ ctrlKey: true, key: "q", code: "KeyA" }))).toBeNull();
+    expect(editorKey(press({ ctrlKey: true, key: "a", code: "KeyQ" }))).not.toBeNull();
   });
 });
 
