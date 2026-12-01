@@ -111,6 +111,33 @@ describe("copyBatches", () => {
 });
 
 describe("the newest copy of an increment", () => {
+  it.each(["planned", "backlog", "paused"])(
+    "honors a newer %s status over a longer stale ledger and honors a later restart",
+    async (status) => {
+      const id = "0001-parking";
+      const { root, first, cacheDir } = await behindProject(async (at) => {
+        await writeIncrement(at, id, {
+          tasks: 2,
+          ledger: doneLedger(2),
+          metadata: { status: "active", lastActivity: "2026-11-10T00:00:00Z" },
+        });
+      });
+      const lane = await worktree(root, "parking-lane", first, roots);
+      await writeIncrement(root, id, {
+        tasks: 2,
+        ledger: [],
+        metadata: { status, lastActivity: "2026-11-11T00:00:00Z" },
+      });
+      expect(await cardOf(root, id, cacheDir)).toMatchObject({ status, column: "planned" });
+      await writeIncrement(lane, id, {
+        tasks: 2,
+        ledger: [],
+        metadata: { status: "active", lastActivity: "2026-11-12T00:00:00Z" },
+      });
+      expect(await cardOf(root, id, cacheDir)).toMatchObject({ status: "active" });
+    },
+  );
+
   it("shows the remote branch's copy over a project-folder stub, with the folder's reviews (the 1407 shape)", async () => {
     const id = "1407-simplify-init";
     const { root, cacheDir } = await behindProject(

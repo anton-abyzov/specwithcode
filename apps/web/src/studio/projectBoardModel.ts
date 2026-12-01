@@ -185,7 +185,13 @@ export function boardBlockedChip(card: BlockedFields): string | null {
 /** Some tasks are stuck but others are still open, so work can go on. */
 export function boardRestCanContinue(card: BlockedFields): boolean {
   const blocked = card.blockedTasks ?? 0;
-  if (card.column === "done" || blocked === 0 || boardCardPaused(card)) return false;
+  if (
+    card.column === "done" ||
+    blocked === 0 ||
+    boardCardPaused(card) ||
+    isParkedIncrementStatus(card.status)
+  )
+    return false;
   return card.tasks.total - card.tasks.done > blocked;
 }
 
@@ -202,7 +208,8 @@ export interface BoardReason {
 export function boardReasons(
   card: Pick<ProjectBoardCard, "column" | "status" | "paused" | "pausedReason" | "blockers">,
 ): BoardReason[] {
-  if (card.column === "done") return [];
+  if (card.column === "done" || (isParkedIncrementStatus(card.status) && !boardCardPaused(card)))
+    return [];
   const reasons: BoardReason[] = [];
   if (boardCardPaused(card) && card.paused !== undefined)
     reasons.push({
@@ -311,6 +318,12 @@ export function boardAsk(
     return {
       label: "Resume",
       prompt: `Resume increment ${card.incrementId}: it is paused${reason ? ` ("${reason}")` : ""}. Check whether that still holds, then pick up its next open task.`,
+    };
+  }
+  if (card.status !== undefined && isParkedIncrementStatus(card.status)) {
+    return {
+      label: "Start",
+      prompt: `Start increment ${card.incrementId} and pick up its next open task.`,
     };
   }
   if (card.column === "review")

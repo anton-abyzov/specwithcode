@@ -35,6 +35,7 @@
  * worktrees.
  */
 import * as NodeChildProcess from "node:child_process";
+import { isParkedIncrementStatus } from "@specweave-studio/shared/specweaveIncrement";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 
@@ -1022,6 +1023,31 @@ export function rankCopies(left: CopyRank, right: CopyRank): number {
   );
 }
 
+/** Apply the latest explicit status when it crosses the parking boundary. */
+function preferLatestParking(order: IncrementCopy[]): IncrementCopy[] {
+  const first = order[0]!;
+  if (isClosed(first.meta)) return order;
+  const peers = order.filter(
+    (copy) =>
+      copy.meta.reopened === first.meta.reopened &&
+      copy.meta.updatedAt !== null &&
+      (isParkedIncrementStatus(copy.meta.status) ||
+        boardStatus(copy.meta.status) === "active" ||
+        boardStatus(copy.meta.status) === "review"),
+  );
+  const latest = peers.toSorted((left, right) =>
+    (right.meta.updatedAt ?? "").localeCompare(left.meta.updatedAt ?? ""),
+  )[0];
+  if (
+    latest === undefined ||
+    latest === first ||
+    (!isParkedIncrementStatus(latest.meta.status) && !isParkedIncrementStatus(first.meta.status)) ||
+    (latest.meta.updatedAt ?? "") <= (first.meta.updatedAt ?? "")
+  )
+    return order;
+  return [latest, ...order.filter((copy) => copy !== latest)];
+}
+
 const isDropped = (copy: IncrementCopy) => boardStatus(copy.meta.status) === "dropped";
 
 /** The first copy with a `spec.md`, in the order given; null when none has one. */
@@ -1108,7 +1134,7 @@ export async function chooseCopy(
     })),
   );
   ranked.sort((left, right) => rankCopies(left.rank, right.rank) || left.index - right.index);
-  const order = ranked.map((entry) => entry.copy);
+  const order = preferLatestParking(ranked.map((entry) => entry.copy));
   // A stub never hides a copy that has a spec.
   return (await firstWithSpec(copies, id, order)) ?? order[0]!;
 }

@@ -26,12 +26,33 @@ const pr = (number: number, state: "open" | "closed" | "merged" | null): ThreadP
   stack: null,
 });
 
+const watching = (link: ThreadPullRequestLink): ThreadPullRequestLink => ({
+  ...link,
+  watch: {
+    startedAt: "2026-11-30T00:00:00Z",
+    headSha: null,
+    failedChecks: [],
+    passed: false,
+    passedChecks: [],
+    remarksThrough: "2026-11-30T00:00:00Z",
+    remarkIds: [],
+    conflicting: false,
+    wakes: 0,
+  },
+});
+
 describe("increment closure wake", () => {
-  it("selects only the last merged PR, even when all watches see the merge together", () => {
-    const first = pr(1, "merged");
-    const last = pr(2, "merged");
-    expect(mergedWatchDisposition(first, [first, last])).toBe("finish");
-    expect(mergedWatchDisposition(last, [first, last])).toBe("close-increment");
+  it("elects one delivery watch and keeps the others until the elected watch clears them", () => {
+    const first = watching(pr(1, "merged"));
+    const last = watching(pr(2, "merged"));
+    expect(mergedWatchDisposition(first, [first, last])).toBe("close-increment");
+    expect(mergedWatchDisposition(last, [first, last])).toBe("wait");
+  });
+
+  it("wakes the delivery owner even if the PR that merges last was never watched", () => {
+    const first = watching(pr(1, "merged"));
+    expect(mergedWatchDisposition(first, [first, pr(2, "open")])).toBe("wait");
+    expect(mergedWatchDisposition(first, [first, pr(2, "merged")])).toBe("close-increment");
   });
 
   it("waits for open and unknown siblings, and declines unmerged closed siblings", () => {
@@ -54,7 +75,12 @@ describe("increment closure wake", () => {
       },
     };
     expect(mergedWatchDisposition(stacked, [stacked])).toBe("finish");
-    expect(mergedWatchDisposition(stacked, [pr(1, "merged"), stacked])).toBe("close-increment");
+    expect(
+      mergedWatchDisposition(stacked, [
+        { ...pr(1, "merged"), host: "GitHub.com", repository: "OWNER/Repository" },
+        stacked,
+      ]),
+    ).toBe("close-increment");
   });
 
   it("checks the bound increment and task state before waking the owner", () => {

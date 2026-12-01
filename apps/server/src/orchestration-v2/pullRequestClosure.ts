@@ -1,6 +1,7 @@
 import type { ThreadIncrementProgress, ThreadPullRequestLink } from "@specweave-studio/contracts";
 import {
   threadPullRequestKeyOf,
+  threadPullRequestKeysEqual,
   visibleThreadPullRequests,
 } from "@specweave-studio/shared/threadPullRequests";
 
@@ -12,36 +13,24 @@ export function mergedWatchDisposition(
   links: ReadonlyArray<ThreadPullRequestLink>,
 ): "finish" | "wait" | "close-increment" {
   const delivery = visibleThreadPullRequests(links);
-  const time = (link: ThreadPullRequestLink) => Date.parse(link.snapshot?.mergedAt ?? "");
-  const key = threadPullRequestKeyOf(current);
-
   if (
     current.snapshot?.state !== "merged" ||
-    !Number.isFinite(time(current)) ||
-    delivery.some((link) => link.snapshot?.state === "closed") ||
-    delivery.some(
-      (link) =>
-        link.snapshot?.state === "merged" &&
-        (time(link) > time(current) ||
-          (time(link) === time(current) && threadPullRequestKeyOf(link) > key)),
-    )
+    delivery.some((link) => link.snapshot?.state === "closed")
   ) {
     return "finish";
   }
   if (delivery.some((link) => link.snapshot?.state !== "merged")) return "wait";
   if (
-    !delivery.some((link) => threadPullRequestKeyOf(link) === key) ||
+    !delivery.some((link) => threadPullRequestKeysEqual(link, current)) ||
     delivery.some(
       (link) =>
-        !Number.isFinite(time(link)) ||
+        !Number.isFinite(Date.parse(link.snapshot?.mergedAt ?? "")) ||
         link.stack?.layers.some(
           (layer) =>
             layer.state !== "merged" &&
             !delivery.some(
               (sibling) =>
-                sibling.host === link.host &&
-                sibling.repository === link.repository &&
-                sibling.number === layer.number &&
+                threadPullRequestKeysEqual(sibling, { ...link, number: layer.number }) &&
                 sibling.snapshot?.state === "merged",
             ),
         ),
@@ -49,7 +38,14 @@ export function mergedWatchDisposition(
   ) {
     return "finish";
   }
-  return "close-increment";
+  // Select from the active watches. The selected watch consumes its siblings
+  // before it queues the wake, so a failed dispatch can retry without duplicates.
+  return delivery.some(
+    (link) =>
+      link.watch !== undefined && threadPullRequestKeyOf(link) < threadPullRequestKeyOf(current),
+  )
+    ? "wait"
+    : "close-increment";
 }
 
 export function incrementReadyForClosurePass(increment: ThreadIncrementProgress): boolean {

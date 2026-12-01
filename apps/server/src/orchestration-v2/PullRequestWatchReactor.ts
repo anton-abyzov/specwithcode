@@ -446,8 +446,19 @@ export const make = Effect.gen(function* () {
             .read({ projectId: thread.projectId, threadIds: [thread.id] })
             .pipe(
               Effect.map((result) => result.threads.find((entry) => entry.threadId === thread.id)),
-              Effect.orElseSucceed(() => undefined),
             );
+    if (disposition === "close-increment") {
+      for (const sibling of visibleThreadPullRequests(thread.pullRequests ?? [])) {
+        if (
+          sibling.watch === undefined ||
+          threadPullRequestKeyOf(sibling) === threadPullRequestKeyOf(link)
+        )
+          continue;
+        const target = { thread, link: sibling, watch: sibling.watch };
+        yield* record(target, null);
+        yield* ended(target, "merged");
+      }
+    }
     if (increment !== undefined && incrementReadyForClosurePass(increment)) {
       yield* record(target, null, {
         text: [
