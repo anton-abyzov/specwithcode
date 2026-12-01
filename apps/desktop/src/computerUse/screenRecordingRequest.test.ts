@@ -87,12 +87,64 @@ describe("makeScreenRecordingRequester", () => {
     expect(mac).toMatchObject({ prompts: 2, panes: 0 });
   });
 
-  it("opens the pane on the same press when the request cannot run", async () => {
-    const { mac, deps } = fakeMac({ promptFails: true });
-    const requester = makeScreenRecordingRequester(deps);
+  it("opens the pane on the same press when the request cannot run, and asks on a later launch", async () => {
+    const failing = fakeMac({ promptFails: true });
+    const requester = makeScreenRecordingRequester(failing.deps);
     expect(await requester.request()).toBe("privacy-pane");
-    expect(mac).toMatchObject({ panes: 1, marker: true });
+    expect(failing.mac).toMatchObject({ panes: 1, marker: false });
+    // Same launch: never asks again.
     expect(await requester.request()).toBe("privacy-pane");
+    expect(failing.mac.panes).toBe(2);
+    // Next launch, with the request working again: it asks.
+    const recovered = fakeMac();
+    recovered.mac.marker = failing.mac.marker;
+    expect(await makeScreenRecordingRequester(recovered.deps).request()).toBe("system-prompt");
+    expect(recovered.mac.prompts).toBe(1);
+  });
+
+  it("a reset during a running request makes the next press ask again", async () => {
+    const { mac, deps } = fakeMac();
+    // Each native request waits until the test lets it go.
+    const pending: Array<() => void> = [];
+    let started: () => void = () => {};
+    const nextStart = () =>
+      new Promise<void>((resolve) => {
+        started = resolve;
+      });
+    const requester = makeScreenRecordingRequester({
+      ...deps,
+      showSystemPrompt: () =>
+        new Promise<void>((resolve) => {
+          mac.prompts += 1;
+          pending.push(resolve);
+          started();
+        }),
+    });
+    let firstStarted = nextStart();
+    const first = requester.request();
+    await firstStarted;
+    const reset = requester.forget();
+    pending.shift()?.();
+    expect(await first).toBe("system-prompt");
+    await reset;
+    expect(mac.marker).toBe(false);
+    firstStarted = nextStart();
+    const second = requester.request();
+    await firstStarted;
+    pending.shift()?.();
+    expect(await second).toBe("system-prompt");
+    expect(mac).toMatchObject({ prompts: 2, panes: 0 });
+  });
+
+  it("reports a marker that a reset cannot remove", async () => {
+    const { deps } = fakeMac();
+    const requester = makeScreenRecordingRequester({
+      ...deps,
+      forgetAsked: async () => {
+        throw new Error("permission denied");
+      },
+    });
+    await expect(requester.forget()).rejects.toThrow("permission denied");
   });
 
   it("still asks when the marker cannot be written, but only once in this launch", async () => {

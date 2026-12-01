@@ -136,13 +136,8 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Asks for a permission at most once a minute, however often an agent retries. */
 const lastPermissionPrompt = new Map<MacPermission, number>();
 
-// macOS's documented request: shows the system prompt the first time this app
-// asks, and adds the app to the Screen & System Audio Recording list. Run in a
-// child process, which macOS charges to the app, like the probe above.
-const SCREEN_RECORDING_REQUEST_SCRIPT = `
-ObjC.import("CoreGraphics");
-ObjC.bindFunction("CGRequestScreenCaptureAccess", ["bool", []]);
-JSON.stringify({ screenRecording: $.CGRequestScreenCaptureAccess() });`;
+/** How long the first request may take before the press goes on; macOS shows its prompt on its own. */
+const SCREEN_RECORDING_REQUEST_MS = 3_000;
 
 /** Remembers that this app asked macOS for Screen Recording, across launches. */
 const screenRecordingAskedMarker = () =>
@@ -157,21 +152,16 @@ const screenRecording = makeScreenRecordingRequester({
     ),
   markAsked: () => NodeFSP.writeFile(screenRecordingAskedMarker(), `${new Date().toISOString()}\n`),
   forgetAsked: () => NodeFSP.rm(screenRecordingAskedMarker(), { force: true }),
-  showSystemPrompt: async () => {
-    try {
-      await execFile(
-        "/usr/bin/osascript",
-        ["-l", "JavaScript", "-e", SCREEN_RECORDING_REQUEST_SCRIPT],
-        30_000,
-      );
-    } catch {
-      // A first capture attempt in the app itself also asks macOS once.
-      await Electron.desktopCapturer.getSources({
-        types: ["screen"],
-        thumbnailSize: { width: 1, height: 1 },
-      });
-    }
-  },
+  // The app's own first capture attempt: macOS shows its prompt the first time
+  // and adds SpecWithCode to the list (CGRequestScreenCaptureAccess underneath).
+  // In the app's own process, so the prompt is charged to the app itself.
+  showSystemPrompt: () =>
+    Promise.race([
+      Electron.desktopCapturer
+        .getSources({ types: ["screen"], thumbnailSize: { width: 1, height: 1 } })
+        .then(() => undefined),
+      sleep(SCREEN_RECORDING_REQUEST_MS),
+    ]).then(() => undefined),
   openPrivacyPane: () =>
     void Electron.shell.openExternal(MAC_PERMISSION_SETTINGS_URLS["screen-recording"]),
 });
@@ -204,14 +194,15 @@ async function ensurePermission(
   onPrompt: (permission: MacPermission) => void,
 ) {
   if (await permissionGranted(permission)) return;
+  // Stop a little before the server does, leaving the last check and the
+  // action itself inside the server's deadline. The request counts against it.
+  const deadline = Date.now() + COMPUTER_USE_PERMISSION_WAIT_MS - PERMISSION_WAIT_MARGIN_MS;
   if (Date.now() - (lastPermissionPrompt.get(permission) ?? 0) >= 60_000) {
     await requestPermission(permission, onPrompt);
   }
   const granted = await waitForPermission({
     granted: () => permissionGranted(permission),
-    // Stop a little before the server does, leaving the last check and the
-    // action itself inside the server's deadline.
-    waitMs: COMPUTER_USE_PERMISSION_WAIT_MS - PERMISSION_WAIT_MARGIN_MS,
+    waitMs: Math.max(0, deadline - Date.now()),
     now: Date.now,
     sleep,
   });

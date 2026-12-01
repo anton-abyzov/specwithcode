@@ -8,6 +8,8 @@
  * Chromium reports Screen Recording only as granted or denied, never
  * `not-determined`. So the app remembers that it asked, in memory and in a
  * marker file, and asks the system at most once per install or reset.
+ * The request is the app's own first capture attempt (`desktopCapturer`), in
+ * the app's process, so the prompt names SpecWithCode.
  */
 
 export interface ScreenRecordingRequestDeps {
@@ -17,7 +19,7 @@ export interface ScreenRecordingRequestDeps {
   readonly wasAsked: () => Promise<boolean>;
   /** Writes the marker. */
   readonly markAsked: () => Promise<void>;
-  /** Removes the marker, after this app's entry in the list was reset. */
+  /** Removes the marker (after a reset of this app's entry, or a request that never ran). */
   readonly forgetAsked: () => Promise<void>;
   /** Asks macOS, which shows its prompt if it never asked this app. Rejects when the call could not run. */
   readonly showSystemPrompt: () => Promise<void>;
@@ -64,7 +66,10 @@ export function makeScreenRecordingRequester(
     try {
       await deps.showSystemPrompt();
     } catch {
-      // The request never reached macOS; the pane is the only way left on this press.
+      // The request never reached macOS. The pane is the only way left on this
+      // press; a later launch may ask again, so the marker goes (this launch
+      // keeps `askedHere`, so it never loops).
+      await deps.forgetAsked().catch(() => undefined);
       return openPane();
     }
     if (await deps.granted()) return "granted";
@@ -78,9 +83,12 @@ export function makeScreenRecordingRequester(
       });
       return inFlight;
     },
+    // Waits for a request already running, so the next one starts fresh and asks macOS.
+    // A marker that cannot be removed is an error: the reset would otherwise go to the pane.
     forget: async () => {
+      await inFlight?.catch(() => undefined);
       askedHere = false;
-      await deps.forgetAsked().catch(() => undefined);
+      await deps.forgetAsked();
     },
   };
 }

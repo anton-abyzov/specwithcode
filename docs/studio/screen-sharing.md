@@ -38,7 +38,7 @@ what is missing and ask that person, nothing more.
   screen" (Screen Recording) and "Control from your devices". Each blocked row says Not allowed in
   macOS and has **Open System Settings**, which shows macOS's own prompt the first time and then
   opens the pane. For Screen Recording the app cannot read whether macOS has asked yet, so it asks
-  once (`CGRequestScreenCaptureAccess`), remembers that in a `screen-recording-asked` file in its
+  once (its own first capture attempt, which calls `CGRequestScreenCaptureAccess`), remembers that in a `screen-recording-asked` file in its
   user data folder, and opens the pane on every later press; Reset clears the file. A Mac whose list
   already held SpecWithCode before this change gets no prompt on the first press: press again for
   the pane. Screen Recording also has **Quit and reopen**, because macOS applies a new grant
