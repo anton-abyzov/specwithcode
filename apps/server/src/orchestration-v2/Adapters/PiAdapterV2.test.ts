@@ -42,6 +42,10 @@ import {
 import { handoffBudget } from "../ContextHandoffBudget.ts";
 import { makePiAdapterV2, PI_PROVIDER } from "./PiAdapterV2.ts";
 import { makePiRpcConnection, type PiRpcRecord } from "./PiRpc.ts";
+import {
+  STUDIO_PI_RESPONSE_STYLE_COMMAND_ENV,
+  STUDIO_PI_RESPONSE_STYLE_ENV,
+} from "./piStudioMcpExtensionSource.ts";
 
 const layerServerConfig = ServerConfig.layerTest(process.cwd(), {
   prefix: "studio-pi-v2-adapter-",
@@ -397,6 +401,7 @@ const startTurn = Effect.fnUntraced(function* (
   selection?: ModelSelection,
   runOrdinal = 1,
   threadId = THREAD_ID,
+  policy = runtimePolicy,
 ) {
   const appThread = yield* makeAppThread(model, threadId);
   const runId = RunId.make(`run:${threadId}:${runOrdinal}`);
@@ -417,7 +422,7 @@ const startTurn = Effect.fnUntraced(function* (
       creationSource: "web",
     },
     modelSelection: selection ?? modelSelection(model),
-    runtimePolicy,
+    runtimePolicy: policy,
   });
 });
 
@@ -461,6 +466,69 @@ const expectModelFailure = (errorMessage: string) =>
   }).pipe(Effect.scoped, Effect.provide(layerTest));
 
 describe("PiAdapterV2", () => {
+  it.effect("gives the running session a turn's reply style before its prompt", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      assert.strictEqual(fake.lastSpawn().env[STUDIO_PI_RESPONSE_STYLE_ENV], "concise");
+      yield* fake.takeRequest("get_commands");
+      const command = fake.lastSpawn().env[STUDIO_PI_RESPONSE_STYLE_COMMAND_ENV];
+      assert.match(command ?? "", /^specwithcode-response-style-[0-9a-f-]{36}$/);
+      const styleCommand = {
+        commands: [{ name: command, source: "extension" }],
+      };
+      const start = (ordinal: number, responseStyle: "concise" | "detailed") =>
+        startTurn(
+          runtime,
+          providerThread,
+          "default",
+          [],
+          `Turn ${ordinal}`,
+          undefined,
+          ordinal,
+          THREAD_ID,
+          ProviderAdapterV2RuntimePolicy.make({ ...runtimePolicy, responseStyle }),
+        );
+      const prompts = () =>
+        fake
+          .allRequests()
+          .filter(({ type }) => type === "prompt")
+          .map(({ message }) => message);
+      const turn = (ordinal: number, responseStyle: "concise" | "detailed") =>
+        Effect.gen(function* () {
+          const before = prompts().length;
+          yield* start(ordinal, responseStyle);
+          while (prompts().at(-1) !== `Turn ${ordinal}`) yield* fake.takeRequest("prompt");
+          yield* fake.emit({ type: "agent_start" });
+          yield* fake.emit({ type: "agent_end", messages: [], willRetry: false });
+          yield* fake.emit({ type: "agent_settled" });
+          yield* takeEvent((event) => event.type === "turn.terminal");
+          return prompts().slice(before);
+        });
+      const set = (style: string) => `/${command} ${style}`;
+      // The style the session started with needs no message.
+      assert.deepEqual(yield* turn(1, "concise"), ["Turn 1"]);
+      fake.queueCommands(styleCommand);
+      assert.deepEqual(yield* turn(2, "detailed"), [set("detailed"), "Turn 2"]);
+      assert.deepEqual(yield* turn(3, "detailed"), ["Turn 3"]);
+      fake.queueCommands(styleCommand);
+      assert.deepEqual(yield* turn(4, "concise"), [set("concise"), "Turn 4"]);
+      // Pi without the command refuses the turn: nothing reaches the model.
+      const before = prompts().length;
+      const failure = yield* start(5, "detailed").pipe(Effect.flip);
+      assert.include(String((failure.cause as { detail?: string }).detail), "reply style");
+      assert.strictEqual(prompts().length, before);
+      // The refused turn is not left running, and the next change still lands.
+      fake.queueCommands(styleCommand);
+      assert.deepEqual(yield* turn(6, "detailed"), [set("detailed"), "Turn 6"]);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("stops provider-initiated work that has no Studio turn owner", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;

@@ -44,6 +44,10 @@ describe("reply style delivery", () => {
     expect(read(file)).toMatch(/runtimePolicy\s*\.responseStyle/);
   });
 
+  it("gives Pi's running process the style of the turn that starts", () => {
+    expect(read("PiAdapterV2.ts")).toMatch(/turnInput\.runtimePolicy\.responseStyle/);
+  });
+
   it.each(THROUGH_ACP)("%s runs on the ACP adapter", (file) => {
     const source = read(file);
     expect(source).toMatch(/makeAcpAdapterV2\(/);
