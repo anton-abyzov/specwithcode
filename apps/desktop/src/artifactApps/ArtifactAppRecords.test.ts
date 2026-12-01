@@ -164,6 +164,8 @@ describe("ArtifactAppRecords", () => {
         const bad: ReadonlyArray<Parameters<typeof app>[1]> = [
           { name: "" },
           { name: "  " },
+          { name: "../../page" },
+          { name: "x".repeat(65) },
           { environmentId: "" },
           { threadId: "" },
           { attachmentId: "" },

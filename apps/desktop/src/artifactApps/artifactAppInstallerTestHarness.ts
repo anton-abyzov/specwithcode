@@ -250,11 +250,12 @@ export const windowsLayer = (
   closed: Array<string>,
   opensFail: () => boolean = () => false,
   windowRefused: () => boolean = () => false,
+  started: () => ReadonlyArray<string> = () => [],
 ) =>
   Layer.succeed(
     ArtifactAppWindows.ArtifactAppWindows,
     ArtifactAppWindows.ArtifactAppWindows.of({
-      shimInstallIds: Effect.succeed([]),
+      shimInstallIds: Effect.sync(() => (windowRefused() ? [] : started())),
       open: (installId) =>
         Effect.sync(() => {
           if (opensFail()) return "failed" as const;
@@ -262,10 +263,7 @@ export const windowsLayer = (
           return "opened" as const;
         }),
       installIdForWebContents: () => Effect.succeedNone,
-      windowForInstall: () =>
-        Effect.sync(() =>
-          windowRefused() ? Option.none() : Option.some({} as unknown as Electron.BrowserWindow),
-        ),
+      windowForInstall: () => Effect.succeedNone,
       setVersionUrl: () => Effect.void,
       isFrameOnVersion: () => Effect.succeed(false),
       onClosed: () => Effect.void,
@@ -324,6 +322,7 @@ export const harness = (
               closed,
               () => calls.opensFail,
               () => calls.windowRefused,
+              () => icons.prepared,
             ),
             iconFilesLayer(icons, {
               ...(options.icon === undefined ? {} : { icon: options.icon }),

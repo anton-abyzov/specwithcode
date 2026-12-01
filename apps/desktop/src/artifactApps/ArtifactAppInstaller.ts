@@ -489,7 +489,10 @@ const make = Effect.gen(function* () {
           // A file that is not a shortcut is someone else's. A shortcut Windows could not
           // read just now may be this install's, so it fails instead of being forgotten.
           onNone: () =>
-            fileSystem.readFile(path).pipe(
+            fileSystem.stat(path).pipe(
+              Effect.flatMap((info) =>
+                info.type === "File" ? fileSystem.readFile(path) : Effect.succeed(null),
+              ),
               readOrMissing(path),
               Effect.flatMap((bytes) =>
                 bytes !== null && SHORTCUT_HEADER.every((byte, index) => bytes[index] === byte)
@@ -725,6 +728,11 @@ const make = Effect.gen(function* () {
   const writeDesktopShortcut = (location: LauncherLocation) =>
     Effect.gen(function* () {
       if (location.kind !== "windows-shortcuts" || location.desktopPath === null) return true;
+      // Uninstall never reaches through a linked folder, so nothing is written through one.
+      if (yield* isSymbolicLink(rules.dirname(location.desktopPath))) {
+        yield* logWarning("installed page Desktop folder is a link; no shortcut was created");
+        return false;
+      }
       if (yield* exists(location.desktopPath)) return true;
       if (yield* host.writeShortcutLink(location.desktopPath, location.options)) return true;
       yield* logWarning("installed page Desktop shortcut was not created");
@@ -913,7 +921,8 @@ const make = Effect.gen(function* () {
     installId: string,
   ) {
     for (let check = 0; check < WINDOW_CHECKS; check += 1) {
-      if (Option.isSome(yield* windows.windowForInstall(installId))) return true;
+      // Its own window: one outside the app, opened by its URL, would not be the app's.
+      if ((yield* windows.shimInstallIds).includes(installId)) return true;
       yield* Effect.sleep(WINDOW_CHECK_INTERVAL);
     }
     yield* logWarning("installed page app started without a window", { installId });
