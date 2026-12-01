@@ -745,7 +745,7 @@ export const make = Effect.gen(function* () {
       runFork(Fiber.interrupt(fiber));
     };
     const settleFallbackMaximize = () => {
-      if (!applyingFallbackMaximize || window.isDestroyed() || !window.isMaximized()) return;
+      if (!applyingFallbackMaximize || window.isDestroyed()) return;
       const bounds = readPersistableBounds();
       if (bounds !== null) {
         fallbackWindowBounds = bounds;
@@ -908,6 +908,10 @@ export const make = Effect.gen(function* () {
     };
     const flushBoundsPersist = Effect.sync(() => {
       clearBoundsPersist();
+      if (fullScreenTransitionMaximizedPending && !isEffectivelyFullScreen()) {
+        windowedMaximized = window.isMaximized();
+        stopFullScreenTransitionMaximized();
+      }
       return persistCurrentBounds();
     }).pipe(
       Effect.flatMap((fiber) =>
@@ -1107,6 +1111,10 @@ export const make = Effect.gen(function* () {
       concealWindow: () => {
         // Save full screen and the monitor before concealing leaves full screen.
         clearBoundsPersist();
+        if (fullScreenTransitionMaximizedPending && !isEffectivelyFullScreen()) {
+          windowedMaximized = window.isMaximized();
+          stopFullScreenTransitionMaximized();
+        }
         void persistCurrentBounds();
         placementFrozen = true;
         stopFullScreenRestore();
@@ -1152,6 +1160,9 @@ export const make = Effect.gen(function* () {
       scheduleBoundsPersist();
     });
     window.on("close", () => {
+      if (fullScreenTransitionMaximizedPending && !isEffectivelyFullScreen()) {
+        windowedMaximized = window.isMaximized();
+      }
       stopFullScreenTransitionMaximized();
       stopFallbackMaximizeSettle();
       if (!quitBegun()) runFork(flushBoundsPersist);
@@ -1245,6 +1256,7 @@ export const make = Effect.gen(function* () {
           windowedMaximized = spec.persisted.maximized;
           maximizeOnReveal = spec.persisted.maximized;
           boundsPersistenceEnabled = true;
+          settleFallbackMaximize();
           if (spec.persisted.fullScreen) {
             if (revealedWindows.has(window)) requestSavedFullScreen();
             else fullScreenOnReveal = true;
@@ -1430,6 +1442,8 @@ export const make = Effect.gen(function* () {
       clearDevelopmentLoadRetry();
       clearBoundsPersist();
       stopFullScreenRestore();
+      stopFullScreenTransitionMaximized();
+      stopFallbackMaximizeSettle();
       windowTitleSetters.delete(windowId);
       // A write started by "close" may still be running. Quit has to be able
       // to wait for it, so the entry stays until that write settles.
