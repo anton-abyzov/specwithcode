@@ -336,7 +336,10 @@ def main(argv=None, run=gh, now=None, verify_attach=attach_problems, npm=read_np
         return 0
 
     if args.command in ('hold', 'unhold'):
-        release = release_of(releases, requested)
+        release_of(releases, requested)
+        # Read the release just before the edit, and again after it: a promotion that landed in
+        # between makes the hold too late, and the command says so instead of reporting success.
+        release = read_release(args.repo, requested, run=run)
         if not release.get('prerelease'):
             print(f'release_train.py: v{requested} is Latest already and cannot be held; ship a fix instead', file=sys.stderr)
             return 1
@@ -345,6 +348,11 @@ def main(argv=None, run=gh, now=None, verify_attach=attach_problems, npm=read_np
             reason = ' '.join(args.reason.split()).replace('-->', '')[:200]
             body = f'<!-- release-train: hold: {reason} -->\n**Held:** {reason}\n\n' + body.lstrip('\n')
         edit_body(args.repo, requested, body, run=run)
+        after = read_release(args.repo, requested, run=run)
+        if args.command == 'hold' and (not after.get('prerelease') or held(after) is None):
+            print(f'release_train.py: v{requested} was promoted to Latest while the hold was written; it is '
+                  f'not held. Ship a fix instead, and check its notes', file=sys.stderr)
+            return 1
         print(f"v{requested} {'held' if args.command == 'hold' else 'no longer held'}")
         return 0
 

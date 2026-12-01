@@ -126,7 +126,9 @@ class Commands(unittest.TestCase):
         self.assertFalse([call for call in calls + calls2 if call[:2] == ('release', 'edit')])
 
     def test_hold_and_unhold_mark_the_release_body(self):
-        run, calls = self.fake([release('1.1.2', 30, body='notes')])
+        written = release('1.1.2', 30, body='<!-- release-train: hold: breaks login -->\nnotes')
+        run, calls = self.fake([release('1.1.2', 30, body='notes')],
+                               fresh={'1.1.2': [release('1.1.2', 30, body='notes'), written]})
         bodies = []
         real = release_train.edit_body
 
@@ -238,6 +240,8 @@ class Commands(unittest.TestCase):
         text = self.npm_next_line(releases, failed)
         self.assertIn('npm: v1.1.3 is promoted', text)
         self.assertIn('::error::v1.1.2', text)
+        dry = [{'displayTitle': 'Release npm 1.1.2 (dry run)', 'status': 'completed', 'conclusion': 'failure'}] * 3
+        self.assertIn('npm: v1.1.2 is promoted', self.npm_next_line(releases, dry))
         text = self.npm_next_line(releases, [{'displayTitle': 'Release npm', 'status': 'in_progress', 'conclusion': ''}])
         self.assertIn('npm: v1.1.2 waits', text)
         self.assertNotIn('is promoted', text)
@@ -265,6 +269,16 @@ class Commands(unittest.TestCase):
         run, calls = self.fake([release('1.1.2', 1), stable('1.1.0', 80, 60)],
                                fresh={'1.1.2': [release('1.1.2', 1), replaced]})
         self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run, now=NOW, verify_attach=OK), 0)
+        self.assertFalse(self.edits(calls))
+
+    def test_a_hold_that_lands_after_a_promotion_reports_failure(self):
+        promoted = release('1.1.2', 1, prerelease=False)
+        run, calls = self.fake([release('1.1.2', 1)], fresh={'1.1.2': [release('1.1.2', 1), promoted]})
+        self.assertEqual(release_train.main(['hold', '--repo', 'o/r', '--version', '1.1.2', '--reason', 'x'],
+                                            run=run, now=NOW, verify_attach=OK), 1)
+        run, calls = self.fake([release('1.1.2', 1)], fresh={'1.1.2': [promoted]})
+        self.assertEqual(release_train.main(['hold', '--repo', 'o/r', '--version', '1.1.2', '--reason', 'x'],
+                                            run=run, now=NOW, verify_attach=OK), 1)
         self.assertFalse(self.edits(calls))
 
     def test_bad_versions_are_refused(self):

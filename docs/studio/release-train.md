@@ -51,9 +51,12 @@ Latest; it stays on that build and updates again when Latest passes it.
    includes when it passes over some. Then it asks `release-npm.yml` for the oldest promoted build
    npm does not have yet (`release_train.py npm-next`), unless a Release npm run is under way. Every
    run does this, so a failed dispatch or publish is retried within the hour, and two promotions
-   during one npm run are both published, oldest first. A version whose Release npm run failed three
-   times is passed by so it never blocks a newer one, and every run names it as an error until
-   someone publishes it by hand (Release npm, `version=X.Y.Z`, `dry_run=false`) or accepts the gap.
+   during one npm run are both published, oldest first. A version whose real (not dry-run) Release
+   npm run failed three times is passed by so it never blocks a newer one, and every run names it
+   as an error. It can be published by hand (Release npm, `version=X.Y.Z`, `dry_run=false`) only
+   until a newer version is on npm: `npm-release.mjs` never publishes below npm's latest. After that
+   the version stays off npm; `npm i -g specwithcode@X.Y.Z` for it fails, and the newer version is
+   the one to install.
 
 There is no soak, no daily limit and no hotfix path. Release train also runs every hour, so a
 missed dispatch costs an hour at most. A run with nothing to promote ends green.
