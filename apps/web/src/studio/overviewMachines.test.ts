@@ -12,10 +12,10 @@ describe("overviewMachineState", () => {
     });
   });
 
-  it("does not count an online machine whose chats have not arrived", () => {
+  it("does not count a connected machine whose chats have not arrived", () => {
     expect(
-      overviewMachineState({ reach: "connected", reported: false, stale: false }),
-    ).toMatchObject({ state: "Online", counted: false });
+      overviewMachineState({ reach: "connected", reported: false, stale: true }),
+    ).toMatchObject({ state: "Catching up", counted: false });
   });
 
   it("says a connected machine still reading its chats is catching up", () => {
@@ -71,6 +71,12 @@ describe("machineActivity", () => {
   it("never reports zero projects for a machine that did not answer", () => {
     expect(machineActivity({ counted: false, working: 0, projects: 0 })).toEqual([
       { text: "Chats and projects not counted" },
+    ]);
+  });
+
+  it("says nothing of what runs on a machine it cannot vouch for", () => {
+    expect(machineActivity({ counted: true, working: null, projects: 8 })).toEqual([
+      { text: "{count} projects", values: { count: 8 } },
     ]);
   });
 

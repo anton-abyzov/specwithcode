@@ -62,14 +62,19 @@ export function overviewMachineState(input: {
 /** The line under a machine's state: what runs there and how many projects it holds. */
 export function machineActivity(input: {
   readonly counted: boolean;
-  readonly working: number;
+  /** Null while its chats cannot be vouched for: what runs there is unknown, not nothing. */
+  readonly working: number | null;
   readonly projects: number;
 }): { readonly text: string; readonly values?: Record<string, number> }[] {
   if (!input.counted) return [{ text: "Chats and projects not counted" }];
   return [
-    input.working === 0
-      ? { text: "Nothing running" }
-      : { text: "{count} working", values: { count: input.working } },
+    ...(input.working === null
+      ? []
+      : [
+          input.working === 0
+            ? { text: "Nothing running" }
+            : { text: "{count} working", values: { count: input.working } },
+        ]),
     {
       text: input.projects === 1 ? "{count} project" : "{count} projects",
       values: { count: input.projects },

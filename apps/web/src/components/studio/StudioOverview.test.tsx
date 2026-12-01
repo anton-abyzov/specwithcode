@@ -23,7 +23,7 @@ const state = vi.hoisted(() => ({
   aideEnabled: true,
   /** Every machine has reported or had its tries; and whether this machine's chats are in. */
   allReported: true,
-  reportedIds: new Set<string>(),
+  reports: new Map<string, { arrived: boolean; live: boolean; error: string | null }>(),
   primaryLive: true,
   /** Nicknames by machine, as Settings > Machines saves them. */
   nicknames: {} as Record<string, string>,
@@ -181,7 +181,7 @@ vi.mock("../../state/entities", () => ({
   useServerConfigs: () => new Map([["host-worker", { providers: state.providers }]]),
   useAllEnvironmentShellsBootstrapped: () => state.allReported,
   useEnvironmentShellLive: () => state.primaryLive,
-  useReportedEnvironmentIds: () => state.reportedIds,
+  useEnvironmentShellReports: () => state.reports,
 }));
 // Machines are named by nickname and color, as the sidebar names them.
 vi.mock("../../studio/machineIdentity", () => ({
@@ -300,6 +300,8 @@ vi.mock("./CapacityFleet", () => ({
 }));
 
 import { StudioOverview } from "./StudioOverview";
+const reportedBy = (...ids: string[]) =>
+  new Map(ids.map((id) => [id, { arrived: true, live: true, error: null }]));
 let root: Root, container: HTMLDivElement;
 beforeEach(() => {
   (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -313,7 +315,7 @@ beforeEach(() => {
   state.workerPersonal = false;
   state.aideEnabled = true;
   state.allReported = true;
-  state.reportedIds = new Set(["host-local", "host-worker"]);
+  state.reports = reportedBy("host-local", "host-worker");
   state.primaryLive = true;
   state.nicknames = {};
   state.createDraft.mockResolvedValue({
@@ -1119,7 +1121,7 @@ describe("machines, status chips and rail order", () => {
   it("explains a machine that never answered instead of counting nothing", async () => {
     const { environments, projects } = state;
     state.projects = [projects[0]!];
-    state.reportedIds = new Set(["host-local"]);
+    state.reports = reportedBy("host-local");
     state.environments = [
       environments[0]!,
       { ...environments[1]!, connection: { phase: "reconnecting", error: "Timed out" } } as never,
@@ -1155,7 +1157,10 @@ describe("machines, status chips and rail order", () => {
       )!;
     try {
       // Connected, and its config read: its chats and projects are still on the way.
-      state.reportedIds = new Set(["host-local"]);
+      state.reports = new Map<string, { arrived: boolean; live: boolean; error: string | null }>([
+        ...reportedBy("host-local"),
+        ["host-worker", { arrived: false, live: false, error: "The chats could not be read." }],
+      ]);
       state.environments = [
         environments[0]!,
         {
@@ -1164,11 +1169,17 @@ describe("machines, status chips and rail order", () => {
         } as never,
       ];
       await render();
-      expect(row().textContent).toContain("Online");
+      expect(row().textContent).toContain("Catching up");
+      expect(row().querySelector(".studio-machine-state")?.getAttribute("data-hint")).toBe(
+        "The chats could not be read.",
+      );
+      expect(container.querySelector(".studio-stale-notice")?.textContent).toContain(
+        "Worker Mac is catching up",
+      );
       expect(row().textContent).toContain("Chats and projects not counted");
       expect(row().textContent).not.toContain("0 projects");
       // A machine that reported no project of its own is empty, and stays so while it reconnects.
-      state.reportedIds = new Set(["host-local", "host-worker"]);
+      state.reports = reportedBy("host-local", "host-worker");
       await render();
       expect(row().textContent).toContain("Nothing running · 0 projects");
       state.environments = [
@@ -1176,7 +1187,9 @@ describe("machines, status chips and rail order", () => {
         { ...environments[1]!, connection: { phase: "reconnecting" } } as never,
       ];
       await render();
+      // What runs there is unknown while it is away, not nothing.
       expect(row().textContent).toContain("0 projects");
+      expect(row().textContent).not.toContain("Nothing running");
     } finally {
       state.environments = environments;
       state.projects = projects;
@@ -1282,6 +1295,11 @@ describe("machines, status chips and rail order", () => {
       expect(container.querySelector(".studio-intro")?.textContent).toContain(
         "still reading Worker Mac",
       );
+      state.nicknames = { "host-worker": "m4" };
+      await render();
+      const named = container.querySelector(".studio-intro [data-hint]");
+      expect(named?.textContent).toBe("m4");
+      expect(named?.getAttribute("data-hint")).toBe("Worker Mac");
     } finally {
       state.environments = environments;
     }
