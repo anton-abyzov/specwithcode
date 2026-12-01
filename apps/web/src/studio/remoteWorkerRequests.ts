@@ -5,8 +5,27 @@ import {
   type StudioFleetRemoteWorkersResult,
 } from "@specweave-studio/contracts/studioFleet";
 import * as Exit from "effect/Exit";
+import { Atom, type AsyncResult } from "effect/reactivity";
 
 export const REMOTE_WORKER_INTERVAL_MS = 10_000;
+
+/** Leave queued or in-flight reads alone until they have an answer. */
+export function refreshRemoteWorkersAfterSettled<A, E>(
+  source: Atom.Atom<AsyncResult.AsyncResult<A, E>>,
+) {
+  return Atom.transform(
+    source,
+    (get) => {
+      const result = get(source);
+      if (!result.waiting) {
+        const timer = setTimeout(() => get.refresh(source), REMOTE_WORKER_INTERVAL_MS);
+        get.addFinalizer(() => clearTimeout(timer));
+      }
+      return result;
+    },
+    { initialValueTarget: source },
+  );
+}
 
 type ReadResult<E> = Exit.Exit<StudioFleetRemoteWorkersResult, E>;
 

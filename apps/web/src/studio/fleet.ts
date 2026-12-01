@@ -50,7 +50,7 @@ import {
   requestWorkGrants,
 } from "./fleetRequest";
 import { environmentConnectedAtom } from "./connected";
-import { REMOTE_WORKER_INTERVAL_MS } from "./remoteWorkerRequests";
+import { refreshRemoteWorkersAfterSettled } from "./remoteWorkerRequests";
 import { noteFleetMachines } from "./knownMachines";
 import {
   fleetRetainsWorkers,
@@ -132,7 +132,7 @@ const remoteWorkersAtom = Atom.family((key: string) => {
       return requestRemoteWorkers(prepared, projectId);
     })
     .pipe(
-      Atom.withRefresh(REMOTE_WORKER_INTERVAL_MS),
+      refreshRemoteWorkersAfterSettled,
       Atom.setIdleTTL(30_000),
       Atom.withLabel(`studio-remote-workers:${key}`),
     );

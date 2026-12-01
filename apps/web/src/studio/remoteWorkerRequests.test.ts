@@ -1,10 +1,12 @@
 import type { PreparedConnection } from "@specweave-studio/client-runtime/connection";
 import { EnvironmentHttpApi, ProjectId } from "@specweave-studio/contracts";
+import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { makeRemoteWorkerRequests } from "./remoteWorkerRequests";
+import { makeRemoteWorkerRequests, refreshRemoteWorkersAfterSettled } from "./remoteWorkerRequests";
 
 const local = {} as PreparedConnection;
 const remote = {} as PreparedConnection;
@@ -65,5 +67,30 @@ describe("remote worker requests", () => {
     expect(read).toHaveBeenCalledTimes(2);
     expect(read).toHaveBeenNthCalledWith(2, [ids[1]]);
     expect(complete).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not refresh an atom while its queued read is still waiting", async () => {
+    const registry = AtomRegistry.make();
+    const settle: Array<() => void> = [];
+    const source = Atom.make(
+      Effect.callback<void>((resume) => {
+        settle.push(() => resume(Effect.void));
+      }),
+    );
+    const view = refreshRemoteWorkersAfterSettled(source);
+    const stop = registry.subscribe(view, () => {});
+    try {
+      registry.get(view);
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(settle).toHaveLength(1);
+      settle[0]!();
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(settle).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settle).toHaveLength(2);
+    } finally {
+      stop();
+      registry.dispose();
+    }
   });
 });
