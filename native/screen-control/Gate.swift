@@ -108,8 +108,9 @@ struct GateDecision: Equatable {
 /// - A key or button the helper pressed can always be let go, and a gesture can always end,
 ///   whatever blocks input and however long the event waited.
 /// - Anything else that waited too long (`stale`) is dropped without reading the block.
-/// - A key press, a button press, a drag and a gesture step need the Mac unlocked, read fresh.
-/// - A plain move needs it unlocked too; a recent reading is enough.
+/// - A key press, a button press, a move (plain or a drag) and a gesture step need the Mac
+///   unlocked, read fresh (v1.1.12 security review: a plain move no longer reuses an earlier
+///   unlocked reading).
 func gateDecision(_ event: GateEvent, stale: Bool, block: (_ fresh: Bool) -> String?) -> GateDecision {
   switch event {
   case .keyUp(let held), .buttonUp(let held):
@@ -123,11 +124,26 @@ func gateDecision(_ event: GateEvent, stale: Bool, block: (_ fresh: Bool) -> Str
   switch event {
   case .keyDown, .text, .buttonDown, .gestureStep:
     return GateDecision(allowed: block(true) != "locked", readFresh: true)
-  case .move(let dragging):
-    return GateDecision(allowed: block(dragging) != "locked", readFresh: dragging)
+  case .move:
+    return GateDecision(allowed: block(true) != "locked", readFresh: true)
   default:
     return GateDecision(allowed: false, readFresh: nil)
   }
+}
+
+/// The held buttons to let go of when the gate turns to locked (v1.1.12 security review): all of
+/// them, at once, in place. Nothing when it was locked already or is not locked now.
+func buttonsToReleaseOnLock(wasLocked: Bool, nowLocked: Bool, held: Set<String>) -> [String] {
+  nowLocked && !wasLocked ? held.sorted() : []
+}
+
+/// Where a held button goes up: where the viewer says while the Mac reads unlocked; at the
+/// helper's last posted position once it reads locked, so a release allowed as cleanup never
+/// carries a position the viewer chose.
+func buttonReleasePoint(
+  requested: (x: Double, y: Double), last: (x: Double, y: Double), locked: Bool
+) -> (x: Double, y: Double) {
+  locked ? last : requested
 }
 
 /// 1519 `text`: how one numbered input command (a "Type text…" record) goes. It is typed whole or

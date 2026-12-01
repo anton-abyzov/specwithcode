@@ -202,9 +202,24 @@ struct GateTests {
         expect(decision.allowed == (block != "locked"), "\(event) with \(block ?? "nothing") reported")
       }
     }
-    // Presses, drags and steps read the block fresh; a plain move may use a recent reading.
-    for event in presses { expect(decide(event, block: nil).1 == [true], "\(event) reads the block fresh") }
-    expect(decide(.move(dragging: false), block: nil).1 == [false], "plain move may use a recent reading")
+    // Presses, drags, steps and plain moves read the block fresh (v1.1.12 security review).
+    for event in presses + [.move(dragging: false)] {
+      expect(decide(event, block: nil).1 == [true], "\(event) reads the block fresh")
+    }
+    // A lock seen while a button is held lets go of it in place, once.
+    expect(
+      buttonsToReleaseOnLock(wasLocked: false, nowLocked: true, held: ["right", "left"]) == ["left", "right"],
+      "turning locked lets go of every held button")
+    expect(
+      buttonsToReleaseOnLock(wasLocked: true, nowLocked: true, held: ["left"]).isEmpty,
+      "already locked: nothing again")
+    expect(
+      buttonsToReleaseOnLock(wasLocked: false, nowLocked: false, held: ["left"]).isEmpty,
+      "unlocked: a drag stays held")
+    let lockedUp = buttonReleasePoint(requested: (10, 20), last: (300, 400), locked: true)
+    expect(lockedUp.x == 300 && lockedUp.y == 400, "a release after a lock goes up where the pointer was")
+    let unlockedUp = buttonReleasePoint(requested: (10, 20), last: (300, 400), locked: false)
+    expect(unlockedUp.x == 10 && unlockedUp.y == 20, "an unlocked release goes where the viewer dropped")
 
     // The browser and secure-input end to end: what is on screen, through the gate, to a key.
     for screen in [facts(front: "com.google.Chrome"), facts(front: "com.google.Chrome", secure: true), facts(secure: true)] {

@@ -128,7 +128,8 @@ func screenFacts() -> ScreenFacts {
 /// What stops input right now, read fresh: "locked", or nil when nothing does.
 func currentBlock() -> String? { screenBlock(screenFacts()) }
 
-/// What the gate reads, fresh, or for a plain move the reading taken for the same command.
+/// What the gate reads, fresh (every pointer move too, since the v1.1.12 security review), or
+/// for a caller that asks for less the reading taken for the same command.
 /// Until the host says it runs D-17 (`config` with `gate` 2), every press and move is refused: an
 /// older host would offer control under consent words that no longer say what passes.
 func block(fresh: Bool) -> String? {
@@ -142,6 +143,13 @@ func block(fresh: Bool) -> String? {
     queueLock.lock()
     typedCutoff.lockSeen()
     queueLock.unlock()
+  }
+  // Turning locked lets go of held buttons where the pointer already is: a drag never ends at a
+  // position chosen after the lock (the cleanup path; the viewer's own up then finds nothing held).
+  for button in buttonsToReleaseOnLock(
+    wasLocked: lastGate == "locked", nowLocked: value == "locked", held: heldButtons)
+  {
+    postButton(button, down: false, at: lastPoint)
   }
   if value != lastGate {
     lastGate = value
@@ -491,8 +499,14 @@ func handleInput(_ events: [[String: Any]], stale: Bool, line: Int = 0) {
         let name = event["button"] as? String, ["left", "right", "middle"].contains(name),
         let down = event["down"] as? Bool
       else { continue }
+      // A release reads the lock first: a lock seen now lets go of held buttons in place (above),
+      // and this up then finds nothing held. Its position is the viewer's only while unlocked.
+      let locked = down ? false : block(fresh: true) == "locked"
       guard allows(down ? .buttonDown : .buttonUp(held: heldButtons.contains(name))) else { continue }
-      postButton(name, down: down, at: CGPoint(x: x, y: y))
+      let point = buttonReleasePoint(
+        requested: (Double(x), Double(y)), last: (Double(lastPoint.x), Double(lastPoint.y)),
+        locked: locked)
+      postButton(name, down: down, at: CGPoint(x: point.x, y: point.y))
     case "scroll":
       let phase = event["phase"] as? String
       // The end of a gesture is always posted, like a key let go: no app stays mid-scroll.
