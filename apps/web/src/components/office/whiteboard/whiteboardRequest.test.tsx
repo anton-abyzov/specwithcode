@@ -47,9 +47,15 @@ afterEach(async () => {
 });
 
 const artifacts: [] = [];
-function Page(props: { request: WhiteboardRequest; checkoutGone?: boolean; loaded?: boolean }) {
+function Page(props: {
+  request: WhiteboardRequest;
+  checkoutGone?: boolean;
+  loaded?: boolean;
+  ready?: boolean;
+}) {
   useWhiteboardDeepLink({
     request: props.request,
+    ready: props.ready ?? true,
     checkoutGone: props.checkoutGone ?? false,
     environmentId: "m1" as EnvironmentId,
     workspaceRoot: "/a",
@@ -72,6 +78,19 @@ describe("a whiteboard request", () => {
     await show({ request: "a.excalidraw" });
     expect(mocks.openPath).toHaveBeenCalledWith("a.excalidraw", "a.excalidraw");
     expect(mocks.navigate).toHaveBeenCalledTimes(2);
+  });
+
+  it("waits for the thread beside the page to settle", async () => {
+    for (const request of ["new", "a.excalidraw"]) {
+      await show({ request, ready: false });
+      expect(mocks.navigate).not.toHaveBeenCalled();
+      await show({ request });
+      expect(mocks.navigate).toHaveBeenCalledTimes(1);
+      mocks.navigate.mockReset();
+      await show({ request: null });
+    }
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+    expect(mocks.openPath).toHaveBeenCalledWith("a.excalidraw", "a.excalidraw");
   });
 
   it("naming a checkout that is gone touches no other copy", async () => {

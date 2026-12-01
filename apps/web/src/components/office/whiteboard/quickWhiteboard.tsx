@@ -221,6 +221,8 @@ export function whiteboardRequestOf(search: {
  */
 export function useWhiteboardDeepLink(input: {
   readonly request: WhiteboardRequest;
+  /** The thread beside the page is settled: changing it later would close the board. */
+  readonly ready: boolean;
   /** The request names a checkout that is gone; it is dropped with a notice. */
   readonly checkoutGone?: boolean;
   readonly environmentId: EnvironmentId;
@@ -230,7 +232,15 @@ export function useWhiteboardDeepLink(input: {
   /** Rereads the project's artifacts, so a new board is listed at once. */
   readonly onCreated?: () => void;
 }): ReactNode {
-  const { request, checkoutGone = false, environmentId, workspaceRoot, artifacts, loaded } = input;
+  const {
+    request,
+    ready,
+    checkoutGone = false,
+    environmentId,
+    workspaceRoot,
+    artifacts,
+    loaded,
+  } = input;
   const navigate = useNavigate();
   const access = useEnvironmentScopeAccess(environmentId, AuthFilesystemWriteScope);
   const whiteboards = useCreateWhiteboard(environmentId, workspaceRoot);
@@ -245,7 +255,7 @@ export function useWhiteboardDeepLink(input: {
       taken.current = null;
       return;
     }
-    if (taken.current === request) return;
+    if (taken.current === request || !ready) return;
     if (!checkoutGone && (request === "new" ? access === "unknown" : !loaded)) return;
     taken.current = request;
     void navigate({
@@ -286,6 +296,6 @@ export function useWhiteboardDeepLink(input: {
       openPath(path, path.split("/").pop() ?? path);
       createdRef.current?.();
     });
-  }, [access, artifacts, checkoutGone, create, loaded, navigate, open, openPath, request]);
+  }, [access, artifacts, checkoutGone, create, loaded, navigate, open, openPath, ready, request]);
   return opener.viewer;
 }

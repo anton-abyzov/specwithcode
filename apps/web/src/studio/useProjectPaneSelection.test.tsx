@@ -136,33 +136,50 @@ describe("remembered project pane selection", () => {
       expect.objectContaining({ to: "/$environmentId/$threadId" }),
     );
   });
-  it.each(["new", "a.excalidraw"])(
-    "keeps the page for a whiteboard request (%s) that names a foreign thread",
-    async (request) => {
-      state.shells = [];
-      state.shellsBootstrapped = false;
-      const select = vi.fn();
-      const render = (whiteboardRequest: string | null) =>
+  it.each([
+    ["new", "foreign"],
+    ["a.excalidraw", "foreign"],
+    ["new", "not loaded"],
+    ["a.excalidraw", "not loaded"],
+    ["new", "shown"],
+  ])(
+    "settles the thread before a whiteboard request (%s, %s thread) runs",
+    async (request, kind) => {
+      state.shells =
+        kind === "not loaded"
+          ? []
+          : [shell("worker", kind === "foreign" ? { projectId: "foreign" as never } : {})];
+      state.shellsBootstrapped = kind !== "not loaded";
+      const seen: Array<string> = [];
+      let thread: typeof selected | null = selected;
+      const select = vi.fn((next: typeof selected | null) => {
+        thread = next;
+        seen.push("thread");
+      });
+      state.navigate.mockImplementation((to: { to: string }) => {
+        seen.push(to.to);
+      });
+      const render = () =>
         act(async () =>
           root.render(
             <ProjectWorkspace
               projectKey="atlas"
-              selectedThreadId={selected}
-              onSelectThread={select}
-              whiteboardRequest={whiteboardRequest}
+              selectedThreadId={thread}
+              onSelectThread={select as never}
+              whiteboardRequest={request}
             />,
           ),
         );
-      const left = () =>
-        state.navigate.mock.calls.filter(([to]) => to.to === "/$environmentId/$threadId");
-      await render(request);
-      // The request is taken before the thread's project is known.
-      await render(null);
-      state.shells = [shell("worker", { projectId: "foreign" as never })];
+      await render();
+      expect(seen.filter((step) => step !== ".")).toEqual(kind === "shown" ? [] : ["thread"]);
+      if (kind !== "shown") expect(seen).toEqual(["thread"]);
+      await render();
+      // The thread arriving as another project's afterwards changes nothing.
+      state.shells = [shell("worker", kind === "shown" ? {} : { projectId: "foreign" as never })];
       state.shellsBootstrapped = true;
-      await render(null);
-      expect(left()).toEqual([]);
-      expect(select).toHaveBeenCalledWith(null, { replace: true });
+      await render();
+      expect(seen.filter((step) => step !== ".")).toEqual(kind === "shown" ? [] : ["thread"]);
+      state.navigate.mockReset();
     },
   );
 });
