@@ -174,6 +174,8 @@ describe("product vocabulary", () => {
     );
     expect(whisperPrompt(respelled).startsWith("SpecWithCode, Specweave,")).toBe(true);
     expect(respelled).toHaveLength(PRODUCT_VOCABULARY.length);
+    // A built-in alias writes their spelling too.
+    expect(correctTranscript("check spec wave", respelled)).toBe("check Specweave");
   });
 
   it("lists each built-in word once for the editor", () => {
@@ -375,6 +377,10 @@ describe("silence", () => {
   it("drops another alphabet in every language Whisper writes in its own script", () => {
     const heard = (text: string, language: string) =>
       judgeTranscript(text, { prompt: "", peak: 0.5, language });
+    // A sign-off in another alphabet after real words goes; the words stay.
+    expect(heard("Check status. 視聴ありがとう。", "en").text).toBe("Check status.");
+    expect(heard("Run the tests. Спасибо за просмотр.", "en").text).toBe("Run the tests.");
+    expect(heard("視聴ありがとう。", "en").dropped).toBe("script");
     // Greek pinned, Cyrillic heard: the case that used to pass.
     expect(heard("Привет как дела", "el").dropped).toBe("script");
     expect(heard("Καλημέρα σας", "el").text).toBe("Καλημέρα σας");

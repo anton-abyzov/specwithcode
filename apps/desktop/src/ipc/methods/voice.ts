@@ -458,7 +458,8 @@ export const installVoice = Effect.fn("desktop.ipc.installVoice")(function* () {
     const seconds = wavSeconds(audio);
     const trace: VoiceTrace = {
       "voice.engine": linux !== null ? "whisper" : "apple",
-      "voice.language": language,
+      // Only a language and region reach the trace, never the renderer's string as sent.
+      "voice.language": language === "auto" ? "auto" : (voiceTraceLanguage(language) ?? "unknown"),
       "voice.audioMs": Math.round(seconds * 1000),
       "voice.peak": Math.round(peak * 1000) / 1000,
     };

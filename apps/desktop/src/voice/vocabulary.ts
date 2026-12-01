@@ -214,9 +214,12 @@ export function withProductVocabulary(
   const settled = new Set<string>();
   const lead = product.map((term) => {
     const key = termKey(term.phrase);
-    const mine = own.get(key);
+    // A built-in alias ("spec wave" for "SpecWeave") follows their line for the word it writes.
+    const mine =
+      own.get(key) ??
+      (term.replacement === undefined ? undefined : own.get(termKey(term.replacement)));
     if (mine === undefined) return term;
-    settled.add(key);
+    settled.add(termKey(mine.phrase));
     if (mine.replacement === undefined && isLowercase(mine.phrase)) return term;
     // Their spelling, on the built-in term's pattern, so its split forms still match.
     const written = mine.replacement ?? mine.phrase;
@@ -381,6 +384,18 @@ function inForeignScript(text: string, language: string | undefined): boolean {
   return foreign * 2 > letters.length;
 }
 
+/**
+ * The transcript without its sentences in another alphabet: Whisper appends a
+ * stock sign-off in whatever script it likes, even after words that were said.
+ */
+function withoutForeignSentences(text: string, language: string | undefined): string {
+  const sentences = text.match(/[^.!?。！？؟।\n]*(?:[.!?。！？؟।]+|\n|$)/gu) ?? [text];
+  return sentences
+    .filter((sentence) => !inForeignScript(sentence, language))
+    .join("")
+    .trim();
+}
+
 export interface WavInfo {
   readonly seconds: number;
   /** Highest absolute sample, 1.0 at full scale. */
@@ -494,7 +509,10 @@ export function judgeTranscript(
   }
   if (peak < SPEECH_PEAK) return { text: "", dropped: "quiet" };
   if (INVENTIONS.test(trimmed)) return { text: "", dropped: "invented" };
-  if (inForeignScript(trimmed, language)) return { text: "", dropped: "script" };
+  const kept = withoutForeignSentences(trimmed, language);
+  if (!kept) return { text: "", dropped: "script" };
+  // What is left is judged again, so a stock sign-off cannot hide behind a foreign one.
+  if (kept !== trimmed) return judgeTranscript(kept, recording);
   // Whisper can repeat its hint list on noise; ordinary speech is not a run of it.
   const unpunctuated = (value: string) => value.trim().replace(/[.!]+$/, "");
   const bare = unpunctuated(trimmed);
