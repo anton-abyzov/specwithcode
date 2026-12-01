@@ -5,7 +5,7 @@ import { resolveShortcutCommand, shortcutLabelForCommand } from "../../../keybin
 import { reduceCommandPaletteUiState } from "../../CommandPalette.logic";
 import { artifactMatchesType, artifactSubfolder } from "../../../studio/projectArtifacts";
 import { parseProjectWorkspaceSearch } from "../../../studio/projectPaneThreads";
-import { isWhiteboardEditorKey } from "./bridge";
+import { whiteboardEditorKey } from "./bridge";
 import {
   asksForWhiteboard,
   openWhiteboardDestination,
@@ -199,14 +199,27 @@ describe("the project's whiteboards", () => {
 describe("keys handed to the editor from outside its frame", () => {
   it("are undo, redo and select all, with Cmd on a Mac or Ctrl elsewhere", () => {
     for (const mod of [{ metaKey: true }, { ctrlKey: true }]) {
-      expect(isWhiteboardEditorKey(press({ ...mod, key: "z" }))).toBe(true);
-      expect(isWhiteboardEditorKey(press({ ...mod, key: "Z", shiftKey: true }))).toBe(true);
-      expect(isWhiteboardEditorKey(press({ ...mod, key: "y" }))).toBe(true);
-      expect(isWhiteboardEditorKey(press({ ...mod, key: "a" }))).toBe(true);
-      expect(isWhiteboardEditorKey(press({ ...mod, key: "w" }))).toBe(false);
-      expect(isWhiteboardEditorKey(press({ ...mod, altKey: true, key: "z" }))).toBe(false);
+      expect(whiteboardEditorKey(press({ ...mod, key: "z" }))).not.toBeNull();
+      expect(whiteboardEditorKey(press({ ...mod, key: "Z", shiftKey: true }))).not.toBeNull();
+      expect(whiteboardEditorKey(press({ ...mod, key: "y" }))).not.toBeNull();
+      expect(whiteboardEditorKey(press({ ...mod, key: "a" }))).not.toBeNull();
+      expect(whiteboardEditorKey(press({ ...mod, key: "w" }))).toBeNull();
+      expect(whiteboardEditorKey(press({ ...mod, altKey: true, key: "z" }))).toBeNull();
     }
-    expect(isWhiteboardEditorKey(press({ key: "z" }))).toBe(false);
+    expect(whiteboardEditorKey(press({ key: "z" }))).toBeNull();
+  });
+
+  it("come from the physical key on a layout without Latin letters, as Latin keys", () => {
+    const russian = (key: string, code: string, shiftKey = false) =>
+      whiteboardEditorKey(press({ ctrlKey: true, key, code, shiftKey }));
+    expect(russian("я", "KeyZ")).toMatchObject({ key: "z", code: "KeyZ", ctrlKey: true });
+    expect(russian("Я", "KeyZ", true)).toMatchObject({ key: "Z", shiftKey: true });
+    expect(russian("ф", "KeyA")).toMatchObject({ key: "a" });
+    expect(russian("н", "KeyY")).toMatchObject({ key: "y" });
+    expect(russian("ц", "KeyW")).toBeNull();
+    // A Latin layout decides by its own letter, not by the position.
+    expect(whiteboardEditorKey(press({ ctrlKey: true, key: "q", code: "KeyA" }))).toBeNull();
+    expect(whiteboardEditorKey(press({ ctrlKey: true, key: "a", code: "KeyQ" }))).not.toBeNull();
   });
 });
 

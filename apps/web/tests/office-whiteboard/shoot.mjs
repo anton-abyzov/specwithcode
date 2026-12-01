@@ -704,6 +704,33 @@ const waitForSaves = async (page, count) => {
     live(await lastSave(page)).length === 2,
     "Cmd/Ctrl+Shift+Z from the toolbar redoes it",
   );
+  // A Russian layout: the key is Cyrillic, the physical key is the same.
+  for (const [shiftKey, left] of [
+    [false, 1],
+    [true, 2],
+  ]) {
+    await page.locator('[data-whiteboard-export="png"]').focus();
+    await page.evaluate((shift) => {
+      const mac = /Mac/.test(navigator.platform);
+      document.activeElement.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: shift ? "\u042f" : "\u044f",
+          code: "KeyZ",
+          metaKey: mac,
+          ctrlKey: !mac,
+          shiftKey: shift,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    }, shiftKey);
+    await page.waitForTimeout(1_200);
+    check(
+      where,
+      live(await lastSave(page)).length === left,
+      `Cmd/Ctrl+${shiftKey ? "Shift+" : ""}Z on a Russian layout ${shiftKey ? "redoes" : "undoes"} (${live(await lastSave(page)).length})`,
+    );
+  }
   await page.locator('[data-whiteboard-export="png"]').focus();
   await page.keyboard.press("ControlOrMeta+a");
   await page.waitForTimeout(300);

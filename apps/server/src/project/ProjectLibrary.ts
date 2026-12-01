@@ -186,11 +186,11 @@ const OUTPUT_FOLDER_BUDGET = 3000;
 const OUTPUT_FILE_BUDGET = 4000;
 /**
  * Whiteboards, sheets and documents in `.specweave/artifacts/`, read to this
- * depth so people can sort them into folders. They are made on purpose, so
+ * depth (that folder and 4 levels below it) so people can sort them into folders. They are made on purpose, so
  * they never compete with generated reports for the report limit: they have
  * their own, high enough for years of boards in one project.
  */
-const OFFICE_DEPTH = 4;
+const OFFICE_DEPTH = 5;
 export const OFFICE_ARTIFACT_LIMIT = 2000;
 
 interface OutputFolder {
