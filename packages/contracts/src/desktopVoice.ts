@@ -112,26 +112,19 @@ export const DesktopLocalVoicePreviewSchema = Schema.Struct({
 });
 
 const TRACE_LANGUAGE_NAMES = new Intl.DisplayNames(["en"], { type: "language", fallback: "none" });
-const TRACE_REGION_NAMES = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });
 
 /**
  * A voice language as it may appear in a trace span: the language subtag
- * (2 or 3 letters) and a region, nothing else, so no other text can ride in
- * the field. Anything else is dropped.
+ * alone (2 or 3 letters) that the platform has a name for. One code from a
+ * closed list, so no text can ride in the field: a region is left out, since
+ * two codes side by side can spell words ("is-IT").
  */
 export function voiceTraceLanguage(value: string | null | undefined): string | undefined {
   if (!value) return undefined;
   try {
-    const locale = new Intl.Locale(value.trim().replace(/_/g, "-"));
-    // A tag of the right shape can still be made-up text: only a language and
-    // region the platform has a name for reach the trace.
-    if (!/^[a-z]{2,3}$/.test(locale.language)) return undefined;
-    if (TRACE_LANGUAGE_NAMES.of(locale.language) === undefined) return undefined;
-    const region =
-      locale.region !== undefined &&
-      /^(?:[A-Z]{2}|\d{3})$/.test(locale.region) &&
-      TRACE_REGION_NAMES.of(locale.region) !== undefined;
-    return region ? `${locale.language}-${locale.region}` : locale.language;
+    const { language } = new Intl.Locale(value.trim().replace(/_/g, "-"));
+    if (!/^[a-z]{2,3}$/.test(language)) return undefined;
+    return TRACE_LANGUAGE_NAMES.of(language) === undefined ? undefined : language;
   } catch {
     return undefined;
   }

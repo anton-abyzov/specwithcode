@@ -458,7 +458,7 @@ export const installVoice = Effect.fn("desktop.ipc.installVoice")(function* () {
     const seconds = wavSeconds(audio);
     const trace: VoiceTrace = {
       "voice.engine": linux !== null ? "whisper" : "apple",
-      // Only a language and region reach the trace, never the renderer's string as sent.
+      // Only one language code reaches the trace, never the renderer's string as sent.
       "voice.language": language === "auto" ? "auto" : (voiceTraceLanguage(language) ?? "unknown"),
       "voice.audioMs": Math.round(seconds * 1000),
       "voice.peak": Math.round(peak * 1000) / 1000,
@@ -592,7 +592,8 @@ export const installVoice = Effect.fn("desktop.ipc.installVoice")(function* () {
           });
           yield* Effect.annotateCurrentSpan({
             "voice.engine": linux !== null ? "piper" : "apple",
-            "voice.language": voiceTraceLanguage(language) ?? defaultLocale(),
+            "voice.language":
+              voiceTraceLanguage(language) ?? voiceTraceLanguage(defaultLocale()) ?? "unknown",
             ...replyAudioTrace(result.ok ? result.audio : null),
             "voice.characters": text.length,
             "voice.engineMs": Math.round(performance.now() - started),

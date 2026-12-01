@@ -10,14 +10,14 @@ it("requires orchestration permission before using the configured cloud voice", 
   ]);
 });
 
-it("traces a named language and region and nothing else", () => {
-  expect(voiceTraceLanguage("en-US")).toBe("en-US");
-  expect(voiceTraceLanguage("ru_RU")).toBe("ru-RU");
+it("traces one named language code and nothing else", () => {
+  expect(voiceTraceLanguage("en-US")).toBe("en");
+  expect(voiceTraceLanguage("ru_RU")).toBe("ru");
   expect(voiceTraceLanguage("yue")).toBe("yue");
-  expect(voiceTraceLanguage("es-419")).toBe("es-419");
-  expect(voiceTraceLanguage("zh-Hans-CN")).toBe("zh-CN");
+  expect(voiceTraceLanguage("zh-Hans-CN")).toBe("zh");
   expect(voiceTraceLanguage("en-x-mysecret")).toBe("en");
-  // Text that only looks like a tag.
+  // Text that only looks like a tag, or two codes that spell words.
+  expect(voiceTraceLanguage("is-IT")).toBe("is");
   expect(voiceTraceLanguage("do-IT")).toBeUndefined();
   expect(voiceTraceLanguage("xx")).toBeUndefined();
   expect(voiceTraceLanguage("call my bank about the loan")).toBeUndefined();

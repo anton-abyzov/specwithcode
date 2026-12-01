@@ -380,13 +380,15 @@ describe("silence", () => {
     const heard = (text: string, language: string) =>
       judgeTranscript(text, { prompt: "", peak: 0.5, language });
     // A sign-off in another alphabet after real words goes; the words, and numbers, stay.
-    expect(heard("Check status. 視聴ありがとう。", "en").text).toBe("Check status");
-    expect(heard("Run the tests. Спасибо за просмотр.", "en").text).toBe("Run the tests");
+    expect(heard("Check status. 視聴ありがとう。", "en").text).toBe("Check status.");
+    expect(heard("Run the tests. Спасибо за просмотр.", "en").text).toBe("Run the tests.");
+    expect(heard("Switch to C++. Спасибо за просмотр.", "en").text).toBe("Switch to C++.");
+    expect(heard("Order a cafe\u0301. Спасибо.", "en").text).toBe("Order a cafe\u0301.");
     expect(heard("Set the threshold to 3.14 視聴ありがとう。", "en").text).toBe(
       "Set the threshold to 3.14",
     );
     expect(heard("Check the deployment… Спасибо за просмотр.", "en").text).toBe(
-      "Check the deployment",
+      "Check the deployment…",
     );
     expect(heard("merge в main", "en").text).toBe("merge main");
     expect(heard("視聴ありがとう。", "en").dropped).toBe("script");

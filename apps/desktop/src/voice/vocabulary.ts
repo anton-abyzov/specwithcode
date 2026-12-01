@@ -378,30 +378,31 @@ function ownScript(code: string): RegExp | null {
 
 /**
  * Noise heard in a pinned language can still come back in another alphabet,
- * alone or after words that were said (Whisper's stock sign-off). Each stretch
- * between the language's own letters and digits that holds a letter of another
- * alphabet goes; Latin is allowed everywhere, because names and code words are
+ * alone or after words that were said (Whisper's stock sign-off). In each
+ * stretch between the language's own letters and digits, everything from the
+ * first letter of another alphabet on goes; Latin is allowed everywhere, because names and code words are
  * written in it. The text stays as it is when the language is not known.
  */
 function withoutForeignScript(text: string, language: string | undefined): string {
   const code = language?.split(/[-_]/)[0]?.toLowerCase() ?? "";
   const own = ownScript(code);
   if (own === null) return text;
+  // What comes before a stretch's first foreign letter stays: "C++. ", a mark.
   let kept = "";
   let stretch = "";
-  let foreign = false;
+  let cut = -1;
   for (const char of text) {
     if (own.test(char) || /\p{N}/u.test(char)) {
-      kept += foreign ? " " : stretch;
+      kept += cut < 0 ? stretch : `${stretch.slice(0, cut)} `;
       stretch = "";
-      foreign = false;
+      cut = -1;
       kept += char;
     } else {
+      if (cut < 0 && /\p{L}/u.test(char)) cut = stretch.length;
       stretch += char;
-      if (/\p{L}/u.test(char)) foreign = true;
     }
   }
-  if (!foreign) kept += stretch;
+  kept += cut < 0 ? stretch : stretch.slice(0, cut);
   return kept.replace(/\s{2,}/g, " ").trim();
 }
 
