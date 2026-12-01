@@ -1,7 +1,8 @@
 import type { ProviderInstanceId } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { claudeShipContextValues } from "./useClaudeShip";
+import type { ComposerThreadDraftState } from "../../composerDraftStore";
+import { claudeShipContextValues, isUntouchedClaudeShipDraft } from "./useClaudeShip";
 
 const instance = "claude-main" as ProviderInstanceId;
 const projection = {
@@ -106,5 +107,35 @@ describe("claudeShipContextValues", () => {
       platformOs: "darwin",
     });
     expect(codex).toMatchObject({ providerInstanceId: null, sessionId: null, cliVersion: null });
+  });
+});
+
+describe("isUntouchedClaudeShipDraft", () => {
+  const draft: ComposerThreadDraftState = {
+    prompt: "/ship ",
+    images: [],
+    files: [],
+    nonPersistedImageIds: [],
+    persistedAttachments: [],
+    terminalContexts: [],
+    previewAnnotations: [],
+    reviewComments: [],
+    threadContexts: [],
+    modelSelectionByProvider: {},
+    activeProvider: null,
+    runtimeMode: null,
+    interactionMode: null,
+  };
+
+  it("holds only while the draft is the sent line alone", () => {
+    expect(isUntouchedClaudeShipDraft(draft, "/ship")).toBe(true);
+    expect(isUntouchedClaudeShipDraft({ ...draft, prompt: "/ship 41" }, "/ship")).toBe(false);
+    expect(
+      isUntouchedClaudeShipDraft(
+        { ...draft, files: [{ id: "f" }] as unknown as ComposerThreadDraftState["files"] },
+        "/ship",
+      ),
+    ).toBe(false);
+    expect(isUntouchedClaudeShipDraft(null, "/ship")).toBe(false);
   });
 });

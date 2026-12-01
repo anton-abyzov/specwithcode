@@ -12,6 +12,10 @@ import type {
 import { defaultInstanceIdForDriver, ProviderDriverKind } from "@specweave-studio/contracts";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
+import {
+  composerDraftHasUserContent,
+  type ComposerThreadDraftState,
+} from "../../composerDraftStore";
 import { terminalEnvironment } from "../../state/terminal";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { watchClaudeShipLaunch, type ClaudeShipLaunch } from "./claudeShipLaunches";
@@ -72,6 +76,19 @@ export interface ClaudeShipContext {
 export interface ClaudeShipComposerHandlers {
   /** Clears the draft only while it still reads `sentText`: newer text is the person's. */
   clearDraft?: (sentText: string) => void;
+}
+
+/** True while the draft is still only the line the card took, with nothing attached since. */
+export function isUntouchedClaudeShipDraft(
+  draft: ComposerThreadDraftState | null | undefined,
+  sentText: string,
+): boolean {
+  return (
+    draft !== null &&
+    draft !== undefined &&
+    draft.prompt.trim() === sentText.trim() &&
+    !composerDraftHasUserContent({ ...draft, prompt: "" })
+  );
 }
 
 /**

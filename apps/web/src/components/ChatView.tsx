@@ -843,6 +843,7 @@ import type { ThreadOrigin } from "./chat/ThreadMetaRow";
 import { ProjectedThreadMetaRow } from "./chat/ProjectedThreadMetaRow";
 import { useThreadMachine } from "./chat/threadMachine";
 import { queuesBehindActiveRun } from "./chat/claudeShip.logic";
+import { isUntouchedClaudeShipDraft } from "./chat/useClaudeShip";
 import { claudeShipContextValues, useClaudeShip } from "./chat/useClaudeShip";
 import { useActionMachineFor } from "../studio/actionMachine";
 import {
@@ -15220,10 +15221,9 @@ export default function ChatView(props: ChatViewProps) {
   const claudeShipDraftTarget = composerDraftTarget;
   const composerDraftTargetRef = useLatestRef(composerDraftTarget);
   claudeShip.composer.clearDraft = (sentText) => {
-    // Text typed while the terminal was opening is the person's: keep it.
-    const prompt =
-      useComposerDraftStore.getState().getComposerDraft(claudeShipDraftTarget)?.prompt ?? "";
-    if (prompt.trim() !== sentText.trim()) return;
+    // Anything typed or attached while Claude Code was starting is the person's: keep it.
+    const draft = useComposerDraftStore.getState().getComposerDraft(claudeShipDraftTarget);
+    if (!isUntouchedClaudeShipDraft(draft, sentText)) return;
     setComposerDraftPrompt(claudeShipDraftTarget, "");
     if (!sameComposerDraftTarget(composerDraftTargetRef.current, claudeShipDraftTarget)) return;
     promptRef.current = "";
