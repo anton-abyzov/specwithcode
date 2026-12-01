@@ -236,7 +236,7 @@ const blockFor = (ms: number) => {
 // 1519 PR 1101 round 3: one answer missed just before a main-process stall used to kill a
 // healthy helper, because the first tick after the stall ran before the waiting pulses were read.
 describe.skipIf(process.platform === "win32")("watchdog after a stall", () => {
-  it("keeps a healthy helper that missed one answer right before a stall", async () => {
+  it.each([45, 200])("keeps a healthy helper that missed one answer right before a %i ms stall", async (stall) => {
     const dir = mkdtempSync(join(tmpdir(), "capture-stall-"));
     let disarmed = false;
     const helper = new ScreenCaptureKeys(
@@ -253,7 +253,7 @@ describe.skipIf(process.platform === "win32")("watchdog after a stall", () => {
       while (view.unanswered !== 1 && !disarmed && performance.now() - start < 3000)
         await new Promise((resolve) => setImmediate(resolve));
       expect(view.unanswered).toBe(1);
-      blockFor(200);
+      blockFor(stall);
       await delay(150);
       expect(disarmed).toBe(false);
       expect(view.unanswered).toBe(0);

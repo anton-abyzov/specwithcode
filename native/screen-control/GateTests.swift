@@ -78,19 +78,35 @@ struct GateTests {
     expect(heldModifierCodes(0x80000) == ["AltLeft"], "a family flag with no side bit goes as left")
     expect(heldModifierCodes(0x04) == [], "a side bit without its family flag is not held")
     expect(heldModifierCodes(0x800000) == ["Fn"], "Fn held after a reset")
-    // A modifier's flagsChanged on this Mac (AC-44): the side bits decide; only the shared family
-    // flag set (no side bit) reads as the left key, so it is never lost.
-    expect(modifierDown("ShiftLeft", flags: 0x20000 | 0x02) == true, "left Shift down")
-    expect(modifierDown("ShiftLeft", flags: 0x20000 | 0x04) == false, "left Shift up, right still held")
-    expect(modifierDown("ShiftRight", flags: 0x20000 | 0x04) == true, "right Shift down")
-    expect(modifierDown("ShiftRight", flags: 0x20000 | 0x02) == false, "right Shift up, left still held")
-    expect(modifierDown("ShiftLeft", flags: 0x20000) == true, "shared Shift flag only: left down")
-    expect(modifierDown("ShiftRight", flags: 0x20000) == false, "shared Shift flag only: not counted twice")
-    expect(modifierDown("ShiftLeft", flags: 0) == false, "Shift up")
-    expect(modifierDown("MetaRight", flags: 0x100000 | 0x10) == true, "right Command down")
-    expect(modifierDown("Fn", flags: 0x800000) == true, "Fn down")
-    expect(modifierDown("Fn", flags: 0) == false, "Fn up")
-    expect(modifierDown("KeyA", flags: 0x20000) == nil, "not a modifier")
+    // A modifier's flagsChanged on this Mac (AC-44, PR 1186 review): side bits decide; the shared
+    // family flag alone counts as the left key, down once and up once.
+    func run(_ steps: [(String, UInt64)], from start: Set<String> = []) -> (edges: [String], held: Set<String>) {
+      var held = start
+      var out: [String] = []
+      for (code, flags) in steps {
+        for edge in modifierEdges(code, flags: flags, held: held) ?? [] {
+          if edge.down { held.insert(edge.code) } else { held.remove(edge.code) }
+          out.append("\(edge.code)\(edge.down ? "+" : "-")")
+        }
+      }
+      return (out, held)
+    }
+    let sideless = run([("ShiftLeft", 0x20000), ("ShiftRight", 0x20000), ("ShiftLeft", 0x20000), ("ShiftRight", 0)])
+    expect(sideless.edges == ["ShiftLeft+", "ShiftLeft-"], "side-less overlap: Shift down once, up once")
+    expect(sideless.held.isEmpty, "side-less overlap: nothing left held")
+    let sided = run([
+      ("ShiftLeft", 0x20000 | 0x02), ("ShiftRight", 0x20000 | 0x06), ("ShiftLeft", 0x20000 | 0x04),
+      ("ShiftRight", 0),
+    ])
+    expect(
+      sided.edges == ["ShiftLeft+", "ShiftRight+", "ShiftLeft-", "ShiftRight-"], "with side bits each key is its own")
+    expect(sided.held.isEmpty, "with side bits nothing left held")
+    let afterReset = run([("ShiftRight", 0)], from: Set(heldModifierCodes(0x20000)))
+    expect(afterReset.edges == ["ShiftLeft-"] && afterReset.held.isEmpty, "a reset's left Shift goes up with a right-hand release")
+    let mixed = run([("ShiftLeft", 0x20000), ("ShiftRight", 0x20000 | 0x04)])
+    expect(mixed.edges == ["ShiftLeft+", "ShiftRight+", "ShiftLeft-"], "a side-less left let go once sides show it up")
+    expect(run([("Fn", 0x800000), ("Fn", 0)]).edges == ["Fn+", "Fn-"], "Fn by its own flag")
+    expect(modifierEdges("KeyA", flags: 0x20000, held: []) == nil, "not a modifier")
     // Posted flags (AC-44): each held modifier with its own side bit; Fn's flag while Fn is held.
     expect(
       heldFlagBits(held: ["ShiftLeft", "ShiftRight"], capsOn: false) == 0x20000 | 0x02 | 0x04,

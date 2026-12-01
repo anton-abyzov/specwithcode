@@ -371,6 +371,8 @@ export class ScreenViewerSession {
   }
 
   private async run(effect: ScreenViewerEffect): Promise<void> {
+    // After an inbound overflow only answers to "Type text…" still reach their callers.
+    if (this.inboundOverflow && effect.t !== "typed") return;
     switch (effect.t) {
       case "typed": {
         const key = `${effect.typed.run}:${effect.typed.seq}`;
@@ -485,8 +487,15 @@ export class ScreenViewerSession {
     this.inboundBytes += bytes.byteLength;
     if (this.inboundBytes > (this.deps.inboundMaxBytes ?? SCREEN_VIEWER_INBOUND_MAX_BYTES)) {
       this.inboundOverflow = true;
+      this.heldFrame = null;
+      this.stopTicks?.();
+      this.stopTicks = null;
       this.socket?.close();
-      // The socket's close comes through the queue after what is already in it.
+      // Ended now, not behind the queue: a picture whose drawing never finishes cannot keep the
+      // view live. What waits in the queue then finds it over, and nothing more is drawn or sent.
+      void this.step({ t: "closed", code: 1006, reason: "", opened: this.opened }).catch(
+        () => undefined,
+      );
       return;
     }
     this.enqueue(async () => {

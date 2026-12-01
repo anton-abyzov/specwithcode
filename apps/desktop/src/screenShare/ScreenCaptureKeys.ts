@@ -104,7 +104,7 @@ export class ScreenCaptureKeys {
     });
   }
 
-  private tick() {
+  private tick(recheck = false) {
     const now = performance.now();
     const until = this.deadline();
     if (until === null) return this.stop();
@@ -115,6 +115,17 @@ export class ScreenCaptureKeys {
       lastWrite: this.lastWrite,
       unanswered: this.unanswered,
     });
+    if (watch.kill && !recheck) {
+      // A kill is decided only after this turn's poll phase has read any pulse already waiting
+      // (PR 1186 review): the same check runs again on `setImmediate`, nothing written meanwhile.
+      if (this.deferred) return;
+      this.deferred = true;
+      setImmediate(() => {
+        this.deferred = false;
+        if (!this.ended) this.tick(true);
+      });
+      return;
+    }
     this.unanswered = watch.unanswered;
     if (watch.kill) return this.stop();
     if (!this.ready) return;

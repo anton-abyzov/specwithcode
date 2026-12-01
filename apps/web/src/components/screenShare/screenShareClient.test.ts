@@ -560,10 +560,18 @@ describe("Type text through the view's session (1519 text)", () => {
     for (let index = 0; index < 8; index += 1)
       await machine.arrive(SCREEN_SHARE_RECORD.apps, { apps: [], pad: "x".repeat(1024) });
     expect(r.state.closed).toBe(true);
+    // Ended while the picture is still being drawn (the draw never settles here).
+    await Promise.resolve();
+    expect(r.session.model.phase).toEqual({ kind: "ended", end: { kind: "connection_lost" } });
+    expect(r.state.ticks).toBeNull();
+    const before = r.sent.length;
     r.state.hold = null;
     release();
     r.socket.onClose?.(1006, "");
     await r.session.idle();
+    // The draw already under way finishes; it confirms nothing, and nothing else is drawn.
+    expect(r.sent.length).toBe(before);
+    expect(r.drawn).toEqual([1]);
     expect(r.session.model.phase).toEqual({ kind: "ended", end: { kind: "connection_lost" } });
   });
 

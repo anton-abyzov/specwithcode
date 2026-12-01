@@ -401,8 +401,13 @@ const withoutActions = (model: ScreenViewerModel): ScreenViewerModel => {
   return rest;
 };
 
+/** Whether the open apps can be asked for: this view can act and the helper reads unlocked too. */
+const canAskApps = (model: ScreenViewerModel): boolean =>
+  screenViewerCanAct(model) &&
+  !(model.control.mode === "controlling" && model.control.blocked === "locked");
+
 const askApps = (model: ScreenViewerModel): ScreenViewerStep =>
-  screenViewerCanAct(model) && model.actions?.asked !== true
+  canAskApps(model) && model.actions?.asked !== true
     ? {
         model: { ...model, actions: { apps: [], icons: {}, ...model.actions, asked: true } },
         effects: [actionSend({ name: "apps" })],
@@ -856,7 +861,7 @@ export function reduceScreenViewer(
         retryAt !== undefined &&
         model.actions?.asked === false &&
         event.now >= retryAt &&
-        screenViewerCanAct(model)
+        canAskApps(model)
       ) {
         const { retryAt: _due, ...actions } = model.actions;
         const retried = askApps({ ...model, actions });

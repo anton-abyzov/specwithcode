@@ -955,6 +955,15 @@ describe("Keys bar and Apps strip (1519 actions)", () => {
     ).model;
     expect(listed.actions?.refusals).toBeUndefined();
     expect(listed.actions?.retryAt).toBeUndefined();
+    // The helper reads the Mac locked while the picture is still live: no retry is spent.
+    const helperLocked = run(
+      [refuse(T0), control({ mode: "controlling", blocked: "locked" })],
+      on.model,
+    ).model;
+    expect(asks(run([{ t: "tick", now: T0 + 60_000 }], helperLocked).effects)).toBe(0);
+    expect(helperLocked.actions?.retryAt).toBeDefined();
+    // Unlocked again: the control record asks.
+    expect(asks(run([control({ mode: "controlling" })], helperLocked).effects)).toBe(1);
   });
 
   it("ends on an apps record it did not ask for, or one it cannot read", () => {
