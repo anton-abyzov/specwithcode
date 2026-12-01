@@ -23,11 +23,20 @@ import { SidebarInset } from "~/components/ui/sidebar";
 import { Spinner } from "~/components/ui/spinner";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isElectron } from "~/env";
-import { useAllEnvironmentShellsBootstrapped, useProjects } from "~/state/entities";
+import { useAllEnvironmentProjectSnapshotsReady, useProjects } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { isRestoredStart } from "~/lib/lastSessionLocation";
 
 const ChatView = lazy(() => import("~/components/ChatView"));
+
+export function shouldRedirectMissingRestoredDesign(
+  restored: boolean,
+  projectOwner: boolean | undefined,
+  projectSnapshotsReady: boolean,
+  environmentId: EnvironmentId | null,
+): boolean {
+  return restored && projectOwner === true && projectSnapshotsReady && environmentId === null;
+}
 
 export const Route = createFileRoute("/design/$designKey")({ component: DesignRoute });
 
@@ -36,7 +45,7 @@ function DesignRoute() {
   const decoded = useMemo(() => decodeDesignKey(designKey), [designKey]);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const projects = useProjects();
-  const shellsBootstrapped = useAllEnvironmentShellsBootstrapped();
+  const projectSnapshotsReady = useAllEnvironmentProjectSnapshotsReady();
   const navigate = useNavigate();
   const projectId = decoded?.owner.kind === "project" ? decoded.owner.projectId : null;
   const project =
@@ -67,16 +76,18 @@ function DesignRoute() {
     if (
       isRestoredStart() &&
       decoded?.owner.kind === "project" &&
-      !shellsBootstrapped &&
+      !projectSnapshotsReady &&
       environmentId === null
     ) {
       return;
     }
     if (
-      isRestoredStart() &&
-      decoded?.owner.kind === "project" &&
-      shellsBootstrapped &&
-      environmentId === null
+      shouldRedirectMissingRestoredDesign(
+        isRestoredStart(),
+        decoded?.owner.kind === "project",
+        projectSnapshotsReady,
+        environmentId,
+      )
     ) {
       void navigate({ to: "/", replace: true });
       return;
@@ -91,7 +102,7 @@ function DesignRoute() {
     ) {
       void navigate({ to: "/", replace: true });
     }
-  }, [decoded, environmentId, shellsBootstrapped, loaded.initial, loaded.isPending, loaded.movedTo, loaded.notFound, navigate]);
+  }, [decoded, environmentId, projectSnapshotsReady, loaded.initial, loaded.isPending, loaded.movedTo, loaded.notFound, navigate]);
   // A design that moved into a project answers its old link with where it went.
   useMovedDesignRedirect(loaded.movedTo);
   const ownerLabel =
@@ -106,13 +117,15 @@ function DesignRoute() {
     );
   else if (environmentId === null)
     body =
-      decoded.owner.kind === "project" ? (
+      decoded.owner.kind === "project" && projectSnapshotsReady ? (
         <Message title="Project not on this machine">
           The design's project is not open in the app here. Add the project, then open the design
           again.
         </Message>
       ) : (
-        <Message title="Connecting">Waiting for this machine to connect.</Message>
+        <Message title="Connecting">
+          Waiting for this machine to connect.
+        </Message>
       );
   else if (loaded.movedTo !== null)
     body = (
