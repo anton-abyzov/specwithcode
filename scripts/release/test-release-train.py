@@ -87,7 +87,7 @@ class Decide(unittest.TestCase):
 
 
 class Commands(unittest.TestCase):
-    def fake(self, releases, fresh=None):
+    def fake(self, releases, fresh=None, runs=None):
         """fresh: the release as a second read returns it (changed since the list), by version."""
         calls = []
 
@@ -98,8 +98,13 @@ class Commands(unittest.TestCase):
             if args[0] == 'api' and '/releases/tags/v' in args[1]:
                 version = args[1].rsplit('/v', 1)[1]
                 if fresh and version in fresh:
-                    return json.dumps(fresh[version])
+                    answer = fresh[version]
+                    if isinstance(answer, list):  # One answer per read, the last one repeated.
+                        answer = answer.pop(0) if len(answer) > 1 else answer[0]
+                    return json.dumps(answer)
                 return json.dumps(next(r for r in releases if r['tag_name'] == f'v{version}'))
+            if args[:2] == ('run', 'list'):
+                return json.dumps(runs or [])
             if args[:2] == ('release', 'view'):
                 return json.dumps({'isPrerelease': False, 'isDraft': False})
             return ''
@@ -208,14 +213,59 @@ class Commands(unittest.TestCase):
 
     def test_npm_next_is_the_oldest_promoted_build_npm_lacks(self):
         releases = [release('1.1.4', 1), stable('1.1.3'), stable('1.1.2'), stable('1.1.1'), stable('1.0.400')]
-        self.assertEqual(release_train.npm_next(releases, {'1.1.1'}, '1.1.1'), '1.1.2')
-        self.assertIsNone(release_train.npm_next(releases, {'1.1.1', '1.1.2', '1.1.3'}, '1.1.3'))
+        self.assertEqual(release_train.npm_next(releases, {'1.1.1'}, '1.1.1'), ('1.1.2', []))
+        self.assertEqual(release_train.npm_next(releases, {'1.1.1', '1.1.2', '1.1.3'}, '1.1.3'), (None, []))
         # Older than npm's latest: release-npm.yml would refuse it, so it is not asked for.
-        self.assertIsNone(release_train.npm_next(releases, {'1.1.3'}, '1.1.3'))
-        self.assertEqual(release_train.npm_next(releases, set(), None), '1.1.1')
-        run, _ = self.fake(releases)
-        self.assertEqual(release_train.main(['npm-next', '--repo', 'o/r'], run=run, now=NOW,
-                                            npm=lambda: ({'1.1.1', '1.1.2'}, '1.1.2')), 0)
+        self.assertEqual(release_train.npm_next(releases, {'1.1.3'}, '1.1.3'), (None, []))
+        self.assertEqual(release_train.npm_next(releases, set(), None), ('1.1.1', []))
+        # A version that failed three times never blocks a newer one.
+        self.assertEqual(release_train.npm_next(releases, {'1.1.1'}, '1.1.1', {'1.1.2': 3}), ('1.1.3', ['1.1.2']))
+        self.assertEqual(release_train.npm_next(releases, {'1.1.1'}, '1.1.1', {'1.1.2': 2}), ('1.1.2', []))
+
+    def npm_next_line(self, releases, runs):
+        import contextlib
+        import io
+        run, _ = self.fake(releases, runs=runs)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(release_train.main(['npm-next', '--repo', 'o/r'], run=run, now=NOW,
+                                                npm=lambda: ({'1.1.1'}, '1.1.1')), 0)
+        return out.getvalue()
+
+    def test_npm_next_counts_failures_by_run_name_and_waits_for_a_run_under_way(self):
+        releases = [stable('1.1.3'), stable('1.1.2'), stable('1.1.1')]
+        failed = [{'displayTitle': 'Release npm 1.1.2', 'status': 'completed', 'conclusion': 'failure'}] * 3
+        text = self.npm_next_line(releases, failed)
+        self.assertIn('npm: v1.1.3 is promoted', text)
+        self.assertIn('::error::v1.1.2', text)
+        text = self.npm_next_line(releases, [{'displayTitle': 'Release npm', 'status': 'in_progress', 'conclusion': ''}])
+        self.assertIn('npm: v1.1.2 waits', text)
+        self.assertNotIn('is promoted', text)
+
+    def test_a_github_read_error_fails_the_run_instead_of_passing_the_build_over(self):
+        real = release_train.subprocess.run
+        release_train.subprocess.run = lambda *a, **k: type('Done', (), {'returncode': 1, 'stdout': '',
+                                                                        'stderr': 'gh: HTTP 403: API rate limit exceeded'})()
+        try:
+            with self.assertRaises(RuntimeError):
+                release_train.attach_problems('o/r', '1.1.2')
+        finally:
+            release_train.subprocess.run = real
+
+    def test_a_hold_written_while_files_are_checked_wins(self):
+        held_now = release('1.1.2', 1, body='<!-- release-train: hold: breaks login -->\n**Held:** breaks login\n')
+        run, calls = self.fake([release('1.1.2', 1), stable('1.1.0', 80, 60)],
+                               fresh={'1.1.2': [release('1.1.2', 1), held_now]})
+        self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run, now=NOW, verify_attach=OK), 0)
+        self.assertFalse(self.edits(calls))
+
+    def test_a_file_replaced_while_files_are_checked_stops_the_promotion(self):
+        replaced = release('1.1.2', 1)
+        replaced['assets'][1] = dict(replaced['assets'][1], id=99)
+        run, calls = self.fake([release('1.1.2', 1), stable('1.1.0', 80, 60)],
+                               fresh={'1.1.2': [release('1.1.2', 1), replaced]})
+        self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run, now=NOW, verify_attach=OK), 0)
+        self.assertFalse(self.edits(calls))
 
     def test_bad_versions_are_refused(self):
         run, _ = self.fake([])

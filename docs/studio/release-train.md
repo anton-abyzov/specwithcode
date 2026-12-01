@@ -43,13 +43,17 @@ Latest; it stays on that build and updates again when Latest passes it.
      `scripts/release-windows-linux.ts`). An attach whose verification failed, or a `replace=true`
      repair still uploading, fails this check. That build is passed over with a warning naming
      the repair, and the next newest build that checks out is promoted instead, and
-   - is not held. The release is read and its files checked again just before the edit.
+   - is not held. Just before the edit the files are checked again, the release is read once more,
+     and it must still be unheld and hold the very assets that check saw (same ids and digests).
+     A GitHub read error fails the run instead of passing the build over; the next run tries again.
 
    It promotes the same release: no rebuild, not a prerelease, Latest. The notes list the builds it
    includes when it passes over some. Then it asks `release-npm.yml` for the oldest promoted build
    npm does not have yet (`release_train.py npm-next`), unless a Release npm run is under way. Every
    run does this, so a failed dispatch or publish is retried within the hour, and two promotions
-   during one npm run are both published, oldest first.
+   during one npm run are both published, oldest first. A version whose Release npm run failed three
+   times is passed by so it never blocks a newer one, and every run names it as an error until
+   someone publishes it by hand (Release npm, `version=X.Y.Z`, `dry_run=false`) or accepts the gap.
 
 There is no soak, no daily limit and no hotfix path. Release train also runs every hour, so a
 missed dispatch costs an hour at most. A run with nothing to promote ends green.
@@ -76,7 +80,8 @@ python3 -B scripts/release/release_train.py status --repo anton-abyzov/specwithc
 `hold` works only before promotion, which is a window of 20 to 60 minutes. The attach job and the
 train both read the notes again right before they write them, so a hold written meanwhile is kept.
 GitHub has no compare-and-set on a release, so a hold that lands in the second between that read and
-the write can still be lost: check `status` after holding. A build that is Latest
+the write can still be lost: check `status` after holding. For the same reason, hold a build
+before repairing it with `replace=true`, and unhold it once the repair is verified. A build that is Latest
 cannot be held or recalled: electron-updater has no recall, so the fix for a bad release is a
 higher version. Request one.
 

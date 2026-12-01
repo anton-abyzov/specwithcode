@@ -197,10 +197,14 @@ def attach_problems(repo, version):
     verification or a repair that is replacing files fails it, so the build waits."""
     done = subprocess.run(['node', ATTACH_TOOL, 'release-state', '--version', version, '--repo', repo,
                            '--allow-prerelease'], capture_output=True, text=True, check=False)
+    lines = [line.replace('::error::', '') for line in (done.stdout + done.stderr).splitlines() if line.strip()]
     if done.returncode == 0:
         return None
-    lines = [line.replace('::error::', '') for line in (done.stdout + done.stderr).splitlines() if line.strip()]
-    return '; '.join(lines[:3]) or f'release-state exited {done.returncode}'
+    if done.returncode in (3, 4):  # 3: no Windows or Linux files; 4: an inconsistent attach.
+        return '; '.join(lines[:3]) or f'release-state exited {done.returncode}'
+    # Anything else (a GitHub read or network error) proves nothing about the files: the run fails
+    # and the next one tries again, instead of passing the build over.
+    raise RuntimeError(f"could not check v{version}'s Windows and Linux files: {'; '.join(lines[-3:])}")
 
 
 NPM_PACKAGE_URL = 'https://registry.npmjs.org/specwithcode'
@@ -215,17 +219,47 @@ def read_npm(url=NPM_PACKAGE_URL):
     return set(document.get('versions') or {}), (document.get('dist-tags') or {}).get('latest')
 
 
-def npm_next(releases, versions, latest):
-    """The oldest promoted 1.1+ release above npm's latest that npm lacks, or None. Oldest first:
-    release-npm.yml refuses a version older than npm's latest, so a version promoted while another
-    was publishing is published before the newer one."""
+NPM_ATTEMPTS = 3
+
+
+def npm_next(releases, versions, latest, failed=None):
+    """The oldest promoted 1.1+ release above npm's latest that npm lacks, or None, and the versions
+    passed by. Oldest first: release-npm.yml refuses a version older than npm's latest, so a version
+    promoted while another was publishing is published before the newer one. A version whose
+    Release npm run failed NPM_ATTEMPTS times is passed by, so it never blocks a newer one; it is
+    named on every run until someone publishes it or a newer version passes it on npm."""
+    failed = failed or {}
+    passed = []
     for version, release in reversed(builds(releases)):
         if release.get('prerelease') or key(version) < TRAIN_SINCE or version in versions:
             continue
         if latest and plain(latest) and key(version) <= key(plain(latest)):
             continue
-        return version
-    return None
+        if failed.get(version, 0) >= NPM_ATTEMPTS:
+            passed.append(version)
+            continue
+        return version, passed
+    return None, passed
+
+
+def npm_runs(repo, run=gh):
+    """Release npm runs by version (from the run name `Release npm X.Y.Z`): failures, and whether any
+    run is queued or running."""
+    runs = json.loads(run('run', 'list', '-R', repo, '--workflow', 'release-npm.yml', '--limit', '100',
+                          '--json', 'displayTitle,status,conclusion'))
+    failed, active = {}, False
+    for entry in runs:
+        if entry.get('status') != 'completed':
+            active = True
+            continue
+        match = re.match(r'^Release npm v?(\d+\.\d+\.\d+)$', entry.get('displayTitle') or '')
+        if match and entry.get('conclusion') == 'failure':
+            failed[match.group(1)] = failed.get(match.group(1), 0) + 1
+    return failed, active
+
+
+def asset_ids(release):
+    return sorted((a.get('name'), a.get('id'), a.get('digest'), a.get('state')) for a in release.get('assets') or [])
 
 
 def release_of(releases, version):
@@ -278,10 +312,17 @@ def main(argv=None, run=gh, now=None, verify_attach=attach_problems, npm=read_np
 
     if args.command == 'npm-next':
         versions, latest = npm()
-        version = npm_next(releases, versions, latest)
+        failed, active = npm_runs(args.repo, run=run)
+        version, passed = npm_next(releases, versions, latest, failed)
+        for skipped in passed:
+            print(f'::error::v{skipped} is Latest-promoted but not on npm: Release npm failed for it '
+                  f'{failed[skipped]} times. Fix it and run Release npm by hand with version={skipped}.')
+        if version and active:
+            print(f'npm: v{version} waits for the Release npm run under way')
+            version = None
         write_output([('version', version or '')])
         print(f'npm: v{version} is promoted and not on npm yet' if version
-              else f'npm: every promoted build is on npm (latest {latest or "none"})')
+              else f'npm: nothing to ask for (npm latest {latest or "none"})')
         return 0
 
     if args.command == 'status':
@@ -326,9 +367,13 @@ def main(argv=None, run=gh, now=None, verify_attach=attach_problems, npm=read_np
         print(f'::warning::v{version} is not promoted: its Windows and Linux files do not check out ({why}). '
               f'Repair it: run Release Windows and Linux with version={version}, dry_run=false and replace=true.')
     if result['action'] == 'promote' and not args.dry_run:
-        # Read and check the release again just before the edit: a hold, a repair or another
-        # promotion since the list above wins. GitHub has no compare-and-set on a release, so one
-        # request's window remains (docs/studio/release-train.md).
+        # Check the files again, then read the release once more just before the edit and require
+        # the very assets the check saw (same ids and digests): a hold, a repair that replaced or
+        # removed a file, or another promotion since the list above wins. The notes come from that
+        # last read. GitHub has no compare-and-set on a release, so one request's window remains
+        # (docs/studio/release-train.md).
+        before = read_release(args.repo, result['version'], run=run)
+        problems = verify_attach(args.repo, result['version'])
         release = read_release(args.repo, result['version'], run=run)
         why = None
         if not release.get('prerelease') or release.get('draft'):
@@ -337,10 +382,10 @@ def main(argv=None, run=gh, now=None, verify_attach=attach_problems, npm=read_np
             why = f'was held ({held(release)})'
         elif missing_manifests(release):
             why = 'lost ' + ', '.join(missing_manifests(release))
-        else:
-            problems = verify_attach(args.repo, result['version'])
-            if problems:
-                why = f'no longer checks out ({problems})'
+        elif problems:
+            why = f'no longer checks out ({problems})'
+        elif asset_ids(before) != asset_ids(release):
+            why = 'had files replaced or removed while it was checked'
         if why:
             stable, _ = current_stable(releases)
             result = outcome('refuse' if requested else 'noop', result['version'] if requested else (stable or ''),

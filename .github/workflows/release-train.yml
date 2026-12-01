@@ -83,8 +83,9 @@ jobs:
       # prerelease alone, so this asks for the npm package. Every run picks the oldest promoted
       # build npm lacks (release_train.py npm-next), so a failed dispatch or publish is retried
       # within the hour and two promotions during one npm run are both published, in order.
-      # Nothing is asked while a Release npm run is queued or running; release-npm.yml also skips
-      # a version that is already on npm.
+      # Nothing is asked while a Release npm run is queued or running. A version whose Release npm
+      # run failed three times is passed by and named as an error on every run, so it never blocks
+      # a newer one. release-npm.yml also skips a version that is already on npm.
       - name: Publish promoted builds to npm
         if: steps.train.outcome == 'success' && inputs.dry_run != true
         env:
@@ -95,8 +96,5 @@ jobs:
           python3 -B scripts/release/release_train.py npm-next --repo "$GITHUB_REPOSITORY" | tee "$RUNNER_TEMP/npm-next.txt"
           version="$(sed -n 's/^npm: v\([0-9.]*\) is promoted.*/\1/p' "$RUNNER_TEMP/npm-next.txt")"
           if [ -z "$version" ]; then exit 0; fi
-          active="$(gh run list -R "$GITHUB_REPOSITORY" --workflow release-npm.yml --limit 20 --json status \
-            --jq '[.[] | select(.status != "completed")] | length')"
-          if [ "$active" != 0 ]; then echo "A Release npm run is under way; asking for $version next hour."; exit 0; fi
           gh workflow run release-npm.yml -R "$GITHUB_REPOSITORY" --ref main -f version="$version" -f dry_run=false
           echo "Asked release-npm.yml to publish $version." >> "$GITHUB_STEP_SUMMARY"
