@@ -14,7 +14,7 @@ import {
   STUDIO_MCP_BEARER_ENV,
   STUDIO_MCP_URL_ENV,
   STUDIO_PI_ADVISOR_GUIDANCE_ENV,
-  STUDIO_PI_RESPONSE_STYLE_COMMAND,
+  STUDIO_PI_RESPONSE_STYLE_COMMAND_ENV,
   STUDIO_PI_RESPONSE_STYLE_ENV,
   STUDIO_PI_RUNTIME_MODE_ENV,
 } from "./piStudioMcpExtensionSource.ts";
@@ -71,13 +71,14 @@ describe("Pi response style", () => {
   });
 
   it("takes another style while the same process runs, either way", async () => {
-    const handlers = await loadHandlers({ [STUDIO_PI_RESPONSE_STYLE_ENV]: "concise" });
+    const handlers = await loadHandlers({
+      [STUDIO_PI_RESPONSE_STYLE_ENV]: "concise",
+      [STUDIO_PI_RESPONSE_STYLE_COMMAND_ENV]: "set-style",
+    });
     const hook = handlers.get("before_agent_start") as unknown as (event: {
       systemPrompt: string;
     }) => { systemPrompt: string };
-    const set = handlers.get(`/${STUDIO_PI_RESPONSE_STYLE_COMMAND}`) as unknown as (
-      args: string,
-    ) => Promise<void>;
+    const set = handlers.get("/set-style") as unknown as (args: string) => Promise<void>;
     const prompt = () => hook({ systemPrompt: "PI_BASE" }).systemPrompt;
     assert.include(prompt(), STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS);
     await set("detailed");

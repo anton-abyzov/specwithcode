@@ -43,7 +43,7 @@ import { handoffBudget } from "../ContextHandoffBudget.ts";
 import { makePiAdapterV2, PI_PROVIDER } from "./PiAdapterV2.ts";
 import { makePiRpcConnection, type PiRpcRecord } from "./PiRpc.ts";
 import {
-  STUDIO_PI_RESPONSE_STYLE_COMMAND,
+  STUDIO_PI_RESPONSE_STYLE_COMMAND_ENV,
   STUDIO_PI_RESPONSE_STYLE_ENV,
 } from "./piStudioMcpExtensionSource.ts";
 
@@ -477,8 +477,10 @@ describe("PiAdapterV2", () => {
       });
       assert.strictEqual(fake.lastSpawn().env[STUDIO_PI_RESPONSE_STYLE_ENV], "concise");
       yield* fake.takeRequest("get_commands");
+      const command = fake.lastSpawn().env[STUDIO_PI_RESPONSE_STYLE_COMMAND_ENV];
+      assert.match(command ?? "", /^specwithcode-response-style-[0-9a-f-]{36}$/);
       const styleCommand = {
-        commands: [{ name: STUDIO_PI_RESPONSE_STYLE_COMMAND, source: "extension" }],
+        commands: [{ name: command, source: "extension" }],
       };
       const start = (ordinal: number, responseStyle: "concise" | "detailed") =>
         startTurn(
@@ -508,7 +510,7 @@ describe("PiAdapterV2", () => {
           yield* takeEvent((event) => event.type === "turn.terminal");
           return prompts().slice(before);
         });
-      const set = (style: string) => `/${STUDIO_PI_RESPONSE_STYLE_COMMAND} ${style}`;
+      const set = (style: string) => `/${command} ${style}`;
       // The style the session started with needs no message.
       assert.deepEqual(yield* turn(1, "concise"), ["Turn 1"]);
       fake.queueCommands(styleCommand);

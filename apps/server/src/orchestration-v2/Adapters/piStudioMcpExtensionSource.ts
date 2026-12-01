@@ -24,11 +24,12 @@ export const STUDIO_PI_RUNTIME_MODE_ENV = "STUDIO_PI_RUNTIME_MODE";
 /** The response style this session started with: "concise" (default) or "detailed". */
 export const STUDIO_PI_RESPONSE_STYLE_ENV = "STUDIO_PI_RESPONSE_STYLE";
 /**
- * Extension command that gives the running process another response style. The
- * adapter sends it between turns, before a prompt whose style differs; it runs
- * at once and starts no agent.
+ * Name of the extension command that gives the running process another response
+ * style. The adapter sends it between turns, before a prompt whose style differs;
+ * it runs at once and starts no agent. The name is random per process, so no chat
+ * message can call it.
  */
-export const STUDIO_PI_RESPONSE_STYLE_COMMAND = "specwithcode-response-style";
+export const STUDIO_PI_RESPONSE_STYLE_COMMAND_ENV = "STUDIO_PI_RESPONSE_STYLE_COMMAND";
 /**
  * When to consult the advisor (`runtimePolicy.advisorGuidance`). Set only while
  * the thread's advisor is on and the studio-code server is wired; the
@@ -56,7 +57,7 @@ const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(studioOrchestrationInstructi
 const COORDINATOR_ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(studioOrchestrationInstructionsForRole(true).trim())};
 const COORDINATOR_ENV = ${JSON.stringify(STUDIO_PI_COORDINATOR_ENV)};
 const RESPONSE_STYLE_ENV = ${JSON.stringify(STUDIO_PI_RESPONSE_STYLE_ENV)};
-const RESPONSE_STYLE_COMMAND = ${JSON.stringify(STUDIO_PI_RESPONSE_STYLE_COMMAND)};
+const RESPONSE_STYLE_COMMAND_ENV = ${JSON.stringify(STUDIO_PI_RESPONSE_STYLE_COMMAND_ENV)};
 const ADVISOR_GUIDANCE_ENV = ${JSON.stringify(STUDIO_PI_ADVISOR_GUIDANCE_ENV)};
 const CONCISE_RESPONSE_STYLE = ${JSON.stringify(STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS)};
 const DETAILED_RESPONSE_STYLE = ${JSON.stringify(STUDIO_DETAILED_RESPONSE_STYLE_INSTRUCTIONS)};
@@ -298,12 +299,15 @@ export default async function studioMcpExtension(pi: ExtensionAPI) {
   });
 
   // Kept in the environment so it outlives a session switch, which reloads extensions.
-  pi.registerCommand(RESPONSE_STYLE_COMMAND, {
-    description: "Set by SpecWithCode when the thread's reply style changes.",
-    handler: async (args) => {
-      process.env[RESPONSE_STYLE_ENV] = args.trim();
-    },
-  });
+  const responseStyleCommand = env(RESPONSE_STYLE_COMMAND_ENV);
+  if (responseStyleCommand !== undefined) {
+    pi.registerCommand(responseStyleCommand, {
+      description: "Set by SpecWithCode when the thread's reply style changes.",
+      handler: async (args) => {
+        process.env[RESPONSE_STYLE_ENV] = args.trim();
+      },
+    });
+  }
 
   const endpoint = env(URL_ENV);
   const token = env(TOKEN_ENV);

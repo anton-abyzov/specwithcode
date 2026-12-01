@@ -48,6 +48,8 @@ import {
   type ResponseStyle,
   type OrchestrationV2ProviderTurnTokenUsage,
 } from "@specweave-studio/contracts";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- one random name per process, kept in memory.
+import * as NodeCrypto from "node:crypto";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -97,10 +99,7 @@ import {
   materializePiStudioMcpExtension,
   resolvePiLaunchArgs,
 } from "./piStudioMcpInjection.ts";
-import {
-  PI_FILE_CHANGE_TOOLS,
-  STUDIO_PI_RESPONSE_STYLE_COMMAND,
-} from "./piStudioMcpExtensionSource.ts";
+import { PI_FILE_CHANGE_TOOLS } from "./piStudioMcpExtensionSource.ts";
 
 export const PI_PROVIDER = ProviderDriverKind.make("pi");
 const PI_DRIVER_KIND = PI_PROVIDER;
@@ -420,6 +419,9 @@ export function makePiAdapterV2(
       if (!resolvedLaunchArgs.ok) {
         return yield* protocolError(resolvedLaunchArgs.message);
       }
+      const responseStyleCommand = yield* Effect.sync(
+        () => `specwithcode-response-style-${NodeCrypto.randomUUID()}`,
+      );
       const launch = buildPiRpcLaunch({
         launchArgs: resolvedLaunchArgs.args,
         environment: withManualWorktreeGuard(
@@ -433,6 +435,7 @@ export function makePiAdapterV2(
         extensionPath,
         runtimeMode: input.runtimePolicy.runtimeMode,
         responseStyle: input.runtimePolicy.responseStyle,
+        responseStyleCommand,
         advisorGuidance: input.runtimePolicy.advisorGuidance,
         isCoordinator: input.runtimePolicy.isCoordinator,
       });
@@ -2025,7 +2028,7 @@ export function makePiAdapterV2(
           !Array.isArray(available) ||
           !available.some(
             (command) =>
-              recordString(command, "name") === STUDIO_PI_RESPONSE_STYLE_COMMAND &&
+              recordString(command, "name") === responseStyleCommand &&
               recordString(command, "source") === "extension",
           )
         ) {
@@ -2034,7 +2037,7 @@ export function makePiAdapterV2(
         appliedResponseStyle = null;
         yield* request({
           type: "prompt",
-          message: `/${STUDIO_PI_RESPONSE_STYLE_COMMAND} ${style}`,
+          message: `/${responseStyleCommand} ${style}`,
         });
         appliedResponseStyle = style;
       });
