@@ -4,19 +4,30 @@
 
 <h1 align="center">SpecWithCode</h1>
 
-<p align="center"><b>One desktop app for Claude Code, Codex, Copilot and your other coding agents.</b><br/>Run tasks side by side on your own machines. Set a fallback so another provider can continue when one hits its limit.</p>
+<p align="center"><b>Get more out of the Claude Code, Codex and Copilot plans you already pay for.</b><br/>One desktop app runs your coding agents side by side on your own machines. A coordinator splits a goal into parallel tasks, and when one plan hits its limit, the thread can continue on another provider you are signed in to.</p>
 
-<p align="center">Free and open source under MIT. Bring your own provider accounts or API keys.</p>
-
-<p align="center">
-  <img src="assets/readme/app-window.webp" width="800" alt="The real SpecWithCode desktop app with project navigation and coding-agent conversations." />
-  <br/><sub>Real app, demonstration project. <a href="https://specwithcode.com/?utm_source=github&utm_medium=readme&utm_campaign=stars-nov26">Watch the demo</a>.</sub>
-</p>
+<p align="center">Open source under MIT. No account. Your own subscriptions or API keys; SpecWithCode sells no inference.</p>
 
 <p align="center">
   <img src="assets/readme/demo.gif" width="800" alt="A real SpecWithCode run. Claude Code reaches its usage limit, the banner shows the reset time, and the thread continues on Codex in the same worktree." />
   <br/><sub>Real run, 15 s. Claude Code reaches its usage limit and the thread continues on Codex under the project rule.</sub>
 </p>
+
+<p align="center">
+  <a href="https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-000000?logo=apple&logoColor=white&style=for-the-badge" /></a>
+  <a href="https://github.com/anton-abyzov/specwithcode/releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-0078D4?logo=windows&logoColor=white&style=for-the-badge" /></a>
+  <a href="https://github.com/anton-abyzov/specwithcode/releases/latest"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-FCC624?logo=linux&logoColor=black&style=for-the-badge" /></a>
+  <br/><sub>The Mac app is signed and notarized. Windows and Linux builds are not code-signed yet; check them against <code>SHA256SUMS-windows-linux</code> in the release.</sub>
+</p>
+
+<p align="center">
+  <a href="https://github.com/anton-abyzov/specwithcode/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/anton-abyzov/specwithcode?style=social" /></a>
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-blue" /></a>
+  <a href="https://github.com/anton-abyzov/specwithcode/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/anton-abyzov/specwithcode" /></a>
+  <a href="https://specwithcode.com/?utm_source=github&utm_medium=readme&utm_campaign=stars-dec1"><img alt="Website" src="https://img.shields.io/badge/specwithcode.com-7C3AED" /></a>
+</p>
+
+<p align="center"><sub>Built with itself: 1,393 pull requests merged into this app between October 9 and November 7, 2026, at least 418 of them traced to Claude Code, Codex and Copilot worker threads running in SpecWithCode. <a href="#built-with-itself">See the numbers</a>.</sub></p>
 
 ## Try it
 
@@ -35,38 +46,20 @@ This installs the local server and starts its background service, not the deskto
 If this is useful for your workflow, [star SpecWithCode on GitHub](https://github.com/anton-abyzov/specwithcode) so you can find it again.
 
 <p align="center">
-  <a href="https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-000000?logo=apple&logoColor=white&style=for-the-badge" /></a>
-  <a href="https://github.com/anton-abyzov/specwithcode/releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-0078D4?logo=windows&logoColor=white&style=for-the-badge" /></a>
-  <a href="https://github.com/anton-abyzov/specwithcode/releases/latest"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-FCC624?logo=linux&logoColor=black&style=for-the-badge" /></a>
+  <img src="assets/readme/app-window.webp" width="800" alt="The real SpecWithCode desktop app with project navigation and coding-agent conversations." />
+  <br/><sub>Real app, demonstration project. <a href="https://specwithcode.com/?utm_source=github&utm_medium=readme&utm_campaign=stars-dec1">Watch the demo</a>.</sub>
 </p>
-
-<p align="center">
-  <a href="https://github.com/anton-abyzov/specwithcode/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/anton-abyzov/specwithcode?style=social" /></a>
-  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-blue" /></a>
-  <a href="https://github.com/anton-abyzov/specwithcode/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/anton-abyzov/specwithcode" /></a>
-  <a href="https://specwithcode.com/?utm_source=github&utm_medium=readme&utm_campaign=stars-nov26"><img alt="Website" src="https://img.shields.io/badge/specwithcode.com-7C3AED" /></a>
-</p>
-
-<details>
-<summary>See an illustrated multi-machine workflow</summary>
-
-<p align="center">
-  <img src="assets/readme/hero-loop.gif" width="800" alt="A coordinator splits a goal into three tasks. Claude Code, DeepSeek and GitHub Copilot work on a Mac, a Windows PC and a Linux server. At 98% of its limit, Claude Code hands its thread to Codex on a free ChatGPT account with its history kept." />
-  <br/><sub>Illustration of the flow, 25 s loop (<a href="assets/readme/hero-loop.mp4">MP4</a>). <a href="assets/readme/app-window.webp">Screenshot of the real app</a> · <a href="https://specwithcode.com/?utm_source=github&utm_medium=readme&utm_campaign=stars-nov26">longer demo on the site</a></sub>
-</p>
-
-</details>
 
 ## Why
 
-You already pay for Claude Code, Codex or Copilot. SpecWithCode is one free, open-source (MIT) window that runs them together:
+You already pay for Claude Code, Codex or Copilot. SpecWithCode is one open-source (MIT) window that runs them together:
 
 - **Parallel agents, one conversation.** Give a goal to a coordinator. It splits the work into worker threads, each on its own provider, model and git worktree, and reports back. You review pull requests, not chat logs.
-- **Never stuck on a limit.** Every account's usage on one screen. When a provider runs out, a per-project rule moves the thread to another provider with its recent history, waits for the reset, or asks you.
+- **Keep working when a plan hits its limit.** Every account's usage on one screen. When a provider runs out, a per-project rule moves the thread to another provider you are signed in to, with its recent history, waits for the reset, or asks you.
 - **All your machines.** Pair a Linux box or a Windows PC over your network, SSH or Tailscale. Workers run where the code and the sign-ins already are.
 - **The spec lives in git.** What was asked, what counts as done and the proof are files in your repo ([SpecWeave](https://github.com/anton-abyzov/specweave), MIT), so any agent can continue the work.
 
-Free, no account, bring your own subscriptions or API keys. SpecWithCode sells no inference and adds no markup. If it saves you time, a ⭐ helps other developers find it.
+No account, bring your own subscriptions or API keys. SpecWithCode sells no inference and adds no markup.
 
 ## Compared with what you use today
 
