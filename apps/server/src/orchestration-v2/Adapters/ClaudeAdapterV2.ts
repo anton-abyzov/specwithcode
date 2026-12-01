@@ -142,7 +142,6 @@ import {
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
   type ClaudeModelCatalog,
-  resolveClaudeCatalogContextWindow,
   resolveClaudeCatalogContextWindowTokens,
 } from "../../provider/ClaudeModelCatalog.ts";
 import { nativeClaudeSupportsThinking } from "../../provider/ClaudeNativeModels.ts";
@@ -219,22 +218,72 @@ import {
 export const CLAUDE_PROVIDER = ProviderDriverKind.make("claudeAgent");
 export const CLAUDE_AGENT_SDK_QUERY_PROTOCOL = "claude-agent-sdk.query" as const;
 
+/**
+ * The context window the catalog gives this selection: a fixed window, or the
+ * tokens of the selected (or default) Context Window option. Undefined when
+ * the catalog does not say, so callers never enforce a guess.
+ */
+export function claudeSelectedContextWindow(
+  modelSelection: ModelSelection,
+  catalog?: ClaudeModelCatalog,
+): number | undefined {
+  return resolveClaudeCatalogContextWindowTokens(
+    catalog ?? BUNDLED_CLAUDE_MODEL_CATALOG,
+    modelSelection,
+  );
+}
+
+/** The window the context meter shows: the catalog's, else 200K for a bundled model. */
 function claudeContextWindow(
   modelSelection: ModelSelection,
   catalog?: ClaudeModelCatalog,
 ): number | null {
-  if (
-    catalog?.models.some(
-      (entry) => entry.nativeDiscovered && entry.model.slug === modelSelection.model,
-    )
+  const selected = claudeSelectedContextWindow(modelSelection, catalog);
+  if (selected !== undefined) return selected;
+  // A model only Claude Code reported has no known size; don't guess one.
+  return catalog?.models.some(
+    (entry) => entry.nativeDiscovered && entry.model.slug === modelSelection.model,
   )
-    return resolveClaudeCatalogContextWindowTokens(catalog, modelSelection) ?? null;
-  if (modelSelection.model === "claude-opus-4-6" || modelSelection.model === "claude-opus-4-7") {
-    return 1_000_000;
-  }
-  return resolveClaudeCatalogContextWindow(BUNDLED_CLAUDE_MODEL_CATALOG, modelSelection) === "1m"
-    ? 1_000_000
+    ? null
     : 200_000;
+}
+
+/**
+ * The auto-compact window this session hands Claude Code: Studio's setting,
+ * never past the selected context window. Sonnet 5 and later, Opus 4.7 and
+ * later and Fable run 1M on the bare model id, so a 200K choice holds only
+ * because this window says so. Undefined leaves Claude Code in charge:
+ * "auto", or a caller without provider settings.
+ */
+export function claudeSessionAutoCompactWindow(
+  settings: Pick<ClaudeSettings, "autoCompactWindow"> | undefined,
+  modelSelection: ModelSelection,
+  catalog?: ClaudeModelCatalog,
+): number | undefined {
+  if (settings === undefined) return undefined;
+  const window = resolveClaudeAutoCompactWindow(settings.autoCompactWindow);
+  if (window === undefined) return undefined;
+  const selected = claudeSelectedContextWindow(modelSelection, catalog);
+  return selected === undefined ? window : Math.min(window, selected);
+}
+
+/** The window and compaction point the context meter shows for this selection. */
+function claudeContextLimits(
+  modelSelection: ModelSelection,
+  catalog: ClaudeModelCatalog | undefined,
+  compaction:
+    | {
+        readonly settings?: Pick<ClaudeSettings, "autoCompactWindow">;
+        readonly environment?: NodeJS.ProcessEnv;
+      }
+    | undefined,
+): { readonly maxTokens: number | null; readonly autoCompactThreshold?: number } {
+  const maxTokens = claudeContextWindow(modelSelection, catalog);
+  const autoCompactThreshold =
+    compaction === undefined
+      ? undefined
+      : claudeAutoCompactThreshold(compaction.settings, compaction.environment, maxTokens);
+  return autoCompactThreshold === undefined ? { maxTokens } : { maxTokens, autoCompactThreshold };
 }
 
 /**
@@ -278,11 +327,11 @@ export function claudeProviderTurnTokenUsage(
     (usage.cache_creation_input_tokens ?? 0) +
     (usage.cache_read_input_tokens ?? 0);
   const outputTokens = usage.output_tokens;
-  const maxTokens = claudeContextWindow(modelSelection, catalog);
-  const autoCompactThreshold =
-    compaction === undefined
-      ? undefined
-      : claudeAutoCompactThreshold(compaction.settings, compaction.environment, maxTokens);
+  const { maxTokens, autoCompactThreshold } = claudeContextLimits(
+    modelSelection,
+    catalog,
+    compaction,
+  );
   return {
     usedTokens: inputTokens + outputTokens,
     maxTokens,
@@ -1215,10 +1264,11 @@ export function makeClaudeQueryOptions(input: {
         ? ({ ...input.sdkSettings, ...selectionSettings } as ClaudeSdkSettings)
         : selectionSettings;
   // Without provider settings (tests, one-off callers) Claude Code decides.
-  const autoCompactWindow =
-    input.settings === undefined
-      ? undefined
-      : resolveClaudeAutoCompactWindow(input.settings.autoCompactWindow);
+  const autoCompactWindow = claudeSessionAutoCompactWindow(
+    input.settings,
+    input.modelSelection,
+    input.modelCatalog,
+  );
   const effectiveQuerySettings =
     autoCompactWindow === undefined
       ? querySettings
@@ -7006,20 +7056,15 @@ export function makeClaudeAdapterV2(
                   status: "running",
                   startedAt: context.startedAt,
                   completedAt: null,
-                  tokenUsage: (() => {
-                    const maxTokens = claudeContextWindow(context.input.modelSelection);
-                    const autoCompactThreshold = claudeAutoCompactThreshold(
-                      adapterOptions.settings,
-                      adapterOptions.environment,
-                      maxTokens,
-                    );
-                    return {
-                      usedTokens: afterTokenCount,
-                      maxTokens,
-                      ...(autoCompactThreshold === undefined ? {} : { autoCompactThreshold }),
-                      updatedAt: DateTime.formatIso(now),
-                    };
-                  })(),
+                  tokenUsage: {
+                    usedTokens: afterTokenCount,
+                    ...claudeContextLimits(
+                      context.input.modelSelection,
+                      adapterOptions.modelCatalog?.(),
+                      adapterOptions,
+                    ),
+                    updatedAt: DateTime.formatIso(now),
+                  },
                 },
               });
             }
@@ -9591,10 +9636,7 @@ export function makeClaudeAdapterV2(
           providerSessionId: input.providerSessionId,
           providerSession: session,
           getModelContextWindow: (selection) =>
-            resolveClaudeCatalogContextWindowTokens(
-              adapterOptions.modelCatalog?.() ?? BUNDLED_CLAUDE_MODEL_CATALOG,
-              selection,
-            ),
+            claudeSelectedContextWindow(selection, adapterOptions.modelCatalog?.()),
           events: Stream.fromEffectRepeat(Queue.take(events)),
           workflowExecutionPath: workflowExecutionPathOf(adapterOptions.environment),
           ...(adapterOptions.subscription === undefined || openedSubscription === undefined
