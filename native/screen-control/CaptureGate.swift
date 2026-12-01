@@ -82,6 +82,15 @@ let heldModifierKeys: [String] = [
   "AltLeft", "AltRight", "ControlLeft", "ControlRight", "MetaLeft", "MetaRight", "ShiftLeft", "ShiftRight",
 ]
 
+/// One key line for the viewer. A Command key-up, from the tap or from a sample, says which other
+/// keys are still down (`held`), so the viewer never mistakes it for an older helper's.
+func captureKeyMessage(_ code: String, down: Bool, caps: Bool, repeating: Bool = false,
+                       held: () -> [String]) -> [String: Any] {
+  var message: [String: Any] = ["t": "key", "code": code, "down": down, "caps": caps, "repeat": repeating]
+  if !down && (code == "MetaLeft" || code == "MetaRight") { message["held"] = held() }
+  return message
+}
+
 /// How often the capture samples the keyboard while it reported something held: every tenth
 /// tick of its 25 ms timer.
 let physicalSampleTicks = 10

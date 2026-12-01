@@ -207,7 +207,7 @@ it("holds a modifier 10 s with no other input, and keeps C held past Command (AC
       ...(held ? { held } : {}),
     });
   const keys = () =>
-    records.flat().flatMap((e) => (e.t === "key" ? [[e.code, e.down, e.keep === true]] : []));
+    records.flat().flatMap((e) => (e.t === "key" ? [[e.code, e.down, e.keepPressed === true]] : []));
   try {
     act(() => root.render(<Picture />));
     onEvent(focus, { t: "armed" });

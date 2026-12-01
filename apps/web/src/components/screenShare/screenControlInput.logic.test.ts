@@ -214,7 +214,7 @@ describe("control input on the viewer (1519)", () => {
   });
 
   describe("physical key state from the Mac shortcut capture (1519 follow-up)", () => {
-    const k = (code: string, down: boolean, more: { keep?: true } = {}) => ({
+    const k = (code: string, down: boolean, more: { keepPressed?: true } = {}) => ({
       t: "key",
       code,
       down,
@@ -232,7 +232,7 @@ describe("control input on the viewer (1519)", () => {
     it("keeps C held when Command is let go first and C is still down here", () => {
       const input = captured(true);
       input.key({ code: "MetaLeft", down: false, held: ["KeyC"] });
-      expect(input.take()).toEqual([k("MetaLeft", false, { keep: true })]);
+      expect(input.take()).toEqual([k("MetaLeft", false, { keepPressed: true })]);
       expect(input.held).toBe(true);
       // C's own key-up, later, lets go of it there.
       input.key({ code: "KeyC", down: false });
@@ -243,7 +243,7 @@ describe("control input on the viewer (1519)", () => {
     it("lets go of C with Command when the keyboard says C is up (its key-up was missed)", () => {
       const input = captured(true);
       input.key({ code: "MetaLeft", down: false, held: [] });
-      expect(input.take()).toEqual([k("KeyC", false), k("MetaLeft", false, { keep: true })]);
+      expect(input.take()).toEqual([k("KeyC", false), k("MetaLeft", false, { keepPressed: true })]);
       // The key-up that does come later sends nothing more.
       input.key({ code: "KeyC", down: false });
       expect(input.take()).toEqual([]);
@@ -261,7 +261,7 @@ describe("control input on the viewer (1519)", () => {
       expect(input.held).toBe(true);
     });
 
-    it("an older machine (no held_keys) gets no keep, and C goes up with Command as before", () => {
+    it("an older machine (no held_keys) gets no keepPressed, and C goes up with Command as before", () => {
       const input = captured(false);
       input.key({ code: "MetaLeft", down: false, held: ["KeyC"] });
       expect(input.take()).toEqual([k("KeyC", false), k("MetaLeft", false)]);

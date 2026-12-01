@@ -295,7 +295,7 @@ anything is held, a key that a look found down and a later look finds up goes up
 key-up was missed. A key no look ever saw down is left to its own key-up, a blur or a release. At
 the last Command's key-up the capture says which other keys are still down: those stay held on the
 Mac (Command let go before C), and the rest pressed under Command go up as before. A Mac from
-December 1, 2026 names `held_keys` and reads `keep` on that Command key-up, so its helper lets go of
+December 1, 2026 names `held_keys` and reads `keepPressed` on that Command key-up, so its helper lets go of
 nothing more; an older Mac still lets go of every key pressed under Command, and the viewer does
 too. When the capture starts, Command, Shift, Control and Option still held on the viewing Mac go
 down on the Mac too, so a shortcut started before the picture had focus still has its modifier.

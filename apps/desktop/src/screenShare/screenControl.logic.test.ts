@@ -175,24 +175,24 @@ describe("screen control rules", () => {
     expect(keys([])).toEqual({ displayId: "1", events: [] });
   });
 
-  it("reads keep only on a Command key-up (held_keys)", () => {
+  it("reads keepPressed only on a Command key-up (held_keys)", () => {
     const keys = (events: ReadonlyArray<unknown>) => parseInputRecord({ displayId: "1", events });
     expect(
       keys([
-        { t: "key", code: "MetaLeft", down: false, keep: true },
-        { t: "key", code: "MetaRight", down: false, keep: true },
+        { t: "key", code: "MetaLeft", down: false, keepPressed: true },
+        { t: "key", code: "MetaRight", down: false, keepPressed: true },
         // Anywhere else it means nothing, and nothing is passed on.
-        { t: "key", code: "KeyC", down: false, keep: true },
-        { t: "key", code: "MetaLeft", down: true, keep: true },
+        { t: "key", code: "KeyC", down: false, keepPressed: true },
+        { t: "key", code: "MetaLeft", down: true, keepPressed: true },
       ])?.events,
     ).toEqual([
-      { t: "key", code: "MetaLeft", down: false, keep: true },
-      { t: "key", code: "MetaRight", down: false, keep: true },
+      { t: "key", code: "MetaLeft", down: false, keepPressed: true },
+      { t: "key", code: "MetaRight", down: false, keepPressed: true },
       { t: "key", code: "KeyC", down: false },
       { t: "key", code: "MetaLeft", down: true },
     ]);
-    expect(keys([{ t: "key", code: "MetaLeft", down: false, keep: false }])).toBeNull();
-    expect(keys([{ t: "key", code: "MetaLeft", down: false, keep: "yes" }])).toBeNull();
+    expect(keys([{ t: "key", code: "MetaLeft", down: false, keepPressed: false }])).toBeNull();
+    expect(keys([{ t: "key", code: "MetaLeft", down: false, keepPressed: "yes" }])).toBeNull();
   });
 
   it("lets go of keys pressed with Command when Command is let go (keys2)", () => {

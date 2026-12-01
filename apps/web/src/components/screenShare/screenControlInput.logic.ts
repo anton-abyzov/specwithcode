@@ -264,7 +264,7 @@ export class ControlInput {
        */
       readonly capsEachEdge?: boolean;
       /**
-       * `held_keys`: the machine reads `keep` on a Command key-up. With keys from the capture,
+       * `held_keys`: the machine reads `keepPressed` on a Command key-up. With keys from the capture,
        * which reads this Mac's keyboard, a key still down when Command goes up stays held there.
        */
       readonly heldKeys?: boolean;
@@ -428,7 +428,7 @@ export class ControlInput {
         code: sample.code,
         down: sample.down,
         ...extra,
-        ...(keep ? { keep: true as const } : {}),
+        ...(keep ? { keepPressed: true as const } : {}),
       },
       at,
     );

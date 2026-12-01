@@ -54,7 +54,7 @@ export function useScreenControlInput(input: {
   readonly gestures?: boolean;
   /** The machine reads newer keys, repeats and Caps Lock (`keys2`). */
   readonly keys2?: boolean;
-  /** The machine reads `keep` on a Command key-up (`held_keys`). */
+  /** The machine reads `keepPressed` on a Command key-up (`held_keys`). */
   readonly heldKeys?: boolean;
   /**
    * The machine reads `actions`, and with them a pointer pushed past the picture's bottom

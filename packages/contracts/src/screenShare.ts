@@ -183,9 +183,9 @@ export const SCREEN_SHARE_FEATURES = {
    */
   text: "text",
   /**
-   * 1519 follow-up, December 1, 2026: the machine reads `keep` on a Command key-up. A viewing Mac
+   * 1519 follow-up, December 1, 2026: the machine reads `keepPressed` on a Command key-up. A viewing Mac
    * that reads its own keyboard sends it, so C held after Command is let go stays held there. A
-   * viewer sends `keep` only to a machine that names this; an older machine lets go of every key
+   * viewer sends `keepPressed` only to a machine that names this; an older machine lets go of every key
    * pressed under Command with the last Command, as before.
    */
   heldKeys: "held_keys",
@@ -432,7 +432,7 @@ export const ScreenShareInputEvent = Schema.Union([
      * pressed under Command that are up and keeps the ones still down, so the machine lets go of
      * nothing else with this key-up.
      */
-    keep: Schema.optionalKey(Schema.Literal(true)),
+    keepPressed: Schema.optionalKey(Schema.Literal(true)),
   }),
   /**
    * `text` only: characters, posted on the machine as typed text with no key code, whatever its

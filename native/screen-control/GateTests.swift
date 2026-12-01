@@ -345,13 +345,29 @@ struct GateTests {
            "at Command's key-up only keys still down here, never modifiers")
     expect(keys.held["KeyC"] == true, "a key seen down at Command's key-up counts as seen")
     expect(keys.stillDown(except: modifierCodes) { _ in false }.isEmpty, "C let go first: nothing kept")
-    // The machine's side: a Command key-up with keep lets go of nothing else.
+    // A Command key-up a sample found (before the tap's own) carries `held` too, so a C still
+    // down is kept either way; other key-ups carry nothing more.
+    keys.reset()
+    for code in ["MetaLeft", "KeyC"] { keys.pressed(code) }
+    _ = keys.sample { _ in true }
+    let sampled = keys.sample { $0 == "KeyC" }.map { code in
+      captureKeyMessage(code, down: false, caps: false) {
+        keys.stillDown(except: Set(heldModifierKeys + ["CapsLock"])) { $0 == "KeyC" }
+      }
+    }
+    expect(sampled.count == 1 && sampled[0]["code"] as? String == "MetaLeft"
+             && sampled[0]["held"] as? [String] == ["KeyC"], "a sampled Command key-up keeps C")
+    expect(captureKeyMessage("KeyC", down: false, caps: false) { ["KeyV"] }["held"] == nil,
+           "only a Command key-up says what is held")
+    expect(captureKeyMessage("MetaRight", down: true, caps: false) { ["KeyV"] }["held"] == nil,
+           "a Command press says nothing")
+    // The machine's side: a Command key-up with keepPressed lets go of nothing else.
     expect(
-      keysLetGoWithCommand("MetaLeft", held: ["KeyC"], underCommand: ["KeyC"], keep: true).isEmpty,
-      "keep: a key still held under Command stays held")
+      keysLetGoWithCommand("MetaLeft", held: ["KeyC"], underCommand: ["KeyC"], keepPressed: true).isEmpty,
+      "keepPressed: a key still held under Command stays held")
     expect(
       keysLetGoWithCommand("MetaLeft", held: ["KeyC"], underCommand: ["KeyC"]) == ["KeyC"],
-      "no keep (an older viewer): Command lets go of C as before")
+      "no keepPressed (an older viewer): Command lets go of C as before")
 
     print("gate tests: \(checks - failures) of \(checks) passed")
     exit(failures == 0 ? 0 : 1)

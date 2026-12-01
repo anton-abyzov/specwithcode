@@ -387,7 +387,7 @@ describe("input while controlling (AC-13)", () => {
     ]);
   });
 
-  it("passes keep on a Command key-up to the helper, so a key still held there stays held (held_keys)", async () => {
+  it("passes keepPressed on a Command key-up to the helper, so a key still held there stays held (held_keys)", async () => {
     const r = rig({ control: true });
     const viewer = await controlling(r, await makeDevice());
     await viewer.tell(SCREEN_SHARE_RECORD.input, {
@@ -395,14 +395,14 @@ describe("input while controlling (AC-13)", () => {
       events: [
         { t: "key", code: "MetaLeft", down: true },
         { t: "key", code: "KeyC", down: true },
-        { t: "key", code: "MetaLeft", down: false, keep: true },
+        { t: "key", code: "MetaLeft", down: false, keepPressed: true },
       ],
     });
     expect(r.control.posted).toEqual([
       [
         { t: "key", code: "MetaLeft", down: true },
         { t: "key", code: "KeyC", down: true },
-        { t: "key", code: "MetaLeft", down: false, keep: true },
+        { t: "key", code: "MetaLeft", down: false, keepPressed: true },
       ],
     ]);
     expect(r.closes).toEqual([]);

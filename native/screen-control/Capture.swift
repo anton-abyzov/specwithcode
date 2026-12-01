@@ -32,8 +32,13 @@ final class ViewerCapture {
   /// Keys the keyboard says were let go since a sample saw them down: their key-ups were missed.
   func samplePhysical() {
     for code in physical.sample(isDown) {
-      say(["t": "key", "code": code, "down": false, "caps": capsOn(), "repeat": false])
+      say(captureKeyMessage(code, down: false, caps: capsOn(), held: stillDown))
     }
+  }
+
+  /// The keys other than modifiers still down here, for a Command key-up.
+  func stillDown() -> [String] {
+    physical.stillDown(except: Set(heldModifierKeys + ["CapsLock"]), isDown)
   }
 
   func allowed() -> Bool {
@@ -87,17 +92,14 @@ final class ViewerCapture {
       else if let modifier = modifierFlags[code] { down = flags.contains(modifier) }
       else { return pass }
     } else { down = type == .keyDown }
-    var message: [String: Any] = ["t": "key", "code": code, "down": down, "caps": flags.contains(.maskAlphaShift),
-                                  "repeat": event.getIntegerValueField(.keyboardEventAutorepeat) != 0]
     if code != "CapsLock" {
       if down { physical.pressed(code) } else { physical.released(code) }
     }
-    // A Command let go: which other keys are still down here, so the viewer keeps those held on
-    // the machine (Command let go before C) and lets go of the rest pressed under Command.
-    if !down && (code == "MetaLeft" || code == "MetaRight") {
-      message["held"] = physical.stillDown(except: Set(heldModifierKeys + ["CapsLock"]), isDown)
-    }
-    say(message)
+    // A Command let go says which other keys are still down here, so the viewer keeps those held
+    // on the machine (Command let go before C) and lets go of the rest pressed under Command.
+    say(captureKeyMessage(code, down: down, caps: flags.contains(.maskAlphaShift),
+                          repeating: event.getIntegerValueField(.keyboardEventAutorepeat) != 0,
+                          held: stillDown))
     return nil
   }
 
