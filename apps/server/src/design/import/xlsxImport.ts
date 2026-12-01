@@ -78,6 +78,7 @@ function normalizeCellValue(
 import {
   assertNoMacros,
   DEFAULT_OOXML_LIMITS,
+  normalizeZipPath,
   openOoxmlArchive,
   OoxmlPreviewError,
   readRelationships,
@@ -122,7 +123,10 @@ interface ParsedStyles {
 }
 
 /** Maps Excel built-in and custom number format codes to `SheetNumberFormat`. */
-function classifyNumFmt(numFmtId: number, formatCode?: string): { format?: SheetNumberFormat; isDate: boolean } {
+function classifyNumFmt(
+  numFmtId: number,
+  formatCode?: string,
+): { format?: SheetNumberFormat; isDate: boolean } {
   // Excel built-in date formats: 14-17 and 22 (skip time-only/elapsed formats 18-21, 45-47).
   if ((numFmtId >= 14 && numFmtId <= 17) || numFmtId === 22) {
     return { isDate: true };
@@ -130,8 +134,10 @@ function classifyNumFmt(numFmtId: number, formatCode?: string): { format?: Sheet
   if ((numFmtId >= 18 && numFmtId <= 21) || (numFmtId >= 45 && numFmtId <= 47)) {
     return { isDate: false };
   }
-  if (numFmtId === 1 || numFmtId === 3) return { format: { kind: "number", decimals: 0 }, isDate: false };
-  if (numFmtId === 2 || numFmtId === 4) return { format: { kind: "number", decimals: 2 }, isDate: false };
+  if (numFmtId === 1 || numFmtId === 3)
+    return { format: { kind: "number", decimals: 0 }, isDate: false };
+  if (numFmtId === 2 || numFmtId === 4)
+    return { format: { kind: "number", decimals: 2 }, isDate: false };
   if (numFmtId === 9) return { format: { kind: "percent", decimals: 0 }, isDate: false };
   if (numFmtId === 10) return { format: { kind: "percent", decimals: 2 }, isDate: false };
   if (numFmtId === 5 || numFmtId === 6 || numFmtId === 37 || numFmtId === 38) {
@@ -151,13 +157,17 @@ function classifyNumFmt(numFmtId: number, formatCode?: string): { format?: Sheet
   }
   if (stripped.includes("%")) {
     const decMatch = /\.([0#]+)/.exec(stripped);
-    return { format: { kind: "percent", decimals: decMatch ? decMatch[1]!.length : 0 }, isDate: false };
+    return {
+      format: { kind: "percent", decimals: decMatch ? decMatch[1]!.length : 0 },
+      isDate: false,
+    };
   }
   const currencyMatch = /([$€£¥])/.exec(primary);
   if (currencyMatch) {
     const decMatch = /\.([0#]+)/.exec(stripped);
     const symbol = currencyMatch[1]!;
-    const currency = symbol === "€" ? "EUR" : symbol === "£" ? "GBP" : symbol === "¥" ? "JPY" : "USD";
+    const currency =
+      symbol === "€" ? "EUR" : symbol === "£" ? "GBP" : symbol === "¥" ? "JPY" : "USD";
     return {
       format: { kind: "currency", currency, decimals: decMatch ? decMatch[1]!.length : 2 },
       isDate: false,
@@ -165,7 +175,8 @@ function classifyNumFmt(numFmtId: number, formatCode?: string): { format?: Sheet
   }
   if (/[#0]/.test(stripped)) {
     const decMatch = /\.([0#]+)/.exec(stripped);
-    if (decMatch) return { format: { kind: "number", decimals: decMatch[1]!.length }, isDate: false };
+    if (decMatch)
+      return { format: { kind: "number", decimals: decMatch[1]!.length }, isDate: false };
     if (stripped.includes(",")) return { format: { kind: "number", decimals: 0 }, isDate: false };
   }
   return { isDate: false };
@@ -249,7 +260,9 @@ function readStyles(archive: OoxmlArchive): ParsedStyles {
     const bold = flag(findChild(font, "b"));
     const size = Number(findChild(font, "sz")?.attrs.val ?? 11);
     const heading = bold && size >= 14;
-    const tone = toneOf(XLSX_TONE_FONTS, findChild(font, "color")?.attrs.rgb) as SheetTone | undefined;
+    const tone = toneOf(XLSX_TONE_FONTS, findChild(font, "color")?.attrs.rgb) as
+      | SheetTone
+      | undefined;
     const style: SheetCellStyle = {
       ...(heading ? { heading: true } : bold ? { bold: true } : {}),
       ...(flag(findChild(font, "i")) ? { italic: true } : {}),
@@ -278,7 +291,11 @@ function readStyles(archive: OoxmlArchive): ParsedStyles {
     };
     const top = line("top");
     const style: SheetCellStyle = {
-      ...(top === "medium" || top === "thick" || top === "double" ? { topBorder: true } : top ? { borderTop: true } : {}),
+      ...(top === "medium" || top === "thick" || top === "double"
+        ? { topBorder: true }
+        : top
+          ? { borderTop: true }
+          : {}),
       ...(line("right") ? { borderRight: true } : {}),
       ...(line("bottom") ? { borderBottom: true } : {}),
       ...(line("left") ? { borderLeft: true } : {}),
@@ -337,6 +354,9 @@ const SHEET_PARTS_NOT_KEPT: ReadonlyArray<readonly [string, string]> = [
 const FORMATS_DROPPED_NOTE = "Some number formats (too many different ranges)";
 const STYLES_DROPPED_NOTE = "Some cell styles (too many different ranges)";
 const LONG_TEXT_NOTE = "Text over 5,000 characters (shortened)";
+/** Excel 365 comments: threads, replies and resolved state, kept apart from legacy notes. */
+const THREADED_COMMENTS_NOTE = "Threaded comments";
+const THREADED_COMMENTS_TYPE = /^application\/vnd\.ms-excel\.threadedcomments\+xml$/i;
 const STYLING_DROPPED_NOTE = "Number formats, cell styles and column widths (workbook too large)";
 
 /** One cell that carries a number format or a style, by the JSON of what it carries. */
@@ -372,7 +392,8 @@ function mergeCellMarks(
     for (let row = from; row <= to; row += 1) if (!mayCover(col, row)) return false;
     return true;
   };
-  const boxes: Array<{ left: number; right: number; top: number; bottom: number; key: string }> = [];
+  const boxes: Array<{ left: number; right: number; top: number; bottom: number; key: string }> =
+    [];
   for (const [key, columns] of byKey) {
     const runs: Array<{ col: number; top: number; bottom: number }> = [];
     for (const [col, rows] of columns) {
@@ -463,8 +484,7 @@ export async function readXlsxWorkbook(
   const styles = readStyles(archive);
   const workbookPr = findChild(workbookXml, "workbookPr");
   const date1904 =
-    workbookPr?.attrs.date1904 === "1" ||
-    workbookPr?.attrs.date1904?.toLowerCase() === "true";
+    workbookPr?.attrs.date1904 === "1" || workbookPr?.attrs.date1904?.toLowerCase() === "true";
 
   const sheetsEl = findChild(workbookXml, "sheets");
   const sheetNodes = findChildren(sheetsEl, "sheet");
@@ -484,8 +504,24 @@ export async function readXlsxWorkbook(
     if (/^xl\/charts\//i.test(partPath)) unsupported.add("Charts");
     if (/^xl\/pivotTables\//i.test(partPath)) unsupported.add("Pivot tables");
     if (/^xl\/comments\d*\.xml$/i.test(partPath)) unsupported.add("Cell comments");
+    if (/^xl\/threadedComments\//i.test(partPath)) unsupported.add(THREADED_COMMENTS_NOTE);
     if (/^xl\/drawings\//i.test(partPath)) unsupported.add("Embedded drawings/images");
     if (/^xl\/externalLinks\//i.test(partPath)) unsupported.add("External workbook links");
+  }
+  // Excel 365 also writes a legacy placeholder in xl/commentsN.xml, other writers
+  // may not, and a threaded part can sit outside xl/threadedComments/.
+  for (const override of findChildren(
+    archive.readXml("[Content_Types].xml") ?? undefined,
+    "Override",
+  )) {
+    const partPath = normalizeZipPath(override.attrs.PartName ?? "");
+    if (
+      partPath &&
+      THREADED_COMMENTS_TYPE.test(override.attrs.ContentType ?? "") &&
+      archive.hasPart(partPath)
+    ) {
+      unsupported.add(THREADED_COMMENTS_NOTE);
+    }
   }
 
   const tabs: Array<Omit<SheetTab, "cells"> & { cells: Record<string, SheetCellInput> }> = [];
@@ -520,11 +556,16 @@ export async function readXlsxWorkbook(
       truncatedSheets += 1;
       continue;
     }
-    const rawName = (sheetNode.attrs.name ?? `Sheet ${tabs.length + 1}`).trim() || `Sheet ${tabs.length + 1}`;
+    const rawName =
+      (sheetNode.attrs.name ?? `Sheet ${tabs.length + 1}`).trim() || `Sheet ${tabs.length + 1}`;
     let name = rawName.slice(0, SHEET_LIMITS.tabNameChars);
     if (usedTabNames.has(name.toLowerCase())) {
       let suffix = 2;
-      while (usedTabNames.has(`${name.slice(0, SHEET_LIMITS.tabNameChars - 4)} (${suffix})`.toLowerCase())) {
+      while (
+        usedTabNames.has(
+          `${name.slice(0, SHEET_LIMITS.tabNameChars - 4)} (${suffix})`.toLowerCase(),
+        )
+      ) {
         suffix += 1;
       }
       name = `${name.slice(0, SHEET_LIMITS.tabNameChars - 4)} (${suffix})`;
@@ -532,7 +573,8 @@ export async function readXlsxWorkbook(
     usedTabNames.add(name.toLowerCase());
     const relId = sheetNode.attrs["r:id"] ?? sheetNode.attrs.id;
     const rel = relId ? rels.get(relId) : undefined;
-    const sheetPath = rel && !rel.external ? resolveOoxmlTarget("xl/workbook.xml", rel.target) : null;
+    const sheetPath =
+      rel && !rel.external ? resolveOoxmlTarget("xl/workbook.xml", rel.target) : null;
     if (!sheetPath) continue;
 
     const sheetXml = archive.readXml(sheetPath);
@@ -547,7 +589,8 @@ export async function readXlsxWorkbook(
       if (findChild(sheetXml, element)) unsupported.add(label);
     }
     const pane = findChild(findChild(findChild(sheetXml, "sheetViews"), "sheetView"), "pane");
-    if (pane?.attrs.state === "frozen" || pane?.attrs.state === "frozenSplit") unsupported.add("Frozen panes");
+    if (pane?.attrs.state === "frozen" || pane?.attrs.state === "frozenSplit")
+      unsupported.add("Frozen panes");
 
     const widths: Record<string, number> = {};
     const colsEl = findChild(sheetXml, "cols");
@@ -620,7 +663,9 @@ export async function readXlsxWorkbook(
           // Check type and length before any further processing (O(1) guard).
           const isSharedOrArray = formulaType === "array" || formulaType === "shared";
           const normalizedFormula =
-            !isSharedOrArray && formulaText.length > 0 && formulaText.length <= SHEET_LIMITS.formulaChars
+            !isSharedOrArray &&
+            formulaText.length > 0 &&
+            formulaText.length <= SHEET_LIMITS.formulaChars
               ? // Newer functions carry an "_xlfn." prefix in the file; quoted text keeps it.
                 fromXlsxFormulaText(formulaText)
               : null;
@@ -728,7 +773,11 @@ export async function readXlsxWorkbook(
         if (styleIdx >= 0) {
           const fmt = isDate ? undefined : styles.xfFormat[styleIdx];
           if (fmt) {
-            formatMarks.push({ col: parsedAddr.col, row: parsedAddr.row, key: JSON.stringify(fmt) });
+            formatMarks.push({
+              col: parsedAddr.col,
+              row: parsedAddr.row,
+              key: JSON.stringify(fmt),
+            });
           }
           const st = styles.xfStyle[styleIdx];
           if (st) {
@@ -751,7 +800,8 @@ export async function readXlsxWorkbook(
     ): boolean => {
       let kept = 0;
       for (const entry of mergeCellMarks(marks, mayCover)) {
-        const bytes = Buffer.byteLength(JSON.stringify(entry.range)) + Buffer.byteLength(entry.key) + 4;
+        const bytes =
+          Buffer.byteLength(JSON.stringify(entry.range)) + Buffer.byteLength(entry.key) + 4;
         if (kept >= SHEET_LIMITS.rangeEntries || approxJsonBytes + bytes >= MAX_APPROX_JSON_BYTES) {
           return false;
         }
@@ -1041,7 +1091,10 @@ export async function readXlsxWorkbook(
 
   const validation = validateSheetDocument(doc);
   if (!validation.ok) {
-    throw new OoxmlPreviewError("invalid", `Could not build a valid workbook preview: ${validation.error}`);
+    throw new OoxmlPreviewError(
+      "invalid",
+      `Could not build a valid workbook preview: ${validation.error}`,
+    );
   }
 
   return {
