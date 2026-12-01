@@ -217,6 +217,8 @@ it("holds a modifier 10 s with no other input, and keeps C held past Command (AC
     expect(keys()).toEqual([["ShiftLeft", true, false]]);
     expect(records.filter((record) => record.length === 0).length).toBeGreaterThanOrEqual(4);
     key("ShiftLeft", false);
+    act(() => vi.advanceTimersByTime(100));
+    expect(keys().at(-1)).toEqual(["ShiftLeft", false, false]);
     records.length = 0;
     // Command let go before C, with C still down on this Mac: C stays held there.
     key("MetaLeft", true);
