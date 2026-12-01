@@ -257,6 +257,7 @@ import { planThreadDeletion } from "./ThreadDeletion.ts";
 import * as HandoffTurnGate from "../handoff/HandoffTurnGate.ts";
 import * as CoordinatorWakeGate from "../project/CoordinatorWakeGate.ts";
 import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
+import { cardsClosedByStop } from "./stopClosesCards.ts";
 import { isPersonStopRequest } from "./systemInterruptReasons.ts";
 import * as SteersInFlight from "./SteersInFlight.ts";
 import {
@@ -10695,9 +10696,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         },
       }).pipe(mapDispatchError(input.command));
       yield* Ref.update(input.events, (events) => [...events, ...cascaded]);
+      // A request this command already answered (a Stop's declined card) keeps that answer.
+      const answeredHere = new Set(
+        (yield* Ref.get(input.events)).flatMap((event) =>
+          event.type === "runtime-request.updated" && event.payload.status !== "pending"
+            ? [event.payload.id]
+            : [],
+        ),
+      );
       for (const request of input.projection.runtimeRequests) {
         if (
           request.status !== "pending" ||
+          answeredHere.has(request.id) ||
           !input.projection.nodes.some(
             (node) => node.id === request.nodeId && node.runId === run.id,
           )
@@ -10940,6 +10950,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     readonly projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "subagents">;
     readonly cohortRunIds: ReadonlyArray<RunId>;
     readonly now: DateTime.Utc;
+    /**
+     * A coordinator cancelled this task. Passed apart from the command's cause,
+     * which stays a person's when they stopped the turn first.
+     */
+    readonly cancelledTask: boolean;
   }) =>
     Effect.gen(function* () {
       const emitEvent = emit(input.events, input.command);
@@ -10984,6 +10999,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           occurredAt: input.now,
           payload: forUpdate ? holdForRestart(run) : holdForPerson(run),
         });
+      }
+      // A person's Stop also closes the cards that would keep the stopped thread
+      // in Needs you (see stopClosesCards).
+      if (personStop) {
+        const { runtimeRequests } = yield* projectionStore
+          .getThreadRecords(thread.id, ["runtimeRequests"])
+          .pipe(mapDispatchError(input.command));
+        for (const request of cardsClosedByStop(runtimeRequests, input)) {
+          yield* dispatchRuntimeRequestRespond(
+            {
+              type: "runtime-request.respond",
+              commandId: input.command.commandId,
+              threadId: thread.id,
+              requestId: request.id,
+              decision: "decline",
+              answeredBy: systemAnswerProvenance(),
+            },
+            input.events,
+            yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]),
+          );
+        }
       }
       // A thread its usage limit stopped would resume by itself at the reset. A
       // person's Stop turns that off, and their explicit arm with it; an
@@ -11255,6 +11291,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               projection,
               cohortRunIds: [completionCohortRunId],
               now,
+              cancelledTask: requested.cause === "delegated_cancel",
             })
           : Effect.gen(function* () {
               yield* disposeDelegatedCompletionCohort({
@@ -11656,7 +11693,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       for (const run of reached.values()) {
         yield* markStoppedRun({ command, events, thread: projection.thread, run, now });
       }
-      yield* holdStoppedThread({ command, events, projection, cohortRunIds: [], now });
+      yield* holdStoppedThread({
+        command,
+        events,
+        projection,
+        cohortRunIds: [],
+        now,
+        cancelledTask: command.cause === "delegated_cancel",
+      });
       return undefined;
     });
 
