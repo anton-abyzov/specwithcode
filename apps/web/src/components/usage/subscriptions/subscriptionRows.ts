@@ -12,6 +12,7 @@ import { expiringQuota } from "@specweave-studio/shared/expiringQuota";
 import {
   type LimitAccount,
   type UnreportedLimitAccount,
+  creditsReadAt,
   formatDuration,
   limitAccountKey,
   remainingPercent,
@@ -338,7 +339,7 @@ export function subscriptionRows(
           ? {
               count: credits.availableCount,
               nextExpiresAt: parseTime(credits.nextExpiresAt),
-              checkedAt: parseTime(account.creditsCheckedAt ?? account.limits.checkedAt),
+              checkedAt: parseTime(account.creditsCheckedAt ?? creditsReadAt(account.limits)),
             }
           : null,
       lastLoss: lastLossOf(account, accountKey, periods),

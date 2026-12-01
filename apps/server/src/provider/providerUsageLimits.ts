@@ -159,7 +159,13 @@ export function applyUsageLimitsUpdate(input: {
       ? { rateLimitReachedType: previous.rateLimitReachedType }
       : {}),
     ...(previous?.credits !== undefined ? { credits: previous.credits } : {}),
-    ...(previous?.resetCredits !== undefined ? { resetCredits: previous.resetCredits } : {}),
+    // The balance is carried, not re-read: keep the time it was actually read.
+    ...(previous?.resetCredits !== undefined
+      ? {
+          resetCredits: previous.resetCredits,
+          resetCreditsObservedAt: previous.resetCreditsObservedAt ?? previous.checkedAt,
+        }
+      : {}),
     ...(previous?.quotaPoolId !== undefined ? { quotaPoolId: previous.quotaPoolId } : {}),
     ...(previous?.quotaPoolObservedAt !== undefined
       ? { quotaPoolObservedAt: previous.quotaPoolObservedAt }

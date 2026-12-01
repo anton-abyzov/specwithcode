@@ -189,6 +189,10 @@ export interface LimitAccount {
   readonly creditsCheckedAt?: string | undefined;
 }
 
+/** When an account's banked-reset balance was actually read. */
+export const creditsReadAt = (limits: ServerProviderUsageLimits): string =>
+  limits.resetCreditsObservedAt ?? limits.checkedAt;
+
 /**
  * Every account with usable windows across the connected environments, one
  * entry per distinct account. The freshest reads supply windows and credits;
@@ -222,7 +226,12 @@ export function collectLimitAccounts(
     if (
       next.limits.resetCredits &&
       (!previousCredit ||
-        Date.parse(next.limits.checkedAt) > Date.parse(previousCredit.limits.checkedAt))
+        // A machine in reach can re-read the balance; one out of reach cannot,
+        // so its balance gives way to any connected read, then the newest read wins.
+        (previousCredit.offline && !next.offline) ||
+        (previousCredit.offline === next.offline &&
+          Date.parse(creditsReadAt(next.limits)) >
+            Date.parse(creditsReadAt(previousCredit.limits))))
     ) {
       creditSources.set(key, next);
     }
@@ -257,7 +266,7 @@ export function collectLimitAccounts(
       redeem:
         hubRedeems.get(key)?.redeem ??
         (creditSource ? creditSource.redeem : (winner.redeem ?? previous.redeem ?? next.redeem)),
-      creditsCheckedAt: creditSource?.limits.checkedAt,
+      creditsCheckedAt: creditSource ? creditsReadAt(creditSource.limits) : undefined,
       limits: {
         ...winner.limits,
         ...(creditSource?.limits.resetCredits
