@@ -280,6 +280,68 @@ struct GateTests {
         expect(!modifierCodes.contains(chord.last!), "\(name) ends on a key")
       }
     }
+    // Pressing a shortcut (AC-50): flags build up on the way down; every modifier pressed is let
+    // go in reverse, each up carrying only what is still down.
+    let lock = chordPlan(["ControlLeft", "MetaLeft", "KeyQ"], held: [])
+    let ctrl = modifierBits["ControlLeft"]!
+    let cmd = modifierBits["MetaLeft"]!
+    expect(lock.map(\.downFlags) == [ctrl, ctrl | cmd, ctrl | cmd], "lock: flags build up")
+    expect(
+      chordReleases(lock, pressed: 3).map(\.code) == ["KeyQ", "MetaLeft", "ControlLeft"],
+      "lock: everything let go, in reverse")
+    expect(
+      chordReleases(lock, pressed: 3).map(\.upFlags) == [ctrl | cmd, ctrl, 0],
+      "lock: each up carries only what is still down")
+    for pressed in 0...3 {
+      let ups = chordReleases(lock, pressed: pressed)
+      expect(
+        ups.map(\.code) == Array(lock.prefix(pressed).map(\.code).reversed()),
+        "lock stopped after \(pressed) presses lets go of exactly those, in reverse")
+    }
+    for name in actionNames {
+      guard let chord = actionChord(name) else { continue }
+      let plan = chordPlan(chord, held: [])
+      let ups = chordReleases(plan, pressed: plan.count)
+      expect(ups.map(\.code) == Array(chord.reversed()), "\(name): every key let go in reverse")
+      expect(ups.last?.upFlags == 0, "\(name): no modifier flag left after the last up")
+    }
+    // A Command the viewer holds (Spotlight while Command is down): not pressed, not let go,
+    // and its flag stays on every event.
+    let spotlight = chordPlan(["MetaLeft", "Space"], held: ["MetaLeft"])
+    expect(spotlight.map(\.own) == [false, true], "a held Command is not pressed again")
+    expect(chordReleases(spotlight, pressed: 2).map(\.code) == ["Space"], "a held Command stays down")
+    expect(spotlight[1].upFlags == cmd, "the held Command's flag stays on the Space up")
+
+    // Edge push (AC-48): the same point on the last row, each move pushing down.
+    let moves = pushMoves(x: 640, y: 899)
+    expect(moves.count == pushSteps, "an edge push is \(pushSteps) moves")
+    expect(moves.allSatisfy { $0.x == 640 && $0.y == 899 && $0.deltaX == 0 }, "on the same last-row point")
+    expect(moves.allSatisfy { $0.deltaY > 0 }, "each with a positive deltaY")
+    expect(moves.map(\.after) == [0, 0.05, 0.1], "spaced 50 ms apart")
+
+    // Autorepeat (AC-43): set on a held key's repeat only.
+    expect(keyAutorepeat(down: true, repeating: true) == 1, "a repeat says so")
+    expect(keyAutorepeat(down: true, repeating: false) == 0, "a first press is not a repeat")
+    expect(keyAutorepeat(down: false, repeating: true) == 0, "a key-up is never a repeat")
+    // Caps Lock (AC-42) is AlphaShift on every posted key.
+    expect(
+      postedKeyFlags(code: "KeyA", fresh: 0, held: [], capsOn: true) == alphaShiftFlag,
+      "Caps Lock on: AlphaShift on a letter")
+
+    // Actions on a locked Mac (AC-36): all refused but letting go; a stale one too.
+    for name in actionNames {
+      for block in blocks {
+        let reader = Reader(block)
+        let allowed = actionAllowed(name, stale: false, block: reader.read)
+        expect(
+          allowed == (name == "release_keys" || block != "locked"),
+          "\(name) with \(block ?? "nothing") in the way")
+      }
+      expect(
+        actionAllowed(name, stale: true, block: { _ in nil }) == (name == "release_keys"),
+        "\(name) that waited too long")
+    }
+
     expect(actionChord("show_dock") == ["ControlLeft", "F3"], "the Dock by Ctrl-F3, never a setting")
     expect(actionChord("run") == nil && actionApps("run") == nil, "an unknown name does nothing")
     expect(!actionNames.contains("run"), "an unknown name is not an action")

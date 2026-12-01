@@ -38,3 +38,62 @@ let actionNames: Set<String> = [
 /// The pointer moves posted for one push past the bottom edge: the same point, pushing down.
 let pushSteps = 3
 let pushDelta: Int64 = 8
+
+/// One move of an edge push (AC-48): where, how far down it pushes, and how long after the first.
+struct PushMove: Equatable {
+  let x: Double
+  let y: Double
+  let deltaX: Int64
+  let deltaY: Int64
+  let after: Double
+}
+
+/// A push past the bottom edge at a point on the last row: `pushSteps` moves on that same point,
+/// each with a positive (downward) deltaY, as a mouse that keeps going gives.
+func pushMoves(x: Double, y: Double) -> [PushMove] {
+  (0..<pushSteps).map { PushMove(x: x, y: y, deltaX: 0, deltaY: pushDelta, after: 0.05 * Double($0)) }
+}
+
+/// One key of a named shortcut (AC-50): whether the helper presses it (`own`: not a key the viewer
+/// already holds), and the flags on its key-down and on its key-up.
+struct ChordStep: Equatable {
+  let code: String
+  let own: Bool
+  let downFlags: UInt64
+  let upFlags: UInt64
+}
+
+/// How a shortcut is pressed: in order, each key-down with the flags of every modifier pressed so
+/// far; a key the viewer holds is not pressed again and its flag stays on every event. Its
+/// key-up carries the flags of what is still down after it.
+func chordPlan(_ keys: [String], held: Set<String>) -> [ChordStep] {
+  var flags: UInt64 = 0
+  var kept: UInt64 = 0
+  var downs: [(code: String, own: Bool, flags: UInt64)] = []
+  for key in keys {
+    let own = !held.contains(key)
+    if let bits = modifierBits[key] {
+      flags |= bits
+      if !own { kept |= bits }
+    }
+    downs.append((key, own, flags))
+  }
+  return downs.enumerated().map { index, entry in
+    ChordStep(
+      code: entry.code, own: entry.own, downFlags: entry.flags,
+      upFlags: (index > 0 ? downs[index - 1].flags : 0) | kept)
+  }
+}
+
+/// What goes up after `pressed` keys of a plan went down (a lock can stop it midway): every one of
+/// them the helper pressed, in reverse order. A key the viewer holds stays down.
+func chordReleases(_ plan: [ChordStep], pressed: Int) -> [ChordStep] {
+  plan.prefix(pressed).reversed().filter { $0.own }
+}
+
+/// Whether a named action may run (AC-36): `release_keys` always (it only lets go); any other is
+/// gated like a key press, refused when it waited too long or the Mac reads locked.
+func actionAllowed(_ name: String, stale: Bool, block: (_ fresh: Bool) -> String?) -> Bool {
+  if name == "release_keys" { return true }
+  return gateDecision(.keyDown, stale: stale, block: block).allowed
+}

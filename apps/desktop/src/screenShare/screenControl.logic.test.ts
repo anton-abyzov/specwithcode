@@ -3,6 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import {
+  SCREEN_SHARE_ACTION_NAMES,
   SCREEN_SHARE_INPUT_MAX_EVENTS,
   SCREEN_SHARE_INPUT_PER_SECOND,
 } from "@specweave-studio/contracts";
@@ -34,6 +35,18 @@ describe("screen control rules", () => {
       [...table.matchAll(/"([A-Za-z0-9]+)":\s*0x/g)].map((match) => match[1]),
     );
     expect([...swiftKeys].sort()).toEqual([...CONTROL_KEY_CODES].sort());
+  });
+
+  it("knows exactly the actions the helper runs (AC-50)", () => {
+    const actions = NodeFS.readFileSync(
+      NodePath.join(import.meta.dirname, "../../../../native/screen-control/Actions.swift"),
+      "utf8",
+    );
+    const start = actions.indexOf("let actionNames: Set<String> = [");
+    const table = actions.slice(start, actions.indexOf("]", start));
+    const swiftNames = [...table.matchAll(/"([a-z_]+)"/g)].map((match) => match[1]);
+    expect(start).toBeGreaterThan(-1);
+    expect([...swiftNames].sort()).toEqual([...SCREEN_SHARE_ACTION_NAMES].sort());
   });
 
   it("reads trackpad phases, wheel steps and pinch, and keeps their fractions", () => {

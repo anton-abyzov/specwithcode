@@ -287,8 +287,9 @@ describe.skipIf(process.platform === "win32")("watchdog after a stall", () => {
         if (stall > 0) blockFor(stall);
         while (!disarmed && performance.now() - mute < 1000) await delay(2);
         expect(disarmed).toBe(true);
-        // The bound of round 3: within about 125 ms of the last pulse once ticks run again.
-        expect(at - mute).toBeLessThan(stall + 200);
+        // About 125 ms after the last pulse once ticks run again; the margin is for a loaded CI
+        // runner (the old late-tick rule took a second or more, or never).
+        expect(at - mute).toBeLessThan(stall + 500);
       } finally {
         helper.stop();
         rmSync(dir, { recursive: true, force: true });

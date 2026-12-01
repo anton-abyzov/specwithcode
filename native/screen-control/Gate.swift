@@ -225,6 +225,9 @@ func heldFlagBits(held: Set<String>, capsOn: Bool) -> UInt64 {
   return out
 }
 
+/// The autorepeat field of a posted key event (AC-43): 1 on a held key's repeat, else 0.
+func keyAutorepeat(down: Bool, repeating: Bool) -> Int64 { down && repeating ? 1 : 0 }
+
 /// The flags a posted key event carries (AC-44): the key's own bits from the fresh event and what
 /// is held. Fn's own key-up and key-down carry Fn only while Fn is held, as on a real keyboard.
 func postedKeyFlags(code: String, fresh: UInt64, held: Set<String>, capsOn: Bool) -> UInt64 {

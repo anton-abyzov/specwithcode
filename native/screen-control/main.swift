@@ -193,12 +193,18 @@ func postMove(_ point: CGPoint, delta: CGPoint? = nil) {
 func postPush(_ point: CGPoint) {
   pushGeneration += 1
   let mine = pushGeneration
-  postMove(point, delta: CGPoint(x: 0, y: Double(pushDelta)))
-  for step in 1..<pushSteps {
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05 * Double(step)) {
+  let moves = pushMoves(x: point.x, y: point.y)
+  let post = { (move: PushMove) in
+    postMove(
+      CGPoint(x: move.x, y: move.y), delta: CGPoint(x: Double(move.deltaX), y: Double(move.deltaY)))
+  }
+  guard let first = moves.first else { return }
+  post(first)
+  for move in moves.dropFirst() {
+    DispatchQueue.main.asyncAfter(deadline: .now() + move.after) {
       if stopping.value || !heldButtons.isEmpty || pushGeneration != mine { return }
       guard block(fresh: true) == nil else { return }
-      postMove(point, delta: CGPoint(x: 0, y: Double(pushDelta)))
+      post(move)
     }
   }
 }
@@ -368,7 +374,8 @@ func postKey(_ code: String, down: Bool, repeating: Bool = false) {
   // (Gate.swift `postedKeyFlags`).
   event.flags = CGEventFlags(
     rawValue: postedKeyFlags(code: code, fresh: event.flags.rawValue, held: heldKeys, capsOn: capsOn))
-  if repeating { event.setIntegerValueField(.keyboardEventAutorepeat, value: 1) }
+  let autorepeat = keyAutorepeat(down: down, repeating: repeating)
+  if autorepeat != 0 { event.setIntegerValueField(.keyboardEventAutorepeat, value: autorepeat) }
   event.post(tap: .cghidEventTap)
   // macOS sends no key-up for a key pressed with Command held: letting go of Command lets go of it.
   if !down {
@@ -612,36 +619,24 @@ func handle(_ data: Data, stale: Bool, line: Int = 0) {
 /// stays on every event. Each press reads the lock fresh: a Mac locked midway gets no more
 /// presses, and only the keys that went down are let go. Whether every key went down.
 func postChord(_ keys: [String]) -> Bool {
-  var flags = CGEventFlags()
-  var kept = CGEventFlags()
-  var pressed: [(virtual: CGKeyCode, flags: CGEventFlags, own: Bool)] = []
-  for key in keys {
-    guard let virtual = keyCodes[key] else { return false }
-    let own = !heldKeys.contains(key)
-    if let flag = modifierFlags[key] {
-      flags.insert(flag)
-      if !own { kept.insert(flag) }
-    }
-    pressed.append((virtual, flags, own))
+  guard keys.allSatisfy({ keyCodes[$0] != nil }) else { return false }
+  let plan = chordPlan(keys, held: heldKeys)
+  let post = { (code: String, down: Bool, flags: UInt64) -> Bool in
+    guard let event = CGEvent(keyboardEventSource: nil, virtualKey: keyCodes[code]!, keyDown: down)
+    else { return false }
+    event.flags = CGEventFlags(rawValue: (event.flags.rawValue & ownKeyBits) | flags)
+    event.post(tap: .cghidEventTap)
+    return true
   }
   var down = 0
-  for entry in pressed {
+  for step in plan {
     guard block(fresh: true) == nil else { break }
-    if entry.own {
-      guard let event = CGEvent(keyboardEventSource: nil, virtualKey: entry.virtual, keyDown: true) else { break }
-      event.flags = event.flags.intersection(CGEventFlags(rawValue: ownKeyBits)).union(entry.flags)
-      event.post(tap: .cghidEventTap)
-    }
+    if step.own && !post(step.code, true, step.downFlags) { break }
     down += 1
   }
   // Let go in reverse, each modifier's flag gone as it goes up; a held key's flag stays.
-  for (index, entry) in pressed.prefix(down).enumerated().reversed() where entry.own {
-    let flags = (index > 0 ? pressed[index - 1].flags : CGEventFlags()).union(kept)
-    guard let event = CGEvent(keyboardEventSource: nil, virtualKey: entry.virtual, keyDown: false) else { continue }
-    event.flags = event.flags.intersection(CGEventFlags(rawValue: ownKeyBits)).union(flags)
-    event.post(tap: .cghidEventTap)
-  }
-  return down == pressed.count
+  for step in chordReleases(plan, pressed: down) { _ = post(step.code, false, step.upFlags) }
+  return down == plan.count
 }
 
 func actionDone(_ name: String, ok: Bool, bundleId: String? = nil) {
@@ -652,8 +647,13 @@ func actionDone(_ name: String, ok: Bool, bundleId: String? = nil) {
 
 func runAction(_ name: String, bundleId: String?, stale: Bool) {
   // An action is gated like a key press: dropped when it waited too long or the Mac is locked.
-  guard gateDecision(.keyDown, stale: stale, block: { fresh in block(fresh: fresh) }).allowed else {
+  // Only letting go goes whatever the lock says (Actions.swift `actionAllowed`).
+  guard actionAllowed(name, stale: stale, block: { fresh in block(fresh: fresh) }) else {
     return actionDone(name, ok: false, bundleId: bundleId)
+  }
+  if name == "release_keys" {
+    releaseAll()
+    return actionDone(name, ok: true)
   }
   if name == "apps" {
     appsWanted = true
@@ -856,7 +856,7 @@ let silence = DispatchSource.makeTimerSource(queue: .main)
 silence.schedule(deadline: .now() + 1, repeating: 1)
 silence.setEventHandler {
   if Date().timeIntervalSince(lastCommand) > silenceSeconds { finish() }
-  // The viewer learns why typing is off before it types.
+  // The viewer learns of a lock, the one thing that stops input (D-17), within a second.
   _ = block(fresh: true)
   tellInputSource()
 }

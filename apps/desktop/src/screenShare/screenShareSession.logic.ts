@@ -1274,8 +1274,13 @@ export class ScreenShareSessions {
     if (!takeInputTurn(control.inputTimes, now)) return;
     control.actionsHeard = true;
     if (action.name === "release_keys") return this.releaseHeld(session);
-    // Locked, or a helper built before actions (a mixed development build): not done.
-    if (session.showingLocked || control.link.actions !== true)
+    // Locked (the picture's lock or the helper's own reading, as for input), or a helper built
+    // before actions (a mixed development build): not done.
+    if (
+      session.showingLocked ||
+      control.blocked === "locked" ||
+      control.link.actions !== true
+    )
       return this.controlReply(session, SCREEN_SHARE_RECORD.actionResult, { ...action, ok: false });
     control.link.action(action);
     if (quickLooks(session)) {
