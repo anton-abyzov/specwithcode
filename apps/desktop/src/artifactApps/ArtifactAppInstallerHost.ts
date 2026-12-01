@@ -158,8 +158,8 @@ export class ArtifactAppInstallerHost extends Context.Service<
     readonly appShim: Option.Option<ArtifactAppShimConfig>;
     /** The bundle's code hash, once its contents are verified against its signature. */
     readonly readCdHash: (bundlePath: string) => Effect.Effect<string, ArtifactAppHostCommandError>;
-    /** Starts an app bundle, as opening it in Finder would. */
-    readonly openApp: (bundlePath: string) => Effect.Effect<void>;
+    /** Starts an app bundle, as opening it in Finder would; false when the system refused. */
+    readonly openApp: (bundlePath: string) => Effect.Effect<boolean>;
     readonly refreshLinuxApplications: (
       directory: string,
     ) => Effect.Effect<void, ArtifactAppHostCommandError>;
@@ -238,6 +238,23 @@ const makeElectronHost = Effect.gen(function* () {
       ),
     );
 
+  // Apps in a folder and one folder deeper (a vendor's own folder); a bundle is never entered.
+  const macAppNames = (folder: string) =>
+    Effect.gen(function* () {
+      const nested = yield* Effect.forEach(
+        (yield* folderEntries(folder)).filter(
+          (entry) => !entry.startsWith(".") && !entry.toLowerCase().endsWith(".app"),
+        ),
+        // This app's own folder holds installed pages, which are counted as taken names.
+        (entry) =>
+          entry === ownAppsFolder
+            ? Effect.succeed<ReadonlyArray<string>>([])
+            : namesWithExtension(join(folder, entry), ".app"),
+        { concurrency: 8 },
+      );
+      return [...(yield* namesWithExtension(folder, ".app")), ...nested.flat()];
+    });
+
   const ownAppsFolder = `${environment.displayName} Apps`;
 
   // Start menu folders hold shortcuts at the top and one folder deep; this app's own folder
@@ -290,9 +307,7 @@ const makeElectronHost = Effect.gen(function* () {
         "/System/Applications/Utilities",
         join(home, "Applications"),
       ];
-      return (yield* Effect.forEach(folders, (folder) =>
-        namesWithExtension(folder, ".app"),
-      )).flat();
+      return (yield* Effect.forEach(folders, macAppNames)).flat();
     }
     if (environment.platform === "win32") {
       const startMenu = ["Microsoft", "Windows", "Start Menu", "Programs"] as const;
@@ -308,6 +323,7 @@ const makeElectronHost = Effect.gen(function* () {
       "/usr/share/applications",
       "/usr/local/share/applications",
       "/var/lib/flatpak/exports/share/applications",
+      "/var/lib/snapd/desktop/applications",
       join(home, ".local", "share", "flatpak", "exports", "share", "applications"),
     ];
     return (yield* Effect.forEach(folders, linuxEntryNames)).flat();
@@ -517,7 +533,9 @@ const makeElectronHost = Effect.gen(function* () {
     openApp: (bundlePath) =>
       Effect.promise(() => Electron.shell.openPath(bundlePath)).pipe(
         Effect.flatMap((error) =>
-          error === "" ? Effect.void : logWarning("installed page app did not start", { error }),
+          error === ""
+            ? Effect.succeed(true)
+            : logWarning("installed page app did not start", { error }).pipe(Effect.as(false)),
         ),
       ),
     refreshLinuxApplications: (directory) => runCommand("update-desktop-database", [directory]),

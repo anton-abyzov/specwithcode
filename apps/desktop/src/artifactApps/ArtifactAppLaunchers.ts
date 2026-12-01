@@ -8,7 +8,7 @@
  */
 import * as NodePath from "node:path";
 
-import { sanitizeArtifactAppName } from "./ArtifactAppName.ts";
+import { isArtifactAppFileName } from "./ArtifactAppName.ts";
 import {
   artifactAppLaunchUrl,
   artifactAppLinuxDesktopId,
@@ -61,7 +61,7 @@ function assertLaunchUrl(installId: string, launchUrl: string): void {
 
 /** The name becomes a file name, so it must already be a sanitized app name. */
 function assertName(name: string): void {
-  if (name.length === 0 || sanitizeArtifactAppName(name) !== name) {
+  if (!isArtifactAppFileName(name)) {
     throw new Error("The app name is not sanitized.");
   }
 }

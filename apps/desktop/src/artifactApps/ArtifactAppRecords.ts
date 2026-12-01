@@ -16,6 +16,7 @@ import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import { isArtifactAppFileName } from "./ArtifactAppName.ts";
 import { makeArtifactAppPrivateFileWriter } from "./ArtifactAppPrivateFile.ts";
 
 export const ARTIFACT_APPS_RECORD_FILE = "artifact-apps-installed.json";
@@ -90,7 +91,9 @@ function parseRecords(raw: string): RecordsRead {
   const apps: Array<DesktopArtifactApp> = [];
   for (const entry of entries) {
     const app = decodeApp(entry);
-    if (Option.isNone(app) || seen.has(app.value.installId)) continue;
+    // A name no launcher could have is not a record this app wrote.
+    if (Option.isNone(app) || !isArtifactAppFileName(app.value.name)) continue;
+    if (seen.has(app.value.installId)) continue;
     seen.add(app.value.installId);
     apps.push(app.value);
   }

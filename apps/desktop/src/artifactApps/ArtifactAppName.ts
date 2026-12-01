@@ -33,6 +33,10 @@ export const ARTIFACT_APP_RESERVED_NAMES: ReadonlyArray<string> = [
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 // Format characters (zero-width joiners, bidi overrides) are invisible spoofing tools: drop them.
 const INVISIBLE = /[\p{Cf}]/gu;
+// Hangul fillers, the blank Braille pattern and the grapheme joiner draw nothing either.
+const BLANK = /[\u034F\u115F\u1160\u2800\u3164\uFFA0]/gu;
+// What is left when a name holds nothing a person can see (variation selectors alone, say).
+const VISIBLE = /[^\s\p{Default_Ignorable_Code_Point}]/u;
 // Control characters, line separators and characters no file system accepts become spaces.
 const SEPARATING = /[\p{Cc}\p{Zl}\p{Zp}/\\:*?"<>|]/gu;
 const WHITESPACE = /[\s\p{Zs}]+/gu;
@@ -62,6 +66,20 @@ function codePointLength(value: string): number {
 }
 
 export function sanitizeArtifactAppName(title: string): string {
+  // Blank characters go first and again after normalizing, which can turn one into another.
+  const name = sanitizeFileName(title.replace(BLANK, "").normalize("NFKC").replace(BLANK, ""));
+  return VISIBLE.test(name) ? name : ARTIFACT_APP_UNTITLED;
+}
+
+/**
+ * Whether a recorded name is safe as a file name. Looser than what new installs get, so a
+ * page installed under an earlier rule is still found and can be uninstalled.
+ */
+export function isArtifactAppFileName(name: string): boolean {
+  return name.length > 0 && sanitizeFileName(name) === name;
+}
+
+function sanitizeFileName(title: string): string {
   // Invisible characters go before normalizing, or a base and mark they separate would only
   // compose on a second pass and the result would not sanitize to itself.
   let name = title
@@ -205,27 +223,40 @@ function comparisonKey(name: string): string {
 /**
  * The name for a new install. `reservedNames` adds to the built-in reserved
  * list (for example apps already installed on the computer); `takenNames` are
- * the names of existing installs, compared case-insensitively.
+ * the names of existing installs, compared case-insensitively. A name that only
+ * looks like a taken one gets " (Page)" too; the same name gets a counter.
  */
 export function resolveArtifactAppName(input: {
   readonly title: string;
   readonly reservedNames?: ReadonlyArray<string>;
   readonly takenNames: ReadonlyArray<string>;
 }): string {
-  let name = sanitizeArtifactAppName(input.title);
+  const base = sanitizeArtifactAppName(input.title);
   const reserved = new Set(
     [...ARTIFACT_APP_RESERVED_NAMES, ...(input.reservedNames ?? [])]
       .map(foldArtifactAppName)
       .filter((folded) => folded.length > 0),
   );
-  if (reserved.has(foldArtifactAppName(name))) {
-    name = withSuffix(name, ARTIFACT_APP_LOOKALIKE_SUFFIX);
-  }
   const taken = new Set(input.takenNames.map(comparisonKey));
-  if (!taken.has(comparisonKey(name))) return name;
+  const takenFolded = new Set(
+    input.takenNames.map(foldArtifactAppName).filter((folded) => folded.length > 0),
+  );
+  const folded = foldArtifactAppName(base);
+  const isTaken = (name: string) =>
+    taken.has(comparisonKey(name)) ||
+    takenFolded.has(foldArtifactAppName(name)) ||
+    reserved.has(foldArtifactAppName(name));
+  const imitates =
+    reserved.has(folded) || (takenFolded.has(folded) && !taken.has(comparisonKey(base)));
+  const marker = imitates ? ARTIFACT_APP_LOOKALIKE_SUFFIX : "";
+  const name = marker === "" ? base : withSuffix(base, marker);
+  if (!isTaken(name)) return name;
+  // A name that is already marked keeps its whole marker when the length cap cuts it.
+  const marked = name.endsWith(ARTIFACT_APP_LOOKALIKE_SUFFIX);
+  const stem = marked ? name.slice(0, -ARTIFACT_APP_LOOKALIKE_SUFFIX.length) : name;
   for (let counter = 2; counter <= ARTIFACT_APP_COUNTER_MAX; counter += 1) {
-    const candidate = withSuffix(name, ` ${counter}`);
-    if (!taken.has(comparisonKey(candidate))) return candidate;
+    const candidate = withSuffix(stem, `${marked ? ARTIFACT_APP_LOOKALIKE_SUFFIX : ""} ${counter}`);
+    if (!isTaken(candidate)) return candidate;
   }
   throw new Error("No free app name");
 }

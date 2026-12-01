@@ -6,6 +6,7 @@ import {
   ARTIFACT_APP_RESERVED_NAMES,
   ARTIFACT_APP_UNTITLED,
   foldArtifactAppName,
+  isArtifactAppFileName,
   resolveArtifactAppName,
   sanitizeArtifactAppName,
 } from "./ArtifactAppName.ts";
@@ -72,6 +73,19 @@ describe("sanitizeArtifactAppName", () => {
   it("trims again after the cap when the cut lands on a space or dot", () => {
     expect(sanitizeArtifactAppName(`${"a".repeat(63)} b`)).toBe("a".repeat(63));
     expect(sanitizeArtifactAppName(`${"a".repeat(60)}.app.xyz`)).toBe("a".repeat(60));
+  });
+
+  it("gives a name nothing in it can be seen the fallback", () => {
+    for (const title of ["\u3164", "\u115F\u1160", "\uFFA0 \u3164", "\u2800", "\uFE0F", "\u034F"]) {
+      expect(sanitizeArtifactAppName(title)).toBe("Untitled page");
+    }
+    // A page installed before this rule keeps its recorded name.
+    for (const name of ["Q\u2800A", "\u3164", "Board"]) {
+      expect(isArtifactAppFileName(name.normalize("NFKC"))).toBe(true);
+    }
+    for (const name of ["", "a/b", "CON", ".x"]) expect(isArtifactAppFileName(name)).toBe(false);
+    expect(sanitizeArtifactAppName("Find\u3164er")).toBe("Finder");
+    expect(sanitizeArtifactAppName("\u2764\uFE0F")).toBe("\u2764\uFE0F");
   });
 
   it("is idempotent", () => {
@@ -209,6 +223,37 @@ describe("resolveArtifactAppName", () => {
     const name = "z".repeat(64);
     const resolved = resolveArtifactAppName({ title: name, takenNames: [name] });
     expect(resolved).toBe(`${"z".repeat(62)} 2`);
+    expect(codePoints(resolved)).toBe(ARTIFACT_APP_NAME_MAX);
+  });
+
+  it("marks a look-alike of an installed page, and keeps the whole marker at the cap", () => {
+    expect(resolveArtifactAppName({ title: "Budg\u0435t", takenNames: ["Budget"] })).toBe(
+      "Budg\u0435t (Page)",
+    );
+    expect(
+      resolveArtifactAppName({
+        title: "Budg\u0435t",
+        takenNames: ["Budget", "Budg\u0435t (Page)"],
+      }),
+    ).toBe("Budg\u0435t (Page) 2");
+    // A counter never lands on a look-alike or another app's name either.
+    expect(
+      resolveArtifactAppName({
+        title: "Budget",
+        reservedNames: ["Budget 2"],
+        takenNames: ["Budget"],
+      }),
+    ).toBe("Budget 3");
+    expect(
+      resolveArtifactAppName({ title: "Budget", takenNames: ["Budget", "Budg\u0435t 2"] }),
+    ).toBe("Budget 3");
+    const cyrillic = "z".repeat(63) + "\u043e";
+    const marked = `${"z".repeat(57)} (Page)`;
+    const resolved = resolveArtifactAppName({
+      title: cyrillic,
+      takenNames: ["z".repeat(63) + "o", marked],
+    });
+    expect(resolved).toBe(`${"z".repeat(55)} (Page) 2`);
     expect(codePoints(resolved)).toBe(ARTIFACT_APP_NAME_MAX);
   });
 

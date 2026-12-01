@@ -1,3 +1,5 @@
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 /**
@@ -16,6 +18,18 @@ export type ArtifactAppInstallId = typeof ArtifactAppInstallIdSchema.Type;
 
 const BoundedId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256));
 
+const VisibleText = Schema.String.check(Schema.isPattern(/\S/));
+const InstalledAt = Schema.String.check(
+  Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/),
+  // A day that does not exist (February 30) parses as another one, so it must read back the same.
+  Schema.makeFilter((value: string) =>
+    Option.match(DateTime.make(value), {
+      onNone: () => false,
+      onSome: (time) => DateTime.formatIso(time).slice(0, 19) === value.slice(0, 19),
+    }),
+  ),
+);
+
 /** What the client asks the shell to install. */
 export const DesktopArtifactAppInstallInputSchema = Schema.Struct({
   environmentId: BoundedId,
@@ -31,13 +45,13 @@ export type DesktopArtifactAppInstallInput = typeof DesktopArtifactAppInstallInp
 export const DesktopArtifactAppSchema = Schema.Struct({
   installId: ArtifactAppInstallIdSchema,
   /** The name the operating system shows, after sanitizing and look-alike protection. */
-  name: Schema.String,
-  environmentId: Schema.String,
-  threadId: Schema.String,
-  attachmentId: Schema.String,
-  title: Schema.String,
-  /** ISO time of the install. */
-  installedAt: Schema.String,
+  name: VisibleText,
+  environmentId: BoundedId,
+  threadId: BoundedId,
+  attachmentId: BoundedId,
+  title: Schema.String.check(Schema.isMinLength(1)),
+  /** ISO time of the install, in UTC. */
+  installedAt: InstalledAt,
 });
 export type DesktopArtifactApp = typeof DesktopArtifactAppSchema.Type;
 
