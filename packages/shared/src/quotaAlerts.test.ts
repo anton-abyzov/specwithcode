@@ -125,7 +125,26 @@ describe("quotaAlerts", () => {
     const [alert] = quotaAlerts([soon], [], now);
     expect(alert).toMatchObject({ kind: "bankedReset", count: 2, periodEnd: now + 5 * HOUR });
     expect(describeQuotaAlert(alert!, "Codex Pro", now)).toBe(
-      "Codex Pro on m4: 2 banked resets, the next expires in 5 h",
+      "Codex Pro on m4: 2 banked resets on this account, the next expiring in 5 h",
+    );
+    // One account on five machines is one subscription with one balance, not five.
+    const fleet = account({
+      ...quiet,
+      machines: ["m4", "linux-mini", "m1", "win", "m3"],
+      credits: { count: 3, nextExpiresAt: now + 6 * HOUR, checkedAt: now - 10 * 60_000 },
+    });
+    expect(
+      describeQuotaAlert(quotaAlerts([fleet], [], now)[0]!, "Codex ChatGPT Pro 20x", now),
+    ).toBe(
+      "Codex ChatGPT Pro 20x (one account, signed in on 5 machines): 3 banked resets on this account, the next expiring in 6 h",
+    );
+    // A balance read hours ago says when it was read.
+    const old = account({
+      ...quiet,
+      credits: { count: 1, nextExpiresAt: now + 6 * HOUR, checkedAt: now - 3 * HOUR },
+    });
+    expect(describeQuotaAlert(quotaAlerts([old], [], now)[0]!, "Codex Pro", now)).toBe(
+      "Codex Pro on m4: 1 banked reset on this account, expiring in 6 h (as read 3 h ago)",
     );
     const later = account({ ...quiet, credits: { count: 2, nextExpiresAt: now + 3 * DAY } });
     expect(quotaAlerts([later], [], now)).toEqual([]);
