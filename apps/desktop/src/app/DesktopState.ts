@@ -10,13 +10,22 @@ import * as Ref from "effect/Ref";
  */
 export interface UpdateQuitGuard {
   /**
-   * Resolves true once nothing is left that the updater's quit could strand. `endLive` is set
-   * when a person asked for the install: a live session is ended. An automatic install never
-   * ends one and gets false instead. False leaves the install for later.
+   * Brings the work to rest for one install attempt and holds it there: a hold, or null to leave
+   * the install for later. An update never ends a person's live work; that is null too. An abort
+   * (the attempt was interrupted) gives up the hold it was taking.
    */
-  readonly quiet: (options: { readonly endLive: boolean }) => Promise<boolean>;
-  /** The install did not go ahead after `quiet`: back to normal. */
-  readonly resume: () => void;
+  readonly quiet: (signal: AbortSignal) => Promise<UpdateQuitHold | null>;
+}
+
+/** What one install attempt holds until the updater's quit, or until it gives up. */
+export interface UpdateQuitHold {
+  /**
+   * Right before the updater's quit: takes the guarded windows down. False when this hold no
+   * longer holds its work at rest; the install then does not go ahead.
+   */
+  readonly commit: () => boolean;
+  /** The attempt did not quit the app: lets go of this hold only. Safe to call more than once. */
+  readonly release: () => void;
 }
 
 export class DesktopState extends Context.Service<

@@ -893,22 +893,53 @@ export const make = Effect.gen(function* () {
     );
 
   // The updater's quit skips the app's own shutdown and waits on every window. Work that holds a
-  // window only its owner closes is brought to rest first, or the install waits.
-  const resumeAfterUpdateQuit = Effect.gen(function* () {
-    for (const guard of yield* Ref.get(desktopState.updateQuitGuards)) {
-      yield* Effect.sync(() => guard.resume());
-    }
-  }).pipe(Effect.catchCause(() => Effect.void));
-  const quietForUpdateQuit = (endLive: boolean) =>
-    Effect.gen(function* () {
-      for (const guard of yield* Ref.get(desktopState.updateQuitGuards)) {
-        const quiet = yield* Effect.promise(() => guard.quiet({ endLive }).catch(() => false));
-        if (!quiet) {
-          yield* resumeAfterUpdateQuit;
-          return false;
+  // window only its owner closes is brought to rest and held there by the install attempt, which
+  // lets go of it on every way the attempt ends without a quit: refusal, recovery, interruption.
+  let quitHolds: {
+    readonly attempt: number;
+    readonly holds: Array<DesktopState.UpdateQuitHold>;
+  } | null = null;
+  /** Lets go of the holds of `attempt` (of whichever attempt holds them when omitted). */
+  const releaseQuitHolds = (attempt?: number) =>
+    Effect.sync(() => {
+      if (quitHolds === null || (attempt !== undefined && quitHolds.attempt !== attempt)) return;
+      const { holds } = quitHolds;
+      quitHolds = null;
+      for (const hold of holds) {
+        try {
+          hold.release();
+        } catch {
+          // A hold that cannot let go is its owner's to report.
         }
       }
+    });
+  /** True when every guard holds its work at rest for `attempt`, which then owns those holds. */
+  const quietForUpdateQuit = (attempt: number) =>
+    Effect.gen(function* () {
+      // One attempt holds at a time: whatever an older one still holds goes first.
+      yield* releaseQuitHolds();
+      const holds: Array<DesktopState.UpdateQuitHold> = [];
+      quitHolds = { attempt, holds };
+      for (const guard of yield* Ref.get(desktopState.updateQuitGuards)) {
+        const hold = yield* Effect.promise((signal) => guard.quiet(signal).catch(() => null));
+        // Recovery or a newer attempt took over while this guard was quieting.
+        if (quitHolds?.attempt !== attempt) {
+          hold?.release();
+          return false;
+        }
+        if (hold === null) {
+          yield* releaseQuitHolds(attempt);
+          return false;
+        }
+        holds.push(hold);
+      }
       return true;
+    });
+  /** Right before the quit: false when a hold lost its work's rest, or this attempt its holds. */
+  const commitQuitHolds = (attempt: number) =>
+    Effect.sync(() => {
+      if (quitHolds?.attempt !== attempt) return false;
+      return quitHolds.holds.every((hold) => hold.commit());
     });
 
   const recoverFailedInstall = Effect.fn("desktop.updates.recoverFailedInstall")(function* (
@@ -926,7 +957,7 @@ export const make = Effect.gen(function* () {
     // bring a window back, and a later quit is the app's own, in order.
     yield* Ref.set(desktopState.shutdownBegun, false);
     yield* Ref.set(desktopState.updaterQuitAllowed, false);
-    yield* resumeAfterUpdateQuit;
+    yield* releaseQuitHolds();
     yield* removeUpdateRestartMarker;
     yield* removeInstallAttempt;
     const failedVersion = (yield* Ref.get(updateStateRef)).downloadedVersion;
@@ -1064,6 +1095,15 @@ export const make = Effect.gen(function* () {
             ? recoverStalledInstall.pipe(Effect.ensuring(afterFailure))
             : Effect.void,
         );
+        // Interrupted before the updater's quit began (that quit may itself interrupt this), the
+        // attempt lets go of what it holds at rest, so screen sharing opens again.
+        yield* Effect.addFinalizer((exit) =>
+          Exit.hasInterrupts(exit)
+            ? Ref.get(desktopState.shutdownBegun).pipe(
+                Effect.flatMap((begun) => (begun ? Effect.void : releaseQuitHolds(attempt))),
+              )
+            : Effect.void,
+        );
 
         const markStaged = yield* markRestartStepFromNow("staged");
         if (yield* electronUpdater.installReady) {
@@ -1091,25 +1131,34 @@ export const make = Effect.gen(function* () {
           );
         }
 
+        // Screen sharing's banner and control helper are gone before the updater's quit, which
+        // would otherwise wait on that window. A live session is never ended for an update, and a
+        // helper whose exit is not confirmed leaves the install for later too. This comes before
+        // the idle proof, so nothing waits between that proof and the quit.
+        const refuseNotQuiet = Effect.gen(function* () {
+          yield* releaseQuitHolds(attempt);
+          if (attempt === installAttempt) {
+            installAttempt++;
+            yield* finishUpdateAction("install");
+            yield* activation.applyActivation;
+          }
+          yield* markRestartStep("app-install", { detail: "not-quiet" });
+          return { accepted: false, completed: false, failed: false, reason: "busy" as const };
+        });
+        if (!(yield* quietForUpdateQuit(attempt))) return yield* refuseNotQuiet;
+
         // Automatic installs fence admission only after staging has finished.
         // A refused fence must not leave a watchdog or action reservation behind.
         if (beforeQuit !== undefined && !(yield* beforeQuit)) {
+          yield* releaseQuitHolds(attempt);
           installAttempt++;
           yield* finishUpdateAction("install");
           yield* activation.applyActivation;
           return { accepted: false, completed: false, failed: false, reason: "busy" as const };
         }
-        // Screen sharing's banner and control helper are gone before the updater's quit, which
-        // would otherwise wait on that window. A person's install ends a live session; an
-        // automatic one waits for it. A helper whose exit is not confirmed leaves the install
-        // for later.
-        if (!(yield* quietForUpdateQuit(beforeQuit === undefined))) {
-          installAttempt++;
-          yield* finishUpdateAction("install");
-          yield* activation.applyActivation;
-          yield* markRestartStep("app-install", { detail: "not-quiet" });
-          return { accepted: false, completed: false, failed: false, reason: "busy" as const };
-        }
+        // Nothing waits from here to the quit. Recovery may have taken the attempt meanwhile, or a
+        // hold lost its rest: then no backend stops and nothing quits.
+        if (!(yield* commitQuitHolds(attempt))) return yield* refuseNotQuiet;
         yield* Ref.set(desktopState.quitting, true);
 
         const result = yield* Effect.gen(function* () {
@@ -1163,7 +1212,9 @@ export const make = Effect.gen(function* () {
               },
             ),
           }),
-          Effect.onInterrupt(() => resetInstallAction),
+          Effect.onInterrupt(() =>
+            resetInstallAction.pipe(Effect.andThen(releaseQuitHolds(attempt))),
+          ),
           Effect.catchCause((cause) =>
             Effect.gen(function* () {
               if (Cause.hasInterruptsOnly(cause)) {

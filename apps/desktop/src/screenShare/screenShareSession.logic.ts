@@ -297,8 +297,13 @@ export class ScreenShareSessions {
    * stays, every end waits on all of them, no new helper starts and no new session opens.
    */
   private readonly teardowns = new Set<Promise<void>>();
-  /** An app update is about to quit the app: no session opens until it went ahead or gave up. */
-  private updateFence = false;
+  /**
+   * Each install attempt about to quit the app holds one fence: no session opens past any of them.
+   * An attempt lifts only its own (1519 security review, fixes round 4).
+   */
+  private readonly updateFences = new Set<symbol>();
+  /** The session whose banner goes back to viewing once the helpers are gone (one wait each). */
+  private restoreAfterTeardown: Session | null = null;
   private readonly deps: ScreenShareSessionDeps;
 
   constructor(deps: ScreenShareSessionDeps) {
@@ -335,28 +340,32 @@ export class ScreenShareSessions {
     return {
       enabled: store.enabled,
       supported: platformSupported && store.supported,
-      busy: this.session !== null || this.teardowns.size > 0 || this.updateFence,
+      busy: this.session !== null || this.teardowns.size > 0 || this.updateFences.size > 0,
     };
   }
 
   /**
-   * Before the updater's quit: no session opens from here, and a live one ends only when a person
-   * asked for the install. Returns whether no session is left; its helper may still be going.
+   * Before the updater's quit: a fence no session opens past, or null while a session is live. An
+   * update never ends a live session; it waits for a later quiet moment.
    */
-  fenceForUpdate(endLive: boolean): boolean {
-    if (!this.updateFence) {
-      this.updateFence = true;
-      this.deps.changed();
-    }
-    if (this.session !== null && endLive) this.end(this.session, "app_quit");
-    return this.session === null;
+  fenceForUpdate(): symbol | null {
+    if (this.session !== null) return null;
+    const fence = Symbol("update");
+    const wasBusy = this.status().busy;
+    this.updateFences.add(fence);
+    if (!wasBusy) this.deps.changed();
+    return fence;
   }
 
-  /** The update did not quit the app: sessions open again. */
-  resumeAfterUpdate(): void {
-    if (!this.updateFence) return;
-    this.updateFence = false;
-    this.deps.changed();
+  /** Whether `fence` still stands with no session open: what its holder may take down is its own. */
+  holdsUpdateFence(fence: symbol): boolean {
+    return this.updateFences.has(fence) && this.session === null;
+  }
+
+  /** The install that held `fence` did not quit the app. Lifts that fence only. */
+  liftUpdateFence(fence: symbol): void {
+    if (!this.updateFences.delete(fence)) return;
+    if (!this.status().busy) this.deps.changed();
   }
 
   /**
@@ -415,7 +424,7 @@ export class ScreenShareSessions {
       this.deps.close(sid, reason);
     };
     // A helper from the last session still on its way out: its banner is still up, so this waits.
-    if (this.session !== null || this.teardowns.size > 0 || this.updateFence)
+    if (this.session !== null || this.teardowns.size > 0 || this.updateFences.size > 0)
       return this.deps.close(sid, "busy");
     if (!platformSupported || !store.supported) return refuse("unsupported");
     if (!store.enabled) return refuse("off");
@@ -1337,9 +1346,13 @@ export class ScreenShareSessions {
     control.mode = "off";
     this.sendControl(session, { mode: "viewing", reason: "unavailable" });
     this.deps.changed();
+    // One wait per session however often it asks (fixes round 4).
+    if (this.restoreAfterTeardown === session) return;
+    this.restoreAfterTeardown = session;
     void this.controlGone().then(() => {
-      if (this.session === session && control.mode === "off")
-        this.deps.banner.show(this.bannerView(session, false));
+      if (this.restoreAfterTeardown === session) this.restoreAfterTeardown = null;
+      if (this.session !== session || control.mode !== "off") return;
+      if (!this.deps.banner.show(this.bannerView(session, false))) this.end(session, "banner_lost");
     });
   }
 
@@ -1586,7 +1599,14 @@ export class ScreenShareSessions {
     // Its link is kept: `endControl` then waits on its stop, which resolves only once that rescue
     // finished, so nothing new starts while key-ups are still on their way.
     if (session.control.link?.rescues === true) session.control.held.take();
-    else delete session.control.link;
+    else {
+      // An older link: its own rescue of releases it never answered may still be running, and
+      // its stop resolves once that finished. That joins the barrier too (fixes round 4); the
+      // session then lets go of what it holds itself.
+      const link = session.control.link;
+      delete session.control.link;
+      if (link !== undefined) this.teardown(link.stop());
+    }
     this.stopControl(session, "unavailable");
   }
 

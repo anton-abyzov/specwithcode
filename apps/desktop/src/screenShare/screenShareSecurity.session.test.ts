@@ -332,45 +332,45 @@ describe("fixes review round 3: updates, idle and teardown", () => {
     });
     return { guard, hides };
   };
+  const signal = () => new AbortController().signal;
 
-  it("a person's update ends control, waits for the helper, then takes the banner down", async () => {
+  it("an update never ends a live session, whoever asked: it waits for later", async () => {
+    const r = rig({ control: true });
+    await controlling(r);
+    const { guard, hides } = guardOf(r);
+    expect(await guard.quiet(signal())).toBeNull();
+    expect(r.control.stops).toBe(0);
+    expect(r.closes).toHaveLength(0);
+    expect(hides.count).toBe(0);
+    expect(r.sessions.active()).not.toBeNull();
+  });
+
+  it("after Stop, the update waits for the helper; the banner goes only at the commit", async () => {
     const r = rig({ control: true });
     await controlling(r);
     const exit = deferred();
     r.control.heldExit = exit.promise;
+    r.sessions.stop();
+    await vi.waitFor(() => expect(r.closes).toHaveLength(1));
     const { guard, hides } = guardOf(r);
-    let quiet: boolean | undefined;
-    const asked = guard.quiet({ endLive: true }).then((answer) => {
-      quiet = answer;
+    let hold: Awaited<ReturnType<typeof guard.quiet>> | undefined;
+    const asked = guard.quiet(signal()).then((answer) => {
+      hold = answer;
     });
-    await vi.waitFor(() => expect(r.control.stops).toBe(1));
     await new Promise((resolve) => setTimeout(resolve, 5));
     // The helper is still on its way out: the banner stays and nothing new opens.
-    expect(quiet).toBeUndefined();
-    expect(hides.count).toBe(0);
+    expect(hold).toBeUndefined();
     expect(r.state.bannerVisible).toBe(true);
     expect(await connect(r, await makeDevice("Phone"), { sid: SID2 })).toBeNull();
     expect(r.closes.at(-1)).toEqual({ sid: SID2, reason: "busy" });
     exit.resolve();
     await asked;
-    expect(quiet).toBe(true);
+    expect(hold).not.toBeNull();
+    expect(hides.count).toBe(0);
+    expect(hold!.commit()).toBe(true);
     expect(hides.count).toBe(1);
-    expect(r.closes.map((close) => close.reason)).toContain("app_quit");
     // Until the app quits, nobody gets in either.
     expect(r.sessions.status().busy).toBe(true);
-  });
-
-  it("an automatic update never ends a live session; it waits for later", async () => {
-    const r = rig({ control: true });
-    await controlling(r);
-    const { guard, hides } = guardOf(r);
-    expect(await guard.quiet({ endLive: false })).toBe(false);
-    expect(r.control.stops).toBe(0);
-    expect(r.closes).toHaveLength(0);
-    expect(hides.count).toBe(0);
-    guard.resume();
-    expect(r.sessions.status().busy).toBe(true);
-    expect(r.sessions.active()).not.toBeNull();
   });
 
   it("a helper whose exit is not confirmed in time keeps its banner, and the update waits", async () => {
@@ -378,11 +378,11 @@ describe("fixes review round 3: updates, idle and teardown", () => {
     await controlling(r);
     const exit = deferred();
     r.control.heldExit = exit.promise;
+    r.sessions.stop();
     const { guard, hides } = guardOf(r, 20);
-    expect(await guard.quiet({ endLive: true })).toBe(false);
+    expect(await guard.quiet(signal())).toBeNull();
     expect(hides.count).toBe(0);
     expect(r.state.bannerVisible).toBe(true);
-    guard.resume();
     // Still fail-closed on the helper, not on the update.
     expect(r.sessions.status().busy).toBe(true);
     exit.resolve();
@@ -393,12 +393,51 @@ describe("fixes review round 3: updates, idle and teardown", () => {
   it("an update that did not quit opens the machine to viewers again", async () => {
     const r = rig();
     const { guard } = guardOf(r);
-    expect(await guard.quiet({ endLive: true })).toBe(true);
+    const hold = await guard.quiet(signal());
     expect(r.published.at(-1)).toBe(true);
     expect(await connect(r, await makeDevice("Phone"), { sid: SID2 })).toBeNull();
-    guard.resume();
+    hold!.release();
+    hold!.release();
     expect(r.published.at(-1)).toBe(false);
     expect(await connect(r, await makeDevice("Phone"), { sid: SID2 })).not.toBeNull();
+  });
+
+  it("an attempt lifts only its own fence, and a lifted hold takes no banner down", async () => {
+    const r = rig();
+    const first = guardOf(r);
+    const second = guardOf(r);
+    const old = await first.guard.quiet(signal());
+    const current = await second.guard.quiet(signal());
+    old!.release();
+    // The newer attempt's fence still stands.
+    expect(r.sessions.status().busy).toBe(true);
+    expect(await connect(r, await makeDevice("Phone"), { sid: SID2 })).toBeNull();
+    expect(old!.commit()).toBe(false);
+    expect(first.hides.count).toBe(0);
+    current!.release();
+    // A viewer opens a session: the old hold's commit cannot take its banner down.
+    const viewer = await live(r, await makeDevice());
+    expect(viewer.states.length).toBeGreaterThan(0);
+    expect(current!.commit()).toBe(false);
+    expect(second.hides.count).toBe(0);
+  });
+
+  it("an attempt interrupted while it waits lifts its fence", async () => {
+    const r = rig({ control: true });
+    await controlling(r);
+    const exit = deferred();
+    r.control.heldExit = exit.promise;
+    r.sessions.stop();
+    const { guard, hides } = guardOf(r);
+    const abort = new AbortController();
+    const asked = guard.quiet(abort.signal);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    abort.abort();
+    exit.resolve();
+    expect(await asked).toBeNull();
+    expect(hides.count).toBe(0);
+    await r.sessions.controlGone();
+    await vi.waitFor(() => expect(r.sessions.status().busy).toBe(false));
   });
 
   it("control asked for while a helper's exit is unconfirmed is refused at once; the banner stays", async () => {
@@ -460,6 +499,44 @@ describe("fixes review round 3: updates, idle and teardown", () => {
     rescue.resolve(true);
     await r.sessions.controlGone();
     await send(viewer, r, SCREEN_SHARE_RECORD.controlRequest, {});
+    await vi.waitFor(() => expect(r.control.starts).toBe(2));
+  });
+
+  it("asking again and again during a slow exit restores the banner once (fixes round 4)", async () => {
+    const r = rig({ control: true });
+    const viewer = await controlling(r);
+    const exit = deferred();
+    r.control.heldExit = exit.promise;
+    await send(viewer, r, SCREEN_SHARE_RECORD.controlEnd, {});
+    await vi.waitFor(() => expect(r.control.stops).toBe(1));
+    for (let ask = 0; ask < 3; ask += 1) {
+      const sent = r.sent.length;
+      await send(viewer, r, SCREEN_SHARE_RECORD.controlRequest, {});
+      await vi.waitFor(() => expect(r.sent.length).toBeGreaterThan(sent));
+    }
+    const shown = r.banners.length;
+    exit.resolve();
+    await r.sessions.controlGone();
+    await viewer.drain();
+    // Back to viewing once for the end, once for the refusals: not once per ask.
+    expect(r.banners.length - shown).toBeLessThanOrEqual(2);
+    expect(r.banners.at(-1)?.controlling).toBeUndefined();
+  });
+
+  it("an older helper that died with its own rescue running holds the barrier until it finished", async () => {
+    const r = rig({ control: true });
+    const viewer = await controlling(r);
+    // The link's stop resolves once its own rescue of unanswered releases finished.
+    const rescue = deferred();
+    r.control.heldExit = rescue.promise;
+    r.control.onExit?.();
+    await viewer.drain();
+    await viewer.tell(SCREEN_SHARE_RECORD.controlRequest, {});
+    expect(viewer.controls.at(-1)).toEqual({ mode: "viewing", reason: "unavailable" });
+    expect(r.control.starts).toBe(1);
+    rescue.resolve();
+    await r.sessions.controlGone();
+    await viewer.tell(SCREEN_SHARE_RECORD.controlRequest, {});
     await vi.waitFor(() => expect(r.control.starts).toBe(2));
   });
 });
