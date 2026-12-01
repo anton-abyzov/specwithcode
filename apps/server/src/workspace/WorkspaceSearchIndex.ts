@@ -339,7 +339,7 @@ const createFinder = Effect.fn("WorkspaceSearchIndex.createFinder")(function* (
         aiMode: false,
         // The service refreshes the index itself (see WorkspaceSearchRefresh).
         disableWatch,
-        // fff's own refusal backs up the root guard in `make`.
+        // Keep native opt-ins disabled. App root guards enforce the boundary.
         enableFsRootScanning: false,
         enableHomeDirScanning: false,
       }),

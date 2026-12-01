@@ -41,6 +41,9 @@ const IGNORED_AT_ROOT = new Set(["scratch", ".artifacts"]);
  * sources and refresh the index like any other folder.
  */
 export function isIgnoredSearchEvent(relativePath: string): boolean {
+  // Chokidar climbs to parent directories when the requested root is missing.
+  // Reject those paths before it can enumerate or watch any of them.
+  if (/^\.\.(?:[\\/]|$)/.test(relativePath) || NodePath.isAbsolute(relativePath)) return true;
   const segments = relativePath.split(/[\\/]/).filter((segment) => segment.length > 0);
   if (segments.length === 0) return false;
   // The last segment is the changed entry itself: a file may carry any name,
@@ -267,14 +270,15 @@ export function watchSearchRoot(
 
 export const watchSearchRootOnLinux: SearchRootWatch = (root, onChange) =>
   watchSearchRoot(root, onChange, (folder, _options, notify) => {
-    const watcher = watchDirectories(folder, {
+    const resolvedRoot = NodeFS.realpathSync(folder);
+    const watcher = watchDirectories(resolvedRoot, {
       ignoreInitial: true,
       ignorePermissionErrors: true,
       persistent: false,
       followSymlinks: false,
-      ignored: (path) => isIgnoredSearchEvent(NodePath.relative(folder, path)),
+      ignored: (path) => isIgnoredSearchEvent(NodePath.relative(resolvedRoot, path)),
     });
-    watcher.on("all", (event, path) => notify(event, NodePath.relative(folder, path)));
+    watcher.on("all", (event, path) => notify(event, NodePath.relative(resolvedRoot, path)));
     return {
       on: (event, listener) => watcher.on(event, listener),
       onReady: (listener) => {

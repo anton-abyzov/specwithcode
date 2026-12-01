@@ -484,6 +484,7 @@ it.effect("indexes a project folder and turns off fff's root and home scanning",
         homeDir: "/home/anton",
         stateDir: "/home/anton/.specwithcode/m4/userdata",
         platform: "linux",
+        watch: vi.fn(() => () => undefined),
       }),
     );
 
@@ -580,6 +581,7 @@ it.effect("uses the app watcher and excludes scratch from the Linux index", () =
         ...inProcess,
         homeDir: "/home/anton",
         platform: "linux",
+        watch: vi.fn(() => () => undefined),
       }),
     );
 

@@ -219,6 +219,13 @@ describe("makeSearchRefresh", () => {
   });
 });
 
+it("ignores ancestor paths offered by a watcher for a missing root", () => {
+  expect(isIgnoredSearchEvent("..")).toBe(true);
+  expect(isIgnoredSearchEvent("../other-project")).toBe(true);
+  expect(isIgnoredSearchEvent("..\\other-project")).toBe(true);
+  expect(isIgnoredSearchEvent("..drafts/readme.md")).toBe(false);
+});
+
 describe("watchSearchRoot", () => {
   it("watches source changes through the Linux adapter and prunes ignored trees", async () => {
     const root = NodeFS.realpathSync(

@@ -1,9 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off
 import * as NodeFSP from "node:fs/promises";
+import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { FileFinder } from "@ff-labs/fff-node";
 import { afterEach, describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 
@@ -14,6 +14,10 @@ import {
   SearchFinderLostError,
   SearchFinderWorkerHost,
 } from "./WorkspaceSearchFinder.ts";
+
+const { FileFinder } = NodeModule.createRequire(import.meta.url)(
+  "@ff-labs/fff-node",
+) as typeof import("@ff-labs/fff-node");
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -166,14 +170,19 @@ describe("SearchFinderWorkerHost", () => {
     }
   });
 
-  it("refuses the home folder in fff itself", async () => {
-    const host = new SearchFinderWorkerHost();
-    const created = await host.create({
-      basePath: NodeOS.homedir(),
-      enableFsRootScanning: false,
-      enableHomeDirScanning: false,
+  it("refuses the home folder and filesystem root before starting a native worker", async () => {
+    const host = new SearchFinderWorkerHost({ workerSource: HANGING_WORKER });
+    const home = NodeOS.homedir();
+
+    await expect(host.create({ basePath: home })).resolves.toEqual({
+      ok: false,
+      error: "it is the home folder",
     });
-    expect(created.ok).toBe(false);
+    await expect(host.create({ basePath: NodePath.parse(home).root })).resolves.toEqual({
+      ok: false,
+      error: "it is the filesystem root",
+    });
+    expect(host.spawnCount).toBe(0);
   });
 
   it("runs every index in one shared worker that outlives destroy", async () => {
