@@ -2243,18 +2243,22 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
     })();
   }, [onOpen, targetPath]);
 
+  // A file on a machine that cannot be reached now says so, never opens blank:
+  // true when it said so and the open should stop.
+  const saidOffline = useCallback(() => {
+    if (!machine?.offline) return false;
+    toastManager.add(
+      stackedThreadToast({
+        type: "warning",
+        title: `${machine.name} is offline`,
+        description: `${targetPath}\nTry again once ${machine.name} is back online.`,
+      }),
+    );
+    return true;
+  }, [machine, targetPath]);
+
   const handleOpenInFilePreview = useCallback(() => {
-    // A file on a machine that cannot be reached now says so, never opens blank.
-    if (machine?.offline) {
-      toastManager.add(
-        stackedThreadToast({
-          type: "warning",
-          title: `${machine.name} is offline`,
-          description: `${targetPath}\nIt opens here once ${machine.name} is back online.`,
-        }),
-      );
-      return;
-    }
+    if (saidOffline()) return;
     if (onOpenDocument) {
       onOpenDocument();
       return;
@@ -2274,8 +2278,7 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
     canOpenFiles,
     handleOpenInEditor,
     line,
-    machine,
-    targetPath,
+    saidOffline,
     onOpenDocument,
     onOpenInPanel,
     onOpenMedia,
@@ -2452,7 +2455,7 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
         );
 
         if (clicked === "preview-media") {
-          onOpenMedia?.();
+          if (!saidOffline()) onOpenMedia?.();
           return;
         }
         if (clicked === "open") {
@@ -2496,6 +2499,7 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
       onOpen,
       onOpenWithDefaultApp,
       onReveal,
+      saidOffline,
       openInEditorMenuLabel,
       relativePath,
       revealLabel,
@@ -2553,6 +2557,7 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
               onClick={(event) => {
                 event.preventDefault();
                 event.stopPropagation();
+                if (saidOffline()) return;
                 if (onOpen && shouldOpenMarkdownFileLinkInEditor(event)) {
                   handleOpenInEditor();
                   return;

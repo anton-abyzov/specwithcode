@@ -130,17 +130,23 @@ function LinkedFile(props: {
   const baseDir = target.path.startsWith("/")
     ? target.path.slice(0, target.path.lastIndexOf("/"))
     : undefined;
+  // The thread, when the file is on the thread's machine. Its panel and its
+  // links read that machine; a file opened from another machine has none.
+  const threadRef =
+    target.threadRef !== null && target.threadRef.environmentId === target.environmentId
+      ? target.threadRef
+      : null;
   const renderMarkdown = useCallback(
     (markdown: string): ReactNode => (
       <ChatMarkdown
         text={markdown}
         cwd={target.cwd || undefined}
         imageBaseDir={baseDir}
-        threadRef={target.threadRef ?? undefined}
+        threadRef={threadRef ?? undefined}
         environmentId={target.environmentId}
       />
     ),
-    [baseDir, target.cwd, target.environmentId, target.threadRef],
+    [baseDir, target.cwd, target.environmentId, threadRef],
   );
   // Quiet in the viewer header's strip of icon actions, bordered where they stand alone.
   const actions = (variant: "ghost" | "outline") => (
@@ -162,8 +168,6 @@ function LinkedFile(props: {
   const missing = file.error !== null && contents === null && mayBeMissing(file.readError);
   // One full path the host lacks: say so plainly, with what is beside it.
   const missingPath = missing ? absolutePath : null;
-  // Only a thread has a panel to move the file into.
-  const { threadRef } = target;
   const previewKind = filePreviewKind({ name });
   const canPreviewWithoutText =
     previewKind === "html" ||

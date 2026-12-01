@@ -1,9 +1,10 @@
 # Opening files and links
 
 Agents name files in their replies: `/Users/you/project/reports/summary.md`, `~/Downloads/clip.mp4`
-or `C:\Users\you\notes.txt`. SpecWithCode turns each one into a file chip, whether the path is in
-backticks, in a Markdown link or written as plain text. Click a chip to open the file in the
-viewer. The viewer shows HTML pages, Markdown, images, video, PDF and JSON.
+or `C:\Users\you\notes.txt`. SpecWithCode turns each one into a file chip. A path in backticks or in a
+Markdown link is always a chip. A path written as plain text becomes one when it is a full path
+(starting with `/`, `~/` or a drive letter) that ends in a file name with an extension, or in `/`
+for a folder. Click a chip to open the file in the viewer. The viewer shows HTML pages, Markdown, images, video, PDF and JSON.
 
 ## On this machine
 
@@ -62,8 +63,8 @@ The viewer always says why a file did not open:
   has a file at that path, the notice names that machine and offers **Open from** with the
   machine's name.
 - **Office Mac is offline** means the machine that has the file cannot be reached right now, so
-  the file cannot be read. Start the machine, or check its network or SpecWithCode service. The
-  file opens once that machine is back online.
+  the file cannot be read. Start the machine, or check its network or SpecWithCode service, then
+  click the file again.
 - **The link leads outside this page's folder** means a link in an HTML page points outside the
   folders described in [Links inside HTML and Markdown files](#links-inside-html-and-markdown-files).
   Open the file from the chat or the file tree instead.

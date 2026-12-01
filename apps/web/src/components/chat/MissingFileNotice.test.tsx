@@ -15,7 +15,14 @@ const state = vi.hoisted(() => ({
 vi.mock("./useExistingFileLinks", () => ({
   folderEntriesOnHost: async (environmentId: unknown, folder: string) => {
     const names = (environmentId === "office" ? state.officeFolders : state.folders).get(folder);
-    return names ? names.map((path) => ({ path, kind: "file" })) : null;
+    // A name ending in "/" is a folder.
+    return names
+      ? names.map((path) =>
+          path.endsWith("/")
+            ? { path: path.slice(0, -1), kind: "directory" }
+            : { path, kind: "file" },
+        )
+      : null;
   },
 }));
 vi.mock("../../state/machineReach", () => ({
@@ -137,6 +144,13 @@ it("offers the file from another machine that has it, read-only", async () => {
     { environmentId: "office", name: "Office Mac" },
     "/Users/me/reports/gallery.html",
   );
+});
+
+it("does not offer a folder on another machine that has the file's name", async () => {
+  state.officeFolders = new Map([["/Users/me/reports", ["gallery.html/"]]]);
+  await render("/Users/me/reports/gallery.html", vi.fn(), "Failed", vi.fn());
+  expect(text()).toContain("File not found on Studio Mac");
+  expect(text()).not.toContain("Open from");
 });
 
 it("does not look on other machines without a way to open from them", async () => {

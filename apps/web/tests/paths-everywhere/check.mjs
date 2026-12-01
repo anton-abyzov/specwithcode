@@ -95,6 +95,11 @@ const shot = (page, name) => page.screenshot({ path: NodePath.join(evidence, nam
   await openFrom.click();
   await page.getByText('"clips"').first().waitFor({ timeout: 10000 });
   check("opens it read-only from that machine", true);
+  // The thread's panel reads the thread's machine, so it is not offered for this file.
+  check(
+    "no Open in panel for a file from another machine",
+    (await page.getByRole("button", { name: "Open in panel" }).count()) === 0,
+  );
   await shot(page, "4-opened-from-office-mac.png");
   await page.close();
 }

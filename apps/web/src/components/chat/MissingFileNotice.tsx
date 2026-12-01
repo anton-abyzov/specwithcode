@@ -48,7 +48,7 @@ type Check =
       readonly elsewhere: ReadonlyArray<FileMachine>;
     };
 
-/** The machines among `others` whose `folder` lists `name`, read in parallel; a failed read is a no. */
+/** The machines among `others` whose `folder` has a file `name` (not a folder), read in parallel; a failed read is a no. */
 async function machinesWithFile(
   others: ReadonlyArray<FileMachine>,
   folder: string,
@@ -58,7 +58,10 @@ async function machinesWithFile(
     others.map((machine) =>
       folderEntriesOnHost(machine.environmentId, folder)
         .catch(() => null)
-        .then((entries) => entries?.some((entry) => entry.path === name) === true),
+        .then(
+          (entries) =>
+            entries?.some((entry) => entry.kind === "file" && entry.path === name) === true,
+        ),
     ),
   );
   return others.filter((_, index) => found[index]);
@@ -139,7 +142,7 @@ export function MissingFileNotice(props: {
       <div className="flex flex-col gap-2 p-4 text-sm" role="status" data-offline-file={path}>
         <p>{`${home.name} is offline, so ${name} cannot be opened now.`}</p>
         <p className="break-all font-mono text-muted-foreground text-xs">{path}</p>
-        <p className="text-muted-foreground">{`It opens here once ${home.name} is back online.`}</p>
+        <p className="text-muted-foreground">{`Open it again once ${home.name} is back online.`}</p>
         <div className="flex gap-1">{props.actions}</div>
       </div>
     );

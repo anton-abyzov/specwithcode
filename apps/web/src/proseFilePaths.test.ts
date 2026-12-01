@@ -38,9 +38,18 @@ describe("prosePathMatches", () => {
       "~/.zshrc",
       "/etc/hosts",
       "x/Users/me/a.md",
+      "GET /api/v1/schema.json?format=compact",
+      "/tmp/a.md#section",
     ]) {
       expect(paths(text), text).toEqual([]);
     }
+  });
+
+  it("reads names in any script as one path", () => {
+    expect(paths("Saved /tmp/reports/東京.csv and ~/Отчёты/итог.md.")).toEqual([
+      "/tmp/reports/東京.csv",
+      "~/Отчёты/итог.md",
+    ]);
   });
 
   it("reports where each path sits", () => {

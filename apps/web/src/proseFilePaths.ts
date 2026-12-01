@@ -22,13 +22,17 @@ type MarkdownNode = {
 // mid-word, so the path part of `https://x.dev/a/b.md` is not one. Not after a
 // straight quote: `path="/tmp/a.md"` is directive or attribute syntax.
 const PATH_START = String.raw`(?<=^|[\s(\[{<“‘«])`;
-const POSIX_PATH = String.raw`(?:~|/[A-Za-z0-9._@+-]+)(?:/[A-Za-z0-9._@+%=,~-]+)+/?`;
-const WINDOWS_PATH = String.raw`[A-Za-z]:\\(?:[A-Za-z0-9._@+%=,~ -]+\\)*[A-Za-z0-9._@+%=,~-]+\\?`;
+// Names may hold any letter or digit: `/tmp/reports/東京.csv` is one path.
+const POSIX_PATH = String.raw`(?:~|/[\p{L}\p{N}._@+-]+)(?:/[\p{L}\p{N}._@+%=,~-]+)+/?`;
+const WINDOWS_PATH = String.raw`[A-Za-z]:\\(?:[\p{L}\p{N}._@+%=,~ -]+\\)*[\p{L}\p{N}._@+%=,~-]+\\?`;
 const PROSE_PATH = new RegExp(`${PATH_START}(?:${POSIX_PATH}|${WINDOWS_PATH})`, "gu");
 
 // Sentence punctuation that follows a path rather than ends its name.
 const TRAILING_PUNCTUATION = /[.,;:!?'"”’»)]+$/u;
 const FILE_EXTENSION = /\.[A-Za-z0-9][A-Za-z0-9_-]{0,11}$/u;
+// What may follow a path: the end, a space or closing bracket, or sentence
+// punctuation then one of those. `/api/schema.json?x=1` is a URL, not a file.
+const PATH_END = /^(?:$|[\s)\]}>”’»]|[.,;:!?'"]+(?:$|[\s)\]}>”’»]))/u;
 
 function isFileOrFolder(path: string): boolean {
   if (path.endsWith("/") || path.endsWith("\\")) return path.length > 2;
@@ -48,6 +52,7 @@ export function prosePathMatches(text: string): ProsePathMatch[] {
   const matches: ProsePathMatch[] = [];
   for (const match of text.matchAll(PROSE_PATH)) {
     const raw = match[0];
+    if (!PATH_END.test(text.slice(match.index + raw.length))) continue;
     const path = raw.replace(TRAILING_PUNCTUATION, "");
     // A Windows path may hold spaces; a trailing one is the sentence's.
     const trimmed = path.trimEnd();
