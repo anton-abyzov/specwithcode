@@ -292,12 +292,13 @@ function ConnectedGallery({
       presetTaken.current = false;
       return;
     }
-    if (presetTaken.current || waitingForProjects) return;
+    // As the New buttons: nothing is made in a window that may not change files.
+    if (presetTaken.current || waitingForProjects || !canWrite) return;
     presetTaken.current = true;
     setPreset({ owner: next.owner, systemId: next.systemId });
     setDialog(next.kind);
     onSearchChange(withoutNewDesignSearch(search));
-  }, [galleryProjects, onSearchChange, search, waitingForProjects]);
+  }, [canWrite, galleryProjects, onSearchChange, search, waitingForProjects]);
   const workerModel = useCallback(
     (projectId: ProjectId) =>
       scheduledTaskDefaultModel(

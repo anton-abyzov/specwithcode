@@ -77,6 +77,26 @@ describe("useNewDesignEntries", () => {
     expect(entries).toEqual([]);
   });
 
+  it("offers nothing for an archived or automated project, as the gallery", async () => {
+    await render({ project: { ...project("/work/atlas"), workspaceSettings: { archived: true } } });
+    expect(entries).toEqual([]);
+    await render({
+      project: { ...project("/work/atlas"), workspaceSettings: { origin: "automated" } },
+    });
+    expect(entries).toEqual([]);
+  });
+
+  it("offers nothing for the app's scratch folder before its path is known", async () => {
+    await render({
+      project: {
+        environmentId: EnvironmentId.make("other"),
+        id: atlas,
+        workspaceRoot: "/home/user/.specwithcode/scratch",
+      },
+    });
+    expect(entries).toEqual([]);
+  });
+
   it("offers nothing in a window that may not change files", async () => {
     access.canWrite = false;
     await render({ project: project("/work/atlas") });

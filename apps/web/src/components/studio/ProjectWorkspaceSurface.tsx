@@ -176,6 +176,7 @@ import { LibraryPane } from "./shell/LibraryPane";
 import { ProjectArtifactShelf } from "./shell/ProjectArtifactShelf";
 import { useProjectArtifacts } from "../../studio/useProjectArtifacts";
 import { ArtifactsPane, ProjectArtifactsButton } from "./shell/ArtifactsPane";
+import { missingFolderProjects } from "../design/gallery/boardOwner";
 import { useProjectDesigns } from "../design/useProjectDesigns";
 import { useBoardIncrementRoute } from "../../studio/useBoardIncrementRoute";
 import { useProjectPaneDeepLink } from "../../studio/useProjectPaneDeepLink";
@@ -580,6 +581,12 @@ export function ProjectWorkspaceSurface({
   const navigate = useNavigate();
   const connected = environment?.connection.phase === "connected";
   const designs = useProjectDesigns(project.environmentId, project.id, connected);
+  // Design works on this machine's projects only, and not while the project's folder is missing.
+  const designProject =
+    project.environmentId === primaryEnvironmentId &&
+    missingFolderProjects(designs.problems, [project]).size === 0
+      ? project
+      : undefined;
   // A read that got no answer while the host was away is the host's state, which
   // the line above the message box already says; it is read again once the host is back.
   const workspaceError =
@@ -2393,9 +2400,7 @@ export function ProjectWorkspaceSurface({
                   workspaceRoot={project.workspaceRoot}
                   artifacts={projectArtifacts}
                   bar={paneBar}
-                  designProject={
-                    project.environmentId === primaryEnvironmentId ? project : undefined
-                  }
+                  designProject={designProject}
                   onOpenThread={openThread}
                   designs={designs}
                 />
@@ -2501,9 +2506,7 @@ export function ProjectWorkspaceSurface({
                       onPin={projectArtifacts.setPinned}
                       onCreated={projectArtifacts.refresh}
                       onOpenThread={openThread}
-                      designProject={
-                        project.environmentId === primaryEnvironmentId ? project : undefined
-                      }
+                      designProject={designProject}
                       onViewAll={() => setPaneTab("artifacts")}
                     />
                   }
