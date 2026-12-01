@@ -10992,14 +10992,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const { runtimeRequests } = yield* projectionStore
           .getThreadRecords(thread.id, ["runtimeRequests"])
           .pipe(mapDispatchError(input.command));
-        for (const request of cardsClosedByStop(runtimeRequests, input.command.cause)) {
+        const subagent = thread.lineage.relationshipToParent === "subagent";
+        for (const request of cardsClosedByStop(runtimeRequests, { subagent })) {
           yield* dispatchRuntimeRequestRespond(
             {
               type: "runtime-request.respond",
               commandId: input.command.commandId,
               threadId: thread.id,
               requestId: request.id,
-              decision: "cancel",
+              decision: "decline",
               answeredBy: systemAnswerProvenance(),
             },
             input.events,

@@ -621,67 +621,132 @@ it.effect("thread.stop on a finished thread refuses a late agent watch", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
-// A card answered by message outlives its turn: one that would keep a stopped
-// thread in Needs you is closed by the Stop; the agent's own question stays.
-it.effect.each([
-  ["a person's Stop", undefined, ["cancelled", "pending"]],
-  ["a delegated task's cancel", "delegated_cancel", ["cancelled", "cancelled"]],
-] as const)("%s closes the card an update reopened", ([, cause, expected]) =>
+// A card answered by message outlives its turn. A person's Stop declines the
+// ones that would keep the stopped thread in Needs you: an update's reopened
+// approval on any thread, and every card on a delegated task.
+const recordCard = (threadId: ThreadId, id: string) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const threadId = ThreadId.make(`thread:stop-reopened:${cause ?? "person"}`);
-    yield* createWatchingThread(threadId, 30);
-    yield* send(threadId, "work", "start_immediately");
-    const now = yield* DateTime.now;
-    const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
-    yield* projections.apply({
-      id: EventId.make(`event:stop-reopened:${cause ?? "person"}:interrupted`),
-      type: "run.updated",
+    const run = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
+    yield* orchestrator.dispatch({
+      type: "user_input_request.record",
+      commandId: CommandId.make(`record:${threadId}:${id}`),
       threadId,
       runId: run.id,
-      occurredAt: now,
-      payload: { ...run, status: "interrupted", startedAt: now, completedAt: now },
+      nodeId: run.rootNodeId!,
+      requestNodeId: NodeId.make(`node:${threadId}:${id}`),
+      // Request ids are unique across threads.
+      requestId: RuntimeRequestId.make(`${id}:${threadId}`),
+      turnItemId: TurnItemId.make(`turn-item:${threadId}:${id}`),
+      questions: [
+        {
+          id: "approval",
+          header: "Approval",
+          question: "Should the agent go ahead?",
+          options: [{ label: "Go ahead", description: "Run it." }],
+        },
+      ],
     });
-    const card = (id: string) =>
-      orchestrator.dispatch({
-        type: "user_input_request.record",
-        commandId: CommandId.make(`record:${threadId}:${id}`),
-        threadId,
-        runId: run.id,
-        nodeId: run.rootNodeId!,
-        requestNodeId: NodeId.make(`node:${id}`),
-        requestId: RuntimeRequestId.make(id),
-        turnItemId: TurnItemId.make(`turn-item:${id}`),
-        questions: [
-          {
-            id: "approval",
-            header: "Approval",
-            question: "Should the agent go ahead?",
-            options: [{ label: "Go ahead", description: "Run it." }],
-          },
-        ],
-      });
-    yield* card("update-reopen-approval:step");
-    yield* card("ask-user:decision");
+  });
+
+const cardStates = (threadId: ThreadId, ids: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const { runtimeRequests } = yield* orchestrator.getThreadProjection(threadId);
+    return ids.map((id) => {
+      const request = runtimeRequests.find((candidate) => candidate.id === `${id}:${threadId}`)!;
+      return request.status === "resolved" ? (request.decision ?? "answered") : request.status;
+    });
+  });
+
+const CARDS = [
+  "update-reopen-approval:step",
+  "update-reopen:ask-user:question",
+  "ask-user:decision",
+];
+
+it.effect("a person's Stop declines only the approval an update reopened", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const threadId = ThreadId.make("thread:stop-reopened");
+    yield* createWatchingThread(threadId, 30);
+    yield* send(threadId, "work", "start_immediately");
+    for (const id of CARDS) yield* recordCard(threadId, id);
 
     yield* orchestrator.dispatch({
       type: "thread.stop",
-      commandId: CommandId.make(`stop-reopened:${cause ?? "person"}`),
+      commandId: CommandId.make("stop-reopened"),
       threadId,
-      ...(cause === undefined ? {} : { cause }),
     });
-    const { runtimeRequests } = yield* orchestrator.getThreadProjection(threadId);
-    const status = (id: string) => {
-      const request = runtimeRequests.find((candidate) => candidate.id === id)!;
-      return request.status === "resolved" && request.decision === "cancel"
-        ? "cancelled"
-        : request.status;
-    };
-    assert.deepEqual(
-      [status("update-reopen-approval:step"), status("ask-user:decision")],
-      [...expected],
-    );
+    assert.deepEqual(yield* cardStates(threadId, CARDS), ["decline", "pending", "pending"]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("a service update's Stop declines no card", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const threadId = ThreadId.make("thread:stop-reopened-update");
+    yield* createWatchingThread(threadId, 31);
+    yield* send(threadId, "work", "start_immediately");
+    for (const id of CARDS) yield* recordCard(threadId, id);
+
+    yield* orchestrator.dispatch({
+      type: "thread.stop",
+      commandId: CommandId.make("stop-reopened-update"),
+      threadId,
+      cause: "service_update",
+    });
+    assert.deepEqual(yield* cardStates(threadId, CARDS), ["pending", "pending", "pending"]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([
+  ["cancelled by its coordinator", "cancel"],
+  ["stopped with its parent", "parent"],
+  ["stopped by the person after an earlier Stop", "twice"],
+] as const)("a delegated task %s declines every card it holds", ([, how]) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const parentThreadId = ThreadId.make(`thread:stop-cards-parent:${how}`);
+    yield* createWatchingThread(parentThreadId, 32);
+    yield* send(parentThreadId, "work", "start_immediately");
+    const childThreadId = yield* delegate(parentThreadId, `cards task ${how}`);
+    const grandchildThreadId = yield* delegate(childThreadId, `cards grandchild ${how}`);
+    for (const id of CARDS) {
+      yield* recordCard(childThreadId, id);
+      yield* recordCard(grandchildThreadId, id);
+    }
+    const stopChild = (commandId: string, cause?: "delegated_cancel") =>
+      orchestrator.dispatch({
+        type: "thread.stop",
+        commandId: CommandId.make(commandId),
+        threadId: childThreadId,
+        ...(cause === undefined ? {} : { cause }),
+      });
+
+    if (how === "parent") {
+      yield* orchestrator.dispatch({
+        type: "thread.stop",
+        commandId: CommandId.make(`stop-cards-parent:${how}`),
+        threadId: parentThreadId,
+      });
+      yield* threads.stopDelegatedTasks({
+        threadId: parentThreadId,
+        commandId: CommandId.make(`stop-cards-parent:${how}`),
+      });
+    } else {
+      // A person's Stop already recorded on the turn keeps the cause "user".
+      if (how === "twice") yield* stopChild(`stop-cards-first:${how}`);
+      yield* stopChild(`stop-cards-child:${how}`, "delegated_cancel");
+      yield* threads.stopDelegatedTasks({
+        threadId: childThreadId,
+        commandId: CommandId.make(`stop-cards-child:${how}`),
+      });
+    }
+    const declined = CARDS.map(() => "decline");
+    assert.deepEqual(yield* cardStates(childThreadId, CARDS), declined);
+    assert.deepEqual(yield* cardStates(grandchildThreadId, CARDS), declined);
   }).pipe(Effect.provide(layerTest)),
 );
 
