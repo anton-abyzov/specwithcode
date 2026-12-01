@@ -41,7 +41,7 @@ describe("explainPullRequestOpenFailure", () => {
       "GitHub login abycrash cannot write to anton-abyzov/specweave-umb",
     );
     expect(explained?.fix).toBe(
-      "Run `gh auth login` on this machine with a GitHub account that can write to anton-abyzov/specweave-umb; a login named anton-abyzov is used for anton-abyzov's repositories, or give abycrash access to anton-abyzov/specweave-umb on GitHub.",
+      "Pick a GitHub account that can write to anton-abyzov/specweave-umb in Settings → Source Control (run `gh auth login` on this machine first if gh does not hold one), or give abycrash access to anton-abyzov/specweave-umb on GitHub.",
     );
   });
 
@@ -128,7 +128,9 @@ describe("pull request refusal notices", () => {
     expect(lines[0]).toBe(
       "specweave-umb: GitHub login abycrash cannot write to anton-abyzov/specweave-umb",
     );
-    expect(lines[1]).toMatch(/^Fix: Run `gh auth login` on this machine/);
+    expect(lines[1]).toMatch(
+      /^Fix: Pick a GitHub account that can write to anton-abyzov\/specweave-umb/,
+    );
     expect(message).toContain("Branch: server-access-hardening");
     expect(message).toContain(
       "Source control provider github failed in createChangeRequest: GitHub returned an error: Validation Failed; must be a collaborator",

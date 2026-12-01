@@ -75,19 +75,15 @@ function sender(failure: Tagged): string {
 /** How to get a credential with the access `need` describes on `repository`. */
 function credentialFix(failure: Tagged, repository: string, need: "write to" | "see"): string {
   const account = text(failure.account);
-  const owner = repository.includes("/") ? repository.split("/")[0] : undefined;
   switch (failure.credentialSource) {
     case "settings":
       return `Save a token that can ${need} ${repository} in Settings → Source Control, or remove the saved token so gh's logins are used.`;
     case "env":
       return `Set ${account ?? "GH_TOKEN"} to a token that can ${need} ${repository}, or unset it so gh's logins are used.`;
     default: {
-      const signIn = `Run \`gh auth login\` on this machine with a GitHub account that can ${need} ${repository}`;
-      const picked =
-        owner === undefined ? "" : `; a login named ${owner} is used for ${owner}'s repositories`;
       const grant =
         account === undefined ? "" : `, or give ${account} access to ${repository} on GitHub`;
-      return `${signIn}${picked}${grant}.`;
+      return `Pick a GitHub account that can ${need} ${repository} in Settings → Source Control (run \`gh auth login\` on this machine first if gh does not hold one)${grant}.`;
     }
   }
 }

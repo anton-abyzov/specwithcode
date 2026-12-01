@@ -324,16 +324,16 @@ export function hasActionableProposedPlan(plan: LatestProposedPlanState | null):
 const FINISH_SUCCESS_NOTICE = /:signal:finish-(?:opened|merged|auto-merge)$/;
 
 /**
- * A system notice's row text: its first line. The rest (a fix, the branch, the provider's own
- * words) is for the inspector, which shows the whole message.
+ * A system notice's row text: its first paragraph (for a blocked finish notice, the cause and
+ * its Fix line). Branch, worktree and the provider's own words follow a blank line and are for
+ * the inspector, which shows the whole message.
  */
-export function systemNoticeLabel(message: string): string {
-  return (
-    message
-      .split("\n")
-      .find((line) => line.trim() !== "")
-      ?.trim() ?? message
-  );
+function systemNoticeLabel(message: string): string {
+  const paragraph = message
+    .trim()
+    .split(/\n\s*\n/, 1)[0]
+    ?.trim();
+  return paragraph === undefined || paragraph === "" ? message : paragraph;
 }
 
 const STANDALONE_V2_ITEM_TYPES = new Set<OrchestrationV2ProjectedTurnItem["item"]["type"]>([

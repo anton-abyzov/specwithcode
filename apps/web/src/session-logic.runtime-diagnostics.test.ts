@@ -96,7 +96,7 @@ describe("runtime diagnostics in the v2 work log", () => {
     expect(entry.detail).toBeUndefined();
   });
 
-  it("shows a notice's first line in the row and keeps the fix for the inspector", () => {
+  it("shows a notice's cause and fix in the row and keeps the details for the inspector", () => {
     const message = [
       "specweave-umb: GitHub login abycrash cannot write to anton-abyzov/specweave-umb",
       "Fix: Run `gh auth login` on this machine with a GitHub account that can write to it.",
@@ -111,8 +111,9 @@ describe("runtime diagnostics in the v2 work log", () => {
       message,
     });
     expect(entry.label).toBe(
-      "specweave-umb: GitHub login abycrash cannot write to anton-abyzov/specweave-umb",
+      "specweave-umb: GitHub login abycrash cannot write to anton-abyzov/specweave-umb\nFix: Run `gh auth login` on this machine with a GitHub account that can write to it.",
     );
+    expect(entry.label).not.toContain("Branch:");
     expect(entry.sourceActivityKind).toBe("runtime.warning");
   });
 

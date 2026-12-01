@@ -173,7 +173,7 @@ export function environmentToken(
 }
 
 /** The environment variable that holds the host's token and its value, or null. */
-export function environmentTokenSource(
+function environmentTokenSource(
   host: string,
   env: Readonly<Record<string, string | undefined>>,
 ): { readonly name: string; readonly value: string } | null {

@@ -7241,7 +7241,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                 pathLabel
                   ? "flex items-baseline gap-1 overflow-hidden"
                   : workEntry.itemType === "system_notice"
-                    ? "whitespace-normal break-words"
+                    ? "whitespace-pre-line break-words"
                     : "truncate",
                 headingClass,
               )}

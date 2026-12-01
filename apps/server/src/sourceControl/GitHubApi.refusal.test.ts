@@ -143,6 +143,25 @@ describe("GitHubApi refusals", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("never retries a refused read", () => {
+    const { layer, sentAs, freshReads } = harness({
+      logins: { stale: [], fresh: [ACTIVE_OTHER, OWNER] },
+      writers: ["anton-abyzov"],
+    });
+    return Effect.gen(function* () {
+      const api = yield* GitHubApi.GitHubApi;
+      yield* Effect.flip(
+        api.rest({
+          host: "github.com",
+          operation: "readPullRequests",
+          path: "repos/anton-abyzov/specweave-umb/pulls",
+        }),
+      );
+      expect(sentAs).toEqual(["abycrash"]);
+      expect(freshReads).not.toContain(true);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("never retries when the owner login itself was refused", () => {
     const { layer, sentAs } = harness({
       logins: { stale: [ACTIVE_OTHER, OWNER], fresh: [ACTIVE_OTHER, OWNER] },

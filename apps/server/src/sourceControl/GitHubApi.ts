@@ -682,7 +682,8 @@ export const make = Effect.gen(function* () {
         }),
       ),
     );
-    if (owner === undefined) return once;
+    // Only writes are retried: a refused background read must not re-run `gh auth status`.
+    if (owner === undefined || (input.method ?? "GET") === "GET") return once;
     // A refused write sent as another gh login retries once as the owner-named login. The login
     // list is read again first: a gh call that failed or timed out earlier left it empty for a
     // minute, which silently sent the write as the active login.
