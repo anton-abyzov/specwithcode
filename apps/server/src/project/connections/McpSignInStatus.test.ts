@@ -79,6 +79,14 @@ describe("readClaudeGetStatus", () => {
     ).toBe("unknown");
     expect(readClaudeGetStatus(ok("something else entirely")).state).toBe("unknown");
     expect(readClaudeGetStatus(ok(claudeGet("Not connected"))).state).toBe("unknown");
+    expect(readClaudeGetStatus(ok(claudeGet("Not yet connected"))).state).toBe("unknown");
+    expect(
+      readClaudeGetStatus({ exitCode: 1, stdout: claudeGet("Not yet connected"), stderr: "" })
+        .state,
+    ).toBe("unknown");
+    expect(readClaudeGetStatus(ok(claudeGet("Connected to proxy, auth pending"))).state).toBe(
+      "unknown",
+    );
   });
 });
 
