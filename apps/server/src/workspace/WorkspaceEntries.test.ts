@@ -140,6 +140,27 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
       }),
     );
 
+    it.effect("lists a link to a file as a file, and leaves out other links", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTempDir({});
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        yield* writeTextFile(cwd, "CLAUDE.md", "rules");
+        yield* fileSystem.makeDirectory(path.join(cwd, "src"));
+        yield* fileSystem.symlink("CLAUDE.md", path.join(cwd, "AGENTS.md"));
+        yield* fileSystem.symlink("gone.md", path.join(cwd, "DANGLING.md"));
+        yield* fileSystem.symlink("src", path.join(cwd, "linked-src"));
+
+        const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+        const root = yield* workspaceEntries.list({ cwd, directoryPath: "" });
+        expect(root.entries.map((entry) => `${entry.kind} ${entry.path}`).toSorted()).toEqual([
+          "directory src",
+          "file AGENTS.md",
+          "file CLAUDE.md",
+        ]);
+      }),
+    );
+
     it.effect("adds size and modified time only when details are asked for", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTempDir({ git: true });

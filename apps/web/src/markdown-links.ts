@@ -702,21 +702,44 @@ export function pathListLines(code: string, language = ""): string[] | null {
 
 const FENCED_BLOCK_PATTERN =
   /(?:^|\n) {0,3}(`{3,}|~{3,})([^\n`]*)\n([\s\S]*?)\n {0,3}\1[ \t]*(?=\n|$)/g;
-// A fence opens on a line of its own (its info string has no backtick) and
-// closes on a line of at least as many backticks; ``` anywhere else is
-// inline code.
-const FENCE_PATTERN =
-  /(?:^|\n) {0,3}(`{3,})[^`\n]*(?=\n|$)[\s\S]*?(?:\n {0,3}\1`*[ \t]*(?=\n|$)|$)/g;
+// A fence opens on a line of its own or right after a list marker, and its info
+// string has no backtick; ``` anywhere else is inline code.
+const FENCE_OPENER_PATTERN = /^( {0,3}|[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)+)(`{3,})[^`]*$/;
 
-/** A message with its backtick fences cut out, as the stretches between them. */
+/**
+ * A message with its backtick fences cut out, as the stretches between them.
+ * A fence closes on a line of at least as many backticks, or where the list
+ * item that holds it ends.
+ */
 function unfencedSegments(text: string): string[] {
   const segments: string[] = [];
-  let last = 0;
-  for (const match of text.matchAll(FENCE_PATTERN)) {
-    segments.push(text.slice(last, match.index));
-    last = match.index + match[0].length;
+  let segment: string[] = [];
+  let fence: { readonly ticks: number; readonly itemIndent: number } | null = null;
+  for (const line of text.split(/\r?\n/)) {
+    if (fence !== null) {
+      const closing = /^[ \t]*(`{3,})[ \t]*$/.exec(line);
+      const indent = line.length - line.trimStart().length;
+      if (closing && closing[1]!.length >= fence.ticks && indent <= fence.itemIndent + 3) {
+        fence = null;
+        continue;
+      }
+      if (fence.itemIndent === 0 || line.trim() === "" || indent >= fence.itemIndent) continue;
+      fence = null;
+    }
+    const opener = FENCE_OPENER_PATTERN.exec(line);
+    if (opener) {
+      segments.push(segment.join("\n"));
+      segment = [];
+      const prefix = opener[1]!;
+      fence = {
+        ticks: opener[2]!.length,
+        itemIndent: prefix.trim() === "" ? 0 : prefix.length,
+      };
+      continue;
+    }
+    segment.push(line);
   }
-  segments.push(text.slice(last));
+  segments.push(segment.join("\n"));
   return segments;
 }
 
@@ -734,8 +757,18 @@ export function fencedPathListLines(text: string): string[] {
  * The inline code of a stretch of Markdown, read as Markdown reads it: a run
  * of backticks opens a span that the next run of the same length closes; a
  * backslash before a backtick outside code (\\`) opens nothing, while inside
- * code it is a plain character (`C:\\`); a blank line ends the paragraph.
+ * code it is a plain character (`C:\\`); a blank line, a list item, a heading or
+ * a table row ends the block.
  */
+/** Whether the line break at `index` ends the block: code never spans two. */
+function endsBlock(text: string, index: number): boolean {
+  const next = /^\n([^\n]*)/.exec(text.slice(index, index + 200))?.[1] ?? "";
+  if (/^[ \t]*(?:\r?$|#{1,6}[ \t]|>|\||(?:[-*+]|\d{1,9}[.)])[ \t])/.test(next)) return true;
+  // A heading and a table row are one line each.
+  const line = text.slice(text.lastIndexOf("\n", index - 1) + 1, index);
+  return /^[ \t]*(?:#{1,6}[ \t]|\|)/.test(line);
+}
+
 const ASCII_PUNCTUATION = /^[!-/:-@[-`{-~]$/;
 
 export function inlineCodeSpans(text: string): string[] {
@@ -758,7 +791,7 @@ export function inlineCodeSpans(text: string): string[] {
     let cursor = start;
     let end = -1;
     while (cursor < text.length) {
-      if (text[cursor] === "\n" && /^\n[ \t]*\n/.test(text.slice(cursor))) break;
+      if (text[cursor] === "\n" && endsBlock(text, cursor)) break;
       if (text[cursor] !== "`") {
         cursor += 1;
         continue;
@@ -791,7 +824,7 @@ export function fileReferenceSpans(text: string): string[] {
   for (const segment of unfencedSegments(text)) {
     for (const code of inlineCodeSpans(segment)) {
       // Markdown reads a line break inside inline code as a space.
-      const span = code.replace(/[ \t]*\n[ \t]*/g, " ").trim();
+      const span = code.replace(/[ \t]*\r?\n[ \t]*/g, " ").trim();
       if (span) spans.push(span);
     }
   }

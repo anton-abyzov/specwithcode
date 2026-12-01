@@ -56,4 +56,26 @@ describe("file reference spans", () => {
     expect(fileReferenceSpans("```ts\nconst a = `x.md`;\n```\nSee `y.md`.")).toEqual(["y.md"]);
     expect(fileReferenceSpans("Run:\n```\n`a.md`\n```\nthen `b.md`.")).toEqual(["b.md"]);
   });
+
+  it("reads a fence on a list item's line and a message with CRLF line ends", async () => {
+    const { fileReferenceSpans } = await import("./markdown-links");
+    expect(fileReferenceSpans("- ```bash\n  npm i `a.md`\n  ```\n\nSee `README.md`.")).toEqual([
+      "README.md",
+    ]);
+    expect(fileReferenceSpans("1. ```\n   `a.md`\n   ```\n2. `b.md`")).toEqual(["b.md"]);
+    // The item ends with its fence still open: what follows is not code.
+    expect(fileReferenceSpans("- ```\n  `a.md`\n\nSee `README.md`.")).toEqual(["README.md"]);
+    expect(fileReferenceSpans("Run:\r\n```\r\n`a.md`\r\n```\r\nSee `README.md`.\r\n")).toEqual([
+      "README.md",
+    ]);
+    expect(fileReferenceSpans("```\n`a.md`\n  - x\nstill `b.md`")).toEqual([]);
+  });
+
+  it("never pairs a stray backtick with another block's", async () => {
+    const { inlineCodeSpans } = await import("./markdown-links");
+    expect(inlineCodeSpans("- press ` key\n- see `README.md`\n")).toEqual(["README.md"]);
+    expect(inlineCodeSpans("## The ` key\nSee `README.md`.")).toEqual(["README.md"]);
+    expect(inlineCodeSpans("| ` | x |\n| `README.md` | y |")).toEqual(["README.md"]);
+    expect(inlineCodeSpans("A ` key.\r\n\r\nSee `README.md`.")).toEqual(["README.md"]);
+  });
 });

@@ -502,9 +502,22 @@ export const make = Effect.gen(function* () {
               throw new Error("Directory must be inside the workspace and outside .git.");
             }
             const children = await NodeFSP.readdir(directory, { withFileTypes: true });
-            const listed = children.filter(
-              (child) => child.name !== ".git" && (child.isDirectory() || child.isFile()),
-            );
+            const listed = (
+              await Promise.all(
+                children.map(async (child) => {
+                  if (child.name === ".git") return null;
+                  if (child.isDirectory()) return { name: child.name, directory: true };
+                  if (child.isFile()) return { name: child.name, directory: false };
+                  if (!child.isSymbolicLink()) return null;
+                  // A link to a file reads as that file (`AGENTS.md` to `CLAUDE.md`).
+                  // A link to a folder stays out: it may leave the workspace.
+                  const target = await NodeFSP.stat(path.join(directory, child.name)).catch(
+                    () => null,
+                  );
+                  return target?.isFile() ? { name: child.name, directory: false } : null;
+                }),
+              )
+            ).filter((child) => child !== null);
             // Asked-for details let a browser show a Finder-style listing; a child that
             // vanishes between readdir and stat is still listed, just without them.
             return Promise.all(
@@ -514,11 +527,11 @@ export const make = Effect.gen(function* () {
                   : null;
                 return {
                   path: target.relativePath ? `${target.relativePath}/${child.name}` : child.name,
-                  kind: child.isDirectory() ? "directory" : "file",
+                  kind: child.directory ? "directory" : "file",
                   ...(stat
                     ? {
                         modifiedAt: stat.mtime.toISOString(),
-                        ...(child.isFile() ? { byteLength: stat.size } : {}),
+                        ...(child.directory ? {} : { byteLength: stat.size }),
                       }
                     : {}),
                 };

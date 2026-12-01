@@ -11,6 +11,7 @@ import {
 } from "../../markdown-links";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { projectEnvironment } from "../../state/projects";
+import { useSessionGeneration } from "../../state/sessionGeneration";
 
 function parentAndName(path: string): { parent: string; name: string } | null {
   // `C:\\repo\\README.md` splits at its backslash.
@@ -213,6 +214,10 @@ export function useExistingFileLinks<Key>(
     return known;
   }, [answered, environmentId, unsettled]);
 
+  // A listing that failed while the machine was away reads like a folder it does
+  // not have, so a new session asks again.
+  const sessionGeneration = useSessionGeneration(environmentId);
+
   useEffect(() => {
     if (environmentId === null || unsettled.length === 0) return;
     // Every link is asked again: a file deleted since still loses its chip.
@@ -275,7 +280,7 @@ export function useExistingFileLinks<Key>(
     return () => {
       active = false;
     };
-  }, [unsettled, environmentId]);
+  }, [unsettled, environmentId, sessionGeneration]);
 
   return useMemo(() => {
     if (found.size === 0) return metaByKey;

@@ -1,4 +1,5 @@
 import { EnvironmentId, ThreadId } from "@specweave-studio/contracts";
+import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { act, type ComponentProps, type ReactNode } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
@@ -15,6 +16,9 @@ const state = vi.hoisted(() => ({
   refreshes: [] as boolean[],
   reads: [] as string[],
   indexed: new Set<string>(),
+  offline: false,
+  sessionGeneration: 1,
+  sessionListeners: new Set<() => void>(),
 }));
 vi.mock("./ui/toast", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./ui/toast")>();
@@ -47,6 +51,19 @@ vi.mock("./chat/fileMachines", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./chat/fileMachines")>()),
   useMachineName: () => "Studio Mac",
 }));
+vi.mock("../state/sessionGeneration", async () => {
+  const { useSyncExternalStore } = await import("react");
+  return {
+    useSessionGeneration: () =>
+      useSyncExternalStore(
+        (listener) => {
+          state.sessionListeners.add(listener);
+          return () => state.sessionListeners.delete(listener);
+        },
+        () => state.sessionGeneration,
+      ),
+  };
+});
 vi.mock("../hooks/useTheme", () => ({ useTheme: () => ({ resolvedTheme: "dark" }) }));
 vi.mock("../hooks/useSettings", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../hooks/useSettings")>();
@@ -94,6 +111,7 @@ vi.mock("@specweave-studio/client-runtime/state/runtime", async (importOriginal)
     state.refreshes.push(options?.refresh === true);
     state.reads.push(`${request.search ? "search" : "list"} ${request.input.cwd}`);
     if (request.environmentId) state.environments.push(request.environmentId);
+    if (state.offline) return AsyncResult.failure(Cause.fail(new Error("offline")));
     const prefix = `${request.input.cwd}/`;
     if (request.search) {
       // The file index: every file under the root whose name is the query.
@@ -166,6 +184,7 @@ beforeEach(() => {
   state.refreshes = [];
   state.reads = [];
   state.indexed = new Set();
+  state.offline = false;
   state.existing = new Set([CWD, `${CWD}/README.md`, `${CWD}/apps/web/src/app.ts`]);
 });
 afterEach(async () => {
@@ -329,4 +348,17 @@ it("does not trust a search index that still lists a deleted file", async () => 
   state.indexed.add(`${CWD}/apps/web/src/app.ts`);
   await render("The bug is at `app.ts:12`.");
   expect(links()).toHaveLength(0);
+});
+
+it("asks again when the machine comes back, so a name read while it was away still links", async () => {
+  state.offline = true;
+  await render("See `README.md`.");
+  expect(linkNamed("README.md")).toBeUndefined();
+  state.offline = false;
+  later();
+  await act(async () => {
+    state.sessionGeneration += 1;
+    for (const listener of state.sessionListeners) listener();
+  });
+  expect(linkNamed("README.md")).toBeDefined();
 });
