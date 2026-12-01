@@ -184,7 +184,7 @@ describe("readProjectLibrary", () => {
     await NodeFSP.mkdir(NodePath.join(root, deepest, "e"), { recursive: true });
     await NodeFSP.writeFile(NodePath.join(root, deepest, "x.excalidraw"), "x");
     await NodeFSP.writeFile(NodePath.join(root, deepest, "e/too-deep.excalidraw"), "x");
-    expect((await readProjectLibrary(root)).outputs.map((output) => output.path)).toEqual([
+    expect((await readProjectLibrary(root)).outputs?.map((output) => output.path)).toEqual([
       `${deepest}/x.excalidraw`,
     ]);
   });

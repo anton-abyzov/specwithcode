@@ -63,24 +63,48 @@ export function asksForWhiteboard(query: string): boolean {
     );
 }
 
+/**
+ * The project page's search for a whiteboard request. On that project's own page the open thread
+ * and pane stay; from anywhere else nothing of the page left behind comes along, since its
+ * checkout and thread belong to another project.
+ */
+const requestSearch =
+  (
+    target: { readonly samePage: boolean; readonly checkout: string | null },
+    request: { readonly new: "whiteboard" } | { readonly open: string },
+  ) =>
+  (previous: Record<string, unknown>): Record<string, unknown> => {
+    const { new: _new, open: _open, ...rest } = previous;
+    return {
+      ...(target.samePage ? rest : {}),
+      ...(target.checkout === null ? {} : { checkout: target.checkout }),
+      ...request,
+    };
+  };
+
+export interface WhiteboardTarget {
+  readonly projectKey: string;
+  /** Whether this project's page is the one open now. */
+  readonly samePage: boolean;
+  /** The copy to open it on, for a project with several; null keeps the page's own. */
+  readonly checkout: string | null;
+}
+
 /** The navigation that makes and opens a new whiteboard in a project. */
-export function newWhiteboardDestination(projectKey: string) {
+export function newWhiteboardDestination(target: WhiteboardTarget) {
   return {
     to: "/projects/$projectKey",
-    params: { projectKey },
-    search: (previous: Record<string, unknown>) => ({ ...previous, new: "whiteboard" as const }),
+    params: { projectKey: target.projectKey },
+    search: requestSearch(target, { new: "whiteboard" }),
   } as const;
 }
 
 /** The navigation that opens one of a project's whiteboards. */
-export function openWhiteboardDestination(projectKey: string, path: string) {
+export function openWhiteboardDestination(target: WhiteboardTarget, path: string) {
   return {
     to: "/projects/$projectKey",
-    params: { projectKey },
-    search: (previous: Record<string, unknown>) => {
-      const { new: _new, ...rest } = previous;
-      return { ...rest, open: path };
-    },
+    params: { projectKey: target.projectKey },
+    search: requestSearch(target, { open: path }),
   } as const;
 }
 

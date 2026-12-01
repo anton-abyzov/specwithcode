@@ -57,7 +57,7 @@ import {
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   resolveEnvironmentMachineKind,
 } from "@specweave-studio/contracts";
-import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
+import { useLocation, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import {
   ArrowRightLeftIcon,
@@ -217,9 +217,14 @@ import {
   asksForWhiteboard,
   newWhiteboardDestination,
   openWhiteboardDestination,
+  type WhiteboardTarget,
   useProjectWhiteboards,
   useWhiteboardShortcut,
 } from "./office/whiteboard/quickWhiteboard";
+import { whiteboardCheckout } from "./office/whiteboard/whiteboardCheckout";
+import { coordinatorMachineKey } from "../studio/projectCoordinatorMachine";
+import { parseProjectWorkspaceSearch } from "../studio/projectPaneThreads";
+import { useUnreachableHosts } from "../studio/unreachableHosts";
 import {
   limitGroupItems,
   WHITEBOARD_PICKER_GROUP,
@@ -896,6 +901,12 @@ function OpenCommandPaletteDialog(props: {
     strict: false,
     select: (params) => params.projectKey ?? null,
   });
+  const routeCheckout = useSearch({
+    strict: false,
+    select: (search) =>
+      parseProjectWorkspaceSearch(search as Record<string, unknown>).checkout ?? null,
+  });
+  const unreachableHosts = useUnreachableHosts();
   const { clearOpenIntent, onFolderCopies, openIntent, openOverlayMode, setOpen } = props;
   const [query, setQuery] = useState(openIntent?.kind === "search" ? openIntent.query : "");
   const [linkedThreadSearch, setLinkedThreadSearch] = useState(
@@ -3113,12 +3124,36 @@ function OpenCommandPaletteDialog(props: {
         : null) ??
       projectGroups[0] ??
       null);
+  // The copy of the project in context whose boards are listed, and which they open on.
+  const onContextualPage =
+    contextualProjectGroup !== null && contextualProjectGroup.projectKey === routeProjectKey;
+  const whiteboardProject = contextualProjectGroup
+    ? whiteboardCheckout({
+        members: contextualProjectGroup.memberProjects,
+        page: onContextualPage ? { checkout: routeCheckout } : null,
+        thread: contextualProjectRef,
+        lastViewed: clientSettings.projectCoordinatorMachines[contextualProjectGroup.projectKey],
+        primaryEnvironmentId,
+        unreachable: unreachableHosts,
+      })
+    : undefined;
+  const contextualWhiteboardTarget: WhiteboardTarget | null = contextualProjectGroup && {
+    projectKey: contextualProjectGroup.projectKey,
+    samePage: onContextualPage,
+    checkout:
+      whiteboardProject && contextualProjectGroup.memberProjects.length > 1
+        ? coordinatorMachineKey(whiteboardProject)
+        : null,
+  };
   // New whiteboard: the project in context first, and each other project when the query asks.
+  // With no project in context the picker offers every project, so Enter makes a board there too.
   const newWhiteboardItems: CommandPaletteActionItem[] = [];
+  const pickerOnlyWhiteboardItems: CommandPaletteActionItem[] = [];
   for (const group of projectGroups) {
     const inContext = group.projectKey === contextualProjectGroup?.projectKey;
-    if (!inContext && !asksForWhiteboard(deferredQuery)) continue;
-    newWhiteboardItems.push({
+    const asked = inContext || asksForWhiteboard(deferredQuery);
+    if (!asked && contextualProjectGroup !== null) continue;
+    (asked ? newWhiteboardItems : pickerOnlyWhiteboardItems).push({
       kind: "action",
       value: `action:new-whiteboard:${group.projectKey}`,
       searchTerms: ["new", "create", ...NEW_WHITEBOARD_TERMS, group.displayName],
@@ -3126,18 +3161,21 @@ function OpenCommandPaletteDialog(props: {
       description: group.displayName,
       icon: <ShapesIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
-        await navigate(newWhiteboardDestination(group.projectKey) as never);
+        await navigate(
+          newWhiteboardDestination(
+            inContext && contextualWhiteboardTarget
+              ? contextualWhiteboardTarget
+              : { projectKey: group.projectKey, samePage: false, checkout: null },
+          ) as never,
+        );
       },
     });
   }
   actionItems.push(...newWhiteboardItems);
   // The project in context's boards: the picker lists them all, a typed query finds them by name.
   const contextualWhiteboards = useProjectWhiteboards(
-    contextualProjectGroup
-      ? {
-          environmentId: contextualProjectGroup.environmentId,
-          projectId: contextualProjectGroup.id,
-        }
+    whiteboardProject
+      ? { environmentId: whiteboardProject.environmentId, projectId: whiteboardProject.id }
       : null,
   );
   const whiteboardItems = contextualProjectGroup
@@ -3147,9 +3185,7 @@ function OpenCommandPaletteDialog(props: {
         boards: contextualWhiteboards,
         icon: <ShapesIcon className={ITEM_ICON_CLASS} />,
         openBoard: async (path) => {
-          await navigate(
-            openWhiteboardDestination(contextualProjectGroup.projectKey, path) as never,
-          );
+          await navigate(openWhiteboardDestination(contextualWhiteboardTarget!, path) as never);
         },
       })
     : [];
@@ -3159,7 +3195,7 @@ function OpenCommandPaletteDialog(props: {
       label: contextualProjectGroup
         ? `Whiteboards · ${contextualProjectGroup.displayName}`
         : "Whiteboards",
-      items: [...newWhiteboardItems, ...whiteboardItems],
+      items: [...newWhiteboardItems, ...pickerOnlyWhiteboardItems, ...whiteboardItems],
     },
   ];
   const openWhiteboardPicker = useCallback(() => {

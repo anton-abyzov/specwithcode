@@ -1,4 +1,5 @@
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@specweave-studio/shared/keybindings";
+import type { SidebarProjectGroupMember } from "../../../sidebarProjectGrouping";
 import { describe, expect, it } from "vite-plus/test";
 
 import { resolveShortcutCommand, shortcutLabelForCommand } from "../../../keybindings";
@@ -8,10 +9,12 @@ import { parseProjectWorkspaceSearch } from "../../../studio/projectPaneThreads"
 import { whiteboardEditorKey } from "./bridge";
 import {
   asksForWhiteboard,
+  newWhiteboardDestination,
   openWhiteboardDestination,
   whiteboardSearchTerms,
   whiteboardsInLibrary,
 } from "./quickWhiteboard";
+import { whiteboardCheckout } from "./whiteboardCheckout";
 import { limitGroupItems, whiteboardBoardItems } from "./whiteboardPalette";
 
 const press = (overrides: Record<string, unknown>) => ({
@@ -110,11 +113,66 @@ describe("?open=<path>", () => {
   });
 
   it("drops a pending new-board request when it asks to open one", () => {
-    const destination = openWhiteboardDestination("p1", ".specweave/artifacts/a.excalidraw");
+    const destination = openWhiteboardDestination(
+      { projectKey: "p1", samePage: true, checkout: null },
+      ".specweave/artifacts/a.excalidraw",
+    );
     expect(destination.search({ new: "whiteboard", pane: "library" })).toEqual({
       pane: "library",
       open: ".specweave/artifacts/a.excalidraw",
     });
+  });
+});
+
+describe("whiteboard destinations", () => {
+  const previous = { checkout: "m1:a", thread: "t1", pane: "library", open: "x.excalidraw" };
+
+  it("carry nothing from another project's page", () => {
+    const other = { projectKey: "b", samePage: false, checkout: null };
+    expect(newWhiteboardDestination(other).search(previous)).toEqual({ new: "whiteboard" });
+    expect(openWhiteboardDestination(other, "a.excalidraw").search(previous)).toEqual({
+      open: "a.excalidraw",
+    });
+  });
+
+  it("keep the project's own page and name the copy the row came from", () => {
+    const own = { projectKey: "a", samePage: true, checkout: "m4:a" };
+    expect(openWhiteboardDestination(own, "a.excalidraw").search(previous)).toEqual({
+      checkout: "m4:a",
+      thread: "t1",
+      pane: "library",
+      open: "a.excalidraw",
+    });
+  });
+});
+
+describe("whiteboardCheckout", () => {
+  const member = (environmentId: string, id: string) =>
+    ({ environmentId, id, workspaceSettings: null }) as never as SidebarProjectGroupMember;
+  const members = [member("m1", "a1"), member("m4", "a4")];
+  const base = {
+    members,
+    page: null,
+    thread: null,
+    lastViewed: undefined,
+    primaryEnvironmentId: "m1",
+    unreachable: new Set<string>(),
+  };
+
+  it("is the copy the project's page shows", () => {
+    expect(whiteboardCheckout({ ...base, page: { checkout: "m4:a4" } })?.id).toBe("a4");
+    expect(whiteboardCheckout({ ...base, page: { checkout: null } })?.id).toBe("a1");
+    expect(whiteboardCheckout({ ...base, page: { checkout: null }, lastViewed: "m4:a4" })?.id).toBe(
+      "a4",
+    );
+    // The page drops a checkout its machine no longer has.
+    expect(whiteboardCheckout({ ...base, page: { checkout: "m4:gone" } })?.id).toBe("a1");
+  });
+
+  it("is the open thread's copy away from the page", () => {
+    const thread = { environmentId: "m4", projectId: "a4" };
+    expect(whiteboardCheckout({ ...base, thread })?.id).toBe("a4");
+    expect(whiteboardCheckout({ ...base, thread, page: { checkout: "m1:a1" } })?.id).toBe("a1");
   });
 });
 
