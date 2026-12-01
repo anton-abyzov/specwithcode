@@ -13,6 +13,8 @@ public actor FleetCache {
     public var lastSeenAt: Date?
     /// The machine's `aideEnabled` the last time its settings arrived.
     public var aideEnabled: Bool?
+    /// The machine names and colors its settings held then.
+    public var nicknames: [String: MachineNicknameEntry]?
   }
 
   struct State: Codable, Hashable {
@@ -27,6 +29,9 @@ public actor FleetCache {
     /// Each machine's last known `aideEnabled`, so a cold start shows Percy as
     /// it was before the machines answer. Optional for older files.
     var aide: [String: Bool]?
+    /// Each machine's last known names and colors of the whole fleet, so a cold
+    /// start shows an offline machine as it was. Optional for older files.
+    var nicknames: [String: [String: MachineNicknameEntry]]?
   }
 
   static let log = Logger(subsystem: "com.specwithcode.ios", category: "fleet")
@@ -76,6 +81,7 @@ public actor FleetCache {
       $0.labels[environmentId] = nil
       $0.home?.remove(environmentId)
       $0.aide?[environmentId] = nil
+      $0.nicknames?[environmentId] = nil
     }
   }
 
@@ -89,7 +95,7 @@ public actor FleetCache {
   public func cached(_ environmentId: String) -> Cached {
     let snapshot = (try? Data(contentsOf: shellURL(environmentId))).flatMap { try? WireCoding.decoder.decode(ShellSnapshot.self, from: $0) }
     let state = load()
-    return Cached(snapshot: snapshot, lastSeenAt: state.lastSeen[environmentId], aideEnabled: state.aide?[environmentId])
+    return Cached(snapshot: snapshot, lastSeenAt: state.lastSeen[environmentId], aideEnabled: state.aide?[environmentId], nicknames: state.nicknames?[environmentId])
   }
 
   public func lastSeen() -> [String: Date] { load().lastSeen }
@@ -108,6 +114,10 @@ public actor FleetCache {
 
   public func setAideEnabled(_ enabled: Bool, for environmentId: String) {
     change { $0.aide = ($0.aide ?? [:]).merging([environmentId: enabled]) { _, new in new } }
+  }
+
+  public func setNicknames(_ nicknames: [String: MachineNicknameEntry], for environmentId: String) {
+    change { $0.nicknames = ($0.nicknames ?? [:]).merging([environmentId: nicknames]) { _, new in new } }
   }
 
   public func labels() -> [String: String] { load().labels }

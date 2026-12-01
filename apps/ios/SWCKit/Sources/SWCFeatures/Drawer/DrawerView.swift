@@ -197,7 +197,10 @@ struct DrawerView: View {
     let subtitle = machines.isEmpty
       ? (shared.contains(project.title.lowercased()) ? project.machineLabel : nil)
       : machines.map(\.name).joined(separator: " · ")
-    return WeaveRow(project.title, subtitle: subtitle, titleLineLimit: 1, subtitleLineLimit: machines.count > 1 ? 2 : 1, action: { router.open(target) }) {
+    let styled = machines.isEmpty
+      ? MachineMark.text(project.machineLabel, model.machineColors[project.ref.environmentId])
+      : MachineMark.joined(machines.map { MachineMark.text($0.name, $0.color) })
+    return WeaveRow(project.title, subtitle: subtitle, styledSubtitle: styled, titleLineLimit: 1, subtitleLineLimit: machines.count > 1 ? 2 : 1, action: { router.open(target) }) {
       ProjectAvatar(icon: project.icon.avatarIcon, title: project.title, size: 24, style: .plain)
         .frame(width: 28)
         .accessibilityHidden(true)
@@ -249,7 +252,7 @@ struct DrawerView: View {
             .padding(.horizontal, WeaveSpacing.s4)
           ForEach(rows) { thread in
             let target = ChatTarget.thread(thread.ref)
-            WeaveRow(thread.title, subtitle: (thread.accessWaitLine ?? thread.identity.label) + "\n" + thread.placement.subtitle(), titleLineLimit: 1, subtitleLineLimit: 3, action: { router.open(target) }) {
+            WeaveRow(thread.title, subtitle: (thread.accessWaitLine ?? thread.identity.label) + "\n" + thread.placement.subtitle(), styledSubtitle: MachineMark.joined([Text(thread.accessWaitLine ?? thread.identity.label), MachineMark.subtitle(thread.placement)], separator: "\n"), titleLineLimit: 1, subtitleLineLimit: 3, action: { router.open(target) }) {
               ThreadIdentityMarks(identity: thread.identity)
             } trailing: {
               RecentThreadGlyph(thread: thread)

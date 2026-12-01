@@ -39,7 +39,7 @@ struct ProjectOverviewView: View {
           .plainListRow()
       }
       if let machine = model.machine(project.environmentId), machine.isStale {
-        Banner("Catching up with \(machine.label). \(isAssistant ? "Topics" : "Threads") may be a little behind for a moment.", kind: .info)
+        Banner("Catching up with \(machine.displayName). \(isAssistant ? "Topics" : "Threads") may be a little behind for a moment.", kind: .info)
           .padding(.horizontal, WeaveSpacing.gutter)
           .padding(.vertical, WeaveSpacing.s2)
           .plainListRow()
@@ -149,7 +149,7 @@ struct ProjectOverviewView: View {
   }
 
   private func row(_ thread: ThreadSummary, showsMachine: Bool) -> some View {
-    WeaveRow(thread.title, subtitle: thread.identity.label, note: Self.note(thread, showsMachine: showsMachine), titleLineLimit: 1, subtitleLineLimit: 1, insets: WeaveRowInsets.list, action: { nav.push(.chat(.thread(thread.ref))) }) {
+    WeaveRow(thread.title, subtitle: thread.identity.label, note: Self.note(thread, showsMachine: showsMachine), styledNote: Self.styledNote(thread, showsMachine: showsMachine), titleLineLimit: 1, subtitleLineLimit: 1, insets: WeaveRowInsets.list, action: { nav.push(.chat(.thread(thread.ref))) }) {
       ThreadIdentityMarks(identity: thread.identity)
     } trailing: {
       HStack(spacing: WeaveSpacing.s2) {
@@ -216,6 +216,12 @@ struct ProjectOverviewView: View {
     let machine = showsMachine || thread.placement.runsOn != nil || thread.isUnknown ? thread.placement.label : nil
     let parts = [machine, status(thread, now: now)].compactMap(\.self).filter { !$0.isEmpty }
     return parts.isEmpty ? nil : parts.joined(separator: " · ")
+  }
+
+  /// `note` with each machine's color beside its name.
+  static func styledNote(_ thread: ThreadSummary, showsMachine: Bool, now: Date = .now) -> Text {
+    let machine = showsMachine || thread.placement.runsOn != nil || thread.isUnknown ? MachineMark.text(thread.placement) : nil
+    return MachineMark.joined([machine, status(thread, now: now).flatMap { $0.isEmpty ? nil : Text($0) }])
   }
 
   private static func status(_ thread: ThreadSummary, now: Date) -> String? {

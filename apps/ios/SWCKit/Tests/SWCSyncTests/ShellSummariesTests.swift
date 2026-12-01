@@ -142,8 +142,19 @@ import SWCWire
     #expect(ShellSummaries.preview(thread) == "Line one line two")
 
     thread.status = .running
-    thread.activeWork = ActiveWork(label: "Running tests", startedAt: Date())
-    #expect(ShellSummaries.preview(thread) == "Running tests")
+    thread.activeWork = ActiveWork(label: "npm test -- --run", startedAt: Date(), kind: .command)
+    #expect(ShellSummaries.preview(thread) == "Running a command")
+    // A machine that sends no kind: its fixed labels name it, a command line never shows.
+    thread.activeWork = ActiveWork(label: "npm test -- --run", startedAt: Date())
+    #expect(ShellSummaries.preview(thread) == "Running a step")
+    for (label, phrase) in [("another thread", "Waiting on another thread"), ("a delegated task", "Waiting on a delegated task"), ("a subagent", "Waiting on a subagent"), ("a tool", "Using a tool")] {
+      #expect(ActiveWork(label: label, startedAt: Date()).phrase == phrase)
+    }
+    #expect(ActiveWork(label: "Explore", startedAt: Date(), kind: .subagent).phrase == "Waiting on a subagent")
+    let newer = try WireCoding.decoder.decode(ActiveWork.self, from: Data(#"{"label":"a tool","startedAt":"2026-10-20T10:00:00.000Z","kind":"from-the-future"}"#.utf8))
+    #expect(newer.kind == nil)
+    let started = thread.activeWork?.startedAt
+    #expect(ShellSummaries.threadSummary(thread, environmentId: "m", projectTitle: nil, machineLabel: "M", machineOnline: true).stepStartedAt == started)
 
     thread.pendingRuntimeRequest = PendingRuntimeRequestSummary(id: "r", kind: .command, createdAt: Date())
     #expect(ShellSummaries.preview(thread) == "Approval requested")

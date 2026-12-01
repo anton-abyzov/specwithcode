@@ -66,6 +66,8 @@ public struct MachineSummary: Identifiable, Hashable, Sendable {
   public var label: String
   /// The user's nickname for it, else its short name: what rows and notices show.
   public var displayName: String
+  /// The color it is told apart by, the same on every device.
+  public var color: MachineColor? = nil
   public var status: MachineStatus
   /// e.g. "macOS · arm64"
   public var platform: String?
@@ -250,6 +252,8 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
   public var activity: ThreadActivity
   /// Latest status line or message preview.
   public var preview: String?
+  /// When the step `preview` names ("Running a command") started; nil when it names none.
+  public var stepStartedAt: Date?
   public var updatedAt: Date
   public var activityAt: Date
   public var identity: ThreadIdentity
@@ -799,6 +803,8 @@ extension AppEngine {
 @MainActor @Observable
 public final class AppModel {
   public var machines: [MachineSummary] = []
+  /// Every known machine's color by environment id, also one this phone is not paired with.
+  public var machineColors: [String: MachineColor] = [:]
   /// The personal assistant project, if one exists on any machine.
   public var aide: ProjectSummary?
   /// Percy's rows, `aide` first: one for the seats machines linked, whose

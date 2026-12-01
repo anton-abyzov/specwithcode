@@ -5,7 +5,8 @@ import SwiftUI
 /// push a screen pass `showsChevron: true`.
 ///
 /// A row may add a `note`: one more muted line under the subtitle that keeps
-/// its own line, so a long subtitle cannot push it out.
+/// its own line, so a long subtitle cannot push it out. A styled subtitle or
+/// note draws in place of its plain text, which speech still reads.
 ///
 /// Titles and subtitles wrap. List previews pass line limits; at accessibility
 /// text sizes those limits double so more of the text stays readable. Rows
@@ -15,7 +16,9 @@ import SwiftUI
 public struct WeaveRow<Leading: View, Trailing: View>: View {
   let title: String
   let subtitle: String?
+  let styledSubtitle: Text?
   let note: String?
+  let styledNote: Text?
   let titleLineLimit: Int?
   let subtitleLineLimit: Int?
   let showsChevron: Bool
@@ -31,7 +34,9 @@ public struct WeaveRow<Leading: View, Trailing: View>: View {
   public init(
     _ title: String,
     subtitle: String? = nil,
+    styledSubtitle: Text? = nil,
     note: String? = nil,
+    styledNote: Text? = nil,
     titleLineLimit: Int? = nil,
     subtitleLineLimit: Int? = nil,
     showsChevron: Bool = false,
@@ -44,7 +49,9 @@ public struct WeaveRow<Leading: View, Trailing: View>: View {
   ) {
     self.title = title
     self.subtitle = subtitle
+    self.styledSubtitle = styledSubtitle
     self.note = note
+    self.styledNote = styledNote
     self.titleLineLimit = titleLineLimit
     self.subtitleLineLimit = subtitleLineLimit
     self.showsChevron = showsChevron
@@ -119,14 +126,16 @@ public struct WeaveRow<Leading: View, Trailing: View>: View {
         .lineLimit(scaled(titleLineLimit))
         .fixedSize(horizontal: false, vertical: titleLineLimit == nil)
       if let subtitle {
-        Text(subtitle)
+        (styledSubtitle ?? Text(subtitle))
+          .accessibilityLabel(subtitle)
           .font(.weave(.callout))
           .foregroundStyle(Color.weave.muted)
           .lineLimit(scaled(subtitleLineLimit))
           .fixedSize(horizontal: false, vertical: subtitleLineLimit == nil)
       }
       if let note {
-        Text(note)
+        (styledNote ?? Text(note))
+          .accessibilityLabel(note)
           .font(.weave(.callout))
           .foregroundStyle(Color.weave.muted)
           .lineLimit(scaled(1))

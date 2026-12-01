@@ -300,9 +300,26 @@ extension LiveEngine {
 
   func settingsChanged(_ entry: MachineEntry, _ settings: ServerSettings) {
     guard machines[entry.environmentId] === entry else { return }
-    entry.settings = settings
-    rememberAide(entry)
+    adopt(settings, for: entry)
     schedulePublish()
+  }
+
+  /// Takes the machine's settings from this socket. `getConfig`, the settings
+  /// stream and its first snapshot can arrive out of order, so machine names
+  /// and colors each keep their newest by their own stamps. The first answer on
+  /// a socket replaces what an earlier one or the last launch left, except a
+  /// newer color of a machine it still names.
+  func adopt(_ settings: ServerSettings, for entry: MachineEntry) {
+    var settings = settings
+    if entry.settingsAreLive, let current = entry.settings {
+      settings.machineNicknames = MachineNickname.mergeEntries([current.machineNicknames, settings.machineNicknames])
+    } else {
+      let known = entry.settings?.machineNicknames ?? entry.cachedNicknames ?? [:]
+      settings.machineNicknames = MachineNickname.keepingColors(of: known, in: settings.machineNicknames)
+    }
+    entry.settings = settings
+    entry.settingsAreLive = true
+    rememberSettings(entry)
   }
 
   func teamRulesChanged(_ entry: MachineEntry, _ rules: TeamRulesSummary?) {

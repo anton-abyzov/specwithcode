@@ -1,5 +1,6 @@
 import SwiftUI
 import SWCSync
+import SWCWire
 import Weave
 
 /// One machine a project is on, and how that machine is doing.
@@ -8,6 +9,7 @@ struct ProjectMachine: Identifiable, Hashable {
   let name: String
   let status: WeaveStatus
   let statusLabel: String
+  var color: MachineColor? = nil
 }
 
 extension AppModel {
@@ -21,10 +23,10 @@ extension AppModel {
     return copies.compactMap { id, label, online in
       guard seen.insert(id).inserted else { return nil }
       if let machine = machine(id) {
-        return ProjectMachine(id: id, name: machine.displayName, status: machine.displayStatus, statusLabel: machine.statusLabel)
+        return ProjectMachine(id: id, name: machine.displayName, status: machine.displayStatus, statusLabel: machine.statusLabel, color: machine.color)
       }
       let status: WeaveStatus = online ? .online : .offline
-      return ProjectMachine(id: id, name: label, status: status, statusLabel: status.label)
+      return ProjectMachine(id: id, name: label, status: status, statusLabel: status.label, color: machineColors[id])
     }
   }
 
@@ -33,12 +35,12 @@ extension AppModel {
   func threadMachines(of project: ProjectSummary, threads: [ThreadSummary]) -> [ProjectMachine] {
     var list: [ProjectMachine] = []
     for machine in machines(of: project) where !list.contains(where: { ThreadSummary.sameMachine($0.id, machine.name) }) {
-      list.append(ProjectMachine(id: machine.name, name: machine.name, status: machine.status, statusLabel: machine.statusLabel))
+      list.append(ProjectMachine(id: machine.name, name: machine.name, status: machine.status, statusLabel: machine.statusLabel, color: machine.color))
     }
     for thread in threads where !list.contains(where: { thread.runs(on: $0.id) }) {
       let name = thread.runsOnMachine
       if let machine = machines.first(where: { ThreadSummary.sameMachine($0.displayName, name) }) {
-        list.append(ProjectMachine(id: name, name: machine.displayName, status: machine.displayStatus, statusLabel: machine.statusLabel))
+        list.append(ProjectMachine(id: name, name: machine.displayName, status: machine.displayStatus, statusLabel: machine.statusLabel, color: machine.color))
       } else {
         // Online describes where the thread lives; a machine it runs on that
         // this phone doesn't know reads as offline.
@@ -101,6 +103,7 @@ struct ProjectMachinesLine: View {
       ForEach(machines.prefix(shown)) { machine in
         HStack(spacing: 4) {
           StatusDot(machine.status, size: 7)
+          if let color = machine.color { MachineMark.Swatch(color: color) }
           Text(machine.name).lineLimit(1)
         }
         .fixedSize()
@@ -114,7 +117,8 @@ struct ProjectMachinesLine: View {
   }
 
   private var wrapped: some View {
-    Text(machines.map(\.name).joined(separator: ", "))
+    MachineMark.joined(machines.map { MachineMark.text($0.name, $0.color) }, separator: ", ")
+      .accessibilityLabel(machines.map(\.name).joined(separator: ", "))
       .font(.weave(.footnote))
       .foregroundStyle(Color.weave.muted)
       .fixedSize(horizontal: false, vertical: true)

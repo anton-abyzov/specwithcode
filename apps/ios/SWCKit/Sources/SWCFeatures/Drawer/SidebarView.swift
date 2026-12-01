@@ -317,11 +317,12 @@ struct SidebarView: View {
   }
 
   /// Thread rows folded to a screenful. `details` gives each row's second line and trailing machine.
-  @ViewBuilder private func threadRows(_ threads: [ThreadSummary], details: @escaping (ThreadSummary) -> (String?, String?)) -> some View {
+  /// `showsPlacement` ends that line with where the thread lives and runs.
+  @ViewBuilder private func threadRows(_ threads: [ThreadSummary], showsPlacement: Bool = false, details: @escaping (ThreadSummary) -> (String?, String?)) -> some View {
     let visible = showAllRecents ? threads : Array(threads.prefix(Self.recentCount))
     ForEach(visible) { thread in
       let (detail, machine) = details(thread)
-      ThreadLine(thread: thread, detail: detail, machine: machine)
+      ThreadLine(thread: thread, detail: detail, machine: machine, showsPlacement: showsPlacement)
         .accessibilityIdentifier("sidebar.thread")
         .sidebarItem(.chat(.thread(thread.ref)))
         .threadRowActions(thread)
@@ -491,8 +492,8 @@ struct SidebarView: View {
 
   @ViewBuilder private var recentsSection: some View {
     Section {
-      threadRows(router.sidebarThreads(in: model)) { thread in
-        ([thread.accessWaitLine, thread.projectTitle, thread.placement.subtitle()].compactMap(\.self).joined(separator: " · "), nil)
+      threadRows(router.sidebarThreads(in: model), showsPlacement: true) { thread in
+        ([thread.accessWaitLine, thread.projectTitle].compactMap(\.self).joined(separator: " · "), nil)
       }
     } header: {
       SidebarRecentsHeader(updating: !model.staleMachines.isEmpty)
@@ -616,6 +617,7 @@ private struct ThreadLine: View {
   let thread: ThreadSummary
   var detail: String?
   var machine: String?
+  var showsPlacement = false
 
   var body: some View {
     HStack(spacing: WeaveSpacing.s2) {
@@ -626,8 +628,8 @@ private struct ThreadLine: View {
           .foregroundStyle(Color.weave.ink)
           .lineLimit(1)
           .truncationMode(.tail)
-        if let detail, !detail.isEmpty {
-          Text(detail)
+        if let line, !line.isEmpty {
+          (showsPlacement ? MachineMark.joined([detail.flatMap { $0.isEmpty ? nil : Text($0) }, MachineMark.subtitle(thread.placement)]) : Text(line))
             .font(.weave(.footnote))
             .foregroundStyle(Color.weave.muted)
             .lineLimit(1)
@@ -646,7 +648,7 @@ private struct ThreadLine: View {
       }
       Spacer(minLength: 0)
       if let machine {
-        Text(machine)
+        MachineMark.text(machine, thread.placement.ownerColor)
           .font(.weave(.footnote))
           .foregroundStyle(Color.weave.muted)
           .lineLimit(1)
@@ -657,7 +659,12 @@ private struct ThreadLine: View {
     .contentShape(Rectangle())
     .accessibilityElement(children: .combine)
     .accessibilityLabel(thread.title)
-    .accessibilityValue(([ThreadStatusMark.state(of: thread).label, detail?.isEmpty == false ? detail : model, machine, thread.isUnread ? "Unread" : nil] as [String?]).compactMap { $0 }.joined(separator: ", "))
+    .accessibilityValue(([ThreadStatusMark.state(of: thread).label, line?.isEmpty == false ? line : model, machine, thread.isUnread ? "Unread" : nil] as [String?]).compactMap { $0 }.joined(separator: ", "))
+  }
+
+  /// The second line as speech reads it.
+  private var line: String? {
+    showsPlacement ? [detail, thread.placement.subtitle()].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ") : detail
   }
 
   /// The model, or nil when the thread does not say which one runs it.

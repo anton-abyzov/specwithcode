@@ -60,13 +60,14 @@ public enum ShellSummaries {
   ///   - names: Labels of machines the phone knows only from the main
   ///     machine's roster, so a thread running there still shows its name.
   ///   - nicknames: The user's nicknames by environment id, for every machine.
+  ///   - colors: Each known machine's color by environment id.
   ///   - home: Machines whose projects are listed, as the desktop app lists
   ///     its own machine's (see `listedMachines`). Empty lists every machine.
   ///   - includeAide: False hides Percy: no `aide`, and its chats are left out
   ///     of recents and `threadsByProject`. Nothing on the machines changes.
   ///   - cache: Each machine's rows from the previous build, reused for a
   ///     machine whose rows would come out the same.
-  public static func build(_ machines: [Machine], names: [String: String] = [:], nicknames: [String: String] = [:], home: Set<String> = [], includeAide: Bool = true, cache: Cache? = nil) -> Output {
+  public static func build(_ machines: [Machine], names: [String: String] = [:], nicknames: [String: String] = [:], colors: [String: MachineColor] = [:], home: Set<String> = [], includeAide: Bool = true, cache: Cache? = nil) -> Output {
     let known = machines.map { machine in
       var machine = machine
       if machine.nickname == nil { machine.nickname = nicknames[machine.environmentId] }
@@ -83,7 +84,7 @@ public enum ShellSummaries {
       .compactMap(\.projectOrder)
       .first { !$0.pinned.isEmpty || !$0.unpinned.isEmpty }
     // Every known machine still names threads that run on it.
-    let directory = Directory(machines: known, names: names, nicknames: nicknames)
+    let directory = Directory(machines: known, names: names, nicknames: nicknames, colors: colors)
     let listed = Set(ordered.flatMap { machine in (machine.snapshot?.threads ?? []).map { "\(machine.environmentId)/\($0.id)" } })
     var seats: [AideLink.Seat] = []
     var projects: [ProjectSummary] = []
@@ -308,11 +309,13 @@ public enum ShellSummaries {
     var machines: [String: Peer]
     var names: [String: String]
     var nicknames: [String: String]
+    var colors: [String: MachineColor]
 
-    init(machines: [Machine], names: [String: String], nicknames: [String: String] = [:]) {
+    init(machines: [Machine], names: [String: String], nicknames: [String: String] = [:], colors: [String: MachineColor] = [:]) {
       self.machines = Dictionary(machines.map { ($0.environmentId, Peer(displayName: $0.displayName, online: $0.online || $0.settling, lastSeenAt: $0.online ? nil : $0.lastSeenAt)) }, uniquingKeysWith: { first, _ in first })
       self.names = names
       self.nicknames = nicknames
+      self.colors = colors
     }
 
     func name(_ environmentId: String, reported: String? = nil) -> String {
@@ -335,6 +338,8 @@ public enum ShellSummaries {
     let execution = thread.executionMachineId ?? handoff?.environmentId ?? owner
     let executionName = directory.name(execution, reported: thread.executionMachineLabel ?? handoff?.machineLabel)
     var placement = ThreadPlacement(owner: directory.name(owner), runsOn: execution == owner ? nil : executionName)
+    placement.ownerColor = directory.colors[owner]
+    placement.runsOnColor = execution == owner ? nil : directory.colors[execution]
     if !machine.online && !machine.settling {
       placement.unknown = .init(machine: machine.displayName, lastSeenAt: machine.lastSeenAt)
     } else if thread.executionState == .unknown || (execution != machine.environmentId && directory.isOnline(execution) == false) {
@@ -592,7 +597,7 @@ public enum ShellSummaries {
       return thread.pendingRuntimeRequest?.kind == .authRefresh ? "Sign-in needed" : "Approval requested"
     case .working:
       if let wait = attention.dependencyWait { return wait }
-      if let label = thread.activeWork?.label, !label.isEmpty { return oneLine(label) }
+      if let work = thread.activeWork { return work.phrase }
     case .failed:
       if let error = thread.lastError, !error.isEmpty { return oneLine(error) }
     case .idle:
@@ -629,6 +634,7 @@ public enum ShellSummaries {
       waitsOnUser: (thread.heldQueuedCount ?? 0) > 0 || attention.needsReply
     )
     summary.machineSettling = machineSettling
+    if activity == .working, attention.dependencyWait == nil { summary.stepStartedAt = thread.activeWork?.startedAt }
     summary.isDone = thread.status == .completed
     summary.waitReason = attention.dependencyWait
     summary.asksForAccess = thread.pendingRuntimeRequest?.isAccessRequest == true

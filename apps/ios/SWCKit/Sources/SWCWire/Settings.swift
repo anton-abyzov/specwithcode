@@ -127,11 +127,36 @@ public struct MachineNicknameEntry: Codable, Hashable, Sendable {
   public var name: String
   /// ISO 8601; the newest entry wins when machines disagree.
   public var updatedAt: String
+  /// The color picked for the machine; nil until someone picks one, or for a
+  /// color this build does not know.
+  public var color: MachineColor?
+  /// When the color was chosen, where a merge carried it onto a newer entry
+  /// that states none. The phone's own; machines never send it. Nil means
+  /// `updatedAt`.
+  public var colorUpdatedAt: String?
 
-  public init(name: String, updatedAt: String) {
+  public init(name: String, updatedAt: String, color: MachineColor? = nil, colorUpdatedAt: String? = nil) {
     self.name = name
     self.updatedAt = updatedAt
+    self.color = color
+    self.colorUpdatedAt = colorUpdatedAt
   }
+
+  enum CodingKeys: String, CodingKey { case name, updatedAt, color, colorUpdatedAt }
+
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    name = try c.decode(String.self, forKey: .name)
+    updatedAt = try c.decode(String.self, forKey: .updatedAt)
+    color = try? c.decodeIfPresent(MachineColor.self, forKey: .color)
+    colorUpdatedAt = try? c.decodeIfPresent(String.self, forKey: .colorUpdatedAt)
+  }
+}
+
+/// The eight hues a machine can wear, in the order the contract lists them
+/// (`MACHINE_COLOR_IDS`): a default color depends on that order.
+public enum MachineColor: String, Codable, Hashable, Sendable, CaseIterable {
+  case violet, teal, amber, rose, blue, green, orange, slate
 }
 
 /// The user's order of the projects list on one host: pinned first, then the rest.
