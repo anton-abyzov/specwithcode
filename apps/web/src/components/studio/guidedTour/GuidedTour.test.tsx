@@ -330,6 +330,29 @@ describe("guided tour host (1486)", () => {
     window.innerWidth = width;
   });
 
+  it("finds the target when a phone window widens to desktop (AC-03)", async () => {
+    const width = window.innerWidth;
+    window.innerWidth = 390;
+    const page = drawTargets();
+    const projects = page.querySelector("#sws-side-projects")!;
+    projects.remove();
+    await act(async () => root.render(<GuidedTourHost />));
+    await act(async () => startGuidedTour());
+    await settle();
+    await act(async () => button("Next").click());
+    await settle(TARGET_WAIT_MS + 200);
+    expect(overlay()?.dataset.tourTarget).toBe("none");
+    page.append(projects);
+    await act(async () => {
+      window.innerWidth = 1440;
+      window.dispatchEvent(new Event("resize"));
+    });
+    await settle();
+    expect(overlay()?.dataset.tourTarget).toBe("found");
+    expect(document.querySelector("[data-guided-tour-spotlight]")).not.toBeNull();
+    window.innerWidth = width;
+  });
+
   it("centres the card when the sidebar is collapsed beside the window (AC-03)", async () => {
     const page = drawTargets();
     const projects = page.querySelector("#sws-side-projects")!;
@@ -399,14 +422,18 @@ describe("guided tour host (1486)", () => {
     await settle();
     const pageKeys = vi.fn();
     document.addEventListener("keydown", pageKeys);
-    const press = (type: string, repeat = false) =>
+    const press = (type: string, repeat = false, name = "Escape") =>
       act(async () => {
         document.body.dispatchEvent(
-          new KeyboardEvent(type, { key: "Escape", repeat, bubbles: true, cancelable: true }),
+          new KeyboardEvent(type, { key: name, repeat, bubbles: true, cancelable: true }),
         );
       });
     await press("keydown");
     expect(overlay()).toBeNull();
+    await press("keydown", true);
+    expect(pageKeys).not.toHaveBeenCalled();
+    // Letting go of another key does not let the held one through.
+    await press("keyup", false, "Shift");
     await press("keydown", true);
     expect(pageKeys).not.toHaveBeenCalled();
     await press("keyup");

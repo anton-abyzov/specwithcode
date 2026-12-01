@@ -69,6 +69,7 @@ export function SidebarViewToggle(props: {
           type="button"
           role="tab"
           aria-selected={props.view === option.value}
+          data-guided-tour={option.value === "projects" ? "projects" : undefined}
           onClick={() => props.onChange(option.value)}
           className={cn(
             "h-7 cursor-pointer rounded-md text-xs font-medium transition-colors",

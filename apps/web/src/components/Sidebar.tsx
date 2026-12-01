@@ -5184,7 +5184,7 @@ export default function Sidebar() {
         fixedHeader={
           // Lifted above the stage backdrop, whose fade bleeds below the
           // header and would otherwise paint across the search row's outline.
-          <SidebarGroup className="z-[1]" data-guided-tour="projects">
+          <SidebarGroup className="z-[1]">
             <SidebarThreadHeader
               searchFieldRef={headerSearchRef}
               hasProjects={projectGroups.length > 0}
@@ -5821,7 +5821,10 @@ export default function Sidebar() {
             snoozedThreads.length +
             settledThreads.length ===
             0 ? (
-            <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground">
+            <div
+              className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground"
+              data-guided-tour={projects.length === 0 ? "projects" : undefined}
+            >
               {projects.length === 0 ? (
                 <>
                   <span>No projects yet</span>

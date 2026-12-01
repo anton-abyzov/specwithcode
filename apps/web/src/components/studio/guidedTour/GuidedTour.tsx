@@ -106,7 +106,7 @@ const needsScroll = (rect: TourRect) => {
  * target run in the order they were added).
  */
 let activeKeyHandler: ((event: KeyboardEvent) => void) | null = null;
-/** The key that ended the tour, until it is let go: its repeats must not reach the app. */
+/** The key that ended the tour, until that key is let go: its repeats must not reach the app. */
 let heldKey: string | null = null;
 if (typeof window !== "undefined") {
   for (const type of ["keydown", "keyup", "keypress"] as const)
@@ -114,8 +114,8 @@ if (typeof window !== "undefined") {
       type,
       (event) => {
         if (activeKeyHandler) return activeKeyHandler(event);
-        if (heldKey === null) return;
-        if (event.key === heldKey && event.type === "keydown" && event.repeat) {
+        if (event.key !== heldKey) return;
+        if (event.type === "keydown" && event.repeat) {
           event.preventDefault();
           event.stopImmediatePropagation();
         } else heldKey = null;
@@ -146,6 +146,7 @@ function GuidedTourOverlay({ index }: { readonly index: number }) {
     width: window.innerWidth,
     height: window.innerHeight,
   }));
+  const wide = viewport.width >= DESKTOP_MIN_WIDTH;
   const cardRef = useRef<HTMLDivElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
 
@@ -202,7 +203,8 @@ function GuidedTourOverlay({ index }: { readonly index: number }) {
   }, [finish, index, total]);
   const goBack = useCallback(() => showGuidedTourStep(backStepIndex(index)), [index]);
 
-  // Open the step's page, then wait for its target.
+  // Open the step's page, then wait for its target. Crossing the desktop width shows or hides
+  // the sidebars, so the step looks for its target again.
   useEffect(() => {
     setResolution({ kind: "waiting" });
     setRect(null);
@@ -231,8 +233,7 @@ function GuidedTourOverlay({ index }: { readonly index: number }) {
       const now = Date.now();
       if ((started !== null && now - started >= TARGET_WAIT_MS) || now >= deadline) {
         if (best === null) {
-          const required = step.required && window.innerWidth >= DESKTOP_MIN_WIDTH;
-          setResolution({ kind: required ? "missing" : "none" });
+          setResolution({ kind: step.required && wide ? "missing" : "none" });
         }
         return;
       }
@@ -240,7 +241,7 @@ function GuidedTourOverlay({ index }: { readonly index: number }) {
     };
     poll();
     return () => window.clearTimeout(timer);
-  }, [navigate, step]);
+  }, [navigate, step, wide]);
 
   // Browser Back or Forward means the person left the tour, even to an entry with the same
   // path: the tour's own pages only replace entries, which never fires popstate.

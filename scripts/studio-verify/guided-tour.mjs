@@ -353,6 +353,66 @@ try {
         await page.waitForTimeout(600);
       }
 
+      if (desktop) {
+        // Each optional sidebar marks its own projects part, not a toolbar around it.
+        for (const [sidebar, text] of [
+          ["inboxSidebarEnabled", withProject ? "Projects" : "No projects yet"],
+          ["legacySidebarEnabled", "Projects"],
+        ]) {
+          const stored = await page.evaluate(
+            () => localStorage.getItem("studio:client-settings:v1") ?? "{}",
+          );
+          await page.evaluate(
+            ([value, name]) =>
+              localStorage.setItem(
+                "studio:client-settings:v1",
+                JSON.stringify({ ...JSON.parse(value), [name]: true }),
+              ),
+            [stored, sidebar],
+          );
+          await page.goto(`${origin}/`);
+          await page.getByRole("button", { name: "Quick guides", exact: true }).click();
+          await page.getByRole("button", { name: "Take the tour", exact: true }).click();
+          await overlay.waitFor({ timeout: 5000 });
+          await page.getByRole("button", { name: "Next", exact: true }).click();
+          await page
+            .locator('[data-tour-step="projects"]:not([data-tour-target="waiting"])')
+            .waitFor({ timeout: 8000 });
+          await page.waitForTimeout(250);
+          const marked = await page.evaluate(() => {
+            const ring = document.querySelector("[data-guided-tour-spotlight]");
+            const target = document.querySelector('[data-guided-tour="projects"]');
+            const a = ring?.getBoundingClientRect();
+            const b = target?.getBoundingClientRect();
+            return {
+              text: target?.textContent ?? "",
+              ringed:
+                !!a &&
+                !!b &&
+                a.left <= b.left &&
+                a.right >= b.right &&
+                a.top <= b.top &&
+                a.bottom >= b.bottom,
+            };
+          });
+          await page.screenshot({
+            path: NodePath.join(out, `02-projects-${sidebar}-${name}.png`),
+            animations: "disabled",
+          });
+          check(
+            `${name}: ${sidebar} rings its projects part`,
+            marked.ringed && marked.text.startsWith(text),
+            marked,
+          );
+          await page.keyboard.press("Escape");
+          await overlay.waitFor({ state: "detached", timeout: 5000 });
+          await page.evaluate(
+            (value) => localStorage.setItem("studio:client-settings:v1", value),
+            stored,
+          );
+        }
+      }
+
       // Settings > General > Guided tour starts it again; Esc ends it there.
       await page.goto(`${origin}/settings/general`);
       const again = page.locator("#guided-tour [data-guided-tour-start]");
