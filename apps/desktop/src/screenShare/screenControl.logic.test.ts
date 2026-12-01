@@ -170,9 +170,17 @@ describe("screen control rules", () => {
     ]);
     expect(keys([{ t: "key", code: "KeyA", down: true, repeat: false }])).toBeNull();
     expect(keys([{ t: "key", code: "KeyA", down: true, caps: "on" }])).toBeNull();
-    expect(keys([{ t: "key", code: "Fn", down: true }])).toBeNull();
+    expect(keys([{ t: "key", code: "MediaPlayPause", down: true }])).toBeNull();
     // A ping: no events, only word that the viewer is still there.
     expect(keys([])).toEqual({ displayId: "1", events: [] });
+  });
+
+  it("reads Fn (fn) and holds it like a modifier: letting go of Command keeps it", () => {
+    const keys = (events: ReadonlyArray<unknown>) => parseInputRecord({ displayId: "1", events });
+    expect(keys([{ t: "key", code: "Fn", down: true }])?.events).toEqual([
+      { t: "key", code: "Fn", down: true },
+    ]);
+    expect(keysLetGoWithCommand("MetaLeft", ["Fn", "KeyE"])).toEqual(["KeyE"]);
   });
 
   it("lets go of keys pressed with Command when Command is let go (keys2)", () => {

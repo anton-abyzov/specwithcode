@@ -92,7 +92,8 @@ is turned off, or when the app quits. One device views at a time.
 
 While the Mac is locked the viewer shows "This Mac is locked" and no picture. Unlocking it is done
 at the machine. A running screen saver counts as locked too, even one without a password, so it is
-woken at the machine as well.
+woken at the machine as well. The Mac's input helper counts the saver as running while macOS's
+screen saver app is open, whatever app reads as front.
 
 ## What the viewer gets
 
@@ -294,6 +295,18 @@ could not set them aside, input is sent anyway and the viewer says Cmd+Q and Cmd
 it. The window gets them back when control ends, when the page reloads or goes to another page, or
 when its renderer crashes. A
 viewer sends the newer keys and fields only to a Mac that announces them (`keys2`).
+
+A Mac on the app from December 1, 2026 also takes the Fn (Globe) key (`fn`): it is held like a
+modifier, and keys pressed while it is held carry macOS's Fn flag. Whether a browser reports Fn at
+all depends on the browser and keyboard; with "Mac shortcuts here" captured, the Mac's own key tap
+reports it. When the Mac reads a modifier from its own keyboard, a keyboard that sets only the
+shared Shift (or Control, Option, Command) flag with no left or right bit counts as the left key.
+
+The viewer reads what the Mac sends in the order it came. When it falls behind (a picture still
+being drawn), a picture that a newer one already replaced is confirmed and not drawn; nothing
+else is skipped. If more than 64 MB waits to be read, the view ends instead of growing. A refused
+Apps list ask (it waited too long on the Mac) is asked again after 2, 4 and 8 seconds while control
+lasts.
 
 Command+Tab and Command+Space typed on a viewing Mac act on that Mac: macOS handles them before any
 window sees them. To reach the controlled Mac's switcher, hold Option and press Tab there (Option+Tab

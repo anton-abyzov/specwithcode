@@ -79,20 +79,13 @@ let keyCodes: [String: CGKeyCode] = [
   // keys2 (November 30, 2026): sent only by a viewer that heard this machine announce it.
   "NumpadClear": 0x47, "Help": 0x72, "F20": 0x5A, "IntlYen": 0x5D, "IntlRo": 0x5E,
   "Lang1": 0x68, "Lang2": 0x66, "ContextMenu": 0x6E,
+  // fn (December 1, 2026): sent only by a viewer that heard this machine announce it.
+  "Fn": 0x3F,
 ]
 
-// Each modifier's flag plus its left or right device bit (IOLLEvent.h NX_DEVICE*KEYMASK), as a
-// real keyboard sets them, so apps that tell Left from Right Shift or Option read it right.
-let modifierFlags: [String: CGEventFlags] = [
-  "ShiftLeft": [.maskShift, CGEventFlags(rawValue: 0x02)],
-  "ShiftRight": [.maskShift, CGEventFlags(rawValue: 0x04)],
-  "ControlLeft": [.maskControl, CGEventFlags(rawValue: 0x01)],
-  "ControlRight": [.maskControl, CGEventFlags(rawValue: 0x2000)],
-  "AltLeft": [.maskAlternate, CGEventFlags(rawValue: 0x20)],
-  "AltRight": [.maskAlternate, CGEventFlags(rawValue: 0x40)],
-  "MetaLeft": [.maskCommand, CGEventFlags(rawValue: 0x08)],
-  "MetaRight": [.maskCommand, CGEventFlags(rawValue: 0x10)],
-]
+// Each modifier's flag plus its left or right device bit, and Fn's flag (`modifierBits` in
+// Gate.swift), as a real keyboard sets them.
+let modifierFlags: [String: CGEventFlags] = modifierBits.mapValues { CGEventFlags(rawValue: $0) }
 
 
 var heldKeys: Set<String> = []
@@ -126,8 +119,10 @@ func say(_ object: [String: Any]) {
 /// D-17), and the session last: a lock that lands while the front app is read is still seen.
 func screenFacts() -> ScreenFacts {
   let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+  let saver = !NSRunningApplication.runningApplications(withBundleIdentifier: screenSaverEngine).isEmpty
   let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-  return screenFactsFrom(session: session, front: front, secureInput: false, promptWindows: [])
+  return screenFactsFrom(
+    session: session, front: front, secureInput: false, promptWindows: [], saverRunning: saver)
 }
 
 /// What stops input right now, read fresh: "locked", or nil when nothing does.
@@ -155,13 +150,8 @@ func block(fresh: Bool) -> String? {
   return value
 }
 
-let ownKeyFlags: CGEventFlags = [.maskNumericPad, .maskSecondaryFn, .maskNonCoalesced]
-
 func flags() -> CGEventFlags {
-  var out = CGEventFlags()
-  for key in heldKeys { if let flag = modifierFlags[key] { out.insert(flag) } }
-  if capsOn { out.insert(.maskAlphaShift) }
-  return out
+  CGEventFlags(rawValue: heldFlagBits(held: heldKeys, capsOn: capsOn))
 }
 
 func mouseType(_ button: String, down: Bool) -> (CGEventType, CGMouseButton) {
@@ -374,8 +364,10 @@ func postKey(_ code: String, down: Bool, repeating: Bool = false) {
   }
   guard let event = CGEvent(keyboardEventSource: nil, virtualKey: virtual, keyDown: down) else { return }
   // Only the key's own bits stay (numeric pad on arrows, Fn on F keys, non-coalesced); nothing
-  // else a fresh event may carry, so no state on this Mac leaks in. The held modifiers are added.
-  event.flags = event.flags.intersection(ownKeyFlags).union(flags())
+  // else a fresh event may carry, so no state on this Mac leaks in. The held modifiers are added
+  // (Gate.swift `postedKeyFlags`).
+  event.flags = CGEventFlags(
+    rawValue: postedKeyFlags(code: code, fresh: event.flags.rawValue, held: heldKeys, capsOn: capsOn))
   if repeating { event.setIntegerValueField(.keyboardEventAutorepeat, value: 1) }
   event.post(tap: .cghidEventTap)
   // macOS sends no key-up for a key pressed with Command held: letting go of Command lets go of it.
@@ -637,7 +629,7 @@ func postChord(_ keys: [String]) -> Bool {
     guard block(fresh: true) == nil else { break }
     if entry.own {
       guard let event = CGEvent(keyboardEventSource: nil, virtualKey: entry.virtual, keyDown: true) else { break }
-      event.flags = event.flags.intersection(ownKeyFlags).union(entry.flags)
+      event.flags = event.flags.intersection(CGEventFlags(rawValue: ownKeyBits)).union(entry.flags)
       event.post(tap: .cghidEventTap)
     }
     down += 1
@@ -646,7 +638,7 @@ func postChord(_ keys: [String]) -> Bool {
   for (index, entry) in pressed.prefix(down).enumerated().reversed() where entry.own {
     let flags = (index > 0 ? pressed[index - 1].flags : CGEventFlags()).union(kept)
     guard let event = CGEvent(keyboardEventSource: nil, virtualKey: entry.virtual, keyDown: false) else { continue }
-    event.flags = event.flags.intersection(ownKeyFlags).union(flags)
+    event.flags = event.flags.intersection(CGEventFlags(rawValue: ownKeyBits)).union(flags)
     event.post(tap: .cghidEventTap)
   }
   return down == pressed.count

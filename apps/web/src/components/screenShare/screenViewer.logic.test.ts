@@ -37,6 +37,8 @@ import {
   type ScreenViewerEffect,
   type ScreenViewerEvent,
   type ScreenViewerModel,
+  SCREEN_VIEWER_APPS_RETRIES,
+  SCREEN_VIEWER_APPS_RETRY_MS,
 } from "./screenViewer.logic";
 
 const T0 = 1_000_000;
@@ -912,6 +914,47 @@ describe("Keys bar and Apps strip (1519 actions)", () => {
       type: SCREEN_SHARE_RECORD.action,
       name: "apps",
     });
+  });
+
+  it("tries an expired open-apps ask again a few times while it can act (#1099 round 6)", () => {
+    const on = controllingWith(withActions);
+    const asks = (effects: ReadonlyArray<ScreenViewerEffect>) =>
+      sent(effects).filter((record) => record.type === SCREEN_SHARE_RECORD.action).length;
+    const refuse = (now: number) =>
+      reply(SCREEN_SHARE_RECORD.actionResult, { name: "apps", ok: false }, now);
+    // The first ask expired in the helper's queue: nothing else changes on the machine.
+    let model = run([refuse(T0)], on.model).model;
+    expect(model.actions?.asked).toBe(false);
+    expect(asks(run([{ t: "tick", now: T0 + 1_000 }], model).effects)).toBe(0);
+    const retried = run([{ t: "tick", now: T0 + SCREEN_VIEWER_APPS_RETRY_MS }], model);
+    expect(asks(retried.effects)).toBe(1);
+    expect(retried.model.actions?.asked).toBe(true);
+    // Each refusal waits twice as long; after the last retry the ticks stop asking.
+    model = retried.model;
+    let now = T0 + SCREEN_VIEWER_APPS_RETRY_MS;
+    let total = 1;
+    for (let round = 2; round <= SCREEN_VIEWER_APPS_RETRIES + 1; round += 1) {
+      model = run([refuse(now)], model).model;
+      for (let tick = 1; tick <= 40; tick += 1) {
+        const step = run([{ t: "tick", now: now + tick * 1_000 }], model);
+        total += asks(step.effects);
+        model = step.model;
+      }
+      now += 40_000;
+    }
+    expect(total).toBe(SCREEN_VIEWER_APPS_RETRIES);
+    expect(model.actions?.retryAt).toBeUndefined();
+    // A state record still asks once the budget is spent.
+    expect(asks(run([state(withActions, now)], model).effects)).toBe(1);
+    // While locked a due retry waits; a list ends the refusals.
+    const locked = run([refuse(T0), state({ phase: "locked" })], on.model).model;
+    expect(asks(run([{ t: "tick", now: T0 + 60_000 }], locked).effects)).toBe(0);
+    const listed = run(
+      [{ t: "tick", now: T0 + SCREEN_VIEWER_APPS_RETRY_MS }, reply(SCREEN_SHARE_RECORD.apps, { apps: [] })],
+      run([refuse(T0)], on.model).model,
+    ).model;
+    expect(listed.actions?.refusals).toBeUndefined();
+    expect(listed.actions?.retryAt).toBeUndefined();
   });
 
   it("ends on an apps record it did not ask for, or one it cannot read", () => {

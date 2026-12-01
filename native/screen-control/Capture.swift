@@ -56,7 +56,7 @@ final class ViewerCapture {
     let down: Bool
     if type == .flagsChanged {
       if code == "CapsLock" { down = true }
-      else if let modifier = modifierFlags[code] { down = flags.contains(modifier) }
+      else if let modifier = modifierDown(code, flags: flags.rawValue) { down = modifier }
       else { return pass }
     } else { down = type == .keyDown }
     say(["t": "key", "code": code, "down": down, "caps": flags.contains(.maskAlphaShift),

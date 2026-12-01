@@ -77,6 +77,46 @@ struct GateTests {
     expect(heldModifierCodes(0x80000 | 0x40 | 0x40000 | 0x2000) == ["ControlRight", "AltRight"], "right Control and Option")
     expect(heldModifierCodes(0x80000) == ["AltLeft"], "a family flag with no side bit goes as left")
     expect(heldModifierCodes(0x04) == [], "a side bit without its family flag is not held")
+    expect(heldModifierCodes(0x800000) == ["Fn"], "Fn held after a reset")
+    // A modifier's flagsChanged on this Mac (AC-44): the side bits decide; only the shared family
+    // flag set (no side bit) reads as the left key, so it is never lost.
+    expect(modifierDown("ShiftLeft", flags: 0x20000 | 0x02) == true, "left Shift down")
+    expect(modifierDown("ShiftLeft", flags: 0x20000 | 0x04) == false, "left Shift up, right still held")
+    expect(modifierDown("ShiftRight", flags: 0x20000 | 0x04) == true, "right Shift down")
+    expect(modifierDown("ShiftRight", flags: 0x20000 | 0x02) == false, "right Shift up, left still held")
+    expect(modifierDown("ShiftLeft", flags: 0x20000) == true, "shared Shift flag only: left down")
+    expect(modifierDown("ShiftRight", flags: 0x20000) == false, "shared Shift flag only: not counted twice")
+    expect(modifierDown("ShiftLeft", flags: 0) == false, "Shift up")
+    expect(modifierDown("MetaRight", flags: 0x100000 | 0x10) == true, "right Command down")
+    expect(modifierDown("Fn", flags: 0x800000) == true, "Fn down")
+    expect(modifierDown("Fn", flags: 0) == false, "Fn up")
+    expect(modifierDown("KeyA", flags: 0x20000) == nil, "not a modifier")
+    // Posted flags (AC-44): each held modifier with its own side bit; Fn's flag while Fn is held.
+    expect(
+      heldFlagBits(held: ["ShiftLeft", "ShiftRight"], capsOn: false) == 0x20000 | 0x02 | 0x04,
+      "both Shifts held carry both side bits")
+    expect(
+      heldFlagBits(held: ["ShiftRight"], capsOn: false) == 0x20000 | 0x04,
+      "left Shift let go with right held: Shift stays with the right bit only")
+    expect(heldFlagBits(held: ["Fn"], capsOn: false) == 0x800000, "Fn held")
+    expect(heldFlagBits(held: [], capsOn: true) == 0x10000, "Caps Lock on")
+    let freshArrow: UInt64 = 0x200000 | 0x800000 | 0x100
+    expect(
+      postedKeyFlags(code: "ArrowLeft", fresh: freshArrow | 0x20000, held: [], capsOn: false) == freshArrow,
+      "an arrow keeps its own numeric pad and Fn bits; a stray Shift from this Mac does not leak")
+    expect(
+      postedKeyFlags(code: "KeyE", fresh: 0x100, held: ["Fn"], capsOn: false) == 0x100 | 0x800000,
+      "a key pressed with Fn held carries Fn")
+    expect(
+      postedKeyFlags(code: "KeyE", fresh: 0x100, held: [], capsOn: false) == 0x100,
+      "no Fn once Fn is let go")
+    expect(
+      postedKeyFlags(code: "Fn", fresh: 0x800000 | 0x100, held: [], capsOn: false) == 0x100,
+      "Fn's own key-up carries no Fn")
+    expect(
+      postedKeyFlags(code: "Fn", fresh: 0x100, held: ["Fn"], capsOn: false) == 0x100 | 0x800000,
+      "Fn's own key-down carries Fn")
+    expect(modifierCodes.contains("Fn"), "Fn is not let go with Command")
     // What is on screen: only a lock blocks. A browser in front, secure input on and a
     // system prompt up block nothing (1490 D-04 removed, November 30, 2026).
     expect(screenBlock(unlocked) == nil, "an unlocked Mac blocks nothing")
@@ -103,6 +143,23 @@ struct GateTests {
     expect(
       screenBlock(facts(front: "com.apple.ScreenSaver.Engine")) == "locked",
       "a screen saver in front counts as locked, as the picture side counts it")
+    // D-02 (December 1, 2026): a running saver blocks whatever app reads as front; with no saver
+    // running nothing changes.
+    expect(
+      screenBlock(screenFactsFrom(
+        session: unlockedSession, front: "com.apple.finder", secureInput: false, promptWindows: [],
+        saverRunning: true)) == "locked",
+      "a screen saver running behind another front app counts as locked")
+    expect(
+      screenBlock(screenFactsFrom(
+        session: session(["CGSSessionScreenIsLocked": 1]), front: "com.apple.finder", secureInput: false,
+        promptWindows: [], saverRunning: true)) == "locked",
+      "a password screen saver (session locked) counts as locked")
+    expect(
+      screenBlock(screenFactsFrom(
+        session: unlockedSession, front: "com.apple.finder", secureInput: false, promptWindows: [],
+        saverRunning: false)) == nil,
+      "no saver running blocks nothing")
     // A lock stops input (D-02), and what cannot be read counts as locked.
     expect(screenBlock(facts(locked: true)) == "locked", "a locked session")
     expect(screenBlock(facts(locked: true, front: "com.google.Chrome")) == "locked", "locked with a browser")
