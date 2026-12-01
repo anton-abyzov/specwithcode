@@ -393,6 +393,9 @@ describe("silence", () => {
     expect(heard("merge в main", "en").text).toBe("merge main");
     expect(heard("視聴ありがとう。", "en").dropped).toBe("script");
     expect(heard("42", "en").text).toBe("42");
+    // Brackets with a number in them were said, not a sound tag.
+    expect(heard("(42 dollars) Спасибо за просмотр.", "en").text).toBe("(42 dollars)");
+    expect(heard("(music) Спасибо за просмотр.", "en").dropped).toBe("invented");
     // Greek pinned, Cyrillic heard: the case that used to pass.
     expect(heard("Привет как дела", "el").dropped).toBe("script");
     expect(heard("Καλημέρα σας", "el").text).toBe("Καλημέρα σας");

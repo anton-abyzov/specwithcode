@@ -286,9 +286,10 @@ export const SPEECH_PEAK = 0.02;
 /**
  * What Whisper writes when nobody spoke: sound tags, a lone "you", and the
  * sign-offs of the videos it learned from. Nobody dictates these as a whole phrase.
+ * A sound tag has no digits: "(42 dollars)" is something said in brackets.
  */
 const INVENTIONS =
-  /^(?:\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|[\p{P}\p{S}\s]+|you|(?:thanks|thank you)(?: so much)? for watching|(?:(?:we|i)(?:'ll| will) )?see you (?:in the next (?:video|one)|next time)|subtitles by .*|(?:please |don't forget to )?(?:like and )?subscribe(?: to (?:my|the|our) channel)?|спасибо за просмотр|продолжение следует|субтитры .*)[.!…]*$/iu;
+  /^(?:\[[^\]\d]*\]|\([^)\d]*\)|\*[^*\d]*\*|[\p{P}\p{S}\s]+|you|(?:thanks|thank you)(?: so much)? for watching|(?:(?:we|i)(?:'ll| will) )?see you (?:in the next (?:video|one)|next time)|subtitles by .*|(?:please |don't forget to )?(?:like and )?subscribe(?: to (?:my|the|our) channel)?|спасибо за просмотр|продолжение следует|субтитры .*)[.!…]*$/iu;
 
 /** Real words when spoken, and what a recognizer makes of a near-silent recording. */
 const QUIET_WORDS = /^(?:thank you|thanks|bye|спасибо)[.!]?$/iu;
