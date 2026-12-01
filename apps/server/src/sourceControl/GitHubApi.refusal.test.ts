@@ -26,6 +26,8 @@ interface Machine {
   readonly source?: GitHubCredentials.GitHubCredentialSource;
   /** The logins GitHub lets write to the repository. */
   readonly writers: ReadonlyArray<string>;
+  /** How GitHub refuses the others: 422 "must be a collaborator", or 404 for a private repository. */
+  readonly refusal?: 422 | 404;
 }
 
 function harness(machine: Machine) {
@@ -71,7 +73,7 @@ function harness(machine: Machine) {
         Effect.sync(() => {
           freshReads.push(options?.fresh === true);
           if (options?.fresh === true) current = machine.logins.fresh;
-          return current.length > 0 ? current : machine.logins.fresh;
+          return current;
         }),
       invalidate: () => Effect.void,
     }),
@@ -84,7 +86,9 @@ function harness(machine: Machine) {
       sentAs.push(login);
       const response = machine.writers.includes(login)
         ? new Response(JSON.stringify({ number: 7 }), { status: 201 })
-        : new Response(JSON.stringify(COLLABORATOR_REFUSAL), { status: 422 });
+        : machine.refusal === 404
+          ? new Response(JSON.stringify({ message: "Not Found" }), { status: 404 })
+          : new Response(JSON.stringify(COLLABORATOR_REFUSAL), { status: 422 });
       return Effect.succeed(HttpClientResponse.fromWeb(request, response));
     }),
   );
@@ -174,6 +178,61 @@ describe("GitHubApi refusals", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("never retries the owner login a stale login list hid, and names it", () => {
+    const { layer, sentAs } = harness({
+      logins: { stale: [], fresh: [{ login: "anton-abyzov", active: true }] },
+      writers: [],
+    });
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(openPullRequest);
+      expect(error._tag === "GitHubApiResponseError" && error.account).toBe("anton-abyzov");
+      expect(sentAs).toEqual(["anton-abyzov"]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("names the active login a stale login list hid when there is no owner login", () => {
+    const { layer, sentAs } = harness({
+      logins: { stale: [], fresh: [ACTIVE_OTHER] },
+      writers: ["anton-abyzov"],
+    });
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(openPullRequest);
+      expect(error._tag).toBe("GitHubApiResponseError");
+      if (error._tag !== "GitHubApiResponseError") return;
+      expect(error.account).toBe("abycrash");
+      expect(error.repository).toBe("anton-abyzov/specweave-umb");
+      expect(GitHubApi.isWriteRefusal(error)).toBe(true);
+      expect(sentAs).toEqual(["abycrash"]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("retries a write to a private repository GitHub hid behind a 404", () => {
+    const { layer, sentAs } = harness({
+      logins: { stale: [], fresh: [ACTIVE_OTHER, OWNER] },
+      writers: ["anton-abyzov"],
+      refusal: 404,
+    });
+    return Effect.gen(function* () {
+      const response = yield* openPullRequest;
+      expect(response.status).toBe(201);
+      expect(sentAs).toEqual(["abycrash", "anton-abyzov"]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("names the login a 404 write went out as when gh holds no owner login", () => {
+    const { layer, sentAs } = harness({
+      logins: { stale: [], fresh: [ACTIVE_OTHER] },
+      writers: [],
+      refusal: 404,
+    });
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(openPullRequest);
+      expect(error._tag).toBe("GitHubApiNotFoundError");
+      expect(error._tag === "GitHubApiNotFoundError" && error.account).toBe("abycrash");
+      expect(sentAs).toEqual(["abycrash"]);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("never overrides a token saved in Settings or set in the environment", () =>
     Effect.gen(function* () {
       for (const source of ["settings", "env"] as const) {
@@ -191,6 +250,21 @@ describe("GitHubApi refusals", () => {
       }
     }),
   );
+});
+
+describe("isWriteRefusal", () => {
+  it("matches GitHub's access refusals, with or without the trailing 'by'", () => {
+    const refusal = (message: string) =>
+      new GitHubApi.GitHubApiResponseError({
+        host: "github.com",
+        operation: "createPullRequest",
+        status: 403,
+        githubErrors: [message],
+      });
+    expect(GitHubApi.isWriteRefusal(refusal("Resource not accessible"))).toBe(true);
+    expect(GitHubApi.isWriteRefusal(refusal("Resource not accessible by integration"))).toBe(true);
+    expect(GitHubApi.isWriteRefusal(refusal("Validation Failed"))).toBe(false);
+  });
 });
 
 describe("repositoryOfPath", () => {

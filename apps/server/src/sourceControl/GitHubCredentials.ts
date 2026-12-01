@@ -421,9 +421,16 @@ export const make = Effect.gen(function* () {
     logins: (rawHost, options) => {
       const host = normalizeHost(rawHost);
       if (!isGitHubHost(host)) return Effect.succeed([]);
-      return (options?.fresh === true ? Cache.invalidate(loginCache, host) : Effect.void).pipe(
-        Effect.andThen(Cache.get(loginCache, host)),
-      );
+      // A fresh read also drops owner tokens: a `gh auth token --user` that failed moments ago
+      // would otherwise answer the retry with the active login again.
+      const owned = [...(ownerKeys.get(host) ?? [])];
+      return (
+        options?.fresh === true
+          ? Cache.invalidate(loginCache, host).pipe(
+              Effect.andThen(Effect.forEach(owned, (key) => Cache.invalidate(cache, key))),
+            )
+          : Effect.void
+      ).pipe(Effect.andThen(Cache.get(loginCache, host)));
     },
   });
 });

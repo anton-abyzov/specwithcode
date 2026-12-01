@@ -352,6 +352,21 @@ describe("GitHubCredentials", () => {
       }).pipe(Effect.provide(layer));
     });
 
+    it.effect("asks for the owner's token again after a fresh login read", () => {
+      const signedOut = ["acme"];
+      const { layer } = harness({}, signedOut, {}, undefined, ["other", "acme"]);
+      return Effect.gen(function* () {
+        const credentials = yield* GitHubCredentials.GitHubCredentials;
+        const first = yield* credentials.get("github.com", { owner: "acme" });
+        expect(Redacted.value(first.token)).toBe("active-token");
+        // gh can hand the owner's token now; a fresh read must not keep the failed answer.
+        signedOut.length = 0;
+        yield* credentials.logins("github.com", { fresh: true });
+        const second = yield* credentials.get("github.com", { owner: "acme" });
+        expect(Redacted.value(second.token)).toBe("token-for-acme");
+      }).pipe(Effect.provide(layer));
+    });
+
     it.effect("lists gh's logins without reading a token", () => {
       const { layer, calls } = harness({}, [], {}, undefined, ["other", "acme"]);
       return Effect.gen(function* () {
