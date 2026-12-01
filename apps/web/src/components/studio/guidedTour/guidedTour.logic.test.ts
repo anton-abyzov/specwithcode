@@ -85,6 +85,15 @@ describe("guided tour copy (1486 AC-06, AC-07)", () => {
     }
   });
 
+  it("keeps each translated body to one sentence", () => {
+    for (const locale of LOCALES)
+      for (const step of GUIDED_TOUR_STEPS)
+        expect(
+          translatePhrase(locale, step.body)?.match(/[.!?](\s|$)|[。！？]/g)?.length,
+          `${locale} ${step.id}`,
+        ).toBe(1);
+  });
+
   it("fills every {slot} a body names", () => {
     for (const step of GUIDED_TOUR_STEPS) {
       const slots = [...step.body.matchAll(/\{(\w+)\}/g)].map((match) => match[1]);

@@ -41,7 +41,7 @@ export const guidedTourKo: PhraseCatalog = {
   "{machines} lists this machine and any you join; with one machine, nothing here needs setting until you join another.":
     "{machines}에는 이 컴퓨터와 연결한 컴퓨터가 표시되며, 컴퓨터가 한 대라면 다른 컴퓨터를 연결할 때까지 여기서 설정할 것이 없습니다.",
   "Move thread… in a chat's menu runs it on another machine, and Move running threads… hands off the running chats marked Keep ready to move; with one machine, nothing here needs setting until you join another.":
-    "채팅 메뉴의 Move thread…는 다른 컴퓨터에서 실행하고, 실행 중인 스레드 이동…은 Keep ready to move로 표시된 실행 중인 채팅을 넘깁니다. 컴퓨터가 한 대라면 다른 컴퓨터를 연결할 때까지 여기서 설정할 것이 없습니다.",
+    "채팅 메뉴의 Move thread…는 다른 컴퓨터에서 실행하고, 실행 중인 스레드 이동…은 Keep ready to move로 표시된 실행 중인 채팅을 넘기며, 컴퓨터가 한 대라면 다른 컴퓨터를 연결할 때까지 여기서 설정할 것이 없습니다.",
   "Take it again": "다시 보기",
   "Start this tour again here or from Quick guides on Overview.":
     "이 투어는 여기나 개요의 빠른 가이드에서 다시 시작할 수 있습니다.",

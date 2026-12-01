@@ -12,7 +12,7 @@ export const guidedTourJa: PhraseCatalog = {
   Complex: "複雑",
   "A quick tour": "かんたんツアー",
   "Fourteen stops show where skills, other machines, model tracks and settings live, and nothing changes while you look.":
-    "14 か所で、スキル、他のマシン、モデルトラック、設定の場所を案内します。見ている間は何も変わりません。",
+    "14 か所で、スキル、他のマシン、モデルトラック、設定の場所を案内し、見ている間は何も変わりません。",
   "Each project keeps its chats here, and a chat's menu holds Project settings for it.":
     "各プロジェクトのチャットはここにまとまり、チャットのメニューに Project settings があります。",
   "Settings for one project": "プロジェクトごとの設定",
