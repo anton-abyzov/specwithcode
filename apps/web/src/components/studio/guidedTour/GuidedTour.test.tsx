@@ -15,6 +15,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 import { QuickGuides } from "../QuickGuides";
+import { onDesktopMenuAction } from "./desktopMenuActions";
 import { GuidedTourHost, TARGET_WAIT_MS } from "./GuidedTour";
 import { GUIDED_TOUR_STEPS } from "./guidedTour.logic";
 import { endGuidedTour, getGuidedTourState, startGuidedTour } from "./guidedTourStore";
@@ -440,6 +441,29 @@ describe("guided tour host (1486)", () => {
     await press("keydown");
     expect(pageKeys).toHaveBeenCalledTimes(1);
     document.removeEventListener("keydown", pageKeys);
+  });
+
+  it("keeps desktop menu actions from the app, except those from outside the window (AC-04)", async () => {
+    drawTargets();
+    await act(async () => root.render(<GuidedTourHost />));
+    let send: (action: string) => void = () => {};
+    const listener = vi.fn();
+    const onMenuAction = (next: typeof send) => {
+      send = next;
+      return () => {};
+    };
+    onDesktopMenuAction({ onMenuAction }, listener);
+    await act(async () => startGuidedTour());
+    await settle();
+    for (const action of ["open-settings", "view.reopenClosed", "paste-as-text"])
+      await act(async () => send(action));
+    expect(listener).not.toHaveBeenCalled();
+    expect(getGuidedTourState().open).toBe(true);
+    await act(async () => send("open-screen-share-settings"));
+    expect(listener).toHaveBeenCalledWith("open-screen-share-settings");
+    expect(overlay()).toBeNull();
+    await act(async () => send("open-settings"));
+    expect(listener).toHaveBeenLastCalledWith("open-settings");
   });
 
   it("treats a missing optional target as a plain centred step (AC-03)", async () => {
