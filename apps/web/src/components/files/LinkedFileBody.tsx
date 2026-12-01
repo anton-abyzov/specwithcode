@@ -2,13 +2,7 @@ import type { EnvironmentId, ScopedThreadRef } from "@specweave-studio/contracts
 import { mediaFileReference } from "@specweave-studio/client-runtime/media-reference";
 import { filePreviewDelimiter } from "@specweave-studio/shared/delimitedPreview";
 import { filePreviewKind, type FilePreviewKind } from "@specweave-studio/shared/filePreview";
-import {
-  createContext,
-  type ReactNode,
-  useContext,
-  useMemo,
-  useState,
-} from "react";
+import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
 
 import { useAssetUrlState } from "~/assets/assetUrls";
 import { useTx } from "~/i18n";
@@ -137,13 +131,24 @@ function LinkedAssetPreview(props: {
   }
   switch (props.kind) {
     case "html":
-      return <BrowserDocumentFrame src={asset.url} title={props.name} pdf={false} lockedFile />;
+      return (
+        <BrowserDocumentFrame
+          src={asset.url}
+          title={props.name}
+          pdf={false}
+          lockedFile
+          fileLinks={{
+            environmentId: props.environmentId,
+            threadRef: props.threadRef,
+            cwd: props.cwd,
+            filePath: props.absolutePath,
+          }}
+        />
+      );
     case "pdf":
       return <BrowserDocumentFrame src={asset.url} title={props.name} pdf />;
     case "image":
-      return (
-        <ViewerImageStage src={asset.url} name={props.name} onError={() => undefined} />
-      );
+      return <ViewerImageStage src={asset.url} name={props.name} onError={() => undefined} />;
     case "video":
       return (
         <video

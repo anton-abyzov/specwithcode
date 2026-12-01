@@ -1,4 +1,8 @@
-import type { ScopedThreadRef } from "@specweave-studio/contracts";
+import type { EnvironmentId, ScopedThreadRef } from "@specweave-studio/contracts";
+import {
+  readHtmlFileLinkRequest,
+  resolveHtmlFileLink,
+} from "@specweave-studio/shared/htmlFileLinks";
 import {
   HTML_RENDER_COPY_PATH_METHOD,
   HTML_RENDER_OPEN_FILE_METHOD,
@@ -17,6 +21,7 @@ import {
 } from "@specweave-studio/shared/htmlRender";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { toastManager } from "~/components/ui/toast";
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { openFileInFront } from "~/lib/openInFront";
@@ -64,6 +69,8 @@ export function BrowserDocumentFrame(props: {
   readonly htmlRender?: boolean;
   /** Workspace file page. The server wraps it. Attachments leave this off. */
   readonly lockedFile?: boolean;
+  /** Where a file page lives, so its local links open in the viewer. Without it they are refused. */
+  readonly fileLinks?: HtmlFileLinkContext | undefined;
 }) {
   const className = "min-h-0 flex-1 border-0 bg-white";
   return props.pdf ? (
@@ -77,7 +84,12 @@ export function BrowserDocumentFrame(props: {
   ) : props.htmlRender ? (
     <HtmlRenderPage key={props.src} src={props.src} title={props.title} />
   ) : props.lockedFile ? (
-    <HtmlFileFrame src={props.src} title={props.title} className={className} />
+    <HtmlFileFrame
+      src={props.src}
+      title={props.title}
+      className={className}
+      fileLinks={props.fileLinks}
+    />
   ) : (
     <iframe
       key={props.src}
@@ -90,30 +102,93 @@ export function BrowserDocumentFrame(props: {
 }
 
 /**
+ * The file a framed page is, as the app opened it: its absolute path on the
+ * machine that serves it, and where a file it links should open. It comes
+ * from the app, never from the page.
+ */
+export interface HtmlFileLinkContext {
+  readonly environmentId: EnvironmentId;
+  readonly threadRef: ScopedThreadRef | null;
+  readonly cwd: string;
+  /** The page's own absolute path; its links resolve against it. */
+  readonly filePath: string;
+}
+
+/**
+ * Opens a local link a file page's reader clicked: in the viewer when it is
+ * inside the page's scope (its folder, or the increment reports tree it sits
+ * in), otherwise a notice that names the path. Returns what it did, for tests.
+ */
+export function openHtmlFileLink(
+  href: string,
+  context: HtmlFileLinkContext | undefined,
+): "opened" | "outside" | "invalid" | "no-context" {
+  if (context === undefined) {
+    toastManager.add({
+      type: "warning",
+      title: "This page's file links open only from a project file",
+      description: href,
+    });
+    return "no-context";
+  }
+  const target = resolveHtmlFileLink(href, context.filePath);
+  if (target.kind === "invalid") {
+    toastManager.add({ type: "warning", title: "This link is not a file path", description: href });
+    return "invalid";
+  }
+  if (target.kind === "outside") {
+    toastManager.add({
+      type: "warning",
+      title: "Not opened: the link leads outside this page's folder",
+      description: target.path,
+    });
+    return "outside";
+  }
+  openFileInFront({
+    environmentId: context.environmentId,
+    threadRef: context.threadRef,
+    cwd: context.cwd,
+    path: target.path,
+    line: undefined,
+  });
+  return "opened";
+}
+
+/**
  * A file's HTML page. No popups. The server wraps it. A link to another site
- * opens through the app only while the reader is using this frame.
+ * opens in the browser, and a link to a local file in the viewer, only while
+ * the reader is using this frame.
  */
 function HtmlFileFrame(props: {
   readonly src: string;
   readonly title: string;
   readonly className: string;
+  readonly fileLinks?: HtmlFileLinkContext | undefined;
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const fileLinksRef = useRef(props.fileLinks);
+  useLayoutEffect(() => {
+    fileLinksRef.current = props.fileLinks;
+  });
   const src = fileFrameSrc(props.src);
   useEffect(() => {
     if (typeof window === "undefined") return;
+    let lastFileLink = Number.NEGATIVE_INFINITY;
     const openLink = (event: MessageEvent) => {
       const frame = frameRef.current;
+      if (!trustedFrameMessage(event, frame) || !readerIsUsing(frame!)) return;
       const request = readHtmlRenderLinkRequest(event.data);
-      if (
-        request === undefined ||
-        !isStudioFileLinkId(request.id) ||
-        !trustedFrameMessage(event, frame) ||
-        !readerIsUsing(frame!)
-      ) {
+      if (request !== undefined && isStudioFileLinkId(request.id)) {
+        window.open(request.url, "_blank", "noopener,noreferrer");
         return;
       }
-      window.open(request.url, "_blank", "noopener,noreferrer");
+      const fileLink = readHtmlFileLinkRequest(event.data);
+      if (fileLink === undefined || !isStudioFileLinkId(fileLink.id)) return;
+      // One file per this long: a page cannot flood the viewer from a held key.
+      const now = performance.now();
+      if (now - lastFileLink < FILE_REQUEST_INTERVAL_MS) return;
+      lastFileLink = now;
+      openHtmlFileLink(fileLink.href, fileLinksRef.current);
     };
     window.addEventListener("message", openLink);
     return () => window.removeEventListener("message", openLink);

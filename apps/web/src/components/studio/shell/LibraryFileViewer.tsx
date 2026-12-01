@@ -456,6 +456,12 @@ function LibraryAssetBody(props: {
       title={props.name}
       pdf={props.kind === "pdf"}
       lockedFile={props.kind === "html"}
+      fileLinks={{
+        environmentId: props.environmentId,
+        threadRef: null,
+        cwd: props.workspaceRoot,
+        filePath: props.path,
+      }}
     />
   );
 }
