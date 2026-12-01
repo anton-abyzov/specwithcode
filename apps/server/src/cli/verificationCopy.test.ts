@@ -211,6 +211,18 @@ describe("verification copy", () => {
     assert.strictEqual(copyOf().path, explicit.path);
   });
 
+  it("never lets a path that spells a port match a real port", () => {
+    git(source, "remote", "set-url", "origin", "ssh://git@example.com:22/repos/22.git");
+    const real = copyOf();
+    git(source, "remote", "set-url", "origin", "git@example.com:repos/22#ssh:22.git");
+    const spelled = copyOf();
+    assert.notStrictEqual(spelled.path, real.path);
+    assert.strictEqual(
+      git(real.path, "remote", "get-url", "origin"),
+      "ssh://git@example.com:22/repos/22.git",
+    );
+  });
+
   it("moves to a new commit without reinstalling while the lockfile is unchanged", () => {
     copyOf();
     write("src/index.ts", "export const one = 2;\n");

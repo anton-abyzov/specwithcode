@@ -156,9 +156,10 @@ function originIdentity(url: string): string {
   const port = written === "" ? "" : String(Number(written));
   const named = port !== "" && port !== DEFAULT_PORTS[scheme];
   // The same port under SSH and HTTPS can be two servers, so a written port is
-  // keyed with its protocol; ssh, git+ssh and ssh+git are one protocol.
+  // keyed with its protocol; ssh, git+ssh and ssh+git are one protocol. A JSON
+  // tuple keeps a path that spells a port suffix from matching a real port.
   const protocol = /(^|\+)ssh(\+|$)/.test(scheme) ? "ssh" : scheme;
-  return `${normalizeRemoteUrl(trimmed)}${named ? `#${protocol}:${port}` : ""}`;
+  return JSON.stringify([normalizeRemoteUrl(trimmed), named ? `${protocol}:${port}` : ""]);
 }
 
 /**
