@@ -16,7 +16,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
-import androidx.test.espresso.Espresso
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -79,7 +78,7 @@ class HomeLayoutSmokeTest {
             compose.onNodeWithTag("search.thread.t-release").performTouchInput { longClick() }
             compose.waitUntilExactlyOneExists(hasTestTag("rowAction.pin"), timeoutMillis = 5_000)
             compose.onNodeWithTag("rowAction.resolve").assertIsDisplayed()
-            Espresso.pressBack()
+            compose.onNodeWithTag("rowAction.copyId").performClick()
             compose.waitUntilDoesNotExist(hasTestTag("rowAction.pin"), timeoutMillis = 5_000)
             compose.onNodeWithTag("search.thread.t-release").performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("chat.transcript"), timeoutMillis = 10_000)
