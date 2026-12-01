@@ -15,6 +15,7 @@ import {
 import { AppRoot } from "./AppRoot";
 import { applyPlatform, platformOf } from "./lib/platformConventions";
 import { reloadOnceForChunkLoadError } from "./lib/chunkReloadGuard";
+import { restoreLastLocation, trackLastLocation } from "./lib/lastSessionLocation";
 import {
   raiseErrorStackTraceLimit,
   recordRenderErrorComponentStack,
@@ -23,10 +24,22 @@ import {
 raiseErrorStackTraceLimit();
 prepareProviderAuthDelivery();
 
+// The desktop main window reopens the page it last showed (1591). Project
+// windows open on their project, installed pages and screen viewers on their own.
+const isDesktopMainWindow = isElectron && window.desktopBridge?.getWindowRole?.() === "main";
+if (isDesktopMainWindow) {
+  restoreLastLocation({
+    location: window.location,
+    replaceHash: (hash) => window.history.replaceState(window.history.state, "", hash),
+    isMainWindow: true,
+  });
+}
+
 // Electron loads the app from a file-backed shell, so hash history avoids path resolution issues.
 const history = isElectron ? createHashHistory() : createBrowserHistory();
 
 const router = getRouter(history);
+if (isDesktopMainWindow) trackLastLocation(router);
 
 // Styles and key labels follow the system in the desktop app and in a browser.
 applyPlatform(document.documentElement, platformOf(navigator.platform, navigator.userAgent));

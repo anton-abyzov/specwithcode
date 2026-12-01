@@ -77,6 +77,7 @@ vi.mock("./ThreadRouteProblem", () => ({
   ),
 }));
 import { ThreadRouteView } from "./ThreadRouteView";
+import { resetRestoredStartForTest, restoreLastLocation } from "../lib/lastSessionLocation";
 let root: Root, container: HTMLDivElement;
 const environmentId = EnvironmentId.make("remote"),
   projectId = ProjectId.make("project");
@@ -219,6 +220,34 @@ it("says why a linked thread cannot open instead of leaving the page or showing 
   );
   expect(state.navigate).not.toHaveBeenCalled();
   expect(container.querySelector("[data-problem='missing']")).not.toBeNull();
+});
+
+it("falls back to Overview when a thread reopened by a restart is gone, after loading", async () => {
+  restoreLastLocation({
+    location: { hash: "", pathname: "/", search: "" },
+    replaceHash: () => undefined,
+    isMainWindow: true,
+    storage: { getItem: () => `/${environmentId}/gone`, setItem: () => undefined },
+  });
+  try {
+    const target = (id: string) => ({
+      kind: "server" as const,
+      threadRef: { environmentId, threadId: ThreadId.make(id) },
+    });
+    // Still loading: no verdict yet.
+    state.renderState = "loading";
+    await act(async () => root.render(<ThreadRouteView target={target("late")} />));
+    expect(state.navigate).not.toHaveBeenCalled();
+    // Loaded and gone: Overview, not a problem page. A new mount, as the
+    // React Compiler keeps the first verdict for unchanged inputs.
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    state.renderState = "missing";
+    await act(async () => root.render(<ThreadRouteView target={target("gone")} />));
+    expect(state.navigate).toHaveBeenCalledWith({ to: "/", replace: true });
+  } finally {
+    resetRestoredStartForTest();
+  }
 });
 
 it("shows the wait while a machine has not answered with no thread to show", async () => {
