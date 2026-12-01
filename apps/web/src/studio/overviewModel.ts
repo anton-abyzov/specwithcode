@@ -213,8 +213,7 @@ export function deriveSessions(
                 : waitingOnStep !== null && stepPhrase !== null
                   ? [
                       `${stepPhrase} · ${formatMinutes(waitingOnStep.waitingMs)}`,
-                      // "Waiting on another thread" already says all its label does.
-                      stepPhrase.endsWith(waitingOnStep.label) ? null : waitingOnStep.label,
+                      waitingOnStep.label,
                     ]
                   : observedWorking
                     ? ["Working", null]

@@ -463,7 +463,7 @@ public struct ActiveWork: Codable, Hashable, Sendable {
     case .subagent: "Waiting on a subagent"
     case .thread: "Waiting on another thread"
     case .task: "Waiting on a delegated task"
-    case nil: "Running a step"
+    case nil: "Using a tool"
     }
   }
 }

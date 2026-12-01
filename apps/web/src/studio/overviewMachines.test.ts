@@ -12,6 +12,12 @@ describe("overviewMachineState", () => {
     });
   });
 
+  it("does not count an online machine whose chats have not arrived", () => {
+    expect(
+      overviewMachineState({ reach: "connected", reported: false, stale: false }),
+    ).toMatchObject({ state: "Online", counted: false });
+  });
+
   it("says a connected machine still reading its chats is catching up", () => {
     for (const reach of ["connected", "catching-up"] as const)
       expect(overviewMachineState({ reach, reported: true, stale: true }).state).toBe(

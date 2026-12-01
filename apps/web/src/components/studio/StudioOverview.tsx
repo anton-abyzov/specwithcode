@@ -56,6 +56,7 @@ import {
   useAllEnvironmentShellsBootstrapped,
   useEnvironmentShellLive,
   useProjects,
+  useReportedEnvironmentIds,
   useServerConfigs,
   useThreadShells,
 } from "../../state/entities";
@@ -83,6 +84,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { SidebarInset } from "../ui/sidebar";
 import { CapacityFleet } from "./CapacityFleet";
 import {
+  Hinted,
   ChatRow,
   MachineRow,
   ProjectRow,
@@ -216,6 +218,7 @@ export function StudioOverview() {
   // Every machine has reported or had its tries. Until then the lists show what
   // has arrived once this machine's own chats are in, and say who is still missing.
   const allReported = useAllEnvironmentShellsBootstrapped();
+  const reportedIds = useReportedEnvironmentIds();
   const bootstrapped = useEnvironmentShellLive(primaryEnvironmentId) || allReported;
   // Machines as the sidebar names them: nickname, color and icon, never the host label alone.
   const identityOf = useMachineIdentities();
@@ -283,6 +286,11 @@ export function StudioOverview() {
   const hostNames = new Map(
     environments.map((e) => [e.environmentId, machineOf(e.environmentId).identity.name]),
   );
+  // The host label, where it says more than the name.
+  const hostHint = (environmentId: string): string | null => {
+    const { identity, fullName } = machineOf(environmentId);
+    return fullName === identity.name ? null : fullName;
+  };
   // The capacity cards name each machine the same way.
   const namedEnvironments = environments.map((environment) => {
     const label = hostNames.get(environment.environmentId) ?? environment.label;
@@ -451,11 +459,7 @@ export function StudioOverview() {
     const mismatch = resolveServerConfigVersionMismatch(config, newestRelease);
     const reach = overviewMachineState({
       reach: hostReachOr(reachStates.get(environmentId), environment.connection),
-      // Something of it is listed: it answers now, or it did and its projects are still here.
-      reported:
-        environment.connection.phase === "connected" ||
-        config !== null ||
-        projects.some((project) => project.environmentId === environmentId),
+      reported: reportedIds.has(environmentId),
       stale: staleMachines.includes(environment),
       note: hostNotes.get(environmentId) ?? null,
     });
@@ -695,7 +699,13 @@ export function StudioOverview() {
           {staleNotice && (
             <p className="studio-notice studio-stale-notice" role="status">
               <span className="studio-state-dot amber" aria-hidden="true" />
-              <span>{staleNotice}</span>
+              <Hinted
+                hint={staleMachines
+                  .flatMap(({ environmentId }) => hostHint(environmentId) ?? [])
+                  .join(", ")}
+              >
+                {staleNotice}
+              </Hinted>
               <Button
                 variant="outline"
                 size="xs"
@@ -755,6 +765,7 @@ export function StudioOverview() {
                             <ProjectChoice
                               project={chosenProject}
                               host={hostNames.get(chosenProject.environmentId) ?? "Host"}
+                              hint={hostHint(chosenProject.environmentId)}
                             />
                           ) : (
                             <span className="studio-project-none">
@@ -779,6 +790,7 @@ export function StudioOverview() {
                           <ProjectChoice
                             project={p}
                             host={hostNames.get(p.environmentId) ?? "Host"}
+                            hint={hostHint(p.environmentId)}
                           />
                         </SelectItem>
                       ))}
@@ -811,11 +823,11 @@ export function StudioOverview() {
 
           {scopeLabel !== null && (
             <div className="studio-scope" role="status">
-              <span>
+              <Hinted hint={machineScope === null ? null : hostHint(machineScope)}>
                 {machineScope !== null
                   ? tx("Showing chats on {name}", { name: scopeLabel })
                   : tx("Showing chats in {name}", { name: scopeLabel })}
-              </span>
+              </Hinted>
               <button type="button" className="studio-scope-clear" onClick={clearScope}>
                 <XIcon aria-hidden="true" /> {tx("Show all")}
               </button>
@@ -846,10 +858,12 @@ export function StudioOverview() {
                       className="studio-more"
                       onClick={() => setMachineScope(environmentId)}
                     >
-                      {tx("{count} more on {machine}, in use there", {
-                        count,
-                        machine: hostNames.get(environmentId as never) ?? tx("this machine"),
-                      })}
+                      <Hinted hint={hostHint(environmentId)}>
+                        {tx("{count} more on {machine}, in use there", {
+                          count,
+                          machine: hostNames.get(environmentId as never) ?? tx("this machine"),
+                        })}
+                      </Hinted>
                     </button>
                   ))}
                 {copyReviews.length > 0 ? (
@@ -1148,12 +1162,7 @@ export function StudioOverview() {
                           key={card.group.projectKey}
                           card={card}
                           personal
-                          // With one machine there is nothing to tell apart.
-                          machines={
-                            member !== undefined && environments.length > 1
-                              ? [machineOf(member.environmentId)]
-                              : []
-                          }
+                          machines={member === undefined ? [] : [machineOf(member.environmentId)]}
                           note={
                             member !== undefined && isExtraAssistant(member, assistantMembers)
                               ? tx("extra")
@@ -1222,6 +1231,7 @@ export function StudioOverview() {
 
           <CapacityFleet
             environments={namedEnvironments}
+            fullNames={new Map(environments.map((e) => [e.environmentId, e.label]))}
             configs={configs}
             onNewDraft={(environmentId, model, validate) =>
               openDraftChooser({
@@ -1324,12 +1334,23 @@ function SectionHeading({
 }
 
 /** One project in the chooser: its icon and title, with the machine it lives on beside it. */
-function ProjectChoice({ project, host }: { project: ProjectFaviconProject; host: string }) {
+function ProjectChoice({
+  project,
+  host,
+  hint,
+}: {
+  project: ProjectFaviconProject;
+  host: string;
+  /** The machine's host label, where it says more than its name. */
+  hint: string | null;
+}) {
   return (
     <span className="studio-project-choice">
       <ProjectFavicon project={project} className="studio-project-choice-icon" />
       <span className="studio-project-choice-title">{project.title}</span>
-      <span className="studio-project-choice-host">{host}</span>
+      <Hinted className="studio-project-choice-host" hint={hint}>
+        {host}
+      </Hinted>
     </span>
   );
 }

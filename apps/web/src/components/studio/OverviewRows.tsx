@@ -31,7 +31,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
  * A span that explains itself on hover or focus when there is more to say.
  * `data-hint` carries the same text for tests and scripts.
  */
-function Hinted({
+export function Hinted({
   hint,
   children,
   ...span

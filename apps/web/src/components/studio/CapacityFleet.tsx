@@ -94,6 +94,8 @@ export function hostProviderAvailability(provider: ServerProvider, nowMs: number
 
 type Props = {
   environments: readonly EnvironmentPresentation[];
+  /** Each machine's full host label, when `environments` carries a shorter name. */
+  fullNames?: ReadonlyMap<EnvironmentId, string>;
   configs: ReadonlyMap<EnvironmentId, ServerConfig>;
   onNewDraft: (
     environmentId: EnvironmentId,
@@ -102,7 +104,7 @@ type Props = {
   ) => void;
 };
 
-export function CapacityFleet({ environments, configs, onNewDraft }: Props) {
+export function CapacityFleet({ environments, fullNames, configs, onNewDraft }: Props) {
   const tx = useTx();
   const [now, setNow] = useState(Date.now);
   // Age display only; this clock never refreshes a native provider or sends a request.
@@ -197,6 +199,7 @@ export function CapacityFleet({ environments, configs, onNewDraft }: Props) {
             <HostCard
               key={environment.environmentId}
               environment={environment}
+              fullName={fullNames?.get(environment.environmentId) ?? environment.label}
               config={configs.get(environment.environmentId) ?? null}
               onSnapshot={onSnapshot}
               onNewDraft={onNewDraft}
@@ -211,12 +214,14 @@ export function CapacityFleet({ environments, configs, onNewDraft }: Props) {
 
 function HostCard({
   environment: e,
+  fullName,
   config,
   onSnapshot,
   onNewDraft,
   now,
 }: {
   environment: EnvironmentPresentation;
+  fullName: string;
   config: ServerConfig | null;
   onSnapshot: (id: EnvironmentId, s: HostCapacity | null) => void;
   onNewDraft: Props["onNewDraft"];
@@ -320,7 +325,7 @@ function HostCard({
         <MonitorIcon aria-hidden="true" />
         <Tooltip>
           <TooltipTrigger render={<h3 />}>{e.label}</TooltipTrigger>
-          <TooltipPopup>{e.label}</TooltipPopup>
+          <TooltipPopup>{fullName}</TooltipPopup>
         </Tooltip>
         <span className={`studio-host-state${connected ? " connected" : ""}`}>
           {connected

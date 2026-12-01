@@ -204,7 +204,7 @@ try {
       check(
         `${label}: Working chips say the step in words`,
         JSON.stringify(names.chips.map(([text]) => text?.replace(/ · .*/, "") ?? null)) ===
-          JSON.stringify([null, "Running a command", "Waiting on a subagent", "Running a step"]) &&
+          JSON.stringify([null, "Running a command", "Waiting on a subagent", "Using a tool"]) &&
           names.chips[1][1].startsWith("cd /Users/anton"),
         JSON.stringify(names.chips),
       );

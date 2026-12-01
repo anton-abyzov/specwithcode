@@ -16,8 +16,8 @@ export interface OverviewMachineState {
   /** The state as it reads after "m1 is": "offline", "not answering". */
   readonly word: string;
   /**
-   * True when the machine's chats and projects are in the lists. False for a
-   * machine that never answered: its counts are unknown, not zero.
+   * True when the machine's chats and projects are in the lists. False until
+   * they arrive, also while it is online: its counts are unknown, not zero.
    */
   readonly counted: boolean;
 }
@@ -50,7 +50,7 @@ export function overviewMachineState(input: {
 }): OverviewMachineState {
   const reach = input.reach === "connected" && input.stale ? "catching-up" : input.reach;
   if (reach === "connected")
-    return { state: "Online", tone: "moss", word: "online", counted: true };
+    return { state: "Online", tone: "moss", word: "online", counted: input.reported };
   return {
     state: machineReachWords(reach, undefined, false, input.note ?? null).short.replace(/…$/, ""),
     tone: reach === "stopped" ? "red" : "amber",

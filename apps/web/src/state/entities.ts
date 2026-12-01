@@ -22,6 +22,7 @@ import {
   allEnvironmentProjectSnapshotsReadyAtom,
   allEnvironmentShellsBootstrappedAtom,
   environmentShell,
+  reportedEnvironmentIdsAtom,
 } from "./shell";
 import { environmentThreadDetails, environmentThreadShells } from "./threads";
 import { waitForAtomValue } from "./waitForAtomValue";
@@ -121,6 +122,11 @@ export function useEnvironmentShellLive(environmentId: string | null): boolean {
       ? NO_SHELL_LIVE_ATOM
       : environmentShellLiveAtom(EnvironmentId.make(environmentId)),
   );
+}
+
+/** The machines whose chats and projects have arrived (`reportedEnvironmentIdsAtom`). */
+export function useReportedEnvironmentIds(): ReadonlySet<string> {
+  return useAtomValue(reportedEnvironmentIdsAtom);
 }
 
 export function useAllEnvironmentProjectSnapshotsReady(): boolean {

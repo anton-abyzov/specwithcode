@@ -338,7 +338,7 @@ const UNNAMED_TOOL_LABEL = "a tool";
  * A running step in plain words for a summary row: "Running a command",
  * "Waiting on a subagent". The label itself is a command line or a prompt and
  * belongs in a tooltip. A server older than `kind` sends only the label: its
- * fixed labels still name their kind, and anything else is a step of some sort.
+ * fixed labels still name their kind, and anything else reads as a tool in use.
  */
 export function activeWorkPhrase(
   label: string | null,
@@ -358,16 +358,15 @@ export function activeWorkPhrase(
   switch (known) {
     case "command":
       return "Running a command";
-    case "tool":
-      return "Using a tool";
     case "subagent":
       return "Waiting on a subagent";
     case "thread":
       return "Waiting on another thread";
     case "task":
       return "Waiting on a delegated task";
+    case "tool":
     case null:
-      return "Running a step";
+      return "Using a tool";
   }
 }
 

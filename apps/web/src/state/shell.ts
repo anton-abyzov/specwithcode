@@ -50,6 +50,25 @@ export const allEnvironmentShellsBootstrappedAtom = Atom.make((get) => {
   return true;
 }).pipe(Atom.withLabel("web-all-environment-shells-bootstrapped"));
 
+/**
+ * The enabled machines whose chats and projects have arrived, live or as they
+ * were last known. A machine that only answers a ping or its config is not one.
+ */
+export const reportedEnvironmentIdsAtom = Atom.make((get): ReadonlySet<string> => {
+  const catalog = AsyncResult.value(get(environmentCatalog.catalogAtom));
+  const next = new Set<string>();
+  if (Option.isSome(catalog))
+    for (const environmentId of enabledEnvironmentIds(catalog.value))
+      if (Option.isSome(get(environmentShell.stateValueAtom(environmentId)).snapshot))
+        next.add(environmentId);
+  const previous = Option.getOrNull(get.self<ReadonlySet<string>>());
+  return previous !== null &&
+    previous.size === next.size &&
+    [...next].every((id) => previous.has(id))
+    ? previous
+    : next;
+}).pipe(Atom.withLabel("web-reported-environment-ids"));
+
 /** Cached or missing snapshots cannot establish that a saved project no longer exists. */
 export function createAllEnvironmentProjectSnapshotsReadyAtom(input: {
   readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;

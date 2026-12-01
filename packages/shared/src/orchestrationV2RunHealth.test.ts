@@ -89,8 +89,8 @@ describe("activeWorkPhrase", () => {
     expect(activeWorkPhrase("a subagent")).toBe("Waiting on a subagent");
     expect(activeWorkPhrase("a tool")).toBe("Using a tool");
     // A command and a tool's title look alike without the kind.
-    expect(activeWorkPhrase("W=/Users/anton/work; cd $W")).toBe("Running a step");
-    expect(activeWorkPhrase(null)).toBe("Running a step");
+    expect(activeWorkPhrase("W=/Users/anton/work; cd $W")).toBe("Using a tool");
+    expect(activeWorkPhrase(null)).toBe("Using a tool");
   });
 });
 
