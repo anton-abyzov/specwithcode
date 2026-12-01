@@ -67,8 +67,8 @@ const fakeHelper = (options: {
     options.silent === true
       ? undefined
       : child.stdout.write(
-      `${JSON.stringify({ t: "ready", trusted: true, ...(options.gate === undefined ? {} : { gate: options.gate }), ...(options.text === true ? { text: true } : {}), ...(options.handles === undefined ? {} : { ack: true }) })}\n`,
-    ),
+          `${JSON.stringify({ t: "ready", trusted: true, ...(options.gate === undefined ? {} : { gate: options.gate }), ...(options.text === true ? { text: true } : {}), ...(options.handles === undefined ? {} : { ack: true }) })}\n`,
+        ),
   );
   return { child, lines };
 };

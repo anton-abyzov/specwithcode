@@ -902,9 +902,7 @@ export const make = Effect.gen(function* () {
   const quietForUpdateQuit = (endLive: boolean) =>
     Effect.gen(function* () {
       for (const guard of yield* Ref.get(desktopState.updateQuitGuards)) {
-        const quiet = yield* Effect.promise(() =>
-          guard.quiet({ endLive }).catch(() => false),
-        );
+        const quiet = yield* Effect.promise(() => guard.quiet({ endLive }).catch(() => false));
         if (!quiet) {
           yield* resumeAfterUpdateQuit;
           return false;
