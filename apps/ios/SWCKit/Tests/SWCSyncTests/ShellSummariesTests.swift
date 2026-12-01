@@ -146,7 +146,7 @@ import SWCWire
     #expect(ShellSummaries.preview(thread) == "Running a command")
     // A machine that sends no kind: its fixed labels name it, a command line never shows.
     thread.activeWork = ActiveWork(label: "npm test -- --run", startedAt: Date())
-    #expect(ShellSummaries.preview(thread) == "Running a step")
+    #expect(ShellSummaries.preview(thread) == "Using a tool")
     for (label, phrase) in [("another thread", "Waiting on another thread"), ("a delegated task", "Waiting on a delegated task"), ("a subagent", "Waiting on a subagent"), ("a tool", "Using a tool")] {
       #expect(ActiveWork(label: label, startedAt: Date()).phrase == phrase)
     }

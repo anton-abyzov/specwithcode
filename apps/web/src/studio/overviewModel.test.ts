@@ -414,7 +414,7 @@ describe("native shells and explicit instance selection", () => {
     const tests = views.find((s) => s.thread.id === "tests");
     expect(tests?.attention).toBeNull();
     // A server older than the step's kind: still words, never the command.
-    expect(tests?.state).toBe("Running a step · 12m");
+    expect(tests?.state).toBe("Using a tool · 12m");
     expect(tests?.stateDetail).toBe("pnpm test");
   });
   it("lists a run as stalled only after half an hour with nothing in flight", () => {
@@ -473,7 +473,7 @@ describe("native shells and explicit instance selection", () => {
     expect(byId("waits-on-worker")).toMatchObject({
       attention: null,
       state: "Waiting on another thread · 3h 0m",
-      stateDetail: null,
+      stateDetail: "another thread",
     });
   });
   it("lists a worker held for hours on a request as needing you, never as stalled", () => {

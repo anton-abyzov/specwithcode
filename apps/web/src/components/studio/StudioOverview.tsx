@@ -36,6 +36,7 @@ import { AuthOrchestrationOperateScope } from "@specweave-studio/contracts";
 import { Link } from "@tanstack/react-router";
 import { ArrowRightIcon, CheckIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
 import {
+  Fragment,
   useCallback,
   useContext,
   useEffect,
@@ -55,6 +56,7 @@ import { chatNavigationTarget } from "../../studio/projectPaneThreads";
 import {
   useAllEnvironmentShellsBootstrapped,
   useEnvironmentShellLive,
+  useEnvironmentShellReports,
   useProjects,
   useServerConfigs,
   useThreadShells,
@@ -83,6 +85,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { SidebarInset } from "../ui/sidebar";
 import { CapacityFleet } from "./CapacityFleet";
 import {
+  Hinted,
   ChatRow,
   MachineRow,
   ProjectRow,
@@ -156,9 +159,25 @@ export function StudioOverview() {
     () => visibleWithAide(catalogProjects, aideEnabled),
     [catalogProjects, aideEnabled],
   );
-  const attentionMembers = useAttentionMembers(projects);
+  const allAttentionMembers = useAttentionMembers(projects);
+  const { environments, isReady, networkStatus } = useEnvironments();
+  // A machine turned off here is listed, but nothing waits for it.
+  const watched = useMemo(
+    () => environments.filter((environment) => environment.entry?.enabled !== false),
+    [environments],
+  );
+  const attentionMembers = useMemo(() => {
+    const off = new Set<string>(
+      environments
+        .filter((environment) => environment.entry?.enabled === false)
+        .map((environment) => environment.environmentId),
+    );
+    return off.size === 0
+      ? allAttentionMembers
+      : allAttentionMembers.filter((member) => !off.has(member.environmentId));
+  }, [allAttentionMembers, environments]);
   // Alerts read the remote worker launchers from here instead of polling their own.
-  usePublishRemoteWorkerLaunchers("overview", attentionMembers);
+  usePublishRemoteWorkerLaunchers("overview", allAttentionMembers);
   const currentIds = useMemo(
     () =>
       new Set(
@@ -211,11 +230,11 @@ export function StudioOverview() {
       ? allShells
       : allShells.filter((thread) => !hidden.has(`${thread.environmentId}:${thread.projectId}`));
   }, [allShells, projectGroups, scratchRootFor]);
-  const { environments, isReady, networkStatus } = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   // Every machine has reported or had its tries. Until then the lists show what
   // has arrived once this machine's own chats are in, and say who is still missing.
   const allReported = useAllEnvironmentShellsBootstrapped();
+  const reports = useEnvironmentShellReports();
   const bootstrapped = useEnvironmentShellLive(primaryEnvironmentId) || allReported;
   // Machines as the sidebar names them: nickname, color and icon, never the host label alone.
   const identityOf = useMachineIdentities();
@@ -275,14 +294,20 @@ export function StudioOverview() {
   const attention = splitRaisedAttention(sessions, raisedHere, null).here;
   // Counted as the Working list shows them: a running chat that needs you is listed there.
   const working = sessions.filter((s) => s.working && s.attention === null).length;
-  const connected = connectedIds.size;
-  // With no projects, no sessions and every host connected, nothing is left unobserved.
+  // With no projects, no sessions and every watched host connected, nothing is left unobserved.
   const observationsComplete =
     attentionComplete ||
-    (attentionMembers.length === 0 && allShells.length === 0 && connected === environments.length);
+    (attentionMembers.length === 0 &&
+      allShells.length === 0 &&
+      watched.every((environment) => connectedIds.has(environment.environmentId)));
   const hostNames = new Map(
     environments.map((e) => [e.environmentId, machineOf(e.environmentId).identity.name]),
   );
+  // The host label, where it says more than the name.
+  const hostHint = (environmentId: string): string | null => {
+    const { identity, fullName } = machineOf(environmentId);
+    return fullName === identity.name ? null : fullName;
+  };
   // The capacity cards name each machine the same way.
   const namedEnvironments = environments.map((environment) => {
     const label = hostNames.get(environment.environmentId) ?? environment.label;
@@ -418,13 +443,20 @@ export function StudioOverview() {
   );
   const recentShown = recent.slice(0, recentLimit);
   // Machines whose chats this page cannot currently vouch for.
-  const staleMachines = environments.filter(
+  const staleMachines = watched.filter(
     (environment) =>
       environment.connection.phase !== "connected" ||
+      reports.get(environment.environmentId)?.live !== true ||
       attentionMembers.some(
         (member) =>
           member.environmentId === environment.environmentId && member.freshness !== "live",
       ),
+  );
+  // The notice leaves out one that is only reading its chats again: that takes a moment.
+  const missingMachines = staleMachines.filter(
+    (environment) =>
+      environment.connection.phase !== "connected" ||
+      reports.get(environment.environmentId)?.refreshing !== true,
   );
   const registry = useContext(RegistryContext);
   const reachStates = useHostReachStates();
@@ -435,7 +467,7 @@ export function StudioOverview() {
   // Checks each machine the notice names again: a disconnected one retries its
   // connection now, a connected one reads its chats again from the start.
   const recheckStaleMachines = () => {
-    for (const environment of staleMachines) {
+    for (const environment of missingMachines) {
       if (environment.connection.phase === "connected")
         registry.refresh(environmentShell.stateAtom(environment.environmentId));
       else void retryEnvironment(environment.environmentId);
@@ -449,14 +481,13 @@ export function StudioOverview() {
     const environmentId = environment.environmentId;
     const config = environment.serverConfig ?? null;
     const mismatch = resolveServerConfigVersionMismatch(config, newestRelease);
+    const report = reports.get(environmentId);
+    const stale = staleMachines.includes(environment);
     const reach = overviewMachineState({
       reach: hostReachOr(reachStates.get(environmentId), environment.connection),
-      // Something of it is listed: it answers now, or it did and its projects are still here.
-      reported:
-        environment.connection.phase === "connected" ||
-        config !== null ||
-        projects.some((project) => project.environmentId === environmentId),
-      stale: staleMachines.includes(environment),
+      reported: report?.arrived === true,
+      stale,
+      failed: (report?.error ?? null) !== null,
       note: hostNotes.get(environmentId) ?? null,
     });
     return {
@@ -465,7 +496,7 @@ export function StudioOverview() {
       state: reach.state,
       stateWord: reach.word,
       tone: reach.tone,
-      error: environment.connection.error ?? null,
+      error: environment.connection.error ?? report?.error ?? null,
       version: machineVersionState({
         serverVersion: config?.environment.serverVersion ?? null,
         // "Update to" names the newest release known, which may be ahead of this app.
@@ -480,9 +511,11 @@ export function StudioOverview() {
       counted: reach.counted,
       activity: machineActivity({
         counted: reach.counted,
-        working: sessions.filter(
-          (s) => s.working && s.attention === null && s.thread.environmentId === environmentId,
-        ).length,
+        working: stale
+          ? null
+          : sessions.filter(
+              (s) => s.working && s.attention === null && s.thread.environmentId === environmentId,
+            ).length,
         projects: ownProjectGroups.filter((group) =>
           group.memberProjectRefs.some((ref) => ref.environmentId === environmentId),
         ).length,
@@ -555,7 +588,11 @@ export function StudioOverview() {
   // This machine's chats are in; these have not answered yet.
   const stillReading = allReported
     ? []
-    : machines.filter((machine) => machine.tone !== "moss").map((m) => m.identity.name);
+    : machines.filter(
+        (machine) =>
+          machine.tone !== "moss" &&
+          watched.some((environment) => environment.environmentId === machine.environmentId),
+      );
   const summary = !bootstrapped ? (
     tx("Each connected machine reports its chats.")
   ) : (
@@ -581,24 +618,36 @@ export function StudioOverview() {
           "studio-machines-title",
         ),
       })}
-      {stillReading.length > 0
-        ? ` · ${tx("still reading {machines}", { machines: stillReading.join(", ") })}`
-        : null}
+      {stillReading.length > 0 ? (
+        <>
+          {" · "}
+          {renderRich(tx("still reading {machines}"), {
+            machines: stillReading.map((machine, index) => (
+              <Fragment key={machine.environmentId}>
+                {index > 0 ? ", " : null}
+                <Hinted hint={hostHint(machine.environmentId)}>{machine.identity.name}</Hinted>
+              </Fragment>
+            )),
+          })}
+        </>
+      ) : null}
     </>
   );
   // "m1 is offline", "m5 is not reachable".
   const machineStatusWord = (environmentId: string) =>
     tx(machines.find((m) => m.environmentId === environmentId)?.stateWord ?? "");
   const staleNotice =
-    allReported && isReady && (staleMachines.length > 0 || !observationsComplete)
-      ? staleMachines.length === 1
+    allReported &&
+    isReady &&
+    (missingMachines.length > 0 || (staleMachines.length === 0 && !observationsComplete))
+      ? missingMachines.length === 1
         ? tx("{machine} is {status}, so its chats may be missing from these counts.", {
-            machine: hostNames.get(staleMachines[0]!.environmentId) ?? staleMachines[0]!.label,
-            status: machineStatusWord(staleMachines[0]!.environmentId),
+            machine: hostNames.get(missingMachines[0]!.environmentId) ?? missingMachines[0]!.label,
+            status: machineStatusWord(missingMachines[0]!.environmentId),
           })
-        : staleMachines.length > 1
+        : missingMachines.length > 1
           ? tx("{machines} are not current, so their chats may be missing from these counts.", {
-              machines: staleMachines
+              machines: missingMachines
                 .map(
                   (environment) =>
                     `${hostNames.get(environment.environmentId) ?? environment.label} (${machineStatusWord(
@@ -695,15 +744,26 @@ export function StudioOverview() {
           {staleNotice && (
             <p className="studio-notice studio-stale-notice" role="status">
               <span className="studio-state-dot amber" aria-hidden="true" />
-              <span>{staleNotice}</span>
-              <Button
-                variant="outline"
-                size="xs"
-                className="ml-auto shrink-0 max-[760px]:ml-0"
-                onClick={recheckStaleMachines}
+              <Hinted
+                hint={missingMachines
+                  .flatMap(({ environmentId }) => {
+                    const why = reports.get(environmentId)?.error;
+                    return [hostHint(environmentId) ?? [], why ?? []].flat();
+                  })
+                  .join(", ")}
               >
-                {tx("Check connection")}
-              </Button>
+                {staleNotice}
+              </Hinted>
+              {missingMachines.length > 0 && (
+                <Button
+                  variant="outline"
+                  size="xs"
+                  className="ml-auto shrink-0 max-[760px]:ml-0"
+                  onClick={recheckStaleMachines}
+                >
+                  {tx("Check connection")}
+                </Button>
+              )}
             </p>
           )}
           <WhatYouCanDo
@@ -755,6 +815,7 @@ export function StudioOverview() {
                             <ProjectChoice
                               project={chosenProject}
                               host={hostNames.get(chosenProject.environmentId) ?? "Host"}
+                              hint={hostHint(chosenProject.environmentId)}
                             />
                           ) : (
                             <span className="studio-project-none">
@@ -779,6 +840,7 @@ export function StudioOverview() {
                           <ProjectChoice
                             project={p}
                             host={hostNames.get(p.environmentId) ?? "Host"}
+                            hint={hostHint(p.environmentId)}
                           />
                         </SelectItem>
                       ))}
@@ -811,11 +873,11 @@ export function StudioOverview() {
 
           {scopeLabel !== null && (
             <div className="studio-scope" role="status">
-              <span>
+              <Hinted hint={machineScope === null ? null : hostHint(machineScope)}>
                 {machineScope !== null
                   ? tx("Showing chats on {name}", { name: scopeLabel })
                   : tx("Showing chats in {name}", { name: scopeLabel })}
-              </span>
+              </Hinted>
               <button type="button" className="studio-scope-clear" onClick={clearScope}>
                 <XIcon aria-hidden="true" /> {tx("Show all")}
               </button>
@@ -846,10 +908,12 @@ export function StudioOverview() {
                       className="studio-more"
                       onClick={() => setMachineScope(environmentId)}
                     >
-                      {tx("{count} more on {machine}, in use there", {
-                        count,
-                        machine: hostNames.get(environmentId as never) ?? tx("this machine"),
-                      })}
+                      <Hinted hint={hostHint(environmentId)}>
+                        {tx("{count} more on {machine}, in use there", {
+                          count,
+                          machine: hostNames.get(environmentId as never) ?? tx("this machine"),
+                        })}
+                      </Hinted>
                     </button>
                   ))}
                 {copyReviews.length > 0 ? (
@@ -1148,12 +1212,7 @@ export function StudioOverview() {
                           key={card.group.projectKey}
                           card={card}
                           personal
-                          // With one machine there is nothing to tell apart.
-                          machines={
-                            member !== undefined && environments.length > 1
-                              ? [machineOf(member.environmentId)]
-                              : []
-                          }
+                          machines={member === undefined ? [] : [machineOf(member.environmentId)]}
                           note={
                             member !== undefined && isExtraAssistant(member, assistantMembers)
                               ? tx("extra")
@@ -1222,6 +1281,7 @@ export function StudioOverview() {
 
           <CapacityFleet
             environments={namedEnvironments}
+            fullNames={new Map(environments.map((e) => [e.environmentId, e.label]))}
             configs={configs}
             onNewDraft={(environmentId, model, validate) =>
               openDraftChooser({
@@ -1324,12 +1384,23 @@ function SectionHeading({
 }
 
 /** One project in the chooser: its icon and title, with the machine it lives on beside it. */
-function ProjectChoice({ project, host }: { project: ProjectFaviconProject; host: string }) {
+function ProjectChoice({
+  project,
+  host,
+  hint,
+}: {
+  project: ProjectFaviconProject;
+  host: string;
+  /** The machine's host label, where it says more than its name. */
+  hint: string | null;
+}) {
   return (
     <span className="studio-project-choice">
       <ProjectFavicon project={project} className="studio-project-choice-icon" />
       <span className="studio-project-choice-title">{project.title}</span>
-      <span className="studio-project-choice-host">{host}</span>
+      <Hinted className="studio-project-choice-host" hint={hint}>
+        {host}
+      </Hinted>
     </span>
   );
 }

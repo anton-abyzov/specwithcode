@@ -15,6 +15,10 @@ describe("environmentHoldsBootstrap", () => {
     expect(environmentHoldsBootstrap(state("connected"), false)).toBe(true);
   });
 
+  it("lets go of a connected machine whose chats could not be read", () => {
+    expect(environmentHoldsBootstrap(state("connected"), false, true)).toBe(false);
+  });
+
   it("holds through the first two tries, connecting or between them", () => {
     expect(environmentHoldsBootstrap(state("connecting", 1), false)).toBe(true);
     expect(environmentHoldsBootstrap(state("backoff", 1), false)).toBe(true);

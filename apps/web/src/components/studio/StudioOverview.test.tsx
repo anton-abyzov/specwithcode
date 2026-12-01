@@ -23,6 +23,7 @@ const state = vi.hoisted(() => ({
   aideEnabled: true,
   /** Every machine has reported or had its tries; and whether this machine's chats are in. */
   allReported: true,
+  reports: new Map<string, import("../../state/shell").EnvironmentShellReport>(),
   primaryLive: true,
   /** Nicknames by machine, as Settings > Machines saves them. */
   nicknames: {} as Record<string, string>,
@@ -180,6 +181,7 @@ vi.mock("../../state/entities", () => ({
   useServerConfigs: () => new Map([["host-worker", { providers: state.providers }]]),
   useAllEnvironmentShellsBootstrapped: () => state.allReported,
   useEnvironmentShellLive: () => state.primaryLive,
+  useEnvironmentShellReports: () => state.reports,
 }));
 // Machines are named by nickname and color, as the sidebar names them.
 vi.mock("../../studio/machineIdentity", () => ({
@@ -298,6 +300,8 @@ vi.mock("./CapacityFleet", () => ({
 }));
 
 import { StudioOverview } from "./StudioOverview";
+const reportedBy = (...ids: string[]) =>
+  new Map(ids.map((id) => [id, { arrived: true, live: true, refreshing: false, error: null }]));
 let root: Root, container: HTMLDivElement;
 beforeEach(() => {
   (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -311,6 +315,7 @@ beforeEach(() => {
   state.workerPersonal = false;
   state.aideEnabled = true;
   state.allReported = true;
+  state.reports = reportedBy("host-local", "host-worker");
   state.primaryLive = true;
   state.nicknames = {};
   state.createDraft.mockResolvedValue({
@@ -1109,13 +1114,14 @@ describe("machines, status chips and rail order", () => {
     expect(pill("Cached command")?.getAttribute("data-hint")).toBe(
       "cd /Users/anton/app && pnpm test",
     );
-    expect(pill("Cached legacy")?.textContent).toMatch(/^Running a step · [67]m$/);
+    expect(pill("Cached legacy")?.textContent).toMatch(/^Using a tool · [67]m$/);
     expect(working.textContent).not.toContain("/Users/anton");
   });
 
   it("explains a machine that never answered instead of counting nothing", async () => {
     const { environments, projects } = state;
     state.projects = [projects[0]!];
+    state.reports = reportedBy("host-local");
     state.environments = [
       environments[0]!,
       { ...environments[1]!, connection: { phase: "reconnecting", error: "Timed out" } } as never,
@@ -1137,6 +1143,110 @@ describe("machines, status chips and rail order", () => {
     } finally {
       state.environments = environments;
       state.projects = projects;
+    }
+  });
+
+  it("counts a connected machine only once its chats and projects arrived", async () => {
+    const { environments, projects } = state;
+    state.projects = [projects[0]!];
+    // Its only project is the assistant, so it holds none of its own.
+    state.workerPersonal = true;
+    const row = () =>
+      [...container.querySelectorAll(".studio-machine")].find((machine) =>
+        machine.textContent?.includes("Worker Mac"),
+      )!;
+    try {
+      // Connected, and its config read: its chats and projects are still on the way.
+      state.reports = new Map<string, import("../../state/shell").EnvironmentShellReport>([
+        ...reportedBy("host-local"),
+        [
+          "host-worker",
+          { arrived: false, live: false, refreshing: false, error: "The chats could not be read." },
+        ],
+      ]);
+      state.environments = [
+        environments[0]!,
+        {
+          ...environments[1]!,
+          serverConfig: { environment: { serverVersion: "1.0.304" } },
+        } as never,
+      ];
+      await render();
+      expect(row().textContent).toContain("Not answering");
+      expect(row().querySelector(".studio-machine-state")?.getAttribute("data-hint")).toBe(
+        "The chats could not be read.",
+      );
+      expect(container.querySelector(".studio-stale-notice")?.textContent).toContain(
+        "Worker Mac is not answering",
+      );
+      expect(
+        container.querySelector(".studio-stale-notice [data-hint]")?.getAttribute("data-hint"),
+      ).toBe("The chats could not be read.");
+      expect(row().textContent).toContain("Chats and projects not counted");
+      expect(row().textContent).not.toContain("0 projects");
+      // A machine that reported no project of its own is empty, and stays so while it reconnects.
+      state.reports = reportedBy("host-local", "host-worker");
+      await render();
+      expect(row().textContent).toContain("Nothing running · 0 projects");
+      state.environments = [
+        environments[0]!,
+        { ...environments[1]!, connection: { phase: "reconnecting" } } as never,
+      ];
+      await render();
+      // What runs there is unknown while it is away, not nothing.
+      expect(row().textContent).toContain("0 projects");
+      expect(row().textContent).not.toContain("Nothing running");
+    } finally {
+      state.environments = environments;
+      state.projects = projects;
+    }
+  });
+
+  it("keeps the host label on hover in the notice, the scope chip and the chooser", async () => {
+    state.nicknames = { "host-worker": "m4", "host-local": "linux-mini" };
+    const { environments } = state;
+    state.environments = [
+      environments[0]!,
+      { ...environments[1]!, connection: { phase: "reconnecting" } } as never,
+    ];
+    try {
+      await render();
+      const notice = container.querySelector(".studio-stale-notice [data-hint]");
+      expect(notice?.textContent).toContain("m4 is");
+      expect(notice?.getAttribute("data-hint")).toBe("Worker Mac");
+    } finally {
+      state.environments = environments;
+    }
+    await render();
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(".studio-machine [aria-pressed], button.studio-machine")!
+        .click(),
+    );
+    const chip = container.querySelector(".studio-scope [data-hint]");
+    expect(chip?.textContent).toBe("Showing chats on linux-mini");
+    expect(chip?.getAttribute("data-hint")).toBe("Main Mac");
+    await click("New chat");
+    expect(
+      [...container.querySelectorAll(".studio-project-choice-host")].map((host) => [
+        host.textContent,
+        host.getAttribute("data-hint"),
+      ]),
+    ).toContainEqual(["m4", "Worker Mac"]);
+  });
+
+  it("names the assistant's machine also when it is the only one", async () => {
+    state.workerPersonal = true;
+    const { environments } = state;
+    state.environments = [environments[1]!];
+    try {
+      await render();
+      expect(
+        container.querySelector('[aria-labelledby="studio-assistant-title"] .studio-machine-mark')
+          ?.textContent,
+      ).toBe("Worker Mac");
+    } finally {
+      state.environments = environments;
     }
   });
 
@@ -1191,8 +1301,62 @@ describe("machines, status chips and rail order", () => {
       expect(container.querySelector(".studio-intro")?.textContent).toContain(
         "still reading Worker Mac",
       );
+      state.nicknames = { "host-worker": "m4" };
+      await render();
+      const named = container.querySelector(".studio-intro [data-hint]");
+      expect(named?.textContent).toBe("m4");
+      expect(named?.getAttribute("data-hint")).toBe("Worker Mac");
     } finally {
       state.environments = environments;
+    }
+  });
+
+  it("keeps the notice back while a machine only reads its chats again", async () => {
+    const { projects } = state;
+    state.projects = [];
+    const again = (refreshing: boolean) =>
+      new Map([
+        ...reportedBy("host-local"),
+        ["host-worker", { arrived: true, live: false, refreshing, error: null }] as const,
+      ]);
+    try {
+      state.reports = again(true);
+      await render();
+      expect(container.querySelector(".studio-stale-notice")).toBeNull();
+      expect(container.textContent).toContain("Catching up");
+      state.reports = again(false);
+      await render();
+      expect(container.querySelector(".studio-stale-notice")?.textContent).toContain(
+        "Worker Mac is catching up",
+      );
+    } finally {
+      state.projects = projects;
+    }
+  });
+
+  it("waits for nothing from a machine turned off here", async () => {
+    const { environments, projects } = state;
+    state.environments = [
+      environments[0]!,
+      {
+        ...environments[1]!,
+        entry: { enabled: false },
+        connection: { phase: "available" },
+      } as never,
+    ];
+    state.reports = reportedBy("host-local");
+    try {
+      await render();
+      expect(container.querySelector(".studio-stale-notice")).toBeNull();
+      state.projects = [];
+      await render();
+      expect(container.querySelector(".studio-stale-notice")).toBeNull();
+      state.allReported = false;
+      await render();
+      expect(container.querySelector(".studio-intro")?.textContent).not.toContain("still reading");
+    } finally {
+      state.environments = environments;
+      state.projects = projects;
     }
   });
 

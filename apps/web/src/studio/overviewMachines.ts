@@ -16,8 +16,8 @@ export interface OverviewMachineState {
   /** The state as it reads after "m1 is": "offline", "not answering". */
   readonly word: string;
   /**
-   * True when the machine's chats and projects are in the lists. False for a
-   * machine that never answered: its counts are unknown, not zero.
+   * True when the machine's chats and projects are in the lists. False until
+   * they arrive, also while it is online: its counts are unknown, not zero.
    */
   readonly counted: boolean;
 }
@@ -45,12 +45,20 @@ export function overviewMachineState(input: {
   readonly reach: MachineReachState;
   readonly reported: boolean;
   readonly stale: boolean;
+  /** It answers, but its chats could not be read. */
+  readonly failed?: boolean;
   /** Why it is down beyond its reach state: signed out of Connect, or only this window cut off. */
   readonly note?: HostDownNote | null;
 }): OverviewMachineState {
-  const reach = input.reach === "connected" && input.stale ? "catching-up" : input.reach;
+  const answers = input.reach === "connected" || input.reach === "catching-up";
+  const reach =
+    answers && input.failed
+      ? "not-answering"
+      : input.reach === "connected" && input.stale
+        ? "catching-up"
+        : input.reach;
   if (reach === "connected")
-    return { state: "Online", tone: "moss", word: "online", counted: true };
+    return { state: "Online", tone: "moss", word: "online", counted: input.reported };
   return {
     state: machineReachWords(reach, undefined, false, input.note ?? null).short.replace(/…$/, ""),
     tone: reach === "stopped" ? "red" : "amber",
@@ -62,14 +70,19 @@ export function overviewMachineState(input: {
 /** The line under a machine's state: what runs there and how many projects it holds. */
 export function machineActivity(input: {
   readonly counted: boolean;
-  readonly working: number;
+  /** Null while its chats cannot be vouched for: what runs there is unknown, not nothing. */
+  readonly working: number | null;
   readonly projects: number;
 }): { readonly text: string; readonly values?: Record<string, number> }[] {
   if (!input.counted) return [{ text: "Chats and projects not counted" }];
   return [
-    input.working === 0
-      ? { text: "Nothing running" }
-      : { text: "{count} working", values: { count: input.working } },
+    ...(input.working === null
+      ? []
+      : [
+          input.working === 0
+            ? { text: "Nothing running" }
+            : { text: "{count} working", values: { count: input.working } },
+        ]),
     {
       text: input.projects === 1 ? "{count} project" : "{count} projects",
       values: { count: input.projects },
