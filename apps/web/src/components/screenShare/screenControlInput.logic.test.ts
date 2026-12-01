@@ -220,9 +220,9 @@ describe("control input on the viewer (1519)", () => {
       down,
       ...more,
     });
-    const captured = (heldKeys: boolean) => {
+    const captured = (heldKeys: boolean, sampling = true) => {
       const input = new ControlInput({ keys2: true, heldKeys });
-      input.setCaptured(true);
+      input.setCaptured(true, sampling);
       input.key({ code: "MetaLeft", down: true });
       input.key({ code: "KeyC", down: true });
       input.take();
@@ -279,21 +279,53 @@ describe("control input on the viewer (1519)", () => {
       expect(old.take()).toEqual([k("KeyC", false), k("MetaLeft", false)]);
     });
 
-    it("a pointer event's flags never let go of captured keys: C stays held past Command", () => {
+    const up = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, buttons: 0 };
+
+    it("a pointer's flags let go of Command first, and C waits for the capture's Command key-up", () => {
       const input = captured(true);
       // The pointer moved after Command went up here, before the capture's Command key-up came.
-      input.reconcile({
-        shiftKey: false,
-        ctrlKey: false,
-        altKey: false,
-        metaKey: false,
-        buttons: 0,
-      });
-      expect(input.take()).toEqual([]);
-      input.key({ code: "MetaLeft", down: false, held: ["KeyC"] });
+      input.reconcile(up);
       expect(input.take()).toEqual([k("MetaLeft", false, { keepPressed: true })]);
+      // C is still down here: it stays held there until its own key-up.
+      input.key({ code: "MetaLeft", down: false, held: ["KeyC"] });
+      expect(input.take()).toEqual([]);
       input.key({ code: "KeyC", down: false });
       expect(input.take()).toEqual([k("KeyC", false)]);
+    });
+
+    it("the capture's late Command key-up lets go of C when the keyboard says C is up", () => {
+      const input = captured(true);
+      input.reconcile(up);
+      input.take();
+      input.key({ code: "MetaLeft", down: false, held: [] });
+      expect(input.take()).toEqual([k("KeyC", false)]);
+    });
+
+    it("a plain click after Shift went up here is never a Shift-click there", () => {
+      const input = captured(true);
+      input.key({ code: "MetaLeft", down: false, held: [] });
+      input.key({ code: "ShiftLeft", down: true });
+      input.take();
+      // The click's flags say Shift is up before the capture's Shift key-up came.
+      input.reconcile(up, "left");
+      input.push({ t: "button", button: "left", down: true, x: 0.5, y: 0.5 });
+      expect(input.take()).toEqual([
+        k("ShiftLeft", false),
+        { t: "button", button: "left", down: true, x: 0.5, y: 0.5 },
+      ]);
+      // The capture's own Shift key-up, later, sends nothing more.
+      input.key({ code: "ShiftLeft", down: false });
+      expect(input.take()).toEqual([]);
+    });
+
+    it("an older capture helper (no sampling) keeps today's rule: pointer flags let go of all", () => {
+      const input = captured(true, false);
+      input.reconcile(up);
+      expect(input.take()).toEqual([k("KeyC", false), k("MetaLeft", false)]);
+      // And a Command key-up with held from it would not keep anything either.
+      const again = captured(true, false);
+      again.key({ code: "MetaLeft", down: false, held: ["KeyC"] });
+      expect(again.take()).toEqual([k("KeyC", false), k("MetaLeft", false)]);
     });
 
     it("buttons still follow the pointer's flags while keys come from the capture", () => {

@@ -116,7 +116,9 @@ final class ViewerCapture {
         }, userInfo: Unmanaged.passUnretained(self).toOpaque())
       guard let tap else { finish("unavailable") }
       CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
-      say(["t": "armed"])
+      // `sampling`: this capture reads the keyboard here, so the viewer may leave Command's
+      // under-Command keys to it. An older helper says only "armed".
+      say(["t": "armed", "sampling": true])
       // A Command held while this window took focus still makes the next key a shortcut there.
       pressHeldModifiers()
     }

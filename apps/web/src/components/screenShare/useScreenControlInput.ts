@@ -287,7 +287,7 @@ export function useScreenControlInput(input: {
         letGo();
         if (message.t !== "reset") {
           armed = message.t === "armed";
-          pending.setCaptured(armed);
+          pending.setCaptured(armed, message.t === "armed" && message.sampling === true);
           onCapture(message.t);
           // The helper went away on its own (a stall, the lease, secure input here): a fresh
           // one starts after 2 seconds while the picture still has focus.

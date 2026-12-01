@@ -212,7 +212,7 @@ it("holds a modifier 10 s with no other input, and keeps C held past Command (AC
       .flatMap((e) => (e.t === "key" ? [[e.code, e.down, e.keepPressed === true]] : []));
   try {
     act(() => root.render(<Picture />));
-    onEvent(focus, { t: "armed" });
+    onEvent(focus, { t: "armed", sampling: true });
     key("ShiftLeft", true);
     act(() => vi.advanceTimersByTime(10_000));
     // Shift went down once and was never let go; empty records kept the machine holding it.

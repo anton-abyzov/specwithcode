@@ -1188,7 +1188,12 @@ export type ScreenShareOpenViewerResult = typeof ScreenShareOpenViewerResult.Typ
  * another machine has no way to that machine's switch.
  */
 export type ScreenCaptureKeyMessage =
-  | { readonly t: "armed" | "disarmed" | "escape" | "toggle" | "reset" | "needsAccess" }
+  | {
+      readonly t: "armed";
+      /** The capture reads this Mac's keyboard (1519 follow-up). Absent from an older helper. */
+      readonly sampling?: true;
+    }
+  | { readonly t: "disarmed" | "escape" | "toggle" | "reset" | "needsAccess" }
   | {
       readonly t: "key";
       readonly code: string;

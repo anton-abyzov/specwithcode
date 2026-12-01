@@ -51,6 +51,8 @@ export class ScreenCaptureKeys {
         case "needsAccess":
           return this.stop("needsAccess");
         case "armed":
+          this.deliver(msg.sampling === true ? { t: "armed", sampling: true } : { t: "armed" });
+          break;
         case "escape":
         case "toggle":
         case "reset":
