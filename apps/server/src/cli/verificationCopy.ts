@@ -151,8 +151,9 @@ function originIdentity(url: string): string {
   const trimmed = url.trim();
   // A path on this machine is its own repository: `/work/widgets` and
   // `/work/widgets.git` are two, so nothing is stripped. Three entries keep it
-  // apart from any URL's two.
-  if (/^file:/i.test(trimmed) || /^(?:[\\/]|[A-Za-z]:[\\/]|\.\.?[\\/])/.test(trimmed))
+  // apart from any URL's two. Only `file://` is local: Git reads `file:/x` as
+  // SSH to a host named `file`.
+  if (/^file:\/\//i.test(trimmed) || /^(?:[\\/]|[A-Za-z]:[\\/]|\.\.?[\\/])/.test(trimmed))
     return JSON.stringify([
       "path",
       trimmed.replace(/^file:\/\//i, "").replace(/[\\/]+$/, ""),

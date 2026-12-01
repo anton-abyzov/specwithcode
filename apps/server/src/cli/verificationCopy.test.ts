@@ -198,6 +198,15 @@ describe("verification copy", () => {
     assert.notStrictEqual(other.path, plain.path);
     assert.strictEqual(git(plain.path, "remote", "get-url", "source"), source);
     assert.strictEqual(git(other.path, "remote", "get-url", "source"), bare);
+    // `file:/x` is SSH to a host named `file`; `file://file:/x` is a local path.
+    git(source, "remote", "add", "origin", "file://file:/work/widgets");
+    const local = copyOf();
+    git(source, "remote", "set-url", "origin", "file:/work/widgets");
+    assert.notStrictEqual(copyOf().path, local.path);
+    assert.strictEqual(
+      git(local.path, "remote", "get-url", "origin"),
+      "file://file:/work/widgets",
+    );
   });
 
   it("gives a written SSH port its own copy, since ssh_config may set another", () => {
