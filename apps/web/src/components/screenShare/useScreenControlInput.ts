@@ -54,6 +54,8 @@ export function useScreenControlInput(input: {
   readonly gestures?: boolean;
   /** The machine reads newer keys, repeats and Caps Lock (`keys2`). */
   readonly keys2?: boolean;
+  /** The machine reads `keep` on a Command key-up (`held_keys`). */
+  readonly heldKeys?: boolean;
   /**
    * The machine reads `actions`, and with them a pointer pushed past the picture's bottom
    * (an auto-hidden Dock shows): the pointer below the picture, on this window, pushes.
@@ -86,6 +88,7 @@ export function useScreenControlInput(input: {
   toggleRef.current = input.onToggleCapture;
   const gestures = input.gestures === true;
   const keys2 = input.keys2 === true;
+  const heldKeys = input.heldKeys === true;
   const edge = input.edge === true;
   const characters = input.characters === true;
   const sendRef = useRef(input.send);
@@ -103,7 +106,11 @@ export function useScreenControlInput(input: {
     const canvas = canvasRef.current;
     const area = focusRef.current;
     if (!enabled || canvas === null || area === null || displayId === null) return;
-    const pending = new ControlInput({ keys2, capsEachEdge: isMacPlatform(navigator.platform) });
+    const pending = new ControlInput({
+      keys2,
+      heldKeys,
+      capsEachEdge: isMacPlatform(navigator.platform),
+    });
     const pacer = new ControlSendPacer();
     let sentAt = performance.now();
     // `force`: control ends or the view goes away, so what is queued goes past the pacer.
@@ -460,6 +467,7 @@ export function useScreenControlInput(input: {
     displayId,
     gestures,
     keys2,
+    heldKeys,
     edge,
     characters,
     token,

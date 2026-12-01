@@ -2,7 +2,7 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { ScreenCaptureKeyMessage } from "@specweave-studio/contracts";
-import { CAPTURE_POLL_MS, captureWatchdogTick } from "./screenCaptureKeys.logic.ts";
+import { CAPTURE_POLL_MS, captureWatchdogTick, isHeldList } from "./screenCaptureKeys.logic.ts";
 
 /** A new instance per focused picture. A failed child stays down until another focus gesture. */
 export class ScreenCaptureKeys {
@@ -61,7 +61,8 @@ export class ScreenCaptureKeys {
             typeof msg.code !== "string" ||
             typeof msg.down !== "boolean" ||
             typeof msg.repeat !== "boolean" ||
-            typeof msg.caps !== "boolean"
+            typeof msg.caps !== "boolean" ||
+            !(msg.held === undefined || isHeldList(msg.held))
           )
             return this.stop();
           this.deliver({
@@ -70,6 +71,7 @@ export class ScreenCaptureKeys {
             down: msg.down,
             repeat: msg.repeat,
             caps: msg.caps,
+            ...(msg.held === undefined ? {} : { held: msg.held }),
           });
           break;
         default:

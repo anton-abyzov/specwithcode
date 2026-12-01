@@ -310,6 +310,49 @@ struct GateTests {
     expect(inputSourceReport(name: "  ", keys: keys16) == nil, "no name: nothing to tell")
     expect((inputSourceReport(name: String(repeating: "x", count: 99), keys: [])?["name"] as? String)?.count == 64, "a long name is cut")
 
+    // Physical key state on the viewing Mac (1519 follow-up): only positive evidence acts.
+    var keys = PhysicalKeys()
+    keys.pressed("KeyA")
+    expect(keys.sample { _ in false }.isEmpty, "a key no sample saw down is never let go by sampling")
+    expect(keys.sample { _ in true }.isEmpty, "a key still down stays held")
+    expect(keys.sample { _ in false } == ["KeyA"], "a missed key-up: seen down, now up, let go")
+    expect(keys.isEmpty, "a key let go by sampling is forgotten")
+    expect(keys.sample { _ in false }.isEmpty, "let go once only")
+    keys.pressed("KeyB")
+    _ = keys.sample { _ in true }
+    keys.released("KeyB")
+    expect(keys.sample { _ in false }.isEmpty, "a key-up that came is not sent again")
+    keys.pressed("KeyC")
+    _ = keys.sample { _ in true }
+    keys.pressed("KeyC")
+    expect(keys.held["KeyC"] == true, "a repeat keeps what the samples saw")
+    keys.released("KeyC")
+    keys.pressed("KeyC")
+    expect(keys.held["KeyC"] == false, "a fresh press needs a fresh sample")
+    keys.reset()
+    // AC-41: a modifier held 10 s with no other input stays held (40 samples, 250 ms apart).
+    keys.pressed("ShiftLeft")
+    var letGo: [String] = []
+    for _ in 0..<40 { letGo += keys.sample { $0 == "ShiftLeft" } }
+    expect(letGo.isEmpty && keys.held["ShiftLeft"] == true, "AC-41: a modifier held 10 s stays held")
+    expect(physicalSampleTicks * 25 == 250, "samples every 250 ms")
+    expect(Set(heldModifierKeys + ["CapsLock"]) == modifierCodes, "the capture's modifiers are the helper's")
+    // Command let go before C: C is still down here, so the viewer keeps it.
+    keys.reset()
+    for code in ["MetaLeft", "KeyC", "KeyV"] { keys.pressed(code) }
+    keys.released("MetaLeft")
+    expect(keys.stillDown(except: modifierCodes) { $0 == "KeyC" || $0 == "ShiftLeft" } == ["KeyC"],
+           "at Command's key-up only keys still down here, never modifiers")
+    expect(keys.held["KeyC"] == true, "a key seen down at Command's key-up counts as seen")
+    expect(keys.stillDown(except: modifierCodes) { _ in false }.isEmpty, "C let go first: nothing kept")
+    // The machine's side: a Command key-up with keep lets go of nothing else.
+    expect(
+      keysLetGoWithCommand("MetaLeft", held: ["KeyC"], underCommand: ["KeyC"], keep: true).isEmpty,
+      "keep: a key still held under Command stays held")
+    expect(
+      keysLetGoWithCommand("MetaLeft", held: ["KeyC"], underCommand: ["KeyC"]) == ["KeyC"],
+      "no keep (an older viewer): Command lets go of C as before")
+
     print("gate tests: \(checks - failures) of \(checks) passed")
     exit(failures == 0 ? 0 : 1)
   }

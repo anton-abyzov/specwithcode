@@ -184,8 +184,13 @@ let modifierCodes: Set<String> = [
 /// (`underCommand`) and still held, once no Command is left (`held` is after this key-up). macOS
 /// sends no key-up for a key pressed with Command held (Cmd+C), so it would stay held here; a key
 /// held from before Command is not touched.
-func keysLetGoWithCommand(_ code: String, held: Set<String>, underCommand: Set<String>) -> [String] {
-  guard code == "MetaLeft" || code == "MetaRight" else { return [] }
+///
+/// `keep` (`held_keys`, 1519 follow-up): the viewer read its own keyboard at this key-up, let go of
+/// what was up and keeps what is still down (Command let go before C), so nothing more goes here.
+func keysLetGoWithCommand(_ code: String, held: Set<String>, underCommand: Set<String>, keep: Bool = false)
+  -> [String]
+{
+  guard !keep, code == "MetaLeft" || code == "MetaRight" else { return [] }
   guard !held.contains("MetaLeft") && !held.contains("MetaRight") else { return [] }
   return held.intersection(underCommand).filter { !modifierCodes.contains($0) }.sorted()
 }

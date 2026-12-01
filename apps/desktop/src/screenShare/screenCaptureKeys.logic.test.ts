@@ -10,9 +10,21 @@ import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vite-plus/test";
 
 import { ScreenCaptureKeys } from "./ScreenCaptureKeys.ts";
-import { canCaptureKeys, captureWatchdogTick } from "./screenCaptureKeys.logic.ts";
+import { canCaptureKeys, captureWatchdogTick, isHeldList } from "./screenCaptureKeys.logic.ts";
 
 const live = { live: true, keyWindow: true, pictureFocused: true, heartbeat: 1000 };
+
+describe("keys still down at a Command key-up (1519 follow-up)", () => {
+  it("reads a short list of key codes and nothing else", () => {
+    expect(isHeldList([])).toBe(true);
+    expect(isHeldList(["KeyC", "KeyV"])).toBe(true);
+    expect(isHeldList("KeyC")).toBe(false);
+    expect(isHeldList([1])).toBe(false);
+    expect(isHeldList([""])).toBe(false);
+    expect(isHeldList(["K".repeat(33)])).toBe(false);
+    expect(isHeldList(Array.from({ length: 17 }, () => "KeyC"))).toBe(false);
+  });
+});
 
 describe("viewer capture lease", () => {
   it.each(["live", "keyWindow", "pictureFocused"] as const)("requires %s", (field) => {

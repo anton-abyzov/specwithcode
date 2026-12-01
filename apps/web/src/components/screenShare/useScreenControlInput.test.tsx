@@ -155,3 +155,87 @@ it("keeps the capture off while keys go as characters, so this device's layout d
     vi.unstubAllGlobals();
   }
 });
+
+it("holds a modifier 10 s with no other input, and keeps C held past Command (AC-41)", () => {
+  vi.useFakeTimers();
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  let focus = "";
+  let onEvent: (id: string, message: ScreenCaptureKeyMessage) => void = () => {};
+  vi.stubGlobal("desktopBridge", {
+    screenShare: {
+      captureKeys: async (lease: { focus: string; on: boolean }) => {
+        if (lease.on) focus = lease.focus;
+      },
+      onCaptureKey: (fn: typeof onEvent) => {
+        onEvent = fn;
+        return () => {};
+      },
+    },
+  });
+  const records: ScreenShareInputEvent[][] = [];
+  const noop = () => {};
+  function Picture() {
+    const area = useRef<HTMLDivElement>(null);
+    const canvas = useRef<HTMLCanvasElement>(null);
+    useScreenControlInput({
+      enabled: true,
+      sendShortcuts: true,
+      onCapture: noop,
+      onToggleCapture: noop,
+      token: "test-view",
+      keys2: true,
+      heldKeys: true,
+      focusRef: area,
+      canvasRef: canvas,
+      displayId: "1",
+      send: (_, input) => records.push([...input]),
+    });
+    return (
+      <div ref={area} tabIndex={0}>
+        <canvas ref={canvas} />
+      </div>
+    );
+  }
+  const key = (code: string, down: boolean, held?: string[]) =>
+    onEvent(focus, {
+      t: "key",
+      code,
+      down,
+      repeat: false,
+      caps: false,
+      ...(held ? { held } : {}),
+    });
+  const keys = () =>
+    records.flat().flatMap((e) => (e.t === "key" ? [[e.code, e.down, e.keep === true]] : []));
+  try {
+    act(() => root.render(<Picture />));
+    onEvent(focus, { t: "armed" });
+    key("ShiftLeft", true);
+    act(() => vi.advanceTimersByTime(10_000));
+    // Shift went down once and was never let go; empty records kept the machine holding it.
+    expect(keys()).toEqual([["ShiftLeft", true, false]]);
+    expect(records.filter((record) => record.length === 0).length).toBeGreaterThanOrEqual(4);
+    key("ShiftLeft", false);
+    records.length = 0;
+    // Command let go before C, with C still down on this Mac: C stays held there.
+    key("MetaLeft", true);
+    key("KeyC", true);
+    key("MetaLeft", false, ["KeyC"]);
+    act(() => vi.advanceTimersByTime(3_000));
+    expect(keys()).toEqual([
+      ["MetaLeft", true, false],
+      ["KeyC", true, false],
+      ["MetaLeft", false, true],
+    ]);
+    // The capture saw C let go (its key-up, or a sample of the keyboard): only then it goes up.
+    key("KeyC", false);
+    act(() => vi.advanceTimersByTime(100));
+    expect(keys().at(-1)).toEqual(["KeyC", false, false]);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});

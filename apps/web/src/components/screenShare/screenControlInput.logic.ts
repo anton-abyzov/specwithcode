@@ -101,6 +101,11 @@ export interface KeySample {
   readonly repeat?: boolean;
   /** Caps Lock is on here. */
   readonly caps?: boolean;
+  /**
+   * A Command key-up from the Mac shortcut capture: the keys this Mac's keyboard says are still
+   * down then. Absent from the browser and from an older helper.
+   */
+  readonly held?: ReadonlyArray<string>;
 }
 
 /** The modifier and button state the browser reports with each event. */
@@ -258,6 +263,11 @@ export class ControlInput {
        * Default on.
        */
       readonly capsEachEdge?: boolean;
+      /**
+       * `held_keys`: the machine reads `keep` on a Command key-up. With keys from the capture,
+       * which reads this Mac's keyboard, a key still down when Command goes up stays held there.
+       */
+      readonly heldKeys?: boolean;
     } = {},
   ) {}
 
@@ -402,11 +412,20 @@ export class ControlInput {
     )
       this.underCommand.add(sample.code);
     // The last Command let go: the keys pressed with it get no key-up of their own.
+    let keep = false;
     if (!sample.down && meta && this.keys.has(sample.code)) {
       const other = sample.code === "MetaLeft" ? "MetaRight" : "MetaLeft";
-      if (!this.keys.has(other)) this.letGoUnderCommand(extra);
+      if (!this.keys.has(other)) {
+        // The capture read this Mac's keyboard: only keys it says are up go up with Command,
+        // and one still down (Command let go before C) stays held until its own key-up.
+        keep = this.captured && this.options.heldKeys === true && sample.held !== undefined;
+        this.letGoUnderCommand(extra, keep ? new Set(sample.held) : undefined);
+      }
     }
-    this.push({ t: "key", code: sample.code, down: sample.down, ...extra }, at);
+    this.push(
+      { t: "key", code: sample.code, down: sample.down, ...extra, ...(keep ? { keep: true as const } : {}) },
+      at,
+    );
   }
 
   private get commandHeld(): boolean {
@@ -422,10 +441,18 @@ export class ControlInput {
     return this.chord !== null || this.commandHeld;
   }
 
-  /** macOS gives no key-up for a key pressed with Command held: let go of those with Command. */
-  private letGoUnderCommand(extra: { readonly caps?: boolean } = {}): void {
-    for (const code of [...this.underCommand])
+  /**
+   * macOS gives no key-up for a key pressed with Command held: let go of those with Command,
+   * except the ones `stillDown` names.
+   */
+  private letGoUnderCommand(
+    extra: { readonly caps?: boolean } = {},
+    stillDown?: ReadonlySet<string>,
+  ): void {
+    for (const code of [...this.underCommand]) {
+      if (stillDown?.has(code)) continue;
       this.push({ t: "key", code, down: false, ...("caps" in extra ? { caps: extra.caps } : {}) });
+    }
   }
 
   /**

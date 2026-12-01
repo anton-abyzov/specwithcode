@@ -9,6 +9,32 @@ final class ViewerCapture {
   var retried = false
   var tap: CFMachPort!
   let codes = Dictionary(uniqueKeysWithValues: keyCodes.map { ($1, $0) })
+  /// What this capture told the viewer is held, checked against the keyboard here.
+  var physical = PhysicalKeys()
+  var ticks = 0
+
+  /// Whether the keyboard of this Mac has the key down now (the hardware state, not an app's).
+  func isDown(_ code: String) -> Bool {
+    guard let virtual = keyCodes[code] else { return false }
+    return CGEventSource.keyState(.hidSystemState, key: virtual)
+  }
+
+  func capsOn() -> Bool { CGEventSource.flagsState(.hidSystemState).contains(.maskAlphaShift) }
+
+  /// Modifiers held here as capture starts or restarts go down there too, read by key code.
+  func pressHeldModifiers() {
+    for code in heldModifierKeys where isDown(code) {
+      physical.pressed(code)
+      say(["t": "key", "code": code, "down": true, "caps": capsOn(), "repeat": false])
+    }
+  }
+
+  /// Keys the keyboard says were let go since a sample saw them down: their key-ups were missed.
+  func samplePhysical() {
+    for code in physical.sample(isDown) {
+      say(["t": "key", "code": code, "down": false, "caps": capsOn(), "repeat": false])
+    }
+  }
 
   func allowed() -> Bool {
     captureAllowed(front: NSWorkspace.shared.frontmostApplication?.processIdentifier,
@@ -30,8 +56,10 @@ final class ViewerCapture {
       say(["t": "reset"])
       CGEvent.tapEnable(tap: tap, enable: true)
       // The viewer let go of everything; what the person still holds goes down again.
+      physical.reset()
       let held = CGEventSource.flagsState(.hidSystemState)
       for code in heldModifierCodes(held.rawValue) {
+        physical.pressed(code)
         say(["t": "key", "code": code, "down": true, "caps": held.contains(.maskAlphaShift), "repeat": false])
       }
       return pass
@@ -59,8 +87,17 @@ final class ViewerCapture {
       else if let modifier = modifierFlags[code] { down = flags.contains(modifier) }
       else { return pass }
     } else { down = type == .keyDown }
-    say(["t": "key", "code": code, "down": down, "caps": flags.contains(.maskAlphaShift),
-         "repeat": event.getIntegerValueField(.keyboardEventAutorepeat) != 0])
+    var message: [String: Any] = ["t": "key", "code": code, "down": down, "caps": flags.contains(.maskAlphaShift),
+                                  "repeat": event.getIntegerValueField(.keyboardEventAutorepeat) != 0]
+    if code != "CapsLock" {
+      if down { physical.pressed(code) } else { physical.released(code) }
+    }
+    // A Command let go: which other keys are still down here, so the viewer keeps those held on
+    // the machine (Command let go before C) and lets go of the rest pressed under Command.
+    if !down && (code == "MetaLeft" || code == "MetaRight") {
+      message["held"] = physical.stillDown(except: Set(heldModifierKeys + ["CapsLock"]), isDown)
+    }
+    say(message)
     return nil
   }
 
@@ -78,6 +115,8 @@ final class ViewerCapture {
       guard let tap else { finish("unavailable") }
       CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
       say(["t": "armed"])
+      // A Command held while this window took focus still makes the next key a shortcut there.
+      pressHeldModifiers()
     }
     guard CGEvent.tapIsEnabled(tap: tap) else { finish("disarmed") }
     say(["t": "pulse"])
@@ -96,6 +135,11 @@ final class ViewerCapture {
     timer.schedule(deadline: .now() + .milliseconds(25), repeating: .milliseconds(25))
     timer.setEventHandler {
       if self.tap != nil && !self.allowed() { self.finish("disarmed") }
+      // While something is held, a slow look at the keyboard lets go of what it missed.
+      self.ticks += 1
+      if self.tap != nil && !self.physical.isEmpty && self.ticks % physicalSampleTicks == 0 {
+        self.samplePhysical()
+      }
     }
     timer.resume()
     withExtendedLifetime(timer) { CFRunLoopRun() }
