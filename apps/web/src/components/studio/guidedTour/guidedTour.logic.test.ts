@@ -2,9 +2,14 @@ import { MODEL_TRACK_LABELS } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { translatePhrase } from "../../../i18n/phrases";
-import { SETTINGS_NAV_GROUPS, SETTINGS_SECTION_LABELS } from "../../settings/settingsSearch";
+import {
+  SETTINGS_NAV_GROUPS,
+  SETTINGS_SECTION_LABELS,
+  searchSettingsBySection,
+} from "../../settings/settingsSearch";
 import {
   backStepIndex,
+  GUIDED_TOUR_ALSO_ADD_ON,
   GUIDED_TOUR_PHRASES,
   GUIDED_TOUR_STEPS,
   nextStepIndex,
@@ -59,6 +64,7 @@ describe("guided tour copy (1486 AC-06, AC-07)", () => {
       ...Object.values(SETTINGS_SECTION_LABELS),
       ...SETTINGS_NAV_GROUPS.map((group) => group.label),
       ...Object.values(MODEL_TRACK_LABELS),
+      GUIDED_TOUR_ALSO_ADD_ON,
     ]);
     for (const step of GUIDED_TOUR_STEPS)
       for (const label of Object.values(step.labels ?? {}))
@@ -79,6 +85,15 @@ describe("guided tour copy (1486 AC-06, AC-07)", () => {
     }
   });
 
+  it("keeps each translated body to one sentence", () => {
+    for (const locale of LOCALES)
+      for (const step of GUIDED_TOUR_STEPS)
+        expect(
+          translatePhrase(locale, step.body)?.match(/[.!?](\s|$)|[。！？]/g)?.length,
+          `${locale} ${step.id}`,
+        ).toBe(1);
+  });
+
   it("fills every {slot} a body names", () => {
     for (const step of GUIDED_TOUR_STEPS) {
       const slots = [...step.body.matchAll(/\{(\w+)\}/g)].map((match) => match[1]);
@@ -89,6 +104,23 @@ describe("guided tour copy (1486 AC-06, AC-07)", () => {
   it("explains other machines without needing one", () => {
     const machines = GUIDED_TOUR_STEPS.find((step) => step.id === "machines")!;
     expect(machines.body).toContain("with one machine, nothing here needs setting");
+  });
+
+  it("says on both machine steps that a second one is optional", () => {
+    for (const id of ["machines", "hand-off"])
+      expect(GUIDED_TOUR_STEPS.find((step) => step.id === id)!.body, id).toContain(
+        "with one machine, nothing here needs setting until you join another",
+      );
+  });
+
+  it.each(LOCALES)("names the tracks and the rollout in %s", (locale) => {
+    for (const label of [...Object.values(MODEL_TRACK_LABELS), GUIDED_TOUR_ALSO_ADD_ON])
+      expect(translatePhrase(locale, label), `${locale}: ${label}`).not.toBe(label);
+  });
+
+  it("finds the General row by each search word (AC-05)", () => {
+    for (const word of ["tour", "onboarding", "guide"])
+      expect(JSON.stringify(searchSettingsBySection(word)), word).toContain('"guided-tour"');
   });
 
   // Labels the app already shows keep the app's own translation status.

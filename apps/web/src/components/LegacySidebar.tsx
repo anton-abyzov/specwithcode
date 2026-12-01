@@ -3113,7 +3113,12 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
       />
       <SidebarGroup>
         <div className="mb-1 flex items-center justify-between pl-2 pr-1.5">
-          <span className="text-xs font-medium text-sidebar-muted-foreground">Projects</span>
+          <span
+            className="text-xs font-medium text-sidebar-muted-foreground"
+            data-guided-tour="projects"
+          >
+            Projects
+          </span>
           <div className="flex items-center gap-1">
             <ProjectSortMenu
               projectSortOrder={projectSortOrder}

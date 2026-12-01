@@ -52,6 +52,7 @@ import { useProjects } from "../state/entities";
 import { useOpenFeedback } from "./github/SendFeedback";
 import type { FeedbackKind } from "./github/feedback";
 import { FolderCopyWatchers } from "./studio/FolderCopyWatchers";
+import { onDesktopMenuAction } from "./studio/guidedTour/desktopMenuActions";
 import {
   clampThreadSidebarWidth,
   resolveInitialThreadSidebarWidth,
@@ -297,12 +298,7 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
 
   const openFeedback = useOpenFeedback();
   useEffect(() => {
-    const onMenuAction = window.desktopBridge?.onMenuAction;
-    if (typeof onMenuAction !== "function") {
-      return;
-    }
-
-    const unsubscribe = onMenuAction((action) => {
+    const unsubscribe = onDesktopMenuAction(window.desktopBridge, (action) => {
       if (action === "open-settings") {
         const isSettingsRoute = /^\/settings(\/|$)/.test(pathname);
         if (!isSettingsRoute) {

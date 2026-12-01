@@ -15,6 +15,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 import { QuickGuides } from "../QuickGuides";
+import { onDesktopMenuAction } from "./desktopMenuActions";
 import { GuidedTourHost, TARGET_WAIT_MS } from "./GuidedTour";
 import { GUIDED_TOUR_STEPS } from "./guidedTour.logic";
 import { endGuidedTour, getGuidedTourState, startGuidedTour } from "./guidedTourStore";
@@ -315,6 +316,154 @@ describe("guided tour host (1486)", () => {
     expect(overlay()?.dataset.tourTarget).toBe("missing");
     expect(card()?.dataset.side).toBe("center");
     expect(document.querySelector("[data-guided-tour-spotlight]")).toBeNull();
+  });
+
+  it("takes a target missing on a phone as a plain centred step (AC-03)", async () => {
+    const width = window.innerWidth;
+    window.innerWidth = 390;
+    await act(async () => root.render(<GuidedTourHost />));
+    await act(async () => startGuidedTour());
+    await settle();
+    await act(async () => button("Next").click());
+    await settle(TARGET_WAIT_MS + 200);
+    expect(card()?.dataset.tourTarget).toBe("none");
+    expect(card()?.dataset.side).toBe("center");
+    window.innerWidth = width;
+  });
+
+  it("finds the target when a phone window widens to desktop (AC-03)", async () => {
+    const width = window.innerWidth;
+    window.innerWidth = 390;
+    const page = drawTargets();
+    const projects = page.querySelector("#sws-side-projects")!;
+    projects.remove();
+    await act(async () => root.render(<GuidedTourHost />));
+    await act(async () => startGuidedTour());
+    await settle();
+    await act(async () => button("Next").click());
+    await settle(TARGET_WAIT_MS + 200);
+    expect(overlay()?.dataset.tourTarget).toBe("none");
+    page.append(projects);
+    await act(async () => {
+      window.innerWidth = 1440;
+      window.dispatchEvent(new Event("resize"));
+    });
+    await settle();
+    expect(overlay()?.dataset.tourTarget).toBe("found");
+    expect(document.querySelector("[data-guided-tour-spotlight]")).not.toBeNull();
+    window.innerWidth = width;
+  });
+
+  it("centres the card when the sidebar is collapsed beside the window (AC-03)", async () => {
+    const page = drawTargets();
+    const projects = page.querySelector("#sws-side-projects")!;
+    projects.getBoundingClientRect = () => new DOMRect(-250, 100, 60, 20);
+    await act(async () => root.render(<GuidedTourHost />));
+    await act(async () => startGuidedTour());
+    await settle();
+    await act(async () => button("Next").click());
+    await settle(TARGET_WAIT_MS + 200);
+    expect(card()?.dataset.tourTarget).toBe("missing");
+    expect(card()?.dataset.side).toBe("center");
+    expect(document.querySelector("[data-guided-tour-spotlight]")).toBeNull();
+  });
+
+  it("finds Projects in the optional sidebars (AC-01)", async () => {
+    const page = drawTargets();
+    const projects = page.querySelector<HTMLElement>("#sws-side-projects")!;
+    projects.removeAttribute("id");
+    projects.dataset.guidedTour = "projects";
+    await act(async () => root.render(<GuidedTourHost />));
+    await act(async () => startGuidedTour());
+    await settle();
+    await act(async () => button("Next").click());
+    await settle();
+    expect(overlay()?.dataset.tourTarget).toBe("found");
+  });
+
+  it("keeps the card inside the window when it shrinks on the first step (AC-03)", async () => {
+    const width = window.innerWidth;
+    window.innerWidth = 1440;
+    await act(async () => root.render(<GuidedTourHost />));
+    await act(async () => startGuidedTour());
+    await settle();
+    expect(Number.parseFloat(card()!.style.left)).toBeGreaterThan(390);
+    await act(async () => {
+      window.innerWidth = 390;
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(Number.parseFloat(card()!.style.left)).toBeLessThan(390);
+    window.innerWidth = width;
+  });
+
+  it("puts focus on Next at every step and takes it back from the page (AC-02)", async () => {
+    const page = drawTargets();
+    await act(async () => root.render(<GuidedTourHost />));
+    await act(async () => startGuidedTour());
+    await settle();
+    // Settings restores focus to its opener some frames after the tour left it.
+    await act(async () => page.querySelector<HTMLElement>("button")!.focus());
+    expect(document.activeElement).toBe(button("Next"));
+    for (let at = 1; at < GUIDED_TOUR_STEPS.length - 1; at++) {
+      button("Skip tour").focus();
+      await key("ArrowRight");
+      await settle();
+      expect(document.activeElement, GUIDED_TOUR_STEPS[at]!.id).toBe(button("Next"));
+    }
+    await act(async () => button("Back").focus());
+    await act(async () => button("Back").click());
+    await settle();
+    expect(document.activeElement).toBe(button("Next"));
+  });
+
+  it("keeps the repeats of a held key from the app after it ended the tour (AC-04)", async () => {
+    drawTargets();
+    await act(async () => root.render(<GuidedTourHost />));
+    await act(async () => startGuidedTour());
+    await settle();
+    const pageKeys = vi.fn();
+    document.addEventListener("keydown", pageKeys);
+    const press = (type: string, repeat = false, name = "Escape") =>
+      act(async () => {
+        document.body.dispatchEvent(
+          new KeyboardEvent(type, { key: name, repeat, bubbles: true, cancelable: true }),
+        );
+      });
+    await press("keydown");
+    expect(overlay()).toBeNull();
+    await press("keydown", true);
+    expect(pageKeys).not.toHaveBeenCalled();
+    // Letting go of another key does not let the held one through.
+    await press("keyup", false, "Shift");
+    await press("keydown", true);
+    expect(pageKeys).not.toHaveBeenCalled();
+    await press("keyup");
+    await press("keydown");
+    expect(pageKeys).toHaveBeenCalledTimes(1);
+    document.removeEventListener("keydown", pageKeys);
+  });
+
+  it("keeps desktop menu actions from the app, except those from outside the window (AC-04)", async () => {
+    drawTargets();
+    await act(async () => root.render(<GuidedTourHost />));
+    let send: (action: string) => void = () => {};
+    const listener = vi.fn();
+    const onMenuAction = (next: typeof send) => {
+      send = next;
+      return () => {};
+    };
+    onDesktopMenuAction({ onMenuAction }, listener);
+    await act(async () => startGuidedTour());
+    await settle();
+    for (const action of ["open-settings", "view.reopenClosed", "paste-as-text"])
+      await act(async () => send(action));
+    expect(listener).not.toHaveBeenCalled();
+    expect(getGuidedTourState().open).toBe(true);
+    await act(async () => send("open-screen-share-settings"));
+    expect(listener).toHaveBeenCalledWith("open-screen-share-settings");
+    expect(overlay()).toBeNull();
+    await act(async () => send("open-settings"));
+    expect(listener).toHaveBeenLastCalledWith("open-settings");
   });
 
   it("treats a missing optional target as a plain centred step (AC-03)", async () => {

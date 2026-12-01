@@ -8,6 +8,8 @@ export const guidedTourKo: PhraseCatalog = {
     "짧은 14단계: 스킬, 다른 컴퓨터, 모델 트랙, 설정 위치.",
   "Step {current} of {total}": "{total}단계 중 {current}단계",
   "Skip tour": "투어 건너뛰기",
+  Daily: "일상",
+  Complex: "복잡",
   "A quick tour": "빠른 투어",
   "Fourteen stops show where skills, other machines, model tracks and settings live, and nothing changes while you look.":
     "14단계로 스킬, 다른 컴퓨터, 모델 트랙, 설정이 어디 있는지 보여 주며, 보는 동안 아무것도 바뀌지 않습니다.",
@@ -25,8 +27,8 @@ export const guidedTourKo: PhraseCatalog = {
   "Search installed skills and connected repos, then press Install to add one on this machine.":
     "설치된 스킬과 연결된 저장소를 검색한 뒤 설치를 눌러 이 컴퓨터에 추가합니다.",
   "Turn skills on and share them": "스킬 켜기와 공유",
-  "Each skill turns on or off per agent, and after an install Also add on puts the same copy on your other machines.":
-    "스킬은 에이전트마다 켜고 끌 수 있고, 설치 후 Also add on으로 같은 사본을 다른 컴퓨터에도 넣습니다.",
+  "Each skill turns on or off per agent, and after an install {also} puts the same copy on your other machines.":
+    "스킬은 에이전트마다 켜고 끌 수 있고, 설치 후 '{also}'(으)로 같은 사본을 다른 컴퓨터에도 넣습니다.",
   "{track} runs routine work on the top model and falls back down the list when a limit hits.":
     "{track}은 일상 작업을 맨 위 모델로 처리하고 한도에 닿으면 목록 아래로 넘어갑니다.",
   "{track} takes hard, open-ended work, so put your strongest model at the top.":
@@ -38,8 +40,8 @@ export const guidedTourKo: PhraseCatalog = {
     "채팅에서 입력란 아래 모델 칩은 그 채팅만 바꾸고, 메뉴의 Switch model and continue…는 이미 작업 중인 채팅의 모델을 바꿉니다.",
   "{machines} lists this machine and any you join; with one machine, nothing here needs setting until you join another.":
     "{machines}에는 이 컴퓨터와 연결한 컴퓨터가 표시되며, 컴퓨터가 한 대라면 다른 컴퓨터를 연결할 때까지 여기서 설정할 것이 없습니다.",
-  "Move thread… in a chat's menu runs it on another machine, and Move running threads… hands off the running chats marked Keep ready to move.":
-    "채팅 메뉴의 Move thread…는 다른 컴퓨터에서 실행하고, 실행 중인 스레드 이동…은 Keep ready to move로 표시된 실행 중인 채팅을 넘깁니다.",
+  "Move thread… in a chat's menu runs it on another machine, and Move running threads… hands off the running chats marked Keep ready to move; with one machine, nothing here needs setting until you join another.":
+    "채팅 메뉴의 Move thread…는 다른 컴퓨터에서 실행하고, 실행 중인 스레드 이동…은 Keep ready to move로 표시된 실행 중인 채팅을 넘기며, 컴퓨터가 한 대라면 다른 컴퓨터를 연결할 때까지 여기서 설정할 것이 없습니다.",
   "Take it again": "다시 보기",
   "Start this tour again here or from Quick guides on Overview.":
     "이 투어는 여기나 개요의 빠른 가이드에서 다시 시작할 수 있습니다.",

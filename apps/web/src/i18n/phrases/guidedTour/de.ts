@@ -8,6 +8,8 @@ export const guidedTourDe: PhraseCatalog = {
     "Vierzehn kurze Stationen: Skills, andere Rechner, Modell-Tracks und wo Einstellungen liegen.",
   "Step {current} of {total}": "Schritt {current} von {total}",
   "Skip tour": "Tour überspringen",
+  Daily: "Täglich",
+  Complex: "Komplex",
   "A quick tour": "Eine kurze Tour",
   "Fourteen stops show where skills, other machines, model tracks and settings live, and nothing changes while you look.":
     "Vierzehn Stationen zeigen, wo Skills, andere Rechner, Modell-Tracks und Einstellungen liegen, und beim Ansehen ändert sich nichts.",
@@ -25,8 +27,8 @@ export const guidedTourDe: PhraseCatalog = {
   "Search installed skills and connected repos, then press Install to add one on this machine.":
     "Durchsuche installierte Skills und verbundene Repos und drücke dann Installieren, um einen auf diesem Rechner hinzuzufügen.",
   "Turn skills on and share them": "Skills einschalten und teilen",
-  "Each skill turns on or off per agent, and after an install Also add on puts the same copy on your other machines.":
-    "Jeder Skill lässt sich pro Agent ein- oder ausschalten, und nach einer Installation legt Also add on dieselbe Kopie auf deine anderen Rechner.",
+  "Each skill turns on or off per agent, and after an install {also} puts the same copy on your other machines.":
+    "Jeder Skill lässt sich pro Agent ein- oder ausschalten, und nach einer Installation legt „{also}“ dieselbe Kopie auf deine anderen Rechner.",
   "{track} runs routine work on the top model and falls back down the list when a limit hits.":
     "{track} erledigt Routinearbeit mit dem obersten Modell und geht bei einem Limit die Liste hinunter.",
   "{track} takes hard, open-ended work, so put your strongest model at the top.":
@@ -38,8 +40,8 @@ export const guidedTourDe: PhraseCatalog = {
     "In einem Chat ändert der Modell-Chip unter dem Eingabefeld nur diesen Chat, und Switch model and continue… in seinem Menü wechselt das Modell eines Chats, der schon arbeitet.",
   "{machines} lists this machine and any you join; with one machine, nothing here needs setting until you join another.":
     "{machines} zeigt diesen Rechner und alle, die du verbindest; mit einem Rechner musst du hier nichts einstellen, bis du einen weiteren verbindest.",
-  "Move thread… in a chat's menu runs it on another machine, and Move running threads… hands off the running chats marked Keep ready to move.":
-    "Move thread… im Menü eines Chats führt ihn auf einem anderen Rechner aus, und Laufende Threads verschieben… übergibt die laufenden Chats, die mit Keep ready to move markiert sind.",
+  "Move thread… in a chat's menu runs it on another machine, and Move running threads… hands off the running chats marked Keep ready to move; with one machine, nothing here needs setting until you join another.":
+    "Move thread… im Menü eines Chats führt ihn auf einem anderen Rechner aus, und Laufende Threads verschieben… übergibt die laufenden Chats, die mit Keep ready to move markiert sind; mit einem Rechner musst du hier nichts einstellen, bis du einen weiteren verbindest.",
   "Take it again": "Noch einmal ansehen",
   "Start this tour again here or from Quick guides on Overview.":
     "Starte diese Tour hier erneut oder über Kurzanleitungen in der Übersicht.",

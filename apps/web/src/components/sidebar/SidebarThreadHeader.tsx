@@ -125,12 +125,13 @@ export function SidebarThreadHeader({
           palettes than on the base light and dark ones. */}
       <div className="flex shrink-0 items-center">
         {hasProjects ? (
-          <>
+          // The guided tour points here while a search hides the Projects tab.
+          <div className="flex items-center" data-guided-tour="projects-tools">
             {projectScope}
             <SidebarHeaderIconButton label="Add project" onClick={onNewProject}>
               <FolderPlusIcon />
             </SidebarHeaderIconButton>
-          </>
+          </div>
         ) : null}
         <SidebarHeaderIconButton
           label="New thread"

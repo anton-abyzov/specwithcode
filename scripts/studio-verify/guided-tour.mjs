@@ -220,8 +220,17 @@ try {
               box.top >= 0 &&
               box.right <= innerWidth + 0.5 &&
               box.bottom <= innerHeight + 0.5,
+            ringed: ringBox !== undefined,
             sideways: document.documentElement.scrollWidth > innerWidth + 1,
+            // Nothing is hit outside the window, so an off-screen target is not a blocked one.
             clickReachesPage: hit !== null && !hit.closest("[data-guided-tour-overlay]"),
+            ringShown:
+              !ringBox ||
+              (hit !== null &&
+                ringBox.right > 0 &&
+                ringBox.left < innerWidth &&
+                ringBox.bottom > 0 &&
+                ringBox.top < innerHeight),
           };
         });
         const file = `${String(at + 1).padStart(2, "0")}-${info.step}-${name}.png`;
@@ -240,6 +249,16 @@ try {
         check(`${name} step ${at + 1}: card on screen`, info.cardInside);
         check(`${name} step ${at + 1}: no sideways scroll`, !info.sideways);
         check(`${name} step ${at + 1}: page clicks blocked`, !info.clickReachesPage);
+        check(`${name} step ${at + 1}: spotlight on screen`, info.ringShown, info);
+        check(
+          `${name} step ${at + 1}: a found target is ringed`,
+          info.target !== "found" || info.ringed,
+          info,
+        );
+        if (!desktop)
+          check(`${name} step ${at + 1}: nothing required on a phone`, info.target !== "missing");
+        if (desktop && info.step === "projects")
+          check(`${name} step ${at + 1}: the sidebar's own heading`, info.match === "0", info);
         // With a project, the skills stops point at the skills page itself, not the stand-in.
         if (withProject && ["skills", "skill-search"].includes(info.step))
           check(
@@ -296,6 +315,120 @@ try {
       await overlay.waitFor({ state: "detached", timeout: 5000 });
       await page.waitForURL(`${origin}/`, { timeout: 5000 });
       check(`${name}: Skip returns to Overview`, new URL(page.url()).pathname === "/");
+
+      if (desktop && !withProject) {
+        // With the sidebar collapsed its heading is beside the window: the card is centred.
+        await page.keyboard.press("ControlOrMeta+B");
+        await page.waitForTimeout(600);
+        await page.getByRole("button", { name: "Quick guides", exact: true }).click();
+        await page.getByRole("button", { name: "Take the tour", exact: true }).click();
+        await overlay.waitFor({ timeout: 5000 });
+        await page.getByRole("button", { name: "Next", exact: true }).click();
+        await page.waitForFunction(
+          () => {
+            const node = document.querySelector("[data-guided-tour-overlay]");
+            return (
+              node?.getAttribute("data-tour-step") === "projects" &&
+              node.getAttribute("data-tour-target") !== "waiting"
+            );
+          },
+          null,
+          { timeout: 8000 },
+        );
+        const collapsed = await page.evaluate(() => ({
+          target: document
+            .querySelector("[data-guided-tour-card]")
+            ?.getAttribute("data-tour-target"),
+          side: document.querySelector("[data-guided-tour-card]")?.getAttribute("data-side"),
+          ring: document.querySelector("[data-guided-tour-spotlight]") !== null,
+        }));
+        check(
+          `${name}: a collapsed sidebar centres the card`,
+          collapsed.side === "center" && collapsed.target === "missing" && !collapsed.ring,
+          collapsed,
+        );
+        await page.keyboard.press("Escape");
+        await overlay.waitFor({ state: "detached", timeout: 5000 });
+        await page.keyboard.press("ControlOrMeta+B");
+        await page.waitForTimeout(600);
+      }
+
+      if (desktop) {
+        // Each optional sidebar marks its own projects part, not a toolbar around it.
+        for (const [sidebar, searching] of [
+          ["inboxSidebarEnabled", false],
+          ["inboxSidebarEnabled", true],
+          ["legacySidebarEnabled", false],
+        ]) {
+          const inbox = sidebar === "inboxSidebarEnabled";
+          const label = `${sidebar}${searching ? " while searching" : ""}`;
+          const tools = searching && withProject;
+          const text = tools ? "" : inbox && !withProject ? "No projects yet" : "Projects";
+
+          const stored = await page.evaluate(
+            () => localStorage.getItem("studio:client-settings:v1") ?? "{}",
+          );
+          await page.evaluate(
+            ([value, name]) =>
+              localStorage.setItem(
+                "studio:client-settings:v1",
+                JSON.stringify({ ...JSON.parse(value), [name]: true }),
+              ),
+            [stored, sidebar],
+          );
+          await page.goto(`${origin}/`);
+          if (searching) await page.getByRole("combobox", { name: "Search threads" }).fill("zzz");
+          await page.getByRole("button", { name: "Quick guides", exact: true }).click();
+          await page.getByRole("button", { name: "Take the tour", exact: true }).click();
+          await overlay.waitFor({ timeout: 5000 });
+          await page.getByRole("button", { name: "Next", exact: true }).click();
+          await page
+            .locator('[data-tour-step="projects"]:not([data-tour-target="waiting"])')
+            .waitFor({ timeout: 8000 });
+          await page.waitForTimeout(250);
+          const marked = await page.evaluate(
+            (selector) => {
+              const ring = document.querySelector("[data-guided-tour-spotlight]");
+              const target = document.querySelector(selector);
+              const a = ring?.getBoundingClientRect();
+              const b = target?.getBoundingClientRect();
+              return {
+                text: target?.textContent ?? "",
+                ringed:
+                  !!a &&
+                  !!b &&
+                  a.left <= b.left &&
+                  a.right >= b.right &&
+                  a.top <= b.top &&
+                  a.bottom >= b.bottom,
+                shadow: ring ? getComputedStyle(ring).boxShadow : "",
+              };
+            },
+            `[data-guided-tour="${tools ? "projects-tools" : "projects"}"]`,
+          );
+          await page.screenshot({
+            path: NodePath.join(
+              out,
+              `02-projects-${sidebar}${searching ? "-search" : ""}-${name}.png`,
+            ),
+            animations: "disabled",
+          });
+          check(
+            `${name}: ${label} rings its projects part`,
+            marked.ringed &&
+              marked.text.startsWith(text) &&
+              // The accent outline, then the dim layer around it.
+              /0px 0px 0px 2px.*0px 0px 0px 9999px/.test(marked.shadow),
+            marked,
+          );
+          await page.keyboard.press("Escape");
+          await overlay.waitFor({ state: "detached", timeout: 5000 });
+          await page.evaluate(
+            (value) => localStorage.setItem("studio:client-settings:v1", value),
+            stored,
+          );
+        }
+      }
 
       // Settings > General > Guided tour starts it again; Esc ends it there.
       await page.goto(`${origin}/settings/general`);
