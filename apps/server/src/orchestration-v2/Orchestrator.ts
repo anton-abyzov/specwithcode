@@ -257,6 +257,7 @@ import { planThreadDeletion } from "./ThreadDeletion.ts";
 import * as HandoffTurnGate from "../handoff/HandoffTurnGate.ts";
 import * as CoordinatorWakeGate from "../project/CoordinatorWakeGate.ts";
 import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
+import { cardsClosedByStop } from "./stopClosesCards.ts";
 import { isPersonStopRequest } from "./systemInterruptReasons.ts";
 import * as SteersInFlight from "./SteersInFlight.ts";
 import {
@@ -10984,6 +10985,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           occurredAt: input.now,
           payload: forUpdate ? holdForRestart(run) : holdForPerson(run),
         });
+      }
+      // A person's Stop also closes the cards that would keep the stopped thread
+      // in Needs you (see stopClosesCards).
+      if (personStop) {
+        const { runtimeRequests } = yield* projectionStore
+          .getThreadRecords(thread.id, ["runtimeRequests"])
+          .pipe(mapDispatchError(input.command));
+        for (const request of cardsClosedByStop(runtimeRequests, input.command.cause)) {
+          yield* dispatchRuntimeRequestRespond(
+            {
+              type: "runtime-request.respond",
+              commandId: input.command.commandId,
+              threadId: thread.id,
+              requestId: request.id,
+              decision: "cancel",
+              answeredBy: systemAnswerProvenance(),
+            },
+            input.events,
+            yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]),
+          );
+        }
       }
       // A thread its usage limit stopped would resume by itself at the reset. A
       // person's Stop turns that off, and their explicit arm with it; an

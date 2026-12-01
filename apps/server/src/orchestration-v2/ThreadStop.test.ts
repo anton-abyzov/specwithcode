@@ -10,6 +10,7 @@ import {
   ProviderInstanceId,
   ProviderTurnId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   TurnItemId,
 } from "@specweave-studio/contracts";
@@ -617,6 +618,70 @@ it.effect("thread.stop on a finished thread refuses a late agent watch", () =>
     });
     assert.isTrue(Exit.isFailure(yield* Effect.exit(watch(threadId, 10))));
     assert.deepEqual(yield* threadState(threadId), { runs: ["completed"], watched: [] });
+  }).pipe(Effect.provide(layerTest)),
+);
+
+// A card answered by message outlives its turn: one that would keep a stopped
+// thread in Needs you is closed by the Stop; the agent's own question stays.
+it.effect.each([
+  ["a person's Stop", undefined, ["cancelled", "pending"]],
+  ["a delegated task's cancel", "delegated_cancel", ["cancelled", "cancelled"]],
+] as const)("%s closes the card an update reopened", ([, cause, expected]) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make(`thread:stop-reopened:${cause ?? "person"}`);
+    yield* createWatchingThread(threadId, 30);
+    yield* send(threadId, "work", "start_immediately");
+    const now = yield* DateTime.now;
+    const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+    yield* projections.apply({
+      id: EventId.make(`event:stop-reopened:${cause ?? "person"}:interrupted`),
+      type: "run.updated",
+      threadId,
+      runId: run.id,
+      occurredAt: now,
+      payload: { ...run, status: "interrupted", startedAt: now, completedAt: now },
+    });
+    const card = (id: string) =>
+      orchestrator.dispatch({
+        type: "user_input_request.record",
+        commandId: CommandId.make(`record:${threadId}:${id}`),
+        threadId,
+        runId: run.id,
+        nodeId: run.rootNodeId!,
+        requestNodeId: NodeId.make(`node:${id}`),
+        requestId: RuntimeRequestId.make(id),
+        turnItemId: TurnItemId.make(`turn-item:${id}`),
+        questions: [
+          {
+            id: "approval",
+            header: "Approval",
+            question: "Should the agent go ahead?",
+            options: [{ label: "Go ahead", description: "Run it." }],
+          },
+        ],
+      });
+    yield* card("update-reopen-approval:step");
+    yield* card("ask-user:decision");
+
+    yield* orchestrator.dispatch({
+      type: "thread.stop",
+      commandId: CommandId.make(`stop-reopened:${cause ?? "person"}`),
+      threadId,
+      ...(cause === undefined ? {} : { cause }),
+    });
+    const { runtimeRequests } = yield* orchestrator.getThreadProjection(threadId);
+    const status = (id: string) => {
+      const request = runtimeRequests.find((candidate) => candidate.id === id)!;
+      return request.status === "resolved" && request.decision === "cancel"
+        ? "cancelled"
+        : request.status;
+    };
+    assert.deepEqual(
+      [status("update-reopen-approval:step"), status("ask-user:decision")],
+      [...expected],
+    );
   }).pipe(Effect.provide(layerTest)),
 );
 
