@@ -39,6 +39,11 @@ NODE = '/verified/node22'
 CODEX = '/Users/someone/.specwithcode/m4/userdata/providers/codex/0.130.0/bin/codex'
 START = 'Mon Oct 19 09:00:00 2026'
 APP_SERVER = [CODEX, 'app-server', '-c', 'model_provider="openai_token_sharing"']
+CLAUDE = ('/Users/someone/.local/share/specweave/provider-releases/claude-2.1.332-7QUCWk/node_modules/'
+          '@anthropic-ai/claude-code-darwin-arm64/claude')
+# How the Claude Agent SDK starts Claude Code for a thread (sdk.mjs: the fixed arguments first).
+SDK_CLAUDE = [CLAUDE, '--output-format', 'stream-json', '--verbose', '--input-format', 'stream-json',
+              '--model', 'claude-opus-5-5']
 
 
 def process(pid, parent, executable, uid=501, started=START):
@@ -120,6 +125,9 @@ class IdleProviderServer(unittest.TestCase):
             with self.subTest(case=name):
                 self.assertEqual(quiescence.idle_provider_server(arguments, kernel), 'codex')
 
+    def test_claude_as_the_agent_sdk_starts_it(self):
+        self.assertEqual(quiescence.idle_provider_server(SDK_CLAUDE, CLAUDE), 'claude')
+
     def test_anything_else_is_not_a_provider_server(self):
         cases = {
             'a terminal': (['-zsh'], '/bin/zsh'),
@@ -129,8 +137,9 @@ class IdleProviderServer(unittest.TestCase):
             'app-server not first': ([CODEX, '-c', 'x', 'app-server'], CODEX),
             'named codex, runs a shell': ([CODEX, 'app-server'], '/bin/zsh'),
             'named codex, runs another program': ([CODEX, 'app-server'], '/usr/local/bin/codexx'),
-            'another provider': (['/Users/someone/.local/bin/claude', '--output-format', 'stream-json'],
-                                 '/Users/someone/.local/share/claude/versions/2.1.0'),
+            'claude not started by the agent SDK': ([CLAUDE, '-p', 'hello'], CLAUDE),
+            'claude with only part of the SDK arguments': ([CLAUDE, '--output-format', 'stream-json'], CLAUDE),
+            'named claude, runs another program': (SDK_CLAUDE, '/Users/someone/.local/share/claude/versions/2.1.0'),
             'node running something else': (['node', '/srv/app/server.js', 'app-server'], '/usr/local/bin/node'),
             'node with no script': (['node'], '/usr/local/bin/node'),
             'no arguments': ([], CODEX),
@@ -242,6 +251,14 @@ CREATE TABLE orchestration_v2_thread_history_compactions(thread_id TEXT PRIMARY 
 CREATE TABLE unguarded_cache(value TEXT);
 """
 T0 = datetime.datetime(2026, 10, 19, 9, 0, tzinfo=datetime.timezone.utc)
+
+
+def m1_tree(table):
+    """What m1 showed on December 1, 2026, beside M3's Codex tree: warm Claude Code processes
+    the service keeps for idle threads, directly beneath it, with nothing beneath them."""
+    for pid in (150, 151, 152):
+        table[pid] = process(pid, 100, CLAUDE)
+    return table
 
 
 class SnapshotFallback(unittest.TestCase):
@@ -403,6 +420,58 @@ class SnapshotFallback(unittest.TestCase):
                       installCancelledAt='2026-10-19T07:00:00Z')
         self.refuse(0)
         self.assertEqual(self.refuse(10), 'REFUSAL idle-agents codex=1 stopped=9')
+
+    def m1(self):
+        m1_tree(self.host.table)
+        for pid in (150, 151, 152):
+            self.host.argv[pid] = list(SDK_CLAUDE)
+
+    def test_warm_idle_codex_and_claude_with_no_active_turn_is_quiet(self):
+        """m1: Pause running work off, a requested install, nothing running, waiting or queued."""
+        self.m1()
+        self.settings(installAutomatically=True, installMode='normal', quietMinutes=10,
+                      installRequestedAt='2026-10-19T08:00:00Z', installCancelledAt='2026-10-18T08:00:00Z')
+        self.assertEqual(self.refuse(0), 'REFUSAL idle-agents claude=3 codex=1 wait=600')
+        self.assertEqual(self.host.signals, [])
+        self.assertEqual(self.refuse(10), 'REFUSAL idle-agents claude=3 codex=1 stopped=12')
+        self.assertEqual(sorted({pid for pid, _ in self.host.signals}),
+                         [110, 111, 112, 113, 114, 115, 116, 117, 118, 150, 151, 152])
+        for pid in (100, 101, 200):
+            self.assertIn(pid, self.host.table)
+        quiescence._owned_tree(self.host.processes(), 100, 501, NODE, str(self.own))
+
+    def test_an_active_turn_is_busy(self):
+        self.m1()
+        self.refuse(0)
+        self.sql("INSERT INTO orchestration_v2_projection_runs VALUES ('r1', 't', 'running');")
+        with self.assertRaisesRegex(AssertionError, idle_agents.NOT_ALLOWED):
+            self.refuse(10)
+        self.assertFalse(self.marker.exists())
+        update.reap_descendants.assert_not_called()
+        self.assertEqual(self.host.signals, [])
+
+    def test_an_open_user_terminal_beside_warm_providers_is_busy(self):
+        self.m1()
+        self.refuse(0)
+        self.host.table[130] = process(130, 100, '/bin/zsh')  # node-pty shell the person has open.
+        self.host.argv[130] = ['-zsh']
+        with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
+            self.refuse(10)
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(self.host.signals, [])
+
+    def test_a_background_shell_beneath_a_warm_claude_is_busy(self):
+        """m1: idle Claude threads held `sleep` loops and a merge watcher a turn left running."""
+        self.m1()
+        self.host.table[160] = process(160, 151, '/bin/zsh')
+        self.host.table[161] = process(161, 160, '/usr/bin/python3')
+        for minutes in (0, 10):
+            with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
+                self.refuse(minutes)
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(self.host.signals, [])
+        for pid in (150, 151, 152, 160, 161):
+            self.assertIn(pid, self.host.table)
 
     def test_a_terminal_keeps_waiting_and_restarts_the_window(self):
         self.refuse(0)

@@ -614,14 +614,22 @@ def _reap_inventory(pid, uid, executable, supervisor_argv, process_reader, argv_
 
 
 # A normal update's fallback (update.py idle_agent_refusal): the provider servers the service
-# keeps open between turns, by the name they run as and the subcommand that starts them. Studio
+# keeps open between turns, by the name they run as and the arguments that start them. Studio
 # starts Codex as `codex app-server [launch args]` (apps/server/src/provider/codexLaunchArgs.ts),
-# the native binary or the npm script run by node. Only a direct child of the service running one
-# of these, and the processes beneath it, may be stopped this way. A terminal is a shell the
-# service starts itself (node-pty), so a terminal, and anything a person runs in one, never
-# qualifies, nor does any process this table does not name: those keep the update waiting.
-IDLE_PROVIDER_SERVERS = {'codex': 'app-server'}
-IDLE_PROVIDER_MAX_SERVERS = 8
+# the native binary or the npm script run by node; its helpers (codex-code-mode-host, node_repl,
+# MCP servers) run beneath it. Claude runs through the Claude Agent SDK as `claude --output-format
+# stream-json --verbose --input-format stream-json [...]`, one warm process per thread. Only a
+# direct child of the service running one of these may be stopped this way. A Claude process
+# with anything beneath it holds a background shell a turn left running (a watcher, a server), so
+# it keeps the update waiting, as Codex's helpers do not. A terminal is a shell the service
+# starts itself (node-pty), so a terminal, and anything a person runs in one, never qualifies,
+# nor does any process this table does not name: those keep the update waiting.
+# name: (leading arguments, whether processes beneath the server belong to it).
+IDLE_PROVIDER_SERVERS = {
+    'codex': (('app-server',), True),
+    'claude': (('--output-format', 'stream-json', '--verbose', '--input-format', 'stream-json'), False),
+}
+IDLE_PROVIDER_MAX_SERVERS = 16
 IDLE_PROVIDER_MAX_PROCESSES = 256
 
 
@@ -637,13 +645,15 @@ def idle_provider_server(arguments, kernel):
         name, program = posixpath.basename(arguments[0]), posixpath.basename(kernel)
         if program != name and not program.startswith(name + '-'):  # Homebrew: codex -> codex-aarch64-apple-darwin
             return None
-    return name if rest and IDLE_PROVIDER_SERVERS.get(name) == rest[0] else None
+    lead = IDLE_PROVIDER_SERVERS.get(name, ((None,), False))[0]
+    return name if tuple(rest[:len(lead)]) == lead else None
 
 
 def idle_provider_trees(processes, root_pid, uid, others, spared, argv_reader, executable_reader):
     """{pid: provider} for every process beneath the service's own idle provider servers (its
     server browser aside). Raises when anything else runs beneath the service: a terminal, what
-    a person started in one, or a process this module cannot name."""
+    a person started in one, a background shell beneath a Claude server, or a process this
+    module cannot name."""
     servers, found = {}, {}
     for item in others:
         if item['pid'] in spared or _exited(item):
@@ -655,9 +665,10 @@ def idle_provider_trees(processes, root_pid, uid, others, spared, argv_reader, e
             if top['uid'] != uid:
                 raise UnexpectedDescendants([top])
             servers[top['pid']] = idle_provider_server(argv_reader(top['pid']), executable_reader(top['pid']))
-        if servers[top['pid']] is None or item['uid'] != uid:
+        name = servers[top['pid']]
+        if name is None or item['uid'] != uid or (item is not top and not IDLE_PROVIDER_SERVERS[name][1]):
             raise UnexpectedDescendants([item])
-        found[item['pid']] = servers[top['pid']]
+        found[item['pid']] = name
     if len(servers) > IDLE_PROVIDER_MAX_SERVERS or len(found) > IDLE_PROVIDER_MAX_PROCESSES:
         raise UnexpectedDescendants([item for item in others if item['pid'] in found])
     return found

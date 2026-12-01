@@ -15,7 +15,9 @@ lets a normal update stop them, but only when all of this holds:
 - the database shows no work: no running run, queued message, pending request, unfinished
   effect or active provider session (the snapshot's own idle predicate);
 - every process beneath the service, its server browser aside, belongs to one of its own idle
-  provider servers (quiescence.idle_provider_trees): a terminal keeps the update waiting;
+  provider servers (quiescence.idle_provider_trees): a terminal keeps the update waiting. m1,
+  2026-12-01: warm Claude Code processes of idle threads kept a requested install waiting, so
+  a Claude server with nothing beneath it counts too; one holding a background shell does not;
 - the same service has shown the same row counts (the update agent's own measure of work,
   its bookkeeping logs left out) for the quiet window, `quietMinutes` of the update settings,
   across at least two snapshots. The first sighting is recorded in updates/idle-agents.json.
