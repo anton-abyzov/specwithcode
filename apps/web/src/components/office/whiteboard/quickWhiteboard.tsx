@@ -18,7 +18,7 @@ import {
 } from "@specweave-studio/contracts";
 import { isWhiteboardPath } from "@specweave-studio/shared/officeWhiteboard";
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo, useRef } from "react";
 
 import { openCommandPalette } from "../../../commandPaletteBus";
@@ -28,7 +28,6 @@ import { useEnvironmentQuery } from "../../../state/query";
 import { primaryServerKeybindingsAtom } from "../../../state/server";
 import { useEnvironmentScopeAccess } from "../../../state/session";
 import type { ProjectArtifact } from "../../../studio/projectArtifacts";
-import { parseProjectWorkspaceSearch } from "../../../studio/projectPaneThreads";
 import { projectWorkspace } from "../../../studio/projectWorkspace";
 import { useArtifactOpener } from "../../studio/shell/ProjectArtifactShelf";
 import { toastManager } from "../../ui/toast";
@@ -86,7 +85,7 @@ export interface WhiteboardTarget {
   readonly projectKey: string;
   /** Whether this project's page is the one open now. */
   readonly samePage: boolean;
-  /** The copy to open it on, for a project with several; null keeps the page's own. */
+  /** The copy to open it on; null for a project not on screen, which opens on its own. */
   readonly checkout: string | null;
 }
 
@@ -200,6 +199,20 @@ export function useWhiteboardShortcut(): void {
 }
 
 /**
+ * A project page's whiteboard request: "new", a board's path to open, or none. The route reads
+ * it for the page it names and passes it down, so a page being left that is still shown while
+ * its popups close never sees the next page's request.
+ */
+export type WhiteboardRequest = "new" | (string & {}) | null;
+
+export function whiteboardRequestOf(search: {
+  readonly new?: string | undefined;
+  readonly open?: string | undefined;
+}): WhiteboardRequest {
+  return search.new === "whiteboard" ? "new" : (search.open ?? null);
+}
+
+/**
  * Takes a project page's one-shot whiteboard request once. `?new=whiteboard`
  * waits until this window's write access is known, makes the board and opens
  * it; without write access it says why and makes nothing. `?open=<path>` waits
@@ -207,6 +220,7 @@ export function useWhiteboardShortcut(): void {
  * stepping through the project's other boards. Returns the editor overlay.
  */
 export function useWhiteboardDeepLink(input: {
+  readonly request: WhiteboardRequest;
   readonly environmentId: EnvironmentId;
   readonly workspaceRoot: string;
   readonly artifacts: ReadonlyArray<ProjectArtifact>;
@@ -214,14 +228,7 @@ export function useWhiteboardDeepLink(input: {
   /** Rereads the project's artifacts, so a new board is listed at once. */
   readonly onCreated?: () => void;
 }): ReactNode {
-  const { environmentId, workspaceRoot, artifacts, loaded } = input;
-  const request = useSearch({
-    strict: false,
-    select: (search) => {
-      const parsed = parseProjectWorkspaceSearch(search as Record<string, unknown>);
-      return parsed.new === "whiteboard" ? "new" : (parsed.open ?? null);
-    },
-  });
+  const { request, environmentId, workspaceRoot, artifacts, loaded } = input;
   const navigate = useNavigate();
   const access = useEnvironmentScopeAccess(environmentId, AuthFilesystemWriteScope);
   const whiteboards = useCreateWhiteboard(environmentId, workspaceRoot);

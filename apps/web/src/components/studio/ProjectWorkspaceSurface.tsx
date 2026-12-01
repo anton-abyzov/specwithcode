@@ -180,7 +180,10 @@ import { missingFolderProjects } from "../design/gallery/boardOwner";
 import { useProjectDesigns } from "../design/useProjectDesigns";
 import { useBoardIncrementRoute } from "../../studio/useBoardIncrementRoute";
 import { useProjectPaneDeepLink } from "../../studio/useProjectPaneDeepLink";
-import { useWhiteboardDeepLink } from "../office/whiteboard/quickWhiteboard";
+import {
+  useWhiteboardDeepLink,
+  type WhiteboardRequest,
+} from "../office/whiteboard/quickWhiteboard";
 import { PullRequestsPane } from "./shell/PullRequestsPane";
 import { ScheduledPane } from "./shell/ScheduledPane";
 import type { ProjectPaneBarProps } from "./shell/ProjectPaneBar";
@@ -294,6 +297,7 @@ export function ProjectWorkspaceSurface({
   selectedEnvironmentId = null,
   restoringThread = false,
   ownershipProblem = null,
+  whiteboardRequest = null,
   setSelected,
 }: {
   project: EnvironmentProject;
@@ -314,6 +318,7 @@ export function ProjectWorkspaceSurface({
   selectedEnvironmentId?: string | null;
   restoringThread?: boolean;
   ownershipProblem?: string | null;
+  whiteboardRequest?: WhiteboardRequest;
   setSelected: SelectProjectThread;
 }) {
   const projectTitle = logicalProjectTitle(project);
@@ -1674,6 +1679,7 @@ export function ProjectWorkspaceSurface({
   });
   // `?new=whiteboard` and `?open=<path>` from the whiteboard picker make or open a board here.
   const newWhiteboard = useWhiteboardDeepLink({
+    request: whiteboardRequest,
     environmentId: project.environmentId,
     workspaceRoot: projectArtifacts.library?.workspaceRoot ?? project.workspaceRoot,
     artifacts: projectArtifacts.artifacts,

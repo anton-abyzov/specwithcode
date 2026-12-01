@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { whiteboardRequestOf, type WhiteboardRequest } from "../office/whiteboard/quickWhiteboard";
 import { KeptProjectPages } from "./KeptProjectPages";
 
 let root: Root;
@@ -80,6 +81,33 @@ describe("kept project pages", () => {
     // The page left is kept, hidden.
     expect(container.querySelector<HTMLElement>("[data-page='a']")?.style.display).toBe("none");
     expect(container.querySelector<HTMLElement>("[data-page='b']")?.style.display).not.toBe("none");
+  });
+
+  it("gives a page left with a popup open nothing of the next page's whiteboard request", async () => {
+    const made: string[] = [];
+    function BoardPage({ name, request }: { name: string; request: WhiteboardRequest }) {
+      useEffect(() => {
+        if (request === "new") made.push(name);
+      }, [name, request]);
+      return <Page name={name} selected="host" select={() => undefined} />;
+    }
+    const showBoards = (name: string, request: WhiteboardRequest) =>
+      act(async () =>
+        root.render(
+          <KeptProjectPages
+            pageKey={name}
+            page={<BoardPage key={name} name={name} request={request} />}
+            isLive={() => true}
+          />,
+        ),
+      );
+    await showBoards("a", null);
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>("[data-page='a'] button")?.click(),
+    );
+    expect(popup()).not.toBeNull();
+    await showBoards("b", whiteboardRequestOf({ new: "whiteboard" }));
+    expect(made).toEqual(["b"]);
   });
 
   it("hides a page left without popups at once", async () => {

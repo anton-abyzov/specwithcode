@@ -3191,10 +3191,7 @@ function OpenCommandPaletteDialog(props: {
       ? {
           projectKey: whiteboardGroup.projectKey,
           samePage: onWhiteboardPage,
-          checkout:
-            whiteboardGroup.memberProjects.length > 1
-              ? coordinatorMachineKey(whiteboardProject)
-              : null,
+          checkout: coordinatorMachineKey(whiteboardProject),
         }
       : null;
   // New whiteboard: the project on screen first, and each other project when the query asks.

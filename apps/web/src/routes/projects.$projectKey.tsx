@@ -8,6 +8,7 @@ import {
 } from "../studio/projectPaneThreads";
 import type { SelectProjectThread } from "../studio/useProjectPaneSelection";
 import { useHiddenAideRoute } from "../studio/hiddenAideRoute";
+import { whiteboardRequestOf } from "../components/office/whiteboard/quickWhiteboard";
 import { useChatsProjectRoute } from "../studio/chatsProjectRoute";
 export const Route = createFileRoute("/projects/$projectKey")({
   // `?thread=<id>` is the thread open in the right panel, so links, reload and
@@ -98,6 +99,7 @@ function ProjectWorkspaceRoute() {
       selectedThreadEnvironmentId={threadEnvironment ?? null}
       onSelectThread={selectThread}
       onProjectKeyMoved={moveProjectKey}
+      whiteboardRequest={whiteboardRequestOf(search)}
     />
   );
 }
