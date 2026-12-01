@@ -1,7 +1,10 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeChildProcess from "node:child_process";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildClaudeShipTerminalCommand,
+  CLAUDE_SHIP_LAUNCH_LINE,
   claudeShipPermissionMode,
   claudeShipPlan,
   ClaudeShipCommandError,
@@ -113,7 +116,9 @@ describe("buildClaudeShipTerminalCommand", () => {
       sessionId: "0f6c8a5e-1111-4222-8333-444455556666",
       permissionMode: "auto",
     });
-    expect(command).toMatch(/^env (-u [A-Z_]+ )+-- 'claude' --permission-mode 'auto'/);
+    expect(command).toMatch(
+      /^env (-u [A-Z_]+ )+-- sh -c '[^']+' 'claude' --permission-mode 'auto'/,
+    );
     for (const name of ["CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_ENTRYPOINT"]) {
       expect(command).toContain(`-u ${name} `);
     }
@@ -169,4 +174,23 @@ it("says why the launch failed, without escape sequences", () => {
   expect(claudeShipLaunchFailure({ exitCode: null, output: "" })).toBe(
     "Claude Code did not start. Your draft is kept.",
   );
+});
+
+it("prints the launch line only for a program that exists, and passes its arguments on", () => {
+  const run = (binaryPath: string) =>
+    NodeChildProcess.spawnSync(
+      "sh",
+      [
+        "-c",
+        buildClaudeShipTerminalCommand({ binaryPath, sessionId: null, permissionMode: "auto" }),
+      ],
+      { encoding: "utf8" },
+    );
+  const missing = run("claude-ship-missing-program");
+  expect(missing.status).toBe(127);
+  expect(missing.stdout).not.toContain(CLAUDE_SHIP_LAUNCH_LINE);
+  expect(missing.stdout).toContain("claude-ship-missing-program: program not found");
+  const found = run("echo");
+  expect(found.status).toBe(0);
+  expect(found.stdout).toBe(`${CLAUDE_SHIP_LAUNCH_LINE}\n--permission-mode auto\n`);
 });

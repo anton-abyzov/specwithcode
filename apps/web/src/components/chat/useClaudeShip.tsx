@@ -23,15 +23,16 @@ import {
   claudeShipLaunchFailure,
   claudeShipPermissionMode,
   claudeShipPlan,
+  CLAUDE_SHIP_LAUNCH_LINE,
   ClaudeShipCommandError,
   parseClaudeShipCommand,
   type ClaudeShipLine,
 } from "./claudeShip.logic";
 
-/** How long Claude Code must stay up after its first output to count as started. */
-const LAUNCH_SETTLE_MS = 2_000;
-/** A launch that prints nothing (a slow shell profile) counts as started after this. */
-const LAUNCH_SILENT_MS = 15_000;
+/** How long Claude Code must stay up after its launch line to count as started. */
+const LAUNCH_SETTLE_MS = 3_000;
+/** A launch not confirmed by then frees the card and keeps the draft. */
+const LAUNCH_UNCONFIRMED_MS = 30_000;
 
 interface ClaudeShipLaunch {
   readonly environmentId: EnvironmentId;
@@ -167,18 +168,24 @@ export function useClaudeShip(context: ClaudeShipContext): {
       }),
     );
   }, [launch, launched.error, launched.exitCode, launched.status, launchOutput, threadKeyRef]);
-  const launchPrinted = launchOutput !== "";
+  const launchConfirmed = launchOutput.includes(CLAUDE_SHIP_LAUNCH_LINE);
   useEffect(() => {
     if (launch === null) return;
     const timer = setTimeout(
       () => {
         setLaunch(null);
-        launch.onStarted();
+        if (launchConfirmed) {
+          launch.onStarted();
+          return;
+        }
+        if (threadKeyRef.current !== launch.askedFrom) return;
+        setOpening(false);
+        setError("Claude Code has not started yet. Check its terminal tab. Your draft is kept.");
       },
-      launchPrinted ? LAUNCH_SETTLE_MS : LAUNCH_SILENT_MS,
+      launchConfirmed ? LAUNCH_SETTLE_MS : LAUNCH_UNCONFIRMED_MS,
     );
     return () => clearTimeout(timer);
-  }, [launch, launchPrinted]);
+  }, [launch, launchConfirmed, threadKeyRef]);
 
   const plan = claudeShipPlan({
     cliVersion: context.cliVersion,
@@ -259,6 +266,9 @@ export function useClaudeShip(context: ClaudeShipContext): {
       setError(claudeShipLaunchFailure({ exitCode: snapshot.exitCode, output: snapshot.history }));
       return;
     }
+    // Handed to the drawer at once, so moving to another thread or leaving the
+    // view never strands the session. Only the draft waits for the start.
+    showTerminal(threadTarget, terminalId);
     lastOutputRef.current = "";
     launchSeenRef.current = false;
     setLaunch({
@@ -267,7 +277,6 @@ export function useClaudeShip(context: ClaudeShipContext): {
       terminalId,
       askedFrom,
       onStarted: () => {
-        showTerminal(threadTarget, terminalId);
         clearDraft?.(sentText);
         if (threadKeyRef.current === askedFrom) setOpening(false);
         // Only the asking thread's card closes; a card opened since on another thread stays.

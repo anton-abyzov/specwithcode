@@ -46,6 +46,7 @@ const started = {
   value: { status: "running", exitCode: null, history: "" },
 };
 
+const { CLAUDE_SHIP_LAUNCH_LINE } = await import("./claudeShip.logic");
 const { useClaudeShip } = await import("./useClaudeShip");
 
 let host: HTMLDivElement;
@@ -115,7 +116,10 @@ it("clears the draft of the thread that asked, not the one shown when the termin
     resolveOpen?.(started);
   });
   expect(clearThreadA).not.toHaveBeenCalled();
-  act(() => vi.advanceTimersByTime(15_000));
+  expect(showTerminal).toHaveBeenCalledTimes(1);
+  session = { ...session, text: CLAUDE_SHIP_LAUNCH_LINE };
+  act(() => root.render(<Harness />));
+  act(() => vi.advanceTimersByTime(3_100));
 
   expect(clearThreadA).toHaveBeenCalledTimes(1);
   // The composer checks this text, so a newer draft typed meanwhile is kept.
@@ -161,7 +165,9 @@ it("leaves a card opened on the next thread alone when the last thread's open fi
   await act(async () => {
     resolveOpen?.(started);
   });
-  act(() => vi.advanceTimersByTime(15_000));
+  session = { ...session, text: CLAUDE_SHIP_LAUNCH_LINE };
+  act(() => root.render(<Harness thread="thread-b" />));
+  act(() => vi.advanceTimersByTime(3_100));
   expect(document.querySelector('[data-testid="claude-ship-dialog"]')).not.toBeNull();
   expect(openButton()?.disabled).toBe(false);
 });
@@ -199,38 +205,66 @@ async function startLaunch(clearDraft: () => void) {
   });
 }
 
-it("shows the tab and clears the draft only once Claude Code stayed up", async () => {
+it("shows the tab once open and clears the draft only once Claude Code stayed up", async () => {
   const clearDraft = vi.fn();
   await startLaunch(clearDraft);
+  expect(showTerminal).toHaveBeenCalledTimes(1);
   // Watched without a folder: such an attach never starts a shell.
   expect(attached).toHaveBeenLastCalledWith({ threadId: "thread-a", terminalId: "t-1" });
-  session = { ...session, text: "Claude Code" };
+  session = { ...session, text: `banner\r\n${CLAUDE_SHIP_LAUNCH_LINE}\r\n` };
   act(() => root.render(<Harness />));
-  act(() => vi.advanceTimersByTime(1_900));
+  act(() => vi.advanceTimersByTime(2_900));
   expect(clearDraft).not.toHaveBeenCalled();
-  expect(showTerminal).not.toHaveBeenCalled();
   act(() => vi.advanceTimersByTime(200));
   expect(clearDraft).toHaveBeenCalledWith("/ship");
-  expect(showTerminal).toHaveBeenCalledTimes(1);
   expect(openButton()).toBeNull();
 });
 
-it("keeps the draft and shows the output when the program is missing", async () => {
+it("keeps the draft when a slow profile prints a banner and the program is missing", async () => {
   const clearDraft = vi.fn();
   await startLaunch(clearDraft);
+  session = { ...session, text: "Welcome\r\n" };
+  act(() => root.render(<Harness />));
+  act(() => vi.advanceTimersByTime(10_000));
+  expect(clearDraft).not.toHaveBeenCalled();
   session = {
     status: "exited",
     exitCode: 127,
-    text: "\u001b[31menv: claude: No such file or directory\u001b[0m\r\n",
+    text: "Welcome\r\n\u001b[31mclaude: program not found\u001b[0m\r\n",
   };
   act(() => root.render(<Harness />));
-  act(() => vi.advanceTimersByTime(20_000));
+  act(() => vi.advanceTimersByTime(40_000));
   expect(clearDraft).not.toHaveBeenCalled();
-  expect(showTerminal).not.toHaveBeenCalled();
   expect(alertText()).toContain("exit code 127");
-  expect(alertText()).toContain("env: claude: No such file or directory");
+  expect(alertText()).toContain("claude: program not found");
   expect(alertText()).not.toContain("\u001b");
   expect(openButton()?.disabled).toBe(false);
+});
+
+it("frees the card and keeps the draft when the start is never confirmed", async () => {
+  const clearDraft = vi.fn();
+  await startLaunch(clearDraft);
+  act(() => vi.advanceTimersByTime(30_100));
+  expect(clearDraft).not.toHaveBeenCalled();
+  expect(alertText()).toContain("has not started yet");
+  expect(openButton()?.disabled).toBe(false);
+});
+
+it("keeps each thread's tab when a second launch starts before the first settled", async () => {
+  await startLaunch(vi.fn());
+  act(() => root.render(<Harness thread="thread-b" />));
+  hook.composer.clearDraft = vi.fn();
+  act(() => {
+    hook.intercept("/steward", vi.fn());
+  });
+  act(() => openButton()?.click());
+  await act(async () => {
+    resolveOpen?.(started);
+  });
+  expect(showTerminal.mock.calls.map(([target]) => target.threadId)).toEqual([
+    "thread-a",
+    "thread-b",
+  ]);
 });
 
 it("keeps the draft when the open answers with a failed terminal", async () => {

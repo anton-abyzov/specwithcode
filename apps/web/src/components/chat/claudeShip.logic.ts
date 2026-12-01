@@ -151,6 +151,15 @@ const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 // Paths and command names only: no quotes, newlines or shell expansion characters.
 const BINARY = /^[A-Za-z0-9_./~ +@:-]{1,1024}$/;
 
+/**
+ * Printed by the launch right before it becomes Claude Code. Whatever the login
+ * shell prints first is not a start, so the card waits for this line.
+ */
+export const CLAUDE_SHIP_LAUNCH_LINE = "[SpecWithCode] Starting Claude Code";
+const LAUNCH_SCRIPT =
+  'command -v "$0" >/dev/null 2>&1 || { echo "$0: program not found"; exit 127; }; ' +
+  `echo "${CLAUDE_SHIP_LAUNCH_LINE}"; exec "$0" "$@"`;
+
 const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
 export class ClaudeShipCommandError extends Error {}
@@ -177,7 +186,7 @@ export function buildClaudeShipTerminalCommand(input: {
   const unset = CLAUDE_SESSION_MARKER_VARIABLES.map((name) => `-u ${name}`).join(" ");
   const resume =
     input.sessionId === null ? "" : ` --resume ${quote(input.sessionId)} --fork-session`;
-  return `env ${unset} -- ${program} --permission-mode ${quote(input.permissionMode)}${resume}`;
+  return `env ${unset} -- sh -c ${quote(LAUNCH_SCRIPT)} ${program} --permission-mode ${quote(input.permissionMode)}${resume}`;
 }
 
 // Escape sequences: OSC (title, links), CSI (colors, cursor) and two-character ones.
