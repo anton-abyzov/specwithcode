@@ -164,11 +164,25 @@ describe("merged clone sweep", () => {
     const decision = await decide(path);
     assert.strictEqual(decision.action, "keep");
     assert.strictEqual(decision.reason, "uncommitted or untracked files (1)");
-    // An ignored file alone does not keep it.
+  });
+
+  it("keeps ignored files outside dependency and build folders", async () => {
     const ignored = clone((repo) =>
       NodeFS.writeFileSync(NodePath.join(repo, "run.log"), "output\n"),
     );
-    assert.strictEqual((await decide(ignored)).action, "remove");
+    assert.strictEqual(
+      (await decide(ignored)).reason,
+      "has ignored files outside dependency and build folders",
+    );
+
+    const generated = clone((repo) => {
+      for (const folder of ["node_modules", "nested/dist"]) {
+        const dir = NodePath.join(repo, folder);
+        NodeFS.mkdirSync(dir, { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(dir, "generated.log"), "output\n");
+      }
+    });
+    assert.strictEqual((await decide(generated)).action, "remove");
   });
 
   it("keeps a clone whose Git config hides untracked files", async () => {
@@ -356,9 +370,11 @@ describe("merged clone sweep", () => {
     const outside = NodePath.join(root, "outside");
     NodeFS.mkdirSync(outside, { recursive: true });
     NodeFS.writeFileSync(NodePath.join(outside, "keep.txt"), "not the clone's");
-    const path = clone((repo) =>
-      NodeFS.symlinkSync(outside, NodePath.join(repo, "outside-link"), "dir"),
-    );
+    const path = clone((repo) => {
+      const dist = NodePath.join(repo, "dist");
+      NodeFS.mkdirSync(dist);
+      NodeFS.symlinkSync(outside, NodePath.join(dist, "outside-link.log"), "dir");
+    });
     const removal = await removeClone(await decide(path), context());
     assert.strictEqual(removal.result, "removed");
     assert.isFalse(NodeFS.existsSync(path));
@@ -486,6 +502,7 @@ describe("merged clone sweep", () => {
     assert.include(roots, NodePath.join("/home/app", "scratch"));
     assert.include(roots, NodePath.join("/work/project", "scratch"));
     assert.include(roots, NodePath.join("/work/project", ".artifacts"));
+    assert.lengthOf(roots, 3);
   });
   describe("dependency installs of copies that stay", () => {
     const DAY = 24 * 60 * 60_000;

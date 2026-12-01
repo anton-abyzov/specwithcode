@@ -30,7 +30,6 @@
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { type WorktreeBindings, worktreeThreadState } from "./git/worktreeOwnership.ts";
@@ -57,6 +56,7 @@ const DEPENDENCY_FIND_LIMIT = 5_000;
 /** Entries dated in one copy before its age counts as unknown, which keeps its installs. */
 export const DEPENDENCY_IDLE_WALK_LIMIT = 200_000;
 const COMMAND_TIMEOUT_MS = 20_000;
+const REGENERATED_CLONE_FOLDERS = ["node_modules", "dist", "build", ".next", ".vite"];
 
 export interface CloneCandidate {
   readonly path: string;
@@ -197,7 +197,7 @@ export interface RegisteredRepositories {
   readonly checkouts: ReadonlyArray<string>;
   /** `package.json` names of those checkouts, to recognize exported source trees. */
   readonly sourceTreeNames: ReadonlyArray<string>;
-  /** Where clones are looked for besides the app's scratch and the system temp folders. */
+  /** Where clones are looked for besides the app's scratch folder. */
   readonly projectRoots: ReadonlyArray<string>;
 }
 
@@ -337,9 +337,7 @@ export function lsofSpellings(path: string): ReadonlyArray<string> {
     ...new Set(
       styles.map((style) =>
         bytes
-          .map((byte) =>
-            byte >= 0x20 && byte < 0x7f ? String.fromCharCode(byte) : style(byte),
-          )
+          .map((byte) => (byte >= 0x20 && byte < 0x7f ? String.fromCharCode(byte) : style(byte)))
           .join(""),
       ),
     ),
@@ -511,6 +509,20 @@ export async function decideClone(
   if (status.code !== 0) return keep("git status failed");
   if (status.stdout.length > 0)
     return keep(`uncommitted or untracked files (${status.stdout.split("\n").length})`);
+
+  const ignored = await git(
+    clone,
+    "ls-files",
+    "--others",
+    "--ignored",
+    "--exclude-standard",
+    "-z",
+    "--",
+    ...REGENERATED_CLONE_FOLDERS.map((folder) => `:(exclude,glob)**/${folder}/**`),
+  );
+  if (ignored.code !== 0) return keep("cannot check for ignored files");
+  if (ignored.stdout.length > 0)
+    return keep("has ignored files outside dependency and build folders");
 
   const unpushed = await git(
     clone,
@@ -951,15 +963,13 @@ export function cloneSweepLivePaths(
   ];
 }
 
-/** Where clones are looked for: the app's scratch folder, the system temp folders, and each project's `scratch` and `.artifacts`. */
+/** Default scan roots. The CLI accepts an explicit temporary root via `--root`. */
 export function cloneSweepRoots(
   home: string,
   projectRoots: ReadonlyArray<string>,
 ): ReadonlyArray<string> {
   return [
     NodePath.join(home, "scratch"),
-    NodeOS.tmpdir(),
-    ...(NodePath.sep === "/" ? ["/tmp"] : []),
     ...projectRoots.flatMap((root) => [
       NodePath.join(root, "scratch"),
       NodePath.join(root, ".artifacts"),

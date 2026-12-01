@@ -7,10 +7,10 @@ With worktrees off, agents clone a project's repository to review or verify a pu
 Git clones at most three folders below these roots, whose `origin` is a registered project's repository (remote spellings are compared normalized):
 
 - `<home>/scratch`
-- the system temp folders
 - `<project root>/scratch` and `<project root>/.artifacts` of every registered project
 
 Symlinks are not entered, `node_modules` is skipped and a clone's inside is not searched.
+Use `--root DIR` when you want to scan a specific temporary folder.
 
 ## When a clone is removed
 
@@ -19,7 +19,7 @@ Only when all of these hold. Anything else, and anything that cannot be read, ke
 | Check                     | How                                                                                                                                                                                      |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Its work is merged        | `HEAD` is contained in the remote default branch, or `gh pr list --state merged` finds a pull request for its branch with the same head commit. Without `gh` only the first rule counts. |
-| The working tree is clean | `git status --porcelain` is empty. Untracked files count as dirty; ignored files do not.                                                                                                 |
+| The working tree is clean | `git status --porcelain` is empty. Ignored files also keep the clone, except inside `node_modules`, `dist`, `build`, `.next` and `.vite` folders.                                        |
 | Nothing is unpushed       | `git log --branches --not --remotes` is empty, and so is `git stash list`.                                                                                                               |
 | Nobody is bound to it     | No project, non-archived thread, live agent session or live terminal uses the folder or a folder inside it. The projects' own checkouts are never candidates.                            |
 | No process uses it        | No process has its working folder inside it (`lsof -d cwd`, `/proc` on Linux) or a file open in it. If that cannot be read, every clone is kept.                                         |
@@ -28,6 +28,8 @@ Only when all of these hold. Anything else, and anything that cannot be read, ke
 Every check runs again right before each removal. Only the clone's folder goes, plus its dated parent folder (`2026-11-01-review`) when the clone was the only entry. Symlinks inside the clone are unlinked, never followed.
 
 A linked worktree (`.git` is a file) is kept. A source tree without `.git` whose `package.json` name matches a registered repository is reported and never removed.
+
+An archived thread alone does not keep its clone. Live sessions, projects and open files still protect it. On Windows, where the open-file probe is unavailable, the sweep keeps the clone and its dependency installs.
 
 ## Dependency installs of copies that stay
 

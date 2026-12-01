@@ -137,9 +137,6 @@ const remoteWorkersAtom = Atom.family((key: string) => {
     );
 });
 
-/** How often the project page re-reads workers it started on other machines. */
-export const REMOTE_WORKERS_REFRESH_MS = 10_000;
-
 /**
  * Whether this server can run workers on another machine at all: a fleet
  * whose machines report a workers status. Single-machine installs, and
@@ -173,9 +170,6 @@ export function useProjectRemoteWorkers(environmentId: EnvironmentId, projectId:
     workers: Option.getOrNull(AsyncResult.value(result))?.workers ?? [],
     /** The first answer is in, so an empty list means none rather than not yet known. */
     loaded: remoteWorkersLoaded(result, fleet),
-    /** Whether there is anything to poll for. */
-    available: fleetRunsWorkers(Option.getOrNull(AsyncResult.value(fleet))),
-    refresh: () => appAtomRegistry.refresh(atom),
   };
 }
 

@@ -106,7 +106,7 @@ patchedDependencies:
   '@effect/platform-node-shared@4.0.1': 30a27eb7f5ef4e07444524147bfb32b4bb4f448b7f673787326a84349056dd88
   '@effect/vitest@4.0.1': 359f6fb2f7b3ec145bb72208edb9034f02489791aa2491a55cdbd69bd56ee0d2
   '@expo/metro-config@58.0.6': 90fa980e8b6480631fb2fbb04559834e3c612db40c550cd828f11be297d8d760
-  '@ff-labs/fff-node@0.9.4': c4e3cc2420ceb9dc650f9d189e9c24baf7e83f342998bacda5f459a4ce7927a8
+  '@ff-labs/fff-node@0.11.1-nightly.eb58401': e5cf426cc7147307f2082f93ff4a1062810ff0334b862163d69f7e426926bb55
   '@legendapp/list@3.3.5': 9cebc0ac07fb3154151a16f939fd190f3543af210e9e1b0f6ffa15cad2ad66e7
   '@opencode/client@2.0.23': f725d6e6d9af0d56dc6ed71b863518fbfc751af1773cff2311209d2c404cf4cd
   '@opencode/protocol@2.0.23': 17a82f6c2c98fd0371e786c211a4fbdaaba403577a25733e5e99a0c25a16a685
@@ -551,8 +551,8 @@ importers:
         specifier: 4.0.1
         version: 4.0.1(patch_hash=30a27eb7f5ef4e07444524147bfb32b4bb4f448b7f673787326a84349056dd88)(bufferutil@4.1.0)(effect@4.0.1(patch_hash=a33cba07c41f32374c2aaa86ea4a84d3ab9a872a78c94b65e929b19f8361856f))(utf-8-validate@6.0.6)
       '@ff-labs/fff-node':
-        specifier: 0.9.4
-        version: 0.9.4(patch_hash=c4e3cc2420ceb9dc650f9d189e9c24baf7e83f342998bacda5f459a4ce7927a8)
+        specifier: 0.11.1-nightly.eb58401
+        version: 0.11.1-nightly.eb58401(patch_hash=e5cf426cc7147307f2082f93ff4a1062810ff0334b862163d69f7e426926bb55)
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.7)
@@ -577,6 +577,9 @@ importers:
       '@opencode/schema':
         specifier: 2.0.23
         version: 2.0.23(patch_hash=650f1b8602789407c010861284272dcb6bd6de01ec6a75bf3c0904a0e7596d59)
+      chokidar:
+        specifier: 5.0.0
+        version: 5.0.0
       diff:
         specifier: 8.0.3
         version: 8.0.3
@@ -3210,55 +3213,60 @@ packages:
     resolution: {integrity: sha512-4aQzz9vgxcNXFfo/iyNgDDYfsU5XGKKxWxZopw0cVotHiW+U8IJbIxMaxsINs6bHhtkG3StKNPcOrn3eBuxKPw==}
     hasBin: true
 
-  '@ff-labs/fff-bin-darwin-arm64@0.9.4':
-    resolution: {integrity: sha512-xyivu2xB++O5xXDx5Qm50JsU2aXt8YgXlGVhH/HE7UMYDrE6L6f1RYdYs8Y0bn0D3D0+bFBrN5ELPszK9E4Wbw==}
+  '@ff-labs/fff-bin-android-arm64@0.11.1-nightly.eb58401':
+    resolution: {integrity: sha512-6snepV8AE/XrCpix4nCkKMuL/XYDqPRIKz4UiqlW5hIDWzgvPM0kVyGgYlHFsQIwxlx7sk4n8HAx8TbTR5Dplw==}
+    cpu: [arm64]
+    os: [android]
+
+  '@ff-labs/fff-bin-darwin-arm64@0.11.1-nightly.eb58401':
+    resolution: {integrity: sha512-ycsuy/f4qaAGRqIas9drrNTBR8yapQ4Gv0aG8xu/yQvG8e2w+UjOliO1l5xoh7/tcOLspRcoDgeruaAer8TuTA==}
     cpu: [arm64]
     os: [darwin]
 
-  '@ff-labs/fff-bin-darwin-x64@0.9.4':
-    resolution: {integrity: sha512-xLooAhCnTDCipPSMMZz7kGF3lhRHx6aP5fb6DJ0Ipyw/w/UWJb+xITJFszUl/QnIBoJ/qjDc93/FZMo1dk6gVA==}
+  '@ff-labs/fff-bin-darwin-x64@0.11.1-nightly.eb58401':
+    resolution: {integrity: sha512-86BOYEioV72WIosZKD70q5/NkZqaDld5hK2z3f02T0b1UOOQ6rUaK4YYDsZ9hhfiF8QpnaouRm4HOmpr3lbGdA==}
     cpu: [x64]
     os: [darwin]
 
-  '@ff-labs/fff-bin-linux-arm64-gnu@0.9.4':
-    resolution: {integrity: sha512-m5+8vA+1veaUUWonwva1WsU6m1HRm8CpYUzr06KDB65mewlmPbqz7+Fh7hjEfiD8C4mHVHe6RysULvAH1yhsdw==}
+  '@ff-labs/fff-bin-linux-arm64-gnu@0.11.1-nightly.eb58401':
+    resolution: {integrity: sha512-x6jGL15m7aqpqpMrmAmVJdYeufp3PQC1Ihdvbu54GrMN0Em9bL3pS0684Fde+ZNeHNrt7E1mJ6athzHJYineAA==}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@ff-labs/fff-bin-linux-arm64-musl@0.9.4':
-    resolution: {integrity: sha512-EMeWm7CSTVkizy4ZEzUkLDP024tVcbCUthduuIhekFQRDsiaAze0YboIylWb9HBHJCZlCCoZrWAl4nnJbsX7AA==}
+  '@ff-labs/fff-bin-linux-arm64-musl@0.11.1-nightly.eb58401':
+    resolution: {integrity: sha512-/Nfir5n57qcVltWeb+dvl3+Uct9msq3+e4kq0K8gXojxUa0l6rocfSjEL5QrgVC4pMMgq/pLoNMNh/YZeXgk3g==}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
 
-  '@ff-labs/fff-bin-linux-x64-gnu@0.9.4':
-    resolution: {integrity: sha512-pglE0uLkhnlE6bStXqfgUjYTSj+2sVwXaPfoA0QksidAsQor6NRt8004mygzC9DPubgHq5B9QezPfEwigKaP9Q==}
+  '@ff-labs/fff-bin-linux-x64-gnu@0.11.1-nightly.eb58401':
+    resolution: {integrity: sha512-dW+927lHn9BeVS1DzxJqVXmymtGqHYn4AAEwvKdofydtsTpcAJsu7XgiIlyrNfxKaQvlOA+FRLT88AZNCwhnjw==}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@ff-labs/fff-bin-linux-x64-musl@0.9.4':
-    resolution: {integrity: sha512-VNKxgl8qs3aTfXViX7lqRK1aLu311h8dtBFqG4Scv+9Oi7WprybUp5L7IZ8sxKERaDAaiJMXHodXa1c90QdK8w==}
+  '@ff-labs/fff-bin-linux-x64-musl@0.11.1-nightly.eb58401':
+    resolution: {integrity: sha512-ZlNR6lHmS1RdRB5GYpw4o0GlL9wvg7PSa7Jj1jXQJ4FJ8DsanTrTc3YW8vziBi8wSLR4LtDrnwHlseWy2xYSHg==}
     cpu: [x64]
     os: [linux]
     libc: [musl]
 
-  '@ff-labs/fff-bin-win32-arm64@0.9.4':
-    resolution: {integrity: sha512-uFEt0aNL54vQxq1ivjxRuo+thnhS4wLqa4INl4VXnXJUmwB42XXxD+gsj7vzhBLLx4cFf0aWgy/+TVDR8yjZtQ==}
+  '@ff-labs/fff-bin-win32-arm64@0.11.1-nightly.eb58401':
+    resolution: {integrity: sha512-09aoZ4vkzCMFKt9lcShkpHRWuCwSjERq91FRz5eRXmwmJZ+dCbe6z7ElJPupqUw9LcvW6gZVZljzlTfWDEwcgw==}
     cpu: [arm64]
     os: [win32]
 
-  '@ff-labs/fff-bin-win32-x64@0.9.4':
-    resolution: {integrity: sha512-Yd2Eyxj+slWv+0QDW9/xBpu9FXq+hwD0rXQD5184/88d+xwWCLKhEP2w8I6OO9XCg+kLT79UJb+k0WwXUtBtMw==}
+  '@ff-labs/fff-bin-win32-x64@0.11.1-nightly.eb58401':
+    resolution: {integrity: sha512-PLTNaQxA8SKCN5tXyo60nUcD47XWK8121irRi4ZmLaKhhiWhB6gDKb2gKNR8ErERw4Q8KrZh12vJa/wDEsuwew==}
     cpu: [x64]
     os: [win32]
 
-  '@ff-labs/fff-node@0.9.4':
-    resolution: {integrity: sha512-yUphwzcVBuNrg1iEAE5XVPOWfCLuq/BE1scUxtHMmLo+e1KuKWBRgSKFXGjNBfL8lV3c5VGwIgK66aBqmhqVBQ==}
+  '@ff-labs/fff-node@0.11.1-nightly.eb58401':
+    resolution: {integrity: sha512-W5/zq71G0SrNO3afNcHfxgNp/iHJ/2NlpyclBsuvrpl6KnNNZACxBFULLr116GE37v35uPU4mvxugC3uTW5acQ==}
     engines: {node: '>=18.0.0'}
     cpu: [x64, arm64]
-    os: [darwin, linux, win32]
+    os: [darwin, linux, win32, android, freebsd]
 
   '@floating-ui/core@1.7.5':
     resolution: {integrity: sha512-1Ih4WTWyw0+lKyFMcBHGbb5U5FtuHJuujoyyr5zTaWS5EYMeT6Jb2AuDeftsCsEuchO+mM2ij5+q9crhydzLhQ==}
@@ -15075,42 +15083,46 @@ snapshots:
       chalk: 4.1.2
       js-yaml: 4.3.2
 
-  '@ff-labs/fff-bin-darwin-arm64@0.9.4':
+  '@ff-labs/fff-bin-android-arm64@0.11.1-nightly.eb58401':
     optional: true
 
-  '@ff-labs/fff-bin-darwin-x64@0.9.4':
+  '@ff-labs/fff-bin-darwin-arm64@0.11.1-nightly.eb58401':
     optional: true
 
-  '@ff-labs/fff-bin-linux-arm64-gnu@0.9.4':
+  '@ff-labs/fff-bin-darwin-x64@0.11.1-nightly.eb58401':
     optional: true
 
-  '@ff-labs/fff-bin-linux-arm64-musl@0.9.4':
+  '@ff-labs/fff-bin-linux-arm64-gnu@0.11.1-nightly.eb58401':
     optional: true
 
-  '@ff-labs/fff-bin-linux-x64-gnu@0.9.4':
+  '@ff-labs/fff-bin-linux-arm64-musl@0.11.1-nightly.eb58401':
     optional: true
 
-  '@ff-labs/fff-bin-linux-x64-musl@0.9.4':
+  '@ff-labs/fff-bin-linux-x64-gnu@0.11.1-nightly.eb58401':
     optional: true
 
-  '@ff-labs/fff-bin-win32-arm64@0.9.4':
+  '@ff-labs/fff-bin-linux-x64-musl@0.11.1-nightly.eb58401':
     optional: true
 
-  '@ff-labs/fff-bin-win32-x64@0.9.4':
+  '@ff-labs/fff-bin-win32-arm64@0.11.1-nightly.eb58401':
     optional: true
 
-  '@ff-labs/fff-node@0.9.4(patch_hash=c4e3cc2420ceb9dc650f9d189e9c24baf7e83f342998bacda5f459a4ce7927a8)':
+  '@ff-labs/fff-bin-win32-x64@0.11.1-nightly.eb58401':
+    optional: true
+
+  '@ff-labs/fff-node@0.11.1-nightly.eb58401(patch_hash=e5cf426cc7147307f2082f93ff4a1062810ff0334b862163d69f7e426926bb55)':
     dependencies:
       ffi-rs: 1.3.2
     optionalDependencies:
-      '@ff-labs/fff-bin-darwin-arm64': 0.9.4
-      '@ff-labs/fff-bin-darwin-x64': 0.9.4
-      '@ff-labs/fff-bin-linux-arm64-gnu': 0.9.4
-      '@ff-labs/fff-bin-linux-arm64-musl': 0.9.4
-      '@ff-labs/fff-bin-linux-x64-gnu': 0.9.4
-      '@ff-labs/fff-bin-linux-x64-musl': 0.9.4
-      '@ff-labs/fff-bin-win32-arm64': 0.9.4
-      '@ff-labs/fff-bin-win32-x64': 0.9.4
+      '@ff-labs/fff-bin-android-arm64': 0.11.1-nightly.eb58401
+      '@ff-labs/fff-bin-darwin-arm64': 0.11.1-nightly.eb58401
+      '@ff-labs/fff-bin-darwin-x64': 0.11.1-nightly.eb58401
+      '@ff-labs/fff-bin-linux-arm64-gnu': 0.11.1-nightly.eb58401
+      '@ff-labs/fff-bin-linux-arm64-musl': 0.11.1-nightly.eb58401
+      '@ff-labs/fff-bin-linux-x64-gnu': 0.11.1-nightly.eb58401
+      '@ff-labs/fff-bin-linux-x64-musl': 0.11.1-nightly.eb58401
+      '@ff-labs/fff-bin-win32-arm64': 0.11.1-nightly.eb58401
+      '@ff-labs/fff-bin-win32-x64': 0.11.1-nightly.eb58401
 
   '@floating-ui/core@1.7.5':
     dependencies:
