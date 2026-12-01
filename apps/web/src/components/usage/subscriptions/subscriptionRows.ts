@@ -94,7 +94,12 @@ export interface SubscriptionRow {
   readonly checkedAt: number | null;
   readonly windows: readonly SubscriptionWindow[];
   readonly renewal: SubscriptionRenewal | null;
-  readonly credits: { readonly count: number; readonly nextExpiresAt: number | null } | null;
+  readonly credits: {
+    readonly count: number;
+    readonly nextExpiresAt: number | null;
+    /** When the balance was read. */
+    readonly checkedAt?: number | null;
+  } | null;
   readonly lastLoss: SubscriptionLoss | null;
   /**
    * The provider stops ordinary turns, a spend control was reached, or an
@@ -330,7 +335,11 @@ export function subscriptionRows(
             : null,
       credits:
         credits && credits.availableCount > 0
-          ? { count: credits.availableCount, nextExpiresAt: parseTime(credits.nextExpiresAt) }
+          ? {
+              count: credits.availableCount,
+              nextExpiresAt: parseTime(credits.nextExpiresAt),
+              checkedAt: parseTime(account.creditsCheckedAt ?? account.limits.checkedAt),
+            }
           : null,
       lastLoss: lastLossOf(account, accountKey, periods),
       atLimit: atLimitOf(account.limits, windows),

@@ -492,9 +492,15 @@ describe("pools", () => {
         },
       ]),
     );
-    const [account] = collectLimitAccounts(input);
+    const accounts = collectLimitAccounts(input);
+    // Three machines, one account: one entry and one balance, never a sum.
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]?.environments).toHaveLength(3);
+    const [account] = accounts;
     expect(account?.limits.checkedAt).toBe("2026-09-03T12:00:00.000Z");
     expect(account?.limits.resetCredits?.availableCount).toBe(1);
+    // The balance is as old as the read that supplied it, not the newer window-only read.
+    expect(account?.creditsCheckedAt).toBe("2026-09-03T11:30:00.000Z");
     expect(account?.redeem?.environmentId).toBe("env-2");
   });
 

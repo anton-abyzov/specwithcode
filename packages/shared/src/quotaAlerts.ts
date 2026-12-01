@@ -104,7 +104,12 @@ export interface QuotaAlertAccount {
   readonly offline: boolean;
   readonly windows: readonly QuotaAlertWindow[];
   readonly renewal: { readonly at: number } | null;
-  readonly credits: { readonly count: number; readonly nextExpiresAt: number | null } | null;
+  readonly credits: {
+    readonly count: number;
+    readonly nextExpiresAt: number | null;
+    /** When the reading that holds this balance was taken; a balance is one per account. */
+    readonly checkedAt?: number | null;
+  } | null;
 }
 
 /** A period the provider ended before its announced time, from the reset ledger. */
@@ -150,6 +155,8 @@ export interface QuotaAlert {
   readonly leftPercent?: number;
   /** Banked resets about to expire. */
   readonly count?: number;
+  /** When the banked-reset balance was read. */
+  readonly checkedAt?: number;
 }
 
 /** `key` at `periodEnd`, for a list key. Not a period identity: see `coversQuotaAlertPeriod`. */
@@ -289,6 +296,7 @@ export function quotaAlerts(
           periodEnd: expiry,
           kind: "bankedReset",
           count: account.credits.count,
+          ...(account.credits.checkedAt != null ? { checkedAt: account.credits.checkedAt } : {}),
         });
       }
     }
@@ -443,6 +451,13 @@ export function visibleQuotaAlerts(
   return alerts.filter((alert) => !coversQuotaAlertPeriod(dismissed[alert.key], alert.periodEnd));
 }
 
+/** A balance read over an hour ago may have changed since: say when it was read. */
+const STALE_READ_MS = 60 * 60_000;
+const staleRead = (checkedAt: number | undefined, now: number): string =>
+  checkedAt !== undefined && now - checkedAt > STALE_READ_MS
+    ? ` (as read ${duration(now - checkedAt)} ago)`
+    : "";
+
 const duration = (ms: number): string => {
   const minutes = Math.max(1, Math.round(ms / 60_000));
   if (minutes < 90) return `${minutes} min`;
@@ -455,7 +470,14 @@ const duration = (ms: number): string => {
  * "Codex Pro on m4: 62% of its weekly quota resets in 9 h".
  */
 export function describeQuotaAlert(alert: QuotaAlert, label: string, now: number): string {
-  const where = alert.machines.length === 0 ? label : `${label} on ${alert.machines.join(", ")}`;
+  // One account signed in on several machines is still one subscription with one
+  // quota and one balance: say so, rather than list machines as if each had its own.
+  const where =
+    alert.machines.length === 0
+      ? label
+      : alert.machines.length === 1
+        ? `${label} on ${alert.machines[0]}`
+        : `${label} (one account, signed in on ${alert.machines.length} machines)`;
   const window = (alert.windowTitle ?? "").toLowerCase();
   const left = Math.round(alert.leftPercent ?? 0);
   const inTime = duration(alert.periodEnd - now);
@@ -463,7 +485,11 @@ export function describeQuotaAlert(alert: QuotaAlert, label: string, now: number
     case "window":
       return `${where}: ${left}% of its ${window} quota resets in ${inTime}`;
     case "bankedReset":
-      return `${where}: ${alert.count === 1 ? "a banked reset expires" : `${alert.count} banked resets, the next expires`} in ${inTime}`;
+      return `${where}: ${
+        alert.count === 1
+          ? "1 banked reset on this account, expiring"
+          : `${alert.count} banked resets on this account, the next expiring`
+      } in ${inTime}${staleRead(alert.checkedAt, now)}`;
     case "renewal":
       return `${where}: renews in ${duration((alert.renewsAt ?? alert.periodEnd) - now)} with ${left}% of its ${window} quota unused`;
     case "earlyReset":

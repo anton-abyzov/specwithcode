@@ -185,6 +185,8 @@ export interface LimitAccount {
     readonly input: ProviderConsumeResetCreditInput;
   } | null;
   readonly limits: ServerProviderUsageLimits;
+  /** When the reading that supplied `limits.resetCredits` was taken; it may be older than `limits`. */
+  readonly creditsCheckedAt?: string | undefined;
 }
 
 /**
@@ -255,6 +257,7 @@ export function collectLimitAccounts(
       redeem:
         hubRedeems.get(key)?.redeem ??
         (creditSource ? creditSource.redeem : (winner.redeem ?? previous.redeem ?? next.redeem)),
+      creditsCheckedAt: creditSource?.limits.checkedAt,
       limits: {
         ...winner.limits,
         ...(creditSource?.limits.resetCredits
