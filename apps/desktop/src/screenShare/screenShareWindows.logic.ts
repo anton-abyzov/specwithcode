@@ -30,6 +30,19 @@ export const displayName = (value: string): string => {
  * one of the owner's machines, or "Name (ID Q4MX)" as it was approved.
  */
 export const viewerHtml = (viewer: NamedViewer, bannerClaim?: string): string => {
+  const { name, id } = viewerHtmlParts(viewer, bannerClaim);
+  return `${name}${id}`;
+};
+
+/**
+ * `viewerHtml` in two parts for the banner (1519 AC-52): `name`, the names from outside (the
+ * approved name or the machine's, its detail, the device's claim), which may be cut short with
+ * an ellipsis; and `id`, the verified short ID, which always stays visible.
+ */
+export const viewerHtmlParts = (
+  viewer: NamedViewer,
+  bannerClaim?: string,
+): { readonly name: string; readonly id: string } => {
   const id = `ID ${escapeHtml(viewer.shortId)}`;
   const machine = viewer.machine;
   if (machine === undefined) {
@@ -37,12 +50,14 @@ export const viewerHtml = (viewer: NamedViewer, bannerClaim?: string): string =>
       bannerClaim === undefined
         ? ""
         : `, calls itself "${escapeHtml(displayName(bannerClaim.replace(/["‘’“”()]/g, "")))}"`;
-    return `${escapeHtml(displayName(viewer.label))}${claim} (${id})`;
+    return { name: `${escapeHtml(displayName(viewer.label))}${claim}`, id: ` (${id})` };
   }
   const hex = machineColorHex(machine.color);
   const dot = hex === undefined ? "" : `<span class="dot" style="background:${hex}"></span>`;
-  const detail = machine.detail === undefined ? "" : `${escapeHtml(displayName(machine.detail))}, `;
-  return `${dot}${escapeHtml(displayName(machine.name))} (${detail}${id})`;
+  const named = `${dot}${escapeHtml(displayName(machine.name))}`;
+  return machine.detail === undefined
+    ? { name: named, id: ` (${id})` }
+    : { name: `${named} (${escapeHtml(displayName(machine.detail))},`, id: ` ${id})` };
 };
 
 /**
@@ -148,22 +163,31 @@ ${claimed}<div id="actions"><button id="deny">Deny</button><span class="gap"></s
     { window: "prompt", sid: view.sid, expires: String(view.expiresAt), kind: "control" },
   );
 
-export const bannerHtml = (view: ScreenShareBannerView): string =>
-  page(
+/**
+ * The banner is one line. The verified ID and whether the device is viewing or controlling never
+ * shrink; only the names before them end in an ellipsis, however long a claim is.
+ */
+export const bannerHtml = (view: ScreenShareBannerView): string => {
+  const banner = viewerHtmlParts(view, view.claimedLabel);
+  return page(
     "Screen sharing",
     `
 #bar { margin: 2px; height: ${SCREEN_SHARE_BANNER_SIZE.height - 4}px; padding: 0 8px 0 14px; border-radius: 20px; background: var(--warn); color: #fff; display: flex; align-items: center; gap: 10px; white-space: nowrap; -webkit-app-region: drag; }
-#who { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+#who { display: flex; min-width: 0; font-weight: 600; }
+#name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#fixed { flex-shrink: 0; white-space: pre; }
+#elapsed, #stop { flex-shrink: 0; }
 #elapsed { font-variant-numeric: tabular-nums; }
 .gap { flex: 1; }
 #stop { background: #fff; color: #1a1a1a; font-weight: 600; padding: 4px 14px; -webkit-app-region: no-drag; }
 ${DOT_STYLE}`,
     `<main id="bar" role="status">
-<span id="who">${viewerHtml(view, view.claimedLabel)} is ${view.controlling === true ? "controlling" : "viewing"} this screen</span>
+<span id="who"><span id="name">${banner.name}</span><span id="fixed">${banner.id} is ${view.controlling === true ? "controlling" : "viewing"} this screen</span></span>
 <span id="elapsed">00:00</span><span class="gap"></span><button id="stop">Stop</button>
 </main>`,
     { window: "banner", started: String(view.startedAt) },
   );
+};
 
 export type ScreenShareWindowAction =
   | { readonly window: "prompt"; readonly sid: string; readonly answer: "deny" | "once" | "always" }

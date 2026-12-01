@@ -31,7 +31,11 @@ import {
   screenViewerActionNote,
   type ScreenViewerModel,
 } from "./screenViewer.logic";
-import { screenViewerLayoutHint, type ScreenViewerKeysMode } from "./screenViewerText.logic";
+import {
+  screenViewerLayoutHint,
+  screenViewerLayoutHintText,
+  type ScreenViewerKeysMode,
+} from "./screenViewerText.logic";
 
 export function ScreenViewerActions({
   machine,
@@ -200,16 +204,7 @@ export function ScreenViewerActions({
           role="status"
           data-screen-layout-hint={hint.kind}
         >
-          <span>
-            {hint.kind === "differs"
-              ? tx("{machine} types with {name}: these keys type {theirs} there and {ours} here.", {
-                  machine,
-                  name: hint.name,
-                  theirs: hint.theirs,
-                  ours: hint.ours,
-                })
-              : tx("{machine} types with {name}.", { machine, name: hint.name })}
-          </span>
+          <span>{screenViewerLayoutHintText(hint, machine, tx)}</span>
           {hint.kind === "differs" && onKeysMode !== undefined ? (
             <Button
               size="compact"

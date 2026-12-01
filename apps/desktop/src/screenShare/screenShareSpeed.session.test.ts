@@ -10,9 +10,11 @@ import {
   SCREEN_SHARE_FRAME_MIN_MS,
   SCREEN_SHARE_RECORD,
 } from "@specweave-studio/contracts";
+import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import { CONTROL_FRAME_FAST_MS } from "./screenSharePicture.logic.ts";
+import type { ScreenShareGrab } from "./screenShareSession.deps.ts";
 import { frame, live, makeDevice, rig, SID, type Rig } from "./screenShareSession.testkit.ts";
 
 const VIEWPORT = { width: 2560, height: 1680, picture: "auto" };
@@ -145,5 +147,50 @@ describe("the next look does not wait for the timer (1519)", () => {
     await viewer.drain();
     expect(viewer.frames.at(-1)!.header.stats).not.toHaveProperty("input");
     expect(r.closes).toEqual([]);
+  });
+});
+
+type FrameGrab = Extract<ScreenShareGrab, { kind: "frame" }>;
+const timed = (digest: string, times: Partial<FrameGrab>): ScreenShareGrab => ({
+  ...(frame(digest) as FrameGrab),
+  ...times,
+});
+
+describe("the machine's prepare time (1519 AC-27)", () => {
+  it("reaches the frame header beside capture and encode, only when the look measured it", async () => {
+    const r = rig();
+    r.state.grabs.push(
+      frame("a"),
+      timed("b", { grabMs: 30, prepMs: 7, encodeMs: 12, quality: 70 }),
+    );
+    const viewer = await watching(r);
+    expect(viewer.frames).toHaveLength(2);
+    expect(viewer.frames.at(-1)!.header.stats).toMatchObject({
+      grabMs: 30,
+      prepMs: 7,
+      encodeMs: 12,
+      quality: 70,
+    });
+    // A look that did not time its preparing sends no prepare time.
+    r.state.grabs.push(timed("c", { grabMs: 30, encodeMs: 12, quality: 70 }));
+    await viewer.tell(SCREEN_SHARE_RECORD.frameReceived, { seq: 2 });
+    await r.advance(0);
+    await viewer.drain();
+    expect(viewer.frames).toHaveLength(3);
+    expect(viewer.frames.at(-1)!.header.stats).not.toHaveProperty("prepMs");
+  });
+
+  it("is ignored by a viewer whose header has no such field", () => {
+    // The 1519 stats as a viewer from before the prepare time reads them.
+    const OlderStats = Schema.Struct({
+      confirmMs: Schema.optionalKey(Schema.Number),
+      grabMs: Schema.Number,
+      encodeMs: Schema.Number,
+      quality: Schema.Number,
+      input: Schema.optionalKey(Schema.Int),
+    });
+    expect(
+      Schema.decodeUnknownSync(OlderStats)({ grabMs: 30, prepMs: 7, encodeMs: 12, quality: 70 }),
+    ).toEqual({ grabMs: 30, encodeMs: 12, quality: 70 });
   });
 });

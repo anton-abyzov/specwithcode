@@ -17,6 +17,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as Electron from "electron";
 
+import { currentPermissions } from "../permissions/currentPermissions.ts";
 import { MAC_PERMISSION_SETTINGS_URLS, type MacPermission } from "../permissions/MacPermission.ts";
 import {
   actionSteps,
@@ -54,6 +55,8 @@ import {
 } from "./computerUseSteps.ts";
 import { isResettableBundleId, TCC_SERVICE, waitForPermission } from "./permissionWait.ts";
 
+export { currentPermissions };
+
 const execFile = (file: string, args: ReadonlyArray<string>, timeoutMs: number, stdin?: string) =>
   new Promise<string>((resolve, reject) => {
     const child = NodeChildProcess.execFile(
@@ -76,44 +79,6 @@ const execFile = (file: string, args: ReadonlyArray<string>, timeoutMs: number, 
       child.stdin?.end(stdin, "utf8");
     }
   });
-
-// The main process reads Screen Recording once at launch (CGPreflightScreenCaptureAccess
-// caches it), so a grant made later reads as missing until the app reopens. A new child
-// process has the app's identity and reads the current grant; screencapture and osascript,
-// which perform the actions, are such children too.
-const PERMISSION_PROBE_SCRIPT = `
-ObjC.import("CoreGraphics");
-ObjC.import("ApplicationServices");
-ObjC.bindFunction("CGPreflightScreenCaptureAccess", ["bool", []]);
-ObjC.bindFunction("AXIsProcessTrusted", ["bool", []]);
-JSON.stringify({ screenRecording: $.CGPreflightScreenCaptureAccess(), accessibility: $.AXIsProcessTrusted() });`;
-
-function launchPermissions(): ComputerUsePermissions {
-  return {
-    screenRecording: Electron.systemPreferences.getMediaAccessStatus("screen") === "granted",
-    accessibility: Electron.systemPreferences.isTrustedAccessibilityClient(false),
-  };
-}
-
-/** The app's current grants, including ones made after it launched. */
-export async function currentPermissions(): Promise<ComputerUsePermissions> {
-  const known = launchPermissions();
-  if (known.screenRecording && known.accessibility) return known;
-  try {
-    const output = await execFile(
-      "/usr/bin/osascript",
-      ["-l", "JavaScript", "-e", PERMISSION_PROBE_SCRIPT],
-      5_000,
-    );
-    const probed = JSON.parse(output.trim()) as Partial<ComputerUsePermissions>;
-    return {
-      screenRecording: known.screenRecording || probed.screenRecording === true,
-      accessibility: known.accessibility || probed.accessibility === true,
-    };
-  } catch {
-    return known;
-  }
-}
 
 function primaryDisplay(): DisplayGeometry {
   const { width, height } = Electron.screen.getPrimaryDisplay().size;

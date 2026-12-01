@@ -14,8 +14,10 @@ import {
   TYPE_TEXT_RECORD_MS,
   TypeTextRun,
   readKeysMode,
+  layoutNameOf,
   readLayoutKeys,
   screenViewerLayoutHint,
+  screenViewerLayoutHintText,
   typeTextRecords,
   writeKeysMode,
 } from "./screenViewerText.logic";
@@ -70,7 +72,13 @@ describe("the layout hint (1519 text)", () => {
   it("says when the same keys type other characters, and shows which", () => {
     expect(
       screenViewerLayoutHint({ source: { name: "ABC", keys: QWERTY }, own: RUSSIAN, mode: "keys" }),
-    ).toEqual({ kind: "differs", name: "ABC", theirs: "qwerty", ours: "йцукен" });
+    ).toEqual({
+      kind: "differs",
+      name: "ABC",
+      ownName: "Russian",
+      theirs: "qwerty",
+      ours: "йцукен",
+    });
     // German QWERTZ against ABC: only Y and Z, and the keys that moved.
     const german = [...QWERTY];
     german[5] = "z";
@@ -78,7 +86,52 @@ describe("the layout hint (1519 text)", () => {
     german[10] = "ö";
     expect(
       screenViewerLayoutHint({ source: { name: "ABC", keys: QWERTY }, own: german, mode: "keys" }),
-    ).toMatchObject({ kind: "differs", theirs: "yz;", ours: "zyö" });
+    ).toMatchObject({ kind: "differs", ownName: null, theirs: "yz;", ours: "zyö" });
+  });
+
+  it("names both sides (AC-46), and falls back to the keys or to saying this side is unknown", () => {
+    const tx = (text: string, values: Record<string, string>) =>
+      text.replace(/\{(\w+)\}/g, (_, key: string) => values[key] ?? `{${key}}`);
+    // m1 types Russian, this device uses U.S.
+    const named = screenViewerLayoutHint({
+      source: { name: "Russian", keys: RUSSIAN },
+      own: QWERTY,
+      mode: "keys",
+    })!;
+    expect(screenViewerLayoutHintText(named, "m1", tx)).toBe(
+      "m1 types with Russian, this device uses U.S.: these keys type йцукен there and qwerty here.",
+    );
+    // A layout this device cannot name: its side is shown by what its keys type.
+    const unnamed = screenViewerLayoutHint({
+      source: { name: "Russian", keys: RUSSIAN },
+      own: QWERTY.map((key, index) => (index === 10 ? "ñ" : key)),
+      mode: "keys",
+    })!;
+    expect(screenViewerLayoutHintText(unnamed, "m1", tx)).toBe(
+      "m1 types with Russian, this device with another layout: these keys type йцукен there and qwerty here.",
+    );
+    // No getLayoutMap here: the Mac's source, and that this device's layout is unknown.
+    expect(screenViewerLayoutHintText({ kind: "name", name: "Русская" }, "m1", tx)).toBe(
+      "m1 types with Русская; this device's layout cannot be read.",
+    );
+  });
+
+  it("names well-known layouts from what their keys type, and nothing else", () => {
+    expect(layoutNameOf(QWERTY)).toBe("U.S.");
+    expect(layoutNameOf(QWERTY.map((key) => key.toUpperCase()))).toBe("U.S.");
+    expect(layoutNameOf(RUSSIAN)).toBe("Russian");
+    // Russian – PC and Mac Russian move only punctuation: still Russian.
+    expect(layoutNameOf([...RUSSIAN.slice(0, 12), "х", "б", "ю", "/"])).toBe("Russian");
+    expect(
+      layoutNameOf(RUSSIAN.map((key, index) => (index === 7 ? "і" : index === 11 ? "є" : key))),
+    ).toBe("Ukrainian");
+    const german = ["q", "w", "e", "r", "t", "z", "a", "s", "y", "m", "ö", "ä", "ü", ",", ".", "-"];
+    expect(layoutNameOf(german)).toBe("German");
+    const french = ["a", "z", "e", "r", "t", "y", "q", "s", "w", ",", "m", "ù", "^", ";", ":", "="];
+    expect(layoutNameOf(french)).toBe("French");
+    expect(layoutNameOf(null)).toBeNull();
+    expect(layoutNameOf(QWERTY.slice(0, 5))).toBeNull();
+    expect(layoutNameOf(QWERTY.map((key, index) => (index === 10 ? "ñ" : key)))).toBeNull();
   });
 
   it("claims no difference it cannot see", () => {
