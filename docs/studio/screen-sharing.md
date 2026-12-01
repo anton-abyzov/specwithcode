@@ -293,10 +293,12 @@ characters), the capture also reads the viewing Mac's own keyboard (`CGEventSour
 hardware state) for the keys it sent down. Every 250 ms while anything is held it looks, and a key
 two looks in a row find up goes up on the Mac: its key-up was missed (a quick tap included, since
 the press itself is the evidence). A key held stays held however long, and a sampled key-up never
-overtakes a key event the capture had already queued. While the capture is on, a Command the
-browser reports up on a pointer or wheel event goes up on the Mac at once, but the keys pressed
-under it wait for the capture's own Command key-up, which says which are still down. Shift,
-Control, Option and buttons the browser reports up go up before that event, as without capture. At
+overtakes a key event the capture had already queued. While the capture is on, a pointer or wheel
+event that says Command is up before the capture has said so waits, with what follows it, for the
+capture's own key events (they travel separately and happened first, such as the V and the
+Command key-up of Cmd+V), at most 100 ms. Command then goes up on the Mac ahead of that event, and
+the keys pressed under it go only as the capture's last Command key-up says. Shift, Control,
+Option and buttons the browser reports up go up before that event, as without capture. At
 the last Command's key-up the capture says which other keys are still down: those stay held on the
 Mac (Command let go before C), and the rest pressed under Command go up as before. A Mac from
 December 1, 2026 names `held_keys` and reads `keepPressed` on that Command key-up, so its helper lets go of

@@ -294,11 +294,11 @@ describe("control input on the viewer (1519)", () => {
       input.push(click);
       expect(input.pending).toBe(false);
       expect(input.take()).toEqual([]);
+      // V goes at once, under Command, ahead of the click that waits.
       input.key({ code: "KeyV", down: true });
-      expect(input.take()).toEqual([]);
+      expect(input.take()).toEqual([k("KeyV", true)]);
       input.key({ code: "MetaLeft", down: false, held: [] });
       expect(input.take()).toEqual([
-        k("KeyV", true),
         k("KeyV", false),
         k("MetaLeft", false, { keepPressed: true }),
         click,

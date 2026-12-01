@@ -767,9 +767,9 @@ export class ControlInput {
   }
 
   get urgent(): boolean {
-    return this.queue.slice(0, this.sendable).some(
-      (event) => event.t === "key" || event.t === "button" || event.t === "text",
-    );
+    return this.queue
+      .slice(0, this.sendable)
+      .some((event) => event.t === "key" || event.t === "button" || event.t === "text");
   }
 
   /** Whether anything waits to be sent. */
