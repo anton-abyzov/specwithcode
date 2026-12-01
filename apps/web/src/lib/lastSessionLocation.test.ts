@@ -52,6 +52,25 @@ describe("lastSessionLocation", () => {
     expect(launch("#/", storage).opened).toBe("/local/thread-1");
   });
 
+  it("never runs a project page's whiteboard request again", () => {
+    for (const request of ["new=whiteboard", "open=.specweave%2Fartifacts%2Fa.excalidraw"]) {
+      const href = `/projects/atlas?checkout=m5%3Aa&${request}&increment=0040-search#turn-3`;
+      const kept = "/projects/atlas?checkout=m5%3Aa&increment=0040-search#turn-3";
+      const storage = memoryStorage();
+      rememberLastLocation({ pathname: "/projects/atlas", href }, storage);
+      expect([...storage.values.values()]).toEqual([kept]);
+      expect(launch("", storage).opened).toBe(kept);
+      // One an earlier version saved is dropped at launch too.
+      const earlier = memoryStorage({ "studio:last-location:v1": href });
+      expect(launch("", earlier).opened).toBe(kept);
+      rememberLastLocation(
+        { pathname: "/projects/atlas", href: `/projects/atlas?${request}` },
+        storage,
+      );
+      expect(launch("", storage).opened).toBe("/projects/atlas");
+    }
+  });
+
   it("reopens a project with its open thread through the thread correction", () => {
     const storage = memoryStorage();
     rememberLastLocation(

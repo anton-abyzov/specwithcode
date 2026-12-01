@@ -33,15 +33,33 @@ export function isReopenablePath(pathname: string): boolean {
   return pathname.startsWith("/") && !NOT_REOPENED.some((pattern) => pattern.test(pathname));
 }
 
+// A project page's one-shot whiteboard request (`?new=whiteboard`, `?open=<path>`) is an act, not
+// a place: a restart that ran it again would make a second board.
+function withoutWhiteboardRequest(href: string): string {
+  if (!href.startsWith("/projects/")) return href;
+  const hashAt = href.indexOf("#");
+  const route = hashAt === -1 ? href : href.slice(0, hashAt);
+  const hash = hashAt === -1 ? "" : href.slice(hashAt);
+  const queryAt = route.indexOf("?");
+  if (queryAt === -1) return href;
+  const kept = route
+    .slice(queryAt + 1)
+    .split("&")
+    .filter((part) => !/^(?:new|open)(?:=|$)/.test(part));
+  const query = kept.length === 0 ? "" : `?${kept.join("&")}`;
+  return `${route.slice(0, queryAt)}${query}${hash}`;
+}
+
 /** Records the page the main window shows now (path, search and hash of the route). */
 export function rememberLastLocation(
   location: { readonly pathname: string; readonly href: string },
   storage: StorageLike | null = defaultStorage(),
 ): void {
   if (storage === null || !isReopenablePath(location.pathname)) return;
+  const href = withoutWhiteboardRequest(location.href);
   try {
-    if (storage.getItem(STORAGE_KEY) === location.href) return;
-    storage.setItem(STORAGE_KEY, location.href);
+    if (storage.getItem(STORAGE_KEY) === href) return;
+    storage.setItem(STORAGE_KEY, href);
   } catch {
     // Storage can be full or unavailable; the next launch opens Overview.
   }
@@ -78,7 +96,7 @@ export function readLastLocation(storage: StorageLike | null = defaultStorage())
     return null;
   }
   if (href === null || href === "/" || !isReopenablePath(pathnameOf(href))) return null;
-  return withThreadRestore(href);
+  return withThreadRestore(withoutWhiteboardRequest(href));
 }
 
 // The page this launch reopened, until the person goes elsewhere. Pages use
