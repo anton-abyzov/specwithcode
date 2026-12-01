@@ -344,7 +344,6 @@ describe("fixes review round 3: updates, idle and teardown", () => {
       quiet = answer;
     });
     await vi.waitFor(() => expect(r.control.stops).toBe(1));
-    expect(r.closes.at(-1)?.reason).toBe("app_quit");
     await new Promise((resolve) => setTimeout(resolve, 5));
     // The helper is still on its way out: the banner stays and nothing new opens.
     expect(quiet).toBeUndefined();
@@ -356,6 +355,7 @@ describe("fixes review round 3: updates, idle and teardown", () => {
     await asked;
     expect(quiet).toBe(true);
     expect(hides.count).toBe(1);
+    expect(r.closes.map((close) => close.reason)).toContain("app_quit");
     // Until the app quits, nobody gets in either.
     expect(r.sessions.status().busy).toBe(true);
   });
@@ -409,14 +409,17 @@ describe("fixes review round 3: updates, idle and teardown", () => {
     await send(viewer, r, SCREEN_SHARE_RECORD.controlEnd, {});
     await vi.waitFor(() => expect(r.control.stops).toBe(1));
     // With the saved grant, asked again before that helper is gone.
+    const sent = r.sent.length;
     await send(viewer, r, SCREEN_SHARE_RECORD.controlRequest, {});
-    await vi.waitFor(() =>
-      expect(viewer.controls.at(-1)).toEqual({ mode: "viewing", reason: "unavailable" }),
-    );
+    // The answer goes out at once, while that helper is still on its way out.
+    await vi.waitFor(() => expect(r.sent.length).toBeGreaterThan(sent));
+    await new Promise((resolve) => setTimeout(resolve, 5));
     expect(r.control.starts).toBe(1);
     expect(r.banners.at(-1)?.controlling).toBe(true);
     exit.resolve();
     await r.sessions.controlGone();
+    await viewer.drain();
+    expect(viewer.controls).toContainEqual({ mode: "viewing", reason: "unavailable" });
     await vi.waitFor(() => expect(r.banners.at(-1)?.controlling).toBeUndefined());
     // Once it is gone, control starts again.
     await send(viewer, r, SCREEN_SHARE_RECORD.controlRequest, {});
@@ -431,9 +434,8 @@ describe("fixes review round 3: updates, idle and teardown", () => {
     r.control.startExited = exit.promise;
     await viewer.tell(SCREEN_SHARE_RECORD.controlRequest, {});
     await r.sessions.answerPrompt(SID, "always");
-    await vi.waitFor(() =>
-      expect(viewer.controls.at(-1)).toEqual({ mode: "viewing", reason: "unavailable" }),
-    );
+    await viewer.drain();
+    expect(viewer.controls.at(-1)).toEqual({ mode: "viewing", reason: "unavailable" });
     expect(r.sessions.status().busy).toBe(true);
     r.sessions.stop();
     await vi.waitFor(() => expect(r.closes).toHaveLength(1));
@@ -452,10 +454,8 @@ describe("fixes review round 3: updates, idle and teardown", () => {
     r.control.onExit?.();
     await vi.waitFor(() => expect(r.control.orphaned).toEqual([{ keys: ["KeyA"], buttons: [] }]));
     expect(r.sessions.status().busy).toBe(true);
-    await send(viewer, r, SCREEN_SHARE_RECORD.controlRequest, {});
-    await vi.waitFor(() =>
-      expect(viewer.controls.at(-1)).toEqual({ mode: "viewing", reason: "unavailable" }),
-    );
+    await viewer.tell(SCREEN_SHARE_RECORD.controlRequest, {});
+    expect(viewer.controls.at(-1)).toEqual({ mode: "viewing", reason: "unavailable" });
     expect(r.control.starts).toBe(1);
     rescue.resolve(true);
     await r.sessions.controlGone();

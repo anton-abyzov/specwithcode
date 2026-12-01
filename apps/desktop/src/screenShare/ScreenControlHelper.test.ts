@@ -23,6 +23,8 @@ const fakeHelper = (options: {
    * answers `handled` for each until this says no (the helper died before handling that line).
    */
   handles?: (command: Record<string, unknown>) => boolean;
+  /** Says nothing at all, not even ready. */
+  silent?: boolean;
 }) => {
   let answered = 0;
   let dead = false;
@@ -62,7 +64,9 @@ const fakeHelper = (options: {
     return true;
   };
   queueMicrotask(() =>
-    child.stdout.write(
+    options.silent === true
+      ? undefined
+      : child.stdout.write(
       `${JSON.stringify({ t: "ready", trusted: true, ...(options.gate === undefined ? {} : { gate: options.gate }), ...(options.text === true ? { text: true } : {}), ...(options.handles === undefined ? {} : { ack: true }) })}\n`,
     ),
   );
@@ -672,9 +676,7 @@ describe("1519 security review round 3: a stop covers the rescue, and a rescue s
 describe("1519 security review round 3: a helper that never came up is waited on", () => {
   /** A spawned helper that says nothing until told to, and exits only when the test says so. */
   const silentHelper = () => {
-    const helper = fakeHelper({ answerRelease: false, gate: 2 });
-    // Swapped before the fake's own ready line is written, so nothing reaches the app.
-    helper.child.stdout = new NodeStream.PassThrough();
+    const helper = fakeHelper({ answerRelease: false, gate: 2, silent: true });
     const signals: Array<string> = [];
     helper.child.kill = (signal: string) => {
       signals.push(signal);
