@@ -17,7 +17,8 @@ lets a normal update stop them, but only when all of this holds:
 - every process beneath the service, its server browser aside, belongs to one of its own idle
   provider servers (quiescence.idle_provider_trees): a terminal keeps the update waiting. m1,
   2026-12-01: warm Claude Code processes of idle threads kept a requested install waiting, so
-  a Claude server with nothing beneath it, started at least two minutes ago, counts too; one
+  a Claude server with nothing beneath it, at least two minutes old by its kernel birth, counts
+  too (no provider server with a controlling terminal ever does); one
   holding a background shell does not, and nothing is stopped while a thread still works in the
   background (a live subagent or pending background task, BACKGROUND_SQL). Right before every
   signal the database and the whole process tree are read again;
@@ -100,31 +101,22 @@ def idle(work):
 
 # Work in the background that no count above shows. A Claude subagent can outlive its root turn
 # (its run completed, the subagent node still running) with no process of its own and no
-# pendingBackgroundTasks entry, so every live subagent node counts, whatever its run's status,
-# unless it started before the running service did: such a node is left over from an earlier
-# service process, whose provider processes are gone. The service's start is its earliest
-# possible reading (quiescence.earliest_start: a repeated DST hour gives the earlier one); a
-# start it cannot place, or a node whose start cannot be read, makes the node count.
-# Provider threads that report pending background tasks count as in
-# ServiceUpdatePreparation.selectBackgroundBusyThreads.
-LIVE_SUBAGENTS_SQL = ("SELECT started_at FROM orchestration_v2_projection_nodes "
-                      "WHERE kind = 'subagent' AND status IN ('pending', 'running', 'waiting')")
-BACKGROUND_TASKS_SQL = ("SELECT count(*) FROM orchestration_v2_projection_provider_threads WHERE thread_id IS NOT NULL "
-                        "AND json_array_length(payload_json, '$.pendingBackgroundTasks') > 0")
-STARTED_SLACK = 5  # seconds: ps start times are whole seconds.
+# pendingBackgroundTasks entry, so every live subagent node counts, whatever its run's status.
+# Startup recovery settles the subagents an earlier service process left. Provider threads that
+# report pending background tasks count as in ServiceUpdatePreparation.selectBackgroundBusyThreads.
+BACKGROUND_SQL = """
+SELECT (SELECT count(*) FROM orchestration_v2_projection_nodes
+         WHERE kind = 'subagent' AND status IN ('pending', 'running', 'waiting'))
+     + (SELECT count(*) FROM orchestration_v2_projection_provider_threads
+         WHERE thread_id IS NOT NULL AND json_array_length(payload_json, '$.pendingBackgroundTasks') > 0)
+"""
 
 
-def background_work(connect, state, service_started):
-    """Live subagents of this service plus threads with pending background tasks, read-only.
-    `service_started` is the service's start in epoch seconds, None when unknown (all count)."""
+def background_work(connect, state):
+    """Live subagents plus threads with pending background tasks, read-only."""
     db = connect(state / 'statev2.sqlite')
     try:
-        live = 0
-        for (started,) in db.execute(LIVE_SUBAGENTS_SQL).fetchall():
-            moment = utc(started)
-            if service_started is None or moment is None or moment.timestamp() >= service_started - STARTED_SLACK:
-                live += 1
-        return live + db.execute(BACKGROUND_TASKS_SQL).fetchone()[0]
+        return db.execute(BACKGROUND_SQL).fetchone()[0]
     finally:
         db.close()
 
@@ -189,13 +181,11 @@ def refusal_fallback(u, identity, error, report=None, now=None):
     config_path = u.safe_path(own / 'updates' / 'config.json', home)
     runtime_path = u.safe_path(own / 'userdata' / 'server-runtime.json', home)
 
-    service_started = u.earliest_start((u.read_processes().get(pid) or {}).get('startedAt', ''))
-
     def settled():  # Checked first, and again right before every signal.
         assert (read_json(runtime_path) or {}).get('pid') == pid, 'Owned service process identity changed'
         config = read_json(config_path)
         assert allowed(config) and idle(u.native_work_counts(own / 'userdata')), NOT_ALLOWED
-        assert background_work(u.live_database.connect, own / 'userdata', service_started) == 0, NOT_ALLOWED
+        assert background_work(u.live_database.connect, own / 'userdata') == 0, NOT_ALLOWED
         return config
 
     def still_idle():  # Before every signal: a shell started beneath a provider since stops the reap.

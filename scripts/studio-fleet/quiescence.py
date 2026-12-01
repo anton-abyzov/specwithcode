@@ -27,6 +27,7 @@ import re
 import signal
 import struct
 import subprocess
+import sys
 import time
 
 import relay_ownership
@@ -623,7 +624,8 @@ def _reap_inventory(pid, uid, executable, supervisor_argv, process_reader, argv_
 # with anything beneath it holds a background shell a turn left running (a watcher, a server), so
 # it keeps the update waiting, as Codex's helpers do not. A Claude process younger than
 # IDLE_CLAUDE_MIN_AGE may be a capability probe still starting (ClaudeProvider: 25 s deadline),
-# so it keeps the update waiting too. A terminal is a shell the service
+# so it keeps the update waiting too, and so does any server the kernel shows with a controlling
+# terminal or cannot read (kernel_process; off macOS nothing qualifies). A terminal is a shell the service
 # starts itself (node-pty), so a terminal, and anything a person runs in one, never qualifies,
 # nor does any process this table does not name: those keep the update waiting.
 # name: (leading arguments, whether processes beneath the server belong to it).
@@ -652,9 +654,40 @@ def idle_provider_server(arguments, kernel):
     return name if tuple(rest[:len(lead)]) == lead else None
 
 
-def _old_enough(item, now):
-    started = latest_start(item['startedAt'])
-    return started is not None and now - started >= IDLE_CLAUDE_MIN_AGE
+def kernel_process(pid):
+    """(birth in epoch seconds, has a terminal) from the kernel (Darwin PROC_PIDTBSDINFO), else
+    None. Birth is UTC with microseconds, so no time zone or DST reading applies; a process with a
+    controlling terminal is one a person may be using (a shell in an app terminal can exec
+    anything and keep its pid and parent)."""
+    if sys.platform != 'darwin':
+        return None
+    try:
+        library = ctypes.CDLL('/usr/lib/libproc.dylib', use_errno=True)
+        value = relay_ownership.BsdInfo()
+        if library.proc_pidinfo(pid, 3, 0, ctypes.byref(value), ctypes.sizeof(value)) != ctypes.sizeof(value):
+            return None
+    except (OSError, AttributeError):
+        return None
+    if value.pid != pid or value.seconds <= 0:
+        return None
+    terminal = (value.tdev != relay_ownership.NODEV or value.flags & relay_ownership.TTY_FLAGS != 0
+                or value.tpgid != 0)
+    return value.seconds + value.micros / 1e6, terminal
+
+
+KERNEL_PROCESS = kernel_process  # Tests replace it.
+
+
+def _idle_server(item, name, now):
+    """A provider server may be stopped only when the kernel shows it has no terminal, and a
+    Claude one only once it is IDLE_CLAUDE_MIN_AGE old (a capability probe ends within 25 s)."""
+    known = KERNEL_PROCESS(item['pid'])
+    if known is None:
+        return None
+    birth, terminal = known
+    if terminal or (name == 'claude' and now - birth < IDLE_CLAUDE_MIN_AGE):
+        return None
+    return name
 
 
 def idle_provider_trees(processes, root_pid, uid, others, spared, argv_reader, executable_reader, now=None):
@@ -673,8 +706,8 @@ def idle_provider_trees(processes, root_pid, uid, others, spared, argv_reader, e
             if top['uid'] != uid:
                 raise UnexpectedDescendants([top])
             name = idle_provider_server(argv_reader(top['pid']), executable_reader(top['pid']))
-            if name == 'claude' and not _old_enough(top, time.time() if now is None else now):
-                name = None
+            if name is not None:
+                name = _idle_server(top, name, time.time() if now is None else now)
             servers[top['pid']] = name
         name = servers[top['pid']]
         if name is None or item['uid'] != uid or (item is not top and not IDLE_PROVIDER_SERVERS[name][1]):
@@ -728,25 +761,6 @@ def latest_start(started):
     except (ValueError, OverflowError):
         return None
     return max(readings) + 1 if readings else None
-
-
-def earliest_start(started):
-    """The earliest instant, in epoch seconds, a ps start time can name (the second's start, and
-    in a repeated hour the earlier reading); None for one it cannot place or with TZ set, when
-    this process could read ps's local times in another zone."""
-    if 'TZ' in os.environ:
-        return None
-    ends = latest_start(started)
-    if ends is None:
-        return None
-    parsed = time.strptime(started, '%a %b %d %H:%M:%S %Y')
-    readings = []
-    for dst in (0, 1):
-        moment = time.mktime(parsed[:8] + (dst,))
-        local = time.localtime(moment)
-        if local[:6] == parsed[:6] and local.tm_isdst == dst:
-            readings.append(moment)
-    return min(readings) if readings else None
 
 
 def started_before(cutoff):

@@ -48,6 +48,12 @@ SDK_CLAUDE = [CLAUDE, '--output-format', 'stream-json', '--verbose', '--input-fo
               '--model', 'claude-opus-5-5']
 
 
+# quiescence.kernel_process: (birth in epoch seconds, has a terminal). Processes default to old
+# and terminal-free; a test sets KERNEL[pid] for anything else.
+KERNEL = {}
+quiescence.KERNEL_PROCESS = lambda pid: KERNEL.get(pid, (0.0, False))
+
+
 def process(pid, parent, executable, uid=501, started=START):
     return {'pid': pid, 'parent': parent, 'uid': uid, 'startedAt': started, 'executable': executable}
 
@@ -71,6 +77,7 @@ class FakeHost(object):
 
     def __init__(self, table, home):
         self.table, self.signals, self.now, self.before_signal = table, [], 0.0, None
+        KERNEL.clear()
         self.argv = {101: ['/usr/bin/caffeinate', '-s', home + '/launch.sh'], 110: list(APP_SERVER)}
         self.args = self.argv[101]
 
@@ -152,6 +159,31 @@ class IdleProviderServer(unittest.TestCase):
 
 
 HOME = '/private/owned/m3'
+
+
+@unittest.skipUnless(sys.platform == 'darwin', 'Darwin kernel reader')
+class KernelProcess(unittest.TestCase):
+    """quiescence.kernel_process on real processes: birth and terminal from the kernel."""
+
+    def test_a_process_on_a_terminal_and_one_without(self):
+        import pty
+        import subprocess
+        started = time.time()
+        plain = subprocess.Popen(['/bin/sleep', '5'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)
+        self.addCleanup(plain.wait)
+        self.addCleanup(plain.kill)
+        child, descriptor = pty.fork()
+        if child == 0:
+            os.execv('/bin/sleep', ['/bin/sleep', '5'])
+        self.addCleanup(os.close, descriptor)
+        self.addCleanup(os.waitpid, child, 0)
+        self.addCleanup(os.kill, child, signal.SIGKILL)
+        birth, terminal = quiescence.kernel_process(plain.pid)
+        self.assertFalse(terminal)
+        self.assertLess(abs(birth - started), 5)
+        self.assertTrue(quiescence.kernel_process(child)[1])
+        self.assertIsNone(quiescence.kernel_process(2 ** 22 + 7))
 
 
 class SelectiveReap(unittest.TestCase):
@@ -467,19 +499,16 @@ class SnapshotFallback(unittest.TestCase):
 
     def test_a_subagent_or_background_task_after_its_turn_is_busy(self):
         """A Claude subagent can outlive its root turn with no process of its own and no
-        pendingBackgroundTasks entry (review of #1169, rounds 1 and 2)."""
-        after = datetime.datetime.fromtimestamp(quiescence.latest_start(START) + 300, datetime.timezone.utc).isoformat()
+        pendingBackgroundTasks entry (review of #1169, rounds 1 to 4): every live one counts."""
         cases = {
             'a live subagent of a working run': (
                 "INSERT INTO orchestration_v2_projection_runs VALUES ('r2', 't2', 'waiting');"
-                "INSERT INTO orchestration_v2_projection_nodes VALUES ('n', 't2', 'r2', 'subagent', 'running', '%s');"
-                % after),
+                "INSERT INTO orchestration_v2_projection_nodes VALUES ('n', 't2', 'r2', 'subagent', 'running', NULL);"),
             'a live subagent of a completed run': (
-                "INSERT INTO orchestration_v2_projection_nodes VALUES ('n', 't', 'r0', 'subagent', 'running', '%s');"
-                "INSERT INTO orchestration_v2_projection_provider_threads VALUES ('p', 't', '{\"pendingBackgroundTasks\": []}');"
-                % after),
-            'a live subagent with no start time': (
-                "INSERT INTO orchestration_v2_projection_nodes VALUES ('n', 't', 'r0', 'subagent', 'pending', NULL);"),
+                "INSERT INTO orchestration_v2_projection_nodes VALUES ('n', 't', 'r0', 'subagent', 'running', NULL);"
+                "INSERT INTO orchestration_v2_projection_provider_threads VALUES ('p', 't', '{\"pendingBackgroundTasks\": []}');"),
+            'a pending subagent dated before the service started': (
+                "INSERT INTO orchestration_v2_projection_nodes VALUES ('n', 't', 'r0', 'subagent', 'pending', '2020-01-01T00:00:00Z');"),
             'pending background tasks': (
                 "INSERT INTO orchestration_v2_projection_provider_threads VALUES "
                 "('p', 't', '{\"pendingBackgroundTasks\": [{\"id\": \"a\"}]}');"),
@@ -494,61 +523,32 @@ class SnapshotFallback(unittest.TestCase):
                     self.refuse(10)
                 update.reap_descendants.assert_not_called()
                 self.assertEqual(self.host.signals, [])
-        # Finished subagents, no pending tasks, and a node left over from an earlier service
-        # process (started before this service, 09:00 local) do not count.
+        # Finished subagents and empty background rosters do not count.
         self.setUp()
         self.m1()
-        before = datetime.datetime.fromtimestamp(quiescence.latest_start(START) - 3600, datetime.timezone.utc)
         self.sql("INSERT INTO orchestration_v2_projection_nodes VALUES ('n1', 't', 'r0', 'subagent', 'completed', NULL);"
-                 "INSERT INTO orchestration_v2_projection_nodes VALUES ('n2', 't', 'r0', 'subagent', 'running', '%s');"
-                 "INSERT INTO orchestration_v2_projection_provider_threads VALUES ('p', 't', '{\"pendingBackgroundTasks\": []}');"
-                 % before.isoformat())
-        with mock.patch.dict(os.environ):  # Read as the update agent runs it: TZ unset.
-            os.environ.pop('TZ', None)
-            self.refuse(0)
-            self.assertEqual(self.refuse(10), 'REFUSAL idle-agents claude=3 codex=1 stopped=12')
+                 "INSERT INTO orchestration_v2_projection_provider_threads VALUES ('p', 't', '{\"pendingBackgroundTasks\": []}');")
+        self.refuse(0)
+        self.assertEqual(self.refuse(10), 'REFUSAL idle-agents claude=3 codex=1 stopped=12')
 
-    @contextlib.contextmanager
-    def new_york(self):
-        """The C library's zone set to New York while TZ stays unset, as the update agent runs it."""
-        saved = os.environ.get('TZ')
-        os.environ['TZ'] = 'America/New_York'
-        time.tzset()
-        del os.environ['TZ']
-        try:
-            yield
-        finally:
-            if saved is None:
-                os.environ.pop('TZ', None)
-            else:
-                os.environ['TZ'] = saved
-            time.tzset()
+    def test_a_provider_with_a_controlling_terminal_is_a_person_s_terminal(self):
+        """Review round 4: a shell in an app terminal can exec Claude (or Codex) with the SDK's
+        arguments and keep its pid, parent and terminal."""
+        for pid in (152, 110):
+            with self.subTest(pid=pid):
+                self.setUp()
+                self.m1()
+                KERNEL[pid] = (0.0, True)
+                with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
+                    self.refuse(0)
+                self.assertEqual(self.host.signals, [])
 
-    def test_a_service_started_in_a_repeated_hour_still_counts_live_subagents(self):
-        """Review round 3: New York, November 1, 2026. The service started at 05:30Z, which ps
-        shows as 01:30 (the first, daylight time, 01:30); a live subagent started at 05:45Z."""
-        with self.new_york():
-            self.assertEqual(quiescence.earliest_start('Sun Nov  1 01:30:00 2026'),
-                             datetime.datetime(2026, 11, 1, 5, 30, tzinfo=datetime.timezone.utc).timestamp())
-            self.m1()
-            self.host.table[100]['startedAt'] = 'Sun Nov  1 01:30:00 2026'
-            self.sql("INSERT INTO orchestration_v2_projection_nodes VALUES "
-                     "('n', 't', 'r0', 'subagent', 'running', '2026-11-01T05:45:00Z');")
-            for minutes in (0, 10):
-                with self.assertRaisesRegex(AssertionError, idle_agents.NOT_ALLOWED):
-                    self.refuse(minutes)
-            update.reap_descendants.assert_not_called()
-            self.assertEqual(self.host.signals, [])
-
-    def test_a_service_start_read_under_a_tz_override_counts_every_live_subagent(self):
+    def test_a_provider_the_kernel_cannot_read_keeps_waiting(self):
         self.m1()
-        before = datetime.datetime.fromtimestamp(quiescence.latest_start(START) - 3600, datetime.timezone.utc)
-        self.sql("INSERT INTO orchestration_v2_projection_nodes VALUES ('n', 't', 'r0', 'subagent', 'running', '%s');"
-                 % before.isoformat())
-        with mock.patch.dict(os.environ, {'TZ': 'UTC0'}):
-            self.assertIsNone(quiescence.earliest_start(START))
-            with self.assertRaisesRegex(AssertionError, idle_agents.NOT_ALLOWED):
-                self.refuse(0)
+        quiescence.KERNEL_PROCESS, saved = (lambda pid: None if pid == 151 else (0.0, False)), quiescence.KERNEL_PROCESS
+        self.addCleanup(setattr, quiescence, 'KERNEL_PROCESS', saved)
+        with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
+            self.refuse(0)
         self.assertEqual(self.host.signals, [])
 
     def test_a_shell_that_starts_during_the_reap_stops_it(self):
@@ -570,9 +570,13 @@ class SnapshotFallback(unittest.TestCase):
     def test_a_claude_that_just_started_is_not_idle(self):
         """The capability probe also runs as the SDK starts Claude; it lasts at most 25 s."""
         self.m1()
-        self.host.table[152]['startedAt'] = time.strftime('%a %b %d %H:%M:%S %Y', time.localtime())
+        KERNEL[152] = (time.time() - 5, False)
         with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
             self.refuse(0)
+        # Its age comes from the kernel's UTC birth: a TZ override changes nothing.
+        with mock.patch.dict(os.environ, {'TZ': 'JST-9'}):
+            with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
+                self.refuse(0)
         self.assertEqual(self.host.signals, [])
 
     def test_a_background_shell_beneath_a_warm_claude_is_busy(self):
