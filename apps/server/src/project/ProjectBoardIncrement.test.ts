@@ -162,6 +162,7 @@ describe("readProjectBoardIncrement", () => {
     const result = await readProjectBoardIncrement(root, { incrementId: "0002-paused", now: NOW });
     if (result === null || result === "invalid") throw new Error("expected an increment");
     expect(result.card.pausedReason).toBe("Waiting on design");
+    expect(result.card.column).toBe("planned");
   });
 
   it("cuts a long problem at a word boundary and strips markdown", () => {

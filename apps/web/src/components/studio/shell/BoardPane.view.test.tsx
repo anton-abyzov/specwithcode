@@ -86,7 +86,7 @@ const card = (
 ): ProjectBoardCard => ({
   incrementId,
   title: `Title ${incrementId}`,
-  status: column === "done" ? "completed" : column === "planned" ? "planned" : "active",
+  status: column === "done" ? "completed" : column === "planned" ? "unknown" : "active",
   column,
   tasks: { total: 4, done: 1 },
   blocked: false,

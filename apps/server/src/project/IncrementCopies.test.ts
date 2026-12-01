@@ -210,7 +210,11 @@ describe("the newest copy of an increment", () => {
       ["0003-planned-in-a-thread", "worktree", "fix-lane"],
       ["0002-merged-elsewhere", "remote", "origin/main"],
     ]);
-    expect(board.cards[0]).toMatchObject({ column: "active", columnReason: "ledger" });
+    expect(board.cards[0]).toMatchObject({
+      column: "planned",
+      columnReason: "status",
+      tasks: { done: 1 },
+    });
     expect(board.cards[0]?.specPath).toBe(
       NodePath.join(folderOf(lane, "0003-planned-in-a-thread"), "spec.md"),
     );

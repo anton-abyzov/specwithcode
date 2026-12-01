@@ -32,6 +32,7 @@ import {
   type ProjectBoardColumnReason,
   type ProjectBoardResult,
 } from "@specweave-studio/contracts";
+import { isParkedIncrementStatus } from "@specweave-studio/shared/specweaveIncrement";
 
 import {
   foldSpecweaveLedger,
@@ -230,8 +231,8 @@ export interface BoardEvidence {
 /**
  * The column an increment sits in and why. The status file wins when it says
  * where the work is; when it still says planned, the ledger does, because
- * agents often start tasks without moving the status. A paused increment stays
- * in Active even with every task closed: it was stopped, not handed to review.
+ * agents can start tasks before a status is recorded. Explicit parking
+ * keeps an increment out of Active and In review.
  */
 export function boardPlacement(
   status: string,
@@ -241,7 +242,7 @@ export function boardPlacement(
   const meaning = boardStatus(status);
   // A dropped increment is off the board; read alone it shows as closed.
   if (meaning === "completed" || meaning === "dropped") return { column: "done", reason: "status" };
-  if (meaning === "paused") return { column: "active", reason: "status" };
+  if (isParkedIncrementStatus(status)) return { column: "planned", reason: "status" };
   if (meaning === "review") return { column: "review", reason: "status" };
   if (tasks.total > 0 && tasks.done === tasks.total) return { column: "review", reason: "tasks" };
   if (meaning === "active") return { column: "active", reason: "status" };
@@ -350,7 +351,7 @@ async function buildCard(
       active: closed ? 0 : detail.active,
       finished: detail.finished,
     },
-    blocked: blockedTasks > 0 || paused,
+    blocked: paused || (!isParkedIncrementStatus(meta.status) && blockedTasks > 0),
     paused,
     pausedReason: paused ? meta.pausedReason : null,
     blockedTasks,
