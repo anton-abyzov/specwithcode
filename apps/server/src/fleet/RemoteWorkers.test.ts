@@ -1412,6 +1412,12 @@ describe("RemoteWorkers", () => {
         (current) => current[0]?.remoteThreadId === "b-thread-1",
       );
       expect(listed).toMatchObject([{ machineId: "m1", remoteThreadId: "b-thread-1" }]);
+      const projectId = ProjectId.make("local-project");
+      const empty = ProjectId.make("empty-project");
+      expect(yield* workers.workersForProjects([projectId, empty])).toEqual([
+        { projectId, workers: listed },
+        { projectId: empty, workers: [] },
+      ]);
     }).pipe(Effect.provide(layer));
   });
 

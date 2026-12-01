@@ -157,6 +157,7 @@ export const hasNativeRecursiveWatch = (platform: NodeJS.Platform): boolean =>
 
 interface WatchHandle {
   on(event: "error", listener: () => void): unknown;
+  onReady?(listener: () => void): void;
   close(): void;
 }
 type OpenWatch = (
@@ -168,11 +169,13 @@ type OpenWatch = (
 interface SharedWatch {
   watcher: WatchHandle | undefined;
   retry: ReturnType<typeof setTimeout> | undefined;
+  retryDelayMs: number;
   readonly listeners: Set<(relativePath: string | null) => void>;
 }
 
 const sharedWatches = new Map<string, SharedWatch>();
 const WATCH_RETRY_MS = 1_000;
+const MAX_WATCH_RETRY_MS = 60_000;
 
 /**
  * One recursive watch per root, shared by every index of that root (paths and
@@ -186,13 +189,19 @@ export function watchSearchRoot(
 ): () => void {
   let shared = sharedWatches.get(root);
   if (shared === undefined) {
-    const created: SharedWatch = { watcher: undefined, retry: undefined, listeners: new Set() };
+    const created: SharedWatch = {
+      watcher: undefined,
+      retry: undefined,
+      retryDelayMs: WATCH_RETRY_MS,
+      listeners: new Set(),
+    };
 
-    function attach(): boolean {
+    function attach(recovering = false): boolean {
       let watcher: WatchHandle;
       try {
         watcher = openWatch(root, { recursive: true, persistent: false }, (_event, filename) => {
           if (created.watcher !== watcher) return;
+          created.retryDelayMs = WATCH_RETRY_MS;
           const relativePath = typeof filename === "string" ? filename : null;
           for (const listener of created.listeners) listener(relativePath);
         });
@@ -206,24 +215,34 @@ export function watchSearchRoot(
         watcher.close();
         scheduleRecovery();
       });
+      if (recovering) {
+        const refreshMissedChanges = () => {
+          if (created.watcher === watcher) {
+            for (const listener of created.listeners) listener(null);
+          }
+        };
+        if (watcher.onReady) {
+          watcher.onReady(() => {
+            if (created.watcher !== watcher) return;
+            created.retryDelayMs = WATCH_RETRY_MS;
+            refreshMissedChanges();
+          });
+        } else refreshMissedChanges();
+      }
       return true;
     }
 
     function scheduleRecovery(): void {
       if (sharedWatches.get(root) !== created) return;
-      created.retry = setTimeout(recover, WATCH_RETRY_MS);
+      created.retry = setTimeout(recover, created.retryDelayMs);
+      created.retryDelayMs = Math.min(MAX_WATCH_RETRY_MS, created.retryDelayMs * 2);
       created.retry.unref();
     }
 
     function recover(): void {
       created.retry = undefined;
       if (sharedWatches.get(root) !== created) return;
-      if (!attach()) {
-        scheduleRecovery();
-        return;
-      }
-      // A replacement watch cannot report changes made while the old one was down.
-      for (const listener of created.listeners) listener(null);
+      if (!attach(true)) scheduleRecovery();
     }
 
     if (!attach()) return () => undefined;
@@ -250,6 +269,7 @@ export const watchSearchRootOnLinux: SearchRootWatch = (root, onChange) =>
   watchSearchRoot(root, onChange, (folder, _options, notify) => {
     const watcher = watchDirectories(folder, {
       ignoreInitial: true,
+      ignorePermissionErrors: true,
       persistent: false,
       followSymlinks: false,
       ignored: (path) => isIgnoredSearchEvent(NodePath.relative(folder, path)),
@@ -257,6 +277,9 @@ export const watchSearchRootOnLinux: SearchRootWatch = (root, onChange) =>
     watcher.on("all", (event, path) => notify(event, NodePath.relative(folder, path)));
     return {
       on: (event, listener) => watcher.on(event, listener),
+      onReady: (listener) => {
+        watcher.once("ready", listener);
+      },
       close: () => void watcher.close().catch(() => {}),
     };
   });

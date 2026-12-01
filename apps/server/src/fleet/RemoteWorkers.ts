@@ -28,7 +28,10 @@ import {
   formatStudioThreadLink,
   parseStudioThreadTarget,
 } from "@specweave-studio/shared/studioThreadLinks";
-import type { StudioFleetRemoteWorker } from "@specweave-studio/contracts/studioFleet";
+import type {
+  StudioFleetProjectRemoteWorkers,
+  StudioFleetRemoteWorker,
+} from "@specweave-studio/contracts/studioFleet";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -317,6 +320,9 @@ export interface RemoteWorkersShape {
   readonly workersForProject: (
     projectId: ProjectId,
   ) => Effect.Effect<ReadonlyArray<StudioFleetRemoteWorker>>;
+  readonly workersForProjects: (
+    projectIds: ReadonlyArray<ProjectId>,
+  ) => Effect.Effect<ReadonlyArray<StudioFleetProjectRemoteWorkers>>;
   /** Configured machines' names by environment id, for naming a delegation path. */
   readonly machineLabels: Effect.Effect<ReadonlyMap<string, string>>;
 }
@@ -362,6 +368,8 @@ const disabled: RemoteWorkersShape = {
   launchedBy: () => Effect.succeed(false),
   coordinatorWorkerMachine: () => Effect.succeed(null),
   workersForProject: () => Effect.succeed([]),
+  workersForProjects: (projectIds) =>
+    Effect.succeed(projectIds.map((projectId) => ({ projectId, workers: [] }))),
   machineLabels: Effect.succeed(new Map()),
 };
 
@@ -1366,23 +1374,25 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => null),
     );
 
-  const workersForProject: RemoteWorkersShape["workersForProject"] = (projectId) =>
+  const workersForProjects: RemoteWorkersShape["workersForProjects"] = (projectIds) =>
     Effect.gen(function* () {
       const rows = yield* store.list.pipe(Effect.orElseSucceed(() => []));
       const configured = yield* machines.pipe(Effect.orElseSucceed(() => []));
       // A handed-off thread that came back runs on this machine.
       const here = yield* environment.getDescriptor;
-      const relevant = rows
+      const byProject = new Map<string, Array<RemoteWorkerStore.RemoteWorkerRecord>>();
+      for (const projectId of projectIds) byProject.set(projectId, []);
+      for (const row of rows) {
+        const relevant = byProject.get(row.projectId);
         // A project's list names the thread that started each worker; a client's have none.
-        .filter(
-          (row) =>
-            row.projectId === projectId &&
-            row.state !== "disposed" &&
-            RemoteWorkerStore.launcherOf(row).kind === "thread",
+        if (
+          relevant &&
+          row.state !== "disposed" &&
+          RemoteWorkerStore.launcherOf(row).kind === "thread"
         )
-        .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt))
-        .slice(0, 50);
-      return yield* Effect.forEach(relevant, (row) =>
+          relevant.push(row);
+      }
+      const describeWorker = (row: RemoteWorkerStore.RemoteWorkerRecord) =>
         Effect.map(follower.reachable(row.machineId), (reachable) => ({
           id: row.id,
           machineId: row.machineId,
@@ -1413,9 +1423,22 @@ const make = Effect.gen(function* () {
                   row.handoff.awaiting === "continuation" ? ("handoff" as const) : ("run" as const),
               }
             : {}),
-        })),
+        }));
+      return yield* Effect.forEach(projectIds, (projectId) =>
+        Effect.map(
+          Effect.forEach(
+            (byProject.get(projectId) ?? [])
+              .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+              .slice(0, 50),
+            describeWorker,
+          ),
+          (workers) => ({ projectId, workers }),
+        ),
       );
     });
+
+  const workersForProject: RemoteWorkersShape["workersForProject"] = (projectId) =>
+    Effect.map(workersForProjects([projectId]), ([project]) => project?.workers ?? []);
 
   const machineLabels: RemoteWorkersShape["machineLabels"] = machines.pipe(
     Effect.map(
@@ -1439,6 +1462,7 @@ const make = Effect.gen(function* () {
     launchedBy,
     coordinatorWorkerMachine,
     workersForProject,
+    workersForProjects,
   } satisfies RemoteWorkersShape;
 });
 

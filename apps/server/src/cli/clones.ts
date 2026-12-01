@@ -185,7 +185,7 @@ const sweepCommand = Command.make("sweep", {
   ),
   root: Flag.String("root").pipe(
     Flag.withDescription(
-      "Look only under this folder instead of the app's scratch folder, the system temp folders and each project's scratch and .artifacts.",
+      "Look only under this folder. By default, scan the app's scratch folder and each project's scratch and .artifacts. Specify a temporary folder here to scan it.",
     ),
     Flag.optional,
   ),
@@ -201,7 +201,7 @@ const sweepCommand = Command.make("sweep", {
   ),
 }).pipe(
   Command.withDescription(
-    "List clones of registered projects' repositories in scratch and temp folders whose work is merged, and with --apply remove them. A clone goes only when it is clean, has nothing unpushed and no stash, is not used by a project, thread, agent session or process, and has been idle for the grace period. Prints a dry run unless --apply is given.",
+    "List merged clones of registered repositories in scratch and artifact folders, and remove them with --apply. Use --root to scan a temporary or other folder. A clone must be clean, fully pushed, unused for the grace period, and hold no stash or ignored user files. Prints a dry run unless --apply is given.",
   ),
   Command.withHandler(
     Effect.fn("cli.clones.sweep")(

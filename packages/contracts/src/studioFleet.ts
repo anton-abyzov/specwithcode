@@ -370,9 +370,22 @@ export const StudioFleetRemoteWorker = Schema.Struct({
 });
 export type StudioFleetRemoteWorker = typeof StudioFleetRemoteWorker.Type;
 
-export const StudioFleetRemoteWorkersQuery = Schema.Struct({ projectId: ProjectId });
+export const STUDIO_REMOTE_WORKER_BATCH_SIZE = 32;
+export const StudioFleetRemoteWorkersQuery = Schema.Struct({
+  projectId: ProjectId,
+  projectIds: Schema.optionalKey(
+    Schema.Array(ProjectId).check(Schema.isMaxLength(STUDIO_REMOTE_WORKER_BATCH_SIZE - 1)),
+  ),
+});
+const StudioFleetProjectRemoteWorkers = Schema.Struct({
+  projectId: ProjectId,
+  workers: Schema.Array(StudioFleetRemoteWorker),
+});
+export type StudioFleetProjectRemoteWorkers = typeof StudioFleetProjectRemoteWorkers.Type;
 export const StudioFleetRemoteWorkersResult = Schema.Struct({
   workers: Schema.Array(StudioFleetRemoteWorker),
+  /** Present when the server honored a multi-project request. */
+  projects: Schema.optionalKey(Schema.Array(StudioFleetProjectRemoteWorkers)),
 });
 export type StudioFleetRemoteWorkersResult = typeof StudioFleetRemoteWorkersResult.Type;
 
