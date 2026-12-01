@@ -188,6 +188,26 @@ describe("screen control rules", () => {
     expect(keys([])).toEqual({ displayId: "1", events: [] });
   });
 
+  it("reads keepPressed only on a Command key-up (held_keys)", () => {
+    const keys = (events: ReadonlyArray<unknown>) => parseInputRecord({ displayId: "1", events });
+    expect(
+      keys([
+        { t: "key", code: "MetaLeft", down: false, keepPressed: true },
+        { t: "key", code: "MetaRight", down: false, keepPressed: true },
+        // Anywhere else it means nothing, and nothing is passed on.
+        { t: "key", code: "KeyC", down: false, keepPressed: true },
+        { t: "key", code: "MetaLeft", down: true, keepPressed: true },
+      ])?.events,
+    ).toEqual([
+      { t: "key", code: "MetaLeft", down: false, keepPressed: true },
+      { t: "key", code: "MetaRight", down: false, keepPressed: true },
+      { t: "key", code: "KeyC", down: false },
+      { t: "key", code: "MetaLeft", down: true },
+    ]);
+    expect(keys([{ t: "key", code: "MetaLeft", down: false, keepPressed: false }])).toBeNull();
+    expect(keys([{ t: "key", code: "MetaLeft", down: false, keepPressed: "yes" }])).toBeNull();
+  });
+
   it("reads Fn (fn) and holds it like a modifier: letting go of Command keeps it", () => {
     const keys = (events: ReadonlyArray<unknown>) => parseInputRecord({ displayId: "1", events });
     expect(keys([{ t: "key", code: "Fn", down: true }])?.events).toEqual([

@@ -54,6 +54,8 @@ export function useScreenControlInput(input: {
   readonly gestures?: boolean;
   /** The machine reads newer keys, repeats and Caps Lock (`keys2`). */
   readonly keys2?: boolean;
+  /** The machine reads `keepPressed` on a Command key-up (`held_keys`). */
+  readonly heldKeys?: boolean;
   /** The machine reads Fn (`fn`). */
   readonly fn?: boolean;
   /**
@@ -88,6 +90,7 @@ export function useScreenControlInput(input: {
   toggleRef.current = input.onToggleCapture;
   const gestures = input.gestures === true;
   const keys2 = input.keys2 === true;
+  const heldKeys = input.heldKeys === true;
   const fn = input.fn === true;
   const edge = input.edge === true;
   const characters = input.characters === true;
@@ -108,6 +111,7 @@ export function useScreenControlInput(input: {
     if (!enabled || canvas === null || area === null || displayId === null) return;
     const pending = new ControlInput({
       keys2,
+      heldKeys,
       fn,
       capsEachEdge: isMacPlatform(navigator.platform),
     });
@@ -287,7 +291,7 @@ export function useScreenControlInput(input: {
         letGo();
         if (message.t !== "reset") {
           armed = message.t === "armed";
-          pending.setCaptured(armed);
+          pending.setCaptured(armed, message.t === "armed" && message.sampling === true);
           onCapture(message.t);
           // The helper went away on its own (a stall, the lease, secure input here): a fresh
           // one starts after 2 seconds while the picture still has focus.
@@ -467,6 +471,7 @@ export function useScreenControlInput(input: {
     displayId,
     gestures,
     keys2,
+    heldKeys,
     fn,
     edge,
     characters,

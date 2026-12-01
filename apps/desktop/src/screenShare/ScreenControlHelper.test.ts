@@ -203,6 +203,24 @@ describe("screen control helper", () => {
     started.link.stop();
   });
 
+  it("writes keepPressed on a Command key-up to the helper's stdin (held_keys)", async () => {
+    const helper = fakeHelper({ answerRelease: true, gate: 2 });
+    const started = await startScreenControlHelper({
+      path: "/helper",
+      onBlocked: () => {},
+      onExit: () => {},
+      spawn: () => helper.child as never,
+    });
+    expect(started.kind).toBe("ok");
+    if (started.kind !== "ok") return;
+    started.link.post([{ t: "key", code: "MetaLeft", down: false, keepPressed: true }]);
+    await new Promise((done) => setImmediate(done));
+    expect(helper.lines.filter((line) => line.t === "input")).toEqual([
+      { t: "input", events: [{ t: "key", code: "MetaLeft", down: false, keepPressed: true }] },
+    ]);
+    started.link.stop();
+  });
+
   it("writes a keep line for a ping, which leaves an edge push alone", async () => {
     const helper = fakeHelper({ answerRelease: true, gate: 2 });
     const started = await startScreenControlHelper({

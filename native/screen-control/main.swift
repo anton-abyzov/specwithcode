@@ -19,6 +19,8 @@
 //   {"t":"input","events":[{"t":"move","x":0,"y":0}, {"t":"button","button":"left","down":true,"x":0,"y":0},
 //                          {"t":"scroll","dx":0,"dy":-120,"x":0,"y":0}, {"t":"key","code":"KeyA","down":true}]}
 //     (x and y are global display points)
+//     A Command key-up may carry "keepPressed":true (`held_keys`): the viewer read its own keyboard and
+//     keeps a key still down under Command held, so that key-up lets go of nothing else.
 //     A scroll may carry "phase":"begin"|"change"|"end" (a trackpad: posted as one
 //     gesture, so apps rubber-band and swipe between pages as with a trackpad here)
 //     or "unit":"line" (a notched wheel: dx and dy in steps). Pixels keep their
@@ -365,7 +367,7 @@ func endQuietGestures() {
   if zoomOpen && Date().timeIntervalSince(lastZoomAt) > gestureQuietSeconds { endZoom() }
 }
 
-func postKey(_ code: String, down: Bool, repeating: Bool = false) {
+func postKey(_ code: String, down: Bool, repeating: Bool = false, keepPressed: Bool = false) {
   guard let virtual = keyCodes[code] else { return }
   if down {
     if !heldKeys.contains(code) && (heldKeys.contains("MetaLeft") || heldKeys.contains("MetaRight")) {
@@ -385,9 +387,10 @@ func postKey(_ code: String, down: Bool, repeating: Bool = false) {
   let autorepeat = keyAutorepeat(down: down, repeating: repeating)
   if autorepeat != 0 { event.setIntegerValueField(.keyboardEventAutorepeat, value: autorepeat) }
   event.post(tap: .cghidEventTap)
-  // macOS sends no key-up for a key pressed with Command held: letting go of Command lets go of it.
+  // macOS sends no key-up for a key pressed with Command held: letting go of Command lets go of it,
+  // unless the viewer read its keyboard and keeps what is still down there (`keepPressed`).
   if !down {
-    for key in keysLetGoWithCommand(code, held: heldKeys, underCommand: underCommandKeys) {
+    for key in keysLetGoWithCommand(code, held: heldKeys, underCommand: underCommandKeys, keepPressed: keepPressed) {
       postKey(key, down: false)
     }
   }
@@ -553,7 +556,8 @@ func handleInput(_ events: [[String: Any]], stale: Bool, line: Int = 0) {
       }
       guard allows(down ? .keyDown : .keyUp(held: heldKeys.contains(code))) else { continue }
       if let caps = event["caps"] as? Bool { capsOn = caps }
-      postKey(code, down: down, repeating: down && event["repeat"] as? Bool == true)
+      postKey(code, down: down, repeating: down && event["repeat"] as? Bool == true,
+              keepPressed: !down && event["keepPressed"] as? Bool == true)
     case "text":
       // Gated like a key press: the lock is read fresh for each text event, and stale text is dropped.
       guard let units = textUnits(event["text"]) else {

@@ -15,9 +15,25 @@ import {
   canCaptureKeys,
   captureTickLate,
   captureWatchdogTick,
+  isHeldList,
 } from "./screenCaptureKeys.logic.ts";
 
 const live = { live: true, keyWindow: true, pictureFocused: true, heartbeat: 1000 };
+
+describe("keys still down at a Command key-up (1519 follow-up)", () => {
+  it("reads a short list of key codes and nothing else", () => {
+    expect(isHeldList([])).toBe(true);
+    expect(isHeldList(["KeyC", "KeyV"])).toBe(true);
+    expect(isHeldList("KeyC")).toBe(false);
+    expect(isHeldList([1])).toBe(false);
+    expect(isHeldList([""])).toBe(false);
+    expect(isHeldList(["NotAKey"])).toBe(false);
+    expect(isHeldList(["KeyC", "KeyC"])).toBe(false);
+    // A rollover keyboard may hold many keys at once: 17 different ones are fine.
+    const many = [..."ABCDEFGHIJKLMNOPQ"].map((letter) => `Key${letter}`);
+    expect(isHeldList(many)).toBe(true);
+  });
+});
 
 describe("viewer capture lease", () => {
   it.each(["live", "keyWindow", "pictureFocused"] as const)("requires %s", (field) => {
@@ -236,32 +252,35 @@ const blockFor = (ms: number) => {
 // 1519 PR 1101 round 3: one answer missed just before a main-process stall used to kill a
 // healthy helper, because the first tick after the stall ran before the waiting pulses were read.
 describe.skipIf(process.platform === "win32")("watchdog after a stall", () => {
-  it.each([45, 200])("keeps a healthy helper that missed one answer right before a %i ms stall", async (stall) => {
-    const dir = mkdtempSync(join(tmpdir(), "capture-stall-"));
-    let disarmed = false;
-    const helper = new ScreenCaptureKeys(
-      fakeHelper(dir, "(n) => n === 6"),
-      () => Date.now() + 900,
-      (message) => {
-        if (message.t === "disarmed") disarmed = true;
-      },
-    );
-    const view = helper as unknown as { unanswered: number };
-    try {
-      const start = performance.now();
-      // Wait for the tick that counted the skipped answer (it has just written the next line).
-      while (view.unanswered !== 1 && !disarmed && performance.now() - start < 3000)
-        await new Promise((resolve) => setImmediate(resolve));
-      expect(view.unanswered).toBe(1);
-      blockFor(stall);
-      await delay(150);
-      expect(disarmed).toBe(false);
-      expect(view.unanswered).toBe(0);
-    } finally {
-      helper.stop();
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+  it.each([45, 200])(
+    "keeps a healthy helper that missed one answer right before a %i ms stall",
+    async (stall) => {
+      const dir = mkdtempSync(join(tmpdir(), "capture-stall-"));
+      let disarmed = false;
+      const helper = new ScreenCaptureKeys(
+        fakeHelper(dir, "(n) => n === 6"),
+        () => Date.now() + 900,
+        (message) => {
+          if (message.t === "disarmed") disarmed = true;
+        },
+      );
+      const view = helper as unknown as { unanswered: number };
+      try {
+        const start = performance.now();
+        // Wait for the tick that counted the skipped answer (it has just written the next line).
+        while (view.unanswered !== 1 && !disarmed && performance.now() - start < 3000)
+          await new Promise((resolve) => setImmediate(resolve));
+        expect(view.unanswered).toBe(1);
+        blockFor(stall);
+        await delay(150);
+        expect(disarmed).toBe(false);
+        expect(view.unanswered).toBe(0);
+      } finally {
+        helper.stop();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("still kills a helper that stops answering, with or without a stall", async () => {
     for (const stall of [0, 200]) {

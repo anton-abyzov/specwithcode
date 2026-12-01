@@ -291,7 +291,30 @@ pointer, and of any modifier or button the browser reports as up on a key, point
 before that event's own input. A browser says nothing about whether a letter is still down, so a
 letter whose key-up the browser lost (focus staying on the picture) stays down on the Mac until
 that key is pressed again, the picture loses focus, or the keys are let go (a known limit; the Mac
-does not repeat it). If the viewer goes quiet for 5 seconds, the Mac lets go of everything. From
+does not repeat it).
+
+With the Mac shortcut capture on (the desktop app on a Mac, Accessibility granted, keys not as
+characters), the capture also reads the viewing Mac's own keyboard (`CGEventSourceKeyState`, the
+hardware state) for the keys it sent down. Every 250 ms while anything is held it looks, and a key
+two looks in a row find up goes up on the Mac: its key-up was missed (a quick tap included, since
+the press itself is the evidence). A key held stays held however long, and a sampled key-up never
+overtakes a key event the capture had already queued. While the capture is on, a Command the
+browser reports up on a pointer or wheel event goes up on the Mac at once, but the keys pressed
+under it wait for the capture's own Command key-up, which says which are still down. Shift,
+Control, Option and buttons the browser reports up go up before that event, as without capture.
+Pointer events and the capture's key events reach the viewer separately, so a click made in the
+few milliseconds before the capture's own events arrive is ordered by its flags, as before this
+change: Cmd+V followed at once by a click can send V without Command, and Cmd+Shift+Z can lose its
+Shift (a known limit; a common event order with the capture is a follow-up). At
+the last Command's key-up the capture says which other keys are still down: those stay held on the
+Mac (Command let go before C), and the rest pressed under Command go up as before. A Mac from
+December 1, 2026 names `held_keys` and reads `keepPressed` on that Command key-up, so its helper lets go of
+nothing more; an older Mac still lets go of every key pressed under Command, and the viewer does
+too. When the capture starts, Command, Shift, Control and Option still held on the viewing Mac go
+down on the Mac too, so a shortcut started before the picture had focus still has its modifier.
+Losing focus still lets go of everything: past that the viewer hears no key-up. Without the
+capture (characters, the switch off, no Accessibility, a browser), the browser rules above stay.
+If the viewer goes quiet for 5 seconds, the Mac lets go of everything. From
 asking for control until control ends, the viewer window's own menu shortcuts (Cmd+Q, Cmd+W,
 Cmd+H, Cmd+M) stand aside; control shows as started, and input is sent, only once the app confirmed
 it, so they reach the Mac instead of closing or quitting anything on the viewing device. If the app
@@ -413,6 +436,12 @@ display is added or removed on the Mac, the viewer's display list follows within
   keys.
 - Capture on an installed, signed release. The capture path was measured with a development
   build; the first real check is turning the switch on at a Mac with a released build.
+- The keyboard reading on a real viewing Mac: that `CGEventSourceKeyState` answers truthfully for
+  the capture under an Accessibility grant alone, for letters and for each side's modifiers, that
+  the capture's tap gets C's key-up after Command's (Command let go first), and a missed key-up
+  ending within about 250 to 500 ms. A key posted by software rather than typed (a text expander)
+  reads up on the keyboard, so if it is held longer than that it goes up early on the Mac. Measured with the gate tests (a fake keyboard), the viewer's tests and
+  the session tests only.
 - The banner's Stop on an installed build. It depends on a small file packaged beside the app's
   main code; the app checks the file is there and shows nothing without it, but that the packaged
   one loads is first seen on a released build.

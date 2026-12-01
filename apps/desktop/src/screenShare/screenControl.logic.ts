@@ -86,6 +86,8 @@ export type HelperEvent =
       readonly down: boolean;
       readonly repeat?: true;
       readonly caps?: boolean;
+      /** A Command key-up that lets go of nothing else (`held_keys`). */
+      readonly keepPressed?: true;
     }
   | {
       readonly t: "zoom";
@@ -175,7 +177,8 @@ const parseEvent = (value: unknown): ScreenShareInputEvent | null => {
         !CONTROL_KEY_CODES.has(event.code) ||
         typeof event.down !== "boolean" ||
         (event.repeat !== undefined && event.repeat !== true) ||
-        (event.caps !== undefined && typeof event.caps !== "boolean")
+        (event.caps !== undefined && typeof event.caps !== "boolean") ||
+        (event.keepPressed !== undefined && event.keepPressed !== true)
       )
         return null;
       return {
@@ -184,6 +187,12 @@ const parseEvent = (value: unknown): ScreenShareInputEvent | null => {
         down: event.down,
         ...(event.repeat === true ? { repeat: true as const } : {}),
         ...(typeof event.caps === "boolean" ? { caps: event.caps } : {}),
+        // Only a Command key-up keeps anything; elsewhere it means nothing and is not passed on.
+        ...(event.keepPressed === true &&
+        !event.down &&
+        (event.code === "MetaLeft" || event.code === "MetaRight")
+          ? { keepPressed: true as const }
+          : {}),
       };
     case "text":
       return parseTextEvent(event);

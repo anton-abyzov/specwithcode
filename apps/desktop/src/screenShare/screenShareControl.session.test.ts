@@ -58,6 +58,7 @@ describe("control is announced only where it can work (AC-15)", () => {
       "keys2",
       "actions",
       "text",
+      "held_keys",
       "fn",
     ]);
     expect(blockedOf(viewer)).toBeUndefined();
@@ -80,6 +81,7 @@ describe("control is announced only where it can work (AC-15)", () => {
       "keys2",
       "actions",
       "text",
+      "held_keys",
       "fn",
     ]);
     expect(blockedOf(viewer)).toBe("accessibility");
@@ -113,6 +115,7 @@ describe("control is announced only where it can work (AC-15)", () => {
       "keys2",
       "actions",
       "text",
+      "held_keys",
       "fn",
     ]);
     expect(blockedOf(viewer)).toBeUndefined();
@@ -133,6 +136,7 @@ describe("control is announced only where it can work (AC-15)", () => {
       "keys2",
       "actions",
       "text",
+      "held_keys",
       "fn",
     ]);
     expect(blockedOf(viewer)).toBe("accessibility");
@@ -385,6 +389,27 @@ describe("input while controlling (AC-13)", () => {
         { t: "key", code: "KeyA", down: true },
       ],
     ]);
+  });
+
+  it("passes keepPressed on a Command key-up to the helper, so a key still held there stays held (held_keys)", async () => {
+    const r = rig({ control: true });
+    const viewer = await controlling(r, await makeDevice());
+    await viewer.tell(SCREEN_SHARE_RECORD.input, {
+      displayId: "1",
+      events: [
+        { t: "key", code: "MetaLeft", down: true },
+        { t: "key", code: "KeyC", down: true },
+        { t: "key", code: "MetaLeft", down: false, keepPressed: true },
+      ],
+    });
+    expect(r.control.posted).toEqual([
+      [
+        { t: "key", code: "MetaLeft", down: true },
+        { t: "key", code: "KeyC", down: true },
+        { t: "key", code: "MetaLeft", down: false, keepPressed: true },
+      ],
+    ]);
+    expect(r.closes).toEqual([]);
   });
 
   it("drops events for a display that is not the one shown, and while the machine is locked", async () => {
