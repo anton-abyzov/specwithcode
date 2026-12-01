@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
+import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as DesktopState from "../app/DesktopState.ts";
@@ -60,7 +61,11 @@ describe("DesktopUpdates update quit guards", () => {
   const run = (
     body: (
       harness: ReturnType<typeof makeHarness>,
-    ) => Effect.Effect<void, never, DesktopState.DesktopState | DesktopUpdates.DesktopUpdates>,
+    ) => Effect.Effect<
+      void,
+      never,
+      DesktopState.DesktopState | DesktopUpdates.DesktopUpdates | Scope.Scope
+    >,
   ) =>
     Effect.gen(function* () {
       const harness = makeHarness({
