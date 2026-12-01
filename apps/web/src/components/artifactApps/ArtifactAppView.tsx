@@ -110,7 +110,9 @@ function InstalledPageWindow({ app }: { readonly app: DesktopArtifactApp }) {
   const thread = useThreadProjection(threadRef);
   const threadStatus = useThreadStatus(threadRef);
   const unreachable = useUnreachableEnvironmentIds().has(threadRef.environmentId);
-  const turnItems = thread?.projection.turnItems;
+  // What the thread shows: in a fork that includes the pages it inherited.
+  const visibleItems = thread?.projection.visibleTurnItems;
+  const turnItems = useMemo(() => visibleItems?.map((visible) => visible.item), [visibleItems]);
   const page = useMemo(
     () =>
       newestArtifactAppPage(turnItems ?? [], {

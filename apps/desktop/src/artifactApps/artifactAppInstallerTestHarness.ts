@@ -43,6 +43,12 @@ export interface HostCalls {
   readonly bundlesNoted: Array<string>;
   /** Windows refuses every shortcut write while set. */
   shortcutsFail: boolean;
+  /** Paths Windows refuses a shortcut at. */
+  readonly refusedShortcuts: Set<string>;
+  /** Shortcuts Windows cannot read right now. */
+  readonly unreadableShortcuts: Set<string>;
+  /** The system refuses to open an app and Electron to make a window while set. */
+  opensFail: boolean;
   /** Bundles whose executable was changed after signing: they no longer verify. */
   readonly tampered: Set<string>;
 }
@@ -58,6 +64,9 @@ export const newCalls = (): HostCalls => ({
   cdHashReads: [],
   bundlesNoted: [],
   shortcutsFail: false,
+  refusedShortcuts: new Set(),
+  unreadableShortcuts: new Set(),
+  opensFail: false,
   tampered: new Set(),
 });
 
@@ -186,6 +195,7 @@ export const hostLayer = (input: {
       openApp: (bundlePath) =>
         Effect.sync(() => {
           input.calls.openedApps.push(hostPath(bundlePath));
+          return !input.calls.opensFail;
         }),
       refreshLinuxApplications: (directory) =>
         Effect.sync(() => {
@@ -193,13 +203,14 @@ export const hostLayer = (input: {
         }),
       writeShortcutLink: (path, options) =>
         Effect.sync(() => {
-          if (input.calls.shortcutsFail) return false;
+          if (input.calls.shortcutsFail || input.calls.refusedShortcuts.has(path)) return false;
           input.calls.shortcuts.push({ path, options });
           return true;
         }),
       // The shortcut this test wrote at that path, read back like Windows would.
       readShortcut: (path) =>
         Effect.sync(() => {
+          if (input.calls.unreadableShortcuts.has(path)) return Option.none();
           const written = input.calls.shortcuts.findLast((shortcut) => shortcut.path === path);
           return written === undefined
             ? Option.none()
@@ -231,13 +242,18 @@ export const hostLayer = (input: {
   );
 };
 
-export const windowsLayer = (opened: Array<string>, closed: Array<string>) =>
+export const windowsLayer = (
+  opened: Array<string>,
+  closed: Array<string>,
+  opensFail: () => boolean = () => false,
+) =>
   Layer.succeed(
     ArtifactAppWindows.ArtifactAppWindows,
     ArtifactAppWindows.ArtifactAppWindows.of({
       shimInstallIds: Effect.succeed([]),
       open: (installId) =>
         Effect.sync(() => {
+          if (opensFail()) return "failed" as const;
           opened.push(installId);
           return "opened" as const;
         }),
@@ -296,7 +312,7 @@ export const harness = (
         Layer.provideMerge(
           Layer.mergeAll(
             hostLayer({ ...options, home, calls, fileSystem }),
-            windowsLayer(opened, closed),
+            windowsLayer(opened, closed, () => calls.opensFail),
             iconFilesLayer(icons, {
               ...(options.icon === undefined ? {} : { icon: options.icon }),
               ...(options.iconsUnmarked === undefined ? {} : { unmarked: options.iconsUnmarked }),

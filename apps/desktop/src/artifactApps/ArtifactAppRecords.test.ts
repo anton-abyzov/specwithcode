@@ -158,6 +158,34 @@ describe("ArtifactAppRecords", () => {
     ),
   );
 
+  it.effect("drops records with an empty name or identifier or a time that is not one", () =>
+    withHome(({ fileSystem, path, open, recordsPath }) =>
+      Effect.gen(function* () {
+        const bad: ReadonlyArray<Parameters<typeof app>[1]> = [
+          { name: "" },
+          { name: "  " },
+          { environmentId: "" },
+          { threadId: "" },
+          { attachmentId: "" },
+          { title: "" },
+          { installedAt: "yesterday" },
+          { installedAt: "2026-13-45T12:00:00.000Z" },
+          { installedAt: "" },
+        ];
+        for (const overrides of bad) {
+          yield* writeRaw(
+            fileSystem,
+            path,
+            recordsPath,
+            JSON.stringify({ version: 1, apps: [app(ID_A, overrides), app(ID_B)] }),
+          );
+          const records = yield* open();
+          assert.deepEqual(yield* records.list, [app(ID_B)], JSON.stringify(overrides));
+        }
+      }),
+    ),
+  );
+
   it.effect("reads malformed JSON as no installs and replaces it on the next write", () =>
     withHome(({ fileSystem, path, open, recordsPath }) =>
       Effect.gen(function* () {

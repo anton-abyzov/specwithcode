@@ -816,6 +816,8 @@ describe("ArtifactAppInstaller on Windows", () => {
     const existing = new Set<string>();
     // Paths that are links (a junction on Windows).
     const links = new Set<string>();
+    const contents = new Map<string, Uint8Array>();
+    const unreadable = new Set<string>();
     const recordsDirectory = recordsPath.slice(
       0,
       Math.max(recordsPath.lastIndexOf("/"), recordsPath.lastIndexOf("\\")),
@@ -845,6 +847,23 @@ describe("ArtifactAppInstaller on Windows", () => {
           : Effect.sync(() => {
               directories.push(path);
             }),
+      readFile: (path) => {
+        if (isRecords(path)) return real.readFile(path);
+        if (unreadable.has(path)) {
+          return Effect.fail(
+            PlatformError.systemError({
+              _tag: "PermissionDenied",
+              module: "FileSystem",
+              method: "readFile",
+              pathOrDescriptor: path,
+            }),
+          );
+        }
+        const bytes = contents.get(path);
+        return bytes === undefined
+          ? Effect.fail(notFound(path, "readFile"))
+          : Effect.succeed(bytes);
+      },
       chmod: (path, mode) => (isRecords(path) ? real.chmod(path, mode) : Effect.void),
       remove: (path, options) =>
         isRecords(path)
@@ -854,7 +873,7 @@ describe("ArtifactAppInstaller on Windows", () => {
               existing.delete(path);
             }),
     });
-    return { fileSystem, directories, removed, existing, links };
+    return { fileSystem, directories, removed, existing, links, contents, unreadable };
   };
 
   it.effect("creates Start menu and Desktop shortcuts with a per-install identity", () =>
@@ -942,6 +961,129 @@ describe("ArtifactAppInstaller on Windows", () => {
         assert.isFalse(yield* h.installer.reveal(result.app.installId));
         assert.isTrue(yield* h.installer.uninstall(result.app.installId));
         assert.deepEqual(recording.removed, []);
+      }),
+    ),
+  );
+
+  const START_LINK =
+    "C:\\Users\\alice\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\SpecWithCode Apps\\Morning dashboard.lnk";
+  const DESKTOP_LINK = "C:\\Users\\alice\\Desktop\\Morning dashboard.lnk";
+
+  it.effect("says the Desktop shortcut is missing and adds it when installed again", () =>
+    withHome(({ home, recordsPath, fileSystem: real }) =>
+      Effect.gen(function* () {
+        const recording = recordingFileSystem(real, recordsPath);
+        const h = yield* harness(
+          { platform: "win32", fileSystem: recording.fileSystem },
+          home,
+          recordsPath,
+        );
+        h.calls.refusedShortcuts.add(DESKTOP_LINK);
+        const first = yield* h.installer.install(input);
+        assert.deepEqual(first, {
+          status: "failed",
+          message: ArtifactAppInstaller.artifactAppDesktopShortcutFailure("Morning dashboard"),
+        });
+        assert.equal((yield* h.records.list).length, 1);
+        assert.equal(h.opened.length, 1);
+        recording.existing.add(START_LINK);
+
+        assert.deepEqual(yield* h.installer.install(input), first);
+        h.calls.refusedShortcuts.clear();
+        const again = yield* h.installer.install(input);
+        assert.equal(again.status, "already-installed");
+        assert.deepEqual(
+          h.calls.shortcuts.map((shortcut) => shortcut.path),
+          [START_LINK, DESKTOP_LINK],
+        );
+        assert.equal(h.calls.shortcuts[1]?.options.args, h.calls.shortcuts[0]?.options.args);
+        recording.existing.add(DESKTOP_LINK);
+        yield* h.installer.install(input);
+        assert.equal(h.calls.shortcuts.length, 2);
+      }),
+    ),
+  );
+
+  it.effect.each<readonly [string, string, boolean]>([
+    ["Start menu shortcut", START_LINK, false],
+    ["Desktop shortcut", DESKTOP_LINK, false],
+    ["Start menu shortcut's file", START_LINK, true],
+  ])("keeps the record while its own %s cannot be read", ([_label, path, locked]) =>
+    withHome(({ home, recordsPath, fileSystem: real }) =>
+      Effect.gen(function* () {
+        const recording = recordingFileSystem(real, recordsPath);
+        const h = yield* harness(
+          { platform: "win32", fileSystem: recording.fileSystem },
+          home,
+          recordsPath,
+        );
+        const result = yield* h.installer.install(input);
+        if (result.status !== "installed") return assert.fail(JSON.stringify(result));
+        for (const shortcut of h.calls.shortcuts) recording.existing.add(shortcut.path);
+        h.calls.unreadableShortcuts.add(path);
+        if (locked) recording.unreadable.add(path);
+        else {
+          recording.contents.set(
+            path,
+            Uint8Array.from([
+              0x4c, 0, 0, 0, 1, 0x14, 2, 0, 0, 0, 0, 0, 0xc0, 0, 0, 0, 0, 0, 0, 0x46, 9, 9,
+            ]),
+          );
+        }
+        assert.isFalse(yield* h.installer.uninstall(result.app.installId));
+        assert.equal((yield* h.records.list).length, 1);
+
+        h.calls.unreadableShortcuts.clear();
+        assert.isTrue(yield* h.installer.uninstall(result.app.installId));
+        assert.deepEqual([...recording.removed].toSorted(), [START_LINK, DESKTOP_LINK].toSorted());
+        assert.deepEqual(yield* h.records.list, []);
+      }),
+    ),
+  );
+
+  it.effect("leaves a file that is not a shortcut where its own was", () =>
+    withHome(({ home, recordsPath, fileSystem: real }) =>
+      Effect.gen(function* () {
+        const recording = recordingFileSystem(real, recordsPath);
+        const h = yield* harness(
+          { platform: "win32", fileSystem: recording.fileSystem },
+          home,
+          recordsPath,
+        );
+        const result = yield* h.installer.install(input);
+        if (result.status !== "installed") return assert.fail(JSON.stringify(result));
+        for (const shortcut of h.calls.shortcuts) recording.existing.add(shortcut.path);
+        h.calls.unreadableShortcuts.add(DESKTOP_LINK);
+        recording.contents.set(DESKTOP_LINK, new TextEncoder().encode("my notes"));
+        assert.isTrue(yield* h.installer.uninstall(result.app.installId));
+        assert.deepEqual(recording.removed, [START_LINK]);
+      }),
+    ),
+  );
+
+  it.effect("says so when the window does not open, and opens it on the next install", () =>
+    withHome(({ home, recordsPath, fileSystem: real }) =>
+      Effect.gen(function* () {
+        const recording = recordingFileSystem(real, recordsPath);
+        const h = yield* harness(
+          { platform: "win32", fileSystem: recording.fileSystem },
+          home,
+          recordsPath,
+        );
+        h.calls.opensFail = true;
+        const notOpened = {
+          status: "failed",
+          message: ArtifactAppInstaller.artifactAppNotOpenedFailure("Morning dashboard"),
+        } as const;
+        assert.deepEqual(yield* h.installer.install(input), notOpened);
+        for (const shortcut of h.calls.shortcuts) recording.existing.add(shortcut.path);
+        assert.deepEqual(yield* h.installer.install(input), notOpened);
+        const [app] = yield* h.records.list;
+        assert.isFalse(yield* h.installer.launch(app!.installId));
+
+        h.calls.opensFail = false;
+        assert.equal((yield* h.installer.install(input)).status, "already-installed");
+        assert.deepEqual(h.opened, [app!.installId]);
       }),
     ),
   );

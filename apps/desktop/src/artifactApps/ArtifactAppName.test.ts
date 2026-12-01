@@ -74,6 +74,14 @@ describe("sanitizeArtifactAppName", () => {
     expect(sanitizeArtifactAppName(`${"a".repeat(60)}.app.xyz`)).toBe("a".repeat(60));
   });
 
+  it("gives a name nothing in it can be seen the fallback", () => {
+    for (const title of ["\u3164", "\u115F\u1160", "\uFFA0 \u3164", "\u2800", "\uFE0F", "\u034F"]) {
+      expect(sanitizeArtifactAppName(title)).toBe("Untitled page");
+    }
+    expect(sanitizeArtifactAppName("Find\u3164er")).toBe("Finder");
+    expect(sanitizeArtifactAppName("\u2764\uFE0F")).toBe("\u2764\uFE0F");
+  });
+
   it("is idempotent", () => {
     for (const title of [
       "x.app.app",
@@ -209,6 +217,30 @@ describe("resolveArtifactAppName", () => {
     const name = "z".repeat(64);
     const resolved = resolveArtifactAppName({ title: name, takenNames: [name] });
     expect(resolved).toBe(`${"z".repeat(62)} 2`);
+    expect(codePoints(resolved)).toBe(ARTIFACT_APP_NAME_MAX);
+  });
+
+  it("marks a look-alike of an installed page, and keeps the whole marker at the cap", () => {
+    expect(resolveArtifactAppName({ title: "Budg\u0435t", takenNames: ["Budget"] })).toBe(
+      "Budg\u0435t (Page)",
+    );
+    expect(
+      resolveArtifactAppName({
+        title: "Budg\u0435t",
+        takenNames: ["Budget", "Budg\u0435t (Page)"],
+      }),
+    ).toBe("Budg\u0435t (Page) 2");
+    // A counter never lands on a look-alike either.
+    expect(
+      resolveArtifactAppName({ title: "Budget", takenNames: ["Budget", "Budg\u0435t 2"] }),
+    ).toBe("Budget 3");
+    const cyrillic = "z".repeat(63) + "\u043e";
+    const marked = `${"z".repeat(57)} (Page)`;
+    const resolved = resolveArtifactAppName({
+      title: cyrillic,
+      takenNames: ["z".repeat(63) + "o", marked],
+    });
+    expect(resolved).toBe(`${"z".repeat(55)} (Page) 2`);
     expect(codePoints(resolved)).toBe(ARTIFACT_APP_NAME_MAX);
   });
 

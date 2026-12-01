@@ -80,6 +80,16 @@ describe("ArtifactAppInstaller with app shims", () => {
         assert.isTrue(yield* h.installer.launch(result.app.installId));
         assert.equal(h.calls.openedApps.length, 3);
 
+        // macOS refusing to open it is not a success.
+        h.calls.opensFail = true;
+        assert.deepEqual(yield* h.installer.install(input), {
+          status: "failed",
+          message: ArtifactAppInstaller.artifactAppNotOpenedFailure("Morning dashboard"),
+        });
+        assert.isFalse(yield* h.installer.launch(result.app.installId));
+        h.calls.opensFail = false;
+        h.calls.openedApps.splice(3);
+
         // A changed executable is never started, though its plist still matches.
         h.calls.tampered.add(hostPath(bundle));
         assert.isFalse(yield* h.installer.launch(result.app.installId));

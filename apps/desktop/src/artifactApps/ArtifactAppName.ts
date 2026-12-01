@@ -32,7 +32,10 @@ export const ARTIFACT_APP_RESERVED_NAMES: ReadonlyArray<string> = [
 // Unpaired surrogates cannot be encoded in a file name on any OS.
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 // Format characters (zero-width joiners, bidi overrides) are invisible spoofing tools: drop them.
-const INVISIBLE = /[\p{Cf}]/gu;
+// Hangul fillers, the blank Braille pattern and the grapheme joiner draw nothing either.
+const INVISIBLE = /[\p{Cf}\u034F\u115F\u1160\u2800\u3164\uFFA0]/gu;
+// What is left when a name holds nothing a person can see (variation selectors alone, say).
+const VISIBLE = /[^\s\p{Default_Ignorable_Code_Point}]/u;
 // Control characters, line separators and characters no file system accepts become spaces.
 const SEPARATING = /[\p{Cc}\p{Zl}\p{Zp}/\\:*?"<>|]/gu;
 const WHITESPACE = /[\s\p{Zs}]+/gu;
@@ -74,7 +77,7 @@ export function sanitizeArtifactAppName(title: string): string {
   name = trimToFixpoint(name);
   name = name.replace(WINDOWS_DEVICE_NAME, `$1${ARTIFACT_APP_LOOKALIKE_SUFFIX}`);
   name = trimToFixpoint(capCodePoints(name, ARTIFACT_APP_NAME_MAX));
-  return name.length === 0 ? ARTIFACT_APP_UNTITLED : name;
+  return VISIBLE.test(name) ? name : ARTIFACT_APP_UNTITLED;
 }
 
 // Capitals that look like a Latin capital but lowercase to a letter that does
@@ -205,27 +208,37 @@ function comparisonKey(name: string): string {
 /**
  * The name for a new install. `reservedNames` adds to the built-in reserved
  * list (for example apps already installed on the computer); `takenNames` are
- * the names of existing installs, compared case-insensitively.
+ * the names of existing installs, compared case-insensitively. A name that only
+ * looks like a taken one gets " (Page)" too; the same name gets a counter.
  */
 export function resolveArtifactAppName(input: {
   readonly title: string;
   readonly reservedNames?: ReadonlyArray<string>;
   readonly takenNames: ReadonlyArray<string>;
 }): string {
-  let name = sanitizeArtifactAppName(input.title);
+  const base = sanitizeArtifactAppName(input.title);
   const reserved = new Set(
     [...ARTIFACT_APP_RESERVED_NAMES, ...(input.reservedNames ?? [])]
       .map(foldArtifactAppName)
       .filter((folded) => folded.length > 0),
   );
-  if (reserved.has(foldArtifactAppName(name))) {
-    name = withSuffix(name, ARTIFACT_APP_LOOKALIKE_SUFFIX);
-  }
   const taken = new Set(input.takenNames.map(comparisonKey));
-  if (!taken.has(comparisonKey(name))) return name;
+  const takenFolded = new Set(
+    input.takenNames.map(foldArtifactAppName).filter((folded) => folded.length > 0),
+  );
+  const isTaken = (name: string) =>
+    taken.has(comparisonKey(name)) || takenFolded.has(foldArtifactAppName(name));
+  const imitates =
+    reserved.has(foldArtifactAppName(base)) || (isTaken(base) && !taken.has(comparisonKey(base)));
+  const marker = imitates ? ARTIFACT_APP_LOOKALIKE_SUFFIX : "";
+  const name = marker === "" ? base : withSuffix(base, marker);
+  if (!isTaken(name)) return name;
+  // A name that is already marked keeps its whole marker when the length cap cuts it.
+  const marked = name.endsWith(ARTIFACT_APP_LOOKALIKE_SUFFIX);
+  const stem = marked ? name.slice(0, -ARTIFACT_APP_LOOKALIKE_SUFFIX.length) : name;
   for (let counter = 2; counter <= ARTIFACT_APP_COUNTER_MAX; counter += 1) {
-    const candidate = withSuffix(name, ` ${counter}`);
-    if (!taken.has(comparisonKey(candidate))) return candidate;
+    const candidate = withSuffix(stem, `${marked ? ARTIFACT_APP_LOOKALIKE_SUFFIX : ""} ${counter}`);
+    if (!isTaken(candidate)) return candidate;
   }
   throw new Error("No free app name");
 }

@@ -200,6 +200,21 @@ export function artifactAppOtherUnconfirmedFailure(name: string): string {
   return `${name} could not be confirmed as the app SpecWithCode installed, so it was not opened. Install this page again and choose Install another copy, or uninstall ${name} from its own window.`;
 }
 
+/** The app is installed and recorded, but the system or Electron did not open it. */
+export function artifactAppNotOpenedFailure(name: string): string {
+  return `${name} is installed, but it did not open. Open it from your other apps, or try again.`;
+}
+
+/** The Start menu shortcut is there; installing the page again adds the Desktop one. */
+export function artifactAppDesktopShortcutFailure(name: string): string {
+  return `${name} is installed in the Start menu, but its Desktop shortcut could not be created. Try again to add it.`;
+}
+
+// What every Windows shortcut file starts with: its header size and the ShellLink class id.
+const SHORTCUT_HEADER = [
+  0x4c, 0, 0, 0, 0x01, 0x14, 0x02, 0, 0, 0, 0, 0, 0xc0, 0, 0, 0, 0, 0, 0, 0x46,
+];
+
 const GENERIC_FAILURE = "SpecWithCode could not install this page as an app. Try again.";
 
 const installedTime = (app: DesktopArtifactApp) => {
@@ -466,12 +481,29 @@ const make = Effect.gen(function* () {
       }
       case "windows-shortcuts":
         // It must still start this app with this install's URL and identity.
-        return Option.match(yield* host.readShortcut(path), {
-          onNone: () => false,
+        return yield* Option.match(yield* host.readShortcut(path), {
+          // A file that is not a shortcut is someone else's. A shortcut Windows could not
+          // read just now may be this install's, so it fails instead of being forgotten.
+          onNone: () =>
+            fileSystem.readFile(path).pipe(
+              readOrMissing(path),
+              Effect.flatMap((bytes) =>
+                bytes !== null && SHORTCUT_HEADER.every((byte, index) => bytes[index] === byte)
+                  ? Effect.fail(
+                      writeError(
+                        "read-launcher",
+                        path,
+                      )(new Error("The shortcut was not readable.")),
+                    )
+                  : Effect.succeed(false),
+              ),
+            ),
           onSome: (shortcut) =>
-            shortcut.target.toLowerCase() === location.options.target.toLowerCase() &&
-            shortcut.args === (location.options.args ?? "") &&
-            shortcut.appUserModelId === (location.options.appUserModelId ?? ""),
+            Effect.succeed(
+              shortcut.target.toLowerCase() === location.options.target.toLowerCase() &&
+                shortcut.args === (location.options.args ?? "") &&
+                shortcut.appUserModelId === (location.options.appUserModelId ?? ""),
+            ),
         });
       case "linux-entry": {
         // Exactly the entry this install wrote, so an Exec pointed elsewhere is
@@ -681,14 +713,19 @@ const make = Effect.gen(function* () {
         cause: new Error("Windows did not create the shortcut."),
       });
     }
-    if (
-      location.desktopPath !== null &&
-      !(yield* host.writeShortcutLink(location.desktopPath, location.options))
-    ) {
-      // The Start menu shortcut is the launcher; the Desktop copy is a convenience.
-      yield* logWarning("installed page Desktop shortcut was not created");
-    }
   });
+
+  // Gives a Windows install its Desktop shortcut when there is none; false when Windows refused.
+  // The Start menu shortcut is the launcher, so the install stands without the Desktop one;
+  // the person is told, and installing the page again adds it.
+  const writeDesktopShortcut = (location: LauncherLocation) =>
+    Effect.gen(function* () {
+      if (location.kind !== "windows-shortcuts" || location.desktopPath === null) return true;
+      if (yield* exists(location.desktopPath)) return true;
+      if (yield* host.writeShortcutLink(location.desktopPath, location.options)) return true;
+      yield* logWarning("installed page Desktop shortcut was not created");
+      return false;
+    });
 
   const refreshLinux = (directory: string) =>
     host.refreshLinuxApplications(directory).pipe(
@@ -848,16 +885,16 @@ const make = Effect.gen(function* () {
         yield* logWarning("installed page app does not match its signed launcher; not opened", {
           installId,
         });
-        return false;
+        return "unconfirmed" as const;
       }
-      yield* host.openApp(location.path);
-      return true;
+      return (yield* host.openApp(location.path)) ? ("opened" as const) : ("not-opened" as const);
     }
     const opened = yield* windows.open(installId);
     if (opened !== "opened" && opened !== "focused") {
       yield* logWarning("installed page window did not open", { installId, result: opened });
+      return "not-opened" as const;
     }
-    return true;
+    return "opened" as const;
   });
 
   const sameInstall = (app: DesktopArtifactApp, input: DesktopArtifactAppInstallInput) =>
@@ -910,11 +947,26 @@ const make = Effect.gen(function* () {
         Option.isSome(location) &&
         (yield* launcherPathOwned(location.value, location.value.path, existing.installId))
       ) {
+        const desktopMissing =
+          location.value.kind === "windows-shortcuts" &&
+          location.value.desktopPath !== null &&
+          !(yield* exists(location.value.desktopPath));
+        const desktopWritten =
+          !desktopMissing ||
+          (yield* writeDesktopShortcut(
+            locateLauncher(
+              existing,
+              context,
+              Option.none(),
+              (yield* iconFiles.prepare(existing)).iconPath,
+            ),
+          ));
         // A launcher that cannot be verified, changed or the check timed out, is never
         // started; say so, with a retry first.
-        if (!(yield* openInstall(existing.installId, location.value))) {
-          return failed(UNCONFIRMED_LAUNCHER_FAILURE);
-        }
+        const opened = yield* openInstall(existing.installId, location.value);
+        if (opened === "unconfirmed") return failed(UNCONFIRMED_LAUNCHER_FAILURE);
+        if (opened === "not-opened") return failed(artifactAppNotOpenedFailure(existing.name));
+        if (!desktopWritten) return failed(artifactAppDesktopShortcutFailure(existing.name));
         return { status: "already-installed", app: existing } as const;
       }
       // A removal a failed Trash left pending is finished first; when it cannot
@@ -947,9 +999,9 @@ const make = Effect.gen(function* () {
         artifactAppAlreadyInstalledChoice(other.name),
       );
       if (answer === 0) {
-        if (!(yield* openInstall(other.installId, otherLocation))) {
-          return failed(artifactAppOtherUnconfirmedFailure(other.name));
-        }
+        const opened = yield* openInstall(other.installId, otherLocation);
+        if (opened === "unconfirmed") return failed(artifactAppOtherUnconfirmedFailure(other.name));
+        if (opened === "not-opened") return failed(artifactAppNotOpenedFailure(other.name));
         return { status: "already-installed", app: other } as const;
       }
       if (answer !== 1) return { status: "cancelled" } as const;
@@ -1023,7 +1075,12 @@ const make = Effect.gen(function* () {
       platform: host.platform,
       shim: location.kind === "mac-bundle" && Option.isSome(location.shim),
     });
-    yield* openInstall(installId, location);
+    const desktopWritten = yield* writeDesktopShortcut(location);
+    // The launcher and its record stay, so the app can be opened or installed again.
+    if ((yield* openInstall(installId, location)) !== "opened") {
+      return failed(artifactAppNotOpenedFailure(name));
+    }
+    if (!desktopWritten) return failed(artifactAppDesktopShortcutFailure(name));
     return { status: "installed", app } as const;
   });
 
@@ -1150,7 +1207,7 @@ const make = Effect.gen(function* () {
     ) {
       return false;
     }
-    return yield* openInstall(installId, location.value);
+    return (yield* openInstall(installId, location.value)) === "opened";
   });
 
   const sameShim = (
