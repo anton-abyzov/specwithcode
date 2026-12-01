@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   characterOf,
-  COMMAND_WAIT_MS,
   CONTROL_RECORDS_PER_SECOND,
   ControlInput,
   ControlSendPacer,
@@ -282,80 +281,41 @@ describe("control input on the viewer (1519)", () => {
 
     const up = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, buttons: 0 };
 
-    const click = { t: "button", button: "left", down: true, x: 0.5, y: 0.5 } as const;
-
-    it("a click whose flags say Command is up waits for the capture's Cmd+V, then goes", () => {
-      const input = new ControlInput({ keys2: true, heldKeys: true });
-      input.setCaptured(true, true);
-      input.key({ code: "MetaLeft", down: true });
-      input.take();
-      // The click came before the capture's V-down and Command-up, which happened first.
-      input.reconcile(up, "left", 0);
-      input.push(click);
-      expect(input.pending).toBe(false);
-      expect(input.take()).toEqual([]);
-      // V goes at once, under Command, ahead of the click that waits.
-      input.key({ code: "KeyV", down: true });
-      expect(input.take()).toEqual([k("KeyV", true)]);
-      input.key({ code: "MetaLeft", down: false, held: [] });
-      expect(input.take()).toEqual([
-        k("KeyV", false),
-        k("MetaLeft", false, { keepPressed: true }),
-        click,
-      ]);
-    });
-
-    it("C still down when the capture's Command key-up comes keeps its hold past the click", () => {
+    it("a pointer's flags let go of Command first, and C waits for the capture's Command key-up", () => {
       const input = captured(true);
-      input.reconcile(up, "left", 0);
-      input.push(click);
+      // The pointer moved after Command went up here, before the capture's Command key-up came.
+      input.reconcile(up);
+      expect(input.take()).toEqual([k("MetaLeft", false, { keepPressed: true })]);
+      // C is still down here: it stays held there until its own key-up.
       input.key({ code: "MetaLeft", down: false, held: ["KeyC"] });
-      expect(input.take()).toEqual([k("MetaLeft", false, { keepPressed: true }), click]);
+      expect(input.take()).toEqual([]);
       input.key({ code: "KeyC", down: false });
       expect(input.take()).toEqual([k("KeyC", false)]);
     });
 
-    it("waits at most COMMAND_WAIT_MS; the late Command key-up then settles C", () => {
+    it("the capture's late Command key-up lets go of C when the keyboard says C is up", () => {
       const input = captured(true);
-      input.reconcile(up, "left", 0);
-      input.push(click);
-      input.tick(COMMAND_WAIT_MS - 1);
-      expect(input.take()).toEqual([]);
-      input.tick(COMMAND_WAIT_MS);
-      expect(input.take()).toEqual([k("MetaLeft", false, { keepPressed: true }), click]);
+      input.reconcile(up);
+      input.take();
       input.key({ code: "MetaLeft", down: false, held: [] });
       expect(input.take()).toEqual([k("KeyC", false)]);
     });
 
-    it("with two Commands let go late, the last one's key-up decides C", () => {
+    it("with two Commands let go here first, the last capture key-up decides C", () => {
       const input = new ControlInput({ keys2: true, heldKeys: true });
       input.setCaptured(true, true);
       for (const code of ["MetaLeft", "MetaRight", "KeyC"]) input.key({ code, down: true });
       input.take();
-      input.reconcile(up, undefined, 0);
-      input.tick(COMMAND_WAIT_MS);
+      input.reconcile(up);
       expect(input.take()).toEqual([
         k("MetaLeft", false),
         k("MetaRight", false, { keepPressed: true }),
       ]);
-      // Left went up with C still down; C then went up and right followed.
+      // Left went up with C still down; C then went up, and right followed.
       input.key({ code: "MetaLeft", down: false, held: ["KeyC"] });
       expect(input.take()).toEqual([]);
       input.key({ code: "MetaRight", down: false, held: [] });
       expect(input.take()).toEqual([k("KeyC", false)]);
-    });
-
-    it("the capture letting go of everything ends the wait", () => {
-      const input = captured(true);
-      input.reconcile(up, "left", 0);
-      input.push(click);
-      input.releaseAll();
-      expect(input.take()).toEqual([
-        click,
-        k("MetaLeft", false),
-        k("KeyC", false),
-        { t: "button", button: "left", down: false, x: 0.5, y: 0.5 },
-      ]);
     });
 
     it("a plain click after Shift went up here is never a Shift-click there", () => {
