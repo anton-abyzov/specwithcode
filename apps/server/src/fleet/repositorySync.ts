@@ -149,11 +149,9 @@ export async function syncRepository(input: {
 }): Promise<RepositorySyncOutcome> {
   const { path: cwd } = input;
   const options = { signal: input.signal };
+  if (await gitCannotOpen(cwd, options)) return { kind: "failed" };
   const hasOrigin = await local(cwd, ["remote", "get-url", "origin"], options);
-  if (!hasOrigin.ok || hasOrigin.text === "") {
-    const opens = await local(cwd, ["rev-parse", "--git-dir"], options);
-    return { kind: opens.ok ? "no-remote" : "failed" };
-  }
+  if (!hasOrigin.ok || hasOrigin.text === "") return { kind: "no-remote" };
   const address = input.address !== undefined ? input.address : await fetchOrigin(cwd, options);
   if (address === null) return { kind: "unreachable" };
   const main = await defaultBranch(cwd, address === hasOrigin.text ? "origin" : address, options);
@@ -193,17 +191,37 @@ export async function syncRepository(input: {
   return { kind: "behind", ...lag };
 }
 
+/**
+ * True for a checkout whose own Git folder Git can't use: a broken config fails, and a broken
+ * HEAD makes Git answer for a repository around it. Never for a linked worktree.
+ */
+async function gitCannotOpen(real: string, options: GitOptions): Promise<boolean> {
+  const entry = NodePath.join(real, ".git");
+  const stat = await NodeFSP.lstat(entry).catch(() => null);
+  if (stat === null) return false;
+  let own = entry;
+  if (stat.isFile()) {
+    const text = await NodeFSP.readFile(entry, "utf8").catch(() => "");
+    const target = /^gitdir: (.+)$/m.exec(text)?.[1]?.trim();
+    if (!target) return false;
+    own = NodePath.resolve(real, target);
+    if (NodePath.basename(NodePath.dirname(own)) === "worktrees") return false;
+  }
+  const used = await local(real, ["rev-parse", "--absolute-git-dir"], options).catch(() => null);
+  if (!used?.ok) return true;
+  const [left, right] = await Promise.all(
+    [used.text, own].map((path) => NodeFSP.realpath(path).catch(() => path)),
+  );
+  return left !== right;
+}
+
 /** A repository's own checkout, never a linked worktree: a thread owns those. */
 async function mainCheckout(folder: string, options: GitOptions): Promise<string | null> {
   const real = await NodeFSP.realpath(folder).catch(() => null);
   if (real === null) return null;
   const top = await local(real, ["rev-parse", "--show-toplevel"], options).catch(() => null);
-  // A repository Git can't open (a broken config, for one) stays listed, so it can be reported.
-  if (!top?.ok) {
-    const git = await NodeFSP.lstat(NodePath.join(real, ".git")).catch(() => null);
-    return git?.isDirectory() ? real : null;
-  }
-  if ((await NodeFSP.realpath(top.text).catch(() => null)) !== real) return null;
+  if (!top?.ok || (await NodeFSP.realpath(top.text).catch(() => null)) !== real)
+    return (await gitCannotOpen(real, options)) ? real : null;
   const parts = await local(
     real,
     ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"],
@@ -326,6 +344,8 @@ export async function syncRepositories(input: {
         if (fresh && now() - fresh.at < FETCH_FRESH_MS) address = fresh.address;
         // A catch-up already running will answer for the next thread; this one doesn't wait.
         else if (catchingUp.has(path)) address = null;
+        // A fetch here could reach the repository around it instead.
+        else if (await gitCannotOpen(path, { signal: input.signal })) address = null;
         else {
           address = await fetchOrigin(path, { signal: input.signal });
           if (address !== null) fetchedAt.set(path, { at: now(), address });

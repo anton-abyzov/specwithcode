@@ -150,6 +150,28 @@ it("reports a repository Git cannot open instead of dropping it", async () => {
   ]);
 });
 
+it("reports broken separate Git metadata and a broken HEAD, but no stale linked worktree", async () => {
+  const outer = repository("outer");
+  const metadata = NodePath.join(base, "metadata");
+  const separate = NodePath.join(outer.clone, "separate");
+  git(base, "clone", "--quiet", `--separate-git-dir=${metadata}`, outer.origin, separate);
+  NodeFS.appendFileSync(NodePath.join(metadata, "config"), "[broken\n");
+  const nested = NodePath.join(outer.clone, "nested");
+  git(base, "clone", "--quiet", outer.origin, nested);
+  NodeFS.writeFileSync(NodePath.join(nested, ".git", "HEAD"), "garbage\n");
+  const stale = NodePath.join(base, "stale");
+  git(outer.clone, "worktree", "add", "--quiet", "-b", "stale", stale);
+  NodeFS.rmSync(NodePath.join(outer.clone, ".git", "worktrees"), { recursive: true });
+
+  const paths = await repositoriesOf(outer.clone, [separate, nested, stale]);
+  expect([...paths].sort()).toEqual([nested, outer.clone, separate].sort());
+  expect(
+    repositorySyncNotes(await syncRepositories({ paths }))
+      .map((note) => note.text)
+      .sort(),
+  ).toEqual(["nested: Git couldn't check it.", "separate: Git couldn't check it."]);
+});
+
 it("keeps quiet about a repository with no remote", async () => {
   const folder = NodePath.join(base, "plain");
   NodeFS.mkdirSync(folder);
