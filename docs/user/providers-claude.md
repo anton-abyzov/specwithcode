@@ -82,16 +82,21 @@ To change it, set **Auto-compact after** in the Claude provider settings:
   in the terminal. If you rarely reach your usage limits, it is a fine choice;
 - enter another integer from `100000` to `1000000`, for example `600000`, to keep
   more of a long session verbatim before it is summarized;
-- enter `auto` to follow Claude Code: the window you saved with `/autocompact`,
-  or its own default, which is near 400,000 on most current 1M-context models
-  from Claude Code 2.1.334 and about 967,000 on older versions. If you chose
-  `auto` earlier to get the full window, enter `1000000` now.
+- enter `auto` to pass nothing and leave Claude Code's own settings in charge.
+  Claude Code then uses a window from its settings files (a project's
+  `.claude/settings.json` outranks a value you saved with `/autocompact`), and
+  with none set its own default: near 400,000 on most current 1M-context models
+  from Claude Code 2.1.334, about 967,000 on older versions. If you chose `auto`
+  earlier to get the full window, enter `1000000` now.
 
 SpecWithCode passes a number as a session setting, so inside SpecWithCode it takes precedence
-over `/autocompact`. A window saved with that command applies in the terminal and
-under `auto`; it does not change a number set here. The setting applies to sessions
-started after you change it. Each Claude provider instance keeps its own value, so
-you can keep a second instance for long research sessions with a larger window.
+over `/autocompact` and over a project's `.claude/settings.json`. A window saved
+with that command applies in the terminal; it does not change a number set here.
+One thing outranks the number: `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, whether it is in
+the instance's **Environment variables** or under `env` in a Claude settings file.
+The setting applies to sessions started after you change it. Each Claude provider
+instance keeps its own value, so you can keep a second instance for long research
+sessions with a larger window.
 
 SpecWithCode leaves Codex's compaction to Codex. Codex decides when to compact from the
 model's own window; to cap it, set `model_auto_compact_token_limit` in
