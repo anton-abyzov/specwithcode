@@ -87,6 +87,29 @@ describe("chat canvas layout", () => {
     expect(resolve(1344, { ...preview, position: { x: 672, y: 300 } }).overlapsChat).toBe(false);
     expect(resolve(1344, { ...preview, position: { x: 671, y: 300 } }).overlapsChat).toBe(true);
   });
+  it("holds chat still while a drag crosses the lane, then settles on release", () => {
+    const start = resolve(1344);
+    expect(start.chat.left).toBe(232);
+    const heldRight = start.chat.left + start.chat.width;
+    for (let x = 1012; x >= 12; x -= 5) {
+      const moving = resolve(1344, {
+        ...preview,
+        position: { x, y: 600 },
+        lastInteraction: "drag",
+        heldChat: start.chat,
+      });
+      const frame = moving.frame!;
+      expect(moving.chat).toEqual(start.chat);
+      // Beside the lane it follows the pointer; over it, it rests on the message box
+      // or slides the last few pixels into the margin.
+      if (frame.x >= heldRight) expect(frame.y).toBe(600);
+      else expect(frame).toMatchObject({ x, y: 900 - 180 - 12 - 200 });
+      expect(Math.abs(frame.x - x)).toBeLessThanOrEqual(12);
+    }
+    const released = resolve(1344, { ...preview, position: { x: 12, y: 600 } });
+    expect(released.chat).toEqual(resolve(1344, null).chat);
+    expect(released.frame).toMatchObject({ x: 12, y: 900 - 180 - 12 - 200 });
+  });
   it("moves sideways in a chat area too narrow for a lane beside the player", () => {
     // 760 wide: the old chat-lane stop (672) lay beyond the right edge and pinned the player there.
     const portrait = { ...preview, width: 240, source: { width: 612, height: 792 } };

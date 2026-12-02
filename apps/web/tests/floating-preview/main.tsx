@@ -36,6 +36,7 @@ function ChatStandIn() {
   const canvas = useChatCanvas();
   const chat = canvas?.layout.chat;
   if (!chat) return null;
+  document.body.dataset.chatLeft = String(chat.left);
   return (
     <>
       <div
@@ -72,6 +73,18 @@ function Player() {
               resolveDeviceMiniPlayerCornerRadius("android", content),
           }
         : {})}
+      toolbarActions={
+        <button
+          type="button"
+          aria-label="Pop preview into separate window"
+          className="flex size-6 shrink-0 items-center justify-center rounded-sm text-xs"
+          onClick={() => {
+            document.body.dataset.popped = String(Number(document.body.dataset.popped ?? 0) + 1);
+          }}
+        >
+          ⧉
+        </button>
+      }
       onOpenInPanel={() => {
         document.body.dataset.docked = String(Number(document.body.dataset.docked ?? 0) + 1);
       }}

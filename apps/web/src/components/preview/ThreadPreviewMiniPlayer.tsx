@@ -14,6 +14,7 @@ import {
 } from "react";
 
 import { useChatCanvas } from "../chat/ChatCanvasContext";
+import type { ChatCanvasLane } from "../chat/chatCanvasLayout";
 import { BrowserSurfaceSlot } from "~/browser/BrowserSurfaceSlot";
 import {
   findActiveBrowserRecordingRuntimeTabId,
@@ -381,7 +382,13 @@ export function MiniPlayerShell({
   const canvas = useChatCanvas();
   const gestureRef = useRef<PointerGesture | null>(null);
   const suppressClickRef = useRef(false);
-  const [gesturing, setGesturing] = useState<"drag" | "resize" | null>(null);
+  const [gesture, setGesture] = useState<{
+    readonly kind: "drag" | "resize";
+    /** Where chat was when the gesture began; a drag holds it there. */
+    readonly chat: ChatCanvasLane | null;
+  } | null>(null);
+  const gesturing = gesture?.kind ?? null;
+  const heldChat = gesture?.kind === "drag" ? gesture.chat : null;
   const container = canvas?.container ?? null;
   const obstacles = NO_PREVIEW_MINI_PLAYER_OBSTACLES;
   const chrome = PREVIEW_MINI_PLAYER_BAR_HEIGHT;
@@ -398,6 +405,7 @@ export function MiniPlayerShell({
       lastInteraction: miniPlayer.lastInteraction,
       source: { width: sourceWidth, height: sourceHeight },
       chrome,
+      ...(heldChat ? { heldChat } : {}),
     });
   }, [
     reportPreview,
@@ -408,6 +416,7 @@ export function MiniPlayerShell({
     sourceWidth,
     sourceHeight,
     chrome,
+    heldChat,
   ]);
   useLayoutEffect(() => () => clearPreview?.(sourceKey), [clearPreview, sourceKey]);
   // A gesture cut short by an unmount must not leave its Escape listener behind.
@@ -447,7 +456,7 @@ export function MiniPlayerShell({
         suppressClickRef.current = false;
       }, 0);
     }
-    setGesturing(null);
+    setGesture(null);
   };
 
   const beginGesture = (
@@ -498,7 +507,10 @@ export function MiniPlayerShell({
     if (!gesture.moved && Math.hypot(delta.x, delta.y) < HANDLE_TAP_SLOP_PX) return;
     if (!gesture.moved) {
       gesture.moved = true;
-      setGesturing(gesture.direction === null ? "drag" : "resize");
+      setGesture({
+        kind: gesture.direction === null ? "drag" : "resize",
+        chat: canvas?.layout.chat ?? null,
+      });
     }
     const store = usePreviewMiniPlayerStore.getState();
     if (gesture.direction === null) {

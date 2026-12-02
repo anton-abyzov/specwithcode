@@ -152,6 +152,28 @@ async function movement({ theme, size, source }) {
   near(afterButtonDrag.y, at.y - 30);
   assert.equal(await page.evaluate(() => document.body.dataset.docked), undefined);
 
+  const popOut = page.getByRole("button", { name: "Pop preview into separate window" });
+  const popBox = await popOut.boundingBox();
+  await drag({ x: popBox.x + popBox.width / 2, y: popBox.y + popBox.height / 2 }, { x: 60, y: 30 });
+  near((await frame()).x, at.x);
+  assert.equal(await page.evaluate(() => document.body.dataset.popped), undefined);
+  await popOut.click();
+  assert.equal(await page.evaluate(() => document.body.dataset.popped), "1");
+
+  // Chat holds still while a drag runs and settles once, on release.
+  const chatLeft = () => page.evaluate(() => Number(document.body.dataset.chatLeft));
+  const heldAt = await chatLeft();
+  const sweep = await titlePoint();
+  await page.mouse.move(sweep.x, sweep.y);
+  await page.mouse.down();
+  for (const dx of [200, 400, -100, -300, 0]) {
+    await page.mouse.move(sweep.x + dx, sweep.y, { steps: 6 });
+    assert.equal(await chatLeft(), heldAt, "chat moved during a drag");
+  }
+  await page.mouse.up();
+  const rest = await frame();
+  near(rest.x, at.x);
+
   // Escape puts the frame back; the shield covers the page only while the gesture runs.
   assert.equal(await page.locator("[data-preview-mini-player-shield]").count(), 0);
   const start = await titlePoint();
@@ -163,19 +185,19 @@ async function movement({ theme, size, source }) {
       .getAttribute("data-preview-mini-player-gesture"),
     "drag",
   );
-  near((await frame()).x, afterButtonDrag.x - 90);
+  near((await frame()).x, rest.x - 90);
   await page.keyboard.press("Escape");
-  near((await frame()).x, afterButtonDrag.x);
-  near((await frame()).y, afterButtonDrag.y);
+  near((await frame()).x, rest.x);
+  near((await frame()).y, rest.y);
   await page.mouse.move(start.x - 200, start.y - 100, { steps: 4 });
-  near((await frame()).x, afterButtonDrag.x);
+  near((await frame()).x, rest.x);
   assert.equal(await page.locator("[data-preview-mini-player-shield]").count(), 0);
   await page.mouse.up();
 
   // A release that never arrives: the next move with no button held ends the gesture.
   const lost = await titlePoint();
   await drag(lost, { x: -20, y: 0 }, { release: false });
-  near((await frame()).x, afterButtonDrag.x - 20);
+  near((await frame()).x, rest.x - 20);
   await page.locator("[data-preview-mini-player-title]").evaluate((node, point) => {
     node.dispatchEvent(
       new PointerEvent("pointermove", {
@@ -188,7 +210,7 @@ async function movement({ theme, size, source }) {
     );
   }, lost);
   await page.mouse.move(lost.x - 150, lost.y, { steps: 4 });
-  near((await frame()).x, afterButtonDrag.x - 20);
+  near((await frame()).x, rest.x - 20);
   await page.mouse.up();
 
   // Edges and corners resize at the source ratio with the opposite edge anchored.

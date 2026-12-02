@@ -50,6 +50,8 @@ export function ChatCanvas({
       current?.key === next.key &&
       current.width === next.width &&
       current.chrome === next.chrome &&
+      current.heldChat?.left === next.heldChat?.left &&
+      current.heldChat?.width === next.heldChat?.width &&
       current.lastInteraction === next.lastInteraction &&
       current.position?.x === next.position?.x &&
       current.position?.y === next.position?.y &&
