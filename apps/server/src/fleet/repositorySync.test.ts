@@ -6,12 +6,12 @@ import * as NodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  behindMessage,
   fetchOrigin,
-  foldersOverlap,
   leftBehindOf,
   projectRepositories,
   repositoriesOf,
-  repositorySyncNotice,
+  repositorySyncNotes,
   syncRepositories,
   syncRepository,
   startCatchUp,
@@ -26,7 +26,6 @@ const git = (cwd: string, ...args: ReadonlyArray<string>) =>
   ).trim();
 const write = (cwd: string, name: string, text: string) =>
   NodeFS.writeFileSync(NodePath.join(cwd, name), text);
-const free = async () => false;
 
 /** A bare origin with one commit, a clone to sync, and a second clone that pushes more. */
 function repository(name = "repo") {
@@ -63,9 +62,11 @@ it("fetches a clean checkout without changing its branch, index or files", async
   const before = git(clone, "rev-parse", "HEAD");
   const index = git(clone, "write-tree");
   push();
-  expect(await syncRepository({ path: clone, inUse: free })).toEqual({
+  expect(await syncRepository({ path: clone })).toEqual({
     kind: "behind",
-    commits: 1,
+    behind: 1,
+    main: "main",
+    branch: "main",
   });
   expect(git(clone, "rev-parse", "HEAD")).toBe(before);
   expect(git(clone, "write-tree")).toBe(index);
@@ -75,10 +76,10 @@ it("fetches a clean checkout without changing its branch, index or files", async
 
 it("says nothing when the checkout is already current", async () => {
   const { clone } = repository();
-  expect(await syncRepository({ path: clone, inUse: free })).toEqual({ kind: "current" });
+  expect(await syncRepository({ path: clone })).toEqual({ kind: "current" });
   expect(
-    repositorySyncNotice([{ path: clone, name: "repo", outcome: { kind: "current" } }]),
-  ).toBeNull();
+    repositorySyncNotes([{ path: clone, name: "repo", outcome: { kind: "current" } }]),
+  ).toEqual([]);
 });
 
 it("fetches a dirty checkout but leaves its files, HEAD and index alone", async () => {
@@ -87,8 +88,11 @@ it("fetches a dirty checkout but leaves its files, HEAD and index alone", async 
   write(clone, "a.txt", "my edit\n");
   write(clone, "new.txt", "untracked\n");
   const head = git(clone, "rev-parse", "HEAD");
-  expect(await syncRepository({ path: clone, inUse: free })).toEqual({
+  expect(await syncRepository({ path: clone })).toEqual({
     kind: "uncommitted",
+    behind: 1,
+    main: "main",
+    branch: "main",
     changes: 2,
   });
   expect(git(clone, "rev-parse", "HEAD")).toBe(head);
@@ -103,8 +107,9 @@ it("leaves another branch alone and names it", async () => {
   git(clone, "switch", "--quiet", "-c", "feature");
   push();
   const head = git(clone, "rev-parse", "HEAD");
-  expect(await syncRepository({ path: clone, inUse: free })).toEqual({
+  expect(await syncRepository({ path: clone })).toEqual({
     kind: "other-branch",
+    behind: 1,
     branch: "feature",
     main: "main",
   });
@@ -118,31 +123,20 @@ it("never merges diverged work", async () => {
   git(clone, "add", ".");
   git(clone, "commit", "--quiet", "-m", "mine");
   const head = git(clone, "rev-parse", "HEAD");
-  expect(await syncRepository({ path: clone, inUse: free })).toEqual({
+  expect(await syncRepository({ path: clone })).toEqual({
     kind: "diverged",
     ahead: 1,
     behind: 1,
+    main: "main",
+    branch: "main",
   });
   expect(git(clone, "rev-parse", "HEAD")).toBe(head);
-});
-
-it("leaves a checkout another running thread works in", async () => {
-  const { clone, push } = repository();
-  push();
-  const head = git(clone, "rev-parse", "HEAD");
-  expect(await syncRepository({ path: clone, inUse: async () => true })).toEqual({
-    kind: "in-use",
-  });
-  expect(git(clone, "rev-parse", "HEAD")).toBe(head);
-  expect(await foldersOverlap(clone, [NodePath.join(clone, "sub")])).toBe(true);
-  expect(await foldersOverlap(clone, [base])).toBe(true);
-  expect(await foldersOverlap(clone, [NodePath.join(base, "elsewhere")])).toBe(false);
 });
 
 it("reports an unreachable origin instead of failing", async () => {
   const { clone } = repository();
   git(clone, "remote", "set-url", "origin", NodePath.join(base, "gone.git"));
-  expect(await syncRepository({ path: clone, inUse: free })).toEqual({ kind: "unreachable" });
+  expect(await syncRepository({ path: clone })).toEqual({ kind: "unreachable" });
   expect(await fetchOrigin(clone)).toBeNull();
 });
 
@@ -150,7 +144,7 @@ it("keeps quiet about a repository with no remote", async () => {
   const folder = NodePath.join(base, "plain");
   NodeFS.mkdirSync(folder);
   git(folder, "init", "--quiet");
-  expect(await syncRepository({ path: folder, inUse: free })).toEqual({ kind: "no-remote" });
+  expect(await syncRepository({ path: folder })).toEqual({ kind: "no-remote" });
 });
 
 it("finds nested repositories, skips linked worktrees, and shares a recent fetch", async () => {
@@ -165,30 +159,42 @@ it("finds nested repositories, skips linked worktrees, and shares a recent fetch
   expect([...found].sort()).toEqual([first.clone, nested, second.clone].sort());
 
   second.push();
-  const results = await syncRepositories({ paths: [nested], inUse: free });
-  expect(results[0]?.outcome).toEqual({ kind: "behind", commits: 1 });
+  const results = await syncRepositories({ paths: [nested] });
+  expect(results[0]?.outcome).toMatchObject({ kind: "behind", behind: 1 });
   second.push("three\n");
   // Moments later a second thread reuses that fetch.
-  const again = await syncRepositories({ paths: [nested], inUse: free });
-  expect(again[0]?.outcome).toEqual({ kind: "behind", commits: 1 });
+  const again = await syncRepositories({ paths: [nested] });
+  expect(again[0]?.outcome).toMatchObject({ kind: "behind", behind: 1 });
 });
 
-it("writes one short plain line per thing it did", () => {
-  const notice = repositorySyncNotice([
-    { path: "/a", name: "a", outcome: { kind: "behind", commits: 3 } },
-    { path: "/b", name: "b", outcome: { kind: "uncommitted", changes: 2 } },
-    { path: "/c", name: "c", outcome: { kind: "other-branch", branch: "fix/x", main: "main" } },
-    { path: "/d", name: "d", outcome: { kind: "unreachable" } },
-    { path: "/e", name: "e", outcome: { kind: "current" } },
+it("sums up folders behind in one line and keeps problems apart", () => {
+  const lag = { behind: 1120, main: "main", branch: "main" };
+  const notes = repositorySyncNotes([
+    { path: "/a", name: "a", outcome: { kind: "behind", ...lag } },
+    { path: "/b", name: "b", outcome: { kind: "uncommitted", ...lag, changes: 2 } },
+    { path: "/c", name: "c", outcome: { kind: "other-branch", ...lag, branch: "fix/x" } },
+    { path: "/d", name: "d", outcome: { kind: "diverged", ...lag, ahead: 1 } },
+    { path: "/e", name: "e", outcome: { kind: "other-branch", ...lag, branch: null } },
+    { path: "/f", name: "f", outcome: { kind: "unreachable" } },
+    { path: "/g", name: "g", outcome: { kind: "failed" } },
+    { path: "/h", name: "h", outcome: { kind: "current" } },
   ]);
-  expect(notice?.message).toBe(
+  expect(behindMessage(notes.filter((note) => note.level === "behind"))).toBe(
     [
-      "Didn't update a: origin has 3 new commits. Pull when you are ready.",
-      "Didn't update b: it has 2 uncommitted changes.",
-      "Didn't update c: it's on fix/x, not main.",
-      "Didn't update d: this machine can't reach its origin.",
+      "5 folders are behind origin. Nothing was changed.",
+      "",
+      "a (main): 1,120 commits behind origin/main.",
+      "b (main): 1,120 commits behind origin/main, 2 uncommitted changes.",
+      "c (fix/x): 1,120 commits behind origin/main.",
+      "d (main): 1,120 commits behind origin/main, 1 local commit.",
+      "e (no branch): 1,120 commits behind origin/main.",
     ].join("\n"),
   );
+  expect(notes.filter((note) => note.level === "problem").map((note) => note.text)).toEqual([
+    "f: this machine can't reach its origin.",
+    "g: Git couldn't check it.",
+  ]);
+  expect(behindMessage(notes.slice(0, 1))).toMatch(/^1 folder is behind origin\./);
 });
 
 it("lists what would stay on this machine, without the network", async () => {
@@ -223,13 +229,9 @@ it("leaves both branch tips alone when another Git client switches during sync",
   git(clone, "branch", "feature");
   const before = git(clone, "rev-parse", "main");
   push();
-  await syncRepository({
-    path: clone,
-    inUse: async () => {
-      git(clone, "switch", "feature");
-      return false;
-    },
-  });
+  const sync = syncRepository({ path: clone });
+  git(clone, "switch", "feature");
+  await sync;
   expect(git(clone, "branch", "--show-current")).toBe("feature");
   expect(git(clone, "rev-parse", "main")).toBe(before);
   expect(git(clone, "rev-parse", "feature")).toBe(before);

@@ -30,15 +30,24 @@ export const markProjectMoved = (projectId: string) => void moved.add(projectId)
 export const takeProjectMoved = (projectId: string) => moved.delete(projectId);
 
 export type RepositorySyncOutcome =
-  | { readonly kind: "behind"; readonly commits: number }
   | { readonly kind: "current" }
   | { readonly kind: "no-remote" }
   | { readonly kind: "unreachable" }
-  | { readonly kind: "uncommitted"; readonly changes: number }
-  | { readonly kind: "other-branch"; readonly branch: string | null; readonly main: string | null }
-  | { readonly kind: "diverged"; readonly ahead: number; readonly behind: number }
-  | { readonly kind: "in-use" }
-  | { readonly kind: "failed" };
+  | { readonly kind: "failed" }
+  | RepositoryBehind;
+
+/** Lacks commits of origin's default branch `main`; the kind says what else is true of it. */
+interface RepositoryBehind {
+  readonly kind: "behind" | "uncommitted" | "other-branch" | "diverged";
+  readonly behind: number;
+  readonly main: string;
+  /** Null when no branch is checked out. */
+  readonly branch: string | null;
+  /** Uncommitted changes, for "uncommitted". */
+  readonly changes?: number;
+  /** Commits only this checkout has, for "diverged". */
+  readonly ahead?: number;
+}
 
 export interface RepositorySyncResult {
   readonly path: string;
@@ -136,7 +145,6 @@ export async function syncRepository(input: {
   readonly path: string;
   /** Fetched moments ago by another thread starting: its answer is reused. */
   readonly address?: string | null | undefined;
-  readonly inUse: (path: string) => Promise<boolean>;
   readonly signal?: AbortSignal | undefined;
 }): Promise<RepositorySyncOutcome> {
   const { path: cwd } = input;
@@ -156,7 +164,9 @@ export async function syncRepository(input: {
       options,
     );
     const lacking = wanted.ok ? await counts(cwd, wanted.text, options) : null;
-    return lacking?.behind === 0 ? { kind: "current" } : { kind: "other-branch", branch, main };
+    if (lacking === null) return { kind: "failed" };
+    if (lacking.behind === 0) return { kind: "current" };
+    return { kind: "other-branch", behind: lacking.behind, main, branch };
   }
   const target = await local(
     cwd,
@@ -167,7 +177,8 @@ export async function syncRepository(input: {
   const lacking = await counts(cwd, target.text, options);
   if (lacking === null) return { kind: "failed" };
   if (lacking.behind === 0) return { kind: "current" };
-  if (lacking.ahead > 0) return { kind: "diverged", ...lacking };
+  const lag = { behind: lacking.behind, main, branch };
+  if (lacking.ahead > 0) return { kind: "diverged", ...lag, ahead: lacking.ahead };
   const status = await local(
     cwd,
     ["status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=none"],
@@ -175,9 +186,8 @@ export async function syncRepository(input: {
   );
   if (!status.ok) return { kind: "failed" };
   const changes = changeCount(status.text);
-  if (changes > 0) return { kind: "uncommitted", changes };
-  if (await input.inUse(cwd)) return { kind: "in-use" };
-  return { kind: "behind", commits: lacking.behind };
+  if (changes > 0) return { kind: "uncommitted", ...lag, changes };
+  return { kind: "behind", ...lag };
 }
 
 /** A repository's own checkout, never a linked worktree: a thread owns those. */
@@ -293,7 +303,6 @@ export function startCatchUp(
 /** Syncs the repositories a few at a time. One that throws is reported, the rest carry on. */
 export async function syncRepositories(input: {
   readonly paths: ReadonlyArray<string>;
-  readonly inUse: (path: string) => Promise<boolean>;
   readonly signal?: AbortSignal | undefined;
   readonly now?: () => number;
 }): Promise<ReadonlyArray<RepositorySyncResult>> {
@@ -317,7 +326,6 @@ export async function syncRepositories(input: {
         outcome = await syncRepository({
           path,
           address,
-          inUse: input.inUse,
           signal: input.signal,
         });
       } catch {
@@ -330,79 +338,56 @@ export async function syncRepositories(input: {
   return results.sort((a, b) => a.path.localeCompare(b.path));
 }
 
-/**
- * True when a checkout shares files with a folder a running thread works in. A path that
- * no longer resolves is compared as written.
- */
-export async function foldersOverlap(
-  checkout: string,
-  folders: ReadonlyArray<string>,
-): Promise<boolean> {
-  const real = async (value: string) =>
-    NodeFSP.realpath(value).catch(() => NodePath.resolve(value));
-  const left = await real(checkout);
-  for (const folder of folders) {
-    const right = await real(folder);
-    if (
-      left === right ||
-      left.startsWith(`${right}${NodePath.sep}`) ||
-      right.startsWith(`${left}${NodePath.sep}`)
-    )
-      return true;
-  }
-  return false;
+const plural = (count: number, one: string) =>
+  `${count.toLocaleString("en-US")} ${one}${count === 1 ? "" : "s"}`;
+
+/** One thing worth telling a thread about a folder. */
+export interface RepositorySyncNote {
+  /** The folder and the kind of state, never counts or branch names, so it is told once. */
+  readonly key: string;
+  /** "behind" is a normal state; "problem" needs someone to look. */
+  readonly level: "behind" | "problem";
+  readonly text: string;
 }
 
-const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
-
-function skipReason(outcome: RepositorySyncOutcome): string | null {
+function describe(result: RepositorySyncResult): Omit<RepositorySyncNote, "key"> | null {
+  const { name, outcome } = result;
   switch (outcome.kind) {
-    case "uncommitted":
-      return `it has ${plural(outcome.changes, "uncommitted change")}`;
-    case "other-branch":
-      return outcome.branch
-        ? `it's on ${outcome.branch}, not ${outcome.main}`
-        : `it isn't on a branch, and origin uses ${outcome.main}`;
-    case "diverged":
-      return `it has ${plural(outcome.ahead, "local commit")} and origin has ${plural(outcome.behind, "other commit")}`;
-    case "in-use":
-      return "another thread is working in it";
-    case "behind":
-      return `origin has ${plural(outcome.commits, "new commit")}. Pull when you are ready`;
-    case "unreachable":
-      return "this machine can't reach its origin";
-    case "failed":
-      return "Git couldn't update it";
-    default:
+    case "current":
+    case "no-remote":
       return null;
+    case "unreachable":
+      return { level: "problem", text: `${name}: this machine can't reach its origin.` };
+    case "failed":
+      return { level: "problem", text: `${name}: Git couldn't check it.` };
+    default: {
+      const also = [
+        ...(outcome.ahead ? [plural(outcome.ahead, "local commit")] : []),
+        ...(outcome.changes ? [plural(outcome.changes, "uncommitted change")] : []),
+      ];
+      return {
+        level: "behind",
+        text: `${name} (${outcome.branch ?? "no branch"}): ${[
+          `${plural(outcome.behind, "commit")} behind origin/${outcome.main}`,
+          ...also,
+        ].join(", ")}.`,
+      };
+    }
   }
 }
 
-/** Starts every line about a repository left alone. */
-export const NOT_UPDATED = "Didn't update";
-
-export interface RepositorySyncNotice {
-  readonly title: string;
-  readonly message: string;
-  /** The skipped part alone, so repeating it can be told apart from new updates. */
-  readonly skipped: string;
-}
-
-/** The short notice for a thread; null when every repository was already current. */
-export function repositorySyncNotice(
+export function repositorySyncNotes(
   results: ReadonlyArray<RepositorySyncResult>,
-): RepositorySyncNotice | null {
-  const skipped = results.flatMap((result) => {
-    const reason = skipReason(result.outcome);
-    return reason === null ? [] : [`${NOT_UPDATED} ${result.name}: ${reason}.`];
+): ReadonlyArray<RepositorySyncNote> {
+  return results.flatMap((result) => {
+    const note = describe(result);
+    return note === null ? [] : [{ key: `${result.outcome.kind}:${result.path}`, ...note }];
   });
-  if (skipped.length === 0) return null;
-  return {
-    title: "Repositories not updated",
-    message: skipped.join("\n"),
-    skipped: skipped.join("\n"),
-  };
 }
+
+/** One line, then the folders after a blank line: clients open those on click. */
+export const behindMessage = (notes: ReadonlyArray<RepositorySyncNote>) =>
+  `${notes.length === 1 ? "1 folder is" : `${notes.length} folders are`} behind origin. Nothing was changed.\n\n${notes.map((note) => note.text).join("\n")}`;
 
 export interface RepositoryLeftBehind {
   readonly name: string;
