@@ -16,6 +16,10 @@ export const PREVIEW_MINI_PLAYER_WEBVIEW_Z_INDEX = 48;
 // A fresh player is the largest box at the source aspect ratio that fits here.
 const PREVIEW_MINI_PLAYER_DEFAULT_BOX = { width: 320, height: 320 } as const;
 const PREVIEW_MINI_PLAYER_MIN_SIZE = { width: 240, height: 150 } as const;
+/** The title bar above the content: the drag handle and the player's own controls. */
+export const PREVIEW_MINI_PLAYER_BAR_HEIGHT = 28;
+/** One arrow-key press on the focused handle moves or resizes by this much. */
+export const PREVIEW_MINI_PLAYER_KEY_STEP = 16;
 
 export interface PreviewMiniPlayerFrame extends PreviewMiniPlayerPosition, PreviewMiniPlayerSize {}
 
@@ -141,14 +145,16 @@ const availableArea = (
 });
 
 /**
- * Width is the player's only free dimension; height always follows the source
- * aspect ratio so the webview fills the box without letterboxing. The player
+ * Width is the player's only free dimension; the content's height always
+ * follows the source aspect ratio so the webview fills its box without
+ * letterboxing, and `chrome` (the title bar) is added on top of it. The player
  * may upscale the source, and a tight container wins over the minimum.
  */
 function fitPreviewMiniPlayerWidth(
   desiredWidth: number,
   source: PreviewMiniPlayerSize,
   max: PreviewMiniPlayerSize,
+  chrome = 0,
 ): PreviewMiniPlayerSize {
   const aspectRatio = source.width / source.height;
   const width = Math.min(
@@ -158,9 +164,9 @@ function fitPreviewMiniPlayerWidth(
       PREVIEW_MINI_PLAYER_MIN_SIZE.height * aspectRatio,
     ),
     Math.max(1, max.width),
-    Math.max(1, max.height * aspectRatio),
+    Math.max(1, (max.height - chrome) * aspectRatio),
   );
-  return { width: Math.round(width), height: Math.round(width / aspectRatio) };
+  return { width: Math.round(width), height: Math.round(width / aspectRatio) + chrome };
 }
 
 function defaultPreviewMiniPlayerWidth(source: PreviewMiniPlayerSize): number {
@@ -283,6 +289,8 @@ export function resolvePreviewMiniPlayerFrame(input: {
   readonly source: PreviewMiniPlayerSize;
   readonly container: PreviewMiniPlayerSize;
   readonly obstacles?: PreviewMiniPlayerObstacles;
+  /** Height of the title bar above the content; part of the frame, not of the source. */
+  readonly chrome?: number;
 }): PreviewMiniPlayerFrame {
   const {
     width,
@@ -290,6 +298,7 @@ export function resolvePreviewMiniPlayerFrame(input: {
     source,
     container,
     obstacles = NO_PREVIEW_MINI_PLAYER_OBSTACLES,
+    chrome = 0,
   } = input;
   const size = fitPreviewMiniPlayerWidth(
     width ?? defaultPreviewMiniPlayerWidth(source),
@@ -302,6 +311,7 @@ export function resolvePreviewMiniPlayerFrame(input: {
       position && width ? { composer: obstacles.composer, detailsCard: null } : obstacles,
       position && width ? spanOf(position.x, width) : null,
     ),
+    chrome,
   );
   const { detailsCard } = obstacles;
   const anchored =
@@ -329,6 +339,7 @@ export function resizePreviewMiniPlayer(input: {
   readonly source: PreviewMiniPlayerSize;
   readonly container: PreviewMiniPlayerSize;
   readonly obstacles?: PreviewMiniPlayerObstacles;
+  readonly chrome?: number;
 }): PreviewMiniPlayerFrame {
   const {
     start,
@@ -337,6 +348,7 @@ export function resizePreviewMiniPlayer(input: {
     source,
     container,
     obstacles = NO_PREVIEW_MINI_PLAYER_OBSTACLES,
+    chrome = 0,
   } = input;
   const east = direction.includes("east");
   const west = direction.includes("west");
@@ -363,7 +375,8 @@ export function resizePreviewMiniPlayer(input: {
         : floor - ceiling - PREVIEW_MINI_PLAYER_EDGE_GAP * 2,
   };
   const desiredWidth = start.width + (east ? delta.x : west ? -delta.x : 0);
-  const desiredHeight = start.height + (south ? delta.y : north ? -delta.y : 0);
+  // The bar keeps its height, so only the content below it scales.
+  const desiredHeight = start.height - chrome + (south ? delta.y : north ? -delta.y : 0);
   const horizontal = east || west;
   const vertical = north || south;
   const aspectRatio = source.width / source.height;
@@ -375,7 +388,7 @@ export function resizePreviewMiniPlayer(input: {
       : horizontal
         ? desiredWidth
         : desiredHeight * aspectRatio;
-  const size = fitPreviewMiniPlayerWidth(desired, source, max);
+  const size = fitPreviewMiniPlayerWidth(desired, source, max, chrome);
   const position = clampPreviewMiniPlayerPosition(
     { x: west ? right - size.width : start.x, y: north ? bottom - size.height : start.y },
     container,

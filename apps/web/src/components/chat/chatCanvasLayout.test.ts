@@ -70,23 +70,61 @@ describe("chat canvas layout", () => {
     expect(result.chat.left).toBe(20);
     expectClear(result);
   });
-  it("stops leftward dragging before the player can push chat to the right", () => {
+  it("lets a drag reach every column and never pushes chat to the right", () => {
     const centered = resolve(1344, null).chat;
     for (const x of [1100, 800, 672, 600, 400, 12, -100]) {
-      const result = resolve(1344, { ...preview, position: { x, y: 500 } });
-      expect(result.frame!.x).toBeGreaterThanOrEqual(672);
+      const result = resolve(1344, { ...preview, position: { x, y: 300 } });
+      expect(result.frame!.x).toBe(Math.max(12, Math.min(x, 1344 - 320 - 12)));
+      expect(result.frame!.y).toBe(300);
       expect(result.chat.left).toBeLessThanOrEqual(centered.left);
       expect(result.chat.insetStart).toBe(0);
-      expect(result.chat.width).toBeGreaterThanOrEqual(640);
-      expectClear(result);
+      if (result.overlapsChat) expect(result.chat).toEqual(centered);
+      else {
+        expect(result.chat.width).toBeGreaterThanOrEqual(640);
+        expectClear(result);
+      }
     }
-    expect(resolve(1344, { ...preview, position: { x: 12, y: 500 } }).frame!.x).toBe(672);
+    expect(resolve(1344, { ...preview, position: { x: 672, y: 300 } }).overlapsChat).toBe(false);
+    expect(resolve(1344, { ...preview, position: { x: 671, y: 300 } }).overlapsChat).toBe(true);
   });
-  it("keeps a dragged player above the composer when no readable lane fits beside it", () => {
+  it("moves sideways in a chat area too narrow for a lane beside the player", () => {
+    // 760 wide: the old chat-lane stop (672) lay beyond the right edge and pinned the player there.
+    const portrait = { ...preview, width: 240, source: { width: 612, height: 792 } };
+    for (const x of [508, 400, 200, 12]) {
+      const result = resolve(760, { ...portrait, position: { x, y: 100 } });
+      expect(result.frame!.x).toBe(x);
+      expect(result.frame!.y).toBe(100);
+      expect(result.chat).toEqual(resolve(760, null).chat);
+      expect(result.overlapsChat).toBe(true);
+    }
+  });
+  it("keeps its place when a drag follows a resize", () => {
+    const resized = resolve(900, {
+      ...preview,
+      width: 400,
+      position: { x: 300, y: 200 },
+      lastInteraction: "resize",
+    });
+    expect(resized.frame).toMatchObject({ x: 300, y: 200, width: 400 });
+    const dragged = resolve(900, {
+      ...preview,
+      width: 400,
+      position: { x: 293, y: 200 },
+      lastInteraction: "drag",
+    });
+    expect(dragged.frame).toMatchObject({ x: 293, y: 200, width: 400 });
+  });
+  it("keeps a player dragged over chat above the composer", () => {
     const result = resolve(1000, { ...preview, position: { x: 12, y: 700 } });
     expect(result.chat).toEqual(resolve(1000, null).chat);
-    expect(result.frame!.x).toBe(668);
+    expect(result.frame!.x).toBe(12);
     expect(result.frame!.y + result.frame!.height).toBeLessThanOrEqual(708);
+  });
+  it("lets a player in the margin beside the composer reach the bottom", () => {
+    const result = resolve(1600, { ...preview, width: 240, position: { x: 12, y: 800 } });
+    expect(result.frame).toMatchObject({ x: 12, y: 900 - 150 - 12 });
+    expect(result.overlapsChat).toBe(false);
+    expect(result.chat).toEqual(resolve(1600, null).chat);
   });
   it("allows message overlap on narrow screens while excluding the composer", () => {
     const result = resolve(1000);
@@ -253,7 +291,7 @@ describe("chat canvas layout", () => {
     });
     expect(result.overlapsDetailsCard).toBe(true);
     expect(result.overlapsChat).toBe(true);
-    expect(result.frame).toEqual({ x: 272, y: 396, width: 1300, height: 400 });
+    expect(result.frame).toEqual({ x: 12, y: 396, width: 1300, height: 400 });
   });
 });
 

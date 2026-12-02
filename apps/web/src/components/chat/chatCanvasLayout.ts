@@ -15,6 +15,8 @@ export interface ChatCanvasPreview {
   readonly width: number | null;
   readonly position: PreviewMiniPlayerPosition | null;
   readonly source: PreviewMiniPlayerSize;
+  /** Height of the player's title bar; the frame is this plus the content. */
+  readonly chrome?: number;
   readonly lastInteraction?: PreviewMiniPlayerState["lastInteraction"];
 }
 
@@ -63,10 +65,11 @@ export function resolveChatCanvasLayout({
   let overlapsChat = false;
   if (preview && container.width > 0 && container.height > 0) {
     frame = resolvePreviewMiniPlayerFrame({ ...preview, container });
-    // Dragging stops at a readable chat lane on the left. Resizing can still
-    // consume that space when the container requires message overlap.
-    const minimumPreviewX =
-      preview.lastInteraction === "resize" ? GAP : padding + minChatWidth + GAP;
+    // A drag may put the player anywhere. Chat moves aside while a readable
+    // lane fits to the player's left; past that the player floats over the
+    // messages. Stopping drags at the lane pinned the player to the right
+    // edge of any canvas too narrow to hold both.
+    const minimumPreviewX = GAP;
     // New players start beside the composer, with the workspace card above them.
     if (preview.position === null) frame = { ...frame, y: container.height - frame.height - GAP };
     if (preview.lastInteraction === "resize" && composerHeight > 0) {
@@ -83,6 +86,7 @@ export function resolveChatCanvasLayout({
           width: frame.width,
           position: frame,
           source: preview.source,
+          chrome: preview.chrome ?? 0,
           container: {
             ...container,
             height: Math.max(GAP * 2 + 1, container.height - composerHeight * lift),
@@ -110,6 +114,8 @@ export function resolveChatCanvasLayout({
     const chatBeside = (player: PreviewMiniPlayerFrame) => {
       const normalRight = normalLeft + normalWidth;
       if (player.x >= normalRight + GAP) return chat;
+      // Parked in the left margin, the player leaves chat where it is.
+      if (player.x + player.width <= normalLeft - GAP) return chat;
       const width = Math.min(maxChatWidth, player.x - GAP - padding);
       if (width < minChatWidth) return null;
       const left = Math.min(normalLeft, player.x - GAP - width);

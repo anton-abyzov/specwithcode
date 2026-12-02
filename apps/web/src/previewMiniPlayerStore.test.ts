@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
   browserMiniPlayerSource,
+  DEFAULT_PREVIEW_MINI_PLAYER_PLACEMENT,
   type PreviewMiniPlayerSource,
   selectThreadPreviewMiniPlayer,
   selectThreadPreviewMiniPlayerTabId,
@@ -109,5 +110,19 @@ describe("previewMiniPlayerStore", () => {
     expect(
       selectThreadPreviewMiniPlayer(usePreviewMiniPlayerStore.getState().byThreadKey, refA),
     ).toBe(floating);
+  });
+
+  it("places size, position and last gesture at once, and only for the floating source", () => {
+    const store = usePreviewMiniPlayerStore.getState();
+    store.open(refA, tabA);
+    store.resize(refA, "browser:tab-a", 480, { x: 40, y: 60 });
+    store.place(refA, "browser:tab-b", DEFAULT_PREVIEW_MINI_PLAYER_PLACEMENT);
+    expect(
+      selectThreadPreviewMiniPlayer(usePreviewMiniPlayerStore.getState().byThreadKey, refA),
+    ).toMatchObject({ width: 480, position: { x: 40, y: 60 }, lastInteraction: "resize" });
+    store.place(refA, "browser:tab-a", DEFAULT_PREVIEW_MINI_PLAYER_PLACEMENT);
+    expect(
+      selectThreadPreviewMiniPlayer(usePreviewMiniPlayerStore.getState().byThreadKey, refA),
+    ).toEqual({ source: tabA, position: null, width: null, lastInteraction: "drag" });
   });
 });
