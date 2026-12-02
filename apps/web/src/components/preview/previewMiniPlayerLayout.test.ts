@@ -302,6 +302,57 @@ describe("resizePreviewMiniPlayer", () => {
   });
 });
 
+describe("a player with a title bar", () => {
+  const chrome = 28;
+
+  it("adds the bar to the frame and keeps the content at the source ratio", () => {
+    const frame = resolvePreviewMiniPlayerFrame({
+      width: 320,
+      position: { x: 100, y: 100 },
+      source,
+      container,
+      chrome,
+    });
+    expect(frame).toEqual({ x: 100, y: 100, width: 320, height: 228 });
+    expect(frame.width / (frame.height - chrome)).toBeCloseTo(1.6);
+  });
+
+  it("fits the bar and the content inside a short container", () => {
+    const frame = resolvePreviewMiniPlayerFrame({
+      width: 900,
+      position: null,
+      source,
+      container: { width: 1_000, height: 400 },
+      chrome,
+    });
+    expect(frame.height).toBeLessThanOrEqual(400 - gap * 2);
+    expect(frame.width / (frame.height - chrome)).toBeCloseTo(1.6, 1);
+  });
+
+  it("scales only the content on a resize", () => {
+    const start = { x: 100, y: 100, width: 320, height: 228 };
+    const resized = resizePreviewMiniPlayer({
+      start,
+      direction: "south",
+      delta: { x: 0, y: 50 },
+      source,
+      container,
+      chrome,
+    });
+    expect(resized).toMatchObject({ width: 400, height: 278 });
+    expect(
+      resizePreviewMiniPlayer({
+        start,
+        direction: "southeast",
+        delta: { x: 0, y: 0 },
+        source,
+        container,
+        chrome,
+      }),
+    ).toEqual(start);
+  });
+});
+
 describe("resolvePreviewMiniPlayerFrame with the details card", () => {
   it("opens under the inline details card with right edges aligned", () => {
     expect(

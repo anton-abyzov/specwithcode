@@ -47,8 +47,28 @@ interface PreviewMiniPlayerStoreState {
     width: number,
     position?: PreviewMiniPlayerPosition,
   ) => void;
+  /**
+   * Sets size, place and last gesture at once: Escape puts back what a gesture
+   * started from, and `DEFAULT_PREVIEW_MINI_PLAYER_PLACEMENT` returns the default.
+   */
+  readonly place: (
+    ref: ScopedThreadRef,
+    sourceKey: string,
+    placement: PreviewMiniPlayerPlacement,
+  ) => void;
   readonly removeThread: (ref: ScopedThreadRef) => void;
 }
+
+export type PreviewMiniPlayerPlacement = Pick<
+  PreviewMiniPlayerState,
+  "position" | "width" | "lastInteraction"
+>;
+
+export const DEFAULT_PREVIEW_MINI_PLAYER_PLACEMENT: PreviewMiniPlayerPlacement = {
+  position: null,
+  width: null,
+  lastInteraction: "drag",
+};
 
 export function previewMiniPlayerSourceKey(source: PreviewMiniPlayerSource): string {
   return source.kind === "browser"
@@ -131,6 +151,23 @@ export const usePreviewMiniPlayerStore = create<PreviewMiniPlayerStoreState>()((
             width,
             position: position ?? current.position,
             lastInteraction: "resize",
+          },
+        },
+      };
+    }),
+  place: (ref, sourceKey, placement) =>
+    set((state) => {
+      const threadKey = scopedThreadKey(ref);
+      const current = state.byThreadKey[threadKey];
+      if (!current || previewMiniPlayerSourceKey(current.source) !== sourceKey) return state;
+      return {
+        byThreadKey: {
+          ...state.byThreadKey,
+          [threadKey]: {
+            ...current,
+            position: placement.position,
+            width: placement.width,
+            lastInteraction: placement.lastInteraction,
           },
         },
       };
