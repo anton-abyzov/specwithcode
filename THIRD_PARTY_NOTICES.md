@@ -2,9 +2,9 @@
 
 SpecWithCode is an independently maintained product, released under the MIT License in [LICENSE](LICENSE). Third-party code and assets keep their own licenses and notices, listed below.
 
-## Inherited code
+## MIT-licensed portions
 
-The retained portions of T3 Code, pinned in UPSTREAM.md, carry the following original notice verbatim. This attribution describes source provenance, not product affiliation or endorsement.
+Portions of this software carry the following notice, kept verbatim. It is a license notice, not a statement of affiliation or endorsement.
 
 MIT License
 
