@@ -8,7 +8,7 @@ import { TestClock } from "effect/testing";
 
 import * as ServerConfig from "../config.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
-import { countingGitProcesses } from "./gitProcessCount.testHarness.ts";
+import { canCountGitProcesses, countingGitProcesses } from "./gitProcessCount.testHarness.ts";
 
 const layerTest = GitVcsDriver.layer.pipe(
   Layer.provide(
@@ -56,30 +56,60 @@ const initRepoWithOrigin = Effect.gen(function* () {
 });
 
 it.layer(layerTest)("GitVcsDriver repository facts", (it) => {
-  it.effect("reads remote names and the default branch once for a repository's worktrees", () =>
+  it.effect.skipIf(!canCountGitProcesses)(
+    "reads remote names and the default branch once for a repository's worktrees",
+    () =>
+      Effect.gen(function* () {
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const { cwd } = yield* initRepoWithOrigin;
+        const worktree = `${yield* makeTmpDir("git-vcs-driver-facts-worktree-")}/linked`;
+        yield* git(cwd, ["worktree", "add", "-b", "feature/linked", worktree]);
+
+        assert.deepStrictEqual(yield* driver.cachedRemoteNames(cwd), ["origin"]);
+        assert.strictEqual(yield* driver.cachedDefaultBranchName(cwd, "origin"), "main");
+
+        const again = yield* countingGitProcesses(
+          Effect.all([
+            driver.cachedRemoteNames(cwd),
+            driver.cachedDefaultBranchName(cwd, "origin"),
+            driver.cachedRemoteNames(worktree),
+            driver.cachedDefaultBranchName(worktree, "origin"),
+          ]),
+        );
+        assert.deepStrictEqual(again.value, [["origin"], "main", ["origin"], "main"]);
+        // The linked worktree's first question finds its repository; nothing asks for the facts.
+        assert.deepStrictEqual(
+          again.calls.filter((call) => /(^| )remote$|symbolic-ref refs\/remotes\//.test(call)),
+          [],
+        );
+      }),
+  );
+
+  it.effect("reads again at once when asked for a fresh answer", () =>
     Effect.gen(function* () {
       const driver = yield* GitVcsDriver.GitVcsDriver;
-      const { cwd } = yield* initRepoWithOrigin;
-      const worktree = `${yield* makeTmpDir("git-vcs-driver-facts-worktree-")}/linked`;
-      yield* git(cwd, ["worktree", "add", "-b", "feature/linked", worktree]);
-
+      const { cwd, remote } = yield* initRepoWithOrigin;
       assert.deepStrictEqual(yield* driver.cachedRemoteNames(cwd), ["origin"]);
       assert.strictEqual(yield* driver.cachedDefaultBranchName(cwd, "origin"), "main");
 
-      const again = yield* countingGitProcesses(
-        Effect.all([
-          driver.cachedRemoteNames(cwd),
-          driver.cachedDefaultBranchName(cwd, "origin"),
-          driver.cachedRemoteNames(worktree),
-          driver.cachedDefaultBranchName(worktree, "origin"),
-        ]),
+      // Changed outside the app, as a turn's own shell commands do.
+      yield* git(cwd, ["remote", "add", "outside", `${remote}-outside`]);
+      yield* git(cwd, ["branch", "trunk"]);
+      yield* git(cwd, ["push", "origin", "trunk"]);
+      yield* git(cwd, ["remote", "set-head", "origin", "trunk"]);
+      assert.deepStrictEqual(yield* driver.cachedRemoteNames(cwd), ["origin"]);
+      assert.strictEqual(yield* driver.cachedDefaultBranchName(cwd, "origin"), "main");
+
+      assert.deepStrictEqual(yield* driver.cachedRemoteNames(cwd, { fresh: true }), [
+        "origin",
+        "outside",
+      ]);
+      assert.strictEqual(
+        yield* driver.cachedDefaultBranchName(cwd, "origin", { fresh: true }),
+        "trunk",
       );
-      assert.deepStrictEqual(again.value, [["origin"], "main", ["origin"], "main"]);
-      // The linked worktree's first question finds its repository; nothing asks for the facts.
-      assert.deepStrictEqual(
-        again.calls.filter((call) => /(^| )remote$|symbolic-ref refs\/remotes\//.test(call)),
-        [],
-      );
+      // The fresh answer is the one kept.
+      assert.strictEqual(yield* driver.cachedDefaultBranchName(cwd, "origin"), "trunk");
     }),
   );
 

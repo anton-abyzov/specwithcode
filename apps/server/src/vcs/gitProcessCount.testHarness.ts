@@ -8,8 +8,11 @@ import * as Effect from "effect/Effect";
 /**
  * Counts the git processes the server really starts: a `git` earlier on PATH
  * logs its arguments and then runs the real one. Returns the argument lines
- * logged while `effect` ran.
+ * logged while `effect` ran. The shim is a shell script, so tests that use it
+ * skip Windows (`canCountGitProcesses`).
  */
+export const canCountGitProcesses = process.platform !== "win32";
+
 export const countingGitProcesses = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.acquireUseRelease(
     Effect.sync(() => {
@@ -22,11 +25,14 @@ export const countingGitProcesses = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       if (realGit === undefined) throw new Error("git is not on PATH");
       NodeFS.writeFileSync(
         NodePath.join(directory, "git"),
-        `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${realGit}' "$@"\n`,
+        // Paths arrive through the environment, so no quoting of them is needed here.
+        '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$STUDIO_GIT_COUNT_LOG"\nexec "$STUDIO_GIT_COUNT_REAL" "$@"\n',
         { mode: 0o755 },
       );
       const previousPath = process.env.PATH;
       process.env.PATH = `${directory}${NodePath.delimiter}${previousPath ?? ""}`;
+      process.env.STUDIO_GIT_COUNT_LOG = log;
+      process.env.STUDIO_GIT_COUNT_REAL = realGit;
       return { directory, log, previousPath };
     }),
     ({ log }) =>
@@ -39,6 +45,8 @@ export const countingGitProcesses = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     ({ directory, previousPath }) =>
       Effect.sync(() => {
         process.env.PATH = previousPath;
+        delete process.env.STUDIO_GIT_COUNT_LOG;
+        delete process.env.STUDIO_GIT_COUNT_REAL;
         NodeFS.rmSync(directory, { recursive: true, force: true });
       }),
   );

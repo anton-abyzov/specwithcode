@@ -1643,8 +1643,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       }),
     },
   );
-  // Remote names asked for per repository, so an invalidation can drop each one's entry.
-  const remoteDefaultBranchKeys = new Map<string, Set<string>>();
   const invalidateStatusStaticCaches = (cwd: string) =>
     Effect.gen(function* () {
       const repositoryPaths = yield* resolveRepositoryPaths(cwd).pipe(
@@ -1654,10 +1652,10 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       yield* Cache.invalidate(defaultBranchCache, cacheKey);
       yield* Cache.invalidate(originExistsCache, cacheKey);
       yield* Cache.invalidate(remoteNamesCache, cacheKey);
-      const defaultBranchKeys = remoteDefaultBranchKeys.get(cacheKey);
-      remoteDefaultBranchKeys.delete(cacheKey);
-      for (const key of defaultBranchKeys ?? []) {
-        yield* Cache.invalidate(remoteDefaultBranchCache, key);
+      // The cache's own keys name the repository, so nothing beside it has to be kept in step.
+      for (const key of yield* Cache.keys(remoteDefaultBranchCache)) {
+        if (parseRemoteDefaultBranchCacheKey(key).gitCommonDir === cacheKey)
+          yield* Cache.invalidate(remoteDefaultBranchCache, key);
       }
     });
 
@@ -1760,24 +1758,27 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       Effect.catchTags({ GitCommandError: () => Effect.succeed(null) }),
     );
 
-  const cachedRemoteNames: GitVcsDriver.GitVcsDriver["Service"]["cachedRemoteNames"] = (cwd) =>
+  const cachedRemoteNames: GitVcsDriver.GitVcsDriver["Service"]["cachedRemoteNames"] = (
+    cwd,
+    options,
+  ) =>
     Effect.gen(function* () {
       const gitCommonDir = yield* sharedGitDir(cwd);
       if (gitCommonDir === null) return yield* listRemoteNames(cwd);
+      if (options?.fresh) yield* Cache.invalidate(remoteNamesCache, gitCommonDir);
       return yield* Cache.get(remoteNamesCache, gitCommonDir);
     });
 
   const cachedDefaultBranchName: GitVcsDriver.GitVcsDriver["Service"]["cachedDefaultBranchName"] = (
     cwd,
     remoteName,
+    options,
   ) =>
     Effect.gen(function* () {
       const gitCommonDir = yield* sharedGitDir(cwd);
       if (gitCommonDir === null) return yield* resolveDefaultBranchName(cwd, remoteName);
       const key = remoteDefaultBranchCacheKey(gitCommonDir, remoteName);
-      const keys = remoteDefaultBranchKeys.get(gitCommonDir) ?? new Set<string>();
-      keys.add(key);
-      remoteDefaultBranchKeys.set(gitCommonDir, keys);
+      if (options?.fresh) yield* Cache.invalidate(remoteDefaultBranchCache, key);
       return yield* Cache.get(remoteDefaultBranchCache, key);
     });
 

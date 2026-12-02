@@ -49,7 +49,7 @@ import { decodeGitHubPullRequestListJson } from "../sourceControl/gitHubPullRequ
 import * as GitLabCli from "../sourceControl/GitLabCli.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
-import { countingGitProcesses } from "../vcs/gitProcessCount.testHarness.ts";
+import { canCountGitProcesses, countingGitProcesses } from "../vcs/gitProcessCount.testHarness.ts";
 import { parseRemoteNamesInGitOrder } from "./remoteRefs.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
@@ -1261,7 +1261,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     }),
   );
 
-  it.effect(
+  it.effect.skipIf(!canCountGitProcesses)(
     "a pass of PR lookups over 40 worktrees starts at least 40% fewer git processes",
     () =>
       Effect.gen(function* () {

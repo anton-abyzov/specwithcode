@@ -2310,7 +2310,9 @@ export const make = Effect.gen(function* () {
     const cacheCwd = yield* normalizeStatusCacheKey(cwd);
     // Every open thread asks once a minute, and the answers below rarely change:
     // the driver keeps them per repository instead of starting git for each.
-    const remoteNames = yield* gitCore.cachedRemoteNames(cacheCwd);
+    // A refresh follows a turn that may have added a remote or moved its default branch.
+    const fresh = options?.refresh === true;
+    const remoteNames = yield* gitCore.cachedRemoteNames(cacheCwd, { fresh });
     const [firstRemoteName] = remoteNames;
     if (firstRemoteName === undefined) return null;
     const branchRef = yield* gitCore.execute({
@@ -2371,7 +2373,7 @@ export const make = Effect.gen(function* () {
     }
     const defaultRemoteName = remoteNames.includes("origin") ? "origin" : firstRemoteName;
     const defaultBranch = yield* gitCore
-      .cachedDefaultBranchName(cacheCwd, defaultRemoteName)
+      .cachedDefaultBranchName(cacheCwd, defaultRemoteName, { fresh })
       .pipe(Effect.orElseSucceed(() => null));
     const cacheKey = prLookupCacheKey(cacheCwd, {
       branch,

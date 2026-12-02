@@ -53,6 +53,9 @@ def minute_of_day(value):
 def in_window(end, start, stop):
     local = datetime.datetime.fromtimestamp(end)
     minute = local.hour * 60 + local.minute
+    if start is not None and stop is not None and start > stop:
+        # A window that crosses midnight.
+        return minute >= start or minute < stop
     return (start is None or minute >= start) and (stop is None or minute < stop)
 
 

@@ -417,10 +417,12 @@ export class GitVcsDriver extends Context.Service<
     readonly cachedDefaultBranchName: (
       cwd: string,
       remoteName: string,
+      options?: { readonly fresh?: boolean },
     ) => Effect.Effect<string | null, GitCommandError>;
-    /** The repository's remote names in git's order, at most 30 seconds old. */
+    /** The repository's remote names in git's order, at most 30 seconds old. `fresh` reads again. */
     readonly cachedRemoteNames: (
       cwd: string,
+      options?: { readonly fresh?: boolean },
     ) => Effect.Effect<ReadonlyArray<string>, GitCommandError>;
     readonly fetchRemote: (input: GitFetchRemoteInput) => Effect.Effect<void, GitCommandError>;
     readonly remoteExists: (input: GitRemoteExistsInput) => Effect.Effect<boolean, GitCommandError>;
