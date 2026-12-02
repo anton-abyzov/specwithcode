@@ -62,9 +62,14 @@ SpecWithCode uses the Claude configuration on the connected server.
 SpecWithCode asks Claude to compact at 400,000 tokens unless you change it. Compacting
 replaces the conversation with a short summary. Until it runs, every turn resends
 the whole conversation; most of it is read from the prompt cache, which is cheaper,
-but it still counts toward your usage. On a 1M-context model Claude Code's own
-default waits until about 967,000 tokens, so late turns each carry close to a
-million tokens. At 400,000 they stay well under half that.
+but it still counts toward your usage. At 400,000 a turn on a 1M-context model
+stays well under half the window.
+
+Claude Code 2.1.334 made near 400,000 its own default on most current 1M-context
+models, and that change is still rolling out. Before it, Claude Code waited until
+about 967,000 tokens. SpecWithCode keeps passing the number, so your sessions
+compact at the same point on every Claude Code version and account, and the
+context meter can show it.
 
 Claude compacts at the smaller of this setting and the model's context window, so
 400,000 changes nothing on 200K-context models. That makes it a per-model default
@@ -73,14 +78,20 @@ in practice: it only applies to the 1M-context models where the cost builds up.
 To change it, set **Auto-compact after** in the Claude provider settings:
 
 - leave it empty for SpecWithCode's default, 400,000;
-- enter an integer from `100000` to `1000000`, for example `600000`, to keep more
-  of a long session verbatim before it is summarized;
-- enter `auto` to leave the window to Claude Code's own settings, including
-  anything you saved with `/autocompact` in the terminal.
+- enter `1000000` to keep the full 1M window. This is what `/autocompact 1m` does
+  in the terminal. If you rarely reach your usage limits, it is a fine choice;
+- enter another integer from `100000` to `1000000`, for example `600000`, to keep
+  more of a long session verbatim before it is summarized;
+- enter `auto` to follow Claude Code: the window you saved with `/autocompact`,
+  or its own default, which is near 400,000 on most current 1M-context models
+  from Claude Code 2.1.334 and about 967,000 on older versions. If you chose
+  `auto` earlier to get the full window, enter `1000000` now.
 
 SpecWithCode passes a number as a session setting, so inside SpecWithCode it takes precedence
-over `/autocompact`. Each Claude provider instance keeps its own value, so you can
-keep a second instance for long research sessions with a larger window.
+over `/autocompact`. A window saved with that command applies in the terminal and
+under `auto`; it does not change a number set here. The setting applies to sessions
+started after you change it. Each Claude provider instance keeps its own value, so
+you can keep a second instance for long research sessions with a larger window.
 
 SpecWithCode leaves Codex's compaction to Codex. Codex decides when to compact from the
 model's own window; to cap it, set `model_auto_compact_token_limit` in
