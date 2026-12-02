@@ -3,6 +3,9 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 
+import { BrowserSurfaceSlot } from "../../src/browser/BrowserSurfaceSlot";
+import { useBrowserSurfaceStore } from "../../src/browser/browserSurfaceStore";
+import { resolveHostedBrowserWebviewWrapperStyle } from "../../src/browser/hostedBrowserWebviewStyle";
 import { ChatCanvas } from "../../src/components/chat/ChatCanvas";
 import { useChatCanvas } from "../../src/components/chat/ChatCanvasContext";
 import { resolveDeviceMiniPlayerCornerRadius } from "../../src/components/preview/previewMiniPlayerLayout";
@@ -24,6 +27,8 @@ const device = params.get("kind") === "device";
 const width = Number(params.get("w") ?? 760);
 const height = Number(params.get("h") ?? 560);
 const composerHeight = 120;
+// Electron only: a real <webview> guest, placed the way the desktop app places it.
+const guest = params.get("guest");
 document.documentElement.classList.toggle("dark", dark);
 applyThemePalette("studio-chat", dark ? "dark" : "light");
 
@@ -89,32 +94,62 @@ function Player() {
         document.body.dataset.docked = String(Number(document.body.dataset.docked ?? 0) + 1);
       }}
     >
-      {() => (
-        <div
-          data-page=""
-          className="pointer-events-auto absolute inset-0 z-[48] flex flex-col overflow-hidden rounded-[inherit] bg-white text-sm text-neutral-800"
-          onPointerMove={() => {
-            document.body.dataset.pageMoves = String(
-              Number(document.body.dataset.pageMoves ?? 0) + 1,
-            );
-          }}
-        >
+      {(frame) =>
+        guest ? (
+          <BrowserSurfaceSlot
+            tabId="tab-1"
+            visible
+            cornerRadius={12}
+            zIndex={48}
+            fitSourceContent
+            layoutVersion={`${frame.x}:${frame.y}`}
+            className="absolute inset-0"
+          />
+        ) : (
           <div
-            data-page-toolbar=""
-            className="flex h-7 shrink-0 items-center gap-3 bg-neutral-800 px-2 text-xs text-white"
+            data-page=""
+            className="pointer-events-auto absolute inset-0 z-[48] flex flex-col overflow-hidden rounded-[inherit] bg-white text-sm text-neutral-800"
+            onPointerMove={() => {
+              document.body.dataset.pageMoves = String(
+                Number(document.body.dataset.pageMoves ?? 0) + 1,
+              );
+            }}
           >
-            <span>1 / 2</span>
-            <span>−</span>
-            <span>+</span>
-            <span className="ms-auto">⤓</span>
+            <div
+              data-page-toolbar=""
+              className="flex h-7 shrink-0 items-center gap-3 bg-neutral-800 px-2 text-xs text-white"
+            >
+              <span>1 / 2</span>
+              <span>−</span>
+              <span>+</span>
+              <span className="ms-auto">⤓</span>
+            </div>
+            <div className="p-3">
+              <h1 className="text-base font-semibold">The page's own toolbar stays visible</h1>
+              <p>A busy page renders under the title bar.</p>
+            </div>
           </div>
-          <div className="p-3">
-            <h1 className="text-base font-semibold">The page's own toolbar stays visible</h1>
-            <p>A busy page renders under the title bar.</p>
-          </div>
-        </div>
-      )}
+        )
+      }
     </MiniPlayerShell>
+  );
+}
+
+/** Stands in for the desktop host: one guest, fixed at the rect its slot reports. */
+function GuestHost({ src }: { src: string }) {
+  const presentation = useBrowserSurfaceStore((state) => state.byTabId["tab-1"] ?? null);
+  const style = resolveHostedBrowserWebviewWrapperStyle({
+    active: Boolean(presentation?.visible),
+    renderingActive: true,
+    cornerRadius: presentation?.cornerRadius ?? 0,
+    zIndex: presentation?.zIndex ?? 30,
+    rect: presentation?.rect ?? null,
+    hiddenSize: { width: 320, height: 240 },
+  });
+  return (
+    <div className="fixed overflow-hidden bg-muted/35" style={style} data-guest-wrapper="">
+      <webview src={src} webpreferences="plugins" style={{ width: "100%", height: "100%" }} />
+    </div>
   );
 }
 
@@ -140,6 +175,7 @@ function App() {
         </div>
         <Player />
       </ChatCanvas>
+      {guest ? <GuestHost src={guest} /> : null}
     </div>
   );
 }

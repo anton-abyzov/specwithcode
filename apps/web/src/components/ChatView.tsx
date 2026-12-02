@@ -642,7 +642,7 @@ import {
   type MessagesTimelineHistoryControls,
   type TimelineSubagentParent,
 } from "./chat/MessagesTimeline";
-import { JumpToLatestButton } from "./chat/JumpToLatestButton";
+import { JumpToLatestButton, JumpToLatestSlot } from "./chat/JumpToLatestButton";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveTimelineIsAtEnd, worktreeSetupAgentStarted } from "./chat/MessagesTimeline.logic";
@@ -16209,10 +16209,7 @@ export default function ChatView(props: ChatViewProps) {
 
               {/* scroll to end pill — shown when user has scrolled away from the live edge */}
               {showScrollToBottom && (
-                <div
-                  className="chat-scroll-to-bottom pointer-events-none absolute z-30 flex justify-center py-1.5"
-                  style={{ bottom: scrollToEndClearance + 4 }}
-                >
+                <JumpToLatestSlot bottom={scrollToEndClearance + 4}>
                   <JumpToLatestButton
                     onPointerDown={(event) => event.preventDefault()}
                     onJump={() => {
@@ -16220,7 +16217,7 @@ export default function ChatView(props: ChatViewProps) {
                       scrollToEnd(true);
                     }}
                   />
-                </div>
+                </JumpToLatestSlot>
               )}
             </div>
 
