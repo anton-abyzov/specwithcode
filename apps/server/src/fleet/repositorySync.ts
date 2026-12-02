@@ -150,7 +150,10 @@ export async function syncRepository(input: {
   const { path: cwd } = input;
   const options = { signal: input.signal };
   const hasOrigin = await local(cwd, ["remote", "get-url", "origin"], options);
-  if (!hasOrigin.ok || hasOrigin.text === "") return { kind: "no-remote" };
+  if (!hasOrigin.ok || hasOrigin.text === "") {
+    const opens = await local(cwd, ["rev-parse", "--git-dir"], options);
+    return { kind: opens.ok ? "no-remote" : "failed" };
+  }
   const address = input.address !== undefined ? input.address : await fetchOrigin(cwd, options);
   if (address === null) return { kind: "unreachable" };
   const main = await defaultBranch(cwd, address === hasOrigin.text ? "origin" : address, options);
@@ -195,7 +198,12 @@ async function mainCheckout(folder: string, options: GitOptions): Promise<string
   const real = await NodeFSP.realpath(folder).catch(() => null);
   if (real === null) return null;
   const top = await local(real, ["rev-parse", "--show-toplevel"], options).catch(() => null);
-  if (!top?.ok || (await NodeFSP.realpath(top.text).catch(() => null)) !== real) return null;
+  // A repository Git can't open (a broken config, for one) stays listed, so it can be reported.
+  if (!top?.ok) {
+    const git = await NodeFSP.lstat(NodePath.join(real, ".git")).catch(() => null);
+    return git?.isDirectory() ? real : null;
+  }
+  if ((await NodeFSP.realpath(top.text).catch(() => null)) !== real) return null;
   const parts = await local(
     real,
     ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"],

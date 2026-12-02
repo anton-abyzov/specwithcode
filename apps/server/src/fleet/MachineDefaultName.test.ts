@@ -15,7 +15,10 @@ const services = (label: string, fleet: ReadonlyArray<{ environmentId: string; l
   Layer.mergeAll(
     ServerSettings.layerTest(),
     Layer.mock(ServerEnvironment.ServerEnvironment)({
-      getDescriptor: Effect.succeed({ environmentId: EnvironmentId.make("env-m5"), label } as never),
+      getDescriptor: Effect.succeed({
+        environmentId: EnvironmentId.make("env-m5"),
+        label,
+      } as never),
     }),
     Layer.succeed(FleetTargets.FleetTargets, {
       load: Effect.succeed({ machines: fleet } as never),
@@ -25,7 +28,10 @@ const services = (label: string, fleet: ReadonlyArray<{ environmentId: string; l
 
 const start = (
   label: string,
-  input: { readonly before?: Nicknames; readonly fleet?: ReadonlyArray<{ environmentId: string; label: string }> } = {},
+  input: {
+    readonly before?: Nicknames;
+    readonly fleet?: ReadonlyArray<{ environmentId: string; label: string }>;
+  } = {},
 ) =>
   Effect.runPromise(
     Effect.gen(function* () {
@@ -48,7 +54,9 @@ describe("a machine nobody named", () => {
 
   it("keeps a name it already has, the computer name chosen on purpose included", async () => {
     const chosen = { name: "", updatedAt: "2026-11-14T00:00:00.000Z" };
-    const { named, nicknames } = await start("Anton M5MAX PROLED", { before: { "env-m5": chosen } });
+    const { named, nicknames } = await start("Anton M5MAX PROLED", {
+      before: { "env-m5": chosen },
+    });
     expect(named).toBe(false);
     expect(nicknames["env-m5"]?.name).toBe("");
   });

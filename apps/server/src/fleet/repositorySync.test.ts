@@ -140,6 +140,16 @@ it("reports an unreachable origin instead of failing", async () => {
   expect(await fetchOrigin(clone)).toBeNull();
 });
 
+it("reports a repository Git cannot open instead of dropping it", async () => {
+  const { clone } = repository("broken");
+  NodeFS.appendFileSync(NodePath.join(clone, ".git", "config"), "[broken\n");
+  const paths = await repositoriesOf(clone);
+  expect(paths).toEqual([clone]);
+  expect(repositorySyncNotes(await syncRepositories({ paths }))).toEqual([
+    { key: `failed:${clone}`, level: "problem", text: "broken: Git couldn't check it." },
+  ]);
+});
+
 it("keeps quiet about a repository with no remote", async () => {
   const folder = NodePath.join(base, "plain");
   NodeFS.mkdirSync(folder);
