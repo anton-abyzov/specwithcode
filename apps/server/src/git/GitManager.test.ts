@@ -49,6 +49,8 @@ import { decodeGitHubPullRequestListJson } from "../sourceControl/gitHubPullRequ
 import * as GitLabCli from "../sourceControl/GitLabCli.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { canCountGitProcesses, countingGitProcesses } from "../vcs/gitProcessCount.testHarness.ts";
+import { parseRemoteNamesInGitOrder } from "./remoteRefs.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProjectConfig from "../vcs/VcsProjectConfig.ts";
@@ -1257,6 +1259,75 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       expect(pullRequest?.number).toBe(217);
       expect(gitConfigReads.filter((key) => key === "remote.origin.url")).toHaveLength(1);
     }),
+  );
+
+  it.effect.skipIf(!canCountGitProcesses)(
+    "a pass of PR lookups over 40 worktrees starts at least 40% fewer git processes",
+    () =>
+      Effect.gen(function* () {
+        const repoDir = yield* makeTempDir("studio-git-manager-");
+        yield* initRepo(repoDir);
+        const remoteDir = yield* createBareRemote();
+        yield* runGit(repoDir, ["remote", "add", "origin", remoteDir]);
+        yield* runGit(repoDir, ["push", "-u", "origin", "main"]);
+        yield* runGit(repoDir, ["remote", "set-head", "origin", "main"]);
+        const worktreesDir = yield* makeTempDir("studio-git-manager-worktrees-");
+        const worktrees = Array.from({ length: 40 }, (_, index) => ({
+          cwd: NodePath.join(worktreesDir, `thread-${index}`),
+          branch: `feature/thread-${index}`,
+        }));
+        for (const { cwd, branch } of worktrees) {
+          yield* runGit(repoDir, ["worktree", "add", "-b", branch, cwd, "origin/main"]);
+        }
+
+        // One pass is what the PR sync does each minute: one lookup per worktree.
+        const measurePass = (manager: GitManager.GitManager["Service"]) =>
+          Effect.gen(function* () {
+            const lookUpAll = Effect.forEach(worktrees, (worktree) =>
+              manager.branchPullRequest(worktree),
+            );
+            yield* lookUpAll;
+            return yield* countingGitProcesses(lookUpAll);
+          });
+
+        // The driver as it was: both facts asked from git on every lookup.
+        const { manager: before } = yield* makeManager({
+          wrapVcsDriver: (service) => ({
+            ...service,
+            cachedRemoteNames: (cwd) =>
+              service
+                .execute({ operation: "GitManager.test.remotes", cwd, args: ["remote"] })
+                .pipe(Effect.map((result) => parseRemoteNamesInGitOrder(result.stdout))),
+            cachedDefaultBranchName: service.resolveDefaultBranchName,
+          }),
+        });
+        const { manager: after } = yield* makeManager();
+        const beforePass = yield* measurePass(before);
+        const afterPass = yield* measurePass(after);
+
+        expect(afterPass.value).toEqual(beforePass.value);
+        expect(beforePass.calls.length).toBeGreaterThanOrEqual(worktrees.length * 4);
+        expect(afterPass.calls.length).toBeLessThanOrEqual(beforePass.calls.length * 0.6);
+        const facts = (calls: ReadonlyArray<string>) =>
+          calls.filter((call) => /(^| )remote$|symbolic-ref refs\/remotes\//.test(call));
+        expect(facts(beforePass.calls)).toHaveLength(worktrees.length * 2);
+        expect(facts(afterPass.calls)).toHaveLength(0);
+        yield* Effect.logInfo("PR lookup pass over 40 worktrees", {
+          gitProcessesBefore: beforePass.calls.length,
+          gitProcessesAfter: afterPass.calls.length,
+        });
+        if (process.env.STUDIO_PERF_MEASUREMENT_FILE) {
+          NodeFS.writeFileSync(
+            process.env.STUDIO_PERF_MEASUREMENT_FILE,
+            `${JSON.stringify({
+              worktrees: worktrees.length,
+              gitProcessesBefore: beforePass.calls.length,
+              gitProcessesAfter: afterPass.calls.length,
+            })}\n`,
+          );
+        }
+      }),
+    120_000,
   );
 
   it.effect("turn-end refresh finds a new PR and keeps known PRs cached", () =>
