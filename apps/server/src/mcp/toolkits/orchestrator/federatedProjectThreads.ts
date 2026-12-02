@@ -13,6 +13,7 @@ import {
   formatStudioThreadHref,
   formatStudioThreadLink,
 } from "@specweave-studio/shared/studioThreadLinks";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -27,6 +28,11 @@ import { readCaller } from "../../threadAccess.ts";
 
 const MAX_PAGES_PER_MEMBER = 20;
 const PAGE_SIZE = 100;
+/**
+ * How long one other machine may take for its whole inventory. Past it the
+ * machine is listed as unavailable and the others' threads are returned.
+ */
+export const MEMBER_DEADLINE = Duration.seconds(20);
 
 interface MemberResult {
   readonly member: OrchestratorMcpProjectThreadInventoryMember;
@@ -224,6 +230,19 @@ export const listFederatedProjectThreads = (input: OrchestratorMcpThreadListInpu
                     ),
           });
         }).pipe(
+          // This machine's own list is local; only another machine can be slow to answer.
+          member.environmentId === scope.environmentId
+            ? (own) => own
+            : Effect.timeoutOrElse({
+                duration: MEMBER_DEADLINE,
+                orElse: () =>
+                  Effect.fail(
+                    new OrchestratorMcpFailure({
+                      code: "machine_unreachable",
+                      message: "This machine took too long to answer.",
+                    }),
+                  ),
+              }),
           Effect.catch((error: OrchestratorMcpFailure): Effect.Effect<MemberResult> =>
             Effect.succeed({
               member: {
@@ -237,7 +256,8 @@ export const listFederatedProjectThreads = (input: OrchestratorMcpThreadListInpu
             }),
           ),
         ),
-      { concurrency: 4 },
+      // Every machine at once: a slow one never keeps a fast one waiting for a turn.
+      { concurrency: "unbounded" },
     );
     const inventory = collected.map((result) => result.member);
     const unique = new Map(
