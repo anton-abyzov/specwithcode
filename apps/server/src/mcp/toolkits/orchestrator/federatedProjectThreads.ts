@@ -158,7 +158,7 @@ export const collectMemberThreads = (options: {
     }
     if (ranOutOfTime) {
       code = "machine_unreachable";
-      message = "This machine took too long to answer. Its list is incomplete.";
+      message = "This machine stopped answering. Its list is incomplete.";
     } else if (nextCursor !== null && found.size < needed) {
       code = "inventory_page_limit";
       message = "The inventory page limit was reached. List this binding explicitly to continue.";
