@@ -130,6 +130,26 @@ describe("runtime diagnostics in the v2 work log", () => {
     }
   });
 
+  it("shows folders behind origin as one calm line and unreachable origins as a warning", () => {
+    const notice = (signal: string, message: string) =>
+      workEntry({
+        ...baseItem,
+        id: TurnItemId.make(`turn-item:run:run-1:signal:${signal}`),
+        type: "system_notice",
+        message,
+      });
+    const line = "2 folders are behind origin. Nothing was changed.";
+    const calm = notice(
+      "repositories-behind",
+      `${line}\n\na (main): 3 commits behind origin/main.`,
+    );
+    expect(calm.label).toBe(line);
+    expect(calm.sourceActivityKind).toBeUndefined();
+    expect(
+      notice("repositories-synced", "a: this machine can't reach its origin.").sourceActivityKind,
+    ).toBe("runtime.warning");
+  });
+
   it("keeps retry progress visible while retaining its diagnostic detail", () => {
     const entry = workEntry(
       errorItem({

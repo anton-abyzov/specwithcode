@@ -374,7 +374,11 @@ describe("the follower of a handed-off thread", () => {
         expect(kept[0]?.text).toContain("on Onward finished: completed");
         // A later restart re-sends that wake at most; the launcher keeps one message.
         yield* Effect.gen(function* () {
-          yield* settled(third.world, Effect.sync(() => third.world.wakes.length), (n) => n >= 1);
+          yield* settled(
+            third.world,
+            Effect.sync(() => third.world.wakes.length),
+            (n) => n >= 1,
+          );
           yield* quiet(third.world);
         }).pipe(Effect.provide(third.layer));
         expect(kept).toHaveLength(1);

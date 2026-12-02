@@ -306,7 +306,8 @@ export const setup = (
     // A continuation exists here only once a takeover created it.
     getThreadShell: (id) =>
       Effect.sync(
-        () => (id.startsWith("handoff:") && !world.here.threads.has(id) ? null : shell(id)) as never,
+        () =>
+          (id.startsWith("handoff:") && !world.here.threads.has(id) ? null : shell(id)) as never,
       ),
     getThreadRecords: ((id: string) =>
       Effect.map(hereThread(id), (thread) => ({
@@ -324,8 +325,16 @@ export const setup = (
                   executionMachineId: thread.movedTo.environmentId,
                   epoch: thread.movedTo.epoch,
                   history: [
-                    { machine: self, to: "2026-10-20T13:00:00.000Z", epoch: thread.movedTo.epoch - 1 },
-                    { machine: thread.movedTo.environmentId, to: null, epoch: thread.movedTo.epoch },
+                    {
+                      machine: self,
+                      to: "2026-10-20T13:00:00.000Z",
+                      epoch: thread.movedTo.epoch - 1,
+                    },
+                    {
+                      machine: thread.movedTo.environmentId,
+                      to: null,
+                      epoch: thread.movedTo.epoch,
+                    },
                   ],
                 },
               },
@@ -363,7 +372,11 @@ export const setup = (
         if (!ended(find()?.status)) yield* Effect.sleep(Math.min(input.timeoutMs, 10));
         const run = find();
         world.changed.fire();
-        return { threadId: input.threadId, run: run ?? null, timedOut: !ended(run?.status) && run !== undefined };
+        return {
+          threadId: input.threadId,
+          run: run ?? null,
+          timedOut: !ended(run?.status) && run !== undefined,
+        };
       })) as never,
     sendToThread: (input) =>
       Effect.sync(() => {
@@ -485,10 +498,7 @@ export const setup = (
     ),
     Layer.provideMerge(ServerSecretStore.layer),
     Layer.provideMerge(
-      ServerConfig.layerTest(
-        process.cwd(),
-        fleet.baseDir ?? { prefix: "studio-remote-workers-" },
-      ),
+      ServerConfig.layerTest(process.cwd(), fleet.baseDir ?? { prefix: "studio-remote-workers-" }),
     ),
     Layer.provideMerge(NodeServices.layer),
   );
@@ -542,7 +552,7 @@ export const allow = (access: "auto" | "full-access" = "auto", machineId = "m1")
  */
 export const quiet = (world: Pick<World, "inFlight">) =>
   Effect.promise(async () => {
-    for (let calm = 0; calm < 50; ) {
+    for (let calm = 0; calm < 50;) {
       await new Promise<void>((resolve) => setImmediate(resolve));
       calm = world.inFlight === 0 ? calm + 1 : 0;
     }

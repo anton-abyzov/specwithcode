@@ -481,6 +481,27 @@ describe("buildThreadFeed", () => {
     expect(presented.some((entry) => entry.type === "run-fold")).toBe(false);
   });
 
+  it("shows folders behind origin as one line with the folders in its detail", () => {
+    const line = "2 folders are behind origin. Nothing was changed.";
+    const message = `${line}\n\na (main): 3 commits behind origin/main.`;
+    const item = {
+      ...base("turn-item:run:run-1:signal:repositories-behind", "2026-06-20T00:00:02.000Z", 1),
+      type: "system_notice" as const,
+      message,
+    };
+    const presented = deriveThreadFeedPresentation(
+      buildThreadFeed([projected(item, 0)]),
+      null,
+      new Set(),
+    );
+    const activities = presented.flatMap((entry) =>
+      entry.type === "activity-group" ? entry.activities : [],
+    );
+    expect(activities[0]).toMatchObject({ summary: line, detail: message });
+    expect(workEntryRowLabel(activities[0]!.workEntry)).toBe(line);
+    expect(workEntryRowLabel(activities[0]!.workEntry, true)).toBe(message);
+  });
+
   it("presents a usage-limit stop as a warning while preserving its explanation", () => {
     const message = "Plan usage limit reached. Try again after reset.";
     const entries = buildThreadFeed([

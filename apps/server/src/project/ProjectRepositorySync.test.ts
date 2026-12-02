@@ -13,72 +13,49 @@ import { expect, it, vi } from "vite-plus/test";
 import * as ServerConfig from "../config.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as IdAllocator from "../orchestration-v2/IdAllocator.ts";
-import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 
 import {
   makeFirstPassOfRun,
+  makeNoticeMemory,
   makeRepositorySyncRuntime,
-  quietRepeatedSkips,
-  threadFolders,
 } from "./ProjectRepositorySync.ts";
 
-const skipped = {
-  title: "Repositories not updated",
-  message: "Didn't update a: it's on fix/x, not main.",
-  skipped: "Didn't update a: it's on fix/x, not main.",
-};
-
-it("tells a project about the same skips once an hour", () => {
-  const project = "project-quiet";
-  expect(quietRepeatedSkips(project, skipped, 1_000)).toEqual(skipped);
-  expect(quietRepeatedSkips(project, skipped, 2_000)).toBeNull();
-  expect(quietRepeatedSkips(project, skipped, 1_000 + 60 * 60 * 1000)).toEqual(skipped);
+it("tells a project about a folder and reason once a day, across restarts", async () => {
+  const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "swc-notices-"));
+  const file = NodePath.join(folder, "notices.json");
+  const day = 24 * 60 * 60 * 1000;
+  const note = (key: string, text: string) => ({ key, level: "behind" as const, text });
+  try {
+    const untold = makeNoticeMemory(file);
+    const first = [note("uncommitted:/a", "130 changes")];
+    expect(await untold("p", first, 1_000)).toEqual(first);
+    expect(await untold("p", [note("uncommitted:/a", "131 changes")], 2_000)).toEqual([]);
+    // A new reason is told alone; another project is told on its own.
+    const reason = note("behind:/a", "now clean");
+    expect(await untold("p", [...first, reason], 3_000)).toEqual([reason]);
+    expect(await untold("q", first, 3_000)).toEqual(first);
+    expect(await makeNoticeMemory(file)("p", first, 4_000)).toEqual([]);
+    expect(await untold("p", first, 1_000 + day)).toEqual(first);
+  } finally {
+    NodeFS.rmSync(folder, { recursive: true, force: true });
+  }
 });
 
-it("still reports updates when only the skips repeat", () => {
-  const project = "project-updates";
-  quietRepeatedSkips(project, skipped, 1_000);
-  const both = {
-    title: "Updated repositories",
-    message: `Updated from origin: b.\n${skipped.message}`,
-    skipped: skipped.skipped,
-  };
-  expect(quietRepeatedSkips(project, both, 2_000)?.message).toBe("Updated from origin: b.");
-});
-
-it("tells again as soon as what was skipped changes", () => {
-  const project = "project-changes";
-  quietRepeatedSkips(project, skipped, 1_000);
-  const other = { ...skipped, message: "Didn't update b: x.", skipped: "Didn't update b: x." };
-  expect(quietRepeatedSkips(project, other, 2_000)).toEqual(other);
-});
-
-it("counts a running thread's saved repositories as in use", () => {
-  const project = {
-    workspaceRoot: "/work/app",
-    workspaceSettings: {
-      environment: {
-        additionalFolders: ["/work/y"],
-        repositories: [
-          { id: "m", localPath: null },
-          { id: "x", localPath: "/work/x" },
-        ],
-      },
-    },
-  } as never;
-  expect(threadFolders(null, project)).toEqual([
-    "/work/app",
-    "/work/y",
-    NodePath.join("/work/app", ".studio-repositories", "m"),
-    "/work/x",
-  ]);
-  expect(threadFolders("/trees/a", project)).toEqual([
-    "/trees/a",
-    "/work/y",
-    NodePath.join("/work/app", ".studio-repositories", "m"),
-    "/work/x",
-  ]);
-  expect(threadFolders("/trees/a", null)).toEqual(["/trees/a"]);
+it("keeps the memory in the process when the file cannot be used", async () => {
+  const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "swc-notices-"));
+  const file = NodePath.join(folder, "broken.json");
+  NodeFS.writeFileSync(file, "{not json");
+  const gone = NodePath.join(folder, "missing", "notices.json");
+  const notes = [{ key: "failed:/a", level: "problem" as const, text: "x" }];
+  try {
+    for (const path of [file, gone]) {
+      const untold = makeNoticeMemory(path);
+      expect(await untold("p", notes, 1)).toEqual(notes);
+      expect(await untold("p", notes, 2)).toEqual([]);
+    }
+  } finally {
+    NodeFS.rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 it("syncs a run once across prepare, start and retries", () => {
@@ -129,20 +106,27 @@ let turns = 0;
 async function firstTurnIn(
   project: Record<string, unknown>,
   baseDir: string,
-): Promise<{ readonly messages: ReadonlyArray<string>; readonly started: number }> {
+  worktreePath: string | null = null,
+  stateDir = baseDir,
+): Promise<{
+  readonly messages: ReadonlyArray<string>;
+  readonly ids: ReadonlyArray<string>;
+  readonly started: number;
+}> {
   const turn = ++turns;
   const messages: Array<string> = [];
+  const ids: Array<string> = [];
   const write = vi.fn((input: { readonly events: ReadonlyArray<any> }) =>
-    Effect.sync(() => void messages.push(input.events[0].payload.message)),
+    Effect.sync(() => {
+      messages.push(input.events[0].payload.message);
+      ids.push(input.events[0].payload.id);
+    }),
   );
   const startTurn = vi.fn(() => Effect.succeed({} as never));
   const layer = Layer.mergeAll(
     IdAllocator.layer,
     Layer.mock(EventSink.EventSinkV2)({ write: write as never }),
-    Layer.mock(ProjectionStore.ProjectionStoreV2)({
-      getShellSnapshot: () => Effect.succeed({ threads: [] } as never),
-    }),
-    Layer.succeed(ServerConfig.ServerConfig, { baseDir } as never),
+    Layer.succeed(ServerConfig.ServerConfig, { baseDir, stateDir } as never),
     NodeServicesPath.layer,
   );
   await Effect.runPromise(
@@ -159,11 +143,11 @@ async function firstTurnIn(
         rootNodeId: "node",
         runOrdinal: 1,
         providerThread: { id: "provider-thread" },
-        appThread: { projectId: `project-${turn}` },
+        appThread: { projectId: `project-${turn}`, worktreePath },
       } as never);
     }).pipe(Effect.provide(layer)),
   );
-  return { messages, started: startTurn.mock.calls.length };
+  return { messages, ids, started: startTurn.mock.calls.length };
 }
 
 it("leaves other chats' checkouts alone and says nothing in a chat with no project", async () => {
@@ -171,7 +155,7 @@ it("leaves other chats' checkouts alone and says nothing in a chat with no proje
   const before = head();
   try {
     const turn = await firstTurnIn({ id: "scratch", workspaceRoot: root }, base);
-    expect(turn).toEqual({ messages: [], started: 1 });
+    expect(turn).toEqual({ messages: [], ids: [], started: 1 });
     expect(head()).toBe(before);
     expect(head()).not.toBe(origin);
   } finally {
@@ -187,7 +171,7 @@ it("leaves an assistant's folder alone", async () => {
       { id: "aide", workspaceRoot: root, workspaceSettings: { kind: "personal" } },
       NodePath.join(base, "elsewhere"),
     );
-    expect(turn).toEqual({ messages: [], started: 1 });
+    expect(turn).toEqual({ messages: [], ids: [], started: 1 });
     expect(head()).toBe(before);
   } finally {
     NodeFS.rmSync(base, { recursive: true, force: true });
@@ -201,13 +185,56 @@ it("fetches and reports a real project's repositories without changing its check
     const turn = await firstTurnIn(
       { id: "code", workspaceRoot: root },
       NodePath.join(base, "elsewhere"),
+      null,
+      base,
     );
     expect(turn.started).toBe(1);
     expect(turn.messages).toEqual([
-      "Didn't update behind: origin has 1 new commit. Pull when you are ready.\nDidn't update dirty: it has 1 uncommitted change.",
+      "2 folders are behind origin. Nothing was changed.\n\nbehind (main): 1 commit behind origin/main.\ndirty (main): 1 commit behind origin/main, 1 uncommitted change.",
     ]);
+    // Clients draw this id as a calm row.
+    expect(turn.ids[0]).toMatch(/:signal:repositories-behind$/);
     expect(head()).toBe(before);
     expect(head()).not.toBe(origin);
+  } finally {
+    NodeFS.rmSync(base, { recursive: true, force: true });
+  }
+}, 30_000);
+
+it("hides folders behind from a thread with its own worktree, but not a problem", async () => {
+  const { base, root } = folderWithCheckouts();
+  const project = { id: "code", workspaceRoot: root };
+  try {
+    const worktree = NodePath.join(base, "tree");
+    expect(
+      (await firstTurnIn(project, NodePath.join(base, "elsewhere"), worktree, base)).messages,
+    ).toEqual([]);
+    // Hidden is not told: a thread in the project folder still hears it, once.
+    expect(
+      (await firstTurnIn(project, NodePath.join(base, "elsewhere"), null, base)).messages,
+    ).toHaveLength(1);
+    expect(
+      (await firstTurnIn(project, NodePath.join(base, "elsewhere"), null, base)).messages,
+    ).toEqual([]);
+    NodeChildProcess.execFileSync("git", [
+      "-C",
+      NodePath.join(root, "other-chat", "dirty"),
+      "remote",
+      "set-url",
+      "origin",
+      NodePath.join(base, "gone.git"),
+    ]);
+    // The fetch of moments ago is reused, so the broken origin needs a new folder.
+    const moved = NodePath.join(base, "moved");
+    NodeFS.renameSync(root, moved);
+    const down = await firstTurnIn(
+      { id: "code", workspaceRoot: moved },
+      NodePath.join(base, "elsewhere"),
+      worktree,
+      base,
+    );
+    expect(down.messages).toEqual(["dirty: this machine can't reach its origin."]);
+    expect(down.ids[0]).toMatch(/:signal:repositories-synced$/);
   } finally {
     NodeFS.rmSync(base, { recursive: true, force: true });
   }
