@@ -18,11 +18,6 @@ export interface ChatCanvasPreview {
   /** Height of the player's title bar; the frame is this plus the content. */
   readonly chrome?: number;
   readonly lastInteraction?: PreviewMiniPlayerState["lastInteraction"];
-  /**
-   * Set while a drag runs: the chat lane as it was when the drag began. Chat
-   * holds still under a moving player and settles once, on release.
-   */
-  readonly heldChat?: ChatCanvasLane;
 }
 
 export interface ChatCanvasLane {
@@ -80,25 +75,7 @@ export function resolveChatCanvasLayout({
   };
   let frame: PreviewMiniPlayerFrame | null = null;
   let overlapsChat = false;
-  const heldChat = preview?.heldChat;
-  if (preview && heldChat && container.width > 0 && container.height > 0) {
-    // The player sits exactly where it will rest on release, so nothing jumps
-    // when the pointer lifts; only chat waits for the drag to end.
-    const { heldChat: _held, ...settledPreview } = preview;
-    frame = resolveChatCanvasLayout({
-      container,
-      preview: settledPreview,
-      padding,
-      maxChatWidth,
-      minChatWidth,
-      composerHeight,
-      detailsCard,
-    }).frame;
-    chat = heldChat;
-    overlapsChat = Boolean(
-      frame && frame.x < heldChat.left + heldChat.width && frame.x + frame.width > heldChat.left,
-    );
-  } else if (preview && container.width > 0 && container.height > 0) {
+  if (preview && container.width > 0 && container.height > 0) {
     frame = resolvePreviewMiniPlayerFrame({ ...preview, container });
     // A drag may put the player anywhere. Chat moves aside while a readable
     // lane fits to the player's left; past that the player floats over the

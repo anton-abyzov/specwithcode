@@ -41,7 +41,6 @@ function ChatStandIn() {
   const canvas = useChatCanvas();
   const chat = canvas?.layout.chat;
   if (!chat) return null;
-  document.body.dataset.chatLeft = String(chat.left);
   return (
     <>
       <div

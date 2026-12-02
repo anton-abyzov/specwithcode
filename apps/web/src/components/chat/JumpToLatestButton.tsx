@@ -28,6 +28,8 @@ export function JumpToLatestSlot({ bottom, children }: { bottom: number; childre
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
+    // The label grows with "New" and with the language; the slot's width does not.
+    if (element.firstElementChild) observer.observe(element.firstElementChild);
     return () => observer.disconnect();
   }, []);
   const shift = canvas
@@ -44,6 +46,7 @@ export function JumpToLatestSlot({ bottom, children }: { bottom: number; childre
     <div
       ref={elementRef}
       data-jump-to-latest-slot=""
+      data-jump-to-latest-shift={shift.x}
       className="chat-scroll-to-bottom pointer-events-none absolute z-30 flex justify-center py-1.5"
       style={{
         bottom: bottom + shift.lift,
