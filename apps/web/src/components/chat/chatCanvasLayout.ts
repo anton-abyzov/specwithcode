@@ -54,7 +54,12 @@ export function resolveChatCanvasLayout({
   minChatWidth?: number;
   composerHeight?: number;
   detailsCard?: PreviewMiniPlayerObstacles["detailsCard"];
-}) {
+}): {
+  chat: ChatCanvasLane;
+  frame: PreviewMiniPlayerFrame | null;
+  overlapsChat: boolean;
+  overlapsDetailsCard: boolean;
+} {
   const centeredWidth = Math.max(0, Math.min(maxChatWidth, container.width - padding * 2));
   // A workspace card that does not fit beside the centered chat first moves
   // chat left, only as far as it needs. Chat narrows only after it reaches the
@@ -77,15 +82,22 @@ export function resolveChatCanvasLayout({
   let overlapsChat = false;
   const heldChat = preview?.heldChat;
   if (preview && heldChat && container.width > 0 && container.height > 0) {
-    chat = heldChat;
-    const heldRight = heldChat.left + heldChat.width;
-    const obstacles = {
+    // The player sits exactly where it will rest on release, so nothing jumps
+    // when the pointer lifts; only chat waits for the drag to end.
+    const { heldChat: _held, ...settledPreview } = preview;
+    frame = resolveChatCanvasLayout({
+      container,
+      preview: settledPreview,
+      padding,
+      maxChatWidth,
+      minChatWidth,
+      composerHeight,
       detailsCard,
-      composer: { left: heldChat.left, right: heldRight, height: composerHeight },
-    };
-    // Over the held lane the player keeps off the message box, as it will after release.
-    frame = resolvePreviewMiniPlayerFrame({ ...preview, container, obstacles });
-    overlapsChat = frame.x < heldRight && frame.x + frame.width > heldChat.left;
+    }).frame;
+    chat = heldChat;
+    overlapsChat = Boolean(
+      frame && frame.x < heldChat.left + heldChat.width && frame.x + frame.width > heldChat.left,
+    );
   } else if (preview && container.width > 0 && container.height > 0) {
     frame = resolvePreviewMiniPlayerFrame({ ...preview, container });
     // A drag may put the player anywhere. Chat moves aside while a readable
