@@ -232,7 +232,7 @@ export async function repositoriesOf(
 }
 
 /** Where a project's saved repository lives: its own folder, or one the project manages. */
-export const savedRepositoryFolder = (
+const savedRepositoryFolder = (
   workspaceRoot: string,
   repository: { readonly id: string; readonly localPath?: string | null | undefined },
 ) => repository.localPath ?? NodePath.join(workspaceRoot, MANAGED_REPOSITORIES, repository.id);
