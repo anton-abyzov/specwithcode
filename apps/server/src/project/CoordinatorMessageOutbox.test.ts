@@ -67,7 +67,9 @@ describe("coordinator message outbox", () => {
       yield* box.flush.pipe(Effect.forkChild);
       // No clock moves: the fast machine's row goes out while the slow machine's call hangs.
       yield* Deferred.await(delivered);
-      yield* Effect.yieldNow;
+      // The state is written just after the answer; wait for the write, not for a turn count.
+      while ((yield* store.all).find((row) => row.id === fastRow.id)!.state !== "delivered")
+        yield* Effect.yieldNow;
       const rows = yield* store.all;
       expect(rows.find((row) => row.id === fastRow.id)!.state).toBe("delivered");
       expect(rows.filter((row) => row.peerEnvironmentId === LINUX).map((row) => row.state)).toEqual(
@@ -81,6 +83,7 @@ describe("coordinator message outbox", () => {
   it.effect("a sender's own pass does not wait for a pass stuck on another machine", () =>
     Effect.gen(function* () {
       const store = yield* CoordinatorMessageStore;
+      const stuck = yield* Deferred.make<void>();
       const sends: string[] = [];
       const box = yield* makeOutbox({
         store,
@@ -97,14 +100,53 @@ describe("coordinator message outbox", () => {
                 count: 1,
               });
         },
-        receipt: () => Effect.never,
+        receipt: (row) =>
+          row.peerEnvironmentId === LINUX
+            ? Deferred.succeed(stuck, undefined).pipe(Effect.andThen(Effect.never))
+            : Effect.succeed(undefined),
       });
       yield* box.flushPeer(LINUX).pipe(Effect.forkChild);
-      yield* Effect.yieldNow;
+      // The other machine's pass is inside its call and holds that machine's lock.
+      yield* Deferred.await(stuck);
       yield* box.flushPeer(BUILD_HOST);
+      // A timed pass leaves the stuck machine to the pass it already has, and returns.
+      yield* box.flush;
       expect(sends).toEqual(["message-fast"]);
       expect((yield* store.all).find((row) => row.id === fastRow.id)!.state).toBe("delivered");
     }).pipe(Effect.provide(layerMemory([...slowMachineRows, fastRow]))),
+  );
+
+  it.effect("asks nothing of a machine whose messages are all settled", () =>
+    Effect.gen(function* () {
+      const store = yield* CoordinatorMessageStore;
+      let reads = 0;
+      const box = yield* makeOutbox({
+        store: {
+          ...store,
+          all: Effect.suspend(() => {
+            reads++;
+            return store.all;
+          }),
+        },
+        authorize: () => Effect.die("settled rows need no check"),
+        receiverProject: () => Effect.die("settled rows need no project"),
+        deliver: () => Effect.die("settled rows are not sent"),
+        receipt: () => Effect.die("settled rows need no receipt"),
+      });
+      yield* box.flush;
+      // One read to see there is nothing to do; no pass per machine.
+      expect(reads).toBe(1);
+    }).pipe(
+      Effect.provide(
+        layerMemory([
+          outgoing("message-settled-read", "finding", { peerEnvironmentId: LINUX, state: "read" }),
+          outgoing("message-settled-quiet", "finding", {
+            peerEnvironmentId: BUILD_HOST,
+            receiptStopped: true,
+          }),
+        ]),
+      ),
+    ),
   );
 
   it.effect("keeps one machine's messages in order across concurrent passes", () =>

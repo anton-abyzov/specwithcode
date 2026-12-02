@@ -13,8 +13,10 @@ import {
   formatStudioThreadHref,
   formatStudioThreadLink,
 } from "@specweave-studio/shared/studioThreadLinks";
+import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
@@ -57,6 +59,35 @@ function qualifyThread(
   };
 }
 
+const TOO_SLOW = "This machine took too long to answer.";
+const tooSlow = () =>
+  new OrchestratorMcpFailure({ code: "machine_unreachable", message: TOO_SLOW });
+const isTooSlow = (error: OrchestratorMcpFailure) =>
+  error.code === "machine_unreachable" && error.message === TOO_SLOW;
+
+/**
+ * Waits for a call to another machine until `deadline` (clock milliseconds) and
+ * no longer. The call itself is not cut off: it ends under its own limit and
+ * cleans up its connection as usual; only the wait for it stops.
+ */
+const within = <A, R>(
+  call: Effect.Effect<A, OrchestratorMcpFailure, R>,
+  deadline: number | undefined,
+): Effect.Effect<A, OrchestratorMcpFailure, R> =>
+  deadline === undefined
+    ? call
+    : Effect.gen(function* () {
+        const remaining = deadline - (yield* Clock.currentTimeMillis);
+        if (remaining <= 0) return yield* tooSlow();
+        const running = yield* Effect.forkDetach(call);
+        return yield* Fiber.join(running).pipe(
+          Effect.timeoutOrElse({
+            duration: Duration.millis(remaining),
+            orElse: () => Effect.fail(tooSlow()),
+          }),
+        );
+      });
+
 /** Fetch enough of each ordered member to form a correct global page, with bounded work. */
 export const collectMemberThreads = (options: {
   readonly member: LogicalProjectMember;
@@ -65,9 +96,11 @@ export const collectMemberThreads = (options: {
   readonly fetchPage: (
     input: OrchestratorMcpThreadListInput,
   ) => Effect.Effect<OrchestratorMcpThreadListResult, OrchestratorMcpFailure>;
+  /** Clock milliseconds after which no further page is waited for. */
+  readonly deadline?: number | undefined;
 }): Effect.Effect<MemberResult, OrchestratorMcpFailure> =>
   Effect.gen(function* () {
-    const { member, machine, input, fetchPage } = options;
+    const { member, machine, input, fetchPage, deadline } = options;
     const needed = (input.cursor ?? 0) + (input.limit ?? 50);
     const found = new Map<string, OrchestratorMcpThreadListItem>();
     let cursor = 0;
@@ -75,14 +108,29 @@ export const collectMemberThreads = (options: {
     let code: string | undefined;
     let message: string | undefined;
     let nextCursor: number | null = 0;
+    let ranOutOfTime = false;
     for (let page = 0; page < MAX_PAGES_PER_MEMBER; page++) {
-      const result = yield* fetchPage({
-        ...input,
-        machine: "local", // A peer must never transitively federate this request.
-        projectId: member.projectId,
-        cursor,
-        limit: PAGE_SIZE,
-      });
+      const answer = yield* within(
+        fetchPage({
+          ...input,
+          machine: "local", // A peer must never transitively federate this request.
+          projectId: member.projectId,
+          cursor,
+          limit: PAGE_SIZE,
+        }),
+        deadline,
+      ).pipe(
+        // Out of time after at least one page: keep what was read and say it is incomplete.
+        Effect.catchIf(
+          (error) => page > 0 && isTooSlow(error),
+          () => Effect.succeed(undefined),
+        ),
+      );
+      if (answer === undefined) {
+        ranOutOfTime = true;
+        break;
+      }
+      const result = answer;
       if (
         result.projectId !== member.projectId ||
         result.threads.some(
@@ -110,7 +158,10 @@ export const collectMemberThreads = (options: {
       if (nextCursor === null || found.size >= needed) break;
       cursor = nextCursor;
     }
-    if (nextCursor !== null && found.size < needed) {
+    if (ranOutOfTime) {
+      code = "machine_unreachable";
+      message = "This machine took too long to answer. Its list is incomplete.";
+    } else if (nextCursor !== null && found.size < needed) {
       code = "inventory_page_limit";
       message = "The inventory page limit was reached. List this binding explicitly to continue.";
     }
@@ -170,6 +221,11 @@ export const listFederatedProjectThreads = (input: OrchestratorMcpThreadListInpu
       members,
       (member) =>
         Effect.gen(function* () {
+          // This machine's own list is local; only another machine can be slow to answer.
+          const deadline =
+            member.environmentId === scope.environmentId
+              ? undefined
+              : (yield* Clock.currentTimeMillis) + Duration.toMillis(MEMBER_DEADLINE);
           const target =
             member.environmentId === scope.environmentId
               ? { kind: "local" as const }
@@ -193,20 +249,21 @@ export const listFederatedProjectThreads = (input: OrchestratorMcpThreadListInpu
                     Effect.map(Option.getOrUndefined),
                     Effect.mapError(() => failure("The linked project could not be read.")),
                   )
-                : yield* workers
-                    .proxy({
+                : yield* within(
+                    workers.proxy({
                       machine,
                       tool: "studio_project_read",
                       arguments: { projectId: member.projectId },
-                    })
-                    .pipe(
-                      Effect.flatMap(Schema.decodeUnknownEffect(Project)),
-                      Effect.mapError((error) =>
-                        Schema.is(OrchestratorMcpFailure)(error)
-                          ? error
-                          : failure("The linked project could not be verified."),
-                      ),
-                    );
+                    }),
+                    deadline,
+                  ).pipe(
+                    Effect.flatMap(Schema.decodeUnknownEffect(Project)),
+                    Effect.mapError((error) =>
+                      Schema.is(OrchestratorMcpFailure)(error)
+                        ? error
+                        : failure("The linked project could not be verified."),
+                    ),
+                  );
             if (linked === undefined || !isLogicalProjectBinding(linked, logical, member))
               return yield* failure(
                 "The linked project no longer belongs to this logical project.",
@@ -216,6 +273,7 @@ export const listFederatedProjectThreads = (input: OrchestratorMcpThreadListInpu
             member,
             machine,
             input: request,
+            deadline,
             fetchPage:
               target.kind === "local"
                 ? (page) => service.listThreads(scope, page)
@@ -230,19 +288,6 @@ export const listFederatedProjectThreads = (input: OrchestratorMcpThreadListInpu
                     ),
           });
         }).pipe(
-          // This machine's own list is local; only another machine can be slow to answer.
-          member.environmentId === scope.environmentId
-            ? (own) => own
-            : Effect.timeoutOrElse({
-                duration: MEMBER_DEADLINE,
-                orElse: () =>
-                  Effect.fail(
-                    new OrchestratorMcpFailure({
-                      code: "machine_unreachable",
-                      message: "This machine took too long to answer.",
-                    }),
-                  ),
-              }),
           Effect.catch((error: OrchestratorMcpFailure): Effect.Effect<MemberResult> =>
             Effect.succeed({
               member: {

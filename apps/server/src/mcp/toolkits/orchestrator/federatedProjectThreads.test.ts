@@ -100,6 +100,8 @@ function setup(
     offline?: string;
     /** A machine that accepts the call and never answers. */
     hung?: string;
+    /** That machine stops answering after this many thread pages. */
+    hungAfterPages?: number;
     revoked?: string;
     alien?: string;
     duplicateRemoteMember?: boolean;
@@ -187,6 +189,12 @@ function setup(
               }
             : { ...result };
         }
+        if (
+          options.hungAfterPages !== undefined &&
+          requests.filter((request) => request.tool === "studio_thread_list").length >
+            options.hungAfterPages
+        )
+          return yield* Effect.never;
         const result = pageOf(
           binding,
           rows[binding.projectId] ?? [],
@@ -314,6 +322,26 @@ describe("canonical project thread inventory", () => {
         result.members?.find((binding) => binding.environmentId === m1.environmentId),
       ).toMatchObject({ status: "complete" });
       expect(result.threads).toHaveLength(2);
+    }),
+  );
+
+  it.effect("keeps the pages a machine sent before it stopped answering", () =>
+    Effect.gen(function* () {
+      const many = Array.from({ length: 150 }, (_, index) => thread(`remote-${index}`, index));
+      const fixture = setup({
+        members: [local, m1],
+        rows: { [local.projectId]: [thread("here", 1)], [m1.projectId]: many },
+        hungAfterPages: 1,
+      });
+      const pending = yield* fixture.list({ limit: 200 }).pipe(Effect.forkChild);
+      yield* TestClock.adjust(MEMBER_DEADLINE);
+      const result = yield* Fiber.join(pending);
+      expect(
+        result.members?.find((binding) => binding.environmentId === m1.environmentId),
+      ).toMatchObject({ status: "partial", code: "machine_unreachable" });
+      // The first page of 100 and this machine's own thread.
+      expect(result.threads).toHaveLength(101);
+      expect(result.partial).toBe(true);
     }),
   );
 
