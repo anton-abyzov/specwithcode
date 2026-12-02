@@ -100,11 +100,11 @@ describe("chat canvas layout", () => {
       });
       const frame = moving.frame!;
       expect(moving.chat).toEqual(start.chat);
-      // Beside the lane it follows the pointer; over it, it rests on the message box
-      // or slides the last few pixels into the margin.
-      if (frame.x >= heldRight) expect(frame.y).toBe(600);
-      else expect(frame).toMatchObject({ x, y: 900 - 180 - 12 - 200 });
-      expect(Math.abs(frame.x - x)).toBeLessThanOrEqual(12);
+      // Beside the lane it follows the pointer. Over it, it waits in the margin while
+      // that is the shorter way clear, then rests on the message box.
+      if (frame.x >= heldRight) {
+        expect(frame).toMatchObject({ x: x >= heldRight ? x : heldRight + 12, y: 600 });
+      } else expect(frame).toMatchObject({ x, y: 900 - 180 - 12 - 200 });
     }
     const released = resolve(1344, { ...preview, position: { x: 12, y: 600 } });
     expect(released.chat).toEqual(resolve(1344, null).chat);
