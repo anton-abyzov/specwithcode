@@ -46,7 +46,7 @@ export function JumpToLatestSlot({ bottom, children }: { bottom: number; childre
     <div
       ref={elementRef}
       data-jump-to-latest-slot=""
-      data-jump-to-latest-shift={shift.x}
+      data-jump-to-latest-preview={canvas?.layout.frame ? "" : undefined}
       className="chat-scroll-to-bottom pointer-events-none absolute z-30 flex justify-center py-1.5"
       style={{
         bottom: bottom + shift.lift,

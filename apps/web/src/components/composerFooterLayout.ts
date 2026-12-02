@@ -312,17 +312,16 @@ export function publishChatPanelHeight(panel: HTMLElement | null | undefined): v
 }
 
 /**
- * The pill's usual columns. A pill moved aside for the floating preview is
- * measured where it would be without that move, so its height above the
- * composer does not change as it moves.
+ * The columns whose attached cards the pill must clear. While a preview
+ * floats, the pill may move sideways into any column, so it clears every
+ * card; that keeps its height the same wherever it goes.
  */
-function homeColumn(button: HTMLElement): { left: number; right: number } {
-  const rect = button.getBoundingClientRect();
-  const shift = Number(
-    button.closest<HTMLElement>("[data-jump-to-latest-slot]")?.dataset.jumpToLatestShift ?? 0,
-  );
-  const x = Number.isFinite(shift) ? shift : 0;
-  return { left: rect.left - x, right: rect.right - x };
+function clearedColumns(button: HTMLElement): { left: number; right: number } {
+  const slot = button.closest<HTMLElement>("[data-jump-to-latest-slot]");
+  if (slot?.dataset.jumpToLatestPreview !== undefined) {
+    return { left: Number.NEGATIVE_INFINITY, right: Number.POSITIVE_INFINITY };
+  }
+  return button.getBoundingClientRect();
 }
 
 /**
@@ -341,7 +340,7 @@ export function measureScrollToEndClearance(overlay: HTMLElement, overlayHeight:
   return resolveScrollToEndClearance({
     overlayHeight,
     mainSurfaceTop: mainSurface.getBoundingClientRect().top,
-    button: homeColumn(button),
+    button: clearedColumns(button),
     attachments: Array.from(
       overlay.querySelectorAll<HTMLElement>('[data-composer-banner-surface="attached"]'),
       (element) => element.getBoundingClientRect(),
