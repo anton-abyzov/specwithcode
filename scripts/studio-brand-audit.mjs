@@ -126,8 +126,6 @@ const SEPARATELY_LICENSED_PACKAGES = new Map([
 check("upstream MIT provenance retained exactly", () => {
   // Exactly once and byte for byte; later notices follow under their own headings.
   assertInheritedNoticeRetained(read("THIRD_PARTY_NOTICES.md"), upstreamLicense());
-  assert.match(read("UPSTREAM.md"), /T3 Tools Inc/);
-  assert.match(read("UPSTREAM.md"), new RegExp(upstream));
   assert.match(read("scripts/lib/third-party-licenses.ts"), /\["@specweave-studio\/"\]/);
 });
 check("project terms remain separate from inherited notices", () => {
@@ -406,9 +404,8 @@ const UPSTREAM_NAMING_TOOLCHAIN_FILES = new Set([
 // `inUpstreamTree` tells whether a path exists in the pinned upstream tree.
 function isUpstreamReferenceFile(p, inUpstreamTree) {
   return (
-    // MIT provenance: the retained upstream notice and the record of the fork point.
+    // The retained MIT notice, which names its copyright holder.
     p === "THIRD_PARTY_NOTICES.md" ||
-    p === "UPSTREAM.md" ||
     // This audit and the preservation audits name upstream to detect and map it.
     p === "scripts/studio-brand-audit.mjs" ||
     UPSTREAM_NAMING_TOOLCHAIN_FILES.has(p) ||
@@ -727,6 +724,14 @@ function expectNoLeftovers(kind, summary) {
 }
 check("no upstream product, vendor or domain name outside the documented references", () => {
   expectNoLeftovers("names", "upstream name(s) left in the tree:");
+});
+check("notices name no other product outside the retained notice", () => {
+  // The notice names its copyright holder; the text around it, and the rest
+  // of the file, name no other product. No separate provenance file is kept:
+  // the pin is this script's own constant.
+  const notices = read("THIRD_PARTY_NOTICES.md");
+  assert.doesNotMatch(notices.split(upstreamLicense()).join(""), UPSTREAM_NAME);
+  assert.ok(!existsSync(join(root, "UPSTREAM.md")), "UPSTREAM.md must not return to the root");
 });
 check("no upstream store, invite or signing identifier", () => {
   expectNoLeftovers("accounts", "upstream account identifier(s) left in the tree:");
