@@ -62,9 +62,6 @@ function qualifyThread(
 const TOO_SLOW = "This machine took too long to answer.";
 const tooSlow = () =>
   new OrchestratorMcpFailure({ code: "machine_unreachable", message: TOO_SLOW });
-const isTooSlow = (error: OrchestratorMcpFailure) =>
-  error.code === "machine_unreachable" && error.message === TOO_SLOW;
-
 /**
  * Waits for a call to another machine until `deadline` (clock milliseconds) and
  * no longer. The call itself is not cut off: it ends under its own limit and
@@ -120,9 +117,10 @@ export const collectMemberThreads = (options: {
         }),
         deadline,
       ).pipe(
-        // Out of time after at least one page: keep what was read and say it is incomplete.
+        // The machine stopped answering after at least one page, at this limit or the
+        // call's own: keep what was read and say it is incomplete.
         Effect.catchIf(
-          (error) => page > 0 && isTooSlow(error),
+          (error) => page > 0 && error.code === "machine_unreachable",
           () => Effect.succeed(undefined),
         ),
       );
