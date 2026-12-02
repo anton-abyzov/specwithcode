@@ -203,9 +203,18 @@ async function gitCannotOpen(real: string, options: GitOptions): Promise<boolean
   if (stat.isFile()) {
     const text = await NodeFSP.readFile(entry, "utf8").catch(() => "");
     const target = /^gitdir: (.+)$/m.exec(text)?.[1]?.trim();
-    if (!target) return false;
+    if (!target) return true;
     own = NodePath.resolve(real, target);
-    if (NodePath.basename(NodePath.dirname(own)) === "worktrees") return false;
+    const has = (path: string) =>
+      NodeFSP.lstat(path).then(
+        () => true,
+        () => false,
+      );
+    // Git marks a linked worktree's folder with `commondir`; a pruned one has no folder left.
+    const linked = (await has(own))
+      ? await has(NodePath.join(own, "commondir"))
+      : NodePath.basename(NodePath.dirname(own)) === "worktrees";
+    if (linked) return false;
   }
   const used = await local(real, ["rev-parse", "--absolute-git-dir"], options).catch(() => null);
   if (!used?.ok) return true;
