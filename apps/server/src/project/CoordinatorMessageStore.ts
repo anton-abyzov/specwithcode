@@ -340,17 +340,19 @@ export const layer = Layer.effect(
       Effect.gen(function* () {
         const text = yield* encodeStoreFile({ version: 1, messages });
         const temporary = `${filePath}.${(yield* crypto.randomUUIDv4).slice(0, 8)}.tmp`;
-        yield* Effect.scoped(
+        // Stat the open file handle before rename so an external replacement
+        // arriving right after rename cannot pair its stamp with our bytes.
+        const stamp = yield* Effect.scoped(
           Effect.gen(function* () {
             const file = yield* fileSystem.open(temporary, { flag: "w", mode: 0o600 });
             yield* file.writeAll(new TextEncoder().encode(text));
             yield* file.sync;
+            return statStamp(yield* file.stat);
           }),
         );
         yield* fileSystem.chmod(temporary, 0o600);
         yield* fileSystem.rename(temporary, filePath);
-        const stamp = yield* currentStamp.pipe(Effect.orElseSucceed(() => undefined));
-        cached = stamp === undefined ? null : { stamp, records: messages };
+        cached = { stamp, records: messages };
       }).pipe(
         Effect.tapError(() =>
           Effect.sync(() => {

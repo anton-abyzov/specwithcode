@@ -126,6 +126,15 @@ const make = Effect.gen(function* () {
         sql.withTransaction(
           Effect.gen(function* () {
             const { projectId, threadId, nativeThreadId, runId } = identity;
+            // Re-check inside the transaction so a project deletion that committed
+            // after contextSnapshot cannot have its purged receipt recreated.
+            const liveProject = yield* sql<{ readonly project_id: string }>`
+      SELECT project_id FROM projection_projects
+      WHERE project_id = ${projectId} AND deleted_at IS NULL
+      LIMIT 1`;
+            if (liveProject.length === 0) {
+              return yield* new ProjectWorkspaceError({ projectId, code: "not_found" });
+            }
             const key = scopeKey(identity);
             const compactions =
               nativeThreadId === null

@@ -128,4 +128,84 @@ describe("CoordinatorMessageStore", () => {
         }).pipe(Effect.provide(NodeServices.layer)),
       ),
   );
+
+  it.effect(
+    "does not pair an external replacement's stat stamp with our own written bytes on rename race",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const baseFs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const baseDir = yield* baseFs.makeTempDirectoryScoped({ prefix: "coord-msg-race-" });
+          const serverConfigLayer = ServerConfig.ServerConfig.layerTest(baseDir, baseDir);
+          const config = yield* ServerConfig.ServerConfig.pipe(Effect.provide(serverConfigLayer));
+          const storeFile = path.join(config.stateDir, "coordinator-messages.json");
+
+          const first = makeRecord("msg-00001", "Local write");
+          const external = makeRecord("msg-00002", "External race");
+          let injectExternalOnRename = true;
+
+          const racingFs = FileSystem.make({
+            ...baseFs,
+            rename: (oldPath, newPath) =>
+              baseFs.rename(oldPath, newPath).pipe(
+                Effect.tap(() =>
+                  Effect.gen(function* () {
+                    if (!injectExternalOnRename || newPath !== storeFile) return;
+                    injectExternalOnRename = false;
+                    // Simulate another process atomically replacing storeFile
+                    // immediately after our rename finishes.
+                    const extTmp = `${storeFile}.race.tmp`;
+                    yield* baseFs.writeFileString(
+                      extTmp,
+                      stringifyJson({ version: 1, messages: [first, external] }),
+                    );
+                    yield* baseFs.rename(extTmp, storeFile);
+                  }),
+                ),
+              ),
+          });
+
+          const layer = CoordinatorMessageStore.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                NodeServices.layer,
+                NodeCrypto.layer,
+                serverConfigLayer.pipe(Layer.provide(NodeServices.layer)),
+              ).pipe(Layer.merge(Layer.succeed(FileSystem.FileSystem, racingFs))),
+            ),
+          );
+
+          yield* Effect.gen(function* () {
+            const store = yield* CoordinatorMessageStore.CoordinatorMessageStore;
+            const now = 1_700_000_000_000;
+
+            yield* store.update(now, (records) => ({
+              records: [...records, first],
+              result: undefined,
+            }));
+
+            // The external replacement has a different inode/stat than our
+            // temporary handle, so the next read reloads it instead of serving stale bytes.
+            const loaded = yield* store.all;
+            assert.deepStrictEqual(
+              loaded.map((record) => record.externalId),
+              ["msg-00001", "msg-00002"],
+            );
+
+            // A subsequent update preserves the external record rather than clobbering it.
+            const third = makeRecord("msg-00003", "Follow-up write");
+            yield* store.update(now, (records) => ({
+              records: [...records, third],
+              result: undefined,
+            }));
+            const afterFollowUp = yield* store.all;
+            assert.deepStrictEqual(
+              afterFollowUp.map((record) => record.externalId),
+              ["msg-00001", "msg-00002", "msg-00003"],
+            );
+          }).pipe(Effect.provide(layer));
+        }).pipe(Effect.provide(NodeServices.layer)),
+      ),
+  );
 });

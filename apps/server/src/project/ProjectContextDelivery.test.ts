@@ -525,6 +525,59 @@ it.layer(layer)("Project context durable delivery", (it) => {
       assert.deepStrictEqual(events, ["snapshot:start", "snapshot:end", "tx:start", "tx:end"]);
     }),
   );
+  it.effect(
+    "fails with not_found and does not recreate receipts if the project is deleted after contextSnapshot",
+    () =>
+      Effect.gen(function* () {
+        const input = yield* seed("delete-race");
+        const baseSql = yield* SqlClient.SqlClient;
+        const baseWorkspace = yield* Workspace.ProjectWorkspaceService;
+        const projectStore = yield* ProjectStore.ProjectStoreV2;
+
+        const racingWorkspace: Workspace.ProjectWorkspaceService["Service"] = {
+          ...baseWorkspace,
+          contextSnapshot: (...args) =>
+            baseWorkspace.contextSnapshot(...args).pipe(
+              Effect.tap(() =>
+                projectStore
+                  .apply({
+                    sequence: 2,
+                    eventId: EventId.make("delete-race-evt"),
+                    aggregateKind: "project",
+                    aggregateId: input.projectId,
+                    occurredAt: "now",
+                    commandId: null,
+                    causationEventId: null,
+                    correlationId: null,
+                    metadata: {},
+                    type: "project.deleted",
+                    payload: { projectId: input.projectId, deletedAt: "now" },
+                  })
+                  .pipe(Effect.orDie),
+              ),
+            ),
+        };
+
+        const racingLayer = Layer.fresh(Delivery.layer).pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.succeed(SqlClient.SqlClient, baseSql),
+              Layer.succeed(Workspace.ProjectWorkspaceService, racingWorkspace),
+            ),
+          ),
+        );
+
+        const error = yield* Effect.gen(function* () {
+          return yield* (yield* Delivery.ProjectContextDelivery).prepare(input);
+        }).pipe(Effect.provide(racingLayer), Effect.flip);
+
+        assert.equal(error.code, "not_found");
+        assert.deepEqual(
+          yield* baseSql`SELECT * FROM project_context_deliveries WHERE project_id=${input.projectId}`,
+          [],
+        );
+      }),
+  );
 });
 
 it("bounds snapshots and Unicode without silently retaining removed sections", () => {

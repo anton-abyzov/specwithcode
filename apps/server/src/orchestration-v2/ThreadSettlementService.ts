@@ -538,23 +538,13 @@ export const make = Effect.gen(function* () {
     if (mergedPullRequest !== null) {
       // The merge just confirmed a terminal state the lookup caches can still
       // call open (branch answers live two minutes, the sweep runs every
-      // minute). Drop cached branch answers only for the merged PR's project
-      // (or another checkout of the same repository) so unrelated projects keep
-      // their warm git status cache; the provider summary still confirms checks
-      // and review readiness after this merge.
-      const mergedProject = projects.get(mergedPullRequest.projectId);
-      const mergedRepoKey = mergedProject?.repositoryIdentity?.canonicalKey?.toLowerCase() ?? null;
+      // minute). Drop cached branch answers only for the merged PR's project so
+      // unrelated projects keep their warm git status cache; the provider
+      // summary still confirms checks and review readiness after this merge.
       const cwds = [
         ...new Set(
           lookupCandidates
-            .filter((thread) => {
-              if (thread.projectId === mergedPullRequest.projectId) return true;
-              if (mergedRepoKey === null) return false;
-              return (
-                projects.get(thread.projectId)?.repositoryIdentity?.canonicalKey?.toLowerCase() ===
-                mergedRepoKey
-              );
-            })
+            .filter((thread) => thread.projectId === mergedPullRequest.projectId)
             .map((thread) => lookupCwdByThreadId.get(thread.id))
             .filter((cwd): cwd is string => cwd !== undefined),
         ),
@@ -648,7 +638,15 @@ export const make = Effect.gen(function* () {
               return;
             }
           }
-          const pullRequest = yield* pullRequestFor(group);
+          const pullRequest = yield* pullRequestFor(group).pipe(
+            Effect.tapCause((cause) =>
+              Cause.hasInterruptsOnly(cause)
+                ? Effect.void
+                : Effect.sync(() => {
+                    lastLookupByGroup.set(groupKey, { checkedAtMs: nowMs, maxUpdatedAtMs });
+                  }),
+            ),
+          );
           if (pullRequest === undefined) return;
           lastLookupByGroup.set(groupKey, { checkedAtMs: nowMs, maxUpdatedAtMs });
           yield* Effect.forEach(group, (thread) => settleThread(thread, pullRequest), {
