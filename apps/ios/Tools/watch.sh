@@ -54,7 +54,7 @@ shots() {
   boot "$watch"
   xcrun simctl install "$watch" "$WATCH_APP"
   mkdir -p "$OUT/shots"
-  for fixture in ${FIXTURES:-home empty looking ready thinking talking reply approval details phone-only settings}; do
+  for fixture in ${FIXTURES:-home empty looking ready heard thinking talking reply approval details phone-only settings}; do
     xcrun simctl terminate "$watch" "$WATCH_BUNDLE" >/dev/null 2>&1 || true
     xcrun simctl launch "$watch" "$WATCH_BUNDLE" -SWCWatchFixture "$fixture" >/dev/null
     sleep "${WAIT:-4}"

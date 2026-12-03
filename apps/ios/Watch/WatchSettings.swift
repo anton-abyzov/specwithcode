@@ -11,6 +11,10 @@ final class WatchSettings {
   var speaksReplies: Bool { didSet { defaults.set(speaksReplies, forKey: "speaksReplies") } }
   /// Listen again after a spoken reply, without a tap.
   var handsFree: Bool { didSet { defaults.set(handsFree, forKey: "handsFree") } }
+  /// What was heard is sent after a short pause; off waits for a tap.
+  var sendsAfterPause: Bool { didSet { defaults.set(sendsAfterPause, forKey: "sendsAfterPause") } }
+  /// Ask the assistant for answers short enough to listen to.
+  var shortAnswers: Bool { didSet { defaults.set(shortAnswers, forKey: "shortAnswers") } }
   var rate: SpeechRate { didSet { defaults.set(rate.rawValue, forKey: "speechRate") } }
 
   init(defaults: UserDefaults = .standard) {
@@ -18,6 +22,8 @@ final class WatchSettings {
     coordinatorId = defaults.string(forKey: "coordinatorId")
     speaksReplies = defaults.object(forKey: "speaksReplies") as? Bool ?? true
     handsFree = defaults.object(forKey: "handsFree") as? Bool ?? true
+    sendsAfterPause = defaults.object(forKey: "sendsAfterPause") as? Bool ?? true
+    shortAnswers = defaults.object(forKey: "shortAnswers") as? Bool ?? true
     rate = defaults.string(forKey: "speechRate").flatMap(SpeechRate.init) ?? .normal
   }
 }

@@ -3,7 +3,9 @@ import SWCWatchCore
 
 /// Screens the watch app can open on sample data: `-SWCWatchFixture <name>`.
 enum WatchFixture: String, CaseIterable {
-  case home, empty, looking, ready, thinking, talking, reply, approval, details, phoneOnly = "phone-only", settings
+  case home, empty, looking, ready, heard, thinking, talking, reply, approval, details, phoneOnly = "phone-only", settings
+  /// Plays the whole flow by itself, for a screen recording.
+  case demo
 }
 
 /// What the launch arguments ask for.
@@ -110,7 +112,7 @@ final class FixtureLink: PhoneLinking {
       return WatchReply(ok: true, conversation: chat(target))
     case .close:
       return WatchReply(ok: true)
-    case let .say(_, target):
+    case let .say(_, target, _):
       var running = chat(target)
       running.isRunning = true
       chats[target] = running

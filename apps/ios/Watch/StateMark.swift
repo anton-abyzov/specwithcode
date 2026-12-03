@@ -12,14 +12,44 @@ struct StateMark: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    TimelineView(.animation(minimumInterval: 1 / 30, paused: phase == .ready || phase == .needsYou || reduceMotion || frozenAt != nil)) { context in
+    TimelineView(.animation(minimumInterval: 1 / 30, paused: phase == .needsYou || reduceMotion || frozenAt != nil)) { context in
       let time = frozenAt ?? (reduceMotion ? 0.6 : context.date.timeIntervalSinceReferenceDate)
-      Canvas { canvas, area in
-        draw(in: &canvas, area: area, time: time)
+      ZStack {
+        // A halo that breathes slowly at rest and faster while working.
+        Circle()
+          .fill(RadialGradient(colors: [haloColor.opacity(0.55), .clear], center: .center, startRadius: size * 0.2, endRadius: size * 0.82))
+          .frame(width: size * 1.7, height: size * 1.7)
+          .scaleEffect(0.86 + 0.14 * (sin(time * haloSpeed) * 0.5 + 0.5))
+          .opacity(showsHalo ? 1 : 0)
+        Canvas { canvas, area in
+          draw(in: &canvas, area: area, time: time)
+        }
+        .frame(width: size, height: size)
+        .scaleEffect(phase == .talking ? 1 + 0.03 * sin(time * 7) : 1)
       }
     }
     .frame(width: size, height: size)
+    .animation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.3), value: phase)
     .accessibilityHidden(true)
+  }
+
+  /// Small marks, such as Home's corner logo, have no halo.
+  private var showsHalo: Bool { size >= 44 }
+
+  private var haloColor: Color {
+    switch phase {
+    case .needsYou: WatchTheme.warn
+    case .talking: WatchTheme.iris
+    default: Color(red: 0.36, green: 0.42, blue: 0.96)
+    }
+  }
+
+  private var haloSpeed: Double {
+    switch phase {
+    case .thinking: 3.2
+    case .talking: 5
+    default: 1.1
+    }
   }
 
   private func draw(in canvas: inout GraphicsContext, area: CGSize, time: Double) {
@@ -56,7 +86,7 @@ struct StateMark: View {
       let dot = side * 0.1
       canvas.fill(Path(ellipseIn: CGRect(x: side / 2 - dot / 2, y: side * 0.69, width: dot, height: dot)), with: white)
 
-    case .ready, .thinking:
+    case .ready, .heard, .thinking:
       var chevron = Path()
       chevron.move(to: CGPoint(x: side * 0.24, y: side * 0.34))
       chevron.addLine(to: CGPoint(x: side * 0.42, y: side * 0.5))

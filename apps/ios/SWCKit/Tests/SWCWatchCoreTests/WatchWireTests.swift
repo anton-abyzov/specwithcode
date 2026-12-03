@@ -7,7 +7,7 @@ import Testing
 
   @Test func commandsSurviveCoding() {
     let commands: [WatchCommand] = [
-      .snapshot, .open(thread), .close(thread), .say(text: "Ship it", to: thread),
+      .snapshot, .open(thread), .close(thread), .say(text: "Ship it", to: thread, spoken: true),
       .answer(requestId: "req-1", decision: "approve", in: thread),
     ]
     for command in commands {

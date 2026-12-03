@@ -43,7 +43,7 @@ import SWCWatchCore
   @Test func unknownTargetsAreRefused() async {
     let (_, bridge, _) = await make()
     let ghost = WatchTarget(kind: .thread, environmentId: "nope", itemId: "nope")
-    for command in [WatchCommand.open(ghost), .say(text: "hi", to: ghost), .answer(requestId: "r", decision: "approve", in: ghost)] {
+    for command in [WatchCommand.open(ghost), .say(text: "hi", to: ghost, spoken: false), .answer(requestId: "r", decision: "approve", in: ghost)] {
       let reply = await bridge.handle(command)
       #expect(!reply.ok)
       #expect(reply.message == WatchBridge.goneMessage)
@@ -53,7 +53,7 @@ import SWCWatchCore
   }
 
   @Test func sayingSomethingBringsAReply() async {
-    let (_, bridge, _) = await make()
+    let (model, bridge, _) = await make()
     let percy = bridge.snapshot().coordinators[0].target
     var pushed: [WatchConversation] = []
     bridge.onPush = { if case let .conversation(chat) = $0 { pushed.append(chat) } }
@@ -63,8 +63,13 @@ import SWCWatchCore
     #expect(opened.ok)
     let before = opened.conversation?.replyId
 
-    let said = await bridge.handle(.say(text: "  What is running?  ", to: percy))
+    let said = await bridge.handle(.say(text: "  What is running?  ", to: percy, spoken: true))
     #expect(said.ok)
+    // The words reach the assistant trimmed, with the note that asks for a short answer.
+    let sent = model.session(for: .aide(ProjectRef(environmentId: percy.environmentId, projectId: percy.itemId))).rows.compactMap { row -> String? in
+      if case let .user(text, _, _) = row.kind { return text } else { return nil }
+    }.last
+    #expect(sent == "What is running?\n\n" + SpokenText.listeningNote)
     await wait { bridge.conversation().map { !$0.isRunning && $0.replyId != before } ?? false }
     let chat = bridge.conversation()
     #expect(chat?.replyId != before)
@@ -78,7 +83,7 @@ import SWCWatchCore
   @Test func emptyWordsAreRefused() async {
     let (_, bridge, _) = await make()
     let percy = bridge.snapshot().coordinators[0].target
-    let reply = await bridge.handle(.say(text: "   ", to: percy))
+    let reply = await bridge.handle(.say(text: "   ", to: percy, spoken: true))
     #expect(!reply.ok)
   }
 

@@ -14,7 +14,7 @@ struct SpecWithCodeWatchApp: App {
       defaults.removePersistentDomain(forName: "swc-watch-fixture")
       let settings = WatchSettings(defaults: defaults)
       if fixture == .reply { settings.speaksReplies = false }
-      store = WatchStore(link: FixtureLink(fixture: fixture), speaker: SilentSpeaker(holds: fixture == .talking), settings: settings, listensByItself: false)
+      store = WatchStore(link: FixtureLink(fixture: fixture), speaker: SilentSpeaker(holds: fixture == .talking), settings: settings, listensByItself: false, isStill: fixture != .demo)
     } else {
       store = WatchStore(link: LivePhoneLink(), speaker: SystemSpeaker(), settings: WatchSettings(), listensByItself: launch.say == nil)
     }
@@ -43,6 +43,12 @@ struct SpecWithCodeWatchApp: App {
       store.showsSettings = true
     case .ready:
       store.talk()
+    case .heard:
+      store.talk()
+      try? await Task.sleep(for: .milliseconds(300))
+      store.heard("ask field notes app to publish spec weave 3.1")
+    case .demo:
+      await playDemo()
     case .thinking, .talking, .reply:
       store.talk()
       await store.say("What is running?")
@@ -50,6 +56,25 @@ struct SpecWithCodeWatchApp: App {
       if let waiting = store.snapshot.needsYou.first { store.open(waiting) }
     case .phoneOnly:
       if let waiting = store.snapshot.needsYou.dropFirst().first { store.open(waiting) }
+    }
+  }
+}
+
+extension SpecWithCodeWatchApp {
+  /// Home, a spoken request, the answer, then an approval, with nobody tapping.
+  private func playDemo() async {
+    func pause(_ seconds: Double) async { try? await Task.sleep(for: .milliseconds(Int(seconds * 1000))) }
+    await pause(2)
+    store.talk()
+    await pause(1.6)
+    store.heard("ask field notes app to publish spec weave 3.1")
+    await pause(7.5)
+    store.end()
+    await pause(1.2)
+    if let waiting = store.snapshot.needsYou.first { store.open(waiting) }
+    await pause(3)
+    if let approval = store.session?.state.conversation?.approval, let approve = approval.choices.first {
+      await store.answer(approve, to: approval)
     }
   }
 }

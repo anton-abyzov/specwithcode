@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import NaturalLanguage
 
 /// Reads a reply aloud.
 @MainActor
@@ -46,6 +47,10 @@ final class SystemSpeaker: NSObject, Speaking, AVSpeechSynthesizerDelegate {
     try? AVAudioSession.sharedInstance().setActive(true)
     let utterance = AVSpeechUtterance(string: text)
     utterance.rate = rate.value
+    // A Russian reply in a Russian voice, whatever the watch's own language.
+    if let language = NLLanguageRecognizer.dominantLanguage(for: text)?.rawValue, let voice = AVSpeechSynthesisVoice(language: language) {
+      utterance.voice = voice
+    }
     synthesizer.speak(utterance)
   }
 

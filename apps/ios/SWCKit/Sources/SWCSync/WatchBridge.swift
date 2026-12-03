@@ -47,10 +47,11 @@ public final class WatchBridge {
       if let session, Self.watchTarget(session.id) == target { close() }
       return WatchReply(ok: true)
 
-    case let .say(text, target):
+    case let .say(text, target, spoken):
       guard let chat = chatTarget(target) else { return .refused(Self.goneMessage) }
-      let words = WatchText.cap(text, WatchLimits.said)
+      var words = WatchText.cap(text, WatchLimits.said)
       guard !words.isEmpty else { return .refused("Nothing to send.") }
+      if spoken { words += "\n\n" + SpokenText.listeningNote }
       open(chat)
       commandProblem = nil
       do {

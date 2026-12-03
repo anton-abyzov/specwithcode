@@ -13,6 +13,9 @@ final class WatchSessionModel: Identifiable, Hashable {
   var state = SessionState()
   /// An answer to a request is on its way.
   var isAnswering = false
+  /// When what was heard is sent by itself; nil waits for a tap.
+  var sendsAt: Date?
+  @ObservationIgnored var countdown: Task<Void, Never>?
   /// Counts up each time the session wants the system dictation sheet.
   var listenRequests = 0
 
@@ -35,9 +38,13 @@ final class WatchStore {
   @ObservationIgnored private let speaker: any Speaking
   /// Sample data never opens the dictation sheet by itself.
   @ObservationIgnored let listensByItself: Bool
+  /// A still capture: nothing moves or sends by itself.
+  @ObservationIgnored let isStill: Bool
+  static let sendPause: Duration = .seconds(3)
   @ObservationIgnored private var pendingWords: String?
 
-  init(link: any PhoneLinking, speaker: any Speaking, settings: WatchSettings, listensByItself: Bool = true) {
+  init(link: any PhoneLinking, speaker: any Speaking, settings: WatchSettings, listensByItself: Bool = true, isStill: Bool = false) {
+    self.isStill = isStill
     self.link = link
     self.speaker = speaker
     self.settings = settings
@@ -119,8 +126,51 @@ final class WatchStore {
   func end() {
     guard let session else { return }
     speaker.stop()
+    session.countdown?.cancel()
     self.session = nil
     Task { _ = await link.send(.close(session.target)) }
+  }
+
+  /// Dictation returned words: show them, spelled as the app spells its own
+  /// words and the person's projects, and send after a pause unless told to wait.
+  func heard(_ raw: String) {
+    guard let session else { return }
+    let words = HeardText.corrected(raw, names: snapshot.coordinators.map(\.title))
+    run(session.state.heard(words))
+    guard session.state.phase == .heard else { return }
+    Haptics.play(.heard)
+    session.countdown?.cancel()
+    session.sendsAt = nil
+    guard settings.sendsAfterPause, !isStill else { return }
+    session.sendsAt = Date().addingTimeInterval(3)
+    session.countdown = Task { [weak self, weak session] in
+      try? await Task.sleep(for: Self.sendPause)
+      guard !Task.isCancelled, let self, let session, self.session === session else { return }
+      await self.sendHeard()
+    }
+  }
+
+  func sendHeard() async {
+    guard let session, let words = session.state.draft else { return }
+    session.countdown?.cancel()
+    session.sendsAt = nil
+    await say(words)
+  }
+
+  /// Drops what was heard and listens again.
+  func sayAgain() {
+    guard let session else { return }
+    session.countdown?.cancel()
+    session.sendsAt = nil
+    session.state.discardDraft()
+    requestListening(session)
+  }
+
+  func dropHeard() {
+    guard let session else { return }
+    session.countdown?.cancel()
+    session.sendsAt = nil
+    session.state.discardDraft()
   }
 
   func say(_ text: String) async {
@@ -128,7 +178,8 @@ final class WatchStore {
     let words = WatchText.cap(text, WatchLimits.said)
     guard !words.isEmpty else { return }
     run(session.state.willSend(words))
-    let reply = await link.send(.say(text: words, to: session.target))
+    Haptics.play(.sent)
+    let reply = await link.send(.say(text: words, to: session.target, spoken: settings.speaksReplies && settings.shortAnswers))
     guard self.session === session else { return }
     if reply.ok {
       if let chat = reply.conversation { apply(chat, to: session) }
@@ -162,12 +213,18 @@ final class WatchStore {
 
   private func apply(_ chat: WatchConversation, to session: WatchSessionModel) {
     if !chat.title.isEmpty { session.title = chat.title }
-    run(session.state.apply(chat, speaks: settings.speaksReplies))
+    let before = session.state.phase
+    let effect = session.state.apply(chat, speaks: settings.speaksReplies)
+    run(effect)
+    let after = session.state.phase
+    if after == .needsYou, before != .needsYou { Haptics.play(.needsYou) }
+    if before == .thinking, after == .ready || after == .talking { Haptics.play(.replied) }
+    if chat.problem != nil, before == .thinking, after == .ready, effect == nil, session.state.shownReply == nil { Haptics.play(.failed) }
   }
 
   private func run(_ effect: SessionState.Effect?) {
     switch effect {
-    case let .speak(text, _): speaker.speak(text, rate: settings.rate)
+    case let .speak(text, _): speaker.speak(SpokenText.forListening(text), rate: settings.rate)
     case .stopSpeaking: speaker.stop()
     case nil: break
     }

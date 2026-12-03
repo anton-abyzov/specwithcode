@@ -109,4 +109,37 @@ import Testing
     #expect(state.interrupt() == .stopSpeaking)
     #expect(state.phase == .ready)
   }
+
+  @Test func heardWordsWaitUntilSent() {
+    var state = SessionState()
+    _ = state.apply(chat(), speaks: true)
+    #expect(state.heard("  open a worktree  ") == nil)
+    #expect(state.phase == .heard)
+    #expect(state.draft == "open a worktree")
+    #expect(state.willSend("open a worktree") == nil)
+    #expect(state.draft == nil)
+    #expect(state.phase == .thinking)
+  }
+
+  @Test func heardWordsCanBeDropped() {
+    var state = SessionState()
+    _ = state.apply(chat(), speaks: true)
+    _ = state.heard("delete everything")
+    state.discardDraft()
+    #expect(state.phase == .ready)
+    #expect(state.draft == nil)
+    #expect(state.heard("   ") == nil)
+    #expect(state.phase == .ready)
+  }
+
+  @Test func hearingStopsSpeechAndAnApprovalStillWins() {
+    var state = SessionState()
+    _ = state.apply(chat(), speaks: true)
+    _ = state.willSend("Hi")
+    _ = state.apply(chat(replyId: "a2", reply: "Hello."), speaks: true)
+    #expect(state.heard("one more") == .stopSpeaking)
+    #expect(state.phase == .heard)
+    _ = state.apply(chat(running: true, replyId: "a2", reply: "Hello.", approval: approval), speaks: true)
+    #expect(state.phase == .needsYou)
+  }
 }

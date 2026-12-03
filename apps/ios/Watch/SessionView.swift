@@ -5,6 +5,7 @@ struct SessionView: View {
   let store: WatchStore
   let session: WatchSessionModel
   @State private var showsReply = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   private var state: SessionState { session.state }
 
@@ -13,10 +14,16 @@ struct SessionView: View {
       Color.black.ignoresSafeArea()
       if let approval = state.conversation?.approval {
         ApprovalCardView(store: store, session: session, approval: approval)
+          .transition(.move(edge: .bottom).combined(with: .opacity))
+      } else if let draft = state.draft {
+        HeardView(store: store, session: session, words: draft)
+          .transition(.move(edge: .bottom).combined(with: .opacity))
       } else {
         conversation
+          .transition(.opacity)
       }
     }
+    .animation(reduceMotion ? nil : .spring(duration: 0.35), value: state.phase)
     .overlay(alignment: .bottom) {
       if state.conversation?.approval == nil { controls }
     }
@@ -29,7 +36,7 @@ struct SessionView: View {
     }
     .navigationBarBackButtonHidden()
     .onChange(of: session.listenRequests) {
-      Dictation.present { words in Task { await store.say(words) } }
+      Dictation.present { words in store.heard(words) }
     }
     .sheet(isPresented: $showsReply) {
       ScrollView {
@@ -48,13 +55,14 @@ struct SessionView: View {
         .foregroundStyle(WatchTheme.muted)
         .lineLimit(1)
       Button { store.tapMark() } label: {
-        StateMark(phase: state.phase, size: 58, frozenAt: store.listensByItself ? nil : 0.6)
+        StateMark(phase: state.phase, size: 58, frozenAt: store.isStill ? 0.6 : nil)
       }
       .buttonStyle(.plain)
       .accessibilityLabel(state.phase == .talking ? "Stop talking" : "Speak")
       Text(state.phase.label)
         .font(.headline)
         .foregroundStyle(WatchTheme.ink)
+        .contentTransition(.opacity)
         .accessibilityIdentifier("session-phase")
       caption
       Spacer(minLength: 44)
@@ -91,7 +99,7 @@ struct SessionView: View {
           .frame(width: 44, height: 44)
           .background(WatchTheme.control, in: Circle())
       } onSubmit: { words in
-        Task { await store.say(words) }
+        store.heard(words)
       }
       .buttonStyle(.plain)
       .accessibilityLabel("Speak")

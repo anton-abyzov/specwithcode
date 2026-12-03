@@ -33,7 +33,9 @@ struct SettingsView: View {
         }
         Section("Voice") {
           Toggle("Speak replies", isOn: $settings.speaksReplies)
+          Toggle("Short answers", isOn: $settings.shortAnswers)
           Toggle("Hands-free", isOn: $settings.handsFree)
+          Toggle("Send after 3 seconds", isOn: $settings.sendsAfterPause)
           Picker("Speed", selection: $settings.rate) {
             ForEach(SpeechRate.allCases) { Text($0.label).tag($0) }
           }

@@ -4,6 +4,8 @@ import Foundation
 public enum SessionPhase: Hashable, Sendable {
   /// Waiting for the person to speak.
   case ready
+  /// What was heard is on screen, waiting to be sent.
+  case heard
   /// A message is on its way or the run is working.
   case thinking
   /// The reply is being spoken.
@@ -14,6 +16,7 @@ public enum SessionPhase: Hashable, Sendable {
   public var label: String {
     switch self {
     case .ready: "Tap to speak"
+    case .heard: "Heard"
     case .thinking: "Thinking"
     case .talking: "Talking"
     case .needsYou: "Needs you"
@@ -37,6 +40,8 @@ public struct SessionState: Hashable, Sendable {
   public private(set) var said: String?
   /// Why the last message or answer did not go through.
   public private(set) var problem: String?
+  /// What was heard and not sent yet.
+  public private(set) var draft: String?
   private var seenFirst = false
   private var handledReplyId: String?
   private var isSpeaking = false
@@ -76,8 +81,27 @@ public struct SessionState: Hashable, Sendable {
     return effect
   }
 
+  /// Dictation returned words. They wait on screen until sent or dropped.
+  public mutating func heard(_ text: String) -> Effect? {
+    let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !words.isEmpty else { return nil }
+    draft = words
+    problem = nil
+    let wasSpeaking = isSpeaking
+    isSpeaking = false
+    settle()
+    return wasSpeaking ? .stopSpeaking : nil
+  }
+
+  /// The person dropped what was heard.
+  public mutating func discardDraft() {
+    draft = nil
+    settle()
+  }
+
   /// The person said something; the watch is handing it to the phone.
   public mutating func willSend(_ text: String) -> Effect? {
+    draft = nil
     said = text
     problem = nil
     awaitingRun = true
@@ -110,6 +134,8 @@ public struct SessionState: Hashable, Sendable {
   private mutating func settle() {
     if conversation?.approval != nil {
       phase = .needsYou
+    } else if draft != nil {
+      phase = .heard
     } else if awaitingRun || conversation?.isRunning == true {
       phase = .thinking
     } else if isSpeaking {

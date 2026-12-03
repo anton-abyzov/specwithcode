@@ -160,7 +160,8 @@ public enum WatchCommand: Codable, Hashable, Sendable {
   case snapshot
   case open(WatchTarget)
   case close(WatchTarget)
-  case say(text: String, to: WatchTarget)
+  /// `spoken` asks for an answer short enough to listen to.
+  case say(text: String, to: WatchTarget, spoken: Bool)
   case answer(requestId: String, decision: String, in: WatchTarget)
 }
 
