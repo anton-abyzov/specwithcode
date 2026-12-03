@@ -117,6 +117,9 @@ export function acpRegistryCredentialBindingKey(input: {
   return home === defaultHome ? base : `${base}:${home}`;
 }
 
+/** As long as GitHub's device code stays valid. */
+export const COPILOT_SIGN_IN_TIMEOUT_MS = 15 * 60 * 1_000;
+
 const MAX_AGENT_REASON_LENGTH = 300;
 const MAX_AGENT_REASON_INPUT = 4_000;
 
@@ -866,6 +869,8 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
       }),
     },
     methods,
+    // GitHub's device code lasts 15 minutes, and a company sign-in can need most of it.
+    ...(isCopilotAgent ? { timeoutMs: COPILOT_SIGN_IN_TIMEOUT_MS } : {}),
     ...(options.settings.authMethodId ? { defaultMethodId: options.settings.authMethodId } : {}),
     authenticate,
     logout: signOut,

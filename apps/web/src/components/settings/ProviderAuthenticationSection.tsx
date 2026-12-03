@@ -12,7 +12,7 @@ import type {
   ProviderInstanceId,
   ServerProvider,
 } from "@specweave-studio/contracts";
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { CopyIcon } from "lucide-react";
 
 import { isWebUrl } from "../../browser/webUrl";
@@ -25,6 +25,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { noModelsReason } from "../chat/unlistedCustomModel";
 import { SettingsRow } from "./settingsLayout";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { clearChatGptSignIn, noteChatGptSignInStarted } from "./chatGptWelcomeState";
@@ -64,6 +65,13 @@ export function ProviderAuthenticationSection({
   const complete = useAtomCommand(serverEnvironment.completeProviderAuth, commands);
   const cancel = useAtomCommand(serverEnvironment.cancelProviderAuth, commands);
   const logout = useAtomCommand(serverEnvironment.logoutProviderAuth, commands);
+  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, commands);
+  const [checking, setChecking] = useState(false);
+  const [checkResult, setCheckResult] = useState<"checked" | "failed" | null>(null);
+  // Only the window that started a sign-in opens its page, and only once.
+  const [startedFlowId, setStartedFlowId] = useState<string | null>(null);
+  const openedFlowId = useRef<string | null>(null);
+  const wasActive = useRef(false);
   const [methodId, setMethodId] = useState("");
   // The method the last sign-in started with, so picking it again is not "another method".
   const [startedMethodId, setStartedMethodId] = useState("");
@@ -154,6 +162,7 @@ export function ProviderAuthenticationSection({
     auth.flowId === accountChangeFlowId
       ? auth.message
       : null);
+  const noModels = !active && signIn.kind !== "failed" ? noModelsReason(provider) : null;
   const disabled = readOnly || pending || query.error !== null || isDiscovering;
   const hostTarget = JSON.stringify([environmentId, instanceId, signedIn]);
   const copilotHost = hostDraft?.target === hostTarget ? hostDraft.choice : COPILOT_HOST_UNTOUCHED;
@@ -191,6 +200,32 @@ export function ProviderAuthenticationSection({
     ? (deviceCode?.url ??
       (interaction?.type === "browser" ? interaction.url : auth?.authorizationUrl))
     : undefined;
+
+  async function checkStatus() {
+    setChecking(true);
+    setCheckResult(null);
+    const result = await refreshProviders({
+      environmentId,
+      input: { instanceId, fresh: true },
+    }).catch(() => null);
+    setCheckResult(result?._tag === "Success" ? "checked" : "failed");
+    setChecking(false);
+  }
+
+  // A sign-in that ended in any way may still have been saved, so read the status again.
+  useEffect(() => {
+    if (wasActive.current && !active && !query.error) void checkStatus();
+    wasActive.current = active;
+  }, [active]);
+
+  // The desktop app can open the page without a click; a browser would block it.
+  useEffect(() => {
+    const flowId = auth?.flowId;
+    if (!window.desktopBridge || readOnly || !deviceCode || !flowId) return;
+    if (startedFlowId !== flowId || openedFlowId.current === flowId) return;
+    openedFlowId.current = flowId;
+    void openBrowser();
+  }, [auth?.flowId, deviceCode?.url, startedFlowId, readOnly]);
 
   async function run(command: () => Promise<AtomCommandResult<unknown, unknown>>) {
     if (pendingRef.current) return false;
@@ -284,10 +319,24 @@ export function ProviderAuthenticationSection({
         )
       }
       status={
-        statusMessage ? (
-          <p role="status" className="[overflow-wrap:anywhere]">
-            {statusMessage}
-          </p>
+        statusMessage || noModels || checkResult ? (
+          <div role="status" className="[overflow-wrap:anywhere]">
+            {statusMessage ? <p>{statusMessage}</p> : null}
+            {noModels ? <p>{noModels}</p> : null}
+            {checkResult ? (
+              <p data-sign-in-check={checkResult}>
+                {checkResult === "failed" || query.error || signIn.kind === "unknown"
+                  ? tx("Could not check the sign-in. Try again.")
+                  : signedIn
+                    ? tx("Checked: signed in.")
+                    : signIn.kind === "failed" || signIn.kind === "refused"
+                      ? tx("Checked: sign-in failed.")
+                      : signIn.kind === "installed" && !signIn.signedOut
+                        ? tx("Checked: sign-in could not be verified.")
+                        : tx("Checked: not signed in yet.")}
+              </p>
+            ) : null}
+          </div>
         ) : undefined
       }
       control={
@@ -423,11 +472,13 @@ export function ProviderAuthenticationSection({
                         ...(host ? { host } : {}),
                       },
                     });
-                    if (changesAccount && result._tag === "Success")
-                      setAccountChangeFlowId(
+                    if (result._tag === "Success") {
+                      const flowId =
                         (result.value as { readonly flowId?: string | null } | undefined)?.flowId ??
-                          null,
-                      );
+                        null;
+                      setStartedFlowId(flowId);
+                      if (changesAccount) setAccountChangeFlowId(flowId);
+                    }
                     return result;
                   });
                 }}
@@ -443,6 +494,15 @@ export function ProviderAuthenticationSection({
                         : tx("Sign in")}
               </Button>
             ) : null}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={checking}
+              aria-busy={checking || undefined}
+              onClick={() => void checkStatus()}
+            >
+              {checking ? tx("Checking…") : tx("Check status")}
+            </Button>
             {!active && signedIn && (provider.auth.canLogout ?? provider.setup?.canAuthenticate) ? (
               <Button
                 size="sm"

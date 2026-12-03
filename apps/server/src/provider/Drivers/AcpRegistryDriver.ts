@@ -427,7 +427,9 @@ function baseSnapshot(
       ? { message: input.message }
       : input.settings.agentId === "gemini" && (input.probe?.probe.models.length ?? 0) > 0
         ? { message: GEMINI_CATALOG_ACCESS_NOTE }
-        : {}),
+        : readsCopilotUsage(input.settings) && input.probe?.probe.models.length === 0
+          ? { message: COPILOT_NO_MODELS_MESSAGE }
+          : {}),
     models: withProviderListedFacts(
       modelsFromDiscovery(
         input.probe?.probe,
@@ -513,6 +515,10 @@ const buildInitialAcpRegistrySnapshot = Effect.fn("AcpRegistryDriver.buildInitia
     });
   },
 );
+
+/** Copilot opened a session without naming a model: the picker can offer only "Default". */
+export const COPILOT_NO_MODELS_MESSAGE =
+  "Copilot opened a session but sent no list of models, so only Default can be picked. Check that this profile uses the GitHub account you expect and that its plan or company allows models, then sign in again or check the status.";
 
 /** Gemini CLI's Google sign-in, which Google closed to free personal accounts in November 2026. */
 const GEMINI_GOOGLE_SIGN_IN = "oauth-personal";

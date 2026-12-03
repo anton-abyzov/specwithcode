@@ -18,6 +18,7 @@ import {
   applyAcpRegistryAvailableCommands,
   applyAcpRegistryLiveConfiguration,
   buildCheckedAcpRegistrySnapshot,
+  COPILOT_NO_MODELS_MESSAGE,
   withLastProbedSignOut,
   withCopilotLogin,
   resolveCopilotLogin,
@@ -137,6 +138,9 @@ describe("acpRegistrySnapshotReadiness", () => {
     expect(provider.iconUrl).toBe(
       "https://cdn.agentclientprotocol.com/registry/v1/latest/github-copilot-cli.svg",
     );
+    // Copilot opened a session but listed nothing: the picker must be able to say why.
+    expect(provider.models.map((model) => model.slug)).toEqual(["default"]);
+    expect(provider.message).toBe(COPILOT_NO_MODELS_MESSAGE);
   });
 
   it("refuses Copilot identity advertised by another agent", () => {
@@ -278,6 +282,7 @@ describe("acpRegistrySnapshotReadiness", () => {
         skills: [],
       },
     });
+    expect(snapshot.message).toBeUndefined();
     expect(snapshot.auth.status).toBe("unknown");
     expect(snapshot.setup?.canAuthenticate).toBe(true);
     expect(
@@ -386,7 +391,12 @@ describe("acpRegistrySnapshotReadiness", () => {
         },
         { customModels: [], agentId: "gemini" },
       ),
-    ).toEqual([["gemini-4-argon", false], ["gemini-4-carbon", false], ["gemini-4-neon", false], ["gemini-4-hydrogen", false]]);
+    ).toEqual([
+      ["gemini-4-argon", false],
+      ["gemini-4-carbon", false],
+      ["gemini-4-neon", false],
+      ["gemini-4-hydrogen", false],
+    ]);
     expect(
       slugs(geminiCatalog, {
         customModels: ["gemini-4-argon"],
@@ -478,7 +488,14 @@ describe("acpRegistrySnapshotReadiness", () => {
         customModels: [],
         agentId: "gemini",
       }).models.map((model) => model.slug),
-    ).toEqual(["auto", "gemini-3.8-flash", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen"]);
+    ).toEqual([
+      "auto",
+      "gemini-3.8-flash",
+      "gemini-4-argon",
+      "gemini-4-carbon",
+      "gemini-4-neon",
+      "gemini-4-hydrogen",
+    ]);
   });
 
   it("maps registry inspection status to provider readiness", () => {

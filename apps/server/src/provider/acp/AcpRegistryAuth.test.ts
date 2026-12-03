@@ -23,6 +23,7 @@ import * as PtyAdapter from "../../terminal/PtyAdapter.ts";
 import { parseTeamRulesText, type TeamRulesState } from "@specweave-studio/shared/teamRules";
 import { TeamRules, teamRulesOf } from "../../teamRules/TeamRules.ts";
 import {
+  COPILOT_SIGN_IN_TIMEOUT_MS,
   makeAcpRegistryAuth,
   sanitizeAcpAgentReason,
   type AcpRegistryCredential,
@@ -699,7 +700,7 @@ it.effect("expires the owned Copilot PTY and clears the code without authenticat
     yield* h.phase("waiting");
     h.data(devicePrompt("AAAA-1111"));
     yield* h.state((s) => s.interaction?.type === "terminal" && !!s.interaction.deviceCode);
-    yield* TestClock.adjust("5 minutes");
+    yield* TestClock.adjust(COPILOT_SIGN_IN_TIMEOUT_MS);
     const expired = yield* h.phase("failed");
     assert.include(expired.message ?? "", "expired");
     assert.isNull(expired.interaction);
