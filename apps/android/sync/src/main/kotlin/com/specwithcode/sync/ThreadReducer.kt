@@ -113,19 +113,23 @@ object ThreadReducer {
         rows.mapIndexed { index, row -> if (row.position == index) row else row.copy(position = index) }
 
     /**
-     * Rebuilds `projection.turnItems` when a `compact=1` snapshot omitted the duplicate array.
-     * Local rows in `visibleTurnItems` are the exact local items of the window.
+     * Rebuilds `projection.turnItems` when a `compact=1` snapshot omitted the duplicate array or
+     * carried only out-of-window dependency items. Unions existing `turnItems` with all local rows
+     * in `visibleTurnItems`, deduplicating by `TurnItem.id`.
      */
     fun expandCompactTurnItems(projection: ThreadProjection): ThreadProjection {
-        if (projection.turnItems.isNotEmpty() || projection.visibleTurnItems.isEmpty()) return projection
+        if (projection.visibleTurnItems.isEmpty()) return projection
         val threadId = projection.thread.id
-        val localItems = ArrayList<TurnItem>(projection.visibleTurnItems.size)
+        val existingIds = HashSet<String>(projection.turnItems.size + projection.visibleTurnItems.size)
+        for (item in projection.turnItems) existingIds.add(item.id)
+        var missing: ArrayList<TurnItem>? = null
         for (row in projection.visibleTurnItems) {
-            if (row.visibility == TurnItemVisibility.Local || row.sourceThreadId == threadId) {
-                localItems.add(row.item)
+            if ((row.visibility == TurnItemVisibility.Local || row.sourceThreadId == threadId) && existingIds.add(row.item.id)) {
+                if (missing == null) missing = ArrayList(projection.visibleTurnItems.size)
+                missing.add(row.item)
             }
         }
-        return if (localItems.isEmpty()) projection else projection.copy(turnItems = localItems)
+        return if (missing == null) projection else projection.copy(turnItems = projection.turnItems + missing)
     }
 
     internal fun oldestLocalOrdinal(rows: List<ProjectedTurnItem>): Int? =
@@ -206,6 +210,18 @@ class ThreadState {
         cursorValid = false
     }
 
+    /** Clears every held projection, cursor, and history state (e.g. after server 404 thread_not_found). */
+    fun clear() {
+        projection = null
+        sequence = null
+        isSynchronized = false
+        partialTimeline = false
+        latestLocalTurnOrdinal = null
+        cursorValid = true
+        historyGeneration += 1
+        history = ThreadHistoryMeta.EMPTY
+    }
+
     /** Applies one stream item. Returns true when anything visible changed. */
     fun apply(item: ThreadStreamItem): Boolean = when (item) {
         ThreadStreamItem.Synchronized -> {
@@ -225,10 +241,22 @@ class ThreadState {
      * Takes a snapshot, from the stream or from `GET /api/orchestration/threads/{id}`. A snapshot
      * from the machine is current so it counts as synchronized at once; a cached snapshot starts
      * unsynchronized until `304 Not Modified`, a fresh snapshot, or the stream confirms it.
+     *
+     * When an authoritative same-sequence refresh arrives after older history has already been
+     * paged in (`history.expanded`), refreshes the current window in place while preserving the
+     * expanded older history and cursor.
      */
     fun seed(snapshot: ThreadSnapshot, synchronized: Boolean = true) {
         val expanded = ThreadReducer.expandCompactTurnItems(snapshot.projection)
         val (windowed, turnStartKey) = ThreadHistory.withWindowTurnStart(expanded, snapshot.windowTurnStart)
+        val existing = projection
+        if (synchronized && history.expanded && existing != null && sequence == snapshot.snapshotSequence) {
+            projection = ThreadHistory.mergeAuthoritativeWindow(existing, windowed)
+            cursorValid = true
+            isSynchronized = true
+            latestLocalTurnOrdinal = snapshot.latestLocalTurnOrdinal ?: latestLocalTurnOrdinal
+            return
+        }
         projection = windowed
         sequence = snapshot.snapshotSequence
         cursorValid = true

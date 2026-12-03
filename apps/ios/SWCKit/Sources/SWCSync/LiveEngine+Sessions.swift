@@ -1,6 +1,46 @@
 import Foundation
+import os
 import SWCTransport
 import SWCWire
+
+private final class OneShotGate: @unchecked Sendable {
+  private let lock = OSAllocatedUnfairLock(initialState: State())
+
+  private struct State {
+    var claimed = false
+    var cancelled = false
+    var cancelHandler: (@Sendable () -> Void)?
+  }
+
+  func claim() -> Bool {
+    lock.withLock { state in
+      guard !state.claimed else { return false }
+      state.claimed = true
+      state.cancelHandler = nil
+      return true
+    }
+  }
+
+  func onCancel(_ handler: @escaping @Sendable () -> Void) {
+    let shouldRunNow = lock.withLock { state -> Bool in
+      if state.claimed { return false }
+      if state.cancelled { return true }
+      state.cancelHandler = handler
+      return false
+    }
+    if shouldRunNow { handler() }
+  }
+
+  func cancel() {
+    let handler = lock.withLock { state -> (@Sendable () -> Void)? in
+      state.cancelled = true
+      let h = state.cancelHandler
+      state.cancelHandler = nil
+      return h
+    }
+    handler?()
+  }
+}
 
 /// What a closed conversation keeps so that reopening it resumes.
 struct RetainedThread {
@@ -176,7 +216,7 @@ extension LiveEngine {
           assign(session, \.isLoadingHistory, false)
         }
       }
-      guard let cursor = await controller.sync.historyCursor else {
+      guard let request = await controller.sync.currentHistoryRequest() else {
         if self.controllers[controller.target] === controller {
           controller.hasMoreHistory = false
           assign(session, \.hasMoreHistory, false)
@@ -184,7 +224,7 @@ extension LiveEngine {
         return
       }
       do {
-        guard let page = try await entry.connection.fetchThreadHistoryPage(threadId: threadId, cursor: cursor) else {
+        guard let page = try await entry.connection.fetchThreadHistoryPage(threadId: threadId, cursor: request.cursor) else {
           if self.controllers[controller.target] === controller {
             controller.hasMoreHistory = false
             assign(session, \.hasMoreHistory, false)
@@ -193,7 +233,12 @@ extension LiveEngine {
         }
         guard !Task.isCancelled, self.controllers[controller.target] === controller,
               controller.threadId == threadId else { return }
-        if let update = await controller.sync.applyHistoryPage(threadId: threadId, page: page) {
+        if let update = await controller.sync.applyHistoryPage(
+          threadId: threadId,
+          page: page,
+          expectedCursor: request.cursor,
+          expectedGeneration: request.generation
+        ) {
           self.threadUpdated(controller, update)
         }
       } catch is CancellationError {
@@ -223,6 +268,11 @@ extension LiveEngine {
     controller.cancel()
     controllers[session.id] = nil
     guard machines[controller.environmentId] != nil else { return }
+    if let threadId = controller.threadId, controller.missingThread == threadId {
+      retainedThreads[session.id] = nil
+      retainedOrder.removeAll { $0 == session.id }
+      return
+    }
     retainedThreads[session.id] = RetainedThread(
       sync: controller.sync,
       projection: controller.projection,
@@ -279,12 +329,33 @@ extension LiveEngine {
           let envId = entry.environmentId
           Task { await cache.save(environmentId: envId, threadId: threadId, snapshot: snapshot, etag: etag) }
         }
-        if let update = await controller.sync.seed(threadId: threadId, snapshot: snapshot),
+        if let update = await controller.sync.seed(threadId: threadId, snapshot: snapshot, authoritative: true),
            !Task.isCancelled, controllers[controller.target] === controller,
            controller.threadId == threadId {
           threadUpdated(controller, update)
         }
-      case .notModified, .missing, .unsupported:
+      case .missing:
+        if let cache = threadCache {
+          let envId = entry.environmentId
+          Task { await cache.remove(environmentId: envId, threadId: threadId) }
+        }
+        retainedThreads[controller.target] = nil
+        retainedOrder.removeAll { $0 == controller.target }
+        controller.historyTask?.cancel()
+        controller.historyTask = nil
+        await controller.sync.clear()
+        guard !Task.isCancelled, controllers[controller.target] === controller,
+              controller.threadId == threadId else { return }
+        controller.missingThread = threadId
+        controller.projection = nil
+        controller.hasMoreHistory = false
+        controller.isSynchronized = false
+        assign(controller.session, \.isLoaded, true)
+        if !controller.isCoordinator {
+          assign(controller.session, \.loadError, "This thread is no longer available.")
+        }
+        renderRows(controller)
+      case .notModified, .unsupported:
         break
       }
     } catch {
@@ -294,12 +365,33 @@ extension LiveEngine {
 
   /// Waits briefly for an in-flight HTTP bounded seed so `subscribeThread` can
   /// resume from `snapshotSequence` instead of transferring a full WS snapshot.
+  /// Returns strictly when `maxWait` elapses without waiting on a stalled HTTP request.
   func awaitSeedBriefly(_ seedTask: Task<Void, Never>, maxWait: Duration = .milliseconds(800)) async {
-    await withTaskGroup(of: Void.self) { group in
-      group.addTask { await seedTask.value }
-      group.addTask { try? await Task.sleep(for: maxWait) }
-      _ = await group.next()
-      group.cancelAll()
+    let gate = OneShotGate()
+    await withTaskCancellationHandler {
+      await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+        let finish: @Sendable () -> Void = {
+          if gate.claim() {
+            continuation.resume()
+          }
+        }
+        let seedWaiter = Task {
+          await seedTask.value
+          finish()
+        }
+        let timerWaiter = Task {
+          try? await Task.sleep(for: maxWait)
+          seedWaiter.cancel()
+          finish()
+        }
+        gate.onCancel {
+          seedWaiter.cancel()
+          timerWaiter.cancel()
+          finish()
+        }
+      }
+    } onCancel: {
+      gate.cancel()
     }
   }
 

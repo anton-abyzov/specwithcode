@@ -249,6 +249,50 @@ class MachineConnection(
     }
 
     /**
+     * Best available route and credentials for a concurrent HTTP read without waiting for the
+     * WebSocket to reach [State.CONNECTED]. Prefers the active or last-known route, then Connect
+     * (when authorized), then ranked direct routes with unexpired tokens.
+     */
+    suspend fun bestHttpAuth(): Pair<MachineRoute, MachineAuth>? {
+        val current = record
+        if (!current.enabled) return null
+        val now = configuration.now()
+        val seen = HashSet<String>()
+        val candidates = ArrayList<MachineRoute>()
+        _status.value.route?.let { if (seen.add(it.httpBase)) candidates.add(it) }
+        if (authorizer != null) {
+            current.connectRoute?.let { if (seen.add(it.httpBase)) candidates.add(it) }
+        }
+        for (route in current.rankedRoutes) {
+            if (seen.add(route.httpBase)) candidates.add(route)
+        }
+        for (route in candidates) {
+            if (route.issuer == ConnectAuthorizer.ISSUER) {
+                val resolved = try {
+                    auth(route, refresh = false)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                if (resolved != null) return route to resolved
+                continue
+            }
+            val credential = try {
+                credentials.credential(route, environmentId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (credential != null && !credential.isExpired(now)) {
+                return route to MachineAuth.Bearer(credential.token)
+            }
+        }
+        return null
+    }
+
+    /**
      * Checks the token after an authorization error on a live socket. A revoked session leaves
      * sockets open, so this is how a revoke is noticed.
      */

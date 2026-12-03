@@ -103,11 +103,19 @@ public actor ThreadSnapshotCache {
     memoryOrder.removeAll { $0.environmentId == environmentId }
     let prefix = safeComponent(environmentId) + "__"
     var order = loadDiskIndex()
-    let removed = order.filter { $0.hasPrefix(prefix) }
-    for name in removed {
+    var removedAny = false
+    let indexedRemoved = order.filter { $0.hasPrefix(prefix) }
+    for name in indexedRemoved {
       try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+      removedAny = true
     }
-    if !removed.isEmpty {
+    if let files = try? FileManager.default.contentsOfDirectory(atPath: directory.path) {
+      for name in files where name != "index.json" && name.hasPrefix(prefix) {
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+        removedAny = true
+      }
+    }
+    if removedAny {
       order.removeAll { $0.hasPrefix(prefix) }
       saveDiskIndex(order)
     }
@@ -139,10 +147,36 @@ public actor ThreadSnapshotCache {
 
   private func loadDiskIndex() -> [String] {
     if let diskIndex { return diskIndex }
-    let loaded = (try? Data(contentsOf: indexURL))
-      .flatMap { try? JSONDecoder().decode(Index.self, from: $0) }?.order ?? []
-    diskIndex = loaded
-    return loaded
+    if let data = try? Data(contentsOf: indexURL),
+       let decoded = try? JSONDecoder().decode(Index.self, from: data) {
+      diskIndex = decoded.order
+      return decoded.order
+    }
+    // Index missing or corrupt: scan directory to reconcile orphans and enforce `maxEntries`.
+    let fm = FileManager.default
+    guard let urls = try? fm.contentsOfDirectory(
+      at: directory,
+      includingPropertiesForKeys: [.contentModificationDateKey],
+      options: [.skipsHiddenFiles]
+    ) else {
+      diskIndex = []
+      return []
+    }
+    var entries: [(name: String, mtime: Date)] = []
+    for url in urls {
+      let name = url.lastPathComponent
+      guard name != "index.json", name.hasSuffix(".json") else { continue }
+      let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+      entries.append((name, mtime))
+    }
+    entries.sort { $0.mtime < $1.mtime }
+    while entries.count > maxEntries {
+      let evicted = entries.removeFirst()
+      try? fm.removeItem(at: directory.appendingPathComponent(evicted.name))
+    }
+    let rebuilt = entries.map(\.name)
+    saveDiskIndex(rebuilt)
+    return rebuilt
   }
 
   private func saveDiskIndex(_ order: [String]) {

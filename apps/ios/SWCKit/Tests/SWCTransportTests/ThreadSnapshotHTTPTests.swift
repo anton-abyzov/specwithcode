@@ -72,8 +72,8 @@ struct ThreadSnapshotHTTPTests {
 
   private static let historyPageJSON = #"""
   {
-    "turnItems": [],
-    "visibleTurnItems": [
+    "snapshotSequence": 15,
+    "items": [
       {
         "position": 0,
         "visibility": "local",
@@ -93,7 +93,8 @@ struct ThreadSnapshotHTTPTests {
       }
     ],
     "nextCursor": null,
-    "hasMore": false
+    "hasMoreHistory": false,
+    "messages": []
   }
   """#
 
@@ -150,9 +151,13 @@ struct ThreadSnapshotHTTPTests {
   }
 
   @Test func handles404And501GracefullyForOlderServers() async throws {
-    let missing = HeaderFakeHTTP { _ in (404, [:], #"{"error":"not found"}"#) }
-    let r404 = try await MachineHTTP(transport: missing).threadBoundedSnapshot(threadId: "t-1", credential: auth, at: base)
-    if case .missing = r404 {} else { Issue.record("Expected .missing") }
+    let taggedMissing = HeaderFakeHTTP { _ in (404, [:], #"{"_tag":"EnvironmentResourceNotFoundError","message":"Thread not found"}"#) }
+    let rTagged = try await MachineHTTP(transport: taggedMissing).threadBoundedSnapshot(threadId: "t-1", credential: auth, at: base)
+    if case .missing = rTagged {} else { Issue.record("Expected .missing for tagged 404") }
+
+    let untagged404 = HeaderFakeHTTP { _ in (404, [:], #"{"error":"not found"}"#) }
+    let rUntagged = try await MachineHTTP(transport: untagged404).threadBoundedSnapshot(threadId: "t-1", credential: auth, at: base)
+    if case .unsupported = rUntagged {} else { Issue.record("Expected .unsupported for untagged 404") }
 
     let unsupported = HeaderFakeHTTP { _ in (501, [:], #"{"error":"not implemented"}"#) }
     let r501 = try await MachineHTTP(transport: unsupported).threadBoundedSnapshot(threadId: "t-1", credential: auth, at: base)
@@ -162,9 +167,9 @@ struct ThreadSnapshotHTTPTests {
   @Test func fetchesHistoryPageAndHandles404() async throws {
     let ok = HeaderFakeHTTP { _ in (200, [:], Self.historyPageJSON) }
     let page = try await MachineHTTP(transport: ok).threadHistoryPage(threadId: "t-1", cursor: "cursor-1", credential: auth, at: base)
-    #expect(page?.visibleTurnItems.count == 1)
-    #expect(page?.visibleTurnItems.first?.sourceItemId == "item-0")
-    #expect(page?.hasMore == false)
+    #expect(page?.items.count == 1)
+    #expect(page?.items.first?.sourceItemId == "item-0")
+    #expect(page?.hasMoreHistory == false)
 
     let missing = HeaderFakeHTTP { _ in (404, [:], "{}") }
     let empty = try await MachineHTTP(transport: missing).threadHistoryPage(threadId: "t-1", cursor: "cursor-1", credential: auth, at: base)

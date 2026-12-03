@@ -112,14 +112,19 @@ function jsonStringBytes(value: string): number {
       }
     } else if (code < 0x800) {
       bytes += 2;
-    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < value.length) {
-      const next = value.charCodeAt(i + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        bytes += 4;
-        i += 1;
-      } else {
-        bytes += 3;
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      if (i + 1 < value.length) {
+        const next = value.charCodeAt(i + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          bytes += 4;
+          i += 1;
+          continue;
+        }
       }
+      // JSON.stringify escapes unpaired surrogates as \udXXX (6 ASCII bytes).
+      bytes += 6;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      bytes += 6;
     } else {
       bytes += 3;
     }
@@ -127,7 +132,17 @@ function jsonStringBytes(value: string): number {
   return bytes;
 }
 
-export function bytesOfJson(value: unknown): number {
+function resolveJsonValue(value: unknown, key: string): unknown {
+  if (value !== null && typeof value === "object") {
+    const candidate = value as { readonly toJSON?: unknown };
+    if (typeof candidate.toJSON === "function") {
+      return (candidate.toJSON as (k: string) => unknown).call(value, key);
+    }
+  }
+  return value;
+}
+
+function bytesOfResolvedJson(value: unknown): number {
   if (value === null) return 4;
   switch (typeof value) {
     case "string":
@@ -147,19 +162,15 @@ export function bytesOfJson(value: unknown): number {
     case "boolean":
       return value ? 4 : 5;
     case "object": {
-      const candidate = value as { readonly toJSON?: unknown };
-      if (typeof candidate.toJSON === "function") {
-        return bytesOfJson((candidate.toJSON as () => unknown).call(value));
-      }
       if (Array.isArray(value)) {
         let bytes = 2; // []
         for (let i = 0; i < value.length; i += 1) {
           if (i > 0) bytes += 1;
-          const elem = value[i];
+          const elem = resolveJsonValue(value[i], String(i));
           if (elem === undefined || typeof elem === "function" || typeof elem === "symbol") {
             bytes += 4; // null
           } else {
-            bytes += bytesOfJson(elem);
+            bytes += bytesOfResolvedJson(elem);
           }
         }
         return bytes;
@@ -168,17 +179,25 @@ export function bytesOfJson(value: unknown): number {
       let first = true;
       for (const key in value as Record<string, unknown>) {
         if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
-        const prop = (value as Record<string, unknown>)[key];
+        const prop = resolveJsonValue((value as Record<string, unknown>)[key], key);
         if (prop === undefined || typeof prop === "function" || typeof prop === "symbol") continue;
         if (!first) bytes += 1;
         first = false;
-        bytes += jsonStringBytes(key) + 1 + bytesOfJson(prop);
+        bytes += jsonStringBytes(key) + 1 + bytesOfResolvedJson(prop);
       }
       return bytes;
     }
     default:
       return 0;
   }
+}
+
+export function bytesOfJson(value: unknown): number {
+  const resolved = resolveJsonValue(value, "");
+  if (resolved === undefined || typeof resolved === "function" || typeof resolved === "symbol") {
+    return 0;
+  }
+  return bytesOfResolvedJson(resolved);
 }
 
 /** Ordinary history-page cost: one projected row (item is nested once). */

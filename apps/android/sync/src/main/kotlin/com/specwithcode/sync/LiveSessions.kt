@@ -82,6 +82,9 @@ internal class SessionHub(private val engine: LiveEngine) {
         var threadId: String? = restoredThreadId ?: (target as? ChatTarget.Thread)?.thread?.threadId
         val restart = MutableStateFlow(0)
         var job: Job? = null
+        var seedJob: Job? = null
+        var seedThreadId: String? = null
+        var missingThreadId: String? = null
         val pending = mutableListOf<PendingMessage>()
         var loadError: String? = null
 
@@ -133,6 +136,7 @@ internal class SessionHub(private val engine: LiveEngine) {
 
     private companion object {
         const val MAX_RETAINED_THREADS = 24
+        const val SEED_WAIT_MILLIS = 800L
     }
 
     private fun retain(target: ChatTarget, entry: RetainedThread) {
@@ -172,8 +176,9 @@ internal class SessionHub(private val engine: LiveEngine) {
             if (controller.session !== session) return@launch
             controllers.remove(session.id)
             controller.job?.cancel()
+            controller.seedJob?.cancel()
             val threadId = controller.threadId
-            if (threadId != null && controller.sync.hasProjection) {
+            if (threadId != null && controller.sync.hasProjection && controller.missingThreadId != threadId) {
                 retain(controller.target, RetainedThread(threadId, controller.sync, controller.derived, controller.etag))
             }
         }
@@ -186,12 +191,15 @@ internal class SessionHub(private val engine: LiveEngine) {
             render(controller)
             return
         }
-        if (!controller.sync.hasProjection) {
-            val knownThreadId = controller.threadId ?: knownCoordinatorId(controller, entry)
-            if (knownThreadId != null) {
-                controller.threadId = knownThreadId
+        val knownThreadId = controller.threadId ?: knownCoordinatorId(controller, entry)
+        if (knownThreadId != null) {
+            controller.threadId = knownThreadId
+            if (!controller.sync.hasProjection) {
                 hydrateFromCache(controller, entry, knownThreadId)
             }
+            // Kick off bounded HTTP seeding immediately using cached/known credentials without
+            // waiting for WebSocket `CONNECTED`.
+            startSeed(controller, entry, knownThreadId)
         }
         render(controller)
         combine(entry.connection.socket, controller.restart) { socket, _ -> socket }.collectLatest { socket ->
@@ -206,6 +214,16 @@ internal class SessionHub(private val engine: LiveEngine) {
             }
             controller.threadId = threadId
             followThread(controller, entry, socket, threadId)
+        }
+    }
+
+    private fun startSeed(controller: Controller, entry: LiveEngine.MachineEntry, threadId: String) {
+        val existing = controller.seedJob
+        if (existing != null && existing.isActive && controller.seedThreadId == threadId) return
+        existing?.cancel()
+        controller.seedThreadId = threadId
+        controller.seedJob = engine.scope.launch {
+            seedThread(controller, entry, threadId)
         }
     }
 
@@ -272,6 +290,10 @@ internal class SessionHub(private val engine: LiveEngine) {
     /** HTTP snapshot, then `subscribeThread` from its sequence; resubscribes with backoff on the same socket. */
     private suspend fun followThread(controller: Controller, entry: LiveEngine.MachineEntry, socket: RpcSocket, threadId: String) {
         controller.waitingForFirstSend = false
+        if (controller.missingThreadId == threadId) {
+            render(controller)
+            return
+        }
         if (!controller.sync.hasProjection) {
             hydrateFromCache(controller, entry, threadId)
         }
@@ -279,7 +301,17 @@ internal class SessionHub(private val engine: LiveEngine) {
         val marker = entry.config?.threadResumeCompletionMarker == true
         controller.sync.begin(threadId, awaitsMarker = marker)
         render(controller)
-        seedThread(controller, entry, threadId)
+        if (controller.seedThreadId != threadId || (controller.seedJob?.isActive != true && !controller.sync.isSynchronized)) {
+            startSeed(controller, entry, threadId)
+        }
+        val activeSeed = controller.seedJob
+        if (activeSeed != null && activeSeed.isActive) {
+            withTimeoutOrNull(SEED_WAIT_MILLIS) { activeSeed.join() }
+        }
+        if (controller.missingThreadId == threadId) {
+            render(controller)
+            return
+        }
         var failures = 0
         while (true) {
             try {
@@ -320,15 +352,18 @@ internal class SessionHub(private val engine: LiveEngine) {
 
     private suspend fun seedThread(controller: Controller, entry: LiveEngine.MachineEntry, threadId: String) {
         try {
-            if (entry.connection.status.value.state != MachineConnection.State.CONNECTED) {
-                withTimeoutOrNull(5_000) { entry.connection.status.first { it.state == MachineConnection.State.CONNECTED } } ?: return
+            val (route, auth) = entry.connection.bestHttpAuth() ?: run {
+                if (entry.connection.status.value.state != MachineConnection.State.CONNECTED) {
+                    withTimeoutOrNull(5_000) { entry.connection.status.first { it.state == MachineConnection.State.CONNECTED } } ?: return
+                }
+                entry.connection.currentAuth()
             }
-            val (route, auth) = entry.connection.currentAuth()
             val ifNoneMatch = if (controller.sync.hasProjection) controller.etag else null
             // The recent window first, with a cursor for older pages; an older machine without
             // the route sends the whole thread.
             when (val bounded = engine.http.threadBoundedSnapshot(auth, route.httpBase, threadId, ifNoneMatch = ifNoneMatch)) {
                 MachineHttp.BoundedThread.NotModified -> {
+                    controller.missingThreadId = null
                     val hadError = controller.loadError != null
                     controller.loadError = null
                     val becameSync = controller.sync.confirmSynchronized()
@@ -336,6 +371,10 @@ internal class SessionHub(private val engine: LiveEngine) {
                     return
                 }
                 is MachineHttp.BoundedThread.Present -> {
+                    controller.missingThreadId = null
+                    if (controller.sync.threadId != threadId) {
+                        controller.sync.begin(threadId, awaitsMarker = entry.config?.threadResumeCompletionMarker == true)
+                    }
                     controller.sync.seed(bounded.snapshot)
                     controller.etag = bounded.etag
                     controller.loadError = null
@@ -347,17 +386,24 @@ internal class SessionHub(private val engine: LiveEngine) {
                     }
                 }
                 MachineHttp.BoundedThread.Missing -> {
+                    controller.sync.clear()
+                    controller.etag = null
+                    controller.derived = null
+                    controller.missingThreadId = threadId
+                    retained.remove(controller.target)
                     engine.threadSnapshotCache?.let { cache ->
                         val envId = controller.environmentId
                         engine.scope.launch(Dispatchers.IO) { cache.remove(envId, threadId) }
                     }
-                    if (!controller.sync.hasProjection) {
-                        controller.loadError = "This conversation is no longer on ${entry.label}."
-                    }
+                    controller.loadError = "This conversation is no longer on ${entry.label}."
                 }
                 MachineHttp.BoundedThread.Unsupported -> {
                     val snapshot = engine.http.threadSnapshot(auth, route.httpBase, threadId)
                     if (snapshot != null) {
+                        controller.missingThreadId = null
+                        if (controller.sync.threadId != threadId) {
+                            controller.sync.begin(threadId, awaitsMarker = entry.config?.threadResumeCompletionMarker == true)
+                        }
                         controller.sync.seed(snapshot)
                         controller.etag = null
                         controller.loadError = null
@@ -365,7 +411,16 @@ internal class SessionHub(private val engine: LiveEngine) {
                             val envId = controller.environmentId
                             engine.scope.launch(Dispatchers.IO) { cache.save(envId, threadId, snapshot, null) }
                         }
-                    } else if (!controller.sync.hasProjection) {
+                    } else {
+                        controller.sync.clear()
+                        controller.etag = null
+                        controller.derived = null
+                        controller.missingThreadId = threadId
+                        retained.remove(controller.target)
+                        engine.threadSnapshotCache?.let { cache ->
+                            val envId = controller.environmentId
+                            engine.scope.launch(Dispatchers.IO) { cache.remove(envId, threadId) }
+                        }
                         controller.loadError = "This conversation is no longer on ${entry.label}."
                     }
                 }
@@ -458,6 +513,7 @@ internal class SessionHub(private val engine: LiveEngine) {
         }
         for (controller in controllers.values.filter { it.environmentId == environmentId }) {
             controller.job?.cancel()
+            controller.seedJob?.cancel()
             controller.loadError = SyncError.UnknownMachine.message
             render(controller)
         }

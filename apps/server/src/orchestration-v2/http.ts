@@ -3,11 +3,11 @@ import * as NodeZlib from "node:zlib";
 import {
   AuthOrchestrationReadScope,
   EnvironmentHttpApi,
-  OrchestrationV2ThreadBoundedSnapshot,
-  OrchestrationV2ThreadHistoryPage,
   ThreadId,
   TurnItemId,
   type OrchestrationProjectShell,
+  type OrchestrationV2ThreadBoundedSnapshot,
+  type OrchestrationV2ThreadHistoryPage,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
@@ -51,13 +51,6 @@ const GZIP_MIN_BYTES = 1_024;
 const BOUNDED_SNAPSHOT_CACHE_MAX_ENTRIES = 64;
 const BOUNDED_SNAPSHOT_CACHE_MAX_BYTES = 16 * 1024 * 1024;
 
-const encodeBoundedSnapshotJson = Schema.encodeEffect(
-  Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ThreadBoundedSnapshot)),
-);
-const encodeHistoryPageJson = Schema.encodeEffect(
-  Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ThreadHistoryPage)),
-);
-
 interface BoundedSnapshotCacheEntry {
   readonly etag: string;
   readonly jsonBytes: Uint8Array;
@@ -65,9 +58,15 @@ interface BoundedSnapshotCacheEntry {
   totalBytes: number;
 }
 
+const encodeUnknownJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+
 class BoundedSnapshotLruCache {
   private readonly entries = new Map<string, BoundedSnapshotCacheEntry>();
   private totalBytes = 0;
+
+  has(key: string): boolean {
+    return this.entries.has(key);
+  }
 
   get(key: string, expectedEtag: string): BoundedSnapshotCacheEntry | undefined {
     const entry = this.entries.get(key);
@@ -136,23 +135,67 @@ function parseClampedPositiveInt(raw: string | undefined, max: number): number |
   return Math.min(max, parsed);
 }
 
-function acceptsGzip(header: string | undefined): boolean {
-  if (!header) return false;
-  for (const part of header.split(",")) {
-    const [rawEncoding, ...params] = part.trim().toLowerCase().split(";");
-    const encoding = rawEncoding?.trim();
-    if (encoding !== "gzip" && encoding !== "x-gzip") continue;
-    let q = 1;
-    for (const param of params) {
-      const [key, value] = param.trim().split("=");
-      if (key?.trim() === "q" && value !== undefined) {
-        const parsed = Number.parseFloat(value.trim());
-        if (Number.isFinite(parsed)) q = parsed;
-      }
+type NegotiatedEncoding =
+  | { readonly _tag: "gzip"; readonly requireGzip: boolean }
+  | { readonly _tag: "identity" }
+  | { readonly _tag: "not_acceptable" };
+
+function parseQualityValue(params: ReadonlyArray<string>): number {
+  for (const param of params) {
+    const [rawKey, rawValue] = param.trim().split("=");
+    if (rawKey?.trim() !== "q" || rawValue === undefined) continue;
+    const trimmed = rawValue.trim();
+    if (!/^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/.test(trimmed)) {
+      return 0;
     }
-    if (q > 0) return true;
+    const parsed = Number.parseFloat(trimmed);
+    return Number.isFinite(parsed) ? parsed : 0;
   }
-  return false;
+  return 1;
+}
+
+function negotiateEncoding(header: string | undefined): NegotiatedEncoding {
+  if (!header || header.trim().length === 0) {
+    return { _tag: "identity" };
+  }
+  let gzipExplicit: number | undefined;
+  let identityExplicit: number | undefined;
+  let wildcardQ: number | undefined;
+  for (const part of header.split(",")) {
+    const trimmed = part.trim();
+    if (trimmed.length === 0) continue;
+    const [rawEncoding, ...params] = trimmed.toLowerCase().split(";");
+    const encoding = rawEncoding?.trim();
+    if (!encoding) continue;
+    const q = parseQualityValue(params);
+    if (encoding === "gzip" || encoding === "x-gzip") {
+      gzipExplicit = gzipExplicit === undefined ? q : Math.max(gzipExplicit, q);
+    } else if (encoding === "identity") {
+      identityExplicit = identityExplicit === undefined ? q : Math.max(identityExplicit, q);
+    } else if (encoding === "*") {
+      wildcardQ = wildcardQ === undefined ? q : Math.max(wildcardQ, q);
+    }
+  }
+  const gzipQ = gzipExplicit ?? wildcardQ ?? 0;
+  // Per RFC 9110 §12.5.3, identity is acceptable unless explicitly q=0 or rejected by *;q=0.
+  const identityQ = identityExplicit ?? (wildcardQ !== undefined ? wildcardQ : 1);
+  if (gzipQ <= 0 && identityQ <= 0) {
+    return { _tag: "not_acceptable" };
+  }
+  if (gzipQ > 0 && gzipQ >= identityQ) {
+    return { _tag: "gzip", requireGzip: identityQ <= 0 };
+  }
+  return { _tag: "identity" };
+}
+
+function formatBoundedSnapshotEtag(input: {
+  readonly threadId: ThreadId;
+  readonly snapshotSequence: number;
+  readonly updatedAt: string;
+  readonly projectionRevision: number;
+  readonly queryKey: string;
+}): string {
+  return `W/"v2:${input.threadId}:${input.snapshotSequence}:${input.updatedAt}:${input.projectionRevision}:${input.queryKey}"`;
 }
 
 function normalizeWeakEtag(tag: string): string {
@@ -244,41 +287,27 @@ export const layer = HttpApiBuilder.group(
         readonly deleted_at: string | null;
         readonly updated_at: string;
         readonly is_forked: number;
-        readonly snapshot_sequence: number | null;
-        readonly max_turn_item_ordinal: number | null;
-        readonly latest_run_status: string | null;
-        readonly pending_request_count: number;
+        readonly projection_revision: number;
+        readonly snapshot_sequence: number;
       }>`
         SELECT
           t.deleted_at,
           t.updated_at,
           CASE WHEN json_extract(t.payload_json, '$.forkedFrom') IS NOT NULL THEN 1 ELSE 0 END AS is_forked,
-          (
-            SELECT MAX(sequence)
-            FROM orchestration_events
-            WHERE application_event_version = 2
-              AND aggregate_kind = 'thread'
-              AND stream_id = ${threadId}
-          ) AS snapshot_sequence,
-          (
-            SELECT MAX(ordinal)
-            FROM orchestration_v2_projection_turn_items
-            WHERE thread_id = ${threadId}
-          ) AS max_turn_item_ordinal,
-          (
-            SELECT status
-            FROM orchestration_v2_projection_runs
-            WHERE thread_id = ${threadId}
-            ORDER BY ordinal DESC
-            LIMIT 1
-          ) AS latest_run_status,
-          (
-            SELECT COUNT(*)
-            FROM orchestration_v2_projection_runtime_requests
-            WHERE thread_id = ${threadId}
-              AND status = 'pending'
-          ) AS pending_request_count
+          COALESCE(r.revision, 0) AS projection_revision,
+          COALESCE(
+            (
+              SELECT MAX(sequence)
+              FROM orchestration_events
+              WHERE application_event_version = 2
+                AND aggregate_kind = 'thread'
+                AND stream_id = ${threadId}
+            ),
+            0
+          ) AS snapshot_sequence
         FROM orchestration_v2_projection_threads AS t
+        LEFT JOIN orchestration_v2_thread_projection_revisions AS r
+          ON r.thread_id = t.thread_id
         WHERE t.thread_id = ${threadId}
         LIMIT 1
       `.pipe(
@@ -449,50 +478,97 @@ export const layer = HttpApiBuilder.group(
                 };
           const queryKey = `b=${boundLongTurns ? 1 : 0}&c=${compact ? 1 : 0}&u=${effectivePolicy.maxUserTurns}&t=${effectivePolicy.maxTurnItems}&i=${effectivePolicy.maxItems}`;
           const cacheKey = `${args.params.threadId}|${queryKey}`;
-          const wantsGzip = acceptsGzip(args.request.headers["accept-encoding"]);
-          const freshness = yield* probeThreadFreshness(args.params.threadId);
-          const etag =
-            freshness !== null && freshness.deleted_at === null && freshness.is_forked === 0
-              ? `W/"v1:${args.params.threadId}:${freshness.snapshot_sequence ?? "p"}:${freshness.updated_at}:${freshness.max_turn_item_ordinal ?? -1}:${freshness.latest_run_status ?? "none"}:${freshness.pending_request_count}:${queryKey}"`
-              : null;
-
-          if (etag !== null && matchesIfNoneMatch(args.request.headers["if-none-match"], etag)) {
+          const encoding = negotiateEncoding(args.request.headers["accept-encoding"]);
+          if (encoding._tag === "not_acceptable") {
             return HttpServerResponse.empty({
-              status: 304,
-              headers: {
-                etag,
-                "cache-control": "no-cache",
-                vary: "Accept-Encoding",
-              },
+              status: 406,
+              headers: { vary: "Accept-Encoding" },
             });
           }
+          const ifNoneMatch = args.request.headers["if-none-match"];
+          const shouldProbe = ifNoneMatch !== undefined || boundedSnapshotCache.has(cacheKey);
+          if (shouldProbe) {
+            const freshness = yield* probeThreadFreshness(args.params.threadId);
+            const probedEtag =
+              freshness !== null && freshness.deleted_at === null && freshness.is_forked === 0
+                ? formatBoundedSnapshotEtag({
+                    threadId: args.params.threadId,
+                    snapshotSequence: freshness.snapshot_sequence,
+                    updatedAt: freshness.updated_at,
+                    projectionRevision: freshness.projection_revision,
+                    queryKey,
+                  })
+                : null;
 
-          if (etag !== null) {
-            const cached = boundedSnapshotCache.get(cacheKey, etag);
-            if (cached !== undefined) {
-              const gzipBytes =
-                wantsGzip && cached.jsonBytes.byteLength >= GZIP_MIN_BYTES
-                  ? boundedSnapshotCache.getOrCompressGzip(cacheKey, cached)
-                  : undefined;
-              return buildJsonHttpResponse({
-                jsonBytes: cached.jsonBytes,
-                gzipBytes,
-                etag,
+            if (probedEtag !== null && matchesIfNoneMatch(ifNoneMatch, probedEtag)) {
+              return HttpServerResponse.empty({
+                status: 304,
+                headers: {
+                  etag: probedEtag,
+                  "cache-control": "no-cache",
+                  vary: "Accept-Encoding",
+                },
               });
+            }
+
+            if (probedEtag !== null) {
+              const cached = boundedSnapshotCache.get(cacheKey, probedEtag);
+              if (cached !== undefined) {
+                const gzipBytes =
+                  encoding._tag === "gzip" &&
+                  (encoding.requireGzip || cached.jsonBytes.byteLength >= GZIP_MIN_BYTES)
+                    ? boundedSnapshotCache.getOrCompressGzip(cacheKey, cached)
+                    : undefined;
+                return buildJsonHttpResponse({
+                  jsonBytes: cached.jsonBytes,
+                  gzipBytes,
+                  etag: probedEtag,
+                });
+              }
             }
           }
 
-          const snapshot = yield* loadThreadSnapshotWindow(
-            args.params.threadId,
-            undefined,
-            undefined,
-            boundLongTurns,
-            {
-              ...(maxItems === undefined ? {} : { rowLimit: maxItems + 2 }),
-              ...(maxUserTurns === undefined ? {} : { userTurnLimit: maxUserTurns }),
-              ...(maxTurnItems === undefined ? {} : { turnRowLimit: maxTurnItems }),
-            },
-          ).pipe(traceLocalHandlerWork);
+          const { snapshot, revRow } = yield* sql
+            .withTransaction(
+              Effect.gen(function* () {
+                const snap = yield* loadThreadSnapshotWindow(
+                  args.params.threadId,
+                  undefined,
+                  undefined,
+                  boundLongTurns,
+                  {
+                    ...(maxItems === undefined ? {} : { rowLimit: maxItems + 2 }),
+                    ...(maxUserTurns === undefined ? {} : { userTurnLimit: maxUserTurns }),
+                    ...(maxTurnItems === undefined ? {} : { turnRowLimit: maxTurnItems }),
+                  },
+                );
+                const revRows =
+                  snap.projection.thread.forkedFrom === null
+                    ? yield* sql<{
+                        readonly updated_at: string;
+                        readonly projection_revision: number;
+                      }>`
+                        SELECT
+                          t.updated_at,
+                          COALESCE(r.revision, 0) AS projection_revision
+                        FROM orchestration_v2_projection_threads AS t
+                        LEFT JOIN orchestration_v2_thread_projection_revisions AS r
+                          ON r.thread_id = t.thread_id
+                        WHERE t.thread_id = ${args.params.threadId}
+                        LIMIT 1
+                      `.pipe(Effect.orElseSucceed(() => []))
+                    : [];
+                return { snapshot: snap, revRow: revRows[0] ?? null };
+              }),
+            )
+            .pipe(
+              Effect.catchTags({
+                SqlError: (cause) =>
+                  failEnvironmentInternal("orchestration_thread_snapshot_failed", cause),
+              }),
+              traceLocalHandlerWork,
+            );
+
           const bounded = buildBoundedThreadProjection({
             projection: snapshot.projection,
             snapshotSequence: snapshot.snapshotSequence,
@@ -501,7 +577,7 @@ export const layer = HttpApiBuilder.group(
             policy: effectivePolicy,
             compact,
           });
-          const payload = {
+          const payload: OrchestrationV2ThreadBoundedSnapshot = {
             snapshotSequence: snapshot.snapshotSequence,
             projection: bounded.projection,
             historyCursor: bounded.historyCursor,
@@ -511,22 +587,29 @@ export const layer = HttpApiBuilder.group(
               ? {}
               : { windowTurnStart: bounded.windowTurnStart }),
           };
-          const jsonText = yield* encodeBoundedSnapshotJson(payload).pipe(
-            Effect.catch((cause) =>
-              failEnvironmentInternal("orchestration_thread_bounded_snapshot_failed", cause),
-            ),
-          );
-          const jsonBytes = new Uint8Array(Buffer.from(jsonText, "utf8"));
+          const jsonBytes = new Uint8Array(Buffer.from(encodeUnknownJson(payload), "utf8"));
+          const etag =
+            revRow !== null && snapshot.projection.thread.forkedFrom === null
+              ? formatBoundedSnapshotEtag({
+                  threadId: args.params.threadId,
+                  snapshotSequence: snapshot.snapshotSequence,
+                  updatedAt: revRow.updated_at,
+                  projectionRevision: revRow.projection_revision,
+                  queryKey,
+                })
+              : null;
           if (etag !== null) {
             const entry = boundedSnapshotCache.set(cacheKey, etag, jsonBytes);
             const gzipBytes =
-              wantsGzip && jsonBytes.byteLength >= GZIP_MIN_BYTES
+              encoding._tag === "gzip" &&
+              (encoding.requireGzip || jsonBytes.byteLength >= GZIP_MIN_BYTES)
                 ? boundedSnapshotCache.getOrCompressGzip(cacheKey, entry)
                 : undefined;
             return buildJsonHttpResponse({ jsonBytes, gzipBytes, etag });
           }
           const gzipBytes =
-            wantsGzip && jsonBytes.byteLength >= GZIP_MIN_BYTES
+            encoding._tag === "gzip" &&
+            (encoding.requireGzip || jsonBytes.byteLength >= GZIP_MIN_BYTES)
               ? new Uint8Array(NodeZlib.gzipSync(jsonBytes, { level: 1 }))
               : undefined;
           return buildJsonHttpResponse({ jsonBytes, gzipBytes, etag: null });
@@ -537,6 +620,13 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.orchestration.threadHistoryPage")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          const encoding = negotiateEncoding(args.request.headers["accept-encoding"]);
+          if (encoding._tag === "not_acceptable") {
+            return HttpServerResponse.empty({
+              status: 406,
+              headers: { vary: "Accept-Encoding" },
+            });
+          }
           let anchorItemId;
           try {
             anchorItemId = TurnItemId.make(decodeThreadHistoryCursor(args.query.cursor).si);
@@ -568,22 +658,17 @@ export const layer = HttpApiBuilder.group(
               pageOrError.cause,
             );
           }
-          const payload = {
+          const payload: OrchestrationV2ThreadHistoryPage = {
             snapshotSequence: snapshot.snapshotSequence,
             items: pageOrError.page.items,
             nextCursor: pageOrError.page.nextCursor,
             hasMoreHistory: pageOrError.page.hasMoreHistory,
             messages: messagesForHistoryPage(snapshot.projection, pageOrError.page.items),
           };
-          const jsonText = yield* encodeHistoryPageJson(payload).pipe(
-            Effect.catch((cause) =>
-              failEnvironmentInternal("orchestration_thread_history_failed", cause),
-            ),
-          );
-          const jsonBytes = new Uint8Array(Buffer.from(jsonText, "utf8"));
-          const wantsGzip = acceptsGzip(args.request.headers["accept-encoding"]);
+          const jsonBytes = new Uint8Array(Buffer.from(encodeUnknownJson(payload), "utf8"));
           const gzipBytes =
-            wantsGzip && jsonBytes.byteLength >= GZIP_MIN_BYTES
+            encoding._tag === "gzip" &&
+            (encoding.requireGzip || jsonBytes.byteLength >= GZIP_MIN_BYTES)
               ? new Uint8Array(NodeZlib.gzipSync(jsonBytes, { level: 1 }))
               : undefined;
           return buildJsonHttpResponse({ jsonBytes, gzipBytes, etag: null });

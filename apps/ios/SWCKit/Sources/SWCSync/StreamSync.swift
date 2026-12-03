@@ -67,6 +67,15 @@ actor ThreadSync {
   var historyCursor: String? { state.historyCursor }
   var resumeSequence: Int? { state.resumeSequence }
 
+  func currentHistoryRequest() -> (cursor: String, generation: Int)? {
+    state.currentHistoryRequest()
+  }
+
+  /// Clears any held projection and resets history state (e.g. when the thread is deleted).
+  func clear() {
+    state = ThreadState()
+  }
+
   /// Starts over when the session moves to another thread.
   func begin(threadId: String) -> Int? {
     if self.threadId != threadId {
@@ -78,19 +87,26 @@ actor ThreadSync {
   }
 
   /// Seeds from disk cache or HTTP bounded snapshot without clobbering newer WS state.
-  func seed(threadId: String, snapshot: ThreadSnapshot) -> Update? {
+  func seed(threadId: String, snapshot: ThreadSnapshot, authoritative: Bool = false) -> Update? {
     if self.threadId != threadId {
       self.threadId = threadId
       state = ThreadState()
     }
-    guard state.seed(snapshot) else { return nil }
+    guard state.seed(snapshot, authoritative: authoritative) else { return nil }
     return Update(projection: state.projection, isSynchronized: state.isSynchronized, hasMoreHistory: state.hasMoreHistory)
   }
 
-  /// Prepends an older page fetched from `GET /history`.
-  func applyHistoryPage(threadId: String, page: ThreadHistoryPage) -> Update? {
+  /// Prepends an older page fetched from `GET /history` if cursor and snapshot generation still match.
+  func applyHistoryPage(
+    threadId: String,
+    page: ThreadHistoryPage,
+    expectedCursor: String,
+    expectedGeneration: Int
+  ) -> Update? {
     guard self.threadId == threadId else { return nil }
-    guard state.applyHistoryPage(page) else { return nil }
+    guard state.applyHistoryPage(page, expectedCursor: expectedCursor, expectedGeneration: expectedGeneration) else {
+      return nil
+    }
     return Update(projection: state.projection, isSynchronized: state.isSynchronized, hasMoreHistory: state.hasMoreHistory)
   }
 

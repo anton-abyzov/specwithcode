@@ -123,6 +123,12 @@ class ThreadSync {
     @Synchronized
     fun confirmSynchronized(): Boolean = state.confirmSynchronized()
 
+    /** Clears held projection, cursor, and history state (e.g. when the thread is deleted on the server). */
+    @Synchronized
+    fun clear() {
+        state.clear()
+    }
+
     /** Older history paged from the machine for the current thread. */
     val history: ThreadHistoryMeta @Synchronized get() = state.history
 

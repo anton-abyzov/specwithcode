@@ -57,7 +57,7 @@ extension MachineHTTP {
     case 304:
       return .notModified(etag: etag ?? ifNoneMatch)
     case 404:
-      return .missing
+      return Self.isResourceNotFoundBody(data) ? .missing : .unsupported
     case 405, 501:
       return .unsupported
     case 401:
@@ -144,6 +144,20 @@ extension MachineHTTP {
         forHTTPHeaderField: "DPoP"
       )
     }
+  }
+
+  private static let notFoundTag = "EnvironmentResourceNotFoundError"
+
+  private struct TaggedErrorBody: Decodable {
+    let _tag: String?
+  }
+
+  private static func isResourceNotFoundBody(_ data: Data) -> Bool {
+    guard !data.isEmpty,
+          let decoded = try? WireCoding.decoder.decode(TaggedErrorBody.self, from: data) else {
+      return false
+    }
+    return decoded._tag == notFoundTag
   }
 
   private func performRaw(_ request: URLRequest, timeout: Duration) async throws -> (Data, HTTPURLResponse) {

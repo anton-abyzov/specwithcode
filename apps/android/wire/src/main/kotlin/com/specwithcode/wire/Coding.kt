@@ -20,6 +20,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.serializer
 import java.io.ByteArrayInputStream
 import java.time.Instant
@@ -68,10 +69,14 @@ inline fun <reified T> JsonElement.decode(): T = WireJson.decodeFromJsonElement(
 /** Encodes a typed model as a raw value. */
 inline fun <reified T> T.toJsonValue(): JsonElement = WireJson.encodeToJsonElement(serializer<T>(), this)
 
-/** Decodes directly from UTF-8 bytes without allocating an intermediate String. */
+/** Decodes directly from UTF-8 bytes; small payloads use the compact String lexer, large ones stream. */
 @OptIn(ExperimentalSerializationApi::class)
 fun <T> Json.decodeFromUtf8Bytes(serializer: KSerializer<T>, bytes: ByteArray): T =
-    decodeFromStream(serializer, ByteArrayInputStream(bytes))
+    if (bytes.size <= 32_768) {
+        decodeFromString(serializer, String(bytes, Charsets.UTF_8))
+    } else {
+        decodeFromStream(serializer, ByteArrayInputStream(bytes))
+    }
 
 /** A failure to read a wire value. */
 class WireDecodingException(message: String, cause: Throwable? = null) : SerializationException(message, cause)
@@ -224,7 +229,7 @@ open class LossyListSerializer<T>(private val element: KSerializer<T>) : KSerial
         val input = decoder.json()
         return when (val value = input.decodeJsonElement()) {
             is JsonNull -> emptyList()
-            is JsonArray -> value.mapNotNull { item ->
+            is JsonArray -> if (value.isEmpty()) emptyList() else value.mapNotNull { item ->
                 try {
                     input.json.decodeFromJsonElement(element, item)
                 } catch (_: IllegalArgumentException) {
@@ -247,10 +252,50 @@ open class LenientListSerializer<T>(element: KSerializer<T>) : LossyListSerializ
     }
 }
 
-object LenientString : LenientSerializer<String>(serializer())
-object LenientBool : LenientSerializer<Boolean>(serializer())
-object LenientInt : LenientSerializer<Int>(serializer())
-object LenientInstant : LenientSerializer<Instant>(InstantSerializer)
+object LenientString : KSerializer<String?> {
+    override val descriptor: SerialDescriptor = serializer<String>().descriptor.nullable
+    override fun deserialize(decoder: Decoder): String? {
+        val el = decoder.json().decodeJsonElement()
+        return if (el is JsonPrimitive && el.isString) el.content else null
+    }
+    override fun serialize(encoder: Encoder, value: String?) {
+        if (value == null) encoder.json().encodeJsonElement(JsonNull) else encoder.encodeString(value)
+    }
+}
+
+object LenientBool : KSerializer<Boolean?> {
+    override val descriptor: SerialDescriptor = serializer<Boolean>().descriptor.nullable
+    override fun deserialize(decoder: Decoder): Boolean? {
+        val el = decoder.json().decodeJsonElement()
+        return if (el is JsonPrimitive && !el.isString) el.booleanOrNull else null
+    }
+    override fun serialize(encoder: Encoder, value: Boolean?) {
+        if (value == null) encoder.json().encodeJsonElement(JsonNull) else encoder.encodeBoolean(value)
+    }
+}
+
+object LenientInt : KSerializer<Int?> {
+    override val descriptor: SerialDescriptor = serializer<Int>().descriptor.nullable
+    override fun deserialize(decoder: Decoder): Int? {
+        val el = decoder.json().decodeJsonElement()
+        return if (el is JsonPrimitive && !el.isString) el.intOrNull else null
+    }
+    override fun serialize(encoder: Encoder, value: Int?) {
+        if (value == null) encoder.json().encodeJsonElement(JsonNull) else encoder.encodeInt(value)
+    }
+}
+
+object LenientInstant : KSerializer<Instant?> {
+    override val descriptor: SerialDescriptor = InstantSerializer.descriptor.nullable
+    override fun deserialize(decoder: Decoder): Instant? {
+        val el = decoder.json().decodeJsonElement()
+        return if (el is JsonPrimitive && el.isString) WireDates.parse(el.content) else null
+    }
+    override fun serialize(encoder: Encoder, value: Instant?) {
+        if (value == null) encoder.json().encodeJsonElement(JsonNull) else InstantSerializer.serialize(encoder, value)
+    }
+}
+
 object LenientStringList : LenientSerializer<List<String>>(serializer())
 object LossyStringList : LossyListSerializer<String>(serializer())
 
@@ -285,13 +330,48 @@ class JsonReader(val obj: JsonObject, val json: Json) {
         null
     }
 
-    fun string(key: String): String = req(key, serializer())
-    fun optString(key: String): String? = opt(key, serializer())
-    fun int(key: String): Int = req(key, serializer())
-    fun optInt(key: String): Int? = opt(key, serializer())
-    fun optBool(key: String): Boolean? = opt(key, serializer())
-    fun instant(key: String): Instant = req(key, InstantSerializer)
-    fun optInstant(key: String): Instant? = opt(key, InstantSerializer)
+    fun string(key: String): String {
+        val el = element(key) ?: throw WireDecodingException("Missing $key")
+        if (el is JsonPrimitive && el.isString) return el.content
+        throw WireDecodingException("Bad value for $key: expected string")
+    }
+
+    fun optString(key: String): String? {
+        val el = element(key) ?: return null
+        if (el is JsonPrimitive && el.isString) return el.content
+        throw WireDecodingException("Bad value for $key: expected string")
+    }
+
+    fun int(key: String): Int {
+        val el = element(key) ?: throw WireDecodingException("Missing $key")
+        val v = (el as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
+        if (v != null) return v
+        throw WireDecodingException("Bad value for $key: expected int")
+    }
+
+    fun optInt(key: String): Int? {
+        val el = element(key) ?: return null
+        val v = (el as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
+        if (v != null) return v
+        throw WireDecodingException("Bad value for $key: expected int")
+    }
+
+    fun optBool(key: String): Boolean? {
+        val el = element(key) ?: return null
+        val v = (el as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
+        if (v != null) return v
+        throw WireDecodingException("Bad value for $key: expected boolean")
+    }
+
+    fun instant(key: String): Instant {
+        val text = string(key)
+        return WireDates.parse(text) ?: throw WireDecodingException("Bad value for $key: unparseable date $text")
+    }
+
+    fun optInstant(key: String): Instant? {
+        val text = optString(key) ?: return null
+        return WireDates.parse(text) ?: throw WireDecodingException("Bad value for $key: unparseable date $text")
+    }
 
     /** An array that may be missing or null. Elements must decode. */
     inline fun <reified T> list(key: String): List<T> = opt<List<T>>(key) ?: emptyList()

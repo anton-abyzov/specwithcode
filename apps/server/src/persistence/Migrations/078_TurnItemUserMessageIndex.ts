@@ -2,12 +2,18 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 /**
- * Partial index for bounded thread snapshot turn-anchor lookups.
+ * Partial index for bounded thread snapshot turn-anchor lookups and
+ * per-thread projection revision tracking for HTTP ETag / cache invalidation.
  *
- * `ProjectionStore.readCanonicalProjection` walks user-message rows in
- * descending ordinal order to locate the newest N user turns. Without a
- * partial index on `type = 'user_message'`, threads with thousands of tool
- * calls between user prompts must scan every intervening turn item.
+ * 1. `ProjectionStore.readCanonicalProjection` walks user-message rows in
+ *    descending ordinal order to locate the newest N user turns. Without a
+ *    partial index on `type = 'user_message'`, threads with thousands of tool
+ *    calls between user prompts must scan every intervening turn item.
+ * 2. In-place projection writes (such as `TurnItemBodyRecap` capping old
+ *    `payload_json` blobs) can modify a thread's projection without advancing
+ *    `snapshot_sequence` or `updated_at`. Tracking a monotonic per-thread
+ *    revision via lightweight triggers guarantees bounded snapshot ETags and
+ *    in-process caches invalidate on every projection change.
  */
 export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -17,4 +23,145 @@ export default Effect.gen(function* () {
     ON orchestration_v2_projection_turn_items(thread_id, ordinal DESC, turn_item_id DESC)
     WHERE type = 'user_message'
   `;
+
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS orchestration_v2_thread_projection_revisions (
+      thread_id TEXT PRIMARY KEY,
+      revision INTEGER NOT NULL DEFAULT 0
+    ) WITHOUT ROWID
+  `;
+
+  const childTables = [
+    "orchestration_v2_projection_turn_items",
+    "orchestration_v2_projection_runs",
+    "orchestration_v2_projection_run_attempts",
+    "orchestration_v2_projection_nodes",
+    "orchestration_v2_projection_provider_turns",
+    "orchestration_v2_projection_messages",
+    "orchestration_v2_projection_plans",
+    "orchestration_v2_projection_runtime_requests",
+    "orchestration_v2_projection_checkpoint_scopes",
+    "orchestration_v2_projection_checkpoints",
+    "orchestration_v2_projection_context_handoffs",
+    "orchestration_v2_projection_subagents",
+  ] as const;
+
+  for (const table of childTables) {
+    yield* sql.unsafe(`
+      CREATE TRIGGER IF NOT EXISTS ${table}_rev_ai
+      AFTER INSERT ON ${table}
+      BEGIN
+        INSERT INTO orchestration_v2_thread_projection_revisions (thread_id, revision)
+        VALUES (NEW.thread_id, 1)
+        ON CONFLICT(thread_id) DO UPDATE SET revision = revision + 1;
+      END
+    `);
+    yield* sql.unsafe(`
+      CREATE TRIGGER IF NOT EXISTS ${table}_rev_au
+      AFTER UPDATE ON ${table}
+      BEGIN
+        INSERT INTO orchestration_v2_thread_projection_revisions (thread_id, revision)
+        VALUES (NEW.thread_id, 1)
+        ON CONFLICT(thread_id) DO UPDATE SET revision = revision + 1;
+      END
+    `);
+    yield* sql.unsafe(`
+      CREATE TRIGGER IF NOT EXISTS ${table}_rev_ad
+      AFTER DELETE ON ${table}
+      BEGIN
+        INSERT INTO orchestration_v2_thread_projection_revisions (thread_id, revision)
+        VALUES (OLD.thread_id, 1)
+        ON CONFLICT(thread_id) DO UPDATE SET revision = revision + 1;
+      END
+    `);
+  }
+
+  const nullableChildTables = [
+    "orchestration_v2_projection_provider_threads",
+    "orchestration_v2_projection_provider_sessions",
+  ] as const;
+
+  for (const table of nullableChildTables) {
+    yield* sql.unsafe(`
+      CREATE TRIGGER IF NOT EXISTS ${table}_rev_ai
+      AFTER INSERT ON ${table}
+      WHEN NEW.thread_id IS NOT NULL
+      BEGIN
+        INSERT INTO orchestration_v2_thread_projection_revisions (thread_id, revision)
+        VALUES (NEW.thread_id, 1)
+        ON CONFLICT(thread_id) DO UPDATE SET revision = revision + 1;
+      END
+    `);
+    yield* sql.unsafe(`
+      CREATE TRIGGER IF NOT EXISTS ${table}_rev_au
+      AFTER UPDATE ON ${table}
+      WHEN NEW.thread_id IS NOT NULL
+      BEGIN
+        INSERT INTO orchestration_v2_thread_projection_revisions (thread_id, revision)
+        VALUES (NEW.thread_id, 1)
+        ON CONFLICT(thread_id) DO UPDATE SET revision = revision + 1;
+      END
+    `);
+    yield* sql.unsafe(`
+      CREATE TRIGGER IF NOT EXISTS ${table}_rev_ad
+      AFTER DELETE ON ${table}
+      WHEN OLD.thread_id IS NOT NULL
+      BEGIN
+        INSERT INTO orchestration_v2_thread_projection_revisions (thread_id, revision)
+        VALUES (OLD.thread_id, 1)
+        ON CONFLICT(thread_id) DO UPDATE SET revision = revision + 1;
+      END
+    `);
+  }
+
+  yield* sql.unsafe(`
+    CREATE TRIGGER IF NOT EXISTS orchestration_v2_projection_context_transfers_rev_ai
+    AFTER INSERT ON orchestration_v2_projection_context_transfers
+    BEGIN
+      INSERT INTO orchestration_v2_thread_projection_revisions (thread_id, revision)
+      VALUES (NEW.source_thread_id, 1)
+      ON CONFLICT(thread_id) DO UPDATE SET revision = revision + 1;
+      INSERT INTO orchestration_v2_thread_projection_revisions (thread_id, revision)
+      VALUES (NEW.target_thread_id, 1)
+      ON CONFLICT(thread_id) DO UPDATE SET revision = revision + 1;
+    END
+  `);
+  yield* sql.unsafe(`
+    CREATE TRIGGER IF NOT EXISTS orchestration_v2_projection_context_transfers_rev_au
+    AFTER UPDATE ON orchestration_v2_projection_context_transfers
+    BEGIN
+      INSERT INTO orchestration_v2_thread_projection_revisions (thread_id, revision)
+      VALUES (NEW.source_thread_id, 1)
+      ON CONFLICT(thread_id) DO UPDATE SET revision = revision + 1;
+      INSERT INTO orchestration_v2_thread_projection_revisions (thread_id, revision)
+      VALUES (NEW.target_thread_id, 1)
+      ON CONFLICT(thread_id) DO UPDATE SET revision = revision + 1;
+    END
+  `);
+  yield* sql.unsafe(`
+    CREATE TRIGGER IF NOT EXISTS orchestration_v2_projection_context_transfers_rev_ad
+    AFTER DELETE ON orchestration_v2_projection_context_transfers
+    BEGIN
+      INSERT INTO orchestration_v2_thread_projection_revisions (thread_id, revision)
+      VALUES (OLD.source_thread_id, 1)
+      ON CONFLICT(thread_id) DO UPDATE SET revision = revision + 1;
+      INSERT INTO orchestration_v2_thread_projection_revisions (thread_id, revision)
+      VALUES (OLD.target_thread_id, 1)
+      ON CONFLICT(thread_id) DO UPDATE SET revision = revision + 1;
+    END
+  `);
+
+  yield* sql.unsafe(`
+    CREATE TRIGGER IF NOT EXISTS orchestration_v2_projection_threads_rev_au
+    AFTER UPDATE ON orchestration_v2_projection_threads
+    WHEN OLD.payload_json IS NOT NEW.payload_json
+      OR OLD.updated_at IS NOT NEW.updated_at
+      OR OLD.archived_at IS NOT NEW.archived_at
+      OR OLD.deleted_at IS NOT NEW.deleted_at
+    BEGIN
+      INSERT INTO orchestration_v2_thread_projection_revisions (thread_id, revision)
+      VALUES (NEW.thread_id, 1)
+      ON CONFLICT(thread_id) DO UPDATE SET revision = revision + 1;
+    END
+  `);
 });

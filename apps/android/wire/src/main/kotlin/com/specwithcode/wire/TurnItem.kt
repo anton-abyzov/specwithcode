@@ -3,6 +3,7 @@ package com.specwithcode.wire
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -268,7 +269,7 @@ object TurnItemSerializer : ObjectSerializer<TurnItem>("TurnItem") {
             nativeItemRef = element("nativeItemRef"),
             parentItemId = optString("parentItemId"),
             ordinal = int("ordinal"),
-            status = req("status"),
+            status = TurnItemStatus(string("status")),
             title = optString("title"),
             startedAt = optInstant("startedAt"),
             completedAt = optInstant("completedAt"),
@@ -276,29 +277,88 @@ object TurnItemSerializer : ObjectSerializer<TurnItem>("TurnItem") {
             toolNonExecutionKind = optString("toolNonExecutionKind"),
             toolSurface = optString("toolSurface"),
             toolIcon = element("toolIcon"),
-            toolSource = lenient("toolSource"),
+            toolSource = if (element("toolSource") == null) null else lenient("toolSource"),
             content = content(type),
         )
     }
 
+    private val chatAttachmentListSerializer = ListSerializer(ChatAttachment.serializer())
+    private val fileChangeDetailListSerializer = ListSerializer(FileChangeDetail.serializer())
+
     private fun <T> JsonReader.payload(serializer: KSerializer<T>): T = decode(serializer, raw, "payload")
 
     private fun JsonReader.content(type: String): TurnItem.Content = when (type) {
-        "user_message" -> TurnItem.Content.UserMessageContent(payload(TurnItem.UserMessage.serializer()))
-        "assistant_message" -> TurnItem.Content.AssistantMessageContent(payload(TurnItem.AssistantMessage.serializer()))
-        "reasoning" -> TurnItem.Content.ReasoningContent(payload(TurnItem.Reasoning.serializer()))
-        "proposed_plan" -> TurnItem.Content.ProposedPlanContent(payload(TurnItem.ProposedPlan.serializer()))
+        "user_message" -> TurnItem.Content.UserMessageContent(
+            TurnItem.UserMessage(
+                createdBy = optString("createdBy")?.let(::ActorKind) ?: ActorKind.User,
+                creationSource = optString("creationSource")?.let(::CreationSource) ?: CreationSource.Web,
+                messageId = string("messageId"),
+                scheduledTaskId = optString("scheduledTaskId"),
+                senderThreadId = optString("senderThreadId"),
+                inputIntent = optString("inputIntent")?.let(::UserMessageInputIntent) ?: UserMessageInputIntent.TurnStart,
+                text = string("text"),
+                context = element("context"),
+                attachments = if (element("attachments") == null) emptyList() else lossyList("attachments", ChatAttachment.serializer()),
+            ),
+        )
+        "assistant_message" -> TurnItem.Content.AssistantMessageContent(
+            TurnItem.AssistantMessage(
+                messageId = string("messageId"),
+                text = string("text"),
+                attachments = opt("attachments", chatAttachmentListSerializer),
+                streaming = optBool("streaming") ?: false,
+            ),
+        )
+        "reasoning" -> TurnItem.Content.ReasoningContent(
+            TurnItem.Reasoning(
+                text = string("text"),
+                streaming = optBool("streaming") ?: false,
+            ),
+        )
+        "proposed_plan" -> TurnItem.Content.ProposedPlanContent(
+            TurnItem.ProposedPlan(
+                planId = string("planId"),
+                markdown = string("markdown"),
+                streaming = optBool("streaming") ?: false,
+            ),
+        )
         "todo_list" -> TurnItem.Content.TodoListContent(payload(TurnItem.TodoList.serializer()))
-        "command_execution" -> TurnItem.Content.CommandExecutionContent(payload(TurnItem.CommandExecution.serializer()))
-        "file_change" -> TurnItem.Content.FileChangeContent(payload(TurnItem.FileChange.serializer()))
+        "command_execution" -> TurnItem.Content.CommandExecutionContent(
+            TurnItem.CommandExecution(
+                input = string("input"),
+                output = optString("output"),
+                outputOmitted = optBool("outputOmitted"),
+                outputIndicatesFailure = optBool("outputIndicatesFailure"),
+                exitCode = optInt("exitCode"),
+            ),
+        )
+        "file_change" -> TurnItem.Content.FileChangeContent(
+            TurnItem.FileChange(
+                fileName = string("fileName"),
+                additions = optInt("additions"),
+                deletions = optInt("deletions"),
+                diffStr = optString("diffStr"),
+                oldStr = optString("oldStr"),
+                newStr = optString("newStr"),
+                changes = opt("changes", fileChangeDetailListSerializer),
+            ),
+        )
         "file_search" -> TurnItem.Content.FileSearchContent(payload(TurnItem.FileSearch.serializer()))
         "web_search" -> TurnItem.Content.WebSearchContent(payload(TurnItem.WebSearch.serializer()))
         "approval_request" -> TurnItem.Content.ApprovalRequestContent(payload(ApprovalRequestSerializer))
         "user_input_request" -> TurnItem.Content.UserInputRequestContent(payload(TurnItem.UserInputRequest.serializer()))
-        "dynamic_tool" -> TurnItem.Content.DynamicToolContent(payload(TurnItem.DynamicTool.serializer()))
+        "dynamic_tool" -> TurnItem.Content.DynamicToolContent(
+            TurnItem.DynamicTool(
+                toolName = optString("toolName"),
+                viewedImagePath = optString("viewedImagePath"),
+                input = element("input") ?: JsonNull,
+                output = element("output"),
+                outputOmitted = optBool("outputOmitted"),
+            ),
+        )
         "subagent" -> TurnItem.Content.SubagentContent(payload(TurnItem.Subagent.serializer()))
         "error" -> TurnItem.Content.ErrorContent(payload(TurnItem.ErrorReport.serializer()))
-        "system_notice" -> TurnItem.Content.SystemNoticeContent(payload(TurnItem.SystemNotice.serializer()))
+        "system_notice" -> TurnItem.Content.SystemNoticeContent(TurnItem.SystemNotice(message = string("message")))
         "access_request" -> TurnItem.Content.AccessRequestContent(payload(TurnItem.AccessRequest.serializer()))
         "secret_request" -> TurnItem.Content.SecretRequestContent(payload(SecretRequestSerializer))
         else -> TurnItem.Content.NotificationContent(payload(ThreadNotification.serializer()))

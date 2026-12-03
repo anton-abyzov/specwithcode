@@ -520,6 +520,53 @@ describe("orchestration-v2 HTTP bounded snapshot & history optimizations", () =>
           freshBody.projection.visibleTurnItems.some((row) => row.item.id === "item-fresh-1"),
         );
 
+        // 7. Same-sequence in-place payload_json UPDATE (like TurnItemBodyRecap) must
+        // invalidate ETag + LRU cache instead of returning stale 304/200 bytes.
+        const etagBeforeRecap = freshRes.headers["etag"];
+        assert.isString(etagBeforeRecap);
+        yield* sql`
+          UPDATE orchestration_v2_projection_turn_items
+          SET payload_json = replace(payload_json, 'Brand new message after cache', 'Recapped message body')
+          WHERE turn_item_id = 'item-fresh-1'
+        `;
+        const afterRecapRes = yield* client.execute(
+          protocolGet(compactUrl).pipe(
+            HttpClientRequest.setHeader("If-None-Match", etagBeforeRecap!),
+          ),
+        );
+        assert.equal(afterRecapRes.status, 200);
+        assert.notEqual(afterRecapRes.headers["etag"], etagBeforeRecap);
+        const afterRecapBody = decodeBoundedSnapshot(yield* afterRecapRes.text);
+        const recappedItem = afterRecapBody.projection.visibleTurnItems.find(
+          (row) => row.item.id === "item-fresh-1",
+        );
+        assert.equal(
+          recappedItem?.item.type === "user_message" ? recappedItem.item.text : null,
+          "Recapped message body",
+        );
+
+        // 8. RFC 9110 Accept-Encoding negotiation: reject unacceptable encodings with 406,
+        // and force gzip when identity is disallowed even on small payloads.
+        const notAcceptableRes = yield* client.execute(
+          protocolGet(compactUrl).pipe(
+            HttpClientRequest.setHeader("Accept-Encoding", "br, identity;q=0"),
+          ),
+        );
+        assert.equal(notAcceptableRes.status, 406);
+
+        const wildcardZeroRes = yield* client.execute(
+          protocolGet(compactUrl).pipe(HttpClientRequest.setHeader("Accept-Encoding", "*;q=0")),
+        );
+        assert.equal(wildcardZeroRes.status, 406);
+
+        const gzipOnlyRes = yield* client.execute(
+          protocolGet(compactUrl).pipe(
+            HttpClientRequest.setHeader("Accept-Encoding", "gzip, identity;q=0"),
+          ),
+        );
+        assert.equal(gzipOnlyRes.status, 200);
+        assert.equal(gzipOnlyRes.headers["content-encoding"], "gzip");
+
         // Also sanity-check direct buildBoundedThreadProjection compact helper
         const directProjection = yield* projectionStore.getThreadProjection(THREAD_ID);
         const directWire = projectThreadProjectionForWire(directProjection);

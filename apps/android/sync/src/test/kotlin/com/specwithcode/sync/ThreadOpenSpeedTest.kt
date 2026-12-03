@@ -143,6 +143,115 @@ class ThreadOpenSpeedTest {
     }
 
     @Test
+    fun compactSnapshotUnionsOutOfWindowTurnItemsWithLocalVisibleRows() {
+        val outOfWindow = userItem("old-1", "t-1", ordinal = 1, text = "out of window")
+        val inWindowA = userItem("win-2", "t-1", ordinal = 2, text = "window user")
+        val inWindowB = assistantItem("win-3", "t-1", ordinal = 3, text = "window assistant")
+        val foreign = assistantItem("sub-1", "t-sub", ordinal = 1, text = "child row")
+        val projection = ThreadProjection(
+            thread = appThread("t-1"),
+            turnItems = listOf(outOfWindow, inWindowA),
+            visibleTurnItems = listOf(
+                ProjectedTurnItem(0, TurnItemVisibility.Local, "t-1", inWindowA.id, inWindowA),
+                ProjectedTurnItem(1, TurnItemVisibility.Local, "t-1", inWindowB.id, inWindowB),
+                ProjectedTurnItem(2, TurnItemVisibility.Inherited, "t-sub", foreign.id, foreign),
+            ),
+        )
+        val expanded = ThreadReducer.expandCompactTurnItems(projection)
+        assertEquals(listOf("old-1", "win-2", "win-3"), expanded.turnItems.map { it.id })
+    }
+
+    @Test
+    fun authoritativeSameSequenceSeedPreservesExpandedOlderHistory() {
+        val sync = ThreadSync()
+        sync.begin("t-1", awaitsMarker = true)
+        val newerItem = assistantItem("new-1", "t-1", ordinal = 2, text = "cached reply")
+        val initial = ThreadSnapshot(
+            snapshotSequence = 42,
+            projection = ThreadProjection(
+                thread = appThread("t-1"),
+                turnItems = emptyList(),
+                visibleTurnItems = listOf(
+                    ProjectedTurnItem(0, TurnItemVisibility.Local, "t-1", newerItem.id, newerItem),
+                ),
+            ),
+            historyCursor = "cursor-1",
+            hasMoreHistory = true,
+        )
+        sync.seed(initial, synchronized = false)
+
+        // Simulate user paging in older history before the authoritative HTTP 200 refresh arrives.
+        val olderItem = userItem("old-0", "t-1", ordinal = 1, text = "earlier prompt")
+        val olderPage = com.specwithcode.wire.ThreadHistoryPage(
+            snapshotSequence = 42,
+            items = listOf(
+                ProjectedTurnItem(0, TurnItemVisibility.Local, "t-1", olderItem.id, olderItem),
+            ),
+            nextCursor = "cursor-0",
+            hasMoreHistory = true,
+        )
+        val request = assertNotNull(sync.beginHistoryPage("t-1", "cursor-1"))
+        assertTrue(sync.applyHistoryPage("t-1", request, olderPage))
+        assertTrue(sync.history.expanded)
+        assertEquals(listOf("old-0", "new-1"), sync.projection?.visibleTurnItems?.map { it.item.id })
+
+        // Authoritative HTTP 200 at the same sequence must refresh in-window items without dropping older history.
+        val refreshedNewer = assistantItem("new-1", "t-1", ordinal = 2, text = "authoritative reply")
+        val authoritative = ThreadSnapshot(
+            snapshotSequence = 42,
+            projection = ThreadProjection(
+                thread = appThread("t-1"),
+                turnItems = emptyList(),
+                visibleTurnItems = listOf(
+                    ProjectedTurnItem(0, TurnItemVisibility.Local, "t-1", refreshedNewer.id, refreshedNewer),
+                ),
+            ),
+            historyCursor = "cursor-1",
+            hasMoreHistory = true,
+        )
+        sync.seed(authoritative, synchronized = true)
+        assertTrue(sync.isSynchronized)
+        assertTrue(sync.history.expanded)
+        assertEquals("cursor-0", sync.history.historyCursor)
+        assertEquals(listOf("old-0", "new-1"), sync.projection?.visibleTurnItems?.map { it.item.id })
+        val reply = sync.projection?.visibleTurnItems?.last()?.item?.content as? TurnItem.Content.AssistantMessageContent
+        assertEquals("authoritative reply", reply?.value?.text)
+
+        // Clearing after 404 wipes projection, cursor, and history cleanly.
+        sync.clear()
+        assertFalse(sync.hasProjection)
+        assertNull(sync.projection)
+        assertNull(sync.resumeSequence)
+        assertFalse(sync.isSynchronized)
+    }
+
+    @Test
+    fun snapshotCacheReconcilesOrphansWhenIndexIsCorruptAndRemoveMachinePurgesUnindexed() {
+        val cache = ThreadSnapshotCache(dir, maxEntries = 2)
+        cache.save("env-1", "t-1", compactSnapshot("t-1", 1, "one"), etag = "\"e1\"", now = now)
+        Thread.sleep(15)
+        cache.save("env-1", "t-2", compactSnapshot("t-2", 2, "two"), etag = "\"e2\"", now = now)
+        Thread.sleep(15)
+        cache.save("env-2", "t-3", compactSnapshot("t-3", 3, "three"), etag = "\"e3\"", now = now)
+
+        // Corrupt index.json; a new cache instance must rebuild from disk and respect maxEntries=2.
+        File(dir, "index.json").writeText("{broken-json")
+        val recovered = ThreadSnapshotCache(dir, maxEntries = 2)
+        assertNotNull(recovered.read("env-2", "t-3"))
+        assertNotNull(recovered.read("env-1", "t-2"))
+        assertNull(recovered.read("env-1", "t-1"))
+        val remainingFiles = File(dir, "snapshots").listFiles()?.filter { it.isFile } ?: emptyList()
+        assertEquals(2, remainingFiles.size)
+
+        // Delete index.json and call removeMachine("env-1"): env-1's file must still be deleted.
+        File(dir, "index.json").delete()
+        val unindexed = ThreadSnapshotCache(dir, maxEntries = 4)
+        unindexed.removeMachine("env-1")
+        assertNull(unindexed.read("env-1", "t-2"))
+        assertNotNull(unindexed.read("env-2", "t-3"))
+    }
+
+    @Test
     fun transcriptMapperPreservesOrderForSortedAndUnsortedVisibleItems() {
         val itemA = userItem("a", "t-1", ordinal = 1, text = "first")
         val itemB = assistantItem("b", "t-1", ordinal = 2, text = "second")

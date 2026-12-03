@@ -123,6 +123,35 @@ object ThreadHistory {
         return projection.copy(messages = older.map { held[it.id] ?: it } + projection.messages.filter { it.id !in moved })
     }
 
+    /**
+     * Refreshes an already-expanded projection with an authoritative same-sequence bounded
+     * snapshot from HTTP 200 without discarding older paged history. Rows outside the incoming
+     * window stay ahead of the refreshed window, and incoming metadata/runs/requests/plans replace
+     * stale cached copies.
+     */
+    fun mergeAuthoritativeWindow(
+        existing: ThreadProjection,
+        incoming: ThreadProjection,
+    ): ThreadProjection {
+        val incomingVisibleKeys = incoming.visibleTurnItems.mapTo(HashSet()) { key(it) }
+        val olderVisible = existing.visibleTurnItems.filter { key(it) !in incomingVisibleKeys }
+        val mergedVisible = renumber(olderVisible + incoming.visibleTurnItems)
+
+        val incomingItemIds = incoming.turnItems.mapTo(HashSet()) { it.id }
+        val olderItems = existing.turnItems.filter { it.id !in incomingItemIds }
+        val mergedItems = olderItems + incoming.turnItems
+
+        val incomingMsgIds = incoming.messages.mapTo(HashSet()) { it.id }
+        val olderMsgs = existing.messages.filter { it.id !in incomingMsgIds }
+        val mergedMsgs = olderMsgs + incoming.messages
+
+        return incoming.copy(
+            messages = mergedMsgs,
+            turnItems = mergedItems,
+            visibleTurnItems = mergedVisible,
+        )
+    }
+
     /** The history state after [page] merged. */
     fun afterPage(current: ThreadHistoryMeta, page: ThreadHistoryPage): ThreadHistoryMeta {
         val key = current.windowTurnStartKey

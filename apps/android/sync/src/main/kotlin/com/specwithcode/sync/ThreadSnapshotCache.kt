@@ -36,6 +36,8 @@ class ThreadSnapshotCache(
         val snapshot: ThreadSnapshot,
         val etag: String? = null,
         val savedAtMillis: Long,
+        val environmentId: String = "",
+        val threadId: String = "",
     )
 
     @Serializable
@@ -105,9 +107,9 @@ class ThreadSnapshotCache(
         val entry = Entry(snapshot, etag, now)
         putMemoryLocked(key, entry)
 
-        val fileName = "${sha256Hex(key)}.json"
+        val fileName = snapshotFileName(environmentId, key)
         val file = File(snapshotsDir, fileName)
-        val stored = StoredEntry(snapshot, etag, now.toEpochMilli())
+        val stored = StoredEntry(snapshot, etag, now.toEpochMilli(), environmentId, threadId)
         try {
             writeAtomically(WireJson.encodeToString(StoredEntry.serializer(), stored).toByteArray(Charsets.UTF_8), file)
         } catch (e: IOException) {
@@ -116,6 +118,8 @@ class ThreadSnapshotCache(
         }
 
         val index = loadIndexLocked()
+        val replaced = index.filter { it.key == key && it.fileName != fileName }
+        for (old in replaced) File(snapshotsDir, old.fileName).delete()
         index.removeAll { it.key == key }
         index.add(0, IndexRecord(key, environmentId, fileName))
         while (index.size > maxEntries) {
@@ -136,6 +140,9 @@ class ThreadSnapshotCache(
             File(snapshotsDir, removed.fileName).delete()
             saveIndexLocked(index)
         }
+        // Also remove any unindexed file at the deterministic path (prefixed or legacy hash).
+        File(snapshotsDir, snapshotFileName(environmentId, key)).delete()
+        File(snapshotsDir, "${sha256Hex(key)}.json").delete()
     }
 
     fun removeMachine(environmentId: String) = synchronized(lock) {
@@ -157,6 +164,19 @@ class ThreadSnapshotCache(
             }
         }
         if (changed) saveIndexLocked(index)
+        // Purge any orphaned files on disk belonging to this machine even if missing from index.json.
+        val filePrefix = "${safeEnvPrefix(environmentId)}__"
+        snapshotsDir.listFiles()?.forEach { file ->
+            if (!file.isFile) return@forEach
+            if (file.name.startsWith(filePrefix)) {
+                file.delete()
+            } else if (file.name.endsWith(".json")) {
+                val decoded = runCatching { WireJson.decodeFromUtf8Bytes(StoredEntry.serializer(), file.readBytes()) }.getOrNull()
+                if (decoded != null && decoded.environmentId == environmentId) {
+                    file.delete()
+                }
+            }
+        }
     }
 
     private fun putMemoryLocked(key: String, entry: Entry) {
@@ -185,15 +205,50 @@ class ThreadSnapshotCache(
 
     private fun loadIndexLocked(): MutableList<IndexRecord> {
         diskIndex?.let { return it }
-        val loaded = if (indexFile.exists()) {
+        val parsed = if (indexFile.exists()) {
             runCatching {
                 WireJson.decodeFromUtf8Bytes(Index.serializer(), indexFile.readBytes()).entries.toMutableList()
-            }.getOrElse { mutableListOf() }
+            }.getOrNull()
         } else {
-            mutableListOf()
+            null
         }
-        diskIndex = loaded
-        return loaded
+        if (parsed != null) {
+            diskIndex = parsed
+            return parsed
+        }
+        val rebuilt = reconcileOrphansLocked()
+        diskIndex = rebuilt
+        return rebuilt
+    }
+
+    /**
+     * Reconstructs the index from snapshot files on disk when `index.json` is missing or corrupt,
+     * deleting unreadable files and capping the retained set to [maxEntries] newest files.
+     */
+    private fun reconcileOrphansLocked(): MutableList<IndexRecord> {
+        val files = snapshotsDir.listFiles()?.filter { it.isFile && it.name.endsWith(".json") }
+            ?.sortedByDescending { it.lastModified() }
+            ?: return mutableListOf()
+        if (files.isEmpty()) return mutableListOf()
+        val rebuilt = mutableListOf<IndexRecord>()
+        val seenKeys = HashSet<String>()
+        for (file in files) {
+            val stored = runCatching {
+                WireJson.decodeFromUtf8Bytes(StoredEntry.serializer(), file.readBytes())
+            }.getOrNull()
+            if (stored == null || stored.environmentId.isEmpty() || stored.threadId.isEmpty()) {
+                file.delete()
+                continue
+            }
+            val key = cacheKey(stored.environmentId, stored.threadId)
+            if (!seenKeys.add(key) || rebuilt.size >= maxEntries) {
+                file.delete()
+                continue
+            }
+            rebuilt.add(IndexRecord(key, stored.environmentId, file.name))
+        }
+        saveIndexLocked(rebuilt)
+        return rebuilt
     }
 
     private fun saveIndexLocked(index: List<IndexRecord>) {
@@ -222,6 +277,19 @@ class ThreadSnapshotCache(
         const val DEFAULT_MAX_ENTRIES = 24
 
         private fun cacheKey(environmentId: String, threadId: String): String = "$environmentId\u0000$threadId"
+
+        private fun safeEnvPrefix(environmentId: String): String = buildString(environmentId.length) {
+            for (ch in environmentId) {
+                if (ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' || ch == '_') {
+                    append(ch)
+                } else {
+                    append(String.format("%%%02X", ch.code and 0xff))
+                }
+            }
+        }
+
+        private fun snapshotFileName(environmentId: String, key: String): String =
+            "${safeEnvPrefix(environmentId)}__${sha256Hex(key)}.json"
 
         private fun sha256Hex(input: String): String {
             val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))

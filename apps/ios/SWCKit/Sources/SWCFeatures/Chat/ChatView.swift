@@ -1,3 +1,4 @@
+import Observation
 import SwiftUI
 import SWCSync
 import SWCWire
@@ -1531,14 +1532,25 @@ private struct ChatScreen: View {
 }
 
 /// Memoizes `TranscriptFolding.rows` across SwiftUI body evaluations so scrolling,
-/// keyboard frames, and typing never re-fold the entire transcript.
+/// keyboard frames, and typing never re-fold the entire transcript. Large transcripts
+/// fold off the main actor while keeping the prior rows visible until ready.
+@Observable
 @MainActor
 private final class TranscriptFoldCache {
-  private var lastRevision: Int = -1
-  private var lastDetail: TimelineDetail?
-  private var lastIsRunning: Bool?
-  private var lastExpandedFolds: Set<String> = []
-  private var cached: [TranscriptRow] = []
+  private struct Key: Equatable, Sendable {
+    let revision: Int
+    let detail: TimelineDetail
+    let isRunning: Bool
+    let expandedFolds: Set<String>
+  }
+
+  /// Observed version counter incremented asynchronously when an off-main-actor fold finishes.
+  private var publishedGeneration = 0
+
+  @ObservationIgnored private var cachedKey: Key?
+  @ObservationIgnored private var cachedRows: [TranscriptRow] = []
+  @ObservationIgnored private var inFlightKey: Key?
+  @ObservationIgnored private var foldTask: Task<Void, Never>?
 
   func rows(
     source: [TranscriptRow],
@@ -1547,18 +1559,37 @@ private final class TranscriptFoldCache {
     isRunning: Bool,
     expandedFolds: Set<String>
   ) -> [TranscriptRow] {
-    if lastRevision == revision,
-       lastDetail == detail,
-       lastIsRunning == isRunning,
-       lastExpandedFolds == expandedFolds {
-      return cached
+    _ = publishedGeneration
+    let key = Key(revision: revision, detail: detail, isRunning: isRunning, expandedFolds: expandedFolds)
+    if cachedKey == key {
+      return cachedRows
     }
-    let folded = TranscriptFolding.rows(source, detail: detail, isRunning: isRunning, expandedFolds: expandedFolds)
-    lastRevision = revision
-    lastDetail = detail
-    lastIsRunning = isRunning
-    lastExpandedFolds = expandedFolds
-    cached = folded
-    return folded
+    if source.count <= 40 {
+      foldTask?.cancel()
+      foldTask = nil
+      inFlightKey = nil
+      let folded = TranscriptFolding.rows(source, detail: detail, isRunning: isRunning, expandedFolds: expandedFolds)
+      cachedKey = key
+      cachedRows = folded
+      return folded
+    }
+    if inFlightKey != key {
+      foldTask?.cancel()
+      inFlightKey = key
+      let snapshot = source
+      foldTask = Task.detached(priority: .userInitiated) { [weak self] in
+        let folded = TranscriptFolding.rows(snapshot, detail: detail, isRunning: isRunning, expandedFolds: expandedFolds)
+        guard !Task.isCancelled else { return }
+        await MainActor.run { [weak self] in
+          guard let self, self.inFlightKey == key else { return }
+          self.cachedKey = key
+          self.cachedRows = folded
+          self.inFlightKey = nil
+          self.foldTask = nil
+          self.publishedGeneration &+= 1
+        }
+      }
+    }
+    return cachedRows.isEmpty ? source : cachedRows
   }
 }
