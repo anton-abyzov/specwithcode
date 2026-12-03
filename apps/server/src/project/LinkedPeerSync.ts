@@ -1459,10 +1459,12 @@ export const start = Effect.gen(function* () {
       if (!quick) yield* percy.tick;
       // A quick retry runs only the pairs waiting for one, not every pair again.
       yield* quick ? sync.urgentTick : sync.tick;
+      // Not awaited: a machine slow to take its messages never holds up the next sync.
       yield* outbox.flush.pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("Could not retry coordinator messages after linked sync.", { cause }),
         ),
+        Effect.forkChild,
       );
       seen = yield* sync.signature;
       const linkChanged = Effect.gen(function* () {
