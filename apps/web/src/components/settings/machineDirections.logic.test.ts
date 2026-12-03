@@ -53,6 +53,22 @@ describe("incomingLine", () => {
     expect(line(here({ renews: true }), false).facts).toEqual(["All projects"]);
   });
 
+  it("names the day a sign-in that will not renew ends, the earlier of it and the time limit", () => {
+    const expiresAt = "2027-01-02T05:11:41.150Z";
+    // That machine holds no key to renew with: the access ends by itself on that day.
+    expect(line(here({ expiresAt })).facts).toEqual(["All projects", `until ${day(expiresAt)}`]);
+    expect(line(here({ expiresAt, renews: false })).facts[1]).toBe(`until ${day(expiresAt)}`);
+    // It renews: only the owner ends it.
+    expect(line(here({ expiresAt, renews: true })).facts[1]).toBe("until you stop it");
+    const sooner = "2026-12-10T15:00:00.000Z";
+    const later = "2027-03-01T15:00:00.000Z";
+    expect(line(here({ expiresAt, endsAt: sooner })).facts[1]).toBe(`until ${day(sooner)}`);
+    expect(line(here({ expiresAt, endsAt: later })).facts[1]).toBe(`until ${day(expiresAt)}`);
+    expect(line(here({ expiresAt, endsAt: later, renews: true })).facts[1]).toBe(
+      `until ${day(later)}`,
+    );
+  });
+
   it("says what happened when it ended or was stopped, and offers Allow…", () => {
     const endsAt = "2026-11-20T15:00:00.000Z";
     expect(line(here({ status: "revoked", ended: true, endsAt, revokedAt: endsAt }))).toEqual({
@@ -137,10 +153,19 @@ describe("outgoingLine", () => {
     expect(line(workers("allowed"), true)).toEqual({
       allowed: true,
       sentence: "linux-mini can start work on m4",
-      facts: ["Full access"],
+      facts: ["Full access", "renews by itself"],
       note: null,
       action: "change",
     });
+  });
+
+  it("names the day access there ends when this machine cannot renew it", () => {
+    const expiresAt = "2027-01-02T05:09:10.526Z";
+    expect(line(workers("allowed", { renewable: false, expiresAt }), true).facts).toEqual([
+      "Full access",
+      `until ${day(expiresAt)}`,
+    ]);
+    expect(line(workers("allowed", { renewable: false }), true).facts).toEqual(["Full access"]);
   });
 
   it("says Not set up with Set up…, and who stopped it", () => {
