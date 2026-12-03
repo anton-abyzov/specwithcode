@@ -153,3 +153,65 @@ it.effect("fails closed with DpopReplayStoreError when closed or unwritable", ()
     }
   }).pipe(Effect.scoped),
 );
+
+it.effect("quarantines a corrupt SQLite file and recreates a clean 0600 store", () =>
+  Effect.gen(function* () {
+    const dir = yield* makeTempDir();
+    const dbPath = NodePath.join(dir, DpopReplayStore.DPOP_REPLAY_DB_FILENAME);
+    const start = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-06-01T12:00:00Z"));
+    yield* TestClock.setTime(start);
+
+    NodeFS.writeFileSync(dbPath, "not a sqlite database at all");
+
+    const store = yield* DpopReplayStore.makeAtPath(dbPath);
+    expect(yield* store.has("fresh-key")).toBe(false);
+    yield* store.record("fresh-key");
+    expect(yield* store.has("fresh-key")).toBe(true);
+
+    const replay = yield* store.record("fresh-key").pipe(Effect.exit);
+    assert.isTrue(Exit.isFailure(replay));
+
+    const entries = NodeFS.readdirSync(dir);
+    expect(
+      entries.some((name) =>
+        name.startsWith(`${DpopReplayStore.DPOP_REPLAY_DB_FILENAME}.corrupt.`),
+      ),
+    ).toBe(true);
+    if ((yield* HostProcessPlatform) !== "win32") {
+      const mode = NodeFS.statSync(dbPath).mode & 0o777;
+      expect(mode).toBe(0o600);
+    }
+  }).pipe(Effect.scoped),
+);
+
+it.effect("honors legacy dpop-proof .bin markers during the 10-minute startup upgrade window", () =>
+  Effect.gen(function* () {
+    const dir = yield* makeTempDir();
+    const dbPath = NodePath.join(dir, DpopReplayStore.DPOP_REPLAY_DB_FILENAME);
+    const start = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-06-01T12:00:00Z"));
+    yield* TestClock.setTime(start);
+
+    const legacyKey = "dpop-proof-abcdef0123456789";
+    NodeFS.writeFileSync(NodePath.join(dir, `${legacyKey}.bin`), Uint8Array.from([1]));
+
+    const store = yield* DpopReplayStore.makeAtPath(dbPath);
+
+    // During the first 10 minutes after startup, a pre-upgrade legacy .bin file blocks replay.
+    expect(yield* store.has(legacyKey)).toBe(true);
+    const blocked = yield* store.record(legacyKey).pipe(Effect.exit);
+    assert.isTrue(Exit.isFailure(blocked));
+    if (Exit.isFailure(blocked)) {
+      const reason = blocked.cause.reasons[0];
+      expect(reason?._tag).toBe("Fail");
+      if (reason?._tag === "Fail") {
+        expect(DpopReplayStore.isDpopReplayAlreadyExistsError(reason.error)).toBe(true);
+      }
+    }
+
+    // After the 10-minute upgrade window elapses, legacy files are no longer consulted.
+    yield* TestClock.adjust(DpopReplayStore.DPOP_REPLAY_TTL);
+    expect(yield* store.has(legacyKey)).toBe(false);
+    yield* store.record(legacyKey);
+    expect(yield* store.has(legacyKey)).toBe(true);
+  }).pipe(Effect.scoped),
+);
