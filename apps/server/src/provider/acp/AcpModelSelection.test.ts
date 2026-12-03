@@ -4,6 +4,14 @@ import { AcpRequestError } from "@specweave-studio/effect-acp/errors";
 import * as Effect from "effect/Effect";
 import { applyAcpModelSelection, resetAcpModelSelection } from "./AcpModelSelection.ts";
 import type { AcpSessionRuntime, AcpSessionRuntimeStartResult } from "./AcpSessionRuntime.ts";
+import { ProviderInstanceId } from "@specweave-studio/contracts";
+import * as ProviderAdapter from "../../orchestration-v2/ProviderAdapter.ts";
+import {
+  innermostCauseMessage,
+  makeProviderFailure,
+} from "../../orchestration-v2/ProviderFailure.ts";
+
+const instanceId = ProviderInstanceId.make("acpRegistry_copilot");
 
 const modelOption = (values: readonly string[], grouped = false): SessionConfigOption => ({
   id: "model",
@@ -56,9 +64,9 @@ describe("ACP model selection", () => {
       () =>
         Effect.gen(function* () {
           const { runtime, calls } = selectionRuntime([modelOption(["auto", "auto"], grouped)]);
-          expect(yield* applyAcpModelSelection(runtime, started(), "claude-opus-5.5")).toBe(
-            "claude-opus-5.5",
-          );
+          expect(
+            yield* applyAcpModelSelection(runtime, started(), "claude-opus-5.5", instanceId),
+          ).toBe("claude-opus-5.5");
           expect(calls).toEqual([{ method: "legacy", model: "claude-opus-5.5" }]);
         }),
     );
@@ -89,7 +97,7 @@ describe("ACP model selection", () => {
     it.effect(`preserves config selection for ${name}`, () =>
       Effect.gen(function* () {
         const { runtime, calls } = selectionRuntime([modelOption(values)]);
-        yield* applyAcpModelSelection(runtime, started(agent), requested);
+        yield* applyAcpModelSelection(runtime, started(agent), requested, instanceId);
         expect(calls).toEqual([{ method: "config", model: requested }]);
       }),
     );
@@ -115,10 +123,11 @@ describe("ACP model selection", () => {
           },
           started(),
           "unavailable-model",
+          instanceId,
         ).pipe(Effect.result);
         expect(result).toMatchObject({
           _tag: "Failure",
-          failure: { _tag: "AcpRequestError", code: -32602, cause: error },
+          failure: { _tag: "AcpRequestError", code: -32602, cause: { cause: error } },
         });
         expect(calls).toEqual([{ method: "legacy", model: "unavailable-model" }]);
       }),
@@ -140,7 +149,9 @@ describe("ACP model selection", () => {
     error: AcpRequestError,
     session = started(),
   ) =>
-    applyAcpModelSelection(refusing(options, error), session, "claude-opus-5.5").pipe(Effect.flip);
+    applyAcpModelSelection(refusing(options, error), session, "claude-opus-5.5", instanceId).pipe(
+      Effect.flip,
+    );
 
   it.effect("says the account does not offer a model an auto-only session refuses", () =>
     Effect.gen(function* () {
@@ -150,11 +161,44 @@ describe("ACP model selection", () => {
         _tag: "AcpRequestError",
         code: -32602,
         method: "session/set_model",
-        cause: error,
+        cause: { _tag: "ProviderSetupError", instanceId, cause: error },
       });
       expect(failure.message).toBe(
         "Copilot refused the model 'claude-opus-5.5': it is not offered to the signed-in account. This session offers: auto. Pick one of them, or sign Copilot in to an account whose plan includes 'claude-opus-5.5'. A model added by hand in Settings > Providers is sent as typed and is not checked against the account. Copilot said: Invalid modelId 'claude-opus-5.5': not one of this session's models.",
       );
+    }),
+  );
+
+  it.effect("reaches the thread's failure message on a session open and on a later turn", () =>
+    Effect.gen(function* () {
+      const failure = yield* failureOf([modelOption(["auto", "auto"])], refusal());
+      const opening = new ProviderAdapter.ProviderAdapterOpenSessionError({
+        driver: "acpRegistry" as never,
+        providerSessionId: "provider-session:1" as never,
+        cause: failure,
+      });
+      expect(ProviderAdapter.providerSetupFailureDetail(opening)).toBe(failure.message);
+      expect(innermostCauseMessage(opening)).toBe(failure.message);
+      const setup = ProviderAdapter.providerSetupFailure(opening);
+      // Still an ordinary open failure: not a limit, and not an unavailable provider.
+      expect(setup?.usageLimit).toBeUndefined();
+      expect(setup?.unavailable).toBeUndefined();
+      for (const cause of [
+        opening,
+        new ProviderAdapter.ProviderAdapterTurnStartError({
+          driver: "acpRegistry" as never,
+          threadId: "thread:1" as never,
+          providerThreadId: "provider-thread:1" as never,
+          runId: "run:1" as never,
+          cause: failure,
+        }),
+      ]) {
+        const built = makeProviderFailure({ cause, class: "provider_error" });
+        expect(built.class).toBe("provider_error");
+        expect(built.message).toMatch(
+          /^Copilot refused the model 'claude-opus-5\.5': it is not offered to the signed-in account\./u,
+        );
+      }
     }),
   );
 
@@ -188,7 +232,10 @@ describe("ACP model selection", () => {
   it.effect("says so when the session lists nothing", () =>
     Effect.gen(function* () {
       const failure = yield* failureOf([], refusal());
-      expect(failure.message).toContain("This session lists no models.");
+      expect(failure.message).toContain(
+        "This session lists no models. Sign Copilot in to an account whose plan includes 'claude-opus-5.5'. A model",
+      );
+      expect(failure.message).not.toContain("Pick one of them");
     }),
   );
 

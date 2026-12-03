@@ -24,6 +24,7 @@ import {
 import { acpTerminalAuthInvocation } from "./AcpTerminalAuthentication.ts";
 import { prepareCopilotStartupModel, resetCopilotStartupModel } from "./CopilotStartupModel.ts";
 
+const instanceId = ProviderInstanceId.make("acpRegistry_copilot");
 const fixture = Effect.fn("copilotCompatibilityFixture")(function* (
   scenario: string,
   resumeMethod?: "load" | "resume",
@@ -146,7 +147,7 @@ describe("Copilot ACP compatibility", () => {
         Effect.gen(function* () {
           const { runtime, messages } = yield* startupFixture("startup-model");
           const started = yield* runtime.start();
-          yield* applyAcpModelSelection(runtime, started, "claude-opus-5.5");
+          yield* applyAcpModelSelection(runtime, started, "claude-opus-5.5", instanceId);
           const frames = yield* messages;
           expect(frames.slice(0, 3).map((frame) => frame.method)).toEqual([
             "process/launch",
@@ -169,9 +170,12 @@ describe("Copilot ACP compatibility", () => {
             method: "session/set_model",
             params: { modelId: "auto" },
           });
-          const second = yield* applyAcpModelSelection(runtime, started, "claude-opus-5.5").pipe(
-            Effect.result,
-          );
+          const second = yield* applyAcpModelSelection(
+            runtime,
+            started,
+            "claude-opus-5.5",
+            instanceId,
+          ).pipe(Effect.result);
           expect(second._tag).toBe("Failure");
           expect((yield* messages).at(-1)).toMatchObject({
             method: "session/set_model",
@@ -204,7 +208,7 @@ describe("Copilot ACP compatibility", () => {
       Effect.gen(function* () {
         const { runtime, messages } = yield* startupFixture("startup-negotiate");
         const started = yield* runtime.start();
-        yield* applyAcpModelSelection(runtime, started, "claude-opus-5.5");
+        yield* applyAcpModelSelection(runtime, started, "claude-opus-5.5", instanceId);
         yield* runtime.prompt({ prompt: [{ type: "text", text: "Fixture only" }] });
         const calls = (yield* messages).filter((frame) => frame.method.startsWith("session/"));
         expect(calls.map((frame) => frame.method)).toEqual([
@@ -222,9 +226,9 @@ describe("Copilot ACP compatibility", () => {
       Effect.gen(function* () {
         const { runtime, messages } = yield* startupFixture("startup-negotiate");
         const started = yield* runtime.start();
-        yield* applyAcpModelSelection(runtime, started, "claude-opus-5.5");
+        yield* applyAcpModelSelection(runtime, started, "claude-opus-5.5", instanceId);
         expect(yield* resetCopilotStartupModel(runtime)).toBe(true);
-        yield* applyAcpModelSelection(runtime, started, "claude-opus-5.5");
+        yield* applyAcpModelSelection(runtime, started, "claude-opus-5.5", instanceId);
         yield* runtime.prompt({ prompt: [{ type: "text", text: "Fixture only" }] });
         const calls = (yield* messages).filter(
           (frame) => frame.method === "session/set_config_option",
@@ -260,8 +264,9 @@ describe("Copilot ACP compatibility", () => {
         const { runtime, messages } = yield* startupFixture("startup-missing");
         const started = yield* runtime.start();
         expect(
-          (yield* applyAcpModelSelection(runtime, started, "claude-opus-5.5").pipe(Effect.result))
-            ._tag,
+          (yield* applyAcpModelSelection(runtime, started, "claude-opus-5.5", instanceId).pipe(
+            Effect.result,
+          ))._tag,
         ).toBe("Failure");
         expect((yield* messages).at(-1)).toMatchObject({
           method: "session/set_model",
@@ -278,7 +283,7 @@ describe("Copilot ACP compatibility", () => {
         const { runtime, messages } = yield* startupFixture("startup-model", model);
         const started = yield* runtime.start();
         expect(started.sessionSetupResult.models?.currentModelId).toBe(model);
-        yield* applyAcpModelSelection(runtime, started, model);
+        yield* applyAcpModelSelection(runtime, started, model, instanceId);
         expect((yield* messages)[2].args).toContain(`--model=${model}`);
       }),
     ),
@@ -354,7 +359,7 @@ describe("Copilot ACP compatibility", () => {
         const result = acpRegistryProbeResult(ProviderInstanceId.make("copilot"), started);
         expect(result.models.map((m) => m.id)).toEqual(["claude-opus-5.5", "grok-4.7"]);
         expect(result.currentModelId).toBe("claude-opus-5.5");
-        yield* applyAcpModelSelection(runtime, started, "account-custom-model");
+        yield* applyAcpModelSelection(runtime, started, "account-custom-model", instanceId);
         expect((yield* messages).at(-1)).toMatchObject({
           method: "session/set_model",
           params: { sessionId: "copilot-fixture", modelId: "account-custom-model" },
@@ -369,7 +374,7 @@ describe("Copilot ACP compatibility", () => {
         const { runtime, messages } = yield* fixture("config");
         const started = yield* runtime.start();
         yield* runtime.setConfigOption("effort", "low");
-        yield* applyAcpModelSelection(runtime, started, "grok-4.7");
+        yield* applyAcpModelSelection(runtime, started, "grok-4.7", instanceId);
         expect((yield* messages).at(-1)).toMatchObject({
           method: "session/set_config_option",
           params: { sessionId: "copilot-fixture", configId: "model-live", value: "grok-4.7" },
@@ -390,7 +395,7 @@ describe("Copilot ACP compatibility", () => {
         expect(acpRegistryProbeResult(ProviderInstanceId.make("copilot"), started).models).toEqual(
           [],
         );
-        expect(yield* applyAcpModelSelection(runtime, started, "claude-opus-5.5")).toBe(
+        expect(yield* applyAcpModelSelection(runtime, started, "claude-opus-5.5", instanceId)).toBe(
           "claude-opus-5.5",
         );
         expect((yield* messages).at(-1)).toMatchObject({
@@ -406,7 +411,7 @@ describe("Copilot ACP compatibility", () => {
       Effect.gen(function* () {
         const { runtime, messages } = yield* fixture("none");
         const started = yield* runtime.start();
-        yield* applyAcpModelSelection(runtime, started, "claude-opus-5.5");
+        yield* applyAcpModelSelection(runtime, started, "claude-opus-5.5", instanceId);
         expect(yield* resetAcpModelSelection(runtime, started)).toBe(true);
         expect((yield* messages).at(-1)).toMatchObject({
           method: "session/set_model",
@@ -426,7 +431,7 @@ describe("Copilot ACP compatibility", () => {
           { id: "model", options: [{ value: "auto" }, { value: "auto" }] },
           { id: "effort" },
         ]);
-        expect(yield* applyAcpModelSelection(runtime, started, "claude-opus-5.5")).toBe(
+        expect(yield* applyAcpModelSelection(runtime, started, "claude-opus-5.5", instanceId)).toBe(
           "claude-opus-5.5",
         );
         expect((yield* messages).at(-1)).toMatchObject({
@@ -450,7 +455,9 @@ describe("Copilot ACP compatibility", () => {
         const { runtime, messages } = yield* fixture("auto-config");
         const started = yield* runtime.start();
         expect(
-          yield* applyAcpModelSelection(runtime, started, "unavailable-model").pipe(Effect.result),
+          yield* applyAcpModelSelection(runtime, started, "unavailable-model", instanceId).pipe(
+            Effect.result,
+          ),
         ).toMatchObject({
           _tag: "Failure",
           failure: {
@@ -458,7 +465,7 @@ describe("Copilot ACP compatibility", () => {
             errorMessage: expect.stringMatching(
               /^Copilot refused the model 'unavailable-model': it is not offered to the signed-in account\. This session offers: auto\. .* Copilot said: Requested model is unavailable$/u,
             ),
-            cause: { errorMessage: "Requested model is unavailable" },
+            cause: { cause: { errorMessage: "Requested model is unavailable" } },
           },
         });
         expect((yield* messages).filter((m) => m.method?.startsWith("session/set"))).toMatchObject([
@@ -476,7 +483,7 @@ describe("Copilot ACP compatibility", () => {
       Effect.gen(function* () {
         const { runtime, messages } = yield* fixture("auto-config");
         const started = yield* runtime.start();
-        yield* applyAcpModelSelection(runtime, started, "auto");
+        yield* applyAcpModelSelection(runtime, started, "auto", instanceId);
         expect((yield* messages).map((m) => m.method)).toEqual(["initialize", "session/new"]);
       }),
     ),
@@ -509,9 +516,12 @@ describe("Copilot ACP compatibility", () => {
       Effect.gen(function* () {
         const { runtime, messages } = yield* fixture("none", undefined, "Other Agent");
         const started = yield* runtime.start();
-        const result = yield* applyAcpModelSelection(runtime, started, "claude-opus-5.5").pipe(
-          Effect.result,
-        );
+        const result = yield* applyAcpModelSelection(
+          runtime,
+          started,
+          "claude-opus-5.5",
+          instanceId,
+        ).pipe(Effect.result);
         expect(result).toMatchObject({ _tag: "Failure", failure: { code: -32601 } });
         expect((yield* messages).map((m) => m.method)).toEqual(["initialize", "session/new"]);
       }),
