@@ -112,7 +112,7 @@ export function useStarOnGitHubNotice(
             >
               {tx("Star on GitHub")}
             </Button>
-            <Button size="xs" variant="ghost" onClick={hide}>
+            <Button size="xs" variant="outline" onClick={hide}>
               {tx("Not now")}
             </Button>
           </>
