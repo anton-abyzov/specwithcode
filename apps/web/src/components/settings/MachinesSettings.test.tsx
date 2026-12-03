@@ -1264,6 +1264,8 @@ describe("Machine card: Set up… and Allow… always land on a step", () => {
       )!;
       expect(add.textContent).toBe("Add ministorm");
       expect(add.disabled).toBe(false);
+      // The panel holds the focus, so the next key press cannot reach Add either.
+      expect(document.activeElement).toBe(card.querySelector('[data-slot="connection-details"]'));
       expect(requestConfirmDialog).not.toHaveBeenCalled();
       expect(runtime.addMachine).not.toHaveBeenCalled();
       expect(runtime.allowWorkers).not.toHaveBeenCalled();

@@ -889,24 +889,26 @@ export function MachineRow({
   };
   useEffect(() => {
     if (!goTo || !detailsOpen) return;
-    const asked = panelRef.current?.querySelector<HTMLElement>(`[data-setup-step="${goTo.slot}"]`);
-    const step = asked ?? panelRef.current;
-    if (!step) return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    // Only the step that was asked for is searched. With that step gone the panel itself
+    // takes the focus, so another step's action there (Add, for the other direction) is
+    // neither pressed nor left under the next key press.
+    const step = panel.querySelector<HTMLElement>(`[data-setup-step="${goTo.slot}"]`);
     // The step's own action when it can be used, else its first control other than a help
     // icon; otherwise the step itself, which says why not.
-    const action = step.querySelector<HTMLElement>("[data-setup-action]:not([disabled])");
+    const action = step?.querySelector<HTMLElement>("[data-setup-action]:not([disabled])") ?? null;
     const target =
       action ??
-      step.querySelector<HTMLElement>(
+      step?.querySelector<HTMLElement>(
         'select:not([disabled]), button:not([disabled]):not([aria-label^="About "])',
       ) ??
-      step;
+      step ??
+      panel;
     target.scrollIntoView?.({ block: "nearest" });
     target.focus({ preventScroll: true });
-    // Only the step that was asked for is pressed. One that cannot run keeps the focus and
-    // says why, and with the step gone the panel takes the focus: another step's action
-    // there (Add, for the other direction) is never pressed for this one.
-    if (goTo.run && action && asked?.contains(action)) action.click();
+    // A step that cannot run keeps the focus and says why; nothing is pressed for it.
+    if (goTo.run && action) action.click();
     // Handled: reopening the panel later from the ⋯ menu must not jump here again.
     setGoTo(null);
   }, [goTo, detailsOpen]);
