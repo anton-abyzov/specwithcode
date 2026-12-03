@@ -35,6 +35,7 @@ vi.mock("react", async (importOriginal) => {
     ...actual,
     useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot(),
     useRef: reactHookHarness.useRef,
+    useEffect: () => {},
     useState: reactHookHarness.useState,
   };
 });
