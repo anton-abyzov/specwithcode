@@ -495,6 +495,11 @@ const ThreadLaunchTool = Tool.make("studio_thread_launch", {
           description: "Set by SpecWithCode between machines; ignore it.",
         }),
       ),
+      loadObservedAt: Schema.optional(
+        Schema.String.annotate({
+          description: "Set by SpecWithCode between machines; ignore it.",
+        }),
+      ),
       placement: Schema.optional(
         Schema.Struct({
           machine: Schema.String,

@@ -81,6 +81,7 @@ import * as WorkerEpochStore from "./WorkerEpochStore.ts";
 import {
   type CachedMachineFacts,
   deleteMapKey,
+  type LaunchBeginToken,
   makeMachineFactsStore,
   type MachineProbeFacts,
 } from "./machineProbeFacts.ts";
@@ -316,7 +317,7 @@ export interface RemoteWorkersShape {
   readonly machineLabels: Effect.Effect<ReadonlyMap<string, string>>;
   readonly cachedMachineFacts?: Effect.Effect<ReadonlyMap<string, CachedMachineFacts>>;
   readonly localMachineFacts?: Effect.Effect<CachedMachineFacts>;
-  readonly recordLaunch?: (machineId: string) => Effect.Effect<void>;
+  readonly recordLaunch?: (machineId: string, peerObservedAt?: string) => Effect.Effect<void>;
   readonly forgetMachineProfile?: (environmentId: string) => Effect.Effect<void>;
 }
 
@@ -1009,11 +1010,10 @@ const make = Effect.gen(function* () {
         // Kept so the lowered mode can be shown, not only logged.
         ...(clamped.loweredFrom === undefined ? {} : { loweredFrom: clamped.loweredFrom }),
       }));
-      const launched = yield* follower.trackLaunch(rowId)(
-        sendAndRecord({ input: briefed, rowId, target, modelSelection, clamped }),
+      const launchToken = yield* factsStore.beginLaunch(machine.environmentId);
+      return yield* follower.trackLaunch(rowId)(
+        sendAndRecord({ input: briefed, rowId, target, modelSelection, clamped, launchToken }),
       );
-      yield* factsStore.recordLaunch(machine.environmentId);
-      return launched;
     });
 
   const sendAndRecord = ({
@@ -1022,12 +1022,14 @@ const make = Effect.gen(function* () {
     target,
     modelSelection,
     clamped,
+    launchToken,
   }: {
     readonly input: RemoteLaunchInput;
     readonly rowId: string;
     readonly target: LaunchTarget;
     readonly modelSelection: ModelSelection | undefined;
     readonly clamped: { readonly mode: RuntimeMode; readonly loweredFrom?: RuntimeMode };
+    readonly launchToken: LaunchBeginToken;
   }) =>
     Effect.gen(function* () {
       const { machine } = input;
@@ -1100,6 +1102,7 @@ const make = Effect.gen(function* () {
         /** Whether that machine said it checked the delegation path and its grant's scope. */
         readonly grantChecked: boolean | undefined;
         readonly workspaceNotice?: string | undefined;
+        readonly loadObservedAt?: string | undefined;
       };
       if (attempt._tag === "Success") {
         const answer = readLaunchAnswer(attempt.success);
@@ -1121,6 +1124,10 @@ const make = Effect.gen(function* () {
           workspaceNotice:
             isRecord(attempt.success) && typeof attempt.success.workspaceNotice === "string"
               ? attempt.success.workspaceNotice
+              : undefined,
+          loadObservedAt:
+            isRecord(attempt.success) && typeof attempt.success.loadObservedAt === "string"
+              ? attempt.success.loadObservedAt
               : undefined,
         };
       } else {
@@ -1193,6 +1200,10 @@ const make = Effect.gen(function* () {
             )
             .pipe(Effect.ignore);
           if (runId !== null) yield* follower.follow(rowId);
+          yield* factsStore.recordLaunch(machine.environmentId, {
+            token: launchToken,
+            peerObservedAt: launched.loadObservedAt,
+          });
         }),
       );
       return {
@@ -1431,7 +1442,8 @@ const make = Effect.gen(function* () {
     machineLabels,
     cachedMachineFacts,
     localMachineFacts: factsStore.localFacts,
-    recordLaunch: (environmentId: string) => factsStore.recordLaunch(environmentId),
+    recordLaunch: (environmentId: string, peerObservedAt?: string) =>
+      factsStore.recordLaunch(environmentId, peerObservedAt),
     forgetMachineProfile: (environmentId: string) =>
       Ref.update(probes, (m) => deleteMapKey(m, environmentId)).pipe(
         Effect.andThen(factsStore.forgetMachineProfile(environmentId)),

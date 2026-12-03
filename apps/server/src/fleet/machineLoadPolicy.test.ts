@@ -10,6 +10,7 @@ import {
   OrchestratorMcpMachineLoadSample,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -366,6 +367,72 @@ describe("thisMachineHardware and thisMachineLoadSample", () => {
         const second = yield* provideDeps(thisMachineLoadSample);
         expect(second?.activeRuns).toBe(2);
         expect(seenMaxAges).toEqual([5_000, 0]);
+      }),
+  );
+
+  it.live(
+    "does not let an in-flight pre-launch local load read overwrite cache after invalidation",
+    () =>
+      Effect.gen(function* () {
+        resetThisMachineLoadCacheForTest();
+        let activeRunCount = 1;
+        let firstCallStarted!: () => void;
+        let releaseFirstCall!: () => void;
+        const started = new Promise<void>((resolve) => {
+          firstCallStarted = resolve;
+        });
+        const gate = new Promise<void>((resolve) => {
+          releaseFirstCall = resolve;
+        });
+        let callIndex = 0;
+
+        const provideDeps = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          effect.pipe(
+            Effect.provideService(HostResources, {
+              read: Effect.succeed({
+                sampledAt: 1_700_000_000_000,
+                cpuUtilization: 0.1,
+                cpuCount: 8,
+                availableMemoryBytes: 16 * 1024 ** 3,
+                totalMemoryBytes: 32 * 1024 ** 3,
+              }),
+            }),
+            Effect.provideService(ThreadManagementService, {
+              countActiveOrRunnableThreads: () => {
+                callIndex += 1;
+                const snapshot = activeRunCount;
+                if (callIndex === 1) {
+                  firstCallStarted();
+                  return Effect.promise(() => gate.then(() => snapshot));
+                }
+                return Effect.succeed(snapshot);
+              },
+              getShellSnapshot: () => Effect.die("should prefer countActiveOrRunnableThreads"),
+            } as never),
+          );
+
+        const inFlight = yield* Effect.forkChild(provideDeps(thisMachineLoadSample));
+        yield* Effect.promise(() => started);
+
+        // Launch commits while the older read is still in flight.
+        activeRunCount = 2;
+        const loadObservedAt = invalidateThisMachineLoadCache();
+
+        // Older read finishes after invalidation: must not populate the 5 s cache and must
+        // carry observedAt <= loadObservedAt so callers recognize it as pre-launch.
+        releaseFirstCall();
+        const staleSample = yield* Fiber.join(inFlight);
+        expect(staleSample?.activeRuns).toBe(1);
+        expect(Date.parse(staleSample?.observedAt ?? "")).toBeLessThanOrEqual(
+          Date.parse(loadObservedAt),
+        );
+
+        // Immediate next read must NOT receive the stale count=1 sample from cache.
+        const freshSample = yield* provideDeps(thisMachineLoadSample);
+        expect(freshSample?.activeRuns).toBe(2);
+        expect(Date.parse(freshSample?.observedAt ?? "")).toBeGreaterThan(
+          Date.parse(loadObservedAt),
+        );
       }),
   );
 });

@@ -1124,10 +1124,12 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         );
         const thread = result.projection.thread;
         yield* recordLaunchOrigin(work, thread.id);
-        invalidateThisMachineLoadCache();
+        const loadObservedAt = invalidateThisMachineLoadCache(
+          DateTime.toEpochMillis(yield* DateTime.now),
+        );
         const remoteWorkers = yield* Effect.serviceOption(RemoteWorkers.RemoteWorkers);
         if (Option.isSome(remoteWorkers) && remoteWorkers.value.recordLaunch !== undefined) {
-          yield* remoteWorkers.value.recordLaunch("local");
+          yield* remoteWorkers.value.recordLaunch("local", loadObservedAt);
         }
         const effortValue = modelSelectionEffortValue(thread.modelSelection);
         const run = result.projection.runs.find((run) => run.userMessageId === messageId);
@@ -1146,6 +1148,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             : {}),
           // Tells a coordinator on another machine that this one applied its grant's checks.
           delegationChecked: true,
+          loadObservedAt,
           placement: finalizePlacement({
             placed,
             landed,

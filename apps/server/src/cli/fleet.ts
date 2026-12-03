@@ -55,7 +55,6 @@ import {
   isFleetSkillVersion,
   runFleetSkillInstalls,
 } from "../fleet/fleetSkills.ts";
-import { deleteFleetMachineProfile } from "../fleet/fleetMachineProfiles.ts";
 import { FleetError, type FleetTarget, readFleetConfig } from "../studioFleet.ts";
 import {
   addFleetMachine,
@@ -409,6 +408,33 @@ const removeThroughRunningService = Effect.fn("removeThroughRunningService")(fun
   } satisfies FleetRemoveResult;
 });
 
+const removeDirectly = (input: {
+  readonly baseDir: string;
+  readonly stateDir: string;
+  readonly machine: string;
+  readonly hubEnvironmentId?: string | undefined;
+}) => {
+  const link = makeFleetLink({ fetch: globalThis.fetch, baseDir: input.baseDir });
+  return Effect.tryPromise({
+    try: () =>
+      removeFleetMachineEverywhere({
+        baseDir: input.baseDir,
+        stateDir: input.stateDir,
+        machine: input.machine,
+        fetcher: link,
+        revokeWorkerAccess: (target) => revokeWorkerAccessByLabel(link, target, undefined),
+        unlinkPhones: (target) =>
+          unlinkPhonesFrom({
+            stateDir: input.stateDir,
+            fetcher: link,
+            target,
+            hubEnvironmentId: input.hubEnvironmentId,
+          }),
+      }),
+    catch: fleetFailure,
+  });
+};
+
 const removeCommand = Command.make("remove", {
   baseDir: baseDirFlag,
   machine: Argument.String("machine").pipe(
@@ -435,33 +461,24 @@ const removeCommand = Command.make("remove", {
           config,
           target,
           machine: flags.machine,
-        });
+        }).pipe(
+          Effect.catchTags({
+            LiveServiceUnsupportedError: () =>
+              removeDirectly({
+                baseDir,
+                stateDir: config.stateDir,
+                machine: flags.machine,
+                hubEnvironmentId: target.descriptor.environmentId,
+              }),
+          }),
+        );
       } else {
         baseDir = yield* fleetHomeWithoutServer(flags.baseDir);
-        const link = makeFleetLink({ fetch: globalThis.fetch, baseDir });
-        removed = yield* Effect.tryPromise({
-          try: () =>
-            removeFleetMachineEverywhere({
-              baseDir,
-              stateDir: join(baseDir, "userdata"),
-              machine: flags.machine,
-              fetcher: link,
-              revokeWorkerAccess: (target) => revokeWorkerAccessByLabel(link, target, undefined),
-              unlinkPhones: (target) =>
-                unlinkPhonesFrom({
-                  stateDir: join(baseDir, "userdata"),
-                  fetcher: link,
-                  target,
-                  hubEnvironmentId: undefined,
-                }),
-            }),
-          catch: fleetFailure,
+        removed = yield* removeDirectly({
+          baseDir,
+          stateDir: join(baseDir, "userdata"),
+          machine: flags.machine,
         });
-        yield* Effect.promise(() =>
-          deleteFleetMachineProfile(join(baseDir, "dev"), removed.environmentId).catch(
-            () => undefined,
-          ),
-        );
       }
       yield* Console.log(`${fleetRemoveSummary(removed, cliName())}\n`);
       const sent = yield* Effect.promise(() => secretsSentTo(baseDir, removed.environmentId));

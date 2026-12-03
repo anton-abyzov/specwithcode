@@ -557,10 +557,16 @@ export async function removeFleetMachine(input: {
     ...document,
     machines: document.machines.filter((machine) => machine !== found),
   });
-  await deleteFleetMachineProfile(
-    input.stateDir ?? join(input.baseDir, "userdata"),
-    String(found.environmentId),
-  ).catch(() => undefined);
+  const profileDirs = new Set<string>([
+    join(input.baseDir, "userdata"),
+    join(input.baseDir, "dev"),
+    ...(input.stateDir ? [input.stateDir] : []),
+  ]);
+  await Promise.all(
+    [...profileDirs].map((dir) =>
+      deleteFleetMachineProfile(dir, String(found.environmentId)).catch(() => undefined),
+    ),
+  );
   return {
     id: String(found.id),
     label: String(found.label),

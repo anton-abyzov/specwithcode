@@ -480,4 +480,189 @@ describe("RemoteWorkers hardware and load piggybacking", () => {
       });
     },
   );
+
+  it.live("does not let a slower older probe overwrite a newer persisted hardware profile", () => {
+    return Effect.gen(function* () {
+      const baseDir = yield* Effect.promise(() =>
+        NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "rw-probe-order-")),
+      );
+      dirs.push(baseDir);
+
+      let releaseFirst!: () => void;
+      let firstStarted!: () => void;
+      const started = new Promise<void>((resolve) => {
+        firstStarted = resolve;
+      });
+      const gate = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+      let probeCalls = 0;
+
+      const olderHardware = {
+        cpuCores: 8,
+        memoryGiB: 16,
+        arch: "arm64",
+        observedAt: "2026-12-03T10:00:00.000Z",
+      };
+      const newerHardware = {
+        cpuCores: 16,
+        memoryGiB: 64,
+        arch: "arm64",
+        observedAt: "2026-12-03T10:05:00.000Z",
+      };
+
+      const env = setup(
+        {
+          orchestrator_capabilities: () => {
+            probeCalls += 1;
+            if (probeCalls === 1) {
+              firstStarted();
+              return gate.then(() => ({
+                result: {
+                  ...capabilities,
+                  hardware: olderHardware,
+                  load: remoteFreeLoad,
+                },
+              })) as never;
+            }
+            return {
+              result: {
+                ...capabilities,
+                hardware: newerHardware,
+                load: remoteFreeLoad,
+              },
+            };
+          },
+        },
+        {},
+        { baseDir },
+      );
+
+      yield* Effect.gen(function* () {
+        yield* allow();
+        const workers = yield* RemoteWorkers.RemoteWorkers;
+
+        const olderProbe = yield* Effect.forkChild(
+          workers.listMachines({ projectId: undefined, probe: true, fresh: true }),
+        );
+        yield* Effect.promise(() => started);
+
+        // Newer probe completes first and persists newerHardware.
+        const newer = yield* workers.listMachines({
+          projectId: undefined,
+          probe: true,
+          fresh: true,
+        });
+        expect(newer.machines[0]?.hardware).toEqual(newerHardware);
+
+        // Older probe completes afterwards and must be rejected for BOTH live and persisted profiles.
+        releaseFirst();
+        yield* Fiber.await(olderProbe);
+
+        const cached = yield* workers.cachedMachineFacts!;
+        expect(cached.get(M1.environmentId)?.hardware).toEqual(newerHardware);
+      }).pipe(Effect.provide(env.layer));
+
+      const onDisk = yield* Effect.promise(() =>
+        readFleetMachineProfiles(NodePath.join(baseDir, "userdata")),
+      );
+      expect(onDisk.get(M1.environmentId)).toEqual(newerHardware);
+    });
+  });
+
+  it.live(
+    "reconciles overlapping launch/probe and stale post-ack peer samples using peer loadObservedAt",
+    () => {
+      return Effect.gen(function* () {
+        let releaseLaunch!: () => void;
+        let launchStarted!: () => void;
+        const started = new Promise<void>((resolve) => {
+          launchStarted = resolve;
+        });
+        const gate = new Promise<void>((resolve) => {
+          releaseLaunch = resolve;
+        });
+
+        let probeCount = 0;
+        const preLaunchTs = "2026-12-03T10:00:00.000Z";
+        const launchTs = "2026-12-03T10:00:01.000Z";
+        const postLaunchTs = "2026-12-03T10:00:02.000Z";
+
+        const env = setup({
+          orchestrator_capabilities: () => {
+            probeCount += 1;
+            // Probes 1 (during launch) and 2 (after launch ack, stale peer cache) both return
+            // pre-launch activeRuns=8 with observedAt <= launchTs.
+            if (probeCount <= 2) {
+              return {
+                result: {
+                  ...capabilities,
+                  hardware: remoteHardware,
+                  load: { ...remoteFreeLoad, activeRuns: 8, observedAt: preLaunchTs },
+                },
+              };
+            }
+            // Probe 3 returns fresh post-launch activeRuns=9 with observedAt > launchTs.
+            return {
+              result: {
+                ...capabilities,
+                hardware: remoteHardware,
+                load: { ...remoteFreeLoad, activeRuns: 9, observedAt: postLaunchTs },
+              },
+            };
+          },
+          studio_thread_launch: () => {
+            launchStarted();
+            return gate.then(() => ({
+              result: { ...launchAnswer, loadObservedAt: launchTs },
+            })) as never;
+          },
+        });
+
+        yield* Effect.gen(function* () {
+          yield* allow();
+          const workers = yield* RemoteWorkers.RemoteWorkers;
+
+          // Start launch first, let a probe run and finish BEFORE launch acks.
+          const launchFiber = yield* Effect.forkChild(workers.launch(launchInput()));
+          yield* Effect.promise(() => started);
+
+          const duringLaunch = yield* workers.listMachines({
+            projectId: ProjectId.make("local-project"),
+            probe: true,
+            fresh: true,
+          });
+          expect(duringLaunch.machines[0]?.load?.activeRuns).toBe(8);
+
+          // Now finish the launch (returning peer loadObservedAt = launchTs).
+          releaseLaunch();
+          yield* Fiber.join(launchFiber);
+
+          // Cached load must add +1 over the pre-launch probe (8 -> 9/9 busy).
+          const afterAck = yield* workers.cachedMachineFacts!;
+          expect(afterAck.get(M1.environmentId)?.load?.activeRuns).toBe(9);
+          expect(afterAck.get(M1.environmentId)?.load?.busy).toBe(true);
+
+          // Even a post-ack probe that gets a stale peer sample (observedAt <= launchTs) must
+          // keep the +1 adjustment so activeRuns does not regress to 8.
+          const stalePostAck = yield* workers.listMachines({
+            projectId: ProjectId.make("local-project"),
+            probe: true,
+            fresh: true,
+          });
+          expect(stalePostAck.machines[0]?.load?.activeRuns).toBe(9);
+          expect(stalePostAck.machines[0]?.load?.busy).toBe(true);
+
+          // Once a peer sample has observedAt > launchTs with activeRuns=9, burst retires (no double count).
+          const freshPostAck = yield* workers.listMachines({
+            projectId: ProjectId.make("local-project"),
+            probe: true,
+            fresh: true,
+          });
+          expect(freshPostAck.machines[0]?.load?.activeRuns).toBe(9);
+          expect(freshPostAck.machines[0]?.load?.busy).toBe(true);
+        }).pipe(Effect.provide(env.layer));
+      });
+    },
+  );
 });

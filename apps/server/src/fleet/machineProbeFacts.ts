@@ -160,6 +160,8 @@ export {
 export interface ProbeLoadSnapshot {
   readonly at: number;
   readonly seq?: number | undefined;
+  readonly completedSeq?: number | undefined;
+  readonly peerObservedMs?: number | undefined;
   readonly environmentId: string;
   readonly hardware?: OrchestratorMcpMachineHardware | undefined;
   readonly loadSample?: OrchestratorMcpMachineLoadSample | undefined;
@@ -171,10 +173,32 @@ export interface ProbeBeginToken {
   readonly forgetEpoch: number;
 }
 
+export interface LaunchBeginToken {
+  readonly startedSeq: number;
+  readonly preLaunchPeerObservedMs?: number | undefined;
+  readonly preLaunchActiveRuns?: number | undefined;
+}
+
+export interface RecordLaunchOptions {
+  readonly atMs?: number | undefined;
+  readonly token?: LaunchBeginToken | undefined;
+  readonly peerObservedAt?: string | undefined;
+}
+
 interface RecordedLaunchEntry {
   readonly at: number;
-  readonly seq: number;
+  readonly startedSeq: number;
+  readonly finishedSeq: number;
+  readonly peerObservedMs?: number | undefined;
+  readonly preLaunchPeerObservedMs?: number | undefined;
+  readonly preLaunchActiveRuns?: number | undefined;
 }
+
+const parseIsoMs = (value: string | undefined): number | undefined => {
+  if (value === undefined) return undefined;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? ms : undefined;
+};
 
 const recordLaunchEntry = (
   current: ReadonlyMap<string, ReadonlyArray<RecordedLaunchEntry>>,
@@ -200,28 +224,45 @@ const countUnobservedLaunchEntries = (
   for (const entry of entries) {
     if (now - entry.at > LOAD_FRESHNESS_MS) continue;
     if (probed !== undefined) {
-      if (probed.seq !== undefined) {
-        if (entry.seq <= probed.seq) continue;
-      } else if (entry.at <= probed.at) {
+      if (entry.peerObservedMs !== undefined && probed.peerObservedMs !== undefined) {
+        if (probed.peerObservedMs > entry.peerObservedMs) continue;
+        count++;
+        continue;
+      }
+      if (probed.peerObservedMs !== undefined && entry.preLaunchPeerObservedMs !== undefined) {
+        if (probed.peerObservedMs < entry.preLaunchPeerObservedMs) {
+          count++;
+          continue;
+        }
+        if (
+          probed.peerObservedMs === entry.preLaunchPeerObservedMs &&
+          (probed.loadSample?.activeRuns ?? 0) <= (entry.preLaunchActiveRuns ?? 0)
+        ) {
+          count++;
+          continue;
+        }
+      }
+      if (probed.completedSeq !== undefined && probed.completedSeq < entry.startedSeq) {
+        count++;
+        continue;
+      }
+      if (probed.seq !== undefined && entry.finishedSeq < probed.seq) {
+        continue;
+      }
+      if (probed.seq === undefined && probed.completedSeq === undefined && entry.at <= probed.at) {
+        continue;
+      }
+      if (
+        entry.preLaunchActiveRuns !== undefined &&
+        probed.loadSample !== undefined &&
+        probed.loadSample.activeRuns > entry.preLaunchActiveRuns
+      ) {
         continue;
       }
     }
     count++;
   }
   return count;
-};
-
-const toLaunchTimestamps = (
-  current: ReadonlyMap<string, ReadonlyArray<RecordedLaunchEntry>>,
-): ReadonlyMap<string, ReadonlyArray<number>> => {
-  const out = new Map<string, ReadonlyArray<number>>();
-  for (const [id, entries] of current) {
-    out.set(
-      id,
-      entries.map((entry) => entry.at),
-    );
-  }
-  return out;
 };
 
 export const buildCachedMachineFacts = (input: {
@@ -315,6 +356,22 @@ export const makeMachineFactsStore = (stateDir: Option.Option<string>) =>
         forgetEpoch: currentForgetEpoch(environmentId),
       });
 
+    const beginLaunch = (environmentId: string): Effect.Effect<LaunchBeginToken> =>
+      Effect.all([nextSeq, Ref.get(liveSnapshots)]).pipe(
+        Effect.map(([startedSeq, snapshots]) => {
+          const prev = snapshots.get(environmentId);
+          return {
+            startedSeq,
+            ...(prev?.peerObservedMs === undefined
+              ? {}
+              : { preLaunchPeerObservedMs: prev.peerObservedMs }),
+            ...(prev?.loadSample === undefined
+              ? {}
+              : { preLaunchActiveRuns: prev.loadSample.activeRuns }),
+          };
+        }),
+      );
+
     const noteCapabilities = (
       machine: { readonly id: string; readonly environmentId: string },
       capabilities: unknown,
@@ -334,18 +391,36 @@ export const makeMachineFactsStore = (stateDir: Option.Option<string>) =>
             : started;
         const latestEpoch = yield* currentForgetEpoch(machine.environmentId);
         if (latestEpoch !== token.forgetEpoch) return facts;
+        const completedSeq = yield* nextSeq;
+        const peerObservedMs = parseIsoMs(facts.loadSample?.observedAt);
         const snapshot: ProbeLoadSnapshot = {
           at: token.startedAt,
           seq: token.seq,
+          completedSeq,
+          ...(peerObservedMs === undefined ? {} : { peerObservedMs }),
           environmentId: machine.environmentId,
           ...(facts.hardware === undefined ? {} : { hardware: facts.hardware }),
           ...(facts.loadSample === undefined ? {} : { loadSample: facts.loadSample }),
         };
-        yield* Ref.update(liveSnapshots, (current) => {
+        const accepted = yield* Ref.modify(liveSnapshots, (current) => {
           const prev = current.get(machine.environmentId);
-          if (prev?.seq !== undefined && prev.seq > token.seq) return current;
-          return new Map(current).set(machine.environmentId, snapshot);
+          if (prev?.seq !== undefined && prev.seq > token.seq) {
+            return [false, current] as const;
+          }
+          const loadSampleRegressed =
+            prev?.loadSample !== undefined &&
+            prev.peerObservedMs !== undefined &&
+            peerObservedMs !== undefined &&
+            peerObservedMs < prev.peerObservedMs;
+          const mergedSnapshot: ProbeLoadSnapshot = loadSampleRegressed
+            ? {
+                ...prev,
+                ...(facts.hardware === undefined ? {} : { hardware: facts.hardware }),
+              }
+            : snapshot;
+          return [true, new Map(current).set(machine.environmentId, mergedSnapshot)] as const;
         });
+        if (!accepted) return facts;
         if (facts.hardware !== undefined) {
           const prev = (yield* Ref.get(persistedProfiles)).get(machine.environmentId);
           if (prev === undefined || !sameHardwareSpecs(prev, facts.hardware)) {
@@ -362,15 +437,33 @@ export const makeMachineFactsStore = (stateDir: Option.Option<string>) =>
         return facts;
       });
 
-    const recordLaunch = (environmentId: string, atMs?: number) =>
-      Effect.all({
-        at: atMs === undefined ? Clock.currentTimeMillis : Effect.succeed(atMs),
-        seq: nextSeq,
-      }).pipe(
-        Effect.flatMap((entry) =>
-          Ref.update(recentLaunches, (current) => recordLaunchEntry(current, environmentId, entry)),
-        ),
-      );
+    const recordLaunch = (environmentId: string, options?: number | string | RecordLaunchOptions) =>
+      Effect.gen(function* () {
+        const normalized: RecordLaunchOptions =
+          typeof options === "number"
+            ? { atMs: options }
+            : typeof options === "string"
+              ? { peerObservedAt: options }
+              : (options ?? {});
+        const at = normalized.atMs === undefined ? yield* Clock.currentTimeMillis : normalized.atMs;
+        const finishedSeq = yield* nextSeq;
+        const peerObservedMs = parseIsoMs(normalized.peerObservedAt);
+        const entry: RecordedLaunchEntry = {
+          at,
+          startedSeq: normalized.token?.startedSeq ?? finishedSeq,
+          finishedSeq,
+          ...(peerObservedMs === undefined ? {} : { peerObservedMs }),
+          ...(normalized.token?.preLaunchPeerObservedMs === undefined
+            ? {}
+            : { preLaunchPeerObservedMs: normalized.token.preLaunchPeerObservedMs }),
+          ...(normalized.token?.preLaunchActiveRuns === undefined
+            ? {}
+            : { preLaunchActiveRuns: normalized.token.preLaunchActiveRuns }),
+        };
+        yield* Ref.update(recentLaunches, (current) =>
+          recordLaunchEntry(current, environmentId, entry),
+        );
+      });
 
     const forgetMachineProfile = (environmentId: string) =>
       Effect.gen(function* () {
@@ -484,19 +577,51 @@ export const makeMachineFactsStore = (stateDir: Option.Option<string>) =>
         }),
       );
 
-    const localFacts = Effect.all([Ref.get(recentLaunches), Clock.currentTimeMillis]).pipe(
-      Effect.flatMap(([recent, now]) => thisMachineFacts(toLaunchTimestamps(recent), now)),
+    const localFacts = Effect.all([
+      Ref.get(recentLaunches),
+      Clock.currentTimeMillis,
+      thisMachineHardware,
+      thisMachineLoadSample,
+    ]).pipe(
+      Effect.map(([recent, now, hardware, sample]): CachedMachineFacts => {
+        const peerObservedMs = parseIsoMs(sample?.observedAt);
+        const localProbe: ProbeLoadSnapshot | undefined =
+          sample === undefined
+            ? undefined
+            : {
+                at: peerObservedMs ?? now,
+                ...(peerObservedMs === undefined ? {} : { peerObservedMs }),
+                environmentId: "local",
+                hardware,
+                loadSample: sample,
+              };
+        const load = evaluateCachedProbeLoad({
+          loadSample: sample,
+          hardware,
+          probedAt: peerObservedMs,
+          now,
+          extraActiveRuns: countUnobservedLaunchEntries(recent, "local", now, localProbe),
+        });
+        return {
+          hardware,
+          ...(load === undefined ? {} : { load }),
+        };
+      }),
     );
 
     const withLocal = <A extends object>(local: A) =>
-      Effect.all([Ref.get(recentLaunches), Clock.currentTimeMillis]).pipe(
-        Effect.flatMap(([recent, now]) =>
-          withThisMachinePlatform(local, toLaunchTimestamps(recent), now),
-        ),
+      Effect.all([thisMachinePlatform, localFacts]).pipe(
+        Effect.map(([platform, facts]) => ({
+          ...local,
+          ...(platform === undefined ? {} : { platform }),
+          ...(facts.hardware === undefined ? {} : { hardware: facts.hardware }),
+          ...(facts.load === undefined ? {} : { load: facts.load }),
+        })),
       );
 
     return {
       beginProbe,
+      beginLaunch,
       currentForgetEpoch,
       noteCapabilities,
       recordLaunch,
