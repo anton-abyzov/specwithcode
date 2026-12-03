@@ -107,6 +107,9 @@ const workGrantsAtom = Atom.family((environmentId: EnvironmentId | null) =>
     })
     .pipe(Atom.setIdleTTL(30_000), Atom.withLabel(`studio-work-grants:${environmentId}`)),
 );
+/** How often the project page re-reads workers it started on other machines. */
+export const REMOTE_WORKERS_REFRESH_MS = 10_000;
+
 const remoteWorkersAtom = Atom.family((key: string) => {
   const { environmentId, projectId } = JSON.parse(key) as {
     environmentId: EnvironmentId;
@@ -131,14 +134,11 @@ const remoteWorkersAtom = Atom.family((key: string) => {
       return requestRemoteWorkers(prepared, projectId);
     })
     .pipe(
-      Atom.withRefresh(10_000),
+      Atom.withRefresh(REMOTE_WORKERS_REFRESH_MS),
       Atom.setIdleTTL(30_000),
       Atom.withLabel(`studio-remote-workers:${key}`),
     );
 });
-
-/** How often the project page re-reads workers it started on other machines. */
-export const REMOTE_WORKERS_REFRESH_MS = 10_000;
 
 /**
  * Whether this server can run workers on another machine at all: a fleet

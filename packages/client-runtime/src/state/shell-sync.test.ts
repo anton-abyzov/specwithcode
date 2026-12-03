@@ -516,6 +516,8 @@ describe("environment shell synchronization", () => {
         yield* TestClock.adjust("1 second");
       }
       expect((yield* Ref.get(saved)).map((snapshot) => snapshot.snapshotSequence)).toEqual([1]);
+      yield* TestClock.adjust("20 seconds");
+      expect((yield* Ref.get(saved)).map((snapshot) => snapshot.snapshotSequence)).toEqual([1]);
       yield* TestClock.adjust("1 second");
       expect((yield* Ref.get(saved)).map((snapshot) => snapshot.snapshotSequence)).toEqual([1, 10]);
       yield* sendSnapshot(11);

@@ -13,7 +13,7 @@ export const runCachePersistence = Effect.fn("runCachePersistence")(function* <A
   next = Option.getOrElse(yield* Queue.poll(queue), () => next);
   while (true) {
     yield* persist(next);
-    yield* Effect.sleep("10 seconds");
+    yield* Effect.sleep("30 seconds");
     next = yield* Queue.take(queue);
   }
 });
