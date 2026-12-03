@@ -13,6 +13,10 @@ public enum HeardText {
     ("v skill", "vskill"), ("ultra code", "Ultracode"),
     ("claude code", "Claude Code"), ("codex", "Codex"), ("github", "GitHub"), ("git hub", "GitHub"),
     ("mcp", "MCP"), ("percy", "Percy"),
+    // The same names as Russian dictation writes them.
+    ("перси", "Percy"), ("спеквив", "SpecWeave"), ("спек вив", "SpecWeave"), ("спек уив", "SpecWeave"),
+    ("спеквизкод", "SpecWithCode"), ("спек виз код", "SpecWithCode"), ("спек визкод", "SpecWithCode"),
+    ("клод код", "Claude Code"), ("кодекс", "Codex"), ("гитхаб", "GitHub"), ("гит хаб", "GitHub"),
   ]
 
   /// `names` are the person's own coordinators and projects, spelled as the app spells them.
@@ -46,7 +50,8 @@ public enum SpokenText {
 
   /// The closing sentence in the reply's own script, so one voice reads it all.
   static func more(for text: String) -> String {
-    let letters = text.unicodeScalars.filter { CharacterSet.letters.contains($0) }
+    // Link addresses are not words: they never decide the language.
+    let letters = text.replacing(/https?:\/\/\S+/, with: "").unicodeScalars.filter { CharacterSet.letters.contains($0) }
     let cyrillic = letters.filter { (0x0400...0x04FF).contains($0.value) }.count
     return cyrillic * 2 > letters.count ? moreInRussian : more
   }
@@ -63,13 +68,15 @@ public enum SpokenText {
   public static func forListening(_ reply: String, limit: Int = limit) -> String {
     var cut = false
     var lines: [String] = []
+    // Words this adds are in the reply's language, so one voice reads it all.
+    let russian = more(for: reply) == moreInRussian
     for raw in reply.split(whereSeparator: \.isNewline) {
       var line = raw.trimmingCharacters(in: .whitespaces)
       if line == "(code block)" { cut = true; continue }
       // A table row does not work by ear.
       if line.hasPrefix("|") { cut = true; continue }
       if line.hasPrefix("• ") { line = String(line.dropFirst(2)) }
-      line = line.replacing(/https?:\/\/\S+/, with: "a link")
+      line = line.replacing(/https?:\/\/\S+/, with: russian ? "ссылка" : "a link")
       guard !line.isEmpty else { continue }
       if let last = line.last, !".!?:;…".contains(last) { line += "." }
       lines.append(line)

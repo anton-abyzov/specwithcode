@@ -21,6 +21,16 @@ public final class WatchBridge {
   private var sends: [String: Task<WatchReply, Never>] = [:]
   private var sendOrder: [String] = []
   static let rememberedSends = 32
+  private var revision = 0
+
+  /// Numbers a picture of the chat as it leaves, always upwards, also across
+  /// a restart of the app, so the watch can drop one that arrives late.
+  private func stamped(_ chat: WatchConversation?) -> WatchConversation? {
+    guard var chat else { return nil }
+    revision = max(revision + 1, Int(Date().timeIntervalSince1970 * 1000))
+    chat.revision = revision
+    return chat
+  }
 
   /// Called with each change worth sending to the watch.
   public var onPush: ((WatchPush) -> Void)?
@@ -39,6 +49,12 @@ public final class WatchBridge {
   // MARK: Commands
 
   public func handle(_ command: WatchCommand) async -> WatchReply {
+    var reply = await run(command)
+    reply.conversation = stamped(reply.conversation)
+    return reply
+  }
+
+  private func run(_ command: WatchCommand) async -> WatchReply {
     switch command {
     case .snapshot:
       dropChatIfGone()
@@ -186,6 +202,9 @@ public final class WatchBridge {
 
   // MARK: Conversation
 
+  /// The open chat, numbered for sending.
+  public func numberedConversation() -> WatchConversation? { stamped(conversation()) }
+
   /// The open chat as the watch shows it; nil when none is open.
   public func conversation() -> WatchConversation? {
     // Checked on every read: a chat the phone stopped offering is not shown.
@@ -307,7 +326,7 @@ public final class WatchBridge {
     }
     if let chat = conversation(), chat != lastConversation {
       lastConversation = chat
-      onPush?(.conversation(chat))
+      if let numbered = stamped(chat) { onPush?(.conversation(numbered)) }
     }
   }
 }

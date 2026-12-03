@@ -82,7 +82,7 @@ final class WatchLink: NSObject {
   private func sendEverything() {
     guard let bridge else { return }
     push(.snapshot(bridge.snapshot()))
-    if let chat = bridge.conversation() { push(.conversation(chat)) }
+    if let chat = bridge.numberedConversation() { push(.conversation(chat)) }
   }
 }
 

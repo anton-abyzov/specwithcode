@@ -153,4 +153,53 @@ import Testing
     #expect(state.problem == nil)
     #expect(state.shownReply == "Fresh reply.")
   }
+
+  @Test func aPictureThatArrivesLateChangesNothing() {
+    var state = SessionState()
+    var first = chat(replyId: "a0", reply: "Earlier."); first.revision = 10
+    _ = state.apply(first, speaks: true)
+    _ = state.willSend("hello")
+    var answer = chat(replyId: "a1", reply: "Fresh."); answer.revision = 30
+    #expect(state.apply(answer, speaks: true) == .speak(text: "Fresh.", replyId: "a1"))
+    state.speechFinished()
+    var late = chat(running: true, replyId: "a0", reply: "Earlier."); late.revision = 20
+    #expect(state.apply(late, speaks: true) == nil)
+    #expect(state.phase == .ready)
+    #expect(state.shownReply == "Fresh.")
+  }
+
+  @Test func noReplyIsReadTwice() {
+    var state = SessionState()
+    _ = state.apply(chat(replyId: "a0", reply: "Earlier."), speaks: true)
+    _ = state.willSend("hello")
+    #expect(state.apply(chat(replyId: "a1", reply: "Fresh."), speaks: true) != nil)
+    state.speechFinished()
+    _ = state.apply(chat(replyId: "a0", reply: "Earlier."), speaks: true)
+    #expect(state.apply(chat(replyId: "a1", reply: "Fresh."), speaks: true) == nil)
+  }
+
+  @Test func aReplyThatCameWithARequestIsReadOnceTheRequestIsAnswered() {
+    var state = SessionState()
+    _ = state.apply(chat(replyId: "a0", reply: "Earlier."), speaks: true)
+    _ = state.willSend("publish it")
+    #expect(state.apply(chat(replyId: "a1", reply: "I need your OK.", approval: approval), speaks: true) == nil)
+    #expect(state.phase == .needsYou)
+    #expect(state.apply(chat(replyId: "a1", reply: "I need your OK."), speaks: true) == .speak(text: "I need your OK.", replyId: "a1"))
+  }
+
+  @Test func theFirstLoadedPictureIsNeverTheAnswer() {
+    var state = SessionState()
+    _ = state.apply(chat(loaded: false), speaks: true)
+    _ = state.willSend("hello")
+    #expect(state.apply(chat(replyId: "a0", reply: "Earlier."), speaks: true) == nil)
+    #expect(state.phase == .thinking)
+    #expect(state.apply(chat(replyId: "a1", reply: "Fresh."), speaks: true) == .speak(text: "Fresh.", replyId: "a1"))
+  }
+
+  @Test func anOfflineComputerIsItsOwnState() {
+    var state = SessionState()
+    var offline = chat(); offline.machineOnline = false
+    _ = state.apply(offline, speaks: true)
+    #expect(state.isOffline)
+  }
 }

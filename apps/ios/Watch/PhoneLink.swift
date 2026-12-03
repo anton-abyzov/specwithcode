@@ -16,7 +16,8 @@ enum PhoneLinkCopy {
   static let looking = "Looking for iPhone…"
   static let outOfReach = "Your iPhone is out of reach. Bring it near and open SpecWithCode."
   static let noAnswer = "Your iPhone did not answer. Open SpecWithCode on it and try again."
-  static let unconfirmed = "Your iPhone did not confirm. It may have been sent: check the chat before saying it again."
+  static let unconfirmed = "Your iPhone did not confirm. Say it again: it will not run twice."
+  static let offline = "That computer is offline. It will pick this up when it is back."
   static let noReplySeen = "No reply yet. Check the chat on your iPhone."
 }
 

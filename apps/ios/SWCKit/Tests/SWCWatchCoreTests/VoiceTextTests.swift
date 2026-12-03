@@ -71,4 +71,12 @@ import Testing
     #expect(SpokenText.listeningNote(for: "Что сейчас запущено?").hasPrefix("(Сказано"))
     #expect(SpokenText.listeningNote(for: "What is running?") == SpokenText.listeningNote)
   }
+
+  @Test func russianNamesAreSpelledAsTheAppSpellsThem() {
+    #expect(HeardText.corrected("спроси у перси про спеквив и спек виз код") == "спроси у Percy про SpecWeave и SpecWithCode")
+  }
+
+  @Test func aLinkInARussianReplyIsNamedInRussian() {
+    #expect(SpokenText.forListening("Готово, смотри https://example.com/x") == "Готово, смотри ссылка.")
+  }
 }

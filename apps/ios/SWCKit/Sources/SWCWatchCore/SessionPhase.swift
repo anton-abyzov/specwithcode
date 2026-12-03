@@ -44,7 +44,13 @@ public struct SessionState: Hashable, Sendable {
   public private(set) var draft: String?
   private var seenFirst = false
   private var handledReplyId: String?
+  /// Replies already read aloud or passed over; none is ever read twice.
+  private var settledReplyIds: Set<String> = []
+  private var lastRevision: Int?
   private var isSpeaking = false
+
+  /// The chat's computer is not connected: nothing sent now can run yet.
+  public var isOffline: Bool { conversation?.isLoaded == true && conversation?.machineOnline == false }
 
   public init() {}
 
@@ -54,26 +60,38 @@ public struct SessionState: Hashable, Sendable {
 
   /// A new picture of the chat from the phone.
   public mutating func apply(_ update: WatchConversation, speaks: Bool) -> Effect? {
+    // A picture older than one already shown changes nothing.
+    if let revision = update.revision {
+      if let lastRevision, revision < lastRevision { return nil }
+      lastRevision = revision
+    }
     let before = conversation
     conversation = update
     if !seenFirst, update.isLoaded {
-      // What was already there when the chat opened is never read out.
       seenFirst = true
+      // What was already there when the chat opened is never read out.
       handledReplyId = update.replyId
+      if let id = update.replyId { settledReplyIds.insert(id) }
     }
-    if awaitingRun, update.isRunning || update.replyId != before?.replyId || update.approval != nil || update.problem != nil {
+    // A reply only counts as new against a chat that had loaded: the first
+    // loaded picture shows what was there before the message.
+    let newReply = before?.isLoaded == true && update.replyId != before?.replyId
+    if awaitingRun, update.isRunning || newReply || update.approval != nil || update.problem != nil {
       awaitingRun = false
     }
     if let trouble = update.problem {
       problem = trouble
-    } else if update.isRunning || update.replyId != before?.replyId {
+    } else if update.isRunning || newReply {
       // The chat moved on: what went wrong before is no longer the news.
       problem = nil
     }
     var effect: Effect?
-    if seenFirst, !update.isRunning, !awaitingRun, let id = update.replyId, id != handledReplyId, let text = update.reply, !text.isEmpty {
+    // A reply that comes with a request waits: it is read once the request is answered.
+    if seenFirst, !update.isRunning, !awaitingRun, update.approval == nil,
+       let id = update.replyId, id != handledReplyId, !settledReplyIds.contains(id), let text = update.reply, !text.isEmpty {
       handledReplyId = id
-      if speaks, update.approval == nil {
+      settledReplyIds.insert(id)
+      if speaks {
         isSpeaking = true
         effect = .speak(text: text, replyId: id)
       }

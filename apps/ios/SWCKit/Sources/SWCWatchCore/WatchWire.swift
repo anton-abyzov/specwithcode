@@ -127,6 +127,9 @@ public struct WatchApproval: Codable, Hashable, Sendable, Identifiable {
 
 /// The open chat, as much of it as a watch shows.
 public struct WatchConversation: Codable, Hashable, Sendable {
+  /// Grows with every picture the iPhone sends, so one that arrives late is
+  /// told from the newest. Nil from an iPhone app that does not number them.
+  public var revision: Int?
   public var target: WatchTarget
   public var title: String
   public var subtitle: String
@@ -269,7 +272,12 @@ public enum WatchText {
     while let open = rest.firstIndex(of: "[") {
       guard let close = rest[open...].firstIndex(of: "]"),
             rest.index(after: close) < rest.endIndex, rest[rest.index(after: close)] == "(",
-            let end = rest[close...].firstIndex(of: ")") else { break }
+            let end = rest[close...].firstIndex(of: ")") else {
+        // Not a link ("[]", "array[0]"): keep the bracket and look further on.
+        out += rest[...open]
+        rest = rest[rest.index(after: open)...]
+        continue
+      }
       var before = rest[..<open]
       if before.hasSuffix("!") { before = before.dropLast() }
       out += before

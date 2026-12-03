@@ -77,6 +77,9 @@ struct SessionView: View {
     } else if let problem = state.problem {
       Text(problem).font(.caption2).foregroundStyle(WatchTheme.warn).lineLimit(3).multilineTextAlignment(.center)
         .accessibilityIdentifier("session-problem")
+    } else if state.isOffline {
+      Text(PhoneLinkCopy.offline).font(.caption2).foregroundStyle(WatchTheme.warn).lineLimit(3).multilineTextAlignment(.center)
+        .accessibilityIdentifier("session-offline")
     } else if let reply = state.shownReply, !reply.isEmpty, state.phase != .thinking {
       Button { showsReply = true } label: {
         Text(reply).font(.caption2).foregroundStyle(WatchTheme.muted).lineLimit(2).multilineTextAlignment(.center)

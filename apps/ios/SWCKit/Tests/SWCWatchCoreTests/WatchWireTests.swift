@@ -75,4 +75,8 @@ import Testing
     let push = WatchPush.closed(thread)
     #expect(WatchCoding.decode(WatchPush.self, from: WatchCoding.encode(push)) == push)
   }
+
+  @Test func bracketsThatAreNotLinksDoNotStopLinkFlattening() {
+    #expect(WatchText.plain(markdown: "Use [] or array[0], then see [the docs](https://example.com/d).") == "Use [] or array[0], then see the docs.")
+  }
 }

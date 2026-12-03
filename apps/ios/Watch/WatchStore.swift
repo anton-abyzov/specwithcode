@@ -16,6 +16,8 @@ final class WatchSessionModel: Identifiable, Hashable {
   /// When what was heard is sent by itself; nil waits for a tap.
   var sendsAt: Date?
   @ObservationIgnored var countdown: Task<Void, Never>?
+  /// A message the iPhone may or may not have taken, kept so saying it again does not run it twice.
+  @ObservationIgnored var unconfirmed: (id: String, words: String, at: Date)?
   /// Looks at the chat again while a reply is awaited.
   @ObservationIgnored var watcher: Task<Void, Never>?
   /// Counts up each time the session wants the system dictation sheet.
@@ -216,15 +218,30 @@ final class WatchStore {
     guard let session else { return }
     let words = WatchText.cap(text, WatchLimits.said)
     guard !words.isEmpty else { return }
+    // Wait for the chat to load, so its earlier reply is never taken for the answer.
+    for _ in 0..<50 where self.session === session && session.state.conversation?.isLoaded != true && link.isReachable {
+      try? await Task.sleep(for: .milliseconds(100))
+    }
+    guard self.session === session else { return }
+    // The same words again after "did not confirm" are the same utterance:
+    // the iPhone runs it once, however many times it arrives.
+    let id: String
+    if let earlier = session.unconfirmed, earlier.words.caseInsensitiveCompare(words) == .orderedSame, Date().timeIntervalSince(earlier.at) < 300 {
+      id = earlier.id
+    } else {
+      id = UUID().uuidString
+    }
+    session.unconfirmed = nil
     run(session.state.willSend(words))
     Haptics.play(.sent)
-    let reply = await link.send(.say(text: words, to: session.target, spoken: settings.speaksReplies && settings.shortAnswers, id: UUID().uuidString))
+    let reply = await link.send(.say(text: words, to: session.target, spoken: settings.speaksReplies && settings.shortAnswers, id: id))
     guard self.session === session else { return }
     if reply.ok {
       if let chat = reply.conversation { apply(chat, to: session) }
       watchForReply(in: session)
     } else if reply.message == PhoneLinkCopy.noAnswer {
       // The iPhone may have taken it and its answer was lost: say so, and look.
+      session.unconfirmed = (id, words, Date())
       session.state.failed(PhoneLinkCopy.unconfirmed)
       let look = await link.send(.open(session.target))
       if self.session === session, let chat = look.conversation { apply(chat, to: session) }
