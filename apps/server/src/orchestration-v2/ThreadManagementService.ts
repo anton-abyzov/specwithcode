@@ -328,6 +328,10 @@ export interface ThreadManagementServiceShape {
     /** Background sweeps only: accept a shared snapshot this recent. */
     readonly maxAgeMs?: number;
   }) => Effect.Effect<OrchestrationV2ThreadShellSnapshot, Orchestrator.OrchestratorV2Error>;
+  readonly countActiveOrRunnableThreads?: () => Effect.Effect<
+    number,
+    Orchestrator.OrchestratorV2Error
+  >;
   readonly getThreadShell: Orchestrator.OrchestratorV2["Service"]["getThreadShell"];
   readonly listProjectThreads: (input: {
     readonly projectId: ProjectId;
@@ -927,6 +931,9 @@ const make = Effect.gen(function* () {
     getProjectThreadRecords,
     getProjectThread,
     getShellSnapshot: orchestrator.getShellSnapshot,
+    ...(orchestrator.countActiveOrRunnableThreads === undefined
+      ? {}
+      : { countActiveOrRunnableThreads: orchestrator.countActiveOrRunnableThreads }),
     getThreadShell: orchestrator.getThreadShell,
     listProjectThreads,
     sendToThread,

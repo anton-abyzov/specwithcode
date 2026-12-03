@@ -497,6 +497,7 @@ export interface OrchestratorV2Shape {
     /** Background sweeps only: accept a shared snapshot this recent. */
     readonly maxAgeMs?: number;
   }) => Effect.Effect<OrchestrationV2ThreadShellSnapshot, OrchestratorV2Error>;
+  readonly countActiveOrRunnableThreads?: () => Effect.Effect<number, OrchestratorV2Error>;
   readonly getThreadShell: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2ThreadShell | null, OrchestratorV2Error>;
@@ -14421,6 +14422,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause }))),
     getShellSnapshot: (options) =>
       projectionStore.getShellSnapshot(options).pipe(
+        Effect.mapError(
+          (cause) =>
+            new OrchestratorProjectionError({
+              threadId: ThreadId.make("thread:shell"),
+              cause,
+            }),
+        ),
+      ),
+    countActiveOrRunnableThreads: () =>
+      projectionStore.countActiveOrRunnableThreads().pipe(
         Effect.mapError(
           (cause) =>
             new OrchestratorProjectionError({
