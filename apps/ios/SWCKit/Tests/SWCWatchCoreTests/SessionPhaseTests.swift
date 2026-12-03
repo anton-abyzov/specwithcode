@@ -1,0 +1,112 @@
+import Foundation
+import Testing
+@testable import SWCWatchCore
+
+@Suite struct SessionPhaseTests {
+  let target = WatchTarget(kind: .aide, environmentId: "env-1", itemId: "percy")
+
+  func chat(running: Bool = false, replyId: String? = nil, reply: String? = nil, approval: WatchApproval? = nil, problem: String? = nil, loaded: Bool = true) -> WatchConversation {
+    WatchConversation(target: target, title: "Percy", isLoaded: loaded, isRunning: running, replyId: replyId, reply: reply, approval: approval, problem: problem)
+  }
+
+  let approval = WatchApproval(requestId: "r1", title: "Command approval", summary: "git push", details: "git push origin HEAD", choices: [WatchChoice(decision: "approve", label: "Approve"), WatchChoice(decision: "deny", label: "Deny")])
+
+  @Test func anOldReplyIsNeverSpoken() {
+    var state = SessionState()
+    #expect(state.apply(chat(replyId: "a1", reply: "Earlier answer"), speaks: true) == nil)
+    #expect(state.phase == .ready)
+    #expect(state.shownReply == "Earlier answer")
+  }
+
+  @Test func sendThinkThenSpeakOnce() {
+    var state = SessionState()
+    _ = state.apply(chat(replyId: "a1", reply: "Earlier"), speaks: true)
+    #expect(state.willSend("What is running?") == nil)
+    #expect(state.phase == .thinking)
+    #expect(state.shownReply == nil)
+    #expect(state.apply(chat(running: true, replyId: "a1", reply: "Earlier"), speaks: true) == nil)
+    #expect(state.phase == .thinking)
+    // A reply that is still streaming is not spoken.
+    #expect(state.apply(chat(running: true, replyId: "a2", reply: "Two thr"), speaks: true) == nil)
+    let effect = state.apply(chat(replyId: "a2", reply: "Two threads are running."), speaks: true)
+    #expect(effect == .speak(text: "Two threads are running.", replyId: "a2"))
+    #expect(state.phase == .talking)
+    #expect(state.apply(chat(replyId: "a2", reply: "Two threads are running."), speaks: true) == nil)
+    state.speechFinished()
+    #expect(state.phase == .ready)
+  }
+
+  @Test func aFastReplyWithoutARunningUpdateStillLands() {
+    var state = SessionState()
+    _ = state.apply(chat(replyId: "a1", reply: "Earlier"), speaks: true)
+    _ = state.willSend("Hi")
+    let effect = state.apply(chat(replyId: "a2", reply: "Hello."), speaks: true)
+    #expect(effect == .speak(text: "Hello.", replyId: "a2"))
+  }
+
+  @Test func silentWhenSpokenRepliesAreOff() {
+    var state = SessionState()
+    _ = state.apply(chat(), speaks: false)
+    _ = state.willSend("Hi")
+    #expect(state.apply(chat(replyId: "a2", reply: "Hello."), speaks: false) == nil)
+    #expect(state.phase == .ready)
+    #expect(state.shownReply == "Hello.")
+  }
+
+  @Test func anUnloadedChatDoesNotSetTheBaseline() {
+    var state = SessionState()
+    _ = state.apply(chat(loaded: false), speaks: true)
+    // The first loaded picture is the baseline, so its reply stays silent.
+    #expect(state.apply(chat(replyId: "a1", reply: "Earlier"), speaks: true) == nil)
+  }
+
+  @Test func anApprovalTakesTheScreenAndStopsSpeech() {
+    var state = SessionState()
+    _ = state.apply(chat(), speaks: true)
+    _ = state.willSend("Push it")
+    _ = state.apply(chat(replyId: "a2", reply: "Pushing."), speaks: true)
+    #expect(state.phase == .talking)
+    #expect(state.apply(chat(running: true, replyId: "a2", reply: "Pushing.", approval: approval), speaks: true) == .stopSpeaking)
+    #expect(state.phase == .needsYou)
+    _ = state.apply(chat(running: true, replyId: "a2", reply: "Pushing."), speaks: true)
+    #expect(state.phase == .thinking)
+  }
+
+  @Test func aReplyThatComesWithAnApprovalIsNotSpoken() {
+    var state = SessionState()
+    _ = state.apply(chat(), speaks: true)
+    _ = state.willSend("Push it")
+    #expect(state.apply(chat(replyId: "a2", reply: "I need your OK.", approval: approval), speaks: true) == nil)
+    #expect(state.phase == .needsYou)
+  }
+
+  @Test func aRefusalShowsAndReturnsToReady() {
+    var state = SessionState()
+    _ = state.apply(chat(), speaks: true)
+    _ = state.willSend("Hi")
+    state.failed("M5 is offline, so the message wasn't sent.")
+    #expect(state.phase == .ready)
+    #expect(state.problem == "M5 is offline, so the message wasn't sent.")
+    _ = state.willSend("Hi again")
+    #expect(state.problem == nil)
+  }
+
+  @Test func speakingAgainInterruptsSpeech() {
+    var state = SessionState()
+    _ = state.apply(chat(), speaks: true)
+    _ = state.willSend("Hi")
+    _ = state.apply(chat(replyId: "a2", reply: "Hello."), speaks: true)
+    #expect(state.willSend("One more thing") == .stopSpeaking)
+    #expect(state.phase == .thinking)
+  }
+
+  @Test func tappingTheMarkStopsSpeech() {
+    var state = SessionState()
+    #expect(state.interrupt() == nil)
+    _ = state.apply(chat(), speaks: true)
+    _ = state.willSend("Hi")
+    _ = state.apply(chat(replyId: "a2", reply: "Hello."), speaks: true)
+    #expect(state.interrupt() == .stopSpeaking)
+    #expect(state.phase == .ready)
+  }
+}

@@ -1,0 +1,114 @@
+import Foundation
+import SWCSync
+import SWCWatchCore
+import UIKit
+import WatchConnectivity
+
+/// The iPhone end of the Apple Watch app (1613): hands watch commands to
+/// `WatchBridge` and sends its changes back. Inert when no watch is paired.
+@MainActor
+final class WatchLink: NSObject {
+  static let shared = WatchLink()
+
+  private var bridge: WatchBridge?
+  private var engine: (any AppEngine)?
+  private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+  private var windDown: Task<Void, Never>?
+  /// How long the engine stays up for the watch after its last command
+  /// while the app is in the background.
+  private static let backgroundWindow: Duration = .seconds(25)
+
+  func start(model: AppModel) {
+    guard WCSession.isSupported(), bridge == nil else { return }
+    let bridge = WatchBridge(model: model)
+    bridge.onPush = { [weak self] in self?.push($0) }
+    self.bridge = bridge
+    engine = model.engine
+    bridge.start()
+    WCSession.default.delegate = self
+    WCSession.default.activate()
+  }
+
+  private func push(_ push: WatchPush) {
+    let session = WCSession.default
+    guard session.activationState == .activated, session.isPaired else { return }
+    let data = WatchCoding.encode(push)
+    // The lists also wait in the context for a watch app that is not running.
+    if case .snapshot = push { try? session.updateApplicationContext([WatchCoding.contextKey: data]) }
+    if session.isReachable { session.sendMessageData(data, replyHandler: nil, errorHandler: nil) }
+  }
+
+  private func answer(_ data: Data) async -> Data {
+    guard let bridge else { return WatchCoding.encode(WatchReply.refused("Open SpecWithCode on your iPhone.")) }
+    guard let command = WatchCoding.decode(WatchCommand.self, from: data) else {
+      return WatchCoding.encode(WatchReply.refused("Update SpecWithCode on your iPhone."))
+    }
+    keepEngineUpInBackground()
+    return WatchCoding.encode(await bridge.handle(command))
+  }
+
+  /// A watch message wakes the app in the background, where the engine has
+  /// closed its machine connections. Open them for a short window, then put
+  /// the engine back as the scene left it.
+  private func keepEngineUpInBackground() {
+    guard UIApplication.shared.applicationState == .background else { return }
+    if backgroundTask == .invalid {
+      engine?.setActive(true)
+      backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "watch") { [weak self] in
+        MainActor.assumeIsolated { self?.endBackgroundWindow() }
+      }
+    }
+    windDown?.cancel()
+    windDown = Task { [weak self] in
+      try? await Task.sleep(for: Self.backgroundWindow)
+      guard !Task.isCancelled else { return }
+      self?.endBackgroundWindow()
+    }
+  }
+
+  private func endBackgroundWindow() {
+    windDown?.cancel()
+    windDown = nil
+    guard backgroundTask != .invalid else { return }
+    if UIApplication.shared.applicationState == .background { engine?.setActive(false) }
+    UIApplication.shared.endBackgroundTask(backgroundTask)
+    backgroundTask = .invalid
+  }
+
+  private func sendEverything() {
+    guard let bridge else { return }
+    push(.snapshot(bridge.snapshot()))
+    if let chat = bridge.conversation() { push(.conversation(chat)) }
+  }
+}
+
+/// Carries a reply handler, which WatchConnectivity calls on any thread, across to the main actor.
+private nonisolated struct ReplyHandler: @unchecked Sendable {
+  let send: (Data) -> Void
+}
+
+extension WatchLink: WCSessionDelegate {
+  nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: (any Error)?) {
+    Task { @MainActor in self.sendEverything() }
+  }
+
+  nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
+
+  // Another watch took over: activate again for it.
+  nonisolated func sessionDidDeactivate(_ session: WCSession) {
+    session.activate()
+  }
+
+  nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
+    guard session.isReachable else { return }
+    Task { @MainActor in self.sendEverything() }
+  }
+
+  nonisolated func session(_ session: WCSession, didReceiveMessageData messageData: Data, replyHandler: @escaping (Data) -> Void) {
+    let reply = ReplyHandler(send: replyHandler)
+    Task { @MainActor in
+      let data = await self.answer(messageData)
+      reply.send(data)
+    }
+  }
+}

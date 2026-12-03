@@ -1,0 +1,274 @@
+import Foundation
+import Observation
+import SWCWatchCore
+
+/// Serves the Apple Watch app from the model this phone already keeps (1613).
+///
+/// The watch holds no session and no key. It sends a `WatchCommand`; this
+/// bridge runs it through the phone's own engine and answers with plain
+/// values. It follows one open chat at a time and pushes changes as they come.
+@MainActor
+public final class WatchBridge {
+  private let model: AppModel
+  private var session: ChatSession?
+  private var lastSnapshot: WatchSnapshot?
+  private var lastConversation: WatchConversation?
+  private var pending: Task<Void, Never>?
+  /// Problems of the open chat that came from the watch's own commands.
+  private var commandProblem: String?
+
+  /// Called with each change worth sending to the watch.
+  public var onPush: ((WatchPush) -> Void)?
+  /// How long changes are gathered before one push.
+  public var pushDelay: Duration = .milliseconds(200)
+
+  public init(model: AppModel) {
+    self.model = model
+  }
+
+  /// Starts following the model. Safe to call again.
+  public func start() {
+    observe()
+  }
+
+  // MARK: Commands
+
+  public func handle(_ command: WatchCommand) async -> WatchReply {
+    switch command {
+    case .snapshot:
+      return WatchReply(ok: true, snapshot: snapshot(), conversation: conversation())
+
+    case let .open(target):
+      guard let chat = chatTarget(target) else { return .refused(Self.goneMessage) }
+      open(chat)
+      return WatchReply(ok: true, conversation: conversation())
+
+    case let .close(target):
+      if let session, Self.watchTarget(session.id) == target { close() }
+      return WatchReply(ok: true)
+
+    case let .say(text, target):
+      guard let chat = chatTarget(target) else { return .refused(Self.goneMessage) }
+      let words = WatchText.cap(text, WatchLimits.said)
+      guard !words.isEmpty else { return .refused("Nothing to send.") }
+      open(chat)
+      commandProblem = nil
+      do {
+        try await model.engine.send(words, to: chat)
+        return WatchReply(ok: true, conversation: conversation())
+      } catch {
+        return .refused(error.localizedDescription)
+      }
+
+    case let .answer(requestId, decision, target):
+      guard let chat = chatTarget(target) else { return .refused(Self.goneMessage) }
+      guard let choice = ApprovalDecision(rawValue: decision) else { return .refused("Answer this one on your iPhone.") }
+      open(chat)
+      // Only a request that is waiting in this chat now, with that choice on offer.
+      guard let waiting = conversation()?.approval, waiting.requestId == requestId, waiting.choices.contains(where: { $0.decision == decision }) else {
+        return .refused("That request is no longer waiting for an answer.")
+      }
+      do {
+        try await model.engine.respond(to: requestId, in: chat, decision: choice)
+        return WatchReply(ok: true, conversation: conversation())
+      } catch {
+        return .refused(error.localizedDescription)
+      }
+    }
+  }
+
+  static let goneMessage = "That chat is not on your iPhone any more."
+
+  private func open(_ chat: ChatTarget) {
+    if session?.id == chat { return }
+    close()
+    let next = model.session(for: chat)
+    // Looking never starts a coordinator; a message does.
+    model.openSession(next, startingCoordinator: false)
+    session = next
+    commandProblem = nil
+    observe()
+  }
+
+  private func close() {
+    guard let session else { return }
+    model.closeSession(session)
+    self.session = nil
+    lastConversation = nil
+    commandProblem = nil
+  }
+
+  // MARK: Snapshot
+
+  public func snapshot() -> WatchSnapshot {
+    var coordinators: [WatchCoordinator] = []
+    if model.aideEnabled, let aide = model.aide {
+      coordinators.append(Self.coordinator(aide, kind: .aide))
+    }
+    let pinned = model.pinnedProjects
+    for project in (pinned.isEmpty ? model.otherProjects : pinned) where !project.paused {
+      coordinators.append(Self.coordinator(project, kind: .project))
+    }
+
+    var seen = Set<ThreadRef>()
+    var all: [ThreadSummary] = []
+    for thread in model.recentThreads + model.threadsByProject.values.flatMap(\.self) where seen.insert(thread.ref).inserted {
+      all.append(thread)
+    }
+    let waiting = all.filter { ($0.waitsOnUser || $0.activity == .needsYou) && !$0.isResolved }
+      .sorted { $0.activityAt > $1.activityAt }
+    let waitingRefs = Set(waiting.map(\.ref))
+    let recent = model.recentThreads.filter { !waitingRefs.contains($0.ref) }
+
+    return WatchSnapshot(
+      machinesOnline: model.machines.filter(\.status.isOnline).count,
+      machinesTotal: model.machines.count,
+      isLoading: model.isLoading,
+      coordinators: Array(coordinators.prefix(WatchLimits.coordinators)),
+      needsYou: waiting.prefix(WatchLimits.listRows).map(Self.row),
+      recent: recent.prefix(WatchLimits.listRows).map(Self.row)
+    )
+  }
+
+  private static func coordinator(_ project: ProjectSummary, kind: WatchTarget.Kind) -> WatchCoordinator {
+    WatchCoordinator(
+      target: WatchTarget(kind: kind, environmentId: project.ref.environmentId, itemId: project.ref.projectId),
+      title: WatchText.cap(project.title, WatchLimits.title),
+      machine: WatchText.cap(project.machineLabel, WatchLimits.title),
+      online: project.machineOnline
+    )
+  }
+
+  private static func row(_ thread: ThreadSummary) -> WatchThread {
+    let place = [thread.projectTitle, thread.machineLabel].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")
+    return WatchThread(
+      target: WatchTarget(kind: .thread, environmentId: thread.ref.environmentId, itemId: thread.ref.threadId),
+      title: WatchText.cap(thread.title, WatchLimits.title),
+      subtitle: WatchText.cap(place, WatchLimits.title),
+      needsYou: thread.waitsOnUser || thread.activity == .needsYou,
+      working: thread.activity == .working,
+      updatedAt: thread.activityAt
+    )
+  }
+
+  // MARK: Conversation
+
+  /// The open chat as the watch shows it; nil when none is open.
+  public func conversation() -> WatchConversation? {
+    guard let session, let target = Self.watchTarget(session.id) else { return nil }
+    var replyId: String?
+    var reply: String?
+    var approval: WatchApproval?
+    for row in session.rows.reversed() {
+      switch row.kind {
+      case let .assistant(markdown, _) where reply == nil:
+        replyId = row.id
+        reply = WatchText.cap(WatchText.plain(markdown: markdown), WatchLimits.reply)
+      case let .approval(requestId, prompt, resolved, kind, options) where approval == nil && !resolved:
+        approval = Self.approval(requestId: requestId, prompt: prompt, kind: kind, options: options, machine: session.machineLabel)
+      case let .question(requestId, prompt, resolved) where approval == nil && !resolved:
+        approval = WatchApproval(requestId: requestId, title: "Question", summary: WatchText.cap(WatchText.firstLine(prompt), WatchLimits.summary), details: WatchText.cap(prompt, WatchLimits.details), choices: [])
+      case let .access(request) where approval == nil && request.awaitsAnswerHere:
+        approval = WatchApproval(requestId: request.itemId, title: "Access request", summary: WatchText.cap(request.headline(agent: nil), WatchLimits.summary), details: WatchText.cap([request.reason, request.note].filter { !$0.isEmpty }.joined(separator: "\n\n"), WatchLimits.details), choices: [])
+      default:
+        break
+      }
+      if reply != nil, approval != nil { break }
+    }
+    // A request older than the latest reply was already dealt with elsewhere
+    // only when it is resolved, so an open one always shows.
+    let problem = commandProblem ?? session.sendBlockedReason ?? session.loadError ?? session.lastError
+    return WatchConversation(
+      target: target,
+      title: WatchText.cap(session.title, WatchLimits.title),
+      subtitle: WatchText.cap(session.subtitle, WatchLimits.title),
+      isLoaded: session.isLoaded,
+      isRunning: session.showsRunning,
+      machineOnline: session.machineOnline,
+      replyId: replyId,
+      reply: reply,
+      approval: approval,
+      problem: problem.map { WatchText.cap($0, WatchLimits.summary * 2) }
+    )
+  }
+
+  private static func approval(requestId: String, prompt: String, kind: String?, options: [ApprovalChoice], machine: String) -> WatchApproval {
+    let name = switch kind {
+    case "command": "Command approval"
+    case "file-read": "File read approval"
+    case "file-change": "File change approval"
+    case "mcp-elicitation": "App access approval"
+    case "permission": "App permission approval"
+    default: "Approval needed"
+    }
+    let choices = options.isEmpty
+      ? [WatchChoice(decision: ApprovalDecision.approve.rawValue, label: "Approve"), WatchChoice(decision: ApprovalDecision.deny.rawValue, label: "Deny")]
+      : options.map { WatchChoice(decision: $0.decision.rawValue, label: WatchText.cap($0.label, 40), warning: $0.warning.map { WatchText.cap($0, WatchLimits.summary) }) }
+    return WatchApproval(
+      requestId: requestId,
+      title: machine.isEmpty ? name : "\(name) on \(machine)",
+      summary: WatchText.cap(WatchText.firstLine(prompt), WatchLimits.summary),
+      details: WatchText.cap(prompt, WatchLimits.details),
+      choices: choices
+    )
+  }
+
+  // MARK: Targets
+
+  /// A watch target as a chat, only when this phone knows it.
+  func chatTarget(_ target: WatchTarget) -> ChatTarget? {
+    switch target.kind {
+    case .aide:
+      let ref = ProjectRef(environmentId: target.environmentId, projectId: target.itemId)
+      return model.aideEnabled && model.isAideSeat(ref) ? .aide(ref) : nil
+    case .project:
+      let ref = ProjectRef(environmentId: target.environmentId, projectId: target.itemId)
+      return model.projects.contains { $0.contains(ref) } ? .project(ref) : nil
+    case .thread:
+      let ref = ThreadRef(environmentId: target.environmentId, threadId: target.itemId)
+      return model.thread(ref) == nil ? nil : .thread(ref)
+    }
+  }
+
+  static func watchTarget(_ target: ChatTarget) -> WatchTarget? {
+    switch target {
+    case let .aide(ref): WatchTarget(kind: .aide, environmentId: ref.environmentId, itemId: ref.projectId)
+    case let .project(ref): WatchTarget(kind: .project, environmentId: ref.environmentId, itemId: ref.projectId)
+    case let .thread(ref): WatchTarget(kind: .thread, environmentId: ref.environmentId, itemId: ref.threadId)
+    }
+  }
+
+  // MARK: Following changes
+
+  private func observe() {
+    withObservationTracking {
+      _ = snapshot()
+      _ = conversation()
+    } onChange: { [weak self] in
+      Task { @MainActor [weak self] in self?.changed() }
+    }
+  }
+
+  private func changed() {
+    observe()
+    guard pending == nil else { return }
+    pending = Task { [weak self] in
+      try? await Task.sleep(for: self?.pushDelay ?? .zero)
+      self?.pending = nil
+      self?.pushChanges()
+    }
+  }
+
+  /// Sends whatever differs from what the watch last got.
+  public func pushChanges() {
+    let now = snapshot()
+    if now != lastSnapshot {
+      lastSnapshot = now
+      onPush?(.snapshot(now))
+    }
+    if let chat = conversation(), chat != lastConversation {
+      lastConversation = chat
+      onPush?(.conversation(chat))
+    }
+  }
+}

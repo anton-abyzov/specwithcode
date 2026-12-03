@@ -1,0 +1,141 @@
+import Foundation
+import SWCWatchCore
+
+/// Screens the watch app can open on sample data: `-SWCWatchFixture <name>`.
+enum WatchFixture: String, CaseIterable {
+  case home, empty, looking, ready, thinking, talking, reply, approval, details, phoneOnly = "phone-only", settings
+}
+
+/// What the launch arguments ask for.
+struct WatchLaunch {
+  var fixture: WatchFixture?
+  var say: String?
+
+  var showsDetails: Bool { fixture == .details }
+
+  static let current = parse(ProcessInfo.processInfo.arguments)
+
+  static func parse(_ arguments: [String]) -> WatchLaunch {
+    func value(after flag: String) -> String? {
+      guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
+      return arguments[index + 1]
+    }
+    var launch = WatchLaunch()
+    if arguments.contains("-SWCWatchFixture") {
+      launch.fixture = value(after: "-SWCWatchFixture").flatMap(WatchFixture.init) ?? .home
+    }
+    launch.say = value(after: "-SWCWatchSay")
+    return launch
+  }
+}
+
+/// A stand-in iPhone that answers from sample data.
+final class FixtureLink: PhoneLinking {
+  var onPush: ((WatchPush) -> Void)?
+  var onReachability: ((Bool) -> Void)?
+  var isReachable: Bool { fixture != .looking }
+
+  private let fixture: WatchFixture
+  private var chats: [WatchTarget: WatchConversation] = [:]
+  private var replyCount = 0
+
+  init(fixture: WatchFixture) {
+    self.fixture = fixture
+  }
+
+  static let percy = WatchTarget(kind: .aide, environmentId: "env-studio", itemId: "aide")
+  static let project = WatchTarget(kind: .project, environmentId: "env-studio", itemId: "p-app")
+  static let release = WatchTarget(kind: .thread, environmentId: "env-studio", itemId: "t-release")
+  static let access = WatchTarget(kind: .thread, environmentId: "env-laptop", itemId: "t-access")
+  static let tests = WatchTarget(kind: .thread, environmentId: "env-studio", itemId: "t-tests")
+  static let docs = WatchTarget(kind: .thread, environmentId: "env-laptop", itemId: "t-docs")
+
+  var snapshot: WatchSnapshot {
+    if fixture == .empty { return WatchSnapshot() }
+    let now = Date()
+    return WatchSnapshot(
+      machinesOnline: 2, machinesTotal: 3,
+      coordinators: [
+        WatchCoordinator(target: Self.percy, title: "Percy", machine: "Studio", online: true),
+        WatchCoordinator(target: Self.project, title: "Field Notes app", machine: "Studio", online: true),
+      ],
+      needsYou: [
+        WatchThread(target: Self.release, title: "Release 3.1", subtitle: "Field Notes app · Studio", needsYou: true, working: false, updatedAt: now.addingTimeInterval(-180)),
+        WatchThread(target: Self.access, title: "Calendar import", subtitle: "Percy · Laptop", needsYou: true, working: false, updatedAt: now.addingTimeInterval(-1_500)),
+      ],
+      recent: [
+        WatchThread(target: Self.tests, title: "Fix flaky sync tests", subtitle: "Field Notes app · Studio", needsYou: false, working: true, updatedAt: now.addingTimeInterval(-2_400)),
+        WatchThread(target: Self.docs, title: "Draft the changelog", subtitle: "Field Notes app · Laptop", needsYou: false, working: false, updatedAt: now.addingTimeInterval(-9_000)),
+      ]
+    )
+  }
+
+  func start() {
+    onReachability?(isReachable)
+    onPush?(.snapshot(snapshot))
+  }
+
+  private func chat(_ target: WatchTarget) -> WatchConversation {
+    if let known = chats[target] { return known }
+    var chat = WatchConversation(target: target, title: snapshot.coordinators.first { $0.target == target }?.title ?? (snapshot.needsYou + snapshot.recent).first { $0.target == target }?.title ?? "Thread")
+    switch target {
+    case Self.release:
+      chat.isRunning = true
+      chat.replyId = "a-release"
+      chat.reply = "The build is green. I need your OK to publish."
+      chat.approval = WatchApproval(
+        requestId: "req-release", title: "Command approval on Studio", summary: "npm publish --tag next",
+        details: "npm publish --tag next\n\nPublishes field-notes 3.1.0 from the release branch at 4f2c91a to the npm registry under the next tag.",
+        choices: [WatchChoice(decision: "approve", label: "Approve"), WatchChoice(decision: "approveForSession", label: "For session"), WatchChoice(decision: "deny", label: "Deny")]
+      )
+    case Self.access:
+      chat.approval = WatchApproval(requestId: "req-access", title: "Access request", summary: "Percy asks to use Calendar on Laptop", details: "Percy wants to read your calendars to import next week's events.", choices: [])
+    case Self.tests:
+      chat.isRunning = true
+      chat.replyId = "a-tests"
+      chat.reply = "Two of the three flaky tests pass now. I am on the last one."
+    default:
+      break
+    }
+    chats[target] = chat
+    return chat
+  }
+
+  func send(_ command: WatchCommand) async -> WatchReply {
+    guard isReachable else { return .refused(PhoneLinkCopy.outOfReach) }
+    switch command {
+    case .snapshot:
+      return WatchReply(ok: true, snapshot: snapshot)
+    case let .open(target):
+      return WatchReply(ok: true, conversation: chat(target))
+    case .close:
+      return WatchReply(ok: true)
+    case let .say(_, target):
+      var running = chat(target)
+      running.isRunning = true
+      chats[target] = running
+      if fixture != .thinking { finish(target, after: .milliseconds(900), with: "Three threads are working and one needs you: Release 3.1 waits for your OK to publish.") }
+      return WatchReply(ok: true, conversation: running)
+    case let .answer(_, decision, target):
+      var answered = chat(target)
+      answered.approval = nil
+      answered.isRunning = true
+      chats[target] = answered
+      finish(target, after: .milliseconds(900), with: decision == "deny" ? "Understood. I will not publish." : "Published 3.1.0 to the next tag.")
+      return WatchReply(ok: true, conversation: answered)
+    }
+  }
+
+  private func finish(_ target: WatchTarget, after delay: Duration, with reply: String) {
+    Task { [weak self] in
+      try? await Task.sleep(for: delay)
+      guard let self, var done = self.chats[target] else { return }
+      self.replyCount += 1
+      done.isRunning = false
+      done.replyId = "a-fixture-\(self.replyCount)"
+      done.reply = reply
+      self.chats[target] = done
+      self.onPush?(.conversation(done))
+    }
+  }
+}

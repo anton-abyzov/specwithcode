@@ -1,0 +1,121 @@
+import Foundation
+
+/// What the session screen shows.
+public enum SessionPhase: Hashable, Sendable {
+  /// Waiting for the person to speak.
+  case ready
+  /// A message is on its way or the run is working.
+  case thinking
+  /// The reply is being spoken.
+  case talking
+  /// A request waits for an answer.
+  case needsYou
+
+  public var label: String {
+    switch self {
+    case .ready: "Tap to speak"
+    case .thinking: "Thinking"
+    case .talking: "Talking"
+    case .needsYou: "Needs you"
+    }
+  }
+}
+
+/// The rules of one session on the watch, apart from any view: which phase
+/// shows, and which reply is spoken, once.
+public struct SessionState: Hashable, Sendable {
+  public enum Effect: Hashable, Sendable {
+    case speak(text: String, replyId: String)
+    case stopSpeaking
+  }
+
+  public private(set) var phase: SessionPhase = .ready
+  public private(set) var conversation: WatchConversation?
+  /// A message was sent and the phone has not shown its run or reply yet.
+  public private(set) var awaitingRun = false
+  /// What the person last said here, shown until the reply arrives.
+  public private(set) var said: String?
+  /// Why the last message or answer did not go through.
+  public private(set) var problem: String?
+  private var seenFirst = false
+  private var handledReplyId: String?
+  private var isSpeaking = false
+
+  public init() {}
+
+  /// The reply to show under the mark: the latest one, unless a newer
+  /// message of the person's is still waiting for its answer.
+  public var shownReply: String? { awaitingRun ? nil : conversation?.reply }
+
+  /// A new picture of the chat from the phone.
+  public mutating func apply(_ update: WatchConversation, speaks: Bool) -> Effect? {
+    let before = conversation
+    conversation = update
+    if !seenFirst, update.isLoaded {
+      // What was already there when the chat opened is never read out.
+      seenFirst = true
+      handledReplyId = update.replyId
+    }
+    if awaitingRun, update.isRunning || update.replyId != before?.replyId || update.approval != nil || update.problem != nil {
+      awaitingRun = false
+    }
+    if let trouble = update.problem { problem = trouble }
+    var effect: Effect?
+    if seenFirst, !update.isRunning, !awaitingRun, let id = update.replyId, id != handledReplyId, let text = update.reply, !text.isEmpty {
+      handledReplyId = id
+      if speaks, update.approval == nil {
+        isSpeaking = true
+        effect = .speak(text: text, replyId: id)
+      }
+    }
+    if update.approval != nil, isSpeaking {
+      isSpeaking = false
+      effect = .stopSpeaking
+    }
+    settle()
+    return effect
+  }
+
+  /// The person said something; the watch is handing it to the phone.
+  public mutating func willSend(_ text: String) -> Effect? {
+    said = text
+    problem = nil
+    awaitingRun = true
+    let wasSpeaking = isSpeaking
+    isSpeaking = false
+    settle()
+    return wasSpeaking ? .stopSpeaking : nil
+  }
+
+  /// The phone refused the message or the answer.
+  public mutating func failed(_ message: String) {
+    awaitingRun = false
+    problem = message
+    settle()
+  }
+
+  public mutating func speechFinished() {
+    isSpeaking = false
+    settle()
+  }
+
+  /// The person tapped the mark while it was talking.
+  public mutating func interrupt() -> Effect? {
+    guard isSpeaking else { return nil }
+    isSpeaking = false
+    settle()
+    return .stopSpeaking
+  }
+
+  private mutating func settle() {
+    if conversation?.approval != nil {
+      phase = .needsYou
+    } else if awaitingRun || conversation?.isRunning == true {
+      phase = .thinking
+    } else if isSpeaking {
+      phase = .talking
+    } else {
+      phase = .ready
+    }
+  }
+}

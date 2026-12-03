@@ -1,0 +1,63 @@
+# The iPhone app with its Apple Watch app and complication (1613).
+# `make project WATCH=1` generates from this file; plain `make project` and the
+# release build use project.yml alone, so the watch app ships only when asked.
+include:
+  - project.yml
+targets:
+  SpecWithCode:
+    dependencies:
+      - target: SpecWithCodeWatch
+  SpecWithCodeWatch:
+    type: application
+    platform: watchOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Watch
+      - path: App/AppIcon.icon
+    dependencies:
+      - package: SWCKit
+        product: SWCWatchCore
+      - target: SpecWithCodeWatchWidgets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.specwithcode.ios.watchkitapp
+        PRODUCT_NAME: SpecWithCodeWatch
+        TARGETED_DEVICE_FAMILY: "4"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: SpecWithCode
+        INFOPLIST_KEY_WKApplication: YES
+        INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.specwithcode.ios
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        CODE_SIGN_ENTITLEMENTS: ""
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: com.specwithcode.ios.dev.watchkitapp
+          INFOPLIST_KEY_CFBundleDisplayName: SpecWithCode Dev
+          INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.specwithcode.ios.dev
+  SpecWithCodeWatchWidgets:
+    type: app-extension
+    platform: watchOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: WatchWidgets
+    info:
+      path: WatchWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: SpecWithCode
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.specwithcode.ios.watchkitapp.widgets
+        TARGETED_DEVICE_FAMILY: "4"
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+        CODE_SIGN_ENTITLEMENTS: ""
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: com.specwithcode.ios.dev.watchkitapp.widgets
+schemes:
+  SpecWithCodeWatch:
+    build:
+      targets:
+        SpecWithCodeWatch: all

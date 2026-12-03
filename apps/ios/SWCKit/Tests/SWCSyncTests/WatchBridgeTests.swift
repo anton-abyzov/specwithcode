@@ -1,0 +1,133 @@
+import Foundation
+import Testing
+import SWCWatchCore
+@testable import SWCSync
+
+@MainActor @Suite struct WatchBridgeTests {
+  func make(_ scenario: FixtureScenario = .default) async -> (AppModel, WatchBridge, FixtureEngine) {
+    let engine = FixtureEngine(scenario: scenario)
+    engine.latency = .milliseconds(5)
+    let model = AppModel(engine: engine, defaults: UserDefaults(suiteName: "watch-bridge-\(UUID().uuidString)")!)
+    for _ in 0..<200 where model.isLoading { try? await Task.sleep(for: .milliseconds(5)) }
+    let bridge = WatchBridge(model: model)
+    bridge.pushDelay = .milliseconds(1)
+    return (model, bridge, engine)
+  }
+
+  /// Polls until `check` holds or two seconds pass.
+  func wait(_ check: () -> Bool) async {
+    for _ in 0..<400 where !check() { try? await Task.sleep(for: .milliseconds(5)) }
+  }
+
+  @Test func snapshotListsCoordinatorsAndThreads() async {
+    let (model, bridge, _) = await make()
+    let snapshot = bridge.snapshot()
+    #expect(snapshot.machinesTotal == model.machines.count)
+    #expect(snapshot.machinesOnline > 0)
+    #expect(snapshot.coordinators.first?.title == "Percy")
+    #expect(snapshot.coordinators.first?.target.kind == .aide)
+    #expect(snapshot.coordinators.count > 1)
+    #expect(!snapshot.needsYou.isEmpty)
+    #expect(snapshot.needsYou.allSatisfy { $0.needsYou })
+    // A thread is in one list, never both.
+    #expect(Set(snapshot.needsYou.map(\.id)).isDisjoint(with: snapshot.recent.map(\.id)))
+    #expect(snapshot.needsYou.count <= WatchLimits.listRows && snapshot.recent.count <= WatchLimits.listRows)
+    #expect(snapshot.emptyReason == nil)
+  }
+
+  @Test func emptyPhoneSaysToAddAComputer() async {
+    let (_, bridge, _) = await make(.empty)
+    #expect(bridge.snapshot().emptyReason == "Add a computer in SpecWithCode on your iPhone.")
+  }
+
+  @Test func unknownTargetsAreRefused() async {
+    let (_, bridge, _) = await make()
+    let ghost = WatchTarget(kind: .thread, environmentId: "nope", itemId: "nope")
+    for command in [WatchCommand.open(ghost), .say(text: "hi", to: ghost), .answer(requestId: "r", decision: "approve", in: ghost)] {
+      let reply = await bridge.handle(command)
+      #expect(!reply.ok)
+      #expect(reply.message == WatchBridge.goneMessage)
+    }
+    let ghostProject = WatchTarget(kind: .project, environmentId: "nope", itemId: "nope")
+    #expect(await bridge.handle(.open(ghostProject)).ok == false)
+  }
+
+  @Test func sayingSomethingBringsAReply() async {
+    let (_, bridge, _) = await make()
+    let percy = bridge.snapshot().coordinators[0].target
+    var pushed: [WatchConversation] = []
+    bridge.onPush = { if case let .conversation(chat) = $0 { pushed.append(chat) } }
+    bridge.start()
+
+    let opened = await bridge.handle(.open(percy))
+    #expect(opened.ok)
+    let before = opened.conversation?.replyId
+
+    let said = await bridge.handle(.say(text: "  What is running?  ", to: percy))
+    #expect(said.ok)
+    await wait { bridge.conversation().map { !$0.isRunning && $0.replyId != before } ?? false }
+    let chat = bridge.conversation()
+    #expect(chat?.replyId != before)
+    #expect(chat?.reply?.isEmpty == false)
+    #expect(chat?.reply?.contains("**") == false)
+    await wait { pushed.last?.replyId == chat?.replyId && pushed.last?.isRunning == false }
+    #expect(pushed.contains { $0.isRunning })
+    #expect(pushed.last?.reply == chat?.reply)
+  }
+
+  @Test func emptyWordsAreRefused() async {
+    let (_, bridge, _) = await make()
+    let percy = bridge.snapshot().coordinators[0].target
+    let reply = await bridge.handle(.say(text: "   ", to: percy))
+    #expect(!reply.ok)
+  }
+
+  @Test func anApprovalIsShownAndAnswered() async throws {
+    let (_, bridge, _) = await make()
+    let waiting = try #require(bridge.snapshot().needsYou.first)
+    let opened = await bridge.handle(.open(waiting.target))
+    await wait { bridge.conversation()?.isLoaded == true }
+    let approval = try #require(bridge.conversation()?.approval ?? opened.conversation?.approval)
+    #expect(!approval.summary.isEmpty)
+    #expect(approval.details.contains(approval.summary))
+    #expect(approval.title.contains("pproval"))
+    #expect(approval.choices.map(\.decision) == ["approve", "deny"])
+
+    // A choice that is not on offer, and a request that is not waiting, are refused.
+    #expect(await bridge.handle(.answer(requestId: approval.requestId, decision: "approveAlways", in: waiting.target)).ok == false)
+    #expect(await bridge.handle(.answer(requestId: "other", decision: "approve", in: waiting.target)).ok == false)
+    #expect(await bridge.handle(.answer(requestId: approval.requestId, decision: "bogus", in: waiting.target)).ok == false)
+    #expect(bridge.conversation()?.approval != nil)
+
+    let answered = await bridge.handle(.answer(requestId: approval.requestId, decision: "approve", in: waiting.target))
+    #expect(answered.ok)
+    #expect(bridge.conversation()?.approval == nil)
+    // Answering twice is refused.
+    #expect(await bridge.handle(.answer(requestId: approval.requestId, decision: "approve", in: waiting.target)).ok == false)
+  }
+
+  @Test func closingStopsFollowingTheChat() async throws {
+    let (_, bridge, _) = await make()
+    let percy = bridge.snapshot().coordinators[0].target
+    _ = await bridge.handle(.open(percy))
+    #expect(bridge.conversation() != nil)
+    // Closing another chat leaves this one open.
+    _ = await bridge.handle(.close(WatchTarget(kind: .thread, environmentId: "x", itemId: "y")))
+    #expect(bridge.conversation() != nil)
+    _ = await bridge.handle(.close(percy))
+    #expect(bridge.conversation() == nil)
+  }
+
+  @Test func payloadsStaySmall() async {
+    let (_, bridge, _) = await make(.long)
+    let snapshot = WatchCoding.encode(WatchPush.snapshot(bridge.snapshot()))
+    #expect(snapshot.count < 30_000)
+    if let thread = bridge.snapshot().recent.first {
+      _ = await bridge.handle(.open(thread.target))
+      await wait { bridge.conversation()?.isLoaded == true }
+      if let chat = bridge.conversation() {
+        #expect(WatchCoding.encode(WatchPush.conversation(chat)).count < 30_000)
+      }
+    }
+  }
+}

@@ -1,0 +1,224 @@
+import Foundation
+import Observation
+import SWCWatchCore
+
+/// One open chat on the watch.
+@MainActor @Observable
+final class WatchSessionModel: Identifiable, Hashable {
+  nonisolated static func == (a: WatchSessionModel, b: WatchSessionModel) -> Bool { a === b }
+  nonisolated func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
+
+  let target: WatchTarget
+  var title: String
+  var state = SessionState()
+  /// An answer to a request is on its way.
+  var isAnswering = false
+  /// Counts up each time the session wants the system dictation sheet.
+  var listenRequests = 0
+
+  init(target: WatchTarget, title: String) {
+    self.target = target
+    self.title = title
+  }
+}
+
+/// Everything the watch app shows and does.
+@MainActor @Observable
+final class WatchStore {
+  var snapshot = WatchSnapshot(isLoading: true)
+  var isReachable = false
+  var session: WatchSessionModel?
+  var showsSettings = false
+  let settings: WatchSettings
+
+  @ObservationIgnored private let link: any PhoneLinking
+  @ObservationIgnored private let speaker: any Speaking
+  /// Sample data never opens the dictation sheet by itself.
+  @ObservationIgnored let listensByItself: Bool
+  @ObservationIgnored private var pendingWords: String?
+
+  init(link: any PhoneLinking, speaker: any Speaking, settings: WatchSettings, listensByItself: Bool = true) {
+    self.link = link
+    self.speaker = speaker
+    self.settings = settings
+    self.listensByItself = listensByItself
+  }
+
+  func start() {
+    link.onPush = { [weak self] in self?.receive($0) }
+    link.onReachability = { [weak self] in self?.reachabilityChanged($0) }
+    speaker.onFinish = { [weak self] in self?.speechFinished() }
+    link.start()
+    isReachable = link.isReachable
+    Task { await refresh() }
+  }
+
+  /// The coordinator "Talk to" reaches: the chosen one while the iPhone still lists it.
+  var coordinator: WatchCoordinator? {
+    snapshot.coordinators.first { $0.id == settings.coordinatorId } ?? snapshot.coordinators.first
+  }
+
+  func refresh() async {
+    guard link.isReachable else { return }
+    let reply = await link.send(.snapshot)
+    if let fresh = reply.snapshot { snapshot = fresh }
+  }
+
+  private func reachabilityChanged(_ reachable: Bool) {
+    isReachable = reachable
+    guard reachable else { return }
+    Task {
+      await refresh()
+      if let words = pendingWords, coordinator != nil {
+        pendingWords = nil
+        talk(listening: false)
+        // Let the chat open first, so the reply that was already there is not taken for the answer.
+        for _ in 0..<50 where session?.state.conversation?.isLoaded != true { try? await Task.sleep(for: .milliseconds(100)) }
+        let before = session?.state.conversation?.replyId
+        await say(words)
+        await recordRoundTrip(after: before)
+      }
+    }
+  }
+
+  private func receive(_ push: WatchPush) {
+    switch push {
+    case let .snapshot(fresh):
+      snapshot = fresh
+    case let .conversation(chat):
+      guard let session, session.target == chat.target else { return }
+      apply(chat, to: session)
+    }
+  }
+
+  // MARK: Sessions
+
+  /// A new session with the chosen coordinator.
+  func talk(listening: Bool = true) {
+    guard let coordinator else { return }
+    open(coordinator.target, title: coordinator.title, listening: listening)
+  }
+
+  func open(_ thread: WatchThread) {
+    open(thread.target, title: thread.title, listening: false)
+  }
+
+  private func open(_ target: WatchTarget, title: String, listening: Bool) {
+    if let session, session.target != target { end() }
+    let next = WatchSessionModel(target: target, title: title)
+    session = next
+    Task {
+      let reply = await link.send(.open(target))
+      guard session === next else { return }
+      if let chat = reply.conversation { apply(chat, to: next) }
+      if !reply.ok { next.state.failed(reply.message ?? PhoneLinkCopy.noAnswer) }
+      if listening, reply.ok, next.state.phase == .ready { requestListening(next) }
+    }
+  }
+
+  func end() {
+    guard let session else { return }
+    speaker.stop()
+    self.session = nil
+    Task { _ = await link.send(.close(session.target)) }
+  }
+
+  func say(_ text: String) async {
+    guard let session else { return }
+    let words = WatchText.cap(text, WatchLimits.said)
+    guard !words.isEmpty else { return }
+    run(session.state.willSend(words))
+    let reply = await link.send(.say(text: words, to: session.target))
+    guard self.session === session else { return }
+    if reply.ok {
+      if let chat = reply.conversation { apply(chat, to: session) }
+    } else {
+      session.state.failed(reply.message ?? PhoneLinkCopy.noAnswer)
+    }
+  }
+
+  func answer(_ choice: WatchChoice, to approval: WatchApproval) async {
+    guard let session, !session.isAnswering else { return }
+    session.isAnswering = true
+    defer { session.isAnswering = false }
+    let reply = await link.send(.answer(requestId: approval.requestId, decision: choice.decision, in: session.target))
+    guard self.session === session else { return }
+    if reply.ok {
+      if let chat = reply.conversation { apply(chat, to: session) }
+    } else {
+      session.state.failed(reply.message ?? PhoneLinkCopy.noAnswer)
+    }
+  }
+
+  /// The person tapped the mark.
+  func tapMark() {
+    guard let session else { return }
+    if let effect = session.state.interrupt() {
+      run(effect)
+    } else if session.state.phase == .ready {
+      requestListening(session)
+    }
+  }
+
+  private func apply(_ chat: WatchConversation, to session: WatchSessionModel) {
+    if !chat.title.isEmpty { session.title = chat.title }
+    run(session.state.apply(chat, speaks: settings.speaksReplies))
+  }
+
+  private func run(_ effect: SessionState.Effect?) {
+    switch effect {
+    case let .speak(text, _): speaker.speak(text, rate: settings.rate)
+    case .stopSpeaking: speaker.stop()
+    case nil: break
+    }
+  }
+
+  private func speechFinished() {
+    guard let session else { return }
+    session.state.speechFinished()
+    if settings.handsFree, session.state.phase == .ready { requestListening(session) }
+  }
+
+  private func requestListening(_ session: WatchSessionModel) {
+    guard listensByItself else { return }
+    session.listenRequests += 1
+  }
+
+  // MARK: Launch
+
+  /// `specwithcode-watch://talk`, from the complication.
+  func handle(url: URL) {
+    guard url.host() == "talk" else { return }
+    showsSettings = false
+    if session == nil { talk() }
+  }
+
+  /// Writes what came back to Documents/roundtrip.json, for `Tools/watch.sh roundtrip`:
+  /// sizes and states only, never the words.
+  private func recordRoundTrip(after before: String?) async {
+    for _ in 0..<300 {
+      if let chat = session?.state.conversation, !chat.isRunning, chat.replyId != before, session?.state.awaitingRun == false { break }
+      if session?.state.problem != nil { break }
+      try? await Task.sleep(for: .milliseconds(100))
+    }
+    let chat = session?.state.conversation
+    let record: [String: Any] = [
+      "replied": chat?.replyId != nil && chat?.replyId != before && chat?.isRunning == false,
+      "replyCharacters": chat?.reply?.count ?? 0,
+      "problem": session?.state.problem ?? "",
+      "needsYou": snapshot.needsYou.count,
+      "recent": snapshot.recent.count,
+      "coordinators": snapshot.coordinators.count,
+    ]
+    guard let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
+          let data = try? JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]) else { return }
+    try? data.write(to: folder.appending(path: "roundtrip.json"))
+  }
+
+  /// `-SWCWatchSay <words>`: sends them to the coordinator once the iPhone
+  /// answers, so a round trip can run in simulators with nobody tapping.
+  func sayOnceReachable(_ words: String) {
+    pendingWords = words
+    if isReachable { reachabilityChanged(true) }
+  }
+}
