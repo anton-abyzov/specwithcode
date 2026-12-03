@@ -46,16 +46,54 @@ interface HostReads {
   search(root: string, query: string): Promise<SearchResult | null>;
 }
 
+/** Short TTL so messages mounting near each other share host listings and misses. */
+export const HOST_READ_CACHE_TTL_MS = 5_000;
+/** Upper bound on cached host list/search results across environments. */
+export const MAX_HOST_READ_CACHE_ENTRIES = 256;
+
 // Reads still on their way to the host: a link asked while one is in flight
-// shares it; once it lands, the next ask reads fresh again.
+// shares it; completed reads (including negative misses) are reused briefly.
 const inFlightReads = new Map<string, Promise<unknown>>();
+const recentHostReads = new Map<string, { readonly value: unknown; readonly expiresAt: number }>();
+
+function readCachedHostRead<A>(
+  key: string,
+  now: number,
+): { readonly hit: true; readonly value: A } | { readonly hit: false } {
+  const entry = recentHostReads.get(key);
+  if (entry === undefined) return { hit: false };
+  if (now >= entry.expiresAt) {
+    recentHostReads.delete(key);
+    return { hit: false };
+  }
+  recentHostReads.delete(key);
+  recentHostReads.set(key, entry);
+  return { hit: true, value: entry.value as A };
+}
+
+function writeCachedHostRead(key: string, value: unknown, now: number): void {
+  recentHostReads.delete(key);
+  recentHostReads.set(key, { value, expiresAt: now + HOST_READ_CACHE_TTL_MS });
+  while (recentHostReads.size > MAX_HOST_READ_CACHE_ENTRIES) {
+    const oldest = recentHostReads.keys().next().value;
+    if (oldest === undefined) break;
+    recentHostReads.delete(oldest);
+  }
+}
 
 function freshRead<A>(key: string, read: () => Promise<A>): Promise<A> {
+  const cached = readCachedHostRead<A>(key, Date.now());
+  if (cached.hit) return Promise.resolve(cached.value);
   const pending = inFlightReads.get(key);
   if (pending) return pending as Promise<A>;
-  const promise = read().finally(() => {
-    if (inFlightReads.get(key) === promise) inFlightReads.delete(key);
-  });
+  const promise = read()
+    .then((value) => {
+      writeCachedHostRead(key, value, Date.now());
+      return value;
+    })
+    .finally(() => {
+      if (inFlightReads.get(key) === promise) inFlightReads.delete(key);
+    });
   inFlightReads.set(key, promise);
   return promise;
 }
@@ -180,6 +218,7 @@ function settledCacheKey(environmentId: EnvironmentId, meta: MarkdownFileLinkMet
 /** For tests: forget what the hosts said. */
 export function clearSettledFileLinkCache(): void {
   inFlightReads.clear();
+  recentHostReads.clear();
 }
 
 /**

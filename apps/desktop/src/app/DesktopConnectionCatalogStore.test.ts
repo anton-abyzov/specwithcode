@@ -2,8 +2,10 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { ConnectionCatalogDocument } from "@specweave-studio/client-runtime/platform";
 import { EnvironmentId, type PersistedSavedEnvironmentRecord } from "@specweave-studio/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
@@ -28,12 +30,19 @@ const encodeLegacySavedEnvironments = Schema.encodeEffect(
     Schema.Struct({ version: Schema.Literal(1), records: Schema.Array(Schema.Unknown) }),
   ),
 );
-function layerSafeStorageFor(available: boolean, failDecrypt: Ref.Ref<boolean> | null = null) {
+function layerSafeStorageFor(
+  available: boolean,
+  failDecrypt: Ref.Ref<boolean> | null = null,
+  decryptCount: Ref.Ref<number> | null = null,
+) {
   return Layer.succeed(ElectronSafeStorage.ElectronSafeStorage, {
     isEncryptionAvailable: Effect.succeed(available),
     encryptString: (value) => Effect.succeed(textEncoder.encode(`encrypted:${value}`)),
     decryptString: (value) => {
       return Effect.gen(function* () {
+        if (decryptCount !== null) {
+          yield* Ref.update(decryptCount, (count) => count + 1);
+        }
         const decoded = textDecoder.decode(value);
         if (
           !decoded.startsWith("encrypted:") ||
@@ -55,6 +64,7 @@ function layerFor(
   encryptionAvailable = true,
   failDecrypt: Ref.Ref<boolean> | null = null,
   fileSystemLayer: Layer.Layer<FileSystem.FileSystem> = NodeServices.layer,
+  decryptCount: Ref.Ref<number> | null = null,
 ) {
   const layerEnvironment = DesktopEnvironment.layer({
     dirname: "/repo/apps/desktop/src",
@@ -71,7 +81,7 @@ function layerFor(
       Layer.mergeAll(NodeServices.layer, DesktopConfig.layerTest({ STUDIO_HOME: baseDir })),
     ),
   );
-  const layerSafeStorage = layerSafeStorageFor(encryptionAvailable, failDecrypt);
+  const layerSafeStorage = layerSafeStorageFor(encryptionAvailable, failDecrypt, decryptCount);
   const layerDependencies = Layer.mergeAll(
     layerEnvironment,
     layerSafeStorage,
@@ -439,5 +449,140 @@ describe("DesktopConnectionCatalogStore", () => {
       yield* Ref.set(failDecrypt, false);
       assert.deepStrictEqual(yield* store.get, Option.some('{"schemaVersion":1,"targets":[]}'));
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  );
+
+  it.effect(
+    "caches decrypted catalog across unchanged reads and invalidates on write or external change",
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "studio-desktop-connection-catalog-cache-test-",
+        });
+        const decryptCount = yield* Ref.make(0);
+        const layer = layerFor(baseDir, true, null, NodeServices.layer, decryptCount);
+        const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore.pipe(
+          Effect.provide(layer),
+        );
+
+        assert.isTrue(yield* store.set('{"schemaVersion":1,"targets":[]}'));
+        assert.deepStrictEqual(yield* store.get, Option.some('{"schemaVersion":1,"targets":[]}'));
+        assert.deepStrictEqual(yield* store.get, Option.some('{"schemaVersion":1,"targets":[]}'));
+        assert.deepStrictEqual(yield* store.get, Option.some('{"schemaVersion":1,"targets":[]}'));
+        assert.equal(yield* Ref.get(decryptCount), 1);
+
+        // set() invalidates the cache so the next get decrypts the new file.
+        assert.isTrue(yield* store.set('{"schemaVersion":1,"targets":["a"]}'));
+        assert.deepStrictEqual(
+          yield* store.get,
+          Option.some('{"schemaVersion":1,"targets":["a"]}'),
+        );
+        assert.equal(yield* Ref.get(decryptCount), 2);
+        assert.deepStrictEqual(
+          yield* store.get,
+          Option.some('{"schemaVersion":1,"targets":["a"]}'),
+        );
+        assert.equal(yield* Ref.get(decryptCount), 2);
+
+        // An external file rewrite changes the stat stamp and invalidates the cache.
+        const catalogPath = path.join(baseDir, "userdata", "connection-catalog.json");
+        const externalPayload = Base64.encode(
+          textEncoder.encode('encrypted:{"schemaVersion":1,"targets":["external"]}'),
+        );
+        yield* fileSystem.writeFileString(
+          catalogPath,
+          `${JSON.stringify({ version: 1, encryptedCatalog: externalPayload })}\n`,
+        );
+        assert.deepStrictEqual(
+          yield* store.get,
+          Option.some('{"schemaVersion":1,"targets":["external"]}'),
+        );
+        assert.equal(yield* Ref.get(decryptCount), 3);
+
+        // clear() drops the cached value and returns None.
+        yield* store.clear;
+        assert.deepStrictEqual(yield* store.get, Option.none());
+      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  );
+
+  it.effect(
+    "handles concurrent set and clear while get is suspended on stat without crashing or returning stale data",
+    () =>
+      Effect.gen(function* () {
+        const baseFileSystem = yield* FileSystem.FileSystem;
+        const baseDir = yield* baseFileSystem.makeTempDirectoryScoped({
+          prefix: "studio-desktop-connection-catalog-race-test-",
+        });
+        const statPaused = yield* Deferred.make<void>();
+        const releaseStat = yield* Deferred.make<void>();
+        const pauseNextStat = yield* Ref.make(false);
+
+        const wrappedFs = Layer.succeed(FileSystem.FileSystem, {
+          ...baseFileSystem,
+          stat: (filePath) =>
+            Effect.gen(function* () {
+              const shouldPause = yield* Ref.getAndSet(pauseNextStat, false);
+              if (shouldPause) {
+                yield* Deferred.succeed(statPaused, undefined);
+                yield* Deferred.await(releaseStat);
+              }
+              return yield* baseFileSystem.stat(filePath);
+            }),
+        });
+
+        const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore.pipe(
+          Effect.provide(layerFor(baseDir, true, null, wrappedFs)),
+        );
+
+        assert.isTrue(yield* store.set('{"schemaVersion":1,"targets":["initial"]}'));
+        // Populate the in-memory cache first.
+        assert.deepStrictEqual(
+          yield* store.get,
+          Option.some('{"schemaVersion":1,"targets":["initial"]}'),
+        );
+
+        // Suspend a cached get() inside stat() while a concurrent set() invalidates the cache.
+        yield* Ref.set(pauseNextStat, true);
+        const getFiber = yield* Effect.forkChild(store.get);
+        yield* Deferred.await(statPaused);
+        assert.isTrue(yield* store.set('{"schemaVersion":1,"targets":["updated"]}'));
+        yield* Deferred.succeed(releaseStat, undefined);
+
+        const result = yield* Fiber.join(getFiber);
+        assert.deepStrictEqual(result, Option.some('{"schemaVersion":1,"targets":["updated"]}'));
+
+        // Repeat with concurrent clear() while get() is suspended inside stat().
+        const clearStatPaused = yield* Deferred.make<void>();
+        const clearReleaseStat = yield* Deferred.make<void>();
+        const pauseClearStat = yield* Ref.make(false);
+        const wrappedFsClear = Layer.succeed(FileSystem.FileSystem, {
+          ...baseFileSystem,
+          stat: (filePath) =>
+            Effect.gen(function* () {
+              const shouldPause = yield* Ref.getAndSet(pauseClearStat, false);
+              if (shouldPause) {
+                yield* Deferred.succeed(clearStatPaused, undefined);
+                yield* Deferred.await(clearReleaseStat);
+              }
+              return yield* baseFileSystem.stat(filePath);
+            }),
+        });
+        const storeForClear =
+          yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore.pipe(
+            Effect.provide(layerFor(baseDir, true, null, wrappedFsClear)),
+          );
+        assert.deepStrictEqual(
+          yield* storeForClear.get,
+          Option.some('{"schemaVersion":1,"targets":["updated"]}'),
+        );
+        yield* Ref.set(pauseClearStat, true);
+        const clearGetFiber = yield* Effect.forkChild(storeForClear.get);
+        yield* Deferred.await(clearStatPaused);
+        yield* storeForClear.clear;
+        yield* Deferred.succeed(clearReleaseStat, undefined);
+
+        assert.deepStrictEqual(yield* Fiber.join(clearGetFiber), Option.none());
+      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   );
 });
