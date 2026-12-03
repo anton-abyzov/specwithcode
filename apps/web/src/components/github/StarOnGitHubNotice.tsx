@@ -5,9 +5,13 @@ import {
 import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
 import { isUnattendedProject } from "@specweave-studio/shared/projectOrigin";
 import { StarIcon } from "lucide-react";
-import { useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { useClientSettings, useUpdateClientSettings } from "../../hooks/useSettings";
+import {
+  readStoredClientSetting,
+  useClientSettings,
+  useUpdateClientSettings,
+} from "../../hooks/useSettings";
 import { useTx } from "../../i18n";
 import { isOrchestratorThreadId } from "../../studio/projectCoordinatorThreads";
 import { isCoordinatorNamedThread } from "../../studio/threadTitles";
@@ -29,6 +33,12 @@ interface StarNoticeProjection {
 }
 
 export interface StarNoticeInput {
+  /** The thread on screen, with its machine. */
+  readonly threadKey: string;
+  /** A message from this window is on its way. */
+  readonly sending: boolean;
+  /** Something else is in front of the thread, so nobody sees its notices. */
+  readonly covered: boolean;
   readonly settingsReady: boolean;
   /** False in a view that only shows the thread, or while its history still loads. */
   readonly threadOpen: boolean;
@@ -76,21 +86,94 @@ export function starNoticeApplies(input: StarNoticeInput): boolean {
   return personStartedRun(projection, latestRun.runId);
 }
 
+/** Thread views that open in this window, so a notice held in one of them can end. */
+const openedThreadListeners = new Set<(threadKey: string) => void>();
+
+/** Where this window shows the notice after it was seen, until the person moves on. */
+interface HeldNotice {
+  readonly threadKey: string;
+  readonly runId: string;
+}
+
 /**
  * The composer's notices, with the star notice when nothing else is shown there.
- * Any answer hides it for good, through the same setting as the first-run link.
+ *
+ * It is shown once. As soon as the person could see it, the setting it shares
+ * with the first-run link is saved, so a reload, another window or a crash never
+ * brings it back. This window keeps it up until they answer, send the next
+ * message, open another thread or leave this one.
  */
 export function useStarOnGitHubNotice(
   items: ComposerBannerStackItem[],
   input: StarNoticeInput,
 ): ComposerBannerStackItem[] {
   const tx = useTx();
+  const { covered, sending, threadKey } = input;
+  const runId = input.latestRun?.runId ?? null;
   const dismissed = useClientSettings((settings) => settings.starOnGitHubDismissed);
   const updateClientSettings = useUpdateClientSettings();
-  const show = !dismissed && items.length === 0 && starNoticeApplies(input);
+  const [held, setHeld] = useState<HeldNotice | null>(null);
+  const [checkedKey, setCheckedKey] = useState<string | null>(null);
+
+  const isHeld = held !== null && held.threadKey === threadKey && held.runId === runId && !sending;
+  const fits = items.length === 0 && starNoticeApplies(input);
+  const unseen = fits && !dismissed;
+  const show = fits && (isHeld || (unseen && checkedKey === threadKey));
+
+  // A browser tab keeps the settings it loaded with: ask the store before showing.
+  useEffect(() => {
+    if (!unseen || checkedKey === threadKey) return;
+    let current = true;
+    void readStoredClientSetting("starOnGitHubDismissed").then((answered) => {
+      if (!current) return;
+      if (answered) void updateClientSettings({ starOnGitHubDismissed: true });
+      else setCheckedKey(threadKey);
+    });
+    return () => {
+      current = false;
+    };
+  }, [checkedKey, threadKey, unseen, updateClientSettings]);
+
+  // Saved only once the hold is in place, so the notice never flashes away.
+  useEffect(() => {
+    if (held !== null) void updateClientSettings({ starOnGitHubDismissed: true });
+  }, [held, updateClientSettings]);
+
+  // The next message, also one that failed to send, or a thread left while it was being counted.
+  useEffect(() => {
+    if (held === null) return;
+    const movedOn = sending || held.threadKey !== threadKey;
+    if (movedOn || (runId !== null && runId !== held.runId)) setHeld(null);
+  }, [held, runId, sending, threadKey]);
+
+  // Another thread opened here, beside this one or in front of it, or this one was left.
+  useEffect(() => {
+    for (const listener of openedThreadListeners) listener(threadKey);
+    const onOpened = (openedKey: string) => {
+      if (openedKey !== threadKey) setHeld(null);
+    };
+    openedThreadListeners.add(onOpened);
+    return () => {
+      openedThreadListeners.delete(onOpened);
+      setHeld(null);
+    };
+  }, [threadKey]);
+
+  const onSeen = useCallback(() => {
+    if (runId === null) return;
+    // It may have waited in a background tab while another one was answered.
+    void readStoredClientSetting("starOnGitHubDismissed").then((answered) => {
+      if (answered) void updateClientSettings({ starOnGitHubDismissed: true });
+      else setHeld((current) => current ?? { threadKey, runId });
+    });
+  }, [runId, threadKey, updateClientSettings]);
+
   return useMemo(() => {
     if (!show) return items;
-    const hide = () => void updateClientSettings({ starOnGitHubDismissed: true });
+    const hide = () => {
+      setHeld(null);
+      void updateClientSettings({ starOnGitHubDismissed: true });
+    };
     return [
       {
         id: "star-on-github",
@@ -100,26 +183,63 @@ export function useStarOnGitHubNotice(
         title: tx("Did this help?"),
         description: tx("A GitHub star helps other developers find SpecWithCode."),
         actionsLayout: "wrap-below",
-        actions: (
-          <>
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() => {
-                openRepository();
-                hide();
-              }}
-            >
-              {tx("Star on GitHub")}
-            </Button>
-            <Button size="xs" variant="outline" onClick={hide}>
-              {tx("Not now")}
-            </Button>
-          </>
-        ),
+        actions: <StarNoticeActions covered={covered} onHide={hide} onSeen={onSeen} />,
         dismissLabel: tx("Dismiss notice"),
         onDismiss: hide,
       },
     ];
-  }, [items, show, tx, updateClientSettings]);
+  }, [covered, items, onSeen, show, tx, updateClientSettings]);
+}
+
+/** The notice's buttons. They report once they are on screen in the window the person uses. */
+function StarNoticeActions({
+  covered,
+  onHide,
+  onSeen,
+}: {
+  readonly covered: boolean;
+  readonly onHide: () => void;
+  readonly onSeen: () => void;
+}) {
+  const tx = useTx();
+  const starRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const star = starRef.current;
+    if (covered || star === null) return;
+    let onScreen = false;
+    const check = () => {
+      // Focus too: a desktop window can call itself visible while it is minimized.
+      if (onScreen && document.visibilityState === "visible" && document.hasFocus()) onSeen();
+    };
+    const observer = new IntersectionObserver((entries) => {
+      onScreen = entries.at(-1)?.isIntersecting === true;
+      check();
+    });
+    observer.observe(star);
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("focus", check);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("focus", check);
+    };
+  }, [covered, onSeen]);
+  return (
+    <>
+      <Button
+        ref={starRef}
+        size="xs"
+        variant="outline"
+        onClick={() => {
+          openRepository();
+          onHide();
+        }}
+      >
+        {tx("Star on GitHub")}
+      </Button>
+      <Button size="xs" variant="outline" onClick={onHide}>
+        {tx("Not now")}
+      </Button>
+    </>
+  );
 }

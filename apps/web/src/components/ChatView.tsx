@@ -11546,6 +11546,9 @@ export default function ChatView(props: ChatViewProps) {
     setBranchMismatchDismissTick,
   ]);
   const composerNotices = useStarOnGitHubNotice(composerBannerItems, {
+    threadKey: routeThreadKey,
+    sending: isSendBusy,
+    covered: suspendChatInput,
     settingsReady: clientSettingsHydrated,
     threadOpen:
       isServerThread && !transcriptOnly && !reviewOnly && chatViewState.threadStatus === "live",
