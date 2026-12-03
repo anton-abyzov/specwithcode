@@ -2533,6 +2533,100 @@ it.layer(
         }),
     );
 
+    it.effect(
+      "waits for a fresh check, and drops the answer of an instance replaced meanwhile",
+      () =>
+        Effect.gen(function* () {
+          const codexDriver = ProviderDriverKind.make("codex");
+          const codexInstanceId = ProviderInstanceId.make("codex");
+          const cachedProvider = {
+            instanceId: codexInstanceId,
+            driver: codexDriver,
+            status: "ready",
+            enabled: true,
+            installed: true,
+            auth: { status: "authenticated" },
+            checkedAt: "2026-04-29T10:00:00.000Z",
+            version: "1.0.0",
+            models: [],
+            slashCommands: [],
+            skills: [],
+          } as const satisfies ServerProvider;
+          const checked = { ...cachedProvider, auth: { status: "unauthenticated" } } as const;
+          let replaced = false;
+          const instance = {
+            instanceId: codexInstanceId,
+            driverKind: codexDriver,
+            continuationIdentity: {
+              driverKind: codexDriver,
+              continuationKey: "codex:instance:codex",
+            },
+            displayName: undefined,
+            enabled: true,
+            snapshot: {
+              resolveMaintenance: () =>
+                Effect.succeed(
+                  makeManualOnlyProviderMaintenanceCapabilities({
+                    provider: codexDriver,
+                    packageName: null,
+                  }),
+                ),
+              getSnapshot: Effect.succeed(cachedProvider),
+              refresh: Effect.succeed(cachedProvider),
+              settled: Effect.succeed(checked),
+              streamChanges: Stream.empty,
+              applyUsageLimits: () => Effect.void,
+            },
+            orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
+            textGeneration: {} as ProviderInstance["textGeneration"],
+          } satisfies ProviderInstance;
+          const layerInstanceRegistry = Layer.succeed(
+            ProviderInstanceRegistry.ProviderInstanceRegistry,
+            {
+              getInstance: (instanceId) =>
+                Effect.succeed(
+                  instanceId !== codexInstanceId
+                    ? undefined
+                    : replaced
+                      ? { ...instance, snapshot: { ...instance.snapshot, settled: Effect.never } }
+                      : instance,
+                ),
+              listInstances: Effect.succeed([instance]),
+              listUnavailable: Effect.succeed([]),
+              streamChanges: Stream.empty,
+              subscribeChanges: Effect.flatMap(PubSub.unbounded<void>(), (pubsub) =>
+                PubSub.subscribe(pubsub),
+              ),
+            },
+          );
+          const scope = yield* Scope.make();
+          yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
+          const runtimeServices = yield* Layer.build(
+            ProviderRegistry.layer.pipe(
+              Layer.provideMerge(layerInstanceRegistry),
+              Layer.provideMerge(
+                ServerConfig.layerTest(process.cwd(), {
+                  prefix: "studio-provider-registry-refresh-failure-",
+                }),
+              ),
+              Layer.provideMerge(layerBackgroundPolicyAlwaysRun),
+              Layer.provideMerge(NodeServices.layer),
+            ),
+          ).pipe(Scope.provide(scope));
+
+          yield* Effect.gen(function* () {
+            const registry = yield* ProviderRegistry.ProviderRegistry;
+            const read = registry
+              .refreshInstance(codexInstanceId, { fresh: true })
+              .pipe(Effect.map((providers) => providers[0]?.auth.status));
+            replaced = true;
+            assert.strictEqual(yield* read, "authenticated");
+            replaced = false;
+            assert.strictEqual(yield* read, "unauthenticated");
+          }).pipe(Effect.provide(runtimeServices));
+        }).pipe(Effect.scoped),
+    );
+
     it.effect("returns the cached provider list when a manual refresh fails", () =>
       Effect.gen(function* () {
         const codexDriver = ProviderDriverKind.make("codex");

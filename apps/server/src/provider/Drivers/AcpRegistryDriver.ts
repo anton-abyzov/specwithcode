@@ -797,6 +797,17 @@ export const invalidateAcpRegistryCaches = (input: {
   readonly enrichment: Effect.Effect<void>;
 }): Effect.Effect<void> => input.copilotUsage.pipe(Effect.andThen(input.enrichment));
 
+/** A probe skipped because the agent was starting for a person runs once it is free. */
+export const probeWhenFree = <A, E, R>(
+  probe: Effect.Effect<Option.Option<A>, E, R>,
+  attempts = 50,
+): Effect.Effect<Option.Option<A>, E, R> =>
+  Effect.flatMap(probe, (answer) =>
+    Option.isSome(answer) || attempts <= 1
+      ? Effect.succeed(answer)
+      : Effect.sleep("500 millis").pipe(Effect.andThen(probeWhenFree(probe, attempts - 1))),
+  );
+
 /** Publishes local executable readiness without starting an ACP process. */
 export const checkAcpRegistryProviderReadiness = Effect.fn(
   "AcpRegistryDriver.checkProviderReadiness",
@@ -1121,13 +1132,16 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
             if (teamRulesDriverRefusal(rules, "acpRegistry") !== null) return Effect.void;
             const { snapshot, getSnapshot, publishSnapshot } = input;
             if (!snapshot.installed) return Effect.void;
+            const coordinator = Option.getOrUndefined(runtimeCoordinator);
             const publishEnrichment = (
-              Option.isSome(runtimeCoordinator)
-                ? runtimeCoordinator.value.runBackgroundProbe(
-                    effectiveConfig.source === "local"
-                      ? `local:${instanceId}`
-                      : effectiveConfig.agentId,
-                    enrichProviderCached(snapshot),
+              coordinator
+                ? probeWhenFree(
+                    coordinator.runBackgroundProbe(
+                      effectiveConfig.source === "local"
+                        ? `local:${instanceId}`
+                        : effectiveConfig.agentId,
+                      enrichProviderCached(snapshot),
+                    ),
                   )
                 : enrichProviderCached(snapshot).pipe(Effect.map(Option.some))
             ).pipe(

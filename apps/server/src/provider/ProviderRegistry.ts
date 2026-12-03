@@ -846,6 +846,11 @@ export const layer = Layer.effect(
         // The person asked for the status, so answer with it and not with "still checking".
         const settled = yield* providerSource.settled.pipe(Effect.timeoutOption(FRESH_CHECK_LIMIT));
         if (Option.isNone(settled)) return refreshed;
+        // Settings saved meanwhile rebuild the instance, and a retired one no longer answers.
+        const current = yield* instanceRegistry.getInstance(instanceId);
+        if (current?.snapshot.settled !== providerSource.settled) {
+          return yield* Ref.get(providersRef);
+        }
         return yield* correlateSnapshotWithSource(providerSource, settled.value).pipe(
           Effect.flatMap(syncProvider),
         );

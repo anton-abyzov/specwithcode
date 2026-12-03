@@ -42,6 +42,15 @@ const ProviderAuthTerminal = lazy(() => import("./ProviderAuthTerminal"));
 
 const API_KEY_METHOD = /api[\s_-]?key/iu;
 
+/** A machine on an older release marks an unanswered check only by its message. */
+function isStillChecking(provider: ServerProvider): boolean {
+  return (
+    provider.probing === true ||
+    (provider.driver === "acpRegistry" &&
+      provider.message?.startsWith("Checking ACP authentication") === true)
+  );
+}
+
 /** All actions target the provider's environment, even when the browser is on another device. */
 export function ProviderAuthenticationSection({
   environmentId,
@@ -70,7 +79,7 @@ export function ProviderAuthenticationSection({
   const logout = useAtomCommand(serverEnvironment.logoutProviderAuth, commands);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, commands);
   const [checking, setChecking] = useState(false);
-  const [checkResult, setCheckResult] = useState<"checked" | "unfinished" | "failed" | null>(null);
+  const [checkResult, setCheckResult] = useState<ServerProvider | "failed" | null>(null);
   const checkId = useRef(0);
   // Only the window that started a sign-in opens its page, and only once.
   const [startedFlowId, setStartedFlowId] = useState<string | null>(null);
@@ -219,7 +228,7 @@ export function ProviderAuthenticationSection({
       result?._tag === "Success"
         ? result.value.providers.find((candidate) => candidate.instanceId === instanceId)
         : undefined;
-    setCheckResult(!checked ? "failed" : checked.probing ? "unfinished" : "checked");
+    setCheckResult(checked ?? "failed");
     setChecking(false);
   }
 
@@ -339,20 +348,27 @@ export function ProviderAuthenticationSection({
             {statusMessage ? <p>{statusMessage}</p> : null}
             {noModels ? <p>{noModels}</p> : null}
             {checkResult ? (
-              <p data-sign-in-check={checkResult}>
-                {checkResult === "unfinished"
-                  ? tx("The check did not finish. Try again in a moment.")
-                  : checkResult === "failed" || query.error || signIn.kind === "unknown"
-                    ? tx("Could not check the sign-in. Try again.")
-                    : !signIn.installed
-                      ? tx("Not installed on {environmentLabel} yet.", { environmentLabel })
-                      : signedIn
+              <p data-sign-in-check>
+                {checkResult === "failed"
+                  ? tx("Could not check the sign-in. Try again.")
+                  : !checkResult.installed
+                    ? tx("Not installed on {environmentLabel} yet.", { environmentLabel })
+                    : isStillChecking(checkResult)
+                      ? tx("The check did not finish. Try again in a moment.")
+                      : checkResult.auth.status === "authenticated" ||
+                          (checkResult.auth.status === "unknown" && auth?.phase === "succeeded")
                         ? tx("Checked: signed in.")
-                        : signIn.kind === "failed" || signIn.kind === "refused"
+                        : checkResult.auth.refusal
                           ? tx("Checked: sign-in failed.")
-                          : signIn.kind === "installed" && !signIn.signedOut
-                            ? tx("Checked: sign-in could not be verified.")
-                            : tx("Checked: not signed in yet.")}
+                          : checkResult.auth.status === "unauthenticated"
+                            ? tx("Checked: not signed in yet.")
+                            : tx("Checked: sign-in could not be verified.")}
+                {checkResult !== "failed" &&
+                checkResult.status !== "ready" &&
+                checkResult.message &&
+                checkResult.message !== statusMessage
+                  ? ` ${checkResult.message}`
+                  : null}
               </p>
             ) : null}
           </div>

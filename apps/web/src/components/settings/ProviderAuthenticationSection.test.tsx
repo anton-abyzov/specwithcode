@@ -178,11 +178,22 @@ describe("after and during sign-in", () => {
     expect(state.open).toHaveBeenCalledTimes(1);
   });
 
+  it("says why a check during a sign-in could not verify it", async () => {
+    const message = "Copilot did not start.";
+    const checked = { ...provider, auth: { status: "unknown" }, status: "warning", message };
+    state.command.mockResolvedValue({ _tag: "Success", value: { providers: [checked] } });
+    click(render(), "Check status");
+    for (let i = 0; i < 4; i += 1) await flush();
+    const tree = render() as ReactElement<{ status: unknown }>;
+    expect(text(tree.props.status)).toContain("Checked: sign-in could not be verified.");
+    expect(text(tree.props.status)).toContain(message);
+  });
+
   it("says an agent that is not installed is not installed", async () => {
     state.auth = { ...state.auth!, phase: "idle", flowId: null, interaction: null };
     state.command.mockResolvedValue({
       _tag: "Success",
-      value: { providers: [{ instanceId: "copilot-m1" }] },
+      value: { providers: [{ ...provider, installed: false }] },
     });
     const props = { provider: { ...provider, installed: false } as ServerProvider };
     click(render(props), "Check status");
@@ -218,9 +229,10 @@ describe("after and during sign-in", () => {
       state.auth = { ...state.auth!, phase: "idle", flowId: null, interaction: null };
       state.command.mockResolvedValue({
         _tag: tag,
-        value: { providers: [{ instanceId: "copilot-m1", probing }] },
+        value: { providers: [{ ...provider, auth, probing }] },
       });
-      const props = { provider: { ...provider, auth } as ServerProvider, readOnly: true };
+      // The row itself still shows the older state; the answer is what the check returned.
+      const props = { readOnly: true };
       click(render(props), "Check status");
       for (let i = 0; i < 4; i += 1) await flush();
       const tree = render(props) as ReactElement<{ status: unknown }>;

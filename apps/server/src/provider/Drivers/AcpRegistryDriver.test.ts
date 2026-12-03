@@ -19,6 +19,7 @@ import {
   applyAcpRegistryLiveConfiguration,
   buildCheckedAcpRegistrySnapshot,
   COPILOT_NO_MODELS_MESSAGE,
+  probeWhenFree,
   withLastProbedSignOut,
   withCopilotLogin,
   resolveCopilotLogin,
@@ -1085,3 +1086,14 @@ describe("acpRegistrySnapshotReadiness for a missing command", () => {
     ).toMatchObject({ installed: false, status: "error" });
   });
 });
+
+it.effect("runs a probe the agent was too busy for once it is free", () =>
+  Effect.gen(function* () {
+    let calls = 0;
+    const probe = Effect.sync(() => (++calls < 3 ? Option.none<string>() : Option.some("read")));
+    const fiber = yield* probeWhenFree(probe).pipe(Effect.forkChild);
+    yield* TestClock.adjust("2 seconds");
+    expect(yield* Fiber.join(fiber)).toEqual(Option.some("read"));
+    expect(calls).toBe(3);
+  }),
+);
