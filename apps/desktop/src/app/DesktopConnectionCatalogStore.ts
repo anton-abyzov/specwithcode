@@ -397,7 +397,12 @@ export const make = Effect.gen(function* () {
   const crypto = yield* Crypto.Crypto;
   const savedEnvironments = yield* DesktopSavedEnvironments.DesktopSavedEnvironments;
   const catalogPath = path.join(environment.stateDir, "connection-catalog.json");
+  let cacheGeneration = 0;
   let cachedCatalog: { readonly stamp: string; readonly plaintext: string } | null = null;
+  const invalidateCache = () => {
+    cacheGeneration += 1;
+    cachedCatalog = null;
+  };
   const statCatalogStamp = fileSystem
     .stat(catalogPath)
     .pipe(Effect.map(catalogFileStamp), Effect.option);
@@ -415,7 +420,7 @@ export const make = Effect.gen(function* () {
   const writeCatalog = Effect.fn("desktop.connectionCatalogStore.writeCatalog")(function* (
     catalog: string,
   ) {
-    cachedCatalog = null;
+    invalidateCache();
     const encryptedCatalog = Base64.encode(
       yield* safeStorage.encryptString(catalog).pipe(
         Effect.mapError(
@@ -444,7 +449,7 @@ export const make = Effect.gen(function* () {
       catalogPath,
       document: { version: 1, encryptedCatalog },
       suffix,
-    });
+    }).pipe(Effect.ensuring(Effect.sync(invalidateCache)));
   });
 
   const migrateLegacyCatalog = Effect.gen(function* () {
@@ -490,26 +495,42 @@ export const make = Effect.gen(function* () {
 
   return DesktopConnectionCatalogStore.of({
     get: Effect.gen(function* () {
-      if (cachedCatalog !== null) {
+      const entry = cachedCatalog;
+      if (entry !== null) {
         const currentStamp = yield* statCatalogStamp;
-        if (Option.isSome(currentStamp) && currentStamp.value === cachedCatalog.stamp) {
+        if (
+          Option.isSome(currentStamp) &&
+          currentStamp.value === entry.stamp &&
+          cachedCatalog === entry
+        ) {
           if (!(yield* encryptionAvailable)) {
-            cachedCatalog = null;
+            if (cachedCatalog === entry) {
+              cachedCatalog = null;
+            }
             return Option.none<string>();
           }
-          return Option.some(cachedCatalog.plaintext);
+          if (cachedCatalog === entry) {
+            return Option.some(entry.plaintext);
+          }
         }
-        cachedCatalog = null;
+        if (cachedCatalog === entry) {
+          cachedCatalog = null;
+        }
       }
 
+      const generationBeforeRead = cacheGeneration;
       const stampBeforeRead = yield* statCatalogStamp;
       const document = yield* readDocument(fileSystem, catalogPath);
       if (Option.isNone(document)) {
-        cachedCatalog = null;
+        if (cacheGeneration === generationBeforeRead) {
+          cachedCatalog = null;
+        }
         return yield* migrateLegacyCatalog;
       }
       if (!(yield* encryptionAvailable)) {
-        cachedCatalog = null;
+        if (cacheGeneration === generationBeforeRead) {
+          cachedCatalog = null;
+        }
         return Option.none<string>();
       }
       const decrypted = yield* decodeSecretBytes(catalogPath, document.value.encryptedCatalog).pipe(
@@ -528,6 +549,7 @@ export const make = Effect.gen(function* () {
       );
       const stampAfterRead = yield* statCatalogStamp;
       if (
+        cacheGeneration === generationBeforeRead &&
         Option.isSome(stampBeforeRead) &&
         Option.isSome(stampAfterRead) &&
         stampBeforeRead.value === stampAfterRead.value
@@ -543,10 +565,9 @@ export const make = Effect.gen(function* () {
       yield* writeCatalog(catalog);
       return true;
     }),
-    clear: Effect.sync(() => {
-      cachedCatalog = null;
-    }).pipe(
+    clear: Effect.sync(invalidateCache).pipe(
       Effect.andThen(fileSystem.remove(catalogPath, { force: true })),
+      Effect.ensuring(Effect.sync(invalidateCache)),
       Effect.catch((error) =>
         Effect.logWarning("Could not clear the desktop connection catalog.", {
           catalogPath,

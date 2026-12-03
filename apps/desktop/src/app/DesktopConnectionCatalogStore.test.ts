@@ -2,8 +2,10 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { ConnectionCatalogDocument } from "@specweave-studio/client-runtime/platform";
 import { EnvironmentId, type PersistedSavedEnvironmentRecord } from "@specweave-studio/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
@@ -501,6 +503,86 @@ describe("DesktopConnectionCatalogStore", () => {
         // clear() drops the cached value and returns None.
         yield* store.clear;
         assert.deepStrictEqual(yield* store.get, Option.none());
+      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  );
+
+  it.effect(
+    "handles concurrent set and clear while get is suspended on stat without crashing or returning stale data",
+    () =>
+      Effect.gen(function* () {
+        const baseFileSystem = yield* FileSystem.FileSystem;
+        const baseDir = yield* baseFileSystem.makeTempDirectoryScoped({
+          prefix: "studio-desktop-connection-catalog-race-test-",
+        });
+        const statPaused = yield* Deferred.make<void>();
+        const releaseStat = yield* Deferred.make<void>();
+        const pauseNextStat = yield* Ref.make(false);
+
+        const wrappedFs = Layer.succeed(FileSystem.FileSystem, {
+          ...baseFileSystem,
+          stat: (filePath) =>
+            Effect.gen(function* () {
+              const shouldPause = yield* Ref.getAndSet(pauseNextStat, false);
+              if (shouldPause) {
+                yield* Deferred.succeed(statPaused, undefined);
+                yield* Deferred.await(releaseStat);
+              }
+              return yield* baseFileSystem.stat(filePath);
+            }),
+        });
+
+        const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore.pipe(
+          Effect.provide(layerFor(baseDir, true, null, wrappedFs)),
+        );
+
+        assert.isTrue(yield* store.set('{"schemaVersion":1,"targets":["initial"]}'));
+        // Populate the in-memory cache first.
+        assert.deepStrictEqual(
+          yield* store.get,
+          Option.some('{"schemaVersion":1,"targets":["initial"]}'),
+        );
+
+        // Suspend a cached get() inside stat() while a concurrent set() invalidates the cache.
+        yield* Ref.set(pauseNextStat, true);
+        const getFiber = yield* Effect.forkChild(store.get);
+        yield* Deferred.await(statPaused);
+        assert.isTrue(yield* store.set('{"schemaVersion":1,"targets":["updated"]}'));
+        yield* Deferred.succeed(releaseStat, undefined);
+
+        const result = yield* Fiber.join(getFiber);
+        assert.deepStrictEqual(result, Option.some('{"schemaVersion":1,"targets":["updated"]}'));
+
+        // Repeat with concurrent clear() while get() is suspended inside stat().
+        const clearStatPaused = yield* Deferred.make<void>();
+        const clearReleaseStat = yield* Deferred.make<void>();
+        const pauseClearStat = yield* Ref.make(false);
+        const wrappedFsClear = Layer.succeed(FileSystem.FileSystem, {
+          ...baseFileSystem,
+          stat: (filePath) =>
+            Effect.gen(function* () {
+              const shouldPause = yield* Ref.getAndSet(pauseClearStat, false);
+              if (shouldPause) {
+                yield* Deferred.succeed(clearStatPaused, undefined);
+                yield* Deferred.await(clearReleaseStat);
+              }
+              return yield* baseFileSystem.stat(filePath);
+            }),
+        });
+        const storeForClear =
+          yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore.pipe(
+            Effect.provide(layerFor(baseDir, true, null, wrappedFsClear)),
+          );
+        assert.deepStrictEqual(
+          yield* storeForClear.get,
+          Option.some('{"schemaVersion":1,"targets":["updated"]}'),
+        );
+        yield* Ref.set(pauseClearStat, true);
+        const clearGetFiber = yield* Effect.forkChild(storeForClear.get);
+        yield* Deferred.await(clearStatPaused);
+        yield* storeForClear.clear;
+        yield* Deferred.succeed(clearReleaseStat, undefined);
+
+        assert.deepStrictEqual(yield* Fiber.join(clearGetFiber), Option.none());
       }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   );
 });

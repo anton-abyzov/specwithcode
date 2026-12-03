@@ -239,6 +239,15 @@ describe("environment cache removal", () => {
           const transaction = Object.assign(new EventTarget(), {
             error: new DOMException("Commit aborted", "AbortError"),
             objectStore: () => ({
+              get: () => {
+                const request = Object.assign(new EventTarget(), {
+                  result: undefined,
+                  error: null,
+                });
+                queueMicrotask(() => request.dispatchEvent(new Event("success")));
+                return request;
+              },
+              put: () => new EventTarget(),
               delete: () => queueMicrotask(() => transaction.dispatchEvent(new Event("abort"))),
               openCursor: () => {
                 queueMicrotask(() => transaction.dispatchEvent(new Event("abort")));
@@ -568,7 +577,8 @@ describe("ConnectionStorage environment cache optimizations", () => {
     const database = Object.assign(new EventTarget(), {
       close: vi.fn(),
       objectStoreNames: { contains: () => true },
-      transaction: (storeName: string) => {
+      transaction: (storeNames: string | ReadonlyArray<string>) => {
+        const allowedStores = new Set(Array.isArray(storeNames) ? storeNames : [storeNames]);
         const tx = Object.assign(new EventTarget(), { error: null });
         let pendingRequests = 0;
         let completed = false;
@@ -580,78 +590,108 @@ describe("ConnectionStorage environment cache optimizations", () => {
             }
           });
         };
-        const map = getStoreMap(storeName);
         scheduleComplete();
         return Object.assign(tx, {
-          objectStore: () => ({
-            get: (key: string) => {
-              const req = Object.assign(new EventTarget(), { result: map.get(key), error: null });
-              pendingRequests++;
-              queueMicrotask(() => {
-                req.dispatchEvent(new Event("success"));
-                pendingRequests--;
-                scheduleComplete();
-              });
-              return req;
-            },
-            put: (value: unknown, key: string) => {
-              putCounts.set(storeName, (putCounts.get(storeName) ?? 0) + 1);
-              map.set(key, value);
-              const req = Object.assign(new EventTarget(), { result: key, error: null });
-              pendingRequests++;
-              queueMicrotask(() => {
-                req.dispatchEvent(new Event("success"));
-                pendingRequests--;
-                scheduleComplete();
-              });
-              return req;
-            },
-            delete: (keyOrRange: string | { readonly lower: string; readonly upper: string }) => {
-              if (typeof keyOrRange === "string") {
-                map.delete(keyOrRange);
-              } else {
-                for (const key of map.keys()) {
-                  if (key >= keyOrRange.lower && key <= keyOrRange.upper) {
-                    map.delete(key);
+          objectStore: (requestedName: string) => {
+            if (!allowedStores.has(requestedName)) {
+              throw new Error(`Store ${requestedName} not in transaction`);
+            }
+            const map = getStoreMap(requestedName);
+            return {
+              get: (key: string) => {
+                const req = Object.assign(new EventTarget(), { result: map.get(key), error: null });
+                pendingRequests++;
+                queueMicrotask(() => {
+                  req.dispatchEvent(new Event("success"));
+                  pendingRequests--;
+                  scheduleComplete();
+                });
+                return req;
+              },
+              put: (value: unknown, key: string) => {
+                putCounts.set(requestedName, (putCounts.get(requestedName) ?? 0) + 1);
+                map.set(key, value);
+                const req = Object.assign(new EventTarget(), { result: key, error: null });
+                pendingRequests++;
+                queueMicrotask(() => {
+                  req.dispatchEvent(new Event("success"));
+                  pendingRequests--;
+                  scheduleComplete();
+                });
+                return req;
+              },
+              delete: (keyOrRange: string | { readonly lower: string; readonly upper: string }) => {
+                if (typeof keyOrRange === "string") {
+                  map.delete(keyOrRange);
+                } else {
+                  for (const key of map.keys()) {
+                    if (key >= keyOrRange.lower && key <= keyOrRange.upper) {
+                      map.delete(key);
+                    }
                   }
                 }
-              }
-              const req = Object.assign(new EventTarget(), { result: undefined, error: null });
-              pendingRequests++;
-              queueMicrotask(() => {
-                req.dispatchEvent(new Event("success"));
-                pendingRequests--;
-                scheduleComplete();
-              });
-              return req;
-            },
-            getAllKeys: () => {
-              const req = Object.assign(new EventTarget(), {
-                result: [...map.keys()],
-                error: null,
-              });
-              pendingRequests++;
-              queueMicrotask(() => {
-                req.dispatchEvent(new Event("success"));
-                pendingRequests--;
-                scheduleComplete();
-              });
-              return req;
-            },
-            openCursor: () => {
-              const req = Object.assign(new EventTarget(), {
-                result: null,
-                error: null,
-              });
-              pendingRequests++;
-              queueMicrotask(() => {
-                req.dispatchEvent(new Event("success"));
-                pendingRequests--;
-                scheduleComplete();
-              });
-              return req;
-            },
-          }),
+                const req = Object.assign(new EventTarget(), { result: undefined, error: null });
+                pendingRequests++;
+                queueMicrotask(() => {
+                  req.dispatchEvent(new Event("success"));
+                  pendingRequests--;
+                  scheduleComplete();
+                });
+                return req;
+              },
+              getAllKeys: () => {
+                const req = Object.assign(new EventTarget(), {
+                  result: [...map.keys()],
+                  error: null,
+                });
+                pendingRequests++;
+                queueMicrotask(() => {
+                  req.dispatchEvent(new Event("success"));
+                  pendingRequests--;
+                  scheduleComplete();
+                });
+                return req;
+              },
+              openCursor: (range?: { readonly lower: string; readonly upper: string }) => {
+                const keys = [...map.keys()].filter((key) =>
+                  range === undefined ? true : key >= range.lower && key <= range.upper,
+                );
+                let index = 0;
+                const req = Object.assign(new EventTarget(), {
+                  result: null as null | {
+                    readonly key: string;
+                    delete: () => void;
+                    continue: () => void;
+                  },
+                  error: null,
+                });
+                const emitNext = () => {
+                  pendingRequests++;
+                  queueMicrotask(() => {
+                    if (index < keys.length) {
+                      const currentKey = keys[index++]!;
+                      req.result = {
+                        key: currentKey,
+                        delete: () => {
+                          map.delete(currentKey);
+                        },
+                        continue: () => {
+                          emitNext();
+                        },
+                      };
+                    } else {
+                      req.result = null;
+                    }
+                    req.dispatchEvent(new Event("success"));
+                    pendingRequests--;
+                    scheduleComplete();
+                  });
+                };
+                emitNext();
+                return req;
+              },
+            };
+          },
         });
       },
     }) as unknown as IDBDatabase;
@@ -735,6 +775,50 @@ describe("ConnectionStorage environment cache optimizations", () => {
           expect(keys).not.toContain(`${envId}:old-1`);
           expect(keys).not.toContain(`${envId}:old-2`);
         }).pipe(Effect.provide(ConnectionStorage.layerWithOptions({ maxCachedThreads: 3 })));
+      }),
+  );
+
+  it.effect(
+    "enforces maxCachedThreads and shell/config writes across two same-origin renderers sharing IndexedDB",
+    () =>
+      Effect.gen(function* () {
+        const { getStoreMap, putCounts } = installInMemoryIndexedDb();
+        const rendererA = yield* Persistence.EnvironmentCacheStore.pipe(
+          Effect.provide(ConnectionStorage.layerWithOptions({ maxCachedThreads: 2 })),
+        );
+        const rendererB = yield* Persistence.EnvironmentCacheStore.pipe(
+          Effect.provide(ConnectionStorage.layerWithOptions({ maxCachedThreads: 2 })),
+        );
+
+        // Two renderers saving distinct threads still respect the shared cap of 2.
+        yield* rendererA.saveThread(envId, makeThreadSnapshot("a1"));
+        yield* rendererB.saveThread(envId, makeThreadSnapshot("b1"));
+        yield* rendererA.saveThread(envId, makeThreadSnapshot("a2"));
+        expect([...getStoreMap("thread").keys()].sort()).toEqual([`${envId}:a2`, `${envId}:b1`]);
+
+        // Renderer B clearing or overwriting shell does not fool Renderer A into skipping a write.
+        const shell1 = makeShellSnapshot(1);
+        const shell2 = makeShellSnapshot(2);
+        yield* rendererA.saveShell(envId, shell1);
+        expect(putCounts.get("shell")).toBe(1);
+        yield* rendererA.saveShell(envId, shell1);
+        expect(putCounts.get("shell")).toBe(1);
+
+        yield* rendererB.clear(envId);
+        expect(Option.isNone(yield* rendererA.loadShell(envId))).toBe(true);
+        yield* rendererA.saveShell(envId, shell1);
+        expect(putCounts.get("shell")).toBe(2);
+        expect(Option.isSome(yield* rendererB.loadShell(envId))).toBe(true);
+
+        yield* rendererB.saveShell(envId, shell2);
+        expect(putCounts.get("shell")).toBe(3);
+        yield* rendererA.saveShell(envId, shell1);
+        expect(putCounts.get("shell")).toBe(4);
+        const reloaded = yield* rendererB.loadShell(envId);
+        expect(Option.isSome(reloaded)).toBe(true);
+        if (Option.isSome(reloaded)) {
+          expect(reloaded.value.snapshotSequence).toBe(1);
+        }
       }),
   );
 });

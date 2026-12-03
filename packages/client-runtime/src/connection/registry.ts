@@ -246,6 +246,16 @@ interface EnvironmentServiceScope {
   readonly scope: Scope.Closeable;
 }
 
+function platformRegistrationsEqual(
+  left: ReadonlyArray<PlatformConnectionRegistration>,
+  right: ReadonlyArray<PlatformConnectionRegistration>,
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((registration, index) => Equal.equals(registration, right[index]))
+  );
+}
+
 /** @public Service construction is part of the canonical Effect module API. */
 export const make = Effect.gen(function* () {
   const registryScope = yield* Scope.Scope;
@@ -318,6 +328,9 @@ export const make = Effect.gen(function* () {
     ReadonlyMap<EnvironmentId, EnvironmentServiceScope>
   >(new Map());
   const platformEnvironmentIds = yield* Ref.make<ReadonlySet<EnvironmentId>>(new Set());
+  const platformReconcileSemaphore = Semaphore.makeUnsafe(1);
+  const lastReconciledPlatformRegistrations =
+    yield* Ref.make<ReadonlyArray<PlatformConnectionRegistration> | null>(null);
   // Bumped by every removal of the Connect routes (a sign-out or an account
   // switch). A Connect route save that started before the bump is undone when
   // it finishes, so a late answer for the account that left is never kept.
@@ -922,7 +935,7 @@ export const make = Effect.gen(function* () {
     function* (registration: PlatformConnectionRegistration) {
       const registered = connectionRegistrationCatalogEntry(registration);
       const target = registered.target;
-      yield* withLeaseLock(
+      return yield* withLeaseLock(
         target.environmentId,
         Effect.gen(function* () {
           const previous = (yield* SubscriptionRef.get(entries)).get(target.environmentId);
@@ -949,7 +962,7 @@ export const make = Effect.gen(function* () {
               ),
               Effect.exit,
             );
-            if (Exit.isFailure(revoked)) return;
+            if (Exit.isFailure(revoked)) return false;
           }
           yield* Ref.update(platformEnvironmentIds, (current) => {
             const next = new Set(current);
@@ -962,6 +975,7 @@ export const make = Effect.gen(function* () {
           // token instead of the primary's same-origin cookie. Stash it where
           // the resolver's bearer broker looks it up.
           let bearerReplaced = false;
+          let bearerWriteFailed = false;
           if (registration._tag === "BearerConnectionRegistration") {
             const stored = yield* credentials
               .get(registration.target.connectionId)
@@ -978,11 +992,19 @@ export const make = Effect.gen(function* () {
                   Effect.logWarning("Could not store the platform bearer credential.", {
                     environmentId: target.environmentId,
                     error,
-                  }).pipe(Effect.as(false)),
+                  }).pipe(
+                    Effect.tap(() =>
+                      Effect.sync(() => {
+                        bearerWriteFailed = true;
+                      }),
+                    ),
+                    Effect.as(false),
+                  ),
                 ),
               );
           }
 
+          let persistedRemoveFailed = false;
           if (persisted) {
             yield* registrations.remove(target.environmentId).pipe(
               Effect.tap(() =>
@@ -999,6 +1021,12 @@ export const make = Effect.gen(function* () {
                     environmentId: target.environmentId,
                     error,
                   },
+                ).pipe(
+                  Effect.tap(() =>
+                    Effect.sync(() => {
+                      persistedRemoveFailed = true;
+                    }),
+                  ),
                 ),
               ),
             );
@@ -1028,6 +1056,8 @@ export const make = Effect.gen(function* () {
               }
             }
           }
+
+          return !bearerWriteFailed && !persistedRemoveFailed;
         }),
       );
     },
@@ -1039,7 +1069,7 @@ export const make = Effect.gen(function* () {
   // bootstrap rather than removed by hand.
   const removePlatformEnvironment = Effect.fn("EnvironmentRegistry.removePlatformEnvironment")(
     function* (environmentId: EnvironmentId) {
-      yield* withLeaseLock(
+      return yield* withLeaseLock(
         environmentId,
         Effect.gen(function* () {
           const entry = (yield* SubscriptionRef.get(entries)).get(environmentId);
@@ -1055,7 +1085,7 @@ export const make = Effect.gen(function* () {
             ),
             Effect.exit,
           );
-          if (Exit.isFailure(revoked)) return;
+          if (Exit.isFailure(revoked)) return false;
           yield* Ref.update(platformEnvironmentIds, (current) => {
             const next = new Set(current);
             next.delete(environmentId);
@@ -1091,6 +1121,7 @@ export const make = Effect.gen(function* () {
             ],
             { concurrency: "unbounded", discard: true },
           );
+          return true;
         }),
       );
     },
@@ -1099,26 +1130,50 @@ export const make = Effect.gen(function* () {
   const registerPlatform = Effect.fn("EnvironmentRegistry.registerPlatform")(function* (
     registration: PrimaryConnectionRegistration,
   ) {
-    yield* installPlatformRegistration(registration);
+    yield* platformReconcileSemaphore.withPermits(1)(
+      Effect.gen(function* () {
+        yield* Ref.set(lastReconciledPlatformRegistrations, null);
+        yield* installPlatformRegistration(registration);
+      }),
+    );
   });
 
   // Reconcile the full set of platform-managed environments against what the
   // host currently reports: add/refresh the desired ones and tear down any
   // platform environment that disappeared (WSL toggled off, distro switched).
+  // Skip redundant passes once the exact same registration set has already been
+  // reconciled cleanly; any partial/transient failure clears the marker so the
+  // next poll retries.
   const reconcilePlatform = Effect.fn("EnvironmentRegistry.reconcilePlatform")(function* (
     platformRegistrations: ReadonlyArray<PlatformConnectionRegistration>,
   ) {
-    const desiredIds = new Set(
-      platformRegistrations.map((registration) => registration.target.environmentId),
+    yield* platformReconcileSemaphore.withPermits(1)(
+      Effect.gen(function* () {
+        const previous = yield* Ref.get(lastReconciledPlatformRegistrations);
+        if (previous !== null && platformRegistrationsEqual(previous, platformRegistrations)) {
+          return;
+        }
+        const desiredIds = new Set(
+          platformRegistrations.map((registration) => registration.target.environmentId),
+        );
+        const currentPlatformIds = yield* Ref.get(platformEnvironmentIds);
+        let allSucceeded = true;
+        for (const environmentId of currentPlatformIds) {
+          if (!desiredIds.has(environmentId)) {
+            const removed = yield* removePlatformEnvironment(environmentId);
+            if (!removed) allSucceeded = false;
+          }
+        }
+        for (const registration of platformRegistrations) {
+          const installed = yield* installPlatformRegistration(registration);
+          if (!installed) allSucceeded = false;
+        }
+        yield* Ref.set(
+          lastReconciledPlatformRegistrations,
+          allSucceeded ? platformRegistrations : null,
+        );
+      }),
     );
-    const currentPlatformIds = yield* Ref.get(platformEnvironmentIds);
-    yield* Effect.forEach(
-      currentPlatformIds,
-      (environmentId) =>
-        desiredIds.has(environmentId) ? Effect.void : removePlatformEnvironment(environmentId),
-      { discard: true },
-    );
-    yield* Effect.forEach(platformRegistrations, installPlatformRegistration, { discard: true });
   });
 
   /** Forgets a user-saved environment. Callers hold its lease lock. */

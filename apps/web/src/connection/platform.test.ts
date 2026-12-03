@@ -24,7 +24,6 @@ import {
   isRejectedSecondaryBootstrap,
   layerWakeups,
   nextRejectedSecondaryBootstrap,
-  platformRegistrationsEqual,
   primaryRegistrationToRetainAfterTopologyRead,
   provisionDesktopSshEnvironment,
   readConnectClerkToken,
@@ -433,74 +432,4 @@ describe("readConnectClerkToken", () => {
       expect(error).toMatchObject({ reason: "authentication", connectSignInRequired: true });
     }),
   );
-});
-
-describe("platformRegistrationsEqual", () => {
-  const primary = {
-    _tag: "PrimaryConnectionRegistration",
-    environmentId: PRIMARY_LOCAL_ENVIRONMENT_ID,
-    httpBaseUrl: "http://127.0.0.1:3773/",
-    wsBaseUrl: "ws://127.0.0.1:3773/",
-    target: {
-      _tag: "PrimaryConnectionTarget",
-      environmentId: PRIMARY_LOCAL_ENVIRONMENT_ID,
-      label: "This Mac",
-      httpBaseUrl: "http://127.0.0.1:3773/",
-      wsBaseUrl: "ws://127.0.0.1:3773/",
-    },
-  } as const;
-
-  const bearer = {
-    _tag: "BearerConnectionRegistration",
-    target: {
-      _tag: "RemoteConnectionTarget",
-      environmentId: EnvironmentId.make("env-remote"),
-      label: "M4",
-      httpBaseUrl: "http://127.0.0.1:3774/",
-      wsBaseUrl: "ws://127.0.0.1:3774/",
-    },
-    profile: {
-      environmentId: EnvironmentId.make("env-remote"),
-      connectionId: "conn-1",
-      label: "M4",
-      routes: [],
-    },
-    credential: {
-      _tag: "BearerSessionCredential",
-      token: "token-a",
-    },
-  } as const;
-
-  it("treats cloned structurally identical registration arrays as equal", () => {
-    expect(
-      platformRegistrationsEqual(
-        [primary as never, bearer as never],
-        [structuredClone(primary) as never, structuredClone(bearer) as never],
-      ),
-    ).toBe(true);
-  });
-
-  it("detects token, target, or array length changes", () => {
-    const rotated = {
-      ...structuredClone(bearer),
-      credential: { _tag: "BearerSessionCredential", token: "token-b" },
-    };
-    expect(
-      platformRegistrationsEqual(
-        [primary as never, bearer as never],
-        [structuredClone(primary) as never, rotated as never],
-      ),
-    ).toBe(false);
-    expect(
-      platformRegistrationsEqual(
-        [primary as never, bearer as never],
-        [structuredClone(primary) as never],
-      ),
-    ).toBe(false);
-    const movedPrimary = {
-      ...structuredClone(primary),
-      target: { ...structuredClone(primary.target), wsBaseUrl: "ws://127.0.0.1:4999/" },
-    };
-    expect(platformRegistrationsEqual([primary as never], [movedPrimary as never])).toBe(false);
-  });
 });

@@ -1417,4 +1417,98 @@ describe("EnvironmentRegistry", () => {
       }).pipe(Effect.provide(harness.layer));
     }),
   );
+
+  it.effect(
+    "skips redundant platform reconciles once clean but retries after transient install or removal failures",
+    () =>
+      Effect.gen(function* () {
+        let failCredentialPut = false;
+        let failPermissionWrites = false;
+        const harness = yield* makeHarness([], [], [], {
+          beforeCredentialPut: () =>
+            failCredentialPut
+              ? Effect.fail(
+                  new ConnectionTransientError({
+                    reason: "remote-unavailable",
+                    detail: "Keychain temporarily busy",
+                  }),
+                )
+              : Effect.void,
+        });
+        const permissions = yield* makeGitHubRoutingPermissions({
+          read: Effect.succeed([]),
+          write: () =>
+            failPermissionWrites
+              ? Effect.fail(
+                  new ConnectionTransientError({
+                    reason: "remote-unavailable",
+                    detail: "Storage unavailable",
+                  }),
+                )
+              : Effect.void,
+        });
+
+        yield* Effect.gen(function* () {
+          const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+          const bearerRegistration = new BearerConnectionRegistration({
+            target: BEARER_TARGET,
+            profile: BEARER_PROFILE,
+            credential: BEARER_CREDENTIAL,
+          });
+          const bearerRegistrationClone = new BearerConnectionRegistration({
+            target: new BearerConnectionTarget({ ...BEARER_TARGET }),
+            profile: new BearerConnectionProfile({ ...BEARER_PROFILE }),
+            credential: new BearerConnectionCredential({ ...BEARER_CREDENTIAL }),
+          });
+
+          // Clean reconcile installs once; repeating an equal snapshot skips redundant puts.
+          yield* registry.reconcilePlatform([bearerRegistration]);
+          expect(yield* Ref.get(harness.credentialPutCount)).toBe(1);
+          yield* registry.reconcilePlatform([bearerRegistrationClone]);
+          expect(yield* Ref.get(harness.credentialPutCount)).toBe(1);
+
+          // A rotated credential with a transient put failure must retry on the next identical poll.
+          const rotated = new BearerConnectionRegistration({
+            target: BEARER_TARGET,
+            profile: BEARER_PROFILE,
+            credential: new BearerConnectionCredential({ token: "rotated-token" }),
+          });
+          failCredentialPut = true;
+          yield* registry.reconcilePlatform([rotated]);
+          expect(yield* Ref.get(harness.credentialPutCount)).toBe(2);
+          expect(
+            (yield* Ref.get(harness.storedCredentials)).get(BEARER_TARGET.connectionId),
+          ).toEqual(BEARER_CREDENTIAL);
+
+          failCredentialPut = false;
+          yield* registry.reconcilePlatform([rotated]);
+          expect(yield* Ref.get(harness.credentialPutCount)).toBe(3);
+          expect(
+            (yield* Ref.get(harness.storedCredentials)).get(BEARER_TARGET.connectionId),
+          ).toEqual(rotated.credential);
+
+          // A failed removal must retry when the same empty snapshot repeats after recovery.
+          const bearerEntry = (yield* SubscriptionRef.get(registry.entries)).get(
+            BEARER_TARGET.environmentId,
+          );
+          expect(bearerEntry).toBeDefined();
+          yield* permissions.set(bearerEntry!, "read-write");
+          failPermissionWrites = true;
+          yield* registry.reconcilePlatform([]);
+          expect(
+            (yield* SubscriptionRef.get(registry.entries)).has(BEARER_TARGET.environmentId),
+          ).toBe(true);
+
+          failPermissionWrites = false;
+          yield* registry.reconcilePlatform([]);
+          expect(
+            (yield* SubscriptionRef.get(registry.entries)).has(BEARER_TARGET.environmentId),
+          ).toBe(false);
+        }).pipe(
+          Effect.provide(harness.layer),
+          Effect.provideService(GitHubRoutingPermissions, permissions),
+          Effect.scoped,
+        );
+      }),
+  );
 });
