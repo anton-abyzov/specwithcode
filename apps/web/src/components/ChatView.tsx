@@ -642,7 +642,7 @@ import {
   type MessagesTimelineHistoryControls,
   type TimelineSubagentParent,
 } from "./chat/MessagesTimeline";
-import { JumpToLatestButton } from "./chat/JumpToLatestButton";
+import { JumpToLatestButton, JumpToLatestSlot } from "./chat/JumpToLatestButton";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveTimelineIsAtEnd, worktreeSetupAgentStarted } from "./chat/MessagesTimeline.logic";
@@ -696,6 +696,7 @@ import {
 import { queuedRunActionsUnavailableReason } from "./chat/queuedRunSummary";
 import { useLinkedThreadPullRequest } from "./ThreadStatusIndicators";
 import type { ComposerBannerStackItem } from "./chat/ComposerBannerStack";
+import { useStarOnGitHubNotice } from "./github/StarOnGitHubNotice";
 import { lifecycleDeliveryBannerItem } from "./chat/LifecycleDeliveryBanner";
 import {
   COMPUTER_USE_PERMISSION_COPY,
@@ -11544,6 +11545,26 @@ export default function ChatView(props: ChatViewProps) {
     wokeThreadBannerItem,
     setBranchMismatchDismissTick,
   ]);
+  const composerNotices = useStarOnGitHubNotice(composerBannerItems, {
+    threadKey: routeThreadKey,
+    sending: isSendBusy,
+    covered: suspendChatInput,
+    settingsReady: clientSettingsHydrated,
+    threadOpen:
+      isServerThread && !transcriptOnly && !reviewOnly && chatViewState.threadStatus === "live",
+    working: isWorking,
+    waitingForPerson:
+      activePendingApproval !== null ||
+      pendingUserInputs.length > 0 ||
+      showPlanFollowUpPrompt ||
+      hasHeldQueuedRuns,
+    latestRun: chatViewState.activeLatestRun,
+    latestRunSettled,
+    runtime: serverRuntime,
+    projection: serverProjection,
+    thread: activeThreadShell,
+    project: activeProject,
+  });
 
   useEffect(() => {
     setPendingServerThreadEnvMode(null);
@@ -16209,10 +16230,7 @@ export default function ChatView(props: ChatViewProps) {
 
               {/* scroll to end pill — shown when user has scrolled away from the live edge */}
               {showScrollToBottom && (
-                <div
-                  className="chat-scroll-to-bottom pointer-events-none absolute z-30 flex justify-center py-1.5"
-                  style={{ bottom: scrollToEndClearance + 4 }}
-                >
+                <JumpToLatestSlot bottom={scrollToEndClearance + 4}>
                   <JumpToLatestButton
                     onPointerDown={(event) => event.preventDefault()}
                     onJump={() => {
@@ -16220,7 +16238,7 @@ export default function ChatView(props: ChatViewProps) {
                       scrollToEnd(true);
                     }}
                   />
-                </div>
+                </JumpToLatestSlot>
               )}
             </div>
 
@@ -16441,7 +16459,7 @@ export default function ChatView(props: ChatViewProps) {
                                       />
                                     ) : null
                                   }
-                                  bannerItems={composerBannerItems}
+                                  bannerItems={composerNotices}
                                   // With attachments or contexts aboard the pick just inserts the
                                   // text, so it sends as a prompt like the typed path would.
                                   onUsageLimitsCommand={

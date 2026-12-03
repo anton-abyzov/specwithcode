@@ -409,6 +409,21 @@ export class GitVcsDriver extends Context.Service<
       cwd: string,
       remoteName: string,
     ) => Effect.Effect<string | null, GitCommandError>;
+    /**
+     * The remote's default branch as last read for this repository, at most five
+     * minutes old and shared by its worktrees. For callers that ask often and can
+     * act on a slightly old answer; `resolveDefaultBranchName` always asks git.
+     */
+    readonly cachedDefaultBranchName: (
+      cwd: string,
+      remoteName: string,
+      options?: { readonly fresh?: boolean },
+    ) => Effect.Effect<string | null, GitCommandError>;
+    /** The repository's remote names in git's order, at most 30 seconds old. `fresh` reads again. */
+    readonly cachedRemoteNames: (
+      cwd: string,
+      options?: { readonly fresh?: boolean },
+    ) => Effect.Effect<ReadonlyArray<string>, GitCommandError>;
     readonly fetchRemote: (input: GitFetchRemoteInput) => Effect.Effect<void, GitCommandError>;
     readonly remoteExists: (input: GitRemoteExistsInput) => Effect.Effect<boolean, GitCommandError>;
     readonly remoteBranchExists: (

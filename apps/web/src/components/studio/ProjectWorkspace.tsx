@@ -56,6 +56,7 @@ import { Button } from "../ui/button";
 import { isElectron } from "../../env";
 
 import { ProjectWorkspaceSurface } from "./ProjectWorkspaceSurface";
+import type { WhiteboardRequest } from "../office/whiteboard/quickWhiteboard";
 import { KeptProjectPages } from "./KeptProjectPages";
 import { MoveDialogHold } from "../../studio/moveDialogHold";
 import { useRetiredMachineRecords } from "../settings/useReplacedMachineRecords";
@@ -152,6 +153,7 @@ export function ProjectWorkspace({
   restoringThread = false,
   onSelectThread,
   onProjectKeyMoved,
+  whiteboardRequest = null,
 }: {
   projectKey: string;
   /**
@@ -167,6 +169,8 @@ export function ProjectWorkspace({
   onSelectThread?: SelectProjectThread;
   /** The project's group key changed since the link was made; the route replaces the URL. */
   onProjectKeyMoved?: (projectKey: string) => void;
+  /** A one-shot whiteboard request in the URL, for the page it names only. */
+  whiteboardRequest?: WhiteboardRequest;
 }) {
   const tx = useTx();
   // Without a route to hold it (tests, embedding), the open thread is plain state.
@@ -509,6 +513,10 @@ export function ProjectWorkspace({
           machine: machineName(ref.environmentId) ?? "Linked machine",
         }))}
         savedMachineMissing={savedMachineMissing}
+        // A link made under an older key waits for the URL to carry the current one.
+        whiteboardRequest={projectKey === requestedKey ? whiteboardRequest : null}
+        // The page may fall back from a checkout that is gone; a request naming it never does.
+        whiteboardCheckoutGone={Boolean(checkoutKey) && checkoutKey !== currentMachine}
         onCheckout={machinesLoaded ? chooseMachine : null}
         restoringThread={restoringThread}
         selected={paneSelected}

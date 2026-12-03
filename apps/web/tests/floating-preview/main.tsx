@@ -1,8 +1,20 @@
-// Synthetic data only: no server, account, webview or store.
+// Synthetic data only: no server, account or webview. The canvas, the layout
+// rules, the store and the player shell are the production ones.
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import { ChatCanvasContext } from "../../src/components/chat/ChatCanvasContext";
+import { BrowserSurfaceSlot } from "../../src/browser/BrowserSurfaceSlot";
+import { useBrowserSurfaceStore } from "../../src/browser/browserSurfaceStore";
+import { resolveHostedBrowserWebviewWrapperStyle } from "../../src/browser/hostedBrowserWebviewStyle";
+import { ChatCanvas } from "../../src/components/chat/ChatCanvas";
+import { useChatCanvas } from "../../src/components/chat/ChatCanvasContext";
+import { resolveDeviceMiniPlayerCornerRadius } from "../../src/components/preview/previewMiniPlayerLayout";
 import { MiniPlayerShell } from "../../src/components/preview/ThreadPreviewMiniPlayer";
+import {
+  browserMiniPlayerSource,
+  selectThreadPreviewMiniPlayer,
+  usePreviewMiniPlayerStore,
+} from "../../src/previewMiniPlayerStore";
 import { applyThemePalette } from "../../src/themePalette";
 import "../../src/components/studio/shell/shell.css";
 import "./fixture.css";
@@ -10,64 +22,160 @@ import "./fixture.css";
 const params = new URLSearchParams(location.search);
 const dark = params.get("theme") === "dark";
 const recording = params.get("recording") === "1";
+const portrait = params.get("source") === "portrait";
+const device = params.get("kind") === "device";
+const width = Number(params.get("w") ?? 760);
+const height = Number(params.get("h") ?? 560);
+const composerHeight = 120;
+// Electron only: a real <webview> guest, placed the way the desktop app places it.
+const guest = params.get("guest");
 document.documentElement.classList.toggle("dark", dark);
 applyThemePalette("studio-chat", dark ? "dark" : "light");
 
-const container = { width: 720, height: 520 };
-const frame = { x: 380, y: 40, width: 320, height: 240 };
-const source = { kind: "browser", tabId: "tab-1" } as const;
 const threadRef = { environmentId: "env-1", threadId: "thread-1" } as never;
-const docked: string[] = [];
+// A letter page for portrait, a desktop viewport for landscape.
+const sourceSize = portrait ? { width: 612, height: 792 } : { width: 1280, height: 800 };
+usePreviewMiniPlayerStore.getState().open(threadRef, browserMiniPlayerSource("tab-1"));
 
-function App() {
+function ChatStandIn() {
+  const canvas = useChatCanvas();
+  const chat = canvas?.layout.chat;
+  if (!chat) return null;
   return (
-    <ChatCanvasContext.Provider
-      value={{
-        container,
-        lane: { padding: 16, minChatWidth: 320 },
-        layout: { frame } as never,
-        previewKey: "browser:tab-1",
-        reportPreview: () => {},
-        clearPreview: () => {},
-        registerTimeline: () => {},
-        reportDetailsCard: () => {},
-      }}
-    >
+    <>
       <div
-        data-case="floating"
-        className="relative bg-background text-foreground"
-        style={{ width: container.width, height: container.height }}
+        data-chat-lane=""
+        className="absolute inset-y-0 space-y-3 py-4 text-sm text-muted-foreground"
+        style={{ left: chat.left, width: chat.width }}
       >
-        <div className="space-y-2 p-4 text-sm text-muted-foreground">
-          <p>Chat stand-in. The floating preview sits over it.</p>
-        </div>
-        <MiniPlayerShell
-          threadRef={threadRef}
-          miniPlayer={
-            {
-              source,
-              position: { x: frame.x, y: frame.y },
-              width: frame.width,
-              lastInteraction: "drag",
-            } as never
+        {Array.from({ length: 9 }, (_, index) => (
+          <p key={index} className="rounded-md bg-muted/60 p-2">
+            Chat stand-in, message {index + 1}. The floating preview moves over or beside it.
+          </p>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function Player() {
+  const miniPlayer = usePreviewMiniPlayerStore((state) =>
+    selectThreadPreviewMiniPlayer(state.byThreadKey, threadRef),
+  );
+  if (!miniPlayer) return null;
+  return (
+    <MiniPlayerShell
+      threadRef={threadRef}
+      miniPlayer={miniPlayer}
+      sourceSize={sourceSize}
+      label="Floating browser preview"
+      title={portrait ? "Resume.pdf" : "localhost:3000"}
+      recording={recording}
+      {...(device
+        ? {
+            cornerRadius: (content: { width: number; height: number }) =>
+              resolveDeviceMiniPlayerCornerRadius("android", content),
           }
-          sourceSize={{ width: 1280, height: 960 }}
-          label="Floating browser preview"
-          recording={recording}
-          onOpenInPanel={() => {
-            docked.push("dock");
-            document.body.dataset.docked = String(docked.length);
+        : {})}
+      toolbarActions={
+        <button
+          type="button"
+          aria-label="Pop preview into separate window"
+          className="flex size-6 shrink-0 items-center justify-center rounded-sm text-xs"
+          onClick={() => {
+            document.body.dataset.popped = String(Number(document.body.dataset.popped ?? 0) + 1);
           }}
         >
-          {() => (
-            <div className="absolute inset-0 z-[48] overflow-hidden rounded-[inherit] bg-white p-4 pt-12 text-sm text-neutral-800">
-              <h1 className="text-lg font-semibold">localhost:3000</h1>
-              <p>A busy page renders under the toolbar.</p>
+          ⧉
+        </button>
+      }
+      onOpenInPanel={() => {
+        document.body.dataset.docked = String(Number(document.body.dataset.docked ?? 0) + 1);
+      }}
+    >
+      {(frame) =>
+        guest ? (
+          <BrowserSurfaceSlot
+            tabId="tab-1"
+            visible
+            cornerRadius={12}
+            zIndex={48}
+            fitSourceContent
+            layoutVersion={`${frame.x}:${frame.y}`}
+            className="absolute inset-0"
+          />
+        ) : (
+          <div
+            data-page=""
+            className="pointer-events-auto absolute inset-0 z-[48] flex flex-col overflow-hidden rounded-[inherit] bg-white text-sm text-neutral-800"
+            onPointerMove={() => {
+              document.body.dataset.pageMoves = String(
+                Number(document.body.dataset.pageMoves ?? 0) + 1,
+              );
+            }}
+          >
+            <div
+              data-page-toolbar=""
+              className="flex h-7 shrink-0 items-center gap-3 bg-neutral-800 px-2 text-xs text-white"
+            >
+              <span>1 / 2</span>
+              <span>−</span>
+              <span>+</span>
+              <span className="ms-auto">⤓</span>
             </div>
-          )}
-        </MiniPlayerShell>
-      </div>
-    </ChatCanvasContext.Provider>
+            <div className="p-3">
+              <h1 className="text-base font-semibold">The page's own toolbar stays visible</h1>
+              <p>A busy page renders under the title bar.</p>
+            </div>
+          </div>
+        )
+      }
+    </MiniPlayerShell>
+  );
+}
+
+/** Stands in for the desktop host: one guest, fixed at the rect its slot reports. */
+function GuestHost({ src }: { src: string }) {
+  const presentation = useBrowserSurfaceStore((state) => state.byTabId["tab-1"] ?? null);
+  const style = resolveHostedBrowserWebviewWrapperStyle({
+    active: Boolean(presentation?.visible),
+    renderingActive: true,
+    cornerRadius: presentation?.cornerRadius ?? 0,
+    zIndex: presentation?.zIndex ?? 30,
+    rect: presentation?.rect ?? null,
+    hiddenSize: { width: 320, height: 240 },
+  });
+  return (
+    <div className="fixed overflow-hidden bg-muted/35" style={style} data-guest-wrapper="">
+      <webview src={src} webpreferences="plugins" style={{ width: "100%", height: "100%" }} />
+    </div>
+  );
+}
+
+function App() {
+  const [composer, setComposer] = useState<HTMLElement | null>(null);
+  return (
+    <div
+      data-case="floating"
+      className="relative flex bg-background text-foreground"
+      style={{ width, height }}
+    >
+      <ChatCanvas composerOverlayElement={composer}>
+        <ChatStandIn />
+        <div
+          ref={setComposer}
+          data-composer=""
+          className="absolute inset-x-0 bottom-0 flex justify-center"
+          style={{ height: composerHeight }}
+        >
+          <div className="m-3 w-full max-w-(--chat-content-max-width) rounded-xl border border-border bg-card p-3 text-sm text-muted-foreground">
+            Message box stand-in
+          </div>
+        </div>
+        <Player />
+      </ChatCanvas>
+      {guest ? <GuestHost src={guest} /> : null}
+    </div>
   );
 }
 

@@ -16,9 +16,11 @@ import {
 } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -28,7 +30,11 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import { listProjectThreadInventory } from "../../OrchestratorMcpThreadList.ts";
-import { collectMemberThreads, listFederatedProjectThreads } from "./federatedProjectThreads.ts";
+import {
+  collectMemberThreads,
+  listFederatedProjectThreads,
+  MEMBER_DEADLINE,
+} from "./federatedProjectThreads.ts";
 import * as Handlers from "./handlers.ts";
 import { OrchestratorToolkit } from "./tools.ts";
 
@@ -92,6 +98,12 @@ function setup(
     outside?: boolean;
     worker?: boolean;
     offline?: string;
+    /** A machine that accepts the call and never answers. */
+    hung?: string;
+    /** That machine stops answering after this many thread pages. */
+    hungAfterPages?: number;
+    /** After this many thread pages its calls fail as a call that ran out of time does. */
+    unreachableAfterPages?: number;
     revoked?: string;
     alien?: string;
     duplicateRemoteMember?: boolean;
@@ -150,6 +162,7 @@ function setup(
     proxy: ({ machine, tool, arguments: args }) =>
       Effect.gen(function* () {
         requests.push({ tool, ...args });
+        if (options.hung === machine.environmentId) return yield* Effect.never;
         if (options.offline === machine.environmentId || options.revoked === machine.environmentId)
           return yield* new OrchestratorMcpFailure({
             code: options.revoked ? "machine_not_authorized" : "machine_unreachable",
@@ -178,6 +191,21 @@ function setup(
               }
             : { ...result };
         }
+        if (
+          options.unreachableAfterPages !== undefined &&
+          requests.filter((request) => request.tool === "studio_thread_list").length >
+            options.unreachableAfterPages
+        )
+          return yield* new OrchestratorMcpFailure({
+            code: "machine_unreachable",
+            message: "M1 is unavailable right now.",
+          });
+        if (
+          options.hungAfterPages !== undefined &&
+          requests.filter((request) => request.tool === "studio_thread_list").length >
+            options.hungAfterPages
+        )
+          return yield* Effect.never;
         const result = pageOf(
           binding,
           rows[binding.projectId] ?? [],
@@ -288,6 +316,59 @@ describe("canonical project thread inventory", () => {
         ).toMatchObject({ status: "unavailable" });
         expect(result.threads).toHaveLength(2);
       }
+    }),
+  );
+
+  it.effect("returns the other machines' threads when one machine never answers", () =>
+    Effect.gen(function* () {
+      const fixture = setup({ members: [local, m1, m3], hung: m3.environmentId });
+      const pending = yield* fixture.list().pipe(Effect.forkChild);
+      yield* TestClock.adjust(MEMBER_DEADLINE);
+      const result = yield* Fiber.join(pending);
+      expect(result).toMatchObject({ total: 2, partial: true });
+      expect(
+        result.members?.find((binding) => binding.environmentId === m3.environmentId),
+      ).toMatchObject({ status: "unavailable", code: "machine_unreachable" });
+      expect(
+        result.members?.find((binding) => binding.environmentId === m1.environmentId),
+      ).toMatchObject({ status: "complete" });
+      expect(result.threads).toHaveLength(2);
+    }),
+  );
+
+  it.effect("keeps the pages a machine sent before it stopped answering", () =>
+    Effect.gen(function* () {
+      const many = Array.from({ length: 150 }, (_, index) => thread(`remote-${index}`, index));
+      const fixture = setup({
+        members: [local, m1],
+        rows: { [local.projectId]: [thread("here", 1)], [m1.projectId]: many },
+        hungAfterPages: 1,
+      });
+      const pending = yield* fixture.list({ limit: 200 }).pipe(Effect.forkChild);
+      yield* TestClock.adjust(MEMBER_DEADLINE);
+      const result = yield* Fiber.join(pending);
+      expect(
+        result.members?.find((binding) => binding.environmentId === m1.environmentId),
+      ).toMatchObject({ status: "partial", code: "machine_unreachable" });
+      // The first page of 100 and this machine's own thread.
+      expect(result.threads).toHaveLength(101);
+      expect(result.partial).toBe(true);
+    }),
+  );
+
+  it.effect("keeps the pages read before a machine's own call limit ended a later page", () =>
+    Effect.gen(function* () {
+      const many = Array.from({ length: 150 }, (_, index) => thread(`remote-${index}`, index));
+      const result = yield* setup({
+        members: [local, m1],
+        rows: { [local.projectId]: [thread("here", 1)], [m1.projectId]: many },
+        unreachableAfterPages: 1,
+      }).list({ limit: 200 });
+      expect(
+        result.members?.find((binding) => binding.environmentId === m1.environmentId),
+      ).toMatchObject({ status: "partial", code: "machine_unreachable" });
+      expect(result.threads).toHaveLength(101);
+      expect(result.partial).toBe(true);
     }),
   );
 

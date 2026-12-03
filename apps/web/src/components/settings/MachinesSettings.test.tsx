@@ -2,7 +2,7 @@
 import { act, type ComponentProps, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { create, type ReactTestRenderer } from "react-test-renderer";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { EnvironmentId, ProjectId, ThreadId } from "@specweave-studio/contracts";
 import * as Option from "effect/Option";
 import type {
@@ -33,6 +33,10 @@ const runtime = vi.hoisted(() => ({
   phoneCard: true,
   // The desktop app, which can add a machine it has full access to.
   electron: false,
+  // The calls the allow step makes on the other machine.
+  readMachines: vi.fn(async (): Promise<unknown[]> => []),
+  addMachine: vi.fn(async (): Promise<unknown> => ({})),
+  allowWorkers: vi.fn(async (): Promise<unknown> => ({})),
 }));
 
 vi.mock("./useSettingsProjectGroups", () => ({ useSettingsProjectGroups: () => [] }));
@@ -128,6 +132,9 @@ vi.mock("../../studio/fleet", () => ({
     refresh: vi.fn(),
   }),
   changeMachineWorkGrant: vi.fn(),
+  readStudioFleetMachines: runtime.readMachines,
+  addVisibleMachineToStudioFleet: runtime.addMachine,
+  allowStudioFleetWorkers: runtime.allowWorkers,
 }));
 vi.mock("../studio/shell/HostLimits", () => ({ useHostLimitBlocks: () => runtime.blocks }));
 vi.mock("../../connection/desktopLocal", () => ({ isThisMachineTarget: () => false }));
@@ -228,6 +235,8 @@ vi.mock("./ThisMachineAdvanced", () => ({
   ),
 }));
 import { AddForAgentsView, ConnectBothWaysView, MachinesSettingsPanel } from "./MachinesSettings";
+import { requestConfirmDialog } from "../../confirmDialog";
+import { toastManager } from "../ui/toast";
 
 const machine = (
   environmentId: EnvironmentId,
@@ -1089,7 +1098,8 @@ describe("Machine card: Set up… and Allow… always land on a step", () => {
     expect(step()!.contains(document.activeElement)).toBe(false);
   });
 
-  it("the first-time Allow… focuses the allow step, on every press", async () => {
+  it("the first-time Allow… only focuses a step that cannot run, and says why", async () => {
+    vi.mocked(requestConfirmDialog).mockClear();
     const card = await mount();
     const allow = card.querySelector<HTMLButtonElement>('[data-direction-action="allow-setup"]')!;
     await pressTwice(allow, () =>
@@ -1097,5 +1107,183 @@ describe("Machine card: Set up… and Allow… always land on a step", () => {
         card.querySelector('[data-setup-step="incoming"]')!.contains(document.activeElement),
       ).toBe(true),
     );
+    expect(card.querySelector('[data-setup-step="incoming"]')!.textContent).toContain(
+      "Open the installed desktop app to set this up.",
+    );
+    expect(requestConfirmDialog).not.toHaveBeenCalled();
+    expect(runtime.allowWorkers).not.toHaveBeenCalled();
+  });
+
+  describe("the first-time Allow… asks at once (1606)", () => {
+    const allowed = (renewable: boolean) => ({
+      id: "line-m4",
+      environmentId: m4,
+      workers: {
+        status: "allowed",
+        access: "full-access",
+        expiresAt: "2027-01-02T05:11:41.150Z",
+        renewable,
+        problem: null,
+      },
+    });
+    beforeEach(() => {
+      runtime.electron = true;
+      vi.mocked(requestConfirmDialog).mockReset().mockResolvedValue(true);
+      vi.mocked(toastManager.add).mockClear();
+      runtime.readMachines.mockReset().mockResolvedValue([]);
+      runtime.addMachine.mockReset().mockResolvedValue({ id: "line-m4", environmentId: m4 });
+      runtime.allowWorkers.mockReset().mockResolvedValue(allowed(false));
+    });
+    const press = async (card: HTMLElement) => {
+      const allow = card.querySelector<HTMLButtonElement>('[data-direction-action="allow-setup"]')!;
+      await act(async () => allow.click());
+      // The confirmation and the calls behind it settle over a few turns.
+      await act(async () => {
+        for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+      });
+    };
+
+    it("opens the step's own confirmation and grants on Confirm, with a toast", async () => {
+      const card = await mount();
+      expect(card.querySelector('[data-setup-step="incoming"]')).toBeNull();
+      await press(card);
+      expect(card.querySelector('[data-setup-step="incoming"]')).not.toBeNull();
+      expect(requestConfirmDialog).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(requestConfirmDialog).mock.calls[0]![0]).toContain(
+        "Allow ministorm to run work on M4MAX?",
+      );
+      // The same calls, at the level the step shows, as pressing "Allow ministorm" there.
+      expect(runtime.allowWorkers).toHaveBeenCalledTimes(1);
+      expect(runtime.allowWorkers).toHaveBeenCalledWith(m2, {
+        id: "line-m4",
+        access: "full-access",
+      });
+      const date = new Date("2027-01-02T05:11:41.150Z").toLocaleDateString("en", {
+        month: "long",
+        day: "numeric",
+        year: "numeric",
+      });
+      expect(toastManager.add).toHaveBeenCalledWith({
+        type: "success",
+        title: "ministorm can now start work on M4MAX",
+        description: `Full access · until ${date}`,
+      });
+    });
+
+    it("says a renewing grant renews by itself", async () => {
+      runtime.allowWorkers.mockResolvedValue(allowed(true));
+      await press(await mount());
+      expect(toastManager.add).toHaveBeenCalledWith(
+        expect.objectContaining({ description: "Full access · renews by itself" }),
+      );
+    });
+
+    it("grants nothing and says nothing when the confirmation is cancelled", async () => {
+      vi.mocked(requestConfirmDialog).mockResolvedValue(false);
+      await press(await mount());
+      expect(requestConfirmDialog).toHaveBeenCalledTimes(1);
+      expect(runtime.readMachines).not.toHaveBeenCalled();
+      expect(runtime.allowWorkers).not.toHaveBeenCalled();
+      expect(toastManager.add).not.toHaveBeenCalled();
+    });
+
+    it("a second press with the panel open asks again instead of doing nothing", async () => {
+      vi.mocked(requestConfirmDialog).mockResolvedValue(false);
+      const card = await mount();
+      await press(card);
+      await press(card);
+      expect(requestConfirmDialog).toHaveBeenCalledTimes(2);
+    });
+
+    it("asks once while the confirmation is open, at the level chosen in the step", async () => {
+      let answer: (confirmed: boolean) => void = () => {};
+      vi.mocked(requestConfirmDialog).mockImplementation(
+        () => new Promise<boolean>((resolve) => (answer = resolve)),
+      );
+      const card = await mount();
+      // Open the step without asking, and choose a level other than the default.
+      const more = card.querySelector<HTMLButtonElement>('[aria-label="More for ministorm"]')!;
+      more.focus();
+      await act(async () => {
+        more.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }),
+        );
+      });
+      await act(async () => {
+        document
+          .querySelector<HTMLElement>("[data-connection-details]")!
+          .dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+          );
+      });
+      // The ⋯ menu only opens the panel: nothing is asked.
+      expect(requestConfirmDialog).not.toHaveBeenCalled();
+      const select = card.querySelector<HTMLSelectElement>('[data-setup-step="incoming"] select')!;
+      const other = [...select.options].find((option) => option.value !== select.value)!;
+      await act(async () => {
+        const setValue = Object.getOwnPropertyDescriptor(
+          HTMLSelectElement.prototype,
+          "value",
+        )!.set!;
+        setValue.call(select, other.value);
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await press(card);
+      await press(card);
+      // The second press finds the step busy: one confirmation, and nothing sent yet.
+      expect(requestConfirmDialog).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(requestConfirmDialog).mock.calls[0]![0]).toContain(
+        `capped at ${other.textContent}`,
+      );
+      expect(runtime.readMachines).not.toHaveBeenCalled();
+      expect(runtime.allowWorkers).not.toHaveBeenCalled();
+      await act(async () => {
+        answer(true);
+        for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+      });
+      expect(runtime.allowWorkers).toHaveBeenCalledTimes(1);
+      expect(runtime.allowWorkers).toHaveBeenCalledWith(m2, { id: "line-m4", access: other.value });
+    });
+
+    it("never presses the other direction's Add when the allow step is gone", async () => {
+      const card = await mount();
+      const allow = card.querySelector<HTMLButtonElement>('[data-direction-action="allow-setup"]')!;
+      // The grants answer is lost between the press and the panel opening: no allow step.
+      await act(async () => {
+        allow.click();
+        runtime.grants = null;
+        root.render(<MachinesSettingsPanel />);
+      });
+      await act(async () => {
+        for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+      });
+      expect(card.querySelector('[data-setup-step="incoming"]')).toBeNull();
+      // Add for the other direction is there and enabled, and was left alone.
+      const add = card.querySelector<HTMLButtonElement>(
+        '[data-setup-step="outgoing"] [data-setup-action]',
+      )!;
+      expect(add.textContent).toBe("Add ministorm");
+      expect(add.disabled).toBe(false);
+      // The panel holds the focus, so the next key press cannot reach Add either.
+      expect(document.activeElement).toBe(card.querySelector('[data-slot="connection-details"]'));
+      expect(requestConfirmDialog).not.toHaveBeenCalled();
+      expect(runtime.addMachine).not.toHaveBeenCalled();
+      expect(runtime.allowWorkers).not.toHaveBeenCalled();
+    });
+
+    it("says a failure in a toast as well as under the button", async () => {
+      runtime.allowWorkers.mockRejectedValue(new Error("Machine offline"));
+      const card = await mount();
+      await press(card);
+      const added = vi.mocked(toastManager.add).mock.calls[0]![0] as {
+        type: string;
+        title: string;
+        description: string;
+      };
+      expect(added.type).toBe("error");
+      expect(added.title).toBe("Could not allow ministorm");
+      expect(added.description).toContain("Machine offline");
+      expect(card.querySelector('[role="alert"]')!.textContent).toBe(added.description);
+    });
   });
 });

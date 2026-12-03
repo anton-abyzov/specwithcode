@@ -37,6 +37,7 @@ import {
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -680,6 +681,16 @@ export function secondaryRegistrationsToRetainAfterTopologyRead(
   );
 }
 
+export function platformRegistrationsEqual(
+  left: ReadonlyArray<PlatformConnectionRegistration>,
+  right: ReadonlyArray<PlatformConnectionRegistration>,
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((registration, index) => Equal.equals(registration, right[index]))
+  );
+}
+
 const layerPlatformConnectionSource = Layer.effect(
   PlatformConnectionSource.PlatformConnectionSource,
   Effect.gen(function* () {
@@ -853,6 +864,7 @@ const layerPlatformConnectionSource = Layer.effect(
     return PlatformConnectionSource.PlatformConnectionSource.of({
       registrations: Stream.tick(PLATFORM_POLL_INTERVAL).pipe(
         Stream.mapEffect(() => buildPlatformRegistrations),
+        Stream.changesWith(platformRegistrationsEqual),
       ),
     });
   }),

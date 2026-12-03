@@ -66,7 +66,18 @@ const transientFailure = (error: OutboxFailure) =>
 
 export const makeOutbox = (deps: CoordinatorMessageOutboxDeps) =>
   Effect.gen(function* () {
-    const lock = yield* Semaphore.make(1);
+    /**
+     * One lock per destination: a machine that is slow to answer holds up only
+     * its own rows, and passes to one machine still never send concurrently.
+     */
+    const locks = new Map<string, Semaphore.Semaphore>();
+    const lockFor = (peer: string) => {
+      const known = locks.get(peer);
+      if (known !== undefined) return known;
+      const made = Semaphore.makeUnsafe(1);
+      locks.set(peer, made);
+      return made;
+    };
     /** The peer's definite refusal of a row, so the sender hears why (1427 AC-12). */
     const refusals = new Map<string, string>();
     const setState = (
@@ -104,6 +115,85 @@ export const makeOutbox = (deps: CoordinatorMessageOutboxDeps) =>
           result: undefined,
         }));
       });
+    /** Serialized per destination: reconnect and regular sync never send to it concurrently. */
+    /** Whether a pass still has something to do for this row. */
+    const needsPass = (row: CoordinatorMessageRecord) =>
+      row.direction === "outgoing" &&
+      (row.state === "queued" ||
+        (row.state === "delivered" && deps.receipt !== undefined && !row.receiptStopped));
+    const pass = (peer: string) =>
+      Effect.gen(function* () {
+        const rows = yield* deps.store.all;
+        for (const row of rows) {
+          if (row.direction !== "outgoing" || row.peerEnvironmentId !== peer) continue;
+          if (row.state === "delivered" && deps.receipt !== undefined && !row.receiptStopped) {
+            const allowed = yield* deps.authorize(row).pipe(Effect.result);
+            if (allowed._tag === "Failure" || !allowed.success) continue;
+            const receipt = yield* deps.receipt(row).pipe(Effect.result);
+            if (receipt._tag === "Success") {
+              if (receipt.success === "read") yield* setState(row.id, "read");
+              else if (receipt.success === "final") yield* stopReceipts(row.id);
+            } else if (!transientFailure(receipt.failure)) {
+              // The receiver no longer keeps it or refuses to answer: stop asking, still delivered.
+              yield* stopReceipts(row.id);
+            }
+            continue;
+          }
+          if (row.state !== "queued") continue;
+          const now = yield* Clock.currentTimeMillis;
+          if (now - row.receivedAt >= COORDINATOR_MESSAGE_OUTBOX_TTL_MS) {
+            yield* setState(row.id, "not_delivered");
+            continue;
+          }
+          const allowed = yield* deps.authorize(row).pipe(Effect.result);
+          if (allowed._tag === "Failure") continue;
+          if (!allowed.success) {
+            yield* setState(row.id, "not_delivered");
+            continue;
+          }
+          const resolved = yield* deps.receiverProject(row).pipe(Effect.result);
+          if (resolved._tag === "Failure") continue;
+          const projectId = resolved.success;
+          // Resolution may wait on I/O. Recheck authority and the deadline immediately before sending.
+          const recheck = yield* deps.authorize(row).pipe(Effect.result);
+          if (recheck._tag === "Failure") continue;
+          const sendAt = yield* Clock.currentTimeMillis;
+          if (
+            projectId === undefined ||
+            sendAt - row.receivedAt >= COORDINATOR_MESSAGE_OUTBOX_TTL_MS ||
+            !recheck.success
+          ) {
+            yield* setState(row.id, "not_delivered");
+            continue;
+          }
+          const response = yield* deps
+            .deliver(row, {
+              capabilities: [COORDINATOR_MESSAGE_CAPABILITY],
+              logicalProjectId: row.logicalProjectId,
+              projectId,
+              messageId: row.externalId,
+              clientRequestId: row.clientRequestIds[0]!,
+              message: row,
+            })
+            .pipe(Effect.result);
+          if (response._tag === "Failure") {
+            if (!transientFailure(response.failure)) {
+              refusals.set(row.id, response.failure.message);
+              yield* setState(row.id, "not_delivered");
+            }
+            continue;
+          }
+          if (
+            response.success.capabilities.includes(COORDINATOR_MESSAGE_CAPABILITY) &&
+            (response.success.messageId === row.externalId ||
+              response.success.outcome === "merged" ||
+              response.success.outcome === "duplicate")
+          )
+            yield* setState(row.id, "delivered", response.success.messageId);
+        }
+      });
+    /** One destination's rows, in order, after any pass already under way for it. */
+    const flushPeer = (peer: string) => lockFor(peer).withPermit(pass(peer));
     return {
       /** Caller supplies stable ids once. Persist before any network operation. */
       /**
@@ -228,79 +318,27 @@ export const makeOutbox = (deps: CoordinatorMessageOutboxDeps) =>
           if (result instanceof CoordinatorMessageOutboxError) return yield* Effect.fail(result);
           return result;
         }),
-      /** Serialized passes prevent reconnect and regular sync from sending concurrently. */
-      flush: lock.withPermit(
-        Effect.gen(function* () {
-          const rows = yield* deps.store.all;
-          for (const row of rows) {
-            if (row.direction !== "outgoing") continue;
-            if (row.state === "delivered" && deps.receipt !== undefined && !row.receiptStopped) {
-              const allowed = yield* deps.authorize(row).pipe(Effect.result);
-              if (allowed._tag === "Failure" || !allowed.success) continue;
-              const receipt = yield* deps.receipt(row).pipe(Effect.result);
-              if (receipt._tag === "Success") {
-                if (receipt.success === "read") yield* setState(row.id, "read");
-                else if (receipt.success === "final") yield* stopReceipts(row.id);
-              } else if (!transientFailure(receipt.failure)) {
-                // The receiver no longer keeps it or refuses to answer: stop asking, still delivered.
-                yield* stopReceipts(row.id);
-              }
-              continue;
-            }
-            if (row.state !== "queued") continue;
-            const now = yield* Clock.currentTimeMillis;
-            if (now - row.receivedAt >= COORDINATOR_MESSAGE_OUTBOX_TTL_MS) {
-              yield* setState(row.id, "not_delivered");
-              continue;
-            }
-            const allowed = yield* deps.authorize(row).pipe(Effect.result);
-            if (allowed._tag === "Failure") continue;
-            if (!allowed.success) {
-              yield* setState(row.id, "not_delivered");
-              continue;
-            }
-            const resolved = yield* deps.receiverProject(row).pipe(Effect.result);
-            if (resolved._tag === "Failure") continue;
-            const projectId = resolved.success;
-            // Resolution may wait on I/O. Recheck authority and the deadline immediately before sending.
-            const recheck = yield* deps.authorize(row).pipe(Effect.result);
-            if (recheck._tag === "Failure") continue;
-            const sendAt = yield* Clock.currentTimeMillis;
-            if (
-              projectId === undefined ||
-              sendAt - row.receivedAt >= COORDINATOR_MESSAGE_OUTBOX_TTL_MS ||
-              !recheck.success
-            ) {
-              yield* setState(row.id, "not_delivered");
-              continue;
-            }
-            const response = yield* deps
-              .deliver(row, {
-                capabilities: [COORDINATOR_MESSAGE_CAPABILITY],
-                logicalProjectId: row.logicalProjectId,
-                projectId,
-                messageId: row.externalId,
-                clientRequestId: row.clientRequestIds[0]!,
-                message: row,
-              })
-              .pipe(Effect.result);
-            if (response._tag === "Failure") {
-              if (!transientFailure(response.failure)) {
-                refusals.set(row.id, response.failure.message);
-                yield* setState(row.id, "not_delivered");
-              }
-              continue;
-            }
-            if (
-              response.success.capabilities.includes(COORDINATOR_MESSAGE_CAPABILITY) &&
-              (response.success.messageId === row.externalId ||
-                response.success.outcome === "merged" ||
-                response.success.outcome === "duplicate")
-            )
-              yield* setState(row.id, "delivered", response.success.messageId);
-          }
-        }),
-      ),
+      /** One destination's rows, in order. A sender waits only for the machine it wrote to. */
+      flushPeer,
+      /**
+       * Every destination with work left, at once; each keeps its own order. Callers on a
+       * timer fork it: it returns when the slowest destination's pass ends.
+       */
+      flush: Effect.gen(function* () {
+        const peers = new Set<string>();
+        // Settled rows are kept for days; only a row with work left names a destination.
+        for (const row of yield* deps.store.all)
+          if (needsPass(row)) peers.add(row.peerEnvironmentId);
+        const results = yield* Effect.forEach(
+          peers,
+          // A destination with a pass under way is left to it. One destination's
+          // failure never cuts another's pass short between sending and recording.
+          (peer) => lockFor(peer).withPermitsIfAvailable(1)(pass(peer)).pipe(Effect.result),
+          { concurrency: "unbounded" },
+        );
+        for (const result of results)
+          if (result._tag === "Failure") return yield* Effect.fail(result.failure);
+      }),
       /** Why the receiver definitely refused a row, when it said. */
       refusal: (id: string) => refusals.get(id),
     };
@@ -604,7 +642,7 @@ export const layer = Layer.effect(
           wakes.length > 0,
         );
         // Persist first. A periodic pass retries a destination that is offline now.
-        yield* box.flush;
+        yield* box.flushPeer(peer);
         const result = (yield* store.all).find(
           (record) =>
             record.externalId === id &&
@@ -706,10 +744,13 @@ export const layer = Layer.effect(
 export const layerLive = Layer.effectDiscard(
   Effect.gen(function* () {
     const outbox = yield* CoordinatorMessageOutbox;
+    // Each tick starts its own pass: one stuck on a slow machine never delays the next
+    // tick for the others, and a destination with a pass under way is skipped.
     yield* outbox.flush.pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Could not flush coordinator outbox.", { cause }),
       ),
+      Effect.forkChild,
       Effect.repeat(Schedule.spaced("15 seconds")),
       Effect.forkScoped,
     );

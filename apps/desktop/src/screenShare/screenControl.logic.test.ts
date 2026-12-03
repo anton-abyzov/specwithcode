@@ -10,7 +10,9 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  ACTION_CHORD_KEYS,
   CONTROL_KEY_CODES,
+  HelperRescue,
   HeldInput,
   parseHelperLine,
   keysLetGoWithCommand,
@@ -24,6 +26,53 @@ const helperSource = NodeFS.readFileSync(
   NodePath.join(import.meta.dirname, "../../../../native/screen-control/main.swift"),
   "utf8",
 );
+
+const actionsSource = NodeFS.readFileSync(
+  NodePath.join(import.meta.dirname, "../../../../native/screen-control/Actions.swift"),
+  "utf8",
+);
+
+describe("1519 security review: rescue targets until the helper acknowledges", () => {
+  it("knows exactly the shortcut each action presses, as the helper's table lists it", () => {
+    const table = actionsSource.slice(
+      actionsSource.indexOf("func actionChord"),
+      actionsSource.indexOf("func actionApps"),
+    );
+    const swift = Object.fromEntries(
+      [...table.matchAll(/case "([a-z_]+)": return \[([^\]]*)\]/g)].map((match) => [
+        match[1],
+        [...match[2]!.matchAll(/"([A-Za-z0-9]+)"/g)].map((key) => key[1]),
+      ]),
+    );
+    expect(swift).toEqual(ACTION_CHORD_KEYS);
+  });
+
+  it("an up written but not handled is still a target; handled, it is not", () => {
+    const rescue = new HelperRescue();
+    const down = rescue.input([{ t: "key", code: "KeyA", down: true }]);
+    rescue.handled(down);
+    const up = rescue.input([{ t: "key", code: "KeyA", down: false }]);
+    expect(rescue.targets()).toEqual({ keys: ["KeyA"], buttons: [] });
+    rescue.handled(up);
+    expect(rescue.targets()).toEqual({ keys: [], buttons: [] });
+  });
+
+  it("a key-up line the helper's queue dropped (a later line answered first) stays a target", () => {
+    const rescue = new HelperRescue();
+    rescue.handled(rescue.input([{ t: "key", code: "KeyA", down: true }]));
+    rescue.input([{ t: "key", code: "KeyA", down: false }]);
+    rescue.handled(rescue.input([{ t: "key", code: "KeyB", down: true }]));
+    expect(rescue.targets()).toEqual({ keys: ["KeyA", "KeyB"], buttons: [] });
+  });
+
+  it("an answered release clears what it names", () => {
+    const rescue = new HelperRescue();
+    rescue.handled(rescue.input([{ t: "button", button: "left", down: true, x: 1, y: 1 }]));
+    rescue.handled(rescue.input([{ t: "key", code: "ShiftLeft", down: true }]));
+    rescue.handled(rescue.release({ keys: ["ShiftLeft"], buttons: [] }));
+    expect(rescue.targets()).toEqual({ keys: [], buttons: ["left"] });
+  });
+});
 
 describe("screen control rules", () => {
   it("knows exactly the keys the helper can press", () => {

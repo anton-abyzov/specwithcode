@@ -320,8 +320,11 @@ export function hasActionableProposedPlan(plan: LatestProposedPlanState | null):
   return plan?.status === "active";
 }
 
-/** The finish action's opened, merged and auto-merge notices (`...:signal:finish-<kind>`). */
-const FINISH_SUCCESS_NOTICE = /:signal:finish-(?:opened|merged|auto-merge)$/;
+/**
+ * Notices that are no alert: the finish action's opened, merged and auto-merge ones, and
+ * project folders that are only behind origin.
+ */
+const CALM_NOTICE = /:signal:(?:finish-(?:opened|merged|auto-merge)|repositories-behind)$/;
 
 /**
  * A system notice's row text: its first paragraph (for a blocked finish notice, the cause and
@@ -543,8 +546,7 @@ function projectedWorkEntry(row: OrchestrationV2ProjectedTurnItem): WorkLogEntry
       return {
         ...common,
         label: systemNoticeLabel(item.message),
-        // A pull request the finish action opened or merged is good news, not an alert.
-        ...(FINISH_SUCCESS_NOTICE.test(item.id) ? {} : { sourceActivityKind: "runtime.warning" }),
+        ...(CALM_NOTICE.test(item.id) ? {} : { sourceActivityKind: "runtime.warning" }),
       };
     case "error": {
       const presentation = providerErrorPresentation(item);

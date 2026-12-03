@@ -20,7 +20,7 @@ import { isEditableFocused } from "../../../lib/editableFocus";
 import { Button } from "../../ui/button";
 import {
   WHITEBOARD_HOST_PROPERTY,
-  isWhiteboardEditorKey,
+  whiteboardEditorKey,
   type WhiteboardFrameApi,
   type WhiteboardFrameElement,
   type WhiteboardFrameHost,
@@ -155,11 +155,13 @@ export function WhiteboardView(props: {
   // Undo, redo and select all reach the drawing while focus is on this view's
   // toolbar or elsewhere in its dialog, not the app's shortcuts or the page.
   useEffect(() => {
-    if (!ready) return;
+    // While the editor loads the keys already stay here; one that failed to load leaves the page its own.
+    if (!ready && error !== null) return;
     const onKeyDown = (event: KeyboardEvent) => {
       const root = rootRef.current;
       const focused = document.activeElement;
-      if (root === null || !isWhiteboardEditorKey(event)) return;
+      const key = whiteboardEditorKey(event);
+      if (root === null || key === null) return;
       // In the viewer's dialog, a click on its plain background leaves focus on the body.
       const dialog = root.closest<HTMLElement>("[role='dialog']");
       const inScope =
@@ -168,12 +170,11 @@ export function WhiteboardView(props: {
       if (!inScope || isEditableFocused(focused)) return;
       event.preventDefault();
       event.stopPropagation();
-      const { key, code, metaKey, ctrlKey, shiftKey, altKey } = event;
-      apiRef.current?.key({ key, code, metaKey, ctrlKey, shiftKey, altKey });
+      apiRef.current?.key(key);
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [ready]);
+  }, [error, ready]);
   const [baseRevision, setBaseRevision] = useState(state.current.base);
   const propsRef = useRef(props);
   useEffect(() => {

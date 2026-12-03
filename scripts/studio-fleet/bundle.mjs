@@ -113,7 +113,12 @@ writeFileSync(
   join(updater, "agent-release.json"),
   JSON.stringify({ schemaVersion: 1, version }) + "\n",
 );
-for (const file of ["UPSTREAM.md"]) cpSync(join(root, file), join(output, file));
+// Installers already on machines refuse a release without this file (install.py), so the
+// bundle keeps one. The notices themselves are in LICENSE, written just below.
+writeFileSync(
+  join(output, "UPSTREAM.md"),
+  "# Notices\n\nThe license and every third-party notice for this release are in the LICENSE file beside this one.\n",
+);
 // The installed notice path carries the project's MIT license first, then the
 // third-party notices, so the MIT-declaring runtime and npm packages ship both.
 writeFileSync(

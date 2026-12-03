@@ -383,7 +383,17 @@ describe("applyUsageLimitsUpdate", () => {
       checkedAt: "2026-09-03T12:00:05.000Z",
       windows: [{ ...session, usedPercent: 55 }, weekly],
       resetCredits,
+      // The balance was read with the published snapshot, not with this window update.
+      resetCreditsObservedAt: published.checkedAt,
     });
+    // A second carry keeps the original read time.
+    expect(
+      applyUsageLimitsUpdate({
+        previous: next!,
+        checkedAt: "2026-09-03T12:00:09.000Z",
+        update: { windows: [{ ...session, usedPercent: 60 }] },
+      })?.resetCreditsObservedAt,
+    ).toBe(published.checkedAt);
   });
 });
 

@@ -16,6 +16,7 @@ import { mcpSignInEs } from "./mcpSignIn/es";
 import { deviceStepsEs } from "./deviceSteps/es";
 import { previewUnreachableEs } from "./previewUnreachable/es";
 import { guidedAddEs } from "./guidedAdd/es";
+import { starNoticeEs } from "./starNotice/es";
 
 /** Spanish Settings titles and labels. "hilo" for thread, as in the message catalog. */
 export const es: PhraseCatalog = {
@@ -26,6 +27,7 @@ export const es: PhraseCatalog = {
   ...deviceStepsEs,
   ...previewUnreachableEs,
   ...guidedAddEs,
+  ...starNoticeEs,
   ...handoffEs,
   ...iphoneEs,
   ...machineLabelsEs,
@@ -5124,6 +5126,9 @@ export const es: PhraseCatalog = {
     "La ruta del AppImage no se puede escribir en el comando. Mueve el AppImage a una carpeta más simple y ábrelo desde allí.",
   "Could not write {path} ({error}).": "No se pudo escribir {path} ({error}).",
   "until you stop it": "hasta que lo detengas",
+  "renews by itself": "se renueva solo",
+  "{from} can now start work on {to}": "{from} ya puede iniciar trabajo en {to}",
+  "Could not allow {machine}": "No se pudo permitir {machine}",
   "1 running thread stops at {time}.": "1 hilo en curso se detiene a las {time}.",
   "{count} running threads stop at {time}.": "{count} hilos en curso se detienen a las {time}.",
   "Its access ran out {date}.": "Su acceso caducó el {date}.",

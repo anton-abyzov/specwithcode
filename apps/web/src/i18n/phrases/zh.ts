@@ -16,6 +16,7 @@ import { mcpSignInZh } from "./mcpSignIn/zh";
 import { deviceStepsZh } from "./deviceSteps/zh";
 import { previewUnreachableZh } from "./previewUnreachable/zh";
 import { guidedAddZh } from "./guidedAdd/zh";
+import { starNoticeZh } from "./starNotice/zh";
 
 /** Simplified Chinese Settings titles and labels. "会话" for thread, as in the message catalog. */
 export const zh: PhraseCatalog = {
@@ -26,6 +27,7 @@ export const zh: PhraseCatalog = {
   ...deviceStepsZh,
   ...previewUnreachableZh,
   ...guidedAddZh,
+  ...starNoticeZh,
   ...handoffZh,
   ...iphoneZh,
   ...machineLabelsZh,
@@ -4904,6 +4906,9 @@ export const zh: PhraseCatalog = {
     "无法把 AppImage 的路径写入命令。请把 AppImage 移到更简单的文件夹，再从那里打开。",
   "Could not write {path} ({error}).": "无法写入 {path}（{error}）。",
   "until you stop it": "直到你停止",
+  "renews by itself": "自动续期",
+  "{from} can now start work on {to}": "{from} 现在可以在 {to} 上开始工作",
+  "Could not allow {machine}": "无法允许 {machine}",
   "1 running thread stops at {time}.": "1 个运行中的线程将于 {time} 停止。",
   "{count} running threads stop at {time}.": "{count} 个运行中的线程将于 {time} 停止。",
   "Its access ran out {date}.": "访问权限已于 {date} 过期。",

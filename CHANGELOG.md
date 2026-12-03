@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- After a task you asked for finishes, a quiet notice asks: "Did this help? A GitHub star helps other developers find SpecWithCode." It shows once: your next message, another thread or a reload ends it for good, and so do **Star on GitHub**, **Not now** and the close button. It stays away while anything runs or waits for you, after a failed or stopped run, at a usage limit, and in coordinator, personal assistant and automated threads. Translated in every app language.
+
 - Native Codex sign-ins show the speed tiers each model offers in the thread options and in Settings > Models. GPT-6.2 Sol offers Ultrafast. GPT-6.2 Astra offers Fast. Delegated work can use a saved track speed or an explicitly requested tier.
 - Managed Codex sign-ins no longer fail with "User subscription sharing currently supports only text, image…". Codex's native subagents are off there, and work is delegated through SpecWithCode. A thread already stuck on that error recovers on its next message: Codex forgets the turns with subagent messages and gets a short recap of them.
 - Managed Codex sign-ins now offer Fast and Ultrafast too, wherever the model lists them. A live test on November 30, 2026 ran GPT-6.2 Sol about 1.8 times faster than Standard on both.

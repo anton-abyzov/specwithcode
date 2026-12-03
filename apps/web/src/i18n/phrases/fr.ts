@@ -16,6 +16,7 @@ import { mcpSignInFr } from "./mcpSignIn/fr";
 import { deviceStepsFr } from "./deviceSteps/fr";
 import { previewUnreachableFr } from "./previewUnreachable/fr";
 import { guidedAddFr } from "./guidedAdd/fr";
+import { starNoticeFr } from "./starNotice/fr";
 
 /** French Settings titles and labels. "fil" for thread, as in the message catalog. */
 export const fr: PhraseCatalog = {
@@ -26,6 +27,7 @@ export const fr: PhraseCatalog = {
   ...deviceStepsFr,
   ...previewUnreachableFr,
   ...guidedAddFr,
+  ...starNoticeFr,
   ...handoffFr,
   ...iphoneFr,
   ...machineLabelsFr,
@@ -5142,6 +5144,9 @@ export const fr: PhraseCatalog = {
     "Le chemin de l'AppImage ne peut pas être écrit dans la commande. Déplacez l'AppImage dans un dossier plus simple et ouvrez-le depuis là.",
   "Could not write {path} ({error}).": "Impossible d'écrire {path} ({error}).",
   "until you stop it": "jusqu'à ce que tu l'arrêtes",
+  "renews by itself": "se renouvelle tout seul",
+  "{from} can now start work on {to}": "{from} peut maintenant lancer du travail sur {to}",
+  "Could not allow {machine}": "Impossible d’autoriser {machine}",
   "1 running thread stops at {time}.": "1 fil en cours s'arrête à {time}.",
   "{count} running threads stop at {time}.": "{count} fils en cours s'arrêtent à {time}.",
   "Its access ran out {date}.": "Son accès a expiré le {date}.",

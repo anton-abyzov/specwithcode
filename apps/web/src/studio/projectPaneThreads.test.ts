@@ -238,6 +238,23 @@ describe("parseProjectWorkspaceSearch", () => {
     ])
       expect(parseProjectWorkspaceSearch({ increment })).toEqual({});
   });
+  it("lets nothing else in a whiteboard link clear its thread", () => {
+    for (const request of [{ new: "whiteboard" as const }, { open: "a.excalidraw" }]) {
+      expect(parseProjectWorkspaceSearch({ thread: "t1", pane: "artifacts", ...request })).toEqual({
+        thread: "t1",
+        ...request,
+      });
+      expect(
+        parseProjectWorkspaceSearch({
+          thread: "t1",
+          threadEnvironment: "m4",
+          restoreThread: true,
+          increment: "0040-search",
+          ...request,
+        }),
+      ).toEqual({ increment: "0040-search", ...request });
+    }
+  });
   it("leaves the other parameters alone whatever the increment", () => {
     expect(
       parseProjectWorkspaceSearch({ thread: "t1", pane: "board", increment: "0040-search" }),
@@ -797,6 +814,10 @@ describe("projectKeyMoveSearch", () => {
       increment: "0040-search",
     });
     expect(projectKeyMoveSearch({})).toEqual({});
+    expect(projectKeyMoveSearch({ new: "whiteboard", open: "a.excalidraw" })).toEqual({
+      new: "whiteboard",
+      open: "a.excalidraw",
+    });
   });
   it("drops the one-shot pane parameter", () => {
     expect(projectKeyMoveSearch({ pane: "artifacts", increment: "0040-search" })).toEqual({

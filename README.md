@@ -4,6 +4,8 @@
 
 <h1 align="center">SpecWithCode</h1>
 
+<p align="center">English | <a href="README.zh-CN.md">简体中文</a></p>
+
 <p align="center"><b>Get more out of the Claude Code, Codex and Copilot plans you already pay for.</b><br/>One desktop app runs your coding agents side by side on your own machines. A coordinator splits a goal into parallel tasks, and when one plan hits its limit, the thread can continue on another provider you are signed in to.</p>
 
 <p align="center">Open source under MIT. No account. Your own subscriptions or API keys; SpecWithCode sells no inference.</p>

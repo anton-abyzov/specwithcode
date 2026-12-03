@@ -16,6 +16,7 @@ import { mcpSignInKo } from "./mcpSignIn/ko";
 import { deviceStepsKo } from "./deviceSteps/ko";
 import { previewUnreachableKo } from "./previewUnreachable/ko";
 import { guidedAddKo } from "./guidedAdd/ko";
+import { starNoticeKo } from "./starNotice/ko";
 
 /** Korean Settings titles and labels. "스레드" for thread, as in the message catalog. */
 export const ko: PhraseCatalog = {
@@ -26,6 +27,7 @@ export const ko: PhraseCatalog = {
   ...deviceStepsKo,
   ...previewUnreachableKo,
   ...guidedAddKo,
+  ...starNoticeKo,
   ...handoffKo,
   ...iphoneKo,
   ...machineLabelsKo,
@@ -5040,6 +5042,9 @@ export const ko: PhraseCatalog = {
     "AppImage 경로를 명령에 쓸 수 없습니다. AppImage를 더 단순한 폴더로 옮긴 뒤 거기서 여세요.",
   "Could not write {path} ({error}).": "{path}를 쓰지 못했습니다({error}).",
   "until you stop it": "중지할 때까지",
+  "renews by itself": "자동으로 갱신",
+  "{from} can now start work on {to}": "이제 {from}에서 {to}의 작업을 시작할 수 있습니다",
+  "Could not allow {machine}": "{machine}을(를) 허용하지 못했습니다",
   "1 running thread stops at {time}.": "실행 중인 스레드 1개가 {time}에 중지됩니다.",
   "{count} running threads stop at {time}.": "실행 중인 스레드 {count}개가 {time}에 중지됩니다.",
   "Its access ran out {date}.": "접근 권한이 {date}에 만료되었습니다.",

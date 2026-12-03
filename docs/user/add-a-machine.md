@@ -543,6 +543,8 @@ without a usable origin can be copied whole; secret files require a separate sel
 Adding a copy does not move the coordinator. Choose the move option only when you want
 work to continue on that machine. Merely viewing another server does not transfer files.
 
-**Didn't update …: this machine can't reach its origin** means the automatic Git fetch
-failed. It can be a network, authentication or timeout problem; the warning alone does
+**… folders are behind origin. Nothing was changed.** is normal: a thread's first turn
+fetches, and never moves a branch or a file. Click it for each folder's distance.
+
+**…: this machine can't reach its origin** means the automatic Git fetch failed. It can be a network, authentication or timeout problem; the warning alone does
 not distinguish them. The checkout is left in place and the thread can still start.

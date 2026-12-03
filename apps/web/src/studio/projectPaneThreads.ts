@@ -208,7 +208,7 @@ export interface ProjectWorkspaceSearch {
 /** A project-relative `.excalidraw` path, with no way out of the project. */
 export function safeWhiteboardPath(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  const path = value.trim();
+  const path = value;
   if (path.length === 0 || path.length > 1024 || !path.toLowerCase().endsWith(".excalidraw")) {
     return null;
   }
@@ -242,16 +242,23 @@ export function parseProjectWorkspaceSearch(raw: Record<string, unknown>): Proje
   const pane = projectPaneTabOf(raw.pane);
   const named = valid(raw.increment, MAX_INCREMENT_ID_LENGTH);
   const increment = named && INCREMENT_FOLDER.test(named) ? named : null;
+  // A whiteboard opens over the page, and a later change of the page's thread closes it. So with
+  // one asked for, nothing else in the link may clear the thread: a tab (`pane`) is dropped, and
+  // an increment, which takes the panel, comes without a thread.
+  const create = raw.new === "whiteboard";
+  const open = safeWhiteboardPath(raw.open);
+  const whiteboard = create || open !== null;
+  const panelThread = whiteboard && increment ? null : thread;
   return {
-    ...(thread && raw.restoreThread === true ? { restoreThread: true } : {}),
-    ...(thread
-      ? { thread: ThreadId.make(thread), ...(threadEnvironment ? { threadEnvironment } : {}) }
+    ...(panelThread && raw.restoreThread === true ? { restoreThread: true } : {}),
+    ...(panelThread
+      ? { thread: ThreadId.make(panelThread), ...(threadEnvironment ? { threadEnvironment } : {}) }
       : {}),
     ...(checkout && checkout.includes(":") ? { checkout } : {}),
-    ...(pane ? { pane } : {}),
+    ...(pane && !whiteboard ? { pane } : {}),
     ...(increment ? { increment } : {}),
-    ...(raw.new === "whiteboard" ? { new: "whiteboard" as const } : {}),
-    ...(safeWhiteboardPath(raw.open) !== null ? { open: safeWhiteboardPath(raw.open)! } : {}),
+    ...(create ? { new: "whiteboard" as const } : {}),
+    ...(open !== null ? { open } : {}),
   };
 }
 
@@ -269,8 +276,8 @@ export function projectWorkspaceSearch(
 
 /**
  * The search a project page keeps when its key is replaced by the project's
- * current one: the same thread, checkout and open increment, so a link made
- * under the old key still lands where it pointed.
+ * current one: the same thread, checkout, open increment and whiteboard request, so a
+ * link made under the old key still lands where it pointed.
  */
 export function projectKeyMoveSearch(search: {
   readonly [Key in keyof ProjectWorkspaceSearch]?: ProjectWorkspaceSearch[Key] | undefined;
@@ -279,6 +286,8 @@ export function projectKeyMoveSearch(search: {
     ...projectWorkspaceSearch(search.thread ?? null, search.checkout, search.threadEnvironment),
     ...(search.restoreThread ? { restoreThread: true } : {}),
     ...(search.increment ? { increment: search.increment } : {}),
+    ...(search.new ? { new: search.new } : {}),
+    ...(search.open ? { open: search.open } : {}),
   };
 }
 

@@ -177,6 +177,24 @@ export const PROCESS_BOUND_EFFECT_TYPES = [
   "runtime-request.respond",
 ] as const satisfies ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
 
+/**
+ * Interactive effects claim ahead of freshly enqueued background work across
+ * distinct threads. Background effects waiting at least
+ * `BACKGROUND_EFFECT_AGING_MS` promote to interactive priority so they never
+ * starve under sustained load.
+ */
+export const INTERACTIVE_EFFECT_TYPES = [
+  "provider-turn.interrupt",
+  "provider-turn.steer",
+  "runtime-request.respond",
+  "provider-turn.start",
+  "provider-turn.restart",
+  "provider-thread.rollback",
+  "delegated-tasks.stop",
+] as const satisfies ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
+
+export const BACKGROUND_EFFECT_AGING_MS = 30_000;
+
 export const OrchestrationEffectStatusV2 = Schema.Literals([
   "pending",
   "running",
@@ -293,11 +311,14 @@ export interface EffectOutboxV2Shape {
     readonly excludeRestartContinuations?: boolean;
     /** Leaves title generations pending while this many already run anywhere. */
     readonly maxRunningTitleGenerations?: number;
+    /** Leaves checkpoint captures pending while this many already run anywhere. */
+    readonly maxRunningCheckpointCaptures?: number;
   }) => Effect.Effect<Option.Option<OrchestrationEffectV2>, EffectOutboxError>;
   readonly nextClaimableAt: Effect.Effect<Option.Option<DateTime.Utc>, EffectOutboxError>;
-  /** Like `nextClaimableAt`, applying the same running title generation cap as `claimNext`. */
+  /** Like `nextClaimableAt`, applying the same running background caps as `claimNext`. */
   readonly nextClaimableAtWithin: (input: {
     readonly maxRunningTitleGenerations?: number;
+    readonly maxRunningCheckpointCaptures?: number;
   }) => Effect.Effect<Option.Option<DateTime.Utc>, EffectOutboxError>;
   readonly succeed: (input: {
     readonly effectId: string;
@@ -389,6 +410,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
       availableBefore?: string,
       excludeRestartContinuations = false,
       maxRunningTitleGenerations?: number,
+      maxRunningCheckpointCaptures?: number,
     ) =>
       sql`
         ${
@@ -438,6 +460,19 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
                 ) < ${maxRunningTitleGenerations}
               )`
         }
+        AND ${
+          maxRunningCheckpointCaptures === undefined
+            ? sql`1 = 1`
+            : sql`(
+                candidate.effect_type != 'checkpoint.capture'
+                OR (
+                  SELECT COUNT(*)
+                  FROM orchestration_v2_effect_outbox AS running_checkpoint
+                  WHERE running_checkpoint.status = 'running'
+                    AND running_checkpoint.effect_type = 'checkpoint.capture'
+                ) < ${maxRunningCheckpointCaptures}
+              )`
+        }
       `;
 
     const cancellationSignal = (effectId: string) => {
@@ -471,14 +506,21 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
 
     const nextClaimableAtWithin = ({
       maxRunningTitleGenerations,
+      maxRunningCheckpointCaptures,
     }: {
       readonly maxRunningTitleGenerations?: number;
+      readonly maxRunningCheckpointCaptures?: number;
     }) =>
       Effect.gen(function* () {
         const rows = yield* sql<{ readonly available_at: string | null }>`
           SELECT MIN(candidate.available_at) AS available_at
           FROM orchestration_v2_effect_outbox AS candidate
-          WHERE ${claimableCandidatePredicate(undefined, false, maxRunningTitleGenerations)}
+          WHERE ${claimableCandidatePredicate(
+            undefined,
+            false,
+            maxRunningTitleGenerations,
+            maxRunningCheckpointCaptures,
+          )}
         `.pipe(Effect.withTracerEnabled(false));
         const availableAt = rows[0]?.available_at;
         if (availableAt === undefined || availableAt === null) return Option.none();
@@ -680,10 +722,14 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
         leaseDurationMs,
         excludeRestartContinuations = false,
         maxRunningTitleGenerations,
+        maxRunningCheckpointCaptures,
       }) =>
         Effect.gen(function* () {
           const now = yield* DateTime.now;
           const nowIso = DateTime.formatIso(now);
+          const agedBeforeIso = DateTime.formatIso(
+            DateTime.subtract(now, { milliseconds: BACKGROUND_EFFECT_AGING_MS }),
+          );
           const leaseExpiresAt = DateTime.formatIso(
             DateTime.add(now, { milliseconds: Math.max(1, leaseDurationMs) }),
           );
@@ -706,9 +752,19 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
                 nowIso,
                 excludeRestartContinuations,
                 maxRunningTitleGenerations,
+                maxRunningCheckpointCaptures,
               )}
                 AND ${excludeRestartContinuations ? sql`candidate.effect_type NOT IN ('provider-runtime.continue', 'provider-runtime.resume-queue')` : sql`1 = 1`}
-              ORDER BY candidate.available_at ASC, candidate.created_at ASC, candidate.effect_id ASC
+              ORDER BY
+                CASE
+                  WHEN ${sql.in("candidate.effect_type", INTERACTIVE_EFFECT_TYPES)}
+                    OR candidate.available_at <= ${agedBeforeIso}
+                  THEN 0
+                  ELSE 1
+                END ASC,
+                candidate.available_at ASC,
+                candidate.created_at ASC,
+                candidate.effect_id ASC
               LIMIT 1
             )
             RETURNING *

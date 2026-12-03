@@ -16,6 +16,7 @@ import { mcpSignInRu } from "./mcpSignIn/ru";
 import { deviceStepsRu } from "./deviceSteps/ru";
 import { previewUnreachableRu } from "./previewUnreachable/ru";
 import { guidedAddRu } from "./guidedAdd/ru";
+import { starNoticeRu } from "./starNotice/ru";
 
 /** Russian Settings titles and labels. "тред" for thread, as in the message catalog. */
 export const ru: PhraseCatalog = {
@@ -26,6 +27,7 @@ export const ru: PhraseCatalog = {
   ...deviceStepsRu,
   ...previewUnreachableRu,
   ...guidedAddRu,
+  ...starNoticeRu,
   ...handoffRu,
   ...iphoneRu,
   ...machineLabelsRu,
@@ -5095,6 +5097,9 @@ export const ru: PhraseCatalog = {
     "Путь к AppImage нельзя записать в команду. Переместите AppImage в папку с простым путём и откройте его оттуда.",
   "Could not write {path} ({error}).": "Не удалось записать {path} ({error}).",
   "until you stop it": "пока вы не остановите",
+  "renews by itself": "продлевается само",
+  "{from} can now start work on {to}": "{from} теперь может запускать работу на {to}",
+  "Could not allow {machine}": "Не удалось разрешить {machine}",
   "1 running thread stops at {time}.": "1 работающий поток остановится в {time}.",
   "{count} running threads stop at {time}.": "Работающие потоки ({count}) остановятся в {time}.",
   "Its access ran out {date}.": "Доступ истёк {date}.",

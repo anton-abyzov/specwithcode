@@ -103,6 +103,11 @@ const LIST_REFS_REFRESH_COALESCE_TTL = Duration.seconds(5);
 const LIST_REFS_REFRESH_FAILURE_COOLDOWN = Duration.seconds(30);
 const STATUS_DEFAULT_BRANCH_CACHE_TTL = Duration.minutes(5);
 const STATUS_ORIGIN_EXISTS_CACHE_TTL = Duration.minutes(5);
+// Pull request lookups ask for a repository's remotes and its remote's default
+// branch on every call, once a minute for every open thread. Both are facts of
+// the repository's shared config, so worktrees of one repository share an answer.
+const REMOTE_NAMES_CACHE_TTL = Duration.seconds(30);
+const REMOTE_DEFAULT_BRANCH_CACHE_TTL = Duration.minutes(5);
 const STATUS_UPSTREAM_REFRESH_ENV = Object.freeze({
   GCM_INTERACTIVE: "never",
   GIT_ASKPASS: "",
@@ -536,6 +541,13 @@ function branchNameFromHeadRef(value: string): string | null {
     ? ref.slice("refs/heads/".length)
     : null;
 }
+
+const remoteDefaultBranchCacheKey = (gitCommonDir: string, remoteName: string) =>
+  JSON.stringify([gitCommonDir, remoteName]);
+const parseRemoteDefaultBranchCacheKey = (key: string) => {
+  const [gitCommonDir, remoteName] = JSON.parse(key) as [string, string];
+  return { gitCommonDir, remoteName };
+};
 
 function parseDefaultBranchFromRemoteHeadRef(value: string, remoteName: string): string | null {
   const trimmed = value.trim();
@@ -1589,6 +1601,48 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       }),
     },
   );
+  // Git runs from the checkout beside a `.git` folder, or from a bare repository itself.
+  const repositoryFactsCwd = (gitCommonDir: string) =>
+    path.basename(gitCommonDir) === ".git" ? path.dirname(gitCommonDir) : gitCommonDir;
+  const remoteNamesCache = yield* Cache.makeWith(
+    (gitCommonDir: string) =>
+      executeGit("GitVcsDriver.cachedRemoteNames", repositoryFactsCwd(gitCommonDir), [
+        "--git-dir",
+        gitCommonDir,
+        "remote",
+      ]).pipe(Effect.map((result) => parseRemoteNamesInGitOrder(result.stdout))),
+    {
+      capacity: 2_048,
+      timeToLive: Exit.match({
+        onSuccess: () => REMOTE_NAMES_CACHE_TTL,
+        onFailure: () => Duration.zero,
+      }),
+    },
+  );
+  const remoteDefaultBranchCache = yield* Cache.makeWith(
+    (key: string) => {
+      const { gitCommonDir, remoteName } = parseRemoteDefaultBranchCacheKey(key);
+      return executeGit(
+        "GitVcsDriver.cachedDefaultBranchName",
+        repositoryFactsCwd(gitCommonDir),
+        ["--git-dir", gitCommonDir, "symbolic-ref", `refs/remotes/${remoteName}/HEAD`],
+        { allowNonZeroExit: true },
+      ).pipe(
+        Effect.map((result) =>
+          result.exitCode === 0
+            ? parseDefaultBranchFromRemoteHeadRef(result.stdout, remoteName)
+            : null,
+        ),
+      );
+    },
+    {
+      capacity: 2_048,
+      timeToLive: Exit.match({
+        onSuccess: () => REMOTE_DEFAULT_BRANCH_CACHE_TTL,
+        onFailure: () => Duration.zero,
+      }),
+    },
+  );
   const invalidateStatusStaticCaches = (cwd: string) =>
     Effect.gen(function* () {
       const repositoryPaths = yield* resolveRepositoryPaths(cwd).pipe(
@@ -1597,6 +1651,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       const cacheKey = repositoryPaths?.gitCommonDir ?? normalizeRepositoryPathsCacheKey(cwd);
       yield* Cache.invalidate(defaultBranchCache, cacheKey);
       yield* Cache.invalidate(originExistsCache, cacheKey);
+      yield* Cache.invalidate(remoteNamesCache, cacheKey);
+      // The cache's own keys name the repository, so nothing beside it has to be kept in step.
+      for (const key of yield* Cache.keys(remoteDefaultBranchCache)) {
+        if (parseRemoteDefaultBranchCacheKey(key).gitCommonDir === cacheKey)
+          yield* Cache.invalidate(remoteDefaultBranchCache, key);
+      }
     });
 
   const resolveGitCommonDir = Effect.fn("resolveGitCommonDir")(function* (cwd: string) {
@@ -1690,6 +1750,37 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         return parseDefaultBranchFromRemoteHeadRef(result.stdout, remoteName);
       }),
     );
+
+  // A folder that is not a repository has no shared config to key on: read it directly.
+  const sharedGitDir = (cwd: string) =>
+    resolveRepositoryPaths(cwd).pipe(
+      Effect.map((paths) => paths?.gitCommonDir ?? null),
+      Effect.catchTags({ GitCommandError: () => Effect.succeed(null) }),
+    );
+
+  const cachedRemoteNames: GitVcsDriver.GitVcsDriver["Service"]["cachedRemoteNames"] = (
+    cwd,
+    options,
+  ) =>
+    Effect.gen(function* () {
+      const gitCommonDir = yield* sharedGitDir(cwd);
+      if (gitCommonDir === null) return yield* listRemoteNames(cwd);
+      if (options?.fresh) yield* Cache.invalidate(remoteNamesCache, gitCommonDir);
+      return yield* Cache.get(remoteNamesCache, gitCommonDir);
+    });
+
+  const cachedDefaultBranchName: GitVcsDriver.GitVcsDriver["Service"]["cachedDefaultBranchName"] = (
+    cwd,
+    remoteName,
+    options,
+  ) =>
+    Effect.gen(function* () {
+      const gitCommonDir = yield* sharedGitDir(cwd);
+      if (gitCommonDir === null) return yield* resolveDefaultBranchName(cwd, remoteName);
+      const key = remoteDefaultBranchCacheKey(gitCommonDir, remoteName);
+      if (options?.fresh) yield* Cache.invalidate(remoteDefaultBranchCache, key);
+      return yield* Cache.get(remoteDefaultBranchCache, key);
+    });
 
   const remoteBranchExists: GitVcsDriver.GitVcsDriver["Service"]["remoteBranchExists"] = (input) =>
     executeGit(
@@ -2021,7 +2112,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       );
     }
 
-    const defaultBranch = yield* resolveDefaultBranchName(cwd, "origin");
+    const defaultBranch = yield* cachedDefaultBranchName(cwd, "origin");
     const isDefaultBranch =
       branch !== null &&
       (branch === defaultBranch ||
@@ -4789,6 +4880,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     ensureRemote: (input) => withListRefsInvalidation(input.cwd, ensureRemote(input)),
     resolvePrimaryRemoteName,
     resolveDefaultBranchName,
+    cachedDefaultBranchName,
+    cachedRemoteNames,
     fetchRemote: (input) => withListRefsInvalidation(input.cwd, fetchRemote(input)),
     remoteExists,
     remoteBranchExists,

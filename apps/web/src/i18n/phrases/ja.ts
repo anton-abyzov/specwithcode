@@ -16,6 +16,7 @@ import { mcpSignInJa } from "./mcpSignIn/ja";
 import { deviceStepsJa } from "./deviceSteps/ja";
 import { previewUnreachableJa } from "./previewUnreachable/ja";
 import { guidedAddJa } from "./guidedAdd/ja";
+import { starNoticeJa } from "./starNotice/ja";
 
 /** Japanese Settings titles and labels. "スレッド" for thread, as in the message catalog. */
 export const ja: PhraseCatalog = {
@@ -26,6 +27,7 @@ export const ja: PhraseCatalog = {
   ...deviceStepsJa,
   ...previewUnreachableJa,
   ...guidedAddJa,
+  ...starNoticeJa,
   ...handoffJa,
   ...iphoneJa,
   ...machineLabelsJa,
@@ -5102,6 +5104,9 @@ export const ja: PhraseCatalog = {
     "AppImage のパスをコマンドに書き込めません。AppImage を単純なフォルダーに移動し、そこから開いてください。",
   "Could not write {path} ({error}).": "{path} を書き込めませんでした（{error}）。",
   "until you stop it": "停止するまで",
+  "renews by itself": "自動で更新",
+  "{from} can now start work on {to}": "{from} は {to} で作業を開始できるようになりました",
+  "Could not allow {machine}": "{machine} を許可できませんでした",
   "1 running thread stops at {time}.": "実行中のスレッド 1 件が {time} に停止します。",
   "{count} running threads stop at {time}.": "実行中のスレッド {count} 件が {time} に停止します。",
   "Its access ran out {date}.": "アクセスは {date} に期限切れになりました。",

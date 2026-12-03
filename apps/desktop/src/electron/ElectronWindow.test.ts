@@ -57,6 +57,7 @@ vi.mock("electron", () => ({
 }));
 
 import * as ElectronWindow from "./ElectronWindow.ts";
+import { closeOnlyByOwner } from "./ownerClosedWindows.ts";
 
 const layerTestFor = (platform: NodeJS.Platform) =>
   ElectronWindow.layer.pipe(Layer.provide(Layer.succeed(HostProcessPlatform, platform)));
@@ -690,6 +691,20 @@ describe("ElectronWindow", () => {
         assert.strictEqual(error.cause, cause);
       }
       assert.equal(vi.mocked(laterWindow.destroy).mock.calls.length, 1);
+    }).pipe(Effect.provide(layerTest)),
+  );
+  it.effect("leaves a window its owner closes, such as the screen sharing banner (1519)", () =>
+    Effect.gen(function* () {
+      const banner = { id: 45, destroy: vi.fn() } as unknown as Electron.BrowserWindow;
+      const other = { id: 46, destroy: vi.fn() } as unknown as Electron.BrowserWindow;
+      closeOnlyByOwner(banner);
+      getAllWindowsMock.mockReturnValueOnce([banner, other]);
+
+      const electronWindow = yield* ElectronWindow.ElectronWindow;
+      yield* electronWindow.destroyAll;
+
+      assert.equal(vi.mocked(banner.destroy).mock.calls.length, 0);
+      assert.equal(vi.mocked(other.destroy).mock.calls.length, 1);
     }).pipe(Effect.provide(layerTest)),
   );
   it.effect("an ordinary reveal on Windows does not touch the Win32 foreground helpers", () =>

@@ -16,6 +16,7 @@ import { mcpSignInDe } from "./mcpSignIn/de";
 import { deviceStepsDe } from "./deviceSteps/de";
 import { previewUnreachableDe } from "./previewUnreachable/de";
 import { guidedAddDe } from "./guidedAdd/de";
+import { starNoticeDe } from "./starNotice/de";
 
 /** German Settings titles and labels, informal "du", as in the message catalog. */
 export const de: PhraseCatalog = {
@@ -26,6 +27,7 @@ export const de: PhraseCatalog = {
   ...deviceStepsDe,
   ...previewUnreachableDe,
   ...guidedAddDe,
+  ...starNoticeDe,
   ...handoffDe,
   ...iphoneDe,
   ...machineLabelsDe,
@@ -5132,6 +5134,9 @@ export const de: PhraseCatalog = {
     "Der Pfad des AppImage lässt sich nicht in den Befehl schreiben. Verschieben Sie das AppImage in einen einfacheren Ordner und öffnen Sie es dort.",
   "Could not write {path} ({error}).": "{path} konnte nicht geschrieben werden ({error}).",
   "until you stop it": "bis du es beendest",
+  "renews by itself": "erneuert sich selbst",
+  "{from} can now start work on {to}": "{from} kann jetzt Arbeit auf {to} starten",
+  "Could not allow {machine}": "{machine} konnte nicht zugelassen werden",
   "1 running thread stops at {time}.": "1 laufender Thread stoppt um {time}.",
   "{count} running threads stop at {time}.": "{count} laufende Threads stoppen um {time}.",
   "Its access ran out {date}.": "Der Zugriff ist am {date} abgelaufen.",

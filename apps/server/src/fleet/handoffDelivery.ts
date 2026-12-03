@@ -109,8 +109,7 @@ export const continuesFailedRun = (
   message.creationSource === "server" &&
   /^(limit|provider)-[a-z]+:/u.test(message.messageId) &&
   failedRunIds.some(
-    (runId) =>
-      message.messageId.endsWith(`:${runId}`) || message.messageId.includes(`:${runId}:`),
+    (runId) => message.messageId.endsWith(`:${runId}`) || message.messageId.includes(`:${runId}:`),
   );
 
 export type HandoffStep =
@@ -163,9 +162,7 @@ const successor = (
     return "unsure";
   return started
     .filter((run) =>
-      stopped.completedAt === null
-        ? (run.startedAt ?? "") > from
-        : (run.startedAt ?? "") >= from,
+      stopped.completedAt === null ? (run.startedAt ?? "") > from : (run.startedAt ?? "") >= from,
     )
     .toSorted((left, right) =>
       left.startedAt === right.startedAt
@@ -196,8 +193,7 @@ export function nextHandoffStep(
   if (owed === undefined) return { kind: "nothing" };
   const pin = owed.runId;
   if (owed.status === "completed") return { kind: "report", runId: pin, status: "completed" };
-  if (owed.status !== "failed")
-    return { kind: "follow", runId: pin, status: owed.status, pin };
+  if (owed.status !== "failed") return { kind: "follow", runId: pin, status: owed.status, pin };
   // A failure is the result unless the other machine itself continues it; the
   // continuation names the failed run in its message id, so no order is needed.
   const chain = [owed];
@@ -267,7 +263,9 @@ export const owesResult = (
 export const afterHandoffRunEnded = (
   row: Pick<RemoteWorkerStore.RemoteWorkerRecord, "handoff">,
   status: string,
-): Pick<RemoteWorkerStore.RemoteWorkerRecord, "followedRunId" | "lastStatus" | "handoff"> | undefined =>
+):
+  | Pick<RemoteWorkerStore.RemoteWorkerRecord, "followedRunId" | "lastStatus" | "handoff">
+  | undefined =>
   owesResult(row)
     ? {
         followedRunId: null,

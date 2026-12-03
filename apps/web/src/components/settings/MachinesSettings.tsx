@@ -1,5 +1,5 @@
 import { renderRich } from "../../i18n/rich";
-import { useTx } from "../../i18n";
+import { useLocale, useTx } from "../../i18n";
 import { CommandLineCard } from "./CommandLineCard";
 import { ConnectionsSettings } from "./ConnectionsSettings";
 import type { FleetMachineCardExtras } from "./StudioFleetConnections";
@@ -8,7 +8,10 @@ import { MachineScreenReadiness } from "../screenShare/MachineScreenReadiness";
 import { ScreenShareSettings } from "../screenShare/ScreenShareSettings";
 import { ViewScreenButton } from "../screenShare/ViewScreenButton";
 import { AuthAccessWriteScope, type EnvironmentId } from "@specweave-studio/contracts";
-import type { StudioFleetMachine } from "@specweave-studio/contracts/studioFleet";
+import type {
+  StudioFleetMachine,
+  StudioFleetWorkerAccess,
+} from "@specweave-studio/contracts/studioFleet";
 import { Link } from "@tanstack/react-router";
 import { EllipsisIcon, RefreshCwIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -27,6 +30,7 @@ import {
 import { useEnvironmentScope } from "../../state/session";
 import { addVisibleMachineToStudioFleet, useMachineWorkGrants } from "../../studio/fleet";
 import { fleetMachineHasTailnetAddress } from "../../studio/fleetAutoConnect";
+import { accessLabel } from "../../studio/fleetWorkers";
 import {
   useAccountAutoConnectStates,
   requestAccountMachineConnect,
@@ -81,6 +85,7 @@ import { incomingLine, outgoingLine } from "./machineDirections.logic";
 import { AwayAccessRequestsAll } from "../away/AwayAccessRequests";
 import { HandoffModeSettings } from "./HandoffModeSettings";
 import { IncomingWorkerAction } from "./IncomingWorkerSetup";
+import { useGrantExpiryRefresh } from "./useGrantExpiryRefresh";
 import { WaitingJoinCodes } from "./WaitingJoinCodes";
 import { isPhoneConnectShown, PhoneConnectSettings } from "./PhoneConnectSettings";
 import { SettingHelp } from "./SettingHelp";
@@ -119,6 +124,7 @@ export function MachinesSettingsPanel() {
     [rawGrants.snapshot, environments, machineName],
   );
   const grants = { ...rawGrants, snapshot: labeledSnapshot };
+  useGrantExpiryRefresh(rawGrants.snapshot, rawGrants.refresh);
   const grantChanges = useWorkGrantChanges(fleet.primaryEnvironmentId, grants);
   const hereLabel = fleet.primaryEnvironmentId
     ? machineName(
@@ -871,27 +877,38 @@ export function MachineRow({
   const detailsPanel = { id: `${panelIds}-details`, open: detailsOpen };
   const panelRef = useRef<HTMLDivElement>(null);
   // A row's Set up…, Change… or first-time Allow…: which step in the panel to bring into view.
-  const [goTo, setGoTo] = useState<{ slot: "incoming" | "outgoing"; press: number } | null>(null);
-  const openAt = (slot: "incoming" | "outgoing") => {
+  // `run` also presses the step's own action, so the row's Allow… asks at once (1606).
+  const [goTo, setGoTo] = useState<{
+    slot: "incoming" | "outgoing";
+    press: number;
+    run: boolean;
+  } | null>(null);
+  const openAt = (slot: "incoming" | "outgoing", run = false) => {
     setDetailsOpen(true);
-    setGoTo((last) => ({ slot, press: (last?.press ?? 0) + 1 }));
+    setGoTo((last) => ({ slot, press: (last?.press ?? 0) + 1, run }));
   };
   useEffect(() => {
     if (!goTo || !detailsOpen) return;
-    const step =
-      panelRef.current?.querySelector<HTMLElement>(`[data-setup-step="${goTo.slot}"]`) ??
-      panelRef.current;
-    if (!step) return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    // Only the step that was asked for is searched. With that step gone the panel itself
+    // takes the focus, so another step's action there (Add, for the other direction) is
+    // neither pressed nor left under the next key press.
+    const step = panel.querySelector<HTMLElement>(`[data-setup-step="${goTo.slot}"]`);
     // The step's own action when it can be used, else its first control other than a help
     // icon; otherwise the step itself, which says why not.
+    const action = step?.querySelector<HTMLElement>("[data-setup-action]:not([disabled])") ?? null;
     const target =
-      step.querySelector<HTMLElement>("[data-setup-action]:not([disabled])") ??
-      step.querySelector<HTMLElement>(
+      action ??
+      step?.querySelector<HTMLElement>(
         'select:not([disabled]), button:not([disabled]):not([aria-label^="About "])',
       ) ??
-      step;
+      step ??
+      panel;
     target.scrollIntoView?.({ block: "nearest" });
     target.focus({ preventScroll: true });
+    // A step that cannot run keeps the focus and says why; nothing is pressed for it.
+    if (goTo.run && action) action.click();
     // Handled: reopening the panel later from the ⋯ menu must not jump here again.
     setGoTo(null);
   }, [goTo, detailsOpen]);
@@ -1051,7 +1068,7 @@ export function MachineRow({
                 coordinatorEnvironmentId={row.environmentId}
                 durations={durations}
                 changes={grantChanges}
-                onSetUp={() => openAt("incoming")}
+                onSetUp={() => openAt("incoming", true)}
                 details={detailsPanel}
               />
             }
@@ -1218,6 +1235,38 @@ export function AllowBack({
       "this machine",
   );
   const coordinatorLabel = name(row.environmentId, row.label);
+  const locale = useLocale();
+  // The step's own text sits inside Connection details; the toast answers the press wherever it was made.
+  const granted = (grant: {
+    access: StudioFleetWorkerAccess;
+    expiresAt: string | null;
+    renewable: boolean;
+  }) => {
+    const lasts = grant.renewable
+      ? tx("renews by itself")
+      : grant.expiresAt
+        ? tx("until {date}", {
+            date: new Date(grant.expiresAt).toLocaleDateString(locale, {
+              month: "long",
+              day: "numeric",
+              year: "numeric",
+            }),
+          })
+        : null;
+    const access = tx(accessLabel(grant.access));
+    toastManager.add({
+      type: "success",
+      title: tx("{from} can now start work on {to}", { from: coordinatorLabel, to: hereLabel }),
+      description: lasts ? `${access} · ${lasts}` : access,
+    });
+    onGranted();
+  };
+  const failed = (message: string) =>
+    toastManager.add({
+      type: "error",
+      title: tx("Could not allow {machine}", { machine: coordinatorLabel }),
+      description: message,
+    });
   // The card's row already says this direction is not set up; this is its setup.
   return (
     <div className="min-w-0 space-y-1" data-slot="allow-back">
@@ -1236,7 +1285,8 @@ export function AllowBack({
             ?.serverConfig?.environment.capabilities.fleetAccountJoinWorkers === true
         }
         actionLabel={tx("Allow {coordinatorLabel}", { coordinatorLabel })}
-        onGranted={onGranted}
+        onGranted={granted}
+        onFailed={failed}
       />
     </div>
   );

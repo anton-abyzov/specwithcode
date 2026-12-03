@@ -129,6 +129,12 @@ export function rig(options?: {
     awake: false,
     promptVisible: false,
     bannerVisible: false,
+    /** 1519 security review: the banner's page said it is drawn with a working Stop. */
+    bannerReady: true,
+    /** When set, also asked each time readiness is read (a test that flips it at a given read). */
+    readyHook: null as (() => boolean) | null,
+    /** When set, the next wait for a banner to be ready waits on this. */
+    heldBannerReady: null as Promise<boolean> | null,
     displays: [
       { id: "1", label: "Built-in display", primary: true },
       { id: "2", label: "Studio Display", primary: false },
@@ -155,6 +161,14 @@ export function rig(options?: {
       readonly buttons: ReadonlyArray<string>;
     }>,
     stops: 0,
+    /** The link has a fresh helper let go of what it could have left down (it hears acks). */
+    helperRescues: false,
+    /** A failed start's process is still on its way out until this settles. */
+    startExited: null as Promise<void> | null,
+    /** When set, the fresh helper letting go of an older helper's keys finishes on this. */
+    heldOrphanRelease: null as Promise<boolean> | null,
+    /** When set, the fake helper's exit after `stop` waits on this. */
+    heldExit: null as Promise<void> | null,
     onBlocked: null as ((blocked: ScreenShareTypingBlock | null) => void) | null,
     onExit: null as (() => void) | null,
     actions: [] as Array<ScreenShareAction>,
@@ -172,7 +186,9 @@ export function rig(options?: {
     /** Times the session told the helper to drop the Type text records it still has. */
     typingStops: 0,
   };
-  const sessions = new ScreenShareSessions({
+  /** Every busy flag the host would publish to the relay, in order (the relay keeps the last). */
+  const published: Array<boolean> = [];
+  const sessions: ScreenShareSessions = new ScreenShareSessions({
     store,
     platformSupported: options?.supported !== false,
     screenRecording: () => state.screenRecording,
@@ -216,6 +232,12 @@ export function rig(options?: {
       hide: () => {
         state.bannerVisible = false;
       },
+      ready: () => state.bannerVisible && state.bannerReady && (state.readyHook?.() ?? true),
+      whenReady: () => {
+        const held = state.heldBannerReady;
+        state.heldBannerReady = null;
+        return held ?? Promise.resolve(state.bannerReady);
+      },
     },
     capture: {
       displays: () => state.displays,
@@ -230,7 +252,9 @@ export function rig(options?: {
         state.awake = on;
       },
     },
-    changed: () => {},
+    changed: () => {
+      published.push(sessions.status().busy);
+    },
     ...(options?.control === undefined
       ? {}
       : {
@@ -251,7 +275,10 @@ export function rig(options?: {
               if (options.helper !== undefined) return options.helper(events);
               if (control.heldStart !== null) await control.heldStart;
               if (control.startResult !== "ok")
-                return { kind: control.startResult } as ScreenControlStart;
+                return {
+                  kind: control.startResult,
+                  ...(control.startExited === null ? {} : { exited: control.startExited }),
+                } as ScreenControlStart;
               return {
                 kind: "ok",
                 link: {
@@ -264,18 +291,22 @@ export function rig(options?: {
                   },
                   release: (held) => {
                     control.releases.push(held);
-                    return Promise.resolve();
+                    return Promise.resolve(true);
                   },
                   action: (action) => {
                     control.actions.push(action);
                   },
                   actions: control.helperActions,
+                  rescues: control.helperRescues,
                   text: control.helperText,
                   stopTyping: () => {
                     control.typingStops += 1;
                   },
                   stop: () => {
                     control.stops += 1;
+                    const held = control.heldExit;
+                    control.heldExit = null;
+                    return held ?? Promise.resolve();
                   },
                 },
               };
@@ -288,6 +319,7 @@ export function rig(options?: {
                   : null,
             releaseOrphaned: (held) => {
               control.orphaned.push(held);
+              return control.heldOrphanRelease ?? Promise.resolve(true);
             },
             controlled: (on) => {
               control.controlled = on;
@@ -312,6 +344,7 @@ export function rig(options?: {
   };
   return {
     sessions,
+    published,
     store,
     file,
     state,

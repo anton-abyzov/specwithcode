@@ -1,3 +1,7 @@
+// @effect-diagnostics nodeBuiltinImport:off - A small best-effort file, read once.
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -7,20 +11,17 @@ import type { Project, ProjectId, ProviderInstanceId } from "@specweave-studio/c
 import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
 
 import {
-  foldersOverlap,
-  NOT_UPDATED,
+  behindMessage,
   projectRepositories,
-  repositorySyncNotice,
+  repositorySyncNotes,
   syncRepositories,
-  savedRepositoryFolder,
   takeProjectMoved,
-  type RepositorySyncNotice,
+  type RepositorySyncNote,
 } from "../fleet/repositorySync.ts";
 import * as ServerConfig from "../config.ts";
 import { isScratchWorkspaceRoot } from "./scratchProject.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as IdAllocator from "../orchestration-v2/IdAllocator.ts";
-import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import type {
   ProviderAdapterV2SessionRuntime,
   ProviderAdapterV2TurnInput,
@@ -28,50 +29,53 @@ import type {
 
 /** The wait a thread's first turn accepts; whatever is unfinished then is simply left. */
 const SYNC_TIMEOUT = Duration.seconds(30);
-const SAME_SKIPS_QUIET_MS = 60 * 60 * 1000;
+const QUIET_MS = 24 * 60 * 60 * 1000;
+const MEMORY_FILE = "repository-notices.json";
 
-/** What each project was last told it skipped, so every new thread does not repeat it. */
-const lastSkips = new Map<string, { readonly text: string; readonly at: number }>();
-
-/** Drops the skipped lines a project has already been told about within the hour. */
-export function quietRepeatedSkips(
-  projectId: string,
-  notice: RepositorySyncNotice | null,
-  now: number,
-): RepositorySyncNotice | null {
-  if (notice === null) return null;
-  const last = lastSkips.get(projectId);
-  const repeated =
-    notice.skipped !== "" && last?.text === notice.skipped && now - last.at < SAME_SKIPS_QUIET_MS;
-  if (!repeated) {
-    if (notice.skipped !== "") lastSkips.set(projectId, { text: notice.skipped, at: now });
-    return notice;
-  }
-  const rest = notice.message
-    .split("\n")
-    .filter((line) => !line.startsWith(`${NOT_UPDATED} `))
-    .join("\n");
-  return rest === "" ? null : { ...notice, message: rest, skipped: "" };
-}
-
-type BusyProject = Pick<Project, "workspaceRoot" | "workspaceSettings">;
-
-/** The folders a running thread can write in: its own, and the project's saved ones. */
-export function threadFolders(
-  worktreePath: string | null,
-  project: BusyProject | null,
-): ReadonlyArray<string> {
-  const environment = project?.workspaceSettings?.environment;
-  const saved = [
-    ...(environment?.additionalFolders ?? []),
-    ...(project === null
-      ? []
-      : (environment?.repositories ?? []).map((repository) =>
-          savedRepositoryFolder(project.workspaceRoot, repository),
-        )),
-  ];
-  if (worktreePath !== null) return [worktreePath, ...saved];
-  return project === null ? saved : [project.workspaceRoot, ...saved];
+/**
+ * What each project was told about its folders in the last 24 hours. The app restarts with
+ * every release, so it lives in a file; without one it lasts until the restart.
+ */
+export function makeNoticeMemory(file: string) {
+  let loaded: Promise<Map<string, number>> | undefined;
+  const load = async () => {
+    const told = new Map<string, number>();
+    try {
+      const saved: unknown = JSON.parse(await NodeFSP.readFile(file, "utf8"));
+      for (const [key, at] of Object.entries(saved ?? {}))
+        if (typeof at === "number") told.set(key, at);
+    } catch {
+      // Missing or unreadable: start from nothing.
+    }
+    return told;
+  };
+  let saving: Promise<void> = Promise.resolve();
+  const save = (told: ReadonlyMap<string, number>) => {
+    saving = saving
+      .then(async () => {
+        const temporary = `${file}.tmp`;
+        await NodeFSP.writeFile(temporary, JSON.stringify(Object.fromEntries(told)), {
+          mode: 0o600,
+        });
+        await NodeFSP.rename(temporary, file);
+      })
+      .catch(() => undefined);
+    return saving;
+  };
+  /** The notes the project has not been told yet, remembered as told from now on. */
+  return async (
+    projectId: string,
+    notes: ReadonlyArray<RepositorySyncNote>,
+    now: number,
+  ): Promise<ReadonlyArray<RepositorySyncNote>> => {
+    if (notes.length === 0) return [];
+    const told = await (loaded ??= load());
+    for (const [key, at] of told) if (at > now || now - at >= QUIET_MS) told.delete(key);
+    const fresh = notes.filter((note) => !told.has(`${projectId}:${note.key}`));
+    for (const note of fresh) told.set(`${projectId}:${note.key}`, now);
+    if (fresh.length > 0) await save(told);
+    return fresh;
+  };
 }
 
 const REMEMBERED_RUNS = 1000;
@@ -98,31 +102,26 @@ export function makeFirstPassOfRun() {
 export const makeRepositorySyncRuntime = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
-  const projections = yield* ProjectionStore.ProjectionStoreV2;
   const config = yield* ServerConfig.ServerConfig;
   const firstPassOfRun = makeFirstPassOfRun();
-
-  /** Folders other running threads work in; null when they cannot be read. */
-  const busyFolders = <E>(
-    turn: ProviderAdapterV2TurnInput,
-    read: (projectId: ProjectId) => Effect.Effect<Option.Option<Project>, E>,
-  ) =>
-    Effect.gen(function* () {
-      const shell = yield* projections.getShellSnapshot();
-      const folders: Array<string> = [];
-      for (const thread of shell.threads) {
-        if (thread.id === turn.threadId || thread.activeRunId === null) continue;
-        if (thread.deletedAt !== null) continue;
-        const project = yield* read(thread.projectId);
-        folders.push(...threadFolders(thread.worktreePath, Option.getOrNull(project)));
-      }
-      return folders;
-    }).pipe(Effect.orElseSucceed(() => null));
+  let memory: ReturnType<typeof makeNoticeMemory> | undefined;
+  const untold = (projectId: string, notes: ReadonlyArray<RepositorySyncNote>, now: number) =>
+    (memory ??= makeNoticeMemory(NodePath.join(config.stateDir, MEMORY_FILE)))(
+      projectId,
+      notes,
+      now,
+    );
 
   const record = (
     turn: ProviderAdapterV2TurnInput,
     providerInstanceId: ProviderInstanceId,
-    notice: RepositorySyncNotice,
+    notice: {
+      /** Clients colour the row by it: "repositories-behind" is not a warning. */
+      readonly signal: "repositories-behind" | "repositories-synced";
+      readonly title: string;
+      readonly message: string;
+      readonly ordinal: number;
+    },
   ) =>
     Effect.gen(function* () {
       const now = yield* DateTime.now;
@@ -139,7 +138,7 @@ export const makeRepositorySyncRuntime = Effect.gen(function* () {
             payload: {
               id: idAllocator.derive.runSignalTurnItem({
                 runId: turn.runId,
-                signal: "repositories-synced",
+                signal: notice.signal,
               }),
               threadId: turn.threadId,
               runId: turn.runId,
@@ -149,7 +148,7 @@ export const makeRepositorySyncRuntime = Effect.gen(function* () {
               nativeItemRef: null,
               parentItemId: null,
               // Before the environment notice, imported context and the user message.
-              ordinal: turn.runOrdinal * 100 - 3,
+              ordinal: turn.runOrdinal * 100 + notice.ordinal,
               status: "completed",
               title: notice.title,
               startedAt: now,
@@ -163,34 +162,53 @@ export const makeRepositorySyncRuntime = Effect.gen(function* () {
       });
     });
 
-  const sync = <E>(
+  const sync = (
     turn: ProviderAdapterV2TurnInput,
     project: Project,
     providerInstanceId: ProviderInstanceId,
-    read: (projectId: ProjectId) => Effect.Effect<Option.Option<Project>, E>,
   ) =>
     Effect.gen(function* () {
-      const busy = yield* busyFolders(turn, read);
       const results = yield* Effect.tryPromise((signal) =>
         projectRepositories(project, { signal }).then((paths) =>
-          syncRepositories({
-            paths,
-            // Without the list of running threads, every checkout counts as in use.
-            inUse: async (path) => busy === null || foldersOverlap(path, busy),
-            signal,
-          }),
+          syncRepositories({ paths, signal }),
         ),
       ).pipe(Effect.timeoutOption(SYNC_TIMEOUT));
       const now = yield* Clock.currentTimeMillis;
-      const notice = Option.isNone(results)
-        ? {
-            title: "Repositories not updated",
-            message:
-              "Repositories were still updating after 30 seconds; the thread started anyway.",
-            skipped: "",
-          }
-        : quietRepeatedSkips(project.id, repositorySyncNotice(results.value), now);
-      if (notice !== null) yield* record(turn, providerInstanceId, notice);
+      const found: ReadonlyArray<RepositorySyncNote> = Option.isNone(results)
+        ? [
+            {
+              key: "timeout",
+              level: "problem",
+              text: "Repositories were still being checked after 30 seconds; the thread started anyway.",
+            },
+          ]
+        : repositorySyncNotes(results.value);
+      // A thread with its own worktree doesn't work in the project's folders, so how far
+      // behind they are doesn't matter to it. An origin that is down still does.
+      const ownWorktree = turn.appThread.worktreePath !== null;
+      const notes = yield* Effect.promise(() =>
+        untold(
+          project.id,
+          ownWorktree ? found.filter((note) => note.level === "problem") : found,
+          now,
+        ),
+      );
+      const problems = notes.filter((note) => note.level === "problem");
+      if (problems.length > 0)
+        yield* record(turn, providerInstanceId, {
+          signal: "repositories-synced",
+          title: "Repositories not checked",
+          message: problems.map((note) => note.text).join("\n"),
+          ordinal: -4,
+        });
+      const behind = notes.filter((note) => note.level === "behind");
+      if (behind.length > 0)
+        yield* record(turn, providerInstanceId, {
+          signal: "repositories-behind",
+          title: "Folders behind origin",
+          message: behindMessage(behind),
+          ordinal: -3,
+        });
     }).pipe(Effect.catchCause((cause) => Effect.logWarning("Could not sync repositories", cause)));
 
   return <E>(
@@ -211,7 +229,7 @@ export const makeRepositorySyncRuntime = Effect.gen(function* () {
         // belongs to other chats, which this thread has nothing to do with.
         if (isPersonalAssistantProject(project.value)) return;
         if (isScratchWorkspaceRoot(config.baseDir, project.value.workspaceRoot)) return;
-        yield* sync(turn, project.value, providerInstanceId, read);
+        yield* sync(turn, project.value, providerInstanceId);
       });
     return {
       ...session,

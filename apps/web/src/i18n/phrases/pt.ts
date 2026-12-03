@@ -16,6 +16,7 @@ import { mcpSignInPt } from "./mcpSignIn/pt";
 import { deviceStepsPt } from "./deviceSteps/pt";
 import { previewUnreachablePt } from "./previewUnreachable/pt";
 import { guidedAddPt } from "./guidedAdd/pt";
+import { starNoticePt } from "./starNotice/pt";
 
 /** Brazilian Portuguese Settings titles and labels, "você", as in the message catalog. */
 export const pt: PhraseCatalog = {
@@ -26,6 +27,7 @@ export const pt: PhraseCatalog = {
   ...deviceStepsPt,
   ...previewUnreachablePt,
   ...guidedAddPt,
+  ...starNoticePt,
   ...handoffPt,
   ...iphonePt,
   ...machineLabelsPt,
@@ -5104,6 +5106,9 @@ export const pt: PhraseCatalog = {
     "O caminho do AppImage não pode ser gravado no comando. Mova o AppImage para uma pasta mais simples e abra-o de lá.",
   "Could not write {path} ({error}).": "Não foi possível gravar {path} ({error}).",
   "until you stop it": "até você parar",
+  "renews by itself": "renova sozinho",
+  "{from} can now start work on {to}": "{from} agora pode iniciar trabalho em {to}",
+  "Could not allow {machine}": "Não foi possível permitir {machine}",
   "1 running thread stops at {time}.": "1 thread em execução para às {time}.",
   "{count} running threads stop at {time}.": "{count} threads em execução param às {time}.",
   "Its access ran out {date}.": "O acesso expirou em {date}.",

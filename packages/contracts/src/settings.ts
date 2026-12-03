@@ -1015,8 +1015,9 @@ const CLAUDE_AUTO_COMPACT_WINDOW_PATTERN = /^(?:|auto|[1-9]\d{5}|1000000)$/;
 /**
  * Where Claude sessions compact when the setting is left empty. The app
  * passes the smaller of this and the selected context window, so it only
- * changes sessions with 1M selected, which would otherwise carry close to 1M
- * cached tokens on every turn before compacting.
+ * changes sessions with 1M selected. Claude Code 2.1.334 made near 400K its
+ * own default on most current 1M models (rolling out); passing the number
+ * keeps it the same on every version and account, and the meter can show it.
  */
 export const DEFAULT_CLAUDE_AUTO_COMPACT_WINDOW = 400_000;
 
@@ -1071,7 +1072,7 @@ export const ClaudeSettings = makeProviderSettingsSchema(
       Schema.annotateKey({
         title: "Auto-compact after",
         description:
-          "Compact after 100,000 to 1,000,000 tokens, never past the context window chosen for the model. Empty means 400,000, which keeps 1M-context models from resending close to 1M tokens every turn. Enter auto for Claude Code's own setting. Applies to Claude sessions started after the change; a running thread keeps its value.",
+          "Compact after 100,000 to 1,000,000 tokens, never past the context window chosen for the model. Empty means 400,000. Enter 1000000 to keep the full 1M window; /autocompact 1m does not change it here, because this setting outranks the command. Only CLAUDE_CODE_AUTO_COMPACT_WINDOW outranks the setting. Enter auto to leave Claude Code's own settings in charge: a window from its settings files or your /autocompact choice, else its default (near 400,000 on most current 1M models from Claude Code 2.1.334, about 967,000 before). Applies to Claude sessions started after the change; a running thread keeps its value.",
         providerSettingsForm: {
           placeholder: "400000",
           clearWhenEmpty: "omit",

@@ -1,7 +1,4 @@
-import {
-  safeGitConfigEntries,
-  type SafeGitConfigOptions,
-} from "./folderTransfer/safeGitConfig.ts";
+import { safeGitConfigEntries, type SafeGitConfigOptions } from "./folderTransfer/safeGitConfig.ts";
 
 /**
  * `.git/config` keys an existing copy may hold beyond the folder copy's safe list

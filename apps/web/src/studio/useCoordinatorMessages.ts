@@ -5,13 +5,14 @@
  * background too: a step must reach a person who is not looking at the window.
  */
 import type { CoordinatorMessageView, EnvironmentId, ProjectId } from "@specweave-studio/contracts";
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { useLiveRefresh } from "../hooks/useLiveRefresh";
 import { useEnvironmentQuery } from "../state/query";
 import { projectWorkspace } from "./projectWorkspace";
 
 export const COORDINATOR_MESSAGES_REFRESH_MS = 10_000;
+export const COORDINATOR_MESSAGES_HIDDEN_REFRESH_MS = 60_000;
 
 const NONE: readonly CoordinatorMessageView[] = [];
 
@@ -28,17 +29,54 @@ export function useCoordinatorMessages(input: {
   const query = useEnvironmentQuery(
     enabled ? projectWorkspace.coordinatorMessages({ environmentId, input: { projectId } }) : null,
   );
-  useLiveRefresh(query.refresh, {
+  const { refresh } = query;
+  const isPendingRef = useRef(query.isPending);
+  useEffect(() => {
+    isPendingRef.current = query.isPending;
+  }, [query.isPending]);
+  const lastRefreshedAtRef = useRef(0);
+  const refreshIfIdle = useCallback(() => {
+    if (isPendingRef.current) return;
+    lastRefreshedAtRef.current = Date.now();
+    refresh();
+  }, [refresh]);
+  useLiveRefresh(refreshIfIdle, {
     enabled: enabled && !background,
     key: `coordinator-messages:${environmentId}:${projectId}`,
     intervalMs: COORDINATOR_MESSAGES_REFRESH_MS,
   });
-  const { refresh } = query;
   useEffect(() => {
     if (!enabled || !background) return;
-    const timer = window.setInterval(refresh, COORDINATOR_MESSAGES_REFRESH_MS);
-    return () => window.clearInterval(timer);
-  }, [background, enabled, refresh]);
+    lastRefreshedAtRef.current = Date.now();
+    let timer: number | undefined;
+    const isHidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
+    const schedule = () => {
+      if (timer !== undefined) window.clearInterval(timer);
+      const intervalMs = isHidden()
+        ? COORDINATOR_MESSAGES_HIDDEN_REFRESH_MS
+        : COORDINATOR_MESSAGES_REFRESH_MS;
+      timer = window.setInterval(refreshIfIdle, intervalMs);
+    };
+    schedule();
+    const onVisibilityChange = () => {
+      schedule();
+      if (
+        !isHidden() &&
+        Date.now() - lastRefreshedAtRef.current >= COORDINATOR_MESSAGES_REFRESH_MS
+      ) {
+        refreshIfIdle();
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    }
+    return () => {
+      if (timer !== undefined) window.clearInterval(timer);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
+    };
+  }, [background, enabled, refreshIfIdle]);
   const list = query.data?.messages ?? NONE;
   const byId = useMemo(() => new Map(list.map((message) => [message.id, message])), [list]);
   return { list, byId };

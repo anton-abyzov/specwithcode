@@ -46,6 +46,19 @@ import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
 export type SettlementPullRequest = ResolutionPullRequest;
 
 export const QUEUED_TURN_START_GRACE_MS = 2 * 60 * 1_000;
+export const PERIODIC_LOOKUP_COOLDOWN_ACTIVE_MS = 5 * 60 * 1_000;
+export const PERIODIC_LOOKUP_COOLDOWN_IDLE_MS = 10 * 60 * 1_000;
+export const PERIODIC_LOOKUP_ACTIVE_WINDOW_MS = 60 * 60 * 1_000;
+
+interface PeriodicLookupRecord {
+  readonly checkedAtMs: number;
+  readonly maxUpdatedAtMs: number;
+}
+
+interface SweepWorkItem {
+  readonly threadId: ThreadId | undefined;
+  readonly periodic: boolean;
+}
 
 function toMillis(value: DateTime.Utc | null | undefined): number | null {
   return value == null ? null : DateTime.toEpochMillis(value);
@@ -130,6 +143,12 @@ export function isAutoSettlementCandidate(
   // A live run, or background work that will wake the agent, is not
   // staleness. A dev server left running is: the agent is done.
   if (thread.activityRunStatus != null) return false;
+  // The watch owns the merge follow-up and ends atomically with queuing it.
+  if (
+    visibleThreadPullRequests(thread.pullRequests ?? []).some((link) => link.watch !== undefined)
+  ) {
+    return false;
+  }
   if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])) return false;
   if (threadHasQueuedTurnStart(thread, nowMs)) return false;
   const snoozedUntilMs = toMillis(thread.snoozedUntil);
@@ -244,9 +263,12 @@ export const make = Effect.gen(function* () {
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const lifecycleEvidenceRequired = yield* LifecycleEvidenceActivation;
 
+  const lastLookupByGroup = new Map<string, PeriodicLookupRecord>();
+
   const sweep = Effect.fn("ThreadSettlementServiceV2.sweep")(function* (
     mergedPullRequest: PullRequestService.PullRequestMergeEvent | null,
     threadId?: ThreadId,
+    periodic = false,
   ) {
     const settings = yield* settingsService.getSettings;
     const mergeSettlementEnabled = autoSettlementConfigured(settings);
@@ -257,7 +279,10 @@ export const make = Effect.gen(function* () {
     const threads = yield* projections.getSettlementCandidates(threadId, {
       receiptsOnly: !mergeSettlementEnabled,
     });
-    if (threads.length === 0) return;
+    if (threads.length === 0) {
+      if (periodic && threadId === undefined) lastLookupByGroup.clear();
+      return;
+    }
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
     // A merge event re-sweeps every candidate, not just the threads linked to
     // the merged pull request: most threads carry no link and settle from
@@ -329,13 +354,19 @@ export const make = Effect.gen(function* () {
         ),
       { concurrency: 8, discard: true },
     );
-    if (!mergeSettlementEnabled) return;
+    if (!mergeSettlementEnabled) {
+      if (periodic && threadId === undefined) lastLookupByGroup.clear();
+      return;
+    }
     // An adjudicated thread follows its receipt even when the legacy merge
     // setting is on. A merge cannot override an open delivery obligation.
     const candidates = stableCandidates.filter(
       (thread) => thread.lifecycleReceipt == null && isAutoSettlementCandidate(thread, nowMs),
     );
-    if (candidates.length === 0) return;
+    if (candidates.length === 0) {
+      if (periodic && threadId === undefined) lastLookupByGroup.clear();
+      return;
+    }
     const projectShells = yield* projectStore.listShells();
     const projects = new Map(projectShells.map((project) => [project.id, project]));
 
@@ -507,9 +538,17 @@ export const make = Effect.gen(function* () {
     if (mergedPullRequest !== null) {
       // The merge just confirmed a terminal state the lookup caches can still
       // call open (branch answers live two minutes, the sweep runs every
-      // minute). Drop cached branch answers; the provider summary still has to
-      // confirm passing checks and review readiness after this merge.
-      const cwds = [...new Set(lookupCwdByThreadId.values())];
+      // minute). Drop cached branch answers only for the merged PR's project so
+      // unrelated projects keep their warm git status cache; the provider
+      // summary still confirms checks and review readiness after this merge.
+      const cwds = [
+        ...new Set(
+          lookupCandidates
+            .filter((thread) => thread.projectId === mergedPullRequest.projectId)
+            .map((thread) => lookupCwdByThreadId.get(thread.id))
+            .filter((cwd): cwd is string => cwd !== undefined),
+        ),
+      ];
       yield* Effect.forEach(cwds, (cwd) => git.invalidateStatus(cwd), {
         concurrency: 8,
         discard: true,
@@ -534,6 +573,11 @@ export const make = Effect.gen(function* () {
       );
     };
     const groups = Map.groupBy(lookupCandidates, lookupKey);
+    if (periodic && threadId === undefined) {
+      for (const key of lastLookupByGroup.keys()) {
+        if (!groups.has(key)) lastLookupByGroup.delete(key);
+      }
+    }
 
     const pullRequestFor = Effect.fn("ThreadSettlementServiceV2.pullRequestFor")(function* (
       group: ReadonlyArray<(typeof lookupCandidates)[number]>,
@@ -573,11 +617,38 @@ export const make = Effect.gen(function* () {
     });
 
     yield* Effect.forEach(
-      groups.values(),
-      (group) =>
+      groups.entries(),
+      ([groupKey, group]) =>
         Effect.gen(function* () {
-          const pullRequest = yield* pullRequestFor(group);
+          const maxUpdatedAtMs = group.reduce(
+            (latest, thread) => Math.max(latest, DateTime.toEpochMillis(thread.updatedAt)),
+            Number.NEGATIVE_INFINITY,
+          );
+          if (periodic) {
+            const previous = lastLookupByGroup.get(groupKey);
+            const cooldownMs =
+              nowMs - maxUpdatedAtMs <= PERIODIC_LOOKUP_ACTIVE_WINDOW_MS
+                ? PERIODIC_LOOKUP_COOLDOWN_ACTIVE_MS
+                : PERIODIC_LOOKUP_COOLDOWN_IDLE_MS;
+            if (
+              previous !== undefined &&
+              maxUpdatedAtMs <= previous.maxUpdatedAtMs &&
+              nowMs - previous.checkedAtMs < cooldownMs
+            ) {
+              return;
+            }
+          }
+          const pullRequest = yield* pullRequestFor(group).pipe(
+            Effect.tapCause((cause) =>
+              Cause.hasInterruptsOnly(cause)
+                ? Effect.void
+                : Effect.sync(() => {
+                    lastLookupByGroup.set(groupKey, { checkedAtMs: nowMs, maxUpdatedAtMs });
+                  }),
+            ),
+          );
           if (pullRequest === undefined) return;
+          lastLookupByGroup.set(groupKey, { checkedAtMs: nowMs, maxUpdatedAtMs });
           yield* Effect.forEach(group, (thread) => settleThread(thread, pullRequest), {
             discard: true,
           });
@@ -598,11 +669,12 @@ export const make = Effect.gen(function* () {
   const runSweep = (
     mergedPullRequest: PullRequestService.PullRequestMergeEvent | null,
     threadId?: ThreadId,
+    periodic = false,
   ) =>
     // A sweep runs git as child processes and dispatches settlements: it waits while an
     // update is held or its install gate is live, so the helper finds the service idle.
     updateHold.awaitReleased.pipe(
-      Effect.andThen(sweep(mergedPullRequest, threadId)),
+      Effect.andThen(sweep(mergedPullRequest, threadId, periodic)),
       Effect.catchCause((cause) =>
         Cause.hasInterruptsOnly(cause)
           ? Effect.failCause(cause)
@@ -611,8 +683,8 @@ export const make = Effect.gen(function* () {
             }),
       ),
     );
-  const worker = yield* makeDrainableWorker((threadId: ThreadId | undefined) =>
-    runSweep(null, threadId),
+  const worker = yield* makeDrainableWorker((item: SweepWorkItem) =>
+    runSweep(null, item.threadId, item.periodic),
   );
 
   // Settling closes the thread's shells that sit at an idle prompt, so they stop
@@ -662,16 +734,16 @@ export const make = Effect.gen(function* () {
         return closeEndedThreadTerminals(event.threadId, true);
       case "thread.pull-request-synced":
       case "provider-session.detached":
-        return worker.enqueue(event.threadId);
+        return worker.enqueue({ threadId: event.threadId, periodic: false });
       case "provider-session.updated":
         return event.payload.status !== "starting" && event.payload.status !== "running"
-          ? worker.enqueue(event.threadId)
+          ? worker.enqueue({ threadId: event.threadId, periodic: false })
           : Effect.void;
       case "run.updated":
         return ["completed", "interrupted", "failed", "cancelled", "rolled_back"].includes(
           event.payload.status,
         )
-          ? worker.enqueue(event.threadId)
+          ? worker.enqueue({ threadId: event.threadId, periodic: false })
           : Effect.void;
       default:
         return Effect.void;
@@ -688,7 +760,7 @@ export const make = Effect.gen(function* () {
     let lastSettlementSettings = autoSettlementSettingsKey(initialSettings);
     yield* forkParked(
       Effect.gen(function* () {
-        yield* worker.enqueue(undefined);
+        yield* worker.enqueue({ threadId: undefined, periodic: true });
         yield* worker.drain;
       }).pipe(Effect.repeat(Schedule.spaced("1 minute")), Effect.asVoid),
     );
@@ -699,10 +771,12 @@ export const make = Effect.gen(function* () {
           return Effect.void;
         }
         lastSettlementSettings = key;
-        return worker.enqueue(undefined);
+        return worker.enqueue({ threadId: undefined, periodic: false });
       }),
     );
-    yield* forkParked(Stream.runForEach(mergedPullRequests, (event) => runSweep(event)));
+    yield* forkParked(
+      Stream.runForEach(mergedPullRequests, (event) => runSweep(event, undefined, false)),
+    );
     yield* forkParked(
       Stream.runForEach(events, processEvent).pipe(
         Effect.catchCause((cause) =>
