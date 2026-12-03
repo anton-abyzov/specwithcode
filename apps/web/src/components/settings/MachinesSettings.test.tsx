@@ -1195,6 +1195,80 @@ describe("Machine card: Set up… and Allow… always land on a step", () => {
       expect(requestConfirmDialog).toHaveBeenCalledTimes(2);
     });
 
+    it("asks once while the confirmation is open, at the level chosen in the step", async () => {
+      let answer: (confirmed: boolean) => void = () => {};
+      vi.mocked(requestConfirmDialog).mockImplementation(
+        () => new Promise<boolean>((resolve) => (answer = resolve)),
+      );
+      const card = await mount();
+      // Open the step without asking, and choose a level other than the default.
+      const more = card.querySelector<HTMLButtonElement>('[aria-label="More for ministorm"]')!;
+      more.focus();
+      await act(async () => {
+        more.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }),
+        );
+      });
+      await act(async () => {
+        document
+          .querySelector<HTMLElement>("[data-connection-details]")!
+          .dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+          );
+      });
+      // The ⋯ menu only opens the panel: nothing is asked.
+      expect(requestConfirmDialog).not.toHaveBeenCalled();
+      const select = card.querySelector<HTMLSelectElement>('[data-setup-step="incoming"] select')!;
+      const other = [...select.options].find((option) => option.value !== select.value)!;
+      await act(async () => {
+        const setValue = Object.getOwnPropertyDescriptor(
+          HTMLSelectElement.prototype,
+          "value",
+        )!.set!;
+        setValue.call(select, other.value);
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await press(card);
+      await press(card);
+      // The second press finds the step busy: one confirmation, and nothing sent yet.
+      expect(requestConfirmDialog).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(requestConfirmDialog).mock.calls[0]![0]).toContain(
+        `capped at ${other.textContent}`,
+      );
+      expect(runtime.readMachines).not.toHaveBeenCalled();
+      expect(runtime.allowWorkers).not.toHaveBeenCalled();
+      await act(async () => {
+        answer(true);
+        for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+      });
+      expect(runtime.allowWorkers).toHaveBeenCalledTimes(1);
+      expect(runtime.allowWorkers).toHaveBeenCalledWith(m2, { id: "line-m4", access: other.value });
+    });
+
+    it("never presses the other direction's Add when the allow step is gone", async () => {
+      const card = await mount();
+      const allow = card.querySelector<HTMLButtonElement>('[data-direction-action="allow-setup"]')!;
+      // The grants answer is lost between the press and the panel opening: no allow step.
+      await act(async () => {
+        allow.click();
+        runtime.grants = null;
+        root.render(<MachinesSettingsPanel />);
+      });
+      await act(async () => {
+        for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+      });
+      expect(card.querySelector('[data-setup-step="incoming"]')).toBeNull();
+      // Add for the other direction is there and enabled, and was left alone.
+      const add = card.querySelector<HTMLButtonElement>(
+        '[data-setup-step="outgoing"] [data-setup-action]',
+      )!;
+      expect(add.textContent).toBe("Add ministorm");
+      expect(add.disabled).toBe(false);
+      expect(requestConfirmDialog).not.toHaveBeenCalled();
+      expect(runtime.addMachine).not.toHaveBeenCalled();
+      expect(runtime.allowWorkers).not.toHaveBeenCalled();
+    });
+
     it("says a failure in a toast as well as under the button", async () => {
       runtime.allowWorkers.mockRejectedValue(new Error("Machine offline"));
       const card = await mount();

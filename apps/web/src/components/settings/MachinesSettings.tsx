@@ -85,6 +85,7 @@ import { incomingLine, outgoingLine } from "./machineDirections.logic";
 import { AwayAccessRequestsAll } from "../away/AwayAccessRequests";
 import { HandoffModeSettings } from "./HandoffModeSettings";
 import { IncomingWorkerAction } from "./IncomingWorkerSetup";
+import { useGrantExpiryRefresh } from "./useGrantExpiryRefresh";
 import { WaitingJoinCodes } from "./WaitingJoinCodes";
 import { isPhoneConnectShown, PhoneConnectSettings } from "./PhoneConnectSettings";
 import { SettingHelp } from "./SettingHelp";
@@ -123,6 +124,7 @@ export function MachinesSettingsPanel() {
     [rawGrants.snapshot, environments, machineName],
   );
   const grants = { ...rawGrants, snapshot: labeledSnapshot };
+  useGrantExpiryRefresh(rawGrants.snapshot, rawGrants.refresh);
   const grantChanges = useWorkGrantChanges(fleet.primaryEnvironmentId, grants);
   const hereLabel = fleet.primaryEnvironmentId
     ? machineName(
@@ -887,9 +889,8 @@ export function MachineRow({
   };
   useEffect(() => {
     if (!goTo || !detailsOpen) return;
-    const step =
-      panelRef.current?.querySelector<HTMLElement>(`[data-setup-step="${goTo.slot}"]`) ??
-      panelRef.current;
+    const asked = panelRef.current?.querySelector<HTMLElement>(`[data-setup-step="${goTo.slot}"]`);
+    const step = asked ?? panelRef.current;
     if (!step) return;
     // The step's own action when it can be used, else its first control other than a help
     // icon; otherwise the step itself, which says why not.
@@ -902,8 +903,10 @@ export function MachineRow({
       step;
     target.scrollIntoView?.({ block: "nearest" });
     target.focus({ preventScroll: true });
-    // A step that cannot run keeps the focus and says why; nothing is pressed for it.
-    if (goTo.run && action) action.click();
+    // Only the step that was asked for is pressed. One that cannot run keeps the focus and
+    // says why, and with the step gone the panel takes the focus: another step's action
+    // there (Add, for the other direction) is never pressed for this one.
+    if (goTo.run && action && asked?.contains(action)) action.click();
     // Handled: reopening the panel later from the ⋯ menu must not jump here again.
     setGoTo(null);
   }, [goTo, detailsOpen]);
