@@ -101,7 +101,7 @@ import { ProjectThreadCard, ProjectThreadChip } from "./ProjectThreadCards";
 import { RemoteWorkerCardList } from "./RemoteWorkerCards";
 import { CoordinatorAccessWaiting } from "./CoordinatorAccessWaiting";
 import { accessWaitingThreads } from "../../studio/accessWaiting";
-import { REMOTE_WORKERS_REFRESH_MS, useProjectRemoteWorkers } from "../../studio/fleet";
+import { useProjectRemoteWorkers } from "../../studio/fleet";
 import { placeRemoteWorkers } from "../../studio/remoteWorkerCards";
 import { CoordinatorMessageCard, CoordinatorOutgoingMessages } from "./CoordinatorMessageCard";
 import {
@@ -110,7 +110,6 @@ import {
   useConversationCoordinatorMessages,
   usePeerMessagePlacement,
 } from "./ConversationCoordinatorMessages";
-import { useLiveRefresh } from "../../hooks/useLiveRefresh";
 import { forgetReadingPlaces, useConversationFollow } from "./useConversationFollow";
 import { JumpToLatestButton } from "../chat/JumpToLatestButton";
 import { linkedThreadIds, newThreadsByMessage } from "../../studio/projectThreadMentions";
@@ -569,11 +568,6 @@ export function CoordinatorConversation({
     ...peerThreads,
   ]);
   const [peerOnly, setPeerOnly] = useState(false);
-  useLiveRefresh(remote.refresh, {
-    enabled: remote.available,
-    key: `remote-workers:${project.environmentId}:${project.id}`,
-    intervalMs: REMOTE_WORKERS_REFRESH_MS,
-  });
   // Only the latest messages mount; scrolling up or "Show earlier" mounts more.
   // A find in this conversation mounts them all, so every match can be found, and
   // they stay mounted once it closes: the match it went to stays where it is.

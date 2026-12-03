@@ -816,6 +816,8 @@ describe("EnvironmentThreads", () => {
         yield* TestClock.adjust("1 second");
       }
       expect(yield* Ref.get(harness.savedThreads)).toHaveLength(1);
+      yield* TestClock.adjust("20 seconds");
+      expect(yield* Ref.get(harness.savedThreads)).toHaveLength(1);
       yield* TestClock.adjust("1 second");
       expect((yield* Ref.get(harness.savedThreads)).map((saved) => saved.snapshotSequence)).toEqual(
         [1, 10],
@@ -1095,7 +1097,7 @@ describe("EnvironmentThreads", () => {
           Option.isSome(value.data) &&
           value.data.value.thread.title === "Settled bounded",
       );
-      yield* TestClock.adjust("10 seconds");
+      yield* TestClock.adjust("30 seconds");
       yield* Effect.yieldNow;
 
       const saved = (yield* Ref.get(harness.savedThreads)).at(-1);
@@ -1798,7 +1800,7 @@ describe("EnvironmentThreads", () => {
       expect(Option.isNone(state.data)).toBe(true);
       expect(yield* Ref.get(harness.removedThreads)).toEqual([THREAD_ID]);
 
-      yield* TestClock.adjust("10 seconds");
+      yield* TestClock.adjust("30 seconds");
       expect(yield* Ref.get(harness.savedThreads)).toHaveLength(1);
       yield* Scope.close(scope, Exit.void);
       expect(yield* Ref.get(harness.savedThreads)).toHaveLength(1);

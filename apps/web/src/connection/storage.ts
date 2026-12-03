@@ -52,6 +52,8 @@ const THREAD_STORE_NAME = "thread";
 const SERVER_CONFIG_STORE_NAME = "server-config";
 const VCS_REFS_STORE_NAME = "vcs-refs";
 const CATALOG_KEY = "document";
+/** Maximum thread snapshots retained in IndexedDB across environments. */
+export const MAX_CACHED_THREADS = 200;
 const StoredShellSnapshot = StoredOrchestrationShellSnapshot;
 const StoredShellSnapshotJson = Schema.fromJsonString(StoredShellSnapshot);
 const StoredThreadSnapshot = StoredOrchestrationThreadSnapshot;
@@ -342,6 +344,90 @@ function removeDatabaseValuesInRangeOnConnection(
 
 function readDatabaseValue(database: DatabaseHandle, storeName: string, key: IDBValidKey) {
   return withDatabase(database, (opened) => readDatabaseValueOnConnection(opened, storeName, key));
+}
+
+interface ThreadLruState {
+  readonly order: Set<string>;
+  synced: boolean;
+}
+
+function touchThreadLruKey(lru: ThreadLruState, key: string): void {
+  lru.order.delete(key);
+  lru.order.add(key);
+}
+
+function writeThreadValueWithEvictionOnConnection(
+  database: IDBDatabase,
+  key: string,
+  value: unknown,
+  lru: ThreadLruState,
+  maxCachedThreads: number,
+) {
+  const limit = Math.max(1, maxCachedThreads);
+  return Effect.callback<void, ConnectionTransientError>((resume) => {
+    try {
+      const transaction = database.transaction(THREAD_STORE_NAME, "readwrite");
+      const store = transaction.objectStore(THREAD_STORE_NAME);
+      const nextOrder = new Set(lru.order);
+      let nextSynced = lru.synced;
+
+      const putAndEvict = () => {
+        nextOrder.delete(key);
+        nextOrder.add(key);
+        while (nextOrder.size > limit) {
+          const oldest = nextOrder.values().next().value;
+          if (oldest === undefined || oldest === key) break;
+          nextOrder.delete(oldest);
+          store.delete(oldest);
+        }
+        store.put(value, key);
+      };
+
+      transaction.addEventListener("abort", () => {
+        resume(
+          Effect.fail(catalogError("write", transaction.error ?? "Unknown IndexedDB write error")),
+        );
+      });
+      transaction.addEventListener("complete", () => {
+        lru.order.clear();
+        for (const entry of nextOrder) lru.order.add(entry);
+        lru.synced = nextSynced;
+        resume(Effect.void);
+      });
+
+      if (!lru.synced && typeof store.getAllKeys === "function") {
+        const keysRequest = store.getAllKeys();
+        keysRequest.addEventListener("error", () => {
+          resume(
+            Effect.fail(
+              catalogError("write", keysRequest.error ?? "Unknown IndexedDB thread keys error"),
+            ),
+          );
+        });
+        keysRequest.addEventListener("success", () => {
+          try {
+            const merged = new Set<string>();
+            for (const existing of keysRequest.result) {
+              if (typeof existing === "string" && !nextOrder.has(existing)) {
+                merged.add(existing);
+              }
+            }
+            for (const tracked of nextOrder) merged.add(tracked);
+            nextOrder.clear();
+            for (const entry of merged) nextOrder.add(entry);
+            nextSynced = true;
+            putAndEvict();
+          } catch (cause) {
+            resume(Effect.fail(catalogError("write", cause)));
+          }
+        });
+      } else {
+        putAndEvict();
+      }
+    } catch (cause) {
+      resume(Effect.fail(catalogError("write", cause)));
+    }
+  }).pipe(Effect.withSpan("web.connectionStorage.writeThreadValueWithEviction"));
 }
 
 function writeDatabaseValue(
@@ -642,323 +728,413 @@ export function makeBrowserGitHubRoutingPermissions(
   });
 }
 
-export const layer = Layer.effectContext(
-  Effect.gen(function* () {
-    const { handle: database } = yield* Effect.acquireRelease(
-      makeDatabaseHandle(),
-      (owned) => owned.close,
-    );
-    const catalog = yield* makeCatalogStore(makeCatalogBackend(database));
-    const githubRoutingPermissions = makeBrowserGitHubRoutingPermissions();
+export function layerWithOptions(options?: { readonly maxCachedThreads?: number }) {
+  const maxCachedThreads = options?.maxCachedThreads ?? MAX_CACHED_THREADS;
+  return Layer.effectContext(
+    Effect.gen(function* () {
+      const { handle: database } = yield* Effect.acquireRelease(
+        makeDatabaseHandle(),
+        (owned) => owned.close,
+      );
+      const catalog = yield* makeCatalogStore(makeCatalogBackend(database));
+      const githubRoutingPermissions = makeBrowserGitHubRoutingPermissions();
+      const lastSavedShell = new Map<EnvironmentId, string>();
+      const lastSavedServerConfig = new Map<EnvironmentId, string>();
+      const threadLru: ThreadLruState = { order: new Set<string>(), synced: false };
+      const threadWriteSemaphore = Semaphore.makeUnsafe(1);
 
-    const targetStore = Persistence.ConnectionTargetStore.of({
-      list: catalog.read.pipe(
-        Effect.map((document) => document.targets),
-        Effect.mapError((cause) => persistenceError("list-targets", cause)),
-      ),
-      listDisabled: catalog.read.pipe(
-        Effect.map((document) => document.disabledEnvironmentIds),
-        Effect.mapError((cause) => persistenceError("list-disabled-targets", cause)),
-      ),
-    });
-    const registrationStore = Persistence.ConnectionRegistrationStore.of({
-      register: (registration, routes) =>
-        catalog
-          .update((document) => registerConnectionInCatalog(document, registration, routes))
-          .pipe(Effect.mapError((cause) => persistenceError("register-connection", cause))),
-      setRoutes: (environmentId, routes) =>
-        catalog
-          .update((document) => setRoutesInCatalog(document, environmentId, routes))
-          .pipe(Effect.mapError((cause) => persistenceError("set-connection-routes", cause))),
-      remove: (environmentId) =>
-        catalog
-          .update((document) => removeConnectionFromCatalog(document, environmentId))
-          .pipe(Effect.mapError((cause) => persistenceError("remove-connection", cause))),
-      setEnabled: (environmentId, enabled) =>
-        catalog
-          .update((document) => setConnectionEnabledInCatalog(document, environmentId, enabled))
-          .pipe(Effect.mapError((cause) => persistenceError("set-connection-enabled", cause))),
-    });
-    const profileStore = ProfileStore.make({
-      get: (connectionId) =>
-        catalog.read.pipe(
-          Effect.map((document) =>
-            Option.fromUndefinedOr(
-              document.profiles.find((profile) => profile.connectionId === connectionId),
+      const targetStore = Persistence.ConnectionTargetStore.of({
+        list: catalog.read.pipe(
+          Effect.map((document) => document.targets),
+          Effect.mapError((cause) => persistenceError("list-targets", cause)),
+        ),
+        listDisabled: catalog.read.pipe(
+          Effect.map((document) => document.disabledEnvironmentIds),
+          Effect.mapError((cause) => persistenceError("list-disabled-targets", cause)),
+        ),
+      });
+      const registrationStore = Persistence.ConnectionRegistrationStore.of({
+        register: (registration, routes) =>
+          catalog
+            .update((document) => registerConnectionInCatalog(document, registration, routes))
+            .pipe(Effect.mapError((cause) => persistenceError("register-connection", cause))),
+        setRoutes: (environmentId, routes) =>
+          catalog
+            .update((document) => setRoutesInCatalog(document, environmentId, routes))
+            .pipe(Effect.mapError((cause) => persistenceError("set-connection-routes", cause))),
+        remove: (environmentId) =>
+          catalog
+            .update((document) => removeConnectionFromCatalog(document, environmentId))
+            .pipe(Effect.mapError((cause) => persistenceError("remove-connection", cause))),
+        setEnabled: (environmentId, enabled) =>
+          catalog
+            .update((document) => setConnectionEnabledInCatalog(document, environmentId, enabled))
+            .pipe(Effect.mapError((cause) => persistenceError("set-connection-enabled", cause))),
+      });
+      const profileStore = ProfileStore.make({
+        get: (connectionId) =>
+          catalog.read.pipe(
+            Effect.map((document) =>
+              Option.fromUndefinedOr(
+                document.profiles.find((profile) => profile.connectionId === connectionId),
+              ),
             ),
           ),
-        ),
-      put: (profile) =>
-        catalog.update((document) => ({
-          ...document,
-          profiles: replaceCatalogValue(document.profiles, (value) => value.connectionId, profile),
-        })),
-      remove: (connectionId) =>
-        catalog.update((document) => ({
-          ...document,
-          profiles: removeCatalogValue(
-            document.profiles,
-            (value) => value.connectionId,
-            connectionId,
-          ),
-        })),
-    });
-    const credentialStore = CredentialStore.make({
-      get: (connectionId) =>
-        catalog.read.pipe(
-          Effect.map((document) =>
-            Option.fromUndefinedOr(
-              document.credentials.find((entry) => entry.connectionId === connectionId)?.credential,
+        put: (profile) =>
+          catalog.update((document) => ({
+            ...document,
+            profiles: replaceCatalogValue(
+              document.profiles,
+              (value) => value.connectionId,
+              profile,
+            ),
+          })),
+        remove: (connectionId) =>
+          catalog.update((document) => ({
+            ...document,
+            profiles: removeCatalogValue(
+              document.profiles,
+              (value) => value.connectionId,
+              connectionId,
+            ),
+          })),
+      });
+      const credentialStore = CredentialStore.make({
+        get: (connectionId) =>
+          catalog.read.pipe(
+            Effect.map((document) =>
+              Option.fromUndefinedOr(
+                document.credentials.find((entry) => entry.connectionId === connectionId)
+                  ?.credential,
+              ),
             ),
           ),
-        ),
-      put: (connectionId, credential) =>
-        catalog.update((document) => ({
-          ...document,
-          credentials: replaceCatalogValue(document.credentials, (value) => value.connectionId, {
-            connectionId,
-            credential,
-          }),
-        })),
-      remove: (connectionId) =>
-        catalog.update((document) => ({
-          ...document,
-          credentials: removeCatalogValue(
-            document.credentials,
-            (value) => value.connectionId,
-            connectionId,
-          ),
-        })),
-    });
-    const remoteTokenStore = TokenStore.make({
-      get: (environmentId) =>
-        catalog.read.pipe(
-          Effect.map((document) =>
-            Option.fromUndefinedOr(
-              document.remoteDpopTokens.find((token) => token.environmentId === environmentId),
+        put: (connectionId, credential) =>
+          catalog.update((document) => ({
+            ...document,
+            credentials: replaceCatalogValue(document.credentials, (value) => value.connectionId, {
+              connectionId,
+              credential,
+            }),
+          })),
+        remove: (connectionId) =>
+          catalog.update((document) => ({
+            ...document,
+            credentials: removeCatalogValue(
+              document.credentials,
+              (value) => value.connectionId,
+              connectionId,
+            ),
+          })),
+      });
+      const remoteTokenStore = TokenStore.make({
+        get: (environmentId) =>
+          catalog.read.pipe(
+            Effect.map((document) =>
+              Option.fromUndefinedOr(
+                document.remoteDpopTokens.find((token) => token.environmentId === environmentId),
+              ),
             ),
           ),
-        ),
-      put: (token) => catalog.update((document) => putRemoteDpopTokenInCatalog(document, token)),
-      remove: (environmentId) =>
-        catalog.update((document) => ({
-          ...document,
-          remoteDpopTokens: removeCatalogValue(
-            document.remoteDpopTokens,
-            (value) => value.environmentId,
-            environmentId,
-          ),
-        })),
-    });
-    const cacheStore = Persistence.EnvironmentCacheStore.of({
-      loadShell: (environmentId) =>
-        readDatabaseValue(database, SHELL_STORE_NAME, environmentId).pipe(
-          Effect.tap(() => Effect.promise(() => projectFaviconCache.hydrate())),
-          Effect.flatMap((raw) => {
-            if (typeof raw !== "string") {
-              return Effect.succeedNone;
-            }
-            return decodeOrDiscardOrchestrationCache(
-              decodeStoredShellSnapshot(raw).pipe(
-                Effect.mapError((cause) => persistenceError("load-shell", cause)),
-                Effect.map((stored) =>
-                  stored.environmentId === environmentId
-                    ? Option.some(stored.snapshot)
-                    : Option.none(),
+        put: (token) => catalog.update((document) => putRemoteDpopTokenInCatalog(document, token)),
+        remove: (environmentId) =>
+          catalog.update((document) => ({
+            ...document,
+            remoteDpopTokens: removeCatalogValue(
+              document.remoteDpopTokens,
+              (value) => value.environmentId,
+              environmentId,
+            ),
+          })),
+      });
+      const cacheStore = Persistence.EnvironmentCacheStore.of({
+        loadShell: (environmentId) =>
+          readDatabaseValue(database, SHELL_STORE_NAME, environmentId).pipe(
+            Effect.tap(() => Effect.promise(() => projectFaviconCache.hydrate())),
+            Effect.flatMap((raw) => {
+              if (typeof raw !== "string") {
+                lastSavedShell.delete(environmentId);
+                return Effect.succeedNone;
+              }
+              return decodeOrDiscardOrchestrationCache(
+                decodeStoredShellSnapshot(raw).pipe(
+                  Effect.mapError((cause) => persistenceError("load-shell", cause)),
+                  Effect.map((stored) => {
+                    if (stored.environmentId === environmentId) {
+                      lastSavedShell.set(environmentId, raw);
+                      return Option.some(stored.snapshot);
+                    }
+                    lastSavedShell.delete(environmentId);
+                    return Option.none();
+                  }),
                 ),
-              ),
-              removeDatabaseValue(database, SHELL_STORE_NAME, environmentId),
-            );
-          }),
-          Effect.mapError((cause) => persistenceError("load-shell", cause)),
-        ),
-      saveShell: (environmentId, snapshot) =>
-        Effect.gen(function* () {
-          const encoded = yield* encodeStoredShellSnapshot({
-            schemaVersion: ORCHESTRATION_CACHE_SCHEMA_VERSION,
-            environmentId,
-            snapshot,
-          }).pipe(Effect.mapError((cause) => persistenceError("save-shell", cause)));
-          yield* writeDatabaseValue(database, SHELL_STORE_NAME, environmentId, encoded);
-        }).pipe(
-          Effect.mapError((cause) =>
-            cause._tag === "ConnectionPersistenceError"
-              ? cause
-              : persistenceError("save-shell", cause),
-          ),
-        ),
-      loadServerConfig: (environmentId) =>
-        readDatabaseValue(database, SERVER_CONFIG_STORE_NAME, environmentId).pipe(
-          Effect.flatMap((raw) => {
-            if (typeof raw !== "string") {
-              return Effect.succeedNone;
-            }
-            return decodeStoredServerConfig(raw).pipe(
-              Effect.mapError((cause) => persistenceError("load-server-config", cause)),
-              Effect.map((stored) =>
-                stored.environmentId === environmentId ? Option.some(stored.config) : Option.none(),
-              ),
-            );
-          }),
-          Effect.mapError((cause) =>
-            cause._tag === "ConnectionPersistenceError"
-              ? cause
-              : persistenceError("load-server-config", cause),
-          ),
-        ),
-      saveServerConfig: (environmentId, config) =>
-        Effect.gen(function* () {
-          const encoded = yield* encodeStoredServerConfig({
-            schemaVersion: 1,
-            environmentId,
-            config,
-          }).pipe(Effect.mapError((cause) => persistenceError("save-server-config", cause)));
-          yield* writeDatabaseValue(database, SERVER_CONFIG_STORE_NAME, environmentId, encoded);
-        }).pipe(
-          Effect.mapError((cause) =>
-            cause._tag === "ConnectionPersistenceError"
-              ? cause
-              : persistenceError("save-server-config", cause),
-          ),
-        ),
-      loadThread: (environmentId, threadId) =>
-        readDatabaseValue(
-          database,
-          THREAD_STORE_NAME,
-          threadCacheKey(environmentId, threadId),
-        ).pipe(
-          Effect.flatMap((raw) => {
-            if (typeof raw !== "string") {
-              return Effect.succeedNone;
-            }
-            return decodeOrDiscardOrchestrationCache(
-              decodeStoredThreadSnapshot(raw).pipe(
-                Effect.mapError((cause) => persistenceError("load-thread", cause)),
-                Effect.map((stored) =>
-                  stored.environmentId === environmentId && stored.threadId === threadId
-                    ? Option.some(stored.snapshot)
-                    : Option.none(),
+                Effect.sync(() => {
+                  lastSavedShell.delete(environmentId);
+                }).pipe(
+                  Effect.andThen(removeDatabaseValue(database, SHELL_STORE_NAME, environmentId)),
                 ),
-              ),
-              removeDatabaseValue(
-                database,
-                THREAD_STORE_NAME,
-                threadCacheKey(environmentId, threadId),
+              );
+            }),
+            Effect.mapError((cause) => persistenceError("load-shell", cause)),
+          ),
+        saveShell: (environmentId, snapshot) =>
+          Effect.gen(function* () {
+            const encoded = yield* encodeStoredShellSnapshot({
+              schemaVersion: ORCHESTRATION_CACHE_SCHEMA_VERSION,
+              environmentId,
+              snapshot,
+            }).pipe(Effect.mapError((cause) => persistenceError("save-shell", cause)));
+            if (lastSavedShell.get(environmentId) === encoded) {
+              return;
+            }
+            yield* writeDatabaseValue(database, SHELL_STORE_NAME, environmentId, encoded).pipe(
+              Effect.tapError(() =>
+                Effect.sync(() => {
+                  lastSavedShell.delete(environmentId);
+                }),
               ),
             );
-          }),
-          Effect.mapError((cause) => persistenceError("load-thread", cause)),
-        ),
-      saveThread: (environmentId, snapshot) =>
-        Effect.gen(function* () {
-          const encoded = yield* encodeStoredThreadSnapshot({
-            schemaVersion: ORCHESTRATION_CACHE_SCHEMA_VERSION,
-            environmentId,
-            threadId: snapshot.projection.thread.id,
-            snapshot,
-          }).pipe(Effect.mapError((cause) => persistenceError("save-thread", cause)));
-          yield* writeDatabaseValue(
-            database,
-            THREAD_STORE_NAME,
-            threadCacheKey(environmentId, snapshot.projection.thread.id),
-            encoded,
+            lastSavedShell.set(environmentId, encoded);
+          }).pipe(
+            Effect.mapError((cause) =>
+              cause._tag === "ConnectionPersistenceError"
+                ? cause
+                : persistenceError("save-shell", cause),
+            ),
+          ),
+        loadServerConfig: (environmentId) =>
+          readDatabaseValue(database, SERVER_CONFIG_STORE_NAME, environmentId).pipe(
+            Effect.flatMap((raw) => {
+              if (typeof raw !== "string") {
+                lastSavedServerConfig.delete(environmentId);
+                return Effect.succeedNone;
+              }
+              return decodeStoredServerConfig(raw).pipe(
+                Effect.mapError((cause) => persistenceError("load-server-config", cause)),
+                Effect.map((stored) => {
+                  if (stored.environmentId === environmentId) {
+                    lastSavedServerConfig.set(environmentId, raw);
+                    return Option.some(stored.config);
+                  }
+                  lastSavedServerConfig.delete(environmentId);
+                  return Option.none();
+                }),
+              );
+            }),
+            Effect.mapError((cause) =>
+              cause._tag === "ConnectionPersistenceError"
+                ? cause
+                : persistenceError("load-server-config", cause),
+            ),
+          ),
+        saveServerConfig: (environmentId, config) =>
+          Effect.gen(function* () {
+            const encoded = yield* encodeStoredServerConfig({
+              schemaVersion: 1,
+              environmentId,
+              config,
+            }).pipe(Effect.mapError((cause) => persistenceError("save-server-config", cause)));
+            if (lastSavedServerConfig.get(environmentId) === encoded) {
+              return;
+            }
+            yield* writeDatabaseValue(
+              database,
+              SERVER_CONFIG_STORE_NAME,
+              environmentId,
+              encoded,
+            ).pipe(
+              Effect.tapError(() =>
+                Effect.sync(() => {
+                  lastSavedServerConfig.delete(environmentId);
+                }),
+              ),
+            );
+            lastSavedServerConfig.set(environmentId, encoded);
+          }).pipe(
+            Effect.mapError((cause) =>
+              cause._tag === "ConnectionPersistenceError"
+                ? cause
+                : persistenceError("save-server-config", cause),
+            ),
+          ),
+        loadThread: (environmentId, threadId) => {
+          const key = threadCacheKey(environmentId, threadId);
+          return readDatabaseValue(database, THREAD_STORE_NAME, key).pipe(
+            Effect.flatMap((raw) => {
+              if (typeof raw !== "string") {
+                threadLru.order.delete(key);
+                return Effect.succeedNone;
+              }
+              return decodeOrDiscardOrchestrationCache(
+                decodeStoredThreadSnapshot(raw).pipe(
+                  Effect.mapError((cause) => persistenceError("load-thread", cause)),
+                  Effect.map((stored) => {
+                    if (stored.environmentId === environmentId && stored.threadId === threadId) {
+                      touchThreadLruKey(threadLru, key);
+                      return Option.some(stored.snapshot);
+                    }
+                    threadLru.order.delete(key);
+                    return Option.none();
+                  }),
+                ),
+                Effect.sync(() => {
+                  threadLru.order.delete(key);
+                }).pipe(Effect.andThen(removeDatabaseValue(database, THREAD_STORE_NAME, key))),
+              );
+            }),
+            Effect.mapError((cause) => persistenceError("load-thread", cause)),
           );
-        }).pipe(
-          Effect.mapError((cause) =>
-            cause._tag === "ConnectionPersistenceError"
-              ? cause
-              : persistenceError("save-thread", cause),
-          ),
-        ),
-      loadVcsRefs: (environmentId, cwd) =>
-        readDatabaseValue(database, VCS_REFS_STORE_NAME, vcsRefsCacheKey(environmentId, cwd)).pipe(
-          Effect.flatMap((raw) => {
-            if (typeof raw !== "string") {
-              return Effect.succeedNone;
-            }
-            return decodeStoredVcsRefs(raw).pipe(
-              Effect.mapError((cause) => persistenceError("load-vcs-refs", cause)),
-              Effect.map((stored) =>
-                stored.environmentId === environmentId && stored.cwd === cwd
-                  ? Option.some(stored.refs)
-                  : Option.none(),
+        },
+        saveThread: (environmentId, snapshot) =>
+          Effect.gen(function* () {
+            const key = threadCacheKey(environmentId, snapshot.projection.thread.id);
+            const encoded = yield* encodeStoredThreadSnapshot({
+              schemaVersion: ORCHESTRATION_CACHE_SCHEMA_VERSION,
+              environmentId,
+              threadId: snapshot.projection.thread.id,
+              snapshot,
+            }).pipe(Effect.mapError((cause) => persistenceError("save-thread", cause)));
+            yield* threadWriteSemaphore.withPermits(1)(
+              withDatabase(database, (opened) =>
+                writeThreadValueWithEvictionOnConnection(
+                  opened,
+                  key,
+                  encoded,
+                  threadLru,
+                  maxCachedThreads,
+                ),
               ),
             );
-          }),
-          Effect.mapError((cause) =>
-            cause._tag === "ConnectionPersistenceError"
-              ? cause
-              : persistenceError("load-vcs-refs", cause),
+          }).pipe(
+            Effect.mapError((cause) =>
+              cause._tag === "ConnectionPersistenceError"
+                ? cause
+                : persistenceError("save-thread", cause),
+            ),
           ),
-        ),
-      saveVcsRefs: (environmentId, cwd, refs) =>
-        Effect.gen(function* () {
-          const encoded = yield* encodeStoredVcsRefs({
-            schemaVersion: 1,
-            environmentId,
-            cwd,
-            refs,
-          }).pipe(Effect.mapError((cause) => persistenceError("save-vcs-refs", cause)));
-          yield* writeDatabaseValue(
+        loadVcsRefs: (environmentId, cwd) =>
+          readDatabaseValue(
             database,
             VCS_REFS_STORE_NAME,
             vcsRefsCacheKey(environmentId, cwd),
-            encoded,
-          );
-        }).pipe(
-          Effect.mapError((cause) =>
-            cause._tag === "ConnectionPersistenceError"
-              ? cause
-              : persistenceError("save-vcs-refs", cause),
-          ),
-        ),
-      removeVcsRefs: (environmentId, cwd) =>
-        removeDatabaseValue(
-          database,
-          VCS_REFS_STORE_NAME,
-          vcsRefsCacheKey(environmentId, cwd),
-        ).pipe(Effect.mapError((cause) => persistenceError("remove-vcs-refs", cause))),
-      clearVcsRefs: (environmentId) =>
-        removeDatabaseValuesInRange(
-          database,
-          VCS_REFS_STORE_NAME,
-          IDBKeyRange.bound(`${environmentId}:`, `${environmentId}:\uffff`),
-        ).pipe(Effect.mapError((cause) => persistenceError("clear-vcs-refs", cause))),
-      removeThread: (environmentId, threadId) =>
-        removeDatabaseValue(
-          database,
-          THREAD_STORE_NAME,
-          threadCacheKey(environmentId, threadId),
-        ).pipe(Effect.mapError((cause) => persistenceError("remove-thread", cause))),
-      clear: (environmentId) =>
-        Effect.all(
-          [
-            Effect.promise(() => projectFaviconCache.clearEnvironment(environmentId)),
-            removeDatabaseValue(database, SHELL_STORE_NAME, environmentId),
-            removeDatabaseValuesInRange(
-              database,
-              THREAD_STORE_NAME,
-              IDBKeyRange.bound(`${environmentId}:`, `${environmentId}:\uffff`),
+          ).pipe(
+            Effect.flatMap((raw) => {
+              if (typeof raw !== "string") {
+                return Effect.succeedNone;
+              }
+              return decodeStoredVcsRefs(raw).pipe(
+                Effect.mapError((cause) => persistenceError("load-vcs-refs", cause)),
+                Effect.map((stored) =>
+                  stored.environmentId === environmentId && stored.cwd === cwd
+                    ? Option.some(stored.refs)
+                    : Option.none(),
+                ),
+              );
+            }),
+            Effect.mapError((cause) =>
+              cause._tag === "ConnectionPersistenceError"
+                ? cause
+                : persistenceError("load-vcs-refs", cause),
             ),
-            removeDatabaseValue(database, SERVER_CONFIG_STORE_NAME, environmentId),
-            removeDatabaseValuesInRange(
+          ),
+        saveVcsRefs: (environmentId, cwd, refs) =>
+          Effect.gen(function* () {
+            const encoded = yield* encodeStoredVcsRefs({
+              schemaVersion: 1,
+              environmentId,
+              cwd,
+              refs,
+            }).pipe(Effect.mapError((cause) => persistenceError("save-vcs-refs", cause)));
+            yield* writeDatabaseValue(
               database,
               VCS_REFS_STORE_NAME,
-              IDBKeyRange.bound(`${environmentId}:`, `${environmentId}:\uffff`),
+              vcsRefsCacheKey(environmentId, cwd),
+              encoded,
+            );
+          }).pipe(
+            Effect.mapError((cause) =>
+              cause._tag === "ConnectionPersistenceError"
+                ? cause
+                : persistenceError("save-vcs-refs", cause),
             ),
-          ],
-          { concurrency: "unbounded", discard: true },
-        ).pipe(Effect.mapError((cause) => persistenceError("clear-environment", cause))),
-    });
+          ),
+        removeVcsRefs: (environmentId, cwd) =>
+          removeDatabaseValue(
+            database,
+            VCS_REFS_STORE_NAME,
+            vcsRefsCacheKey(environmentId, cwd),
+          ).pipe(Effect.mapError((cause) => persistenceError("remove-vcs-refs", cause))),
+        clearVcsRefs: (environmentId) =>
+          removeDatabaseValuesInRange(
+            database,
+            VCS_REFS_STORE_NAME,
+            IDBKeyRange.bound(`${environmentId}:`, `${environmentId}:\uffff`),
+          ).pipe(Effect.mapError((cause) => persistenceError("clear-vcs-refs", cause))),
+        removeThread: (environmentId, threadId) => {
+          const key = threadCacheKey(environmentId, threadId);
+          return threadWriteSemaphore
+            .withPermits(1)(
+              removeDatabaseValue(database, THREAD_STORE_NAME, key).pipe(
+                Effect.tap(() =>
+                  Effect.sync(() => {
+                    threadLru.order.delete(key);
+                  }),
+                ),
+              ),
+            )
+            .pipe(Effect.mapError((cause) => persistenceError("remove-thread", cause)));
+        },
+        clear: (environmentId) =>
+          Effect.sync(() => {
+            lastSavedShell.delete(environmentId);
+            lastSavedServerConfig.delete(environmentId);
+          }).pipe(
+            Effect.andThen(
+              Effect.all(
+                [
+                  Effect.promise(() => projectFaviconCache.clearEnvironment(environmentId)),
+                  removeDatabaseValue(database, SHELL_STORE_NAME, environmentId),
+                  threadWriteSemaphore.withPermits(1)(
+                    removeDatabaseValuesInRange(
+                      database,
+                      THREAD_STORE_NAME,
+                      IDBKeyRange.bound(`${environmentId}:`, `${environmentId}:\uffff`),
+                    ).pipe(
+                      Effect.tap(() =>
+                        Effect.sync(() => {
+                          const prefix = `${environmentId}:`;
+                          for (const key of threadLru.order) {
+                            if (key.startsWith(prefix)) threadLru.order.delete(key);
+                          }
+                        }),
+                      ),
+                    ),
+                  ),
+                  removeDatabaseValue(database, SERVER_CONFIG_STORE_NAME, environmentId),
+                  removeDatabaseValuesInRange(
+                    database,
+                    VCS_REFS_STORE_NAME,
+                    IDBKeyRange.bound(`${environmentId}:`, `${environmentId}:\uffff`),
+                  ),
+                ],
+                { concurrency: "unbounded", discard: true },
+              ),
+            ),
+            Effect.mapError((cause) => persistenceError("clear-environment", cause)),
+          ),
+      });
 
-    return Context.make(Persistence.ConnectionTargetStore, targetStore).pipe(
-      Context.add(GitHubRoutingPermissions, githubRoutingPermissions),
-      Context.add(Persistence.ConnectionRegistrationStore, registrationStore),
-      Context.add(ProfileStore.ConnectionProfileStore, profileStore),
-      Context.add(CredentialStore.ConnectionCredentialStore, credentialStore),
-      Context.add(TokenStore.RemoteDpopAccessTokenStore, remoteTokenStore),
-      Context.add(Persistence.EnvironmentCacheStore, cacheStore),
-      Context.add(Persistence.LastConnectedStore, makeBrowserLastConnectedStore()),
-    );
-  }),
-);
+      return Context.make(Persistence.ConnectionTargetStore, targetStore).pipe(
+        Context.add(GitHubRoutingPermissions, githubRoutingPermissions),
+        Context.add(Persistence.ConnectionRegistrationStore, registrationStore),
+        Context.add(ProfileStore.ConnectionProfileStore, profileStore),
+        Context.add(CredentialStore.ConnectionCredentialStore, credentialStore),
+        Context.add(TokenStore.RemoteDpopAccessTokenStore, remoteTokenStore),
+        Context.add(Persistence.EnvironmentCacheStore, cacheStore),
+        Context.add(Persistence.LastConnectedStore, makeBrowserLastConnectedStore()),
+      );
+    }),
+  );
+}
+
+export const layer = layerWithOptions();

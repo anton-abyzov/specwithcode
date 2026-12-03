@@ -28,12 +28,19 @@ const encodeLegacySavedEnvironments = Schema.encodeEffect(
     Schema.Struct({ version: Schema.Literal(1), records: Schema.Array(Schema.Unknown) }),
   ),
 );
-function layerSafeStorageFor(available: boolean, failDecrypt: Ref.Ref<boolean> | null = null) {
+function layerSafeStorageFor(
+  available: boolean,
+  failDecrypt: Ref.Ref<boolean> | null = null,
+  decryptCount: Ref.Ref<number> | null = null,
+) {
   return Layer.succeed(ElectronSafeStorage.ElectronSafeStorage, {
     isEncryptionAvailable: Effect.succeed(available),
     encryptString: (value) => Effect.succeed(textEncoder.encode(`encrypted:${value}`)),
     decryptString: (value) => {
       return Effect.gen(function* () {
+        if (decryptCount !== null) {
+          yield* Ref.update(decryptCount, (count) => count + 1);
+        }
         const decoded = textDecoder.decode(value);
         if (
           !decoded.startsWith("encrypted:") ||
@@ -55,6 +62,7 @@ function layerFor(
   encryptionAvailable = true,
   failDecrypt: Ref.Ref<boolean> | null = null,
   fileSystemLayer: Layer.Layer<FileSystem.FileSystem> = NodeServices.layer,
+  decryptCount: Ref.Ref<number> | null = null,
 ) {
   const layerEnvironment = DesktopEnvironment.layer({
     dirname: "/repo/apps/desktop/src",
@@ -71,7 +79,7 @@ function layerFor(
       Layer.mergeAll(NodeServices.layer, DesktopConfig.layerTest({ STUDIO_HOME: baseDir })),
     ),
   );
-  const layerSafeStorage = layerSafeStorageFor(encryptionAvailable, failDecrypt);
+  const layerSafeStorage = layerSafeStorageFor(encryptionAvailable, failDecrypt, decryptCount);
   const layerDependencies = Layer.mergeAll(
     layerEnvironment,
     layerSafeStorage,
@@ -439,5 +447,60 @@ describe("DesktopConnectionCatalogStore", () => {
       yield* Ref.set(failDecrypt, false);
       assert.deepStrictEqual(yield* store.get, Option.some('{"schemaVersion":1,"targets":[]}'));
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  );
+
+  it.effect(
+    "caches decrypted catalog across unchanged reads and invalidates on write or external change",
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "studio-desktop-connection-catalog-cache-test-",
+        });
+        const decryptCount = yield* Ref.make(0);
+        const layer = layerFor(baseDir, true, null, NodeServices.layer, decryptCount);
+        const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore.pipe(
+          Effect.provide(layer),
+        );
+
+        assert.isTrue(yield* store.set('{"schemaVersion":1,"targets":[]}'));
+        assert.deepStrictEqual(yield* store.get, Option.some('{"schemaVersion":1,"targets":[]}'));
+        assert.deepStrictEqual(yield* store.get, Option.some('{"schemaVersion":1,"targets":[]}'));
+        assert.deepStrictEqual(yield* store.get, Option.some('{"schemaVersion":1,"targets":[]}'));
+        assert.equal(yield* Ref.get(decryptCount), 1);
+
+        // set() invalidates the cache so the next get decrypts the new file.
+        assert.isTrue(yield* store.set('{"schemaVersion":1,"targets":["a"]}'));
+        assert.deepStrictEqual(
+          yield* store.get,
+          Option.some('{"schemaVersion":1,"targets":["a"]}'),
+        );
+        assert.equal(yield* Ref.get(decryptCount), 2);
+        assert.deepStrictEqual(
+          yield* store.get,
+          Option.some('{"schemaVersion":1,"targets":["a"]}'),
+        );
+        assert.equal(yield* Ref.get(decryptCount), 2);
+
+        // An external file rewrite changes the stat stamp and invalidates the cache.
+        const catalogPath = path.join(baseDir, "userdata", "connection-catalog.json");
+        const externalPayload = Base64.encode(
+          textEncoder.encode('encrypted:{"schemaVersion":1,"targets":["external"]}'),
+        );
+        yield* fileSystem.writeFileString(
+          catalogPath,
+          `${JSON.stringify({ version: 1, encryptedCatalog: externalPayload })}\n`,
+        );
+        assert.deepStrictEqual(
+          yield* store.get,
+          Option.some('{"schemaVersion":1,"targets":["external"]}'),
+        );
+        assert.equal(yield* Ref.get(decryptCount), 3);
+
+        // clear() drops the cached value and returns None.
+        yield* store.clear;
+        assert.deepStrictEqual(yield* store.get, Option.none());
+      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   );
 });

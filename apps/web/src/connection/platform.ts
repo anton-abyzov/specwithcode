@@ -680,6 +680,53 @@ export function secondaryRegistrationsToRetainAfterTopologyRead(
   );
 }
 
+export function platformRegistrationEqual(
+  left: PlatformConnectionRegistration,
+  right: PlatformConnectionRegistration,
+): boolean {
+  if (left._tag !== right._tag) return false;
+  if (
+    left._tag === "PrimaryConnectionRegistration" &&
+    right._tag === "PrimaryConnectionRegistration"
+  ) {
+    return (
+      left.target.environmentId === right.target.environmentId &&
+      left.target.label === right.target.label &&
+      left.target.httpBaseUrl === right.target.httpBaseUrl &&
+      left.target.wsBaseUrl === right.target.wsBaseUrl
+    );
+  }
+  if (
+    left._tag === "BearerConnectionRegistration" &&
+    right._tag === "BearerConnectionRegistration"
+  ) {
+    return (
+      left.target.environmentId === right.target.environmentId &&
+      left.target.label === right.target.label &&
+      left.target.connectionId === right.target.connectionId &&
+      left.profile.connectionId === right.profile.connectionId &&
+      left.profile.environmentId === right.profile.environmentId &&
+      left.profile.label === right.profile.label &&
+      left.profile.httpBaseUrl === right.profile.httpBaseUrl &&
+      left.profile.wsBaseUrl === right.profile.wsBaseUrl &&
+      left.profile.learned === right.profile.learned &&
+      left.profile.authorization === right.profile.authorization &&
+      left.credential.token === right.credential.token
+    );
+  }
+  return false;
+}
+
+export function platformRegistrationsEqual(
+  left: ReadonlyArray<PlatformConnectionRegistration>,
+  right: ReadonlyArray<PlatformConnectionRegistration>,
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((registration, index) => platformRegistrationEqual(registration, right[index]!))
+  );
+}
+
 const layerPlatformConnectionSource = Layer.effect(
   PlatformConnectionSource.PlatformConnectionSource,
   Effect.gen(function* () {
@@ -853,6 +900,7 @@ const layerPlatformConnectionSource = Layer.effect(
     return PlatformConnectionSource.PlatformConnectionSource.of({
       registrations: Stream.tick(PLATFORM_POLL_INTERVAL).pipe(
         Stream.mapEffect(() => buildPlatformRegistrations),
+        Stream.changesWith(platformRegistrationsEqual),
       ),
     });
   }),

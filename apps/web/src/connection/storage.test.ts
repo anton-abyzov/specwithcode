@@ -2,9 +2,17 @@ import {
   ConnectionTransientError,
   PrimaryConnectionTarget,
 } from "@specweave-studio/client-runtime/connection";
-import { EnvironmentId, ThreadId } from "@specweave-studio/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+  type OrchestrationV2ShellSnapshot,
+  type OrchestrationV2ThreadDetailSnapshot,
+} from "@specweave-studio/contracts";
 import { ConnectionCatalogDocument, Persistence } from "@specweave-studio/client-runtime/platform";
 import { describe, expect, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Option from "effect/Option";
@@ -475,5 +483,258 @@ describe("browser GitHub routing permissions", () => {
       );
       expect(yield* second.get(entry)).toBe("off");
     }).pipe(Effect.scoped),
+  );
+});
+
+describe("ConnectionStorage environment cache optimizations", () => {
+  const now = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
+  const envId = EnvironmentId.make("env-cache-opt");
+
+  function makeShellSnapshot(sequence: number): OrchestrationV2ShellSnapshot {
+    return {
+      schemaVersion: 1,
+      snapshotSequence: sequence,
+      projects: [],
+      threads: [],
+      archivedThreads: [],
+    };
+  }
+
+  function makeThreadSnapshot(id: string, sequence = 1): OrchestrationV2ThreadDetailSnapshot {
+    const threadId = ThreadId.make(id);
+    const projectId = ProjectId.make("project-1");
+    const providerInstanceId = ProviderInstanceId.make("codex");
+    return {
+      snapshotSequence: sequence,
+      projection: {
+        thread: {
+          id: threadId,
+          projectId,
+          title: `Thread ${id}`,
+          providerInstanceId,
+          modelSelection: { instanceId: providerInstanceId, model: "gpt-5.4" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          activeProviderThreadId: null,
+          lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+          forkedFrom: null,
+          createdBy: "user",
+          creationSource: "web",
+          createdAt: now,
+          updatedAt: now,
+          archivedAt: null,
+          settledOverride: null,
+          settledAt: null,
+          lastVisitedAt: null,
+          deletedAt: null,
+        },
+        runs: [],
+        attempts: [],
+        nodes: [],
+        subagents: [],
+        providerSessions: [],
+        providerThreads: [],
+        providerTurns: [],
+        runtimeRequests: [],
+        messages: [],
+        plans: [],
+        turnItems: [],
+        checkpointScopes: [],
+        checkpoints: [],
+        contextHandoffs: [],
+        contextTransfers: [],
+        visibleTurnItems: [],
+        updatedAt: now,
+      },
+    };
+  }
+
+  function installInMemoryIndexedDb(initialStores?: Record<string, Map<string, unknown>>) {
+    const stores = new Map<string, Map<string, unknown>>(
+      Object.entries(initialStores ?? {}).map(([name, entries]) => [name, new Map(entries)]),
+    );
+    const putCounts = new Map<string, number>();
+    const getStoreMap = (name: string) => {
+      let store = stores.get(name);
+      if (!store) {
+        store = new Map();
+        stores.set(name, store);
+      }
+      return store;
+    };
+
+    const database = Object.assign(new EventTarget(), {
+      close: vi.fn(),
+      objectStoreNames: { contains: () => true },
+      transaction: (storeName: string) => {
+        const tx = Object.assign(new EventTarget(), { error: null });
+        let pendingRequests = 0;
+        let completed = false;
+        const scheduleComplete = () => {
+          queueMicrotask(() => {
+            if (!completed && pendingRequests === 0) {
+              completed = true;
+              tx.dispatchEvent(new Event("complete"));
+            }
+          });
+        };
+        const map = getStoreMap(storeName);
+        scheduleComplete();
+        return Object.assign(tx, {
+          objectStore: () => ({
+            get: (key: string) => {
+              const req = Object.assign(new EventTarget(), { result: map.get(key), error: null });
+              pendingRequests++;
+              queueMicrotask(() => {
+                req.dispatchEvent(new Event("success"));
+                pendingRequests--;
+                scheduleComplete();
+              });
+              return req;
+            },
+            put: (value: unknown, key: string) => {
+              putCounts.set(storeName, (putCounts.get(storeName) ?? 0) + 1);
+              map.set(key, value);
+              const req = Object.assign(new EventTarget(), { result: key, error: null });
+              pendingRequests++;
+              queueMicrotask(() => {
+                req.dispatchEvent(new Event("success"));
+                pendingRequests--;
+                scheduleComplete();
+              });
+              return req;
+            },
+            delete: (keyOrRange: string | { readonly lower: string; readonly upper: string }) => {
+              if (typeof keyOrRange === "string") {
+                map.delete(keyOrRange);
+              } else {
+                for (const key of map.keys()) {
+                  if (key >= keyOrRange.lower && key <= keyOrRange.upper) {
+                    map.delete(key);
+                  }
+                }
+              }
+              const req = Object.assign(new EventTarget(), { result: undefined, error: null });
+              pendingRequests++;
+              queueMicrotask(() => {
+                req.dispatchEvent(new Event("success"));
+                pendingRequests--;
+                scheduleComplete();
+              });
+              return req;
+            },
+            getAllKeys: () => {
+              const req = Object.assign(new EventTarget(), {
+                result: [...map.keys()],
+                error: null,
+              });
+              pendingRequests++;
+              queueMicrotask(() => {
+                req.dispatchEvent(new Event("success"));
+                pendingRequests--;
+                scheduleComplete();
+              });
+              return req;
+            },
+            openCursor: () => {
+              const req = Object.assign(new EventTarget(), {
+                result: null,
+                error: null,
+              });
+              pendingRequests++;
+              queueMicrotask(() => {
+                req.dispatchEvent(new Event("success"));
+                pendingRequests--;
+                scheduleComplete();
+              });
+              return req;
+            },
+          }),
+        });
+      },
+    }) as unknown as IDBDatabase;
+
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("IDBKeyRange", {
+      bound: (lower: string, upper: string) => ({ lower, upper }),
+    });
+    vi.stubGlobal("indexedDB", {
+      open: () => {
+        const req = Object.assign(new EventTarget(), { result: database, error: null });
+        queueMicrotask(() => req.dispatchEvent(new Event("success")));
+        return req;
+      },
+    });
+    return { stores, putCounts, getStoreMap };
+  }
+
+  it.effect("skips redundant IndexedDB writes when saveShell receives an unchanged snapshot", () =>
+    Effect.gen(function* () {
+      const { putCounts } = installInMemoryIndexedDb();
+      yield* Effect.gen(function* () {
+        const cache = yield* Persistence.EnvironmentCacheStore;
+        const first = makeShellSnapshot(1);
+        yield* cache.saveShell(envId, first);
+        yield* cache.saveShell(envId, first);
+        yield* cache.saveShell(envId, makeShellSnapshot(1));
+        expect(putCounts.get("shell")).toBe(1);
+
+        yield* cache.saveShell(envId, makeShellSnapshot(2));
+        expect(putCounts.get("shell")).toBe(2);
+
+        // clear() resets the dedupe marker so saving snapshot 2 again writes to IDB.
+        yield* cache.clear(envId);
+        yield* cache.saveShell(envId, makeShellSnapshot(2));
+        expect(putCounts.get("shell")).toBe(3);
+      }).pipe(Effect.provide(ConnectionStorage.layer));
+    }),
+  );
+
+  it.effect("bounds cached threads with LRU eviction and refreshes recency on loadThread", () =>
+    Effect.gen(function* () {
+      const { getStoreMap } = installInMemoryIndexedDb();
+      yield* Effect.gen(function* () {
+        const cache = yield* Persistence.EnvironmentCacheStore;
+        yield* cache.saveThread(envId, makeThreadSnapshot("t1"));
+        yield* cache.saveThread(envId, makeThreadSnapshot("t2"));
+        yield* cache.saveThread(envId, makeThreadSnapshot("t3"));
+        // Touch t1 so t2 becomes least-recently-used.
+        const loaded = yield* cache.loadThread(envId, ThreadId.make("t1"));
+        expect(Option.isSome(loaded)).toBe(true);
+
+        yield* cache.saveThread(envId, makeThreadSnapshot("t4"));
+        const threadStore = getStoreMap("thread");
+        expect([...threadStore.keys()].sort()).toEqual([
+          `${envId}:t1`,
+          `${envId}:t3`,
+          `${envId}:t4`,
+        ]);
+      }).pipe(Effect.provide(ConnectionStorage.layerWithOptions({ maxCachedThreads: 3 })));
+    }),
+  );
+
+  it.effect(
+    "trims pre-existing oversized thread stores down to maxCachedThreads on first save",
+    () =>
+      Effect.gen(function* () {
+        const preexisting = new Map<string, unknown>([
+          [`${envId}:old-1`, "legacy-1"],
+          [`${envId}:old-2`, "legacy-2"],
+          [`${envId}:old-3`, "legacy-3"],
+          [`${envId}:old-4`, "legacy-4"],
+        ]);
+        const { getStoreMap } = installInMemoryIndexedDb({ thread: preexisting });
+        yield* Effect.gen(function* () {
+          const cache = yield* Persistence.EnvironmentCacheStore;
+          yield* cache.saveThread(envId, makeThreadSnapshot("fresh-1"));
+          const keys = [...getStoreMap("thread").keys()];
+          expect(keys).toHaveLength(3);
+          expect(keys).toContain(`${envId}:fresh-1`);
+          expect(keys).not.toContain(`${envId}:old-1`);
+          expect(keys).not.toContain(`${envId}:old-2`);
+        }).pipe(Effect.provide(ConnectionStorage.layerWithOptions({ maxCachedThreads: 3 })));
+      }),
   );
 });
