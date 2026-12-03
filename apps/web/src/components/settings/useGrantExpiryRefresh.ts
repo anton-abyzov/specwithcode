@@ -21,65 +21,95 @@ const AFTER_END_MS = 1_000;
 /** Waits before each further read while the same end still shows as active. */
 export const GRANT_END_RETRY_MS = [5_000, 30_000, 120_000, 600_000] as const;
 
-/**
- * When the first active grant ends by itself, in epoch milliseconds: its owner's time
- * limit, or a worker sign-in that machine cannot renew. Null when none will.
- */
-export function nextGrantEnd(snapshot: Grants): number | null {
-  let next: number | null = null;
-  for (const grant of snapshot?.grants ?? []) {
-    if (grant.status !== "active") continue;
-    for (const iso of [grant.endsAt, grant.renews === true ? null : grant.expiresAt]) {
-      if (!iso) continue;
-      const at = Date.parse(iso);
-      if (Number.isNaN(at)) continue;
-      if (next === null || at < next) next = at;
-    }
-  }
-  return next;
+/** One grant's own end: which machine's grant, and when, in epoch milliseconds. */
+export interface GrantEnd {
+  readonly key: string;
+  readonly at: number;
 }
 
-/** Milliseconds from `now` until the read for that end; null when nothing ends by itself. */
+/**
+ * When each active grant ends by itself: its owner's time limit or a worker sign-in that
+ * machine cannot renew, whichever comes first. Grants with no end of their own are left out.
+ */
+export function grantEnds(snapshot: Grants): GrantEnd[] {
+  const ends: GrantEnd[] = [];
+  for (const grant of snapshot?.grants ?? []) {
+    if (grant.status !== "active") continue;
+    let at: number | null = null;
+    for (const iso of [grant.endsAt, grant.renews === true ? null : grant.expiresAt]) {
+      if (!iso) continue;
+      const time = Date.parse(iso);
+      if (Number.isNaN(time)) continue;
+      if (at === null || time < at) at = time;
+    }
+    if (at !== null) ends.push({ key: `${grant.coordinatorEnvironmentId}\n${at}`, at });
+  }
+  return ends;
+}
+
+/** Milliseconds from `now` until the read for the first end; null when nothing ends by itself. */
 export function nextGrantEndIn(snapshot: Grants, now: number): number | null {
-  const end = nextGrantEnd(snapshot);
-  return end === null ? null : Math.min(Math.max(end - now, 0) + AFTER_END_MS, MAX_TIMER_MS);
+  const ends = grantEnds(snapshot);
+  if (ends.length === 0) return null;
+  const first = Math.min(...ends.map((end) => end.at));
+  return Math.min(Math.max(first - now, 0) + AFTER_END_MS, MAX_TIMER_MS);
+}
+
+/** The reads one end has had, and when the last one was. */
+type Reads = Map<string, { times: number; last: number }>;
+
+/** When `end` is next due a read; null once its reads are used up. */
+function dueAt(end: GrantEnd, reads: Reads): number | null {
+  const had = reads.get(end.key);
+  if (!had) return end.at + AFTER_END_MS;
+  const wait = GRANT_END_RETRY_MS[had.times - 1];
+  return wait === undefined ? null : had.last + wait;
 }
 
 export function useGrantExpiryRefresh(snapshot: Grants, refresh: () => void) {
   const latest = useRef(refresh);
   latest.current = refresh;
-  /** The end already read for, and how many reads it has had. */
-  const read = useRef<{ end: number; times: number } | null>(null);
-  const end = nextGrantEnd(snapshot);
+  // Kept per grant and end, so one end that used up its reads never silences another,
+  // and a new snapshot with the same end keeps its count and backs off.
+  const reads = useRef<Reads>(new Map());
   useEffect(() => {
-    if (end === null) {
-      read.current = null;
-      return;
-    }
-    if (read.current?.end !== end) read.current = null;
+    const ends = grantEnds(snapshot);
+    const keys = new Set(ends.map((end) => end.key));
+    for (const key of reads.current.keys()) if (!keys.has(key)) reads.current.delete(key);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const arm = () => {
-      const times = read.current?.times ?? 0;
-      // The first read waits for the end; later ones back off, and then give up.
-      const wait =
-        times === 0
-          ? Math.min(Math.max(end - Date.now(), 0) + AFTER_END_MS, MAX_TIMER_MS)
-          : GRANT_END_RETRY_MS[times - 1];
-      if (wait === undefined) return;
-      timer = setTimeout(() => {
-        // A timer cut short by its limit has not reached the end yet: wait again.
-        if (Date.now() < end) return arm();
-        read.current = { end, times: times + 1 };
-        latest.current();
-        // The same end may come back active (the server's clock is behind) or the read
-        // may fail and change nothing: either way the next, later read is already set.
-        arm();
-      }, wait);
+      let next: number | null = null;
+      for (const end of ends) {
+        const due = dueAt(end, reads.current);
+        if (due !== null && (next === null || due < next)) next = due;
+      }
+      if (next === null) return;
+      const due = next;
+      timer = setTimeout(
+        () => {
+          const now = Date.now();
+          // A timer cut short by its limit has not reached the time yet: wait again.
+          if (now < due) return arm();
+          // One read serves every end that is due by now.
+          for (const end of ends) {
+            const at = dueAt(end, reads.current);
+            if (at === null || at > now) continue;
+            reads.current.set(end.key, {
+              times: (reads.current.get(end.key)?.times ?? 0) + 1,
+              last: now,
+            });
+          }
+          latest.current();
+          // An end may come back active (the server's clock is behind) or the read may
+          // fail and change nothing: either way the next, later read is already set.
+          arm();
+        },
+        Math.min(Math.max(due - Date.now(), 0), MAX_TIMER_MS),
+      );
     };
     arm();
     return () => clearTimeout(timer);
-    // A new snapshot with the same end keeps its count through `read`, so it backs off.
-  }, [end, snapshot]);
+  }, [snapshot]);
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState === "visible") latest.current();

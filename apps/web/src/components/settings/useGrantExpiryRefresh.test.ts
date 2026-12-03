@@ -114,6 +114,55 @@ describe("useGrantExpiryRefresh", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
+  it("still reads for a later end after an earlier one used up its reads", async () => {
+    const later = "2026-12-03T07:00:00.000Z";
+    const both = (): Snapshot => ({
+      grants: [
+        grant({
+          coordinatorEnvironmentId: "env-a" as never,
+          expiresAt: "2026-12-03T05:01:00.000Z",
+        }),
+        grant({ coordinatorEnvironmentId: "env-b" as never, expiresAt: later }),
+      ],
+    });
+    await show(both());
+    await pass(61_000);
+    for (const wait of GRANT_END_RETRY_MS) {
+      await show(both());
+      await pass(wait);
+    }
+    const used = GRANT_END_RETRY_MS.length + 1;
+    expect(refresh).toHaveBeenCalledTimes(used);
+    // The first end is spent; the second still gets its read a second after it ends.
+    await show(both());
+    await pass(Date.parse(later) - Date.now());
+    expect(refresh).toHaveBeenCalledTimes(used);
+    await pass(1_000);
+    expect(refresh).toHaveBeenCalledTimes(used + 1);
+  });
+
+  it("gives another machine's grant with the same end its own reads", async () => {
+    const at = (coordinator: string): Snapshot => ({
+      grants: [
+        grant({
+          coordinatorEnvironmentId: coordinator as never,
+          expiresAt: "2026-12-03T05:01:00.000Z",
+        }),
+      ],
+    });
+    await show(at("env-a"));
+    await pass(61_000);
+    for (const wait of GRANT_END_RETRY_MS) {
+      await show(at("env-a"));
+      await pass(wait);
+    }
+    const used = GRANT_END_RETRY_MS.length + 1;
+    expect(refresh).toHaveBeenCalledTimes(used);
+    await show(at("env-b"));
+    await pass(0);
+    expect(refresh).toHaveBeenCalledTimes(used + 1);
+  });
+
   it("reads when the window comes back into view", async () => {
     await show(null);
     await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
