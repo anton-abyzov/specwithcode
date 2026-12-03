@@ -49,5 +49,9 @@ export const machineLabelsEs: PhraseCatalog = {
   "{count} running · {memory} GB free": "{count} en curso · {memory} GB libres",
   "{count} running": "{count} en curso",
   "Idle · {memory} GB free": "Libre · {memory} GB libres",
-  Idle: "Libre",
+  "No active runs": "Libre",
+  "low disk ({memory} GB free)": "poco espacio en disco ({memory} GB libres)",
+  "low memory ({memory} GB free)": "poca memoria ({memory} GB libres)",
+  "high CPU load ({load}/core)": "carga alta de CPU ({load}/núcleo)",
+  "{active}/{cap} active runs": "{active}/{cap} ejecuciones activas",
 };

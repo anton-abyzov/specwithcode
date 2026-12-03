@@ -126,11 +126,13 @@ async function setupFleetApi(options: {
   }) as unknown as typeof globalThis.fetch;
 
   let baseDir = "";
+  let stateDir = "";
   const configLayer = Layer.effect(
     Config.ServerConfig,
     Effect.gen(function* () {
       const config = yield* Config.ServerConfig;
       baseDir = config.baseDir;
+      stateDir = config.stateDir;
       yield* Effect.promise(() =>
         NodeFSP.writeFile(
           join(config.baseDir, "studio-fleet.json"),
@@ -255,6 +257,7 @@ async function setupFleetApi(options: {
   const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true });
   return {
     getBaseDir: () => baseDir,
+    getStateDir: () => stateDir,
     getFleet: () =>
       handler(
         new Request("http://localhost:8319/api/studio/fleet", {
@@ -384,18 +387,38 @@ describe("GET /api/studio/fleet hardware and load enrichment", () => {
       },
     });
     try {
-      // Trigger lazy layer build before reading baseDir.
+      // Trigger lazy layer build before reading stateDir.
       await api.getFleet();
-      await writeFleetMachineProfile(api.getBaseDir(), "env-linux", PEER_HARDWARE);
-      const before = await readFleetMachineProfiles(api.getBaseDir());
+      await writeFleetMachineProfile(api.getStateDir(), "env-linux", PEER_HARDWARE);
+      const before = await readFleetMachineProfiles(api.getStateDir());
       expect(before.get("env-linux")).toEqual(PEER_HARDWARE);
 
       const response = await api.removeMachine("linux-mini");
       expect(response.status).toBe(200);
       expect(forgotten).toEqual(["env-linux"]);
 
-      const after = await readFleetMachineProfiles(api.getBaseDir());
+      const after = await readFleetMachineProfiles(api.getStateDir());
       expect(after.has("env-linux")).toBe(false);
+    } finally {
+      await api.dispose();
+    }
+  });
+
+  it("populates localHardware and localLoad from fallback when RemoteWorkers is disabled", async () => {
+    const api = await setupFleetApi({
+      fleetMachines: [],
+    });
+    try {
+      const response = await api.getFleet();
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as {
+        localHardware?: OrchestratorMcpMachineHardware;
+        localLoad?: OrchestratorMcpMachineLoad;
+      };
+      expect(body.localHardware).toBeDefined();
+      expect(body.localHardware?.cpuCores).toBeGreaterThanOrEqual(1);
+      expect(body.localLoad).toBeDefined();
+      expect(typeof body.localLoad?.busy).toBe("boolean");
     } finally {
       await api.dispose();
     }

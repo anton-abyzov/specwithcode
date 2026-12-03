@@ -11,6 +11,7 @@ import {
   ProjectId,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 
 import { FLEET_MACHINE_PROFILES_FILE, readFleetMachineProfiles } from "./fleetMachineProfiles.ts";
 import {
@@ -117,8 +118,9 @@ describe("RemoteWorkers hardware and load piggybacking", () => {
           expect(cached.get(M1.environmentId)?.load?.busy).toBe(true);
         }).pipe(Effect.provide(first.layer));
 
-        // Verify hardware profile was persisted to fleet-machine-profiles.json.
-        const onDisk = yield* Effect.promise(() => readFleetMachineProfiles(baseDir));
+        // Verify hardware profile was persisted to stateDir/fleet-machine-profiles.json.
+        const stateDir = NodePath.join(baseDir, "userdata");
+        const onDisk = yield* Effect.promise(() => readFleetMachineProfiles(stateDir));
         expect(onDisk.get(M1.environmentId)).toEqual(remoteHardware);
 
         // Restart server on same baseDir while peer is unreachable: cached hardware still appears, load omitted.
@@ -148,7 +150,7 @@ describe("RemoteWorkers hardware and load piggybacking", () => {
           expect(afterForget.machines[0]?.hardware).toBeUndefined();
         }).pipe(Effect.provide(second.layer));
 
-        const afterDisk = yield* Effect.promise(() => readFleetMachineProfiles(baseDir));
+        const afterDisk = yield* Effect.promise(() => readFleetMachineProfiles(stateDir));
         expect(afterDisk.size).toBe(0);
       });
     },
@@ -187,7 +189,7 @@ describe("RemoteWorkers hardware and load piggybacking", () => {
         yield* allow();
         const workers = yield* RemoteWorkers.RemoteWorkers;
         yield* workers.listMachines({ projectId: undefined, probe: true, fresh: true });
-        const profilePath = NodePath.join(baseDir, FLEET_MACHINE_PROFILES_FILE);
+        const profilePath = NodePath.join(baseDir, "userdata", FLEET_MACHINE_PROFILES_FILE);
         const statBefore = yield* Effect.promise(() => NodeFSP.stat(profilePath));
 
         // Force a fresh re-probe with identical hardware specs (only observedAt changed).
@@ -289,19 +291,30 @@ describe("RemoteWorkers hardware and load piggybacking", () => {
     expect(staleLoad).toBeUndefined();
 
     // Recent launch after probe counts; after a later probe at launchTs, count drops to 0.
-    const launches = recordRecentLaunchAt(new Map(), "m1", probedAt + 5_000);
-    expect(countRecentLaunchesSince(launches, "m1", probedAt + 10_000, probedAt)).toBe(1);
-    expect(countRecentLaunchesSince(launches, "m1", probedAt + 10_000, probedAt + 5_000)).toBe(0);
+    const launches = recordRecentLaunchAt(new Map(), "env-m1", probedAt + 5_000);
+    expect(countRecentLaunchesSince(launches, "env-m1", probedAt + 10_000, probedAt)).toBe(1);
+    expect(countRecentLaunchesSince(launches, "env-m1", probedAt + 10_000, probedAt + 5_000)).toBe(
+      0,
+    );
     expect(
-      countRecentLaunchesSince(launches, "m1", probedAt + 5_000 + LOAD_FRESHNESS_MS + 1, probedAt),
+      countRecentLaunchesSince(
+        launches,
+        "env-m1",
+        probedAt + 5_000 + LOAD_FRESHNESS_MS + 1,
+        probedAt,
+      ),
     ).toBe(0);
 
-    // buildCachedMachineFacts retains persisted hardware even when cached probe load has expired.
+    // buildCachedMachineFacts keys snapshots and launches by environmentId so a replacement peer
+    // reusing machine.id never inherits stale hardware/load or burst launches.
     const facts = buildCachedMachineFacts({
-      machines: [{ id: "m1", environmentId: "env-m1" }],
+      machines: [
+        { id: "m1", environmentId: "env-m1" },
+        { id: "m1", environmentId: "env-m1-replaced" },
+      ],
       probes: new Map([
         [
-          "m1",
+          "env-m1",
           {
             at: probedAt,
             environmentId: "env-m1",
@@ -311,10 +324,77 @@ describe("RemoteWorkers hardware and load piggybacking", () => {
         ],
       ]),
       persistedProfiles: new Map([["env-m1", remoteHardware]]),
-      recentLaunches: new Map(),
+      recentLaunches: launches,
       now: expired,
     });
     expect(facts.get("env-m1")?.hardware).toEqual(remoteHardware);
     expect(facts.get("env-m1")?.load).toBeUndefined();
+    expect(facts.get("env-m1-replaced")).toBeUndefined();
   });
+
+  it.live(
+    "does not resurrect forgotten machine profile or probe cache from an in-flight probe",
+    () => {
+      return Effect.gen(function* () {
+        const baseDir = yield* Effect.promise(() =>
+          NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "rw-forget-race-")),
+        );
+        dirs.push(baseDir);
+
+        let releaseProbe!: () => void;
+        let probeStarted!: () => void;
+        const started = new Promise<void>((resolve) => {
+          probeStarted = resolve;
+        });
+        const gate = new Promise<void>((resolve) => {
+          releaseProbe = resolve;
+        });
+
+        const env = setup(
+          {
+            orchestrator_capabilities: () => {
+              probeStarted();
+              return gate.then(() => ({
+                result: {
+                  ...capabilities,
+                  hardware: remoteHardware,
+                  load: remoteFreeLoad,
+                },
+              })) as never;
+            },
+          },
+          {},
+          { baseDir },
+        );
+
+        yield* Effect.gen(function* () {
+          yield* allow();
+          const workers = yield* RemoteWorkers.RemoteWorkers;
+
+          const probeFiber = yield* Effect.forkChild(
+            workers.listMachines({ projectId: undefined, probe: true, fresh: true }),
+          );
+          yield* Effect.promise(() => started);
+
+          // Forget while the capability probe is still in flight.
+          yield* workers.forgetMachineProfile!(M1.environmentId);
+          releaseProbe();
+          yield* Effect.promise(() => Promise.resolve());
+          yield* Fiber.await(probeFiber);
+
+          const cached = yield* workers.cachedMachineFacts!;
+          expect(cached.get(M1.environmentId)).toBeUndefined();
+
+          const listed = yield* workers.listMachines({ projectId: undefined, probe: false });
+          expect(listed.machines[0]?.hardware).toBeUndefined();
+          expect(listed.machines[0]?.load).toBeUndefined();
+        }).pipe(Effect.provide(env.layer));
+
+        const onDisk = yield* Effect.promise(() =>
+          readFleetMachineProfiles(NodePath.join(baseDir, "userdata")),
+        );
+        expect(onDisk.size).toBe(0);
+      });
+    },
+  );
 });

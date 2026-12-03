@@ -64,7 +64,12 @@ import {
   type RemoteProjectMatch,
   translateModel,
 } from "./remoteWorkerMatching.ts";
-import { readProviders } from "./remoteWorkerProbe.ts";
+import {
+  decodeModelSelection,
+  decodeRunStatus,
+  readLaunchAnswer,
+  readProviders,
+} from "./remoteWorkerProbe.ts";
 
 export { readProviderUsage } from "./remoteWorkerProbe.ts";
 import { remoteRepositoryBrief } from "./remoteRepositories.ts";
@@ -75,7 +80,7 @@ import * as RemoteWorkerStore from "./RemoteWorkerStore.ts";
 import * as WorkerEpochStore from "./WorkerEpochStore.ts";
 import {
   type CachedMachineFacts,
-  defaultLocalMachineFacts,
+  deleteMapKey,
   makeMachineFactsStore,
   type MachineProbeFacts,
 } from "./machineProbeFacts.ts";
@@ -188,19 +193,6 @@ export interface RemoteLaunchInput extends LauncherKey {
   /** Who here asked for it, shown on the thread there; an older machine ignores it. */
   readonly originHint?: OrchestratorMcpOriginHint | undefined;
 }
-
-const RemoteLaunchAnswer = Schema.Struct({
-  threadId: ThreadId,
-  projectId: ProjectId,
-  modelSelection: ModelSelection,
-  runId: Schema.NullOr(RunId),
-  status: Schema.NullOr(OrchestrationV2RunStatus),
-});
-const decodeLaunchAnswer = Schema.decodeUnknownOption(RemoteLaunchAnswer);
-const decodeRunStatus = Schema.decodeUnknownOption(OrchestrationV2RunStatus);
-const decodeThreadId = Schema.decodeUnknownOption(ThreadId);
-const decodeRunId = Schema.decodeUnknownOption(RunId);
-const decodeProjectId = Schema.decodeUnknownOption(ProjectId);
 
 /** Where a launch goes there: a project, or none for a scratch thread. */
 interface LaunchTarget {
@@ -321,15 +313,10 @@ export interface RemoteWorkersShape {
   readonly workersForProject: (
     projectId: ProjectId,
   ) => Effect.Effect<ReadonlyArray<StudioFleetRemoteWorker>>;
-  /** Configured machines' names by environment id, for naming a delegation path. */
   readonly machineLabels: Effect.Effect<ReadonlyMap<string, string>>;
-  /** Cached peer hardware profiles and fresh live load keyed by environmentId (no network). */
   readonly cachedMachineFacts?: Effect.Effect<ReadonlyMap<string, CachedMachineFacts>>;
-  /** This machine's hardware profile and live load (including recent local launches). */
   readonly localMachineFacts?: Effect.Effect<CachedMachineFacts>;
-  /** Record a successful launch so burst placements count it before the next probe. */
   readonly recordLaunch?: (machineId: string) => Effect.Effect<void>;
-  /** Remove persisted hardware profile when a peer machine is removed from the fleet. */
   readonly forgetMachineProfile?: (environmentId: string) => Effect.Effect<void>;
 }
 
@@ -340,8 +327,6 @@ const parseStudioThreadRef = (value: string) => {
     ? undefined
     : { threadId: target.candidates[0]!, environmentId: target.environmentId ?? undefined };
 };
-
-const decodeModelSelection = Schema.decodeUnknownOption(ModelSelection);
 
 const isLocalName = (target: string | undefined) =>
   target === undefined || target.trim().toLowerCase() === "local";
@@ -376,7 +361,7 @@ const disabled: RemoteWorkersShape = {
   workersForProject: () => Effect.succeed([]),
   machineLabels: Effect.succeed(new Map()),
   cachedMachineFacts: Effect.succeed(new Map()),
-  localMachineFacts: defaultLocalMachineFacts,
+  localMachineFacts: Effect.succeed({}),
   recordLaunch: () => Effect.void,
   forgetMachineProfile: () => Effect.void,
 };
@@ -398,24 +383,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  */
 export const olderWorkerNotice = (machine: Pick<OrchestratorMcpMachineRef, "label">) =>
   `${machine.label} runs an older SpecWithCode that does not check delegation loops, project scope or which sign-ins remote work uses. Update SpecWithCode on ${machine.label} to enforce them there.`;
-
-/**
- * The thread id is all a launch answer must carry: a machine on another
- * version may send a status or model shape this one cannot read, and the
- * thread it started there is followed all the same.
- */
-const readLaunchAnswer = (value: unknown) => {
-  const full = decodeLaunchAnswer(value);
-  if (Option.isSome(full)) return full;
-  if (!isRecord(value)) return Option.none();
-  return Option.map(decodeThreadId(value.threadId), (threadId) => ({
-    threadId,
-    projectId: Option.getOrUndefined(decodeProjectId(value.projectId)),
-    runId: Option.getOrNull(decodeRunId(value.runId)),
-    status: Option.getOrNull(decodeRunStatus(value.status)),
-    modelSelection: Option.getOrUndefined(decodeModelSelection(value.modelSelection)),
-  }));
-};
 
 interface Probe extends MachineProbeFacts {
   readonly at: number;
@@ -444,7 +411,7 @@ const make = Effect.gen(function* () {
   const workspace = yield* Effect.serviceOption(ProjectWorkspaceService.ProjectWorkspaceService);
   const config = yield* Effect.serviceOption(ServerConfig.ServerConfig);
   const probes = yield* Ref.make<ReadonlyMap<string, Probe>>(new Map());
-  const factsStore = yield* makeMachineFactsStore(Option.map(config, (c) => c.baseDir));
+  const factsStore = yield* makeMachineFactsStore(Option.map(config, (c) => c.stateDir));
   const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
 
   // A row naming this machine itself (a line added while the server was down, or a copied
@@ -604,8 +571,9 @@ const make = Effect.gen(function* () {
   const probe = (machine: OrchestratorMcpMachineRef, fresh = false) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
-      const cached = (yield* Ref.get(probes)).get(machine.id);
+      const cached = (yield* Ref.get(probes)).get(machine.environmentId);
       if (!fresh && cached && now - cached.at < Duration.toMillis(PROBE_TTL)) return cached;
+      const startedEpoch = yield* factsStore.currentForgetEpoch(machine.environmentId);
       const capabilities = yield* client.call({
         machineId: machine.id,
         tool: "orchestrator_capabilities",
@@ -631,7 +599,7 @@ const make = Effect.gen(function* () {
           scratchProjectIds.add(result.scratchProjectId);
         cursor = typeof result.nextCursor === "number" ? result.nextCursor : null;
       }
-      const facts = yield* factsStore.noteCapabilities(machine, capabilities, now);
+      const facts = yield* factsStore.noteCapabilities(machine, capabilities, now, startedEpoch);
       const next: Probe = {
         at: now,
         environmentId: machine.environmentId,
@@ -641,7 +609,8 @@ const make = Effect.gen(function* () {
         scratchProjectIds,
         ...facts,
       };
-      yield* Ref.update(probes, (current) => new Map(current).set(machine.id, next));
+      if ((yield* factsStore.currentForgetEpoch(machine.environmentId)) === startedEpoch)
+        yield* Ref.update(probes, (current) => new Map(current).set(machine.environmentId, next));
       return next;
     });
 
@@ -1040,10 +1009,11 @@ const make = Effect.gen(function* () {
         // Kept so the lowered mode can be shown, not only logged.
         ...(clamped.loweredFrom === undefined ? {} : { loweredFrom: clamped.loweredFrom }),
       }));
+      const launchStartedAtMs = yield* Clock.currentTimeMillis;
       const launched = yield* follower.trackLaunch(rowId)(
         sendAndRecord({ input: briefed, rowId, target, modelSelection, clamped }),
       );
-      yield* factsStore.recordLaunch(machine.id);
+      yield* factsStore.recordLaunch(machine.environmentId, launchStartedAtMs);
       return launched;
     });
 
@@ -1462,8 +1432,11 @@ const make = Effect.gen(function* () {
     machineLabels,
     cachedMachineFacts,
     localMachineFacts: factsStore.localFacts,
-    recordLaunch: factsStore.recordLaunch,
-    forgetMachineProfile: factsStore.forgetMachineProfile,
+    recordLaunch: (environmentId: string) => factsStore.recordLaunch(environmentId),
+    forgetMachineProfile: (environmentId: string) =>
+      Ref.update(probes, (m) => deleteMapKey(m, environmentId)).pipe(
+        Effect.andThen(factsStore.forgetMachineProfile(environmentId)),
+      ),
     resolveMachine,
     resolveThread,
     listMachines,

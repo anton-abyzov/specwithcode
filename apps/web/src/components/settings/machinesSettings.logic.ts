@@ -934,8 +934,40 @@ export type MachineTextTranslator = (
   values?: Readonly<Record<string, string | number>>,
 ) => string;
 
-function formatMachineMemoryGb(value: number): string {
-  return value < 10 ? value.toFixed(1) : String(Math.round(value));
+function roundMachineMemoryGb(value: number): number {
+  return value < 10 ? Math.round(value * 10) / 10 : Math.round(value);
+}
+
+const LOW_DISK_REASON_RE = /^low disk \(([\d.]+) GB free\)$/;
+const LOW_MEMORY_REASON_RE = /^low memory \(([\d.]+) GB free\)$/;
+const HIGH_LOAD_REASON_RE = /^high CPU load \(([\d.]+)\/core\)$/;
+const ACTIVE_RUNS_REASON_RE = /^(\d+)\/(\d+) active runs$/;
+
+function formatBusyReason(reason: string, tx: MachineTextTranslator): string {
+  const diskMatch = LOW_DISK_REASON_RE.exec(reason);
+  if (diskMatch) {
+    const memory = Number(diskMatch[1]);
+    if (Number.isFinite(memory)) return tx("low disk ({memory} GB free)", { memory });
+  }
+  const memoryMatch = LOW_MEMORY_REASON_RE.exec(reason);
+  if (memoryMatch) {
+    const memory = Number(memoryMatch[1]);
+    if (Number.isFinite(memory)) return tx("low memory ({memory} GB free)", { memory });
+  }
+  const loadMatch = HIGH_LOAD_REASON_RE.exec(reason);
+  if (loadMatch) {
+    const load = Number(loadMatch[1]);
+    if (Number.isFinite(load)) return tx("high CPU load ({load}/core)", { load });
+  }
+  const runsMatch = ACTIVE_RUNS_REASON_RE.exec(reason);
+  if (runsMatch) {
+    const active = Number(runsMatch[1]);
+    const cap = Number(runsMatch[2]);
+    if (Number.isFinite(active) && Number.isFinite(cap)) {
+      return tx("{active}/{cap} active runs", { active, cap });
+    }
+  }
+  return reason;
 }
 
 /**
@@ -954,7 +986,7 @@ export function formatMachineHardware(
     parts.push(tx("{cores} cores", { cores: hardware.cpuCores }));
   }
   if (hardware.memoryGiB > 0) {
-    parts.push(tx("{memory} GB RAM", { memory: formatMachineMemoryGb(hardware.memoryGiB) }));
+    parts.push(tx("{memory} GB RAM", { memory: roundMachineMemoryGb(hardware.memoryGiB) }));
   }
   return parts.length > 0 ? parts.join(" · ") : null;
 }
@@ -977,6 +1009,7 @@ export function formatMachineLoad(
     const reasons = load.busyReasons
       .map((reason) => reason.trim())
       .filter((reason) => reason.length > 0)
+      .map((reason) => formatBusyReason(reason, tx))
       .join(", ");
     return {
       busy: true,
@@ -985,7 +1018,7 @@ export function formatMachineLoad(
   }
   const freeMemory =
     load.memoryAvailableGiB !== undefined && load.memoryAvailableGiB >= 0
-      ? formatMachineMemoryGb(load.memoryAvailableGiB)
+      ? roundMachineMemoryGb(load.memoryAvailableGiB)
       : null;
   if (load.activeRuns > 0) {
     return {
@@ -1001,6 +1034,9 @@ export function formatMachineLoad(
   }
   return {
     busy: false,
-    text: freeMemory !== null ? tx("Idle · {memory} GB free", { memory: freeMemory }) : tx("Idle"),
+    text:
+      freeMemory !== null
+        ? tx("Idle · {memory} GB free", { memory: freeMemory })
+        : tx("No active runs"),
   };
 }

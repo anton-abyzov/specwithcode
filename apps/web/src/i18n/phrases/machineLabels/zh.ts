@@ -48,5 +48,9 @@ export const machineLabelsZh: PhraseCatalog = {
   "{count} running · {memory} GB free": "{count} 个运行中 · 可用 {memory} GB",
   "{count} running": "{count} 个运行中",
   "Idle · {memory} GB free": "空闲 · 可用 {memory} GB",
-  Idle: "空闲",
+  "No active runs": "空闲",
+  "low disk ({memory} GB free)": "磁盘空间不足（可用 {memory} GB）",
+  "low memory ({memory} GB free)": "内存不足（可用 {memory} GB）",
+  "high CPU load ({load}/core)": "CPU 负载过高（{load}/核）",
+  "{active}/{cap} active runs": "{active}/{cap} 个运行中",
 };

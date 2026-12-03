@@ -133,16 +133,13 @@ export const thisMachineFacts = (
   Effect.all([thisMachineHardware, thisMachineLoadSample]).pipe(
     Effect.map(([hardware, sample]) => {
       const sampleMs = sample === undefined ? undefined : Date.parse(sample.observedAt);
-      const extra = countRecentLaunchesSince(
-        recentLaunches,
-        "local",
-        now,
-        sampleMs !== undefined && Number.isFinite(sampleMs) ? sampleMs : undefined,
-      );
+      const validSampleMs =
+        sampleMs !== undefined && Number.isFinite(sampleMs) ? sampleMs : undefined;
+      const extra = countRecentLaunchesSince(recentLaunches, "local", now, validSampleMs);
       const load = evaluateCachedProbeLoad({
         loadSample: sample,
         hardware,
-        probedAt: undefined,
+        probedAt: validSampleMs,
         now,
         extraActiveRuns: extra,
       });
@@ -176,9 +173,18 @@ export const buildCachedMachineFacts = (input: {
 }): ReadonlyMap<string, CachedMachineFacts> => {
   const out = new Map<string, CachedMachineFacts>();
   for (const machine of input.machines) {
-    const probed = input.probes.get(machine.id);
+    const candidate = input.probes.get(machine.environmentId);
+    const probed =
+      candidate !== undefined && candidate.environmentId === machine.environmentId
+        ? candidate
+        : undefined;
     const hardware = probed?.hardware ?? input.persistedProfiles.get(machine.environmentId);
-    const extra = countRecentLaunchesSince(input.recentLaunches, machine.id, input.now, probed?.at);
+    const extra = countRecentLaunchesSince(
+      input.recentLaunches,
+      machine.environmentId,
+      input.now,
+      probed?.at,
+    );
     const load =
       probed === undefined
         ? undefined
@@ -215,6 +221,13 @@ export const withThisMachinePlatform = <A extends object>(
     })),
   );
 
+export const deleteMapKey = <K, V>(map: ReadonlyMap<K, V>, key: K): ReadonlyMap<K, V> => {
+  if (!map.has(key)) return map;
+  const next = new Map(map);
+  next.delete(key);
+  return next;
+};
+
 /** Encapsulates cached peer hardware/load facts, persisted profiles, and recent launches. */
 export const makeMachineFactsStore = (stateDir: Option.Option<string>) =>
   Effect.gen(function* () {
@@ -225,21 +238,32 @@ export const makeMachineFactsStore = (stateDir: Option.Option<string>) =>
       yield* Ref.make<ReadonlyMap<string, OrchestratorMcpMachineHardware>>(initialProfiles);
     const liveSnapshots = yield* Ref.make<ReadonlyMap<string, ProbeLoadSnapshot>>(new Map());
     const recentLaunches = yield* Ref.make<ReadonlyMap<string, ReadonlyArray<number>>>(new Map());
+    const forgetEpochs = yield* Ref.make<ReadonlyMap<string, number>>(new Map());
+
+    const currentForgetEpoch = (environmentId: string) =>
+      Effect.map(Ref.get(forgetEpochs), (epochs) => epochs.get(environmentId) ?? 0);
 
     const noteCapabilities = (
       machine: { readonly id: string; readonly environmentId: string },
       capabilities: unknown,
       now: number,
+      startedForgetEpoch?: number,
     ) =>
       Effect.gen(function* () {
         const facts = readMachineProbeFacts(capabilities);
+        if (startedForgetEpoch !== undefined) {
+          const latestEpoch = yield* currentForgetEpoch(machine.environmentId);
+          if (latestEpoch !== startedForgetEpoch) return facts;
+        }
         const snapshot: ProbeLoadSnapshot = {
           at: now,
           environmentId: machine.environmentId,
           ...(facts.hardware === undefined ? {} : { hardware: facts.hardware }),
           ...(facts.loadSample === undefined ? {} : { loadSample: facts.loadSample }),
         };
-        yield* Ref.update(liveSnapshots, (current) => new Map(current).set(machine.id, snapshot));
+        yield* Ref.update(liveSnapshots, (current) =>
+          new Map(current).set(machine.environmentId, snapshot),
+        );
         if (facts.hardware !== undefined) {
           const prev = (yield* Ref.get(persistedProfiles)).get(machine.environmentId);
           if (prev === undefined || !sameHardwareSpecs(prev, facts.hardware)) {
@@ -256,15 +280,30 @@ export const makeMachineFactsStore = (stateDir: Option.Option<string>) =>
         return facts;
       });
 
-    const recordLaunch = (machineId: string) =>
-      Clock.currentTimeMillis.pipe(
-        Effect.flatMap((now) =>
-          Ref.update(recentLaunches, (current) => recordRecentLaunchAt(current, machineId, now)),
+    const recordLaunch = (environmentId: string, atMs?: number) =>
+      (atMs === undefined ? Clock.currentTimeMillis : Effect.succeed(atMs)).pipe(
+        Effect.flatMap((ts) =>
+          Ref.update(recentLaunches, (current) => recordRecentLaunchAt(current, environmentId, ts)),
         ),
       );
 
     const forgetMachineProfile = (environmentId: string) =>
       Effect.gen(function* () {
+        yield* Ref.update(forgetEpochs, (current) =>
+          new Map(current).set(environmentId, (current.get(environmentId) ?? 0) + 1),
+        );
+        yield* Ref.update(liveSnapshots, (current) => {
+          if (!current.has(environmentId)) return current;
+          const next = new Map(current);
+          next.delete(environmentId);
+          return next;
+        });
+        yield* Ref.update(recentLaunches, (current) => {
+          if (!current.has(environmentId)) return current;
+          const next = new Map(current);
+          next.delete(environmentId);
+          return next;
+        });
         yield* Ref.update(persistedProfiles, (current) => {
           if (!current.has(environmentId)) return current;
           const next = new Map(current);
@@ -289,7 +328,11 @@ export const makeMachineFactsStore = (stateDir: Option.Option<string>) =>
           Ref.get(recentLaunches),
           Clock.currentTimeMillis,
         ]);
-        const probed = snapshots.get(machine.id);
+        const candidate = snapshots.get(machine.environmentId);
+        const probed =
+          candidate !== undefined && candidate.environmentId === machine.environmentId
+            ? candidate
+            : undefined;
         const hardware = probed?.hardware ?? profiles.get(machine.environmentId);
         const load =
           probed === undefined
@@ -299,7 +342,12 @@ export const makeMachineFactsStore = (stateDir: Option.Option<string>) =>
                 hardware,
                 probedAt: probed.at,
                 now,
-                extraActiveRuns: countRecentLaunchesSince(recent, machine.id, now, probed.at),
+                extraActiveRuns: countRecentLaunchesSince(
+                  recent,
+                  machine.environmentId,
+                  now,
+                  probed.at,
+                ),
               });
         return {
           ...(hardware === undefined ? {} : { hardware }),
@@ -337,6 +385,7 @@ export const makeMachineFactsStore = (stateDir: Option.Option<string>) =>
       );
 
     return {
+      currentForgetEpoch,
       noteCapabilities,
       recordLaunch,
       forgetMachineProfile,

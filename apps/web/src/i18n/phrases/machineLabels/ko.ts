@@ -49,5 +49,9 @@ export const machineLabelsKo: PhraseCatalog = {
   "{count} running · {memory} GB free": "{count}개 실행 중 · {memory} GB 여유",
   "{count} running": "{count}개 실행 중",
   "Idle · {memory} GB free": "여유 · {memory} GB 여유",
-  Idle: "여유",
+  "No active runs": "여유",
+  "low disk ({memory} GB free)": "디스크 공간 부족 ({memory} GB 여유)",
+  "low memory ({memory} GB free)": "메모리 부족 ({memory} GB 여유)",
+  "high CPU load ({load}/core)": "CPU 부하 높음 ({load}/코어)",
+  "{active}/{cap} active runs": "{active}/{cap}개 실행 중",
 };

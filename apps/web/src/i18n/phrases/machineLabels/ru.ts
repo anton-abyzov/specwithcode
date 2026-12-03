@@ -48,5 +48,9 @@ export const machineLabelsRu: PhraseCatalog = {
   "{count} running · {memory} GB free": "Активно: {count} · свободно {memory} ГБ",
   "{count} running": "Активно: {count}",
   "Idle · {memory} GB free": "Свободна · свободно {memory} ГБ",
-  Idle: "Свободна",
+  "No active runs": "Свободна",
+  "low disk ({memory} GB free)": "мало места на диске (свободно {memory} ГБ)",
+  "low memory ({memory} GB free)": "мало памяти (свободно {memory} ГБ)",
+  "high CPU load ({load}/core)": "высокая нагрузка CPU ({load}/ядро)",
+  "{active}/{cap} active runs": "активно {active}/{cap}",
 };

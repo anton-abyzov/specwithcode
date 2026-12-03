@@ -1114,9 +1114,9 @@ export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
   /** This machine's operating system and whether it can run iOS Simulators. Older machines omit it. */
   platform: Schema.optional(OrchestratorMcpMachinePlatform),
   /** Static hardware profile of this machine. Older machines omit it. */
-  hardware: Schema.optional(OrchestratorMcpMachineHardware),
+  hardware: Schema.optionalKey(OrchestratorMcpMachineHardware),
   /** Raw live resource utilization sample on this machine. Older machines omit it. */
-  load: Schema.optional(OrchestratorMcpMachineLoadSample),
+  load: Schema.optionalKey(OrchestratorMcpMachineLoadSample),
   /** For another machine's work: which of this machine's projects its grant here covers. */
   grantProjects: Schema.optional(Schema.Literals(["all", "linked", "listed"])),
   features: Schema.Struct({
@@ -1219,9 +1219,9 @@ export const OrchestratorMcpMachine = Schema.Struct({
   /** Its operating system and iOS Simulator support, when it answered and reported them. */
   platform: Schema.optional(OrchestratorMcpMachinePlatform),
   /** Static hardware profile from the capability probe or persisted peer cache. */
-  hardware: Schema.optional(OrchestratorMcpMachineHardware),
+  hardware: Schema.optionalKey(OrchestratorMcpMachineHardware),
   /** Receiver-evaluated live load from a fresh capability probe. */
-  load: Schema.optional(OrchestratorMcpMachineLoad),
+  load: Schema.optionalKey(OrchestratorMcpMachineLoad),
 });
 export type OrchestratorMcpMachine = typeof OrchestratorMcpMachine.Type;
 
@@ -1250,8 +1250,8 @@ export const OrchestratorMcpMachineListResult = Schema.Struct({
     label: Schema.String,
     environmentId: EnvironmentId,
     platform: Schema.optional(OrchestratorMcpMachinePlatform),
-    hardware: Schema.optional(OrchestratorMcpMachineHardware),
-    load: Schema.optional(OrchestratorMcpMachineLoad),
+    hardware: Schema.optionalKey(OrchestratorMcpMachineHardware),
+    load: Schema.optionalKey(OrchestratorMcpMachineLoad),
   }),
   machines: Schema.Array(OrchestratorMcpMachine),
   /** The first other machine this project's coordinator starts workers on, or null for this one. */

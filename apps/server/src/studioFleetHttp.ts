@@ -101,6 +101,7 @@ import {
   removeFleetMachineEverywhere,
 } from "./studioFleetJoin.ts";
 import * as FleetTargets from "./fleet/FleetTargets.ts";
+import { defaultLocalMachineFacts } from "./fleet/machineProbeFacts.ts";
 import * as PhoneLinks from "./fleet/phoneLinks.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
 import * as WorkGrants from "./fleet/WorkGrants.ts";
@@ -376,14 +377,27 @@ export const layer = HttpApiBuilder.group(
           Effect.mapError(grantFailure),
           Effect.tapError(() =>
             added.change === "added"
-              ? Effect.promise(() =>
-                  removeFleetMachineEverywhere({
-                    baseDir: config.baseDir,
-                    machine: added.id,
-                    fetcher: fleetLink,
-                    revokeWorkerAccess,
-                  }).catch(() => undefined),
-                )
+              ? Effect.gen(function* () {
+                  const removed = yield* Effect.promise(() =>
+                    removeFleetMachineEverywhere({
+                      baseDir: config.baseDir,
+                      stateDir: config.stateDir,
+                      machine: added.id,
+                      fetcher: fleetLink,
+                      revokeWorkerAccess,
+                    }).catch(() => undefined),
+                  );
+                  const remote = yield* Effect.serviceOption(RemoteWorkers.RemoteWorkers);
+                  if (
+                    removed !== undefined &&
+                    Option.isSome(remote) &&
+                    remote.value.forgetMachineProfile
+                  ) {
+                    yield* remote.value
+                      .forgetMachineProfile(removed.environmentId)
+                      .pipe(Effect.ignore);
+                  }
+                })
               : Effect.void,
           ),
         );
@@ -512,8 +526,17 @@ export const layer = HttpApiBuilder.group(
             const [localFacts, cachedFacts] = Option.isSome(remote)
               ? yield* Effect.all([
                   remote.value.localMachineFacts
-                    ? remote.value.localMachineFacts.pipe(Effect.orElseSucceed(() => undefined))
-                    : Effect.succeed(undefined),
+                    ? remote.value.localMachineFacts.pipe(
+                        Effect.flatMap((facts) =>
+                          facts.hardware === undefined &&
+                          facts.load === undefined &&
+                          !remote.value.enabled
+                            ? defaultLocalMachineFacts
+                            : Effect.succeed(facts),
+                        ),
+                        Effect.orElseSucceed(() => undefined),
+                      )
+                    : defaultLocalMachineFacts.pipe(Effect.orElseSucceed(() => undefined)),
                   remote.value.cachedMachineFacts
                     ? remote.value.cachedMachineFacts.pipe(
                         Effect.orElseSucceed(
@@ -522,7 +545,10 @@ export const layer = HttpApiBuilder.group(
                       )
                     : Effect.succeed(new Map<string, RemoteWorkers.CachedMachineFacts>()),
                 ])
-              : ([undefined, new Map<string, RemoteWorkers.CachedMachineFacts>()] as const);
+              : ([
+                  yield* defaultLocalMachineFacts.pipe(Effect.orElseSucceed(() => undefined)),
+                  new Map<string, RemoteWorkers.CachedMachineFacts>(),
+                ] as const);
             const machines = yield* Effect.forEach(
               snapshot.machines,
               (machine) =>
@@ -982,6 +1008,7 @@ export const layer = HttpApiBuilder.group(
               try: () =>
                 removeFleetMachineEverywhere({
                   baseDir: config.baseDir,
+                  stateDir: config.stateDir,
                   machine: payload.id,
                   fetcher: fleetLink,
                   revokeWorkerAccess,

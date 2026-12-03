@@ -237,7 +237,34 @@ const setup = (options: {
     }),
     Layer.mock(GitVcsDriver.GitVcsDriver)({}),
     Layer.mock(ProviderRegistry.ProviderRegistry)({
-      getProviders: Effect.succeed([]),
+      getProviders: Effect.succeed([
+        {
+          instanceId: providerInstanceId,
+          provider: "codex",
+          enabled: true,
+          status: "ready",
+          models: [
+            {
+              slug: "gpt-5.5",
+              name: "GPT-5.5",
+              capabilities: {
+                optionDescriptors: [
+                  {
+                    id: "reasoningEffort",
+                    label: "Effort",
+                    type: "select",
+                    options: [
+                      { id: "low", label: "Low" },
+                      { id: "medium", label: "Medium" },
+                      { id: "high", label: "High" },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        } as never,
+      ]),
     }),
     options.platforms?.local === undefined
       ? Layer.empty
@@ -344,23 +371,26 @@ describe("studio_thread_launch load-based skipping (Skip and say why)", () => {
     }),
   );
 
-  it.effect("falls back to the first machine when every machine is busy without false skips", () =>
-    Effect.gen(function* () {
-      const env = setup({
-        workerMachines: ["m1", "m3"],
-        loads: {
-          m1: busyLoad(["at run cap (9/9)"]),
-          m3: busyLoad(["low memory (1.2 GB free)"]),
-        },
-      });
-      const result = yield* env.launch({ title: "Urgent fix" });
-      expect(env.remoteLaunches.map((item) => item.machine.id)).toEqual(["m1"]);
-      expect(result.placement).toEqual({
-        machine: "M1",
-        reason: "project_worker_machine",
-        skipped: [],
-      });
-    }),
+  it.effect(
+    "falls back to the first machine when every machine is busy with an all-busy note",
+    () =>
+      Effect.gen(function* () {
+        const env = setup({
+          workerMachines: ["m1", "m3"],
+          loads: {
+            m1: busyLoad(["at run cap (9/9)"]),
+            m3: busyLoad(["low memory (1.2 GB free)"]),
+          },
+        });
+        const result = yield* env.launch({ title: "Urgent fix" });
+        expect(env.remoteLaunches.map((item) => item.machine.id)).toEqual(["m1"]);
+        expect(result.placement).toEqual({
+          machine: "M1",
+          reason: "project_worker_machine",
+          note: "All available worker machines are currently busy; using M1 (at run cap (9/9)).",
+          skipped: [],
+        });
+      }),
   );
 
   it.effect(
@@ -380,7 +410,52 @@ describe("studio_thread_launch load-based skipping (Skip and say why)", () => {
         expect(result.placement).toEqual({
           machine: "M1",
           reason: "project_worker_machine",
+          note: "All available worker machines are currently busy; using M1 (high CPU load (1.20/core)).",
           skipped: [{ machine: "M3", reason: "M3: machine_unreachable" }],
+        });
+      }),
+  );
+
+  it.effect("reports a busy note when the only configured worker machine is busy", () =>
+    Effect.gen(function* () {
+      const env = setup({
+        workerMachines: ["m1"],
+        loads: {
+          m1: busyLoad(["low disk (3.5 GB free)"]),
+        },
+      });
+      const result = yield* env.launch({ title: "Single busy worker" });
+      expect(env.remoteLaunches.map((item) => item.machine.id)).toEqual(["m1"]);
+      expect(result.placement).toEqual({
+        machine: "M1",
+        reason: "project_worker_machine",
+        note: "All available worker machines are currently busy; using M1 (low disk (3.5 GB free)).",
+        skipped: [],
+      });
+    }),
+  );
+
+  it.effect(
+    "does not reorder remote workers ahead of busy local for local-only launch parameters",
+    () =>
+      Effect.gen(function* () {
+        const env = setup({
+          workerMachines: ["local", "m1"],
+          loads: {
+            local: busyLoad(["low memory (1.4 GB free)"]),
+            m1: freeLoad(),
+          },
+        });
+        const result = yield* env.launch({
+          title: "Local-only effort launch",
+          effort: "high",
+        });
+        expect(env.remoteLaunches).toHaveLength(0);
+        expect(env.localLaunches).toHaveLength(1);
+        expect(result.placement).toEqual({
+          machine: "this machine",
+          reason: "this_machine",
+          skipped: [],
         });
       }),
   );

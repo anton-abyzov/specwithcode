@@ -49,5 +49,9 @@ export const machineLabelsJa: PhraseCatalog = {
   "{count} running · {memory} GB free": "{count} 件実行中 · 空き {memory} GB",
   "{count} running": "{count} 件実行中",
   "Idle · {memory} GB free": "待機中 · 空き {memory} GB",
-  Idle: "待機中",
+  "No active runs": "待機中",
+  "low disk ({memory} GB free)": "ディスク空き不足 (空き {memory} GB)",
+  "low memory ({memory} GB free)": "メモリ不足 (空き {memory} GB)",
+  "high CPU load ({load}/core)": "CPU 負荷高 ({load}/コア)",
+  "{active}/{cap} active runs": "{active}/{cap} 件実行中",
 };

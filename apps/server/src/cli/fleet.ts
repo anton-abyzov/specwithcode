@@ -402,6 +402,7 @@ const removeCommand = Command.make("remove", {
         try: () =>
           removeFleetMachineEverywhere({
             baseDir,
+            stateDir: join(baseDir, "userdata"),
             machine: flags.machine,
             fetcher: link,
             revokeWorkerAccess: (target) =>

@@ -16,7 +16,7 @@ import * as ServerConfig from "../config.ts";
 import { DiskSpaceMonitor } from "../observability/DiskSpaceMonitor.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import { HostResources } from "../resourceTelemetry/HostResources.ts";
-import { evaluateMachineLoad } from "./machineLoadPolicy.ts";
+import { evaluateMachineLoad, isLoadFresh } from "./machineLoadPolicy.ts";
 import { thisMachineHardware } from "./thisMachineHardware.ts";
 
 const GIB = 1024 ** 3;
@@ -34,18 +34,6 @@ export function resetThisMachineLoadCacheForTest(): void {
   cachedSample = undefined;
 }
 
-function round1(value: number): number {
-  return Math.round(value * 10) / 10;
-}
-
-function round2(value: number): number {
-  return Math.round(value * 100) / 100;
-}
-
-function round3(value: number): number {
-  return Math.round(value * 1000) / 1000;
-}
-
 const readDiskFreeGiB: Effect.Effect<number | undefined> = Effect.gen(function* () {
   const monitor = yield* Effect.serviceOption(DiskSpaceMonitor);
   if (Option.isSome(monitor) && monitor.value.current !== undefined) {
@@ -53,7 +41,7 @@ const readDiskFreeGiB: Effect.Effect<number | undefined> = Effect.gen(function* 
       Effect.catchCause(() => Effect.succeed(Option.none())),
     );
     if (Option.isSome(current)) {
-      return round1(Math.max(0, current.value.freeBytes) / GIB);
+      return Math.max(0, current.value.freeBytes) / GIB;
     }
   }
   const config = yield* Effect.serviceOption(ServerConfig.ServerConfig);
@@ -66,7 +54,7 @@ const readDiskFreeGiB: Effect.Effect<number | undefined> = Effect.gen(function* 
   );
   if (Option.isNone(reading)) return undefined;
   const freeBytes = statfsBytes(reading.value.bavail, reading.value.bsize);
-  return round1(Math.max(0, freeBytes) / GIB);
+  return Math.max(0, freeBytes) / GIB;
 });
 
 const readActiveRuns: Effect.Effect<number> = Effect.gen(function* () {
@@ -78,10 +66,13 @@ const readActiveRuns: Effect.Effect<number> = Effect.gen(function* () {
   if (snapshot === undefined) return 0;
   let count = 0;
   for (const thread of snapshot.threads) {
+    if (thread.deletedAt !== null) continue;
+    // `presented` in ProjectionStore already excludes held queued runs, so a
+    // thread with status === "queued" has runnable queued work even though
+    // `activeRunId` only covers preparing/starting/running runs.
     if (
-      thread.deletedAt === null &&
-      thread.activeRunId !== null &&
-      ACTIVE_WORK_STATUSES.has(thread.status)
+      (thread.activeRunId !== null && ACTIVE_WORK_STATUSES.has(thread.status)) ||
+      thread.status === "queued"
     ) {
       count += 1;
     }
@@ -104,10 +95,10 @@ const readHostMetrics: Effect.Effect<{
       const s = snapshot.value;
       const total = s.totalMemoryBytes;
       const avail = s.availableMemoryBytes;
-      const usedRatio = total > 0 ? round3(Math.min(1, Math.max(0, 1 - avail / total))) : undefined;
+      const usedRatio = total > 0 ? Math.min(1, Math.max(0, 1 - avail / total)) : undefined;
       return {
-        ...(s.cpuUtilization === null ? {} : { cpuUtilization: round3(s.cpuUtilization) }),
-        memoryAvailableGiB: round1(Math.max(0, avail) / GIB),
+        ...(s.cpuUtilization === null ? {} : { cpuUtilization: s.cpuUtilization }),
+        memoryAvailableGiB: Math.max(0, avail) / GIB,
         ...(usedRatio === undefined ? {} : { memoryUsedRatio: usedRatio }),
       };
     }
@@ -117,8 +108,8 @@ const readHostMetrics: Effect.Effect<{
   if (!Number.isFinite(total) || total <= 0) return {};
   const avail = Math.min(total, Math.max(0, free));
   return {
-    memoryAvailableGiB: round1(avail / GIB),
-    memoryUsedRatio: round3(Math.min(1, Math.max(0, 1 - avail / total))),
+    memoryAvailableGiB: avail / GIB,
+    memoryUsedRatio: Math.min(1, Math.max(0, 1 - avail / total)),
   };
 });
 
@@ -145,12 +136,18 @@ export const thisMachineLoadSample: Effect.Effect<OrchestratorMcpMachineLoadSamp
       Effect.timeoutOption("1500 millis"),
       Effect.catchCause(() => Effect.succeed(Option.none())),
     );
-    if (Option.isNone(collected)) return cachedSample?.sample;
+    if (Option.isNone(collected)) {
+      if (cachedSample !== undefined && isLoadFresh(cachedSample.at, nowMs)) {
+        return cachedSample.sample;
+      }
+      cachedSample = undefined;
+      return undefined;
+    }
     const cpuCores = Math.max(1, NodeOS.cpus().length);
     const load5m = (yield* HostProcessPlatform) === "win32" ? undefined : NodeOS.loadavg()[1];
     const load5mPerCore =
       load5m !== undefined && Number.isFinite(load5m) && load5m >= 0
-        ? round2(load5m / cpuCores)
+        ? load5m / cpuCores
         : undefined;
 
     const sample: OrchestratorMcpMachineLoadSample = {

@@ -47,6 +47,9 @@ export interface LaunchTargetInput {
   readonly scratch?: boolean | undefined;
   readonly title: string;
   readonly modelSelection?: ModelSelection | undefined;
+  readonly effort?: string | undefined;
+  readonly provider?: string | undefined;
+  readonly tier?: string | undefined;
   readonly runtimeMode?: RuntimeMode | undefined;
   readonly workspaceStrategy?: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
   readonly userAskedForWorktree?: boolean | undefined;
@@ -141,15 +144,28 @@ export const finalizePlacement = (input: {
     reason: `Busy (${candidate.busyReasons!.join(", ")})`,
   }));
   const skipped = [...attemptSkipped, ...loadSkipped];
+  const allAvailableBusy =
+    !explicit &&
+    landed.busyReasons !== undefined &&
+    landed.busyReasons.length > 0 &&
+    placed.candidates.every(
+      (candidate) =>
+        alreadySkipped.has(candidateMachineLabel(candidate)) ||
+        (candidate.busyReasons !== undefined && candidate.busyReasons.length > 0),
+    );
   const loadNote =
-    loadSkippedCandidates.length === 0
-      ? undefined
-      : `Skipped busy ${loadSkippedCandidates.length === 1 ? "machine" : "machines"}: ${loadSkippedCandidates
+    loadSkippedCandidates.length > 0
+      ? `Skipped busy ${loadSkippedCandidates.length === 1 ? "machine" : "machines"}: ${loadSkippedCandidates
           .map(
             (candidate) =>
               `${candidateMachineLabel(candidate)} (${candidate.busyReasons!.join(", ")})`,
           )
-          .join("; ")}.`;
+          .join("; ")}.`
+      : allAvailableBusy
+        ? `All available worker machines are currently busy; using ${candidateMachineLabel(landed)} (${landed.busyReasons!.join(", ")}).`
+        : !explicit && landed.busyReasons !== undefined && landed.busyReasons.length > 0
+          ? `Using ${candidateMachineLabel(landed)} despite current load (${landed.busyReasons!.join(", ")}).`
+          : undefined;
   const note =
     landed.note !== undefined && loadNote !== undefined
       ? `${landed.note} ${loadNote}`
@@ -211,6 +227,12 @@ export const placementSkippable = (error: unknown): error is OrchestratorMcpFail
  * that refuses the launch is skipped by the caller, so one machine being out
  * does not stop the project.
  */
+const isLocalOnlyLaunch = (input: LaunchTargetInput): boolean =>
+  input.effort !== undefined ||
+  input.provider !== undefined ||
+  input.tier !== undefined ||
+  (input.attachments !== undefined && input.attachments.length > 0);
+
 export const launchTarget = Effect.fn("mcp.launchTarget")(function* (
   context: Caller,
   input: LaunchTargetInput,
@@ -219,9 +241,13 @@ export const launchTarget = Effect.fn("mcp.launchTarget")(function* (
   const placement = yield* usualLaunchTarget(context, input, project);
   const needs = input.needs ?? [];
   const placed = needs.length === 0 ? placement : yield* placeByNeeds(needs, placement, project);
-  return input.machine !== undefined || placed.candidates.length <= 1
-    ? placed
-    : yield* orderByLoad(placed);
+  const shouldEvaluateLoad =
+    input.machine === undefined &&
+    !isLocalOnlyLaunch(input) &&
+    (placed.candidates.length > 1 ||
+      (placed.candidates.length === 1 &&
+        (placed.skipped.length > 0 || placed.candidates[0]!.reason !== "this_machine")));
+  return shouldEvaluateLoad ? yield* orderByLoad(placed) : placed;
 });
 
 /**

@@ -11,9 +11,20 @@ import {
   type MachineTextTranslator,
 } from "./machinesSettings.logic";
 
+const formatLocaleTemplate = (
+  locale: string,
+  text: string,
+  values?: Record<string, string | number>,
+) =>
+  translatePhrase(locale as "de" | "fr", text).replace(/\{(\w+)\}/g, (match, key: string) => {
+    const value = values?.[key];
+    if (value === undefined) return match;
+    return typeof value === "number" ? value.toLocaleString(locale) : value;
+  });
+
 const enTx: MachineTextTranslator = (text, values) => englishPhrase(text, values);
-const deTx: MachineTextTranslator = (text, values) =>
-  englishPhrase(translatePhrase("de", text), values);
+const deTx: MachineTextTranslator = (text, values) => formatLocaleTemplate("de", text, values);
+const frTx: MachineTextTranslator = (text, values) => formatLocaleTemplate("fr", text, values);
 
 describe("formatMachineHardware", () => {
   it("formats cpuModel, cores, and rounded memory for a workstation", () => {
@@ -114,7 +125,52 @@ describe("formatMachineLoad", () => {
     };
     expect(formatMachineLoad(idleNoMem, enTx)).toEqual({
       busy: false,
-      text: "Idle",
+      text: "No active runs",
+    });
+    expect(formatMachineLoad(idleNoMem, frTx)).toEqual({
+      busy: false,
+      text: "Disponible",
+    });
+  });
+
+  it("localizes canonical busy reasons and uses locale-native decimal formatting", () => {
+    const hardware: OrchestratorMcpMachineHardware = {
+      cpuCores: 4,
+      memoryGiB: 7.5,
+      arch: "x64",
+      observedAt: "2026-12-03T12:00:00.000Z",
+    };
+    expect(formatMachineHardware(hardware, frTx)).toBe("4 cœurs · 7,5 Go de RAM");
+
+    const busyAll: OrchestratorMcpMachineLoad = {
+      observedAt: "2026-12-03T12:00:00.000Z",
+      activeRuns: 6,
+      memoryAvailableGiB: 1.5,
+      diskFreeGiB: 3.2,
+      load5mPerCore: 1.25,
+      busy: true,
+      busyReasons: [
+        "low disk (3.2 GB free)",
+        "low memory (1.5 GB free)",
+        "high CPU load (1.25/core)",
+        "6/6 active runs",
+      ],
+    };
+    expect(formatMachineLoad(busyAll, frTx)).toEqual({
+      busy: true,
+      text: "Occupée : espace disque faible (3,2 Go libres), mémoire faible (1,5 Go libres), charge CPU élevée (1,25/cœur), 6/6 exécutions actives",
+    });
+
+    const idleWithMem: OrchestratorMcpMachineLoad = {
+      observedAt: "2026-12-03T12:00:00.000Z",
+      activeRuns: 0,
+      memoryAvailableGiB: 8.4,
+      busy: false,
+      busyReasons: [],
+    };
+    expect(formatMachineLoad(idleWithMem, frTx)).toEqual({
+      busy: false,
+      text: "Disponible · 8,4 Go libres",
     });
   });
 

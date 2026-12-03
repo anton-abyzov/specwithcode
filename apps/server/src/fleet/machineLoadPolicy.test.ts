@@ -71,13 +71,15 @@ describe("machineLoadPolicy", () => {
     expect(result.busyReasons).toEqual([]);
   });
 
-  it("marks low disk below 5 GB free as busy", () => {
+  it("marks low disk below 5 GB free as busy including unrounded boundary values", () => {
     const ok = evaluateMachineLoad(sample({ diskFreeGiB: 5.0 }), { cpuCores: 8 });
     const low = evaluateMachineLoad(sample({ diskFreeGiB: 4.9 }), { cpuCores: 8 });
+    const nearBoundary = evaluateMachineLoad(sample({ diskFreeGiB: 4.96 }), { cpuCores: 8 });
 
     expect(ok.busy).toBe(false);
     expect(low.busy).toBe(true);
     expect(low.busyReasons).toEqual(["low disk (4.9 GB free)"]);
+    expect(nearBoundary.busy).toBe(true);
   });
 
   it("marks low available memory using max(2 GB, 5% of total RAM)", () => {
@@ -85,6 +87,10 @@ describe("machineLoadPolicy", () => {
     expect(
       evaluateMachineLoad(sample({ memoryAvailableGiB: 2.1 }), { cpuCores: 8, memoryGiB: 16 }).busy,
     ).toBe(false);
+    expect(
+      evaluateMachineLoad(sample({ memoryAvailableGiB: 1.96 }), { cpuCores: 8, memoryGiB: 16 })
+        .busy,
+    ).toBe(true);
     expect(
       evaluateMachineLoad(sample({ memoryAvailableGiB: 1.8 }), { cpuCores: 8, memoryGiB: 16 })
         .busyReasons,
@@ -98,9 +104,11 @@ describe("machineLoadPolicy", () => {
   });
 
   it("marks sustained 5m CPU load >= 0.85/core as busy and stays neutral when load5mPerCore is omitted (Windows)", () => {
+    const under = evaluateMachineLoad(sample({ load5mPerCore: 0.846 }), { cpuCores: 10 });
     const busy = evaluateMachineLoad(sample({ load5mPerCore: 0.85 }), { cpuCores: 10 });
     const win = evaluateMachineLoad(sample({ activeRuns: 1 }), { cpuCores: 10 });
 
+    expect(under.busy).toBe(false);
     expect(busy.busy).toBe(true);
     expect(busy.busyReasons).toEqual(["high CPU load (0.85/core)"]);
     expect(win.busy).toBe(false);
@@ -204,7 +212,7 @@ describe("thisMachineHardware and thisMachineLoadSample", () => {
   );
 
   it.effect(
-    "counts only actively working runs (excluding waiting and deleted) and uses HostResources/DiskSpaceMonitor when provided",
+    "counts actively working and runnable queued runs (excluding waiting and deleted) and uses HostResources/DiskSpaceMonitor when provided",
     () =>
       Effect.gen(function* () {
         const sampleValue = yield* thisMachineLoadSample.pipe(
@@ -237,6 +245,7 @@ describe("thisMachineHardware and thisMachineLoadSample", () => {
                 threads: [
                   { deletedAt: null, activeRunId: "r1", status: "running" },
                   { deletedAt: null, activeRunId: "r2", status: "starting" },
+                  { deletedAt: null, activeRunId: null, status: "queued" },
                   { deletedAt: null, activeRunId: "r3", status: "waiting" },
                   { deletedAt: "2026-12-03T09:00:00.000Z", activeRunId: "r4", status: "running" },
                   { deletedAt: null, activeRunId: null, status: "idle" },
@@ -246,7 +255,7 @@ describe("thisMachineHardware and thisMachineLoadSample", () => {
         );
 
         expect(sampleValue).toBeDefined();
-        expect(sampleValue!.activeRuns).toBe(2);
+        expect(sampleValue!.activeRuns).toBe(3);
         expect(sampleValue!.cpuUtilization).toBe(0.25);
         expect(sampleValue!.memoryAvailableGiB).toBe(12);
         expect(sampleValue!.diskFreeGiB).toBe(50);
