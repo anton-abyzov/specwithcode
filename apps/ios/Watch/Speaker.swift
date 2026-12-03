@@ -52,7 +52,7 @@ final class SystemSpeaker: NSObject, Speaking, AVSpeechSynthesizerDelegate {
     let utterance = AVSpeechUtterance(string: text)
     utterance.rate = rate.value
     // A Russian reply in a Russian voice, whatever the watch's own language.
-    if let language = NLLanguageRecognizer.dominantLanguage(for: text)?.rawValue, let voice = AVSpeechSynthesisVoice(language: language) {
+    if let language = Self.language(of: text), let voice = AVSpeechSynthesisVoice(language: language) {
       utterance.voice = voice
     }
     synthesizer.speak(utterance)
@@ -60,6 +60,16 @@ final class SystemSpeaker: NSObject, Speaking, AVSpeechSynthesizerDelegate {
 
   func stop() {
     synthesizer.stopSpeaking(at: .immediate)
+  }
+
+  /// The reply's language among the watch's own languages, English and
+  /// Russian. Unconstrained, one short Russian word reads as Bulgarian.
+  static func language(of text: String) -> String? {
+    let recognizer = NLLanguageRecognizer()
+    let own = Locale.preferredLanguages.compactMap { Locale(identifier: $0).language.languageCode?.identifier }.map(NLLanguage.init(rawValue:))
+    recognizer.languageConstraints = Array(Set(own + [.english, .russian]))
+    recognizer.processString(text)
+    return recognizer.dominantLanguage?.rawValue
   }
 
   nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {

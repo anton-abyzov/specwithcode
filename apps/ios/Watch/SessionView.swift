@@ -102,6 +102,8 @@ struct SessionView: View {
         store.heard(words)
       }
       .buttonStyle(.plain)
+      // Dictating again: the words on screen must not send behind the sheet.
+      .simultaneousGesture(TapGesture().onEnded { store.holdHeard() })
       .accessibilityLabel("Speak")
       .accessibilityIdentifier("speak")
       Spacer()

@@ -189,6 +189,13 @@ final class WatchStore {
     await say(words)
   }
 
+  /// The person is doing something else with the words (dictating again):
+  /// nothing sends by itself any more.
+  func holdHeard() {
+    session?.countdown?.cancel()
+    session?.sendsAt = nil
+  }
+
   /// Drops what was heard and listens again.
   func sayAgain() {
     guard let session else { return }

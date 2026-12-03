@@ -42,6 +42,21 @@ public enum HeardText {
 public enum SpokenText {
   public static let limit = 320
   public static let more = "The rest is on your iPhone."
+  public static let moreInRussian = "Остальное на iPhone."
+
+  /// The closing sentence in the reply's own script, so one voice reads it all.
+  static func more(for text: String) -> String {
+    let letters = text.unicodeScalars.filter { CharacterSet.letters.contains($0) }
+    let cyrillic = letters.filter { (0x0400...0x04FF).contains($0.value) }.count
+    return cyrillic * 2 > letters.count ? moreInRussian : more
+  }
+
+  /// What a spoken message carries so the answer suits the ear, in the language of the message.
+  public static func listeningNote(for text: String) -> String {
+    more(for: text) == moreInRussian
+      ? "(Сказано голосом с Apple Watch. Ответь двумя-тремя короткими фразами, которые удобно слушать.)"
+      : listeningNote
+  }
 
   /// Whole sentences up to `limit` characters. Code blocks and link addresses
   /// are left out; when something was cut, the last sentence says where it is.
@@ -51,6 +66,8 @@ public enum SpokenText {
     for raw in reply.split(whereSeparator: \.isNewline) {
       var line = raw.trimmingCharacters(in: .whitespaces)
       if line == "(code block)" { cut = true; continue }
+      // A table row does not work by ear.
+      if line.hasPrefix("|") { cut = true; continue }
       if line.hasPrefix("• ") { line = String(line.dropFirst(2)) }
       line = line.replacing(/https?:\/\/\S+/, with: "a link")
       guard !line.isEmpty else { continue }
@@ -58,6 +75,7 @@ public enum SpokenText {
       lines.append(line)
     }
     let whole = lines.joined(separator: " ")
+    let more = more(for: whole)
     guard whole.count > limit else { return cut && !whole.isEmpty ? "\(whole) \(more)" : whole }
     var spoken = ""
     for sentence in sentences(whole) {

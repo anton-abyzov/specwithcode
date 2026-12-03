@@ -59,4 +59,16 @@ import Testing
     #expect(HeardText.corrected("edit codex.toml in spec-weave/config") == "edit codex.toml in spec-weave/config")
     #expect(HeardText.corrected("ask codex. Then stop") == "ask Codex. Then stop")
   }
+
+  @Test func tableRowsAreNotReadOut() {
+    let spoken = SpokenText.forListening("Here is the status.\n| Project | State |\n|---|---|\n| SpecWeave | green |")
+    #expect(!spoken.contains("|"))
+    #expect(spoken == "Here is the status. The rest is on your iPhone.")
+  }
+
+  @Test func aRussianReplyEndsInRussian() {
+    #expect(SpokenText.forListening("Готово.\n(code block)") == "Готово. Остальное на iPhone.")
+    #expect(SpokenText.listeningNote(for: "Что сейчас запущено?").hasPrefix("(Сказано"))
+    #expect(SpokenText.listeningNote(for: "What is running?") == SpokenText.listeningNote)
+  }
 }

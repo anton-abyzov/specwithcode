@@ -142,4 +142,15 @@ import Testing
     _ = state.apply(chat(running: true, replyId: "a2", reply: "Hello.", approval: approval), speaks: true)
     #expect(state.phase == .needsYou)
   }
+
+  @Test func aReplyThatArrivesAfterAProblemClearsIt() {
+    var state = SessionState()
+    _ = state.apply(chat(replyId: "a0", reply: "Earlier."), speaks: true)
+    _ = state.willSend("hello")
+    state.failed("No reply yet. Check the chat on your iPhone.")
+    #expect(state.problem != nil)
+    _ = state.apply(chat(replyId: "a1", reply: "Fresh reply."), speaks: true)
+    #expect(state.problem == nil)
+    #expect(state.shownReply == "Fresh reply.")
+  }
 }

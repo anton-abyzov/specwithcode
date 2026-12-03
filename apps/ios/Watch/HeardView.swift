@@ -7,37 +7,57 @@ struct HeardView: View {
   let session: WatchSessionModel
   let words: String
 
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
   var body: some View {
-    VStack(spacing: 6) {
-      Text("Heard")
-        .font(.caption2.weight(.semibold))
-        .foregroundStyle(WatchTheme.iris)
-      ScrollView {
+    // One scrolling column, so large text never hides the words or the buttons.
+    ScrollView {
+      VStack(spacing: 6) {
+        Text("Heard")
+          .font(.caption2.weight(.semibold))
+          .foregroundStyle(WatchTheme.iris)
         Text("“\(words)”")
           .font(.body)
           .foregroundStyle(WatchTheme.ink)
           .multilineTextAlignment(.center)
           .frame(maxWidth: .infinity)
+          .fixedSize(horizontal: false, vertical: true)
           .accessibilityIdentifier("heard-words")
+        Button {
+          Task { await store.sendHeard() }
+        } label: {
+          Text("Send")
+            .font(.headline)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 18)
+            .frame(maxWidth: .infinity, minHeight: 36)
+            .background { SendFill(sendsAt: session.sendsAt) }
+            .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 20)
+        .accessibilityLabel(session.sendsAt == nil ? "Send" : "Send now")
+        .accessibilityIdentifier("send-heard")
+        if session.sendsAt != nil, reduceMotion {
+          // The moving fill is off: say in words that it will send.
+          Text("Sends in 3 seconds").font(.caption2).foregroundStyle(WatchTheme.muted)
+        }
+        HStack(spacing: 14) {
+          Button("Say again") { store.sayAgain() }
+            .accessibilityIdentifier("say-again")
+          Button("Discard") { store.dropHeard() }
+            .accessibilityIdentifier("discard-heard")
+        }
+        .buttonStyle(.plain)
+        .font(.footnote.weight(.medium))
+        .foregroundStyle(WatchTheme.iris)
+        .padding(.top, 2)
+        Spacer(minLength: 50)
       }
-      .frame(maxHeight: 92)
-      Button {
-        Task { await store.sendHeard() }
-      } label: {
-        Text("Send")
-          .font(.headline)
-          .foregroundStyle(.white)
-          .frame(maxWidth: .infinity, minHeight: 36)
-          .background { SendFill(sendsAt: session.sendsAt) }
-          .clipShape(Capsule())
-      }
-      .buttonStyle(.plain)
-      .padding(.horizontal, 54)
-      .accessibilityLabel(session.sendsAt == nil ? "Send" : "Send now")
-      .accessibilityIdentifier("send-heard")
-      Spacer(minLength: 44)
+      .padding(.horizontal, 6)
     }
-    .padding(.horizontal, 6)
   }
 }
 

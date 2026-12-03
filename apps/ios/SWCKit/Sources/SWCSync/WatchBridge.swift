@@ -57,7 +57,7 @@ public final class WatchBridge {
       guard let chat = chatTarget(target) else { return .refused(Self.goneMessage) }
       var words = WatchText.cap(text, WatchLimits.said)
       guard !words.isEmpty else { return .refused("Nothing to send.") }
-      if spoken { words += "\n\n" + SpokenText.listeningNote }
+      if spoken { words += "\n\n" + SpokenText.listeningNote(for: words) }
       if let id, let earlier = sends[id] {
         // The same utterance again: answer with how the first one went.
         var reply = await earlier.value

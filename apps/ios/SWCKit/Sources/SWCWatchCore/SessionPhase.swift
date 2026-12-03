@@ -64,7 +64,12 @@ public struct SessionState: Hashable, Sendable {
     if awaitingRun, update.isRunning || update.replyId != before?.replyId || update.approval != nil || update.problem != nil {
       awaitingRun = false
     }
-    if let trouble = update.problem { problem = trouble }
+    if let trouble = update.problem {
+      problem = trouble
+    } else if update.isRunning || update.replyId != before?.replyId {
+      // The chat moved on: what went wrong before is no longer the news.
+      problem = nil
+    }
     var effect: Effect?
     if seenFirst, !update.isRunning, !awaitingRun, let id = update.replyId, id != handledReplyId, let text = update.reply, !text.isEmpty {
       handledReplyId = id
