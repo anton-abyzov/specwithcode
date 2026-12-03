@@ -13,6 +13,7 @@ import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { memo, useMemo, useState, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { ModelListRow } from "./ModelListRow";
+import { isUnlistedCustomModel } from "./unlistedCustomModel";
 import { baseModelSlug } from "@specweave-studio/shared/threadModelIdentity";
 import type { ModelStateHeader } from "./fallbackStatus";
 import { fallbackRoleKey, fallbackRolesByKey } from "./fallbackRoles";
@@ -1420,6 +1421,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                                 preferShortName={!isLocked}
                                 useTriggerLabel={false}
                                 unavailable={model.isUnavailable === true}
+                                handAdded={isUnlistedCustomModel(rowEntry, runtimeModel)}
                                 jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
                                 disabledReason={disabledReason}
                                 warningReason={

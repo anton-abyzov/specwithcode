@@ -453,7 +453,13 @@ describe("Copilot ACP compatibility", () => {
           yield* applyAcpModelSelection(runtime, started, "unavailable-model").pipe(Effect.result),
         ).toMatchObject({
           _tag: "Failure",
-          failure: { code: -32602, errorMessage: "Requested model is unavailable" },
+          failure: {
+            code: -32602,
+            errorMessage: expect.stringMatching(
+              /^Copilot refused the model 'unavailable-model': it is not offered to the signed-in account\. This session offers: auto\. .* Copilot said: Requested model is unavailable$/u,
+            ),
+            cause: { errorMessage: "Requested model is unavailable" },
+          },
         });
         expect((yield* messages).filter((m) => m.method?.startsWith("session/set"))).toMatchObject([
           {

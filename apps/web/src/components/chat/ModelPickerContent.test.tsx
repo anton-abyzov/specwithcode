@@ -69,11 +69,13 @@ vi.mock("./ModelListRow", () => ({
     model,
     disabledReason,
     warningReason,
+    handAdded,
     providerAsTitle,
     status,
     ...rest
   }: {
     model: { name: string };
+    handAdded?: boolean;
     disabledReason?: string | null;
     warningReason?: string | null;
     providerAsTitle?: { label: string | null };
@@ -83,6 +85,7 @@ vi.mock("./ModelListRow", () => ({
       data-model-row
       data-disabled-reason={disabledReason ?? undefined}
       data-warning-reason={warningReason ?? undefined}
+      data-hand-added={handAdded ? "" : undefined}
       data-effort={"effort" in rest ? "" : undefined}
       data-provider-as-title={providerAsTitle ? (providerAsTitle.label ?? "") : undefined}
       data-status={status?.map((icon) => icon.kind).join(" ")}
@@ -168,6 +171,27 @@ describe("model picker provider management", () => {
     expect(container.querySelector("[data-model-row]")?.textContent).toBe("Provider default");
     await act(async () => button("Add or manage providers")!.click());
     expect(calls).toEqual(["close", "manage"]);
+    expect(onInstanceModelChange).not.toHaveBeenCalled();
+  });
+
+  it("marks a hand-added model the agent's own list does not contain", async () => {
+    const models = [
+      { slug: "auto", name: "Auto", isCustom: false, capabilities: null },
+      { slug: "claude-opus-5.5", name: "claude-opus-5.5", isCustom: true, capabilities: null },
+      { slug: "default", name: "Default", isCustom: false, capabilities: null },
+    ];
+    const { onInstanceModelChange } = await mount({
+      instanceEntries: [{ ...ready, models, snapshot: { ...ready.snapshot, models } }],
+      modelOptionsByInstance: new Map([
+        [instanceId, models.map(({ slug, name }) => ({ slug, name }))],
+      ]),
+    });
+    const rows = [...container.querySelectorAll("[data-model-row]")];
+    expect(rows).toHaveLength(3);
+    const marked = rows.filter((row) => row.hasAttribute("data-hand-added"));
+    expect(marked.map((row) => row.textContent)).toEqual(["claude-opus-5.5"]);
+    // The mark warns and never blocks the pick.
+    expect(marked[0]!.hasAttribute("data-disabled-reason")).toBe(false);
     expect(onInstanceModelChange).not.toHaveBeenCalled();
   });
 

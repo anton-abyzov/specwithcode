@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect";
 import type { SessionConfigOption } from "@specweave-studio/effect-acp/compat";
-import { AcpRequestError } from "@specweave-studio/effect-acp/errors";
+import { type AcpError, AcpRequestError } from "@specweave-studio/effect-acp/errors";
 import { collectSessionConfigOptionValues } from "./AcpRuntimeModel.ts";
 import type { AcpSessionRuntime, AcpSessionRuntimeStartResult } from "./AcpSessionRuntime.ts";
 
@@ -17,6 +17,49 @@ const isAutoOnlyModelConfig = (option: SessionConfigOption) => {
   return values.length > 0 && values.every((value) => value === "auto");
 };
 
+const LISTED_MODELS_SHOWN = 8;
+
+/** The models this session lists, from its model option and its legacy catalog. */
+const listedSessionModels = (
+  started: AcpSessionRuntimeStartResult,
+  modelOption: SessionConfigOption | undefined,
+): ReadonlyArray<string> => [
+  ...new Set([
+    ...(modelOption === undefined ? [] : collectSessionConfigOptionValues(modelOption)),
+    ...(started.sessionSetupResult.models?.availableModels ?? []).map((model) => model.modelId),
+  ]),
+];
+
+/**
+ * An agent's refusal of a model its session does not list reads as protocol
+ * text ("Invalid modelId ..."). The usual cause is a model added by hand that
+ * the signed-in account's plan does not include, so say that, with what the
+ * session does offer. Any other refusal keeps the agent's own words.
+ */
+export function unlistedModelRefusal(
+  error: AcpError,
+  started: AcpSessionRuntimeStartResult,
+  modelOption: SessionConfigOption | undefined,
+  requestedModel: string,
+): AcpError {
+  if (error._tag !== "AcpRequestError" || error.code !== -32602) return error;
+  const listed = listedSessionModels(started, modelOption);
+  if (listed.includes(requestedModel)) return error;
+  const agent = started.initializeResult.agentInfo?.name?.trim() || "The agent";
+  const shown = listed.slice(0, LISTED_MODELS_SHOWN).join(", ");
+  const more = listed.length - LISTED_MODELS_SHOWN;
+  const offers =
+    listed.length === 0
+      ? "This session lists no models."
+      : `This session offers: ${shown}${more > 0 ? ` and ${more} more` : ""}.`;
+  return new AcpRequestError({
+    code: error.code,
+    ...(error.method === undefined ? {} : { method: error.method }),
+    errorMessage: `${agent} refused the model '${requestedModel}': it is not offered to the signed-in account. ${offers} Pick one of them, or sign ${agent} in to an account whose plan includes '${requestedModel}'. A model added by hand in Settings > Providers is sent as typed and is not checked against the account. ${agent} said: ${error.errorMessage}`,
+    cause: error,
+  });
+}
+
 /** Config options are live; legacy model metadata declares session/set_model support. */
 export const applyAcpModelSelection = Effect.fn("applyAcpModelSelection")(function* (
   runtime: Pick<AcpSessionRuntime["Service"], "getConfigOptions" | "setModel" | "setSessionModel">,
@@ -25,18 +68,21 @@ export const applyAcpModelSelection = Effect.fn("applyAcpModelSelection")(functi
 ) {
   const options = yield* runtime.getConfigOptions;
   const modelOption = options.find((option) => option.category === "model");
+  const explain = Effect.mapError((error: AcpError) =>
+    unlistedModelRefusal(error, started, modelOption, requestedModel),
+  );
   if (
     modelOption !== undefined &&
     requestedModel !== "auto" &&
     acceptsUnadvertisedSetModel(started) &&
     isAutoOnlyModelConfig(modelOption)
   ) {
-    yield* runtime.setSessionModel(requestedModel);
+    yield* runtime.setSessionModel(requestedModel).pipe(explain);
   } else if (modelOption !== undefined) {
-    yield* runtime.setModel(requestedModel);
+    yield* runtime.setModel(requestedModel).pipe(explain);
   } else if (started.sessionSetupResult.models != null || acceptsUnadvertisedSetModel(started)) {
     // Let the provider validate custom IDs; its catalog need not be exhaustive.
-    yield* runtime.setSessionModel(requestedModel);
+    yield* runtime.setSessionModel(requestedModel).pipe(explain);
   } else {
     return yield* new AcpRequestError({
       method: "session/set_model",

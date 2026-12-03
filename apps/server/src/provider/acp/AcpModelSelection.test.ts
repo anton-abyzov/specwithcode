@@ -116,9 +116,94 @@ describe("ACP model selection", () => {
           started(),
           "unavailable-model",
         ).pipe(Effect.result);
-        expect(result).toMatchObject({ _tag: "Failure", failure: error });
+        expect(result).toMatchObject({
+          _tag: "Failure",
+          failure: { _tag: "AcpRequestError", code: -32602, cause: error },
+        });
         expect(calls).toEqual([{ method: "legacy", model: "unavailable-model" }]);
       }),
+  );
+
+  const refusal = (code = -32602) =>
+    new AcpRequestError({
+      method: "session/set_model",
+      code,
+      errorMessage: "Invalid modelId 'claude-opus-5.5': not one of this session's models.",
+    });
+  const refusing = (options: readonly SessionConfigOption[], error: AcpRequestError) => ({
+    ...selectionRuntime(options).runtime,
+    setModel: () => Effect.fail(error),
+    setSessionModel: () => Effect.fail(error),
+  });
+  const failureOf = (
+    options: readonly SessionConfigOption[],
+    error: AcpRequestError,
+    session = started(),
+  ) =>
+    applyAcpModelSelection(refusing(options, error), session, "claude-opus-5.5").pipe(Effect.flip);
+
+  it.effect("says the account does not offer a model an auto-only session refuses", () =>
+    Effect.gen(function* () {
+      const error = refusal();
+      const failure = yield* failureOf([modelOption(["auto", "auto"])], error);
+      expect(failure).toMatchObject({
+        _tag: "AcpRequestError",
+        code: -32602,
+        method: "session/set_model",
+        cause: error,
+      });
+      expect(failure.message).toBe(
+        "Copilot refused the model 'claude-opus-5.5': it is not offered to the signed-in account. This session offers: auto. Pick one of them, or sign Copilot in to an account whose plan includes 'claude-opus-5.5'. A model added by hand in Settings > Providers is sent as typed and is not checked against the account. Copilot said: Invalid modelId 'claude-opus-5.5': not one of this session's models.",
+      );
+    }),
+  );
+
+  it.effect("explains a refusal through the model option of a real catalog", () =>
+    Effect.gen(function* () {
+      const values = Array.from({ length: 10 }, (_, index) => `model-${index}`);
+      const failure = yield* failureOf([modelOption(values)], refusal());
+      expect(failure.message).toContain(
+        "This session offers: model-0, model-1, model-2, model-3, model-4, model-5, model-6, model-7 and 2 more.",
+      );
+    }),
+  );
+
+  it.effect("reads the legacy catalog when the session has no model option", () =>
+    Effect.gen(function* () {
+      const session = started();
+      const failure = yield* failureOf([], refusal(), {
+        ...session,
+        sessionSetupResult: {
+          ...session.sessionSetupResult,
+          models: {
+            currentModelId: "auto",
+            availableModels: [{ modelId: "auto", name: "Auto" }],
+          },
+        },
+      });
+      expect(failure.message).toContain("This session offers: auto.");
+    }),
+  );
+
+  it.effect("says so when the session lists nothing", () =>
+    Effect.gen(function* () {
+      const failure = yield* failureOf([], refusal());
+      expect(failure.message).toContain("This session lists no models.");
+    }),
+  );
+
+  it.effect("keeps the agent's words when it refuses a model it lists", () =>
+    Effect.gen(function* () {
+      const error = refusal();
+      expect(yield* failureOf([modelOption(["auto", "claude-opus-5.5"])], error)).toBe(error);
+    }),
+  );
+
+  it.effect("keeps the agent's words for another error code", () =>
+    Effect.gen(function* () {
+      const error = refusal(-32603);
+      expect(yield* failureOf([modelOption(["auto"])], error)).toBe(error);
+    }),
   );
 
   it.effect("resets an auto-only Copilot session after explicit selection of default", () =>
