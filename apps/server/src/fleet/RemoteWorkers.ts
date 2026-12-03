@@ -38,6 +38,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 
+import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -73,10 +74,13 @@ import { afterHandoffRunEnded, owesResult } from "./handoffDelivery.ts";
 import * as RemoteWorkerStore from "./RemoteWorkerStore.ts";
 import * as WorkerEpochStore from "./WorkerEpochStore.ts";
 import {
-  readMachineProbeFacts,
+  type CachedMachineFacts,
+  defaultLocalMachineFacts,
+  makeMachineFactsStore,
   type MachineProbeFacts,
-  withThisMachinePlatform,
 } from "./machineProbeFacts.ts";
+
+export type { CachedMachineFacts };
 
 const PROBE_TTL = Duration.seconds(60);
 /**
@@ -319,6 +323,14 @@ export interface RemoteWorkersShape {
   ) => Effect.Effect<ReadonlyArray<StudioFleetRemoteWorker>>;
   /** Configured machines' names by environment id, for naming a delegation path. */
   readonly machineLabels: Effect.Effect<ReadonlyMap<string, string>>;
+  /** Cached peer hardware profiles and fresh live load keyed by environmentId (no network). */
+  readonly cachedMachineFacts?: Effect.Effect<ReadonlyMap<string, CachedMachineFacts>>;
+  /** This machine's hardware profile and live load (including recent local launches). */
+  readonly localMachineFacts?: Effect.Effect<CachedMachineFacts>;
+  /** Record a successful launch so burst placements count it before the next probe. */
+  readonly recordLaunch?: (machineId: string) => Effect.Effect<void>;
+  /** Remove persisted hardware profile when a peer machine is removed from the fleet. */
+  readonly forgetMachineProfile?: (environmentId: string) => Effect.Effect<void>;
 }
 
 /** A thread link's environment (for another machine's thread) and decoded thread id. */
@@ -363,6 +375,10 @@ const disabled: RemoteWorkersShape = {
   coordinatorWorkerMachine: () => Effect.succeed(null),
   workersForProject: () => Effect.succeed([]),
   machineLabels: Effect.succeed(new Map()),
+  cachedMachineFacts: Effect.succeed(new Map()),
+  localMachineFacts: defaultLocalMachineFacts,
+  recordLaunch: () => Effect.void,
+  forgetMachineProfile: () => Effect.void,
 };
 
 export { remoteFailure };
@@ -403,6 +419,7 @@ const readLaunchAnswer = (value: unknown) => {
 
 interface Probe extends MachineProbeFacts {
   readonly at: number;
+  readonly environmentId: string;
   readonly providers: ReadonlyArray<OrchestratorMcpMachineProvider>;
   readonly projects: ReadonlyArray<Project>;
   /** Whether the project list ended within the page cap. */
@@ -425,7 +442,9 @@ const make = Effect.gen(function* () {
     RepositoryIdentityResolver.RepositoryIdentityResolver,
   );
   const workspace = yield* Effect.serviceOption(ProjectWorkspaceService.ProjectWorkspaceService);
+  const config = yield* Effect.serviceOption(ServerConfig.ServerConfig);
   const probes = yield* Ref.make<ReadonlyMap<string, Probe>>(new Map());
+  const factsStore = yield* makeMachineFactsStore(Option.map(config, (c) => c.baseDir));
   const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
 
   // A row naming this machine itself (a line added while the server was down, or a copied
@@ -612,13 +631,15 @@ const make = Effect.gen(function* () {
           scratchProjectIds.add(result.scratchProjectId);
         cursor = typeof result.nextCursor === "number" ? result.nextCursor : null;
       }
+      const facts = yield* factsStore.noteCapabilities(machine, capabilities, now);
       const next: Probe = {
         at: now,
+        environmentId: machine.environmentId,
         providers: readProviders(capabilities),
         projects: listed,
         complete: readable && cursor === null,
         scratchProjectIds,
-        ...readMachineProbeFacts(capabilities),
+        ...facts,
       };
       yield* Ref.update(probes, (current) => new Map(current).set(machine.id, next));
       return next;
@@ -667,6 +688,7 @@ const make = Effect.gen(function* () {
             const machine = refOf(target);
             const workers = yield* grants.status(target.id);
             let status = grantMachineStatus(workers);
+            const persistedHardware = yield* factsStore.persistedHardware(machine.environmentId);
             const row: {
               -readonly [K in keyof OrchestratorMcpMachine]: OrchestratorMcpMachine[K];
             } = {
@@ -674,6 +696,7 @@ const make = Effect.gen(function* () {
               status,
               access: workers.access,
               grantExpiresAt: workers.expiresAt,
+              ...(persistedHardware === undefined ? {} : { hardware: persistedHardware }),
             };
             if (!probing || (status !== "ready" && status !== "grant_expiring")) return row;
             let probed = yield* probe(machine, fresh).pipe(Effect.result);
@@ -707,6 +730,7 @@ const make = Effect.gen(function* () {
             if (said._tag === "Success" && said.success?.reviewLock === true)
               row.handoffReviewLock = true;
             if (probed.success.platform !== undefined) row.platform = probed.success.platform;
+            Object.assign(row, yield* factsStore.evaluateRow(machine));
             let scope = probed.success.projectScope;
             if (project !== undefined) {
               let listed = probed.success;
@@ -749,7 +773,7 @@ const make = Effect.gen(function* () {
         { concurrency: 4 },
       );
       return {
-        local: yield* withThisMachinePlatform({
+        local: yield* factsStore.withLocal({
           id: "local" as const,
           label: yield* ownName,
           environmentId: descriptor.environmentId,
@@ -810,7 +834,9 @@ const make = Effect.gen(function* () {
             "project_unavailable_on_machine",
             "The destination project no longer belongs to this logical project.",
           );
+        const capNow = yield* Clock.currentTimeMillis;
         const capabilities = yield* call(machine, "orchestrator_capabilities", {});
+        yield* factsStore.noteCapabilities(machine, capabilities, capNow);
         return { projectId: member.projectId, providers: readProviders(capabilities) };
       }
       const probed = yield* probe(machine).pipe(Effect.catch(failedOn(machine)));
@@ -1017,6 +1043,7 @@ const make = Effect.gen(function* () {
       const launched = yield* follower.trackLaunch(rowId)(
         sendAndRecord({ input: briefed, rowId, target, modelSelection, clamped }),
       );
+      yield* factsStore.recordLaunch(machine.id);
       return launched;
     });
 
@@ -1425,9 +1452,18 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => new Map<string, string>()),
   );
 
+  const cachedMachineFacts: NonNullable<RemoteWorkersShape["cachedMachineFacts"]> = machines.pipe(
+    Effect.orElseSucceed(() => []),
+    Effect.flatMap((configured) => factsStore.cachedFacts(configured)),
+  );
+
   return {
     enabled: true,
     machineLabels,
+    cachedMachineFacts,
+    localMachineFacts: factsStore.localFacts,
+    recordLaunch: factsStore.recordLaunch,
+    forgetMachineProfile: factsStore.forgetMachineProfile,
     resolveMachine,
     resolveThread,
     listMachines,

@@ -70,7 +70,12 @@ import {
   type AddProjectTarget,
 } from "./AddProjectToMachine";
 import { ConnectDevicesSection } from "./ConnectDevicesSection";
-import { MachineSetupState, MachineSummary, type MachineSetup } from "./MachineSummary";
+import {
+  MachineHardwareLoadLine,
+  MachineSetupState,
+  MachineSummary,
+  type MachineSetup,
+} from "./MachineSummary";
 import { MachineWorkGrants } from "./MachineWorkGrants";
 import { ConnectBothWays } from "./ConnectBothWays";
 import { DetailLine } from "./DetailLine";
@@ -310,7 +315,13 @@ export function MachinesSettingsPanel() {
       ) : null}
       <WaitingJoinCodes />
       {setup && fleet.primaryEnvironmentId ? (
-        <MachineSummary environmentId={fleet.primaryEnvironmentId} rows={rows} setup={setup} />
+        <MachineSummary
+          environmentId={fleet.primaryEnvironmentId}
+          rows={rows}
+          setup={setup}
+          hardware={fleet.snapshot?.localHardware}
+          load={fleet.snapshot?.localLoad}
+        />
       ) : null}
       {fleet.primaryEnvironmentId ? (
         <>
@@ -978,6 +989,10 @@ export function MachineRow({
               {row.seen.detail ? ` (${row.seen.detail})` : null}
             </span>
           </p>
+          <MachineHardwareLoadLine
+            hardware={row.fleetMachine?.hardware}
+            load={row.fleetMachine?.load}
+          />
         </div>
         <RenameMachineDialog
           environmentId={row.environmentId}

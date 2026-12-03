@@ -17,7 +17,11 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
-import { chooseForNeeds, type NeedsCandidate } from "../../../fleet/launchNeeds.ts";
+import {
+  chooseForNeeds,
+  type NeedsCandidate,
+  type NeedsChoice,
+} from "../../../fleet/launchNeeds.ts";
 import { thisMachinePlatform } from "../../../fleet/thisMachinePlatform.ts";
 import * as WorkGrants from "../../../fleet/WorkGrants.ts";
 import { teamRulesOutgoingCarried } from "@specweave-studio/shared/teamRules";
@@ -72,7 +76,97 @@ export interface LaunchCandidate {
   readonly reason: PlacementReason;
   /** Why this machine when the work states needs, for the launch result. */
   readonly note?: string | undefined;
+  /**
+   * Priority tier before load ordering (lower is strictly higher priority,
+   * e.g. preferred-fit Mac with Xcode before no-Xcode or unknown-fit peers).
+   * Load-based skipping only reorders free vs busy within the same tier.
+   */
+  readonly tier?: number | undefined;
+  /** Original candidate index before load reordering, for post-landing skip notes. */
+  readonly originalIndex?: number | undefined;
+  /** Fresh busy reasons observed when this candidate was deferred by load. */
+  readonly busyReasons?: ReadonlyArray<string> | undefined;
 }
+
+export const candidateMachineLabel = (candidate: LaunchCandidate): string =>
+  candidate.target.kind === "local" ? "this machine" : candidate.target.machine.label;
+
+/**
+ * Computes the final `placement` object AFTER a launch lands on a candidate.
+ * Only higher-priority candidates (originalIndex < landed.originalIndex and
+ * tier <= landed.tier) that were deferred due to fresh busy load — and were not
+ * already tried and failed — are reported as load-skipped. Trailing busy
+ * candidates or the landed machine itself are never falsely listed as skipped.
+ */
+export const finalizePlacement = (input: {
+  readonly placed: LaunchPlacement;
+  readonly landed: LaunchCandidate | undefined;
+  readonly attemptSkipped: ReadonlyArray<SkippedMachine>;
+  readonly explicit: boolean;
+}): {
+  readonly machine: string;
+  readonly reason: PlacementReason;
+  readonly note?: string | undefined;
+  readonly skipped: ReadonlyArray<SkippedMachine>;
+} => {
+  const { placed, landed, attemptSkipped, explicit } = input;
+  if (landed === undefined) {
+    return {
+      machine: "this machine",
+      reason: explicit ? "explicit" : "this_machine",
+      skipped: attemptSkipped,
+    };
+  }
+  const alreadySkipped = new Set(attemptSkipped.map((entry) => entry.machine));
+  const landedIndex = landed.originalIndex;
+  const landedTier = landed.tier ?? 0;
+  const loadSkippedCandidates =
+    explicit || landedIndex === undefined
+      ? []
+      : placed.candidates
+          .filter(
+            (candidate) =>
+              candidate !== landed &&
+              candidate.originalIndex !== undefined &&
+              candidate.originalIndex < landedIndex &&
+              (candidate.tier ?? 0) <= landedTier &&
+              candidate.busyReasons !== undefined &&
+              candidate.busyReasons.length > 0 &&
+              !alreadySkipped.has(candidateMachineLabel(candidate)),
+          )
+          .toSorted((left, right) => (left.originalIndex ?? 0) - (right.originalIndex ?? 0));
+
+  const loadSkipped: ReadonlyArray<SkippedMachine> = loadSkippedCandidates.map((candidate) => ({
+    machine: candidateMachineLabel(candidate),
+    reason: `Busy (${candidate.busyReasons!.join(", ")})`,
+  }));
+  const skipped = [...attemptSkipped, ...loadSkipped];
+  const loadNote =
+    loadSkippedCandidates.length === 0
+      ? undefined
+      : `Skipped busy ${loadSkippedCandidates.length === 1 ? "machine" : "machines"}: ${loadSkippedCandidates
+          .map(
+            (candidate) =>
+              `${candidateMachineLabel(candidate)} (${candidate.busyReasons!.join(", ")})`,
+          )
+          .join("; ")}.`;
+  const note =
+    landed.note !== undefined && loadNote !== undefined
+      ? `${landed.note} ${loadNote}`
+      : (landed.note ?? loadNote);
+  return {
+    machine: candidateMachineLabel(landed),
+    reason: explicit
+      ? "explicit"
+      : landed.target.kind === "local"
+        ? landed.reason === "needs"
+          ? "needs"
+          : "this_machine"
+        : landed.reason,
+    ...(note === undefined ? {} : { note }),
+    skipped,
+  };
+};
 
 /**
  * Where a launch may run, best first. `strict`: the project's list leaves this
@@ -124,7 +218,64 @@ export const launchTarget = Effect.fn("mcp.launchTarget")(function* (
 ) {
   const placement = yield* usualLaunchTarget(context, input, project);
   const needs = input.needs ?? [];
-  return needs.length === 0 ? placement : yield* placeByNeeds(needs, placement, project);
+  const placed = needs.length === 0 ? placement : yield* placeByNeeds(needs, placement, project);
+  return input.machine !== undefined || placed.candidates.length <= 1
+    ? placed
+    : yield* orderByLoad(placed);
+});
+
+/**
+ * Reorders free vs busy candidates strictly within each placement tier using
+ * ONLY already-cached remote probes (never issues blocking network probes on
+ * launch) plus this machine's local load sample. Busy machines stay as trailing
+ * fallbacks inside their tier, and `placement.skipped` is intentionally left
+ * untouched until a candidate actually lands (`finalizePlacement`).
+ */
+const orderByLoad = Effect.fn("mcp.orderByLoad")(function* (placement: LaunchPlacement) {
+  const remote = yield* RemoteWorkers.RemoteWorkers;
+  const cachedFacts =
+    remote.cachedMachineFacts === undefined
+      ? new Map<string, RemoteWorkers.CachedMachineFacts>()
+      : yield* remote.cachedMachineFacts;
+  const hasLocal = placement.candidates.some((candidate) => candidate.target.kind === "local");
+  const localFacts =
+    hasLocal && remote.localMachineFacts !== undefined
+      ? yield* remote.localMachineFacts
+      : undefined;
+
+  const annotated: Array<LaunchCandidate> = placement.candidates.map((candidate, index) => {
+    const load =
+      candidate.target.kind === "local"
+        ? localFacts?.load
+        : cachedFacts.get(candidate.target.machine.environmentId)?.load;
+    const busyReasons =
+      load?.busy === true && load.busyReasons.length > 0 ? load.busyReasons : undefined;
+    return {
+      ...candidate,
+      tier: candidate.tier ?? 0,
+      originalIndex: index,
+      ...(busyReasons === undefined ? {} : { busyReasons }),
+    };
+  });
+
+  // Preserve tier order (non-decreasing) while moving busy candidates after
+  // free/unknown candidates within each tier, keeping saved order in each half.
+  const tiers: Array<number> = [];
+  for (const candidate of annotated) {
+    const tier = candidate.tier ?? 0;
+    if (!tiers.includes(tier)) tiers.push(tier);
+  }
+  const reordered: Array<LaunchCandidate> = [];
+  for (const tier of tiers) {
+    const group = annotated.filter((candidate) => (candidate.tier ?? 0) === tier);
+    const free = group.filter((candidate) => candidate.busyReasons === undefined);
+    const busy = group.filter((candidate) => candidate.busyReasons !== undefined);
+    reordered.push(...free, ...busy);
+  }
+  return {
+    ...placement,
+    candidates: reordered,
+  } satisfies LaunchPlacement;
 });
 
 const usualLaunchTarget = Effect.fn("mcp.usualLaunchTarget")(function* (
@@ -247,11 +398,32 @@ const placeByNeeds = Effect.fn("mcp.placeByNeeds")(function* (
   });
   if (!choice.ok) return yield* invalid(choice.message);
   return {
-    candidates: choice.chosen.map((chosen) => ({ ...chosen.candidate.value, note: chosen.note })),
+    candidates: choice.chosen.map((chosen) => ({
+      ...chosen.candidate.value,
+      note: chosen.note,
+      tier: needsChoiceTier(needs, chosen),
+    })),
     skipped: [...usual.skipped, ...choice.skipped],
     strict: true,
   } satisfies LaunchPlacement;
 });
+
+const needsChoiceTier = (
+  needs: ReadonlyArray<OrchestratorMcpLaunchNeed>,
+  choice: NeedsChoice<LaunchCandidate>,
+): number => {
+  const platform = choice.candidate.platform;
+  const xRank =
+    needs.includes("macos") && platform?.os === "darwin"
+      ? platform.xcodeBuild === undefined
+        ? 1
+        : platform.xcodeBuild
+          ? 0
+          : 2
+      : 0;
+  if (choice.fit === "yes") return xRank;
+  return choice.candidate.value.reason === "needs" ? 11 : 10;
+};
 
 /** The refusal when no machine in the project's list could take a launch. */
 export const noWorkerMachineFailure = (skipped: ReadonlyArray<SkippedMachine>, byNeeds = false) => {

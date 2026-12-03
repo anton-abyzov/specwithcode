@@ -40,4 +40,13 @@ export const machineLabelsRu: PhraseCatalog = {
     "Вы не у {machine}? Введите код в SpecWithCode на телефоне или компьютере, которому {machine} уже доверяет.",
   "Away from a machine? Type its code in SpecWithCode on a phone or computer that machine already allows.":
     "Вы не у машины? Введите её код в SpecWithCode на телефоне или компьютере, которому эта машина уже доверяет.",
+  // Machine hardware specs and live load summary (1610).
+  "{cores} cores": "{cores} ядер",
+  "{memory} GB RAM": "{memory} ГБ ОЗУ",
+  Busy: "Занята",
+  "Busy: {reasons}": "Занята: {reasons}",
+  "{count} running · {memory} GB free": "Активно: {count} · свободно {memory} ГБ",
+  "{count} running": "Активно: {count}",
+  "Idle · {memory} GB free": "Свободна · свободно {memory} ГБ",
+  Idle: "Свободна",
 };

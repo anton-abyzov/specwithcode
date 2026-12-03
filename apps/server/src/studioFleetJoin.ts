@@ -16,6 +16,7 @@ import {
   EnvironmentId,
 } from "@specweave-studio/contracts";
 import { parseFleetOrigin } from "./fleet/fleetOrigin.ts";
+import { deleteFleetMachineProfile } from "./fleet/fleetMachineProfiles.ts";
 import { loadOrCreateFleetProofKey, tokenProofThumbprint } from "./fleet/fleetProofKey.ts";
 import {
   type FleetLink,
@@ -555,6 +556,9 @@ export async function removeFleetMachine(input: {
     ...document,
     machines: document.machines.filter((machine) => machine !== found),
   });
+  await deleteFleetMachineProfile(input.baseDir, String(found.environmentId)).catch(
+    () => undefined,
+  );
   return {
     id: String(found.id),
     label: String(found.label),

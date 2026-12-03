@@ -41,4 +41,13 @@ export const machineLabelsKo: PhraseCatalog = {
     "{machine}에서 멀리 있나요? {machine}이 이미 허용한 휴대폰이나 컴퓨터의 SpecWithCode에서 코드를 입력하세요.",
   "Away from a machine? Type its code in SpecWithCode on a phone or computer that machine already allows.":
     "기기에서 멀리 있나요? 그 기기가 이미 허용한 휴대폰이나 컴퓨터의 SpecWithCode에서 해당 코드를 입력하세요.",
+  // Machine hardware specs and live load summary (1610).
+  "{cores} cores": "{cores}코어",
+  "{memory} GB RAM": "{memory} GB RAM",
+  Busy: "바쁨",
+  "Busy: {reasons}": "바쁨: {reasons}",
+  "{count} running · {memory} GB free": "{count}개 실행 중 · {memory} GB 여유",
+  "{count} running": "{count}개 실행 중",
+  "Idle · {memory} GB free": "여유 · {memory} GB 여유",
+  Idle: "여유",
 };

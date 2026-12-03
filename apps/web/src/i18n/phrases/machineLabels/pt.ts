@@ -40,4 +40,13 @@ export const machineLabelsPt: PhraseCatalog = {
     "Longe de {machine}? Digite o código no SpecWithCode em um telefone ou computador que {machine} já permite.",
   "Away from a machine? Type its code in SpecWithCode on a phone or computer that machine already allows.":
     "Longe de uma máquina? Digite o código dela no SpecWithCode em um telefone ou computador que essa máquina já permite.",
+  // Machine hardware specs and live load summary (1610).
+  "{cores} cores": "{cores} núcleos",
+  "{memory} GB RAM": "{memory} GB de RAM",
+  Busy: "Ocupada",
+  "Busy: {reasons}": "Ocupada: {reasons}",
+  "{count} running · {memory} GB free": "{count} em execução · {memory} GB livres",
+  "{count} running": "{count} em execução",
+  "Idle · {memory} GB free": "Livre · {memory} GB livres",
+  Idle: "Livre",
 };

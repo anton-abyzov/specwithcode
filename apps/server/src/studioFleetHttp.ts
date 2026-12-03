@@ -508,10 +508,36 @@ export const layer = HttpApiBuilder.group(
                   message: new FleetError("config").message,
                 }),
             });
+            const remote = yield* Effect.serviceOption(RemoteWorkers.RemoteWorkers);
+            const [localFacts, cachedFacts] = Option.isSome(remote)
+              ? yield* Effect.all([
+                  remote.value.localMachineFacts
+                    ? remote.value.localMachineFacts.pipe(Effect.orElseSucceed(() => undefined))
+                    : Effect.succeed(undefined),
+                  remote.value.cachedMachineFacts
+                    ? remote.value.cachedMachineFacts.pipe(
+                        Effect.orElseSucceed(
+                          () => new Map<string, RemoteWorkers.CachedMachineFacts>(),
+                        ),
+                      )
+                    : Effect.succeed(new Map<string, RemoteWorkers.CachedMachineFacts>()),
+                ])
+              : ([undefined, new Map<string, RemoteWorkers.CachedMachineFacts>()] as const);
             const machines = yield* Effect.forEach(
               snapshot.machines,
               (machine) =>
-                Effect.map(grants.status(machine.id), (workers) => ({ ...machine, workers })),
+                Effect.map(grants.status(machine.id), (workers) => {
+                  const facts = cachedFacts.get(machine.environmentId);
+                  const hardware =
+                    machine.status === "identity-mismatch" ? undefined : facts?.hardware;
+                  const load = machine.status === "reachable" ? facts?.load : undefined;
+                  return {
+                    ...machine,
+                    workers,
+                    ...(hardware === undefined ? {} : { hardware }),
+                    ...(load === undefined ? {} : { load }),
+                  };
+                }),
               { concurrency: 4 },
             );
             const accountJoins = yield* Effect.promise(() => readAccountJoins(config.baseDir));
@@ -519,6 +545,8 @@ export const layer = HttpApiBuilder.group(
               ...snapshot,
               machines,
               ...(accountJoins.length === 0 ? {} : { accountJoins }),
+              ...(localFacts?.hardware === undefined ? {} : { localHardware: localFacts.hardware }),
+              ...(localFacts?.load === undefined ? {} : { localLoad: localFacts.load }),
             };
           }),
         )
@@ -950,7 +978,7 @@ export const layer = HttpApiBuilder.group(
             yield* noStore;
             // Removing a machine revokes credentials this machine holds there.
             yield* requireGrantManager;
-            return yield* Effect.tryPromise({
+            const removed = yield* Effect.tryPromise({
               try: () =>
                 removeFleetMachineEverywhere({
                   baseDir: config.baseDir,
@@ -969,6 +997,11 @@ export const layer = HttpApiBuilder.group(
                 }),
               catch: joinFailure,
             });
+            const remote = yield* Effect.serviceOption(RemoteWorkers.RemoteWorkers);
+            if (Option.isSome(remote) && remote.value.forgetMachineProfile) {
+              yield* remote.value.forgetMachineProfile(removed.environmentId).pipe(Effect.ignore);
+            }
+            return removed;
           }),
         )
         .handle("workGrants", () =>
