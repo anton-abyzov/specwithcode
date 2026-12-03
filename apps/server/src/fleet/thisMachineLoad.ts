@@ -18,49 +18,28 @@ import { ThreadManagementService } from "../orchestration-v2/ThreadManagementSer
 import { HostResources } from "../resourceTelemetry/HostResources.ts";
 import { evaluateMachineLoad, isLoadFresh } from "./machineLoadPolicy.ts";
 import { thisMachineHardware } from "./thisMachineHardware.ts";
+import {
+  clearCachedLoadSampleIfGeneration,
+  clearShellSnapshotBypass,
+  commitCachedLoadSample,
+  firstInvalidationMarkerAfter,
+  invalidateThisMachineLoadCache,
+  readLoadCacheState,
+  readThisMachineRunLoadMarker,
+  recordThisMachineRunVisible,
+  resetThisMachineLoadCacheForTest,
+} from "./thisMachineLoadCache.ts";
+
+export {
+  invalidateThisMachineLoadCache,
+  readThisMachineRunLoadMarker,
+  recordThisMachineRunVisible,
+  resetThisMachineLoadCacheForTest,
+};
 
 const GIB = 1024 ** 3;
 const LOAD_CACHE_TTL_MS = 5_000;
 const ACTIVE_ACTIVITY_RUN_STATUSES = new Set(["preparing", "starting", "running"]);
-
-interface CachedLoadSample {
-  readonly at: number;
-  readonly generation: number;
-  readonly sample: OrchestratorMcpMachineLoadSample;
-}
-
-let cachedSample: CachedLoadSample | undefined;
-let cacheGeneration = 0;
-let shellSnapshotBypassGeneration = -1;
-let lastObservedAtMs = 0;
-let lastInvalidatedAtMs = 0;
-
-/**
- * Invalidates the 5 s local load cache so the next capability probe or local
- * load read observes a newly started run instead of serving a pre-launch sample.
- * Returns a monotonic ISO timestamp that any subsequent post-invalidation sample
- * strictly exceeds, letting callers tell whether a sample observed this launch.
- */
-export function invalidateThisMachineLoadCache(nowMs?: number): string {
-  cacheGeneration += 1;
-  shellSnapshotBypassGeneration = cacheGeneration;
-  cachedSample = undefined;
-  const fallbackMs =
-    lastObservedAtMs > 0 || lastInvalidatedAtMs > 0
-      ? Math.max(lastObservedAtMs, lastInvalidatedAtMs + 1)
-      : DateTime.toEpochMillis(DateTime.nowUnsafe());
-  const base = nowMs ?? fallbackMs;
-  lastInvalidatedAtMs = Math.max(base, lastObservedAtMs, lastInvalidatedAtMs + 1);
-  return DateTime.formatIso(DateTime.makeUnsafe(lastInvalidatedAtMs));
-}
-
-export function resetThisMachineLoadCacheForTest(): void {
-  cachedSample = undefined;
-  cacheGeneration = 0;
-  shellSnapshotBypassGeneration = -1;
-  lastObservedAtMs = 0;
-  lastInvalidatedAtMs = 0;
-}
 
 const readDiskFreeGiB: Effect.Effect<number | undefined> = Effect.gen(function* () {
   const monitor = yield* Effect.serviceOption(DiskSpaceMonitor);
@@ -85,25 +64,55 @@ const readDiskFreeGiB: Effect.Effect<number | undefined> = Effect.gen(function* 
   return Math.max(0, freeBytes) / GIB;
 });
 
-const readActiveRuns = (startGeneration: number): Effect.Effect<number> =>
+interface ActiveRunsReading {
+  readonly count: number;
+  readonly readStartGen: number;
+  readonly readStartInvalidatedAtMs: number;
+}
+
+const readActiveRunsOnce = (): Effect.Effect<ActiveRunsReading> =>
   Effect.gen(function* () {
+    const before = readLoadCacheState();
     const threads = yield* Effect.serviceOption(ThreadManagementService);
-    if (Option.isNone(threads)) return 0;
+    if (Option.isNone(threads)) {
+      return {
+        count: 0,
+        readStartGen: before.cacheGeneration,
+        readStartInvalidatedAtMs: before.lastInvalidatedAtMs,
+      };
+    }
     if (typeof threads.value.countActiveOrRunnableThreads === "function") {
       const count = yield* Effect.suspend(() => threads.value.countActiveOrRunnableThreads!()).pipe(
         Effect.catchCause(() => Effect.succeed(undefined)),
       );
-      if (count !== undefined) return count;
+      if (count !== undefined) {
+        return {
+          count,
+          readStartGen: before.cacheGeneration,
+          readStartInvalidatedAtMs: before.lastInvalidatedAtMs,
+        };
+      }
     }
-    if (typeof threads.value.getShellSnapshot !== "function") return 0;
-    const maxAgeMs = shellSnapshotBypassGeneration === startGeneration ? 0 : LOAD_CACHE_TTL_MS;
-    if (cacheGeneration === startGeneration && shellSnapshotBypassGeneration === startGeneration) {
-      shellSnapshotBypassGeneration = -1;
+    if (typeof threads.value.getShellSnapshot !== "function") {
+      return {
+        count: 0,
+        readStartGen: before.cacheGeneration,
+        readStartInvalidatedAtMs: before.lastInvalidatedAtMs,
+      };
     }
+    const maxAgeMs =
+      before.shellSnapshotBypassGeneration === before.cacheGeneration ? 0 : LOAD_CACHE_TTL_MS;
+    clearShellSnapshotBypass(before.cacheGeneration);
     const snapshot = yield* Effect.suspend(() => threads.value.getShellSnapshot({ maxAgeMs })).pipe(
       Effect.catchCause(() => Effect.succeed(undefined)),
     );
-    if (snapshot === undefined) return 0;
+    if (snapshot === undefined) {
+      return {
+        count: 0,
+        readStartGen: before.cacheGeneration,
+        readStartInvalidatedAtMs: before.lastInvalidatedAtMs,
+      };
+    }
     let count = 0;
     for (const thread of snapshot.threads) {
       if (thread.deletedAt !== null) continue;
@@ -122,8 +131,23 @@ const readActiveRuns = (startGeneration: number): Effect.Effect<number> =>
         count += 1;
       }
     }
-    return count;
+    return {
+      count,
+      readStartGen: before.cacheGeneration,
+      readStartInvalidatedAtMs: before.lastInvalidatedAtMs,
+    };
   });
+
+const readActiveRuns: Effect.Effect<ActiveRunsReading> = Effect.gen(function* () {
+  const first = yield* readActiveRunsOnce();
+  // If a run became visible while this read was queued behind the SQLite write
+  // transaction, re-read once at the new generation so the count and observedAt
+  // marker agree on whether that run is included.
+  if (readLoadCacheState().cacheGeneration !== first.readStartGen) {
+    return yield* readActiveRunsOnce();
+  }
+  return first;
+});
 
 const readHostMetrics: Effect.Effect<{
   readonly cpuUtilization?: number;
@@ -167,20 +191,19 @@ export const thisMachineLoadSample: Effect.Effect<OrchestratorMcpMachineLoadSamp
   Effect.gen(function* () {
     const now = yield* DateTime.now;
     const nowMs = DateTime.toEpochMillis(now);
-    const startGeneration = cacheGeneration;
-    const startInvalidatedAtMs = lastInvalidatedAtMs;
+    const initial = readLoadCacheState();
     if (
-      cachedSample !== undefined &&
-      cachedSample.generation === startGeneration &&
-      nowMs - cachedSample.at < LOAD_CACHE_TTL_MS
+      initial.cachedSample !== undefined &&
+      initial.cachedSample.generation === initial.cacheGeneration &&
+      nowMs - initial.cachedSample.at < LOAD_CACHE_TTL_MS
     ) {
-      return cachedSample.sample;
+      return initial.cachedSample.sample;
     }
     const collected = yield* Effect.all(
       {
         host: readHostMetrics,
         diskFreeGiB: readDiskFreeGiB,
-        activeRuns: readActiveRuns(startGeneration),
+        activeRuns: readActiveRuns,
       },
       { concurrency: "unbounded" },
     ).pipe(
@@ -188,16 +211,15 @@ export const thisMachineLoadSample: Effect.Effect<OrchestratorMcpMachineLoadSamp
       Effect.catchCause(() => Effect.succeed(Option.none())),
     );
     if (Option.isNone(collected)) {
+      const latest = readLoadCacheState();
       if (
-        cachedSample !== undefined &&
-        cachedSample.generation === startGeneration &&
-        isLoadFresh(cachedSample.at, nowMs)
+        latest.cachedSample !== undefined &&
+        latest.cachedSample.generation === initial.cacheGeneration &&
+        isLoadFresh(latest.cachedSample.at, nowMs)
       ) {
-        return cachedSample.sample;
+        return latest.cachedSample.sample;
       }
-      if (cacheGeneration === startGeneration) {
-        cachedSample = undefined;
-      }
+      clearCachedLoadSampleIfGeneration(initial.cacheGeneration);
       return undefined;
     }
     const cpuCores = Math.max(1, NodeOS.cpus().length);
@@ -207,17 +229,17 @@ export const thisMachineLoadSample: Effect.Effect<OrchestratorMcpMachineLoadSamp
         ? load5m / cpuCores
         : undefined;
 
-    const invalidatedInFlight = cacheGeneration !== startGeneration;
-    const sampleObservedMs = invalidatedInFlight
-      ? Math.min(nowMs, lastInvalidatedAtMs)
-      : Math.max(
-          nowMs,
-          startInvalidatedAtMs > 0 ? startInvalidatedAtMs + 1 : nowMs,
-          lastObservedAtMs,
-        );
-    if (!invalidatedInFlight) {
-      lastObservedAtMs = sampleObservedMs;
-    }
+    const after = readLoadCacheState();
+    const {
+      count: activeRuns,
+      readStartGen,
+      readStartInvalidatedAtMs,
+    } = collected.value.activeRuns;
+    const invalidatedAfterRead = after.cacheGeneration !== readStartGen;
+    const lowerBoundMs = readStartInvalidatedAtMs > 0 ? readStartInvalidatedAtMs + 1 : nowMs;
+    const sampleObservedMs = invalidatedAfterRead
+      ? Math.min(Math.max(nowMs, lowerBoundMs), firstInvalidationMarkerAfter(readStartGen))
+      : Math.max(nowMs, lowerBoundMs, after.lastObservedAtMs);
     const sample: OrchestratorMcpMachineLoadSample = {
       observedAt: DateTime.formatIso(DateTime.makeUnsafe(sampleObservedMs)),
       ...(collected.value.host.cpuUtilization === undefined
@@ -233,15 +255,15 @@ export const thisMachineLoadSample: Effect.Effect<OrchestratorMcpMachineLoadSamp
       ...(collected.value.diskFreeGiB === undefined
         ? {}
         : { diskFreeGiB: collected.value.diskFreeGiB }),
-      activeRuns: collected.value.activeRuns,
+      activeRuns,
     };
-    if (
-      !invalidatedInFlight &&
-      (cachedSample === undefined ||
-        cachedSample.generation < startGeneration ||
-        (cachedSample.generation === startGeneration && cachedSample.at <= nowMs))
-    ) {
-      cachedSample = { at: nowMs, generation: startGeneration, sample };
+    if (!invalidatedAfterRead) {
+      commitCachedLoadSample({
+        at: nowMs,
+        generation: readStartGen,
+        sampleObservedMs,
+        sample,
+      });
     }
     return sample;
   }).pipe(Effect.catchCause(() => Effect.succeed(undefined)));

@@ -102,7 +102,10 @@ import {
   placementSkippable,
 } from "./remoteLaunch.ts";
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
-import { invalidateThisMachineLoadCache } from "../../../fleet/thisMachineLoad.ts";
+import {
+  invalidateThisMachineLoadCache,
+  readThisMachineRunLoadMarker,
+} from "../../../fleet/thisMachineLoad.ts";
 import { routeTargets, routeToProject } from "./route.ts";
 import {
   holdsSeparateClones,
@@ -1123,16 +1126,16 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           ),
         );
         const thread = result.projection.thread;
+        const run = result.projection.runs.find((run) => run.userMessageId === messageId);
         yield* recordLaunchOrigin(work, thread.id);
-        const loadObservedAt = invalidateThisMachineLoadCache(
-          DateTime.toEpochMillis(yield* DateTime.now),
-        );
+        const loadObservedAt =
+          (run !== undefined ? readThisMachineRunLoadMarker(run.id) : undefined) ??
+          invalidateThisMachineLoadCache(DateTime.toEpochMillis(yield* DateTime.now));
         const remoteWorkers = yield* Effect.serviceOption(RemoteWorkers.RemoteWorkers);
         if (Option.isSome(remoteWorkers) && remoteWorkers.value.recordLaunch !== undefined) {
           yield* remoteWorkers.value.recordLaunch("local", loadObservedAt);
         }
         const effortValue = modelSelectionEffortValue(thread.modelSelection);
-        const run = result.projection.runs.find((run) => run.userMessageId === messageId);
         return {
           threadId: thread.id,
           threadLink: formatStudioThreadLink(thread.id, thread.title || input.title),

@@ -32,6 +32,8 @@ import {
 import { thisMachineHardware } from "./thisMachineHardware.ts";
 import {
   invalidateThisMachineLoadCache,
+  readThisMachineRunLoadMarker,
+  recordThisMachineRunVisible,
   resetThisMachineLoadCacheForTest,
   thisMachineLoadSample,
 } from "./thisMachineLoad.ts";
@@ -376,15 +378,78 @@ describe("thisMachineHardware and thisMachineLoadSample", () => {
       Effect.gen(function* () {
         resetThisMachineLoadCacheForTest();
         let activeRunCount = 1;
-        let firstCallStarted!: () => void;
-        let releaseFirstCall!: () => void;
-        const started = new Promise<void>((resolve) => {
-          firstCallStarted = resolve;
+        let countFinished!: () => void;
+        let releaseHostRead!: () => void;
+        const countDone = new Promise<void>((resolve) => {
+          countFinished = resolve;
         });
-        const gate = new Promise<void>((resolve) => {
-          releaseFirstCall = resolve;
+        const hostGate = new Promise<void>((resolve) => {
+          releaseHostRead = resolve;
         });
-        let callIndex = 0;
+        let hostCallIndex = 0;
+
+        const provideDeps = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          effect.pipe(
+            Effect.provideService(HostResources, {
+              read: Effect.suspend(() => {
+                hostCallIndex += 1;
+                const snapshot = {
+                  sampledAt: 1_700_000_000_000,
+                  cpuUtilization: 0.1,
+                  cpuCount: 8,
+                  availableMemoryBytes: 16 * 1024 ** 3,
+                  totalMemoryBytes: 32 * 1024 ** 3,
+                };
+                if (hostCallIndex === 1) {
+                  return Effect.promise(() => hostGate.then(() => snapshot));
+                }
+                return Effect.succeed(snapshot);
+              }),
+            }),
+            Effect.provideService(ThreadManagementService, {
+              countActiveOrRunnableThreads: () =>
+                Effect.sync(() => {
+                  const snapshot = activeRunCount;
+                  if (snapshot === 1) {
+                    countFinished();
+                  }
+                  return snapshot;
+                }),
+              getShellSnapshot: () => Effect.die("should prefer countActiveOrRunnableThreads"),
+            } as never),
+          );
+
+        const inFlight = yield* Effect.forkChild(provideDeps(thisMachineLoadSample));
+        yield* Effect.promise(() => countDone);
+
+        // Launch commits after the active-run count was already read, while host metrics are still in flight.
+        activeRunCount = 2;
+        const loadObservedAt = invalidateThisMachineLoadCache();
+
+        // Older read finishes after invalidation: must not populate the 5 s cache and must
+        // carry observedAt <= loadObservedAt so callers recognize it as pre-launch.
+        releaseHostRead();
+        const staleSample = yield* Fiber.join(inFlight);
+        expect(staleSample?.activeRuns).toBe(1);
+        expect(Date.parse(staleSample?.observedAt ?? "")).toBeLessThanOrEqual(
+          Date.parse(loadObservedAt),
+        );
+
+        // Immediate next read must NOT receive the stale count=1 sample from cache.
+        const freshSample = yield* provideDeps(thisMachineLoadSample);
+        expect(freshSample?.activeRuns).toBe(2);
+        expect(Date.parse(freshSample?.observedAt ?? "")).toBeGreaterThan(
+          Date.parse(loadObservedAt),
+        );
+      }),
+  );
+
+  it.live(
+    "preserves the commit-time run visibility marker when a probe runs before launch handler completion",
+    () =>
+      Effect.gen(function* () {
+        resetThisMachineLoadCacheForTest();
+        let activeRunCount = 7;
 
         const provideDeps = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
           effect.pipe(
@@ -398,40 +463,24 @@ describe("thisMachineHardware and thisMachineLoadSample", () => {
               }),
             }),
             Effect.provideService(ThreadManagementService, {
-              countActiveOrRunnableThreads: () => {
-                callIndex += 1;
-                const snapshot = activeRunCount;
-                if (callIndex === 1) {
-                  firstCallStarted();
-                  return Effect.promise(() => gate.then(() => snapshot));
-                }
-                return Effect.succeed(snapshot);
-              },
+              countActiveOrRunnableThreads: () => Effect.sync(() => activeRunCount),
               getShellSnapshot: () => Effect.die("should prefer countActiveOrRunnableThreads"),
             } as never),
           );
 
-        const inFlight = yield* Effect.forkChild(provideDeps(thisMachineLoadSample));
-        yield* Effect.promise(() => started);
+        // Run commits in EventSink and records its visibility marker immediately.
+        activeRunCount = 8;
+        const commitMarker = recordThisMachineRunVisible("run-commit-1");
 
-        // Launch commits while the older read is still in flight.
-        activeRunCount = 2;
-        const loadObservedAt = invalidateThisMachineLoadCache();
+        // A capability probe arrives before the launch handler finishes post-launch work.
+        const postCommitSample = yield* provideDeps(thisMachineLoadSample);
+        expect(postCommitSample?.activeRuns).toBe(8);
 
-        // Older read finishes after invalidation: must not populate the 5 s cache and must
-        // carry observedAt <= loadObservedAt so callers recognize it as pre-launch.
-        releaseFirstCall();
-        const staleSample = yield* Fiber.join(inFlight);
-        expect(staleSample?.activeRuns).toBe(1);
-        expect(Date.parse(staleSample?.observedAt ?? "")).toBeLessThanOrEqual(
-          Date.parse(loadObservedAt),
-        );
-
-        // Immediate next read must NOT receive the stale count=1 sample from cache.
-        const freshSample = yield* provideDeps(thisMachineLoadSample);
-        expect(freshSample?.activeRuns).toBe(2);
-        expect(Date.parse(freshSample?.observedAt ?? "")).toBeGreaterThan(
-          Date.parse(loadObservedAt),
+        // Launch handler reads the commit-time marker instead of minting a newer one.
+        const handlerMarker = readThisMachineRunLoadMarker("run-commit-1");
+        expect(handlerMarker).toBe(commitMarker);
+        expect(Date.parse(postCommitSample?.observedAt ?? "")).toBeGreaterThan(
+          Date.parse(handlerMarker ?? ""),
         );
       }),
   );

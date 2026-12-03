@@ -422,7 +422,8 @@ const removeDirectly = (input: {
         stateDir: input.stateDir,
         machine: input.machine,
         fetcher: link,
-        revokeWorkerAccess: (target) => revokeWorkerAccessByLabel(link, target, undefined),
+        revokeWorkerAccess: (target) =>
+          revokeWorkerAccessByLabel(link, target, input.hubEnvironmentId),
         unlinkPhones: (target) =>
           unlinkPhonesFrom({
             stateDir: input.stateDir,
@@ -474,10 +475,12 @@ const removeCommand = Command.make("remove", {
         );
       } else {
         baseDir = yield* fleetHomeWithoutServer(flags.baseDir);
+        const hubEnvironmentId = yield* savedEnvironmentId(baseDir);
         removed = yield* removeDirectly({
           baseDir,
           stateDir: join(baseDir, "userdata"),
           machine: flags.machine,
+          hubEnvironmentId,
         });
       }
       yield* Console.log(`${fleetRemoveSummary(removed, cliName())}\n`);

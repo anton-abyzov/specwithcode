@@ -16,6 +16,7 @@ import {
   makePersistedServerRuntimeState,
   persistServerRuntimeState,
 } from "../serverRuntimeState.ts";
+import { workerClientName } from "../fleet/workerGrantMint.ts";
 import { describeFleetDiskRoom, fleetDiskRoomAskOf } from "./fleet.ts";
 import * as Option from "effect/Option";
 
@@ -198,6 +199,97 @@ describe("specweave-studio fleet", () => {
           assert.deepEqual(profiles.profiles, {});
         }
       }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("revokes remote worker sessions using local environmentId during direct removal", () =>
+    Effect.gen(function* () {
+      const baseDir = home();
+      const file = NodePath.join(baseDir, "studio-fleet.json");
+      const localEnvironmentId = "env-local-direct";
+      NodeFS.mkdirSync(NodePath.join(baseDir, "userdata"), { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(baseDir, "userdata", "environment-id"),
+        localEnvironmentId,
+      );
+      NodeFS.writeFileSync(
+        file,
+        JSON.stringify({
+          version: 1,
+          machines: [
+            {
+              id: "m1",
+              label: "Mac M1",
+              environmentId: "environment-m1",
+              url: "https://m4.fixture.ts.net:8443",
+              managementToken: "synthetic-management-token",
+            },
+          ],
+        }),
+        { mode: 0o600 },
+      );
+
+      const revokedSessionIds: string[] = [];
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = (async (
+        input: Parameters<typeof fetch>[0],
+        init?: Parameters<typeof fetch>[1],
+      ) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (url === "https://m4.fixture.ts.net:8443/.well-known/studio/environment") {
+          return new Response(
+            JSON.stringify({
+              environmentId: "environment-m1",
+              label: "Mac M1",
+              platform: { os: "darwin", arch: "arm64" },
+              serverVersion: "1.1.0",
+              capabilities: { repositoryIdentity: true },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (url.endsWith("/api/auth/clients")) {
+          return new Response(
+            JSON.stringify([
+              {
+                subject: "mcp-client",
+                sessionId: "session-worker-1",
+                issuedAt: "2026-12-03T10:00:00.000Z",
+                client: { label: workerClientName(localEnvironmentId), deviceType: "bot" },
+              },
+            ]),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (url.endsWith("/api/auth/clients/revoke")) {
+          const rawBody =
+            init?.body !== undefined
+              ? String(init.body)
+              : input instanceof Request
+                ? await input.clone().text()
+                : "{}";
+          const body = JSON.parse(rawBody) as { sessionId?: string };
+          if (typeof body.sessionId === "string") {
+            revokedSessionIds.push(body.sessionId);
+          }
+          return new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        return new Response("not found", { status: 404 });
+      }) as typeof fetch;
+
+      try {
+        const output = yield* captureStdout(
+          runCli(["fleet", "remove", "Mac M1", "--base-dir", baseDir]),
+        );
+        assert.include(output, "Removed Mac M1");
+        assert.deepEqual(revokedSessionIds, ["session-worker-1"]);
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("refuses a line that is not an invitation without writing anything", () =>

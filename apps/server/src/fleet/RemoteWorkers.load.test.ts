@@ -665,4 +665,254 @@ describe("RemoteWorkers hardware and load piggybacking", () => {
       });
     },
   );
+
+  it.live("accepts fresh load immediately after a large peer clock rollback", () => {
+    return Effect.gen(function* () {
+      let probeCalls = 0;
+      const env = setup({
+        orchestrator_capabilities: () => {
+          probeCalls += 1;
+          if (probeCalls === 1) {
+            return {
+              result: {
+                ...capabilities,
+                hardware: remoteHardware,
+                load: {
+                  ...remoteFreeLoad,
+                  activeRuns: 1,
+                  observedAt: "2026-12-03T10:10:00.000Z",
+                },
+              },
+            };
+          }
+          // Peer clock stepped back 10 minutes while the peer became saturated.
+          return {
+            result: {
+              ...capabilities,
+              hardware: remoteHardware,
+              load: {
+                ...remoteFreeLoad,
+                activeRuns: 9,
+                observedAt: "2026-12-03T10:00:00.000Z",
+              },
+            },
+          };
+        },
+        studio_thread_launch: () => ({
+          result: { ...launchAnswer, loadObservedAt: "2026-12-03T10:10:01.000Z" },
+        }),
+      });
+
+      yield* Effect.gen(function* () {
+        yield* allow();
+        const workers = yield* RemoteWorkers.RemoteWorkers;
+
+        const first = yield* workers.listMachines({
+          projectId: ProjectId.make("local-project"),
+          probe: true,
+          fresh: true,
+        });
+        expect(first.machines[0]?.load?.activeRuns).toBe(1);
+        expect(first.machines[0]?.load?.busy).toBe(false);
+
+        yield* workers.launch(launchInput());
+
+        // Subsequent probe after a 10-minute peer clock rollback must replace the older sample
+        // immediately (not ignore it) and retire the pre-rollback launch without double counting.
+        const afterRollback = yield* workers.listMachines({
+          projectId: ProjectId.make("local-project"),
+          probe: true,
+          fresh: true,
+        });
+        expect(afterRollback.machines[0]?.load?.activeRuns).toBe(9);
+        expect(afterRollback.machines[0]?.load?.busy).toBe(true);
+      }).pipe(Effect.provide(env.layer));
+    });
+  });
+
+  it.live(
+    "does not let a delayed middle probe overwrite newer hardware when a newer probe had a regressed load sample",
+    () => {
+      return Effect.gen(function* () {
+        const baseDir = yield* Effect.promise(() =>
+          NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "rw-probe-seq-")),
+        );
+        dirs.push(baseDir);
+
+        let releaseMiddle!: () => void;
+        let middleStarted!: () => void;
+        const started = new Promise<void>((resolve) => {
+          middleStarted = resolve;
+        });
+        const gate = new Promise<void>((resolve) => {
+          releaseMiddle = resolve;
+        });
+        let probeCalls = 0;
+
+        const hwA = {
+          cpuCores: 8,
+          memoryGiB: 16,
+          arch: "arm64",
+          observedAt: "2026-12-03T10:00:00.000Z",
+        };
+        const hwB = {
+          cpuCores: 12,
+          memoryGiB: 32,
+          arch: "arm64",
+          observedAt: "2026-12-03T10:01:00.000Z",
+        };
+        const hwC = {
+          cpuCores: 16,
+          memoryGiB: 64,
+          arch: "arm64",
+          observedAt: "2026-12-03T10:02:00.000Z",
+        };
+
+        const env = setup(
+          {
+            orchestrator_capabilities: () => {
+              probeCalls += 1;
+              if (probeCalls === 1) {
+                return {
+                  result: {
+                    ...capabilities,
+                    hardware: hwA,
+                    load: {
+                      ...remoteFreeLoad,
+                      activeRuns: 2,
+                      observedAt: "2026-12-03T10:00:10.000Z",
+                    },
+                  },
+                };
+              }
+              if (probeCalls === 2) {
+                middleStarted();
+                return gate.then(() => ({
+                  result: {
+                    ...capabilities,
+                    hardware: hwB,
+                    load: {
+                      ...remoteFreeLoad,
+                      activeRuns: 3,
+                      observedAt: "2026-12-03T10:00:15.000Z",
+                    },
+                  },
+                })) as never;
+              }
+              // Probe 3 starts after probe 2 and arrives first with newer hwC but slightly older load timestamp.
+              return {
+                result: {
+                  ...capabilities,
+                  hardware: hwC,
+                  load: {
+                    ...remoteFreeLoad,
+                    activeRuns: 1,
+                    observedAt: "2026-12-03T10:00:05.000Z",
+                  },
+                },
+              };
+            },
+          },
+          {},
+          { baseDir },
+        );
+
+        yield* Effect.gen(function* () {
+          yield* allow();
+          const workers = yield* RemoteWorkers.RemoteWorkers;
+
+          yield* workers.listMachines({ projectId: undefined, probe: true, fresh: true });
+
+          const middleProbe = yield* Effect.forkChild(
+            workers.listMachines({ projectId: undefined, probe: true, fresh: true }),
+          );
+          yield* Effect.promise(() => started);
+
+          // Probe 3 completes before middle probe 2: hwC must win while load stays at probe 1's 10:00:10Z.
+          const afterThird = yield* workers.listMachines({
+            projectId: undefined,
+            probe: true,
+            fresh: true,
+          });
+          expect(afterThird.machines[0]?.hardware).toEqual(hwC);
+          expect(afterThird.machines[0]?.load?.activeRuns).toBe(2);
+
+          // Now delayed probe 2 arrives: must be rejected because probe 3 (higher seq) was already accepted.
+          releaseMiddle();
+          yield* Fiber.await(middleProbe);
+
+          const cached = yield* workers.cachedMachineFacts!;
+          expect(cached.get(M1.environmentId)?.hardware).toEqual(hwC);
+          expect(cached.get(M1.environmentId)?.load?.activeRuns).toBe(2);
+        }).pipe(Effect.provide(env.layer));
+
+        const onDisk = yield* Effect.promise(() =>
+          readFleetMachineProfiles(NodePath.join(baseDir, "userdata")),
+        );
+        expect(onDisk.get(M1.environmentId)).toEqual(hwC);
+      });
+    },
+  );
+
+  it.live(
+    "does not restore a peer profile to disk when an in-flight probe completes after external removal",
+    () => {
+      return Effect.gen(function* () {
+        const baseDir = yield* Effect.promise(() =>
+          NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "rw-external-remove-")),
+        );
+        dirs.push(baseDir);
+
+        let releaseProbe!: () => void;
+        let probeStarted!: () => void;
+        const started = new Promise<void>((resolve) => {
+          probeStarted = resolve;
+        });
+        const gate = new Promise<void>((resolve) => {
+          releaseProbe = resolve;
+        });
+        let configured = true;
+
+        const env = setup(
+          {
+            orchestrator_capabilities: () => {
+              probeStarted();
+              return gate.then(() => ({
+                result: {
+                  ...capabilities,
+                  hardware: remoteHardware,
+                  load: remoteFreeLoad,
+                },
+              })) as never;
+            },
+          },
+          {},
+          { baseDir, isConfigured: () => configured },
+        );
+
+        yield* Effect.gen(function* () {
+          yield* allow();
+          const workers = yield* RemoteWorkers.RemoteWorkers;
+
+          const probeFiber = yield* Effect.forkChild(
+            workers.listMachines({ projectId: undefined, probe: true, fresh: true }),
+          );
+          yield* Effect.promise(() => started);
+
+          // Simulate CLI direct removal deleting the peer from studio-fleet.json without notifying the server.
+          configured = false;
+          releaseProbe();
+          yield* Fiber.await(probeFiber);
+
+          const cached = yield* workers.cachedMachineFacts!;
+          expect(cached.get(M1.environmentId)).toBeUndefined();
+        }).pipe(Effect.provide(env.layer));
+
+        const onDisk = yield* Effect.promise(() =>
+          readFleetMachineProfiles(NodePath.join(baseDir, "userdata")),
+        );
+        expect(onDisk.size).toBe(0);
+      });
+    },
+  );
 });

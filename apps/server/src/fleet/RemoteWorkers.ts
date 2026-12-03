@@ -412,7 +412,18 @@ const make = Effect.gen(function* () {
   const workspace = yield* Effect.serviceOption(ProjectWorkspaceService.ProjectWorkspaceService);
   const config = yield* Effect.serviceOption(ServerConfig.ServerConfig);
   const probes = yield* Ref.make<ReadonlyMap<string, Probe>>(new Map());
-  const factsStore = yield* makeMachineFactsStore(Option.map(config, (c) => c.stateDir));
+  const factsStore = yield* makeMachineFactsStore(
+    Option.map(config, (c) => c.stateDir),
+    {
+      isMachineConfigured: (environmentId) =>
+        targets.load.pipe(
+          Effect.map((fleet) =>
+            (fleet?.machines ?? []).some((m) => m.environmentId === environmentId),
+          ),
+          Effect.catchCause(() => Effect.succeed(false)),
+        ),
+    },
+  );
   const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
 
   // A row naming this machine itself (a line added while the server was down, or a copied

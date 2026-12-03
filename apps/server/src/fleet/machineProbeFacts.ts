@@ -78,6 +78,8 @@ export const readMachineProbeFacts = (capabilities: unknown): MachineProbeFacts 
 });
 
 const MAX_RECENT_LAUNCHES_PER_MACHINE = 50;
+const PEER_LOAD_REORDER_WINDOW_MS = 10_000;
+const PEER_CLOCK_ROLLBACK_THRESHOLD_MS = 30_000;
 
 export const recordRecentLaunchAt = (
   current: ReadonlyMap<string, ReadonlyArray<number>>,
@@ -160,6 +162,8 @@ export {
 export interface ProbeLoadSnapshot {
   readonly at: number;
   readonly seq?: number | undefined;
+  /** Highest accepted probe sequence (including probes whose load sample regressed). */
+  readonly probeSeq?: number | undefined;
   readonly completedSeq?: number | undefined;
   readonly peerObservedMs?: number | undefined;
   readonly environmentId: string;
@@ -226,6 +230,13 @@ const countUnobservedLaunchEntries = (
     if (probed !== undefined) {
       if (entry.peerObservedMs !== undefined && probed.peerObservedMs !== undefined) {
         if (probed.peerObservedMs > entry.peerObservedMs) continue;
+        if (
+          entry.peerObservedMs - probed.peerObservedMs > PEER_CLOCK_ROLLBACK_THRESHOLD_MS &&
+          probed.seq !== undefined &&
+          entry.finishedSeq < probed.seq
+        ) {
+          continue;
+        }
         count++;
         continue;
       }
@@ -329,8 +340,16 @@ export const deleteMapKey = <K, V>(map: ReadonlyMap<K, V>, key: K): ReadonlyMap<
   return next;
 };
 
+export interface MachineFactsStoreOptions {
+  /** Optional live check against `studio-fleet.json` so an in-flight probe cannot restore a peer removed outside the server (e.g. CLI LAN fallback). */
+  readonly isMachineConfigured?: (environmentId: string) => Effect.Effect<boolean>;
+}
+
 /** Encapsulates cached peer hardware/load facts, persisted profiles, and recent launches. */
-export const makeMachineFactsStore = (stateDir: Option.Option<string>) =>
+export const makeMachineFactsStore = (
+  stateDir: Option.Option<string>,
+  options?: MachineFactsStoreOptions,
+) =>
   Effect.gen(function* () {
     const initialProfiles = Option.isSome(stateDir)
       ? yield* Effect.promise(() => readFleetMachineProfiles(stateDir.value))
@@ -348,6 +367,41 @@ export const makeMachineFactsStore = (stateDir: Option.Option<string>) =>
 
     const currentForgetEpoch = (environmentId: string) =>
       Effect.map(Ref.get(forgetEpochs), (epochs) => epochs.get(environmentId) ?? 0);
+
+    const forgetMachineProfile = (environmentId: string) =>
+      Effect.gen(function* () {
+        yield* Ref.update(forgetEpochs, (current) =>
+          new Map(current).set(environmentId, (current.get(environmentId) ?? 0) + 1),
+        );
+        yield* Ref.update(liveSnapshots, (current) => {
+          if (!current.has(environmentId)) return current;
+          const next = new Map(current);
+          next.delete(environmentId);
+          return next;
+        });
+        yield* Ref.update(recentLaunches, (current) => {
+          if (!current.has(environmentId)) return current;
+          const next = new Map(current);
+          next.delete(environmentId);
+          return next;
+        });
+        yield* Ref.update(persistedProfiles, (current) => {
+          if (!current.has(environmentId)) return current;
+          const next = new Map(current);
+          next.delete(environmentId);
+          return next;
+        });
+        if (Option.isSome(stateDir)) {
+          yield* Effect.tryPromise(() =>
+            deleteFleetMachineProfile(stateDir.value, environmentId),
+          ).pipe(Effect.ignore);
+        }
+      });
+
+    const isConfigured = (environmentId: string) =>
+      options?.isMachineConfigured === undefined
+        ? Effect.succeed(true)
+        : options.isMachineConfigured(environmentId);
 
     const beginProbe = (environmentId: string): Effect.Effect<ProbeBeginToken> =>
       Effect.all({
@@ -389,6 +443,10 @@ export const makeMachineFactsStore = (stateDir: Option.Option<string>) =>
                   startedForgetEpoch ?? (yield* currentForgetEpoch(machine.environmentId)),
               }
             : started;
+        if (!(yield* isConfigured(machine.environmentId))) {
+          yield* forgetMachineProfile(machine.environmentId);
+          return facts;
+        }
         const latestEpoch = yield* currentForgetEpoch(machine.environmentId);
         if (latestEpoch !== token.forgetEpoch) return facts;
         const completedSeq = yield* nextSeq;
@@ -396,6 +454,7 @@ export const makeMachineFactsStore = (stateDir: Option.Option<string>) =>
         const snapshot: ProbeLoadSnapshot = {
           at: token.startedAt,
           seq: token.seq,
+          probeSeq: token.seq,
           completedSeq,
           ...(peerObservedMs === undefined ? {} : { peerObservedMs }),
           environmentId: machine.environmentId,
@@ -404,17 +463,28 @@ export const makeMachineFactsStore = (stateDir: Option.Option<string>) =>
         };
         const accepted = yield* Ref.modify(liveSnapshots, (current) => {
           const prev = current.get(machine.environmentId);
-          if (prev?.seq !== undefined && prev.seq > token.seq) {
+          const latestAcceptedSeq = prev?.probeSeq ?? prev?.seq;
+          if (latestAcceptedSeq !== undefined && latestAcceptedSeq > token.seq) {
             return [false, current] as const;
           }
+          // Only treat a backward peer timestamp as transient reordering when
+          // it is small, the previous load sample is still fresh, and the
+          // probes overlapped or fell within a brief reorder window. Larger or
+          // sustained rollbacks (e.g. peer clock step) are accepted so load
+          // evaluation is never disabled until expiry.
           const loadSampleRegressed =
             prev?.loadSample !== undefined &&
             prev.peerObservedMs !== undefined &&
             peerObservedMs !== undefined &&
-            peerObservedMs < prev.peerObservedMs;
+            peerObservedMs < prev.peerObservedMs &&
+            prev.peerObservedMs - peerObservedMs <= PEER_CLOCK_ROLLBACK_THRESHOLD_MS &&
+            isLoadFresh(prev.at, token.startedAt) &&
+            ((prev.completedSeq !== undefined && token.seq < prev.completedSeq) ||
+              token.startedAt - prev.at <= PEER_LOAD_REORDER_WINDOW_MS);
           const mergedSnapshot: ProbeLoadSnapshot = loadSampleRegressed
             ? {
                 ...prev,
+                probeSeq: token.seq,
                 ...(facts.hardware === undefined ? {} : { hardware: facts.hardware }),
               }
             : snapshot;
@@ -431,6 +501,9 @@ export const makeMachineFactsStore = (stateDir: Option.Option<string>) =>
               yield* Effect.tryPromise(() =>
                 writeFleetMachineProfile(stateDir.value, machine.environmentId, facts.hardware!),
               ).pipe(Effect.ignore);
+              if (!(yield* isConfigured(machine.environmentId))) {
+                yield* forgetMachineProfile(machine.environmentId);
+              }
             }
           }
         }
@@ -463,36 +536,6 @@ export const makeMachineFactsStore = (stateDir: Option.Option<string>) =>
         yield* Ref.update(recentLaunches, (current) =>
           recordLaunchEntry(current, environmentId, entry),
         );
-      });
-
-    const forgetMachineProfile = (environmentId: string) =>
-      Effect.gen(function* () {
-        yield* Ref.update(forgetEpochs, (current) =>
-          new Map(current).set(environmentId, (current.get(environmentId) ?? 0) + 1),
-        );
-        yield* Ref.update(liveSnapshots, (current) => {
-          if (!current.has(environmentId)) return current;
-          const next = new Map(current);
-          next.delete(environmentId);
-          return next;
-        });
-        yield* Ref.update(recentLaunches, (current) => {
-          if (!current.has(environmentId)) return current;
-          const next = new Map(current);
-          next.delete(environmentId);
-          return next;
-        });
-        yield* Ref.update(persistedProfiles, (current) => {
-          if (!current.has(environmentId)) return current;
-          const next = new Map(current);
-          next.delete(environmentId);
-          return next;
-        });
-        if (Option.isSome(stateDir)) {
-          yield* Effect.tryPromise(() =>
-            deleteFleetMachineProfile(stateDir.value, environmentId),
-          ).pipe(Effect.ignore);
-        }
       });
 
     const persistedHardware = (environmentId: string) =>
