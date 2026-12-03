@@ -8,6 +8,7 @@ import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -212,7 +213,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   });
   const settingsRef = yield* Ref.make(initialSettings);
   const enrichmentFiberRef = yield* Ref.make<Fiber.Fiber<void, unknown> | null>(null);
-  const enrichmentSettledRef = yield* Ref.make<Deferred.Deferred<void> | null>(null);
+  const enrichmentSettledRef = yield* Ref.make<Deferred.Deferred<boolean> | null>(null);
   const scope = yield* Effect.scope;
   // The probe needs the file system. A runtime without one (some tests) runs without the probe.
   const probeFileSystem = input.installProbe
@@ -256,12 +257,12 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   });
 
   // A newer refresh replaces the check under way, so the wait follows it.
-  const awaitEnrichment: Effect.Effect<void> = Effect.suspend(() =>
+  const awaitEnrichment: Effect.Effect<boolean> = Effect.suspend(() =>
     Effect.gen(function* () {
       const current = yield* Ref.get(enrichmentSettledRef);
-      if (current === null) return;
-      yield* Deferred.await(current);
-      if ((yield* Ref.get(enrichmentSettledRef)) !== current) yield* awaitEnrichment;
+      if (current === null) return true;
+      const answered = yield* Deferred.await(current);
+      return (yield* Ref.get(enrichmentSettledRef)) === current ? answered : yield* awaitEnrichment;
     }),
   );
 
@@ -270,16 +271,16 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     snapshot: ServerProvider,
     generation: number,
   ) {
-    const settled = yield* Deferred.make<void>();
+    const settled = yield* Deferred.make<boolean>();
     const previousSettled = yield* Ref.getAndSet(enrichmentSettledRef, settled);
-    if (previousSettled) yield* Deferred.succeed(previousSettled, undefined);
+    if (previousSettled) yield* Deferred.succeed(previousSettled, true);
     const previousFiber = yield* Ref.getAndSet(enrichmentFiberRef, null);
     if (previousFiber) {
       yield* Fiber.interrupt(previousFiber).pipe(Effect.ignore);
     }
 
     if (!input.enrichSnapshot) {
-      yield* Deferred.succeed(settled, undefined);
+      yield* Deferred.succeed(settled, true);
       return;
     }
 
@@ -289,11 +290,12 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
         snapshot,
         getSnapshot: Ref.get(snapshotStateRef).pipe(Effect.map((state) => state.snapshot)),
         publishSnapshot: (nextSnapshot) => publishEnrichedSnapshot(generation, nextSnapshot),
-        settled: Deferred.succeed(settled, undefined).pipe(Effect.asVoid),
+        settled: Deferred.succeed(settled, true).pipe(Effect.asVoid),
       })
       .pipe(
+        // Interrupted with nothing newer under way means the instance was retired.
+        Effect.onExit((exit) => Deferred.succeed(settled, !Exit.hasInterrupts(exit))),
         Effect.ignoreCause({ log: true }),
-        Effect.ensuring(Deferred.succeed(settled, undefined)),
         Effect.forkIn(scope),
       );
 
@@ -637,8 +639,11 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     ...(input.waitForEnrichment
       ? {
           settled: awaitEnrichment.pipe(
-            Effect.andThen(Ref.get(snapshotStateRef)),
-            Effect.map((state) => state.snapshot),
+            Effect.flatMap((answered) =>
+              Ref.get(snapshotStateRef).pipe(
+                Effect.map((state) => (answered ? Option.some(state.snapshot) : Option.none())),
+              ),
+            ),
           ),
         }
       : {}),

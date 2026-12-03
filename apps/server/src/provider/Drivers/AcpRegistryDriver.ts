@@ -1140,7 +1140,12 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
                       effectiveConfig.source === "local"
                         ? `local:${instanceId}`
                         : effectiveConfig.agentId,
-                      enrichProviderCached(snapshot),
+                      // Asked again here: a hold that landed while the probe waited must stop it.
+                      Effect.flatMap(currentTeamRules, (now) =>
+                        teamRulesDriverRefusal(now, "acpRegistry") !== null
+                          ? Effect.succeed(null)
+                          : enrichProviderCached(snapshot),
+                      ),
                     ),
                   )
                 : enrichProviderCached(snapshot).pipe(Effect.map(Option.some))
@@ -1148,24 +1153,26 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
               Effect.flatMap(
                 Option.match({
                   onNone: () => Effect.void,
-                  onSome: ({ provider, generation }) =>
-                    liveSnapshotSemaphore.withPermit(
-                      Ref.get(enrichmentCache).pipe(
-                        Effect.flatMap((current) =>
-                          current.generation === generation
-                            ? Ref.set(lastProbedAuth, provider.auth.status).pipe(
-                                Effect.andThen(withLiveRuntimeState(provider)),
-                                Effect.flatMap(publishSnapshot),
-                              )
-                            : Effect.void,
+                  onSome: (answer) =>
+                    answer === null
+                      ? Effect.void
+                      : liveSnapshotSemaphore.withPermit(
+                          Ref.get(enrichmentCache).pipe(
+                            Effect.flatMap((current) =>
+                              current.generation === answer.generation
+                                ? Ref.set(lastProbedAuth, answer.provider.auth.status).pipe(
+                                    Effect.andThen(withLiveRuntimeState(answer.provider)),
+                                    Effect.flatMap(publishSnapshot),
+                                  )
+                                : Effect.void,
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
                 }),
               ),
             );
             if (Option.isNone(runtimeCoordinator)) return publishEnrichment;
-            const checked = publishEnrichment.pipe(Effect.ensuring(input.settled));
+            const checked = publishEnrichment.pipe(Effect.tap(() => input.settled));
 
             const publishLiveCommands = runtimeCoordinator.value.watchAvailableCommands(
               instanceId,

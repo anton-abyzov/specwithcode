@@ -187,6 +187,11 @@ describe("after and during sign-in", () => {
     const tree = render() as ReactElement<{ status: unknown }>;
     expect(text(tree.props.status)).toContain("Checked: sign-in could not be verified.");
     expect(text(tree.props.status)).toContain(message);
+    // A finished sign-in page is not a verified sign-in.
+    state.auth = { ...state.auth!, phase: "succeeded", interaction: null };
+    const later = render() as ReactElement<{ status: unknown }>;
+    expect(text(later.props.status)).toContain("Checked: sign-in could not be verified.");
+    expect(text(later.props.status)).not.toContain("Checked: signed in.");
   });
 
   it("says an agent that is not installed is not installed", async () => {

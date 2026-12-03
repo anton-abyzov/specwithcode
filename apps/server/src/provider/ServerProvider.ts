@@ -1,5 +1,6 @@
 import type { ProviderUsageLimitsUpdate, ServerProvider } from "@specweave-studio/contracts";
 import type * as Effect from "effect/Effect";
+import type * as Option from "effect/Option";
 import type * as Stream from "effect/Stream";
 import type { ProviderMaintenanceCapabilities } from "./providerMaintenance.ts";
 
@@ -14,8 +15,8 @@ export interface ServerProviderShape {
   }) => Effect.Effect<ProviderMaintenanceCapabilities>;
   readonly getSnapshot: Effect.Effect<ServerProvider>;
   readonly refresh: Effect.Effect<ServerProvider>;
-  /** Waits for the background check the last refresh started, then answers with the snapshot. */
-  readonly settled?: Effect.Effect<ServerProvider>;
+  /** Waits for the check the last refresh started; none when the instance was retired first. */
+  readonly settled?: Effect.Effect<Option.Option<ServerProvider>>;
   readonly streamChanges: Stream.Stream<ServerProvider>;
   /**
    * Fold a runtime rate-limit update into the published snapshot without

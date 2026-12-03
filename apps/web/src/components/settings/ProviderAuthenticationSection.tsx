@@ -355,8 +355,7 @@ export function ProviderAuthenticationSection({
                     ? tx("Not installed on {environmentLabel} yet.", { environmentLabel })
                     : isStillChecking(checkResult)
                       ? tx("The check did not finish. Try again in a moment.")
-                      : checkResult.auth.status === "authenticated" ||
-                          (checkResult.auth.status === "unknown" && auth?.phase === "succeeded")
+                      : checkResult.auth.status === "authenticated"
                         ? tx("Checked: signed in.")
                         : checkResult.auth.refusal
                           ? tx("Checked: sign-in failed.")

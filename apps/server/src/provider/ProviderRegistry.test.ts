@@ -12,6 +12,7 @@ import * as Path from "effect/Path";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -2573,7 +2574,7 @@ it.layer(
                 ),
               getSnapshot: Effect.succeed(cachedProvider),
               refresh: Effect.succeed(cachedProvider),
-              settled: Effect.succeed(checked),
+              settled: Effect.succeed(Option.some(checked)),
               streamChanges: Stream.empty,
               applyUsageLimits: () => Effect.void,
             },

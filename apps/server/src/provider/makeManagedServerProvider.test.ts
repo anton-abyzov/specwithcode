@@ -11,6 +11,9 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Option from "effect/Option";
+import * as Scope from "effect/Scope";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
@@ -1001,9 +1004,33 @@ describe("makeManagedServerProvider", () => {
         yield* Effect.yieldNow;
         assert.isUndefined(waiting.pollUnsafe());
         yield* Deferred.succeed(release, undefined);
-        assert.deepStrictEqual(yield* Fiber.join(waiting), enrichedSnapshot);
+        assert.deepStrictEqual(yield* Fiber.join(waiting), Option.some(enrichedSnapshot));
       }),
     ).pipe(Effect.provide(layerAlwaysRunTest)),
+  );
+
+  it.effect("answers a waiting check with nothing when the instance is retired", () =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const started = yield* Deferred.make<void>();
+      const provider = yield* makeManagedServerProvider<TestSettings>({
+        resolveMaintenance: () => Effect.succeed(maintenanceCapabilities),
+        getSettings: Effect.succeed({ enabled: true }),
+        streamSettings: Stream.empty,
+        haveSettingsChanged: () => false,
+        initialSnapshot: () => Effect.succeed(initialSnapshot),
+        checkProvider: Effect.succeed(refreshedSnapshot),
+        waitForEnrichment: true,
+        enrichSnapshot: () =>
+          Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+        refreshInterval: "1 hour",
+      }).pipe(Scope.provide(scope));
+      yield* Deferred.await(started);
+      const waiting = yield* provider.settled!.pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      yield* Scope.close(scope, Exit.void);
+      assert.deepStrictEqual(yield* Fiber.join(waiting), Option.none());
+    }).pipe(Effect.provide(layerAlwaysRunTest)),
   );
 
   it.effect("ignores stale enrichment callbacks after a newer refresh advances generation", () =>
