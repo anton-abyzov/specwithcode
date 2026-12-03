@@ -232,6 +232,16 @@ export const layer: Layer.Layer<
           yield* clear("orchestration_v2_projection_runs", "thread_id");
           yield* clear("orchestration_v2_projection_threads", "thread_id");
           yield* clear("orchestration_v2_turn_item_positions", "thread_id");
+          if (compactedThrough.size === 0) {
+            yield* sql`
+              UPDATE orchestration_v2_thread_projection_revisions
+              SET revision = revision + 1
+            `;
+          } else {
+            yield* sql.unsafe(
+              `UPDATE orchestration_v2_thread_projection_revisions SET revision = revision + 1 WHERE thread_id NOT IN ${kept}`,
+            );
+          }
 
           const pageSize = 500;
           let lastSequence = 0;

@@ -312,7 +312,11 @@ internal class SessionHub(private val engine: LiveEngine) {
             controller.seedThreadId == threadId &&
                 controller.seedGeneration == generation &&
                 (controller.seedJob?.isActive == true || controller.seedSettledGeneration == generation)
-        if (!alreadySeededForGeneration && !controller.sync.isSynchronized) {
+        val hasStaleActiveSeed =
+            controller.seedJob?.isActive == true &&
+                (controller.seedThreadId != threadId || controller.seedGeneration != generation)
+        val seedNeverSettled = controller.seedThreadId != threadId || controller.seedSettledGeneration < 0
+        if (!alreadySeededForGeneration && (!controller.sync.isSynchronized || hasStaleActiveSeed || seedNeverSettled)) {
             startSeed(controller, entry, threadId, generation)
         }
         val activeSeed = controller.seedJob

@@ -198,14 +198,11 @@ it.layer(layerTest)("queue and continuation recovery", (it) => {
           return run;
         });
       const startedRunIds = yield* Queue.unbounded<RunId>();
-      // Run updates in commit order; the run-update listener handles them in this order too.
-      const runUpdates: Array<OrchestrationV2Run> = [];
       yield* eventSink
         .stream({ threadId, afterSequence: yield* orchestrator.getThreadEventSequence(threadId) })
         .pipe(
           Stream.runForEach((stored) => {
             if (stored.event.type !== "run.updated") return Effect.void;
-            runUpdates.push(stored.event.payload);
             return stored.event.payload.status === "starting"
               ? Queue.offer(startedRunIds, stored.event.payload.id)
               : Effect.void;
@@ -216,10 +213,25 @@ it.layer(layerTest)("queue and continuation recovery", (it) => {
       const releasedAfter = (key: string, completedKey: string) =>
         Effect.gen(function* () {
           const [run, completed] = [yield* runFor(key), yield* runFor(completedKey)];
-          const released = runUpdates.findIndex(
+          const events = yield* eventSink
+            .stream({ threadId, afterSequence: 0, eventType: "run.updated" })
+            .pipe(
+              Stream.takeUntil(
+                (stored) =>
+                  stored.event.type === "run.updated" &&
+                  stored.event.payload.id === run.id &&
+                  stored.event.payload.queueHeld === false,
+              ),
+              Stream.runCollect,
+            );
+          const updates = Array.from(
+            events,
+            (stored) => stored.event.payload as OrchestrationV2Run,
+          );
+          const released = updates.findIndex(
             (update) => update.id === run.id && update.queueHeld === false,
           );
-          const completion = runUpdates.findIndex(
+          const completion = updates.findIndex(
             (update) => update.id === completed.id && update.status === "completed",
           );
           assert.isAbove(released, completion, `${key} was released before ${completedKey} ended`);

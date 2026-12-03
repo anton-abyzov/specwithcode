@@ -27,12 +27,15 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderSessionId,
   RunId,
   ThreadId,
+  TurnItemId,
 } from "@specweave-studio/contracts";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as TurnItemBodyRecap from "./TurnItemBodyRecap.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as EventStoreV2 from "./EventStore.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
@@ -521,15 +524,59 @@ describe("orchestration-v2 HTTP bounded snapshot & history optimizations", () =>
           freshBody.projection.visibleTurnItems.some((row) => row.item.id === "item-fresh-1"),
         );
 
-        // 7. Same-sequence in-place payload_json UPDATE (like TurnItemBodyRecap) must
+        // 7. Same-sequence in-place payload_json UPDATE via TurnItemBodyRecap must
         // invalidate ETag + LRU cache instead of returning stale 304/200 bytes.
-        const etagBeforeRecap = freshRes.headers["etag"];
+        const recapItemId = TurnItemId.make("item-recap-cmd-1");
+        const oldIso = DateTime.makeUnsafe(Date.UTC(2026, 10, 1, 12, 0, 0));
+        const hugeOutput = "L".repeat(80_000);
+        yield* projectionStore.apply({
+          id: EventId.make(`event:${THREAD_ID}:recap-cmd`),
+          type: "turn-item.updated",
+          threadId: THREAD_ID,
+          occurredAt: oldIso,
+          payload: {
+            id: recapItemId,
+            threadId: THREAD_ID,
+            runId: RunId.make("run:99"),
+            nodeId: NodeId.make("node:99"),
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 999_999,
+            type: "command_execution",
+            status: "completed",
+            title: null,
+            input: "cat huge.log",
+            output: hugeOutput,
+            startedAt: oldIso,
+            completedAt: oldIso,
+            updatedAt: oldIso,
+          },
+        });
+        const beforeRecapItem = yield* projectionStore.getTurnItem({
+          threadId: THREAD_ID,
+          itemId: recapItemId,
+        });
+        assert.equal(
+          beforeRecapItem?.type === "command_execution" ? beforeRecapItem.output?.length : null,
+          hugeOutput.length,
+        );
+        const beforeRecapRes = yield* client.execute(protocolGet(compactUrl));
+        assert.equal(beforeRecapRes.status, 200);
+        const etagBeforeRecap = beforeRecapRes.headers["etag"];
         assert.isString(etagBeforeRecap);
-        yield* sql`
-          UPDATE orchestration_v2_projection_turn_items
-          SET payload_json = replace(payload_json, 'Brand new message after cache', 'Recapped message body')
-          WHERE turn_item_id = 'item-fresh-1'
-        `;
+        const beforeRecapBody = decodeBoundedSnapshot(yield* beforeRecapRes.text);
+        assert.isTrue(
+          beforeRecapBody.projection.visibleTurnItems.some((row) => row.item.id === recapItemId),
+        );
+
+        const recapResult = yield* TurnItemBodyRecap.runTurnItemBodyRecap({
+          historyDays: 7,
+          nowMs: Date.UTC(2026, 11, 20, 0, 0, 0),
+        }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+        assert.isAtLeast(recapResult.cappedItemCount, 1);
+
         const afterRecapRes = yield* client.execute(
           protocolGet(compactUrl).pipe(
             HttpClientRequest.setHeader("If-None-Match", etagBeforeRecap!),
@@ -538,43 +585,46 @@ describe("orchestration-v2 HTTP bounded snapshot & history optimizations", () =>
         assert.equal(afterRecapRes.status, 200);
         assert.notEqual(afterRecapRes.headers["etag"], etagBeforeRecap);
         const afterRecapBody = decodeBoundedSnapshot(yield* afterRecapRes.text);
-        const recappedItem = afterRecapBody.projection.visibleTurnItems.find(
-          (row) => row.item.id === "item-fresh-1",
+        assert.isTrue(
+          afterRecapBody.projection.visibleTurnItems.some((row) => row.item.id === recapItemId),
         );
-        assert.equal(
-          recappedItem?.item.type === "user_message" ? recappedItem.item.text : null,
-          "Recapped message body",
+        const recappedItem = yield* projectionStore.getTurnItem({
+          threadId: THREAD_ID,
+          itemId: recapItemId,
+        });
+        assert.isBelow(
+          recappedItem?.type === "command_execution"
+            ? (recappedItem.output?.length ?? 999_999)
+            : 999_999,
+          hugeOutput.length,
         );
 
-        // 7b. Finding 3 regression: mutating a shared bound provider_session (thread_id IS NULL)
-        // must immediately invalidate the bounded snapshot ETag + LRU cache instead of serving 304.
+        // 7b. Finding 3 regression: mutating a shared bound provider_session from another thread
+        // must fan out and immediately invalidate THREAD_ID's bounded snapshot ETag + LRU cache.
         const etagBeforeSession = afterRecapRes.headers["etag"];
         assert.isString(etagBeforeSession);
-        const psPayload = (status: "running" | "waiting") =>
-          encodeUnknownJsonString({
-            id: "ps-bound-1",
-            driver: DRIVER,
-            providerInstanceId: PROVIDER_INSTANCE_ID,
-            status,
-            cwd: "/tmp/bench",
-            model: "gpt-5",
-            capabilities: CodexProviderCapabilitiesV2,
-            createdAt: newIso,
-            updatedAt: newIso,
-            lastError: null,
-          });
-        yield* sql`
-          INSERT INTO orchestration_v2_projection_provider_sessions (
-            provider_session_id, thread_id, provider, status, model, updated_at, payload_json
-          ) VALUES (
-            'ps-bound-1', NULL, 'codex', 'running', 'gpt-5', ${newIso}, ${psPayload("running")}
-          )
-        `;
-        yield* sql`
-          INSERT INTO orchestration_v2_projection_provider_session_bindings (
-            provider_session_id, thread_id
-          ) VALUES ('ps-bound-1', ${THREAD_ID})
-        `;
+        const sharedSessionId = ProviderSessionId.make("ps-bound-1");
+        const otherThreadId = ThreadId.make("thread:http-bounded-other");
+        const nowSessionAt = DateTime.makeUnsafe(Date.UTC(2026, 11, 20, 1, 0, 0));
+        const makeSession = (status: "running" | "waiting") => ({
+          id: sharedSessionId,
+          driver: DRIVER,
+          providerInstanceId: PROVIDER_INSTANCE_ID,
+          status,
+          cwd: "/tmp/bench",
+          model: "gpt-5",
+          capabilities: CodexProviderCapabilitiesV2,
+          createdAt: nowSessionAt,
+          updatedAt: nowSessionAt,
+          lastError: null,
+        });
+        yield* projectionStore.apply({
+          id: EventId.make(`event:${THREAD_ID}:ps-attach`),
+          type: "provider-session.attached",
+          threadId: THREAD_ID,
+          occurredAt: nowSessionAt,
+          payload: makeSession("running"),
+        });
         const afterBindRes = yield* client.execute(
           protocolGet(compactUrl).pipe(
             HttpClientRequest.setHeader("If-None-Match", etagBeforeSession!),
@@ -589,12 +639,14 @@ describe("orchestration-v2 HTTP bounded snapshot & history optimizations", () =>
         const etagAfterBind = afterBindRes.headers["etag"];
         assert.notEqual(etagAfterBind, etagBeforeSession);
 
-        // Now update the shared provider_session in place (same sequence, NULL thread_id)
-        yield* sql`
-          UPDATE orchestration_v2_projection_provider_sessions
-          SET status = 'waiting', payload_json = ${psPayload("waiting")}
-          WHERE provider_session_id = 'ps-bound-1'
-        `;
+        // Update the shared provider_session via another thread; fan-out must bump THREAD_ID.
+        yield* projectionStore.apply({
+          id: EventId.make(`event:${otherThreadId}:ps-update`),
+          type: "provider-session.updated",
+          threadId: otherThreadId,
+          occurredAt: nowSessionAt,
+          payload: makeSession("waiting"),
+        });
         const afterSessionUpdateRes = yield* client.execute(
           protocolGet(compactUrl).pipe(
             HttpClientRequest.setHeader("If-None-Match", etagAfterBind!),
@@ -604,7 +656,7 @@ describe("orchestration-v2 HTTP bounded snapshot & history optimizations", () =>
         assert.notEqual(afterSessionUpdateRes.headers["etag"], etagAfterBind);
         const afterSessionUpdateBody = decodeBoundedSnapshot(yield* afterSessionUpdateRes.text);
         const updatedSession = afterSessionUpdateBody.projection.providerSessions.find(
-          (s) => s.id === "ps-bound-1",
+          (s) => s.id === sharedSessionId,
         );
         assert.equal(updatedSession?.status, "waiting");
 

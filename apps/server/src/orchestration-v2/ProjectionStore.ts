@@ -105,6 +105,13 @@ import {
   THREAD_HISTORY_TURN_SNAPSHOT_ROW_LIMIT,
 } from "./threadHistoryPaging.ts";
 
+export const bumpThreadProjectionRevision = (sql: SqlClient.SqlClient, threadId: string) => sql`
+  INSERT INTO orchestration_v2_thread_projection_revisions (thread_id, revision)
+  VALUES (${threadId}, 1)
+  ON CONFLICT(thread_id) DO UPDATE SET
+    revision = revision + 1
+`;
+
 export class ProjectionStoreApplyEventError extends Schema.TaggedError<ProjectionStoreApplyEventError>()(
   "ProjectionStoreApplyEventError",
   {
@@ -1475,9 +1482,9 @@ const decodeRowsSync =
       ? Effect.succeed([])
       : Effect.try({
           try: () => {
-            const decoded = new Array<A>(rows.length);
+            const decoded: Array<A> = [];
             for (let index = 0; index < rows.length; index += 1) {
-              decoded[index] = decode(rows[index]!.payload_json);
+              decoded.push(decode(rows[index]!.payload_json));
             }
             return decoded;
           },
@@ -2749,6 +2756,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           }
           case "provider-session.attached":
           case "provider-session.updated": {
+            const existingSessionRows = yield* sql<{ readonly thread_id: string | null }>`
+              SELECT thread_id
+              FROM orchestration_v2_projection_provider_sessions
+              WHERE provider_session_id = ${event.payload.id}
+              LIMIT 1
+            `;
+            const previousSessionThreadId = existingSessionRows[0]?.thread_id ?? null;
             const payloadJson = yield* encodeProviderSessionPayload(event.payload);
             const payload = parseEncodedPayload(payloadJson);
             yield* sql`
@@ -2794,6 +2808,21 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 VALUES (${event.payload.id}, ${event.threadId})
               `;
             }
+            yield* sql`
+              INSERT INTO orchestration_v2_thread_projection_revisions (thread_id, revision)
+              SELECT thread_id, 1
+              FROM (
+                SELECT ${previousSessionThreadId} AS thread_id
+                UNION
+                SELECT thread_id
+                FROM orchestration_v2_projection_provider_session_bindings
+                WHERE provider_session_id = ${event.payload.id}
+              )
+              WHERE thread_id IS NOT NULL
+                AND thread_id != ${event.threadId}
+              ON CONFLICT(thread_id) DO UPDATE SET
+                revision = revision + 1
+            `;
             break;
           }
           case "provider-session.detached": {
@@ -2805,6 +2834,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             break;
           }
           case "provider-thread.updated": {
+            const existingProviderThreadRows = yield* sql<{
+              readonly thread_id: string | null;
+              readonly owner_node_id: string | null;
+              readonly provider_session_id: string | null;
+            }>`
+              SELECT thread_id, owner_node_id, provider_session_id
+              FROM orchestration_v2_projection_provider_threads
+              WHERE provider_thread_id = ${event.payload.id}
+              LIMIT 1
+            `;
+            const previousProviderThread = existingProviderThreadRows[0];
             const payloadJson = yield* encodeProviderThreadPayload(event.payload);
             const payload = parseEncodedPayload(payloadJson);
             yield* sql`
@@ -2849,6 +2889,33 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 last_run_ordinal = excluded.last_run_ordinal,
                 updated_at = excluded.updated_at,
                 payload_json = excluded.payload_json
+            `;
+            yield* sql`
+              INSERT INTO orchestration_v2_thread_projection_revisions (thread_id, revision)
+              SELECT thread_id, 1
+              FROM (
+                SELECT ${event.payload.appThreadId} AS thread_id
+                UNION
+                SELECT ${previousProviderThread?.thread_id ?? null} AS thread_id
+                UNION
+                SELECT thread_id
+                FROM orchestration_v2_projection_nodes
+                WHERE (${event.payload.ownerNodeId} IS NOT NULL AND node_id = ${event.payload.ownerNodeId})
+                   OR (${previousProviderThread?.owner_node_id ?? null} IS NOT NULL AND node_id = ${previousProviderThread?.owner_node_id ?? null})
+                UNION
+                SELECT thread_id
+                FROM orchestration_v2_projection_subagents
+                WHERE provider_thread_id = ${event.payload.id}
+                UNION
+                SELECT thread_id
+                FROM orchestration_v2_projection_provider_session_bindings
+                WHERE (${event.payload.providerSessionId} IS NOT NULL AND provider_session_id = ${event.payload.providerSessionId})
+                   OR (${previousProviderThread?.provider_session_id ?? null} IS NOT NULL AND provider_session_id = ${previousProviderThread?.provider_session_id ?? null})
+              )
+              WHERE thread_id IS NOT NULL
+                AND thread_id != ${event.threadId}
+              ON CONFLICT(thread_id) DO UPDATE SET
+                revision = revision + 1
             `;
             if (
               event.payload.appThreadId !== null &&
@@ -3228,6 +3295,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           }
           case "context-transfer.created":
           case "context-transfer.updated": {
+            const existingTransferRows = yield* sql<{
+              readonly source_thread_id: string | null;
+              readonly target_thread_id: string | null;
+            }>`
+              SELECT source_thread_id, target_thread_id
+              FROM orchestration_v2_projection_context_transfers
+              WHERE context_transfer_id = ${event.payload.id}
+              LIMIT 1
+            `;
+            const previousTransfer = existingTransferRows[0];
             const payloadJson = yield* encodeContextTransferPayload(event.payload);
             const payload = parseEncodedPayload(payloadJson);
             yield* sql`
@@ -3273,6 +3350,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 updated_at = excluded.updated_at,
                 payload_json = excluded.payload_json
             `;
+            const relatedThreads = new Set<string>();
+            for (const candidate of [
+              event.payload.sourceThreadId,
+              event.payload.targetThreadId,
+              previousTransfer?.source_thread_id ?? null,
+              previousTransfer?.target_thread_id ?? null,
+            ]) {
+              if (candidate !== null && candidate !== event.threadId) {
+                relatedThreads.add(candidate);
+              }
+            }
+            for (const relatedThreadId of relatedThreads) {
+              yield* bumpThreadProjectionRevision(sql, relatedThreadId);
+            }
             break;
           }
         }
@@ -3318,6 +3409,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             `;
           }
         }
+
+        yield* bumpThreadProjectionRevision(sql, event.threadId);
       }).pipe(
         Effect.mapError(
           (cause) =>

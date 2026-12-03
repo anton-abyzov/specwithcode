@@ -49,6 +49,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { bumpThreadProjectionRevision } from "./ProjectionStore.ts";
 import {
   capTurnItemBody,
   DEFAULT_TURN_ITEM_BODY_CAP,
@@ -230,7 +231,10 @@ export const runTurnItemBodyRecap = (
           Effect.gen(function* () {
             if (options.mayDelete?.() === false) return null;
             // A newer write of the item since the read (status, time or size) wins.
-            const changed = yield* sql<{ readonly turn_item_id: string }>`
+            const changed = yield* sql<{
+              readonly turn_item_id: string;
+              readonly thread_id: string;
+            }>`
               UPDATE orchestration_v2_projection_turn_items
               SET payload_json = ${next}
               WHERE rowid = ${candidate.row_id}
@@ -238,8 +242,11 @@ export const runTurnItemBodyRecap = (
                 AND updated_at = ${candidate.updated_at}
                 AND status IN ${sql.in(FINAL_STATUSES)}
                 AND octet_length(payload_json) = ${candidate.bytes}
-              RETURNING turn_item_id
+              RETURNING turn_item_id, thread_id
             `;
+            if (changed.length > 0) {
+              yield* bumpThreadProjectionRevision(sql, changed[0]!.thread_id);
+            }
             return changed.length > 0;
           }),
         );

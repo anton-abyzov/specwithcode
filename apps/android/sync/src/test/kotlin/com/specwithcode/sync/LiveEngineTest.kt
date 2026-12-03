@@ -1869,4 +1869,82 @@ class LiveEngineTest {
             live.shutdown()
         }
     }
+
+    @Test
+    fun warmCacheReconnectOnMarkerlessHostReplacesInFlightSeedAndRevalidates(): Unit = runBlocking {
+        // Host omits threadResumeCompletionMarker (default configExtra = "").
+        // Pre-populate disk cache with an older projection (seq 42, empty turn items) so
+        // sync.begin(awaitsMarker = false) immediately marks isSynchronized = true on open.
+        val fullProjection = threadFixture.getValue("projection").jsonObject
+        val cachedProjection = JsonObject(
+            fullProjection + mapOf(
+                "visibleTurnItems" to kotlinx.serialization.json.JsonArray(emptyList()),
+                "turnItems" to kotlinx.serialization.json.JsonArray(emptyList()),
+            ),
+        )
+        val cachedSnapshot = com.specwithcode.wire.WireJson.decodeFromString(
+            com.specwithcode.wire.ThreadSnapshot.serializer(),
+            JsonObject(
+                mapOf(
+                    "snapshotSequence" to JsonPrimitive(42),
+                    "projection" to cachedProjection,
+                    "hasMoreHistory" to JsonPrimitive(false),
+                ),
+            ).toString(),
+        )
+        val cacheDir = File(dir, "markerless-warm-reconnect-cache")
+        val cache = ThreadSnapshotCache(cacheDir)
+        cache.save("env-1", "thr_1", cachedSnapshot, """W/"thr-1-seq-42"""")
+
+        val freshBoundedBody = JsonObject(
+            mapOf(
+                "snapshotSequence" to JsonPrimitive(110),
+                "projection" to fullProjection,
+                "hasMoreHistory" to JsonPrimitive(false),
+            ),
+        ).toString()
+        val firstEntered = java.util.concurrent.CountDownLatch(1)
+        val releaseFirst = java.util.concurrent.CountDownLatch(1)
+        val attempts = java.util.concurrent.atomic.AtomicInteger(0)
+
+        boundedThreadHandler = { _ ->
+            when (attempts.incrementAndGet()) {
+                1 -> {
+                    firstEntered.countDown()
+                    releaseFirst.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                    MockResponse().setResponseCode(500)
+                }
+                else -> json(freshBoundedBody).setHeader("ETag", """W/"thr-1-seq-110"""")
+            }
+        }
+        // Markerless socket resumes with no deltas after the cached sequence.
+        subscribeThreadChunk = "[]"
+
+        val (live, model) = start(threadSnapshotCache = cache)
+        try {
+            eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
+            val session = model.session(ChatTarget.Thread(ThreadRef("env-1", "thr_1")))
+            model.openSession(session)
+
+            // Wait for generation 0's HTTP seed to enter the server while the warm disk cache is
+            // already hydrated and the markerless WS has connected.
+            assertTrue(firstEntered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            eventually { peers.takeIf { it.isNotEmpty() } }
+            eventually { session.value.takeIf { it.isLoaded } }
+
+            // Reconnect while generation 0's HTTP seed is still active. Even though sync.begin
+            // marked isSynchronized = true from the cached resumeSequence on this markerless host,
+            // generation 1 must replace the stale in-flight seed and apply seq 110.
+            peers.first().socket?.close(1001, "reconnect")
+            val revalidated = eventually {
+                session.value.takeIf { it.isLoaded && !it.isStale && it.rows.map { r -> r.id } == listOf("thr_1/ti_1") }
+            }
+            assertEquals(listOf("thr_1/ti_1"), revalidated.rows.map { it.id })
+            assertTrue(attempts.get() >= 2, "Expected reconnect on markerless host to launch a new HTTP seed attempt, got ${attempts.get()}")
+            model.closeSession(session)
+        } finally {
+            releaseFirst.countDown()
+            live.shutdown()
+        }
+    }
 }

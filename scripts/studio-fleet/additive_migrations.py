@@ -151,6 +151,18 @@ DECLARED = {
          "definition_hash TEXT NOT NULL )"),
         ('index', 'sqlite_autoindex_scheduled_task_copy_definitions_1', 'scheduled_task_copy_definitions', None),
     )),
+    # 078_TurnItemUserMessageIndex.ts
+    78: ('TurnItemUserMessageIndex', (
+        ('index', 'orchestration_v2_projection_turn_items_user_message_idx', 'orchestration_v2_projection_turn_items',
+         "CREATE INDEX orchestration_v2_projection_turn_items_user_message_idx ON "
+         "orchestration_v2_projection_turn_items(thread_id, ordinal DESC, turn_item_id DESC) "
+         "WHERE type = 'user_message'"),
+        ('table', 'orchestration_v2_thread_projection_revisions', 'orchestration_v2_thread_projection_revisions',
+         "CREATE TABLE orchestration_v2_thread_projection_revisions ( thread_id TEXT PRIMARY KEY, "
+         "revision INTEGER NOT NULL DEFAULT 0 )"),
+        ('index', 'sqlite_autoindex_orchestration_v2_thread_projection_revisions_1',
+         'orchestration_v2_thread_projection_revisions', None),
+    )),
 }
 
 # Server migrations the page proof refuses (a rebuild, alter, drop or rename): an update that runs
