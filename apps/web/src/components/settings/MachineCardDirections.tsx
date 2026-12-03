@@ -4,6 +4,8 @@
  * stop it), Set up… or Change…. A stopped or ended row says what happened above its button.
  * Set up…, Change… and the first-time Allow… open Connection details and move focus to
  * the step there, so a press always lands somewhere, even with the panel already open.
+ * The first-time Allow… also presses that step's Allow, so its confirmation opens at once;
+ * a step that cannot run only takes the focus and says why.
  *
  * @module MachineCardDirections
  */
@@ -218,7 +220,7 @@ export function IncomingButton({
   coordinatorEnvironmentId: EnvironmentId;
   durations: boolean;
   changes: WorkGrantChanges | null;
-  /** Opens Connection details and moves focus to the first-time setup there. */
+  /** Opens Connection details, moves focus to the first-time setup there and asks to allow. */
   onSetUp: () => void;
   /** The Connection details panel Allow… opens, for assistive technology. */
   details: DetailsPanel;

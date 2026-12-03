@@ -73,13 +73,20 @@ export function incomingLine(
       : grant.projects.kind === "linked"
         ? tx("Linked projects")
         : workGrantProjectsSummary(grant, workHere.projects, workHere.projectsUnreadable, tx);
-    const lasts = grant.endsAt
-      ? tx("until {date}", { date: dateOf(grant.endsAt) })
+    // A sign-in that machine cannot renew ends the access by itself, so its date counts
+    // like the owner's time limit: the earlier of the two is when the line turns off.
+    const lapses = grant.renews !== true && grant.expiresAt ? grant.expiresAt : null;
+    const ends =
+      grant.endsAt && lapses
+        ? Date.parse(lapses) < Date.parse(grant.endsAt)
+          ? lapses
+          : grant.endsAt
+        : (grant.endsAt ?? lapses);
+    const lasts = ends
+      ? tx("until {date}", { date: dateOf(ends) })
       : input.durations
         ? tx("until you stop it")
-        : grant.renews !== true && grant.expiresAt
-          ? tx("until {date}", { date: dateOf(grant.expiresAt) })
-          : null;
+        : null;
     return {
       allowed: true,
       sentence: tx("{from} can start work on {to}", { from: there, to: here }),
@@ -170,8 +177,9 @@ export function outgoingLine(
       action: input.canSetUp ? "set-up" : null,
     };
   const access = grant.access === null ? tx("Allowed") : tx(accessLabel(grant.access));
-  const until =
-    !grant.renewable && grant.expiresAt
+  const until = grant.renewable
+    ? tx("renews by itself")
+    : grant.expiresAt
       ? tx("until {date}", { date: dateOf(grant.expiresAt) })
       : null;
   return {

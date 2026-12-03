@@ -242,6 +242,8 @@ export interface IncomingWorkerAllowInput {
     expiresAt: string | null;
     renewable: boolean;
   }) => void;
+  /** Told the same message the step shows under its button, for a caller that also says it elsewhere. */
+  onFailed?: ((message: string) => void) | undefined;
 }
 
 /**
@@ -262,6 +264,7 @@ export function useIncomingWorkerAllow({
   onAccessChange,
   onPendingChange,
   onGranted,
+  onFailed,
 }: IncomingWorkerAllowInput) {
   const tx = useTx();
   const manageHere = useEnvironmentScope(here, AuthAccessWriteScope);
@@ -359,11 +362,12 @@ export function useIncomingWorkerAllow({
         renewable: result.workers.renewable,
       });
     } catch (failure) {
-      setError(
+      const message =
         failure instanceof Error
           ? failure.message
-          : "Could not allow this machine. Refresh and retry.",
-      );
+          : "Could not allow this machine. Refresh and retry.";
+      setError(message);
+      onFailed?.(message);
     } finally {
       setPending(false);
     }
