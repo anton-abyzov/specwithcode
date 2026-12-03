@@ -16,6 +16,7 @@ import { mcpSignInKo } from "./mcpSignIn/ko";
 import { deviceStepsKo } from "./deviceSteps/ko";
 import { previewUnreachableKo } from "./previewUnreachable/ko";
 import { guidedAddKo } from "./guidedAdd/ko";
+import { starNoticeKo } from "./starNotice/ko";
 
 /** Korean Settings titles and labels. "스레드" for thread, as in the message catalog. */
 export const ko: PhraseCatalog = {
@@ -26,6 +27,7 @@ export const ko: PhraseCatalog = {
   ...deviceStepsKo,
   ...previewUnreachableKo,
   ...guidedAddKo,
+  ...starNoticeKo,
   ...handoffKo,
   ...iphoneKo,
   ...machineLabelsKo,

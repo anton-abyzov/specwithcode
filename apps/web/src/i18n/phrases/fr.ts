@@ -16,6 +16,7 @@ import { mcpSignInFr } from "./mcpSignIn/fr";
 import { deviceStepsFr } from "./deviceSteps/fr";
 import { previewUnreachableFr } from "./previewUnreachable/fr";
 import { guidedAddFr } from "./guidedAdd/fr";
+import { starNoticeFr } from "./starNotice/fr";
 
 /** French Settings titles and labels. "fil" for thread, as in the message catalog. */
 export const fr: PhraseCatalog = {
@@ -26,6 +27,7 @@ export const fr: PhraseCatalog = {
   ...deviceStepsFr,
   ...previewUnreachableFr,
   ...guidedAddFr,
+  ...starNoticeFr,
   ...handoffFr,
   ...iphoneFr,
   ...machineLabelsFr,

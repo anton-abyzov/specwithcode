@@ -16,6 +16,7 @@ import { mcpSignInJa } from "./mcpSignIn/ja";
 import { deviceStepsJa } from "./deviceSteps/ja";
 import { previewUnreachableJa } from "./previewUnreachable/ja";
 import { guidedAddJa } from "./guidedAdd/ja";
+import { starNoticeJa } from "./starNotice/ja";
 
 /** Japanese Settings titles and labels. "スレッド" for thread, as in the message catalog. */
 export const ja: PhraseCatalog = {
@@ -26,6 +27,7 @@ export const ja: PhraseCatalog = {
   ...deviceStepsJa,
   ...previewUnreachableJa,
   ...guidedAddJa,
+  ...starNoticeJa,
   ...handoffJa,
   ...iphoneJa,
   ...machineLabelsJa,
