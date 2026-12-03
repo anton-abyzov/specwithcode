@@ -11,7 +11,7 @@ DERIVED_DATA ?= build/DerivedData
 # WATCH=1 adds the Apple Watch app and its complication (project-watch.yml).
 project:
 	node Tools/generate-device-stream.mjs
-	xcodegen generate $(if $(WATCH),--spec project-watch.yml)
+	xcodegen generate $(if $(filter 1,$(WATCH)),--spec project-watch.yml)
 
 build: project
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -destination '$(DESTINATION)' -derivedDataPath $(DERIVED_DATA) build

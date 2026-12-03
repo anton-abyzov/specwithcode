@@ -135,4 +135,43 @@ import SWCWatchCore
       }
     }
   }
+
+  @Test func theSameUtteranceDeliveredTwiceRunsOnce() async throws {
+    let (model, bridge, _) = await make()
+    let percy = try #require(bridge.snapshot().coordinators.first).target
+    _ = await bridge.handle(.open(percy))
+    let session = model.session(for: try #require(bridge.chatTarget(percy)))
+    let before = session.rows.count
+    let first = await bridge.handle(.say(text: "Count once", to: percy, spoken: false, id: "utterance-1"))
+    let afterFirst = session.rows.count
+    let again = await bridge.handle(.say(text: "Count once", to: percy, spoken: false, id: "utterance-1"))
+    #expect(first.ok && again.ok)
+    #expect(afterFirst > before)
+    #expect(session.rows.filter { if case let .user(text, _, _) = $0.kind { text.contains("Count once") } else { false } }.count == 1)
+  }
+
+  @Test func aChatThePhoneStoppedOfferingIsDroppedAndTheWatchIsTold() async throws {
+    let (model, bridge, _) = await make()
+    let percy = try #require(bridge.snapshot().coordinators.first { $0.target.kind == .aide }).target
+    _ = await bridge.handle(.open(percy))
+    #expect(bridge.conversation() != nil)
+    var pushes: [WatchPush] = []
+    bridge.onPush = { pushes.append($0) }
+    model.aideEnabled = false
+    #expect(bridge.conversation() == nil)
+    let reply = await bridge.handle(.snapshot)
+    #expect(reply.conversation == nil)
+    #expect(pushes.contains(.closed(percy)))
+    #expect(reply.snapshot?.coordinators.contains { $0.target == percy } == false)
+  }
+
+  @Test func aCardWithNoChoicesOnTheWatchCannotBeAnsweredFromIt() async throws {
+    let (_, bridge, _) = await make()
+    for thread in bridge.snapshot().needsYou {
+      _ = await bridge.handle(.open(thread.target))
+      guard let approval = bridge.conversation()?.approval, approval.choices.isEmpty else { continue }
+      let forged = await bridge.handle(.answer(requestId: approval.requestId, decision: "approve", in: thread.target))
+      #expect(!forged.ok)
+    }
+  }
 }

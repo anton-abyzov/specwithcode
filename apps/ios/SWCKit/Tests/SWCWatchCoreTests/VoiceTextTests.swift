@@ -6,7 +6,7 @@ import Testing
   @Test func productWordsAreSpelledRight() {
     #expect(HeardText.corrected("ask percy to open a work tree in spec weave") == "ask Percy to open a worktree in SpecWeave")
     #expect(HeardText.corrected("Spec with code and spec wave use two work trees") == "SpecWithCode and SpecWeave use two worktrees")
-    #expect(HeardText.corrected("run ultra-code with codex over mcp on git hub") == "run Ultracode with Codex over MCP on GitHub")
+    #expect(HeardText.corrected("run ultra code with codex over mcp on git hub") == "run Ultracode with Codex over MCP on GitHub")
   }
 
   @Test func ordinaryWordsAreLeftAlone() {
@@ -52,5 +52,11 @@ import Testing
     #expect(spoken.hasSuffix("… " + SpokenText.more))
     #expect(spoken.count < 42 + SpokenText.more.count + 4)
     #expect(!spoken.contains("wor…"))
+  }
+
+  @Test func whatThePersonSpelledWithHyphensOrDotsIsLeftAlone() {
+    #expect(HeardText.corrected("Open work-tree and remove the literal git-hub key") == "Open work-tree and remove the literal git-hub key")
+    #expect(HeardText.corrected("edit codex.toml in spec-weave/config") == "edit codex.toml in spec-weave/config")
+    #expect(HeardText.corrected("ask codex. Then stop") == "ask Codex. Then stop")
   }
 }

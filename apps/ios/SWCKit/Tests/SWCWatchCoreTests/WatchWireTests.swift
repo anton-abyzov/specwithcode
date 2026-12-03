@@ -67,4 +67,12 @@ import Testing
     #expect(WatchText.firstLine("\n\n  git push origin HEAD \nmore") == "git push origin HEAD")
     #expect(WatchText.firstLine("") == "")
   }
+
+  @Test func aSayFromAnOlderWatchWithoutAnIdStillDecodes() throws {
+    let thread = WatchTarget(kind: .thread, environmentId: "e", itemId: "t")
+    let old = Data(#"{"say":{"text":"hi","to":\#(String(data: WatchCoding.encode(thread), encoding: .utf8)!),"spoken":false}}"#.utf8)
+    #expect(WatchCoding.decode(WatchCommand.self, from: old) == .say(text: "hi", to: thread, spoken: false))
+    let push = WatchPush.closed(thread)
+    #expect(WatchCoding.decode(WatchPush.self, from: WatchCoding.encode(push)) == push)
+  }
 }

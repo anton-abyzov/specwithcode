@@ -23,7 +23,9 @@ struct SpecWithCodeApp: App {
     WindowGroup {
       RootView(model: model)
         .onOpenURL { AppBootstrap.handle(url: $0, model: model) }
+        #if SWC_WATCH
         .task { WatchLink.shared.start(model: model) }
+        #endif
         .task(id: model.connect?.isSignedIn == true) {
           if model.connect?.isSignedIn == true { await PushRegistration.enable(engine: model.engine) }
         }

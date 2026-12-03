@@ -26,7 +26,10 @@ struct WatchLaunch {
     if arguments.contains("-SWCWatchFixture") {
       launch.fixture = value(after: "-SWCWatchFixture").flatMap(WatchFixture.init) ?? .home
     }
+    #if targetEnvironment(simulator)
+    // A test hook: only a simulator build sends words by itself.
     launch.say = value(after: "-SWCWatchSay")
+    #endif
     return launch
   }
 }
@@ -58,15 +61,15 @@ final class FixtureLink: PhoneLinking {
     return WatchSnapshot(
       machinesOnline: 2, machinesTotal: 3,
       coordinators: [
-        WatchCoordinator(target: Self.percy, title: "Percy", machine: "Studio", online: true),
-        WatchCoordinator(target: Self.project, title: "Field Notes app", machine: "Studio", online: true),
+        WatchCoordinator(target: Self.percy, title: "Percy", machine: "Mac mini", online: true),
+        WatchCoordinator(target: Self.project, title: "Field Notes app", machine: "Mac mini", online: true),
       ],
       needsYou: [
-        WatchThread(target: Self.release, title: "Release 3.1", subtitle: "Field Notes app · Studio", needsYou: true, working: false, updatedAt: now.addingTimeInterval(-180)),
+        WatchThread(target: Self.release, title: "Release 3.1", subtitle: "Field Notes app · Mac mini", needsYou: true, working: false, updatedAt: now.addingTimeInterval(-180)),
         WatchThread(target: Self.access, title: "Calendar import", subtitle: "Percy · Laptop", needsYou: true, working: false, updatedAt: now.addingTimeInterval(-1_500)),
       ],
       recent: [
-        WatchThread(target: Self.tests, title: "Fix flaky sync tests", subtitle: "Field Notes app · Studio", needsYou: false, working: true, updatedAt: now.addingTimeInterval(-2_400)),
+        WatchThread(target: Self.tests, title: "Fix flaky sync tests", subtitle: "Field Notes app · Mac mini", needsYou: false, working: true, updatedAt: now.addingTimeInterval(-2_400)),
         WatchThread(target: Self.docs, title: "Draft the changelog", subtitle: "Field Notes app · Laptop", needsYou: false, working: false, updatedAt: now.addingTimeInterval(-9_000)),
       ]
     )
@@ -86,7 +89,7 @@ final class FixtureLink: PhoneLinking {
       chat.replyId = "a-release"
       chat.reply = "The build is green. I need your OK to publish."
       chat.approval = WatchApproval(
-        requestId: "req-release", title: "Command approval on Studio", summary: "npm publish --tag next",
+        requestId: "req-release", title: "Command approval on Mac mini", summary: "npm publish --tag next",
         details: "npm publish --tag next\n\nPublishes field-notes 3.1.0 from the release branch at 4f2c91a to the npm registry under the next tag.",
         choices: [WatchChoice(decision: "approve", label: "Approve"), WatchChoice(decision: "approveForSession", label: "For session"), WatchChoice(decision: "deny", label: "Deny")]
       )
@@ -112,7 +115,7 @@ final class FixtureLink: PhoneLinking {
       return WatchReply(ok: true, conversation: chat(target))
     case .close:
       return WatchReply(ok: true)
-    case let .say(_, target, _):
+    case let .say(_, target, _, _):
       var running = chat(target)
       running.isRunning = true
       chats[target] = running

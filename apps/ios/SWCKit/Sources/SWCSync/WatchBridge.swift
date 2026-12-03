@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import SWCWatchCore
 
-/// Serves the Apple Watch app from the model this phone already keeps (1613).
+/// Serves the Apple Watch app from the model this phone already keeps.
 ///
 /// The watch holds no session and no key. It sends a `WatchCommand`; this
 /// bridge runs it through the phone's own engine and answers with plain
@@ -16,6 +16,11 @@ public final class WatchBridge {
   private var pending: Task<Void, Never>?
   /// Problems of the open chat that came from the watch's own commands.
   private var commandProblem: String?
+  /// Utterances already handed to the engine, by the watch's id, so one
+  /// delivered twice (a lost reply, a repeated message) runs once.
+  private var sends: [String: Task<WatchReply, Never>] = [:]
+  private var sendOrder: [String] = []
+  static let rememberedSends = 32
 
   /// Called with each change worth sending to the watch.
   public var onPush: ((WatchPush) -> Void)?
@@ -36,6 +41,7 @@ public final class WatchBridge {
   public func handle(_ command: WatchCommand) async -> WatchReply {
     switch command {
     case .snapshot:
+      dropChatIfGone()
       return WatchReply(ok: true, snapshot: snapshot(), conversation: conversation())
 
     case let .open(target):
@@ -47,19 +53,31 @@ public final class WatchBridge {
       if let session, Self.watchTarget(session.id) == target { close() }
       return WatchReply(ok: true)
 
-    case let .say(text, target, spoken):
+    case let .say(text, target, spoken, id):
       guard let chat = chatTarget(target) else { return .refused(Self.goneMessage) }
       var words = WatchText.cap(text, WatchLimits.said)
       guard !words.isEmpty else { return .refused("Nothing to send.") }
       if spoken { words += "\n\n" + SpokenText.listeningNote }
+      if let id, let earlier = sends[id] {
+        // The same utterance again: answer with how the first one went.
+        var reply = await earlier.value
+        if reply.ok { reply.conversation = conversation() }
+        return reply
+      }
       open(chat)
       commandProblem = nil
-      do {
-        try await model.engine.send(words, to: chat)
-        return WatchReply(ok: true, conversation: conversation())
-      } catch {
-        return .refused(error.localizedDescription)
+      let sending = Task { [model] () -> WatchReply in
+        do {
+          try await model.engine.send(words, to: chat)
+          return WatchReply(ok: true)
+        } catch {
+          return .refused(error.localizedDescription)
+        }
       }
+      if let id { remember(sending, as: id) }
+      var reply = await sending.value
+      if reply.ok { reply.conversation = conversation() }
+      return reply
 
     case let .answer(requestId, decision, target):
       guard let chat = chatTarget(target) else { return .refused(Self.goneMessage) }
@@ -79,6 +97,20 @@ public final class WatchBridge {
   }
 
   static let goneMessage = "That chat is not on your iPhone any more."
+
+  private func remember(_ send: Task<WatchReply, Never>, as id: String) {
+    sends[id] = send
+    sendOrder.append(id)
+    while sendOrder.count > Self.rememberedSends { sends[sendOrder.removeFirst()] = nil }
+  }
+
+  /// Closes the open chat when the phone no longer offers it (Percy turned
+  /// off, a project paused or removed) and tells the watch to leave it.
+  private func dropChatIfGone() {
+    guard let session, let target = Self.watchTarget(session.id), chatTarget(target) == nil else { return }
+    close()
+    onPush?(.closed(target))
+  }
 
   private func open(_ chat: ChatTarget) {
     if session?.id == chat { return }
@@ -156,7 +188,8 @@ public final class WatchBridge {
 
   /// The open chat as the watch shows it; nil when none is open.
   public func conversation() -> WatchConversation? {
-    guard let session, let target = Self.watchTarget(session.id) else { return nil }
+    // Checked on every read: a chat the phone stopped offering is not shown.
+    guard let session, let target = Self.watchTarget(session.id), chatTarget(target) != nil else { return nil }
     var replyId: String?
     var reply: String?
     var approval: WatchApproval?
@@ -202,6 +235,8 @@ public final class WatchBridge {
     case "permission": "App permission approval"
     default: "Approval needed"
     }
+    // The same choices as the iPhone's own card: what the machine offered, or
+    // Approve and Deny when it listed none (TranscriptRowView does the same).
     let choices = options.isEmpty
       ? [WatchChoice(decision: ApprovalDecision.approve.rawValue, label: "Approve"), WatchChoice(decision: ApprovalDecision.deny.rawValue, label: "Deny")]
       : options.map { WatchChoice(decision: $0.decision.rawValue, label: WatchText.cap($0.label, 40), warning: $0.warning.map { WatchText.cap($0, WatchLimits.summary) }) }
@@ -216,7 +251,9 @@ public final class WatchBridge {
 
   // MARK: Targets
 
-  /// A watch target as a chat, only when this phone knows it.
+  /// A watch target as a chat, only when this phone offers it now: the
+  /// assistant while it is on, a project by its own reference while it is
+  /// listed and not paused, a thread the phone knows.
   func chatTarget(_ target: WatchTarget) -> ChatTarget? {
     switch target.kind {
     case .aide:
@@ -224,7 +261,7 @@ public final class WatchBridge {
       return model.aideEnabled && model.isAideSeat(ref) ? .aide(ref) : nil
     case .project:
       let ref = ProjectRef(environmentId: target.environmentId, projectId: target.itemId)
-      return model.projects.contains { $0.contains(ref) } ? .project(ref) : nil
+      return model.projects.contains { $0.ref == ref && !$0.paused } ? .project(ref) : nil
     case .thread:
       let ref = ThreadRef(environmentId: target.environmentId, threadId: target.itemId)
       return model.thread(ref) == nil ? nil : .thread(ref)
@@ -262,6 +299,7 @@ public final class WatchBridge {
 
   /// Sends whatever differs from what the watch last got.
   public func pushChanges() {
+    dropChatIfGone()
     let now = snapshot()
     if now != lastSnapshot {
       lastSnapshot = now

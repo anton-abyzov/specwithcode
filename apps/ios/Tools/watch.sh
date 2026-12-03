@@ -45,7 +45,7 @@ build_watch() {
   generate
   local watch; watch="$(ensure_sim "$WATCH_SIM_NAME" "$WATCH_TYPE")"
   xcodebuild -project SpecWithCode.xcodeproj -scheme SpecWithCodeWatch -destination "platform=watchOS Simulator,id=$watch" \
-    -derivedDataPath "$WATCH_DATA" -skipPackagePluginValidation build | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+    -derivedDataPath "$WATCH_DATA" -skipPackagePluginValidation build >"$WATCH_DATA.log" 2>&1 || { grep -E "error:|BUILD FAILED" "$WATCH_DATA.log" >&2; echo "watch build failed: $WATCH_DATA.log" >&2; exit 1; }
 }
 
 shots() {
@@ -72,7 +72,7 @@ roundtrip() {
   node Tools/generate-device-stream.mjs
   generate
   xcodebuild -project SpecWithCode.xcodeproj -scheme SpecWithCode -destination "platform=iOS Simulator,id=$phone" \
-    -derivedDataPath "$PHONE_DATA" -skipPackagePluginValidation build | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+    -derivedDataPath "$PHONE_DATA" -skipPackagePluginValidation build >"$PHONE_DATA.log" 2>&1 || { grep -E "error:|BUILD FAILED" "$PHONE_DATA.log" >&2; echo "iPhone build failed: $PHONE_DATA.log" >&2; exit 1; }
   boot "$phone"; boot "$watch"
   xcrun simctl install "$phone" "$PHONE_APP"
   xcrun simctl install "$watch" "$PHONE_APP/Watch/SpecWithCodeWatch.app"

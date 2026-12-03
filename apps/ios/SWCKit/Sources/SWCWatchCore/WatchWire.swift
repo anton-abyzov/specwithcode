@@ -161,7 +161,8 @@ public enum WatchCommand: Codable, Hashable, Sendable {
   case open(WatchTarget)
   case close(WatchTarget)
   /// `spoken` asks for an answer short enough to listen to.
-  case say(text: String, to: WatchTarget, spoken: Bool)
+  /// `id` names this one utterance: a command delivered twice is run once.
+  case say(text: String, to: WatchTarget, spoken: Bool, id: String? = nil)
   case answer(requestId: String, decision: String, in: WatchTarget)
 }
 
@@ -187,6 +188,8 @@ public struct WatchReply: Codable, Hashable, Sendable {
 public enum WatchPush: Codable, Hashable, Sendable {
   case snapshot(WatchSnapshot)
   case conversation(WatchConversation)
+  /// The iPhone no longer offers this chat: the watch leaves it.
+  case closed(WatchTarget)
 }
 
 /// JSON for WatchConnectivity payloads. One key, so the dictionary forms

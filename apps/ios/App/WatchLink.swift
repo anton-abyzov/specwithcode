@@ -1,3 +1,5 @@
+// Compiled only into the build that carries the watch app (project-watch.yml).
+#if SWC_WATCH
 import Foundation
 import SWCSync
 import SWCWatchCore
@@ -53,10 +55,12 @@ final class WatchLink: NSObject {
   private func keepEngineUpInBackground() {
     guard UIApplication.shared.applicationState == .background else { return }
     if backgroundTask == .invalid {
-      engine?.setActive(true)
       backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "watch") { [weak self] in
         MainActor.assumeIsolated { self?.endBackgroundWindow() }
       }
+      // No background time granted: leave the engine as the scene left it.
+      guard backgroundTask != .invalid else { return }
+      engine?.setActive(true)
     }
     windDown?.cancel()
     windDown = Task { [weak self] in
@@ -112,3 +116,4 @@ extension WatchLink: WCSessionDelegate {
     }
   }
 }
+#endif

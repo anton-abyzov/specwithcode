@@ -68,11 +68,13 @@ extension SpecWithCodeWatchApp {
     store.talk()
     await pause(1.6)
     store.heard("ask field notes app to publish spec weave 3.1")
-    await pause(7.5)
+    await pause(2.5)
+    await store.sendHeard()
+    await pause(5)
     store.end()
     await pause(1.2)
     if let waiting = store.snapshot.needsYou.first { store.open(waiting) }
-    await pause(3)
+    await pause(4.5)
     if let approval = store.session?.state.conversation?.approval, let approve = approval.choices.first {
       await store.answer(approve, to: approval)
     }

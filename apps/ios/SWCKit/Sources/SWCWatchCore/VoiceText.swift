@@ -28,8 +28,9 @@ public enum HeardText {
 
   private static func replacingWholeWords(_ heard: String, with written: String, in text: String) -> String {
     let words = heard.split(separator: " ").map { NSRegularExpression.escapedPattern(for: String($0)) }
-    // Between the words: spaces or a hyphen, as dictation writes either.
-    let pattern = "(?<![\\p{L}\\p{N}])" + words.joined(separator: "[\\s-]+") + "(?![\\p{L}\\p{N}])"
+    // Spaces only between the words, and no hyphen, dot, slash or underscore
+    // beside them: "work-tree" or "git-hub.key" is something the person spelled.
+    let pattern = "(?<![\\p{L}\\p{N}._/-])" + words.joined(separator: "\\s+") + "(?![\\p{L}\\p{N}_/-]|\\.[\\p{L}\\p{N}])"
     guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return text }
     let range = NSRange(text.startIndex..., in: text)
     return regex.stringByReplacingMatches(in: text, range: range, withTemplate: NSRegularExpression.escapedTemplate(for: written))

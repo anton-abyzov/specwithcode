@@ -1,4 +1,4 @@
-# The iPhone app with its Apple Watch app and complication (1613).
+# The iPhone app with its Apple Watch app and complication.
 # `make project WATCH=1` generates from this file; plain `make project` and the
 # release build use project.yml alone, so the watch app ships only when asked.
 include:
@@ -7,6 +7,10 @@ targets:
   SpecWithCode:
     dependencies:
       - target: SpecWithCodeWatch
+    settings:
+      base:
+        # Turns on the phone's side of the watch link (App/WatchLink.swift).
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) SWC_WATCH"
   SpecWithCodeWatch:
     type: application
     platform: watchOS

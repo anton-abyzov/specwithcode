@@ -5,7 +5,10 @@ import NaturalLanguage
 /// Reads a reply aloud.
 @MainActor
 protocol Speaking: AnyObject {
+  /// The reply was read to its end.
   var onFinish: (() -> Void)? { get set }
+  /// Reading was cut short. Never a reason to listen again by itself.
+  var onStop: (() -> Void)? { get set }
   func speak(_ text: String, rate: SpeechRate)
   func stop()
 }
@@ -34,6 +37,7 @@ enum SpeechRate: String, CaseIterable, Identifiable {
 /// The system voice, in the watch's language.
 final class SystemSpeaker: NSObject, Speaking, AVSpeechSynthesizerDelegate {
   var onFinish: (() -> Void)?
+  var onStop: (() -> Void)?
   private let synthesizer = AVSpeechSynthesizer()
 
   override init() {
@@ -63,13 +67,13 @@ final class SystemSpeaker: NSObject, Speaking, AVSpeechSynthesizerDelegate {
   }
 
   nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-    Task { @MainActor in self.finished() }
+    Task { @MainActor in self.finished(toTheEnd: false) }
   }
 
-  private func finished() {
+  private func finished(toTheEnd: Bool = true) {
     guard !synthesizer.isSpeaking else { return }
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-    onFinish?()
+    if toTheEnd { onFinish?() } else { onStop?() }
   }
 }
 
@@ -77,6 +81,7 @@ final class SystemSpeaker: NSObject, Speaking, AVSpeechSynthesizerDelegate {
 /// the Talking screen can be captured.
 final class SilentSpeaker: Speaking {
   var onFinish: (() -> Void)?
+  var onStop: (() -> Void)?
   let holds: Bool
   private var pending: Task<Void, Never>?
 
