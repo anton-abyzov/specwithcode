@@ -1684,7 +1684,16 @@ class LiveEngineTest {
 
     @Test
     fun threadSnapshotCacheHydratesWarmReopenAndColdRestartWith304Revalidation(): Unit = runBlocking {
-        boundedThread = boundedWithoutFirstRow()
+        boundedThread = JsonObject(
+            mapOf(
+                "snapshotSequence" to JsonPrimitive(99),
+                "projection" to threadFixture.getValue("projection").jsonObject,
+                "historyCursor" to JsonPrimitive("c1"),
+                "hasMoreHistory" to JsonPrimitive(true),
+                "latestLocalTurnOrdinal" to kotlinx.serialization.json.JsonNull,
+            ),
+        ).toString()
+        subscribeThreadChunk = """[{"kind":"synchronized"}]"""
         boundedThreadEtag = """W/"thr-1-seq-42""""
         val cacheDir = File(dir, "thread-snapshots")
         val cache = ThreadSnapshotCache(cacheDir)
