@@ -814,6 +814,8 @@ describe("server state projection", () => {
         yield* TestClock.adjust("1 second");
       }
       expect(yield* Queue.poll(savedConfigs)).toEqual(Option.none());
+      yield* TestClock.adjust("20 seconds");
+      expect(yield* Queue.poll(savedConfigs)).toEqual(Option.none());
       yield* TestClock.adjust("1 second");
       expect((yield* Queue.take(savedConfigs)).cwd).toBe("/repo-9");
       yield* sendConfig("/final");
