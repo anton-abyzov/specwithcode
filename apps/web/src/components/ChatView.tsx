@@ -696,6 +696,7 @@ import {
 import { queuedRunActionsUnavailableReason } from "./chat/queuedRunSummary";
 import { useLinkedThreadPullRequest } from "./ThreadStatusIndicators";
 import type { ComposerBannerStackItem } from "./chat/ComposerBannerStack";
+import { useStarOnGitHubNotice } from "./github/StarOnGitHubNotice";
 import { lifecycleDeliveryBannerItem } from "./chat/LifecycleDeliveryBanner";
 import {
   COMPUTER_USE_PERMISSION_COPY,
@@ -11544,6 +11545,23 @@ export default function ChatView(props: ChatViewProps) {
     wokeThreadBannerItem,
     setBranchMismatchDismissTick,
   ]);
+  const composerNotices = useStarOnGitHubNotice(composerBannerItems, {
+    settingsReady: clientSettingsHydrated,
+    threadOpen:
+      isServerThread && !transcriptOnly && !reviewOnly && chatViewState.threadStatus === "live",
+    working: isWorking,
+    waitingForPerson:
+      activePendingApproval !== null ||
+      pendingUserInputs.length > 0 ||
+      showPlanFollowUpPrompt ||
+      hasHeldQueuedRuns,
+    latestRun: chatViewState.activeLatestRun,
+    latestRunSettled,
+    runtime: serverRuntime,
+    projection: serverProjection,
+    thread: activeThreadShell,
+    project: activeProject,
+  });
 
   useEffect(() => {
     setPendingServerThreadEnvMode(null);
@@ -16438,7 +16456,7 @@ export default function ChatView(props: ChatViewProps) {
                                       />
                                     ) : null
                                   }
-                                  bannerItems={composerBannerItems}
+                                  bannerItems={composerNotices}
                                   // With attachments or contexts aboard the pick just inserts the
                                   // text, so it sends as a prompt like the typed path would.
                                   onUsageLimitsCommand={

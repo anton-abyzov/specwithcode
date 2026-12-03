@@ -16,6 +16,7 @@ import { mcpSignInEs } from "./mcpSignIn/es";
 import { deviceStepsEs } from "./deviceSteps/es";
 import { previewUnreachableEs } from "./previewUnreachable/es";
 import { guidedAddEs } from "./guidedAdd/es";
+import { starNoticeEs } from "./starNotice/es";
 
 /** Spanish Settings titles and labels. "hilo" for thread, as in the message catalog. */
 export const es: PhraseCatalog = {
@@ -26,6 +27,7 @@ export const es: PhraseCatalog = {
   ...deviceStepsEs,
   ...previewUnreachableEs,
   ...guidedAddEs,
+  ...starNoticeEs,
   ...handoffEs,
   ...iphoneEs,
   ...machineLabelsEs,

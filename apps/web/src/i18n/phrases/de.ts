@@ -16,6 +16,7 @@ import { mcpSignInDe } from "./mcpSignIn/de";
 import { deviceStepsDe } from "./deviceSteps/de";
 import { previewUnreachableDe } from "./previewUnreachable/de";
 import { guidedAddDe } from "./guidedAdd/de";
+import { starNoticeDe } from "./starNotice/de";
 
 /** German Settings titles and labels, informal "du", as in the message catalog. */
 export const de: PhraseCatalog = {
@@ -26,6 +27,7 @@ export const de: PhraseCatalog = {
   ...deviceStepsDe,
   ...previewUnreachableDe,
   ...guidedAddDe,
+  ...starNoticeDe,
   ...handoffDe,
   ...iphoneDe,
   ...machineLabelsDe,
