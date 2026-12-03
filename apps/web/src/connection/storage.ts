@@ -515,7 +515,11 @@ function writeThreadValueWithEvictionOnConnection(
 function touchThreadLruOnConnection(database: IDBDatabase, key: string) {
   return Effect.callback<void, ConnectionTransientError>((resume) => {
     try {
-      const transaction = database.transaction(CATALOG_STORE_NAME, "readwrite");
+      const transaction = database.transaction(
+        [THREAD_STORE_NAME, CATALOG_STORE_NAME],
+        "readwrite",
+      );
+      const threadStore = transaction.objectStore(THREAD_STORE_NAME);
       const catalogStore = transaction.objectStore(CATALOG_STORE_NAME);
       let settled = false;
       const fail = (cause: unknown) => {
@@ -531,13 +535,22 @@ function touchThreadLruOnConnection(database: IDBDatabase, key: string) {
         settled = true;
         resume(Effect.void);
       });
-      const lruRequest = catalogStore.get(THREAD_LRU_KEY);
-      lruRequest.addEventListener("error", () => {
-        fail(lruRequest.error ?? "Unknown IndexedDB thread LRU error");
-      });
-      lruRequest.addEventListener("success", () => {
+
+      let threadExists: boolean | null = null;
+      let storedLru: Array<string> | null = null;
+
+      const applyTouch = () => {
+        if (threadExists === null || storedLru === null) return;
         try {
-          const ordered = readLruKeys(lruRequest.result);
+          const ordered = storedLru;
+          if (!threadExists) {
+            const idx = ordered.indexOf(key);
+            if (idx !== -1) {
+              ordered.splice(idx, 1);
+              catalogStore.put(ordered, THREAD_LRU_KEY);
+            }
+            return;
+          }
           if (ordered[ordered.length - 1] === key) {
             return;
           }
@@ -548,6 +561,25 @@ function touchThreadLruOnConnection(database: IDBDatabase, key: string) {
         } catch (cause) {
           fail(cause);
         }
+      };
+
+      const existsRequest =
+        typeof threadStore.getKey === "function" ? threadStore.getKey(key) : threadStore.get(key);
+      existsRequest.addEventListener("error", () => {
+        fail(existsRequest.error ?? "Unknown IndexedDB thread existence check error");
+      });
+      existsRequest.addEventListener("success", () => {
+        threadExists = existsRequest.result !== undefined;
+        applyTouch();
+      });
+
+      const lruRequest = catalogStore.get(THREAD_LRU_KEY);
+      lruRequest.addEventListener("error", () => {
+        fail(lruRequest.error ?? "Unknown IndexedDB thread LRU error");
+      });
+      lruRequest.addEventListener("success", () => {
+        storedLru = readLruKeys(lruRequest.result);
+        applyTouch();
       });
     } catch (cause) {
       resume(Effect.fail(catalogError("write", cause)));

@@ -608,6 +608,19 @@ describe("ConnectionStorage environment cache optimizations", () => {
                 });
                 return req;
               },
+              getKey: (key: string) => {
+                const req = Object.assign(new EventTarget(), {
+                  result: map.has(key) ? key : undefined,
+                  error: null,
+                });
+                pendingRequests++;
+                queueMicrotask(() => {
+                  req.dispatchEvent(new Event("success"));
+                  pendingRequests--;
+                  scheduleComplete();
+                });
+                return req;
+              },
               put: (value: unknown, key: string) => {
                 putCounts.set(requestedName, (putCounts.get(requestedName) ?? 0) + 1);
                 map.set(key, value);
@@ -819,6 +832,83 @@ describe("ConnectionStorage environment cache optimizations", () => {
         if (Option.isSome(reloaded)) {
           expect(reloaded.value.snapshotSequence).toBe(1);
         }
+      }),
+  );
+
+  it.effect(
+    "does not recreate an evicted or cleared thread key in thread_lru during a racing loadThread touch",
+    () =>
+      Effect.gen(function* () {
+        const { getStoreMap } = installInMemoryIndexedDb();
+        const threadStore = getStoreMap("thread");
+        const catalogStore = getStoreMap("catalog");
+
+        // Wrap indexedDB.open so after saveThread finishes, the next
+        // transaction on ["thread", "catalog"] (touchThreadLruOnConnection from
+        // loadThread) runs after the thread row has already been evicted/cleared.
+        const origOpen = indexedDB.open;
+        let armed = false;
+        let clearedBeforeTouch = false;
+        vi.stubGlobal("indexedDB", {
+          open: (...args: Parameters<IDBFactory["open"]>) => {
+            const req = origOpen.apply(indexedDB, args);
+            const origAddEventListener = req.addEventListener.bind(req);
+            req.addEventListener = ((
+              type: string,
+              listener: EventListenerOrEventListenerObject | null,
+              options?: boolean | AddEventListenerOptions,
+            ) => {
+              if (type === "success" && typeof listener === "function") {
+                return origAddEventListener(
+                  type,
+                  (event) => {
+                    const db = req.result;
+                    const origTx = db.transaction.bind(db);
+                    db.transaction = ((
+                      storeNames: string | Iterable<string>,
+                      mode?: IDBTransactionMode,
+                    ) => {
+                      const names = Array.isArray(storeNames) ? storeNames : [storeNames];
+                      if (
+                        armed &&
+                        !clearedBeforeTouch &&
+                        mode === "readwrite" &&
+                        names.includes("thread") &&
+                        names.includes("catalog")
+                      ) {
+                        clearedBeforeTouch = true;
+                        // Simulate a concurrent clear/eviction winning the
+                        // transaction lock just before touchThreadLruOnConnection.
+                        threadStore.delete(`${envId}:t1`);
+                        catalogStore.set("thread_lru", []);
+                      }
+                      return origTx(storeNames, mode);
+                    }) as typeof db.transaction;
+                    listener(event);
+                  },
+                  options,
+                );
+              }
+              return origAddEventListener(
+                type,
+                listener as EventListenerOrEventListenerObject,
+                options,
+              );
+            }) as typeof req.addEventListener;
+            return req;
+          },
+        });
+
+        yield* Effect.gen(function* () {
+          const cache = yield* Persistence.EnvironmentCacheStore;
+          yield* cache.saveThread(envId, makeThreadSnapshot("t1"));
+          armed = true;
+          const loaded = yield* cache.loadThread(envId, ThreadId.make("t1"));
+          expect(Option.isSome(loaded)).toBe(true);
+          expect(clearedBeforeTouch).toBe(true);
+          expect(threadStore.has(`${envId}:t1`)).toBe(false);
+          expect(catalogStore.get("thread_lru")).toEqual([]);
+        }).pipe(Effect.provide(ConnectionStorage.layerWithOptions({ maxCachedThreads: 2 })));
       }),
   );
 });

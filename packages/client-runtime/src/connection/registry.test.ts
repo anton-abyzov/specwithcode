@@ -17,6 +17,7 @@ import * as Scheduler from "effect/Scheduler";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as TestClock from "effect/testing/TestClock";
 import {
   BearerConnectionCredential,
   BearerConnectionProfile,
@@ -1509,6 +1510,219 @@ describe("EnvironmentRegistry", () => {
           Effect.provideService(GitHubRoutingPermissions, permissions),
           Effect.scoped,
         );
+      }),
+  );
+
+  it.effect(
+    "restores a lost platform bearer credential automatically and on reconcile/retry without looping on server auth rejection",
+    () =>
+      Effect.gen(function* () {
+        let rejectEvenWhenPresent = false;
+        let prepareCalls = 0;
+        let storedCredentialsRef: Ref.Ref<Map<string, ConnectionCredential>> | null = null;
+        const harness = yield* makeHarness([], [], [], {
+          beforePrepareRoute: (target) =>
+            Effect.gen(function* () {
+              if (target.environmentId !== BEARER_TARGET.environmentId) return undefined;
+              prepareCalls += 1;
+              const stored =
+                storedCredentialsRef === null
+                  ? undefined
+                  : (yield* Ref.get(storedCredentialsRef)).get(BEARER_TARGET.connectionId);
+              if (stored === undefined || rejectEvenWhenPresent) {
+                return new ConnectionBlockedError({
+                  reason: "authentication",
+                  detail:
+                    stored === undefined
+                      ? "Stored bearer credential missing"
+                      : "Server rejected bearer token",
+                });
+              }
+              return undefined;
+            }),
+        });
+        storedCredentialsRef = harness.storedCredentials;
+
+        yield* Effect.gen(function* () {
+          const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+          const bearerRegistration = new BearerConnectionRegistration({
+            target: BEARER_TARGET,
+            profile: BEARER_PROFILE,
+            credential: BEARER_CREDENTIAL,
+          });
+          yield* registry.reconcilePlatform([bearerRegistration]);
+          yield* awaitConnectionState(
+            registry,
+            BEARER_TARGET.environmentId,
+            (state) => state.phase === "connected",
+          );
+          expect(yield* Ref.get(harness.credentialPutCount)).toBe(1);
+
+          // Simulate a wiped catalog while connected: an identical platform
+          // poll notices the missing bearer and restores it without needing
+          // any change in the platform registration payload.
+          yield* Ref.update(harness.storedCredentials, (current) => {
+            const next = new Map(current);
+            next.delete(BEARER_TARGET.connectionId);
+            return next;
+          });
+          yield* registry.reconcilePlatform([bearerRegistration]);
+          expect(yield* Ref.get(harness.credentialPutCount)).toBe(2);
+          expect(
+            (yield* Ref.get(harness.storedCredentials)).get(BEARER_TARGET.connectionId),
+          ).toEqual(BEARER_CREDENTIAL);
+
+          // Simulate a wiped catalog followed by a reconnect that hits
+          // authentication-blocked without any new platform stream event: the
+          // auth-blocked watcher restores the bearer and reconnects.
+          yield* Ref.update(harness.storedCredentials, (current) => {
+            const next = new Map(current);
+            next.delete(BEARER_TARGET.connectionId);
+            return next;
+          });
+          const sessionsBeforeDrop = yield* Ref.get(harness.sessions);
+          yield* Deferred.fail(
+            sessionsBeforeDrop[sessionsBeforeDrop.length - 1]!.closed,
+            new ConnectionTransientError({
+              reason: "network",
+              detail: "Socket closed",
+            }),
+          );
+          yield* awaitConnectionState(
+            registry,
+            BEARER_TARGET.environmentId,
+            (state) => state.phase === "backoff" || state.phase === "connecting",
+          );
+          yield* TestClock.adjust("5 seconds");
+          yield* awaitConnectionState(
+            registry,
+            BEARER_TARGET.environmentId,
+            (state) => state.phase === "connected" && state.generation > 1,
+          );
+          expect(yield* Ref.get(harness.credentialPutCount)).toBe(3);
+          expect(
+            (yield* Ref.get(harness.storedCredentials)).get(BEARER_TARGET.connectionId),
+          ).toEqual(BEARER_CREDENTIAL);
+
+          // When the stored credential is already present and matching, a
+          // server-side 401 must stay blocked without rewriting or looping.
+          rejectEvenWhenPresent = true;
+          const putsBeforeReject = yield* Ref.get(harness.credentialPutCount);
+          const sessionsBeforeReject = yield* Ref.get(harness.sessions);
+          yield* Deferred.fail(
+            sessionsBeforeReject[sessionsBeforeReject.length - 1]!.closed,
+            new ConnectionTransientError({
+              reason: "network",
+              detail: "Revoked session",
+            }),
+          );
+          yield* awaitConnectionState(
+            registry,
+            BEARER_TARGET.environmentId,
+            (state) => state.phase === "backoff" || state.phase === "connecting",
+          );
+          yield* TestClock.adjust("5 seconds");
+          yield* awaitConnectionState(
+            registry,
+            BEARER_TARGET.environmentId,
+            (state) => state.phase === "blocked" && state.lastFailure?.reason === "authentication",
+          );
+          const callsWhenBlocked = prepareCalls;
+          for (let i = 0; i < 20; i += 1) {
+            yield* Effect.yieldNow;
+          }
+          expect(yield* Ref.get(harness.credentialPutCount)).toBe(putsBeforeReject);
+          expect(prepareCalls).toBe(callsWhenBlocked);
+
+          // Manual retryNow also restores a wiped bearer before retrying.
+          rejectEvenWhenPresent = false;
+          yield* Ref.update(harness.storedCredentials, (current) => {
+            const next = new Map(current);
+            next.delete(BEARER_TARGET.connectionId);
+            return next;
+          });
+          yield* registry.retryNow(BEARER_TARGET.environmentId);
+          yield* awaitConnectionState(
+            registry,
+            BEARER_TARGET.environmentId,
+            (state) => state.phase === "connected",
+          );
+          expect(yield* Ref.get(harness.credentialPutCount)).toBe(putsBeforeReject + 1);
+          expect(
+            (yield* Ref.get(harness.storedCredentials)).get(BEARER_TARGET.connectionId),
+          ).toEqual(BEARER_CREDENTIAL);
+        }).pipe(Effect.provide(harness.layer), Effect.scoped);
+      }),
+  );
+
+  it.effect(
+    "retries a failed first platform bearer write automatically and wakes the auth-blocked supervisor",
+    () =>
+      Effect.gen(function* () {
+        let failCredentialPut = true;
+        let storedCredentialsRef: Ref.Ref<Map<string, ConnectionCredential>> | null = null;
+        const harness = yield* makeHarness([], [], [], {
+          beforeCredentialPut: () =>
+            failCredentialPut
+              ? Effect.fail(
+                  new ConnectionTransientError({
+                    reason: "remote-unavailable",
+                    detail: "Keychain temporarily busy",
+                  }),
+                )
+              : Effect.void,
+          beforePrepareRoute: (target) =>
+            Effect.gen(function* () {
+              if (target.environmentId !== BEARER_TARGET.environmentId) return undefined;
+              const stored =
+                storedCredentialsRef === null
+                  ? undefined
+                  : (yield* Ref.get(storedCredentialsRef)).get(BEARER_TARGET.connectionId);
+              if (stored === undefined) {
+                return new ConnectionBlockedError({
+                  reason: "authentication",
+                  detail: "Stored bearer credential missing",
+                });
+              }
+              return undefined;
+            }),
+        });
+        storedCredentialsRef = harness.storedCredentials;
+
+        yield* Effect.gen(function* () {
+          const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+          const bearerRegistration = new BearerConnectionRegistration({
+            target: BEARER_TARGET,
+            profile: BEARER_PROFILE,
+            credential: BEARER_CREDENTIAL,
+          });
+
+          // Initial install fails the credential write, so the supervisor
+          // blocks on authentication.
+          yield* registry.reconcilePlatform([bearerRegistration]);
+          yield* awaitConnectionState(
+            registry,
+            BEARER_TARGET.environmentId,
+            (state) => state.phase === "blocked" && state.lastFailure?.reason === "authentication",
+          );
+          expect((yield* Ref.get(harness.storedCredentials)).has(BEARER_TARGET.connectionId)).toBe(
+            false,
+          );
+
+          // Once the credential store recovers, the scheduled reconciliation
+          // retry writes the missing bearer and wakes the blocked supervisor
+          // without needing another platform stream emission.
+          failCredentialPut = false;
+          yield* TestClock.adjust("3 seconds");
+          yield* awaitConnectionState(
+            registry,
+            BEARER_TARGET.environmentId,
+            (state) => state.phase === "connected",
+          );
+          expect(
+            (yield* Ref.get(harness.storedCredentials)).get(BEARER_TARGET.connectionId),
+          ).toEqual(BEARER_CREDENTIAL);
+        }).pipe(Effect.provide(harness.layer), Effect.scoped);
       }),
   );
 });
