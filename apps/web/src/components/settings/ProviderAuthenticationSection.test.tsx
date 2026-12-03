@@ -171,10 +171,31 @@ describe("after and during sign-in", () => {
     expect(state.open).not.toHaveBeenCalled();
   });
 
+  it("opens the page for a sign-in this window started from outside the section", () => {
+    vi.stubGlobal("window", { desktopBridge: {} });
+    render({ autoStartedFlowId: "flow-m1" });
+    runEffects();
+    expect(state.open).toHaveBeenCalledTimes(1);
+  });
+
+  it("says an agent that is not installed is not installed", async () => {
+    state.auth = { ...state.auth!, phase: "idle", flowId: null, interaction: null };
+    state.command.mockResolvedValue({
+      _tag: "Success",
+      value: { providers: [{ instanceId: "copilot-m1" }] },
+    });
+    const props = { provider: { ...provider, installed: false } as ServerProvider };
+    click(render(props), "Check status");
+    for (let i = 0; i < 4; i += 1) await flush();
+    const tree = render(props) as ReactElement<{ status: unknown }>;
+    expect(text(tree.props.status)).toContain("Not installed on M1 yet.");
+  });
+
   it("reads the status again when a sign-in ends", async () => {
     vi.stubGlobal("window", {});
     render();
     runEffects();
+    state.command.mockResolvedValue({ _tag: "Success", value: { providers: [] } });
     state.auth = { ...state.auth!, phase: "failed", interaction: null, message: "Expired" };
     render();
     runEffects();
@@ -189,16 +210,23 @@ describe("after and during sign-in", () => {
     [{ status: "authenticated" }, "Success", "Checked: signed in."],
     [{ status: "unauthenticated" }, "Success", "Checked: not signed in yet."],
     [{ status: "unknown" }, "Success", "Checked: sign-in could not be verified."],
+    [{ status: "unknown" }, "Success", "The check did not finish. Try again in a moment.", true],
     [{ status: "unknown" }, "Failure", "Could not check the sign-in. Try again."],
-  ])("always offers a check with a clear result: %j %s", async (auth, tag, message) => {
-    state.auth = { ...state.auth!, phase: "idle", flowId: null, interaction: null };
-    state.command.mockResolvedValue({ _tag: tag });
-    const props = { provider: { ...provider, auth } as ServerProvider, readOnly: true };
-    click(render(props), "Check status");
-    for (let i = 0; i < 4; i += 1) await flush();
-    const tree = render(props) as ReactElement<{ status: unknown }>;
-    expect(text(tree.props.status)).toContain(message);
-  });
+  ])(
+    "always offers a check with a clear result: %j %s %s",
+    async (auth, tag, message, probing = false) => {
+      state.auth = { ...state.auth!, phase: "idle", flowId: null, interaction: null };
+      state.command.mockResolvedValue({
+        _tag: tag,
+        value: { providers: [{ instanceId: "copilot-m1", probing }] },
+      });
+      const props = { provider: { ...provider, auth } as ServerProvider, readOnly: true };
+      click(render(props), "Check status");
+      for (let i = 0; i < 4; i += 1) await flush();
+      const tree = render(props) as ReactElement<{ status: unknown }>;
+      expect(text(tree.props.status)).toContain(message);
+    },
+  );
 });
 
 describe("provider device consent", () => {

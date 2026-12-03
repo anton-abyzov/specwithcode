@@ -36,16 +36,10 @@ describe("isUnlistedCustomModel", () => {
 });
 
 describe("noModelsReason", () => {
-  const provider = {
-    driver: ProviderDriverKind.make("acpRegistry"),
-    status: "ready",
-    message: "Copilot sent no models.",
-    models: [{ slug: "default", isCustom: false }],
-  };
-  it("gives the reason only while a ready agent offers nothing but Default", () => {
-    expect(noModelsReason(provider)).toBe("Copilot sent no models.");
-    expect(noModelsReason({ ...provider, message: undefined })).toBeNull();
-    expect(noModelsReason({ ...provider, status: "warning" })).toBeNull();
-    expect(noModelsReason({ ...provider, models: [{ slug: "auto", isCustom: false }] })).toBeNull();
+  it("gives only the machine's own reason, and only while the agent is ready", () => {
+    expect(noModelsReason({ status: "ready", noModelsReason: "None sent." })).toBe("None sent.");
+    expect(noModelsReason({ status: "warning", noModelsReason: "None sent." })).toBeNull();
+    const checking = { status: "ready", message: "Checking in the background..." };
+    expect(noModelsReason(checking)).toBeNull();
   });
 });

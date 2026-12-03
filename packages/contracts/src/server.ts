@@ -368,6 +368,10 @@ export const ServerProvider = Schema.Struct({
   lastKnownAuth: Schema.optionalKey(ServerProviderAuth),
   checkedAt: IsoDateTime,
   message: Schema.optional(TrimmedNonEmptyString),
+  /** Set until the background check of sign-in and models has answered. */
+  probing: Schema.optionalKey(Schema.Boolean),
+  /** Why a connected agent's session offered no models. */
+  noModelsReason: Schema.optionalKey(TrimmedNonEmptyString),
   // Optional for back-compat: every legacy producer omits this field and
   // an absent value is interpreted as `"available"` by consumers (see
   // `isProviderAvailable`). New `ProviderInstanceRegistry` outputs set it

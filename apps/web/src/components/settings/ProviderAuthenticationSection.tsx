@@ -49,12 +49,15 @@ export function ProviderAuthenticationSection({
   instanceId,
   provider,
   readOnly,
+  autoStartedFlowId = null,
 }: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly instanceId: ProviderInstanceId;
   readonly provider: ServerProvider;
   readonly readOnly: boolean;
+  /** A sign-in this window started from outside this section. */
+  readonly autoStartedFlowId?: string | null;
 }) {
   const tx = useTx();
   const target = { environmentId, input: { instanceId } };
@@ -67,7 +70,8 @@ export function ProviderAuthenticationSection({
   const logout = useAtomCommand(serverEnvironment.logoutProviderAuth, commands);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, commands);
   const [checking, setChecking] = useState(false);
-  const [checkResult, setCheckResult] = useState<"checked" | "failed" | null>(null);
+  const [checkResult, setCheckResult] = useState<"checked" | "unfinished" | "failed" | null>(null);
+  const checkId = useRef(0);
   // Only the window that started a sign-in opens its page, and only once.
   const [startedFlowId, setStartedFlowId] = useState<string | null>(null);
   const openedFlowId = useRef<string | null>(null);
@@ -202,30 +206,41 @@ export function ProviderAuthenticationSection({
     : undefined;
 
   async function checkStatus() {
+    const id = ++checkId.current;
     setChecking(true);
     setCheckResult(null);
     const result = await refreshProviders({
       environmentId,
       input: { instanceId, fresh: true },
     }).catch(() => null);
-    setCheckResult(result?._tag === "Success" ? "checked" : "failed");
+    // A newer check answers for this one.
+    if (checkId.current !== id) return;
+    const checked =
+      result?._tag === "Success"
+        ? result.value.providers.find((candidate) => candidate.instanceId === instanceId)
+        : undefined;
+    setCheckResult(!checked ? "failed" : checked.probing ? "unfinished" : "checked");
     setChecking(false);
   }
 
   // A sign-in that ended in any way may still have been saved, so read the status again.
   useEffect(() => {
-    if (wasActive.current && !active && !query.error) void checkStatus();
+    // A lost connection does not end a sign-in.
+    if (query.error) return;
+    if (wasActive.current && !active) void checkStatus();
+    else if (!wasActive.current && active) setCheckResult(null);
     wasActive.current = active;
-  }, [active]);
+  }, [active, query.error]);
 
   // The desktop app can open the page without a click; a browser would block it.
   useEffect(() => {
     const flowId = auth?.flowId;
-    if (!window.desktopBridge || readOnly || !deviceCode || !flowId) return;
-    if (startedFlowId !== flowId || openedFlowId.current === flowId) return;
+    if (!window.desktopBridge || readOnly || !deviceCode?.url || !flowId) return;
+    if (startedFlowId !== flowId && autoStartedFlowId !== flowId) return;
+    if (openedFlowId.current === flowId) return;
     openedFlowId.current = flowId;
     void openBrowser();
-  }, [auth?.flowId, deviceCode?.url, startedFlowId, readOnly]);
+  }, [auth?.flowId, deviceCode?.url, startedFlowId, autoStartedFlowId, readOnly]);
 
   async function run(command: () => Promise<AtomCommandResult<unknown, unknown>>) {
     if (pendingRef.current) return false;
@@ -325,15 +340,19 @@ export function ProviderAuthenticationSection({
             {noModels ? <p>{noModels}</p> : null}
             {checkResult ? (
               <p data-sign-in-check={checkResult}>
-                {checkResult === "failed" || query.error || signIn.kind === "unknown"
-                  ? tx("Could not check the sign-in. Try again.")
-                  : signedIn
-                    ? tx("Checked: signed in.")
-                    : signIn.kind === "failed" || signIn.kind === "refused"
-                      ? tx("Checked: sign-in failed.")
-                      : signIn.kind === "installed" && !signIn.signedOut
-                        ? tx("Checked: sign-in could not be verified.")
-                        : tx("Checked: not signed in yet.")}
+                {checkResult === "unfinished"
+                  ? tx("The check did not finish. Try again in a moment.")
+                  : checkResult === "failed" || query.error || signIn.kind === "unknown"
+                    ? tx("Could not check the sign-in. Try again.")
+                    : !signIn.installed
+                      ? tx("Not installed on {environmentLabel} yet.", { environmentLabel })
+                      : signedIn
+                        ? tx("Checked: signed in.")
+                        : signIn.kind === "failed" || signIn.kind === "refused"
+                          ? tx("Checked: sign-in failed.")
+                          : signIn.kind === "installed" && !signIn.signedOut
+                            ? tx("Checked: sign-in could not be verified.")
+                            : tx("Checked: not signed in yet.")}
               </p>
             ) : null}
           </div>

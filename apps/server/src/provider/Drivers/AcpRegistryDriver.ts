@@ -427,9 +427,10 @@ function baseSnapshot(
       ? { message: input.message }
       : input.settings.agentId === "gemini" && (input.probe?.probe.models.length ?? 0) > 0
         ? { message: GEMINI_CATALOG_ACCESS_NOTE }
-        : readsCopilotUsage(input.settings) && input.probe?.probe.models.length === 0
-          ? { message: COPILOT_NO_MODELS_MESSAGE }
-          : {}),
+        : {}),
+    ...(readsCopilotUsage(input.settings) && input.probe?.probe.models.length === 0
+      ? { noModelsReason: COPILOT_NO_MODELS_MESSAGE }
+      : {}),
     models: withProviderListedFacts(
       modelsFromDiscovery(
         input.probe?.probe,
@@ -471,12 +472,15 @@ export function applyAcpRegistryLiveConfiguration(
   settings: Pick<AcpRegistrySettings, "customModels" | "agentId">,
   providerListed: ReadonlyArray<GeminiApiListedModel> = [],
 ): ServerProvider {
-  const { message: _staleProbeMessage, ...snapshot } = provider;
+  const { message: _staleProbeMessage, noModelsReason: _staleReason, ...snapshot } = provider;
   return {
     ...snapshot,
     status: provider.enabled ? "ready" : provider.status,
     ...(settings.agentId === "gemini" && configuration.models.length > 0
       ? { message: GEMINI_CATALOG_ACCESS_NOTE }
+      : {}),
+    ...(readsCopilotUsage(settings) && configuration.models.length === 0
+      ? { noModelsReason: COPILOT_NO_MODELS_MESSAGE }
       : {}),
     models: withProviderListedFacts(
       modelsFromDiscovery(configuration, settings.customModels, settings.agentId, providerListed),
@@ -822,6 +826,7 @@ export const checkAcpRegistryProviderReadiness = Effect.fn(
     ? {
         ...snapshot,
         message: "Checking ACP authentication, models, and commands in the background...",
+        probing: true,
       }
     : snapshot;
 });
@@ -1109,6 +1114,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         ...(installedCommand
           ? { installProbe: { command: installedCommand, environment: processEnvironment } }
           : {}),
+        waitForEnrichment: true,
         enrichSnapshot: (input) =>
           Effect.flatMap(currentTeamRules, (rules) => {
             // The probe starts the agent, and a hold must not revive one the rules blocked.
@@ -1145,6 +1151,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
               ),
             );
             if (Option.isNone(runtimeCoordinator)) return publishEnrichment;
+            const checked = publishEnrichment.pipe(Effect.ensuring(input.settled));
 
             const publishLiveCommands = runtimeCoordinator.value.watchAvailableCommands(
               instanceId,
@@ -1193,12 +1200,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
                 ),
             );
             return Effect.all(
-              [
-                publishEnrichment,
-                publishLiveCommands,
-                publishLiveConfiguration,
-                publishUrlAuthAction,
-              ],
+              [checked, publishLiveCommands, publishLiveConfiguration, publishUrlAuthAction],
               {
                 concurrency: "unbounded",
                 discard: true,

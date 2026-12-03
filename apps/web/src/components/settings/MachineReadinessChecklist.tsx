@@ -265,6 +265,7 @@ export function MachineReadinessChecklist({
                   signingIn === provider.instanceId ? (
                     <div className="mt-2 rounded-lg border p-2">
                       <ProviderAuthenticationSection
+                        key={`${environmentId}:${provider.instanceId}`}
                         environmentId={environmentId}
                         environmentLabel={environmentLabel}
                         instanceId={provider.instanceId}

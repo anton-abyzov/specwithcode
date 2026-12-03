@@ -8,6 +8,7 @@ import {
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -19,6 +20,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import type * as AcpSchema from "@specweave-studio/effect-acp/compat";
 import { AcpProcessExitedError, AcpRequestError } from "@specweave-studio/effect-acp/errors";
 
+import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
 import * as PtyAdapter from "../../terminal/PtyAdapter.ts";
 import { parseTeamRulesText, type TeamRulesState } from "@specweave-studio/shared/teamRules";
 import { TeamRules, teamRulesOf } from "../../teamRules/TeamRules.ts";
@@ -691,6 +693,30 @@ it.effect(
       assert.deepEqual(m1.changed, []);
       assert.deepEqual(m3.changed, []);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("lets a status check run while Copilot waits for the person to approve", () =>
+  Effect.gen(function* () {
+    const coordinator = yield* AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator;
+    const h = yield* makeHarness(copilotMethod, false, copilotSettings);
+    yield* h.controller.start("owner");
+    yield* h.phase("waiting");
+    h.data(devicePrompt("AAAA-1111"));
+    yield* h.state((s) => s.interaction?.type === "terminal" && !!s.interaction.deviceCode);
+    const probe = yield* coordinator.runBackgroundProbe(
+      copilotSettings.agentId,
+      Effect.succeed("checked"),
+    );
+    assert.deepEqual(probe, Option.some("checked"));
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator.layer,
+      ),
+    ),
+  ),
 );
 
 it.effect("expires the owned Copilot PTY and clears the code without authenticating", () =>

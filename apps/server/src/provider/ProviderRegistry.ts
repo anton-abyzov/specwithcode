@@ -462,8 +462,12 @@ const buildSnapshotSource = (instance: ProviderInstance): ProviderSnapshotSource
   driverKind: instance.driverKind,
   getSnapshot: instance.snapshot.getSnapshot,
   refresh: instance.snapshot.refresh,
+  ...(instance.snapshot.settled ? { settled: instance.snapshot.settled } : {}),
   streamChanges: instance.snapshot.streamChanges,
 });
+
+/** How long an explicit status check waits for the agent to answer. */
+const FRESH_CHECK_LIMIT = "30 seconds";
 
 export const layer = Layer.effect(
   ProviderRegistry,
@@ -837,6 +841,14 @@ export const layer = Layer.effect(
       if (options?.fresh) {
         const instance = yield* instanceRegistry.getInstance(instanceId);
         yield* instance?.invalidateCaches ?? Effect.void;
+        const refreshed = yield* refreshOneSource(providerSource);
+        if (!providerSource.settled) return refreshed;
+        // The person asked for the status, so answer with it and not with "still checking".
+        const settled = yield* providerSource.settled.pipe(Effect.timeoutOption(FRESH_CHECK_LIMIT));
+        if (Option.isNone(settled)) return refreshed;
+        return yield* correlateSnapshotWithSource(providerSource, settled.value).pipe(
+          Effect.flatMap(syncProvider),
+        );
       }
       return yield* refreshOneSource(providerSource);
     });

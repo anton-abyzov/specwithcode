@@ -974,6 +974,38 @@ describe("makeManagedServerProvider", () => {
     ).pipe(Effect.provide(layerAlwaysRunTest)),
   );
 
+  it.effect("settles when the check answers, though the enrichment keeps watching", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const release = yield* Deferred.make<void>();
+        const provider = yield* makeManagedServerProvider<TestSettings>({
+          resolveMaintenance: () => Effect.succeed(maintenanceCapabilities),
+          getSettings: Effect.succeed({ enabled: true }),
+          streamSettings: Stream.empty,
+          haveSettingsChanged: () => false,
+          initialSnapshot: () => Effect.succeed(initialSnapshot),
+          checkProvider: Effect.succeed(refreshedSnapshot),
+          waitForEnrichment: true,
+          enrichSnapshot: ({ publishSnapshot, settled }) =>
+            Deferred.await(release).pipe(
+              Effect.andThen(publishSnapshot(enrichedSnapshot)),
+              Effect.andThen(settled),
+              Effect.andThen(Effect.never),
+            ),
+          refreshInterval: "1 hour",
+        });
+        assert.deepStrictEqual(yield* provider.refresh, refreshedSnapshot);
+        const waiting = yield* provider.settled!.pipe(Effect.forkChild);
+        // A newer refresh replaces the check; the wait must follow it.
+        yield* provider.refresh;
+        yield* Effect.yieldNow;
+        assert.isUndefined(waiting.pollUnsafe());
+        yield* Deferred.succeed(release, undefined);
+        assert.deepStrictEqual(yield* Fiber.join(waiting), enrichedSnapshot);
+      }),
+    ).pipe(Effect.provide(layerAlwaysRunTest)),
+  );
+
   it.effect("ignores stale enrichment callbacks after a newer refresh advances generation", () =>
     Effect.scoped(
       Effect.gen(function* () {

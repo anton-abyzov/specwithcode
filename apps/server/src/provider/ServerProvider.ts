@@ -14,6 +14,8 @@ export interface ServerProviderShape {
   }) => Effect.Effect<ProviderMaintenanceCapabilities>;
   readonly getSnapshot: Effect.Effect<ServerProvider>;
   readonly refresh: Effect.Effect<ServerProvider>;
+  /** Waits for the background check the last refresh started, then answers with the snapshot. */
+  readonly settled?: Effect.Effect<ServerProvider>;
   readonly streamChanges: Stream.Stream<ServerProvider>;
   /**
    * Fold a runtime rate-limit update into the published snapshot without

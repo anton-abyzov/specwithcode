@@ -22,14 +22,10 @@ export function isUnlistedCustomModel(
   return provider.models.some((listed) => !listed.isCustom && listed.slug !== "default");
 }
 
-/** Why a connected registry agent offers only "Default", when its machine says so. */
+/** Why a connected agent offers only "Default", when its machine says so. */
 export function noModelsReason(provider: {
-  readonly driver: ProviderDriverKind;
   readonly status: string;
-  readonly message?: string | undefined;
-  readonly models: ReadonlyArray<ListedModel>;
+  readonly noModelsReason?: string | undefined;
 }): string | null {
-  if (provider.driver !== "acpRegistry" || provider.status !== "ready") return null;
-  if (provider.models.some((model) => !model.isCustom && model.slug !== "default")) return null;
-  return provider.message?.trim() || null;
+  return provider.status === "ready" ? (provider.noModelsReason ?? null) : null;
 }

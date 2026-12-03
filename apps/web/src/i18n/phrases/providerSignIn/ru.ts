@@ -18,6 +18,8 @@ export const providerSignInRu: PhraseCatalog = {
   "Installed on {environmentLabel}. Google refused this account for Gemini CLI.":
     "Установлено на {environmentLabel}. Google отклонил этот аккаунт для Gemini CLI.",
   "Use an API key": "Использовать API-ключ",
+  "The check did not finish. Try again in a moment.":
+    "Проверка не завершилась. Повторите попытку чуть позже.",
   "Check status": "Проверить статус",
   "Could not check the sign-in. Try again.": "Не удалось проверить вход. Повторите попытку.",
   "Checked: signed in.": "Проверено: вход выполнен.",

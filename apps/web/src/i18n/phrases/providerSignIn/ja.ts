@@ -21,6 +21,8 @@ export const providerSignInJa: PhraseCatalog = {
   "Installed on {environmentLabel}. Google refused this account for Gemini CLI.":
     "{environmentLabel} にインストール済み。Google がこのアカウントでの Gemini CLI の利用を拒否しました。",
   "Use an API key": "API キーを使う",
+  "The check did not finish. Try again in a moment.":
+    "確認が完了しませんでした。しばらくしてからもう一度お試しください。",
   "Check status": "状態を確認",
   "Could not check the sign-in. Try again.":
     "サインインを確認できませんでした。もう一度お試しください。",

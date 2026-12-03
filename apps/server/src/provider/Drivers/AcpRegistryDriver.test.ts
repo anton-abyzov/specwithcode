@@ -140,7 +140,15 @@ describe("acpRegistrySnapshotReadiness", () => {
     );
     // Copilot opened a session but listed nothing: the picker must be able to say why.
     expect(provider.models.map((model) => model.slug)).toEqual(["default"]);
-    expect(provider.message).toBe(COPILOT_NO_MODELS_MESSAGE);
+    expect(provider.noModelsReason).toBe(COPILOT_NO_MODELS_MESSAGE);
+    expect(provider.message).toBeUndefined();
+    const live = (models: ReadonlyArray<{ value: string; name: string }>) =>
+      applyAcpRegistryLiveConfiguration(
+        provider,
+        { currentModelId: undefined, models, configOptions: [] } as never,
+        { customModels: [], agentId: "github-copilot-cli" },
+      ).noModelsReason;
+    expect(live([])).toBe(COPILOT_NO_MODELS_MESSAGE);
   });
 
   it("refuses Copilot identity advertised by another agent", () => {
@@ -282,7 +290,7 @@ describe("acpRegistrySnapshotReadiness", () => {
         skills: [],
       },
     });
-    expect(snapshot.message).toBeUndefined();
+    expect(snapshot.noModelsReason).toBeUndefined();
     expect(snapshot.auth.status).toBe("unknown");
     expect(snapshot.setup?.canAuthenticate).toBe(true);
     expect(

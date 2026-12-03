@@ -66,10 +66,12 @@ function AgentIcon({
 function StartSignInOnce({
   environmentId,
   instanceId,
+  onStarted,
   onDone,
 }: {
   readonly environmentId: EnvironmentId;
   readonly instanceId: ProviderInstanceId;
+  readonly onStarted: (flowId: string | null) => void;
   readonly onDone: () => void;
 }) {
   const query = useEnvironmentQuery(
@@ -86,10 +88,12 @@ function StartSignInOnce({
     if (phase === undefined) return;
     if (phase === "idle" || phase === "failed" || phase === "cancelled") {
       noteChatGptSignInStarted(environmentId, instanceId);
-      void start({ environmentId, input: { instanceId } });
+      void start({ environmentId, input: { instanceId } }).then((result) => {
+        if (result._tag === "Success") onStarted(result.value.flowId ?? null);
+      });
     }
     onDone();
-  }, [phase, unreadable, environmentId, instanceId, start, onDone]);
+  }, [phase, unreadable, environmentId, instanceId, start, onStarted, onDone]);
   return null;
 }
 
@@ -141,6 +145,7 @@ export function ProviderAgentRow({
   const needsSignIn = state === "signIn" || (state === "attention" && !signedIn);
   // A sign-in in progress stays on screen while the machine reads the agent again.
   const [signingIn, setSigningIn] = useState(false);
+  const [autoStartedFlowId, setAutoStartedFlowId] = useState<string | null>(null);
   if (state === "ready" && signingIn) setSigningIn(false);
   else if (needsSignIn && !signingIn) setSigningIn(true);
   const showSignIn = state !== "ready" && state !== "disabled" && (needsSignIn || signingIn);
@@ -247,6 +252,8 @@ export function ProviderAgentRow({
       ) : inApp ? (
         <>
           <ProviderAuthenticationSection
+            key={`${environmentId}:${provider.instanceId}`}
+            autoStartedFlowId={autoStartedFlowId}
             environmentId={environmentId}
             environmentLabel={machineLabel}
             instanceId={provider.instanceId}
@@ -255,6 +262,7 @@ export function ProviderAgentRow({
           />
           {autoSignIn && onAutoSignInDone ? (
             <StartSignInOnce
+              onStarted={setAutoStartedFlowId}
               environmentId={environmentId}
               instanceId={provider.instanceId}
               onDone={onAutoSignInDone}
