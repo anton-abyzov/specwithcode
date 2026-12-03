@@ -21,3 +21,11 @@ export function isUnlistedCustomModel(
   if (provider.driverKind !== "acpRegistry" || !model.isCustom) return false;
   return provider.models.some((listed) => !listed.isCustom && listed.slug !== "default");
 }
+
+/** Why a connected agent offers only "Default", when its machine says so. */
+export function noModelsReason(provider: {
+  readonly status: string;
+  readonly noModelsReason?: string | undefined;
+}): string | null {
+  return provider.status === "ready" ? (provider.noModelsReason ?? null) : null;
+}

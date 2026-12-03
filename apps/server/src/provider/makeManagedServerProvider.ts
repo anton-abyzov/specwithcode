@@ -4,9 +4,11 @@ import {
   ServerSettingsError,
 } from "@specweave-studio/contracts";
 import { resolveServerBackgroundActivitySettings } from "@specweave-studio/shared/backgroundActivitySettings";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -156,7 +158,11 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     readonly snapshot: ServerProvider;
     readonly getSnapshot: Effect.Effect<ServerProvider>;
     readonly publishSnapshot: (snapshot: ServerProvider) => Effect.Effect<void>;
+    /** Says the check itself is done, for an enrichment that keeps watching after it. */
+    readonly settled: Effect.Effect<void>;
   }) => Effect.Effect<void>;
+  /** The enrichment holds the real sign-in check, so an explicit refresh waits for it. */
+  readonly waitForEnrichment?: boolean;
   readonly refreshInterval?: Duration.Input;
   readonly refreshOnInterval?: boolean;
   readonly checkProviderOnSettingsChange?: (previous: Settings, next: Settings) => boolean;
@@ -207,6 +213,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   });
   const settingsRef = yield* Ref.make(initialSettings);
   const enrichmentFiberRef = yield* Ref.make<Fiber.Fiber<void, unknown> | null>(null);
+  const enrichmentSettledRef = yield* Ref.make<Deferred.Deferred<boolean> | null>(null);
   const scope = yield* Effect.scope;
   // The probe needs the file system. A runtime without one (some tests) runs without the probe.
   const probeFileSystem = input.installProbe
@@ -249,17 +256,31 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     yield* PubSub.publish(changesPubSub, snapshotToPublish);
   });
 
+  // A newer refresh replaces the check under way, so the wait follows it.
+  const awaitEnrichment: Effect.Effect<boolean> = Effect.suspend(() =>
+    Effect.gen(function* () {
+      const current = yield* Ref.get(enrichmentSettledRef);
+      if (current === null) return true;
+      const answered = yield* Deferred.await(current);
+      return (yield* Ref.get(enrichmentSettledRef)) === current ? answered : yield* awaitEnrichment;
+    }),
+  );
+
   const restartSnapshotEnrichment = Effect.fn("restartSnapshotEnrichment")(function* (
     settings: Settings,
     snapshot: ServerProvider,
     generation: number,
   ) {
+    const settled = yield* Deferred.make<boolean>();
+    const previousSettled = yield* Ref.getAndSet(enrichmentSettledRef, settled);
+    if (previousSettled) yield* Deferred.succeed(previousSettled, true);
     const previousFiber = yield* Ref.getAndSet(enrichmentFiberRef, null);
     if (previousFiber) {
       yield* Fiber.interrupt(previousFiber).pipe(Effect.ignore);
     }
 
     if (!input.enrichSnapshot) {
+      yield* Deferred.succeed(settled, true);
       return;
     }
 
@@ -269,8 +290,14 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
         snapshot,
         getSnapshot: Ref.get(snapshotStateRef).pipe(Effect.map((state) => state.snapshot)),
         publishSnapshot: (nextSnapshot) => publishEnrichedSnapshot(generation, nextSnapshot),
+        settled: Deferred.succeed(settled, true).pipe(Effect.asVoid),
       })
-      .pipe(Effect.ignoreCause({ log: true }), Effect.forkIn(scope));
+      .pipe(
+        // Interrupted with nothing newer under way means the instance was retired.
+        Effect.onExit((exit) => Deferred.succeed(settled, !Exit.hasInterrupts(exit))),
+        Effect.ignoreCause({ log: true }),
+        Effect.forkIn(scope),
+      );
 
     yield* Ref.set(enrichmentFiberRef, fiber);
   });
@@ -609,6 +636,17 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     resolveMaintenance: input.resolveMaintenance,
     getSnapshot: Ref.get(snapshotStateRef).pipe(Effect.map((state) => state.snapshot)),
     refresh: refreshSnapshot().pipe(Effect.tapError(Effect.logError), Effect.orDie),
+    ...(input.waitForEnrichment
+      ? {
+          settled: awaitEnrichment.pipe(
+            Effect.flatMap((answered) =>
+              Ref.get(snapshotStateRef).pipe(
+                Effect.map((state) => (answered ? Option.some(state.snapshot) : Option.none())),
+              ),
+            ),
+          ),
+        }
+      : {}),
     applyUsageLimits,
     get streamChanges() {
       return Stream.fromPubSub(changesPubSub);
