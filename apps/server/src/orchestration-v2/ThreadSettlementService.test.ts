@@ -1419,6 +1419,122 @@ describe("ThreadSettlementServiceV2 worker", () => {
       }),
     ),
   );
+
+  it.effect(
+    "throttles unchanged periodic branch lookups by recency while letting merge and domain events bypass cooldown",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const nowMs = Date.parse(NOW);
+          yield* TestClock.setTime(nowMs);
+          const recentThread = makeThread("recent-branch", {
+            branch: "feature/recent",
+            updatedAt: DateTime.makeUnsafe(nowMs - 10 * 60 * 1_000),
+          });
+          const idleThread = makeThread("idle-branch", {
+            branch: "feature/idle",
+            updatedAt: DateTime.makeUnsafe(nowMs - 2 * 60 * 60 * 1_000),
+          });
+          const fixture = yield* makeHarness({
+            snapshot: makeSnapshot([recentThread, idleThread]),
+            branchPullRequest: () => Effect.succeed(makeBranchPullRequest("open")),
+            settings: {
+              ...DEFAULT_SERVER_SETTINGS,
+              sidebarAutoSettleAfterDays: null,
+              sidebarAutoSettleOnMerge: true,
+            },
+          });
+
+          yield* Effect.gen(function* () {
+            const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+            yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+            expect((yield* Ref.get(fixture.branchCalls)).map((c) => c.branch).sort()).toEqual([
+              "feature/idle",
+              "feature/recent",
+            ]);
+
+            // Periodic ticks inside the 5-minute window skip both unchanged branches.
+            yield* TestClock.adjust("4 minutes");
+            yield* service.drain;
+            expect(yield* Ref.get(fixture.branchCalls)).toHaveLength(2);
+
+            // At 5 minutes, the recent thread (<1h old) re-checks; the idle thread (>1h old) waits until 10 minutes.
+            yield* TestClock.adjust("1 minute");
+            yield* service.drain;
+            expect((yield* Ref.get(fixture.branchCalls)).map((c) => c.branch)).toEqual([
+              "feature/recent",
+              "feature/idle",
+              "feature/recent",
+            ]);
+
+            // At 9 minutes, the idle thread is still cooled down; at 10 minutes it re-checks.
+            yield* TestClock.adjust("4 minutes");
+            yield* service.drain;
+            expect(
+              (yield* Ref.get(fixture.branchCalls)).filter((c) => c.branch === "feature/idle"),
+            ).toHaveLength(1);
+            yield* TestClock.adjust("1 minute");
+            yield* service.drain;
+            expect(
+              (yield* Ref.get(fixture.branchCalls)).filter((c) => c.branch === "feature/idle"),
+            ).toHaveLength(2);
+
+            // A thread domain event bypasses the periodic cooldown immediately.
+            yield* fixture.publishEvent({
+              type: "provider-session.detached",
+              id: EventId.make("event:detached:idle"),
+              threadId: idleThread.id,
+              occurredAt: DateTime.makeUnsafe(nowMs + 10 * 60 * 1_000),
+              payload: {
+                providerSessionId: ProviderSessionId.make("provider-session:idle"),
+                detachedAt: DateTime.makeUnsafe(nowMs + 10 * 60 * 1_000),
+              },
+            });
+            yield* Queue.take(fixture.snapshotReads);
+            yield* service.drain;
+            expect(
+              (yield* Ref.get(fixture.branchCalls)).filter((c) => c.branch === "feature/idle"),
+            ).toHaveLength(3);
+          }).pipe(Effect.provide(fixture.layer));
+        }),
+      ),
+  );
+
+  it.effect("invalidates git status only for the merged pull request's project", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse(NOW));
+        const otherProjectId = ProjectId.make("project-other");
+        const fixture = yield* makeHarness({
+          snapshot: makeSnapshot(
+            [
+              makeThread("same-project", { projectId: PROJECT_ID, branch: "feature/one" }),
+              makeThread("other-project", { projectId: otherProjectId, branch: "feature/two" }),
+            ],
+            [
+              makeProject(PROJECT_ID, "/workspace/project-one"),
+              makeProject(otherProjectId, "/workspace/project-two"),
+            ],
+          ),
+          branchPullRequest: () => Effect.succeed(makeBranchPullRequest("open")),
+          settings: {
+            ...DEFAULT_SERVER_SETTINGS,
+            sidebarAutoSettleAfterDays: null,
+            sidebarAutoSettleOnMerge: true,
+          },
+        });
+
+        yield* Effect.gen(function* () {
+          const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+          yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+          yield* fixture.publishMerge;
+          yield* Queue.take(fixture.snapshotReads);
+          yield* service.drain;
+          expect(yield* Ref.get(fixture.invalidatedCwds)).toEqual(["/workspace/project-one"]);
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+    ),
+  );
 });
 
 describe("ThreadSettlementServiceV2 terminals", () => {

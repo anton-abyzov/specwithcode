@@ -305,10 +305,7 @@ it.layer(layer)("Project context durable delivery", (it) => {
             .length,
           1,
         );
-        assert.equal(
-          (yield* service.restore(input).pipe(Effect.flip)).code,
-          "not_found",
-        );
+        assert.equal((yield* service.restore(input).pipe(Effect.flip)).code, "not_found");
       }),
   );
   it.effect("sends a MEMORY.md edit as the changed lines, which rebuild the new index", () =>
@@ -316,7 +313,10 @@ it.layer(layer)("Project context durable delivery", (it) => {
       const input = yield* seed("index-diff");
       const service = yield* Delivery.ProjectContextDelivery;
       const memory = yield* Workspace.ProjectWorkspaceService;
-      const lines = Array.from({ length: 80 }, (_, n) => `- [Topic ${n}](topic-${n}.md) - fact ${n}`);
+      const lines = Array.from(
+        { length: 80 },
+        (_, n) => `- [Topic ${n}](topic-${n}.md) - fact ${n}`,
+      );
       yield* memory.writeMemory({
         projectId: input.projectId,
         name: "MEMORY.md",
@@ -467,6 +467,62 @@ it.layer(layer)("Project context durable delivery", (it) => {
       assert.include(late, "[memory_inventory]");
       assert.include(late, "a memory file beyond this list changed");
       assert.notInclude(late, "Inventory revision");
+    }),
+  );
+  it.effect("computes workspace contextSnapshot before opening the SQLite transaction", () =>
+    Effect.gen(function* () {
+      const input = yield* seed("tx-scope");
+      const baseSql = yield* SqlClient.SqlClient;
+      const baseWorkspace = yield* Workspace.ProjectWorkspaceService;
+      const events: Array<string> = [];
+
+      const instrumentedSql: SqlClient.SqlClient = Object.assign(
+        (...args: Parameters<SqlClient.SqlClient>) => baseSql(...args),
+        baseSql,
+        {
+          withTransaction: <R, E, A>(effect: Effect.Effect<A, E, R>) =>
+            Effect.sync(() => {
+              events.push("tx:start");
+            }).pipe(
+              Effect.andThen(baseSql.withTransaction(effect)),
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  events.push("tx:end");
+                }),
+              ),
+            ),
+        },
+      );
+      const instrumentedWorkspace: Workspace.ProjectWorkspaceService["Service"] = {
+        ...baseWorkspace,
+        contextSnapshot: (...args) =>
+          Effect.sync(() => {
+            events.push("snapshot:start");
+          }).pipe(
+            Effect.andThen(baseWorkspace.contextSnapshot(...args)),
+            Effect.tap(() =>
+              Effect.sync(() => {
+                events.push("snapshot:end");
+              }),
+            ),
+          ),
+      };
+
+      const instrumentedLayer = Layer.fresh(Delivery.layer).pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(SqlClient.SqlClient, instrumentedSql),
+            Layer.succeed(Workspace.ProjectWorkspaceService, instrumentedWorkspace),
+          ),
+        ),
+      );
+
+      const prepared = yield* Effect.gen(function* () {
+        return yield* (yield* Delivery.ProjectContextDelivery).prepare(input);
+      }).pipe(Effect.provide(instrumentedLayer));
+
+      assert.include(prepared.text, "Ship a useful project");
+      assert.deepStrictEqual(events, ["snapshot:start", "snapshot:end", "tx:start", "tx:end"]);
     }),
   );
 });

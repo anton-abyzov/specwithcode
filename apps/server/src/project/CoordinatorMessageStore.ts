@@ -261,7 +261,21 @@ export const layer = Layer.effect(
     const config = yield* ServerConfig.ServerConfig;
     const filePath = path.join(config.stateDir, FILE_NAME);
 
-    /** The file's text, refused by the size on its open handle before anything is parsed. */
+    type CachedStore = { readonly stamp: string | null; readonly records: Records };
+    let cached: CachedStore | null = null;
+
+    const statStamp = (info: FileSystem.File.Info): string =>
+      `${Option.getOrUndefined(info.ino) ?? ""}:${info.size}:${Option.getOrUndefined(info.mtime)?.getTime() ?? ""}`;
+
+    const currentStamp = fileSystem.stat(filePath).pipe(
+      Effect.map((info): string | null => statStamp(info)),
+      Effect.catchIf(
+        (error) => error.reason._tag === "NotFound",
+        () => Effect.succeed<string | null>(null),
+      ),
+    );
+
+    /** The file's text and handle stat, refused by size before anything is parsed. */
     const readBounded = Effect.scoped(
       Effect.gen(function* () {
         const file = yield* fileSystem.open(filePath, { flag: "r" });
@@ -291,14 +305,30 @@ export const layer = Layer.effect(
           bytes.set(chunk, offset);
           offset += chunk.byteLength;
         }
-        return new TextDecoder().decode(bytes);
+        return { text: new TextDecoder().decode(bytes), stamp: statStamp(info) };
       }),
     );
 
     const read = Effect.gen(function* () {
-      if (!(yield* fileSystem.exists(filePath))) return [] as Records;
-      return (yield* decodeStoreFile(yield* readBounded)).messages;
+      const stamp = yield* currentStamp;
+      if (stamp === null) {
+        const empty: Records = [];
+        cached = { stamp: null, records: empty };
+        return empty;
+      }
+      if (cached !== null && cached.stamp === stamp) {
+        return cached.records;
+      }
+      const loaded = yield* readBounded;
+      const messages = (yield* decodeStoreFile(loaded.text)).messages;
+      cached = { stamp: loaded.stamp, records: messages };
+      return messages;
     }).pipe(
+      Effect.tapError(() =>
+        Effect.sync(() => {
+          cached = null;
+        }),
+      ),
       Effect.mapError((cause) =>
         cause._tag === "CoordinatorMessageStoreError"
           ? cause
@@ -319,7 +349,14 @@ export const layer = Layer.effect(
         );
         yield* fileSystem.chmod(temporary, 0o600);
         yield* fileSystem.rename(temporary, filePath);
+        const stamp = yield* currentStamp.pipe(Effect.orElseSucceed(() => undefined));
+        cached = stamp === undefined ? null : { stamp, records: messages };
       }).pipe(
+        Effect.tapError(() =>
+          Effect.sync(() => {
+            cached = null;
+          }),
+        ),
         Effect.mapError((cause) => new CoordinatorMessageStoreError({ operation: "write", cause })),
       );
 
