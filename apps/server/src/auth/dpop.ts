@@ -16,9 +16,9 @@ import {
   ServerAuthInvalidCredentialError,
   type ServerAuthInternalError,
 } from "./EnvironmentAuthErrors.ts";
-import * as ServerSecretStore from "./ServerSecretStore.ts";
+import * as DpopReplayStore from "./DpopReplayStore.ts";
 
-/** Secret store name prefix of DPoP replay markers. The server prunes expired ones. */
+/** Legacy secret store name prefix of DPoP replay markers drained by `replayMarkers`. */
 export const DPOP_REPLAY_MARKER_PREFIX = "dpop-proof-";
 
 export const mapDpopFailureReason = (code: DpopVerificationFailureCodeType): DpopFailureReason => {
@@ -41,9 +41,9 @@ export const mapDpopFailureReason = (code: DpopVerificationFailureCodeType): Dpo
 };
 
 export const mapDpopReplayStoreError = (
-  error: ServerSecretStore.SecretStoreError,
+  error: DpopReplayStore.DpopReplayError,
 ): ServerAuthInvalidCredentialError | ServerAuthInternalError =>
-  ServerSecretStore.isSecretAlreadyExistsError(error)
+  DpopReplayStore.isDpopReplayAlreadyExistsError(error)
     ? new ServerAuthInvalidCredentialError({
         diagnostic: "DPoP proof replayed.",
         dpopFailureReason: "replay",
@@ -55,13 +55,10 @@ export const mapDpopReplayStoreError = (
 
 /**
  * Replay keys of token requests whose proof passed its checks and whose
- * exchange is still running, per marker store. Held until the request ends,
+ * exchange is still running, per replay store. Held until the request ends,
  * so a concurrent copy of the same proof is refused before it spends anything.
  */
-const inFlightReplayKeys = new WeakMap<
-  ServerSecretStore.ServerSecretStore["Service"],
-  Set<string>
->();
+const inFlightReplayKeys = new WeakMap<DpopReplayStore.DpopReplayStore["Service"], Set<string>>();
 
 const refusedAsReplay = () =>
   Effect.annotateCurrentSpan({
@@ -108,7 +105,7 @@ const verifyProofAndReplayKey = (input: {
         dpopFailureReason: mapDpopFailureReason(result.code),
       });
     }
-    const secretStore = yield* ServerSecretStore.ServerSecretStore;
+    const replayStore = yield* DpopReplayStore.DpopReplayStore;
     const replayKey = yield* Crypto.Crypto.pipe(
       Effect.flatMap((crypto) =>
         crypto.digest("SHA-256", new TextEncoder().encode(`${result.thumbprint}:${result.jti}`)),
@@ -121,34 +118,21 @@ const verifyProofAndReplayKey = (input: {
           }),
       ),
     );
-    const markerName = `${DPOP_REPLAY_MARKER_PREFIX}${replayKey}`;
     const record: Effect.Effect<void, ServerAuthInvalidCredentialError | ServerAuthInternalError> =
-      secretStore
-        .create(
-          markerName,
-          new TextEncoder().encode(
-            [
-              `thumbprint=${result.thumbprint}`,
-              `jti=${result.jti}`,
-              `iat=${result.iat}`,
-              `consumedAt=${DateTime.formatIso(now)}`,
-            ].join("\n"),
-          ),
-        )
-        .pipe(
-          Effect.catchIf(ServerSecretStore.isSecretStoreError, (error) =>
-            Effect.gen(function* () {
-              const mapped = mapDpopReplayStoreError(error);
-              if (mapped._tag === "ServerAuthInvalidCredentialError") {
-                yield* Effect.annotateCurrentSpan({
-                  "environment.dpop.failure_code": mapped.dpopFailureReason,
-                });
-              }
-              return yield* mapped;
-            }),
-          ),
-        );
-    return { thumbprint: result.thumbprint, secretStore, markerName, record };
+      replayStore.record(replayKey).pipe(
+        Effect.catchIf(DpopReplayStore.isDpopReplayError, (error) =>
+          Effect.gen(function* () {
+            const mapped = mapDpopReplayStoreError(error);
+            if (mapped._tag === "ServerAuthInvalidCredentialError") {
+              yield* Effect.annotateCurrentSpan({
+                "environment.dpop.failure_code": mapped.dpopFailureReason,
+              });
+            }
+            return yield* mapped;
+          }),
+        ),
+      );
+    return { thumbprint: result.thumbprint, replayStore, replayKey, record };
   });
 
 /**
@@ -165,23 +149,23 @@ export const checkRequestDpopProof = (input: {
 }) =>
   Effect.gen(function* () {
     const proof = yield* verifyProofAndReplayKey(input);
-    let claimed = inFlightReplayKeys.get(proof.secretStore);
+    let claimed = inFlightReplayKeys.get(proof.replayStore);
     if (claimed === undefined) {
       claimed = new Set();
-      inFlightReplayKeys.set(proof.secretStore, claimed);
+      inFlightReplayKeys.set(proof.replayStore, claimed);
     }
     // Test and claim in one synchronous step, before any read can interleave.
-    if (claimed.has(proof.markerName)) return yield* refusedAsReplay();
-    claimed.add(proof.markerName);
+    if (claimed.has(proof.replayKey)) return yield* refusedAsReplay();
+    claimed.add(proof.replayKey);
     const claims = claimed;
     const release = Effect.sync(() => {
-      claims.delete(proof.markerName);
+      claims.delete(proof.replayKey);
     });
-    const recorded = yield* proof.secretStore.get(proof.markerName).pipe(
+    const recorded = yield* proof.replayStore.has(proof.replayKey).pipe(
       Effect.mapError((cause) => new ServerAuthDpopReplayStateRecordError({ cause })),
       Effect.onError(() => release),
     );
-    if (Option.isSome(recorded)) {
+    if (recorded) {
       yield* release;
       return yield* refusedAsReplay();
     }

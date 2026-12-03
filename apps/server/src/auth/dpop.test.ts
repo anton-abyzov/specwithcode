@@ -1,23 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import * as PlatformError from "effect/PlatformError";
 
-import { SecretStorePersistError } from "./ServerSecretStore.ts";
+import { DpopReplayAlreadyExistsError, DpopReplayStoreError } from "./DpopReplayStore.ts";
 import { mapDpopFailureReason, mapDpopReplayStoreError } from "./dpop.ts";
-
-const storeFailure = (tag: "AlreadyExists" | "PermissionDenied") =>
-  new SecretStorePersistError({
-    resource: "DPoP proof",
-    cause: PlatformError.systemError({
-      _tag: tag,
-      module: "FileSystem",
-      method: "open",
-      pathOrDescriptor: "dpop-proof.bin",
-    }),
-  });
 
 describe("mapDpopReplayStoreError", () => {
   it("reports replay conflicts as invalid credentials", () => {
-    const cause = storeFailure("AlreadyExists");
+    const cause = new DpopReplayAlreadyExistsError({ replayKey: "thumbprint-jti-hash" });
     const error = mapDpopReplayStoreError(cause);
 
     expect(error._tag).toBe("ServerAuthInvalidCredentialError");
@@ -28,7 +16,12 @@ describe("mapDpopReplayStoreError", () => {
   });
 
   it("reports replay-store availability failures as internal errors", () => {
-    const error = mapDpopReplayStoreError(storeFailure("PermissionDenied"));
+    const error = mapDpopReplayStoreError(
+      new DpopReplayStoreError({
+        operation: "record",
+        cause: new Error("SQLITE_READONLY"),
+      }),
+    );
 
     expect(error._tag).toBe("ServerAuthDpopReplayStateRecordError");
     if (error._tag === "ServerAuthDpopReplayStateRecordError") {

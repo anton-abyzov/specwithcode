@@ -63,6 +63,7 @@ import * as PairingGrantStore from "./PairingGrantStore.ts";
 import { makeRevocationEpoch, RequestRevocationEpoch } from "./revocationEpoch.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as SessionStore from "./SessionStore.ts";
+import * as DpopReplayStore from "./DpopReplayStore.ts";
 import { REUSABLE_DEV_SESSION_EXPIRES_AT, resolveReusableDevAuth } from "./ReusableDevAuth.ts";
 import { verifyRequestDpopProof } from "./dpop.ts";
 import { arrivedOverConnect } from "./CredentialFailureLimiter.ts";
@@ -624,6 +625,7 @@ export const make = Effect.gen(function* () {
   const bootstrapCredentials = yield* PairingGrantStore.PairingGrantStore;
   const sessions = yield* SessionStore.SessionStore;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
+  const dpopReplayStore = yield* DpopReplayStore.DpopReplayStore;
   const crypto = yield* Crypto.Crypto;
   const descriptor = yield* policy.getDescriptor();
   const config = yield* ServerConfig.ServerConfig;
@@ -871,7 +873,7 @@ export const make = Effect.gen(function* () {
             expectedThumbprint: session.proofKeyThumbprint,
             expectedAccessToken: dpopToken,
           }).pipe(
-            Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore),
+            Effect.provideService(DpopReplayStore.DpopReplayStore, dpopReplayStore),
             Effect.provideService(Crypto.Crypto, crypto),
             Effect.as(session),
           );
@@ -1804,7 +1806,7 @@ export const make = Effect.gen(function* () {
           expectedThumbprint: session.proofKeyThumbprint,
           expectedAccessToken: token,
         }).pipe(
-          Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore),
+          Effect.provideService(DpopReplayStore.DpopReplayStore, dpopReplayStore),
           Effect.provideService(Crypto.Crypto, crypto),
           Effect.as(session),
         );
@@ -2002,7 +2004,7 @@ export const make = Effect.gen(function* () {
     consumeMcpApprovalCode,
     verifyRequestProof: (request) =>
       verifyRequestDpopProof({ request }).pipe(
-        Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore),
+        Effect.provideService(DpopReplayStore.DpopReplayStore, dpopReplayStore),
         Effect.provideService(Crypto.Crypto, crypto),
         Effect.withSpan("EnvironmentAuth.verifyRequestProof"),
       ),
@@ -2095,6 +2097,7 @@ export const mintStaticMcpClientToken = Effect.fn("EnvironmentAuth.mintStaticMcp
 export const layer = Layer.effect(EnvironmentAuth, make).pipe(
   // The device gate's store; merged so CloudLink and the settings routes share it.
   Layer.provideMerge(ConnectDeviceTrust.layer),
+  Layer.provideMerge(DpopReplayStore.layer),
   Layer.provideMerge(PairingGrantStore.layer),
   Layer.provideMerge(SessionStore.layer),
   Layer.provideMerge(EnvironmentAuthPolicy.layer),
