@@ -130,6 +130,71 @@ public enum ThreadReducer {
     }
     return next
   }
+
+  /// Reconstructs `turnItems` from `visibleTurnItems` when a compact bounded
+  /// snapshot omitted duplicated local items on the wire (`compact=1`).
+  public static func expandCompactTurnItems(_ projection: ThreadProjection) -> ThreadProjection {
+    guard !projection.visibleTurnItems.isEmpty else { return projection }
+    if projection.turnItems.isEmpty {
+      var expanded = projection
+      var seen = Set<String>()
+      var localItems: [TurnItem] = []
+      localItems.reserveCapacity(projection.visibleTurnItems.count)
+      for row in projection.visibleTurnItems where row.visibility == .local {
+        if seen.insert(row.item.id).inserted {
+          localItems.append(row.item)
+        }
+      }
+      if !localItems.isEmpty {
+        expanded.turnItems = localItems
+      }
+      return expanded
+    }
+    var seen = Set(projection.turnItems.map(\.id))
+    var missing: [TurnItem] = []
+    for row in projection.visibleTurnItems where row.visibility == .local {
+      if seen.insert(row.item.id).inserted {
+        missing.append(row.item)
+      }
+    }
+    guard !missing.isEmpty else { return projection }
+    var expanded = projection
+    expanded.turnItems.append(contentsOf: missing)
+    expanded.turnItems.sort {
+      if $0.ordinal != $1.ordinal { return $0.ordinal < $1.ordinal }
+      return $0.id < $1.id
+    }
+    return expanded
+  }
+
+  /// Prepends an older history page onto an existing bounded projection,
+  /// deduplicating by item id and renumbering `visibleTurnItems` positions.
+  public static func prependHistoryPage(_ page: ThreadHistoryPage, to projection: ThreadProjection) -> ThreadProjection {
+    var next = projection
+    if !page.turnItems.isEmpty {
+      var existingIds = Set(next.turnItems.map(\.id))
+      var prepended: [TurnItem] = []
+      prepended.reserveCapacity(page.turnItems.count)
+      for item in page.turnItems where existingIds.insert(item.id).inserted {
+        prepended.append(item)
+      }
+      if !prepended.isEmpty {
+        next.turnItems = prepended + next.turnItems
+      }
+    }
+    if !page.visibleTurnItems.isEmpty {
+      var existingSourceIds = Set(next.visibleTurnItems.map(\.sourceItemId))
+      var prependedVisible: [ProjectedTurnItem] = []
+      prependedVisible.reserveCapacity(page.visibleTurnItems.count)
+      for row in page.visibleTurnItems where existingSourceIds.insert(row.sourceItemId).inserted {
+        prependedVisible.append(row)
+      }
+      if !prependedVisible.isEmpty {
+        next.visibleTurnItems = renumber(prependedVisible + next.visibleTurnItems)
+      }
+    }
+    return expandCompactTurnItems(next)
+  }
 }
 
 /// One open thread as its subscription builds it.
@@ -143,6 +208,10 @@ public struct ThreadState: Sendable, Hashable {
   /// The snapshot was a bounded window of recent history.
   public private(set) var partialTimeline = false
   public private(set) var latestLocalTurnOrdinal: Int?
+  /// Cursor for the next older page of thread history, when bounded.
+  public private(set) var historyCursor: String?
+  /// True while older pages remain on the server.
+  public private(set) var hasMoreHistory = false
 
   public init() {}
 
@@ -153,6 +222,36 @@ public struct ThreadState: Sendable, Hashable {
     isSynchronized = false
   }
 
+  /// Seeds the state from a cached or HTTP bounded snapshot without replacing
+  /// a fresher projection that already arrived over the live stream.
+  @discardableResult
+  public mutating func seed(_ snapshot: ThreadSnapshot) -> Bool {
+    if projection != nil, let sequence, snapshot.snapshotSequence <= sequence {
+      return false
+    }
+    projection = ThreadReducer.expandCompactTurnItems(snapshot.projection)
+    sequence = snapshot.snapshotSequence
+    historyCursor = snapshot.historyCursor
+    hasMoreHistory = snapshot.hasMoreHistory == true || snapshot.historyCursor != nil
+    partialTimeline = hasMoreHistory
+    latestLocalTurnOrdinal = snapshot.latestLocalTurnOrdinal
+    return true
+  }
+
+  /// Prepends one older history page returned by `GET /history`.
+  @discardableResult
+  public mutating func applyHistoryPage(_ page: ThreadHistoryPage) -> Bool {
+    guard let current = projection else { return false }
+    let merged = ThreadReducer.prependHistoryPage(page, to: current)
+    let nextHasMore = page.hasMore && page.nextCursor != nil
+    let changed = merged != current || historyCursor != page.nextCursor || hasMoreHistory != nextHasMore
+    projection = merged
+    historyCursor = page.nextCursor
+    hasMoreHistory = nextHasMore
+    partialTimeline = nextHasMore
+    return changed
+  }
+
   /// Applies one stream item. Returns true when anything visible changed.
   @discardableResult
   public mutating func apply(_ item: ThreadStreamItem) -> Bool {
@@ -161,14 +260,16 @@ public struct ThreadState: Sendable, Hashable {
       defer { isSynchronized = true }
       return !isSynchronized
     case let .snapshot(snapshot):
-      projection = snapshot.projection
+      projection = ThreadReducer.expandCompactTurnItems(snapshot.projection)
       sequence = snapshot.snapshotSequence
       // A snapshot is the thread as it is now. Without this the transcript reads
       // as stale until the marker arrives, one ack round trip later.
       isSynchronized = true
       // A bounded snapshot is partial only while older history remains
       // (client-runtime threads.ts); a complete window applies every item.
-      partialTimeline = snapshot.hasMoreHistory == true || snapshot.historyCursor != nil
+      historyCursor = snapshot.historyCursor
+      hasMoreHistory = snapshot.hasMoreHistory == true || snapshot.historyCursor != nil
+      partialTimeline = hasMoreHistory
       latestLocalTurnOrdinal = snapshot.latestLocalTurnOrdinal
       return true
     case let .event(eventSequence, event):

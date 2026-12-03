@@ -90,8 +90,95 @@ export class InvalidThreadHistoryCursorError extends Error {
   }
 }
 
-function bytesOfJson(value: unknown): number {
-  return Buffer.byteLength(JSON.stringify(value), "utf8");
+function jsonStringBytes(value: string): number {
+  let bytes = 2; // quotes
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x80) {
+      if (
+        code === 0x22 ||
+        code === 0x5c ||
+        code === 0x08 ||
+        code === 0x0c ||
+        code === 0x0a ||
+        code === 0x0d ||
+        code === 0x09
+      ) {
+        bytes += 2;
+      } else if (code < 0x20) {
+        bytes += 6;
+      } else {
+        bytes += 1;
+      }
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < value.length) {
+      const next = value.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        i += 1;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
+export function bytesOfJson(value: unknown): number {
+  if (value === null) return 4;
+  switch (typeof value) {
+    case "string":
+      return jsonStringBytes(value);
+    case "number": {
+      if (!Number.isFinite(value)) return 4;
+      if (Number.isInteger(value) && value >= 0 && value < 1_000_000) {
+        if (value < 10) return 1;
+        if (value < 100) return 2;
+        if (value < 1_000) return 3;
+        if (value < 10_000) return 4;
+        if (value < 100_000) return 5;
+        return 6;
+      }
+      return String(value).length;
+    }
+    case "boolean":
+      return value ? 4 : 5;
+    case "object": {
+      const candidate = value as { readonly toJSON?: unknown };
+      if (typeof candidate.toJSON === "function") {
+        return bytesOfJson((candidate.toJSON as () => unknown).call(value));
+      }
+      if (Array.isArray(value)) {
+        let bytes = 2; // []
+        for (let i = 0; i < value.length; i += 1) {
+          if (i > 0) bytes += 1;
+          const elem = value[i];
+          if (elem === undefined || typeof elem === "function" || typeof elem === "symbol") {
+            bytes += 4; // null
+          } else {
+            bytes += bytesOfJson(elem);
+          }
+        }
+        return bytes;
+      }
+      let bytes = 2; // {}
+      let first = true;
+      for (const key in value as Record<string, unknown>) {
+        if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+        const prop = (value as Record<string, unknown>)[key];
+        if (prop === undefined || typeof prop === "function" || typeof prop === "symbol") continue;
+        if (!first) bytes += 1;
+        first = false;
+        bytes += jsonStringBytes(key) + 1 + bytesOfJson(prop);
+      }
+      return bytes;
+    }
+    default:
+      return 0;
+  }
 }
 
 /** Ordinary history-page cost: one projected row (item is nested once). */
@@ -521,8 +608,16 @@ export function buildBoundedThreadProjection(input: {
    */
   readonly latestUserTurnStart?: OrchestrationV2ProjectedTurnItem | null | undefined;
   readonly olderRowsUnloaded?: boolean | undefined;
+  /**
+   * When true, omit local turnItems that are already present in
+   * `visibleTurnItems` (retaining out-of-window dependency items only).
+   * Clients reconstruct `turnItems` from local `visibleTurnItems` plus the
+   * remaining dependency entries.
+   */
+  readonly compact?: boolean | undefined;
 }): BoundedProjectionResult {
   const policy: ThreadHistoryPagePolicy = input.policy ?? THREAD_HISTORY_PAGE_POLICY;
+  const compact = input.compact === true;
   const threadId = input.projection.thread.id;
   const controlProjection = {
     ...input.projection,
@@ -580,7 +675,9 @@ export function buildBoundedThreadProjection(input: {
       snapshotSequence: input.snapshotSequence,
       // Zero still admits the first row via the at-least-one rule.
       policy: { ...policy, maxEncodedBytes: windowBudget },
-      rowEncodedBytes: (row) => projectedRowBoundedSnapshotEncodedBytes(row, threadId),
+      rowEncodedBytes: compact
+        ? projectedRowEncodedBytes
+        : (row) => projectedRowBoundedSnapshotEncodedBytes(row, threadId),
       olderRowsUnloaded: input.olderRowsUnloaded,
     });
     const items = renumberPositions(window.items);
@@ -645,6 +742,17 @@ export function buildBoundedThreadProjection(input: {
         : { ...handoff, summaryText: "", detailInTurnItem: true as const },
     );
 
+  const emittedTurnItems = (() => {
+    if (!compact) return turnItems;
+    const localVisibleIds = new Set<string>();
+    for (const row of visibleTurnItems) {
+      if (row.visibility === "local" || String(row.sourceThreadId) === String(threadId)) {
+        localVisibleIds.add(String(row.item.id));
+      }
+    }
+    return turnItems.filter((item) => !localVisibleIds.has(String(item.id)));
+  })();
+
   const projection = {
     ...controlProjection,
     plans,
@@ -653,7 +761,7 @@ export function buildBoundedThreadProjection(input: {
       controlProjection,
       windowTurnStart === null ? turnItems : [windowTurnStart.item, ...turnItems],
     ),
-    turnItems,
+    turnItems: emittedTurnItems,
     visibleTurnItems,
   };
   return {

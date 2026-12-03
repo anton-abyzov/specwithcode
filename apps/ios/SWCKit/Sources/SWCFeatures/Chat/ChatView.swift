@@ -73,6 +73,8 @@ private struct ChatScreen: View {
   @State private var choosingAttachment = false
   /// Turn folds the person opened, by fold row id.
   @State private var expandedFolds: Set<String> = []
+  /// O(1) cache for `TranscriptFolding.rows` keyed by `session.rowsRevision`, detail, running state and expanded folds.
+  @State private var foldCache = TranscriptFoldCache()
 
   /// A thread's thinking rows carry its provider's mark; a coordinator chat has no single provider.
   private var thinkingBrand: String? {
@@ -208,7 +210,13 @@ private struct ChatScreen: View {
   /// default): Results only and Folded steps fold each turn's steps behind one
   /// row; Everything shows them all. A transcript cached mid-run shows settled.
   private var visibleRows: [TranscriptRow] {
-    TranscriptFolding.rows(session.rows, detail: model.timelineDetail(for: target), isRunning: session.showsRunning, expandedFolds: expandedFolds)
+    foldCache.rows(
+      source: session.rows,
+      revision: session.rowsRevision,
+      detail: model.timelineDetail(for: target),
+      isRunning: session.showsRunning,
+      expandedFolds: expandedFolds
+    )
   }
 
   private var transcript: some View {
@@ -235,19 +243,44 @@ private struct ChatScreen: View {
           }
         }
         let window = TranscriptWindow.shown(visibleRows, limit: rowLimit)
-        if window.hidden > 0 {
-          Button("Show earlier messages") {
-            var change = Transaction()
-            change.disablesAnimations = true
-            withTransaction(change) { rowLimit += TranscriptWindow.step }
+        if window.hidden > 0 || session.hasMoreHistory {
+          if session.isLoadingHistory {
+            HStack(spacing: WeaveSpacing.s2) {
+              ProgressView()
+                .controlSize(.small)
+              Text("Loading earlier messages…")
+                .font(.weave(.callout))
+                .foregroundStyle(Color.weave.muted)
+            }
+            .frame(maxWidth: .infinity, minHeight: WeaveSize.minTap)
+            .accessibilityIdentifier("chat.loadingEarlier")
+          } else {
+            Button("Show earlier messages") {
+              if window.hidden > 0 {
+                var change = Transaction()
+                change.disablesAnimations = true
+                withTransaction(change) { rowLimit += TranscriptWindow.step }
+              } else if session.hasMoreHistory {
+                var change = Transaction()
+                change.disablesAnimations = true
+                withTransaction(change) { rowLimit += TranscriptWindow.step }
+                model.loadOlderHistory(session)
+              }
+            }
+            .font(.weave(.callout))
+            .foregroundStyle(Color.weave.muted)
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity, minHeight: WeaveSize.minTap)
+            .contentShape(Rectangle())
+            .accessibilityHint(window.hidden > 0 ? "\(window.hidden) earlier messages" : "Load earlier messages from machine")
+            .accessibilityIdentifier("chat.showEarlier")
           }
-          .font(.weave(.callout))
-          .foregroundStyle(Color.weave.muted)
-          .buttonStyle(.plain)
-          .frame(maxWidth: .infinity, minHeight: WeaveSize.minTap)
-          .contentShape(Rectangle())
-          .accessibilityHint("\(window.hidden) earlier messages")
-          .accessibilityIdentifier("chat.showEarlier")
+          if let historyError = session.historyError {
+            Text(historyError)
+              .font(.weave(.caption))
+              .foregroundStyle(Color.weave.fail)
+              .frame(maxWidth: .infinity)
+          }
         }
         ForEach(window.rows) { row in
           TranscriptRowView(
@@ -1494,5 +1527,38 @@ private struct ChatScreen: View {
     guard let row = session.rows.last(where: { if case .plan = $0.kind { true } else { false } }) else { return }
     reveal(row.id)
     withAnimation(.easeOut(duration: 0.3)) { position.scrollTo(id: row.id, anchor: .top) }
+  }
+}
+
+/// Memoizes `TranscriptFolding.rows` across SwiftUI body evaluations so scrolling,
+/// keyboard frames, and typing never re-fold the entire transcript.
+@MainActor
+private final class TranscriptFoldCache {
+  private var lastRevision: Int = -1
+  private var lastDetail: TimelineDetail?
+  private var lastIsRunning: Bool?
+  private var lastExpandedFolds: Set<String> = []
+  private var cached: [TranscriptRow] = []
+
+  func rows(
+    source: [TranscriptRow],
+    revision: Int,
+    detail: TimelineDetail,
+    isRunning: Bool,
+    expandedFolds: Set<String>
+  ) -> [TranscriptRow] {
+    if lastRevision == revision,
+       lastDetail == detail,
+       lastIsRunning == isRunning,
+       lastExpandedFolds == expandedFolds {
+      return cached
+    }
+    let folded = TranscriptFolding.rows(source, detail: detail, isRunning: isRunning, expandedFolds: expandedFolds)
+    lastRevision = revision
+    lastDetail = detail
+    lastIsRunning = isRunning
+    lastExpandedFolds = expandedFolds
+    cached = folded
+    return folded
   }
 }

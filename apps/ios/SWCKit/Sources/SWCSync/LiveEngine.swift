@@ -99,7 +99,7 @@ public final class LiveEngine: AppEngine {
   var retainedThreads: [ChatTarget: RetainedThread] = [:]
   /// Least recently closed first.
   var retainedOrder: [ChatTarget] = []
-  static let retainedThreadLimit = 8
+  static let retainedThreadLimit = 24
   var active = true
   var lastResync: ContinuousClock.Instant?
   var started = false
@@ -108,6 +108,8 @@ public final class LiveEngine: AppEngine {
   let connect: ConnectRuntime?
   /// Thread lists and last-seen times kept for unreachable machines.
   let fleetCache: FleetCache?
+  /// Bounded disk+RAM cache of recent thread snapshots and HTTP ETags.
+  let threadCache: ThreadSnapshotCache?
   let handoffJournal: HandoffJournal
   /// Names of machines known from a fleet roster, by environment id.
   var fleetNames: [String: String] = [:]
@@ -140,6 +142,7 @@ public final class LiveEngine: AppEngine {
     options: Options = Options(),
     connect: ConnectRuntime? = nil,
     fleetCache: FleetCache? = nil,
+    threadCache: ThreadSnapshotCache? = nil,
     handoffDefaults: UserDefaults? = nil
   ) {
     self.registry = registry
@@ -149,6 +152,7 @@ public final class LiveEngine: AppEngine {
     self.options = options
     self.connect = connect
     self.fleetCache = fleetCache
+    self.threadCache = threadCache ?? fleetCache.map { ThreadSnapshotCache(directory: $0.directory) }
     self.handoffJournal = HandoffJournal(defaults: handoffDefaults)
   }
 
@@ -423,7 +427,7 @@ public final class LiveEngine: AppEngine {
       do {
         for try await chunk in stream {
           failures = 0
-          let update = await sync.apply(chunk.values)
+          let update = await sync.apply(chunk)
           chunk.ack()
           // A cancelled task (a foreground catch-up) must not write over the new subscription.
           if Task.isCancelled { return }
@@ -598,7 +602,7 @@ public final class LiveEngine: AppEngine {
 
   /// Names machines by environment id for routed messages: a paired machine's
   /// display name, else a fleet name, else the id itself.
-  func machineLabelResolver() -> (String) -> String {
+  func machineLabelResolver() -> @Sendable (String) -> String {
     let nicknames = fleetNicknames
     let names = machines.mapValues { displayName($0, nicknames: nicknames) }
     let fleet = fleetNames

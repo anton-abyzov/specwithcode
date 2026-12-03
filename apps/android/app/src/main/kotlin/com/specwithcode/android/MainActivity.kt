@@ -35,6 +35,7 @@ import com.specwithcode.sync.ConnectDevice
 import com.specwithcode.sync.ConnectRuntime
 import com.specwithcode.sync.ConnectSubjectStore
 import com.specwithcode.sync.LiveEngine
+import com.specwithcode.sync.ThreadSnapshotCache
 import com.specwithcode.transport.ConnectConfig
 import com.specwithcode.transport.CredentialStore
 import com.specwithcode.transport.MachineHttp
@@ -91,6 +92,7 @@ class AppGraph(context: Context) {
             clientLabel = clientLabel,
             http = http,
             fleetCache = FleetCache(File(appContext.noBackupFilesDir, "fleet")),
+            threadSnapshotCache = ThreadSnapshotCache(File(appContext.noBackupFilesDir, "thread-snapshots")),
             handoffJournal = SettingsHandoffJournal(settings),
             connect = ConnectRuntime(
                 config = connectConfig,

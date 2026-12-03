@@ -112,6 +112,22 @@ object ThreadReducer {
     internal fun renumber(rows: List<ProjectedTurnItem>): List<ProjectedTurnItem> =
         rows.mapIndexed { index, row -> if (row.position == index) row else row.copy(position = index) }
 
+    /**
+     * Rebuilds `projection.turnItems` when a `compact=1` snapshot omitted the duplicate array.
+     * Local rows in `visibleTurnItems` are the exact local items of the window.
+     */
+    fun expandCompactTurnItems(projection: ThreadProjection): ThreadProjection {
+        if (projection.turnItems.isNotEmpty() || projection.visibleTurnItems.isEmpty()) return projection
+        val threadId = projection.thread.id
+        val localItems = ArrayList<TurnItem>(projection.visibleTurnItems.size)
+        for (row in projection.visibleTurnItems) {
+            if (row.visibility == TurnItemVisibility.Local || row.sourceThreadId == threadId) {
+                localItems.add(row.item)
+            }
+        }
+        return if (localItems.isEmpty()) projection else projection.copy(turnItems = localItems)
+    }
+
     internal fun oldestLocalOrdinal(rows: List<ProjectedTurnItem>): Int? =
         rows.filter { it.visibility == TurnItemVisibility.Local }.minOfOrNull { it.item.ordinal }
 
@@ -207,14 +223,16 @@ class ThreadState {
 
     /**
      * Takes a snapshot, from the stream or from `GET /api/orchestration/threads/{id}`. A snapshot
-     * is the thread as it is now, so it counts as synchronized at once.
+     * from the machine is current so it counts as synchronized at once; a cached snapshot starts
+     * unsynchronized until `304 Not Modified`, a fresh snapshot, or the stream confirms it.
      */
-    fun seed(snapshot: ThreadSnapshot) {
-        val (windowed, turnStartKey) = ThreadHistory.withWindowTurnStart(snapshot.projection, snapshot.windowTurnStart)
+    fun seed(snapshot: ThreadSnapshot, synchronized: Boolean = true) {
+        val expanded = ThreadReducer.expandCompactTurnItems(snapshot.projection)
+        val (windowed, turnStartKey) = ThreadHistory.withWindowTurnStart(expanded, snapshot.windowTurnStart)
         projection = windowed
         sequence = snapshot.snapshotSequence
         cursorValid = true
-        isSynchronized = true
+        isSynchronized = synchronized
         // A bounded snapshot is partial only while older history remains (client-runtime
         // threads.ts); a complete window applies every item.
         partialTimeline = snapshot.hasMoreHistory == true || snapshot.historyCursor != null
@@ -227,6 +245,13 @@ class ThreadState {
             hasMoreHistory = snapshot.hasMoreHistory == true && snapshot.historyCursor != null,
             windowTurnStartKey = turnStartKey,
         )
+    }
+
+    /** Marks the currently held projection as synchronized (e.g. after `304 Not Modified`). */
+    fun confirmSynchronized(): Boolean {
+        if (projection == null || isSynchronized) return false
+        isSynchronized = true
+        return true
     }
 
     /** Older history paged from the machine: its cursor, and whether a page is on its way. */

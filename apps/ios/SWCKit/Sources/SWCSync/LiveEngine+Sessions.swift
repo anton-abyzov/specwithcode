@@ -7,6 +7,8 @@ struct RetainedThread {
   let sync: ThreadSync
   /// The last projection of a thread target, shown as stale until the resume lands.
   let projection: ThreadProjection?
+  /// Whether the server held older history pages beyond the retained window.
+  let hasMoreHistory: Bool
 }
 
 /// One open conversation: its thread subscription and the rows shown so far.
@@ -28,8 +30,16 @@ final class SessionController {
   var threadId: String?
   let sync: ThreadSync
   var projection: ThreadProjection?
+  var hasMoreHistory = false
   var isSynchronized = false
   var task: Task<Void, Never>?
+  /// Fast-path disk cache + HTTP bounded snapshot seed task.
+  var seedTask: Task<Void, Never>?
+  var seedThreadId: String?
+  /// In-flight older-history page fetch task.
+  var historyTask: Task<Void, Never>?
+  /// Monotonic counter so off-main-actor row builds never overwrite a newer render.
+  var renderGeneration = 0
   /// The socket the current or last subscription used.
   var subscribedSocket: RpcSocket?
   /// A subscription that ended on this socket is not retried until a new socket arrives.
@@ -81,6 +91,11 @@ final class SessionController {
   func cancel() {
     task?.cancel()
     task = nil
+    seedTask?.cancel()
+    seedTask = nil
+    seedThreadId = nil
+    historyTask?.cancel()
+    historyTask = nil
     rowsTask?.cancel()
     rowsTask = nil
     lagTask?.cancel()
@@ -106,10 +121,19 @@ extension LiveEngine {
       let retained = retainedThreads.removeValue(forKey: target)
       retainedOrder.removeAll { $0 == target }
       controller = SessionController(target: target, session: session, sync: retained?.sync ?? ThreadSync())
-      if case .thread = target { controller.projection = retained?.projection }
+      if case .thread = target {
+        controller.projection = retained?.projection
+        controller.hasMoreHistory = retained?.hasMoreHistory ?? false
+      }
       controllers[target] = controller
+      if controller.projection != nil {
+        renderRows(controller)
+      }
     }
     refreshMeta(controller)
+    if let threadId = controller.threadId {
+      startSeed(controller, threadId)
+    }
     pump(controller)
     visitIfUnread(controller)
   }
@@ -120,15 +144,66 @@ extension LiveEngine {
       return
     }
     assign(session, \.loadError, nil)
+    assign(session, \.historyError, nil)
     controller.task?.cancel()
     controller.task = nil
+    controller.seedTask?.cancel()
+    controller.seedTask = nil
+    controller.seedThreadId = nil
     controller.endedSocket = nil
     controller.subscribedSocket = nil
     if let entry = machines[controller.environmentId] {
       let connection = entry.connection
       Task { await connection.networkChanged() }
     }
+    if let threadId = controller.threadId {
+      startSeed(controller, threadId)
+    }
     pump(controller)
+  }
+
+  public func loadOlderHistory(_ session: ChatSession) {
+    guard let controller = controllers[session.id], controller.session === session,
+          controller.historyTask == nil, let threadId = controller.threadId,
+          let entry = machines[controller.environmentId] else { return }
+    assign(session, \.isLoadingHistory, true)
+    assign(session, \.historyError, nil)
+    controller.historyTask = Task { [weak self] in
+      guard let self else { return }
+      defer {
+        if self.controllers[controller.target] === controller {
+          controller.historyTask = nil
+          assign(session, \.isLoadingHistory, false)
+        }
+      }
+      guard let cursor = await controller.sync.historyCursor else {
+        if self.controllers[controller.target] === controller {
+          controller.hasMoreHistory = false
+          assign(session, \.hasMoreHistory, false)
+        }
+        return
+      }
+      do {
+        guard let page = try await entry.connection.fetchThreadHistoryPage(threadId: threadId, cursor: cursor) else {
+          if self.controllers[controller.target] === controller {
+            controller.hasMoreHistory = false
+            assign(session, \.hasMoreHistory, false)
+          }
+          return
+        }
+        guard !Task.isCancelled, self.controllers[controller.target] === controller,
+              controller.threadId == threadId else { return }
+        if let update = await controller.sync.applyHistoryPage(threadId: threadId, page: page) {
+          self.threadUpdated(controller, update)
+        }
+      } catch is CancellationError {
+        return
+      } catch {
+        if self.controllers[controller.target] === controller {
+          assign(session, \.historyError, error.localizedDescription)
+        }
+      }
+    }
   }
 
   /// Subscribes the chat again on its machine's socket, resuming from the last
@@ -148,11 +223,83 @@ extension LiveEngine {
     controller.cancel()
     controllers[session.id] = nil
     guard machines[controller.environmentId] != nil else { return }
-    retainedThreads[session.id] = RetainedThread(sync: controller.sync, projection: controller.projection)
+    retainedThreads[session.id] = RetainedThread(
+      sync: controller.sync,
+      projection: controller.projection,
+      hasMoreHistory: controller.hasMoreHistory
+    )
     retainedOrder.removeAll { $0 == session.id }
     retainedOrder.append(session.id)
     while retainedOrder.count > Self.retainedThreadLimit {
       retainedThreads[retainedOrder.removeFirst()] = nil
+    }
+  }
+
+  /// Starts disk-cache hydration and HTTP bounded snapshot seeding for a known
+  /// threadId immediately, without waiting for the WebSocket to connect.
+  func startSeed(_ controller: SessionController, _ threadId: String) {
+    guard controllers[controller.target] === controller,
+          machines[controller.environmentId] != nil else { return }
+    if controller.seedTask != nil, controller.seedThreadId == threadId { return }
+    controller.seedTask?.cancel()
+    controller.seedThreadId = threadId
+    controller.seedTask = Task { [weak self] in
+      await self?.seedThread(controller, threadId)
+    }
+  }
+
+  func seedThread(_ controller: SessionController, _ threadId: String) async {
+    guard controllers[controller.target] === controller, controller.threadId == threadId,
+          let entry = machines[controller.environmentId] else { return }
+
+    // 1. Immediate disk-cache paint when we do not already have an in-RAM projection.
+    let cached = await threadCache?.read(environmentId: entry.environmentId, threadId: threadId)
+    guard !Task.isCancelled, controllers[controller.target] === controller,
+          controller.threadId == threadId else { return }
+    if controller.projection == nil, let cached {
+      if let update = await controller.sync.seed(threadId: threadId, snapshot: cached.snapshot),
+         !Task.isCancelled, controllers[controller.target] === controller,
+         controller.threadId == threadId {
+        threadUpdated(controller, update)
+      }
+    }
+
+    // 2. Conditional HTTP GET /bounded?boundLongTurns=1&compact=1&maxUserTurns=5&maxTurnItems=150
+    // with ETag validation. Older servers returning 404/405/501 fall through silently to WS.
+    do {
+      let response = try await entry.connection.fetchThreadBoundedSnapshot(
+        threadId: threadId,
+        ifNoneMatch: cached?.etag
+      )
+      guard !Task.isCancelled, controllers[controller.target] === controller,
+            controller.threadId == threadId else { return }
+      switch response {
+      case let .snapshot(snapshot, etag):
+        if let cache = threadCache {
+          let envId = entry.environmentId
+          Task { await cache.save(environmentId: envId, threadId: threadId, snapshot: snapshot, etag: etag) }
+        }
+        if let update = await controller.sync.seed(threadId: threadId, snapshot: snapshot),
+           !Task.isCancelled, controllers[controller.target] === controller,
+           controller.threadId == threadId {
+          threadUpdated(controller, update)
+        }
+      case .notModified, .missing, .unsupported:
+        break
+      }
+    } catch {
+      Self.log.debug("Bounded HTTP thread seed fell back to WS: \(error.localizedDescription, privacy: .public)")
+    }
+  }
+
+  /// Waits briefly for an in-flight HTTP bounded seed so `subscribeThread` can
+  /// resume from `snapshotSequence` instead of transferring a full WS snapshot.
+  func awaitSeedBriefly(_ seedTask: Task<Void, Never>, maxWait: Duration = .milliseconds(800)) async {
+    await withTaskGroup(of: Void.self) { group in
+      group.addTask { await seedTask.value }
+      group.addTask { try? await Task.sleep(for: maxWait) }
+      _ = await group.next()
+      group.cancelAll()
     }
   }
 
@@ -213,14 +360,21 @@ extension LiveEngine {
     if controller.threadId != threadId {
       controller.task?.cancel()
       controller.task = nil
+      controller.seedTask?.cancel()
+      controller.seedTask = nil
+      controller.seedThreadId = nil
+      controller.historyTask?.cancel()
+      controller.historyTask = nil
       controller.threadId = threadId
       controller.projection = nil
+      controller.hasMoreHistory = false
       controller.isSynchronized = false
       controller.caughtUpTo = nil
       controller.lagTask?.cancel()
       controller.lagTask = nil
     }
     controller.endedSocket = nil
+    startSeed(controller, threadId)
     pump(controller)
   }
 
@@ -236,15 +390,25 @@ extension LiveEngine {
     /// Streams that ended without a typed failure; reset only once a stream
     /// synchronizes, so a server that keeps ending it at once backs off.
     var ends = 0
+    if let seedTask = controller.seedTask, controller.seedThreadId == threadId {
+      await awaitSeedBriefly(seedTask)
+      guard !Task.isCancelled, controller.subscribedSocket === socket, controller.threadId == threadId else { return }
+    }
     retrying: while !Task.isCancelled {
       let after = await sync.begin(threadId: threadId)
-      let input = SubscribeThreadInput(threadId: threadId, afterSequence: after, requestCompletionMarker: true, acceptBoundedSnapshot: true)
+      let input = SubscribeThreadInput(
+        threadId: threadId,
+        afterSequence: after,
+        requestCompletionMarker: true,
+        acceptBoundedSnapshot: true,
+        boundLongTurns: true
+      )
       let payload = (try? JSONValue.from(input)) ?? .object([:])
       let stream = await socket.stream(tag: RpcMethod.subscribeThread.rawValue, payload: payload)
       do {
         for try await chunk in stream {
           failures = 0
-          let update = await sync.apply(chunk.values)
+          let update = await sync.apply(chunk)
           chunk.ack()
           // A cancelled task (resync, bind) must not write over the new subscription.
           if Task.isCancelled { return }
@@ -375,6 +539,7 @@ extension LiveEngine {
 
   func threadUpdated(_ controller: SessionController, _ update: ThreadSync.Update) {
     controller.projection = update.projection
+    controller.hasMoreHistory = update.hasMoreHistory
     controller.isSynchronized = update.isSynchronized
     if let projection = update.projection { reconcilePending(controller, projection) }
     scheduleRows(controller)
@@ -414,6 +579,13 @@ extension LiveEngine {
   }
 
   func scheduleRows(_ controller: SessionController) {
+    // First paint renders immediately instead of waiting out publishInterval.
+    if !controller.session.isLoaded {
+      controller.rowsTask?.cancel()
+      controller.rowsTask = nil
+      renderRows(controller)
+      return
+    }
     guard controller.rowsTask == nil else { return }
     let interval = options.publishInterval
     controller.rowsTask = Task { [weak self] in
@@ -426,19 +598,93 @@ extension LiveEngine {
 
   func renderRows(_ controller: SessionController) {
     let session = controller.session
-    var rows: [TranscriptRow] = []
-    if let projection = controller.projection {
-      rows = TranscriptMapper.rows(for: projection, environmentId: controller.environmentId, machineLabel: machineLabelResolver())
-      assign(session, \.isRunning, TranscriptMapper.isRunning(projection))
-      assign(session, \.queuedCount, TranscriptMapper.queuedCount(projection))
-      assign(session, \.promptSuggestion, TranscriptMapper.promptSuggestion(projection, mode: machines[controller.environmentId]?.settings?.promptSuggestions ?? "all"))
-      assign(session, \.plan, TranscriptMapper.planProgress(projection))
-      assign(session, \.isLoaded, true)
-      assign(session, \.loadError, nil)
+    controller.renderGeneration &+= 1
+    let generation = controller.renderGeneration
+    let pending = controller.pending
+    let hasMoreHistory = controller.hasMoreHistory
+    guard let projection = controller.projection else {
+      let rows = pending.map { TranscriptRow(id: $0.rowId, kind: .user(text: $0.text, state: .sending, attachments: $0.attachments)) }
+      if !rows.isEmpty { assign(session, \.isLoaded, true) }
+      assign(session, \.hasMoreHistory, hasMoreHistory)
+      assign(session, \.rows, rows)
+      refreshMeta(controller)
+      return
     }
-    rows += controller.pending.map { TranscriptRow(id: $0.rowId, kind: .user(text: $0.text, state: .sending, attachments: $0.attachments)) }
-    if !rows.isEmpty { assign(session, \.isLoaded, true) }
-    assign(session, \.rows, rows)
+
+    let envId = controller.environmentId
+    let labelResolver = machineLabelResolver()
+    let promptMode = machines[envId]?.settings?.promptSuggestions ?? "all"
+
+    // Small projections map synchronously on MainActor (<0.2ms); larger ones map off-main-actor
+    // so main-thread scrolling and animations stay 60/120fps.
+    if projection.visibleTurnItems.count <= 40 {
+      let mapped = Self.buildTranscriptRender(
+        projection: projection,
+        environmentId: envId,
+        machineLabel: labelResolver,
+        promptMode: promptMode,
+        pending: pending
+      )
+      applyTranscriptRender(controller, mapped, hasMoreHistory: hasMoreHistory)
+      return
+    }
+
+    Task.detached(priority: .userInitiated) { [weak self] in
+      let mapped = Self.buildTranscriptRender(
+        projection: projection,
+        environmentId: envId,
+        machineLabel: labelResolver,
+        promptMode: promptMode,
+        pending: pending
+      )
+      await MainActor.run { [weak self] in
+        guard let self, self.controllers[controller.target] === controller,
+              controller.renderGeneration == generation else { return }
+        self.applyTranscriptRender(controller, mapped, hasMoreHistory: hasMoreHistory)
+      }
+    }
+  }
+
+  private struct TranscriptRender: Sendable {
+    let rows: [TranscriptRow]
+    let isRunning: Bool
+    let queuedCount: Int
+    let promptSuggestion: String?
+    let plan: PlanProgress?
+  }
+
+  private nonisolated static func buildTranscriptRender(
+    projection: ThreadProjection,
+    environmentId: String,
+    machineLabel: @escaping @Sendable (String) -> String,
+    promptMode: String,
+    pending: [SessionController.Pending]
+  ) -> TranscriptRender {
+    var rows = TranscriptMapper.rows(for: projection, environmentId: environmentId, machineLabel: machineLabel)
+    rows += pending.map { TranscriptRow(id: $0.rowId, kind: .user(text: $0.text, state: .sending, attachments: $0.attachments)) }
+    return TranscriptRender(
+      rows: rows,
+      isRunning: TranscriptMapper.isRunning(projection),
+      queuedCount: TranscriptMapper.queuedCount(projection),
+      promptSuggestion: TranscriptMapper.promptSuggestion(projection, mode: promptMode),
+      plan: TranscriptMapper.planProgress(projection)
+    )
+  }
+
+  private func applyTranscriptRender(
+    _ controller: SessionController,
+    _ render: TranscriptRender,
+    hasMoreHistory: Bool
+  ) {
+    let session = controller.session
+    assign(session, \.isRunning, render.isRunning)
+    assign(session, \.queuedCount, render.queuedCount)
+    assign(session, \.promptSuggestion, render.promptSuggestion)
+    assign(session, \.plan, render.plan)
+    assign(session, \.hasMoreHistory, hasMoreHistory)
+    assign(session, \.isLoaded, true)
+    assign(session, \.loadError, nil)
+    assign(session, \.rows, render.rows)
     refreshMeta(controller)
   }
 

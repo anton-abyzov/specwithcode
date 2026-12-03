@@ -117,6 +117,12 @@ class LiveEngineTest {
     /** What `/api/orchestration/threads/thr_1/bounded` answers; null plays an older machine without the route. */
     @Volatile private var boundedThread: String? = null
 
+    /** Optional ETag sent on `/api/orchestration/threads/thr_1/bounded`; matching `If-None-Match` answers 304. */
+    @Volatile private var boundedThreadEtag: String? = null
+
+    /** Observed `If-None-Match` headers sent to `/api/orchestration/threads/thr_1/bounded`. */
+    private val boundedIfNoneMatch = CopyOnWriteArrayList<String?>()
+
     /** Older pages of thr_1 by cursor; a cursor not listed answers 500. */
     private val historyPages = java.util.concurrent.ConcurrentHashMap<String, String>()
 
@@ -143,7 +149,16 @@ class LiveEngineTest {
                     "/api/orchestration/threads/thr_1" -> json(TestData.text("threadStreamItem.snapshot.json"))
                     "/api/orchestration/threads/thr_1/bounded" -> {
                         requests += "bounded boundLongTurns=${request.requestUrl?.queryParameter("boundLongTurns")}"
-                        boundedThread?.let { json(it) } ?: MockResponse().setResponseCode(404)
+                        val inm = request.getHeader("If-None-Match")
+                        boundedIfNoneMatch += inm
+                        val etag = boundedThreadEtag
+                        if (etag != null && inm == etag) {
+                            MockResponse().setResponseCode(304).setHeader("ETag", etag)
+                        } else {
+                            boundedThread?.let { body ->
+                                json(body).apply { if (etag != null) setHeader("ETag", etag) }
+                            } ?: MockResponse().setResponseCode(404)
+                        }
                     }
                     "/api/orchestration/threads/thr_gone/bounded" ->
                         json("""{"_tag":"EnvironmentResourceNotFoundError","message":"Thread not found."}""").setResponseCode(404)
@@ -318,6 +333,7 @@ class LiveEngineTest {
         viaConnect: Boolean = false,
         account: ConnectAccount? = null,
         fleetCache: FleetCache? = null,
+        threadSnapshotCache: ThreadSnapshotCache? = null,
         route: MachineRoute? = null,
         journal: HandoffJournal = InMemoryHandoffJournal(),
     ): Pair<LiveEngine, AppModel> = runBlocking {
@@ -333,7 +349,17 @@ class LiveEngineTest {
         val connect = account?.let {
             ConnectRuntime(ConnectConfig("pk_test_x", base.trimEnd('/')), it, InMemoryDpopKeyStore(), credentials, http, "device-1", "Test phone")
         }
-        val live = LiveEngine(registry, credentials, "Test phone", http = http, configuration = configuration, connect = connect, fleetCache = fleetCache, handoffJournal = journal)
+        val live = LiveEngine(
+            registry,
+            credentials,
+            "Test phone",
+            http = http,
+            configuration = configuration,
+            connect = connect,
+            fleetCache = fleetCache,
+            threadSnapshotCache = threadSnapshotCache,
+            handoffJournal = journal,
+        )
         engine = live
         val model = AppModel(live)
         live.setActive(true)
@@ -1640,5 +1666,45 @@ class LiveEngineTest {
         assertEquals(MachineDevices.NOT_ALLOWED_MESSAGE, devices.support.message)
         delay(400)
         assertEquals(1, calls.count { it.first == "subscribeDeviceState" })
+    }
+
+    @Test
+    fun threadSnapshotCacheHydratesWarmReopenAndColdRestartWith304Revalidation(): Unit = runBlocking {
+        boundedThread = boundedWithoutFirstRow()
+        boundedThreadEtag = """W/"thr-1-seq-42""""
+        val cacheDir = File(dir, "thread-snapshots")
+        val cache = ThreadSnapshotCache(cacheDir)
+        val (live1, model1) = start(threadSnapshotCache = cache)
+        eventually { model1.value.takeIf { it.recentThreads.isNotEmpty() } }
+
+        val target = ChatTarget.Thread(ThreadRef("env-1", "thr_1"))
+        val session1 = model1.session(target)
+        model1.openSession(session1)
+        val firstOpen = eventually { session1.value.takeIf { it.isLoaded && !it.isStale && it.rows.isNotEmpty() } }
+        val expectedRows = firstOpen.rows
+        // Disk write runs asynchronously on Dispatchers.IO; wait for it to flush.
+        eventually { ThreadSnapshotCache(cacheDir).read("env-1", "thr_1") }
+        assertEquals(listOf<String?>(null), boundedIfNoneMatch.toList())
+
+        // Close and reopen in the same engine (warm RAM LRU hit + 304 Not Modified revalidation).
+        model1.closeSession(session1)
+        val session2 = model1.session(target)
+        model1.openSession(session2)
+        val warmReopen = eventually { session2.value.takeIf { it.isLoaded && !it.isStale && boundedIfNoneMatch.size >= 2 } }
+        assertEquals(expectedRows, warmReopen.rows)
+        assertEquals("""W/"thr-1-seq-42"""", boundedIfNoneMatch[1])
+        model1.closeSession(session2)
+        live1.shutdown()
+
+        // Cold restart with a fresh cache pointed at the same directory: disk hydrates immediately
+        // and revalidates with If-None-Match -> 304 Not Modified.
+        val (_, model2) = start(threadSnapshotCache = ThreadSnapshotCache(cacheDir))
+        eventually { model2.value.takeIf { it.recentThreads.isNotEmpty() } }
+        val session3 = model2.session(target)
+        model2.openSession(session3)
+        val coldDiskOpen = eventually { session3.value.takeIf { it.isLoaded && !it.isStale && boundedIfNoneMatch.size >= 3 } }
+        assertEquals(expectedRows, coldDiskOpen.rows)
+        assertEquals("""W/"thr-1-seq-42"""", boundedIfNoneMatch[2])
+        model2.closeSession(session3)
     }
 }

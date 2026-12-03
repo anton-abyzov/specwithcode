@@ -224,3 +224,39 @@ public enum ThreadStreamItem: Codable, Hashable, Sendable {
     }
   }
 }
+
+/// One older page from `GET /api/orchestration/threads/{id}/history`.
+public struct ThreadHistoryPage: Codable, Hashable, Sendable {
+  public var turnItems: [TurnItem]
+  public var visibleTurnItems: [ProjectedTurnItem]
+  public var nextCursor: String?
+  public var hasMore: Bool
+  public var payloadBudgetExceeded: Bool?
+
+  public init(
+    turnItems: [TurnItem] = [],
+    visibleTurnItems: [ProjectedTurnItem] = [],
+    nextCursor: String? = nil,
+    hasMore: Bool = false,
+    payloadBudgetExceeded: Bool? = nil
+  ) {
+    self.turnItems = turnItems
+    self.visibleTurnItems = visibleTurnItems
+    self.nextCursor = nextCursor
+    self.hasMore = hasMore
+    self.payloadBudgetExceeded = payloadBudgetExceeded
+  }
+
+  enum CodingKeys: String, CodingKey {
+    case turnItems, visibleTurnItems, nextCursor, hasMore, payloadBudgetExceeded
+  }
+
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    turnItems = try c.decodeArray(TurnItem.self, forKey: .turnItems)
+    visibleTurnItems = try c.decodeArray(ProjectedTurnItem.self, forKey: .visibleTurnItems)
+    nextCursor = try c.decodeIfPresent(String.self, forKey: .nextCursor)
+    hasMore = try c.decodeIfPresent(Bool.self, forKey: .hasMore) ?? false
+    payloadBudgetExceeded = try c.decodeIfPresent(Bool.self, forKey: .payloadBudgetExceeded)
+  }
+}

@@ -901,9 +901,21 @@ const EnvironmentOrchestrationThreadHistoryQuery = Schema.Struct({
  * `boundLongTurns=1` cuts a user turn longer than the turn row budget into
  * pages and sends its prompt as `windowTurnStart`. Without it user turns stay
  * whole, as older clients expect; older servers ignore the parameter.
+ *
+ * `compact=1` omits local turn items from `projection.turnItems` when they are
+ * already present in `projection.visibleTurnItems` (retaining out-of-window
+ * dependency items such as interrupt requests and pending control cards).
+ *
+ * `maxUserTurns`, `maxTurnItems`, and `maxItems` optionally tighten the window
+ * below server defaults for bandwidth- and CPU-constrained clients (clamped to
+ * server bounds; omitted preserves defaults).
  */
 const EnvironmentOrchestrationThreadBoundedSnapshotQuery = Schema.Struct({
   boundLongTurns: Schema.optionalKey(Schema.Literal("1")),
+  compact: Schema.optionalKey(Schema.Literal("1")),
+  maxUserTurns: Schema.optionalKey(Schema.String),
+  maxTurnItems: Schema.optionalKey(Schema.String),
+  maxItems: Schema.optionalKey(Schema.String),
 });
 
 const EnvironmentOrchestrationThreadHistoryErrors = [

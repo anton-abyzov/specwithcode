@@ -1,6 +1,7 @@
 package com.specwithcode.sync
 
 import com.specwithcode.transport.MachineConnection
+import com.specwithcode.transport.MachineHttp
 import com.specwithcode.transport.RpcSocket
 import com.specwithcode.transport.TransportException
 import com.specwithcode.transport.call
@@ -32,6 +33,7 @@ import com.specwithcode.wire.ThreadProjection
 import com.specwithcode.wire.ThreadShell
 import com.specwithcode.wire.ThreadMetadataUpdateCommand
 import com.specwithcode.wire.WireJson
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,11 +70,16 @@ internal class SessionHub(private val engine: LiveEngine) {
         val attachments: List<TranscriptAttachment> = emptyList(),
     )
 
-    private inner class Controller(val session: ChatSession) {
+    private inner class Controller(
+        val session: ChatSession,
+        val sync: ThreadSync = ThreadSync(),
+        restoredThreadId: String? = null,
+        restoredDerived: Derived? = null,
+        restoredEtag: String? = null,
+    ) {
         val target: ChatTarget = session.id
         val environmentId: String = target.environmentId
-        var threadId: String? = (target as? ChatTarget.Thread)?.thread?.threadId
-        val sync = ThreadSync()
+        var threadId: String? = restoredThreadId ?: (target as? ChatTarget.Thread)?.thread?.threadId
         val restart = MutableStateFlow(0)
         var job: Job? = null
         val pending = mutableListOf<PendingMessage>()
@@ -95,8 +102,19 @@ internal class SessionHub(private val engine: LiveEngine) {
         var renderedCoordinatorSelection: ModelSelection? = null
 
         /** What [render] derived from the projection last time, reused while it is the same object. */
-        var derived: Derived? = null
+        var derived: Derived? = restoredDerived
+
+        /** Server ETag of the held bounded snapshot, sent as `If-None-Match` on revalidation. */
+        var etag: String? = restoredEtag
     }
+
+    /** Retained in-memory state of recently closed threads for instant warm reopen. */
+    private class RetainedThread(
+        val threadId: String,
+        val sync: ThreadSync,
+        val derived: Derived?,
+        val etag: String?,
+    )
 
     /** Projection-derived chat state; rebuilding it maps the whole transcript. */
     private class Derived(
@@ -111,13 +129,38 @@ internal class SessionHub(private val engine: LiveEngine) {
     )
 
     private val controllers = HashMap<ChatTarget, Controller>()
+    private val retained = LinkedHashMap<ChatTarget, RetainedThread>()
+
+    private companion object {
+        const val MAX_RETAINED_THREADS = 24
+    }
+
+    private fun retain(target: ChatTarget, entry: RetainedThread) {
+        retained.remove(target)
+        retained[target] = entry
+        while (retained.size > MAX_RETAINED_THREADS) {
+            val eldest = retained.entries.iterator().next().key
+            retained.remove(eldest)
+        }
+    }
 
     // Following
 
     fun open(session: ChatSession) {
         engine.scope.launch {
             if (controllers[session.id] != null) return@launch
-            val controller = Controller(session)
+            val cached = retained.remove(session.id)
+            val controller = if (cached != null) {
+                Controller(
+                    session = session,
+                    sync = cached.sync,
+                    restoredThreadId = cached.threadId,
+                    restoredDerived = cached.derived,
+                    restoredEtag = cached.etag,
+                )
+            } else {
+                Controller(session)
+            }
             controllers[session.id] = controller
             controller.job = launch { follow(controller) }
         }
@@ -129,6 +172,10 @@ internal class SessionHub(private val engine: LiveEngine) {
             if (controller.session !== session) return@launch
             controllers.remove(session.id)
             controller.job?.cancel()
+            val threadId = controller.threadId
+            if (threadId != null && controller.sync.hasProjection) {
+                retain(controller.target, RetainedThread(threadId, controller.sync, controller.derived, controller.etag))
+            }
         }
     }
 
@@ -138,6 +185,13 @@ internal class SessionHub(private val engine: LiveEngine) {
             controller.loadError = SyncError.UnknownMachine.message
             render(controller)
             return
+        }
+        if (!controller.sync.hasProjection) {
+            val knownThreadId = controller.threadId ?: knownCoordinatorId(controller, entry)
+            if (knownThreadId != null) {
+                controller.threadId = knownThreadId
+                hydrateFromCache(controller, entry, knownThreadId)
+            }
         }
         render(controller)
         combine(entry.connection.socket, controller.restart) { socket, _ -> socket }.collectLatest { socket ->
@@ -153,6 +207,28 @@ internal class SessionHub(private val engine: LiveEngine) {
             controller.threadId = threadId
             followThread(controller, entry, socket, threadId)
         }
+    }
+
+    /** Pure in-memory coordinator lookup from the cached/live shell snapshot, without network calls. */
+    private fun knownCoordinatorId(controller: Controller, entry: LiveEngine.MachineEntry): String? {
+        val ref = when (val target = controller.target) {
+            is ChatTarget.Aide -> target.project
+            is ChatTarget.Project -> target.project
+            is ChatTarget.Thread -> return target.thread.threadId
+        }
+        val project = entry.project(ref.projectId) ?: return null
+        return (CoordinatorRouting.resolve(project) as? CoordinatorRouting.Resolution.Known)?.threadId
+    }
+
+    /** Loads a persisted snapshot + ETag from disk before any network call so the UI paints immediately. */
+    private suspend fun hydrateFromCache(controller: Controller, entry: LiveEngine.MachineEntry, threadId: String) {
+        val cache = engine.threadSnapshotCache ?: return
+        val cached = withContext(Dispatchers.IO) { cache.read(controller.environmentId, threadId) } ?: return
+        if (controller.sync.hasProjection) return
+        val marker = entry.config?.threadResumeCompletionMarker == true
+        controller.sync.begin(threadId, awaitsMarker = marker)
+        controller.sync.seed(cached.snapshot, synchronized = false)
+        controller.etag = cached.etag
     }
 
     /** The coordinator thread of a project or Percy chat; null until it is known or a send creates it. */
@@ -196,6 +272,9 @@ internal class SessionHub(private val engine: LiveEngine) {
     /** HTTP snapshot, then `subscribeThread` from its sequence; resubscribes with backoff on the same socket. */
     private suspend fun followThread(controller: Controller, entry: LiveEngine.MachineEntry, socket: RpcSocket, threadId: String) {
         controller.waitingForFirstSend = false
+        if (!controller.sync.hasProjection) {
+            hydrateFromCache(controller, entry, threadId)
+        }
         // Without the server's completion marker a resumed stream never says `synchronized`.
         val marker = entry.config?.threadResumeCompletionMarker == true
         controller.sync.begin(threadId, awaitsMarker = marker)
@@ -241,20 +320,55 @@ internal class SessionHub(private val engine: LiveEngine) {
 
     private suspend fun seedThread(controller: Controller, entry: LiveEngine.MachineEntry, threadId: String) {
         try {
-            withTimeoutOrNull(5_000) { entry.connection.status.first { it.state == MachineConnection.State.CONNECTED } } ?: return
+            if (entry.connection.status.value.state != MachineConnection.State.CONNECTED) {
+                withTimeoutOrNull(5_000) { entry.connection.status.first { it.state == MachineConnection.State.CONNECTED } } ?: return
+            }
             val (route, auth) = entry.connection.currentAuth()
+            val ifNoneMatch = if (controller.sync.hasProjection) controller.etag else null
             // The recent window first, with a cursor for older pages; an older machine without
             // the route sends the whole thread.
-            val snapshot = when (val bounded = engine.http.threadBoundedSnapshot(auth, route.httpBase, threadId)) {
-                is com.specwithcode.transport.MachineHttp.BoundedThread.Present -> bounded.snapshot
-                com.specwithcode.transport.MachineHttp.BoundedThread.Missing -> null
-                com.specwithcode.transport.MachineHttp.BoundedThread.Unsupported -> engine.http.threadSnapshot(auth, route.httpBase, threadId)
-            }
-            if (snapshot != null) {
-                controller.sync.seed(snapshot)
-                controller.loadError = null
-            } else if (!controller.sync.hasProjection) {
-                controller.loadError = "This conversation is no longer on ${entry.label}."
+            when (val bounded = engine.http.threadBoundedSnapshot(auth, route.httpBase, threadId, ifNoneMatch = ifNoneMatch)) {
+                MachineHttp.BoundedThread.NotModified -> {
+                    val hadError = controller.loadError != null
+                    controller.loadError = null
+                    val becameSync = controller.sync.confirmSynchronized()
+                    if (hadError || becameSync) render(controller)
+                    return
+                }
+                is MachineHttp.BoundedThread.Present -> {
+                    controller.sync.seed(bounded.snapshot)
+                    controller.etag = bounded.etag
+                    controller.loadError = null
+                    engine.threadSnapshotCache?.let { cache ->
+                        val envId = controller.environmentId
+                        engine.scope.launch(Dispatchers.IO) {
+                            cache.save(envId, threadId, bounded.snapshot, bounded.etag)
+                        }
+                    }
+                }
+                MachineHttp.BoundedThread.Missing -> {
+                    engine.threadSnapshotCache?.let { cache ->
+                        val envId = controller.environmentId
+                        engine.scope.launch(Dispatchers.IO) { cache.remove(envId, threadId) }
+                    }
+                    if (!controller.sync.hasProjection) {
+                        controller.loadError = "This conversation is no longer on ${entry.label}."
+                    }
+                }
+                MachineHttp.BoundedThread.Unsupported -> {
+                    val snapshot = engine.http.threadSnapshot(auth, route.httpBase, threadId)
+                    if (snapshot != null) {
+                        controller.sync.seed(snapshot)
+                        controller.etag = null
+                        controller.loadError = null
+                        engine.threadSnapshotCache?.let { cache ->
+                            val envId = controller.environmentId
+                            engine.scope.launch(Dispatchers.IO) { cache.save(envId, threadId, snapshot, null) }
+                        }
+                    } else if (!controller.sync.hasProjection) {
+                        controller.loadError = "This conversation is no longer on ${entry.label}."
+                    }
+                }
             }
             render(controller)
         } catch (e: CancellationException) {
@@ -338,6 +452,10 @@ internal class SessionHub(private val engine: LiveEngine) {
     }
 
     fun machineRemoved(environmentId: String) {
+        retained.keys.removeAll { it.environmentId == environmentId }
+        engine.threadSnapshotCache?.let { cache ->
+            engine.scope.launch(Dispatchers.IO) { cache.removeMachine(environmentId) }
+        }
         for (controller in controllers.values.filter { it.environmentId == environmentId }) {
             controller.job?.cancel()
             controller.loadError = SyncError.UnknownMachine.message

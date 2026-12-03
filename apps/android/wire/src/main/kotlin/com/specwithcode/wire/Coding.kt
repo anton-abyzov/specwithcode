@@ -1,5 +1,6 @@
 package com.specwithcode.wire
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
@@ -17,8 +18,10 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.serializer
+import java.io.ByteArrayInputStream
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -65,6 +68,11 @@ inline fun <reified T> JsonElement.decode(): T = WireJson.decodeFromJsonElement(
 /** Encodes a typed model as a raw value. */
 inline fun <reified T> T.toJsonValue(): JsonElement = WireJson.encodeToJsonElement(serializer<T>(), this)
 
+/** Decodes directly from UTF-8 bytes without allocating an intermediate String. */
+@OptIn(ExperimentalSerializationApi::class)
+fun <T> Json.decodeFromUtf8Bytes(serializer: KSerializer<T>, bytes: ByteArray): T =
+    decodeFromStream(serializer, ByteArrayInputStream(bytes))
+
 /** A failure to read a wire value. */
 class WireDecodingException(message: String, cause: Throwable? = null) : SerializationException(message, cause)
 
@@ -75,10 +83,70 @@ object WireDates {
         DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
 
     /** Parses `DateTimeUtc` (always with milliseconds) and lenient `IsoDateTime` strings. */
-    fun parse(text: String): Instant? = try {
-        OffsetDateTime.parse(text, DateTimeFormatter.ISO_OFFSET_DATE_TIME).toInstant()
-    } catch (_: DateTimeParseException) {
-        null
+    fun parse(text: String): Instant? {
+        parseFastUtc(text)?.let { return it }
+        return try {
+            OffsetDateTime.parse(text, DateTimeFormatter.ISO_OFFSET_DATE_TIME).toInstant()
+        } catch (_: DateTimeParseException) {
+            null
+        }
+    }
+
+    /** Zero-allocation ASCII parser for `YYYY-MM-DDTHH:MM:SS(.f+)?Z`; null falls back to DateTimeFormatter. */
+    private fun parseFastUtc(s: String): Instant? {
+        val len = s.length
+        if (len < 20 || s[len - 1] != 'Z') return null
+        if (s[4] != '-' || s[7] != '-' || (s[10] != 'T' && s[10] != 't') || s[13] != ':' || s[16] != ':') return null
+        val year = digits4(s, 0)
+        val month = digits2(s, 5)
+        val day = digits2(s, 8)
+        val hour = digits2(s, 11)
+        val minute = digits2(s, 14)
+        val second = digits2(s, 17)
+        if (year < 0 || month !in 1..12 || day !in 1..31 || hour !in 0..23 || minute !in 0..59 || second !in 0..59) {
+            return null
+        }
+        val maxDay = when (month) {
+            2 -> if ((year % 4 == 0 && year % 100 != 0) || year % 400 == 0) 29 else 28
+            4, 6, 9, 11 -> 30
+            else -> 31
+        }
+        if (day > maxDay) return null
+        var nanos = 0L
+        if (len > 20) {
+            if (s[19] != '.') return null
+            val fracEnd = len - 1
+            if (fracEnd <= 20 || fracEnd - 20 > 9) return null
+            var scale = 100_000_000L
+            for (i in 20 until fracEnd) {
+                val d = s[i] - '0'
+                if (d < 0 || d > 9) return null
+                nanos += d * scale
+                scale /= 10L
+            }
+        }
+        // Howard Hinnant's civil-to-days algorithm (epoch 1970-01-01).
+        val y = (if (month <= 2) year - 1 else year).toLong()
+        val era = (if (y >= 0) y else y - 399) / 400
+        val yoe = y - era * 400
+        val mAdj = month + (if (month > 2) -3 else 9)
+        val doy = (153L * mAdj + 2L) / 5L + day - 1L
+        val doe = yoe * 365L + yoe / 4L - yoe / 100L + doy
+        val days = era * 146097L + doe - 719468L
+        val epochSec = days * 86400L + hour * 3600L + minute * 60L + second
+        return Instant.ofEpochSecond(epochSec, nanos)
+    }
+
+    private fun digits2(s: String, i: Int): Int {
+        val d0 = s[i] - '0'
+        val d1 = s[i + 1] - '0'
+        return if (d0 in 0..9 && d1 in 0..9) d0 * 10 + d1 else -1
+    }
+
+    private fun digits4(s: String, i: Int): Int {
+        val a = digits2(s, i)
+        val b = digits2(s, i + 2)
+        return if (a >= 0 && b >= 0) a * 100 + b else -1
     }
 
     /** Formats like JavaScript `Date.toISOString()`: UTC with milliseconds. */

@@ -514,7 +514,9 @@ public final class ChatSession: Identifiable {
   /// A thread's project, as the engine knows it: set even for a subagent's
   /// child or an archived thread, which are in no project list.
   public var projectTitle: String?
-  public var rows: [TranscriptRow] = []
+  public var rows: [TranscriptRow] = [] {
+    didSet { rowsRevision &+= 1 }
+  }
   /// True from the moment the first cached or live data arrives.
   public var isLoaded = false
   /// Content came from the disk cache and is not live yet. Stop and queue stay disabled.
@@ -539,6 +541,14 @@ public final class ChatSession: Identifiable {
   public var lastError: String?
   /// The conversation could not be loaded; `AppEngine.reload` tries again.
   public var loadError: String?
+  /// True when the server holds older history pages beyond the current bounded window.
+  public var hasMoreHistory = false
+  /// True while an older history page is being fetched from the server.
+  public var isLoadingHistory = false
+  /// Last error fetching an older history page.
+  public var historyError: String?
+  /// Monotonically incremented whenever `rows` changes, for O(1) view-layer fold memoization.
+  public var rowsRevision = 0
   /// Opening this chat may create the project's coordinator thread.
   public var startsCoordinator = true
 
@@ -668,6 +678,8 @@ public protocol AppEngine: AnyObject {
   func close(_ session: ChatSession)
   /// Loads an open conversation again after `loadError`.
   func reload(_ session: ChatSession)
+  /// Fetches the next older history page from the server for a bounded session.
+  func loadOlderHistory(_ session: ChatSession)
   func send(_ text: String, images: [OutgoingImage], to target: ChatTarget) async throws
   /// Sends with the model and options for this message, as the desktop's composer does.
   func send(_ text: String, images: [OutgoingImage], modelSelection: ModelSelection?, to target: ChatTarget) async throws
@@ -771,6 +783,8 @@ extension AppEngine {
     close(session)
     open(session)
   }
+
+  public func loadOlderHistory(_ session: ChatSession) {}
 
   public func setReplyStyle(_ style: ReplyStyle, for project: ProjectRef) async throws {
     throw SyncError.sendBlocked(MachineReplyStyles.updateNeededReason)
@@ -966,6 +980,11 @@ public final class AppModel {
     let remaining = (sessionViewers[session.id] ?? 1) - 1
     sessionViewers[session.id] = remaining > 0 ? remaining : nil
     if remaining <= 0 { engine.close(session) }
+  }
+
+  /// Fetches older history from the machine when a bounded transcript reaches its top.
+  public func loadOlderHistory(_ session: ChatSession) {
+    engine.loadOlderHistory(session)
   }
 
   /// The shared session for a target; views call `openSession` on appear.

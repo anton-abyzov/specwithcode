@@ -628,6 +628,8 @@ export interface ProjectionStoreV2Shape {
     options: {
       /** Row fallback for histories without turn starts. */
       readonly rowLimit: number;
+      /** Optional cap for the single-turn row budget when `boundLongTurns` is enabled. */
+      readonly turnRowLimit?: number | undefined;
       /** User-turn window, with extra anchors for the inclusive cursor and has-more check. */
       readonly userTurnLimit?: number | undefined;
       readonly anchorItemId?: TurnItemId | undefined;
@@ -3250,6 +3252,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       threadId: ThreadId,
       window?: {
         readonly rowLimit: number;
+        readonly turnRowLimit?: number | undefined;
         readonly userTurnLimit?: number | undefined;
         readonly anchorItemId?: TurnItemId | undefined;
         readonly requiredRunId?: RunId | undefined;
@@ -3261,6 +3264,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       filter?: ProjectionRecordFilter,
     ) =>
       Effect.gen(function* () {
+        const effectiveTurnRowLimit =
+          window?.turnRowLimit !== undefined
+            ? Math.max(1, Math.min(THREAD_HISTORY_PAGE_POLICY.maxTurnItems, window.turnRowLimit))
+            : THREAD_HISTORY_PAGE_POLICY.maxTurnItems;
+        const effectiveTurnSnapshotRowLimit =
+          window?.turnRowLimit !== undefined
+            ? effectiveTurnRowLimit + 2
+            : THREAD_HISTORY_TURN_SNAPSHOT_ROW_LIMIT;
         const threadRows = yield* sql<PayloadRow>`
           SELECT payload_json
           FROM orchestration_v2_projection_threads
@@ -3383,7 +3394,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                     SELECT 1
                     FROM eligible
                     WHERE ordinal >= (SELECT MAX(ordinal) FROM user_anchors)
-                    LIMIT ${THREAD_HISTORY_PAGE_POLICY.maxTurnItems + 1}
+                    LIMIT ${effectiveTurnRowLimit + 1}
                   )
                 ), selected AS (
                   SELECT payload_json, ordinal, turn_item_id, run_id, type
@@ -3396,8 +3407,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                     WHEN ${window.boundLongTurns === true ? 0 : 1} = 1
                       AND (SELECT COUNT(*) FROM user_anchors) > 0 THEN -1
                     WHEN (SELECT row_count FROM latest_user_turn)
-                      BETWEEN 1 AND ${THREAD_HISTORY_PAGE_POLICY.maxTurnItems}
-                      THEN ${THREAD_HISTORY_TURN_SNAPSHOT_ROW_LIMIT}
+                      BETWEEN 1 AND ${effectiveTurnRowLimit}
+                      THEN ${effectiveTurnSnapshotRowLimit}
                     ELSE ${window.rowLimit}
                   END
                 ), oldest_selected AS (
@@ -3458,7 +3469,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                     AND ordinal = (SELECT MAX(ordinal) FROM user_anchors)
                     AND json_extract(payload_json, '$.createdBy') = 'user'
                     AND (SELECT row_count FROM latest_user_turn)
-                      > ${THREAD_HISTORY_PAGE_POLICY.maxTurnItems}
+                      > ${effectiveTurnRowLimit}
                   LIMIT 1
                 )
                 UNION ALL
@@ -3918,6 +3929,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       seenThreadIds: ReadonlySet<ThreadId>,
       window?: {
         readonly rowLimit: number;
+        readonly turnRowLimit?: number | undefined;
         readonly userTurnLimit?: number | undefined;
         readonly anchorItemId?: TurnItemId | undefined;
         readonly requiredRunId?: RunId | undefined;
@@ -4030,6 +4042,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                   historyAnchor.threadId !== forkedFrom.threadId;
                 return {
                   rowLimit: window.rowLimit,
+                  ...(window.turnRowLimit === undefined
+                    ? {}
+                    : { turnRowLimit: window.turnRowLimit }),
                   userTurnLimit: window.userTurnLimit,
                   boundLongTurns: window.boundLongTurns,
                   report: window.report,
@@ -5856,6 +5871,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             const boundLongTurns = options.boundLongTurns === true;
             const windowProjection = yield* readProjection(threadId, new Set(), {
               rowLimit: options.rowLimit,
+              ...(options.turnRowLimit === undefined ? {} : { turnRowLimit: options.turnRowLimit }),
               userTurnLimit: options.userTurnLimit,
               boundLongTurns,
               report,
@@ -7816,14 +7832,25 @@ export const layerMemory: Layer.Layer<ProjectionStoreV2> = Layer.effect(
             // bounded long turns, whole turns while the newest user turn fits
             // the turn row budget, otherwise the row limit.
             const boundLongTurns = options.boundLongTurns === true;
+            const effectiveTurnRowLimit =
+              options.turnRowLimit !== undefined
+                ? Math.max(
+                    1,
+                    Math.min(THREAD_HISTORY_PAGE_POLICY.maxTurnItems, options.turnRowLimit),
+                  )
+                : THREAD_HISTORY_PAGE_POLICY.maxTurnItems;
+            const effectiveTurnSnapshotRowLimit =
+              options.turnRowLimit !== undefined
+                ? effectiveTurnRowLimit + 2
+                : THREAD_HISTORY_TURN_SNAPSHOT_ROW_LIMIT;
             const latestTurnRows = anchors.length > 0 ? anchorIndex - anchors.at(-1)! : 0;
             const rowLimit =
               !boundLongTurns && anchors.length > 0
                 ? candidates.length
                 : options.rowLimit > 0 &&
                     latestTurnRows > 0 &&
-                    latestTurnRows <= THREAD_HISTORY_PAGE_POLICY.maxTurnItems
-                  ? THREAD_HISTORY_TURN_SNAPSHOT_ROW_LIMIT
+                    latestTurnRows <= effectiveTurnRowLimit
+                  ? effectiveTurnSnapshotRowLimit
                   : options.rowLimit;
             const sliceStart = Math.max(start, anchorIndex - Math.max(0, rowLimit));
             const visibleTurnItems = candidates.slice(sliceStart);
