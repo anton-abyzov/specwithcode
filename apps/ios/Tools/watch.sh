@@ -79,7 +79,9 @@ roundtrip() {
   mkdir -p "$OUT/roundtrip"
   xcrun simctl terminate "$phone" "$PHONE_BUNDLE" >/dev/null 2>&1 || true
   xcrun simctl terminate "$watch" "$WATCH_BUNDLE" >/dev/null 2>&1 || true
-  xcrun simctl launch "$phone" "$PHONE_BUNDLE" -SWCFixture default >/dev/null
+  # PHONE_ARGS="" launches the iPhone app on its real machines instead of sample data.
+  # shellcheck disable=SC2086
+  xcrun simctl launch "$phone" "$PHONE_BUNDLE" ${PHONE_ARGS--SWCFixture default} >/dev/null
   sleep 6
   rm -f "$(xcrun simctl get_app_container "$watch" "$WATCH_BUNDLE" data)/Documents/roundtrip.json"
   xcrun simctl launch "$watch" "$WATCH_BUNDLE" -SWCWatchSay "${SAY:-What is running?}" >/dev/null

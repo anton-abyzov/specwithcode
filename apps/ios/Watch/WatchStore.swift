@@ -16,6 +16,8 @@ final class WatchSessionModel: Identifiable, Hashable {
   /// When what was heard is sent by itself; nil waits for a tap.
   var sendsAt: Date?
   @ObservationIgnored var countdown: Task<Void, Never>?
+  /// Looks at the chat again while a reply is awaited.
+  @ObservationIgnored var watcher: Task<Void, Never>?
   /// Counts up each time the session wants the system dictation sheet.
   var listenRequests = 0
 
@@ -46,6 +48,8 @@ final class WatchStore {
   @ObservationIgnored private var wantsTalk = false
   /// How long a sent message may go without any sign of its run.
   static let replyWait: Duration = .seconds(20)
+  /// How many times it looks again before leaving it to pushes (10 minutes).
+  static let replyLooks = 30
 
   init(link: any PhoneLinking, speaker: any Speaking, settings: WatchSettings, listensByItself: Bool = true, isStill: Bool = false) {
     self.isStill = isStill
@@ -116,6 +120,7 @@ final class WatchStore {
       guard let session, session.target == target else { return }
       speaker.stop()
       session.countdown?.cancel()
+      session.watcher?.cancel()
       self.session = nil
     }
   }
@@ -149,6 +154,7 @@ final class WatchStore {
     guard let session else { return }
     speaker.stop()
     session.countdown?.cancel()
+    session.watcher?.cancel()
     self.session = nil
     Task { _ = await link.send(.close(session.target)) }
   }
@@ -220,16 +226,20 @@ final class WatchStore {
     }
   }
 
-  /// A sent message that shows no run and no reply does not leave the watch
-  /// thinking for ever: look once more, then say so.
+  /// While the watch waits for a reply it looks at the chat again now and
+  /// then: a push that got lost must not leave it thinking for ever. A send
+  /// that never shows a run or a reply says so.
   private func watchForReply(in session: WatchSessionModel) {
-    Task { [weak self, weak session] in
-      try? await Task.sleep(for: Self.replyWait)
-      guard let self, let session, self.session === session, session.state.awaitingRun else { return }
-      let look = await self.link.send(.open(session.target))
-      guard self.session === session else { return }
-      if let chat = look.conversation { self.apply(chat, to: session) }
-      if session.state.awaitingRun { session.state.failed(PhoneLinkCopy.noReplySeen) }
+    session.watcher?.cancel()
+    session.watcher = Task { [weak self, weak session] in
+      for round in 0..<Self.replyLooks {
+        try? await Task.sleep(for: Self.replyWait)
+        guard !Task.isCancelled, let self, let session, self.session === session, session.state.phase == .thinking else { return }
+        let look = await self.link.send(.open(session.target))
+        guard !Task.isCancelled, self.session === session else { return }
+        if let chat = look.conversation { self.apply(chat, to: session) }
+        if round == 0, session.state.awaitingRun { session.state.failed(PhoneLinkCopy.noReplySeen) }
+      }
     }
   }
 
@@ -241,6 +251,7 @@ final class WatchStore {
     guard self.session === session else { return }
     if reply.ok {
       if let chat = reply.conversation { apply(chat, to: session) }
+      watchForReply(in: session)
     } else {
       session.state.failed(reply.message ?? PhoneLinkCopy.noAnswer)
     }
