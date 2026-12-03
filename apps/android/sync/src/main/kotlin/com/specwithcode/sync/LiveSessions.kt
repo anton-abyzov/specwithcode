@@ -84,6 +84,9 @@ internal class SessionHub(private val engine: LiveEngine) {
         var job: Job? = null
         var seedJob: Job? = null
         var seedThreadId: String? = null
+        var followGeneration = 0
+        var seedGeneration = -1
+        var seedSettledGeneration = -1
         var missingThreadId: String? = null
         val pending = mutableListOf<PendingMessage>()
         var loadError: String? = null
@@ -199,7 +202,7 @@ internal class SessionHub(private val engine: LiveEngine) {
             }
             // Kick off bounded HTTP seeding immediately using cached/known credentials without
             // waiting for WebSocket `CONNECTED`.
-            startSeed(controller, entry, knownThreadId)
+            startSeed(controller, entry, knownThreadId, generation = controller.followGeneration)
         }
         render(controller)
         combine(entry.connection.socket, controller.restart) { socket, _ -> socket }.collectLatest { socket ->
@@ -217,13 +220,14 @@ internal class SessionHub(private val engine: LiveEngine) {
         }
     }
 
-    private fun startSeed(controller: Controller, entry: LiveEngine.MachineEntry, threadId: String) {
+    private fun startSeed(controller: Controller, entry: LiveEngine.MachineEntry, threadId: String, generation: Int) {
         val existing = controller.seedJob
         if (existing != null && existing.isActive && controller.seedThreadId == threadId) return
         existing?.cancel()
         controller.seedThreadId = threadId
+        controller.seedGeneration = generation
         controller.seedJob = engine.scope.launch {
-            seedThread(controller, entry, threadId)
+            seedThread(controller, entry, threadId, generation)
         }
     }
 
@@ -299,11 +303,17 @@ internal class SessionHub(private val engine: LiveEngine) {
             hydrateFromCache(controller, entry, threadId)
         }
         // Without the server's completion marker a resumed stream never says `synchronized`.
+        val generation = controller.followGeneration
+        controller.followGeneration = generation + 1
         val marker = entry.config?.threadResumeCompletionMarker == true
         controller.sync.begin(threadId, awaitsMarker = marker)
         render(controller)
-        if (controller.seedThreadId != threadId || (controller.seedJob?.isActive != true && !controller.sync.isSynchronized)) {
-            startSeed(controller, entry, threadId)
+        val alreadySeededForGeneration =
+            controller.seedThreadId == threadId &&
+                controller.seedGeneration == generation &&
+                (controller.seedJob?.isActive == true || controller.seedSettledGeneration == generation)
+        if (!alreadySeededForGeneration && !controller.sync.isSynchronized) {
+            startSeed(controller, entry, threadId, generation)
         }
         val activeSeed = controller.seedJob
         if (activeSeed != null && activeSeed.isActive) {
@@ -351,7 +361,12 @@ internal class SessionHub(private val engine: LiveEngine) {
         }
     }
 
-    private suspend fun seedThread(controller: Controller, entry: LiveEngine.MachineEntry, threadId: String) {
+    private suspend fun seedThread(
+        controller: Controller,
+        entry: LiveEngine.MachineEntry,
+        threadId: String,
+        generation: Int,
+    ) {
         try {
             val (route, auth) = entry.connection.bestHttpAuth() ?: run {
                 if (entry.connection.status.value.state != MachineConnection.State.CONNECTED) {
@@ -366,6 +381,7 @@ internal class SessionHub(private val engine: LiveEngine) {
                 MachineHttp.BoundedThread.NotModified -> {
                     if (controllers[controller.target] !== controller || controller.threadId != threadId) return
                     if (ifNoneMatch != null && controller.etag != ifNoneMatch) return
+                    controller.seedSettledGeneration = generation
                     controller.missingThreadId = null
                     val hadError = controller.loadError != null
                     controller.loadError = null
@@ -375,6 +391,7 @@ internal class SessionHub(private val engine: LiveEngine) {
                 }
                 is MachineHttp.BoundedThread.Present -> {
                     if (controllers[controller.target] !== controller || controller.threadId != threadId) return
+                    controller.seedSettledGeneration = generation
                     if (controller.sync.threadId != threadId) {
                         controller.sync.begin(threadId, awaitsMarker = entry.config?.threadResumeCompletionMarker == true)
                     }
@@ -391,6 +408,7 @@ internal class SessionHub(private val engine: LiveEngine) {
                 }
                 MachineHttp.BoundedThread.Missing -> {
                     if (controllers[controller.target] !== controller || controller.threadId != threadId) return
+                    controller.seedSettledGeneration = generation
                     controller.sync.clear()
                     controller.etag = null
                     controller.derived = null
@@ -406,6 +424,7 @@ internal class SessionHub(private val engine: LiveEngine) {
                     when (val legacy = engine.http.threadSnapshot(auth, route.httpBase, threadId)) {
                         is MachineHttp.LegacyThread.Present -> {
                             if (controllers[controller.target] !== controller || controller.threadId != threadId) return
+                            controller.seedSettledGeneration = generation
                             if (controller.sync.threadId != threadId) {
                                 controller.sync.begin(threadId, awaitsMarker = entry.config?.threadResumeCompletionMarker == true)
                             }
@@ -420,6 +439,7 @@ internal class SessionHub(private val engine: LiveEngine) {
                         }
                         MachineHttp.LegacyThread.Missing -> {
                             if (controllers[controller.target] !== controller || controller.threadId != threadId) return
+                            controller.seedSettledGeneration = generation
                             controller.sync.clear()
                             controller.etag = null
                             controller.derived = null
@@ -434,6 +454,9 @@ internal class SessionHub(private val engine: LiveEngine) {
                         MachineHttp.LegacyThread.Unsupported -> {
                             // Older machine or proxy without HTTP thread snapshot route: leave any
                             // live/cached state intact and let the WebSocket stream deliver it.
+                            if (controllers[controller.target] === controller && controller.threadId == threadId) {
+                                controller.seedSettledGeneration = generation
+                            }
                             return
                         }
                     }
