@@ -308,15 +308,14 @@ public enum ThreadReducer {
     }
 
     let freshTailKeys = Set(freshTail.map { historyKey($0) })
-    let oldTailKeys = Set(
-      current.visibleTurnItems.compactMap { row -> String? in
-        let key = historyKey(row)
-        if key == initialPinKey || pagedHistoryKeys.contains(key) { return nil }
-        return key
-      }
-    )
-    if !oldTailKeys.isEmpty && !freshTailKeys.isEmpty && oldTailKeys.isDisjoint(with: freshTailKeys) {
-      return nil
+    let oldTailKeys = current.visibleTurnItems.compactMap { row -> String? in
+      let key = historyKey(row)
+      if key == initialPinKey || pagedHistoryKeys.contains(key) { return nil }
+      return key
+    }
+    if !oldTailKeys.isEmpty {
+      guard !freshTailKeys.isEmpty else { return nil }
+      guard oldTailKeys.allSatisfy({ freshTailKeys.contains($0) }) else { return nil }
     }
 
     var mergedVisible: [ProjectedTurnItem] = []

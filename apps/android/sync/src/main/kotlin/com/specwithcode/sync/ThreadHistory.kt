@@ -159,13 +159,13 @@ object ThreadHistory {
             return null
         }
 
-        val oldTailKeys = HashSet<String>()
+        val oldTailKeys = ArrayList<String>()
         for (row in existing.visibleTurnItems) {
             val k = key(row)
             if (k == incomingPinKey || k in pagedHistoryKeys) continue
             oldTailKeys += k
         }
-        if (oldTailKeys.isNotEmpty() && freshTailKeys.isNotEmpty() && oldTailKeys.none { it in freshTailKeys }) {
+        if (oldTailKeys.isNotEmpty() && !freshTailKeys.containsAll(oldTailKeys)) {
             return null
         }
 

@@ -425,4 +425,65 @@ class ThreadOpenSpeedTest {
         assertEquals(listOf("other-pin", "tail-1"), sync.projection?.visibleTurnItems?.map { it.item.id })
         assertEquals("cursor-shifted", sync.history.historyCursor)
     }
+
+    @Test
+    fun narrowerSameSequenceRefreshResetsPaginationInsteadOfDroppingMiddleTurns() {
+        val sync = ThreadSync()
+        sync.begin("t-narrow", awaitsMarker = false)
+
+        val i0 = userItem("i-0", "t-narrow", ordinal = 0, text = "Old paged turn")
+        val i1 = userItem("i-1", "t-narrow", ordinal = 1, text = "Middle turn 1")
+        val i2 = assistantItem("i-2", "t-narrow", ordinal = 2, text = "Middle turn 2")
+        val i3 = userItem("i-3", "t-narrow", ordinal = 3, text = "Recent turn 3")
+        val i4 = assistantItem("i-4", "t-narrow", ordinal = 4, text = "Recent turn 4")
+
+        // WS loads wider 4-item window [i-1..i-4] at seq 60.
+        val wide = ThreadSnapshot(
+            snapshotSequence = 60,
+            projection = ThreadProjection(
+                thread = appThread("t-narrow"),
+                visibleTurnItems = listOf(i1, i2, i3, i4).mapIndexed { idx, item ->
+                    ProjectedTurnItem(idx, TurnItemVisibility.Local, "t-narrow", item.id, item)
+                },
+            ),
+            historyCursor = "cur-before-i1",
+            hasMoreHistory = true,
+        )
+        assertNotNull(sync.seed(wide, synchronized = true))
+
+        // User pages in older item i-0 (exhausting history).
+        val req = assertNotNull(sync.beginHistoryPage("t-narrow", "cur-before-i1"))
+        assertTrue(
+            sync.applyHistoryPage(
+                "t-narrow",
+                req,
+                ThreadHistoryPage(
+                    snapshotSequence = 60,
+                    items = listOf(ProjectedTurnItem(0, TurnItemVisibility.Local, "t-narrow", i0.id, i0)),
+                    nextCursor = null,
+                    hasMoreHistory = false,
+                ),
+            ),
+        )
+        assertEquals(listOf("i-0", "i-1", "i-2", "i-3", "i-4"), sync.projection?.visibleTurnItems?.map { it.item.id })
+
+        // Delayed HTTP /bounded response at the SAME sequence 60 arrives with only [i-3, i-4] and cursor "cur-before-i3".
+        // Even though [i-3, i-4] overlaps oldTail [i-1..i-4], merging would drop i-1 and i-2 permanently with no cursor.
+        // Instead it must reset pagination to [i-3, i-4] with cursor "cur-before-i3" so i-1..i-2 remain recoverable.
+        val narrow = ThreadSnapshot(
+            snapshotSequence = 60,
+            projection = ThreadProjection(
+                thread = appThread("t-narrow"),
+                visibleTurnItems = listOf(i3, i4).mapIndexed { idx, item ->
+                    ProjectedTurnItem(idx, TurnItemVisibility.Local, "t-narrow", item.id, item)
+                },
+            ),
+            historyCursor = "cur-before-i3",
+            hasMoreHistory = true,
+        )
+        assertNotNull(sync.seed(narrow, synchronized = true))
+        assertEquals(listOf("i-3", "i-4"), sync.projection?.visibleTurnItems?.map { it.item.id })
+        assertTrue(sync.history.hasMoreHistory)
+        assertEquals("cur-before-i3", sync.history.historyCursor)
+    }
 }

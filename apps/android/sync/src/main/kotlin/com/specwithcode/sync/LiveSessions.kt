@@ -222,7 +222,7 @@ internal class SessionHub(private val engine: LiveEngine) {
 
     private fun startSeed(controller: Controller, entry: LiveEngine.MachineEntry, threadId: String, generation: Int) {
         val existing = controller.seedJob
-        if (existing != null && existing.isActive && controller.seedThreadId == threadId) return
+        if (existing != null && existing.isActive && controller.seedThreadId == threadId && controller.seedGeneration == generation) return
         existing?.cancel()
         controller.seedThreadId = threadId
         controller.seedGeneration = generation
@@ -379,7 +379,7 @@ internal class SessionHub(private val engine: LiveEngine) {
             // the route sends the whole thread.
             when (val bounded = engine.http.threadBoundedSnapshot(auth, route.httpBase, threadId, ifNoneMatch = ifNoneMatch)) {
                 MachineHttp.BoundedThread.NotModified -> {
-                    if (controllers[controller.target] !== controller || controller.threadId != threadId) return
+                    if (controllers[controller.target] !== controller || controller.threadId != threadId || controller.seedGeneration != generation) return
                     if (ifNoneMatch != null && controller.etag != ifNoneMatch) return
                     controller.seedSettledGeneration = generation
                     controller.missingThreadId = null
@@ -390,7 +390,7 @@ internal class SessionHub(private val engine: LiveEngine) {
                     return
                 }
                 is MachineHttp.BoundedThread.Present -> {
-                    if (controllers[controller.target] !== controller || controller.threadId != threadId) return
+                    if (controllers[controller.target] !== controller || controller.threadId != threadId || controller.seedGeneration != generation) return
                     controller.seedSettledGeneration = generation
                     if (controller.sync.threadId != threadId) {
                         controller.sync.begin(threadId, awaitsMarker = entry.config?.threadResumeCompletionMarker == true)
@@ -407,7 +407,7 @@ internal class SessionHub(private val engine: LiveEngine) {
                     }
                 }
                 MachineHttp.BoundedThread.Missing -> {
-                    if (controllers[controller.target] !== controller || controller.threadId != threadId) return
+                    if (controllers[controller.target] !== controller || controller.threadId != threadId || controller.seedGeneration != generation) return
                     controller.seedSettledGeneration = generation
                     controller.sync.clear()
                     controller.etag = null
@@ -423,7 +423,7 @@ internal class SessionHub(private val engine: LiveEngine) {
                 MachineHttp.BoundedThread.Unsupported -> {
                     when (val legacy = engine.http.threadSnapshot(auth, route.httpBase, threadId)) {
                         is MachineHttp.LegacyThread.Present -> {
-                            if (controllers[controller.target] !== controller || controller.threadId != threadId) return
+                            if (controllers[controller.target] !== controller || controller.threadId != threadId || controller.seedGeneration != generation) return
                             controller.seedSettledGeneration = generation
                             if (controller.sync.threadId != threadId) {
                                 controller.sync.begin(threadId, awaitsMarker = entry.config?.threadResumeCompletionMarker == true)
@@ -438,7 +438,7 @@ internal class SessionHub(private val engine: LiveEngine) {
                             }
                         }
                         MachineHttp.LegacyThread.Missing -> {
-                            if (controllers[controller.target] !== controller || controller.threadId != threadId) return
+                            if (controllers[controller.target] !== controller || controller.threadId != threadId || controller.seedGeneration != generation) return
                             controller.seedSettledGeneration = generation
                             controller.sync.clear()
                             controller.etag = null
@@ -454,7 +454,7 @@ internal class SessionHub(private val engine: LiveEngine) {
                         MachineHttp.LegacyThread.Unsupported -> {
                             // Older machine or proxy without HTTP thread snapshot route: leave any
                             // live/cached state intact and let the WebSocket stream deliver it.
-                            if (controllers[controller.target] === controller && controller.threadId == threadId) {
+                            if (controllers[controller.target] === controller && controller.threadId == threadId && controller.seedGeneration == generation) {
                                 controller.seedSettledGeneration = generation
                             }
                             return

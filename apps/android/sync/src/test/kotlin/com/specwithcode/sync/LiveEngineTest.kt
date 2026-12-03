@@ -123,6 +123,9 @@ class LiveEngineTest {
     /** Optional latch held before answering `/api/orchestration/threads/thr_1/bounded`. */
     @Volatile private var boundedThreadLatch: java.util.concurrent.CountDownLatch? = null
 
+    /** Optional custom dispatcher for `/api/orchestration/threads/thr_1/bounded`. */
+    @Volatile private var boundedThreadHandler: ((RecordedRequest) -> MockResponse)? = null
+
     /** Optional override for `/api/orchestration/threads/thr_1`; set to 404 response for legacy untagged 404 test. */
     @Volatile private var legacyThreadStatus: Int = 200
 
@@ -162,6 +165,7 @@ class LiveEngineTest {
                     }
                     "/api/orchestration/threads/thr_1/bounded" -> {
                         requests += "bounded boundLongTurns=${request.requestUrl?.queryParameter("boundLongTurns")}"
+                        boundedThreadHandler?.let { return it(request) }
                         boundedThreadLatch?.await(10, java.util.concurrent.TimeUnit.SECONDS)
                         val inm = request.getHeader("If-None-Match")
                         boundedIfNoneMatch += inm
@@ -1813,5 +1817,56 @@ class LiveEngineTest {
         assertTrue("GET /api/orchestration/threads/thr_1" in requests)
         model.closeSession(session)
         live.shutdown()
+    }
+
+    @Test
+    fun reconnectReplacesInFlightSeedAndRetriesHttpRevalidation(): Unit = runBlocking {
+        val projection = threadFixture.getValue("projection").jsonObject
+        val freshBoundedBody = JsonObject(
+            mapOf(
+                "snapshotSequence" to JsonPrimitive(108),
+                "projection" to projection,
+                "hasMoreHistory" to JsonPrimitive(false),
+            ),
+        ).toString()
+        val firstEntered = java.util.concurrent.CountDownLatch(1)
+        val releaseFirst = java.util.concurrent.CountDownLatch(1)
+        val attempts = java.util.concurrent.atomic.AtomicInteger(0)
+
+        boundedThreadHandler = { _ ->
+            when (attempts.incrementAndGet()) {
+                1 -> {
+                    firstEntered.countDown()
+                    releaseFirst.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                    MockResponse().setResponseCode(500)
+                }
+                else -> json(freshBoundedBody).setHeader("ETag", """W/"thr-1-seq-108"""")
+            }
+        }
+        // Keep the WS stream idle (not yet synchronized) so HTTP revalidation drives the snapshot on reconnect.
+        subscribeThreadChunk = "[]"
+
+        val (live, model) = start()
+        try {
+            eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
+            val session = model.session(ChatTarget.Thread(ThreadRef("env-1", "thr_1")))
+            model.openSession(session)
+
+            // Wait for generation 0's HTTP seed to enter the server and stall while WS connects.
+            assertTrue(firstEntered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            eventually { peers.takeIf { it.isNotEmpty() } }
+
+            // Force a socket reconnect while generation 0's HTTP seed is still in flight.
+            // Generation 1 must NOT reuse generation 0's hung seed: it must cancel/replace it
+            // and issue a fresh HTTP request that populates the thread even before attempt 1 releases.
+            peers.first().socket?.close(1001, "reconnect")
+            val loaded = eventually { session.value.takeIf { it.isLoaded && !it.isStale && it.rows.map { r -> r.id } == listOf("thr_1/ti_1") } }
+            assertEquals(listOf("thr_1/ti_1"), loaded.rows.map { it.id })
+            assertTrue(attempts.get() >= 2, "Expected reconnect to launch a new HTTP seed attempt, got ${attempts.get()}")
+            model.closeSession(session)
+        } finally {
+            releaseFirst.countDown()
+            live.shutdown()
+        }
     }
 }

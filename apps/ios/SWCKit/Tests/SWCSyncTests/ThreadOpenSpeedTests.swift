@@ -957,4 +957,92 @@ struct ThreadOpenSpeedTests {
     #expect(session.historyError == nil)
     engine.close(session)
   }
+
+  @Test func narrowerSameSequenceRefreshResetsPaginationInsteadOfDroppingMiddleTurns() async throws {
+    let sync = ThreadSync()
+    // WS initially delivers a wider window (items 1..4) at sequence 40.
+    let wide = try Self.makeCompactSnapshot(threadId: "thr_narrow", sequence: 40, itemCount: 4, hasMore: true, nextCursor: "cur-before-1")
+    _ = await sync.seed(threadId: "thr_narrow", snapshot: wide, authoritative: false)
+
+    // User pages in older item-0 (cursor now points before item-0, or exhausted).
+    let req = try #require(await sync.currentHistoryRequest())
+    let page = try WireCoding.decoder.decode(ThreadHistoryPage.self, from: Data(Self.historyPageJSON(threadId: "thr_narrow").utf8))
+    let expanded = await sync.applyHistoryPage(threadId: "thr_narrow", page: page, expectedCursor: req.cursor, expectedGeneration: req.generation)
+    #expect(expanded?.projection?.visibleTurnItems.map(\.sourceItemId) == ["item-0", "item-1", "item-2", "item-3", "item-4"])
+
+    // A delayed HTTP /bounded response at the SAME sequence 40 arrives with a narrower tail (only items 3..4)
+    // and cursor "cur-before-3". It overlaps oldTail (items 1..4) on items 3..4, so it MUST NOT keep
+    // paged item-0 + narrow tail [item-3, item-4] (which would permanently drop item-1 and item-2).
+    // Instead it resets pagination to the incoming window's cursor so item-1 and item-2 remain recoverable.
+    let narrowJSON = """
+    {
+      "snapshotSequence": 40,
+      "hasMoreHistory": true,
+      "historyCursor": "cur-before-3",
+      "projection": {
+        "thread": {
+          "id": "thr_narrow",
+          "projectId": "proj_1",
+          "title": "Narrow Refresh",
+          "providerInstanceId": "prov-1",
+          "modelSelection": { "provider": "claude", "model": "claude-sonnet-4-6" },
+          "runtimeMode": "full-access",
+          "interactionMode": "default",
+          "lineage": { "parentThreadId": null, "relationshipToParent": null, "rootThreadId": "thr_narrow" },
+          "createdAt": "2026-12-03T10:00:00.000Z",
+          "updatedAt": "2026-12-03T10:00:10.000Z"
+        },
+        "runs": [], "attempts": [], "nodes": [], "subagents": [],
+        "providerSessions": [], "providerThreads": [], "providerTurns": [],
+        "runtimeRequests": [], "messages": [], "plans": [],
+        "turnItems": [],
+        "visibleTurnItems": [
+          {
+            "position": 0,
+            "visibility": "local",
+            "sourceThreadId": "thr_narrow",
+            "sourceItemId": "item-3",
+            "item": {
+              "id": "item-3",
+              "threadId": "thr_narrow",
+              "runId": "run-1",
+              "ordinal": 3,
+              "type": "user_message",
+              "status": "completed",
+              "updatedAt": "2026-12-03T10:00:03.000Z",
+              "messageId": "msg-3",
+              "text": "Message 3"
+            }
+          },
+          {
+            "position": 1,
+            "visibility": "local",
+            "sourceThreadId": "thr_narrow",
+            "sourceItemId": "item-4",
+            "item": {
+              "id": "item-4",
+              "threadId": "thr_narrow",
+              "runId": "run-1",
+              "ordinal": 4,
+              "type": "assistant_message",
+              "status": "completed",
+              "updatedAt": "2026-12-03T10:00:04.000Z",
+              "messageId": "msg-4",
+              "text": "Message 4",
+              "streaming": false
+            }
+          }
+        ],
+        "queuedRuns": [], "checkpoints": [], "contextHandoffs": [], "usageEvents": [], "activities": []
+      }
+    }
+    """
+    let narrow = try WireCoding.decoder.decode(ThreadSnapshot.self, from: Data(narrowJSON.utf8))
+    let refreshed = await sync.seed(threadId: "thr_narrow", snapshot: narrow, authoritative: true)
+    #expect(refreshed?.projection?.visibleTurnItems.map(\.sourceItemId) == ["item-3", "item-4"])
+    #expect(refreshed?.hasMoreHistory == true)
+    let nextReq = try #require(await sync.currentHistoryRequest())
+    #expect(nextReq.cursor == "cur-before-3")
+    #expect(nextReq.generation > req.generation)
+  }
 }
