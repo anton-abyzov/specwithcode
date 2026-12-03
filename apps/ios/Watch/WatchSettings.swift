@@ -22,7 +22,7 @@ final class WatchSettings {
     coordinatorId = defaults.string(forKey: "coordinatorId")
     speaksReplies = defaults.object(forKey: "speaksReplies") as? Bool ?? true
     handsFree = defaults.object(forKey: "handsFree") as? Bool ?? true
-    sendsAfterPause = defaults.object(forKey: "sendsAfterPause") as? Bool ?? true
+    sendsAfterPause = defaults.object(forKey: "sendsAfterPause") as? Bool ?? false
     shortAnswers = defaults.object(forKey: "shortAnswers") as? Bool ?? true
     rate = defaults.string(forKey: "speechRate").flatMap(SpeechRate.init) ?? .normal
   }
