@@ -29,7 +29,11 @@ import {
   maxActiveRunsForCores,
 } from "./machineLoadPolicy.ts";
 import { thisMachineHardware } from "./thisMachineHardware.ts";
-import { resetThisMachineLoadCacheForTest, thisMachineLoadSample } from "./thisMachineLoad.ts";
+import {
+  invalidateThisMachineLoadCache,
+  resetThisMachineLoadCacheForTest,
+  thisMachineLoadSample,
+} from "./thisMachineLoad.ts";
 
 const decodeHardware = Schema.decodeUnknownSync(OrchestratorMcpMachineHardware);
 const decodeLoadSample = Schema.decodeUnknownSync(OrchestratorMcpMachineLoadSample);
@@ -101,6 +105,13 @@ describe("machineLoadPolicy", () => {
       evaluateMachineLoad(sample({ memoryAvailableGiB: 3.1 }), { cpuCores: 14, memoryGiB: 64 })
         .busyReasons,
     ).toEqual(["low memory (3.1 GB free)"]);
+
+    // Unrounded total RAM preserves the exact 5% threshold rather than shifting it via rounding.
+    // 63.4 GiB * 0.05 = 3.17 GiB (whereas rounding to 63 GiB would drop threshold to 3.15 GiB).
+    expect(
+      evaluateMachineLoad(sample({ memoryAvailableGiB: 3.16 }), { cpuCores: 14, memoryGiB: 63.4 })
+        .busy,
+    ).toBe(true);
   });
 
   it("marks sustained 5m CPU load >= 0.85/core as busy and stays neutral when load5mPerCore is omitted (Windows)", () => {
@@ -243,24 +254,118 @@ describe("thisMachineHardware and thisMachineLoadSample", () => {
             getShellSnapshot: () =>
               Effect.succeed({
                 threads: [
-                  { deletedAt: null, activeRunId: "r1", status: "running" },
-                  { deletedAt: null, activeRunId: "r2", status: "starting" },
-                  { deletedAt: null, activeRunId: null, status: "queued" },
-                  { deletedAt: null, activeRunId: "r3", status: "waiting" },
-                  { deletedAt: "2026-12-03T09:00:00.000Z", activeRunId: "r4", status: "running" },
-                  { deletedAt: null, activeRunId: null, status: "idle" },
+                  { deletedAt: null, archivedAt: null, activeRunId: "r1", status: "running" },
+                  { deletedAt: null, archivedAt: null, activeRunId: "r2", status: "starting" },
+                  {
+                    deletedAt: null,
+                    archivedAt: null,
+                    activeRunId: null,
+                    status: "queued",
+                    heldQueuedCount: 0,
+                  },
+                  // Active run whose status field was overwritten by a terminal/idle status still counts.
+                  {
+                    deletedAt: null,
+                    archivedAt: null,
+                    activeRunId: "r-active-completed",
+                    status: "completed",
+                  },
+                  // Waiting run has activeRunId: null and activityRunStatus: "waiting"; does not count.
+                  {
+                    deletedAt: null,
+                    archivedAt: null,
+                    activeRunId: null,
+                    status: "waiting",
+                    activityRunStatus: "waiting",
+                  },
+                  // Queued thread blocked behind a waiting activity is not runnable.
+                  {
+                    deletedAt: null,
+                    archivedAt: null,
+                    activeRunId: null,
+                    status: "queued",
+                    activityRunStatus: "waiting",
+                    heldQueuedCount: 0,
+                  },
+                  // Held or archived queued threads are not runnable.
+                  {
+                    deletedAt: null,
+                    archivedAt: null,
+                    activeRunId: null,
+                    status: "queued",
+                    heldQueuedCount: 1,
+                  },
+                  {
+                    deletedAt: null,
+                    archivedAt: "2026-12-03T09:30:00.000Z",
+                    activeRunId: null,
+                    status: "queued",
+                    heldQueuedCount: 0,
+                  },
+                  // Deleted thread is ignored.
+                  {
+                    deletedAt: "2026-12-03T09:00:00.000Z",
+                    archivedAt: null,
+                    activeRunId: "r4",
+                    status: "running",
+                  },
+                  { deletedAt: null, archivedAt: null, activeRunId: null, status: "idle" },
                 ],
               } as never),
           } as never),
         );
 
         expect(sampleValue).toBeDefined();
-        expect(sampleValue!.activeRuns).toBe(3);
+        expect(sampleValue!.activeRuns).toBe(4);
         expect(sampleValue!.cpuUtilization).toBe(0.25);
         expect(sampleValue!.memoryAvailableGiB).toBe(12);
         expect(sampleValue!.diskFreeGiB).toBe(50);
         expect(decodeLoadSample(sampleValue)).toEqual(sampleValue);
         expect(Object.values(sampleValue!).every((v) => v !== undefined)).toBe(true);
+      }),
+  );
+
+  it.effect(
+    "bypasses both load cache and shell snapshot cache on the next sample after invalidateThisMachineLoadCache",
+    () =>
+      Effect.gen(function* () {
+        const seenMaxAges: Array<number | undefined> = [];
+        let activeRunCount = 1;
+        const provideDeps = <A, E, R>(eff: Effect.Effect<A, E, R>) =>
+          eff.pipe(
+            Effect.provideService(HostResources, {
+              read: Effect.succeed({
+                sampledAt: 1_700_000_000_000,
+                cpuUtilization: 0.1,
+                cpuCount: 8,
+                availableMemoryBytes: 16 * 1024 ** 3,
+                totalMemoryBytes: 32 * 1024 ** 3,
+              }),
+            }),
+            Effect.provideService(ThreadManagementService, {
+              getShellSnapshot: (opts?: { readonly maxAgeMs?: number }) => {
+                seenMaxAges.push(opts?.maxAgeMs);
+                return Effect.succeed({
+                  threads: Array.from({ length: activeRunCount }, (_, index) => ({
+                    deletedAt: null,
+                    archivedAt: null,
+                    activeRunId: `r-${index}`,
+                    status: "running",
+                  })),
+                } as never);
+              },
+            } as never),
+          );
+
+        const first = yield* provideDeps(thisMachineLoadSample);
+        expect(first?.activeRuns).toBe(1);
+        expect(seenMaxAges).toEqual([5_000]);
+
+        activeRunCount = 2;
+        invalidateThisMachineLoadCache();
+        const second = yield* provideDeps(thisMachineLoadSample);
+        expect(second?.activeRuns).toBe(2);
+        expect(seenMaxAges).toEqual([5_000, 0]);
       }),
   );
 });

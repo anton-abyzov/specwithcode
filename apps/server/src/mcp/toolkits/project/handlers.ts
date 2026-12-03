@@ -102,6 +102,7 @@ import {
   placementSkippable,
 } from "./remoteLaunch.ts";
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
+import { invalidateThisMachineLoadCache } from "../../../fleet/thisMachineLoad.ts";
 import { routeTargets, routeToProject } from "./route.ts";
 import {
   holdsSeparateClones,
@@ -1123,6 +1124,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         );
         const thread = result.projection.thread;
         yield* recordLaunchOrigin(work, thread.id);
+        invalidateThisMachineLoadCache();
         const remoteWorkers = yield* Effect.serviceOption(RemoteWorkers.RemoteWorkers);
         if (Option.isSome(remoteWorkers) && remoteWorkers.value.recordLaunch !== undefined) {
           yield* remoteWorkers.value.recordLaunch("local");

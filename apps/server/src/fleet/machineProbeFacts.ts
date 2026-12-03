@@ -159,10 +159,70 @@ export {
 
 export interface ProbeLoadSnapshot {
   readonly at: number;
+  readonly seq?: number | undefined;
   readonly environmentId: string;
   readonly hardware?: OrchestratorMcpMachineHardware | undefined;
   readonly loadSample?: OrchestratorMcpMachineLoadSample | undefined;
 }
+
+export interface ProbeBeginToken {
+  readonly startedAt: number;
+  readonly seq: number;
+  readonly forgetEpoch: number;
+}
+
+interface RecordedLaunchEntry {
+  readonly at: number;
+  readonly seq: number;
+}
+
+const recordLaunchEntry = (
+  current: ReadonlyMap<string, ReadonlyArray<RecordedLaunchEntry>>,
+  machineId: string,
+  entry: RecordedLaunchEntry,
+): ReadonlyMap<string, ReadonlyArray<RecordedLaunchEntry>> => {
+  const prev = current.get(machineId) ?? [];
+  const next = [...prev.filter((item) => entry.at - item.at <= LOAD_FRESHNESS_MS), entry].slice(
+    -MAX_RECENT_LAUNCHES_PER_MACHINE,
+  );
+  return new Map(current).set(machineId, next);
+};
+
+const countUnobservedLaunchEntries = (
+  current: ReadonlyMap<string, ReadonlyArray<RecordedLaunchEntry>>,
+  machineId: string,
+  now: number,
+  probed: ProbeLoadSnapshot | undefined,
+): number => {
+  const entries = current.get(machineId);
+  if (!entries || entries.length === 0) return 0;
+  let count = 0;
+  for (const entry of entries) {
+    if (now - entry.at > LOAD_FRESHNESS_MS) continue;
+    if (probed !== undefined) {
+      if (probed.seq !== undefined) {
+        if (entry.seq <= probed.seq) continue;
+      } else if (entry.at <= probed.at) {
+        continue;
+      }
+    }
+    count++;
+  }
+  return count;
+};
+
+const toLaunchTimestamps = (
+  current: ReadonlyMap<string, ReadonlyArray<RecordedLaunchEntry>>,
+): ReadonlyMap<string, ReadonlyArray<number>> => {
+  const out = new Map<string, ReadonlyArray<number>>();
+  for (const [id, entries] of current) {
+    out.set(
+      id,
+      entries.map((entry) => entry.at),
+    );
+  }
+  return out;
+};
 
 export const buildCachedMachineFacts = (input: {
   readonly machines: ReadonlyArray<{ readonly id: string; readonly environmentId: string }>;
@@ -237,33 +297,55 @@ export const makeMachineFactsStore = (stateDir: Option.Option<string>) =>
     const persistedProfiles =
       yield* Ref.make<ReadonlyMap<string, OrchestratorMcpMachineHardware>>(initialProfiles);
     const liveSnapshots = yield* Ref.make<ReadonlyMap<string, ProbeLoadSnapshot>>(new Map());
-    const recentLaunches = yield* Ref.make<ReadonlyMap<string, ReadonlyArray<number>>>(new Map());
+    const recentLaunches = yield* Ref.make<ReadonlyMap<string, ReadonlyArray<RecordedLaunchEntry>>>(
+      new Map(),
+    );
     const forgetEpochs = yield* Ref.make<ReadonlyMap<string, number>>(new Map());
+    const seqRef = yield* Ref.make(0);
+
+    const nextSeq = Ref.updateAndGet(seqRef, (n) => n + 1);
 
     const currentForgetEpoch = (environmentId: string) =>
       Effect.map(Ref.get(forgetEpochs), (epochs) => epochs.get(environmentId) ?? 0);
 
+    const beginProbe = (environmentId: string): Effect.Effect<ProbeBeginToken> =>
+      Effect.all({
+        startedAt: Clock.currentTimeMillis,
+        seq: nextSeq,
+        forgetEpoch: currentForgetEpoch(environmentId),
+      });
+
     const noteCapabilities = (
       machine: { readonly id: string; readonly environmentId: string },
       capabilities: unknown,
-      now: number,
+      started: ProbeBeginToken | number,
       startedForgetEpoch?: number,
     ) =>
       Effect.gen(function* () {
         const facts = readMachineProbeFacts(capabilities);
-        if (startedForgetEpoch !== undefined) {
-          const latestEpoch = yield* currentForgetEpoch(machine.environmentId);
-          if (latestEpoch !== startedForgetEpoch) return facts;
-        }
+        const token: ProbeBeginToken =
+          typeof started === "number"
+            ? {
+                startedAt: started,
+                seq: yield* nextSeq,
+                forgetEpoch:
+                  startedForgetEpoch ?? (yield* currentForgetEpoch(machine.environmentId)),
+              }
+            : started;
+        const latestEpoch = yield* currentForgetEpoch(machine.environmentId);
+        if (latestEpoch !== token.forgetEpoch) return facts;
         const snapshot: ProbeLoadSnapshot = {
-          at: now,
+          at: token.startedAt,
+          seq: token.seq,
           environmentId: machine.environmentId,
           ...(facts.hardware === undefined ? {} : { hardware: facts.hardware }),
           ...(facts.loadSample === undefined ? {} : { loadSample: facts.loadSample }),
         };
-        yield* Ref.update(liveSnapshots, (current) =>
-          new Map(current).set(machine.environmentId, snapshot),
-        );
+        yield* Ref.update(liveSnapshots, (current) => {
+          const prev = current.get(machine.environmentId);
+          if (prev?.seq !== undefined && prev.seq > token.seq) return current;
+          return new Map(current).set(machine.environmentId, snapshot);
+        });
         if (facts.hardware !== undefined) {
           const prev = (yield* Ref.get(persistedProfiles)).get(machine.environmentId);
           if (prev === undefined || !sameHardwareSpecs(prev, facts.hardware)) {
@@ -281,9 +363,12 @@ export const makeMachineFactsStore = (stateDir: Option.Option<string>) =>
       });
 
     const recordLaunch = (environmentId: string, atMs?: number) =>
-      (atMs === undefined ? Clock.currentTimeMillis : Effect.succeed(atMs)).pipe(
-        Effect.flatMap((ts) =>
-          Ref.update(recentLaunches, (current) => recordRecentLaunchAt(current, environmentId, ts)),
+      Effect.all({
+        at: atMs === undefined ? Clock.currentTimeMillis : Effect.succeed(atMs),
+        seq: nextSeq,
+      }).pipe(
+        Effect.flatMap((entry) =>
+          Ref.update(recentLaunches, (current) => recordLaunchEntry(current, environmentId, entry)),
         ),
       );
 
@@ -342,11 +427,11 @@ export const makeMachineFactsStore = (stateDir: Option.Option<string>) =>
                 hardware,
                 probedAt: probed.at,
                 now,
-                extraActiveRuns: countRecentLaunchesSince(
+                extraActiveRuns: countUnobservedLaunchEntries(
                   recent,
                   machine.environmentId,
                   now,
-                  probed.at,
+                  probed,
                 ),
               });
         return {
@@ -364,27 +449,54 @@ export const makeMachineFactsStore = (stateDir: Option.Option<string>) =>
         Ref.get(recentLaunches),
         Clock.currentTimeMillis,
       ]).pipe(
-        Effect.map(([snapshots, profiles, recent, now]) =>
-          buildCachedMachineFacts({
-            machines,
-            probes: snapshots,
-            persistedProfiles: profiles,
-            recentLaunches: recent,
-            now,
-          }),
-        ),
+        Effect.map(([snapshots, profiles, recent, now]) => {
+          const out = new Map<string, CachedMachineFacts>();
+          for (const machine of machines) {
+            const candidate = snapshots.get(machine.environmentId);
+            const probed =
+              candidate !== undefined && candidate.environmentId === machine.environmentId
+                ? candidate
+                : undefined;
+            const hardware = probed?.hardware ?? profiles.get(machine.environmentId);
+            const load =
+              probed === undefined
+                ? undefined
+                : evaluateCachedProbeLoad({
+                    loadSample: probed.loadSample,
+                    hardware,
+                    probedAt: probed.at,
+                    now,
+                    extraActiveRuns: countUnobservedLaunchEntries(
+                      recent,
+                      machine.environmentId,
+                      now,
+                      probed,
+                    ),
+                  });
+            if (hardware !== undefined || load !== undefined) {
+              out.set(machine.environmentId, {
+                ...(hardware === undefined ? {} : { hardware }),
+                ...(load === undefined ? {} : { load }),
+              });
+            }
+          }
+          return out;
+        }),
       );
 
     const localFacts = Effect.all([Ref.get(recentLaunches), Clock.currentTimeMillis]).pipe(
-      Effect.flatMap(([recent, now]) => thisMachineFacts(recent, now)),
+      Effect.flatMap(([recent, now]) => thisMachineFacts(toLaunchTimestamps(recent), now)),
     );
 
     const withLocal = <A extends object>(local: A) =>
       Effect.all([Ref.get(recentLaunches), Clock.currentTimeMillis]).pipe(
-        Effect.flatMap(([recent, now]) => withThisMachinePlatform(local, recent, now)),
+        Effect.flatMap(([recent, now]) =>
+          withThisMachinePlatform(local, toLaunchTimestamps(recent), now),
+        ),
       );
 
     return {
+      beginProbe,
       currentForgetEpoch,
       noteCapabilities,
       recordLaunch,

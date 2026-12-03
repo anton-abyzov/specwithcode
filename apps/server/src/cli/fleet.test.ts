@@ -75,6 +75,24 @@ describe("specweave-studio fleet", () => {
     Effect.gen(function* () {
       const baseDir = home();
       const file = NodePath.join(baseDir, "studio-fleet.json");
+      for (const stateFolder of ["userdata", "dev"]) {
+        const dir = NodePath.join(baseDir, stateFolder);
+        NodeFS.mkdirSync(dir, { recursive: true });
+        NodeFS.writeFileSync(
+          NodePath.join(dir, "fleet-machine-profiles.json"),
+          JSON.stringify({
+            version: 1,
+            profiles: {
+              "environment-m1": {
+                cpuCores: 10,
+                memoryGiB: 32,
+                arch: "arm64",
+                observedAt: "2026-12-03T10:00:00.000Z",
+              },
+            },
+          }),
+        );
+      }
       NodeFS.writeFileSync(
         file,
         JSON.stringify({
@@ -96,6 +114,15 @@ describe("specweave-studio fleet", () => {
       );
       assert.include(output, "Removed Mac M1");
       assert.deepEqual(JSON.parse(NodeFS.readFileSync(file, "utf8")).machines, []);
+      for (const stateFolder of ["userdata", "dev"]) {
+        const profiles = JSON.parse(
+          NodeFS.readFileSync(
+            NodePath.join(baseDir, stateFolder, "fleet-machine-profiles.json"),
+            "utf8",
+          ),
+        );
+        assert.deepEqual(profiles.profiles, {});
+      }
       // Windows has no POSIX mode bits; the profile folder's ACL keeps the file private.
       if (process.platform !== "win32") {
         assert.strictEqual(NodeFS.statSync(file).mode & 0o777, 0o600);

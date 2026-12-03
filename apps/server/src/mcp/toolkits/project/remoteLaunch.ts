@@ -242,11 +242,7 @@ export const launchTarget = Effect.fn("mcp.launchTarget")(function* (
   const needs = input.needs ?? [];
   const placed = needs.length === 0 ? placement : yield* placeByNeeds(needs, placement, project);
   const shouldEvaluateLoad =
-    input.machine === undefined &&
-    !isLocalOnlyLaunch(input) &&
-    (placed.candidates.length > 1 ||
-      (placed.candidates.length === 1 &&
-        (placed.skipped.length > 0 || placed.candidates[0]!.reason !== "this_machine")));
+    input.machine === undefined && !isLocalOnlyLaunch(input) && placed.candidates.length > 0;
   return shouldEvaluateLoad ? yield* orderByLoad(placed) : placed;
 });
 

@@ -21,7 +21,7 @@ import { thisMachineHardware } from "./thisMachineHardware.ts";
 
 const GIB = 1024 ** 3;
 const LOAD_CACHE_TTL_MS = 5_000;
-const ACTIVE_WORK_STATUSES = new Set(["preparing", "queued", "starting", "running"]);
+const ACTIVE_ACTIVITY_RUN_STATUSES = new Set(["preparing", "starting", "running"]);
 
 interface CachedLoadSample {
   readonly at: number;
@@ -29,9 +29,20 @@ interface CachedLoadSample {
 }
 
 let cachedSample: CachedLoadSample | undefined;
+let bypassShellSnapshotCache = false;
+
+/**
+ * Invalidates the 5 s local load cache so the next capability probe or local
+ * load read observes a newly started run instead of serving a pre-launch sample.
+ */
+export function invalidateThisMachineLoadCache(): void {
+  cachedSample = undefined;
+  bypassShellSnapshotCache = true;
+}
 
 export function resetThisMachineLoadCacheForTest(): void {
   cachedSample = undefined;
+  bypassShellSnapshotCache = false;
 }
 
 const readDiskFreeGiB: Effect.Effect<number | undefined> = Effect.gen(function* () {
@@ -60,20 +71,30 @@ const readDiskFreeGiB: Effect.Effect<number | undefined> = Effect.gen(function* 
 const readActiveRuns: Effect.Effect<number> = Effect.gen(function* () {
   const threads = yield* Effect.serviceOption(ThreadManagementService);
   if (Option.isNone(threads) || typeof threads.value.getShellSnapshot !== "function") return 0;
-  const snapshot = yield* Effect.suspend(() =>
-    threads.value.getShellSnapshot({ maxAgeMs: LOAD_CACHE_TTL_MS }),
-  ).pipe(Effect.catchCause(() => Effect.succeed(undefined)));
+  const maxAgeMs = bypassShellSnapshotCache ? 0 : LOAD_CACHE_TTL_MS;
+  bypassShellSnapshotCache = false;
+  const snapshot = yield* Effect.suspend(() => threads.value.getShellSnapshot({ maxAgeMs })).pipe(
+    Effect.catchCause(() => Effect.succeed(undefined)),
+  );
   if (snapshot === undefined) return 0;
   let count = 0;
   for (const thread of snapshot.threads) {
     if (thread.deletedAt !== null) continue;
-    // `presented` in ProjectionStore already excludes held queued runs, so a
-    // thread with status === "queued" has runnable queued work even though
-    // `activeRunId` only covers preparing/starting/running runs.
-    if (
-      (thread.activeRunId !== null && ACTIVE_WORK_STATUSES.has(thread.status)) ||
-      thread.status === "queued"
-    ) {
+    // ProjectionStore sets `activeRunId` strictly from runs in
+    // ('preparing', 'starting', 'running') independently of presented `status`
+    // (which can be terminal when a newer run finished while an older run is
+    // still active). A `queued` thread is only runnable per `canStartQueuedRun`
+    // when unarchived, not blocked by a waiting/active run, and unheld.
+    const activityStatus = thread.activityRunStatus ?? null;
+    const hasActiveRun =
+      thread.activeRunId !== null ||
+      (activityStatus !== null && ACTIVE_ACTIVITY_RUN_STATUSES.has(activityStatus));
+    const hasRunnableQueued =
+      thread.status === "queued" &&
+      (thread.archivedAt ?? null) === null &&
+      activityStatus === null &&
+      (thread.heldQueuedCount ?? 0) === 0;
+    if (hasActiveRun || hasRunnableQueued) {
       count += 1;
     }
   }

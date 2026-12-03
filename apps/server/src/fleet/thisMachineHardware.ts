@@ -36,9 +36,9 @@ function cleanCpuModel(raw: string | undefined): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-function roundGiB(bytes: number): number {
+function bytesToGiB(bytes: number): number {
   if (!Number.isFinite(bytes) || bytes <= 0) return 0;
-  return Math.round((bytes / GIB) * 10) / 10;
+  return bytes / GIB;
 }
 
 const readDarwinCpuBrand: Effect.Effect<string | undefined> = Effect.gen(function* () {
@@ -63,7 +63,7 @@ const getBaseHardware: Effect.Effect<CachedBaseHardware> = Effect.gen(function* 
   if (cachedBaseHardware !== undefined) return cachedBaseHardware;
   const cpus = NodeOS.cpus();
   const cpuCores = Math.max(1, cpus.length);
-  const memoryGiB = roundGiB(NodeOS.totalmem());
+  const memoryGiB = bytesToGiB(NodeOS.totalmem());
   const arch = mapArch(yield* HostProcessArchitecture);
   const osModel = cleanCpuModel(cpus[0]?.model);
   const cpuModel = osModel ?? (yield* readDarwinCpuBrand);

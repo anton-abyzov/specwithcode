@@ -55,6 +55,7 @@ import {
   isFleetSkillVersion,
   runFleetSkillInstalls,
 } from "../fleet/fleetSkills.ts";
+import { deleteFleetMachineProfile } from "../fleet/fleetMachineProfiles.ts";
 import { FleetError, type FleetTarget, readFleetConfig } from "../studioFleet.ts";
 import {
   addFleetMachine,
@@ -378,6 +379,36 @@ const listCommand = Command.make("list", { baseDir: baseDirFlag }).pipe(
   ),
 );
 
+const removeThroughRunningService = Effect.fn("removeThroughRunningService")(function* (input: {
+  readonly config: LiveServiceConfig;
+  readonly target: DiscoveredPairTarget;
+  readonly machine: string;
+}) {
+  const fleet = yield* Effect.tryPromise({
+    try: () => readFleetConfig(input.target.baseDir),
+    catch: fleetFailure,
+  });
+  const wanted = input.machine.trim().toLowerCase();
+  const matched = fleet?.machines.find(
+    (entry) => entry.id === wanted || entry.label.trim().toLowerCase() === wanted,
+  );
+  if (!matched) {
+    return yield* Effect.fail(fleetFailure(new FleetJoinError("unknown-machine")));
+  }
+  const { origin, token } = yield* liveServiceEndpoint(input.config, input.target.state);
+  const removed = yield* Effect.gen(function* () {
+    const client = yield* liveServiceClient(origin);
+    return yield* client.studioFleet.removeFleetMachine({
+      headers: bearerHeaders(token),
+      payload: { id: matched.id },
+    });
+  }).pipe(Effect.mapError(liveServiceRequestError(origin, "remove the machine")));
+  return {
+    ...removed,
+    environmentId: matched.environmentId,
+  } satisfies FleetRemoveResult;
+});
+
 const removeCommand = Command.make("remove", {
   baseDir: baseDirFlag,
   machine: Argument.String("machine").pipe(
@@ -389,34 +420,49 @@ const removeCommand = Command.make("remove", {
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
-      const baseDir = yield* resolveFleetBaseDir(flags.baseDir);
-      // Worker grants there are found by this machine's id, known while its server runs.
-      const localEnvironmentId = yield* discoverPairTarget(
-        Option.getOrUndefined(flags.baseDir),
-      ).pipe(
-        Effect.map((target) => target.descriptor.environmentId as string),
-        Effect.orElseSucceed(() => undefined),
+      const logLevel = Option.getOrElse(yield* GlobalFlag.LogLevel, () => "Warn" as const);
+      const discovered = yield* discoverPairTarget(Option.getOrUndefined(flags.baseDir)).pipe(
+        Effect.map(Option.some),
+        Effect.catchTags({ NoRunningServerError: () => Effect.succeed(Option.none()) }),
       );
-      const link = makeFleetLink({ fetch: globalThis.fetch, baseDir });
-      const removed = yield* Effect.tryPromise({
-        try: () =>
-          removeFleetMachineEverywhere({
-            baseDir,
-            stateDir: join(baseDir, "userdata"),
-            machine: flags.machine,
-            fetcher: link,
-            revokeWorkerAccess: (target) =>
-              revokeWorkerAccessByLabel(link, target, localEnvironmentId),
-            unlinkPhones: (target) =>
-              unlinkPhonesFrom({
-                stateDir: join(baseDir, "userdata"),
-                fetcher: link,
-                target,
-                hubEnvironmentId: localEnvironmentId,
-              }),
-          }),
-        catch: fleetFailure,
-      });
+      let baseDir: string;
+      let removed: FleetRemoveResult;
+      if (Option.isSome(discovered)) {
+        const target = discovered.value;
+        baseDir = target.baseDir;
+        const config = yield* makePairServerConfig({ target, logLevel });
+        removed = yield* removeThroughRunningService({
+          config,
+          target,
+          machine: flags.machine,
+        });
+      } else {
+        baseDir = yield* fleetHomeWithoutServer(flags.baseDir);
+        const link = makeFleetLink({ fetch: globalThis.fetch, baseDir });
+        removed = yield* Effect.tryPromise({
+          try: () =>
+            removeFleetMachineEverywhere({
+              baseDir,
+              stateDir: join(baseDir, "userdata"),
+              machine: flags.machine,
+              fetcher: link,
+              revokeWorkerAccess: (target) => revokeWorkerAccessByLabel(link, target, undefined),
+              unlinkPhones: (target) =>
+                unlinkPhonesFrom({
+                  stateDir: join(baseDir, "userdata"),
+                  fetcher: link,
+                  target,
+                  hubEnvironmentId: undefined,
+                }),
+            }),
+          catch: fleetFailure,
+        });
+        yield* Effect.promise(() =>
+          deleteFleetMachineProfile(join(baseDir, "dev"), removed.environmentId).catch(
+            () => undefined,
+          ),
+        );
+      }
       yield* Console.log(`${fleetRemoveSummary(removed, cliName())}\n`);
       const sent = yield* Effect.promise(() => secretsSentTo(baseDir, removed.environmentId));
       if (sent.length > 0)

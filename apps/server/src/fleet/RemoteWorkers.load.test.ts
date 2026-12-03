@@ -397,4 +397,87 @@ describe("RemoteWorkers hardware and load piggybacking", () => {
       });
     },
   );
+
+  it.live(
+    "keeps burst launch count when a probe started before launch completes finishes afterwards",
+    () => {
+      return Effect.gen(function* () {
+        let releaseProbe!: () => void;
+        let probeStarted!: () => void;
+        const started = new Promise<void>((resolve) => {
+          probeStarted = resolve;
+        });
+        const gate = new Promise<void>((resolve) => {
+          releaseProbe = resolve;
+        });
+        let probeCalls = 0;
+        let activeRuns = 8;
+
+        const env = setup({
+          orchestrator_capabilities: () => {
+            probeCalls += 1;
+            const snapshotRuns = activeRuns;
+            if (probeCalls === 1) {
+              probeStarted();
+              return gate.then(() => ({
+                result: {
+                  ...capabilities,
+                  hardware: remoteHardware,
+                  load: { ...remoteFreeLoad, activeRuns: snapshotRuns },
+                },
+              })) as never;
+            }
+            return {
+              result: {
+                ...capabilities,
+                hardware: remoteHardware,
+                load: { ...remoteFreeLoad, activeRuns: snapshotRuns },
+              },
+            };
+          },
+          studio_thread_launch: () => {
+            activeRuns = 9;
+            return { result: launchAnswer };
+          },
+        });
+
+        yield* Effect.gen(function* () {
+          yield* allow();
+          const workers = yield* RemoteWorkers.RemoteWorkers;
+
+          // Start a probe whose snapshot was captured before the launch completes (activeRuns: 8).
+          const probeFiber = yield* Effect.forkChild(
+            workers.listMachines({
+              projectId: ProjectId.make("local-project"),
+              probe: true,
+              fresh: true,
+            }),
+          );
+          yield* Effect.promise(() => started);
+
+          // Launch completes while that older probe is still in flight.
+          yield* workers.launch(launchInput());
+
+          // Older probe finishes after the launch. Its seq is older than the launch seq, so the
+          // launch is still added on top of activeRuns=8 => 9/9 busy.
+          releaseProbe();
+          yield* Fiber.await(probeFiber);
+
+          const cachedAfterOverlap = yield* workers.cachedMachineFacts!;
+          expect(cachedAfterOverlap.get(M1.environmentId)?.load?.activeRuns).toBe(9);
+          expect(cachedAfterOverlap.get(M1.environmentId)?.load?.busy).toBe(true);
+
+          // A subsequent fresh probe starts after the launch (higher seq) and reports activeRuns=9;
+          // the burst launch is retired so it does not double-count to 10.
+          const afterFresh = yield* workers.listMachines({
+            projectId: ProjectId.make("local-project"),
+            probe: true,
+            fresh: true,
+          });
+          expect(afterFresh.machines[0]?.load?.activeRuns).toBe(9);
+          expect(afterFresh.machines[0]?.load?.busy).toBe(true);
+        }).pipe(Effect.provide(env.layer));
+      });
+    },
+  );
 });

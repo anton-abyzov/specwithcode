@@ -435,6 +435,26 @@ describe("studio_thread_launch load-based skipping (Skip and say why)", () => {
     }),
   );
 
+  it.effect("reports a busy note when the only configured worker machine is local and busy", () =>
+    Effect.gen(function* () {
+      const env = setup({
+        workerMachines: ["local"],
+        loads: {
+          local: busyLoad(["low memory (1.4 GB free)"]),
+        },
+      });
+      const result = yield* env.launch({ title: "Single busy local worker" });
+      expect(env.remoteLaunches).toHaveLength(0);
+      expect(env.localLaunches).toHaveLength(1);
+      expect(result.placement).toEqual({
+        machine: "this machine",
+        reason: "this_machine",
+        note: "All available worker machines are currently busy; using this machine (low memory (1.4 GB free)).",
+        skipped: [],
+      });
+    }),
+  );
+
   it.effect(
     "does not reorder remote workers ahead of busy local for local-only launch parameters",
     () =>

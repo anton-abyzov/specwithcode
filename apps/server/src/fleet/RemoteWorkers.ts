@@ -573,7 +573,7 @@ const make = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       const cached = (yield* Ref.get(probes)).get(machine.environmentId);
       if (!fresh && cached && now - cached.at < Duration.toMillis(PROBE_TTL)) return cached;
-      const startedEpoch = yield* factsStore.currentForgetEpoch(machine.environmentId);
+      const probeToken = yield* factsStore.beginProbe(machine.environmentId);
       const capabilities = yield* client.call({
         machineId: machine.id,
         tool: "orchestrator_capabilities",
@@ -599,9 +599,9 @@ const make = Effect.gen(function* () {
           scratchProjectIds.add(result.scratchProjectId);
         cursor = typeof result.nextCursor === "number" ? result.nextCursor : null;
       }
-      const facts = yield* factsStore.noteCapabilities(machine, capabilities, now, startedEpoch);
+      const facts = yield* factsStore.noteCapabilities(machine, capabilities, probeToken);
       const next: Probe = {
-        at: now,
+        at: probeToken.startedAt,
         environmentId: machine.environmentId,
         providers: readProviders(capabilities),
         projects: listed,
@@ -609,7 +609,7 @@ const make = Effect.gen(function* () {
         scratchProjectIds,
         ...facts,
       };
-      if ((yield* factsStore.currentForgetEpoch(machine.environmentId)) === startedEpoch)
+      if ((yield* factsStore.currentForgetEpoch(machine.environmentId)) === probeToken.forgetEpoch)
         yield* Ref.update(probes, (current) => new Map(current).set(machine.environmentId, next));
       return next;
     });
@@ -803,9 +803,9 @@ const make = Effect.gen(function* () {
             "project_unavailable_on_machine",
             "The destination project no longer belongs to this logical project.",
           );
-        const capNow = yield* Clock.currentTimeMillis;
+        const capToken = yield* factsStore.beginProbe(machine.environmentId);
         const capabilities = yield* call(machine, "orchestrator_capabilities", {});
-        yield* factsStore.noteCapabilities(machine, capabilities, capNow);
+        yield* factsStore.noteCapabilities(machine, capabilities, capToken);
         return { projectId: member.projectId, providers: readProviders(capabilities) };
       }
       const probed = yield* probe(machine).pipe(Effect.catch(failedOn(machine)));
@@ -1009,11 +1009,10 @@ const make = Effect.gen(function* () {
         // Kept so the lowered mode can be shown, not only logged.
         ...(clamped.loweredFrom === undefined ? {} : { loweredFrom: clamped.loweredFrom }),
       }));
-      const launchStartedAtMs = yield* Clock.currentTimeMillis;
       const launched = yield* follower.trackLaunch(rowId)(
         sendAndRecord({ input: briefed, rowId, target, modelSelection, clamped }),
       );
-      yield* factsStore.recordLaunch(machine.environmentId, launchStartedAtMs);
+      yield* factsStore.recordLaunch(machine.environmentId);
       return launched;
     });
 
