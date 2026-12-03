@@ -238,18 +238,39 @@ class MachineHttp(
         return decode(ShellSnapshot.serializer(), perform(request, snapshotTimeoutMillis, authenticated = true))
     }
 
-    /** `GET /api/orchestration/threads/{id}`. Null when the thread was deleted (404). */
-    suspend fun threadSnapshot(auth: MachineAuth, httpBase: String, threadId: String): ThreadSnapshot? {
+    /** What `GET /api/orchestration/threads/{id}` answered. */
+    sealed interface LegacyThread {
+        data class Present(val snapshot: ThreadSnapshot) : LegacyThread
+
+        /** The machine returned a tagged `EnvironmentResourceNotFoundError` 404. */
+        data object Missing : LegacyThread
+
+        /** Route missing (untagged 404): fall back to the live WebSocket stream. */
+        data object Unsupported : LegacyThread
+    }
+
+    /**
+     * `GET /api/orchestration/threads/{id}`. A 404 means the thread was deleted only when the
+     * machine's own `EnvironmentResourceNotFoundError` tag says so; any other 404 is treated as
+     * [LegacyThread.Unsupported] so the caller falls through to the WebSocket stream.
+     */
+    suspend fun threadSnapshot(auth: MachineAuth, httpBase: String, threadId: String): LegacyThread {
         val url = httpBase.toHttpBase().newBuilder().encodedPath("/").addPathSegments("api/orchestration/threads")
             .addPathSegment(threadId).query(null).fragment(null).build()
         val request = authorized(auth, "GET", url, null, orchestration = true)
-        val data = try {
-            perform(request, snapshotTimeoutMillis, authenticated = true)
-        } catch (e: TransportException.Http) {
-            if (e.status == 404) return null
-            throw e
+        val response = try {
+            transport.send(request, snapshotTimeoutMillis)
+        } catch (e: IOException) {
+            throw TransportException.fromIo(e)
         }
-        return decode(ThreadSnapshot.serializer(), data)
+        if (response.status == 404) {
+            val tag = runCatching {
+                (WireJson.parseToJsonElement(response.body.decodeToString()).jsonObject["_tag"] as? JsonPrimitive)?.content
+            }.getOrNull()
+            return if (tag == NOT_FOUND_TAG) LegacyThread.Missing else LegacyThread.Unsupported
+        }
+        if (!response.isSuccessful) throw errorFor(response, authenticated = true)
+        return LegacyThread.Present(decode(ThreadSnapshot.serializer(), response.body))
     }
 
     /** What `GET /api/orchestration/threads/{id}/bounded` answered. */

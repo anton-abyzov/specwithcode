@@ -71,6 +71,13 @@ actor ThreadSync {
     state.currentHistoryRequest()
   }
 
+  func isCurrentHistoryRequest(threadId: String, cursor: String, generation: Int) -> Bool {
+    self.threadId == threadId
+      && state.hasMoreHistory
+      && state.historyCursor == cursor
+      && state.historyGeneration == generation
+  }
+
   /// Clears any held projection and resets history state (e.g. when the thread is deleted).
   func clear() {
     state = ThreadState()

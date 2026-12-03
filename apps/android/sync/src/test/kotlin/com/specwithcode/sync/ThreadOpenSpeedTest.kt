@@ -4,6 +4,7 @@ import com.specwithcode.wire.AppThread
 import com.specwithcode.wire.ModelSelection
 import com.specwithcode.wire.ProjectedTurnItem
 import com.specwithcode.wire.RuntimeMode
+import com.specwithcode.wire.ThreadHistoryPage
 import com.specwithcode.wire.ThreadLineage
 import com.specwithcode.wire.ThreadProjection
 import com.specwithcode.wire.ThreadSnapshot
@@ -269,5 +270,159 @@ class ThreadOpenSpeedTest {
         val unsortedRows = TranscriptMapper.rows(unsortedProjection, "env-1")
         assertEquals(listOf("t-1/a", "t-1/b"), sortedRows.map { it.id })
         assertEquals(sortedRows, unsortedRows)
+    }
+
+    @Test
+    fun staleHttpSeedCannotRollBackNewerStreamSequence() {
+        val sync = ThreadSync()
+        sync.begin("t-1", awaitsMarker = false)
+        val liveSeq11 = ThreadSnapshot(
+            snapshotSequence = 11,
+            projection = ThreadProjection(
+                thread = appThread("t-1", "Live"),
+                visibleTurnItems = listOf(
+                    ProjectedTurnItem(0, TurnItemVisibility.Local, "t-1", "live-11", assistantItem("live-11", "t-1", ordinal = 2, text = "fresh from WS")),
+                ),
+            ),
+        )
+        assertNotNull(sync.seed(liveSeq11, synchronized = true))
+        assertEquals(11, sync.resumeSequence)
+
+        // Delayed HTTP response from seq 10 arrives after WS seq 11: must be rejected.
+        val delayedSeq10 = ThreadSnapshot(
+            snapshotSequence = 10,
+            projection = ThreadProjection(
+                thread = appThread("t-1", "Stale"),
+                visibleTurnItems = listOf(
+                    ProjectedTurnItem(0, TurnItemVisibility.Local, "t-1", "old-10", assistantItem("old-10", "t-1", ordinal = 1, text = "stale from HTTP")),
+                ),
+            ),
+        )
+        assertNull(sync.seed(delayedSeq10, synchronized = true))
+        assertEquals(11, sync.resumeSequence)
+        assertEquals(listOf("live-11"), sync.projection?.visibleTurnItems?.map { it.item.id })
+
+        // Unsynchronized (cached) same-sequence snapshot must also be ignored once state is held.
+        assertNull(sync.seed(liveSeq11, synchronized = false))
+    }
+
+    @Test
+    fun sameSequenceRevalidationBetweenTwoHistoryPageLoadsPreservesPinOrder() {
+        val promptV1 = userItem("prompt-0", "t-1", ordinal = 1, text = "Giant turn prompt v1")
+        val promptV2 = userItem("prompt-0", "t-1", ordinal = 1, text = "Giant turn prompt v2")
+        val promptV3 = userItem("prompt-0", "t-1", ordinal = 1, text = "Giant turn prompt v3")
+        val prevTurn = userItem("prev-0", "t-1", ordinal = 0, text = "Previous turn")
+        val midItem = assistantItem("mid-1", "t-1", ordinal = 2, text = "Middle tool step")
+        val tailV1 = assistantItem("tail-1", "t-1", ordinal = 3, text = "Tail v1")
+        val tailV2 = assistantItem("tail-1", "t-1", ordinal = 3, text = "Tail v2")
+        val tailV3 = assistantItem("tail-1", "t-1", ordinal = 3, text = "Tail v3")
+
+        val sync = ThreadSync()
+        sync.begin("t-1", awaitsMarker = false)
+        // Cached bounded snapshot with a pinned giant-turn prompt.
+        val cached = ThreadSnapshot(
+            snapshotSequence = 50,
+            projection = ThreadProjection(
+                thread = appThread("t-1"),
+                visibleTurnItems = listOf(
+                    ProjectedTurnItem(0, TurnItemVisibility.Local, "t-1", tailV1.id, tailV1),
+                ),
+            ),
+            historyCursor = "cursor-1",
+            hasMoreHistory = true,
+            windowTurnStart = ProjectedTurnItem(0, TurnItemVisibility.Local, "t-1", promptV1.id, promptV1),
+        )
+        assertNotNull(sync.seed(cached, synchronized = false))
+        assertEquals(listOf("prompt-0", "tail-1"), sync.projection?.visibleTurnItems?.map { it.item.id })
+
+        // Page 1 inserts mid-1 BELOW the pinned prompt: [prompt-0, mid-1, tail-1].
+        val req1 = assertNotNull(sync.beginHistoryPage("t-1", "cursor-1"))
+        assertTrue(
+            sync.applyHistoryPage(
+                "t-1",
+                req1,
+                ThreadHistoryPage(
+                    snapshotSequence = 50,
+                    items = listOf(ProjectedTurnItem(0, TurnItemVisibility.Local, "t-1", midItem.id, midItem)),
+                    nextCursor = "cursor-2",
+                    hasMoreHistory = true,
+                ),
+            ),
+        )
+        assertEquals(listOf("prompt-0", "mid-1", "tail-1"), sync.projection?.visibleTurnItems?.map { it.item.id })
+
+        // Same-sequence authoritative HTTP 200 revalidation arrives: pin stays FIRST, mid-1 stays between pin and tail!
+        val auth1 = ThreadSnapshot(
+            snapshotSequence = 50,
+            projection = ThreadProjection(
+                thread = appThread("t-1"),
+                visibleTurnItems = listOf(
+                    ProjectedTurnItem(0, TurnItemVisibility.Local, "t-1", tailV2.id, tailV2),
+                ),
+            ),
+            historyCursor = "cursor-1",
+            hasMoreHistory = true,
+            windowTurnStart = ProjectedTurnItem(0, TurnItemVisibility.Local, "t-1", promptV2.id, promptV2),
+        )
+        assertNotNull(sync.seed(auth1, synchronized = true))
+        assertEquals(listOf("prompt-0", "mid-1", "tail-1"), sync.projection?.visibleTurnItems?.map { it.item.id })
+        assertEquals("Giant turn prompt v2", (sync.projection?.visibleTurnItems?.first()?.item?.content as? TurnItem.Content.UserMessageContent)?.value?.text)
+        assertEquals("Tail v2", (sync.projection?.visibleTurnItems?.last()?.item?.content as? TurnItem.Content.AssistantMessageContent)?.value?.text)
+        assertEquals("cursor-2", sync.history.historyCursor)
+
+        // Page 2 closes the gap with [prev-0, prompt-0]: [prev-0, prompt-0, mid-1, tail-1].
+        val req2 = assertNotNull(sync.beginHistoryPage("t-1", "cursor-2"))
+        assertTrue(
+            sync.applyHistoryPage(
+                "t-1",
+                req2,
+                ThreadHistoryPage(
+                    snapshotSequence = 50,
+                    items = listOf(
+                        ProjectedTurnItem(0, TurnItemVisibility.Local, "t-1", prevTurn.id, prevTurn),
+                        ProjectedTurnItem(1, TurnItemVisibility.Local, "t-1", promptV2.id, promptV2),
+                    ),
+                    nextCursor = null,
+                    hasMoreHistory = false,
+                ),
+            ),
+        )
+        assertEquals(listOf("prev-0", "prompt-0", "mid-1", "tail-1"), sync.projection?.visibleTurnItems?.map { it.item.id })
+
+        // Second same-sequence authoritative revalidation after gap closed: prev-0 stays before prompt-0!
+        val auth2 = ThreadSnapshot(
+            snapshotSequence = 50,
+            projection = ThreadProjection(
+                thread = appThread("t-1"),
+                visibleTurnItems = listOf(
+                    ProjectedTurnItem(0, TurnItemVisibility.Local, "t-1", tailV3.id, tailV3),
+                ),
+            ),
+            historyCursor = "cursor-1",
+            hasMoreHistory = true,
+            windowTurnStart = ProjectedTurnItem(0, TurnItemVisibility.Local, "t-1", promptV3.id, promptV3),
+        )
+        assertNotNull(sync.seed(auth2, synchronized = true))
+        assertEquals(listOf("prev-0", "prompt-0", "mid-1", "tail-1"), sync.projection?.visibleTurnItems?.map { it.item.id })
+        assertEquals("Giant turn prompt v3", (sync.projection?.visibleTurnItems?.get(1)?.item?.content as? TurnItem.Content.UserMessageContent)?.value?.text)
+        assertEquals("Tail v3", (sync.projection?.visibleTurnItems?.last()?.item?.content as? TurnItem.Content.AssistantMessageContent)?.value?.text)
+
+        // Shifted pin topology triggers clean full replacement instead of corrupting order.
+        val otherPin = userItem("other-pin", "t-1", ordinal = 2, text = "Different pin")
+        val shifted = ThreadSnapshot(
+            snapshotSequence = 50,
+            projection = ThreadProjection(
+                thread = appThread("t-1"),
+                visibleTurnItems = listOf(
+                    ProjectedTurnItem(0, TurnItemVisibility.Local, "t-1", tailV3.id, tailV3),
+                ),
+            ),
+            historyCursor = "cursor-shifted",
+            hasMoreHistory = true,
+            windowTurnStart = ProjectedTurnItem(0, TurnItemVisibility.Local, "t-1", otherPin.id, otherPin),
+        )
+        assertNotNull(sync.seed(shifted, synchronized = true))
+        assertEquals(listOf("other-pin", "tail-1"), sync.projection?.visibleTurnItems?.map { it.item.id })
+        assertEquals("cursor-shifted", sync.history.historyCursor)
     }
 }

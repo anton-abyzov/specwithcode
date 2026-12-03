@@ -606,4 +606,355 @@ struct ThreadOpenSpeedTests {
     #expect(await cache.read(environmentId: env, threadId: "thr_deleted") == nil)
     engine.close(session)
   }
+
+  @Test func sameSequenceRevalidationBetweenTwoHistoryPageLoadsPreservesPinOrder() async throws {
+    func pinnedSnapshotJSON(tailText: String, promptText: String = "Big turn prompt", pinId: String = "item-prompt") -> String {
+      """
+      {
+        "snapshotSequence": 30,
+        "hasMoreHistory": true,
+        "historyCursor": "cur-mid",
+        "windowTurnStart": {
+          "position": 0,
+          "visibility": "local",
+          "sourceThreadId": "thr_pin2",
+          "sourceItemId": "\(pinId)",
+          "item": {
+            "id": "\(pinId)",
+            "threadId": "thr_pin2",
+            "runId": "run-big",
+            "ordinal": 5,
+            "type": "user_message",
+            "status": "completed",
+            "updatedAt": "2026-12-03T10:00:00.000Z",
+            "messageId": "msg-prompt",
+            "text": "\(promptText)"
+          }
+        },
+        "projection": {
+          "thread": {
+            "id": "thr_pin2",
+            "projectId": "proj_1",
+            "title": "Pinned Revalidation",
+            "providerInstanceId": "prov-1",
+            "modelSelection": { "provider": "claude", "model": "claude-sonnet-4-6" },
+            "runtimeMode": "full-access",
+            "interactionMode": "default",
+            "lineage": { "parentThreadId": null, "relationshipToParent": null, "rootThreadId": "thr_pin2" },
+            "createdAt": "2026-12-03T10:00:00.000Z",
+            "updatedAt": "2026-12-03T10:00:10.000Z"
+          },
+          "runs": [], "attempts": [], "nodes": [], "subagents": [],
+          "providerSessions": [], "providerThreads": [], "providerTurns": [],
+          "runtimeRequests": [], "messages": [], "plans": [],
+          "turnItems": [],
+          "visibleTurnItems": [
+            {
+              "position": 0,
+              "visibility": "local",
+              "sourceThreadId": "thr_pin2",
+              "sourceItemId": "item-tail",
+              "item": {
+                "id": "item-tail",
+                "threadId": "thr_pin2",
+                "runId": "run-big",
+                "ordinal": 20,
+                "type": "assistant_message",
+                "status": "completed",
+                "updatedAt": "2026-12-03T10:00:10.000Z",
+                "messageId": "msg-tail",
+                "text": "\(tailText)",
+                "streaming": false
+              }
+            }
+          ],
+          "queuedRuns": [], "checkpoints": [], "contextHandoffs": [], "usageEvents": [], "activities": []
+        }
+      }
+      """
+    }
+
+    let sync = ThreadSync()
+    let initial = try WireCoding.decoder.decode(ThreadSnapshot.self, from: Data(pinnedSnapshotJSON(tailText: "Tail v1").utf8))
+    let seeded = await sync.seed(threadId: "thr_pin2", snapshot: initial)
+    #expect(seeded?.projection?.visibleTurnItems.map(\.sourceItemId) == ["item-prompt", "item-tail"])
+
+    // Load page 1 (middle of the giant turn): [item-prompt, item-mid, item-tail].
+    let midPageJSON = """
+    {
+      "snapshotSequence": 30,
+      "items": [
+        {
+          "position": 10,
+          "visibility": "local",
+          "sourceThreadId": "thr_pin2",
+          "sourceItemId": "item-mid",
+          "item": {
+            "id": "item-mid",
+            "threadId": "thr_pin2",
+            "runId": "run-big",
+            "ordinal": 12,
+            "type": "assistant_message",
+            "status": "completed",
+            "updatedAt": "2026-12-03T10:00:05.000Z",
+            "messageId": "msg-mid",
+            "text": "Mid step",
+            "streaming": false
+          }
+        }
+      ],
+      "nextCursor": "cur-top",
+      "hasMoreHistory": true
+    }
+    """
+    let req1 = try #require(await sync.currentHistoryRequest())
+    let midPage = try WireCoding.decoder.decode(ThreadHistoryPage.self, from: Data(midPageJSON.utf8))
+    let afterMid = await sync.applyHistoryPage(threadId: "thr_pin2", page: midPage, expectedCursor: req1.cursor, expectedGeneration: req1.generation)
+    #expect(afterMid?.projection?.visibleTurnItems.map(\.sourceItemId) == ["item-prompt", "item-mid", "item-tail"])
+
+    // Same-sequence authoritative HTTP 200 between two history page loads:
+    // prompt MUST stay at index 0 before item-mid, and item-tail gets updated in place.
+    let recapped = try WireCoding.decoder.decode(ThreadSnapshot.self, from: Data(pinnedSnapshotJSON(tailText: "Tail v2").utf8))
+    let afterReval1 = await sync.seed(threadId: "thr_pin2", snapshot: recapped, authoritative: true)
+    #expect(afterReval1?.projection?.visibleTurnItems.map(\.sourceItemId) == ["item-prompt", "item-mid", "item-tail"])
+    #expect(afterReval1?.projection?.visibleTurnItems.map(\.position) == [0, 1, 2])
+    if case let .assistantMessage(msg) = afterReval1?.projection?.visibleTurnItems[2].item.content {
+      #expect(msg.text == "Tail v2")
+    } else {
+      Issue.record("Expected updated assistant tail text")
+    }
+
+    // Load page 2 (closes gap above item-prompt): [item-prev, item-prompt, item-mid, item-tail].
+    let topPageJSON = """
+    {
+      "snapshotSequence": 30,
+      "items": [
+        {
+          "position": 0,
+          "visibility": "local",
+          "sourceThreadId": "thr_pin2",
+          "sourceItemId": "item-prev",
+          "item": {
+            "id": "item-prev",
+            "threadId": "thr_pin2",
+            "runId": "run-prev",
+            "ordinal": 1,
+            "type": "user_message",
+            "status": "completed",
+            "updatedAt": "2026-12-03T09:59:00.000Z",
+            "messageId": "msg-prev",
+            "text": "Earlier turn"
+          }
+        },
+        {
+          "position": 1,
+          "visibility": "local",
+          "sourceThreadId": "thr_pin2",
+          "sourceItemId": "item-prompt",
+          "item": {
+            "id": "item-prompt",
+            "threadId": "thr_pin2",
+            "runId": "run-big",
+            "ordinal": 5,
+            "type": "user_message",
+            "status": "completed",
+            "updatedAt": "2026-12-03T10:00:00.000Z",
+            "messageId": "msg-prompt",
+            "text": "Big turn prompt"
+          }
+        }
+      ],
+      "nextCursor": null,
+      "hasMoreHistory": false
+    }
+    """
+    let req2 = try #require(await sync.currentHistoryRequest())
+    #expect(req2.cursor == "cur-top")
+    let topPage = try WireCoding.decoder.decode(ThreadHistoryPage.self, from: Data(topPageJSON.utf8))
+    let afterTop = await sync.applyHistoryPage(threadId: "thr_pin2", page: topPage, expectedCursor: req2.cursor, expectedGeneration: req2.generation)
+    #expect(afterTop?.projection?.visibleTurnItems.map(\.sourceItemId) == ["item-prev", "item-prompt", "item-mid", "item-tail"])
+
+    // Another same-sequence revalidation after gap closed preserves full order [prev, prompt, mid, tail].
+    let recapped2 = try WireCoding.decoder.decode(
+      ThreadSnapshot.self,
+      from: Data(pinnedSnapshotJSON(tailText: "Tail v3", promptText: "Big turn prompt v2").utf8)
+    )
+    let afterReval2 = await sync.seed(threadId: "thr_pin2", snapshot: recapped2, authoritative: true)
+    #expect(afterReval2?.projection?.visibleTurnItems.map(\.sourceItemId) == ["item-prev", "item-prompt", "item-mid", "item-tail"])
+
+    // Topology change (different pin ID) replaces cleanly and bumps generation.
+    let shiftedPin = try WireCoding.decoder.decode(
+      ThreadSnapshot.self,
+      from: Data(pinnedSnapshotJSON(tailText: "Tail v4", pinId: "item-prompt-new").utf8)
+    )
+    let afterShift = await sync.seed(threadId: "thr_pin2", snapshot: shiftedPin, authoritative: true)
+    #expect(afterShift?.projection?.visibleTurnItems.map(\.sourceItemId) == ["item-prompt-new", "item-tail"])
+    let reqAfterShift = try #require(await sync.currentHistoryRequest())
+    #expect(reqAfterShift.generation > req2.generation)
+  }
+
+  @Test func isCurrentHistoryRequestRejectsStaleCursorAndGenerationAfterReplacement() async throws {
+    let sync = ThreadSync()
+    let snapA = try Self.makeCompactSnapshot(threadId: "thr_hist_guard", sequence: 10, itemCount: 2, hasMore: true, nextCursor: "cur-A")
+    _ = await sync.seed(threadId: "thr_hist_guard", snapshot: snapA)
+    let reqA = try #require(await sync.currentHistoryRequest())
+    #expect(await sync.isCurrentHistoryRequest(threadId: "thr_hist_guard", cursor: reqA.cursor, generation: reqA.generation))
+
+    // Snapshot replacement moves cursor to cur-B and bumps generation.
+    let snapB = try Self.makeCompactSnapshot(threadId: "thr_hist_guard", sequence: 11, itemCount: 2, hasMore: true, nextCursor: "cur-B")
+    _ = await sync.seed(threadId: "thr_hist_guard", snapshot: snapB, authoritative: true)
+    let reqB = try #require(await sync.currentHistoryRequest())
+    #expect(reqB.cursor == "cur-B")
+    #expect(reqB.generation > reqA.generation)
+
+    // Old cursor/generation A is now stale so a late nil/404 or error must not touch B.
+    #expect(await !sync.isCurrentHistoryRequest(threadId: "thr_hist_guard", cursor: reqA.cursor, generation: reqA.generation))
+    #expect(await sync.isCurrentHistoryRequest(threadId: "thr_hist_guard", cursor: reqB.cursor, generation: reqB.generation))
+  }
+
+  @Test @MainActor func staleHistoryNilAndErrorDoNotMutateReplacementWindow() async throws {
+    let env = FakeMachine.environmentId
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("swcsync-stale-hist-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+
+    final class Gate: @unchecked Sendable {
+      private let lock = NSLock()
+      private var continuation: CheckedContinuation<(Int, String), Never>?
+      func wait() async -> (Int, String) {
+        await withCheckedContinuation { cont in
+          lock.lock()
+          continuation = cont
+          lock.unlock()
+        }
+      }
+      func resolve(_ value: (Int, String)) {
+        lock.lock()
+        let cont = continuation
+        continuation = nil
+        lock.unlock()
+        cont?.resume(returning: value)
+      }
+      var isWaiting: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return continuation != nil
+      }
+    }
+
+    let histGate = Gate()
+    let snapA = Self.compactSnapshotJSON(threadId: "thr_stale_h", sequence: 10, itemCount: 2, hasMore: true, nextCursor: "cur-A")
+    let snapB = Self.compactSnapshotJSON(threadId: "thr_stale_h", sequence: 11, itemCount: 2, hasMore: true, nextCursor: "cur-B")
+    let snapC = Self.compactSnapshotJSON(threadId: "thr_stale_h", sequence: 12, itemCount: 2, hasMore: true, nextCursor: "cur-C")
+
+    let machine = FakeMachine()
+    let baseHTTP = machine.http()
+    final class SnapCounter: @unchecked Sendable {
+      private let lock = NSLock()
+      var count = 0
+      func next() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        count += 1
+        return count
+      }
+    }
+    let counter = SnapCounter()
+    let http = FakeHTTP { request in
+      let path = request.url?.path ?? ""
+      if path == "/api/orchestration/threads/thr_stale_h/bounded" {
+        switch counter.next() {
+        case 1: return (200, snapA)
+        case 2: return (200, snapB)
+        default: return (200, snapC)
+        }
+      }
+      if path == "/api/orchestration/threads/thr_stale_h/history" {
+        return await histGate.wait()
+      }
+      let (data, response) = try await baseHTTP.send(request)
+      return (response.statusCode, String(decoding: data, as: UTF8.self))
+    }
+
+    final class SyncOnlyConnector: WebSocketConnector, @unchecked Sendable {
+      let machine: FakeMachine
+      init(_ machine: FakeMachine) { self.machine = machine }
+      func connect(to url: URL) -> any WebSocketConnection {
+        ScriptedConnection { [machine] text in
+          if let frame = try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)),
+             frame["_tag"]?.stringValue == "Request",
+             frame["tag"]?.stringValue == "orchestration.subscribeThread",
+             let id = frame["id"]?.intValue {
+            return [FakeMachine.chunk(id, #"{"kind":"synchronized"}"#)]
+          }
+          return machine.respond(text)
+        }
+      }
+    }
+
+    let registry = MachineRegistry(fileURL: directory.appendingPathComponent("machines.json"))
+    try await registry.upsert(MachineRecord(environmentId: env, label: "M4", routes: [try #require(MachineRoute(httpBase: "http://192.168.1.20:8319"))]))
+    let credentials = InMemoryCredentialStore([
+      CredentialKey(environmentId: env, issuer: "http://192.168.1.20:8319"): MachineCredential(
+        token: "tok",
+        expiresAt: Date().addingTimeInterval(30 * 86_400),
+        permissions: ["orchestration:read", "orchestration:operate"]
+      )
+    ])
+
+    let engine = LiveEngine(
+      registry: registry,
+      credentials: credentials,
+      http: MachineHTTP(transport: http),
+      connector: SyncOnlyConnector(machine),
+      options: LiveEngine.Options(
+        publishInterval: .milliseconds(5),
+        socketWait: .seconds(3),
+        retryDelay: .milliseconds(10),
+        connection: MachineConnection.Configuration(probeStagger: .milliseconds(5), stableConnection: .zero),
+        monitorsNetwork: false,
+        resubscribeDelay: .milliseconds(5),
+        resubscribeMaximum: .milliseconds(20)
+      ),
+      threadCache: ThreadSnapshotCache(directory: directory.appendingPathComponent("threads"))
+    )
+    let model = AppModel(engine: engine)
+    defer { engine.setActive(false) }
+
+    #expect(await until { !model.isLoading && model.projects.count == 1 })
+    let session = ChatSession(
+      id: .thread(ThreadRef(environmentId: env, threadId: "thr_stale_h")),
+      title: "Stale History",
+      subtitle: "",
+      machineLabel: "M4",
+      machineOnline: true
+    )
+    engine.open(session)
+    #expect(await until { session.rows.count == 2 && session.hasMoreHistory })
+
+    // Start paging cursor A and hold it in flight.
+    engine.loadOlderHistory(session)
+    #expect(await until { histGate.isWaiting })
+
+    // Replace the snapshot via reload so the window advances to cursor B (generation + 1).
+    engine.reload(session)
+    #expect(await until { counter.count >= 2 && session.hasMoreHistory })
+
+    // Release cursor A as a 404 (nil page). It MUST NOT clear hasMoreHistory for cursor B.
+    histGate.resolve((404, "Not Found"))
+    #expect(await until { !session.isLoadingHistory })
+    #expect(session.hasMoreHistory == true)
+    #expect(session.historyError == nil)
+
+    // Repeat with a 500 error for a stale request: it MUST NOT publish historyError on cursor B.
+    engine.loadOlderHistory(session)
+    #expect(await until { histGate.isWaiting })
+    engine.reload(session)
+    #expect(await until { counter.count >= 3 && session.hasMoreHistory })
+    histGate.resolve((500, "Server Error"))
+    #expect(await until { !session.isLoadingHistory })
+    #expect(session.hasMoreHistory == true)
+    #expect(session.historyError == nil)
+    engine.close(session)
+  }
 }

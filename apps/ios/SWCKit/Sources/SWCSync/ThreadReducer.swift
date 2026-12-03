@@ -282,11 +282,62 @@ public enum ThreadReducer {
   }
 
   /// Merges a freshly revalidated same-sequence bounded window into a projection that already
-  /// holds expanded older history pages, refreshing in-window rows without discarding older pages.
+  /// holds expanded older history pages, refreshing in-window rows without discarding older pages
+  /// or reordering rows around a pinned turn start.
+  /// Returns `nil` when the authoritative window's topology is no longer compatible with the
+  /// expanded history (so the caller falls back to full replacement and bumps `historyGeneration`).
   public static func mergeAuthoritativeWindow(
     _ freshWindow: ThreadProjection,
-    into current: ThreadProjection
-  ) -> ThreadProjection {
+    freshPinKey: String?,
+    into current: ThreadProjection,
+    initialPinKey: String?,
+    pagedHistoryKeys: Set<String>,
+    pagedMessageIds: Set<String>
+  ) -> ThreadProjection? {
+    guard freshPinKey == initialPinKey else { return nil }
+
+    let freshPinRow: ProjectedTurnItem?
+    let freshTail: [ProjectedTurnItem]
+    if let freshPinKey {
+      freshPinRow = freshWindow.visibleTurnItems.first { historyKey($0) == freshPinKey }
+      guard freshPinRow != nil else { return nil }
+      freshTail = freshWindow.visibleTurnItems.filter { historyKey($0) != freshPinKey }
+    } else {
+      freshPinRow = nil
+      freshTail = freshWindow.visibleTurnItems
+    }
+
+    let freshTailKeys = Set(freshTail.map { historyKey($0) })
+    let oldTailKeys = Set(
+      current.visibleTurnItems.compactMap { row -> String? in
+        let key = historyKey(row)
+        if key == initialPinKey || pagedHistoryKeys.contains(key) { return nil }
+        return key
+      }
+    )
+    if !oldTailKeys.isEmpty && !freshTailKeys.isEmpty && oldTailKeys.isDisjoint(with: freshTailKeys) {
+      return nil
+    }
+
+    var mergedVisible: [ProjectedTurnItem] = []
+    mergedVisible.reserveCapacity(current.visibleTurnItems.count + freshTail.count)
+    var keptPagedLocalIds = Set<String>()
+    var sawPin = freshPinKey == nil
+    for row in current.visibleTurnItems {
+      let key = historyKey(row)
+      if let freshPinKey, key == freshPinKey, let freshPinRow {
+        mergedVisible.append(freshPinRow)
+        sawPin = true
+      } else if pagedHistoryKeys.contains(key), !freshTailKeys.contains(key) {
+        mergedVisible.append(row)
+        if isLocal(current, row: row) {
+          keptPagedLocalIds.insert(row.sourceItemId)
+        }
+      }
+    }
+    guard sawPin else { return nil }
+    mergedVisible.append(contentsOf: freshTail)
+
     var next = current
     next.thread = freshWindow.thread
     next.updatedAt = freshWindow.updatedAt
@@ -294,17 +345,17 @@ public enum ThreadReducer {
     next.plans = freshWindow.plans
     next.runtimeRequests = freshWindow.runtimeRequests
 
-    let freshMessagesById = Dictionary(uniqueKeysWithValues: freshWindow.messages.map { ($0.id, $0) })
-    let freshMessageIds = Set(freshMessagesById.keys)
-    next.messages = current.messages.filter { !freshMessageIds.contains($0.id) } + freshWindow.messages
+    let freshMessageIds = Set(freshWindow.messages.map(\.id))
+    next.messages = current.messages.filter {
+      pagedMessageIds.contains($0.id) && !freshMessageIds.contains($0.id)
+    } + freshWindow.messages
 
-    let freshTurnItemsById = Dictionary(uniqueKeysWithValues: freshWindow.turnItems.map { ($0.id, $0) })
-    let freshTurnItemIds = Set(freshTurnItemsById.keys)
-    next.turnItems = current.turnItems.filter { !freshTurnItemIds.contains($0.id) } + freshWindow.turnItems
+    let freshTurnItemIds = Set(freshWindow.turnItems.map(\.id))
+    next.turnItems = current.turnItems.filter {
+      keptPagedLocalIds.contains($0.id) && !freshTurnItemIds.contains($0.id)
+    } + freshWindow.turnItems
 
-    let freshVisibleKeys = Set(freshWindow.visibleTurnItems.map { historyKey($0) })
-    let preservedOlder = current.visibleTurnItems.filter { !freshVisibleKeys.contains(historyKey($0)) }
-    next.visibleTurnItems = renumber(preservedOlder + freshWindow.visibleTurnItems)
+    next.visibleTurnItems = renumber(mergedVisible)
     return expandCompactTurnItems(next)
   }
 }
@@ -328,8 +379,14 @@ public struct ThreadState: Sendable, Hashable {
   public private(set) var historyGeneration = 0
   /// Key of a pinned turn start sent above a bounded window that opens mid-turn.
   public private(set) var windowTurnStartKey: String?
+  /// Pin key of the initial bounded window before older history closed the gap.
+  public private(set) var initialWindowPinKey: String?
   /// True once at least one older history page was merged into the current projection.
   public private(set) var hasExpandedHistory = false
+  /// Row keys (`sourceThreadId:sourceItemId`) loaded from `GET /history` pages.
+  public private(set) var pagedHistoryKeys: Set<String> = []
+  /// Message IDs loaded from `GET /history` pages.
+  public private(set) var pagedMessageIds: Set<String> = []
 
   public init() {}
 
@@ -358,10 +415,18 @@ public struct ThreadState: Sendable, Hashable {
       let expanded = ThreadReducer.expandCompactTurnItems(snapshot.projection)
       let (withPin, pinKey) = ThreadReducer.withWindowTurnStart(expanded, turnStart: snapshot.windowTurnStart)
       if authoritative && snapshot.snapshotSequence == sequence && hasExpandedHistory {
-        let merged = ThreadReducer.mergeAuthoritativeWindow(withPin, into: current)
-        guard merged != current else { return false }
-        projection = merged
-        return true
+        if let merged = ThreadReducer.mergeAuthoritativeWindow(
+          withPin,
+          freshPinKey: pinKey,
+          into: current,
+          initialPinKey: initialWindowPinKey,
+          pagedHistoryKeys: pagedHistoryKeys,
+          pagedMessageIds: pagedMessageIds
+        ) {
+          guard merged != current else { return false }
+          projection = merged
+          return true
+        }
       }
       projection = withPin
       self.sequence = snapshot.snapshotSequence
@@ -370,7 +435,10 @@ public struct ThreadState: Sendable, Hashable {
       partialTimeline = hasMoreHistory
       latestLocalTurnOrdinal = snapshot.latestLocalTurnOrdinal
       windowTurnStartKey = pinKey
+      initialWindowPinKey = pinKey
       hasExpandedHistory = false
+      pagedHistoryKeys = []
+      pagedMessageIds = []
       historyGeneration &+= 1
       return true
     }
@@ -383,7 +451,10 @@ public struct ThreadState: Sendable, Hashable {
     partialTimeline = hasMoreHistory
     latestLocalTurnOrdinal = snapshot.latestLocalTurnOrdinal
     windowTurnStartKey = pinKey
+    initialWindowPinKey = pinKey
     hasExpandedHistory = false
+    pagedHistoryKeys = []
+    pagedMessageIds = []
     historyGeneration &+= 1
     return true
   }
@@ -399,7 +470,20 @@ public struct ThreadState: Sendable, Hashable {
     guard let current = projection else { return false }
     if let expectedGeneration, expectedGeneration != historyGeneration { return false }
     if let expectedCursor, expectedCursor != historyCursor { return false }
+    let existingKeys = Set(current.visibleTurnItems.map { ThreadReducer.historyKey($0) })
+    let existingMessageIds = Set(current.messages.map(\.id))
     let merged = ThreadReducer.prependHistoryPage(page, to: current, windowTurnStartKey: windowTurnStartKey)
+    for row in merged.visibleTurnItems {
+      let key = ThreadReducer.historyKey(row)
+      if !existingKeys.contains(key) {
+        pagedHistoryKeys.insert(key)
+      }
+    }
+    if let olderMessages = page.messages {
+      for message in olderMessages where !existingMessageIds.contains(message.id) {
+        pagedMessageIds.insert(message.id)
+      }
+    }
     let nextHasMore = page.hasMoreHistory && page.nextCursor != nil
     let gapClosed = windowTurnStartKey == nil
       || !page.hasMoreHistory
@@ -440,7 +524,10 @@ public struct ThreadState: Sendable, Hashable {
       partialTimeline = hasMoreHistory
       latestLocalTurnOrdinal = snapshot.latestLocalTurnOrdinal
       windowTurnStartKey = pinKey
+      initialWindowPinKey = pinKey
       hasExpandedHistory = false
+      pagedHistoryKeys = []
+      pagedMessageIds = []
       historyGeneration &+= 1
       return true
     case let .event(eventSequence, event):

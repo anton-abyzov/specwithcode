@@ -78,6 +78,8 @@ final class SessionController {
   var seedThreadId: String?
   /// In-flight older-history page fetch task.
   var historyTask: Task<Void, Never>?
+  /// Monotonic token so a cancelled/stale history task never clears a newer task's state.
+  var historyRequestToken = 0
   /// Monotonic counter so off-main-actor row builds never overwrite a newer render.
   var renderGeneration = 0
   /// The socket the current or last subscription used.
@@ -136,6 +138,7 @@ final class SessionController {
     seedThreadId = nil
     historyTask?.cancel()
     historyTask = nil
+    historyRequestToken &+= 1
     rowsTask?.cancel()
     rowsTask = nil
     lagTask?.cancel()
@@ -206,18 +209,23 @@ extension LiveEngine {
     guard let controller = controllers[session.id], controller.session === session,
           controller.historyTask == nil, let threadId = controller.threadId,
           let entry = machines[controller.environmentId] else { return }
+    controller.historyRequestToken &+= 1
+    let token = controller.historyRequestToken
     assign(session, \.isLoadingHistory, true)
     assign(session, \.historyError, nil)
     controller.historyTask = Task { [weak self] in
       guard let self else { return }
       defer {
-        if self.controllers[controller.target] === controller {
+        if self.controllers[controller.target] === controller,
+           controller.historyRequestToken == token {
           controller.historyTask = nil
           assign(session, \.isLoadingHistory, false)
         }
       }
       guard let request = await controller.sync.currentHistoryRequest() else {
-        if self.controllers[controller.target] === controller {
+        if !Task.isCancelled, self.controllers[controller.target] === controller,
+           controller.threadId == threadId,
+           controller.historyRequestToken == token {
           controller.hasMoreHistory = false
           assign(session, \.hasMoreHistory, false)
         }
@@ -225,14 +233,21 @@ extension LiveEngine {
       }
       do {
         guard let page = try await entry.connection.fetchThreadHistoryPage(threadId: threadId, cursor: request.cursor) else {
-          if self.controllers[controller.target] === controller {
-            controller.hasMoreHistory = false
-            assign(session, \.hasMoreHistory, false)
-          }
+          guard !Task.isCancelled, self.controllers[controller.target] === controller,
+                controller.threadId == threadId,
+                controller.historyRequestToken == token,
+                await controller.sync.isCurrentHistoryRequest(
+                  threadId: threadId,
+                  cursor: request.cursor,
+                  generation: request.generation
+                ) else { return }
+          controller.hasMoreHistory = false
+          assign(session, \.hasMoreHistory, false)
           return
         }
         guard !Task.isCancelled, self.controllers[controller.target] === controller,
-              controller.threadId == threadId else { return }
+              controller.threadId == threadId,
+              controller.historyRequestToken == token else { return }
         if let update = await controller.sync.applyHistoryPage(
           threadId: threadId,
           page: page,
@@ -244,9 +259,15 @@ extension LiveEngine {
       } catch is CancellationError {
         return
       } catch {
-        if self.controllers[controller.target] === controller {
-          assign(session, \.historyError, error.localizedDescription)
-        }
+        guard !Task.isCancelled, self.controllers[controller.target] === controller,
+              controller.threadId == threadId,
+              controller.historyRequestToken == token,
+              await controller.sync.isCurrentHistoryRequest(
+                threadId: threadId,
+                cursor: request.cursor,
+                generation: request.generation
+              ) else { return }
+        assign(session, \.historyError, error.localizedDescription)
       }
     }
   }
@@ -325,13 +346,13 @@ extension LiveEngine {
             controller.threadId == threadId else { return }
       switch response {
       case let .snapshot(snapshot, etag):
-        if let cache = threadCache {
-          let envId = entry.environmentId
-          Task { await cache.save(environmentId: envId, threadId: threadId, snapshot: snapshot, etag: etag) }
-        }
         if let update = await controller.sync.seed(threadId: threadId, snapshot: snapshot, authoritative: true),
            !Task.isCancelled, controllers[controller.target] === controller,
            controller.threadId == threadId {
+          if let cache = threadCache {
+            let envId = entry.environmentId
+            Task { await cache.save(environmentId: envId, threadId: threadId, snapshot: snapshot, etag: etag) }
+          }
           threadUpdated(controller, update)
         }
       case .missing:
@@ -343,6 +364,7 @@ extension LiveEngine {
         retainedOrder.removeAll { $0 == controller.target }
         controller.historyTask?.cancel()
         controller.historyTask = nil
+        controller.historyRequestToken &+= 1
         await controller.sync.clear()
         guard !Task.isCancelled, controllers[controller.target] === controller,
               controller.threadId == threadId else { return }

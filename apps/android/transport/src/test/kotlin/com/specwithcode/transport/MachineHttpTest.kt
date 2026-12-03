@@ -215,10 +215,14 @@ class MachineHttpTest {
         assertEquals("Bearer t", shell.getHeader("Authorization"))
 
         server.enqueue(json("{}", 404))
-        assertNull(http.threadSnapshot(MachineAuth.Bearer("t"), base, "thread/1"))
+        assertEquals(MachineHttp.LegacyThread.Unsupported, http.threadSnapshot(MachineAuth.Bearer("t"), base, "thread/1"))
         val thread = taken()
         assertEquals("/api/orchestration/threads/thread%2F1", thread.path)
         assertEquals("2", thread.getHeader("x-studio-orchestration-protocol"))
+
+        server.enqueue(json("""{"_tag":"EnvironmentResourceNotFoundError","message":"Thread not found."}""", 404))
+        assertEquals(MachineHttp.LegacyThread.Missing, http.threadSnapshot(MachineAuth.Bearer("t"), base, "thread/1"))
+        assertEquals("/api/orchestration/threads/thread%2F1", taken().path)
     }
 
     @Test

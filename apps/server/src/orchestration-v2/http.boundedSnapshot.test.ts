@@ -39,6 +39,7 @@ import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import * as OrchestrationHttp from "./http.ts";
+import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import { buildBoundedThreadProjection, bytesOfJson } from "./threadHistoryPaging.ts";
 import { projectThreadProjectionForWire } from "./WireProjection.ts";
 
@@ -544,6 +545,68 @@ describe("orchestration-v2 HTTP bounded snapshot & history optimizations", () =>
           recappedItem?.item.type === "user_message" ? recappedItem.item.text : null,
           "Recapped message body",
         );
+
+        // 7b. Finding 3 regression: mutating a shared bound provider_session (thread_id IS NULL)
+        // must immediately invalidate the bounded snapshot ETag + LRU cache instead of serving 304.
+        const etagBeforeSession = afterRecapRes.headers["etag"];
+        assert.isString(etagBeforeSession);
+        const psPayload = (status: "running" | "waiting") =>
+          encodeUnknownJsonString({
+            id: "ps-bound-1",
+            driver: DRIVER,
+            providerInstanceId: PROVIDER_INSTANCE_ID,
+            status,
+            cwd: "/tmp/bench",
+            model: "gpt-5",
+            capabilities: CodexProviderCapabilitiesV2,
+            createdAt: newIso,
+            updatedAt: newIso,
+            lastError: null,
+          });
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_provider_sessions (
+            provider_session_id, thread_id, provider, status, model, updated_at, payload_json
+          ) VALUES (
+            'ps-bound-1', NULL, 'codex', 'running', 'gpt-5', ${newIso}, ${psPayload("running")}
+          )
+        `;
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_provider_session_bindings (
+            provider_session_id, thread_id
+          ) VALUES ('ps-bound-1', ${THREAD_ID})
+        `;
+        const afterBindRes = yield* client.execute(
+          protocolGet(compactUrl).pipe(
+            HttpClientRequest.setHeader("If-None-Match", etagBeforeSession!),
+          ),
+        );
+        const afterBindBody = yield* afterBindRes.text;
+        assert.equal(
+          afterBindRes.status,
+          200,
+          `Expected 200 after bind, got ${afterBindRes.status}: ${afterBindBody}`,
+        );
+        const etagAfterBind = afterBindRes.headers["etag"];
+        assert.notEqual(etagAfterBind, etagBeforeSession);
+
+        // Now update the shared provider_session in place (same sequence, NULL thread_id)
+        yield* sql`
+          UPDATE orchestration_v2_projection_provider_sessions
+          SET status = 'waiting', payload_json = ${psPayload("waiting")}
+          WHERE provider_session_id = 'ps-bound-1'
+        `;
+        const afterSessionUpdateRes = yield* client.execute(
+          protocolGet(compactUrl).pipe(
+            HttpClientRequest.setHeader("If-None-Match", etagAfterBind!),
+          ),
+        );
+        assert.equal(afterSessionUpdateRes.status, 200);
+        assert.notEqual(afterSessionUpdateRes.headers["etag"], etagAfterBind);
+        const afterSessionUpdateBody = decodeBoundedSnapshot(yield* afterSessionUpdateRes.text);
+        const updatedSession = afterSessionUpdateBody.projection.providerSessions.find(
+          (s) => s.id === "ps-bound-1",
+        );
+        assert.equal(updatedSession?.status, "waiting");
 
         // 8. RFC 9110 Accept-Encoding negotiation: reject unacceptable encodings with 406,
         // and force gzip when identity is disallowed even on small payloads.

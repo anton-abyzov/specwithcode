@@ -112,10 +112,10 @@ class ThreadSync {
 
     val isSynchronized: Boolean @Synchronized get() = state.isSynchronized
 
-    /** Applies the HTTP or cached snapshot fetched before subscribing. */
+    /** Applies the HTTP or cached snapshot fetched before subscribing. Returns null when stale/ignored. */
     @Synchronized
-    fun seed(snapshot: ThreadSnapshot, synchronized: Boolean = true): Update {
-        state.seed(snapshot, synchronized)
+    fun seed(snapshot: ThreadSnapshot, synchronized: Boolean = true): Update? {
+        if (!state.seed(snapshot, synchronized)) return null
         return Update(state.projection, state.isSynchronized)
     }
 

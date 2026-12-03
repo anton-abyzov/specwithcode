@@ -245,8 +245,9 @@ internal class SessionHub(private val engine: LiveEngine) {
         if (controller.sync.hasProjection) return
         val marker = entry.config?.threadResumeCompletionMarker == true
         controller.sync.begin(threadId, awaitsMarker = marker)
-        controller.sync.seed(cached.snapshot, synchronized = false)
-        controller.etag = cached.etag
+        if (controller.sync.seed(cached.snapshot, synchronized = false) != null) {
+            controller.etag = cached.etag
+        }
     }
 
     /** The coordinator thread of a project or Percy chat; null until it is known or a send creates it. */
@@ -363,6 +364,8 @@ internal class SessionHub(private val engine: LiveEngine) {
             // the route sends the whole thread.
             when (val bounded = engine.http.threadBoundedSnapshot(auth, route.httpBase, threadId, ifNoneMatch = ifNoneMatch)) {
                 MachineHttp.BoundedThread.NotModified -> {
+                    if (controllers[controller.target] !== controller || controller.threadId != threadId) return
+                    if (ifNoneMatch != null && controller.etag != ifNoneMatch) return
                     controller.missingThreadId = null
                     val hadError = controller.loadError != null
                     controller.loadError = null
@@ -371,11 +374,12 @@ internal class SessionHub(private val engine: LiveEngine) {
                     return
                 }
                 is MachineHttp.BoundedThread.Present -> {
-                    controller.missingThreadId = null
+                    if (controllers[controller.target] !== controller || controller.threadId != threadId) return
                     if (controller.sync.threadId != threadId) {
                         controller.sync.begin(threadId, awaitsMarker = entry.config?.threadResumeCompletionMarker == true)
                     }
-                    controller.sync.seed(bounded.snapshot)
+                    if (controller.sync.seed(bounded.snapshot) == null) return
+                    controller.missingThreadId = null
                     controller.etag = bounded.etag
                     controller.loadError = null
                     engine.threadSnapshotCache?.let { cache ->
@@ -386,6 +390,7 @@ internal class SessionHub(private val engine: LiveEngine) {
                     }
                 }
                 MachineHttp.BoundedThread.Missing -> {
+                    if (controllers[controller.target] !== controller || controller.threadId != threadId) return
                     controller.sync.clear()
                     controller.etag = null
                     controller.derived = null
@@ -398,30 +403,39 @@ internal class SessionHub(private val engine: LiveEngine) {
                     controller.loadError = "This conversation is no longer on ${entry.label}."
                 }
                 MachineHttp.BoundedThread.Unsupported -> {
-                    val snapshot = engine.http.threadSnapshot(auth, route.httpBase, threadId)
-                    if (snapshot != null) {
-                        controller.missingThreadId = null
-                        if (controller.sync.threadId != threadId) {
-                            controller.sync.begin(threadId, awaitsMarker = entry.config?.threadResumeCompletionMarker == true)
+                    when (val legacy = engine.http.threadSnapshot(auth, route.httpBase, threadId)) {
+                        is MachineHttp.LegacyThread.Present -> {
+                            if (controllers[controller.target] !== controller || controller.threadId != threadId) return
+                            if (controller.sync.threadId != threadId) {
+                                controller.sync.begin(threadId, awaitsMarker = entry.config?.threadResumeCompletionMarker == true)
+                            }
+                            if (controller.sync.seed(legacy.snapshot) == null) return
+                            controller.missingThreadId = null
+                            controller.etag = null
+                            controller.loadError = null
+                            engine.threadSnapshotCache?.let { cache ->
+                                val envId = controller.environmentId
+                                engine.scope.launch(Dispatchers.IO) { cache.save(envId, threadId, legacy.snapshot, null) }
+                            }
                         }
-                        controller.sync.seed(snapshot)
-                        controller.etag = null
-                        controller.loadError = null
-                        engine.threadSnapshotCache?.let { cache ->
-                            val envId = controller.environmentId
-                            engine.scope.launch(Dispatchers.IO) { cache.save(envId, threadId, snapshot, null) }
+                        MachineHttp.LegacyThread.Missing -> {
+                            if (controllers[controller.target] !== controller || controller.threadId != threadId) return
+                            controller.sync.clear()
+                            controller.etag = null
+                            controller.derived = null
+                            controller.missingThreadId = threadId
+                            retained.remove(controller.target)
+                            engine.threadSnapshotCache?.let { cache ->
+                                val envId = controller.environmentId
+                                engine.scope.launch(Dispatchers.IO) { cache.remove(envId, threadId) }
+                            }
+                            controller.loadError = "This conversation is no longer on ${entry.label}."
                         }
-                    } else {
-                        controller.sync.clear()
-                        controller.etag = null
-                        controller.derived = null
-                        controller.missingThreadId = threadId
-                        retained.remove(controller.target)
-                        engine.threadSnapshotCache?.let { cache ->
-                            val envId = controller.environmentId
-                            engine.scope.launch(Dispatchers.IO) { cache.remove(envId, threadId) }
+                        MachineHttp.LegacyThread.Unsupported -> {
+                            // Older machine or proxy without HTTP thread snapshot route: leave any
+                            // live/cached state intact and let the WebSocket stream deliver it.
+                            return
                         }
-                        controller.loadError = "This conversation is no longer on ${entry.label}."
                     }
                 }
             }
