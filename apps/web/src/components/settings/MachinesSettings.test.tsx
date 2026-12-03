@@ -215,6 +215,7 @@ vi.mock("./ConnectionsSettings", () => ({
 }));
 // The summary, the next step and the phone card read SpecWithCode Connect; they have their own tests.
 vi.mock("./MachineSummary", () => ({
+  MachineHardwareLoadLine: () => null,
   MachineSetupState: ({ children }: { children: (setup: unknown) => ReactNode }) =>
     children({ step: { kind: runtime.step }, connect: { kind: runtime.connectKind } }),
   MachineSummary: ({ rows }: { rows: readonly unknown[] }) => (

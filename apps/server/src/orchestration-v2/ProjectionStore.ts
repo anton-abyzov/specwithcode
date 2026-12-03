@@ -600,6 +600,8 @@ export interface ProjectionStoreV2Shape {
   readonly canStartQueuedRun: (
     threadId: ThreadId,
   ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
+  /** Count of live threads that have an active run, active runless subagent turn, or runnable queued run. */
+  readonly countActiveOrRunnableThreads: () => Effect.Effect<number, ProjectionStoreV2Error>;
   /** The thread's held queued runs, in queue order. */
   readonly getHeldQueuedRuns: (
     threadId: ThreadId,
@@ -5539,6 +5541,55 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         )
         .pipe(Effect.mapError(controlReadError(threadId)));
 
+    const countActiveOrRunnableThreads: ProjectionStoreV2Shape["countActiveOrRunnableThreads"] =
+      () =>
+        sql<{ readonly count: number }>`
+          SELECT COUNT(*) AS count
+          FROM orchestration_v2_projection_threads t
+          WHERE t.deleted_at IS NULL
+            AND (
+              EXISTS (
+                SELECT 1
+                FROM orchestration_v2_projection_runs r
+                WHERE r.thread_id = t.thread_id
+                  AND r.status IN ('preparing', 'starting', 'running')
+              )
+              OR (
+                json_extract(t.payload_json, '$.creationSource') = 'provider'
+                AND json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
+                AND (
+                  SELECT n.status
+                  FROM orchestration_v2_projection_nodes n
+                  WHERE n.thread_id = t.thread_id
+                    AND n.kind = 'root_turn'
+                    AND n.run_id IS NULL
+                  ORDER BY n.started_at DESC, n.node_id DESC
+                  LIMIT 1
+                ) IN ('pending', 'running')
+              )
+              OR (
+                t.archived_at IS NULL
+                AND EXISTS (
+                  SELECT 1
+                  FROM orchestration_v2_projection_runs rq
+                  WHERE rq.thread_id = t.thread_id
+                    AND rq.status = 'queued'
+                )
+                AND NOT EXISTS (
+                  SELECT 1
+                  FROM orchestration_v2_projection_runs rb
+                  WHERE rb.thread_id = t.thread_id
+                    AND (
+                      rb.status IN ('preparing', 'starting', 'running', 'waiting')
+                      OR (rb.status = 'queued' AND json_extract(rb.payload_json, '$.queueHeld') = 1)
+                    )
+                )
+              )
+            )`.pipe(
+          Effect.map((rows) => Number(rows[0]?.count ?? 0)),
+          Effect.mapError(controlReadError(ThreadId.make("thread:shell"))),
+        );
+
     const getMessageCount: ProjectionStoreV2Shape["getMessageCount"] = (threadId) =>
       sql<{
         count: number;
@@ -7097,6 +7148,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       getCheckpointCaptureContext,
       getRunMessage,
       canStartQueuedRun,
+      countActiveOrRunnableThreads,
       getHeldQueuedRuns,
       getPendingNativeUserInputs,
       hasUnpairedRunInterruptRequest,
@@ -7677,6 +7729,36 @@ export const layerMemory: Layer.Layer<ProjectionStoreV2> = Layer.effect(
                 (run.status === "queued" && run.queueHeld === true),
             )
           );
+        }),
+      countActiveOrRunnableThreads: () =>
+        Effect.map(Ref.get(replayState), (state) => {
+          let count = 0;
+          for (const projection of state.projections.values()) {
+            if (projection.thread.deletedAt !== null) continue;
+            const hasActiveRun = projection.runs.some(
+              (run) =>
+                run.status === "preparing" || run.status === "starting" || run.status === "running",
+            );
+            const subagentActivity = runlessSubagentActivity(projection);
+            const hasLiveRunlessSubagent =
+              subagentActivity !== null &&
+              (subagentActivity.status === "starting" || subagentActivity.status === "running");
+            const hasRunnableQueued =
+              projection.thread.archivedAt === null &&
+              projection.runs.some((run) => run.status === "queued") &&
+              !projection.runs.some(
+                (run) =>
+                  run.status === "preparing" ||
+                  run.status === "starting" ||
+                  run.status === "running" ||
+                  run.status === "waiting" ||
+                  (run.status === "queued" && run.queueHeld === true),
+              );
+            if (hasActiveRun || hasLiveRunlessSubagent || hasRunnableQueued) {
+              count += 1;
+            }
+          }
+          return count;
         }),
       getThreadProjection: (threadId) =>
         Effect.gen(function* () {

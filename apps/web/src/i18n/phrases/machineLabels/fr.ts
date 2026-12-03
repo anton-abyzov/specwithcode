@@ -41,4 +41,17 @@ export const machineLabelsFr: PhraseCatalog = {
     "Loin de {machine} ? Saisissez le code dans SpecWithCode sur un téléphone ou un ordinateur que {machine} autorise déjà.",
   "Away from a machine? Type its code in SpecWithCode on a phone or computer that machine already allows.":
     "Loin d’une machine ? Saisissez son code dans SpecWithCode sur un téléphone ou un ordinateur que cette machine autorise déjà.",
+  // Machine hardware specs and live load summary (1610).
+  "{cores} cores": "{cores} cœurs",
+  "{memory} GB RAM": "{memory} Go de RAM",
+  Busy: "Occupée",
+  "Busy: {reasons}": "Occupée : {reasons}",
+  "{count} running · {memory} GB free": "{count} en cours · {memory} Go libres",
+  "{count} running": "{count} en cours",
+  "Idle · {memory} GB free": "Disponible · {memory} Go libres",
+  "No active runs": "Disponible",
+  "low disk ({memory} GB free)": "espace disque faible ({memory} Go libres)",
+  "low memory ({memory} GB free)": "mémoire faible ({memory} Go libres)",
+  "high CPU load ({load}/core)": "charge CPU élevée ({load}/cœur)",
+  "{active}/{cap} active runs": "{active}/{cap} exécutions actives",
 };

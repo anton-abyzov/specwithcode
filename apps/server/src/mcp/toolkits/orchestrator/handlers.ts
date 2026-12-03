@@ -28,6 +28,8 @@ import {
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import { accountInGrant } from "../../../fleet/workGrantPolicy.ts";
+import { thisMachineHardware } from "../../../fleet/thisMachineHardware.ts";
+import { thisMachineLoadSample } from "../../../fleet/thisMachineLoad.ts";
 import { thisMachinePlatform } from "../../../fleet/thisMachinePlatform.ts";
 import {
   assertPersonalThreadReadable,
@@ -128,11 +130,17 @@ const handlers = {
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-      const platform = yield* thisMachinePlatform;
-      // Another machine places simulator and Xcode work by what this one reports here.
+      const [platform, hardware, load] = yield* Effect.all([
+        thisMachinePlatform,
+        thisMachineHardware,
+        thisMachineLoadSample,
+      ]);
+      // Another machine places simulator, Xcode, and load-aware work by what this one reports here.
       const capabilities = {
         ...(yield* service.capabilities(scope, input)),
         ...(platform === undefined ? {} : { platform }),
+        hardware,
+        ...(load === undefined ? {} : { load }),
       };
       // Another machine judging this one as a limit handoff target needs to know which sign-ins its grant allows.
       const work = yield* workGrantOf(yield* loadCaller());

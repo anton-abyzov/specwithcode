@@ -3,6 +3,8 @@ import {
   AuthRelayWriteScope,
   resolveEnvironmentMachineKind,
   type EnvironmentId,
+  type OrchestratorMcpMachineHardware,
+  type OrchestratorMcpMachineLoad,
 } from "@specweave-studio/contracts";
 import { CheckIcon, PlusIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
@@ -30,7 +32,9 @@ import { useTeamRules } from "../../teamRules/useTeamRules";
 import { resolveServerConfigVersionMismatch } from "../../versionSkew";
 import { useStudioConnectAuthPrompt } from "../clerk/useStudioConnectAuthPrompt";
 import { ENVIRONMENT_MACHINE_KIND_LABELS, EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { formatMachineHardware, formatMachineLoad } from "./machinesSettings.logic";
 import {
   isPhoneStepDismissed,
   machineConnect,
@@ -205,6 +209,44 @@ function ConfiguredMachineSetupState({
 }
 
 /**
+ * Compact hardware summary and live load / busy badge shown in Settings > Machines.
+ * Renders nothing when neither hardware nor load is available (older or unprobed peers).
+ */
+export function MachineHardwareLoadLine({
+  hardware,
+  load,
+  className,
+}: {
+  readonly hardware?: OrchestratorMcpMachineHardware | undefined;
+  readonly load?: OrchestratorMcpMachineLoad | undefined;
+  readonly className?: string;
+}) {
+  const tx = useTx();
+  const hardwareText = formatMachineHardware(hardware, tx);
+  const loadSummary = formatMachineLoad(load, tx);
+  if (hardwareText === null && loadSummary === null) return null;
+  return (
+    <div className={cn("mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1", className)}>
+      {hardwareText !== null ? (
+        <span className="truncate text-xs text-muted-foreground" data-machine-hardware>
+          {hardwareText}
+        </span>
+      ) : null}
+      {loadSummary !== null ? (
+        <Badge
+          variant={loadSummary.busy ? "warning" : "outline"}
+          size="sm"
+          data-machine-load
+          data-busy={loadSummary.busy}
+        >
+          {loadSummary.text}
+        </Badge>
+      ) : null}
+    </div>
+  );
+}
+
+/**
  * The top of Settings > Machines: this machine's name, kind, role and version,
  * then three facts, the only place the page states them. It holds no primary
  * button; the next step does. "Add a device or machine" opens the add dialog.
@@ -213,11 +255,15 @@ export function MachineSummary({
   environmentId,
   rows,
   setup,
+  hardware,
+  load,
 }: {
   readonly environmentId: EnvironmentId;
   /** The page's machine rows; the role and the count of other machines come from them. */
   readonly rows: ReadonlyArray<MachineRoleRow>;
   readonly setup: MachineSetup;
+  readonly hardware?: OrchestratorMcpMachineHardware | undefined;
+  readonly load?: OrchestratorMcpMachineLoad | undefined;
 }) {
   const tx = useTx();
   const environment = useEnvironment(environmentId);
@@ -293,6 +339,7 @@ export function MachineSummary({
             {about.join(" · ")}
           </span>
         </div>
+        <MachineHardwareLoadLine hardware={hardware} load={load} />
         <ul className="mt-2 flex flex-wrap gap-1.5">
           {facts.map((fact) => (
             <li

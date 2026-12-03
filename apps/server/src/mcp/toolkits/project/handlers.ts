@@ -95,11 +95,17 @@ import {
   refuseUnusableOptions,
 } from "./projectCreate.ts";
 import {
+  finalizePlacement,
   launchRemote,
   launchTarget,
   noWorkerMachineFailure,
   placementSkippable,
 } from "./remoteLaunch.ts";
+import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
+import {
+  invalidateThisMachineLoadCache,
+  readThisMachineRunLoadMarker,
+} from "../../../fleet/thisMachineLoad.ts";
 import { routeTargets, routeToProject } from "./route.ts";
 import {
   holdsSeparateClones,
@@ -737,12 +743,12 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           if (launched.ok)
             return {
               ...launched.result,
-              placement: {
-                machine: machine.machine.label,
-                reason: candidate.reason,
-                ...(candidate.note === undefined ? {} : { note: candidate.note }),
-                skipped,
-              },
+              placement: finalizePlacement({
+                placed,
+                landed: candidate,
+                attemptSkipped: skipped,
+                explicit,
+              }),
             };
           skipped.push({ machine: machine.machine.label, reason: launched.error.message });
         }
@@ -1120,9 +1126,16 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           ),
         );
         const thread = result.projection.thread;
-        yield* recordLaunchOrigin(work, thread.id);
-        const effortValue = modelSelectionEffortValue(thread.modelSelection);
         const run = result.projection.runs.find((run) => run.userMessageId === messageId);
+        yield* recordLaunchOrigin(work, thread.id);
+        const loadObservedAt =
+          (run !== undefined ? readThisMachineRunLoadMarker(run.id) : undefined) ??
+          invalidateThisMachineLoadCache(DateTime.toEpochMillis(yield* DateTime.now));
+        const remoteWorkers = yield* Effect.serviceOption(RemoteWorkers.RemoteWorkers);
+        if (Option.isSome(remoteWorkers) && remoteWorkers.value.recordLaunch !== undefined) {
+          yield* remoteWorkers.value.recordLaunch("local", loadObservedAt);
+        }
+        const effortValue = modelSelectionEffortValue(thread.modelSelection);
         return {
           threadId: thread.id,
           threadLink: formatStudioThreadLink(thread.id, thread.title || input.title),
@@ -1138,12 +1151,13 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             : {}),
           // Tells a coordinator on another machine that this one applied its grant's checks.
           delegationChecked: true,
-          placement: {
-            machine: "this machine",
-            reason: explicit ? "explicit" : landed?.reason === "needs" ? "needs" : "this_machine",
-            ...(landed?.note === undefined ? {} : { note: landed.note }),
-            skipped,
-          },
+          loadObservedAt,
+          placement: finalizePlacement({
+            placed,
+            landed,
+            attemptSkipped: skipped,
+            explicit,
+          }),
         };
       }),
   ),

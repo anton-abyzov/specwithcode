@@ -41,4 +41,17 @@ export const machineLabelsJa: PhraseCatalog = {
     "{machine} の近くにいませんか？{machine} がすでに許可している電話やコンピューターの SpecWithCode でコードを入力してください。",
   "Away from a machine? Type its code in SpecWithCode on a phone or computer that machine already allows.":
     "マシンの近くにいませんか？そのマシンがすでに許可している電話やコンピューターの SpecWithCode でコードを入力してください。",
+  // Machine hardware specs and live load summary (1610).
+  "{cores} cores": "{cores} コア",
+  "{memory} GB RAM": "{memory} GB RAM",
+  Busy: "高負荷",
+  "Busy: {reasons}": "高負荷: {reasons}",
+  "{count} running · {memory} GB free": "{count} 件実行中 · 空き {memory} GB",
+  "{count} running": "{count} 件実行中",
+  "Idle · {memory} GB free": "待機中 · 空き {memory} GB",
+  "No active runs": "待機中",
+  "low disk ({memory} GB free)": "ディスク空き不足 (空き {memory} GB)",
+  "low memory ({memory} GB free)": "メモリ不足 (空き {memory} GB)",
+  "high CPU load ({load}/core)": "CPU 負荷高 ({load}/コア)",
+  "{active}/{cap} active runs": "{active}/{cap} 件実行中",
 };
