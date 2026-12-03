@@ -6997,7 +6997,12 @@ export function makeAcpAdapterV2(
               modelSelection,
             });
           } else if (!isAgentDefaultModel(requestedModel)) {
-            appliedModel = yield* applyAcpModelSelection(runtime, startResult, requestedModel);
+            appliedModel = yield* applyAcpModelSelection(
+              runtime,
+              startResult,
+              requestedModel,
+              options.instanceId,
+            );
           } else if (previousSelection !== null) {
             const previousModel =
               flavor.resolveModelId?.(previousSelection) ?? previousSelection.model;
