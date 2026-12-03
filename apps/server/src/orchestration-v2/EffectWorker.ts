@@ -784,15 +784,22 @@ export interface OrchestrationEffectWorkerOptions {
   readonly leaseDurationMs?: number;
   readonly maxAttempts?: number;
   /**
-   * Running title generations allowed at once. Defaults to 3, one fewer than the daemon's
-   * default worker count; it does not follow a daemon started with another `concurrency`.
+   * Running title generations allowed at once. Defaults to 3 so background
+   * title jobs cannot occupy the daemon's worker pool.
    */
   readonly maxRunningTitleGenerations?: number;
+  /**
+   * Running checkpoint captures allowed at once. Defaults to 3 so slow git
+   * captures cannot saturate the daemon's worker pool.
+   */
+  readonly maxRunningCheckpointCaptures?: number;
 }
 
-const DEFAULT_EFFECT_WORKER_CONCURRENCY = 4;
-// Title generation can run for minutes; leave at least one worker free for turn work.
-const DEFAULT_MAX_RUNNING_TITLE_GENERATIONS = DEFAULT_EFFECT_WORKER_CONCURRENCY - 1;
+const DEFAULT_EFFECT_WORKER_CONCURRENCY = 12;
+// Title generation and checkpoint capture can run for minutes; cap both so
+// interactive turns always retain free worker slots.
+const DEFAULT_MAX_RUNNING_TITLE_GENERATIONS = 3;
+const DEFAULT_MAX_RUNNING_CHECKPOINT_CAPTURES = 3;
 
 export const layerWithOptions = (
   options: OrchestrationEffectWorkerOptions = {},
@@ -814,6 +821,11 @@ export const layerWithOptions = (
       const maxRunningTitleGenerations = Number.isFinite(requestedMaxRunningTitleGenerations)
         ? Math.max(1, Math.floor(requestedMaxRunningTitleGenerations))
         : DEFAULT_MAX_RUNNING_TITLE_GENERATIONS;
+      const requestedMaxRunningCheckpointCaptures =
+        options.maxRunningCheckpointCaptures ?? DEFAULT_MAX_RUNNING_CHECKPOINT_CAPTURES;
+      const maxRunningCheckpointCaptures = Number.isFinite(requestedMaxRunningCheckpointCaptures)
+        ? Math.max(1, Math.floor(requestedMaxRunningCheckpointCaptures))
+        : DEFAULT_MAX_RUNNING_CHECKPOINT_CAPTURES;
       const wasCancelled = (effectId: string) =>
         outbox.get(effectId).pipe(
           Effect.map(
@@ -912,6 +924,7 @@ export const layerWithOptions = (
               leaseDurationMs,
               excludeRestartContinuations,
               maxRunningTitleGenerations,
+              maxRunningCheckpointCaptures,
             }),
           );
           yield* increment(orchestrationEffectClaimsTotal, {
@@ -1031,15 +1044,20 @@ export const layerWithOptions = (
         awaitWork: outbox.awaitAvailable,
         runOnce: runOnce(),
         runRecoveryOnce: runOnce(true),
-        nextClaimableAt: outbox.nextClaimableAtWithin({ maxRunningTitleGenerations }).pipe(
-          Effect.mapError(
-            (cause) =>
-              new OrchestrationEffectWorkerError({
-                operation: "next-claimable",
-                cause,
-              }),
+        nextClaimableAt: outbox
+          .nextClaimableAtWithin({
+            maxRunningTitleGenerations,
+            maxRunningCheckpointCaptures,
+          })
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new OrchestrationEffectWorkerError({
+                  operation: "next-claimable",
+                  cause,
+                }),
+            ),
           ),
-        ),
         drain: (maxEffects = Number.MAX_SAFE_INTEGER) =>
           Effect.gen(function* () {
             let completed = 0;
@@ -1063,7 +1081,7 @@ const DEFAULT_EFFECT_WORKER_LIVENESS_POLL_INTERVAL_MS = 30_000;
 // A provider call can go unanswered indefinitely. After this wait the slot
 // claims other work; the execution keeps its running row, which still blocks
 // its own thread, and settles that row when it finishes.
-const EFFECT_WORKER_SLOT_WAIT = Duration.seconds(30);
+const EFFECT_WORKER_SLOT_WAIT = Duration.seconds(5);
 
 export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions = {}) =>
   Effect.scoped(
