@@ -11,6 +11,7 @@ import type {
   RuntimeMode,
   ScheduledTask,
   ScheduledTaskUpsertSchedule,
+  ScheduledTaskWebhookGithubGuard,
   ScheduledTaskWebhookSignature,
 } from "@specweave-studio/contracts";
 
@@ -80,6 +81,8 @@ export type ScheduleDraft = {
   readonly signature: ScheduledTaskWebhookSignature | null;
   /** Minutes as typed; empty runs every held request regardless of age. */
   readonly maxDeliveryAgeMinutes: string;
+  /** A GitHub guard configured elsewhere; mobile keeps it so a save never drops it. */
+  readonly github?: ScheduledTaskWebhookGithubGuard | null;
   readonly kept: Extract<
     ScheduledTaskUpsertSchedule,
     { type: "manual" | "monthly" | "once" }
@@ -117,6 +120,7 @@ export function scheduleDraftForTask(task: Pick<ScheduledTask, "schedule">): Sch
         ...DEFAULT_SCHEDULE,
         mode: "webhook",
         signature: task.schedule.signature,
+        github: task.schedule.github ?? null,
         maxDeliveryAgeMinutes:
           task.schedule.maxDeliveryAgeMinutes == null
             ? ""
@@ -146,6 +150,7 @@ export function scheduleFromDraft(draft: ScheduleDraft): ScheduledTaskUpsertSche
               prefix: draft.signature.prefix,
             },
       maxDeliveryAgeMinutes,
+      ...(draft.github == null ? {} : { github: draft.github }),
     };
   }
   if (draft.mode === "interval") {

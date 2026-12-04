@@ -58,6 +58,37 @@ export function normalizeGithubGuardEntries(entries: ReadonlyArray<string>): Arr
   ];
 }
 
+/** A guard as it is stored: entries normalised, cooldown null for the default. */
+export function normalizeGithubGuard(
+  guard: ScheduledTaskWebhookGithubGuard,
+): ScheduledTaskWebhookGithubGuard {
+  return {
+    repositories: normalizeGithubGuardEntries(guard.repositories),
+    authors: normalizeGithubGuardEntries(guard.authors),
+    cooldownMinutes: guard.cooldownMinutes ?? null,
+  };
+}
+
+/** Why a webhook schedule's guard cannot be saved, or null when it can (or has none). */
+export function githubGuardSaveProblem(schedule: {
+  readonly signature: unknown;
+  readonly github?: ScheduledTaskWebhookGithubGuard | null | undefined;
+}): string | null {
+  const guard = schedule.github;
+  if (guard == null) return null;
+  // Without a signature anyone with the URL could forge the payload the guard trusts.
+  if (schedule.signature === null) {
+    return "A GitHub guard needs a signature check: turn on Require signature and set the webhook secret.";
+  }
+  if (guard.repositories.length === 0 || guard.authors.length === 0) {
+    return "A GitHub guard needs at least one allowed repository and one allowed author.";
+  }
+  if (guard.repositories.some((entry) => !/^[\w.-]+\/[\w.-]+$/u.test(entry))) {
+    return "Allowed repositories are written as owner/name, such as anton-abyzov/specwithcode.";
+  }
+  return null;
+}
+
 /** Parses a JSON body or GitHub's `application/x-www-form-urlencoded` form (`payload=`). */
 function parsePayload(
   headers: Readonly<Record<string, string>>,
