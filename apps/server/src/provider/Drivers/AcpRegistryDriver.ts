@@ -57,7 +57,9 @@ import {
   type ProviderInstance,
 } from "../ProviderDriver.ts";
 import { providerModelsFromSettings } from "../providerSnapshot.ts";
+import { withRegistryAvailableVersion } from "../acp/AcpRegistryAvailableVersion.ts";
 import { mergeSessionModelsIntoCatalog } from "../acp/AcpSessionModelMerge.ts";
+import { readGeminiAuthSource, withGeminiAuthSource } from "../acp/GeminiAuthSource.ts";
 import { makeManualOnlyProviderMaintenanceCapabilities } from "../providerMaintenance.ts";
 import {
   haveProviderSnapshotSettingsChanged,
@@ -571,7 +573,9 @@ export function buildCheckedAcpRegistrySnapshot(
             ? `Set ${advertisedAuthMethod.envVarNames!.join(", ")} under this instance's environment variables in provider settings. SpecWithCode will detect it on the next provider refresh.`
             : `Sign in in provider settings using "${advertisedAuthMethod.name}".`
       : undefined;
-  return baseSnapshot({
+  return withRegistryAvailableVersion(
+    input.inspection,
+    baseSnapshot({
     ...input,
     ...(input.inspection.status === "ready" && input.inspection.documentationUrl
       ? { documentationUrl: input.inspection.documentationUrl }
@@ -608,7 +612,8 @@ export function buildCheckedAcpRegistrySnapshot(
       : readiness.message
         ? { message: readiness.message }
         : {}),
-  });
+  }),
+  );
 }
 
 export const checkAcpRegistryProviderStatus = Effect.fn("AcpRegistryDriver.checkProviderStatus")(
@@ -980,7 +985,9 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
               : input;
           const provider = isCopilotInstance
             ? withCopilotLogin(confirmed, yield* Ref.get(copilotLogin))
-            : confirmed;
+            : effectiveConfig.agentId === "gemini" && confirmed.auth.status !== "unauthenticated"
+              ? withGeminiAuthSource(confirmed, readGeminiAuthSource(processEnvironment))
+              : confirmed;
           return yield* Option.isNone(runtimeCoordinator)
             ? Effect.succeed(provider)
             : Effect.all({
