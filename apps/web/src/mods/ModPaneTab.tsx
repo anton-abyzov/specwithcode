@@ -4,7 +4,10 @@
  * window) or no thread is open, panes keep the dialog in `ModPanes`.
  * `useModPanePlacement` is the one place that decides which.
  */
-import { scopedThreadKey } from "@specweave-studio/client-runtime/environment";
+import {
+  parseScopedThreadKey,
+  scopedThreadKey,
+} from "@specweave-studio/client-runtime/environment";
 import type { ScopedThreadRef } from "@specweave-studio/contracts";
 import { useParams } from "@tanstack/react-router";
 import { PuzzleIcon } from "lucide-react";
@@ -16,7 +19,6 @@ import {
   type ModPaneSurface,
   type ModPaneTarget,
   modPaneSurfaceId,
-  selectThreadRightPanelState,
   useRightPanelStore,
 } from "../rightPanelStore";
 import { resolveThreadRouteTarget } from "../threadRoutes";
@@ -44,8 +46,15 @@ export function useModPanePlacement(): ModPanePlacement {
   const threadRef = target?.kind === "server" ? target.threadRef : null;
   const threadKey = threadRef === null ? null : scopedThreadKey(threadRef);
   const narrow = useMediaQuery(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
-  // Keyed by value: the route hands out a new ref object on every render.
-  return useMemo(() => modPanePlacement({ threadRef, narrow }), [threadKey, narrow]);
+  // From the key, not the ref: the route hands out a new ref object on every render.
+  return useMemo(
+    () =>
+      modPanePlacement({
+        threadRef: threadKey === null ? null : parseScopedThreadKey(threadKey),
+        narrow,
+      }),
+    [threadKey, narrow],
+  );
 }
 
 /** What changes to make so a thread's mod pane tabs follow the running mods' panes. */
@@ -82,16 +91,19 @@ export function planModPaneSync(input: {
  */
 export function ModPaneTabsSync({ threadRef }: { threadRef: ScopedThreadRef }) {
   const panes = useModsStore((state) => state.panes);
+  // Effects follow the key: the ref is a new object whenever the route renders.
   const threadKey = scopedThreadKey(threadRef);
   const surfaceIdsKey = useRightPanelStore((state) =>
-    selectThreadRightPanelState(state.byThreadKey, threadRef)
-      .surfaces.flatMap((surface) => (surface.kind === "mod-pane" ? [surface.id] : []))
+    (state.byThreadKey[threadKey]?.surfaces ?? [])
+      .flatMap((surface) => (surface.kind === "mod-pane" ? [surface.id] : []))
       .join("\n"),
   );
   const givenRef = useRef(new Map<string, Set<string>>());
   const seenRef = useRef(new Set<string>());
 
   useEffect(() => {
+    const ref = parseScopedThreadKey(threadKey);
+    if (ref === null) return;
     const given = givenRef.current.get(threadKey) ?? new Set<string>();
     givenRef.current.set(threadKey, given);
     const plan = planModPaneSync({
@@ -115,20 +127,19 @@ export function ModPaneTabsSync({ threadRef }: { threadRef: ScopedThreadRef }) {
       given.add(id);
       seenRef.current.add(id);
     }
-    useRightPanelStore.getState().syncModPanes(threadRef, plan.keep, plan.revealId);
-    // threadKey stands for threadRef, which is a new object on every render.
+    useRightPanelStore.getState().syncModPanes(ref, plan.keep, plan.revealId);
   }, [panes, surfaceIdsKey, threadKey]);
 
   // Leaving the thread, or the tab placement, takes the tabs along: a pane
   // shows in one place at a time.
-  useEffect(
-    () => () => {
-      givenRef.current.delete(threadKey);
-      useRightPanelStore.getState().syncModPanes(threadRef, []);
-    },
-    // threadKey stands for threadRef, which is a new object on every render.
-    [threadKey],
-  );
+  useEffect(() => {
+    const given = givenRef.current;
+    return () => {
+      given.delete(threadKey);
+      const ref = parseScopedThreadKey(threadKey);
+      if (ref !== null) useRightPanelStore.getState().syncModPanes(ref, []);
+    };
+  }, [threadKey]);
 
   return null;
 }
