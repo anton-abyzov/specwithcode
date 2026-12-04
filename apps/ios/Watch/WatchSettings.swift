@@ -1,5 +1,17 @@
 import Foundation
 import Observation
+import SWCWatchCore
+
+/// A message the iPhone or its computer may or may not have taken. Kept, also
+/// across a restart, so the same words said again go under the same id and run once.
+struct UnconfirmedSend: Codable, Hashable {
+  var target: WatchTarget
+  var words: String
+  var id: String
+  var at: Date
+  /// How long the same words count as the same utterance.
+  static let window: TimeInterval = 300
+}
 
 /// Choices kept on the watch.
 @MainActor @Observable
@@ -19,6 +31,9 @@ final class WatchSettings {
   var listensThroughPhone: Bool { didSet { defaults.set(listensThroughPhone, forKey: "listensThroughPhone") } }
   /// The language spoken: a locale such as "ru-RU", or nil for the iPhone's own.
   var language: String? { didSet { defaults.set(language, forKey: "listenLanguage") } }
+  var unconfirmed: [UnconfirmedSend] {
+    didSet { defaults.set(try? JSONEncoder().encode(unconfirmed), forKey: "unconfirmedSends") }
+  }
   var rate: SpeechRate { didSet { defaults.set(rate.rawValue, forKey: "speechRate") } }
 
   init(defaults: UserDefaults = .standard) {
@@ -30,6 +45,7 @@ final class WatchSettings {
     shortAnswers = defaults.object(forKey: "shortAnswers") as? Bool ?? true
     listensThroughPhone = defaults.object(forKey: "listensThroughPhone") as? Bool ?? true
     language = defaults.string(forKey: "listenLanguage")
+    unconfirmed = defaults.data(forKey: "unconfirmedSends").flatMap { try? JSONDecoder().decode([UnconfirmedSend].self, from: $0) } ?? []
     rate = defaults.string(forKey: "speechRate").flatMap(SpeechRate.init) ?? .normal
   }
 }

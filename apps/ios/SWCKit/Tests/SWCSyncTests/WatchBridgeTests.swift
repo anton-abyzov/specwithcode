@@ -193,4 +193,67 @@ import SWCWatchCore
     let empty = await bridge.handle(.transcribe(audio: Data(), language: nil))
     #expect(!empty.ok)
   }
+
+  @Test func wordsSaidAgainAfterALostAnswerRunOnceOnTheMachine() async throws {
+    let (model, bridge, engine) = await make()
+    let percy = try #require(bridge.snapshot().coordinators.first).target
+    _ = await bridge.handle(.open(percy))
+    let session = model.session(for: try #require(bridge.chatTarget(percy)))
+    engine.losesSendAnswers = true
+    let first = await bridge.handle(.say(text: "Count once more", to: percy, spoken: false, id: "utterance-lost"))
+    // The machine took it and its answer was lost: refused, and marked unsure.
+    #expect(!first.ok && first.unsure == true)
+    engine.losesSendAnswers = false
+    let again = await bridge.handle(.say(text: "Count once more", to: percy, spoken: false, id: "utterance-lost"))
+    #expect(again.ok)
+    #expect(session.rows.filter { if case let .user(text, _, _) = $0.kind { text.contains("Count once more") } else { false } }.count == 1)
+  }
+
+  @Test func theUtteranceIdBecomesTheMachinesCommandAndMessageIds() {
+    let id = "5B0E6B0C-0F5B-4C60-9C6B-0B3B0E9B7A11"
+    let ids = LiveEngine.sendIds(utterance: id)
+    #expect(ids == LiveEngine.sendIds(utterance: id))
+    #expect(ids.message == id.lowercased() && ids.command.hasSuffix(id.lowercased()))
+    #expect(LiveEngine.sendIds(utterance: nil).command != LiveEngine.sendIds(utterance: nil).command)
+  }
+
+  /// Opens a thread and puts one waiting request in it.
+  func card(kind: String?, prompt: String = "git push origin HEAD", options: [ApprovalChoice]) async throws -> (WatchBridge, WatchTarget, WatchApproval) {
+    let (model, bridge, _) = await make()
+    let thread = try #require(bridge.snapshot().recent.first).target
+    _ = await bridge.handle(.open(thread))
+    await wait { bridge.conversation()?.isLoaded == true }
+    let session = model.session(for: try #require(bridge.chatTarget(thread)))
+    session.rows.append(TranscriptRow(id: "card", kind: .approval(requestId: "req-card", prompt: prompt, resolved: false, kind: kind, options: options)))
+    return (bridge, thread, try #require(bridge.conversation()?.approval))
+  }
+
+  static let twoChoices = [ApprovalChoice(decision: .approve, label: "Approve"), ApprovalChoice(decision: .deny, label: "Deny")]
+
+  @Test func aCommandWithListedChoicesIsAnsweredOnTheWatch() async throws {
+    let (_, _, approval) = try await card(kind: "command", options: Self.twoChoices)
+    #expect(approval.choices.map(\.decision) == ["approve", "deny"])
+  }
+
+  @Test func aRequestWithNoKnownChoiceIsAnsweredOnTheIPhone() async throws {
+    let (bridge, thread, approval) = try await card(kind: "command", options: [])
+    #expect(approval.choices.isEmpty)
+    #expect(await bridge.handle(.answer(requestId: "req-card", decision: "approve", in: thread)).ok == false)
+    #expect(await bridge.handle(.answer(requestId: "req-card", decision: "deny", in: thread)).ok == false)
+  }
+
+  @Test func aRequestTooLongToReadOnTheWatchIsAnsweredOnTheIPhone() async throws {
+    let long = "echo start\n" + String(repeating: "x", count: WatchLimits.details) + "\nrm -rf build"
+    let (bridge, thread, approval) = try await card(kind: "command", prompt: long, options: Self.twoChoices)
+    #expect(approval.choices.isEmpty)
+    #expect(await bridge.handle(.answer(requestId: "req-card", decision: "approve", in: thread)).ok == false)
+  }
+
+  @Test func aFormOnlyAPersonFillsCannotBeDeclinedFromTheWatch() async throws {
+    let choices = [ApprovalChoice(decision: .deny, label: "Decline"), ApprovalChoice(decision: .cancel, label: "Cancel")]
+    let (bridge, thread, approval) = try await card(kind: "mcp-elicitation", prompt: "Mail is asking for input.", options: choices)
+    #expect(approval.choices.isEmpty)
+    #expect(await bridge.handle(.answer(requestId: "req-card", decision: "deny", in: thread)).ok == false)
+    #expect(await bridge.handle(.answer(requestId: "req-card", decision: "cancel", in: thread)).ok == false)
+  }
 }

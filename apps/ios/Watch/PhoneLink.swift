@@ -21,6 +21,7 @@ enum PhoneLinkCopy {
   static let allowSpeech = "Allow Speech Recognition for SpecWithCode on your iPhone, then try again."
   static let offline = "That computer is offline. It will pick this up when it is back."
   static let noReplySeen = "No reply yet. Check the chat on your iPhone."
+  static let stillWorking = "Still no reply. The watch stopped looking: check the chat on your iPhone."
 }
 
 /// WatchConnectivity. Commands need the iPhone in reach; the lists also arrive

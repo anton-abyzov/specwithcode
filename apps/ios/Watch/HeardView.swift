@@ -38,6 +38,7 @@ struct HeardView: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 20)
+        .disabled(session.isSending)
         .accessibilityLabel(session.sendsAt == nil ? "Send" : "Send now")
         .accessibilityIdentifier("send-heard")
         if session.sendsAt != nil, reduceMotion {

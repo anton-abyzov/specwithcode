@@ -100,6 +100,8 @@ public struct SessionState: Hashable, Sendable {
         effect = .speak(text: text, replyId: id)
       }
     }
+    // A request covers the screen: the microphone does not stay open behind it.
+    if update.approval != nil { isListening = false }
     if update.approval != nil, isSpeaking {
       isSpeaking = false
       effect = .stopSpeaking

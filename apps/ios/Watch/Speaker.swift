@@ -82,7 +82,10 @@ final class SystemSpeaker: NSObject, Speaking, AVSpeechSynthesizerDelegate {
 
   private func finished(toTheEnd: Bool = true) {
     guard !synthesizer.isSpeaking else { return }
-    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    // A recording that began meanwhile owns the audio now: leave it open.
+    if AVAudioSession.sharedInstance().category != .record {
+      try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
     if toTheEnd { onFinish?() } else { onStop?() }
   }
 }

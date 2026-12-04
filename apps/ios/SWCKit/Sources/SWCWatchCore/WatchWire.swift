@@ -181,6 +181,8 @@ public struct WatchReply: Codable, Hashable, Sendable {
   public var conversation: WatchConversation?
   /// The words the iPhone heard in a recording.
   public var heard: String?
+  /// A refused message may have run all the same: say it again under the same id.
+  public var unsure: Bool?
 
   public init(ok: Bool, message: String? = nil, snapshot: WatchSnapshot? = nil, conversation: WatchConversation? = nil, heard: String? = nil) {
     self.ok = ok

@@ -16,8 +16,10 @@ final class WatchSessionModel: Identifiable, Hashable {
   /// When what was heard is sent by itself; nil waits for a tap.
   var sendsAt: Date?
   @ObservationIgnored var countdown: Task<Void, Never>?
-  /// A message the iPhone may or may not have taken, kept so saying it again does not run it twice.
-  @ObservationIgnored var unconfirmed: (id: String, words: String, at: Date)?
+  /// A message is being handed to the iPhone: a second tap sends nothing more.
+  var isSending = false
+  /// Counts the times the microphone opened here, so an answer for an earlier phrase is dropped.
+  @ObservationIgnored var listenTurn = 0
   /// Looks at the chat again while a reply is awaited.
   @ObservationIgnored var watcher: Task<Void, Never>?
   /// The iPhone cannot recognize speech, or the microphone is not allowed: this chat dictates on the watch.
@@ -141,6 +143,8 @@ final class WatchStore {
       // The iPhone stopped offering this chat: nothing of it stays on screen.
       guard let session, session.target == target else { return }
       speaker.stop()
+      recorder.cancel()
+      session.listenTurn += 1
       session.countdown?.cancel()
       session.watcher?.cancel()
       self.session = nil
@@ -176,6 +180,7 @@ final class WatchStore {
     guard let session else { return }
     speaker.stop()
     recorder.cancel()
+    session.listenTurn += 1
     session.countdown?.cancel()
     session.watcher?.cancel()
     self.session = nil
@@ -209,7 +214,7 @@ final class WatchStore {
     guard let session, session.state.phase == .heard, let words = session.state.draft else { return }
     session.countdown?.cancel()
     session.sendsAt = nil
-    await say(words)
+    await say(words, fromDraft: true)
   }
 
   /// The person is doing something else with the words (dictating again):
@@ -239,34 +244,43 @@ final class WatchStore {
     session.state.discardDraft()
   }
 
-  func say(_ text: String) async {
-    guard let session else { return }
+  /// `fromDraft`: the words are the ones on screen, and go only while they still are.
+  func say(_ text: String, fromDraft: Bool = false) async {
+    guard let session, !session.isSending else { return }
     let words = WatchText.cap(text, WatchLimits.said)
     guard !words.isEmpty else { return }
+    // Claimed before anything waits: a second tap finds it taken.
+    session.isSending = true
+    defer { session.isSending = false }
     // Wait for the chat to load, so its earlier reply is never taken for the answer.
     for _ in 0..<50 where self.session === session && session.state.conversation?.isLoaded != true && link.isReachable {
       try? await Task.sleep(for: .milliseconds(100))
     }
-    guard self.session === session else { return }
-    // The same words again after "did not confirm" are the same utterance:
-    // the iPhone runs it once, however many times it arrives.
-    let id: String
-    if let earlier = session.unconfirmed, earlier.words.caseInsensitiveCompare(words) == .orderedSame, Date().timeIntervalSince(earlier.at) < 300 {
-      id = earlier.id
-    } else {
-      id = UUID().uuidString
-    }
-    session.unconfirmed = nil
+    // Looked at again after the wait: the chat may have closed, a request may
+    // cover the words, or the person may have dropped or replaced them.
+    guard self.session === session, session.state.conversation?.approval == nil else { return }
+    if fromDraft { guard session.state.phase == .heard, session.state.draft == text else { return } }
+    // The same words again after an answer that never came are the same
+    // utterance: the iPhone and the computer run it once, however often it arrives.
+    let now = Date()
+    settings.unconfirmed.removeAll { now.timeIntervalSince($0.at) >= UnconfirmedSend.window }
+    let earlier = settings.unconfirmed.first { $0.target == session.target && $0.words.caseInsensitiveCompare(words) == .orderedSame }
+    let id = earlier?.id ?? UUID().uuidString
+    // Kept from before it leaves until it is known to have arrived.
+    if earlier == nil { settings.unconfirmed.append(UnconfirmedSend(target: session.target, words: words, id: id, at: now)) }
     run(session.state.willSend(words))
     Haptics.play(.sent)
     let reply = await link.send(.say(text: words, to: session.target, spoken: settings.speaksReplies && settings.shortAnswers, id: id))
+    if reply.ok || (reply.message != PhoneLinkCopy.noAnswer && reply.unsure != true) {
+      // It ran, or it certainly did not: the same words later are a new message.
+      settings.unconfirmed.removeAll { $0.id == id }
+    }
     guard self.session === session else { return }
     if reply.ok {
       if let chat = reply.conversation { apply(chat, to: session) }
       watchForReply(in: session)
     } else if reply.message == PhoneLinkCopy.noAnswer {
       // The iPhone may have taken it and its answer was lost: say so, and look.
-      session.unconfirmed = (id, words, Date())
       session.state.failed(PhoneLinkCopy.unconfirmed)
       let look = await link.send(.open(session.target))
       if self.session === session, let chat = look.conversation { apply(chat, to: session) }
@@ -289,6 +303,9 @@ final class WatchStore {
         if let chat = look.conversation { self.apply(chat, to: session) }
         if round == 0, session.state.awaitingRun { session.state.failed(PhoneLinkCopy.noReplySeen) }
       }
+      // Ten minutes on: say that the watch stopped looking, instead of thinking for ever.
+      guard !Task.isCancelled, let self, let session, self.session === session, session.state.phase == .thinking else { return }
+      session.state.failed(PhoneLinkCopy.stillWorking)
     }
   }
 
@@ -343,8 +360,17 @@ final class WatchStore {
   }
 
   private func startListening(_ session: WatchSessionModel) async {
-    guard session.state.phase != .listening else { return }
-    guard await recorder.start(), self.session === session else {
+    guard session.state.phase != .listening, session.state.phase != .needsYou, !session.isSending else { return }
+    session.listenTurn += 1
+    let turn = session.listenTurn
+    let opened = await recorder.start()
+    // Asking for the microphone took time: the chat may have closed, a request
+    // may have come, or another tap may have started over.
+    guard self.session === session, session.listenTurn == turn, session.state.conversation?.approval == nil else {
+      if self.session !== session || session.listenTurn == turn { recorder.cancel() }
+      return
+    }
+    guard opened else {
       // No microphone here: the watch's own dictation takes over for this chat.
       recorder.cancel()
       session.usesDictation = true
@@ -355,17 +381,31 @@ final class WatchStore {
     Haptics.play(.heard)
   }
 
+  /// Closes the microphone and drops what it holds, whatever closed the listening screen.
+  private func stopRecording(in session: WatchSessionModel) {
+    recorder.cancel()
+    session.listenTurn += 1
+    session.state.stopListening()
+  }
+
   /// The phrase ended: the iPhone turns the recording into words, which then wait on screen as "Heard".
   func finishListening() async {
-    guard let session, session.state.phase == .listening, !session.isRecognizing else { return }
+    guard let session, !session.isRecognizing else { return }
+    guard session.state.phase == .listening else {
+      // Nothing is listening any more: the microphone never stays open behind another screen.
+      recorder.cancel()
+      return
+    }
     guard let audio = recorder.finish() else {
       session.state.stopListening()
       return
     }
+    let turn = session.listenTurn
     session.isRecognizing = true
     defer { session.isRecognizing = false }
     let reply = await link.send(.transcribe(audio: audio, language: settings.language))
-    guard self.session === session else { return }
+    // An answer for a phrase that was dropped meanwhile is dropped too.
+    guard self.session === session, session.listenTurn == turn else { return }
     if reply.ok, let words = reply.heard, !words.isEmpty {
       heard(words)
     } else {
@@ -382,6 +422,8 @@ final class WatchStore {
     let effect = session.state.apply(chat, speaks: settings.speaksReplies)
     run(effect)
     let after = session.state.phase
+    // A request took the screen while the microphone was open: close it and drop the phrase.
+    if before == .listening, after != .listening { stopRecording(in: session) }
     if after != .heard, session.sendsAt != nil {
       // Something covered the heard words: they wait for a tap when they return.
       session.countdown?.cancel()

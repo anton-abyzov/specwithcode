@@ -2,10 +2,11 @@
 #if SWC_WATCH
 import Foundation
 import Speech
+import SWCSync
 import SWCWatchCore
 
 /// Turns a recording from the watch into words with Apple's speech
-/// recognition on this iPhone, on-device when the language allows. The
+/// recognition on this iPhone, on the device only. The
 /// recognizer is told the product's words and the person's project names.
 enum WatchTranscriber {
   static let allowMessage = "Allow Speech Recognition for SpecWithCode on your iPhone, then try again."
@@ -30,12 +31,14 @@ enum WatchTranscriber {
     guard let recognizer = SFSpeechRecognizer(locale: locale) ?? SFSpeechRecognizer(), recognizer.isAvailable else {
       return .refused("Speech recognition is not available on your iPhone right now.")
     }
+    // The recording never leaves the iPhone. A language this iPhone cannot
+    // recognize by itself is dictated on the watch instead.
+    guard recognizer.supportsOnDeviceRecognition else { return .refused(WatchBridge.noListeningMessage) }
     let request = SFSpeechURLRecognitionRequest(url: file)
     request.shouldReportPartialResults = false
     request.addsPunctuation = true
     request.contextualStrings = hints
-    // Audio stays on the iPhone whenever the language allows.
-    if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
+    request.requiresOnDeviceRecognition = true
     let once = Once()
     return await withCheckedContinuation { (continuation: CheckedContinuation<WatchReply, Never>) in
       let running = Running(recognizer.recognitionTask(with: request) { result, error in

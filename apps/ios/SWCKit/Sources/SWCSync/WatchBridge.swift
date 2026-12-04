@@ -22,6 +22,9 @@ public final class WatchBridge {
   private var sendOrder: [String] = []
   static let rememberedSends = 32
   private var revision = 0
+  private var lookedAt = Date.distantPast
+  /// The open chat is asked for again at most this often.
+  static let lookAgain: TimeInterval = 15
 
   /// Numbers a picture of the chat as it leaves, always upwards, also across
   /// a restart of the app, so the watch can drop one that arrives late.
@@ -74,6 +77,12 @@ public final class WatchBridge {
 
     case let .open(target):
       guard let chat = chatTarget(target) else { return .refused(Self.goneMessage) }
+      // Looking again at the chat already open asks its machine again: a
+      // subscription that went quiet must not leave the watch waiting.
+      if let session, session.id == chat, session.isLoaded, Date().timeIntervalSince(lookedAt) > Self.lookAgain {
+        lookedAt = Date()
+        model.engine.reload(session)
+      }
       open(chat)
       return WatchReply(ok: true, conversation: conversation())
 
@@ -87,7 +96,7 @@ public final class WatchBridge {
       guard !words.isEmpty else { return .refused("Nothing to send.") }
       if spoken { words += "\n\n" + SpokenText.listeningNote(for: words) }
       if let id, let earlier = sends[id] {
-        // The same utterance again: answer with how the first one went.
+        // The same utterance again while the first is on its way or done: answer with how that went.
         var reply = await earlier.value
         if reply.ok { reply.conversation = conversation() }
         return reply
@@ -96,15 +105,25 @@ public final class WatchBridge {
       commandProblem = nil
       let sending = Task { [model] () -> WatchReply in
         do {
-          try await model.engine.send(words, to: chat)
+          // Under the watch's id, so the machine too runs it once.
+          if let id { try await model.engine.send(words, utterance: id, to: chat) } else { try await model.engine.send(words, to: chat) }
           return WatchReply(ok: true)
         } catch {
-          return .refused(error.localizedDescription)
+          var refusal = WatchReply.refused(error.localizedDescription)
+          // Blocked before it left is certain. Anything else may have run all the same.
+          if case SyncError.sendBlocked = error {} else { refusal.unsure = true }
+          return refusal
         }
       }
       if let id { remember(sending, as: id) }
       var reply = await sending.value
-      if reply.ok { reply.conversation = conversation() }
+      if reply.ok {
+        reply.conversation = conversation()
+      } else if let id {
+        // Said again under the same id, it must reach the machine, which
+        // knows whether it ran.
+        forget(id)
+      }
       return reply
 
     case let .transcribe(audio, language):
@@ -130,7 +149,12 @@ public final class WatchBridge {
   }
 
   static let goneMessage = "That chat is not on your iPhone any more."
-  public static let noListeningMessage = "This iPhone cannot recognize speech for the watch."
+  public nonisolated static let noListeningMessage = "This iPhone cannot recognize speech for the watch."
+
+  private func forget(_ id: String) {
+    sends[id] = nil
+    sendOrder.removeAll { $0 == id }
+  }
 
   private func remember(_ send: Task<WatchReply, Never>, as id: String) {
     sends[id] = send
@@ -272,11 +296,14 @@ public final class WatchBridge {
     case "permission": "App permission approval"
     default: "Approval needed"
     }
-    // The same choices as the iPhone's own card: what the machine offered, or
-    // Approve and Deny when it listed none (TranscriptRowView does the same).
-    let choices = options.isEmpty
-      ? [WatchChoice(decision: ApprovalDecision.approve.rawValue, label: "Approve"), WatchChoice(decision: ApprovalDecision.deny.rawValue, label: "Deny")]
-      : options.map { WatchChoice(decision: $0.decision.rawValue, label: WatchText.cap($0.label, 40), warning: $0.warning.map { WatchText.cap($0, WatchLimits.summary) }) }
+    // The watch answers only what it can show whole and what it knows: a
+    // command or a file request, with the choices the machine listed. A form
+    // or link a person must fill, a request with no listed choice, and one
+    // too long to read here are answered on the iPhone.
+    let answersHere = ["command", "file-read", "file-change"].contains(kind ?? "") && prompt.count <= WatchLimits.details
+    let choices = answersHere
+      ? options.map { WatchChoice(decision: $0.decision.rawValue, label: WatchText.cap($0.label, 40), warning: $0.warning.map { WatchText.cap($0, WatchLimits.summary) }) }
+      : []
     return WatchApproval(
       requestId: requestId,
       title: machine.isEmpty ? name : "\(name) on \(machine)",

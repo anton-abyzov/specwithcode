@@ -219,4 +219,14 @@ import Testing
     #expect(state.apply(chat(replyId: "a1", reply: "Fresh.", approval: approval), speaks: true) == nil)
     #expect(state.phase == .needsYou)
   }
+  @Test func aRequestClosesListening() {
+    var state = SessionState()
+    _ = state.apply(chat(), speaks: true)
+    _ = state.startListening()
+    _ = state.apply(chat(approval: approval), speaks: true)
+    #expect(state.phase == .needsYou && !state.isListening)
+    // Answered: the screen does not go back to a microphone that was closed.
+    _ = state.apply(chat(), speaks: true)
+    #expect(state.phase == .ready)
+  }
 }
