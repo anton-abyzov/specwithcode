@@ -45,7 +45,6 @@ export function useModPanePlacement(): ModPanePlacement {
   const threadKey = threadRef === null ? null : scopedThreadKey(threadRef);
   const narrow = useMediaQuery(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
   // Keyed by value: the route hands out a new ref object on every render.
-  // oxlint-disable-next-line react-hooks/exhaustive-deps
   return useMemo(() => modPanePlacement({ threadRef, narrow }), [threadKey, narrow]);
 }
 
@@ -117,7 +116,7 @@ export function ModPaneTabsSync({ threadRef }: { threadRef: ScopedThreadRef }) {
       seenRef.current.add(id);
     }
     useRightPanelStore.getState().syncModPanes(threadRef, plan.keep, plan.revealId);
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- threadKey stands for threadRef
+    // threadKey stands for threadRef, which is a new object on every render.
   }, [panes, surfaceIdsKey, threadKey]);
 
   // Leaving the thread, or the tab placement, takes the tabs along: a pane
@@ -127,7 +126,7 @@ export function ModPaneTabsSync({ threadRef }: { threadRef: ScopedThreadRef }) {
       givenRef.current.delete(threadKey);
       useRightPanelStore.getState().syncModPanes(threadRef, []);
     },
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- threadKey stands for threadRef
+    // threadKey stands for threadRef, which is a new object on every render.
     [threadKey],
   );
 

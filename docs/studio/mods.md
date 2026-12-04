@@ -4,13 +4,27 @@ Mods customize the workbench: they add command palette entries, a short status i
 
 A mod belongs to a SpecWithCode host. Every client of that host (browser, desktop app) runs the same approved mods. In this first version clients run the mods of their primary environment only.
 
-## Install a mod
+## Ask an agent for a mod
+
+Ask in any thread on the machine, for example "make me a pane that lists the sessions waiting for review". The agent writes the mod and calls the `mod_propose` tool with its name, its `mod.json` and its one module.
+
+1. The files are checked with the same rules as `specweave-studio mods validate`. If they are not a loadable mod, the agent gets the problems back, nothing is written and no card appears.
+2. Otherwise the mod is saved as pending in `<studio home>/userdata/mods/<name>/`, replacing an earlier proposal of the same name, and an approval card appears in the thread. The card shows the mod's description, each permission in plain words, the SHA-256 of its files and, folded, its source.
+3. Press **Approve**. The mod starts in every open window of that machine without a reload, and a pane it opens shows as a tab beside the chat. **Decline** leaves the mod pending; you can still approve it later in **Settings > Mods**.
+
+Nothing of the mod runs before you approve. Approve is yours alone: an agent, a routine or code cannot answer it, also in a thread on Full access. It approves exactly the hash on the card. If the files changed after the card was shown, nothing is approved and the card says so; ask the agent to propose the mod again. A proposal for a mod that is already approved at other contents pauses it ("Changed, paused") until you approve the new contents.
+
+The tool returns to the agent at once and never reports an approval; your answer reaches the agent as its next message. `scope` is `"machine"`; `"project"` is not available yet.
+
+## Install a mod by hand
 
 1. Check it: `specweave-studio mods validate path/to/my-mod`. It prints the mod's permissions and a content hash, or what is wrong.
 2. Copy the folder into the host's mods folder, `<studio home>/userdata/mods/<name>/`. `specweave-studio mods list` prints that folder and each mod's status.
 3. Open **Settings > Mods**, read what the mod asks for, and approve it. The dialog shows the same content hash as the validate command.
 
 A mod runs only after you approve its exact contents. Editing `mod.json` or the module afterwards pauses the mod ("Changed, paused") until you approve again. **Turn off** stops a mod without deleting it. Approvals are stored in `<studio home>/userdata/mod-approvals.json`, outside the mods folder, so a mod cannot approve itself.
+
+Every window follows the mods folder and the approvals: a mod that is approved starts, one that is edited or turned off stops, and one approved at new contents restarts, within a few seconds and without a reload.
 
 Examples ship in [`examples/mods`](../../examples/mods): `review-queue` (sessions that need you), `focus-timer` (needs no permissions), and three that read SpecWeave progress: `ac-trace-lint`, `increment-standup` and `ready-to-close`.
 
@@ -77,7 +91,7 @@ export function register(on) {
 | `threads.changed`   | `threads`                                     | Needs `threads:read`; sent when sessions change    |
 | `specweave.changed` | `increments`, `truncated`                     | Needs `specweave:read`; sent when progress changes |
 
-Open panes redraw after every event and after a button press.
+Open panes redraw after every event and after a button press. A pane is a tab in the right panel of the open thread and follows you to the thread you open next; closing the tab closes the pane. On a narrow window, or with no thread open, the pane is a dialog instead.
 
 ### `$`
 
@@ -87,7 +101,7 @@ Open panes redraw after every event and after a button press.
 | `$.ui.status(text)`                                              | Short sidebar status (40 characters); `undefined` clears it              |
 | `$.ui.status(stats)`                                             | Counts as sidebar icons; see Stats                                       |
 | `$.ui.toast(text)`                                               | A toast; at most three per ten seconds                                   |
-| `$.ui.open({ id, title })`, `$.ui.close(id)`, `$.ui.redraw(id?)` | Panes (up to four per mod)                                               |
+| `$.ui.open({ id, title })`, `$.ui.close(id)`, `$.ui.redraw(id?)` | Panes (up to four per mod), each a tab beside the open thread            |
 | `$.threads.list()`                                               | Needs `threads:read`                                                     |
 | `$.threads.open(id)`                                             | Needs `threads:open`; only within five seconds of the user using the mod |
 | `$.specweave.list()`                                             | Needs `specweave:read`; the same summary `specweave.changed` carries     |
@@ -159,5 +173,7 @@ Each approved mod runs in its own `<iframe sandbox="allow-scripts">` without `al
 The mod's code does not run in that frame. A frame can navigate itself (`location.href = …`, a link click, a meta refresh) and no content policy directive prevents it, so code in the frame could carry data out in a URL. The frame only holds a bridge that starts the mod in a dedicated worker and relays its messages. A worker has no document and cannot navigate; it inherits the frame's policy, so its fetches are blocked as well. Network constructors such as `fetch`, `XMLHttpRequest` and `WebSocket` are also removed from the worker and its prototypes before the mod runs. If a mod frame ever loads a second document, the workbench stops that mod. The only way out is `postMessage` to the workbench, which checks every message, bounds every text, and enforces permissions itself.
 
 A mod can never answer approvals, grant folder access, choose accounts, change settings or start a provider turn; none of those calls exist. The server only reads and hashes mod files; it never runs them.
+
+An agent can write a pending mod with `mod_propose`, and nothing more. The approval card it shows is answered only by a person, from the machine's own app or a device approved there: the machine refuses Approve from an agent, a routine, another machine's credential and Full access, and `studio_pending_request_respond` refuses the card outright. The approval is for the hash in the card's id, checked against the files again at the moment of approval.
 
 `node scripts/studio-mods/verify.mjs <report-dir>` checks all of this headless against a freshly built server in a private home, including a probe mod that tries to reach the network and to navigate.

@@ -1,0 +1,128 @@
+import type { ModEntry } from "@specweave-studio/contracts";
+import { assert, describe, it } from "vite-plus/test";
+
+import {
+  isModApprovalItem,
+  modApprovalOutcome,
+  modFirstAction,
+  modLiveState,
+  type QuestionItem,
+} from "./modApproval";
+import { modFrameKey, runnableMods } from "./ModsHost";
+
+const SHA = "a".repeat(64);
+const item = (overrides: Record<string, unknown>) =>
+  ({
+    type: "user_input_request",
+    requestId: `mod-approve:usage-pane:${SHA}:n1`,
+    status: "waiting",
+    ...overrides,
+  }) as unknown as QuestionItem;
+const answered = (answer: unknown) =>
+  item({
+    status: "completed",
+    questionAnswer: { requestId: "r", answers: { approval: answer } },
+  });
+
+describe("mod approval card", () => {
+  it("recognizes only a mod approval question", () => {
+    assert.isTrue(isModApprovalItem(item({})));
+    assert.isTrue(isModApprovalItem(item({ requestId: `update-reopen:mod-approve:a:${SHA}` })));
+    assert.isFalse(isModApprovalItem(item({ requestId: "ask-user:thread:1" })));
+    // A name or hash that could not come from mod_propose is not a mod card.
+    assert.isFalse(isModApprovalItem(item({ requestId: "mod-approve:../x:abc" })));
+    assert.isFalse(isModApprovalItem(item({ type: "approval_request" })));
+  });
+
+  it("reads the outcome from the answer the machine resolved the card with", () => {
+    assert.equal(modApprovalOutcome(item({})), "waiting");
+    assert.equal(modApprovalOutcome(item({ status: "cancelled" })), "closed");
+    assert.equal(
+      modApprovalOutcome(answered("Approve. The usage-pane mod is approved at these contents.")),
+      "approved",
+    );
+    assert.equal(modApprovalOutcome(answered(["Approve"])), "approved");
+    // Approve was chosen but the files had changed: nothing was approved.
+    assert.equal(
+      modApprovalOutcome(
+        answered(
+          'Approve, but nothing was approved: Mod "usage-pane" changed after you reviewed it.',
+        ),
+      ),
+      "stale",
+    );
+    assert.equal(
+      modApprovalOutcome(answered("Decline. The usage-pane mod stays pending; nothing runs.")),
+      "declined",
+    );
+  });
+
+  it("says what an approved mod is doing now, by the hash the card approved", () => {
+    const card = { name: "usage-pane", sha256: SHA };
+    const mod = (status: ModEntry["status"], sha256 = SHA) => [
+      { name: "usage-pane", status, sha256 },
+    ];
+    assert.equal(modLiveState(null, card), "unknown");
+    assert.equal(modLiveState([], card), "gone");
+    assert.equal(modLiveState(mod("approved"), card), "running");
+    // Approved again at other contents: this card's contents are not what runs.
+    assert.equal(modLiveState(mod("approved", "b".repeat(64)), card), "changed");
+    assert.equal(modLiveState(mod("changed"), card), "changed");
+    assert.equal(modLiveState(mod("disabled"), card), "off");
+  });
+
+  it("offers the mod's open pane, else its only command, else nothing", () => {
+    const pane = { mod: "usage-pane", id: "usage", title: "Usage" };
+    const command = (name: string) => ({ mod: "usage-pane", name, description: `Run ${name}` });
+    assert.deepEqual(modFirstAction("usage-pane", [pane], [command("a"), command("b")]), {
+      kind: "pane",
+      paneId: "usage",
+      label: "Usage",
+    });
+    assert.deepEqual(modFirstAction("usage-pane", [], [command("open")]), {
+      kind: "command",
+      name: "open",
+      label: "Run open",
+    });
+    assert.isNull(modFirstAction("usage-pane", [], [command("a"), command("b")]));
+    assert.isNull(modFirstAction("usage-pane", [], []));
+    // Another mod's pane and commands never count.
+    assert.isNull(modFirstAction("other", [pane], [command("open")]));
+  });
+});
+
+describe("mod frames after a list change", () => {
+  const entry = (name: string, status: ModEntry["status"], sha256: string, source?: string) =>
+    ({
+      name,
+      status,
+      sha256,
+      permissions: [],
+      problems: [],
+      ...(source ? { source } : {}),
+    }) as ModEntry;
+  const keys = (mods: ReadonlyArray<ModEntry>) => runnableMods(mods).map(modFrameKey);
+
+  it("starts a newly approved mod and keeps the others running", () => {
+    const before = [entry("a", "approved", "1", "x"), entry("b", "pending", "2")];
+    const after = [entry("a", "approved", "1", "x"), entry("b", "approved", "2", "y")];
+    assert.deepEqual(keys(before), ["a:1"]);
+    assert.deepEqual(keys(after), ["a:1", "b:2"]);
+  });
+
+  it("stops a mod that is changed, turned off, invalid or gone", () => {
+    for (const status of ["changed", "disabled", "invalid", "pending"] as const) {
+      assert.deepEqual(keys([entry("a", status, "1")]), []);
+    }
+    assert.deepEqual(keys([]), []);
+    // Approved without its source is not runnable either.
+    assert.deepEqual(keys([entry("a", "approved", "1")]), []);
+  });
+
+  it("restarts a mod approved at new contents: its frame gets a new identity", () => {
+    assert.notEqual(
+      modFrameKey(entry("a", "approved", "1", "x")),
+      modFrameKey(entry("a", "approved", "2", "y")),
+    );
+  });
+});
