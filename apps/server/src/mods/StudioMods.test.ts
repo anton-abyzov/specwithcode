@@ -134,7 +134,7 @@ it.layer(NodeServices.layer)("StudioMods", (it) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const mods = yield* StudioMods.StudioMods;
-        // The same files, outside the mods folder.
+        // The same loadable files, outside the mods folder.
         const outside = path.join(path.dirname(modsDir), "outside");
         yield* fs.makeDirectory(outside, { recursive: true });
         yield* fs.writeFileString(
@@ -161,6 +161,14 @@ it.layer(NodeServices.layer)("StudioMods", (it) => {
         assert.equal(listed["linked-file"]?.status, "invalid");
         assert.isUndefined(listed["linked-file"]?.sha256);
         assert.equal(listed["review-queue"]?.status, "pending");
+        // With no hash there is nothing to approve, so it never runs.
+        const refused = yield* mods
+          .approve({ name: "linked-folder", sha256: "a".repeat(64) })
+          .pipe(Effect.flip);
+        assert.isString(refused.detail);
+        const after = (yield* mods.list).mods.find((mod) => mod.name === "linked-folder");
+        assert.equal(after?.status, "invalid");
+        assert.isUndefined(after?.source);
         const read = yield* mods.read({ name: "linked-folder" });
         assert.isNull(read.source);
         assert.isNull(read.sha256);

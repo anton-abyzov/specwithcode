@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  ProviderAuthState as ProviderAuthStateSchema,
   ProviderInstanceId,
   ProviderSetupError,
   type ProviderAuthInteraction,
@@ -13,6 +14,7 @@ import * as Scope from "effect/Scope";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -555,5 +557,37 @@ it.effect("profile import stops owned sessions and gates access until credential
       yield* controller.withAccess!(Effect.succeed("new credential process")),
       "new credential process",
     );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("keeps a failed method refresh encodable, with no refusal key at all", () =>
+  Effect.gen(function* () {
+    // Gemini CLI on m1 (December 4, 2026): a refresh that failed without a
+    // refusal set `refusal: undefined`, which the client could not decode, so
+    // the whole sign-in panel read "The environment request failed.".
+    const controller = yield* ProviderAuthFlow.make({
+      instanceId,
+      credentialBinding: { owner: "provider", key: "shared-agent" },
+      methods: Effect.fail(
+        new ProviderSetupError({
+          instanceId,
+          operation: "auth-methods",
+          detail: "Gemini API key is missing or not configured.",
+        }),
+      ),
+      authenticate: () => Effect.void,
+      logout: Effect.void,
+    });
+    const failed = yield* controller.subscribe("owner").pipe(
+      Stream.filter((state) => state.methods !== undefined),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+    );
+    assert.strictEqual(failed.message, "Gemini API key is missing or not configured.");
+    assert.isFalse(Object.hasOwn(failed, "refusal"));
+    const codec = Schema.toCodecJson(ProviderAuthStateSchema);
+    const wire = JSON.parse(JSON.stringify(yield* Schema.encodeUnknownEffect(codec)(failed)));
+    const decoded = yield* Schema.decodeUnknownEffect(codec)(wire);
+    assert.strictEqual(decoded.message, "Gemini API key is missing or not configured.");
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

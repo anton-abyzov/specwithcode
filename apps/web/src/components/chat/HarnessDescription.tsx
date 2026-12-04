@@ -50,7 +50,8 @@ export function describeProviderRow(
   if (entry) {
     lines.push(subProvider ? `${entry.displayName} · ${subProvider}` : entry.displayName);
     const auth = entry.snapshot.auth;
-    if (auth.status === "authenticated") {
+    // An unverified sign-in still names its credential (Vertex AI, a saved API key).
+    if (auth.status !== "unauthenticated") {
       const account = [auth.label, maskEmail(auth.email) ?? auth.email].filter(Boolean).join(" · ");
       if (account) lines.push(account);
     }

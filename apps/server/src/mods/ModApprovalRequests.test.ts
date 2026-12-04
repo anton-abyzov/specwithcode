@@ -7,22 +7,15 @@ import {
   type OrchestrationV2ServerCommand,
   RuntimeRequestId,
   ThreadId,
-  WS_METHODS,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
-import { refusesOwnerOnlyRpc } from "../auth/RpcAuthorization.ts";
 import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
-import {
-  answerModApproval,
-  approveModAsPerson,
-  MOD_APPROVAL_PERSON_ONLY,
-  modApprovalQuestion,
-} from "./ModApprovalRequests.ts";
+import { answerModApproval, modApprovalQuestion } from "./ModApprovalRequests.ts";
 import * as ModsWatcher from "./ModsWatcher.ts";
 import * as StudioMods from "./StudioMods.ts";
 
@@ -184,23 +177,6 @@ it.layer(NodeServices.layer)("mod approval card", (it) => {
     ),
   );
 
-  it.effect("refuses the approve call from any session that is not a person's", () =>
-    withProposal(({ mods, sha256 }) =>
-      Effect.gen(function* () {
-        // The right name and hash, which `mod_propose` returns to the agent.
-        const input = { name: "usage-pane", sha256 };
-        const startupLink: CardAnswerProvenance = { presence: "code", route: "own-app" };
-        for (const answeredBy of [agent, startupLink, fullAccess, undefined]) {
-          const refused = yield* approveModAsPerson(mods, input, answeredBy).pipe(Effect.flip);
-          assert.equal(refused.detail, MOD_APPROVAL_PERSON_ONLY);
-          assert.equal(yield* statusOf(mods), "pending");
-        }
-        yield* approveModAsPerson(mods, input, person);
-        assert.equal(yield* statusOf(mods), "approved");
-      }),
-    ),
-  );
-
   it.effect("treats a typed answer as no approval", () =>
     withProposal(({ mods, answer }) =>
       Effect.gen(function* () {
@@ -220,13 +196,6 @@ it.layer(NodeServices.layer)("mod approval card", (it) => {
       }),
     ),
   );
-
-  it("refuses the approve call from another machine's key before it runs", () => {
-    const coordinator = { kind: "coordinator", environmentId: "other-machine" } as never;
-    assert.isTrue(refusesOwnerOnlyRpc(WS_METHODS.modsApprove, coordinator));
-    // Turning a mod off is always safe.
-    assert.isFalse(refusesOwnerOnlyRpc(WS_METHODS.modsDisable, coordinator));
-  });
 
   it("names the mod, each permission in words and the hash in the question", () => {
     const question = modApprovalQuestion({

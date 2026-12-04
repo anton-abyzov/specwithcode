@@ -9,14 +9,11 @@
  * (`CardAnswerGate`). Decline leaves the mod pending.
  */
 import {
-  type CardAnswerProvenance,
   CommandId,
   MOD_APPROVE_DECLINE,
   MOD_APPROVE_LABEL,
   MOD_APPROVE_QUESTION_ID,
   type ModEntry,
-  type ModsApproveInput,
-  ModsError,
   modApproveRequestId,
   modPermissionWords,
   NodeId,
@@ -196,28 +193,6 @@ export const answerModApproval: (
       `${MOD_APPROVE_LABEL}. The ${card.name} mod is approved at these contents and runs in every window of this machine.`,
     );
   });
-
-/** What a session that is not a person reads when it tries to approve a mod. */
-export const MOD_APPROVAL_PERSON_ONLY =
-  "Only a person using SpecWithCode can approve a mod. Open Settings > Mods, or the approval card in the thread, in the app.";
-
-/**
- * Approves a mod for the session that asked, which must be a person's. The
- * approval card and Settings > Mods both end here, so an agent, a routine,
- * another machine's key or the CLI that learned a mod's name and hash still
- * approves nothing. `answeredBy` comes from the session, never from the request.
- */
-export const approveModAsPerson = (
-  mods: Pick<StudioMods.StudioMods["Service"], "approve">,
-  input: ModsApproveInput,
-  answeredBy: CardAnswerProvenance | undefined,
-) =>
-  answeredBy?.presence === "person"
-    ? mods.approve(input)
-    : Effect.logWarning("mods.approve.refused", {
-        name: input.name,
-        presence: answeredBy?.presence ?? "unknown",
-      }).pipe(Effect.andThen(Effect.fail(new ModsError({ detail: MOD_APPROVAL_PERSON_ONLY }))));
 
 /**
  * Closes the cards of this mod that wait on other contents, so one card stays

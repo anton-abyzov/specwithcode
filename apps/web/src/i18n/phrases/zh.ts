@@ -466,8 +466,6 @@ export const zh: PhraseCatalog = {
     "会话运行时阻止空闲休眠，让这台电脑上的轮次继续运行。合上盖子仍会休眠。",
   "Include text and controls when the app makes them available.": "在应用提供时包含文本和控件。",
   "Install and manage Antigravity.": "安装并管理 Antigravity。",
-  "Install or update the official registry agent on this environment. Your provider settings and sign-in are kept.":
-    "在此环境中安装或更新官方注册表中的智能体。你的提供方设置和登录会保留。",
   "Keep branch and worktree controls below the composer after a thread starts.":
     "会话开始后，仍在输入框下方保留分支和工作树控件。",
   "Keep every chat's raw event log (replay detail) this many days. Older activity folds into the chat itself: messages, steps, titles and pull request links stay readable. Chats linked to another machine or still working are never folded. 7 days by default.":

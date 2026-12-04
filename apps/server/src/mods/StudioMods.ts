@@ -12,7 +12,6 @@ import * as DateTime from "effect/DateTime";
  *
  * @module StudioMods
  */
-import * as NodeFS from "node:fs";
 
 import {
   MOD_NAME_PATTERN,
@@ -37,7 +36,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
-import { readThemeFileGuarded } from "../environmentTheme.ts";
+import { isSymbolicLink, readThemeFileGuarded } from "../environmentTheme.ts";
 import * as ModsWatcher from "./ModsWatcher.ts";
 
 /** Bounds on what a mods folder can make every client download and run. */
@@ -118,6 +117,9 @@ export const inspectModContents = (
 
 /** Reads one mod folder and checks it with `inspectModContents`. */
 export const inspectModFolder = (folderPath: string, folderName: string): InspectedMod =>
+  // A linked folder is never read: the bytes that are checked, hashed and
+  // approved are always the bytes inside the mods folder. The two files refuse
+  // links themselves (`readThemeFileGuarded`).
   isSymbolicLink(folderPath)
     ? {
         name: folderName,
@@ -127,19 +129,6 @@ export const inspectModFolder = (folderPath: string, folderName: string): Inspec
         problems: [`${folderName} in the mods folder is a link, not a mod folder`],
       }
     : inspectModFolderContents(folderPath, folderName);
-
-/**
- * A linked folder is never read: the bytes that are checked, hashed and
- * approved are always the bytes inside the mods folder. The two files refuse
- * links themselves (`readThemeFileGuarded`).
- */
-const isSymbolicLink = (target: string) => {
-  try {
-    return NodeFS.lstatSync(target).isSymbolicLink();
-  } catch {
-    return false;
-  }
-};
 
 const inspectModFolderContents = (folderPath: string, folderName: string): InspectedMod =>
   inspectModContents(

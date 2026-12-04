@@ -140,6 +140,7 @@ import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as CardAnswerGate from "./orchestration-v2/CardAnswerGate.ts";
 import * as ModApprovalRequests from "./mods/ModApprovalRequests.ts";
 import * as ModsRpc from "./mods/ModsRpc.ts";
+import * as ModApprovalGate from "./mods/ModApprovalGate.ts";
 import * as StudioMods from "./mods/StudioMods.ts";
 import * as ComposerDrafts from "./composerDrafts/ComposerDrafts.ts";
 import * as StatusMonitor from "./statusPage/StatusMonitor.ts";
@@ -677,6 +678,15 @@ const ServerWsCoreRpcGroup = WsCoreRpcGroup.middleware(RpcInstrumentation).omit(
 // past this gap a single O(active-threads) snapshot is cheaper and bounded.
 // Matches the event store's default page size (DEFAULT_READ_FROM_SEQUENCE_LIMIT).
 const SHELL_RESUME_MAX_GAP = 1_000;
+
+/**
+ * The sequence a shell subscriber resumes from, or undefined when it gets a
+ * full snapshot. A client at sequence 0 (or below) holds nothing, so replaying
+ * the whole event log would rebuild the snapshot one event at a time; the
+ * snapshot is the same result in one read.
+ */
+export const shellResumeSequence = (afterSequence: number | undefined): number | undefined =>
+  afterSequence !== undefined && afterSequence > 0 ? afterSequence : undefined;
 // Row count alone does not bound replay memory: a few events with large tool
 // payloads can decode to gigabytes. Before replaying, sum the serialized
 // payload bytes of the range in SQL and reset with a snapshot past this budget.
@@ -1272,8 +1282,9 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     const completionThenLive = (afterSequence: number) =>
       Stream.concat(completionMarker, liveFrom(afterSequence));
 
+    const resumeAfter = shellResumeSequence(input.afterSequence);
     const stream = yield* Effect.gen(function* () {
-      if (input.afterSequence === undefined) {
+      if (resumeAfter === undefined) {
         const loaded = yield* loadSnapshot();
         return composeShellStreamWithEnrichment({
           initial: initialSnapshotItems(loaded),
@@ -1284,10 +1295,10 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
 
       const highWater = yield* applicationEvents.latestApplicationSequence;
       if (
-        !(yield* canReplayPersistedRange(input.afterSequence, highWater, SHELL_RESUME_MAX_GAP)) ||
+        !(yield* canReplayPersistedRange(resumeAfter, highWater, SHELL_RESUME_MAX_GAP)) ||
         // Retention removed thread history after the cursor (ThreadHistoryRetention): snapshot.
         (yield* applicationEvents
-          .historyCompactedAfter(input.afterSequence)
+          .historyCompactedAfter(resumeAfter)
           .pipe(Effect.orElseSucceed(() => true)))
       ) {
         const loaded = yield* loadSnapshot();
@@ -1301,7 +1312,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       const loaded = yield* loadProjectMetadataSnapshot(highWater);
       const replay = toShellStream(
         applicationEvents.readApplicationEvents({
-          afterSequence: input.afterSequence,
+          afterSequence: resumeAfter,
           throughSequence: highWater,
         }),
       );
@@ -2768,11 +2779,11 @@ const layerWsRpc = (
               (cause) => new ModsError({ detail: "Could not read SpecWeave progress.", cause }),
             ),
           ),
-        // Only a person's session approves a mod; the name and hash are no secret.
+        // Only a person's session approves a mod; its name and hash are no secret.
         [WS_METHODS.modsApprove]: (input) =>
           answeredBy.pipe(
             Effect.flatMap((provenance) =>
-              ModApprovalRequests.approveModAsPerson(studioMods, input, provenance),
+              ModApprovalGate.approveModAsPerson(studioMods, input, provenance),
             ),
           ),
         [WS_METHODS.modsDisable]: (input) => studioMods.disable(input),

@@ -914,6 +914,27 @@ export const layer: Layer.Layer<
             failure: null,
             threadDisposition: "reusable",
           });
+          // The baseline is captured while the run is prepared and the provider
+          // process opens (prepareTurn offers no prompt). The prompt waits for it
+          // below, so the provider cannot change a file before the baseline exists.
+          const baselineCapture = yield* checkpointService
+            .captureBaseline({
+              scope: input.checkpointScope,
+              ordinalWithinScope: Math.max(0, input.run.ordinal - 1),
+            })
+            .pipe(
+              Effect.catchCause((cause) =>
+                Cause.hasInterruptsOnly(cause)
+                  ? Effect.failCause(cause)
+                  : Effect.logWarning(
+                      "orchestration V2 checkpoint baseline capture failed; starting provider without a baseline",
+                      { runId: input.run.id },
+                    ),
+              ),
+              // Started at once, so the baseline always begins before the process opens.
+              Effect.forkChild({ startImmediately: true }),
+            );
+          const awaitBaselineCapture = Fiber.join(baselineCapture);
           const responseStreamingMode = yield* Effect.gen(function* () {
             const responseStreamingMode = yield* serverSettings.getSettings.pipe(
               Effect.map(
@@ -922,21 +943,6 @@ export const layer: Layer.Layer<
                     .responseStreamingMode,
               ),
             );
-            yield* checkpointService
-              .captureBaseline({
-                scope: input.checkpointScope,
-                ordinalWithinScope: Math.max(0, input.run.ordinal - 1),
-              })
-              .pipe(
-                Effect.catchCause((cause) =>
-                  Cause.hasInterruptsOnly(cause)
-                    ? Effect.failCause(cause)
-                    : Effect.logWarning(
-                        "orchestration V2 checkpoint baseline capture failed; starting provider without a baseline",
-                        { runId: input.run.id },
-                      ),
-                ),
-              );
             if (
               input.shouldStartProviderTurn !== undefined &&
               !(yield* input.shouldStartProviderTurn())
@@ -1777,19 +1783,24 @@ export const layer: Layer.Layer<
             const preparedStart = prepareTurn.pipe(
               // A start-only turn is offered to no provider past its deadline.
               Effect.andThen(refuseEndedAuthority(input.run, () => authorityEndedError(input))),
+              Effect.andThen(awaitBaselineCapture),
               Effect.andThen(input.session.startTurn(turnInput)),
             );
             const startTurn = compact
-              ? (input.session.compactThread?.(turnInput) ??
-                Effect.fail(
-                  new ProviderAdapterTurnStartError({
-                    driver: input.session.driver,
-                    threadId: input.run.threadId,
-                    providerThreadId: input.providerThread.id,
-                    runId: input.run.id,
-                    cause: "This provider does not support context compaction.",
-                  }),
-                ))
+              ? awaitBaselineCapture.pipe(
+                  Effect.andThen(
+                    input.session.compactThread?.(turnInput) ??
+                      Effect.fail(
+                        new ProviderAdapterTurnStartError({
+                          driver: input.session.driver,
+                          threadId: input.run.threadId,
+                          providerThreadId: input.providerThread.id,
+                          runId: input.run.id,
+                          cause: "This provider does not support context compaction.",
+                        }),
+                      ),
+                  ),
+                )
               : preparedStart.pipe(
                   Effect.retry({
                     // A credit submission admits exactly one request, so it is never resent.

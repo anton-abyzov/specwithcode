@@ -214,8 +214,26 @@ try {
         JSON.stringify({ onboardingCompletedAt: "2026-10-09T00:00:00.000Z" }),
       );
   });
+  // Only a person's session may approve a mod, and the startup link is not one:
+  // the browser signs in as a window paired with this machine by a one-time code.
+  const paired = JSON.parse(
+    NodeChildProcess.execFileSync(
+      process.execPath,
+      [
+        NodePath.join(root, "apps/server/dist/bin.mjs"),
+        "auth",
+        "pairing",
+        "create",
+        "--base-dir",
+        home,
+        "--json",
+      ],
+      { cwd: home, env: serverEnv, encoding: "utf8" },
+    ),
+  );
+  check("the startup link came with the service", typeof credential === "string");
   const auth = await context.request.post(origin + "/api/auth/browser-session", {
-    data: { credential },
+    data: { credential: paired.credential },
     headers: { Origin: origin },
   });
   NodeAssert.equal(auth.status(), 200);
