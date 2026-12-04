@@ -9,6 +9,8 @@ struct StateMark: View {
   var size: CGFloat = 76
   /// A fixed moment, so screenshots of a moving mark are repeatable.
   var frozenAt: Double?
+  /// How loud the voice is while listening, 0 to 1.
+  var level: Double = 0.5
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
@@ -39,7 +41,7 @@ struct StateMark: View {
   private var haloColor: Color {
     switch phase {
     case .needsYou: WatchTheme.warn
-    case .talking: WatchTheme.iris
+    case .talking, .listening: WatchTheme.iris
     default: Color(red: 0.36, green: 0.42, blue: 0.96)
     }
   }
@@ -48,6 +50,7 @@ struct StateMark: View {
     switch phase {
     case .thinking: 3.2
     case .talking: 5
+    case .listening: 2.2
     default: 1.1
     }
   }
@@ -63,13 +66,15 @@ struct StateMark: View {
     let stroke = StrokeStyle(lineWidth: side * 0.085, lineCap: .round, lineJoin: .round)
 
     switch phase {
-    case .talking:
-      // Five level bars across the tile.
+    case .talking, .listening:
+      // Five level bars across the tile. Listening, they follow the voice:
+      // low and slow in silence, tall while the person speaks.
       let count = 5
       let gap = side * 0.6 / CGFloat(count - 1)
       for index in 0..<count {
-        let wave = sin(time * 7 + Double(index) * 1.3) * 0.5 + 0.5
-        let height = side * (0.16 + 0.34 * wave)
+        let wave = sin(time * (phase == .listening ? 4.5 : 7) + Double(index) * 1.3) * 0.5 + 0.5
+        let reach = phase == .listening ? 0.06 + 0.4 * level : 0.34
+        let height = side * ((phase == .listening ? 0.1 : 0.16) + reach * wave)
         let x = side * 0.2 + gap * CGFloat(index)
         var bar = Path()
         bar.move(to: CGPoint(x: x, y: side / 2 - height / 2))

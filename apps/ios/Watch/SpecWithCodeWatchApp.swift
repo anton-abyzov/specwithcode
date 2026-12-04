@@ -16,7 +16,7 @@ struct SpecWithCodeWatchApp: App {
       if fixture == .reply { settings.speaksReplies = false }
       store = WatchStore(link: FixtureLink(fixture: fixture), speaker: SilentSpeaker(holds: fixture == .talking), settings: settings, listensByItself: false, isStill: fixture != .demo)
     } else {
-      store = WatchStore(link: LivePhoneLink(), speaker: SystemSpeaker(), settings: WatchSettings(), listensByItself: launch.say == nil)
+      store = WatchStore(link: LivePhoneLink(), speaker: SystemSpeaker(), settings: WatchSettings(), recorder: MicrophoneRecorder(), listensByItself: launch.say == nil && launch.sayAudio == nil)
     }
     _store = State(initialValue: store)
   }
@@ -34,7 +34,7 @@ struct SpecWithCodeWatchApp: App {
 
   /// Opens the screen a launch argument names.
   private func open(_ launch: WatchLaunch) async {
-    if let words = launch.say { store.sayOnceReachable(words) }
+    if launch.say != nil || launch.sayAudio != nil { store.sayOnceReachable(launch.say, audio: launch.sayAudio, language: launch.language) }
     guard let fixture = launch.fixture else { return }
     switch fixture {
     case .home, .empty, .looking:
@@ -43,6 +43,10 @@ struct SpecWithCodeWatchApp: App {
       store.showsSettings = true
     case .ready:
       store.talk()
+    case .listening:
+      store.talk()
+      try? await Task.sleep(for: .milliseconds(300))
+      store.showListening()
     case .heard:
       store.talk()
       try? await Task.sleep(for: .milliseconds(300))

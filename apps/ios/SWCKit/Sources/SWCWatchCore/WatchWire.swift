@@ -167,6 +167,9 @@ public enum WatchCommand: Codable, Hashable, Sendable {
   /// `id` names this one utterance: a command delivered twice is run once.
   case say(text: String, to: WatchTarget, spoken: Bool, id: String? = nil)
   case answer(requestId: String, decision: String, in: WatchTarget)
+  /// A few seconds of recorded speech for the iPhone to turn into words.
+  /// `language` is a locale such as "ru-RU"; nil follows the iPhone.
+  case transcribe(audio: Data, language: String?)
 }
 
 /// The answer to one command.
@@ -176,12 +179,15 @@ public struct WatchReply: Codable, Hashable, Sendable {
   public var message: String?
   public var snapshot: WatchSnapshot?
   public var conversation: WatchConversation?
+  /// The words the iPhone heard in a recording.
+  public var heard: String?
 
-  public init(ok: Bool, message: String? = nil, snapshot: WatchSnapshot? = nil, conversation: WatchConversation? = nil) {
+  public init(ok: Bool, message: String? = nil, snapshot: WatchSnapshot? = nil, conversation: WatchConversation? = nil, heard: String? = nil) {
     self.ok = ok
     self.message = message
     self.snapshot = snapshot
     self.conversation = conversation
+    self.heard = heard
   }
 
   public static func refused(_ message: String) -> WatchReply { WatchReply(ok: false, message: message) }
@@ -216,6 +222,9 @@ public enum WatchCoding {
 
 /// Limits that keep a payload well under what WatchConnectivity carries.
 public enum WatchLimits {
+  /// The longest recording sent for recognition, and its size.
+  public static let listenSeconds = 12.0
+  public static let audioBytes = 60_000
   public static let title = 80
   public static let summary = 140
   public static let details = 2_000

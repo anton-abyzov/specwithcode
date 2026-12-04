@@ -77,6 +77,7 @@ roundtrip() {
   xcrun simctl install "$phone" "$PHONE_APP"
   xcrun simctl install "$watch" "$PHONE_APP/Watch/SpecWithCodeWatch.app"
   mkdir -p "$OUT/roundtrip"
+  rm -f "$OUT/roundtrip/roundtrip.json"
   xcrun simctl terminate "$phone" "$PHONE_BUNDLE" >/dev/null 2>&1 || true
   xcrun simctl terminate "$watch" "$WATCH_BUNDLE" >/dev/null 2>&1 || true
   # PHONE_ARGS="" launches the iPhone app on its real machines instead of sample data.
@@ -84,9 +85,17 @@ roundtrip() {
   xcrun simctl launch "$phone" "$PHONE_BUNDLE" ${PHONE_ARGS--SWCFixture default} >/dev/null
   sleep 6
   rm -f "$(xcrun simctl get_app_container "$watch" "$WATCH_BUNDLE" data)/Documents/roundtrip.json"
-  xcrun simctl launch "$watch" "$WATCH_BUNDLE" -SWCWatchSay "${SAY:-What is running?}" >/dev/null
   local reply="" tries=0 data
   data="$(xcrun simctl get_app_container "$watch" "$WATCH_BUNDLE" data)"
+  if [ -n "${AUDIO:-}" ]; then
+    # AUDIO=<m4a file> sends a recording for the iPhone to recognize, then sends the words it heard.
+    xcrun simctl privacy "$phone" grant speech-recognition "$PHONE_BUNDLE" 2>/dev/null || echo "watch.sh: could not grant speech recognition to the simulator app; recognition may be refused" >&2
+    mkdir -p "$data/Documents"; cp "$AUDIO" "$data/Documents/phrase.m4a"
+    # shellcheck disable=SC2086
+    xcrun simctl launch "$watch" "$WATCH_BUNDLE" -SWCWatchSayAudio phrase.m4a ${LANGUAGE:+-SWCWatchLanguage $LANGUAGE} >/dev/null
+  else
+    xcrun simctl launch "$watch" "$WATCH_BUNDLE" -SWCWatchSay "${SAY:-What is running?}" >/dev/null
+  fi
   while [ "$tries" -lt 30 ]; do
     sleep 2; tries=$((tries + 1))
     if [ -f "$data/Documents/roundtrip.json" ]; then reply="$(cat "$data/Documents/roundtrip.json")"; break; fi

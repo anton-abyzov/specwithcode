@@ -4,6 +4,8 @@ import Foundation
 public enum SessionPhase: Hashable, Sendable {
   /// Waiting for the person to speak.
   case ready
+  /// The microphone is open, or the recording is being turned into words.
+  case listening
   /// What was heard is on screen, waiting to be sent.
   case heard
   /// A message is on its way or the run is working.
@@ -16,6 +18,7 @@ public enum SessionPhase: Hashable, Sendable {
   public var label: String {
     switch self {
     case .ready: "Tap to speak"
+    case .listening: "Listening"
     case .heard: "Heard"
     case .thinking: "Thinking"
     case .talking: "Talking"
@@ -48,6 +51,7 @@ public struct SessionState: Hashable, Sendable {
   private var settledReplyIds: Set<String> = []
   private var lastRevision: Int?
   private var isSpeaking = false
+  public private(set) var isListening = false
 
   /// The chat's computer is not connected: nothing sent now can run yet.
   public var isOffline: Bool { conversation?.isLoaded == true && conversation?.machineOnline == false }
@@ -104,10 +108,27 @@ public struct SessionState: Hashable, Sendable {
     return effect
   }
 
+  /// The microphone opened. Speech stops: the watch never listens to itself.
+  public mutating func startListening() -> Effect? {
+    isListening = true
+    problem = nil
+    let wasSpeaking = isSpeaking
+    isSpeaking = false
+    settle()
+    return wasSpeaking ? .stopSpeaking : nil
+  }
+
+  /// Listening ended without words.
+  public mutating func stopListening() {
+    isListening = false
+    settle()
+  }
+
   /// Dictation returned words. They wait on screen until sent or dropped.
   public mutating func heard(_ text: String) -> Effect? {
+    isListening = false
     let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !words.isEmpty else { return nil }
+    guard !words.isEmpty else { settle(); return nil }
     draft = words
     problem = nil
     let wasSpeaking = isSpeaking
@@ -159,6 +180,8 @@ public struct SessionState: Hashable, Sendable {
       phase = .needsYou
     } else if draft != nil {
       phase = .heard
+    } else if isListening {
+      phase = .listening
     } else if awaitingRun || conversation?.isRunning == true {
       phase = .thinking
     } else if isSpeaking {

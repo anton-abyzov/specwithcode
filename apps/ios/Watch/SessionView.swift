@@ -55,11 +55,11 @@ struct SessionView: View {
         .foregroundStyle(WatchTheme.muted)
         .lineLimit(1)
       Button { store.tapMark() } label: {
-        StateMark(phase: state.phase, size: 58, frozenAt: store.isStill ? 0.6 : nil)
+        StateMark(phase: state.phase, size: 58, frozenAt: store.isStill ? 0.6 : nil, level: store.recorder.level)
       }
       .buttonStyle(.plain)
-      .accessibilityLabel(state.phase == .talking ? "Stop talking" : "Speak")
-      Text(state.phase.label)
+      .accessibilityLabel(markLabel)
+      Text(session.isRecognizing ? "Recognizing" : state.phase.label)
         .font(.headline)
         .foregroundStyle(WatchTheme.ink)
         .contentTransition(.opacity)
@@ -68,6 +68,15 @@ struct SessionView: View {
       Spacer(minLength: 44)
     }
     .padding(.horizontal, 6)
+  }
+
+  private var markLabel: String {
+    switch state.phase {
+    case .talking: "Stop talking"
+    case .listening: "Stop listening"
+    case .thinking: "Thinking"
+    default: "Speak"
+    }
   }
 
   /// One line under the state: a problem, the reply, or the connection.
@@ -95,20 +104,35 @@ struct SessionView: View {
 
   private var controls: some View {
     HStack {
-      TextFieldLink(prompt: Text("Say something")) {
-        Image(systemName: "mic.fill")
-          .font(.title3)
-          .foregroundStyle(WatchTheme.ink)
-          .frame(width: 44, height: 44)
-          .background(WatchTheme.control, in: Circle())
-      } onSubmit: { words in
-        store.heard(words)
+      if store.recordsVoice(session) {
+        // Records here; the iPhone turns it into words. Tap again to finish.
+        Button { store.tapMicrophone() } label: {
+          Image(systemName: state.phase == .listening ? "stop.fill" : "mic.fill")
+            .font(.title3)
+            .foregroundStyle(WatchTheme.ink)
+            .frame(width: 44, height: 44)
+            .background(state.phase == .listening ? WatchTheme.iris : WatchTheme.control, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(session.isRecognizing)
+        .accessibilityLabel(state.phase == .listening ? "Stop listening" : "Speak")
+        .accessibilityIdentifier("speak")
+      } else {
+        TextFieldLink(prompt: Text("Say something")) {
+          Image(systemName: "mic.fill")
+            .font(.title3)
+            .foregroundStyle(WatchTheme.ink)
+            .frame(width: 44, height: 44)
+            .background(WatchTheme.control, in: Circle())
+        } onSubmit: { words in
+          store.heard(words)
+        }
+        .buttonStyle(.plain)
+        // Dictating again: the words on screen must not send behind the sheet.
+        .simultaneousGesture(TapGesture().onEnded { store.holdHeard() })
+        .accessibilityLabel("Speak")
+        .accessibilityIdentifier("speak")
       }
-      .buttonStyle(.plain)
-      // Dictating again: the words on screen must not send behind the sheet.
-      .simultaneousGesture(TapGesture().onEnded { store.holdHeard() })
-      .accessibilityLabel("Speak")
-      .accessibilityIdentifier("speak")
       Spacer()
       Button { store.end() } label: {
         Image(systemName: "xmark")

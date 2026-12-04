@@ -15,6 +15,10 @@ final class WatchSettings {
   var sendsAfterPause: Bool { didSet { defaults.set(sendsAfterPause, forKey: "sendsAfterPause") } }
   /// Ask the assistant for answers short enough to listen to.
   var shortAnswers: Bool { didSet { defaults.set(shortAnswers, forKey: "shortAnswers") } }
+  /// Record on the watch and let the iPhone recognize the words; off uses the watch's own dictation.
+  var listensThroughPhone: Bool { didSet { defaults.set(listensThroughPhone, forKey: "listensThroughPhone") } }
+  /// The language spoken: a locale such as "ru-RU", or nil for the iPhone's own.
+  var language: String? { didSet { defaults.set(language, forKey: "listenLanguage") } }
   var rate: SpeechRate { didSet { defaults.set(rate.rawValue, forKey: "speechRate") } }
 
   init(defaults: UserDefaults = .standard) {
@@ -24,6 +28,8 @@ final class WatchSettings {
     handsFree = defaults.object(forKey: "handsFree") as? Bool ?? true
     sendsAfterPause = defaults.object(forKey: "sendsAfterPause") as? Bool ?? false
     shortAnswers = defaults.object(forKey: "shortAnswers") as? Bool ?? true
+    listensThroughPhone = defaults.object(forKey: "listensThroughPhone") as? Bool ?? true
+    language = defaults.string(forKey: "listenLanguage")
     rate = defaults.string(forKey: "speechRate").flatMap(SpeechRate.init) ?? .normal
   }
 }

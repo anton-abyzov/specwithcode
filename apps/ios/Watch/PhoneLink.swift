@@ -17,6 +17,8 @@ enum PhoneLinkCopy {
   static let outOfReach = "Your iPhone is out of reach. Bring it near and open SpecWithCode."
   static let noAnswer = "Your iPhone did not answer. Open SpecWithCode on it and try again."
   static let unconfirmed = "Your iPhone did not confirm. Say it again: it will not run twice."
+  static let noListening = "This iPhone cannot recognize speech for the watch."
+  static let allowSpeech = "Allow Speech Recognition for SpecWithCode on your iPhone, then try again."
   static let offline = "That computer is offline. It will pick this up when it is back."
   static let noReplySeen = "No reply yet. Check the chat on your iPhone."
 }

@@ -20,6 +20,10 @@ final class WatchSessionModel: Identifiable, Hashable {
   @ObservationIgnored var unconfirmed: (id: String, words: String, at: Date)?
   /// Looks at the chat again while a reply is awaited.
   @ObservationIgnored var watcher: Task<Void, Never>?
+  /// The iPhone cannot recognize speech, or the microphone is not allowed: this chat dictates on the watch.
+  var usesDictation = false
+  /// A recording is with the iPhone.
+  var isRecognizing = false
   /// Counts up each time the session wants the system dictation sheet.
   var listenRequests = 0
 
@@ -40,12 +44,16 @@ final class WatchStore {
 
   @ObservationIgnored private let link: any PhoneLinking
   @ObservationIgnored private let speaker: any Speaking
+  let recorder: any VoiceRecording
   /// Sample data never opens the dictation sheet by itself.
   @ObservationIgnored let listensByItself: Bool
   /// A still capture: nothing moves or sends by itself.
   @ObservationIgnored let isStill: Bool
   static let sendPause: Duration = .seconds(3)
   @ObservationIgnored private var pendingWords: String?
+  /// A recording in Documents to recognize through the iPhone instead of typed words (simulator test hook).
+  @ObservationIgnored private var pendingAudio: String?
+  @ObservationIgnored private var heardByPhone: String?
   /// The complication asked to talk before the iPhone had said to whom.
   @ObservationIgnored private var wantsTalk = false
   /// How long a sent message may go without any sign of its run.
@@ -53,7 +61,8 @@ final class WatchStore {
   /// How many times it looks again before leaving it to pushes (10 minutes).
   static let replyLooks = 30
 
-  init(link: any PhoneLinking, speaker: any Speaking, settings: WatchSettings, listensByItself: Bool = true, isStill: Bool = false) {
+  init(link: any PhoneLinking, speaker: any Speaking, settings: WatchSettings, recorder: any VoiceRecording = NoRecorder(), listensByItself: Bool = true, isStill: Bool = false) {
+    self.recorder = recorder
     self.isStill = isStill
     self.link = link
     self.speaker = speaker
@@ -66,6 +75,7 @@ final class WatchStore {
     link.onReachability = { [weak self] in self?.reachabilityChanged($0) }
     speaker.onFinish = { [weak self] in self?.speechFinished() }
     speaker.onStop = { [weak self] in self?.session?.state.speechFinished() }
+    recorder.onPause = { [weak self] in Task { await self?.finishListening() } }
     link.start()
     isReachable = link.isReachable
     Task { await refresh() }
@@ -95,6 +105,16 @@ final class WatchStore {
     guard reachable else { return }
     Task {
       await refresh()
+      if let name = pendingAudio, pendingWords == nil, coordinator != nil {
+        // The words come from the iPhone's recognition of the recording.
+        pendingAudio = nil
+        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        let audio = folder.flatMap { try? Data(contentsOf: $0.appending(path: name)) } ?? Data()
+        let reply = await link.send(.transcribe(audio: audio, language: settings.language))
+        heardByPhone = reply.heard ?? "refused: \(reply.message ?? "")"
+        pendingWords = reply.heard.map { HeardText.corrected($0, names: snapshot.coordinators.map(\.title)) }
+        if pendingWords == nil { await recordRoundTrip(after: nil) }
+      }
       if let words = pendingWords, coordinator != nil {
         pendingWords = nil
         talk(listening: false)
@@ -155,6 +175,7 @@ final class WatchStore {
   func end() {
     guard let session else { return }
     speaker.stop()
+    recorder.cancel()
     session.countdown?.cancel()
     session.watcher?.cancel()
     self.session = nil
@@ -204,7 +225,11 @@ final class WatchStore {
     session.countdown?.cancel()
     session.sendsAt = nil
     session.state.discardDraft()
-    requestListening(session)
+    if recordsVoice(session) {
+      Task { await startListening(session) }
+    } else {
+      session.listenRequests += 1
+    }
   }
 
   func dropHeard() {
@@ -284,10 +309,70 @@ final class WatchStore {
   /// The person tapped the mark.
   func tapMark() {
     guard let session else { return }
-    if let effect = session.state.interrupt() {
+    if session.state.phase == .listening {
+      Task { await finishListening() }
+    } else if let effect = session.state.interrupt() {
       run(effect)
     } else if session.state.phase == .ready {
       requestListening(session)
+    }
+  }
+
+  // MARK: Listening through the iPhone
+
+  /// Sample data: the listening screen, with no microphone.
+  func showListening() {
+    guard let session else { return }
+    run(session.state.startListening())
+  }
+
+  /// Whether this session records for the iPhone, or uses the watch's dictation sheet.
+  func recordsVoice(_ session: WatchSessionModel) -> Bool {
+    settings.listensThroughPhone && !session.usesDictation && isReachable
+  }
+
+  /// The microphone button: opens the microphone, or closes it and sends what was said for recognition.
+  func tapMicrophone() {
+    guard let session else { return }
+    if session.state.phase == .listening {
+      Task { await finishListening() }
+    } else {
+      holdHeard()
+      Task { await startListening(session) }
+    }
+  }
+
+  private func startListening(_ session: WatchSessionModel) async {
+    guard session.state.phase != .listening else { return }
+    guard await recorder.start(), self.session === session else {
+      // No microphone here: the watch's own dictation takes over for this chat.
+      recorder.cancel()
+      session.usesDictation = true
+      session.listenRequests += 1
+      return
+    }
+    run(session.state.startListening())
+    Haptics.play(.heard)
+  }
+
+  /// The phrase ended: the iPhone turns the recording into words, which then wait on screen as "Heard".
+  func finishListening() async {
+    guard let session, session.state.phase == .listening, !session.isRecognizing else { return }
+    guard let audio = recorder.finish() else {
+      session.state.stopListening()
+      return
+    }
+    session.isRecognizing = true
+    defer { session.isRecognizing = false }
+    let reply = await link.send(.transcribe(audio: audio, language: settings.language))
+    guard self.session === session else { return }
+    if reply.ok, let words = reply.heard, !words.isEmpty {
+      heard(words)
+    } else {
+      session.state.stopListening()
+      session.state.failed(reply.message ?? PhoneLinkCopy.noAnswer)
+      // The iPhone cannot recognize speech at all: dictate on the watch from now on.
+      if reply.message == PhoneLinkCopy.noListening || reply.message == PhoneLinkCopy.allowSpeech { session.usesDictation = true }
     }
   }
 
@@ -326,7 +411,11 @@ final class WatchStore {
 
   private func requestListening(_ session: WatchSessionModel) {
     guard listensByItself else { return }
-    session.listenRequests += 1
+    if recordsVoice(session) {
+      Task { await startListening(session) }
+    } else {
+      session.listenRequests += 1
+    }
   }
 
   // MARK: Launch
@@ -349,7 +438,7 @@ final class WatchStore {
       try? await Task.sleep(for: .milliseconds(100))
     }
     let chat = session?.state.conversation
-    let record: [String: Any] = [
+    var record: [String: Any] = [
       "replied": chat?.replyId != nil && chat?.replyId != before && chat?.isRunning == false,
       "replyCharacters": chat?.reply?.count ?? 0,
       "problem": session?.state.problem ?? "",
@@ -357,6 +446,8 @@ final class WatchStore {
       "recent": snapshot.recent.count,
       "coordinators": snapshot.coordinators.count,
     ]
+    // Only the test hook's own recording, never a person's words.
+    if let heardByPhone { record["heardByPhone"] = heardByPhone }
     guard let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
           let data = try? JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]) else { return }
     try? data.write(to: folder.appending(path: "roundtrip.json"))
@@ -364,8 +455,10 @@ final class WatchStore {
 
   /// `-SWCWatchSay <words>`: sends them to the coordinator once the iPhone
   /// answers, so a round trip can run in simulators with nobody tapping.
-  func sayOnceReachable(_ words: String) {
+  func sayOnceReachable(_ words: String?, audio: String? = nil, language: String? = nil) {
     pendingWords = words
+    pendingAudio = audio
+    if let language { settings.language = language }
     if isReachable { reachabilityChanged(true) }
   }
 }

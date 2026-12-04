@@ -24,6 +24,7 @@ final class WatchLink: NSObject {
     guard WCSession.isSupported(), bridge == nil else { return }
     let bridge = WatchBridge(model: model)
     bridge.onPush = { [weak self] in self?.push($0) }
+    bridge.transcriber = { audio, language, hints in await WatchTranscriber.transcribe(audio, language: language, hints: hints) }
     self.bridge = bridge
     engine = model.engine
     bridge.start()

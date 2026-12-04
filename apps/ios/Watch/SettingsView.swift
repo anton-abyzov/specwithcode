@@ -36,6 +36,14 @@ struct SettingsView: View {
           Toggle("Short answers", isOn: $settings.shortAnswers)
           Toggle("Hands-free", isOn: $settings.handsFree)
           Toggle("Send after 3 seconds", isOn: $settings.sendsAfterPause)
+          Toggle("Listen through iPhone", isOn: $settings.listensThroughPhone)
+          if settings.listensThroughPhone {
+            Picker("Language", selection: $settings.language) {
+              Text("iPhone's").tag(String?.none)
+              Text("English").tag(String?.some("en-US"))
+              Text("Русский").tag(String?.some("ru-RU"))
+            }
+          }
           Picker("Speed", selection: $settings.rate) {
             ForEach(SpeechRate.allCases) { Text($0.label).tag($0) }
           }

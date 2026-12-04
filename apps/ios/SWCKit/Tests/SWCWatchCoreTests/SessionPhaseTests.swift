@@ -202,4 +202,21 @@ import Testing
     _ = state.apply(offline, speaks: true)
     #expect(state.isOffline)
   }
+
+  @Test func listeningStopsSpeechAndEndsInHeardOrReady() {
+    var state = SessionState()
+    _ = state.apply(chat(replyId: "a0", reply: "Earlier."), speaks: true)
+    _ = state.willSend("hello")
+    #expect(state.apply(chat(replyId: "a1", reply: "Fresh."), speaks: true) != nil)
+    #expect(state.startListening() == .stopSpeaking)
+    #expect(state.phase == .listening)
+    state.stopListening()
+    #expect(state.phase == .ready)
+    _ = state.startListening()
+    _ = state.heard("what is running")
+    #expect(state.phase == .heard && !state.isListening)
+    _ = state.startListening()
+    #expect(state.apply(chat(replyId: "a1", reply: "Fresh.", approval: approval), speaks: true) == nil)
+    #expect(state.phase == .needsYou)
+  }
 }

@@ -174,4 +174,23 @@ import SWCWatchCore
       #expect(!forged.ok)
     }
   }
+
+  @Test func aRecordingGoesToTheRecognizerWithThePersonsOwnNames() async throws {
+    let (_, bridge, _) = await make()
+    let none = await bridge.handle(.transcribe(audio: Data([1, 2, 3]), language: "ru-RU"))
+    #expect(!none.ok && none.message == WatchBridge.noListeningMessage)
+    var got: (Data, String?, [String])?
+    bridge.transcriber = { audio, language, hints in
+      got = (audio, language, hints)
+      return WatchReply(ok: true, heard: "what is running")
+    }
+    let reply = await bridge.handle(.transcribe(audio: Data([1, 2, 3]), language: "ru-RU"))
+    #expect(reply.ok && reply.heard == "what is running")
+    #expect(got?.1 == "ru-RU")
+    #expect(got?.2.contains("SpecWeave") == true && got?.2.contains("Percy") == true)
+    let tooLong = await bridge.handle(.transcribe(audio: Data(count: WatchLimits.audioBytes + 1), language: nil))
+    #expect(!tooLong.ok)
+    let empty = await bridge.handle(.transcribe(audio: Data(), language: nil))
+    #expect(!empty.ok)
+  }
 }

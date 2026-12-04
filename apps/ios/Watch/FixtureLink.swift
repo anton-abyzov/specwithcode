@@ -3,7 +3,7 @@ import SWCWatchCore
 
 /// Screens the watch app can open on sample data: `-SWCWatchFixture <name>`.
 enum WatchFixture: String, CaseIterable {
-  case home, empty, looking, ready, heard, thinking, talking, reply, approval, details, phoneOnly = "phone-only", settings
+  case home, empty, looking, ready, listening, heard, thinking, talking, reply, approval, details, phoneOnly = "phone-only", settings
   /// Plays the whole flow by itself, for a screen recording.
   case demo
 }
@@ -12,6 +12,9 @@ enum WatchFixture: String, CaseIterable {
 struct WatchLaunch {
   var fixture: WatchFixture?
   var say: String?
+  /// A recording in Documents to send for recognition, and its language (simulator only).
+  var sayAudio: String?
+  var language: String?
 
   var showsDetails: Bool { fixture == .details }
 
@@ -29,6 +32,8 @@ struct WatchLaunch {
     #if targetEnvironment(simulator)
     // A test hook: only a simulator build sends words by itself.
     launch.say = value(after: "-SWCWatchSay")
+    launch.sayAudio = value(after: "-SWCWatchSayAudio")
+    launch.language = value(after: "-SWCWatchLanguage")
     #endif
     return launch
   }
@@ -121,6 +126,8 @@ final class FixtureLink: PhoneLinking {
       chats[target] = running
       if fixture != .thinking { finish(target, after: .milliseconds(900), with: "Three threads are working and one needs you: Release 3.1 waits for your OK to publish.") }
       return WatchReply(ok: true, conversation: running)
+    case .transcribe:
+      return WatchReply(ok: true, heard: "ask field notes app to publish spec weave 3.1")
     case let .answer(_, decision, target):
       var answered = chat(target)
       answered.approval = nil

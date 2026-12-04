@@ -32,6 +32,18 @@ public final class WatchBridge {
     return chat
   }
 
+  /// Turns a recording into words: audio, locale, words worth knowing. The
+  /// app sets it; without it the watch falls back to its own dictation.
+  public var transcriber: ((Data, String?, [String]) async -> WatchReply)?
+
+  /// Words a recognizer should know: the product's own and this person's projects and chats.
+  public func listeningHints() -> [String] {
+    let snapshot = snapshot()
+    let own = snapshot.coordinators.map(\.title) + (snapshot.needsYou + snapshot.recent).map(\.title)
+    var seen = Set<String>()
+    return (HeardText.hints + own).filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }.prefix(80).map(\.self)
+  }
+
   /// Called with each change worth sending to the watch.
   public var onPush: ((WatchPush) -> Void)?
   /// How long changes are gathered before one push.
@@ -95,6 +107,11 @@ public final class WatchBridge {
       if reply.ok { reply.conversation = conversation() }
       return reply
 
+    case let .transcribe(audio, language):
+      guard let transcriber else { return .refused(Self.noListeningMessage) }
+      guard !audio.isEmpty, audio.count <= WatchLimits.audioBytes else { return .refused("That recording was too long. Say it in a shorter phrase.") }
+      return await transcriber(audio, language, listeningHints())
+
     case let .answer(requestId, decision, target):
       guard let chat = chatTarget(target) else { return .refused(Self.goneMessage) }
       guard let choice = ApprovalDecision(rawValue: decision) else { return .refused("Answer this one on your iPhone.") }
@@ -113,6 +130,7 @@ public final class WatchBridge {
   }
 
   static let goneMessage = "That chat is not on your iPhone any more."
+  public static let noListeningMessage = "This iPhone cannot recognize speech for the watch."
 
   private func remember(_ send: Task<WatchReply, Never>, as id: String) {
     sends[id] = send

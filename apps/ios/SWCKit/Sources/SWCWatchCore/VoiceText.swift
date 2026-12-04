@@ -19,6 +19,9 @@ public enum HeardText {
     ("клод код", "Claude Code"), ("кодекс", "Codex"), ("гитхаб", "GitHub"), ("гит хаб", "GitHub"),
   ]
 
+  /// The product's words as a recognizer should hear them.
+  public static let hints = ["SpecWithCode", "SpecWeave", "Percy", "coordinator", "increment", "worktree", "vskill", "Claude Code", "Codex", "Ultracode", "MCP", "GitHub", "pull request", "handoff", "TestFlight"]
+
   /// `names` are the person's own coordinators and projects, spelled as the app spells them.
   public static func corrected(_ text: String, names: [String] = []) -> String {
     var out = text.trimmingCharacters(in: .whitespacesAndNewlines)
