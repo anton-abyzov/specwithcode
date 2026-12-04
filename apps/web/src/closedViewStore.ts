@@ -11,6 +11,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 
 import { resolveStorage } from "./lib/storage";
 import { randomUUID } from "./lib/utils";
+import { restorePageSurface } from "./pinnedPages";
 import { type RightPanelSurface } from "./rightPanelStore";
 
 export type ClosedView =
@@ -93,10 +94,27 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
         (surface.host === undefined || typeof surface.host === "string") &&
         (surface.url === undefined || typeof surface.url === "string")
       );
+    case "page":
+      return restorePageSurface(surface) !== null;
     default:
       return false;
   }
 };
+
+/**
+ * Saved history as it may be used: invalid entries dropped, private browsing left out, and a
+ * page tab replaced by its rebuilt copy so no unknown field survives. Runs on every load.
+ */
+export function sanitizeClosedViewEntries(entries: unknown): ClosedViewEntry[] {
+  if (!Array.isArray(entries)) return [];
+  return entries
+    .filter(isClosedViewEntry)
+    .filter(isPersistentView)
+    .map((entry) => {
+      if (entry.kind !== "panel-tab" || entry.surface.kind !== "page") return entry;
+      return { ...entry, surface: restorePageSurface(entry.surface)! };
+    });
+}
 
 export const useClosedViewStore = create<ClosedViewStoreState>()(
   persist(
@@ -128,15 +146,18 @@ export const useClosedViewStore = create<ClosedViewStoreState>()(
         resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
       ),
       version: 2,
-      migrate: (persisted) => {
-        const entries = (persisted as Partial<Pick<ClosedViewStoreState, "entries">> | null)
-          ?.entries;
-        return {
-          entries: Array.isArray(entries)
-            ? entries.filter(isClosedViewEntry).filter(isPersistentView)
-            : [],
-        };
-      },
+      migrate: (persisted) => ({
+        entries: sanitizeClosedViewEntries(
+          (persisted as Partial<Pick<ClosedViewStoreState, "entries">> | null)?.entries,
+        ),
+      }),
+      // `migrate` runs only on a version change; saved entries of this version are checked too.
+      merge: (persisted, current) => ({
+        ...current,
+        entries: sanitizeClosedViewEntries(
+          (persisted as Partial<Pick<ClosedViewStoreState, "entries">> | null)?.entries,
+        ),
+      }),
       partialize: ({ entries }) => ({ entries: entries.filter(isPersistentView) }),
     },
   ),
