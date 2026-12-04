@@ -46,6 +46,12 @@ export const tracksKey = (scope: string, track: TrackName) => `tracks:${scope}:$
 /** The scope word for the machine's own tracks; a project's scope is its folder. */
 export const MACHINE_SCOPE = "machine";
 
+/** The folders of the projects earlier applies managed. */
+export const managedFolders = (state: WorkspaceState): ReadonlyArray<string> =>
+  Object.keys(state.resources)
+    .filter((key) => key.startsWith("project:"))
+    .map((key) => key.slice("project:".length));
+
 /** Keys of everything recorded under one project folder. */
 export const childKeys = (state: WorkspaceState, folder: string): ReadonlyArray<string> =>
   Object.keys(state.resources).filter(

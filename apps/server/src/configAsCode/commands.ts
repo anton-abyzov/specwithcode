@@ -26,7 +26,7 @@ import {
   planJson,
   targetRefusal,
 } from "./plan.ts";
-import { type WorkspaceState, printState, readState } from "./state.ts";
+import { type WorkspaceState, managedFolders, printState, readState } from "./state.ts";
 import { type RulesCheck } from "./wiring.ts";
 
 export const EXIT_OK = 0;
@@ -143,11 +143,18 @@ const prepare = (env: CommandEnv, input: ManifestInput) =>
     const guard = targetRefusal(desired.target, env.environmentId);
     if (guard !== null) return refused(guard, input.json);
 
+    const state = readState(yield* env.readFile(env.statePath), env.environmentId);
     const live = yield* env.live.snapshot({
       environmentId: env.environmentId,
-      folders: desired.projects.map((project) => project.folder),
+      // The file's projects and the ones an earlier apply managed: a project the file
+      // dropped must still be seen, or its removal would pass for "already gone".
+      folders: [
+        ...new Set([
+          ...desired.projects.map((project) => project.folder),
+          ...managedFolders(state),
+        ]),
+      ],
     });
-    const state = readState(yield* env.readFile(env.statePath), env.environmentId);
     const available = new Set<string>();
     for (const secretRef of secretRefsOf(desired)) {
       if ((yield* readSecret(env, input.root, secretRef)) !== null) available.add(secretRef);

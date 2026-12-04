@@ -310,6 +310,37 @@ describe("refusals", () => {
   );
 
   it.effect(
+    "refuses to delete a protected project dropped from the file, then deletes it in two applies",
+    () =>
+      Effect.gen(function* () {
+        const { app, files, env } = harness({ variables: { HOOK_SECRET: SECRET } });
+        files.set(FILE, MANIFEST);
+        yield* runApply(env, input);
+        const empty = `${MANIFEST.split("projects:")[0]}projects: []\n`;
+        files.set(FILE, empty);
+        const planned = yield* runPlan(env, input);
+        assert.strictEqual(planned.exitCode, EXIT_REFUSED, planned.out);
+        assert.include(planned.out, 'project "Shop" (/work/shop) is protected');
+        const refused = yield* runApply(env, input);
+        assert.strictEqual(refused.exitCode, EXIT_REFUSED);
+        assert.isNull(app.projects[0]?.deletedAt);
+        assert.include(files.get(STATE) ?? "", "project:/work/shop", "the project stays managed");
+
+        files.set(
+          FILE,
+          MANIFEST.replace("worktrees: true", "worktrees: true\n    deletionProtection: false"),
+        );
+        assert.strictEqual((yield* runApply(env, input)).exitCode, EXIT_OK);
+        files.set(FILE, empty);
+        const deleted = yield* runApply(env, input);
+        assert.strictEqual(deleted.exitCode, EXIT_OK, deleted.err);
+        assert.include(deleted.out, '- project "Shop"');
+        assert.isNotNull(app.projects[0]?.deletedAt);
+        assert.notInclude(files.get(STATE) ?? "", "/work/shop");
+      }),
+  );
+
+  it.effect(
     "reports where it stopped when the app refuses a change, and continues on a re-run",
     () =>
       Effect.gen(function* () {

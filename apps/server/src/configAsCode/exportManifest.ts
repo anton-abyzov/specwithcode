@@ -55,7 +55,11 @@ const exportProject = (
   }
   const names = new Map<string, number>();
   for (const routine of owned) names.set(routine.name, (names.get(routine.name) ?? 0) + 1);
-  const routines = owned.map((routine): DesiredRoutine => {
+  // By name, then id, so the same machine always prints the same file.
+  const ordered = owned.toSorted((left, right) =>
+    left.name === right.name ? (left.id < right.id ? -1 : 1) : left.name < right.name ? -1 : 1,
+  );
+  const routines = ordered.map((routine): DesiredRoutine => {
     const { id, signatureSecretSet, definitionHash: _hash, ownThread: _own, ...spec } = routine;
     const signed = spec.trigger.type === "webhook" && spec.trigger.signature !== null;
     return {
@@ -78,6 +82,7 @@ const exportProject = (
     tracks: project.tracks,
     routines,
     connections: project.connections
+      .toSorted((left, right) => (left.id < right.id ? -1 : 1))
       .filter((connection) => connection.status !== "revoked")
       .map((connection) => ({
         id: connection.id,
