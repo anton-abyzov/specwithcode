@@ -107,7 +107,7 @@ function EmptyContentSearchDialog() {
 function OpenContentSearchDialog(props: {
   readonly onOpenChange: (open: boolean) => void;
   readonly target: ActiveProjectTarget;
-  readonly initialQuery?: string;
+  readonly initialQuery?: string | undefined;
 }) {
   const { target } = props;
   const { resolvedTheme } = useTheme();
