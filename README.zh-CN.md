@@ -13,15 +13,15 @@
 <p align="center">MIT 开源，无需注册账号。使用你自己的订阅或 API Key，SpecWithCode 不出售任何模型额度。</p>
 
 <p align="center">
-  <img src="assets/readme/demo.gif" width="800" alt="真实运行：Claude Code 到达用量上限，线程在同一个 worktree 中由 Codex 继续。" />
-  <br/><sub>真实运行，15 秒。Claude Code 到达用量上限，线程按项目规则由 Codex 继续。</sub>
+  <img src="assets/readme/hero.webp" width="800" alt="真实运行：项目协调者启动一个 Claude Code 工作线程和一个 Codex 工作线程，随后由 Codex 进行评审。" />
+  <br/><sub>1.1.28 版本的真实运行（已压缩时间，演示项目）。</sub>
 </p>
 
 > 这是英文 README 的简要译本。内容如有出入，以 [英文版](README.md) 为准。
 
 ## 安装
 
-1. 在 [Releases](https://github.com/anton-abyzov/specwithcode/releases/latest) 下载安装包。macOS 版需要 Apple 芯片和 macOS 13 或更高版本，已签名并公证；不支持 Intel Mac。Windows 10/11 和 Linux 安装包暂未代码签名，请用发布页中的 `SHA256SUMS-windows-linux` 校验。
+1. 在 [Releases](https://github.com/anton-abyzov/specwithcode/releases/latest) 下载安装包。macOS 版需要 Apple 芯片和 macOS 13 或更高版本，已签名并公证；不支持 Intel Mac。Windows 10/11 安装包由 EasyChamp, Inc. 签名；Linux 安装包附带独立的 GPG 签名，校验方法见[安装说明](docs/user/install.md)。
 2. 安装并登录至少一个编程智能体，例如 Claude Code 或 Codex。还需要 git。
 3. 打开一个项目文件夹，选择服务和模型，先交给它一个便于检查的小改动。
 
@@ -44,7 +44,7 @@ curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/latest/download
 
 ## 隐私
 
-文件夹、会话和项目数据留在你的电脑上。遥测和托管中继默认关闭。模型请求直接发送给你选择的服务，与在终端中使用相同。详见[安全边界](docs/studio/security.md)和[遥测说明](docs/user/telemetry.md)。
+文件夹、会话和项目数据留在你的电脑上。产品使用数据和托管中继默认关闭；崩溃和错误报告默认开启。模型请求直接发送给你选择的服务，与在终端中使用相同。详见[安全边界](docs/studio/security.md)和[遥测说明](docs/user/telemetry.md)。
 
 ## 状态
 

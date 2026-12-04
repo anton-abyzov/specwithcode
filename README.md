@@ -8,7 +8,7 @@
 
 <h3 align="center">The app that finishes the job.</h3>
 
-<p align="center">Every project gets a coordinator. It hands work to your Claude Code, Codex and Copilot threads, can have a different model family review the result, and keeps the plan and the proof of done as files in your repository.</p>
+<p align="center">Every project gets a coordinator. It hands work to your Claude Code, Codex and Copilot threads, can have a different model family review the result, and, with SpecWeave set up in the project, keeps the plan and the proof of done as files in your repository.</p>
 
 <p align="center">
   <a href="https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-000000?logo=apple&logoColor=white&style=for-the-badge" /></a>
@@ -16,11 +16,11 @@
   <a href="https://github.com/anton-abyzov/specwithcode/releases/latest"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-FCC624?logo=linux&logoColor=black&style=for-the-badge" /></a>
 </p>
 
+<p align="center"><sub>Or install the local server and its background service with one line, on an Apple silicon Mac or on Linux (x64 or arm64, with glibc and systemd). It does not install the desktop app. <a href="docs/user/install.md#command-line">What the installer does</a>.</sub></p>
+
 ```sh
 curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/latest/download/install.sh | bash
 ```
-
-<p align="center"><sub>The line above installs the local server and its background service on an Apple silicon Mac or Linux. For the desktop app, use a download button. <a href="docs/user/install.md">What each installer does</a>.</sub></p>
 
 <p align="center">
   <img src="assets/readme/hero.webp" width="880" alt="A real SpecWithCode run. A goal is typed to the project coordinator, it starts a Claude Code worker and a Codex worker, both finish, a Codex review starts and its findings come back." />
@@ -68,12 +68,12 @@ curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/latest/download
 <tr>
 <td width="42%" valign="top">
 <h3>Keep going when a plan runs out</h3>
-<p>Models sit on Daily, Complex and Review tracks. When a plan hits its limit, the project rule can continue the thread on the next signed-in provider that has room, wait for the reset, or ask you. <a href="#the-conditions">Conditions</a>.</p>
+<p>Models sit on Daily, Complex and Review tracks. When a plan hits its limit, the project's rule can continue the thread on another signed-in provider that has room, offer that and wait for you, or wait for the reset. <a href="#the-conditions">Conditions</a>.</p>
 <p><a href="docs/user/usage.md#when-a-provider-runs-out">Docs</a></p>
 </td>
 <td width="58%">
 <img src="assets/readme/tracks.webp" alt="Settings, Models: the Daily, Complex and Review tracks with Claude and Codex models in order." />
-<br/><sub>Settings, Models. The order on a track is the order a limited thread falls back along.</sub>
+<br/><sub>Settings, Models. Daily is where a limited thread continues, when the project uses tracks and its limit rule allows switching.</sub>
 </td>
 </tr>
 <tr>
@@ -99,19 +99,15 @@ curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/latest/download
 </td>
 </tr>
 <tr>
-<td width="42%" valign="top">
+<td colspan="2">
 <h3>Your machines, your phone</h3>
-<p>Join a Mac, a Linux box or a Windows PC and run a thread where the code already is. Approve a command from the iPhone or Android app. An Apple Watch app is in the source as an opt-in build and is not in the App Store build yet.</p>
+<p>Join a Mac, a Linux box or a Windows PC and run a thread where the code already is. Approve a command from the <a href="https://apps.apple.com/app/specwithcode/id6824245458">iPhone and iPad app</a> or the <a href="https://play.google.com/store/apps/details?id=com.specwithcode.android">Android app</a>. An Apple Watch app is in the source as an opt-in build and is not in the App Store build yet. No picture here: the capture rig runs on one machine, with no phone attached.</p>
 <p><a href="docs/user/add-a-machine.md">Docs</a></p>
-</td>
-<td width="58%">
-<img src="assets/readme/phone.webp" alt="Two iPhone screens: the thread list with two threads that need you, and a thread with an approval card." />
-<br/><sub>The iPhone app's App Store screenshots. No machines picture: the capture rig runs on one machine.</sub>
 </td>
 </tr>
 </table>
 
-Every picture on this page is a headless capture of the released app running a demonstration project, cropped and scaled and not otherwise edited.
+The pictures on this page are headless captures of the released app running a demonstration project, cropped and scaled and not otherwise edited. The report picture is the HTML file the coordinator wrote, opened in a browser.
 
 ### More artifacts from the same run
 
@@ -144,36 +140,29 @@ $ specwithcode db query "select title, default_provider from orchestration_v2_pr
 
 ### The conditions
 
-- **Continuing on another provider** is a project rule ("Switch automatically" is the default). It needs another provider that is signed in, has room and is on the project's fallback list. A limit that resets within the project's wait window, 30 minutes by default, is waited out on the same provider. The new provider starts a new turn with the recent conversation, not the old turn's reasoning or tool state.
+- **Continuing on another provider** is a project rule ("Switch automatically" is the default; the others are "Offer the fallback" and "Wait for the reset"). It continues on the fallback model you chose, or without one on another signed-in provider that is not full; a Claude sign-in billed per token is never picked that way. A limit that resets within the project's wait window, 30 minutes by default, is waited out on the same provider. The new provider starts a new turn with the recent conversation, not the old turn's reasoning or tool state. [All the rules](docs/user/usage.md#when-a-provider-runs-out).
 - **Review** is started by hand or turned on per project. It needs a signed-in reviewer from another family.
 - **The record in git** needs SpecWeave set up in the project, and you commit the files.
 - **Other machines** are each paired separately. Being reachable is not permission.
 
-<p align="center">
-  <img src="assets/readme/demo.gif" width="800" alt="A real SpecWithCode run. Claude Code reaches its usage limit, the banner shows the reset time, and the thread continues on Codex in the same worktree." />
-  <br/><sub>Real run, 15 s, from an earlier build. Claude Code reaches its usage limit and the thread continues on Codex under the project rule.</sub>
-</p>
-
 ## How it compares
 
-Checked December 4, 2026, against T3 Code 0.1.13, Orca at commit `a3a55ca` (release 1.4.290) and bb at commit `a4c237e` (release 0.51.0), by reading each project's source and docs. SpecWithCode is 1.1.28. "Not found" means not found in what was read. It is not proof of absence, and all three move fast.
+Checked December 4, 2026, by reading each project's source and docs: [T3 Code](https://github.com/pingdotgg/t3code) at tag `v0.1.13`, [Orca](https://github.com/stablyai/orca) `main` at commit `a3a55ca` and [bb](https://github.com/get-bb/bb) `main` at commit `a4c237e`. SpecWithCode is 1.1.28. Every cell about another product links to the file it was read from. An empty cell means it was not checked; no cell claims that a product cannot do something. All three move fast.
 
-|  | SpecWithCode | [T3 Code](https://github.com/pingdotgg/t3code) | [Orca](https://github.com/stablyai/orca) | [bb](https://github.com/get-bb/bb) |
+|  | SpecWithCode | T3 Code | Orca | bb |
 | --- | --- | --- | --- | --- |
-| A limited thread continues on another provider by itself | Yes, under [the conditions](#the-conditions) | You switch the model by hand, or [resume at reset](https://github.com/pingdotgg/t3code/blob/v0.1.13/apps/web/src/components/chat/UsageLimitRecoveryBanner.tsx); the [fallback model is for new threads](https://github.com/pingdotgg/t3code/blob/v0.1.13/apps/web/src/components/settings/ProjectDefaultsSettings.tsx) | [Continues when the limit resets](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/src/renderer/src/components/settings/chat/chat-behavior-search.ts), on the account you select | [Retries after the reset](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/provider-retry/PLUGIN_OVERVIEW.md); an Experimental [pool of your accounts](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/account-pool/PLUGIN_OVERVIEW.md) of one provider |
-| Review by a different model family that can start by itself | Yes, off by default | On request: [review guides and a PR review tool](https://github.com/pingdotgg/t3code/blob/v0.1.13/docs/user/source-control.md) | On request: [line notes sent to an agent you pick](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/docs/site/content/docs/review/annotate-ai-diff.mdx) | On request: ["Review with agent"](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/github/PLUGIN_OVERVIEW.md) |
-| Spec, acceptance criteria and task record as files in the repository | Yes, with SpecWeave | Not found; [plan mode](https://github.com/pingdotgg/t3code/blob/v0.1.13/packages/contracts/src/providerPolicy.ts) | Task specs are [held by the runtime](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/docs/site/content/docs/cli/orchestration.mdx) | A tasks tracker in a [local database](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/tasks/README.md) |
-| One agent hands a task to another vendor's agent | Yes, from a standing project coordinator | Yes, [from any thread](https://github.com/pingdotgg/t3code/blob/v0.1.13/apps/server/src/mcp/toolkits/orchestrator/tools.ts) | Yes, [Experimental](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/docs/site/content/docs/cli/orchestration.mdx) | Not checked |
-| Sheets, whiteboards, forms, docs and designs built in | Yes | Not found | Not found built in; see the share-links row | Not found |
+| When a plan hits its limit | The thread can continue on another provider by itself, under [the conditions](#the-conditions) | The thread is marked limited and you [resume it, at once or at the reset](https://github.com/pingdotgg/t3code/blob/v0.1.13/apps/web/src/components/chat/UsageLimitRecoveryBanner.tsx); a [fallback model](https://github.com/pingdotgg/t3code/blob/v0.1.13/packages/shared/src/usageLimits.ts) covers new threads and workflow steps | A setting [continues the chat when the limit resets](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/src/renderer/src/components/settings/chat/chat-behavior-search.ts) | A plugin [retries after the reported reset](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/provider-retry/PLUGIN_OVERVIEW.md); another [pools your accounts](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/account-pool/PLUGIN_OVERVIEW.md) of one provider |
+| Review of a change | By a different model family, by hand or by itself when an increment finishes (off by default) | [Review guides](https://github.com/pingdotgg/t3code/blob/v0.1.13/docs/user/source-control.md), on request | [Line notes sent to an agent you pick](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/docs/site/content/docs/review/annotate-ai-diff.mdx) | ["Review with agent"](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/github/PLUGIN_OVERVIEW.md) on a pull request |
+| The plan for a piece of work | Spec, acceptance criteria and task record as files in the repository, with SpecWeave | [Plan mode](https://github.com/pingdotgg/t3code/blob/v0.1.13/packages/contracts/src/providerPolicy.ts) | [Orchestration tasks carry a spec](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/docs/site/content/docs/cli/orchestration.mdx) | A [Tasks plugin](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/tasks/README.md) |
+| Handing a task to another vendor's agent | From a standing project coordinator | [From an agent running in T3 Code](https://github.com/pingdotgg/t3code/blob/v0.1.13/docs/user/outside-agents.md) | [Orchestration workers](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/docs/site/content/docs/cli/orchestration.mdx), Experimental | |
 | **Where the others are ahead** | | | | |
-| Start and message threads from the shell | No. Agents use MCP tools | [`t3 thread start/send/show/list`](https://github.com/pingdotgg/t3code/blob/v0.1.13/docs/user/outside-agents.md) | [A CLI for worktrees, agents and orchestration](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/docs/site/content/docs/cli/orchestration.mdx) | Not checked |
-| Issues in the app | No issue list. Pull requests only | [Issues for five trackers](https://github.com/pingdotgg/t3code/blob/v0.1.13/docs/user/source-control.md) | [GitHub, GitLab, Linear and Jira](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/docs/site/content/docs/review/linear.mdx) | [Send an agent on a GitHub issue](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/github/PLUGIN_OVERVIEW.md) |
-| Public share links for artifacts | No | Not found | [`orca artifacts share`](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/src/cli/specs/artifacts.ts) | Not checked |
-| Git hosts | GitHub | [Nine](https://github.com/pingdotgg/t3code/blob/v0.1.13/docs/user/source-control.md) | [GitHub, GitLab and others](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/docs/site/content/docs/review/github.mdx) | Not checked |
-| Intel Macs | No | Not checked | [Yes](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/README.md) | [Through `npx`](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/README.md) |
-| GitHub stars, from each repository | 29 | 89,120 | 155,760 | 6,414 |
+| Start and message threads from the shell | No. Agents use MCP tools | [`t3 thread start/send/show/list`](https://github.com/pingdotgg/t3code/blob/v0.1.13/docs/user/outside-agents.md) | [Orchestration from the `orca` CLI](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/docs/site/content/docs/cli/orchestration.mdx) | [`bb thread spawn` and `tell`](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/bb-guide/skills/bb-cli/references/command-index.md) |
+| Issues in the app | No issue list; pull requests only | [An issues page](https://github.com/pingdotgg/t3code/blob/v0.1.13/docs/user/source-control.md) | [A task page for issue trackers](https://github.com/stablyai/orca/tree/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/src/renderer/src/components/task-page), [Linear](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/docs/site/content/docs/review/linear.mdx) included | [Send an agent on a GitHub issue](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/github/PLUGIN_OVERVIEW.md) |
+| Share links for artifacts | No | | [`orca artifacts share`](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/src/cli/specs/artifacts.ts) for HTML and Markdown | |
+| Intel Macs | No | | [Yes](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/README.md) | [Through `npx`](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/README.md) |
+| GitHub stars | 29 | [89,120](https://github.com/pingdotgg/t3code) | [155,760](https://github.com/stablyai/orca) | [6,414](https://github.com/get-bb/bb) |
 
-All four are MIT-licensed and free, and all four have phone apps or betas. No speed is claimed here for any of them: nothing has been measured yet.
+All four are MIT-licensed. Star counts are from the GitHub API on December 4, 2026. No speed is claimed here for any of them: nothing has been measured yet.
 
 ## Built with itself
 
@@ -182,7 +171,7 @@ SpecWithCode is developed in SpecWithCode. Between November 7 and December 4, 20
 ## Install
 
 1. **Mac.** Download [SpecWithCode-arm64.dmg](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.dmg) and drag **SpecWithCode** to Applications. Apple silicon, macOS 13 or later. Signed with an Apple Developer ID and notarized. Intel Macs are not supported.
-2. **Windows and Linux.** Take the installer from the [latest release](https://github.com/anton-abyzov/specwithcode/releases/latest); they are added about 20 minutes after the Mac app. Windows 10 and 11, x64 and arm64, signed by EasyChamp, Inc. Linux x64 and arm64 as AppImage and .deb, each with a detached GPG signature. [How to verify a download](docs/user/install.md).
+2. **Windows and Linux.** Take the installer from the [latest release](https://github.com/anton-abyzov/specwithcode/releases/latest). Windows 10 and 11, x64 and arm64, signed by EasyChamp, Inc. Linux x64 and arm64 as AppImage and .deb, each with a detached GPG signature. [How to verify a download](docs/user/install.md).
 3. **An agent.** Install and sign in to at least one coding agent, for example Claude Code or Codex. You also need git.
 
 Then open a project folder, pick a provider and a model, and ask for one small change you can review.

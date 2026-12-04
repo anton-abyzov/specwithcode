@@ -22,7 +22,7 @@ The [project handoff model](../studio/logical-projects.md) keeps one named proje
 
 For umbrella projects with nested repositories, see [project transfer choices](./add-a-machine.md#projects-in-an-umbrella-folder).
 
-A project's plan, task evidence and handoffs are SpecWeave files in the repository, so any tool can continue the work with `specweave pickup` from [SpecWeave](https://github.com/anton-abyzov/specweave). Threads show that plan as they work; see [plan and progress in threads](../studio/plan-progress.md).
+With SpecWeave set up in the project, its plan, task evidence and handoffs are files in the repository, so any tool can continue the work with `specweave pickup` from [SpecWeave](https://github.com/anton-abyzov/specweave). Threads show that plan as they work; see [plan and progress in threads](../studio/plan-progress.md).
 
 ## Access and permissions
 
