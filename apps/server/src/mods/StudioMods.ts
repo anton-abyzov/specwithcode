@@ -32,7 +32,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
-import { readThemeFileGuarded } from "../environmentTheme.ts";
+import { isSymbolicLink, readThemeFileGuarded } from "../environmentTheme.ts";
 
 /** Bounds on what a mods folder can make every client download and run. */
 export const MAX_MODS = 32;
@@ -72,6 +72,13 @@ export interface InspectedMod {
  */
 export const inspectModFolder = (folderPath: string, folderName: string): InspectedMod => {
   const problems: string[] = [];
+  // A linked folder is never read: the bytes that are checked, hashed and
+  // approved are always the bytes inside the mods folder. The two files refuse
+  // links themselves (`readThemeFileGuarded`).
+  if (isSymbolicLink(folderPath)) {
+    problems.push(`${folderName} in the mods folder is a link, not a mod folder`);
+    return { name: folderName, manifest: null, source: null, sha256: null, problems };
+  }
   const manifestText = readThemeFileGuarded(`${folderPath}/mod.json`, MAX_MANIFEST_BYTES);
   if (manifestText === null) {
     problems.push(
