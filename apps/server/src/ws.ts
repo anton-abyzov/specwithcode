@@ -2768,7 +2768,13 @@ const layerWsRpc = (
               (cause) => new ModsError({ detail: "Could not read SpecWeave progress.", cause }),
             ),
           ),
-        [WS_METHODS.modsApprove]: (input) => studioMods.approve(input),
+        // Only a person's session approves a mod; the name and hash are no secret.
+        [WS_METHODS.modsApprove]: (input) =>
+          answeredBy.pipe(
+            Effect.flatMap((provenance) =>
+              ModApprovalRequests.approveModAsPerson(studioMods, input, provenance),
+            ),
+          ),
         [WS_METHODS.modsDisable]: (input) => studioMods.disable(input),
         [WS_METHODS.telegramChannelStatus]: (_input) => telegramChannel.status,
         [WS_METHODS.telegramChannelConfigure]: (input) => telegramChannel.configure(input),

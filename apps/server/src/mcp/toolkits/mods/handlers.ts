@@ -1,7 +1,10 @@
 import { OrchestratorMcpFailure, parseModApproveRequestId } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 
-import { recordModApprovalCard } from "../../../mods/ModApprovalRequests.ts";
+import {
+  cancelSupersededModCards,
+  recordModApprovalCard,
+} from "../../../mods/ModApprovalRequests.ts";
 import * as StudioMods from "../../../mods/StudioMods.ts";
 import { randomUuidV4 } from "../../../orchestration-v2/RandomUuid.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -97,6 +100,16 @@ export const proposeMod = Effect.fn("mcp.mods.propose")(function* (input: {
       note: WAIT_NOTE,
     };
   }
+  // Cards of this mod at other contents can no longer approve anything: close them.
+  yield* cancelSupersededModCards({
+    threads,
+    threadId: thread.threadId,
+    name: mod.name,
+    sha256: mod.sha256,
+    pendingRequestIds: records.runtimeRequests
+      .filter((request) => request.status === "pending")
+      .map((request) => request.id),
+  });
   const approvalRequestId = yield* recordModApprovalCard({
     threads,
     threadId: thread.threadId,

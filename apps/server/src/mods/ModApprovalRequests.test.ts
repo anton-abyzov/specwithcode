@@ -7,15 +7,22 @@ import {
   type OrchestrationV2ServerCommand,
   RuntimeRequestId,
   ThreadId,
+  WS_METHODS,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
+import { refusesOwnerOnlyRpc } from "../auth/RpcAuthorization.ts";
 import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
-import { answerModApproval, modApprovalQuestion } from "./ModApprovalRequests.ts";
+import {
+  answerModApproval,
+  approveModAsPerson,
+  MOD_APPROVAL_PERSON_ONLY,
+  modApprovalQuestion,
+} from "./ModApprovalRequests.ts";
 import * as ModsWatcher from "./ModsWatcher.ts";
 import * as StudioMods from "./StudioMods.ts";
 
@@ -42,9 +49,10 @@ const withProposal = <A, E>(
     readonly sha256: string;
     readonly requestId: RuntimeRequestId;
     readonly answer: (
-      answers: Record<string, unknown>,
+      answers: Record<string, unknown> | undefined,
       answeredBy: CardAnswerProvenance,
       requestId?: RuntimeRequestId,
+      decision?: "cancel",
     ) => Effect.Effect<void, Orchestrator.OrchestratorV2Error>;
     readonly resolved: () => ReadonlyArray<Respond>;
   }) => Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>,
@@ -82,7 +90,7 @@ const withProposal = <A, E>(
         sha256,
         requestId,
         resolved: () => resolved,
-        answer: (answers, answeredBy, id = requestId) =>
+        answer: (answers, answeredBy, id = requestId, decision) =>
           answerModApproval(
             { threads, mods, refusalText: Effect.succeed("Only you can answer this card.") },
             {
@@ -90,7 +98,8 @@ const withProposal = <A, E>(
               commandId: CommandId.make(`command:${resolved.length}`),
               threadId: THREAD,
               requestId: id,
-              answers,
+              ...(answers === undefined ? {} : { answers }),
+              ...(decision === undefined ? {} : { decision }),
               answeredBy,
             },
           ).pipe(Effect.asVoid),
@@ -163,6 +172,35 @@ it.layer(NodeServices.layer)("mod approval card", (it) => {
     ),
   );
 
+  it.effect("closes the card on a cancel instead of recording a decline", () =>
+    withProposal(({ mods, answer, resolved, requestId }) =>
+      Effect.gen(function* () {
+        // Stop, dismiss or a message that closes the card: from code as well.
+        yield* answer(undefined, agent, requestId, "cancel");
+        assert.equal(yield* statusOf(mods), "pending");
+        assert.equal(resolved()[0]?.decision, "cancel");
+        assert.isUndefined(resolved()[0]?.answers);
+      }),
+    ),
+  );
+
+  it.effect("refuses the approve call from any session that is not a person's", () =>
+    withProposal(({ mods, sha256 }) =>
+      Effect.gen(function* () {
+        // The right name and hash, which `mod_propose` returns to the agent.
+        const input = { name: "usage-pane", sha256 };
+        const startupLink: CardAnswerProvenance = { presence: "code", route: "own-app" };
+        for (const answeredBy of [agent, startupLink, fullAccess, undefined]) {
+          const refused = yield* approveModAsPerson(mods, input, answeredBy).pipe(Effect.flip);
+          assert.equal(refused.detail, MOD_APPROVAL_PERSON_ONLY);
+          assert.equal(yield* statusOf(mods), "pending");
+        }
+        yield* approveModAsPerson(mods, input, person);
+        assert.equal(yield* statusOf(mods), "approved");
+      }),
+    ),
+  );
+
   it.effect("treats a typed answer as no approval", () =>
     withProposal(({ mods, answer }) =>
       Effect.gen(function* () {
@@ -182,6 +220,13 @@ it.layer(NodeServices.layer)("mod approval card", (it) => {
       }),
     ),
   );
+
+  it("refuses the approve call from another machine's key before it runs", () => {
+    const coordinator = { kind: "coordinator", environmentId: "other-machine" } as never;
+    assert.isTrue(refusesOwnerOnlyRpc(WS_METHODS.modsApprove, coordinator));
+    // Turning a mod off is always safe.
+    assert.isFalse(refusesOwnerOnlyRpc(WS_METHODS.modsDisable, coordinator));
+  });
 
   it("names the mod, each permission in words and the hash in the question", () => {
     const question = modApprovalQuestion({

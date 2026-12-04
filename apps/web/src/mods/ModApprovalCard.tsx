@@ -20,7 +20,7 @@ import {
   squashAtomCommandFailure,
 } from "@specweave-studio/client-runtime/state/runtime";
 import { ChevronDownIcon, PuzzleIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   PersonOnlyTailnetNote,
@@ -35,8 +35,10 @@ import { serverEnvironment } from "../state/server";
 import { threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import {
+  listedModSha256,
   modApprovalOutcome,
   type ModApprovalOutcome,
+  modApprovalReview,
   modFirstAction,
   modLiveState,
   type QuestionItem,
@@ -92,8 +94,6 @@ function ModFirstAction({ mod }: { mod: string }) {
 export function ModApprovalCard(props: {
   readonly item: QuestionItem;
   readonly environmentId: EnvironmentId;
-  /** Draws the recorded question while the mod's files are being read. */
-  readonly renderText?: ((text: string) => ReactNode) | undefined;
 }) {
   const { item, environmentId } = props;
   const card = parseModApproveRequestId(item.requestId);
@@ -110,6 +110,20 @@ export function ModApprovalCard(props: {
   const respond = useOrchestrationCommand(threadEnvironment.respondToUserInput, {
     reportFailure: false,
   });
+  // The list follows every change on the mod's machine: when the mod's hash
+  // there moves, the files shown here are read again.
+  const listed = list?.mods;
+  const listedSha256 = card === null ? null : listedModSha256(listed ?? null, card.name);
+  const { refresh } = review;
+  const waiting = outcome === "waiting";
+  const readAtRef = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    // The first value is where the list stands; the read is already under way.
+    if (waiting && readAtRef.current !== undefined && readAtRef.current !== listedSha256) {
+      refresh();
+    }
+    readAtRef.current = listedSha256;
+  }, [listedSha256, refresh, waiting]);
   const blockedOn = usePersonOnlyAcceptBlockFor(environmentId);
   const [sending, setSending] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -117,8 +131,13 @@ export function ModApprovalCard(props: {
 
   const read = review.data;
   // Everything below the hash describes exactly these contents, or is not shown.
-  const matches = read !== null && read.sha256 === card.sha256;
-  const changed = read !== null && read.sha256 !== card.sha256;
+  const state = modApprovalReview({
+    card,
+    readSha256: read === null ? undefined : read.sha256,
+    listed: listed ?? null,
+  });
+  const matches = read !== null && state === "matches";
+  const changed = state === "changed";
   const live = outcome === "approved" ? modLiveState(list?.mods ?? null, card) : null;
   const badge =
     live !== null ? LIVE_BADGE[live] : OUTCOME_BADGE[outcome as keyof typeof OUTCOME_BADGE];
@@ -184,7 +203,8 @@ export function ModApprovalCard(props: {
         </>
       ) : outcome === "waiting" && !changed ? (
         // Not read yet, or a service from before this card: the text recorded with the card.
-        <div className="text-sm">{(props.renderText ?? ((text: string) => text))(recorded)}</div>
+        // Plain text: an agent wrote the description in it.
+        <p className="whitespace-pre-wrap text-sm">{recorded}</p>
       ) : null}
 
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs">

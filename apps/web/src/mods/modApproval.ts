@@ -93,3 +93,34 @@ export function modFirstAction(
     ? null
     : { kind: "command", name: only.name, label: only.description || only.name };
 }
+
+/**
+ * What a waiting card may show and whether Approve is offered.
+ *
+ * - `loading`: the files are not read yet.
+ * - `matches`: the files read are exactly the card's hash, and the live list agrees.
+ * - `changed`: the files, or the mod as the machine lists it now, differ from
+ *   the card's hash, or the mod is gone. Nothing can be approved from the card.
+ */
+export type ModApprovalReview = "loading" | "matches" | "changed";
+
+export function modApprovalReview(input: {
+  readonly card: { readonly name: string; readonly sha256: string };
+  /** The hash of the files as last read for this card; undefined before the read. */
+  readonly readSha256: string | null | undefined;
+  /** The machine's mods as last listed, which follows every change; null when unknown. */
+  readonly listed: ReadonlyArray<Pick<ModEntry, "name" | "sha256">> | null;
+}): ModApprovalReview {
+  const { card, readSha256, listed } = input;
+  if (listed !== null && listedModSha256(listed, card.name) !== card.sha256) return "changed";
+  if (readSha256 === undefined) return "loading";
+  return readSha256 === card.sha256 ? "matches" : "changed";
+}
+
+/** The hash the machine lists for a mod now; null when it is gone or unreadable. */
+export function listedModSha256(
+  listed: ReadonlyArray<Pick<ModEntry, "name" | "sha256">> | null,
+  name: string,
+): string | null {
+  return listed?.find((entry) => entry.name === name)?.sha256 ?? null;
+}

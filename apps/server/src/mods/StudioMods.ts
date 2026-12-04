@@ -12,6 +12,7 @@ import * as DateTime from "effect/DateTime";
  *
  * @module StudioMods
  */
+import * as NodeFS from "node:fs";
 
 import {
   MOD_NAME_PATTERN,
@@ -117,6 +118,30 @@ export const inspectModContents = (
 
 /** Reads one mod folder and checks it with `inspectModContents`. */
 export const inspectModFolder = (folderPath: string, folderName: string): InspectedMod =>
+  isSymbolicLink(folderPath)
+    ? {
+        name: folderName,
+        manifest: null,
+        source: null,
+        sha256: null,
+        problems: [`${folderName} in the mods folder is a link, not a mod folder`],
+      }
+    : inspectModFolderContents(folderPath, folderName);
+
+/**
+ * A linked folder is never read: the bytes that are checked, hashed and
+ * approved are always the bytes inside the mods folder. The two files refuse
+ * links themselves (`readThemeFileGuarded`).
+ */
+const isSymbolicLink = (target: string) => {
+  try {
+    return NodeFS.lstatSync(target).isSymbolicLink();
+  } catch {
+    return false;
+  }
+};
+
+const inspectModFolderContents = (folderPath: string, folderName: string): InspectedMod =>
   inspectModContents(
     folderName,
     readThemeFileGuarded(`${folderPath}/mod.json`, MAX_MANIFEST_BYTES),

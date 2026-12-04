@@ -64,15 +64,21 @@ export function planModPaneSync(input: {
   readonly surfaceIds: ReadonlySet<string>;
   /** Tab ids this window already gave this thread. */
   readonly given: ReadonlySet<string>;
-  /** Pane tab ids this window has shown in any thread. */
+  /** Pane tab ids this window shows now, in whichever thread is open. */
   readonly seen: ReadonlySet<string>;
 }): {
   /** Panes whose tab the person closed: the mod is told its pane closed. */
   readonly closed: ReadonlyArray<ModPaneTarget>;
   /** The panes the thread's tabs should equal. */
   readonly keep: ReadonlyArray<ModPaneTarget>;
-  /** A pane no thread has shown yet: the panel opens on it. */
+  /** A pane no thread shows yet: the panel opens on it. */
   readonly revealId: string | null;
+  /**
+   * What `seen` becomes: only the panes that are open now. A pane that closed
+   * (its tab, its mod stopping or restarting after an edit) is forgotten, so
+   * opening it again opens the panel again.
+   */
+  readonly seen: ReadonlySet<string>;
 } {
   const closed = input.panes.filter((pane) => {
     const id = modPaneSurfaceId(pane);
@@ -80,7 +86,12 @@ export function planModPaneSync(input: {
   });
   const keep = input.panes.filter((pane) => !closed.includes(pane));
   const fresh = keep.findLast((pane) => !input.seen.has(modPaneSurfaceId(pane)));
-  return { closed, keep, revealId: fresh === undefined ? null : modPaneSurfaceId(fresh) };
+  return {
+    closed,
+    keep,
+    revealId: fresh === undefined ? null : modPaneSurfaceId(fresh),
+    seen: new Set(keep.map(modPaneSurfaceId)),
+  };
 }
 
 /**
@@ -99,7 +110,7 @@ export function ModPaneTabsSync({ threadRef }: { threadRef: ScopedThreadRef }) {
       .join("\n"),
   );
   const givenRef = useRef(new Map<string, Set<string>>());
-  const seenRef = useRef(new Set<string>());
+  const seenRef = useRef<ReadonlySet<string>>(new Set());
 
   useEffect(() => {
     const ref = parseScopedThreadKey(threadKey);
@@ -121,12 +132,10 @@ export function ModPaneTabsSync({ threadRef }: { threadRef: ScopedThreadRef }) {
       // Closing changed the panes; the next run settles the tabs.
       return;
     }
-    const wanted = new Set<string>(plan.keep.map(modPaneSurfaceId));
+    const wanted = plan.seen;
     for (const id of given) if (!wanted.has(id)) given.delete(id);
-    for (const id of wanted) {
-      given.add(id);
-      seenRef.current.add(id);
-    }
+    for (const id of wanted) given.add(id);
+    seenRef.current = wanted;
     useRightPanelStore.getState().syncModPanes(ref, plan.keep, plan.revealId);
   }, [panes, surfaceIdsKey, threadKey]);
 

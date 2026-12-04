@@ -9,11 +9,14 @@
  * (`CardAnswerGate`). Decline leaves the mod pending.
  */
 import {
+  type CardAnswerProvenance,
   CommandId,
   MOD_APPROVE_DECLINE,
   MOD_APPROVE_LABEL,
   MOD_APPROVE_QUESTION_ID,
   type ModEntry,
+  type ModsApproveInput,
+  ModsError,
   modApproveRequestId,
   modPermissionWords,
   NodeId,
@@ -27,6 +30,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 
+import { systemAnswerProvenance } from "../auth/answerProvenance.ts";
 import * as CardAnswerGate from "../orchestration-v2/CardAnswerGate.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import type * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -170,6 +174,10 @@ export const answerModApproval: (
         answers: { [MOD_APPROVE_QUESTION_ID]: text },
         answeredBy,
       });
+    // Stop, dismiss or another message closing the card: closed, never "declined".
+    if (command.decision === "cancel" && command.answers === undefined) {
+      return yield* deps.threads.dispatch({ ...command, answeredBy });
+    }
     if (!choseApprove(command.answers?.[MOD_APPROVE_QUESTION_ID])) {
       return yield* resolve(
         `${MOD_APPROVE_DECLINE}. The ${card.name} mod stays pending; nothing runs.`,
@@ -188,3 +196,55 @@ export const answerModApproval: (
       `${MOD_APPROVE_LABEL}. The ${card.name} mod is approved at these contents and runs in every window of this machine.`,
     );
   });
+
+/** What a session that is not a person reads when it tries to approve a mod. */
+export const MOD_APPROVAL_PERSON_ONLY =
+  "Only a person using SpecWithCode can approve a mod. Open Settings > Mods, or the approval card in the thread, in the app.";
+
+/**
+ * Approves a mod for the session that asked, which must be a person's. The
+ * approval card and Settings > Mods both end here, so an agent, a routine,
+ * another machine's key or the CLI that learned a mod's name and hash still
+ * approves nothing. `answeredBy` comes from the session, never from the request.
+ */
+export const approveModAsPerson = (
+  mods: Pick<StudioMods.StudioMods["Service"], "approve">,
+  input: ModsApproveInput,
+  answeredBy: CardAnswerProvenance | undefined,
+) =>
+  answeredBy?.presence === "person"
+    ? mods.approve(input)
+    : Effect.logWarning("mods.approve.refused", {
+        name: input.name,
+        presence: answeredBy?.presence ?? "unknown",
+      }).pipe(Effect.andThen(Effect.fail(new ModsError({ detail: MOD_APPROVAL_PERSON_ONLY }))));
+
+/**
+ * Closes the cards of this mod that wait on other contents, so one card stays
+ * open per mod in a thread. Closing is not an answer: nothing is approved.
+ */
+export const cancelSupersededModCards = (input: {
+  readonly threads: Pick<ThreadManagement.ThreadManagementService["Service"], "dispatch">;
+  readonly threadId: ThreadId;
+  readonly name: string;
+  readonly sha256: string;
+  readonly pendingRequestIds: ReadonlyArray<string>;
+}) =>
+  Effect.forEach(
+    input.pendingRequestIds.filter((id) => {
+      const card = parseModApproveRequestId(id);
+      return card !== null && card.name === input.name && card.sha256 !== input.sha256;
+    }),
+    (id) =>
+      input.threads
+        .dispatch({
+          type: "runtime-request.respond",
+          commandId: CommandId.make(`${id}:superseded`),
+          threadId: input.threadId,
+          requestId: RuntimeRequestId.make(id),
+          decision: "cancel",
+          answeredBy: systemAnswerProvenance(),
+        })
+        .pipe(Effect.ignore),
+    { discard: true },
+  );

@@ -57,6 +57,9 @@ const MODULE = `export function register(on) {
 interface Recorded {
   readonly type: string;
   readonly requestId?: string;
+  readonly decision?: string;
+  readonly answers?: unknown;
+  readonly answeredBy?: { readonly presence: string };
   readonly questions?: ReadonlyArray<{
     readonly question: string;
     readonly allowCustomAnswer: boolean;
@@ -99,9 +102,21 @@ const withToolkit = <A, E>(
                   ],
             // Cards the thread recorded so far, all still waiting.
             runtimeRequests: dispatched.flatMap((command) =>
-              command.requestId === undefined
+              command.type !== "user_input_request.record" || command.requestId === undefined
                 ? []
-                : [{ id: command.requestId, kind: "user_input", status: "pending" }],
+                : [
+                    {
+                      id: command.requestId,
+                      kind: "user_input",
+                      status: dispatched.some(
+                        (later) =>
+                          later.type === "runtime-request.respond" &&
+                          later.requestId === command.requestId,
+                      )
+                        ? "resolved"
+                        : "pending",
+                    },
+                  ],
             ),
           } as never),
         dispatch: (command) =>
@@ -237,7 +252,18 @@ it.layer(NodeServices.layer)("mod_propose", (it) => {
         expect(second.status).toBe("asked");
         expect(second.sha256).not.toBe(first.sha256);
         expect(second.approvalRequestId).not.toBe(first.approvalRequestId);
-        expect(dispatched).toHaveLength(2);
+        // The first card can approve nothing now: it is closed, not answered,
+        // before the new one is shown, so one card waits per mod.
+        expect(dispatched.map((command) => [command.type, command.requestId])).toEqual([
+          ["user_input_request.record", first.approvalRequestId],
+          ["runtime-request.respond", first.approvalRequestId],
+          ["user_input_request.record", second.approvalRequestId],
+        ]);
+        expect(dispatched[1]).toMatchObject({
+          decision: "cancel",
+          answeredBy: { presence: "system" },
+        });
+        expect(dispatched[1]?.answers).toBeUndefined();
         expect(yield* fs.readDirectory(modsDir)).toEqual(["usage-pane"]);
         expect(yield* fs.readFileString(path.join(modsDir, "usage-pane", "register.js"))).toBe(
           edited,

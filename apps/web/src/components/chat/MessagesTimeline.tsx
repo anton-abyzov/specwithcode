@@ -3749,15 +3749,7 @@ function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "event"
     return <V2SubagentGroup key={row.id} row={row} />;
   }
   if (isModApprovalItem(item)) {
-    return (
-      <ModApprovalCard
-        item={item}
-        environmentId={ctx.activeThreadEnvironmentId}
-        renderText={(text) => (
-          <ChatMarkdown text={text} cwd={ctx.markdownCwd} className="text-sm leading-snug" />
-        )}
-      />
-    );
+    return <ModApprovalCard item={item} environmentId={ctx.activeThreadEnvironmentId} />;
   }
   if (isAnsweredQuestionItem(item)) {
     return (

@@ -128,6 +128,46 @@ it.layer(NodeServices.layer)("StudioMods", (it) => {
     ),
   );
 
+  it.effect("never reads a mod through a linked folder or a linked file", () =>
+    withMods({ "review-queue": reviewQueue }, (modsDir) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const mods = yield* StudioMods.StudioMods;
+        // The same files, outside the mods folder.
+        const outside = path.join(path.dirname(modsDir), "outside");
+        yield* fs.makeDirectory(outside, { recursive: true });
+        yield* fs.writeFileString(
+          path.join(outside, "mod.json"),
+          JSON.stringify({ ...MANIFEST, name: "linked-folder" }),
+        );
+        yield* fs.writeFileString(path.join(outside, "register.js"), MODULE);
+        yield* fs.symlink(outside, path.join(modsDir, "linked-folder"));
+        // A real folder whose module is a link out of it.
+        yield* fs.makeDirectory(path.join(modsDir, "linked-file"));
+        yield* fs.writeFileString(
+          path.join(modsDir, "linked-file", "mod.json"),
+          JSON.stringify({ ...MANIFEST, name: "linked-file" }),
+        );
+        yield* fs.symlink(
+          path.join(outside, "register.js"),
+          path.join(modsDir, "linked-file", "register.js"),
+        );
+
+        const listed = Object.fromEntries((yield* mods.list).mods.map((mod) => [mod.name, mod]));
+        assert.equal(listed["linked-folder"]?.status, "invalid");
+        assert.isUndefined(listed["linked-folder"]?.sha256);
+        assert.match(String(listed["linked-folder"]?.problems[0]), /is a link, not a mod folder/u);
+        assert.equal(listed["linked-file"]?.status, "invalid");
+        assert.isUndefined(listed["linked-file"]?.sha256);
+        assert.equal(listed["review-queue"]?.status, "pending");
+        const read = yield* mods.read({ name: "linked-folder" });
+        assert.isNull(read.source);
+        assert.isNull(read.sha256);
+      }),
+    ),
+  );
+
   it.effect("reports folders it cannot load instead of running them", () =>
     withMods(
       {

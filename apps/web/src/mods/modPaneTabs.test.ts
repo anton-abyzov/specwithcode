@@ -125,7 +125,7 @@ describe("planModPaneSync", () => {
   it("opens the panel on a pane no thread has shown yet", () => {
     assert.deepEqual(
       planModPaneSync({ panes: [usage], surfaceIds: set(), given: set(), seen: set() }),
-      { closed: [], keep: [usage], revealId: usageId },
+      { closed: [], keep: [usage], revealId: usageId, seen: set(usageId) },
     );
   });
 
@@ -137,7 +137,7 @@ describe("planModPaneSync", () => {
         given: set(),
         seen: set(usageId, queueId),
       }),
-      { closed: [], keep: [usage, queue], revealId: null },
+      { closed: [], keep: [usage, queue], revealId: null, seen: set(usageId, queueId) },
     );
   });
 
@@ -149,8 +149,27 @@ describe("planModPaneSync", () => {
         given: set(usageId, queueId),
         seen: set(usageId, queueId),
       }),
-      { closed: [usage], keep: [queue], revealId: null },
+      { closed: [usage], keep: [queue], revealId: null, seen: set(queueId) },
     );
+  });
+
+  it("opens the panel again for a pane that closed and came back", () => {
+    // Shown once, then gone: its tab was closed, or its mod restarted after an edit.
+    const shown = planModPaneSync({ panes: [usage], surfaceIds: set(), given: set(), seen: set() });
+    const gone = planModPaneSync({
+      panes: [],
+      surfaceIds: set(),
+      given: set(usageId),
+      seen: shown.seen,
+    });
+    assert.deepEqual([...gone.seen], []);
+    const back = planModPaneSync({
+      panes: [usage],
+      surfaceIds: set(),
+      given: set(),
+      seen: gone.seen,
+    });
+    assert.equal(back.revealId, usageId);
   });
 });
 

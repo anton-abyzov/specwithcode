@@ -18,6 +18,7 @@ import {
   type ToolActivitySurface,
   type ToolActivityIcon,
   type ToolActivitySource,
+  isModApprovalCard,
 } from "@specweave-studio/contracts";
 import { extractToolActivityPresentation } from "@specweave-studio/client-runtime/work-log/tool-presentation";
 import { hasQuestionAnswer } from "@specweave-studio/client-runtime/work-log/user-input";
@@ -248,10 +249,17 @@ export function derivePendingApprovals(
   return [...approvals].toSorted((left, right) => left.createdAt.localeCompare(right.createdAt));
 }
 
+/**
+ * The questions the composer's panel asks, oldest first. A mod approval card
+ * is left out: it is answered only on its own card in the conversation, which
+ * shows the mod's source and whether its files changed.
+ */
 export function derivePendingUserInputs(
   inputs: ReadonlyArray<ThreadPendingUserInput>,
 ): ThreadPendingUserInput[] {
-  return [...inputs].toSorted((left, right) => left.createdAt.localeCompare(right.createdAt));
+  return inputs
+    .filter((input) => !isModApprovalCard(input.requestId))
+    .toSorted((left, right) => left.createdAt.localeCompare(right.createdAt));
 }
 
 export function deriveActivePlanState(

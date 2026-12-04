@@ -4,10 +4,12 @@ import { assert, describe, it } from "vite-plus/test";
 import {
   isModApprovalItem,
   modApprovalOutcome,
+  modApprovalReview,
   modFirstAction,
   modLiveState,
   type QuestionItem,
 } from "./modApproval";
+import { derivePendingUserInputs, type PendingUserInput } from "../session-logic";
 import { modFrameKey, runnableMods } from "./ModsHost";
 
 const SHA = "a".repeat(64);
@@ -88,6 +90,48 @@ describe("mod approval card", () => {
     assert.isNull(modFirstAction("usage-pane", [], []));
     // Another mod's pane and commands never count.
     assert.isNull(modFirstAction("other", [pane], [command("open")]));
+  });
+});
+
+describe("a waiting mod approval card", () => {
+  const card = { name: "usage-pane", sha256: SHA };
+  const OTHER = "b".repeat(64);
+
+  it("offers Approve only while the files read and the live list both match its hash", () => {
+    assert.equal(modApprovalReview({ card, readSha256: undefined, listed: null }), "loading");
+    assert.equal(modApprovalReview({ card, readSha256: SHA, listed: null }), "matches");
+    assert.equal(
+      modApprovalReview({ card, readSha256: SHA, listed: [{ name: "usage-pane", sha256: SHA }] }),
+      "matches",
+    );
+    assert.equal(modApprovalReview({ card, readSha256: OTHER, listed: null }), "changed");
+    assert.equal(modApprovalReview({ card, readSha256: null, listed: null }), "changed");
+  });
+
+  it("says the contents changed as soon as the live list shows another hash or no mod", () => {
+    // The source on the card was read before the edit; the list already follows it.
+    assert.equal(
+      modApprovalReview({ card, readSha256: SHA, listed: [{ name: "usage-pane", sha256: OTHER }] }),
+      "changed",
+    );
+    assert.equal(modApprovalReview({ card, readSha256: SHA, listed: [] }), "changed");
+    assert.equal(
+      modApprovalReview({ card, readSha256: SHA, listed: [{ name: "usage-pane" }] }),
+      "changed",
+    );
+  });
+
+  it("is never asked in the composer's question panel", () => {
+    const input = (requestId: string, createdAt: string) =>
+      ({ requestId, createdAt, questions: [] }) as unknown as PendingUserInput;
+    assert.deepEqual(
+      derivePendingUserInputs([
+        input(`mod-approve:usage-pane:${SHA}:n1`, "2026-12-04T08:00:00.000Z"),
+        input("question-2", "2026-12-04T08:02:00.000Z"),
+        input("question-1", "2026-12-04T08:01:00.000Z"),
+      ]).map((entry) => entry.requestId),
+      ["question-1", "question-2"],
+    );
   });
 });
 
