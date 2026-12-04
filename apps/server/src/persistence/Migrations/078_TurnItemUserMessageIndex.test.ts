@@ -34,8 +34,25 @@ it.effect("upgrades from 77 preserving rows, creates partial index and rowid rev
       )
     `;
 
+    const beforeObjects = yield* sql<{ readonly type: string; readonly name: string }>`
+      SELECT type, name FROM sqlite_master ORDER BY type, name
+    `;
+    const beforeSet = new Set(beforeObjects.map((row) => `${row.type}:${row.name}`));
+
     const executed = yield* runMigrations();
     assert.deepStrictEqual(executed, [[78, "TurnItemUserMessageIndex"]]);
+
+    const afterObjects = yield* sql<{ readonly type: string; readonly name: string }>`
+      SELECT type, name FROM sqlite_master ORDER BY type, name
+    `;
+    const addedObjects = afterObjects
+      .map((row) => `${row.type}:${row.name}`)
+      .filter((key) => !beforeSet.has(key));
+    assert.deepStrictEqual(addedObjects, [
+      "index:orchestration_v2_projection_turn_items_user_message_idx",
+      "index:sqlite_autoindex_orchestration_v2_thread_projection_revisions_1",
+      "table:orchestration_v2_thread_projection_revisions",
+    ]);
 
     // Populated turn items survive migration 78 intact.
     const surviving = yield* sql<{ readonly turn_item_id: string; readonly payload_json: string }>`

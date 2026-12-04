@@ -31,18 +31,4 @@ export default Effect.gen(function* () {
       revision INTEGER NOT NULL DEFAULT 0
     )
   `;
-
-  yield* sql.unsafe(`
-    CREATE TRIGGER IF NOT EXISTS orchestration_v2_projection_threads_rev_au
-    AFTER UPDATE ON orchestration_v2_projection_threads
-    WHEN OLD.payload_json IS NOT NEW.payload_json
-      OR OLD.updated_at IS NOT NEW.updated_at
-      OR OLD.archived_at IS NOT NEW.archived_at
-      OR OLD.deleted_at IS NOT NEW.deleted_at
-    BEGIN
-      INSERT INTO orchestration_v2_thread_projection_revisions (thread_id, revision)
-      VALUES (NEW.thread_id, 1)
-      ON CONFLICT(thread_id) DO UPDATE SET revision = revision + 1;
-    END
-  `);
 });

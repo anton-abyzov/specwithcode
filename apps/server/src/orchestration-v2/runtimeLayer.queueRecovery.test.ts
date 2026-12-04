@@ -234,6 +234,11 @@ it.layer(layerTest)("queue and continuation recovery", (it) => {
           const completion = updates.findIndex(
             (update) => update.id === completed.id && update.status === "completed",
           );
+          assert.isAtLeast(
+            completion,
+            0,
+            `${completedKey} did not complete before ${key} was released`,
+          );
           assert.isAbove(released, completion, `${key} was released before ${completedKey} ended`);
         });
       const end = (
