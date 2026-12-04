@@ -57,6 +57,7 @@ import {
   type ProviderInstance,
 } from "../ProviderDriver.ts";
 import { providerModelsFromSettings } from "../providerSnapshot.ts";
+import { mergeSessionModelsIntoCatalog } from "../acp/AcpSessionModelMerge.ts";
 import { makeManualOnlyProviderMaintenanceCapabilities } from "../providerMaintenance.ts";
 import {
   haveProviderSnapshotSettingsChanged,
@@ -473,19 +474,22 @@ export function applyAcpRegistryLiveConfiguration(
   providerListed: ReadonlyArray<GeminiApiListedModel> = [],
 ): ServerProvider {
   const { message: _staleProbeMessage, noModelsReason: _staleReason, ...snapshot } = provider;
+  const models = mergeSessionModelsIntoCatalog(
+    modelsFromDiscovery(configuration, settings.customModels, settings.agentId, providerListed),
+    configuration.models.length > 0,
+    provider.models,
+  );
+  const listsModels = models.some((model) => !model.isCustom && model.name !== "Default");
   return {
     ...snapshot,
     status: provider.enabled ? "ready" : provider.status,
     ...(settings.agentId === "gemini" && configuration.models.length > 0
       ? { message: GEMINI_CATALOG_ACCESS_NOTE }
       : {}),
-    ...(readsCopilotUsage(settings) && configuration.models.length === 0
+    ...(readsCopilotUsage(settings) && !listsModels
       ? { noModelsReason: COPILOT_NO_MODELS_MESSAGE }
       : {}),
-    models: withProviderListedFacts(
-      modelsFromDiscovery(configuration, settings.customModels, settings.agentId, providerListed),
-      providerListed,
-    ),
+    models: withProviderListedFacts(models, providerListed),
   };
 }
 
