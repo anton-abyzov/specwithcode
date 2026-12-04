@@ -537,6 +537,23 @@ extension LiveEngine {
   }
 
   public func send(_ text: String, images: [OutgoingImage], modelSelection: ModelSelection?, to target: ChatTarget) async throws {
+    try await send(text, images: images, modelSelection: modelSelection, utterance: nil, to: target)
+  }
+
+  public func send(_ text: String, utterance id: String, to target: ChatTarget) async throws {
+    try await send(text, images: [], modelSelection: nil, utterance: id, to: target)
+  }
+
+  /// The ids a send carries to the machine. An utterance keeps its own, so a
+  /// second delivery of it is the same command there and runs once.
+  static func sendIds(utterance: String?) -> (command: String, message: String) {
+    guard let key = utterance.flatMap(UUID.init(uuidString:))?.uuidString.lowercased() else { return (newId(), newId()) }
+    return ("utterance-\(key)", key)
+  }
+
+  func send(_ text: String, images: [OutgoingImage], modelSelection: ModelSelection?, utterance: String?, to target: ChatTarget) async throws {
+    let ids = Self.sendIds(utterance: utterance)
+    let again = utterance.map { !attemptedUtterances.insert($0).inserted } ?? false
     let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty || !images.isEmpty else { throw SyncError.emptyMessage }
     guard images.reduce(0, { $0 + $1.data.count }) <= PhotoAttachmentEncoder.maximumTotalBytes else {
@@ -554,12 +571,12 @@ extension LiveEngine {
         if controller?.projection?.thread.movedTo?.isHandoff == true { throw SyncError.sendBlocked(Self.handedOffReason) }
         if let reason = Self.handoffBlock(entry.thread(ref.threadId)) { throw SyncError.sendBlocked(reason) }
         if controller?.projection?.thread.deletedAt != nil { throw SyncError.sendBlocked(Self.deletedReason) }
-        let messageId = Self.newId()
+        let messageId = ids.message
         let running = controller?.projection.map(TranscriptMapper.isRunning) ?? (entry.thread(ref.threadId)?.activeRunId != nil)
-        addPending(controller, text: text, messageId: messageId, attachments: previews)
+        if !again { addPending(controller, text: text, messageId: messageId, attachments: previews) }
         do {
           let command = OrchestrationCommand.messageDispatch(MessageDispatchCommand(
-            commandId: Self.newId(),
+            commandId: ids.command,
             threadId: ref.threadId,
             messageId: messageId,
             text: text,
@@ -578,17 +595,19 @@ extension LiveEngine {
           if shell.isArchived { throw SyncError.sendBlocked("This project is archived.") }
           if shell.isPaused { throw SyncError.sendBlocked("This project is paused. Resume it to send messages.") }
         }
-        let rowId = addPending(controller, text: text, messageId: nil, attachments: previews)
+        let rowId = again ? nil : addPending(controller, text: text, messageId: nil, attachments: previews)
         let result: CoordinatorResult
         do {
           let attachments = try await upload(images, to: entry)
-          let input = CoordinatorSendInput(projectId: project.projectId, commandId: Self.newId(), prompt: text, attachments: attachments.isEmpty ? nil : attachments)
+          let input = CoordinatorSendInput(projectId: project.projectId, commandId: ids.command, prompt: text, attachments: attachments.isEmpty ? nil : attachments)
           result = try await withRetry(project.environmentId) { socket in
             try await Self.decode(CoordinatorResult.self, from: socket.call(tag: RpcMethod.coordinatorSend.rawValue, payload: JSONValue.from(input)))
           }
         } catch {
-          controller?.pending.removeAll { $0.rowId == rowId }
-          if let controller { renderRows(controller) }
+          if let rowId {
+            controller?.pending.removeAll { $0.rowId == rowId }
+            if let controller { renderRows(controller) }
+          }
           throw error
         }
         if let controller = controllers[target] { bind(controller, to: result.threadId) }

@@ -671,6 +671,9 @@ public protocol AppEngine: AnyObject {
   func send(_ text: String, images: [OutgoingImage], to target: ChatTarget) async throws
   /// Sends with the model and options for this message, as the desktop's composer does.
   func send(_ text: String, images: [OutgoingImage], modelSelection: ModelSelection?, to target: ChatTarget) async throws
+  /// Sends one utterance under the caller's own id: the same id again, after
+  /// an answer that never arrived, runs once on the machine.
+  func send(_ text: String, utterance id: String, to target: ChatTarget) async throws
   /// Where to fetch an attachment shown in the transcript. Nil when it cannot be shown.
   func attachmentURL(_ attachment: TranscriptAttachment, on environmentId: String) async throws -> URL?
   /// A signed URL for a file on the machine of `target`, by absolute path. Nil when it cannot be shown.

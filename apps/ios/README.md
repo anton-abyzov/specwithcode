@@ -82,6 +82,22 @@ Each test run writes `build/sim-first/<time>/` with the result bundle, `summary.
 
 What the simulator covers: every screen on fixture data, long chats and scrolling (`long` fixture), links, deep links, background and foreground, drafts, machine outages (`m4-blip`, `minis-blip`), and pairing UI. SWCKit's wire, transport and sync logic runs in `make test-core` on macOS. Keep a physical iPhone for what a simulator can't prove: push notification delivery, Sign in with Apple and signing, the real network path from the phone (cellular, Tailscale or the Connect relay), the Secure Enclave key, and a final acceptance pass on a release build. Ask before such a run and say which of these it proves.
 
+## Apple Watch app
+
+The watch app (`Watch/`, complication in `WatchWidgets/`) talks to Percy or a project coordinator and answers approvals. It holds no sign-in: every command goes over WatchConnectivity to the iPhone app, where `WatchBridge` (`SWCKit/Sources/SWCSync`) runs it with the phone's own session. What both sides share is the `SWCWatchCore` module.
+
+It is not in the default build. `make project WATCH=1` generates the project from `project-watch.yml`, which adds the two watch targets and embeds them in the iPhone app; plain `make project` and `make testflight` leave them out.
+
+```sh
+make watch-build       # generate with the watch app and build it for the watch simulator
+make watch-shots       # every screen on sample data, into build/watch/shots
+make watch-roundtrip   # a message from the watch through the iPhone app and back, in a paired simulator pair
+```
+
+`Tools/watch.sh` creates and pairs its own simulators (`WATCH_SIM_NAME`, `PHONE_SIM_NAME`) and never opens the Simulator app. The watch app takes `-SWCWatchFixture home|empty|looking|ready|listening|heard|thinking|talking|reply|approval|details|phone-only|settings|demo` for sample data and `-SWCWatchSay <words>` to send one message by itself.
+
+A simulator cannot prove the microphone and dictation, the spoken reply, haptics, the complication on a real face, or how long iOS keeps the iPhone app running for a watch message while it is in the background. Those need a real watch.
+
 ## Fixture mode
 
 The app can run on sample data without a machine. To use it, add launch arguments in the scheme (Edit Scheme > Run > Arguments) or after `simctl launch`:
