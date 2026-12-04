@@ -729,3 +729,6 @@ button.sws-board-legend-entry:hover {
 .sws-board-card[data-shelf="needsFix"] {
   border-color: color-mix(in srgb, var(--shell-waiting) 45%, var(--border));
 }
+.sws-board-reasons[data-kind="paused"] .sws-board-reason-text strong {
+  color: var(--muted-foreground);
+}
