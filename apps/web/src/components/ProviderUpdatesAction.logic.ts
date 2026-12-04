@@ -185,7 +185,10 @@ export function describeProviderUpdateResult(
   const provider = result.value.providers.find((provider) => provider.instanceId === instanceId);
   if (provider?.updateState?.status === "succeeded")
     return {
-      text: `Updated and verified: ${provider.version ? `v${provider.version.replace(/^v/u, "")}` : "version unavailable"}`,
+      // The server's own line names the version and the binary it checked.
+      text:
+        provider.updateState.message?.trim() ||
+        `Updated and verified: ${provider.version ? `v${provider.version.replace(/^v/u, "")}` : "version unavailable"}`,
       tone: "success",
     };
   return {

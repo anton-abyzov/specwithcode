@@ -251,9 +251,7 @@ export function ProviderUpdatePlan({
                       className="mt-2"
                       size="xs"
                       variant="outline"
-                      onClick={(event) => {
-                        // Inside the row's label: do not toggle its checkbox.
-                        event.preventDefault();
+                      onClick={() => {
                         void start([row], true);
                       }}
                     >

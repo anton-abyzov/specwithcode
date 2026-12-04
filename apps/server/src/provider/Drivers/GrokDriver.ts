@@ -107,22 +107,13 @@ export const GrokDriver: ProviderDriver<GrokSettings, GrokDriverEnv> = {
       const processEnv = mergeProviderInstanceEnvironment(environment);
       // A plain `grok` that resolves to an app-pinned agent copy runs Grok's own install,
       // the one `grok update` keeps current (see grokBinaryPreference.ts).
-      // Resolved again on every status check: `grok update` can create Grok's own
-      // install after this instance started, and the next session must run it.
-      const resolvePreferredBinary = preferredGrokBinaryPath(
-        configured.binaryPath,
-        processEnv,
-      ).pipe(
-        Effect.provideService(FileSystem.FileSystem, fileSystem),
-        Effect.provideService(Path.Path, path),
-      );
-      let currentBinaryPath = yield* resolvePreferredBinary;
-      const config: GrokSettings = { ...configured, binaryPath: currentBinaryPath };
-      // The adapter reads the path when it starts a session, so it follows the latest check.
-      const adapterConfig: GrokSettings = Object.defineProperty({ ...configured }, "binaryPath", {
-        enumerable: true,
-        get: () => currentBinaryPath,
-      });
+      const config: GrokSettings = {
+        ...configured,
+        binaryPath: yield* preferredGrokBinaryPath(configured.binaryPath, processEnv).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+        ),
+      };
       const continuationIdentity = defaultProviderContinuationIdentity({
         driverKind: DRIVER_KIND,
         instanceId,
@@ -136,12 +127,10 @@ export const GrokDriver: ProviderDriver<GrokSettings, GrokDriverEnv> = {
       });
       const effectiveConfig = { ...config, enabled } satisfies GrokSettings;
       const resolveMaintenance = yield* makeCachedProviderMaintenanceResolution(
-        Effect.suspend(() =>
-          resolveProviderMaintenanceCapabilitiesEffect(UPDATE, {
-            binaryPath: currentBinaryPath,
-            env: processEnv,
-          }),
-        ).pipe(
+        resolveProviderMaintenanceCapabilitiesEffect(UPDATE, {
+          binaryPath: effectiveConfig.binaryPath,
+          env: processEnv,
+        }).pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
@@ -153,7 +142,7 @@ export const GrokDriver: ProviderDriver<GrokSettings, GrokDriverEnv> = {
         accentColor,
         environment,
         enabled,
-        config: adapterConfig,
+        config,
       }).pipe(
         Effect.mapError(
           (cause) =>
@@ -167,15 +156,7 @@ export const GrokDriver: ProviderDriver<GrokSettings, GrokDriverEnv> = {
       );
       const textGeneration = yield* makeGrokTextGeneration(effectiveConfig, processEnv);
 
-      const checkProvider = resolvePreferredBinary.pipe(
-        Effect.tap((binaryPath) =>
-          Effect.sync(() => {
-            currentBinaryPath = binaryPath;
-          }),
-        ),
-        Effect.flatMap((binaryPath) =>
-          checkGrokProviderStatus({ ...effectiveConfig, binaryPath }, processEnv, cwd),
-        ),
+      const checkProvider = checkGrokProviderStatus(effectiveConfig, processEnv, cwd).pipe(
         Effect.flatMap((snapshot) =>
           effectiveConfig.enabled && snapshot.installed && snapshot.auth.status === "authenticated"
             ? readGrokAccount(processEnv).pipe(

@@ -130,10 +130,10 @@ export function AcpRegistryRepair({
         error: false,
         message:
           before === after
-            ? `Already up to date: v${after} is installed. Sign in below if required.`
+            ? `Already up to date: v${after} is installed. Sign in under Account if required.`
             : before
-              ? `Updated from v${before} to v${after}. Sign in below if required.`
-              : `Installed v${after}. Sign in below if required.`,
+              ? `Updated from v${before} to v${after}. Sign in under Account if required.`
+              : `Installed v${after}. Sign in under Account if required.`,
       });
     } catch {
       if (isCurrent())

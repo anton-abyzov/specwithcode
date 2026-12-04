@@ -257,7 +257,7 @@ export function stillOutdatedMessage(
   const latest = outdated?.versionAdvisory?.latestVersion ?? null;
   const versions =
     current && latest ? ` The provider still runs ${current}; the latest is ${latest}.` : "";
-  return `The update command finished, but nothing changed.${versions} ${updater} may have updated a different copy than the one SpecWithCode runs. Check the binary path in this provider's Runtime settings.`;
+  return `The update command finished, but nothing changed.${versions} ${updater} may have updated a different copy than the one SpecWithCode runs. If it did, restart SpecWithCode to switch to it, or set the binary path in this provider's Runtime settings.`;
 }
 
 function isStillInstalled(provider: ServerProvider): boolean {
@@ -559,7 +559,8 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                     : stillOutdated
                       ? stillOutdatedMessage(verifiedProviders, command.executable)
                       : updatedMessage(verifiedProviders),
-                  verified.update?.executable ?? command.executable,
+                  // The provider binary that was checked, not the installer (npm, brew) that ran.
+                  verified.update?.idlePaths?.[0] ?? command.idlePaths?.[0] ?? command.executable,
                 ),
                 output: commandOutput(result),
               }),
