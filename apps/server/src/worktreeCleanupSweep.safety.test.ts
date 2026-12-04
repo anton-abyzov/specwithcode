@@ -1,8 +1,11 @@
+import * as NodeFSP from "node:fs/promises";
+
 import { describe, expect } from "@effect/vitest";
 import type { OrchestrationV2ThreadShell, TerminalSummary } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 
+import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import { createWorktreeSet, resolveWorktreeSetRepositories } from "./git/worktreeSetGit.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import { reflogOnlyCommits } from "./worktreeCleanupSweep.ts";
@@ -83,7 +86,13 @@ describe("the worktree sweep keeps what it cannot prove safe", () => {
     Effect.gen(function* () {
       const f = yield* sweepFixture;
       const victim = yield* f.addWorktree("victim-linked");
-      yield* f.addChat({ id: "victim", folder: victim, branch: "victim-linked", state: "open" });
+      yield* f.addChat({
+        id: "victim",
+        folder: victim,
+        branch: "victim-linked",
+        state: "open",
+        shell: { latestRunCompletedAt: at(-HOUR_MS) },
+      });
       const folder = yield* setWithExtraMember(f, "set-linked", "linked");
       yield* f.fs.symlink(victim, f.path.join(folder, "linked"));
       yield* f.addChat({ id: "set", folder, branch: "feature/set-linked", state: "settled" });
@@ -98,7 +107,13 @@ describe("the worktree sweep keeps what it cannot prove safe", () => {
     Effect.gen(function* () {
       const f = yield* sweepFixture;
       const victim = yield* f.addWorktree("victim-outside");
-      yield* f.addChat({ id: "victim", folder: victim, branch: "victim-outside", state: "open" });
+      yield* f.addChat({
+        id: "victim",
+        folder: victim,
+        branch: "victim-outside",
+        state: "open",
+        shell: { latestRunCompletedAt: at(-HOUR_MS) },
+      });
       const folder = yield* setWithExtraMember(f, "set-climbs", "../victim-outside");
       yield* f.addChat({ id: "set", folder, branch: "feature/set-climbs", state: "settled" });
       const result = yield* f.sweep("apply");
@@ -312,7 +327,7 @@ describe("the worktree sweep keeps what it cannot prove safe", () => {
         folder,
         branch: "reopened",
         state: "open",
-        shell: { latestRunCompletedAt: at(-7 * HOUR_MS) },
+        shell: { latestRunCompletedAt: at(-49 * HOUR_MS) },
       });
       const answers: Array<"closed" | "open"> = ["closed", "open"];
       let asked = 0;
@@ -338,7 +353,7 @@ describe("the worktree sweep keeps what it cannot prove safe", () => {
         branch: "merged-open",
         state: "open",
         shell: {
-          latestRunCompletedAt: at(-7 * HOUR_MS),
+          latestRunCompletedAt: at(-49 * HOUR_MS),
           pullRequests: [
             { snapshot: { state: "merged" } },
           ] as unknown as OrchestrationV2ThreadShell["pullRequests"],
@@ -393,6 +408,118 @@ describe("the worktree sweep keeps what it cannot prove safe", () => {
       const log = (yield* f.run(detached, ["rev-parse", "--git-path", "logs/HEAD"])).stdout.trim();
       yield* f.fs.writeFileString(f.path.resolve(detached, log), "");
       expect(yield* reflogOnlyCommits(git, detached)).toBe(1);
+    }),
+  );
+
+  sweepTest(
+    "never prunes symlinked node_modules, nested git repositories, locked or in-use worktrees",
+    () =>
+      Effect.gen(function* () {
+        const f = yield* sweepFixture;
+        yield* f.fs.writeFileString(
+          f.path.join(f.repo, ".git", "info", "exclude"),
+          "node_modules/\n",
+        );
+
+        // Symlinked node_modules pointing outside the worktree must never be followed or removed.
+        const externalTarget = f.path.join(f.config.baseDir, "shared-node-modules");
+        yield* f.fs.makeDirectory(f.path.join(externalTarget, "dep"), { recursive: true });
+        yield* f.fs.writeFileString(f.path.join(externalTarget, "dep", "keep.txt"), "keep");
+        const linked = yield* f.addWorktree("dep-symlink");
+        yield* f.commit(linked, "local.txt");
+        yield* f.fs.symlink(externalTarget, f.path.join(linked, "node_modules"));
+        yield* f.addChat({
+          id: "dep-symlink",
+          folder: linked,
+          branch: "dep-symlink",
+          state: "settled",
+          shell: { latestRunCompletedAt: at(-72 * HOUR_MS) },
+        });
+
+        // Nested git repository inside node_modules must keep that node_modules directory.
+        const nestedGit = yield* f.addWorktree("dep-nested-git");
+        yield* f.commit(nestedGit, "local.txt");
+        yield* f.fs.makeDirectory(f.path.join(nestedGit, "node_modules", "fork", ".git"), {
+          recursive: true,
+        });
+        yield* f.addChat({
+          id: "dep-nested-git",
+          folder: nestedGit,
+          branch: "dep-nested-git",
+          state: "settled",
+          shell: { latestRunCompletedAt: at(-72 * HOUR_MS) },
+        });
+
+        // Locked worktree must never prune dependencies.
+        const locked = yield* f.addWorktree("dep-locked");
+        yield* f.commit(locked, "local.txt");
+        yield* f.fs.makeDirectory(f.path.join(locked, "node_modules", "dep"), { recursive: true });
+        yield* f.run(f.repo, ["worktree", "lock", locked]);
+        yield* f.addChat({
+          id: "dep-locked",
+          folder: locked,
+          branch: "dep-locked",
+          state: "settled",
+          shell: { latestRunCompletedAt: at(-72 * HOUR_MS) },
+        });
+
+        // Worktree with a live process cwd must never prune dependencies.
+        const busy = yield* f.addWorktree("dep-in-use");
+        yield* f.commit(busy, "local.txt");
+        yield* f.fs.makeDirectory(f.path.join(busy, "node_modules", "dep"), { recursive: true });
+        f.hooks.processCwds = [busy];
+        yield* f.addChat({
+          id: "dep-in-use",
+          folder: busy,
+          branch: "dep-in-use",
+          state: "settled",
+          shell: { latestRunCompletedAt: at(-72 * HOUR_MS) },
+        });
+
+        yield* f.sweep("apply");
+        expect(yield* f.fs.exists(f.path.join(externalTarget, "dep", "keep.txt"))).toBe(true);
+        expect(yield* f.fs.exists(f.path.join(linked, "node_modules"))).toBe(true);
+        expect(yield* f.fs.exists(f.path.join(nestedGit, "node_modules", "fork", ".git"))).toBe(
+          true,
+        );
+        expect(yield* f.fs.exists(f.path.join(locked, "node_modules", "dep"))).toBe(true);
+        expect(yield* f.fs.exists(f.path.join(busy, "node_modules", "dep"))).toBe(true);
+      }),
+  );
+
+  sweepTest("keeps node_modules when a process holds an open file inside it", () =>
+    Effect.gen(function* () {
+      if (HostProcessPlatform.defaultValue() === "win32") return;
+      const f = yield* sweepFixture;
+      yield* f.fs.writeFileString(
+        f.path.join(f.repo, ".git", "info", "exclude"),
+        "node_modules/\n",
+      );
+      const folder = yield* f.addWorktree("dep-open-file");
+      yield* f.commit(folder, "local.txt");
+      const openTarget = f.path.join(folder, "node_modules", "dep", "index.js");
+      yield* f.fs.makeDirectory(f.path.dirname(openTarget), { recursive: true });
+      yield* f.fs.writeFileString(openTarget, "module.exports = 1;\n");
+      yield* f.addChat({
+        id: "dep-open-file",
+        folder,
+        branch: "dep-open-file",
+        state: "settled",
+        shell: { latestRunCompletedAt: at(-72 * HOUR_MS) },
+      });
+
+      const handle = yield* Effect.promise(() => NodeFSP.open(openTarget, "r"));
+      try {
+        yield* f.sweep("apply");
+        expect(yield* f.fs.exists(openTarget)).toBe(true);
+      } finally {
+        yield* Effect.promise(() => handle.close());
+      }
+
+      // Once the file handle is released, the next sweep prunes node_modules cleanly.
+      yield* f.sweep("apply");
+      expect(yield* f.fs.exists(f.path.join(folder, "node_modules"))).toBe(false);
+      expect(yield* f.fs.exists(folder)).toBe(true);
     }),
   );
 });

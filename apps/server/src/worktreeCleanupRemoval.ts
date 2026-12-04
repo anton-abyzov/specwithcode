@@ -10,13 +10,17 @@
 import * as NodeFSP from "node:fs/promises";
 
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import type * as Path from "effect/Path";
 
 import type * as GitManager from "./git/GitManager.ts";
 import { checkWorktreeRegistration } from "./git/worktreeRegistration.ts";
+import { dependencyInstallPaths } from "./orphanWorktrees.ts";
 import type * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
+import { entriesOutsideMembers, findRepository } from "./worktreeCleanupWalks.ts";
 import {
   describeRemovalFailure,
   leftBehind,
@@ -24,11 +28,9 @@ import {
   openFilesUnder,
   type WorktreeRemovalFailure,
 } from "./worktreeRemovalFailures.ts";
-import {
-  type Assessment,
-  encodeJson,
-  type MemberState,
-} from "./worktreeCleanupMemberFacts.ts";
+import { type Assessment, encodeJson, type MemberState } from "./worktreeCleanupMemberFacts.ts";
+
+const DEP_NESTED_WALK_TIMEOUT = Duration.seconds(10);
 
 /** True when both files hold the same bytes, read in 1 MB chunks. */
 export async function sameBytes(left: string, right: string): Promise<boolean> {
@@ -91,8 +93,17 @@ export function makeRemoval(deps: {
   ) => Effect.Effect<void>;
   readonly readNested: (state: MemberState) => Effect.Effect<void>;
 }) {
-  const { git, gitManager, fs, path, inside, realOrNull, memberStaysInside, readMemberGit, readNested } =
-    deps;
+  const {
+    git,
+    gitManager,
+    fs,
+    path,
+    inside,
+    realOrNull,
+    memberStaysInside,
+    readMemberGit,
+    readNested,
+  } = deps;
 
   /**
    * Copies ignored media to a new evidence folder and checks each copy by
@@ -196,20 +207,8 @@ export function makeRemoval(deps: {
       for (const folder of folders.toReversed()) await NodeFSP.rmdir(folder);
     }).pipe(Effect.ignore);
 
-  /**
-   * One member read again right before it goes: false when anything in it or
-   * about it differs from the assessment the removal rests on. Git deletes
-   * ignored files without asking, and earlier members can take minutes.
-   */
-  const memberUnchanged = Effect.fn("WorktreeCleanupSweep.memberUnchanged")(
-    function* (
-      assessment: Assessment,
-      state: MemberState,
-      /** Walk untracked and ignored folders for a repository; slow, so only once. */
-      walkNested: boolean,
-      /** Where it is now, once moved aside for removal; its own path otherwise. */
-      at: string = state.path,
-    ) {
+  const memberRegistrationVerified = Effect.fn("WorktreeCleanupSweep.memberRegistrationVerified")(
+    function* (assessment: Assessment, state: MemberState, at: string = state.path) {
       if (
         at === state.path &&
         state.member.relativePath !== "" &&
@@ -231,6 +230,26 @@ export function makeRemoval(deps: {
         const [own, parent] = yield* Effect.all([fs.stat(real), fs.stat(path.dirname(real))]);
         if (own.dev !== parent.dev) return false;
       }
+      return true;
+    },
+    Effect.orElseSucceed(() => false),
+  );
+
+  /**
+   * One member read again right before it goes: false when anything in it or
+   * about it differs from the assessment the removal rests on. Git deletes
+   * ignored files without asking, and earlier members can take minutes.
+   */
+  const memberUnchanged = Effect.fn("WorktreeCleanupSweep.memberUnchanged")(
+    function* (
+      assessment: Assessment,
+      state: MemberState,
+      /** Walk untracked and ignored folders for a repository; slow, so only once. */
+      walkNested: boolean,
+      /** Where it is now, once moved aside for removal; its own path otherwise. */
+      at: string = state.path,
+    ) {
+      if (!(yield* memberRegistrationVerified(assessment, state, at))) return false;
       const again: MemberState = {
         ...state,
         path: at,
@@ -356,10 +375,11 @@ export function makeRemoval(deps: {
         timeoutMs: 30_000,
       });
       if (keeper.exitCode !== 0) return false;
-      const name = `${path.basename(state.path)}-${evidenceStamp(DateTime.toEpochMillis(yield* DateTime.now))}`.replace(
-        /[^A-Za-z0-9._-]/g,
-        "-",
-      );
+      const name =
+        `${path.basename(state.path)}-${evidenceStamp(DateTime.toEpochMillis(yield* DateTime.now))}`.replace(
+          /[^A-Za-z0-9._-]/g,
+          "-",
+        );
       const ref = yield* git.execute({
         operation: "WorktreeCleanupSweep.reflogRef",
         cwd: at,
@@ -483,14 +503,17 @@ export function makeRemoval(deps: {
       // Every commit its HEAD reflog reaches is kept by one ref of the
       // repository before Git deletes that reflog with the worktree, so a
       // branch deleted elsewhere meanwhile loses nothing.
-      if (!(yield* keepReflog(state, target))) return yield* keepAside("Its history could not be kept");
+      if (!(yield* keepReflog(state, target)))
+        return yield* keepAside("Its history could not be kept");
       // Last: a process holding a file open in it, even one started outside
       // the folder, could still write after the readings above.
       const realTarget = (yield* realOrNull(target)) ?? target;
       const holders = yield* Effect.promise(() => openFilesUnder(realTarget, deps.platform));
       if (holders === null || holders.length > 0)
         return yield* keepAside(
-          holders === null ? "Which process has files open in it is not known" : `${holders.join(", ")} had files open in it`,
+          holders === null
+            ? "Which process has files open in it is not known"
+            : `${holders.join(", ")} had files open in it`,
         );
       // With nothing open in it and its old path gone, a write needs a new
       // open by the set-aside path; what was read before is read again, so a
@@ -569,5 +592,135 @@ export function makeRemoval(deps: {
     return { stopped: null, member: "", gone, failure: null };
   });
 
-  return { copyMedia, discardEvidence, removeMembers };
+  const listMemberDependencyInstalls = Effect.fn(
+    "WorktreeCleanupSweep.listMemberDependencyInstalls",
+  )(
+    function* (state: MemberState) {
+      const listed = yield* git.execute({
+        operation: "WorktreeCleanupSweep.listIgnoredForDepPrune",
+        cwd: state.path,
+        args: ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"],
+        maxOutputBytes: 1024 * 1024,
+        allowNonZeroExit: true,
+        timeoutMs: 30_000,
+      });
+      if (listed.exitCode !== 0 || listed.stdoutTruncated) return null;
+      const outside = yield* Effect.tryPromise(() =>
+        entriesOutsideMembers(
+          state.path,
+          listed.stdout.split("\0").filter((entry) => entry !== ""),
+          state.inside,
+        ),
+      );
+      return dependencyInstallPaths(outside.join("\0"));
+    },
+    Effect.orElseSucceed(() => null),
+  );
+
+  const verifyPrunableInstall = async (
+    realMember: string,
+    memberDev: number,
+    install: string,
+  ): Promise<string | null> => {
+    if (install === "" || path.isAbsolute(install)) return null;
+    const segments = install.split("/");
+    if (segments.some((segment) => segment === "" || segment === "." || segment === ".."))
+      return null;
+    if (segments[segments.length - 1] !== "node_modules") return null;
+    const expected = path.join(realMember, ...segments);
+    try {
+      const stat = await NodeFSP.lstat(expected);
+      if (!stat.isDirectory() || stat.isSymbolicLink() || stat.dev !== memberDev) return null;
+      const realInstall = await NodeFSP.realpath(expected);
+      if (realInstall !== expected || !inside(realMember, realInstall)) return null;
+      return realInstall;
+    } catch {
+      return null;
+    }
+  };
+
+  /** Fast check before acquiring the workspace lease: any gitignored `node_modules` candidate. */
+  const hasPrunableDependencies = Effect.fn("WorktreeCleanupSweep.hasPrunableDependencies")(
+    function* (assessment: Assessment) {
+      for (const state of assessment.members) {
+        if (!(yield* memberRegistrationVerified(assessment, state))) continue;
+        const installs = yield* listMemberDependencyInstalls(state);
+        if (installs !== null && installs.length > 0) return true;
+      }
+      return false;
+    },
+    Effect.orElseSucceed(() => false),
+  );
+
+  /**
+   * Prunes strictly gitignored, non-symlink, nested-repo-free `node_modules`
+   * directories inside a kept finished chat worktree, leaving the worktree
+   * registration and every other file untouched.
+   */
+  const pruneIdleDependencies = Effect.fn("WorktreeCleanupSweep.pruneIdleDependencies")(function* (
+    assessment: Assessment,
+    stillFree: Effect.Effect<boolean>,
+  ) {
+    const depth = (state: MemberState) =>
+      state.member.relativePath === "" ? 0 : state.member.relativePath.split(path.sep).length;
+    let pruned = 0;
+    for (const state of assessment.members.toSorted((left, right) => depth(right) - depth(left))) {
+      if (!(yield* stillFree)) return pruned;
+      if (!(yield* memberRegistrationVerified(assessment, state))) continue;
+      const realMember = yield* realOrNull(state.path);
+      if (realMember === null) continue;
+      const memberStat = yield* Effect.tryPromise(() => NodeFSP.lstat(realMember)).pipe(
+        Effect.orElseSucceed(() => null),
+      );
+      if (memberStat === null || !memberStat.isDirectory() || memberStat.isSymbolicLink()) continue;
+      const installs = yield* listMemberDependencyInstalls(state);
+      if (installs === null || installs.length === 0) continue;
+      const verified: Array<{ readonly install: string; readonly realInstall: string }> = [];
+      const seen = new Set<string>();
+      for (const install of installs.toSorted(
+        (left, right) => right.split("/").length - left.split("/").length,
+      )) {
+        const realInstall = yield* Effect.promise(() =>
+          verifyPrunableInstall(realMember, memberStat.dev, install),
+        );
+        if (realInstall === null || seen.has(realInstall)) continue;
+        seen.add(realInstall);
+        verified.push({ install, realInstall });
+      }
+      if (verified.length === 0) continue;
+      // Fail closed when open files cannot be checked or any process holds one in the member.
+      const holders = yield* Effect.promise(() => openFilesUnder(realMember, deps.platform));
+      if (holders === null || holders.length > 0) continue;
+      for (const { install, realInstall } of verified) {
+        const nested = yield* Effect.tryPromise({
+          try: (signal) => findRepository(realMember, [`${install}/`], signal),
+          catch: () => null,
+        }).pipe(
+          Effect.timeoutOption(DEP_NESTED_WALK_TIMEOUT),
+          Effect.map((result) => (Option.isSome(result) ? result.value : null)),
+          Effect.orElseSucceed(() => null),
+        );
+        if (nested !== false) continue;
+        if (!(yield* stillFree)) return pruned;
+        const confirmed = yield* Effect.promise(() =>
+          verifyPrunableInstall(realMember, memberStat.dev, install),
+        );
+        if (confirmed !== realInstall) continue;
+        const removed = yield* fs.remove(realInstall, { recursive: true }).pipe(
+          Effect.as(true),
+          Effect.orElseSucceed(() => false),
+        );
+        if (removed) pruned += 1;
+      }
+    }
+    return pruned;
+  });
+
+  return {
+    copyMedia,
+    discardEvidence,
+    removeMembers,
+    hasPrunableDependencies,
+    pruneIdleDependencies,
+  };
 }

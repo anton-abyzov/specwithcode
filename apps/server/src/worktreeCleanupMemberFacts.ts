@@ -84,6 +84,8 @@ export interface MemberState {
 export interface Assessment {
   readonly group: FolderGroup;
   readonly decision: FinishedWorktreeDecision;
+  /** True when the folder's chats are all finished and past the 2-day reopen window. */
+  readonly dependenciesPrunable: boolean;
   readonly members: ReadonlyArray<MemberState>;
   /** The quickly changing facts; any difference at removal keeps the folder. */
   readonly fingerprint: string;
