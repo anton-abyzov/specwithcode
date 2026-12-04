@@ -975,10 +975,11 @@ it.effect("starts the provider when checkpoint baseline capture fails", () =>
   }),
 );
 
-it.effect(
-  "opens the provider process while the baseline is captured and offers the prompt after it",
-  () =>
+it.effect.each(["in time", "past its deadline", "stopped meanwhile"] as const)(
+  "opens the provider process while the baseline is captured and offers the prompt after it: %s",
+  (scenario) =>
     Effect.gen(function* () {
+      const stillWanted = yield* Ref.make(true);
       const threadId = ThreadId.make("thread:run-execution-baseline-overlap");
       const runId = RunId.make("run:run-execution-baseline-overlap");
       const attemptId = RunAttemptId.make("attempt:run-execution-baseline-overlap");
@@ -1017,6 +1018,7 @@ it.effect(
                   ...current,
                   { events: input.events, effects: input.effects },
                 ]).pipe(Effect.as([])),
+              writeIfRunCurrent: () => Effect.succeed({ committed: true, storedEvents: [] }),
             }),
             IdAllocator.layer,
             Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
@@ -1048,7 +1050,11 @@ it.effect(
               threadId,
               ordinal: 1,
               providerInstanceId,
+              ...(scenario === "past its deadline"
+                ? { startOnly: true, authorityEndsAt: 1_000 }
+                : {}),
             } as OrchestrationV2Run,
+            shouldStartProviderTurn: () => Ref.get(stillWanted),
             rootNode: { id: rootNodeId } as OrchestrationV2ExecutionNode,
             checkpointScope,
             providerThread: {
@@ -1086,13 +1092,16 @@ it.effect(
         yield* Deferred.await(processOpened);
         assert.deepEqual(yield* Ref.get(order), ["baseline:start", "open-process"]);
 
+        // What ends the turn's right to start happens during the baseline wait.
+        if (scenario === "past its deadline") yield* TestClock.adjust(2_000);
+        if (scenario === "stopped meanwhile") yield* Ref.set(stillWanted, false);
         yield* Deferred.succeed(releaseBaseline, undefined);
         yield* Fiber.join(started);
         assert.deepEqual(yield* Ref.get(order), [
           "baseline:start",
           "open-process",
           "baseline:done",
-          "offer-prompt",
+          ...(scenario === "in time" ? ["offer-prompt"] : []),
         ]);
       }).pipe(Effect.provide(layerTest));
     }),

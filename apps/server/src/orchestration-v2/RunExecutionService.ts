@@ -1781,10 +1781,15 @@ export const layer: Layer.Layer<
               ),
             );
             const preparedStart = prepareTurn.pipe(
-              // A start-only turn is offered to no provider past its deadline.
-              Effect.andThen(refuseEndedAuthority(input.run, () => authorityEndedError(input))),
               Effect.andThen(awaitBaselineCapture),
-              Effect.andThen(input.session.startTurn(turnInput)),
+              // Both checks come after the baseline wait, right before the
+              // offer. A start-only turn is offered to no provider past its
+              // deadline, and a run stopped during the wait is not started.
+              Effect.andThen(refuseEndedAuthority(input.run, () => authorityEndedError(input))),
+              Effect.andThen(stillWantsProviderTurn),
+              Effect.flatMap((wanted) =>
+                wanted ? input.session.startTurn(turnInput) : stopIngestion,
+              ),
             );
             const startTurn = compact
               ? awaitBaselineCapture.pipe(

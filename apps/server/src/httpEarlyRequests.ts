@@ -21,6 +21,13 @@ export function holdEarlyHttpRequests<T extends NodeHttp.Server>(server: T): T {
   const forget = function (this: NodeHttp.ServerResponse): void {
     held.delete(this);
   };
+  // Only the response being answered hears its socket close. A request that
+  // waits behind it on the same connection is freed by the socket itself.
+  const forgetSocket = function (this: NodeHttp.IncomingMessage["socket"]): void {
+    for (const [response, request] of held) {
+      if (request.socket === this) held.delete(response);
+    }
+  };
   const hold = (request: NodeHttp.IncomingMessage, response: NodeHttp.ServerResponse): void => {
     if (held.size >= MAX_EARLY_HTTP_REQUESTS) {
       response.writeHead(503, { "Retry-After": "1", Connection: "close" });
@@ -29,6 +36,9 @@ export function holdEarlyHttpRequests<T extends NodeHttp.Server>(server: T): T {
     }
     held.set(response, request);
     response.once("close", forget);
+    if (!request.socket.listeners("close").includes(forgetSocket)) {
+      request.socket.once("close", forgetSocket);
+    }
   };
   const onNewListener = (event: string | symbol, listener: (...args: Array<never>) => void) => {
     if (event !== "request" || listener === hold) return;
@@ -44,6 +54,7 @@ export function holdEarlyHttpRequests<T extends NodeHttp.Server>(server: T): T {
       held.clear();
       for (const [response, request] of waiting) {
         response.off("close", forget);
+        request.socket.off("close", forgetSocket);
         if (request.destroyed || response.destroyed) continue;
         handler.call(server, request, response);
       }
