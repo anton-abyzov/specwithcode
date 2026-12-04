@@ -77,7 +77,10 @@ export const make = Effect.fn("ModsWatcher.make")(function* (
           ? ([false, current] as const)
           : ([true, new Set([...current, resolved])] as const),
       );
-      if (isNew) yield* follow(resolved).pipe(Effect.forkIn(watcherScope));
+      if (!isNew) return;
+      // Made here, not in the watch loop, so the caller can write into it at once.
+      yield* fs.makeDirectory(resolved, { recursive: true, mode: 0o700 }).pipe(Effect.ignore);
+      yield* follow(resolved).pipe(Effect.forkIn(watcherScope));
     });
 
   yield* Effect.forEach(initialFolders, watch, { discard: true });

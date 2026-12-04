@@ -101,6 +101,8 @@ const question = cardOf("ask", "user_input");
 const projectAction = cardOf("project-action:archive:1", "user_input");
 const gmailSend = cardOf("update-reopen:update-reopen:gmail-send:v2:thread%3Aa:0123", "user_input");
 
+const modApproval = cardOf(`mod-approve:usage-pane:${"a".repeat(64)}:n1`, "user_input");
+
 const accepts = ["accept", "acceptForSession", "acceptAlways"] as const;
 const declines = ["decline", "cancel"] as const;
 
@@ -183,6 +185,41 @@ describe("CardAnswerGate", () => {
     }
     // A reopened card is the same card.
     assert.equal(acceptRuleOf(cardOf("update-reopen:project-action:x", "user_input")), "person");
+  });
+
+  it("takes a mod approval from the person only, never an agent, code or Full access (1626 AC-02)", () => {
+    assert.equal(acceptRuleOf(modApproval), "person");
+    assert.equal(
+      acceptRuleOf(cardOf(`update-reopen:mod-approve:usage-pane:${"a".repeat(64)}`, "user_input")),
+      "person",
+    );
+    for (const answers of [
+      { approval: "Approve" },
+      { approval: ["Approve"] },
+      { approval: "Approve. The usage-pane mod is approved." },
+      { approval: "yes, run it" },
+    ]) {
+      assert.isTrue(cardAnswerAllowed(modApproval, { answers }, person));
+      // `system` is Full access; `agent` is the thread that proposed the mod.
+      for (const answeredBy of [system, fleetWindow, agent, undefined]) {
+        assert.isFalse(cardAnswerAllowed(modApproval, { answers }, answeredBy));
+        assert.isFalse(cardAnswerAllowed(modApproval, { decision: "accept", answers }, answeredBy));
+        assert.isFalse(cardAnswerAllowed(modApproval, { decision: "cancel", answers }, answeredBy));
+      }
+    }
+    // Declining leaves the mod pending, so every route may.
+    for (const answeredBy of everyone) {
+      assert.isTrue(
+        cardAnswerAllowed(modApproval, { answers: { approval: "Decline" } }, answeredBy),
+      );
+      assert.isTrue(
+        cardAnswerAllowed(
+          modApproval,
+          { answers: { approval: "Decline. The usage-pane mod stays pending; nothing runs." } },
+          answeredBy,
+        ),
+      );
+    }
   });
 
   it("takes any Gmail-send answer but its decline from the person only", () => {
