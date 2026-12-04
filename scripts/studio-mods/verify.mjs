@@ -231,7 +231,6 @@ try {
       { cwd: home, env: serverEnv, encoding: "utf8" },
     ),
   );
-  check("the startup link came with the service", typeof credential === "string");
   const auth = await context.request.post(origin + "/api/auth/browser-session", {
     data: { credential: paired.credential },
     headers: { Origin: origin },
@@ -255,6 +254,65 @@ try {
   }
   check("six mods listed as needing review", true);
   await page.screenshot({ path: NodePath.join(out, "mods-pending.png"), fullPage: true });
+
+  // The startup link is not a person's session: with the right name and hash,
+  // its `mods.approve` is refused and the mod stays pending.
+  const startupSignIn = await fetch(origin + "/api/auth/browser-session", {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ credential }),
+  });
+  NodeAssert.equal(startupSignIn.status, 200);
+  const startupCookie = startupSignIn.headers
+    .getSetCookie()
+    .map((value) => value.split(";")[0])
+    .join("; ");
+  const startupRpc = async (tag, payload) => {
+    const ticket = await fetch(origin + "/api/auth/websocket-ticket", {
+      method: "POST",
+      headers: { Origin: origin, Cookie: startupCookie },
+    });
+    NodeAssert.equal(ticket.status, 200);
+    const url = new URL(origin);
+    url.protocol = "ws:";
+    url.pathname = "/ws";
+    url.searchParams.set("wsTicket", (await ticket.json()).ticket);
+    url.searchParams.set("orchestrationProtocol", "2");
+    return new Promise((done, reject) => {
+      const socket = new WebSocket(url);
+      const timer = setTimeout(() => {
+        socket.close();
+        reject(new Error(`${tag}: timed out`));
+      }, 30000);
+      socket.addEventListener("open", () =>
+        socket.send(JSON.stringify({ _tag: "Request", id: "1", tag, payload, headers: [] })),
+      );
+      socket.addEventListener("error", () => reject(new Error(`${tag}: transport failed`)));
+      socket.addEventListener("message", (event) => {
+        for (const item of [JSON.parse(event.data)].flat()) {
+          if (item._tag !== "Exit" || String(item.requestId) !== "1") continue;
+          clearTimeout(timer);
+          socket.close();
+          done(item.exit);
+        }
+      });
+    });
+  };
+  const listedForStartup = await startupRpc("mods.list", {});
+  NodeAssert.equal(listedForStartup._tag, "Success");
+  const target = listedForStartup.value.mods.find((mod) => mod.name === "focus-timer");
+  const refused = await startupRpc("mods.approve", { name: target.name, sha256: target.sha256 });
+  check(
+    "the startup link's mods.approve is refused with the right name and hash",
+    refused._tag === "Failure" && /Only a person/.test(JSON.stringify(refused)),
+    JSON.stringify(refused).slice(0, 300),
+  );
+  const afterRefusal = await startupRpc("mods.list", {});
+  check(
+    "the refused mod stays pending and nothing is approved",
+    afterRefusal.value.mods.find((mod) => mod.name === "focus-timer").status === "pending" &&
+      !NodeFS.existsSync(NodePath.join(home, "userdata/mod-approvals.json")),
+  );
 
   for (const name of names) {
     await page.locator(`#mod-${name}`).getByRole("button", { name: "Review and approve" }).click();

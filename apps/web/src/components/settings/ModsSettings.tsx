@@ -10,7 +10,8 @@ import { PuzzleIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useModsList, useModsSupport } from "../../mods/ModsHost";
-import { PersonOnlyTailnetNote, usePersonOnlyAcceptBlockFor } from "../chat/CardAnswerNote";
+import { ModApproveAction, modApproveBlocked } from "../../mods/ModApproveAction";
+import { useEnvironmentCardAnswerPresence } from "../../state/session";
 import { useModsStore } from "../../mods/modsStore";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
@@ -123,7 +124,8 @@ export function ModsSettingsPanel() {
   const { support, serverVersion } = useModsSupport(environmentId);
   const approveMod = useAtomCommand(serverEnvironment.approveMod, { reportFailure: false });
   const disableMod = useAtomCommand(serverEnvironment.disableMod, { reportFailure: false });
-  const blockedOn = usePersonOnlyAcceptBlockFor(environmentId);
+  // Who the machine says this window's session is; only a person's may approve.
+  const approveBlocked = modApproveBlocked(useEnvironmentCardAnswerPresence(environmentId));
   const [reviewing, setReviewing] = useState<ModEntry | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -235,16 +237,14 @@ export function ModsSettingsPanel() {
                 "A mod can never answer approvals, grant folders, choose accounts or start a turn.",
               )}
             </span>
-            {blockedOn !== null ? <PersonOnlyTailnetNote machine={blockedOn} /> : null}
           </div>
           <AlertDialogFooter>
             <AlertDialogClose render={<Button variant="outline" />}>
               {tx("Cancel")}
             </AlertDialogClose>
-            <Button
-              // Only a person approves a mod: this window would be refused.
-              disabled={blockedOn !== null}
-              onClick={() => {
+            <ModApproveAction
+              blocked={approveBlocked}
+              onApprove={() => {
                 const mod = reviewing;
                 setReviewing(null);
                 if (mod === null || environmentId === null || mod.sha256 === undefined) return;
@@ -253,9 +253,7 @@ export function ModsSettingsPanel() {
                   approveMod({ environmentId, input: { name: mod.name, sha256 } }),
                 );
               }}
-            >
-              {tx("Approve")}
-            </Button>
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

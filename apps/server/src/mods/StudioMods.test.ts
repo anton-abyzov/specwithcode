@@ -139,6 +139,9 @@ it.layer(NodeServices.layer)("StudioMods", (it) => {
         );
         yield* fs.writeFileString(path.join(outside, "register.js"), MODULE);
         yield* fs.symlink(outside, path.join(modsDir, "linked-folder"));
+        // Links that point at a file and at nothing are listed too, not skipped.
+        yield* fs.symlink(path.join(outside, "register.js"), path.join(modsDir, "linked-to-file"));
+        yield* fs.symlink(path.join(outside, "missing"), path.join(modsDir, "linked-to-nothing"));
         // A real folder whose module is a link out of it.
         yield* fs.makeDirectory(path.join(modsDir, "linked-file"));
         yield* fs.writeFileString(
@@ -154,6 +157,10 @@ it.layer(NodeServices.layer)("StudioMods", (it) => {
         assert.equal(listed["linked-folder"]?.status, "invalid");
         assert.isUndefined(listed["linked-folder"]?.sha256);
         assert.match(String(listed["linked-folder"]?.problems[0]), /is a link, not a mod folder/u);
+        for (const name of ["linked-to-file", "linked-to-nothing"]) {
+          assert.equal(listed[name]?.status, "invalid", name);
+          assert.match(String(listed[name]?.problems[0]), /is a link, not a mod folder/u);
+        }
         assert.equal(listed["linked-file"]?.status, "invalid");
         assert.isUndefined(listed["linked-file"]?.sha256);
         assert.equal(listed["review-queue"]?.status, "pending");
