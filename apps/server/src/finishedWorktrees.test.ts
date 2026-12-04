@@ -6,9 +6,12 @@ import {
   type FinishedMember,
   type FinishedMemberGit,
   type FinishedWorktreeRules,
+  isBuildOutputSecretFile,
+  isChatWorktreeDependenciesPrunable,
   isEvidenceFile,
   isMediaFile,
   MEDIA_LIMIT_BYTES,
+  WORKTREE_REOPEN_WINDOW_MS,
 } from "./finishedWorktrees.ts";
 
 const HOUR = 3_600_000;
@@ -48,7 +51,7 @@ const folder = (overrides: Partial<FinishedFolderFacts> = {}): FinishedFolderFac
   chats: {
     heads: [{ title: "Worker", state: "resolved" }],
     notQuiet: null,
-    newestActivityAt: NOW - DAY,
+    newestActivityAt: NOW - WORKTREE_REOPEN_WINDOW_MS,
     pullRequestFinished: false,
   },
   deleted: null,
@@ -94,19 +97,22 @@ describe("finished worktree decision", () => {
       "deleted",
     ],
     [
-      "inactive: closed chats quiet for the configured days",
-      folder(),
+      "inactive: closed chats quiet for the configured days even inside the 2-day window",
+      folder({ chats: { ...folder().chats!, newestActivityAt: NOW - DAY } }),
       rules({ worktreeAfterDays: 1, removeResolvedWorktrees: false }),
       "inactive",
     ],
     [
       "inactive: unpushed commits whose content is on the default branch",
-      folder({ members: [member({ unpushedCommits: 2, pullRequest: merged })] }),
+      folder({
+        chats: { ...folder().chats!, newestActivityAt: NOW - DAY },
+        members: [member({ unpushedCommits: 2, pullRequest: merged })],
+      }),
       rules({ worktreeAfterDays: 1, removeResolvedWorktrees: false, worktreeOnMerge: false }),
       "inactive",
     ],
     [
-      "unchanged: closed chats and no commits of its own",
+      "unchanged: closed chats quiet for two days and no commits of its own",
       folder({ members: [member({ headInDefault: true })] }),
       rules({ worktreeUnchanged: true }),
       "unchanged",
@@ -124,8 +130,11 @@ describe("finished worktree decision", () => {
       "closed",
     ],
     [
-      "merged: an open chat quiet for six hours",
-      folder({ chats: openChat(6 * HOUR), members: [member({ pullRequest: merged })] }),
+      "merged: an open chat quiet for two days",
+      folder({
+        chats: openChat(WORKTREE_REOPEN_WINDOW_MS),
+        members: [member({ pullRequest: merged })],
+      }),
       rules(),
       "merged",
     ],
@@ -172,11 +181,27 @@ describe("finished worktree decision", () => {
       folder({ chats: null, deleted: { cleanupPending: true } }),
       rules({ worktreeOnDelete: true }),
     ],
-    ["open", folder({ chats: openChat(DAY, false) }), rules()],
+    ["open", folder({ chats: openChat(2 * DAY, false) }), rules()],
     ["open", folder({ openNearby: "Another chat works in a folder inside it." }), rules()],
-    ["recent", folder({ chats: openChat(5 * HOUR) }), rules()],
-    // When it was last used could not be read.
+    ["recent", folder({ chats: openChat(47 * HOUR) }), rules()],
+    ["recent", folder({ chats: { ...folder().chats!, newestActivityAt: NOW - DAY } }), rules()],
+    [
+      "recent",
+      folder({
+        chats: {
+          heads: [{ title: "Worker", state: "archived" }],
+          notQuiet: null,
+          newestActivityAt: NOW - 47 * HOUR,
+          pullRequestFinished: true,
+        },
+        members: [member({ pullRequest: merged })],
+      }),
+      rules(),
+    ],
+    // When it was last used could not be read or is in the future.
     ["unknown", folder({ chats: openChat(null) }), rules()],
+    ["unknown", folder({ chats: { ...folder().chats!, newestActivityAt: null } }), rules()],
+    ["unknown", folder({ chats: { ...folder().chats!, newestActivityAt: NOW + HOUR } }), rules()],
     ["changes", folder({ members: [member({ changes: true })] }), rules()],
     ["untracked", folder({ members: [member({ untracked: ["notes.md"] })] }), rules()],
     ["untracked", folder({ members: [], looseFiles: 2 }), rules()],
@@ -225,7 +250,7 @@ describe("finished worktree decision", () => {
       reason: "unpushed",
     });
     const stashedOpen = folder({
-      chats: openChat(7 * HOUR),
+      chats: openChat(2 * DAY + HOUR),
       members: [member({ pullRequest: merged, stash: true })],
     });
     expect(decideFinishedWorktree(stashedOpen, rules(), NOW)).toMatchObject({ reason: "stash" });
@@ -255,7 +280,7 @@ describe("finished worktree decision", () => {
   it("needs one merged or closed member, and every other one finished, to remove a set", () => {
     const facts = (second: Partial<FinishedMemberGit>) =>
       folder({
-        chats: openChat(7 * HOUR),
+        chats: openChat(2 * DAY + HOUR),
         members: [member({ pullRequest: merged }), member(second, "repositories/a/b")],
       });
     expect(
@@ -275,7 +300,7 @@ describe("finished worktree decision", () => {
     expect(
       decideFinishedWorktree(
         folder({
-          chats: openChat(7 * HOUR),
+          chats: openChat(2 * DAY + HOUR),
           members: [
             member({
               pullRequest: { state: "none", contentIntegrated: false },
@@ -291,7 +316,7 @@ describe("finished worktree decision", () => {
 
   it("asks for each costlier fact only while a rule could still remove the folder", () => {
     const unread = (overrides: Partial<FinishedMemberGit>) =>
-      folder({ chats: openChat(7 * HOUR), members: [member(overrides)] });
+      folder({ chats: openChat(2 * DAY + HOUR), members: [member(overrides)] });
     expect(
       decideFinishedWorktree(
         folder({ members: [member({}, "", { git: undefined })] }),
@@ -321,8 +346,27 @@ describe("finished worktree decision", () => {
         rules(),
         NOW,
       ),
-    ).toEqual({ action: "keep", reason: "recent", detail: "Quiet for 1 hour; it goes after 6." });
-    // A resolved, pushed folder needs no host lookup.
+    ).toEqual({
+      action: "keep",
+      reason: "recent",
+      detail: "Quiet for 1 hour; it goes after 2 days.",
+    });
+    // A resolved chat inside the two-day reopen window needs no Git command either.
+    expect(
+      decideFinishedWorktree(
+        folder({
+          chats: { ...folder().chats!, newestActivityAt: NOW - DAY },
+          members: [member({}, "", { git: undefined })],
+        }),
+        rules(),
+        NOW,
+      ),
+    ).toEqual({
+      action: "keep",
+      reason: "recent",
+      detail: "Quiet for 24 hours; it goes after 2 days.",
+    });
+    // A resolved, pushed folder past the two-day reopen window needs no host lookup.
     expect(
       decideFinishedWorktree(
         folder({ members: [member({ pullRequest: undefined, headInDefault: undefined })] }),
@@ -449,18 +493,38 @@ describe("a chat that finished though nobody resolved it", () => {
   });
   const none = { state: "none" as const, contentIntegrated: false };
 
-  it("loses its folder at once when its pull request merged and its content is on the default branch", () => {
+  it("keeps its merged folder for two quiet days, then removes it", () => {
     expect(
       decideFinishedWorktree(
         folder({ chats: finishedChat(60_000, true), members: [member({ pullRequest: merged })] }),
         rules({ removeResolvedWorktrees: false }),
         NOW,
       ),
+    ).toMatchObject({ action: "keep", reason: "recent" });
+    expect(
+      decideFinishedWorktree(
+        folder({
+          chats: finishedChat(47 * HOUR, true),
+          members: [member({ pullRequest: merged })],
+        }),
+        rules({ removeResolvedWorktrees: false }),
+        NOW,
+      ),
+    ).toMatchObject({ action: "keep", reason: "recent" });
+    expect(
+      decideFinishedWorktree(
+        folder({
+          chats: finishedChat(WORKTREE_REOPEN_WINDOW_MS, true),
+          members: [member({ pullRequest: merged })],
+        }),
+        rules({ removeResolvedWorktrees: false }),
+        NOW,
+      ),
     ).toMatchObject({ action: "remove", reason: "merged" });
   });
 
-  it("asks for the default branch, then the pull request, before answering", () => {
-    const chats = finishedChat(60_000, true);
+  it("asks for the default branch, then the pull request, once past the two-day window", () => {
+    const chats = finishedChat(WORKTREE_REOPEN_WINDOW_MS, true);
     expect(
       decideFinishedWorktree(
         folder({ chats, members: [member({ headInDefault: undefined, pullRequest: undefined })] }),
@@ -479,7 +543,7 @@ describe("a chat that finished though nobody resolved it", () => {
 
   it("keeps its folder while its work is not merged, whatever the resolved rule says", () => {
     const decision = decideFinishedWorktree(
-      folder({ chats: finishedChat(DAY) }),
+      folder({ chats: finishedChat(WORKTREE_REOPEN_WINDOW_MS) }),
       rules({ removeResolvedWorktrees: true }),
       NOW,
     );
@@ -491,7 +555,7 @@ describe("a chat that finished though nobody resolved it", () => {
     expect(
       decideFinishedWorktree(
         folder({
-          chats: finishedChat(DAY, true),
+          chats: finishedChat(WORKTREE_REOPEN_WINDOW_MS, true),
           members: [
             member({
               unpushedCommits: 1,
@@ -505,36 +569,36 @@ describe("a chat that finished though nobody resolved it", () => {
     ).toMatchObject({ action: "keep" });
   });
 
-  it("keeps a closed pull request's folder until the chat has been quiet for six hours", () => {
+  it("keeps a closed pull request's folder until the chat has been quiet for two days", () => {
     const closedMember = [member({ pullRequest: closed })];
     expect(
       decideFinishedWorktree(
-        folder({ chats: finishedChat(HOUR, true), members: closedMember }),
+        folder({ chats: finishedChat(DAY, true), members: closedMember }),
         rules(),
         NOW,
       ),
-    ).toMatchObject({ action: "keep" });
+    ).toMatchObject({ action: "keep", reason: "recent" });
     expect(
       decideFinishedWorktree(
-        folder({ chats: finishedChat(6 * HOUR, true), members: closedMember }),
+        folder({ chats: finishedChat(WORKTREE_REOPEN_WINDOW_MS, true), members: closedMember }),
         rules(),
         NOW,
       ),
     ).toMatchObject({ action: "remove", reason: "closed" });
   });
 
-  it("with nothing of its own, goes after six quiet hours and asks the host nothing", () => {
+  it("with nothing of its own, goes after two quiet days and asks the host nothing", () => {
     const onDefault = [member({ headInDefault: true, pullRequest: undefined })];
     const early = decideFinishedWorktree(
-      folder({ chats: finishedChat(HOUR), members: onDefault }),
+      folder({ chats: finishedChat(DAY), members: onDefault }),
       rules(),
       NOW,
     );
-    expect(early).toMatchObject({ action: "keep" });
+    expect(early).toMatchObject({ action: "keep", reason: "recent" });
     expect("needs" in early).toBe(false);
     expect(
       decideFinishedWorktree(
-        folder({ chats: finishedChat(6 * HOUR), members: onDefault }),
+        folder({ chats: finishedChat(WORKTREE_REOPEN_WINDOW_MS), members: onDefault }),
         rules(),
         NOW,
       ),
@@ -547,7 +611,10 @@ describe("a chat that finished though nobody resolved it", () => {
 
   it("is kept when deleting merged worktrees is off", () => {
     const decision = decideFinishedWorktree(
-      folder({ chats: finishedChat(DAY, true), members: [member({ pullRequest: merged })] }),
+      folder({
+        chats: finishedChat(WORKTREE_REOPEN_WINDOW_MS, true),
+        members: [member({ pullRequest: merged })],
+      }),
       rules({ worktreeOnMerge: false }),
       NOW,
     );
@@ -574,11 +641,11 @@ describe("a chat that finished though nobody resolved it", () => {
     ).toMatchObject({ action: "keep", reason: "recent" });
   });
 
-  it("needs every repository of a set merged or untouched", () => {
-    const set = (second: Parameters<typeof member>[0]) =>
+  it("needs every repository of a set merged or untouched once past the two-day window", () => {
+    const set = (second: Parameters<typeof member>[0], activityAgoMs = WORKTREE_REOPEN_WINDOW_MS) =>
       decideFinishedWorktree(
         folder({
-          chats: finishedChat(60_000, true),
+          chats: finishedChat(activityAgoMs, true),
           members: [
             member({ pullRequest: merged }),
             member({ branch: "feature", ...second }, "repositories/a/b"),
@@ -588,24 +655,132 @@ describe("a chat that finished though nobody resolved it", () => {
         NOW,
       );
     expect(set({ headInDefault: true, pullRequest: none })).toMatchObject({ action: "remove" });
-    // A closed pull request whose commits are on the default branch waits too.
+    // Inside the two-day reopen window even a merged set waits.
+    expect(set({ headInDefault: true, pullRequest: none }, DAY)).toMatchObject({
+      action: "keep",
+      reason: "recent",
+    });
+    // Closed pull request alongside merged waits for the two-day window, then removes.
+    expect(set({ headInDefault: true, pullRequest: closed }, DAY)).toMatchObject({
+      action: "keep",
+      reason: "recent",
+    });
+    expect(set({ pullRequest: closed })).toMatchObject({ action: "remove", reason: "merged" });
+    expect(set({ pullRequest: { state: "open", contentIntegrated: false } })).toMatchObject({
+      action: "keep",
+      reason: "open",
+    });
+  });
+});
+
+describe("build-output secret classification", () => {
+  it("allows compiled code, declaration, map, style, and native object artifacts", () => {
+    for (const name of [
+      "useSecretsGate-D8a91c.js",
+      "useSecretsGate-D8a91c.js.map",
+      "credentials-manager.d.ts",
+      "credentials-manager.d.ts.map",
+      "password-reset.css",
+      "token-store.mjs",
+      "AuthToken.swiftmodule",
+    ]) {
+      expect(isBuildOutputSecretFile(name), name).toBe(false);
+    }
+  });
+
+  it("always fails closed on env, key, keystore, rc, and data/config secret files", () => {
+    for (const name of [
+      ".env",
+      ".env.local",
+      ".env.production",
+      "server.key",
+      "cert.pem",
+      "id_ed25519",
+      ".npmrc",
+      "secrets.json",
+      "credentials.yaml",
+      "api-token.txt",
+      "password.bin",
+      "secret",
+    ]) {
+      expect(isBuildOutputSecretFile(name), name).toBe(true);
+    }
+  });
+});
+
+describe("idle dependency pruning eligibility for kept chat worktrees", () => {
+  it("allows finished, resolved, or archived worktrees quiet for two days", () => {
+    expect(isChatWorktreeDependenciesPrunable(folder(), rules(), NOW)).toBe(true);
     expect(
-      decideFinishedWorktree(
+      isChatWorktreeDependenciesPrunable(
         folder({
-          chats: finishedChat(60_000, true),
-          members: [member({ headInDefault: true, pullRequest: closed })],
+          chats: {
+            heads: [{ title: "Worker", state: "finished" }],
+            notQuiet: null,
+            newestActivityAt: NOW - WORKTREE_REOPEN_WINDOW_MS,
+            pullRequestFinished: false,
+          },
+          members: [member({ changes: true, ignoredOther: ["custom.db"] })],
         }),
         rules(),
         NOW,
       ),
-    ).toMatchObject({ action: "keep" });
-    // And beside a merged member.
-    expect(set({ headInDefault: true, pullRequest: closed })).toMatchObject({ action: "keep" });
-    // A member done only because its pull request closed waits six quiet hours.
-    expect(set({ pullRequest: closed })).toMatchObject({ action: "keep" });
-    expect(set({ pullRequest: { state: "open", contentIntegrated: false } })).toMatchObject({
-      action: "keep",
+    ).toBe(true);
+  });
+
+  it("refuses open, recent, running, in-use, locked, broken, or cleanup-off worktrees", () => {
+    const off = rules({
+      worktreeAfterDays: null,
+      worktreeOnMerge: false,
+      worktreeOnDelete: false,
+      worktreeUnchanged: false,
+      removeResolvedWorktrees: false,
     });
+    expect(isChatWorktreeDependenciesPrunable(folder(), off, NOW)).toBe(false);
+    expect(
+      isChatWorktreeDependenciesPrunable(folder({ chats: openChat(3 * DAY) }), rules(), NOW),
+    ).toBe(false);
+    expect(
+      isChatWorktreeDependenciesPrunable(
+        folder({ chats: { ...folder().chats!, newestActivityAt: NOW - 47 * HOUR } }),
+        rules(),
+        NOW,
+      ),
+    ).toBe(false);
+    expect(
+      isChatWorktreeDependenciesPrunable(
+        folder({ chats: { ...folder().chats!, newestActivityAt: null } }),
+        rules(),
+        NOW,
+      ),
+    ).toBe(false);
+    expect(
+      isChatWorktreeDependenciesPrunable(
+        folder({ chats: { ...folder().chats!, notQuiet: "Sub-chat" } }),
+        rules(),
+        NOW,
+      ),
+    ).toBe(false);
+    expect(
+      isChatWorktreeDependenciesPrunable(folder({ inUse: "Terminal open" }), rules(), NOW),
+    ).toBe(false);
+    expect(
+      isChatWorktreeDependenciesPrunable(folder({ processesUnknown: true }), rules(), NOW),
+    ).toBe(false);
+    expect(
+      isChatWorktreeDependenciesPrunable(
+        folder({ members: [member({}, "", { locked: true })] }),
+        rules(),
+        NOW,
+      ),
+    ).toBe(false);
+    expect(
+      isChatWorktreeDependenciesPrunable(
+        folder({ members: [member({}, "", { registration: "broken" })] }),
+        rules(),
+        NOW,
+      ),
+    ).toBe(false);
   });
 });
 
@@ -631,10 +806,7 @@ describe("ignored files copied to evidence", () => {
     ".specweave/state/github-token.json",
     "reports/deploy.pem",
     "reports/.envrc",
-  ])(
-    "does not copy %s",
-    (relative) => {
-      expect(isEvidenceFile(relative)).toBe(false);
-    },
-  );
+  ])("does not copy %s", (relative) => {
+    expect(isEvidenceFile(relative)).toBe(false);
+  });
 });
