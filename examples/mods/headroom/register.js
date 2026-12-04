@@ -39,13 +39,6 @@ export function register(on) {
     ];
   };
 
-  const publish = ($) => {
-    const best = ranked().find((row) => row.usable);
-    $.ui.status(
-      best === undefined ? undefined : `Most room: ${clip(best.provider.name, 18)} ${best.room}%`,
-    );
-  };
-
   on("app.start", ($, e, next) => {
     $.command.register({ name: "headroom", description: "Show which provider has the most room" });
     setInterval(() => $.ui.redraw("headroom"), 60_000);
@@ -54,7 +47,6 @@ export function register(on) {
 
   on("usage.changed", ($, e, next) => {
     usage = { providers: Array.isArray(e.providers) ? e.providers : [], truncated: e.truncated };
-    publish($);
     return next(e);
   });
 

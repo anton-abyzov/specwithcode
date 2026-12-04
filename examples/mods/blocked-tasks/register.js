@@ -71,7 +71,7 @@ export function register(on) {
             `${clip(task.id, 12)} ${clip(task.title, 50)}`,
             h("Badge", { tone: "danger" }, ago(at)),
             clip(task.note ?? "No reason given", 100),
-            `${clip(increment.id, 30)} · ${clip(increment.project, 20)}`,
+            clip(increment.id, 30),
           ]),
       }),
       rows.length > MAX_ROWS

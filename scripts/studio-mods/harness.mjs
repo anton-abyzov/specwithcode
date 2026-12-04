@@ -21,6 +21,16 @@ export const root = NodePath.resolve(
 );
 export const serverBin = NodePath.join(root, "apps/server/dist/bin.mjs");
 
+/** Where evidence goes: the folder named on the command line, or a new temporary one. */
+export const reportDir = (argument, name) => {
+  const out =
+    argument === undefined
+      ? NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), `${name}-`))
+      : NodePath.resolve(argument);
+  NodeFS.mkdirSync(out, { recursive: true });
+  return out;
+};
+
 const freePort = () =>
   new Promise((done, reject) => {
     const socket = NodeNet.createServer();
@@ -41,6 +51,12 @@ export async function startPrivateApp({ prepare, initScript } = {}) {
   NodeAssert.ok(
     NodeFS.existsSync(serverBin),
     "Build the server first: node apps/server/scripts/cli.ts build",
+  );
+  // The server build bundles the web app only when it is already built; without
+  // it the server starts and every page is empty.
+  NodeAssert.ok(
+    NodeFS.existsSync(NodePath.join(root, "apps/server/dist/client/index.html")),
+    "The server build has no web app. Build it first (from apps/web: node ../../node_modules/vite-plus/bin/vp build), then run node apps/server/scripts/cli.ts build again.",
   );
   const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "studio-mods-"));
   const modsDir = NodePath.join(home, "userdata/mods");

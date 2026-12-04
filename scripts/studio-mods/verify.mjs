@@ -2,7 +2,8 @@
 //
 //   node scripts/studio-mods/verify.mjs /absolute/owned/report-dir
 //
-// Builds nothing: run `node apps/server/scripts/cli.ts build` first. Starts the
+// Builds nothing: build the web app, then run `node apps/server/scripts/cli.ts
+// build`, first. Without a report folder, evidence goes to a temporary one. Starts the
 // server in a new temporary home with the example mods plus a probe mod that
 // tries to reach the network, approves them in Settings > Mods, runs a mod
 // command from the palette, and checks the probe never reached the network.
@@ -12,10 +13,15 @@ import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
 
-import { approveListedMods, root, startPrivateApp, waitForPendingMods } from "./harness.mjs";
+import {
+  approveListedMods,
+  reportDir,
+  root,
+  startPrivateApp,
+  waitForPendingMods,
+} from "./harness.mjs";
 
-const out = NodePath.resolve(process.argv[2] ?? ".studio-build-evidence/mods");
-NodeFS.mkdirSync(out, { recursive: true });
+const out = reportDir(process.argv[2], "studio-mods-evidence");
 
 // Anything the probe mod manages to send lands here.
 const leaks = [];

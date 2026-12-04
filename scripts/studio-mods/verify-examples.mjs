@@ -2,7 +2,8 @@
 //
 //   node scripts/studio-mods/verify-examples.mjs /absolute/owned/report-dir
 //
-// Builds nothing: run `node apps/server/scripts/cli.ts build` first. For each
+// Builds nothing: build the web app, then run `node apps/server/scripts/cli.ts
+// build`, first. Without a report folder, evidence goes to a temporary one. For each
 // folder it runs `specweave-studio mods validate`, then starts the built
 // server in a new private home with all of them installed, approves each in
 // Settings > Mods and runs every command the mod registered from the palette,
@@ -28,14 +29,14 @@ import * as NodeURL from "node:url";
 import { buildFixtures, PERMISSION_EVENTS } from "./example-fixtures.mjs";
 import {
   approveListedMods,
+  reportDir,
   root,
   serverBin,
   startPrivateApp,
   waitForPendingMods,
 } from "./harness.mjs";
 
-const out = NodePath.resolve(process.argv[2] ?? ".studio-build-evidence/mod-examples");
-NodeFS.mkdirSync(out, { recursive: true });
+const out = reportDir(process.argv[2], "studio-mod-examples");
 
 // The host's own message and tree checks, so a tree is judged by the code
 // that decides whether the app draws it. The file is TypeScript with no
@@ -278,6 +279,10 @@ try {
         }
         if (hasData && pane.text === panes.get(command.name).emptyText)
           fail(name, `${set} fixtures: pane "${pane.id}" shows none of the data`);
+        // The largest data must replace the small data, or this pass proves nothing.
+        if (set === "small") panes.get(command.name).smallText = pane.text;
+        else if (hasData && pane.text === panes.get(command.name).smallText)
+          fail(name, `max fixtures: pane "${pane.id}" still shows the small data`);
         if (set === "small" && index === 0) {
           // The close button holds focus when a pane opens; its ring is not part of the mod.
           await page.evaluate(() => document.activeElement?.blur?.());

@@ -8,7 +8,7 @@ export function register(on) {
   const SAMPLE_MS = 60_000;
   const MIN_TRACKED_MINUTES = 5;
   let providers = [];
-  // name -> [{ at, percent }], the newest 120.
+  // name -> [{ at, percent }], at most 120 from the first reading to the latest.
   const history = new Map();
 
   const clip = (text, max) => {
@@ -39,7 +39,14 @@ export function register(on) {
       )
         continue;
       points.push({ at: now, percent: provider.usedPercent });
-      history.set(provider.name, points.slice(-MAX_POINTS));
+      // When the line is full, every second older point goes, so it still
+      // starts where the readings started and only gets coarser.
+      history.set(
+        provider.name,
+        points.length > MAX_POINTS
+          ? points.filter((_, index) => index % 2 === 1 || index >= MAX_POINTS / 2)
+          : points,
+      );
     }
   };
 
