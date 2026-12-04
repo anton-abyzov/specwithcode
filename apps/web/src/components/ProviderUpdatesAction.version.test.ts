@@ -32,9 +32,7 @@ describe("provider update batch summary", () => {
       text: "Updated 1 machine.",
       allUpdated: true,
     });
-    expect(
-      summarizeProviderUpdateBatch([{ text: "nothing changed", tone: "warning" }]),
-    ).toEqual({
+    expect(summarizeProviderUpdateBatch([{ text: "nothing changed", tone: "warning" }])).toEqual({
       text: "0 of 1 updated · 1 needs attention. See the row for why.",
       allUpdated: false,
     });

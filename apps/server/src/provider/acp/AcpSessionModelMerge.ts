@@ -29,7 +29,9 @@ export function mergeSessionModelsIntoCatalog(
     const live = sessionBySlug.get(model.slug);
     const base = live ?? model;
     // One default: the session's current model when the catalog lists it, else the catalog's.
-    const isDefault = sessionDefault ? model.slug === sessionDefault.slug : model.isDefault === true;
+    const isDefault = sessionDefault
+      ? model.slug === sessionDefault.slug
+      : model.isDefault === true;
     const { isDefault: _previous, ...rest } = base;
     return isDefault ? { ...rest, isDefault: true } : rest;
   });

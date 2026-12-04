@@ -32,7 +32,9 @@ describe("Gemini CLI's auth source", () => {
     });
     expect(vertex).toEqual({ method: "vertex-ai", keySource: null });
     expect(geminiAuthSourceLabel(vertex)).toBe("Vertex AI");
-    expect(geminiAuthSourceLabel(describeGeminiAuthSource({ settings: null, environment: {} }))).toBeNull();
+    expect(
+      geminiAuthSourceLabel(describeGeminiAuthSource({ settings: null, environment: {} })),
+    ).toBeNull();
   });
 
   it("says which credential Google rejected and how to fix it", () => {
@@ -41,9 +43,9 @@ describe("Gemini CLI's auth source", () => {
     const message = geminiInvalidKeyMessage({ method: "gemini-api-key", keySource: "saved-key" });
     expect(message).toContain("the key Gemini CLI saved in this machine's keychain");
     expect(message).toContain("Settings > Providers > Gemini CLI");
-    expect(geminiInvalidKeyMessage({ method: "gemini-api-key", keySource: "GEMINI_API_KEY" })).toContain(
-      "GEMINI_API_KEY environment variable",
-    );
+    expect(
+      geminiInvalidKeyMessage({ method: "gemini-api-key", keySource: "GEMINI_API_KEY" }),
+    ).toContain("GEMINI_API_KEY environment variable");
   });
 
   it("rewrites only Gemini's invalid-key prompt failure", () => {
@@ -54,9 +56,9 @@ describe("Gemini CLI's auth source", () => {
         new EffectAcpErrors.AcpRequestError({ code: -32603, errorMessage }),
         environment,
       );
-    expect(JSON.stringify(fail("gemini", "API key not valid. Please pass a valid API key."))).toContain(
-      "Google rejected the Gemini API key",
-    );
+    expect(
+      JSON.stringify(fail("gemini", "API key not valid. Please pass a valid API key.")),
+    ).toContain("Google rejected the Gemini API key");
     expect(JSON.stringify(fail("github-copilot-cli", "API key not valid."))).not.toContain(
       "Google rejected",
     );

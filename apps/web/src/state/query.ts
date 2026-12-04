@@ -39,8 +39,7 @@ export function formatEnvironmentQueryError(cause: Cause.Cause<unknown>): string
 export const UNREADABLE_ANSWER =
   "SpecWithCode could not read the machine's answer. Try again; if it repeats, update SpecWithCode on that machine.";
 /** Said only when a failure carries no text at all. */
-export const UNEXPLAINED_FAILURE =
-  "The machine refused the request without saying why. Try again.";
+export const UNEXPLAINED_FAILURE = "The machine refused the request without saying why. Try again.";
 
 function errorText(error: unknown): string | null {
   if (error instanceof Error && error.message.trim().length > 0) return error.message;

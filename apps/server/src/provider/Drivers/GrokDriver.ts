@@ -109,7 +109,10 @@ export const GrokDriver: ProviderDriver<GrokSettings, GrokDriverEnv> = {
       // the one `grok update` keeps current (see grokBinaryPreference.ts).
       // Resolved again on every status check: `grok update` can create Grok's own
       // install after this instance started, and the next session must run it.
-      const resolvePreferredBinary = preferredGrokBinaryPath(configured.binaryPath, processEnv).pipe(
+      const resolvePreferredBinary = preferredGrokBinaryPath(
+        configured.binaryPath,
+        processEnv,
+      ).pipe(
         Effect.provideService(FileSystem.FileSystem, fileSystem),
         Effect.provideService(Path.Path, path),
       );

@@ -29,13 +29,19 @@ describe("Install / update agent button", () => {
 
   it("is disabled and says so when the install is current (Gemini CLI on m1)", () => {
     expect(
-      acpAgentInstallButton(provider({ installed: true, version: "0.72.0", status: "warning" }), false),
+      acpAgentInstallButton(
+        provider({ installed: true, version: "0.72.0", status: "warning" }),
+        false,
+      ),
     ).toEqual({ action: "current", label: "Up to date (v0.72.0)", disabled: true });
   });
 
   it("still lets a broken install be repaired", () => {
     expect(
-      acpAgentInstallButton(provider({ installed: true, version: "0.72.0", status: "error" }), false),
+      acpAgentInstallButton(
+        provider({ installed: true, version: "0.72.0", status: "error" }),
+        false,
+      ),
     ).toMatchObject({ action: "reinstall", disabled: false });
   });
 

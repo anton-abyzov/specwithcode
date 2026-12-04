@@ -8,7 +8,11 @@ import { compareSemverVersions } from "@specweave-studio/shared/semver";
  */
 export function withRegistryAvailableVersion(
   inspection:
-    | { readonly status: string; readonly version?: string | null; readonly availableVersion?: string }
+    | {
+        readonly status: string;
+        readonly version?: string | null;
+        readonly availableVersion?: string;
+      }
     | { readonly status: "failed"; readonly message: string },
   provider: ServerProvider,
 ): ServerProvider {

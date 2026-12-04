@@ -576,43 +576,43 @@ export function buildCheckedAcpRegistrySnapshot(
   return withRegistryAvailableVersion(
     input.inspection,
     baseSnapshot({
-    ...input,
-    ...(input.inspection.status === "ready" && input.inspection.documentationUrl
-      ? { documentationUrl: input.inspection.documentationUrl }
-      : {}),
-    installed: readiness.installed,
-    version: readiness.version,
-    // A failed discovery probe on a ready installation is a warning, not an
-    // outage: the agent binary is present and a real turn may still work
-    // (for example after the user completes authentication).
-    status: probeFailed ? "warning" : readiness.status,
-    auth: input.probe
-      ? {
-          // Discovery sessions and an empty auth-method list do not prove sign-in.
-          status: "unknown",
-          canLogout: input.probe.probe.sessionManagement.canLogout,
-          // The configured sign-in says how turns are billed: Gemini's
-          // "vertex-ai" bills a Google Cloud project per token.
-          ...(input.settings.authMethodId ? { type: input.settings.authMethodId } : {}),
-        }
-      : input.probeError?.reason === "authentication_failed"
-        ? {
-            status: "unauthenticated",
-            ...(advertisedAuthMethod
-              ? { type: advertisedAuthMethod.type, label: advertisedAuthMethod.name }
-              : {}),
-            ...(input.probeError.authAction === undefined
-              ? {}
-              : { action: input.probeError.authAction }),
-            ...(refusal === undefined ? {} : { refusal }),
-          }
-        : { status: "unknown" },
-    ...(input.probeError
-      ? { message: authenticationMessage ?? input.probeError.message }
-      : readiness.message
-        ? { message: readiness.message }
+      ...input,
+      ...(input.inspection.status === "ready" && input.inspection.documentationUrl
+        ? { documentationUrl: input.inspection.documentationUrl }
         : {}),
-  }),
+      installed: readiness.installed,
+      version: readiness.version,
+      // A failed discovery probe on a ready installation is a warning, not an
+      // outage: the agent binary is present and a real turn may still work
+      // (for example after the user completes authentication).
+      status: probeFailed ? "warning" : readiness.status,
+      auth: input.probe
+        ? {
+            // Discovery sessions and an empty auth-method list do not prove sign-in.
+            status: "unknown",
+            canLogout: input.probe.probe.sessionManagement.canLogout,
+            // The configured sign-in says how turns are billed: Gemini's
+            // "vertex-ai" bills a Google Cloud project per token.
+            ...(input.settings.authMethodId ? { type: input.settings.authMethodId } : {}),
+          }
+        : input.probeError?.reason === "authentication_failed"
+          ? {
+              status: "unauthenticated",
+              ...(advertisedAuthMethod
+                ? { type: advertisedAuthMethod.type, label: advertisedAuthMethod.name }
+                : {}),
+              ...(input.probeError.authAction === undefined
+                ? {}
+                : { action: input.probeError.authAction }),
+              ...(refusal === undefined ? {} : { refusal }),
+            }
+          : { status: "unknown" },
+      ...(input.probeError
+        ? { message: authenticationMessage ?? input.probeError.message }
+        : readiness.message
+          ? { message: readiness.message }
+          : {}),
+    }),
   );
 }
 

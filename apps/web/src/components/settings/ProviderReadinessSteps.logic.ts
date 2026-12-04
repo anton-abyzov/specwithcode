@@ -13,7 +13,9 @@ export interface ReadinessStep {
  * single step left, read from the machine's own snapshot.
  */
 export function providerReadinessSteps(
-  provider: Pick<ServerProvider, "installed" | "version" | "status" | "auth" | "models"> | undefined,
+  provider:
+    | Pick<ServerProvider, "installed" | "version" | "status" | "auth" | "models">
+    | undefined,
 ): ReadonlyArray<ReadinessStep> {
   const installed = provider?.installed === true;
   const version = provider?.version?.replace(/^v/u, "");

@@ -76,7 +76,10 @@ export function ProviderUpdatePlan({
   const start = async (snapshot: readonly ProviderUpdatePlanRow[] = chosen, force = false) => {
     if (pending.current) return;
     if (snapshot.length === 0) {
-      setSummary({ text: "Nothing selected. Tick a machine that can be updated.", allUpdated: false });
+      setSummary({
+        text: "Nothing selected. Tick a machine that can be updated.",
+        allUpdated: false,
+      });
       return;
     }
     pending.current = true;
@@ -166,59 +169,61 @@ export function ProviderUpdatePlan({
               >
                 {/* Only the summary toggles the checkbox; output and commands below can be selected. */}
                 <label className="flex items-start gap-3">
-                <span className="flex h-5 shrink-0 items-center">
-                  <Checkbox
-                    aria-label={`${row.machineLabel}: ${PROVIDER_DISPLAY_NAMES[row.driver] ?? row.driver} (${row.instanceId})`}
-                    checked={selected.has(row.key) && !row.reason}
-                    disabled={busy || !!row.reason}
-                    onCheckedChange={(checked) =>
-                      setSelected((old) => {
-                        const next = new Set(old);
-                        if (checked) next.add(row.key);
-                        else next.delete(row.key);
-                        return next;
-                      })
-                    }
-                  />
-                </span>
-                <div className="min-w-0 flex-1 space-y-0.5 text-sm leading-5">
-                  <div className="flex items-center gap-1.5 font-medium" data-row-title="">
-                    <ProviderInstanceIcon
-                      driverKind={row.provider.driver}
-                      displayName={row.provider.displayName ?? row.instanceId}
-                      acpRegistryIconUrl={
-                        row.provider.driver === "acpRegistry" ? row.provider.iconUrl : undefined
+                  <span className="flex h-5 shrink-0 items-center">
+                    <Checkbox
+                      aria-label={`${row.machineLabel}: ${PROVIDER_DISPLAY_NAMES[row.driver] ?? row.driver} (${row.instanceId})`}
+                      checked={selected.has(row.key) && !row.reason}
+                      disabled={busy || !!row.reason}
+                      onCheckedChange={(checked) =>
+                        setSelected((old) => {
+                          const next = new Set(old);
+                          if (checked) next.add(row.key);
+                          else next.delete(row.key);
+                          return next;
+                        })
                       }
-                      openModelPreset={row.provider.openModelPreset}
-                      className="size-4"
-                      iconClassName="size-3.5"
                     />
-                    <span className="min-w-0">
-                      {row.machineLabel} ·{" "}
-                      {row.driver === "acpRegistry"
-                        ? (row.provider.displayName ?? row.instanceId)
-                        : (PROVIDER_DISPLAY_NAMES[row.driver] ?? row.driver)}
-                    </span>
-                  </div>
-                  <div className="text-muted-foreground" data-row-version="">
-                    {describeProviderVersionChange(
-                      row.provider.version,
-                      row.provider.versionAdvisory?.latestVersion,
-                    )}
-                  </div>
-                  <div className="pt-1">
-                    <span
-                      role="status"
-                      className={cn(
-                        "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs",
-                        result?.tone ? TONE_PILL[result.tone] : "border-border text-muted-foreground",
+                  </span>
+                  <div className="min-w-0 flex-1 space-y-0.5 text-sm leading-5">
+                    <div className="flex items-center gap-1.5 font-medium" data-row-title="">
+                      <ProviderInstanceIcon
+                        driverKind={row.provider.driver}
+                        displayName={row.provider.displayName ?? row.instanceId}
+                        acpRegistryIconUrl={
+                          row.provider.driver === "acpRegistry" ? row.provider.iconUrl : undefined
+                        }
+                        openModelPreset={row.provider.openModelPreset}
+                        className="size-4"
+                        iconClassName="size-3.5"
+                      />
+                      <span className="min-w-0">
+                        {row.machineLabel} ·{" "}
+                        {row.driver === "acpRegistry"
+                          ? (row.provider.displayName ?? row.instanceId)
+                          : (PROVIDER_DISPLAY_NAMES[row.driver] ?? row.driver)}
+                      </span>
+                    </div>
+                    <div className="text-muted-foreground" data-row-version="">
+                      {describeProviderVersionChange(
+                        row.provider.version,
+                        row.provider.versionAdvisory?.latestVersion,
                       )}
-                    >
-                      {result?.tone === "progress" && <Spinner className="size-3" />}
-                      {result?.text ?? row.reason ?? "Ready to update"}
-                    </span>
+                    </div>
+                    <div className="pt-1">
+                      <span
+                        role="status"
+                        className={cn(
+                          "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs",
+                          result?.tone
+                            ? TONE_PILL[result.tone]
+                            : "border-border text-muted-foreground",
+                        )}
+                      >
+                        {result?.tone === "progress" && <Spinner className="size-3" />}
+                        {result?.text ?? row.reason ?? "Ready to update"}
+                      </span>
+                    </div>
                   </div>
-                </div>
                 </label>
                 <div className="space-y-0.5 ps-8 text-sm leading-5">
                   {result?.output && result.tone !== "progress" && result.tone !== "success" && (

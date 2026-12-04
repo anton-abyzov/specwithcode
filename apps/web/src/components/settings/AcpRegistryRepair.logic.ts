@@ -16,7 +16,9 @@ const bare = (version: string | null | undefined) => version?.replace(/^v/u, "")
  * the registry lists a newer version, Up to date (vX) and disabled otherwise.
  */
 export function acpAgentInstallButton(
-  provider: Pick<ServerProvider, "installed" | "version" | "registryAvailableVersion" | "status"> | undefined,
+  provider:
+    | Pick<ServerProvider, "installed" | "version" | "registryAvailableVersion" | "status">
+    | undefined,
   pending: boolean,
 ): AcpAgentInstallButton {
   if (!provider) {
@@ -38,7 +40,11 @@ export function acpAgentInstallButton(
   const installed = bare(provider.version);
   // An install that reports an error can still be repaired; only a healthy one is "up to date".
   if (provider.status === "error") {
-    return { action: "reinstall", label: pending ? "Reinstalling…" : "Reinstall", disabled: pending };
+    return {
+      action: "reinstall",
+      label: pending ? "Reinstalling…" : "Reinstall",
+      disabled: pending,
+    };
   }
   return {
     action: "current",

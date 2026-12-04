@@ -16,9 +16,9 @@ describe("Grok binary preference", () => {
       ),
     ).toBe(true);
     expect(isAppPinnedGrokCopy("/Users/a/.grok/downloads/grok-1.0.100-macos-aarch64")).toBe(false);
-    expect(isAppPinnedGrokCopy("C:\\Users\\a\\.specwithcode\\tools\\grok-build\\1.0.78\\grok.exe")).toBe(
-      true,
-    );
+    expect(
+      isAppPinnedGrokCopy("C:\\Users\\a\\.specwithcode\\tools\\grok-build\\1.0.78\\grok.exe"),
+    ).toBe(true);
   });
 
   it("finds Grok's own install under GROK_HOME, else ~/.grok", () => {

@@ -352,8 +352,7 @@ export function makeAcpRegistryAdapterV2(options: AcpRegistryAdapterV2Options) {
           turns: { ...AcpProviderCapabilitiesV2.turns, supportsSteeringByInterruptRestart: false },
         }
       : AcpProviderCapabilitiesV2,
-    promptFailure: (cause) =>
-      acpRegistryPromptFailure(registryAgentId, cause, options.environment),
+    promptFailure: (cause) => acpRegistryPromptFailure(registryAgentId, cause, options.environment),
     // Per-agent exceptions (Mistral Vibe, Devin): see the note above
     // registerMistralVibeAcpExtensions before adding any more.
     ...(registryAgentId === "mistral-vibe"
