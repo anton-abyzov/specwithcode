@@ -73,6 +73,7 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import { writeFileStringAtomically } from "./atomicWrite.ts";
+import { makePendingProjectOverrides } from "./serverSettingsPendingOverrides.ts";
 import { settingsFileEvents } from "./settingsFileWatcher.ts";
 import * as ServerConfig from "./config.ts";
 import { type DeepPartial, deepMerge } from "@specweave-studio/shared/Struct";
@@ -143,9 +144,6 @@ const foldProviderInstanceEnabledFlags = (settings: ServerSettings): ServerSetti
     providerInstances: providerInstances as ServerSettings["providerInstances"],
   };
 };
-
-/** How long project override changes applied in memory wait to share one save. */
-const UNSAVED_PROJECT_OVERRIDES_SAVE_DELAY = Duration.millis(100);
 
 const normalizeServerSettings = (
   settings: ServerSettings,
@@ -774,11 +772,12 @@ export class ServerSettingsService extends Context.Service<
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
     /**
-     * Applies project override changes so every later read sees them, then
-     * saves them to the file without the caller waiting for the disk. For
-     * values seeded best effort, such as a new project's defaults: a save that
-     * fails is logged and reads show what the file holds again.
-     * Absent from test doubles built by hand; callers fall back to `updateSettings`.
+     * Applies seeded project overrides, such as a new project's defaults.
+     * Returns once they are journaled durably and every read and change event
+     * shows them; the settings file is saved shortly after (see
+     * `serverSettingsPendingOverrides.ts`). Changes the team rules refuse take
+     * `updateSettings`. Absent from test doubles built by hand; callers fall
+     * back to `updateSettings`.
      */
     readonly applyProjectOverridesThenPersist?: (
       changes: NonNullable<ServerSettingsPatch["projectSettingsOverrideChanges"]>,
@@ -1327,6 +1326,11 @@ const make = Effect.gen(function* () {
   const emitChange = (settings: ServerSettings) =>
     PubSub.publish(changesPubSub, settings).pipe(Effect.asVoid);
 
+  // Seeds recorded in the journal but not yet in the settings file. The cache
+  // below holds the file plus these, so every read, snapshot and change event
+  // shows one view, and every write saves them.
+  const pendingOverrides = yield* makePendingProjectOverrides(settingsPath);
+
   const readConfigExists = fs.exists(settingsPath).pipe(
     Effect.mapError(
       (cause) =>
@@ -1647,7 +1651,7 @@ const make = Effect.gen(function* () {
 
   // A failed read is not kept: the next read retries instead of replaying the failure.
   const settingsCache = yield* Cache.makeWith<typeof cacheKey, ServerSettings, ServerSettingsError>(
-    () => loadSettingsFromDisk,
+    () => loadSettingsFromDisk.pipe(Effect.map(pendingOverrides.overlay)),
     {
       capacity: 1,
       timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
@@ -2359,6 +2363,8 @@ const make = Effect.gen(function* () {
             return materializedExit.value;
           }),
         );
+        // The file now holds every pending seed: `current` came from the cache.
+        yield* pendingOverrides.saved;
         yield* Cache.set(settingsCache, cacheKey, next);
         yield* emitChange(next);
         // The instance outlived its tombstone: keep its sign-in, drop the tombstone.
@@ -2636,8 +2642,14 @@ const make = Effect.gen(function* () {
 
     const startup = Effect.gen(function* () {
       yield* startWatcher;
+      // Seeds a server that stopped before saving them left in the journal.
+      const recovered = yield* pendingOverrides.recover;
       yield* Cache.invalidate(settingsCache, cacheKey);
       yield* getSettingsFromCache;
+      if (recovered > 0) {
+        yield* savePendingProjectOverrides;
+        yield* pendingOverrides.scheduleSave(savePendingProjectOverrides, watcherScope);
+      }
     });
 
     const startupExit = yield* Effect.exit(startup);
@@ -2737,90 +2749,42 @@ const make = Effect.gen(function* () {
       patch,
     );
 
-  // Project override changes shown to readers while their save is in flight.
-  const unsavedProjectOverrides = new Set<ServerSettingsPatch>();
-  // Typed override keys laid over settings that are already normalized: the
-  // patch recomputes the views derived from the overrides, so nothing here
-  // needs the encode and decode pass a save makes.
-  const withUnsavedProjectOverrides = (settings: ServerSettings): ServerSettings => {
-    let next = settings;
-    for (const patch of unsavedProjectOverrides) next = applyServerSettingsPatch(next, patch);
-    return next;
-  };
-
-  // One save for every change that arrived while it waited: creating several
-  // projects in a row writes the file once, and none of them waits for it.
-  let unsavedProjectOverridesSave = false;
-  const saveUnsavedProjectOverrides: Effect.Effect<void> = Effect.suspend(() => {
-    const patches = [...unsavedProjectOverrides];
-    if (patches.length === 0) return Effect.void;
-    return updateAndPersistSettings(
-      (current) =>
-        Effect.succeed(
-          patches.reduce((next, patch) => applyServerSettingsPatch(next, patch), current),
-        ),
-      {},
-    ).pipe(
-      Effect.asVoid,
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Could not save project settings applied in memory", { cause }),
-      ),
-      // Saved or not, the file is what reads show from here on.
-      Effect.andThen(
-        Effect.sync(() => {
-          for (const patch of patches) unsavedProjectOverrides.delete(patch);
-        }),
-      ),
-      Effect.andThen(getSettingsFromCache),
-      Effect.flatMap((saved) => emitChange(withUnsavedProjectOverrides(saved))),
-      Effect.ignoreCause({ log: true }),
-    );
-  });
-  const scheduleUnsavedProjectOverridesSave: Effect.Effect<void> = Effect.suspend(() => {
-    if (unsavedProjectOverridesSave) return Effect.void;
-    unsavedProjectOverridesSave = true;
-    return Effect.sleep(UNSAVED_PROJECT_OVERRIDES_SAVE_DELAY).pipe(
-      // Also when the server stops during the wait, so the changes still reach the file.
-      Effect.ensuring(
-        Effect.suspend(() => {
-          unsavedProjectOverridesSave = false;
-          return saveUnsavedProjectOverrides;
-        }),
-      ),
-      Effect.ignoreCause({ log: true }),
-      Effect.andThen(
-        Effect.suspend(() =>
-          unsavedProjectOverrides.size === 0 ? Effect.void : scheduleUnsavedProjectOverridesSave,
-        ),
-      ),
-      Effect.forkIn(watcherScope),
-      Effect.asVoid,
-    );
-  });
+  // One full write saves every pending seed, unless an ordinary write did.
+  const savePendingProjectOverrides = pendingOverrides.saveWith(
+    updateAndPersistSettings(Effect.succeed, {}),
+  );
 
   const applyProjectOverridesThenPersist: NonNullable<
     ServerSettingsService["Service"]["applyProjectOverridesThenPersist"]
   > = (changes) =>
     Effect.gen(function* () {
-      const patch: ServerSettingsPatch = { projectSettingsOverrideChanges: changes };
-      const current = withUnsavedProjectOverrides(yield* getSettingsFromCache);
-      const next = applyServerSettingsPatch(current, patch);
-      // Refused by the team's rules: the ordinary write reports why.
-      if (teamRulesSettingsRefusal(yield* currentTeamRules, current, next) !== null) {
-        return yield* Effect.asVoid(updateSettings(patch));
+      const teamRules = yield* currentTeamRules;
+      // Under the write lock, so a seed and an ordinary write never interleave:
+      // a later write starts from settings that hold the seed, and wins.
+      const admitted = yield* writeSemaphore.withPermits(1)(
+        pendingOverrides.admit(changes, {
+          current: getSettingsFromCache,
+          // Refused by the team's rules: the ordinary write reports why.
+          refused: (current, next) => teamRulesSettingsRefusal(teamRules, current, next) !== null,
+          accept: (next) =>
+            Cache.set(settingsCache, cacheKey, next).pipe(Effect.andThen(emitChange(next))),
+        }),
+      );
+      if (admitted === undefined) {
+        return yield* Effect.asVoid(updateSettings({ projectSettingsOverrideChanges: changes }));
       }
-      // Until the save ends, reads lay the changes over the saved settings,
-      // so a write that started earlier cannot hide them.
-      unsavedProjectOverrides.add(patch);
-      yield* emitChange(next);
-      yield* scheduleUnsavedProjectOverridesSave;
+      if (teamRules.status !== "none") {
+        yield* recordTeamRulesSettingsChange(
+          changedSettingPaths(admitted.before, admitted.after),
+        ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      }
+      yield* pendingOverrides.scheduleSave(savePendingProjectOverrides, watcherScope);
     });
 
   return {
     start,
     ready: Deferred.await(startedDeferred),
     getSettings: getSettingsFromCache.pipe(
-      Effect.map(withUnsavedProjectOverrides),
       Effect.flatMap(materializeProviderEnvironmentSecrets),
       Effect.map(resolveTextGenerationProvider),
     ),
