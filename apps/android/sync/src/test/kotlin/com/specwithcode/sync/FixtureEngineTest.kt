@@ -396,6 +396,11 @@ class ContractTest {
         assertEquals("Grok Build", grokIdentity.provider)
         assertEquals("Default", grokIdentity.model)
         assertEquals("Grok Build", ThreadIdentity.from(com.specwithcode.wire.ModelSelection("cursor", "composer-2.5"), listOf(com.specwithcode.wire.ServerProviderSummary("cursor", "cursor"))).provider)
+        // The snapshot's account-qualified or former name never reaches a thread label.
+        for ((driver, shown) in listOf("cursor" to "Grok Build (Cursor account)", "cursor" to "Cursor", "grok" to "Grok Build")) {
+            val summary = com.specwithcode.wire.ServerProviderSummary(driver, driver, displayName = shown)
+            assertEquals("Grok Build", ThreadIdentity.from(com.specwithcode.wire.ModelSelection(driver, "composer-2.5"), listOf(summary)).provider)
+        }
         assertEquals("Default", ModelChoice.withoutMaker("Grok Build", "Grok Build"))
         assertEquals("Grok 4.7", ModelChoice.withoutMaker("Grok 4.7", "Grok Build"))
         assertNull(ThreadIdentity.Unknown.agentName)
