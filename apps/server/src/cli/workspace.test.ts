@@ -544,14 +544,14 @@ target:
 
   it.effect("keeps the record of a routine created under a key another one moved from", () =>
     Effect.gen(function* () {
-      const { app, files, env } = harness({
-        app: makeFakeApp({ projects: [shop], tasks: [watch("r-1", "One")] }),
-      });
-      const plain = "      - name: Watch\n        prompt: One\n        manual: true\n";
-      files.set(FILE, routinesHead + plain);
-      assert.strictEqual((yield* runApply(env, input)).exitCode, EXIT_OK);
-      // The first is pinned by id; a second of the same name is new.
       for (const order of [0, 1]) {
+        const { app, files, env } = harness({
+          app: makeFakeApp({ projects: [shop], tasks: [watch("r-1", "One")] }),
+        });
+        const plain = "      - name: Watch\n        prompt: One\n        manual: true\n";
+        files.set(FILE, routinesHead + plain);
+        assert.strictEqual((yield* runApply(env, input)).exitCode, EXIT_OK);
+        // The first is pinned by id; a second of the same name is new, in either list order.
         const pinnedEntry =
           "      - name: Watch\n        id: r-1\n        prompt: One\n        manual: true\n";
         const added = "      - name: Watch\n        prompt: Two\n        manual: true\n";
@@ -564,7 +564,39 @@ target:
         assert.strictEqual(records[`routine-id:${ROOT}::r-1`]?.id, "r-1");
         assert.strictEqual(records[`routine:${ROOT}::Watch`]?.id, created);
         assert.strictEqual(app.tasks[0]?.prompt, "One", "the pinned routine was not taken by name");
+        assert.strictEqual((yield* runPlan(env, input)).exitCode, EXIT_OK);
       }
+    }),
+  );
+
+  it.effect("reads no other routine's record when the file moves an id between entries", () =>
+    Effect.gen(function* () {
+      const hook = (id: string) => ({
+        ...watch(id, id),
+        schedule: { type: "webhook", signature: { header: "x-sig", encoding: "hex", prefix: "" } },
+        secret: `stored-${id}`,
+      });
+      const { app, files, env } = harness({
+        app: makeFakeApp({ projects: [shop], tasks: [hook("r-1"), hook("r-2")] }),
+        variables: { SIG_1: "value-one", SIG_2: "value-two" },
+      });
+      const entry = (id: string | null, prompt: string, ref: string) =>
+        `      - name: Watch\n${id === null ? "" : `        id: ${id}\n`}        prompt: ${prompt}\n        webhook:\n          signature:\n            header: x-sig\n            secretRef: env:${ref}\n`;
+      files.set(FILE, routinesHead + entry("r-1", "r-1", "SIG_1") + entry("r-2", "r-2", "SIG_2"));
+      assert.strictEqual((yield* runApply(env, input)).exitCode, EXIT_OK);
+      files.set(FILE, routinesHead + entry(null, "r-1", "SIG_1") + entry("r-2", "r-2", "SIG_2"));
+      assert.strictEqual((yield* runApply(env, input)).exitCode, EXIT_OK);
+      // The id moves to the other entry, and the one that lost it takes the first one's reference.
+      files.set(FILE, routinesHead + entry("r-1", "r-1", "SIG_1") + entry(null, "r-2", "SIG_1"));
+      const swapped = yield* runApply(env, input);
+      assert.strictEqual(swapped.exitCode, EXIT_OK, swapped.err + swapped.out);
+      assert.strictEqual(app.tasks[1]?.secret, "value-one", "its secret was written again");
+      assert.strictEqual(app.tasks[0]?.secret, "stored-r-1", "the other was left as it was");
+      const records = recordsOf(files);
+      assert.strictEqual(records[`routine:${ROOT}::Watch`]?.id, "r-2");
+      assert.strictEqual(records[`routine-id:${ROOT}::r-1`]?.id, "r-1");
+      assert.strictEqual(records[`routine-id:${ROOT}::r-2`], undefined);
+      assert.strictEqual((yield* runPlan(env, input)).exitCode, EXIT_OK);
     }),
   );
 

@@ -446,11 +446,17 @@ export const buildPlan = (input: {
       // The same routine may be on record under another key: before the entry was
       // given an id, or under the name it had. That record moves to this key.
       const matchedId = match.id;
+      // What is on record under this key may be another routine's, when the file
+      // moved an id from one entry to another; then it says nothing about this one.
+      const own =
+        direct !== undefined && (direct.id === undefined || direct.id === matchedId)
+          ? direct
+          : undefined;
       const earlier =
-        direct === undefined
+        own === undefined
           ? recordedHere.find(([otherKey, entry]) => otherKey !== key && entry.id === matchedId)
           : undefined;
-      const recorded = direct ?? earlier?.[1];
+      const recorded = own ?? earlier?.[1];
       // The old key is dropped with this entry's own change, unless another entry of
       // the file is recorded under it.
       const moved = earlier !== undefined && !answered.has(earlier[0]) ? [earlier[0]] : [];
