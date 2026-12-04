@@ -13,17 +13,36 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as NodeOS from "node:os";
 
+import { takeLoginShellPathPrefetch } from "./loginShellPathPrefetch.ts";
+
 function logPathHydrationWarning(message: string, error?: unknown): void {
   process.stderr.write(
     `[server] ${message} ${error instanceof Error ? error.message : (error ?? "")}\n`,
   );
 }
 
-function hydratePosixPath(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): void {
+/** The PATH a login shell already gave to the prefetch started with the process. */
+export interface PrefetchedLoginShellPath {
+  readonly shell: string;
+  readonly path: string | undefined;
+}
+
+export function hydratePosixPath(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+  prefetched?: PrefetchedLoginShellPath,
+  readPath: (shell: string) => string | undefined = readPathFromLoginShell,
+): void {
   let shellPath: string | undefined;
   for (const shell of listLoginShellCandidates(platform, env.SHELL)) {
+    // A prefetch that got no PATH falls through to the read below, which
+    // reports why the shell failed.
+    if (prefetched?.shell === shell && prefetched.path) {
+      shellPath = prefetched.path;
+      break;
+    }
     try {
-      shellPath = readPathFromLoginShell(shell);
+      shellPath = readPath(shell);
     } catch (error) {
       logPathHydrationWarning(`Failed to read PATH from login shell ${shell}.`, error);
     }
@@ -90,7 +109,12 @@ export const fixPath = Effect.fn("fixPath")(function* (): Effect.fn.Return<
       }),
     ),
   );
-  yield* Effect.sync(() => hydratePosixPath(env, platform)).pipe(
+  const prefetch = takeLoginShellPathPrefetch();
+  const prefetched =
+    prefetch === undefined
+      ? undefined
+      : { shell: prefetch.shell, path: yield* Effect.promise(() => prefetch.path) };
+  yield* Effect.sync(() => hydratePosixPath(env, platform, prefetched)).pipe(
     Effect.catchDefect((defect) =>
       Effect.sync(() => {
         logPathHydrationWarning("Failed to hydrate PATH from the user environment.", defect);

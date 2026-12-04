@@ -8,12 +8,7 @@ import {
 } from "@specweave-studio/contracts";
 import * as Schema from "effect/Schema";
 
-import {
-  ConfigurationError,
-  CursorSdkError,
-  RateLimitError,
-  UnknownAgentError,
-} from "../../provider/cursorSdk.ts";
+import { cursorSdk } from "../../provider/cursorSdk.ts";
 import { ProviderAdapterTurnStartError } from "../ProviderAdapter.ts";
 import { makeProviderFailure } from "../ProviderFailure.ts";
 import { CURSOR_PROVIDER, CursorAgentSdkRunnerError } from "./CursorAgentSdk.ts";
@@ -26,6 +21,8 @@ import {
   cursorTurnStartCause,
   isCursorUsageLimitCode,
 } from "./cursorFailure.ts";
+
+const { ConfigurationError, CursorSdkError, RateLimitError, UnknownAgentError } = cursorSdk();
 
 const instanceId = ProviderInstanceId.make("cursor");
 const isProviderSetupError = Schema.is(ProviderSetupError);

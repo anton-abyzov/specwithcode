@@ -19,7 +19,9 @@ import { CursorDriver, cursorUsageEnvironment } from "./CursorDriver.ts";
 import * as CursorAgentSdk from "../../orchestration-v2/Adapters/CursorAgentSdk.ts";
 import * as IdAllocator from "../../orchestration-v2/IdAllocator.ts";
 import { ProviderAdapterV2RuntimePolicy } from "../../orchestration-v2/ProviderAdapter.ts";
-import { Cursor } from "../cursorSdk.ts";
+import { cursorSdk } from "../cursorSdk.ts";
+
+const { Cursor } = cursorSdk();
 
 const layerTest = ServerSecretStore.layer.pipe(
   Layer.provideMerge(
