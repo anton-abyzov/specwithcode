@@ -6,6 +6,8 @@
 
 <p align="center"><a href="README.md">English</a> | 简体中文</p>
 
+<p align="center"><sub>本页内容落后于<a href="README.md">英文版</a>（2026 年 12 月 4 日更新），以英文版为准。</sub></p>
+
 <p align="center"><b>把你已经在付费的 Claude Code、Codex 和 Copilot 订阅用得更充分。</b><br/>一个桌面应用，让多个编程智能体在你自己的电脑上并行工作。协调者把一个目标拆成多个并行任务；某个订阅到达上限时，线程可以切换到你已登录的另一个服务继续。</p>
 
 <p align="center">MIT 开源，无需注册账号。使用你自己的订阅或 API Key，SpecWithCode 不出售任何模型额度。</p>
