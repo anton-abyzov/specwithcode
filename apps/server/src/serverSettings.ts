@@ -144,6 +144,9 @@ const foldProviderInstanceEnabledFlags = (settings: ServerSettings): ServerSetti
   };
 };
 
+/** How long project override changes applied in memory wait to share one save. */
+const UNSAVED_PROJECT_OVERRIDES_SAVE_DELAY = Duration.millis(100);
+
 const normalizeServerSettings = (
   settings: ServerSettings,
 ): Effect.Effect<ServerSettings, ServerSettingsError> =>
@@ -770,6 +773,17 @@ export class ServerSettingsService extends Context.Service<
       patch: ServerSettingsPatch,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
+    /**
+     * Applies project override changes so every later read sees them, then
+     * saves them to the file without the caller waiting for the disk. For
+     * values seeded best effort, such as a new project's defaults: a save that
+     * fails is logged and reads show what the file holds again.
+     * Absent from test doubles built by hand; callers fall back to `updateSettings`.
+     */
+    readonly applyProjectOverridesThenPersist?: (
+      changes: NonNullable<ServerSettingsPatch["projectSettingsOverrideChanges"]>,
+    ) => Effect.Effect<void, ServerSettingsError>;
+
     /** Apply a patch and one provider-instance mutation against the same latest settings snapshot. */
     readonly updateProviderInstance: (
       mutation: ProviderInstanceMutation,
@@ -899,6 +913,17 @@ const makeTest = (overrides: DeepPartial<ServerSettings> = {}) =>
           (currentSettings) => Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
           patch,
         ),
+      // The same visible result as the file-backed service, with no file to save.
+      applyProjectOverridesThenPersist: (changes) =>
+        updateTestSettings(
+          (currentSettings) =>
+            Effect.succeed(
+              applyServerSettingsPatch(currentSettings, {
+                projectSettingsOverrideChanges: changes,
+              }),
+            ),
+          {},
+        ).pipe(Effect.asVoid),
       updateProviderInstance: (mutation, patch = {}) =>
         updateTestSettings(
           (currentSettings) =>
@@ -2704,20 +2729,103 @@ const make = Effect.gen(function* () {
       return enabled;
     });
 
+  const updateSettings: ServerSettingsService["Service"]["updateSettings"] = (patch) =>
+    updateAndPersistSettings(
+      userSettingsUpdate((current) =>
+        Effect.succeed(applyServerSettingsPatch(current, lanGatedSettingsPatch(patch))),
+      ),
+      patch,
+    );
+
+  // Project override changes shown to readers while their save is in flight.
+  const unsavedProjectOverrides = new Set<ServerSettingsPatch>();
+  // Typed override keys laid over settings that are already normalized: the
+  // patch recomputes the views derived from the overrides, so nothing here
+  // needs the encode and decode pass a save makes.
+  const withUnsavedProjectOverrides = (settings: ServerSettings): ServerSettings => {
+    let next = settings;
+    for (const patch of unsavedProjectOverrides) next = applyServerSettingsPatch(next, patch);
+    return next;
+  };
+
+  // One save for every change that arrived while it waited: creating several
+  // projects in a row writes the file once, and none of them waits for it.
+  let unsavedProjectOverridesSave = false;
+  const saveUnsavedProjectOverrides: Effect.Effect<void> = Effect.suspend(() => {
+    const patches = [...unsavedProjectOverrides];
+    if (patches.length === 0) return Effect.void;
+    return updateAndPersistSettings(
+      (current) =>
+        Effect.succeed(
+          patches.reduce((next, patch) => applyServerSettingsPatch(next, patch), current),
+        ),
+      {},
+    ).pipe(
+      Effect.asVoid,
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not save project settings applied in memory", { cause }),
+      ),
+      // Saved or not, the file is what reads show from here on.
+      Effect.andThen(
+        Effect.sync(() => {
+          for (const patch of patches) unsavedProjectOverrides.delete(patch);
+        }),
+      ),
+      Effect.andThen(getSettingsFromCache),
+      Effect.flatMap((saved) => emitChange(withUnsavedProjectOverrides(saved))),
+      Effect.ignoreCause({ log: true }),
+    );
+  });
+  const scheduleUnsavedProjectOverridesSave: Effect.Effect<void> = Effect.suspend(() => {
+    if (unsavedProjectOverridesSave) return Effect.void;
+    unsavedProjectOverridesSave = true;
+    return Effect.sleep(UNSAVED_PROJECT_OVERRIDES_SAVE_DELAY).pipe(
+      // Also when the server stops during the wait, so the changes still reach the file.
+      Effect.ensuring(
+        Effect.suspend(() => {
+          unsavedProjectOverridesSave = false;
+          return saveUnsavedProjectOverrides;
+        }),
+      ),
+      Effect.ignoreCause({ log: true }),
+      Effect.andThen(
+        Effect.suspend(() =>
+          unsavedProjectOverrides.size === 0 ? Effect.void : scheduleUnsavedProjectOverridesSave,
+        ),
+      ),
+      Effect.forkIn(watcherScope),
+      Effect.asVoid,
+    );
+  });
+
+  const applyProjectOverridesThenPersist: NonNullable<
+    ServerSettingsService["Service"]["applyProjectOverridesThenPersist"]
+  > = (changes) =>
+    Effect.gen(function* () {
+      const patch: ServerSettingsPatch = { projectSettingsOverrideChanges: changes };
+      const current = withUnsavedProjectOverrides(yield* getSettingsFromCache);
+      const next = applyServerSettingsPatch(current, patch);
+      // Refused by the team's rules: the ordinary write reports why.
+      if (teamRulesSettingsRefusal(yield* currentTeamRules, current, next) !== null) {
+        return yield* Effect.asVoid(updateSettings(patch));
+      }
+      // Until the save ends, reads lay the changes over the saved settings,
+      // so a write that started earlier cannot hide them.
+      unsavedProjectOverrides.add(patch);
+      yield* emitChange(next);
+      yield* scheduleUnsavedProjectOverridesSave;
+    });
+
   return {
     start,
     ready: Deferred.await(startedDeferred),
     getSettings: getSettingsFromCache.pipe(
+      Effect.map(withUnsavedProjectOverrides),
       Effect.flatMap(materializeProviderEnvironmentSecrets),
       Effect.map(resolveTextGenerationProvider),
     ),
-    updateSettings: (patch) =>
-      updateAndPersistSettings(
-        userSettingsUpdate((current) =>
-          Effect.succeed(applyServerSettingsPatch(current, lanGatedSettingsPatch(patch))),
-        ),
-        patch,
-      ),
+    updateSettings,
+    applyProjectOverridesThenPersist,
     updateProviderInstance: (mutation, patch = {}) =>
       updateAndPersistSettings(
         userSettingsUpdate((current) =>
