@@ -4,23 +4,31 @@ import {
   type ShellEnvironmentReaderAsync,
 } from "@specweave-studio/shared/shell";
 
+/** How a prefetched read ended. A failed shell is not asked again by `fixPath`. */
+export type LoginShellPathOutcome =
+  | { readonly status: "read"; readonly path: string | undefined }
+  | { readonly status: "failed"; readonly error: unknown };
+
 /** A login shell that was asked for its PATH while the server's modules loaded. */
 export interface LoginShellPathPrefetch {
   readonly shell: string;
-  /** The PATH the shell printed, or undefined when it failed or printed none. Never rejects. */
-  readonly path: Promise<string | undefined>;
+  /** Never rejects. */
+  readonly outcome: Promise<LoginShellPathOutcome>;
 }
 
 let pending: LoginShellPathPrefetch | undefined;
 
-const HELP_OR_VERSION = new Set(["--help", "-h", "--version", "-v", "help"]);
+/** Arguments that make the CLI print something and exit without starting the server. */
+const PRINTS_AND_EXITS = new Set(["--help", "-h", "--version", "-v", "help", "--completions"]);
+const printsAndExits = (arg: string): boolean =>
+  PRINTS_AND_EXITS.has(arg) || arg.startsWith("--completions=");
 
 /**
  * True when these CLI arguments start the server (`serve`, `start`, or no
- * subcommand) and do not only print help or the version.
+ * subcommand) and do not only print help, the version or a completion script.
  */
 export const startsServer = (args: ReadonlyArray<string>): boolean => {
-  if (args.some((arg) => HELP_OR_VERSION.has(arg))) return false;
+  if (args.some(printsAndExits)) return false;
   const command = args[0];
   return (
     command === undefined || command === "serve" || command === "start" || command.startsWith("-")
@@ -48,9 +56,9 @@ export function startLoginShellPathPrefetch(
   if (shell === undefined) return;
   pending = {
     shell,
-    path: read(shell, ["PATH"]).then(
-      (environment) => environment.PATH,
-      () => undefined,
+    outcome: read(shell, ["PATH"]).then(
+      (environment): LoginShellPathOutcome => ({ status: "read", path: environment.PATH }),
+      (error: unknown): LoginShellPathOutcome => ({ status: "failed", error }),
     ),
   };
 }

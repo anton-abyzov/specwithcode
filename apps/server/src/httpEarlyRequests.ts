@@ -16,14 +16,19 @@ export const MAX_EARLY_HTTP_REQUESTS = 64;
  * WebSocket client connects again.
  */
 export function holdEarlyHttpRequests<T extends NodeHttp.Server>(server: T): T {
-  const held: Array<readonly [NodeHttp.IncomingMessage, NodeHttp.ServerResponse]> = [];
+  // Insertion order is arrival order. A client that goes away frees its place.
+  const held = new Map<NodeHttp.ServerResponse, NodeHttp.IncomingMessage>();
+  const forget = function (this: NodeHttp.ServerResponse): void {
+    held.delete(this);
+  };
   const hold = (request: NodeHttp.IncomingMessage, response: NodeHttp.ServerResponse): void => {
-    if (held.length >= MAX_EARLY_HTTP_REQUESTS) {
+    if (held.size >= MAX_EARLY_HTTP_REQUESTS) {
       response.writeHead(503, { "Retry-After": "1", Connection: "close" });
       response.end();
       return;
     }
-    held.push([request, response]);
+    held.set(response, request);
+    response.once("close", forget);
   };
   const onNewListener = (event: string | symbol, listener: (...args: Array<never>) => void) => {
     if (event !== "request" || listener === hold) return;
@@ -35,7 +40,10 @@ export function holdEarlyHttpRequests<T extends NodeHttp.Server>(server: T): T {
     ) => void;
     // "newListener" fires before the listener is added; answer once it is in place.
     queueMicrotask(() => {
-      for (const [request, response] of held.splice(0)) {
+      const waiting = [...held];
+      held.clear();
+      for (const [response, request] of waiting) {
+        response.off("close", forget);
         if (request.destroyed || response.destroyed) continue;
         handler.call(server, request, response);
       }
@@ -43,5 +51,7 @@ export function holdEarlyHttpRequests<T extends NodeHttp.Server>(server: T): T {
   };
   server.on("request", hold);
   server.on("newListener", onNewListener);
+  // A server that stops before its routes exist answers nobody.
+  server.once("close", () => held.clear());
   return server;
 }

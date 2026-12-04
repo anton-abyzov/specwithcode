@@ -20,6 +20,8 @@ describe("startsServer", () => {
     expect(startsServer(["serve", "--help"])).toBe(false);
     expect(startsServer(["--version"])).toBe(false);
     expect(startsServer(["help"])).toBe(false);
+    expect(startsServer(["--completions", "zsh"])).toBe(false);
+    expect(startsServer(["--completions=zsh"])).toBe(false);
   });
 });
 
@@ -38,15 +40,19 @@ describe("startLoginShellPathPrefetch", () => {
     const prefetch = takeLoginShellPathPrefetch();
     expect(asked).toEqual(["/bin/fish"]);
     expect(prefetch?.shell).toBe("/bin/fish");
-    expect(await prefetch?.path).toBe("/from/shell:/usr/bin");
+    expect(await prefetch?.outcome).toEqual({ status: "read", path: "/from/shell:/usr/bin" });
     expect(takeLoginShellPathPrefetch()).toBeUndefined();
   });
 
-  it("gives no PATH when the shell fails, without rejecting", async () => {
+  it("reports a failed shell without rejecting", async () => {
+    const failure = new Error("shell failed");
     startLoginShellPathPrefetch({ HOME: "/home/someone", SHELL: "/bin/zsh" }, "darwin", () =>
-      Promise.reject(new Error("shell failed")),
+      Promise.reject(failure),
     );
-    expect(await takeLoginShellPathPrefetch()?.path).toBeUndefined();
+    expect(await takeLoginShellPathPrefetch()?.outcome).toEqual({
+      status: "failed",
+      error: failure,
+    });
   });
 
   it("does not start on Windows or without HOME", () => {
@@ -61,19 +67,42 @@ describe("startLoginShellPathPrefetch", () => {
 describe("hydratePosixPath with a prefetched PATH", () => {
   it("uses the prefetched PATH and does not run the shell again", () => {
     const env: NodeJS.ProcessEnv = { SHELL: "/bin/fish", PATH: "/usr/bin" };
-    hydratePosixPath(env, "linux", { shell: "/bin/fish", path: "/from/shell" }, () => {
-      throw new Error("must not run");
-    });
+    hydratePosixPath(
+      env,
+      "linux",
+      { shell: "/bin/fish", outcome: { status: "read", path: "/from/shell" } },
+      () => {
+        throw new Error("must not run");
+      },
+    );
     expect(env.PATH?.split(":").slice(0, 2)).toEqual(["/from/shell", "/usr/bin"]);
   });
 
-  it("reads the shell itself when the prefetch got nothing or asked another shell", () => {
-    const failed: NodeJS.ProcessEnv = { SHELL: "/bin/fish", PATH: "/usr/bin" };
-    hydratePosixPath(failed, "linux", { shell: "/bin/fish", path: undefined }, () => "/read/now");
-    expect(failed.PATH?.split(":")[0]).toBe("/read/now");
+  it("moves to the next shell after a failed prefetch, without asking the failed one again", () => {
+    const asked: Array<string> = [];
+    const env: NodeJS.ProcessEnv = { SHELL: "/bin/slow-shell", PATH: "/usr/bin" };
+    hydratePosixPath(
+      env,
+      "linux",
+      { shell: "/bin/slow-shell", outcome: { status: "failed", error: new Error("timed out") } },
+      (shell) => {
+        asked.push(shell);
+        return "/from/fallback";
+      },
+    );
+    expect(asked).not.toContain("/bin/slow-shell");
+    expect(asked.length).toBeGreaterThan(0);
+    expect(env.PATH?.split(":")[0]).toBe("/from/fallback");
+  });
 
-    const other: NodeJS.ProcessEnv = { SHELL: "/bin/fish", PATH: "/usr/bin" };
-    hydratePosixPath(other, "linux", { shell: "/bin/zsh", path: "/from/zsh" }, () => "/read/now");
-    expect(other.PATH?.split(":")[0]).toBe("/read/now");
+  it("reads the shell itself when the prefetch asked another shell", () => {
+    const env: NodeJS.ProcessEnv = { SHELL: "/bin/fish", PATH: "/usr/bin" };
+    hydratePosixPath(
+      env,
+      "linux",
+      { shell: "/bin/zsh", outcome: { status: "read", path: "/from/zsh" } },
+      () => "/read/now",
+    );
+    expect(env.PATH?.split(":")[0]).toBe("/read/now");
   });
 });

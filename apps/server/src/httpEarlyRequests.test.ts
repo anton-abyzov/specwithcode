@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalTimers:off - the test drives a real Node HTTP server on a loopback port.
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
+import * as NodeNetRuntime from "node:net";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { holdEarlyHttpRequests, MAX_EARLY_HTTP_REQUESTS } from "./httpEarlyRequests.ts";
@@ -90,6 +91,36 @@ describe("holdEarlyHttpRequests", () => {
 
     expect(await (await kept).text()).toBe("ok");
     expect(handledUrls).toEqual(["/kept"]);
+  });
+
+  it("gives the place of a client that went away to the next one", async () => {
+    const { server, url } = await listen();
+    const { port } = server.address() as NodeNet.AddressInfo;
+    for (let index = 0; index < MAX_EARLY_HTTP_REQUESTS; index += 1) {
+      // One raw request per connection, closed by the client once the server has read it.
+      const serverSide = new Promise<NodeNet.Socket>((resolve) =>
+        server.once("connection", (socket) => socket.once("data", () => resolve(socket))),
+      );
+      const client = NodeNetRuntime.connect(port, "127.0.0.1");
+      client.on("error", () => undefined);
+      client.write(`GET /gone-${index} HTTP/1.1\r\nHost: early\r\n\r\n`);
+      const socket = await serverSide;
+      const closed = new Promise<void>((resolve) => socket.once("close", () => resolve()));
+      client.destroy();
+      await closed;
+    }
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    const arrived = requestsSeen(server, 1);
+    const kept = fetch(`${url}/kept`);
+    await arrived;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    server.on("request", (request, response) => {
+      response.end(`handled ${request.url}`);
+    });
+    const response = await kept;
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("handled /kept");
   });
 
   it("answers 503 once too many requests are waiting", async () => {
