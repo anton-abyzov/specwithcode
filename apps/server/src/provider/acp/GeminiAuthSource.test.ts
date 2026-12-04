@@ -1,5 +1,5 @@
 import * as EffectAcpErrors from "@specweave-studio/effect-acp/errors";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import {
   describeGeminiAuthSource,
