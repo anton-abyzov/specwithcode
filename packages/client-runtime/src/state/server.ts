@@ -1227,6 +1227,18 @@ export function createServerEnvironmentAtoms<R, E>(
       staleTimeMs: 0,
       idleTtlMs: 30_000,
     }),
+    modsUsage: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:mods:usage",
+      tag: WS_METHODS.modsUsage,
+      staleTimeMs: 0,
+      idleTtlMs: 30_000,
+    }),
+    modsGit: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:mods:git",
+      tag: WS_METHODS.modsGit,
+      staleTimeMs: 0,
+      idleTtlMs: 30_000,
+    }),
     approveMod: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:mods:approve",
       tag: WS_METHODS.modsApprove,

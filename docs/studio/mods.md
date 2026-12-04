@@ -12,7 +12,7 @@ A mod belongs to a SpecWithCode host. Every client of that host (browser, deskto
 
 A mod runs only after you approve its exact contents. Editing `mod.json` or the module afterwards pauses the mod ("Changed, paused") until you approve again. **Turn off** stops a mod without deleting it. Approvals are stored in `<studio home>/userdata/mod-approvals.json`, outside the mods folder, so a mod cannot approve itself.
 
-Examples ship in [`examples/mods`](../../examples/mods): `review-queue` (sessions that need you), `focus-timer` (needs no permissions), and three that read SpecWeave progress: `ac-trace-lint`, `increment-standup` and `ready-to-close`.
+Examples ship in [`examples/mods`](../../examples/mods): `review-queue` (sessions that need you), `focus-timer` (needs no permissions), `quota-and-prs` (provider quota and pull requests, drawn with a Table, Badges, Progress bars and a Sparkline), and three that read SpecWeave progress: `ac-trace-lint`, `increment-standup` and `ready-to-close`.
 
 ## Write a mod
 
@@ -76,6 +76,9 @@ export function register(on) {
 | `ui.render`         | `component: "Pane"`, `requestId`              | Return a tree for an open pane                     |
 | `threads.changed`   | `threads`                                     | Needs `threads:read`; sent when sessions change    |
 | `specweave.changed` | `increments`, `truncated`                     | Needs `specweave:read`; sent when progress changes |
+| `usage.changed`     | `providers`, `truncated`                      | Needs `usage:read`; sent when a reading changes    |
+| `git.changed`       | `projects`, `truncated`                       | Needs `git:read`; sent when a project changes      |
+| `artifacts.changed` | `threads`, `truncated`                        | Needs `artifacts:read`; sent when the list changes |
 
 Open panes redraw after every event and after a button press.
 
@@ -91,6 +94,9 @@ Open panes redraw after every event and after a button press.
 | `$.threads.list()`                                               | Needs `threads:read`                                                     |
 | `$.threads.open(id)`                                             | Needs `threads:open`; only within five seconds of the user using the mod |
 | `$.specweave.list()`                                             | Needs `specweave:read`; the same summary `specweave.changed` carries     |
+| `$.usage.summary()`                                              | Needs `usage:read`; the same summary `usage.changed` carries             |
+| `$.git.summary()`                                                | Needs `git:read`; the same summary `git.changed` carries                 |
+| `$.artifacts.list()`                                             | Needs `artifacts:read`; the same summary `artifacts.changed` carries     |
 | `$.mod()`                                                        | The mod's name, surface and permissions                                  |
 
 ### Stats
@@ -115,13 +121,41 @@ A mod names a glyph and never ships artwork; the host picks its color and order.
 
 `h(type, props, ...children)` builds a tree. The workbench draws it with its own components, so a mod's UI follows the theme. Elements: `Box` (`direction: "row" | "column"`, `gap: 0-6`), `Text` (`tone: default | muted | strong | success | warning | danger`, `mono`), `Button` (`onPress`, `variant: default | outline | ghost`, `disabled`). Strings and numbers are text. Other elements and props are dropped; text is never rendered as HTML. A tree holds at most 400 nodes, 12 levels deep, 2000 characters per text and 8000 characters of text in total; a tree over a limit is not drawn, so keep long lists short.
 
+Four elements show data. They take their content from props, and any children other than a Badge's text are ignored.
+
+| Element     | Props                                                                | Notes                                                                         |
+| ----------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `Badge`     | `tone`                                                               | Its text children are the label, up to 80 characters                          |
+| `Progress`  | `value` (0 to 1), `label`, `tone`                                    | A value outside the range is clamped; anything that is not a number is 0      |
+| `Sparkline` | `values` (numbers), `label`, `tone`                                  | The newest 120 finite numbers are drawn; the label is read by screen readers  |
+| `Table`     | `columns` (texts), `rows` (arrays of cells, or `{ cells, onPress }`) | Up to 12 columns; a cell is text or a `Badge`, anything else is an empty cell |
+
+```js
+h("Table", {
+  columns: ["Provider", "Used"],
+  rows: providers.map((provider) => ({
+    cells: [provider.name, h("Badge", { tone: "warning" }, `${provider.usedPercent}%`)],
+    onPress: () => {
+      picked = provider.name; // optional; the whole row becomes pressable
+    },
+  })),
+});
+h("Progress", { value: 0.82, label: "Weekly: 82%", tone: "warning" });
+h("Sparkline", { values: history, label: "Usage over time", tone: "success" });
+```
+
+A table counts toward the tree's limits like any other part of it: one node for the table, one per column, one per row and one per cell, so a table of five columns holds about 65 rows. Header, cell, badge and label text all count toward the 8000 characters. The host draws the line of a Sparkline and the bar of a Progress from the numbers alone; a mod never supplies a color, a size, a style or a link.
+
 ### Permissions
 
-| Permission       | Grants                                                                                                                                                                                                          |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `threads:read`   | Session titles, project names, state and attention on this host. Never messages, files or paths                                                                                                                 |
-| `threads:open`   | Opening one of those sessions, right after the user used the mod                                                                                                                                                |
-| `specweave:read` | SpecWeave increments of this host's projects: titles, status, acceptance criteria, task titles, task state and the last verify result. Never files, paths, spec prose, who claimed a task, evidence or commands |
+| Permission       | Grants                                                                                                                                                                                                                                                     |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `threads:read`   | Session titles, project names, state and attention on this host. Never messages, files or paths                                                                                                                                                            |
+| `threads:open`   | Opening one of those sessions, right after the user used the mod                                                                                                                                                                                           |
+| `specweave:read` | SpecWeave increments of this host's projects: titles, status, acceptance criteria, task titles, task state and the last verify result. Never files, paths, spec prose, who claimed a task, evidence or commands                                            |
+| `usage:read`     | Each provider that is on: its name, whether it is signed in, how full its quota windows are and when they reset. Never the account, its email or login, the plan, credits, tokens or any account identifier                                                |
+| `git:read`       | Each project folder of this host: the project's title, its branch, how far it is ahead and behind, how many files changed, and the number, title, state and checks of its pull requests. Never file names, paths, diffs, remotes, URLs, commits or authors |
+| `artifacts:read` | The titles and kinds of what the session open in this window produced. Never paths, URLs, contents or the messages that named them                                                                                                                         |
 
 ### SpecWeave progress
 
@@ -151,6 +185,64 @@ With `specweave:read` a mod sees the increments under `<project>/.specweave/incr
   truncated: boolean;
 }
 ```
+
+### Usage, Git and artifacts
+
+Each summary is built and bounded by the host, and a mod never chooses what is read: none of the three calls takes input. Every text is cut to a fixed length and every list to a fixed size; `truncated` says that more existed.
+
+```ts
+// $.usage.summary() and usage.changed, re-read every 60 seconds
+{
+  providers: Array<{
+    // up to 24, those that are on
+    name: string; // the provider's display name; never an address
+    signedIn: boolean | null; // null when the last check could not tell
+    usedPercent: number | null; // the fullest window, 0 to 100
+    resetsAt: string | null; // ISO time that window resets
+    windows: Array<{
+      // up to 8
+      kind: "session" | "weekly" | "monthly" | "other";
+      label: string;
+      usedPercent: number;
+      resetsAt: string | null;
+    }>;
+  }>;
+  truncated: boolean;
+}
+
+// $.git.summary() and git.changed, re-read every 30 seconds
+{
+  projects: Array<{
+    // up to 20: this host's projects that are Git repositories and not archived
+    project: string; // the SpecWithCode project's title
+    branch: string | null; // null on a detached head
+    ahead: number;
+    behind: number;
+    changedFiles: number; // a count; the files are never named
+    pullRequests: Array<{
+      // up to 12, open ones first
+      number: number;
+      title: string;
+      state: "open" | "closed" | "merged";
+      draft: boolean;
+      checks: "passing" | "failing" | "pending" | null;
+    }>;
+  }>;
+  truncated: boolean;
+}
+
+// $.artifacts.list() and artifacts.changed
+{
+  threads: Array<{
+    // the session open in this window, when it is on this host
+    thread: string; // its title
+    artifacts: Array<{ title: string; kind: string }>; // up to 40, newest first
+  }>;
+  truncated: boolean;
+}
+```
+
+Usage comes from the readings the host already shows in its own usage bars; nothing is fetched for a mod. A name that holds an address or a folder is replaced by the provider's kind. Git covers each project's own folder, not the worktrees of its threads. The branch and changed files are re-read locally; ahead, behind and the branch's own pull request are as the app last read them. Pull requests are those linked to the project's threads, plus the one of the current branch. Artifacts are files, pages, documents and links the open session's replies name: `kind` is one of `image`, `video`, `audio`, `html`, `markdown`, `pdf`, `sheet`, `whiteboard`, `form`, `code`, `file`, `link` or `native`, and a file's title is its name without its folders. A host from before these summaries answers each call with an error that says to update it.
 
 ## Security
 

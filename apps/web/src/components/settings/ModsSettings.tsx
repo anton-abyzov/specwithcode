@@ -34,6 +34,12 @@ const PERMISSION_COPY: Record<ModPermission, string> = {
   "threads:open": "Open a session, only right after you use the mod",
   "specweave:read":
     "See SpecWeave increment titles, acceptance criteria, task titles and progress in this host's projects (never files, paths or who claimed a task)",
+  "usage:read":
+    "See each provider's name, used percent, reset time and whether it is signed in (never the account, plan or tokens)",
+  "git:read":
+    "See each project's branch, ahead and behind counts, number of changed files and pull request titles and state on this host (never files, paths or diffs)",
+  "artifacts:read":
+    "See the names and kinds of what the open session produced (never paths, contents or messages)",
 };
 
 const STATUS_COPY: Record<
