@@ -114,6 +114,7 @@ final class WatchStore {
   }
 
   @ObservationIgnored private var sendsPending = false
+  @ObservationIgnored private var opensMicrophone = false
 
   /// The simulator test hook: sends the words or the recording it was launched with, once.
   private func sendPending() async {
@@ -285,8 +286,11 @@ final class WatchStore {
     run(session.state.willSend(words))
     Haptics.play(.sent)
     let reply = await link.send(.say(text: words, to: session.target, spoken: settings.speaksReplies && settings.shortAnswers, id: id))
-    if reply.ok || (reply.message != PhoneLinkCopy.noAnswer && reply.unsure != true) {
-      // It ran, or it certainly did not: the same words later are a new message.
+    // Forgotten only once the outcome is known: it ran, or this was its first
+    // attempt and it certainly did not leave. A refusal of a later attempt
+    // says nothing about an earlier one that may have run.
+    let certainlyNot = reply.message != PhoneLinkCopy.noAnswer && reply.unsure != true
+    if reply.ok || (earlier == nil && certainlyNot) {
       settings.unconfirmed.removeAll { $0.id == id }
     }
     guard self.session === session else { return }
@@ -320,7 +324,7 @@ final class WatchStore {
       }
       // Ten minutes on: say that the watch stopped looking, instead of thinking for ever.
       guard !Task.isCancelled, let self, let session, self.session === session, session.state.phase == .thinking else { return }
-      session.state.failed(PhoneLinkCopy.stillWorking)
+      session.state.gaveUp(PhoneLinkCopy.stillWorking)
     }
   }
 
@@ -378,7 +382,10 @@ final class WatchStore {
   }
 
   private func startListening(_ session: WatchSessionModel) async {
-    guard session.state.phase != .listening, session.state.phase != .needsYou, !session.isSending else { return }
+    // One opening at a time: a second tap while the first waits for the microphone does nothing.
+    guard session.state.phase != .listening, session.state.phase != .needsYou, !session.isSending, !opensMicrophone else { return }
+    opensMicrophone = true
+    defer { opensMicrophone = false }
     session.listenTurn += 1
     let turn = session.listenTurn
     let opened = await recorder.start()

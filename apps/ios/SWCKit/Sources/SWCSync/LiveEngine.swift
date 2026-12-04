@@ -94,6 +94,9 @@ public final class LiveEngine: AppEngine {
   /// Pairing order, for the machines list.
   var machineOrder: [String] = []
   var controllers: [ChatTarget: SessionController] = [:]
+  /// Utterances already handed to a machine once. Said again, one shows no second
+  /// "sending" row: the machine may hold the first, and its chat will show it.
+  var attemptedUtterances: Set<String> = []
   /// Thread state of recently closed conversations, so reopening one resumes
   /// with `afterSequence` instead of downloading the snapshot again.
   var retainedThreads: [ChatTarget: RetainedThread] = [:]

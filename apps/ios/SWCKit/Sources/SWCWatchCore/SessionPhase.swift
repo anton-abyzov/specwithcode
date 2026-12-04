@@ -51,6 +51,8 @@ public struct SessionState: Hashable, Sendable {
   private var settledReplyIds: Set<String> = []
   private var lastRevision: Int?
   private var isSpeaking = false
+  /// The watch stopped looking for a reply: the last picture's "running" is not trusted until a new one comes.
+  private var stoppedLooking = false
   public private(set) var isListening = false
 
   /// The chat's computer is not connected: nothing sent now can run yet.
@@ -71,6 +73,10 @@ public struct SessionState: Hashable, Sendable {
     }
     let before = conversation
     conversation = update
+    // Anything new from the phone is news again.
+    var same = update
+    same.revision = before?.revision
+    if same != before { stoppedLooking = false }
     if !seenFirst, update.isLoaded {
       seenFirst = true
       // What was already there when the chat opened is never read out.
@@ -151,6 +157,7 @@ public struct SessionState: Hashable, Sendable {
     said = text
     problem = nil
     awaitingRun = true
+    stoppedLooking = false
     let wasSpeaking = isSpeaking
     isSpeaking = false
     settle()
@@ -160,6 +167,14 @@ public struct SessionState: Hashable, Sendable {
   /// The phone refused the message or the answer.
   public mutating func failed(_ message: String) {
     awaitingRun = false
+    problem = message
+    settle()
+  }
+
+  /// The watch looked for a reply long enough and stops: no more Thinking on an old picture.
+  public mutating func gaveUp(_ message: String) {
+    awaitingRun = false
+    stoppedLooking = true
     problem = message
     settle()
   }
@@ -184,7 +199,7 @@ public struct SessionState: Hashable, Sendable {
       phase = .heard
     } else if isListening {
       phase = .listening
-    } else if awaitingRun || conversation?.isRunning == true {
+    } else if awaitingRun || (conversation?.isRunning == true && !stoppedLooking) {
       phase = .thinking
     } else if isSpeaking {
       phase = .talking

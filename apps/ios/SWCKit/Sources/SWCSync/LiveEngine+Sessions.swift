@@ -553,6 +553,7 @@ extension LiveEngine {
 
   func send(_ text: String, images: [OutgoingImage], modelSelection: ModelSelection?, utterance: String?, to target: ChatTarget) async throws {
     let ids = Self.sendIds(utterance: utterance)
+    let again = utterance.map { !attemptedUtterances.insert($0).inserted } ?? false
     let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty || !images.isEmpty else { throw SyncError.emptyMessage }
     guard images.reduce(0, { $0 + $1.data.count }) <= PhotoAttachmentEncoder.maximumTotalBytes else {
@@ -572,7 +573,7 @@ extension LiveEngine {
         if controller?.projection?.thread.deletedAt != nil { throw SyncError.sendBlocked(Self.deletedReason) }
         let messageId = ids.message
         let running = controller?.projection.map(TranscriptMapper.isRunning) ?? (entry.thread(ref.threadId)?.activeRunId != nil)
-        addPending(controller, text: text, messageId: messageId, attachments: previews)
+        if !again { addPending(controller, text: text, messageId: messageId, attachments: previews) }
         do {
           let command = OrchestrationCommand.messageDispatch(MessageDispatchCommand(
             commandId: ids.command,
@@ -594,7 +595,7 @@ extension LiveEngine {
           if shell.isArchived { throw SyncError.sendBlocked("This project is archived.") }
           if shell.isPaused { throw SyncError.sendBlocked("This project is paused. Resume it to send messages.") }
         }
-        let rowId = addPending(controller, text: text, messageId: nil, attachments: previews)
+        let rowId = again ? nil : addPending(controller, text: text, messageId: nil, attachments: previews)
         let result: CoordinatorResult
         do {
           let attachments = try await upload(images, to: entry)
@@ -603,8 +604,10 @@ extension LiveEngine {
             try await Self.decode(CoordinatorResult.self, from: socket.call(tag: RpcMethod.coordinatorSend.rawValue, payload: JSONValue.from(input)))
           }
         } catch {
-          controller?.pending.removeAll { $0.rowId == rowId }
-          if let controller { renderRows(controller) }
+          if let rowId {
+            controller?.pending.removeAll { $0.rowId == rowId }
+            if let controller { renderRows(controller) }
+          }
           throw error
         }
         if let controller = controllers[target] { bind(controller, to: result.threadId) }

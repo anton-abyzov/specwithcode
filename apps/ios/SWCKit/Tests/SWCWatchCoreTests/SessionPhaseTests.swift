@@ -229,4 +229,22 @@ import Testing
     _ = state.apply(chat(), speaks: true)
     #expect(state.phase == .ready)
   }
+
+  @Test func givingUpLeavesThinkingUntilTheChatMovesAgain() {
+    var state = SessionState()
+    _ = state.apply(chat(replyId: "a0", reply: "Earlier."), speaks: true)
+    _ = state.willSend("hello")
+    var running = chat(running: true, replyId: "a0", reply: "Earlier."); running.revision = 5
+    _ = state.apply(running, speaks: true)
+    state.gaveUp("Still no reply.")
+    #expect(state.phase == .ready && state.problem == "Still no reply.")
+    // The same picture read again changes nothing.
+    running.revision = 6
+    _ = state.apply(running, speaks: true)
+    #expect(state.phase == .ready)
+    // A new one does.
+    var moved = chat(running: true, replyId: "a1", reply: "Wor"); moved.revision = 7
+    _ = state.apply(moved, speaks: true)
+    #expect(state.phase == .thinking)
+  }
 }
