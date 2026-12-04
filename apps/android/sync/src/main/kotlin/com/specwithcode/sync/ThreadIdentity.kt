@@ -59,6 +59,8 @@ data class ThreadIdentity(
             "gemini" to "Gemini CLI", "grok" to "Grok Build", "cursor" to "Grok Build", "opencode" to "OpenCode", "pi" to "Pi", "muse" to "Muse",
         )
 
+        private val grokBuildDrivers = setOf("grok", "cursor")
+
         fun from(selection: ModelSelection, providers: List<ServerProviderSummary>): ThreadIdentity {
             val catalog = providers.firstOrNull { it.instanceId == selection.instanceId }
             val id = catalog?.driver ?: selection.instanceId
@@ -67,7 +69,10 @@ data class ThreadIdentity(
             } else {
                 providerBrand(id)
             }
-            val provider = catalog?.displayName?.trim()?.ifEmpty { null } ?: names[id] ?: selection.instanceId
+            // Both Grok Build connections read plain "Grok Build", like the other clients: the server's
+            // "Grok Build (Cursor account)" and an older snapshot's "Cursor" belong to pickers, not threads.
+            val harness = names[id]?.takeIf { id in grokBuildDrivers }
+            val provider = harness ?: catalog?.displayName?.trim()?.ifEmpty { null } ?: names[id] ?: selection.instanceId
             val model = catalog?.models?.firstOrNull { it.slug == selection.model || (it.aliases ?: emptyList()).contains(selection.model) }?.name
                 ?: modelName(selection.model)
             // A model named exactly like its provider ("Grok Build" on Grok Build) reads "Default".
