@@ -125,7 +125,9 @@ const withToolkit = <A, E>(
         return result.at(-1)?.result as Record<string, unknown>;
       }).pipe(Effect.provide(Access.HandlersLayer.layer(Handlers.layer)), Effect.orDie);
     return yield* Effect.gen(function* () {
-      const provided = yield* Effect.context<never>();
+      const provided = yield* Effect.context<
+        Context.McpInvocationContext | StudioMods.StudioMods | Threads.ThreadManagementService
+      >();
       return yield* body({
         modsDir: path.join(baseDir, "userdata", "mods"),
         dispatched,

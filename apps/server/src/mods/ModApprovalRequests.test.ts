@@ -45,7 +45,7 @@ const withProposal = <A, E>(
       answers: Record<string, unknown>,
       answeredBy: CardAnswerProvenance,
       requestId?: RuntimeRequestId,
-    ) => Effect.Effect<unknown, Orchestrator.OrchestratorV2Error>;
+    ) => Effect.Effect<void, Orchestrator.OrchestratorV2Error>;
     readonly resolved: () => ReadonlyArray<Respond>;
   }) => Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>,
 ) =>
@@ -93,7 +93,7 @@ const withProposal = <A, E>(
               answers,
               answeredBy,
             },
-          ),
+          ).pipe(Effect.asVoid),
       });
     }).pipe(
       Effect.provide(
