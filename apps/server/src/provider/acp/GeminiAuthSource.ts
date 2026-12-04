@@ -1,5 +1,7 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- a synchronous read on the prompt-failure path.
 import * as NodeFs from "node:fs";
 import * as NodeOs from "node:os";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- joins the settings path beside that read.
 import * as NodePath from "node:path";
 
 import type { ServerProvider } from "@specweave-studio/contracts";

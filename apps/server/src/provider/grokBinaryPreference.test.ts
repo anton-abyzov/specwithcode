@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- a test that builds host paths.
 import * as NodePath from "node:path";
 import type * as Path from "effect/Path";
 

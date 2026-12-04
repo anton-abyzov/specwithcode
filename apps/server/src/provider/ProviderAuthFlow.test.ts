@@ -586,10 +586,8 @@ it.effect("keeps a failed method refresh encodable, with no refusal key at all",
     assert.strictEqual(failed.message, "Gemini API key is missing or not configured.");
     assert.isFalse(Object.hasOwn(failed, "refusal"));
     const codec = Schema.toCodecJson(ProviderAuthStateSchema);
-    const wire = JSON.parse(JSON.stringify(Schema.encodeUnknownSync(codec)(failed)));
-    assert.strictEqual(
-      Schema.decodeUnknownSync(codec)(wire).message,
-      "Gemini API key is missing or not configured.",
-    );
+    const wire = JSON.parse(JSON.stringify(yield* Schema.encodeUnknownEffect(codec)(failed)));
+    const decoded = yield* Schema.decodeUnknownEffect(codec)(wire);
+    assert.strictEqual(decoded.message, "Gemini API key is missing or not configured.");
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
