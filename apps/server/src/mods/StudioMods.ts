@@ -203,8 +203,12 @@ export const readModsDirectory = Effect.fn(function* (modsDir: string) {
   for (const entry of entries.toSorted()) {
     if (entry.startsWith(".")) continue;
     const folderPath = path.join(modsDir, entry);
-    const info = yield* fs.stat(folderPath).pipe(Effect.option);
-    if (info._tag === "None" || info.value.type !== "Directory") continue;
+    // A link is listed, as invalid, whatever it points at: `stat` would follow
+    // it, and a link to a file or to nothing would vanish from the list.
+    if (!isSymbolicLink(folderPath)) {
+      const info = yield* fs.stat(folderPath).pipe(Effect.option);
+      if (info._tag === "None" || info.value.type !== "Directory") continue;
+    }
     if (mods.length >= MAX_MODS) {
       yield* Effect.logWarning("ignoring mod folders past the limit", {
         path: modsDir,
