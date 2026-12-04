@@ -36,8 +36,9 @@ export function isNotApplicableRow(row: ProviderUpdatePlanRow): boolean {
 }
 
 /**
- * The version line of a row. An install newer than the registry's latest
- * (Grok 2.0.5 against npm's 1.0.100) never reads as an arrow down.
+ * The version line of a row. The arrow shows only when the install is behind;
+ * an install newer than the registry's latest (Grok 2.0.5 against npm's
+ * 1.0.100) reads "Ahead of stable", never as a downgrade.
  */
 export function describeProviderVersionChange(
   current: string | null | undefined,
@@ -45,13 +46,56 @@ export function describeProviderVersionChange(
 ): string {
   const now = current?.replace(/^v/u, "").trim() || null;
   const next = latest?.replace(/^v/u, "").trim() || null;
-  if (!now && !next) return "Version unknown";
-  if (!now) return `Not detected · latest ${next}`;
-  if (!next) return `${now} · latest unknown`;
+  if (!now && !next) return "Version not detected";
+  if (!now) return `Version not detected · latest v${next}`;
+  if (!next) return `v${now}`;
   const order = compareSemverVersions(now, next);
-  if (order < 0) return `${now} → ${next}`;
-  if (order > 0) return `${now} (newer than ${next})`;
-  return `${now} (latest)`;
+  if (order < 0) return `v${now} → v${next}`;
+  if (order > 0) return `v${now} · Ahead of stable (v${next})`;
+  return `v${now} · Up to date`;
+}
+
+export type ProviderUpdateRowGroup = "actionable" | "attention" | "quiet";
+
+/**
+ * Rows that can update come first; rows with a problem to fix stay visible;
+ * up-to-date, ahead and not-installed machines fold into one quiet line.
+ */
+export function providerUpdateRowGroup(row: ProviderUpdatePlanRow): ProviderUpdateRowGroup {
+  if (!row.reason) return "actionable";
+  if (isNotApplicableRow(row) || row.provider.versionAdvisory?.status === "current") return "quiet";
+  return "attention";
+}
+
+export function sortProviderUpdateRows(
+  rows: readonly ProviderUpdatePlanRow[],
+): ProviderUpdatePlanRow[] {
+  const rank = { actionable: 0, attention: 1, quiet: 2 } as const;
+  return rows.toSorted((a, b) => rank[providerUpdateRowGroup(a)] - rank[providerUpdateRowGroup(b)]);
+}
+
+/** "4 other machines (1 ahead of stable, 3 not installed)". */
+export function describeQuietProviderRows(rows: readonly ProviderUpdatePlanRow[]): string | null {
+  if (rows.length === 0) return null;
+  let ahead = 0;
+  let current = 0;
+  let missing = 0;
+  for (const row of rows) {
+    if (isNotApplicableRow(row)) {
+      missing += 1;
+      continue;
+    }
+    const now = row.provider.version?.replace(/^v/u, "");
+    const latest = row.provider.versionAdvisory?.latestVersion?.replace(/^v/u, "");
+    if (now && latest && compareSemverVersions(now, latest) > 0) ahead += 1;
+    else current += 1;
+  }
+  const parts = [
+    current > 0 ? `${current} up to date` : null,
+    ahead > 0 ? `${ahead} ahead of stable` : null,
+    missing > 0 ? `${missing} not installed or turned off` : null,
+  ].filter((part): part is string => part !== null);
+  return `${rows.length} other machine${rows.length === 1 ? "" : "s"} (${parts.join(", ")})`;
 }
 
 export function providerUpdateSkipReason(
@@ -107,22 +151,26 @@ export interface ProviderUpdateRowResult {
   inUse?: boolean;
   /** How the row reads: running, updated, nothing changed, or failed. */
   tone?: "progress" | "success" | "warning" | "error";
+  /** The installer's own output, shown behind a disclosure when it did not update. */
+  output?: string | null;
 }
 
-/** One line for the footer once a batch ends, so a click always has an answer. */
+/** The footer's answer once a batch ends, so a click always has one. */
 export function summarizeProviderUpdateBatch(
   results: ReadonlyArray<ProviderUpdateRowResult>,
-): string | null {
+): { readonly text: string; readonly allUpdated: boolean } | null {
   if (results.length === 0) return null;
   const updated = results.filter((result) => result.tone === "success").length;
-  const failed = results.filter((result) => result.tone === "error").length;
-  const unchanged = results.length - updated - failed;
-  const parts = [
-    updated > 0 ? `${updated} updated` : null,
-    unchanged > 0 ? `${unchanged} unchanged` : null,
-    failed > 0 ? `${failed} failed` : null,
-  ].filter((part): part is string => part !== null);
-  return `Finished: ${parts.join(", ")}.${failed + unchanged > 0 ? " See each row for why." : ""}`;
+  if (updated === results.length)
+    return {
+      text: `Updated ${updated} machine${updated === 1 ? "" : "s"}.`,
+      allUpdated: true,
+    };
+  const attention = results.length - updated;
+  return {
+    text: `${updated} of ${results.length} updated · ${attention} need${attention === 1 ? "s" : ""} attention. See the row for why.`,
+    allUpdated: false,
+  };
 }
 
 export function describeProviderUpdateResult(
@@ -137,12 +185,13 @@ export function describeProviderUpdateResult(
   const provider = result.value.providers.find((provider) => provider.instanceId === instanceId);
   if (provider?.updateState?.status === "succeeded")
     return {
-      text: `Updated and verified: ${provider.version ?? "version unavailable"}`,
+      text: `Updated and verified: ${provider.version ? `v${provider.version.replace(/^v/u, "")}` : "version unavailable"}`,
       tone: "success",
     };
   return {
     text: provider?.updateState?.message ?? "Could not verify update. Refresh Providers.",
     tone: provider?.updateState?.status === "failed" ? "error" : "warning",
+    output: provider?.updateState?.output ?? null,
     ...(provider && isProviderUpdateBlockedInUse(provider) ? { inUse: true } : {}),
   };
 }

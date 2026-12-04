@@ -770,7 +770,39 @@ export function ProviderInstanceCard({
         ? "Unsupported"
         : "Limited support"
     : summary.detail;
-  const versionAdvisoryNode = versionAdvisory ? (
+  // With a one-click update the badge opens the Update dialog itself (the manual
+  // command sits there behind a disclosure), so no popover can float above it.
+  const versionAdvisoryNode = versionAdvisory && onRunVersionAction ? (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            size={mode === "list" ? "icon-micro" : "icon-xs"}
+            variant="ghost-muted"
+            className={mode === "list" ? "pointer-events-auto relative shrink-0" : undefined}
+            aria-label={`${versionAdvisory.title} — open update`}
+            disabled={isUpdating}
+            onClick={onRunVersionAction}
+          >
+            {isUpdating ? (
+              <Spinner />
+            ) : (
+              <VersionAdvisoryIcon
+                className={cn(
+                  mode === "list" && "size-3.5",
+                  hasCompatibilityWarning && "text-warning-foreground",
+                )}
+              />
+            )}
+          </Button>
+        }
+      />
+      <TooltipPopup side="top">
+        {isUpdating ? tx("Updating") : `${versionAdvisory.title}. ${versionAdvisory.detail ?? ""}`}
+      </TooltipPopup>
+    </Tooltip>
+  ) : versionAdvisory ? (
     <Popover open={advisoryOpen} onOpenChange={setAdvisoryOpen}>
       <Tooltip>
         <TooltipTrigger

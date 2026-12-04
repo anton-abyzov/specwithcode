@@ -120,7 +120,12 @@ describe("explicit provider fleet plan", () => {
         AsyncResult.success({ providers: [refused] }) as never,
         provider.instanceId,
       ),
-    ).toEqual({ text: "codex is running (pid 1: codex).", tone: "error", inUse: true });
+    ).toEqual({
+      text: "codex is running (pid 1: codex).",
+      tone: "error",
+      output: null,
+      inUse: true,
+    });
     expect(
       describeProviderUpdateResult(
         AsyncResult.success({
@@ -128,7 +133,7 @@ describe("explicit provider fleet plan", () => {
         }) as never,
         provider.instanceId,
       ),
-    ).toEqual({ text: "codex is running (pid 1: codex).", tone: "error" });
+    ).toEqual({ text: "codex is running (pid 1: codex).", tone: "error", output: null });
   });
 });
 

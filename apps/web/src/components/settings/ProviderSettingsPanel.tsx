@@ -24,6 +24,7 @@ import {
   type ProviderInstanceId,
   resolveEnvironmentMachineKind,
   resolveProviderInstanceEnabled,
+  type ServerProvider,
 } from "@specweave-studio/contracts";
 import { DEFAULT_UNIFIED_SETTINGS } from "@specweave-studio/contracts/settings";
 import {
@@ -100,6 +101,7 @@ import { useProviderRecheck } from "./useProviderRecheck";
 import { ProviderSetupSection, readAntigravityAuthMethod } from "./ProviderSetupSection";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { AcpRegistryRepair } from "./AcpRegistryRepair";
+import { ProviderReadinessSteps } from "./ProviderReadinessSteps";
 import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import { DRIVER_OPTIONS, getDriverOption } from "./providerDriverMeta";
@@ -961,6 +963,17 @@ export function EnvironmentProviderSettings({
     }
   };
 
+  const acpRepair = (row: InstanceRow, liveProvider: ServerProvider | undefined) => (
+    <AcpRegistryRepair
+      key={`${environmentId}:${row.instanceId}`}
+      environmentId={environmentId}
+      instanceId={row.instanceId}
+      instance={row.instance}
+      provider={liveProvider}
+      readOnly={readOnly}
+    />
+  );
+
   const renderProviderInstance = (row: InstanceRow, mode: "list" | "editor") => {
     const driverOption = getDriverOption(row.driver);
     const liveProvider = serverProviders.find(
@@ -1021,14 +1034,9 @@ export function EnvironmentProviderSettings({
         />
       ) : mode === "editor" && row.driver === "acpRegistry" ? (
         <>
-          <AcpRegistryRepair
-            key={`${environmentId}:${row.instanceId}`}
-            environmentId={environmentId}
-            instanceId={row.instanceId}
-            instance={row.instance}
-            provider={liveProvider}
-            readOnly={readOnly}
-          />
+          <ProviderReadinessSteps provider={liveProvider} />
+          {/* Once installed, the account is the step left, so it comes first. */}
+          {liveProvider?.installed ? null : acpRepair(row, liveProvider)}
           {!readOnly &&
           liveProvider &&
           (liveProvider.setup?.canAuthenticate || liveProvider.installed) ? (
@@ -1041,6 +1049,7 @@ export function EnvironmentProviderSettings({
               readOnly={readOnly}
             />
           ) : null}
+          {liveProvider?.installed ? acpRepair(row, liveProvider) : null}
         </>
       ) : mode === "editor" &&
         !readOnly &&
