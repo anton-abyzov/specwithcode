@@ -219,7 +219,8 @@ const sevenTasks = [
 const FIXTURES: Fixture[] = [
   {
     card: card(IDS.blocked, "Search index rewrite", "active", blockedTasks, {
-      status: "planned",
+      // No status recorded: the ledger's blocked tasks put it in Active.
+      status: "unknown",
       columnReason: "ledger",
       updatedAt: ago(35),
       pullRequests: [pull(812), pull(807)],

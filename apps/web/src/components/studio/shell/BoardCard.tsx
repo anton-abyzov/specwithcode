@@ -121,7 +121,11 @@ export function BoardCard({
     Boolean(onDragStart) &&
     moveOptions.some(
       (option) =>
-        option.target === "active" || option.target === "planned" || option.target === "done",
+        option.target === "active" ||
+        option.target === "planned" ||
+        option.target === "done" ||
+        // Pause: a drop on the Parked drawer.
+        option.target === "paused",
     );
   const hasStatus =
     progress !== null ||

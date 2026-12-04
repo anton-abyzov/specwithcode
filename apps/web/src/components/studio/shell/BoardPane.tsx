@@ -650,7 +650,10 @@ function BoardCards({
   };
 
   // A drawer with nothing in it is not drawn: an empty bar would only add noise.
-  const shelfShown = (group: BoardGroupId) => (counts?.[group] ?? 0) > 0 || held[group].length > 0;
+  // Under a machine or health filter that is what the filter keeps: "Parked 0"
+  // over a filtered board says nothing.
+  const shelfShown = (group: BoardGroupId) =>
+    filtered ? held[group].length > 0 : (counts?.[group] ?? 0) > 0;
   const renderGroup = (group: BoardGroupId) => {
     if (board === null) return null;
     const shelf = boardGroupIsShelf(group);

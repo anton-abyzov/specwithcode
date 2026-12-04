@@ -953,6 +953,8 @@ describe("BoardPane", () => {
       await act(async () => pill("blocked").click());
       expect(pill("blocked").getAttribute("aria-pressed")).toBe("true");
       expect(allIds()).toEqual(["0003-build"]);
+      // A drawer the filter leaves empty is not drawn.
+      expect(groupOrder()).toEqual(["active", "review", "planned", "done"]);
       // Clicking the active pill again clears the filter.
       await act(async () => pill("blocked").click());
       expect(pill("blocked").getAttribute("aria-pressed")).toBe("false");
@@ -960,6 +962,7 @@ describe("BoardPane", () => {
       // The Needs fix filter opens its drawer and shows only those cards.
       await act(async () => pill("needsFix").click());
       expect(allIds()).toEqual(["0007-review"]);
+      expect(groupOrder()).toEqual(["active", "review", "needsFix", "planned", "done"]);
       const fix = container.querySelector<HTMLElement>('[data-increment="0007-review"]')!;
       expect(fix.dataset.shelf).toBe("needsFix");
       expect(fix.querySelector(".sws-board-stuck")?.textContent).toBe("Needs fix");
@@ -1038,8 +1041,9 @@ describe("BoardPane", () => {
     it("shows a dismissible notice when a move fails or a drag drop is refused", async () => {
       runtime.reply = mixedBoard();
       await render();
-      // Active card with recorded work is not draggable to another column.
-      expect(article("0003-build").getAttribute("draggable")).toBe("false");
+      // An Active card with recorded work can still be dragged: onto Parked, to pause it.
+      expect(article("0003-build").getAttribute("draggable")).toBe("true");
+      expect(article("0006-shipped").getAttribute("draggable")).toBe("false");
       // Planned card is draggable, and dropping it onto Done is refused with a notice.
       const cardEl = article("0002-plan");
       expect(cardEl.getAttribute("draggable")).toBe("true");

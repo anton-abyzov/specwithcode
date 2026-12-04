@@ -49,7 +49,8 @@ import {
   viewThreadSections,
 } from "../../../studio/boardIncrementModel";
 import {
-  BOARD_COLUMN_LABELS,
+  BOARD_GROUP_LABELS,
+  boardCardGroup,
   boardCardPaused,
   boardCardShelf,
   boardCardTitle,
@@ -326,7 +327,7 @@ export function BoardIncrementView(props: BoardIncrementViewProps) {
               className="sws-chip sws-board-view-column"
               data-column={abandoned ? "abandoned" : card.column}
             >
-              {abandoned ? "Abandoned" : BOARD_COLUMN_LABELS[card.column]}
+              {abandoned ? "Abandoned" : BOARD_GROUP_LABELS[boardCardGroup(card)]}
             </span>
           ) : null}
           {stateLine ? <span className="sws-board-view-age">{stateLine}</span> : null}
