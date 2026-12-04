@@ -96,6 +96,8 @@ final class WatchStore {
 
   private func took(_ fresh: WatchSnapshot) {
     snapshot = fresh
+    // The test hook's words wait for somebody to talk to.
+    if pendingWords != nil || pendingAudio != nil, coordinator != nil, !sendsPending { Task { await sendPending() } }
     if wantsTalk, coordinator != nil {
       wantsTalk = false
       if session == nil { talk() }
@@ -107,6 +109,18 @@ final class WatchStore {
     guard reachable else { return }
     Task {
       await refresh()
+      await sendPending()
+    }
+  }
+
+  @ObservationIgnored private var sendsPending = false
+
+  /// The simulator test hook: sends the words or the recording it was launched with, once.
+  private func sendPending() async {
+    guard !sendsPending else { return }
+    sendsPending = true
+    defer { sendsPending = false }
+    do {
       if let name = pendingAudio, pendingWords == nil, coordinator != nil {
         // The words come from the iPhone's recognition of the recording.
         pendingAudio = nil

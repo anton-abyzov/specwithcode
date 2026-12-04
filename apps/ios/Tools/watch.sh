@@ -84,6 +84,9 @@ roundtrip() {
   # shellcheck disable=SC2086
   xcrun simctl launch "$phone" "$PHONE_BUNDLE" ${PHONE_ARGS--SWCFixture default} >/dev/null
   sleep 6
+  # The iPhone app's first update wakes the watch app in the background, and a
+  # launch then joins that process without its arguments: stop it first.
+  xcrun simctl terminate "$watch" "$WATCH_BUNDLE" >/dev/null 2>&1 || true
   rm -f "$(xcrun simctl get_app_container "$watch" "$WATCH_BUNDLE" data)/Documents/roundtrip.json"
   local reply="" tries=0 data
   data="$(xcrun simctl get_app_container "$watch" "$WATCH_BUNDLE" data)"
