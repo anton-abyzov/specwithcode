@@ -1,0 +1,7 @@
+{
+  "name": "reset-countdown",
+  "version": "1.0.0",
+  "description": "The time left until each usage limit resets, and a toast when one resets or passes 90%",
+  "main": "./register.js",
+  "permissions": ["usage:read"]
+}

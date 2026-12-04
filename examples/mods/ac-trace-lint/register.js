@@ -1,67 +1,83 @@
-// Spec Kit's /analyze, live: checks that every acceptance criterion of an
-// open SpecWeave increment is traced to a task before anyone runs closure.
-// SpecWeave counts an AC as met when every task citing it is done, so an AC
-// that no task cites, or one that only skipped tasks cite, slips through.
+// Checks that every acceptance criterion of an open SpecWeave increment is
+// traced to a task before anyone runs closure, in three short tables:
+// criteria no task covers, criteria only skipped tasks cover, and tasks whose
+// citation is missing or names a criterion the spec does not define.
+// SpecWeave counts a criterion as met when every task citing it is done, so
+// these slip through. A toast names a gap that appears while the app is open.
 export function register(on) {
   const CLOSED = new Set(["completed", "abandoned", "archived", "cancelled", "closed"]);
+  const MAX_ROWS = 12;
   let increments = [];
   let known = null;
-  // The host draws at most 8000 characters of text per pane.
-  const TEXT_BUDGET = 6000;
-  const clip = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
-  const lint = (increment) => {
-    const issues = [];
-    const ids = new Set(increment.criteria.map((criterion) => criterion.id));
-    // An AC list the reader cannot see would flag every citation; say so once.
-    if (ids.size === 0) {
-      return increment.tasks.some((task) => task.criteria.length > 0)
-        ? [{ kind: "warning", text: "Tasks cite ACs, but the spec's AC list could not be read" }]
-        : [];
-    }
-    for (const criterion of increment.criteria) {
-      const covering = increment.tasks.filter((task) => task.criteria.includes(criterion.id));
-      if (covering.length === 0) {
-        issues.push({
-          kind: "danger",
-          text: `${criterion.id} has no task: ${clip(criterion.text, 120)}`,
-        });
-      } else if (covering.every((task) => task.status === "skipped")) {
-        issues.push({ kind: "warning", text: `${criterion.id} is covered only by skipped tasks` });
+  const clip = (text, max) => {
+    const value = String(text ?? "");
+    return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+  };
+
+  const lint = () => {
+    const uncovered = [];
+    const skippedOnly = [];
+    const citations = [];
+    for (const increment of increments) {
+      if (!increment.readable || CLOSED.has(increment.status)) continue;
+      const name = clip(increment.id, 28);
+      const ids = new Set(increment.criteria.map((criterion) => criterion.id));
+      // A criteria list the reader cannot see would flag every citation; say so once.
+      if (ids.size === 0) {
+        if (increment.tasks.some((task) => task.criteria.length > 0))
+          citations.push({
+            key: `${increment.id} unreadable`,
+            cells: [
+              "All tasks",
+              h("Badge", { tone: "warning" }, "Criteria list could not be read"),
+              name,
+            ],
+          });
+        continue;
       }
-    }
-    for (const task of increment.tasks) {
-      if (task.criteria.length === 0) {
-        issues.push({ kind: "warning", text: `${task.id} cites no AC: ${clip(task.title, 120)}` });
+      for (const criterion of increment.criteria) {
+        const covering = increment.tasks.filter((task) => task.criteria.includes(criterion.id));
+        const cells = [name, `${clip(criterion.id, 16)} ${clip(criterion.text, 80)}`];
+        if (covering.length === 0)
+          uncovered.push({ key: `${increment.id} ${criterion.id} uncovered`, cells });
+        else if (covering.every((task) => task.status === "skipped"))
+          skippedOnly.push({ key: `${increment.id} ${criterion.id} skipped`, cells });
       }
-      for (const id of task.criteria) {
-        if (!ids.has(id))
-          issues.push({
-            kind: "danger",
-            text: `${task.id} cites ${id}, which the spec does not define`,
+      for (const task of increment.tasks) {
+        const label = `${clip(task.id, 12)} ${clip(task.title, 40)}`;
+        if (task.criteria.length === 0)
+          citations.push({
+            key: `${increment.id} ${task.id} none`,
+            cells: [label, h("Badge", { tone: "warning" }, "Cites no criterion"), name],
+          });
+        const unknown = task.criteria.filter((id) => !ids.has(id));
+        if (unknown.length > 0)
+          citations.push({
+            key: `${increment.id} ${task.id} ${unknown.join(",")}`,
+            cells: [
+              label,
+              h("Badge", { tone: "danger" }, `Cites ${clip(unknown.join(", "), 40)}, not in spec`),
+              name,
+            ],
           });
       }
     }
-    return issues;
+    return { uncovered, skippedOnly, citations };
   };
 
-  const findings = () =>
-    increments
-      .filter((increment) => increment.readable && !CLOSED.has(increment.status))
-      .map((increment) => ({ increment, issues: lint(increment) }))
-      .filter((entry) => entry.issues.length > 0);
-
   const refresh = ($) => {
-    const list = findings();
+    const found = lint();
     // Toast only for gaps that appear after the first read.
     const keys = new Set(
-      list.flatMap((entry) => entry.issues.map((issue) => `${entry.increment.id} ${issue.text}`)),
+      [...found.uncovered, ...found.skippedOnly, ...found.citations].map((row) => row.key),
     );
     if (known !== null) {
-      const fresh = [...keys].filter((key) => !known.has(key));
-      if (fresh.length === 1) $.ui.toast(`New trace gap: ${fresh[0]}`);
-      else if (fresh.length > 1)
-        $.ui.toast(`${fresh.length} new trace gaps. Run "Show trace gaps".`);
+      const fresh = [...keys].filter((key) => !known.has(key)).length;
+      if (fresh > 0)
+        $.ui.toast(
+          `${fresh} new trace ${fresh === 1 ? "gap" : "gaps"}. Run "Show trace gaps" to see ${fresh === 1 ? "it" : "them"}.`,
+        );
     }
     known = keys;
   };
@@ -75,56 +91,42 @@ export function register(on) {
   });
 
   on("specweave.changed", ($, e, next) => {
-    increments = e.increments;
+    increments = Array.isArray(e.increments) ? e.increments : [];
     refresh($);
     return next(e);
   });
 
   on("command.run", { name: "trace-gaps" }, ($) => $.ui.open({ id: "gaps", title: "Trace gaps" }));
 
+  const section = (title, columns, rows) =>
+    rows.length === 0
+      ? null
+      : h(
+          "Box",
+          { gap: 1 },
+          h("Text", { tone: "strong" }, `${title} (${rows.length})`),
+          h("Table", { columns, rows: rows.slice(0, MAX_ROWS).map((row) => row.cells) }),
+          rows.length > MAX_ROWS
+            ? h("Text", { tone: "muted" }, `and ${rows.length - MAX_ROWS} more`)
+            : null,
+        );
+
   on("ui.render", { component: "Pane", requestId: "gaps" }, () => {
-    const list = findings();
     if (increments.length === 0)
-      return h("Text", { tone: "muted" }, "No SpecWeave increments found in this host's projects.");
-    if (list.length === 0)
+      return h("Text", { tone: "muted" }, "No SpecWeave increments found in your projects.");
+    const found = lint();
+    if (found.uncovered.length + found.skippedOnly.length + found.citations.length === 0)
       return h(
         "Text",
         { tone: "success" },
         "Every acceptance criterion of every open increment is traced to a task.",
       );
-    let budget = TEXT_BUDGET;
-    let hidden = 0;
-    const blocks = [];
-    for (const { increment, issues } of list) {
-      const heading = `${increment.id} · ${increment.project}`;
-      if (blocks.length >= 12 || budget < heading.length + 200) {
-        hidden += issues.length;
-        continue;
-      }
-      budget -= heading.length;
-      const lines = [];
-      for (const issue of issues) {
-        if (lines.length >= 8 || budget < issue.text.length + 100) break;
-        budget -= issue.text.length;
-        lines.push(h("Text", { tone: issue.kind }, issue.text));
-      }
-      blocks.push(
-        h(
-          "Box",
-          { gap: 1 },
-          h("Text", { tone: "strong" }, heading),
-          lines,
-          issues.length > lines.length
-            ? h("Text", { tone: "muted" }, `and ${issues.length - lines.length} more`)
-            : null,
-        ),
-      );
-    }
     return h(
       "Box",
       { gap: 3 },
-      blocks,
-      hidden > 0 ? h("Text", { tone: "muted" }, `${hidden} more gaps in other increments.`) : null,
+      section("Criteria no task covers", ["Increment", "Criterion"], found.uncovered),
+      section("Criteria only skipped tasks cover", ["Increment", "Criterion"], found.skippedOnly),
+      section("Tasks with a citation problem", ["Task", "Problem", "Increment"], found.citations),
     );
   });
 }

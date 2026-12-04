@@ -1,0 +1,7 @@
+{
+  "name": "morning-brief",
+  "version": "1.0.0",
+  "description": "One pane with what needs you, which checks fail, which tasks are blocked and how full your usage limits are",
+  "main": "./register.js",
+  "permissions": ["threads:read", "threads:open", "git:read", "usage:read", "specweave:read"]
+}

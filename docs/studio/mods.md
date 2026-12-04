@@ -12,7 +12,19 @@ A mod belongs to a SpecWithCode host. Every client of that host (browser, deskto
 
 A mod runs only after you approve its exact contents. Editing `mod.json` or the module afterwards pauses the mod ("Changed, paused") until you approve again. **Turn off** stops a mod without deleting it. Approvals are stored in `<studio home>/userdata/mod-approvals.json`, outside the mods folder, so a mod cannot approve itself.
 
-Examples ship in [`examples/mods`](../../examples/mods): `review-queue` (sessions that need you), `focus-timer` (needs no permissions), `quota-and-prs` (provider quota and pull requests, drawn with a Table, Badges, Progress bars and a Sparkline), and three that read SpecWeave progress: `ac-trace-lint`, `increment-standup` and `ready-to-close`.
+Twenty starter mods ship in [`examples/mods`](../../examples/mods). Each is one `mod.json` and one `register.js`, asks for the fewest permissions it can, and says something useful before any data arrives.
+
+| Reads                | Mods                                                                                                                                                                                                      |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Usage limits         | `quota-gauge` (how full each limit is, with the fullest provider in the sidebar), `headroom` (which provider has the most room), `quota-trend` (a line since the app started), `reset-countdown` (toasts) |
+| Sessions             | `needs-me` (a sidebar count of sessions waiting on you), `fleet-board` (working, waiting and idle), `stale-sessions` (untouched for days)                                                                 |
+| Git                  | `pr-radar` (linked pull requests, failing checks first), `checks-watch` (a toast when checks turn), `branch-hygiene` (behind, ahead or uncommitted)                                                       |
+| SpecWeave            | `increment-standup`, `increment-progress`, `blocked-tasks`, `ready-to-close`, `verify-watch`, `ac-trace-lint`                                                                                             |
+| Several of the above | `morning-brief` (what needs you, failing checks, blocked tasks and usage in one pane), `project-pulse` (one row per project)                                                                              |
+| The open session     | `artifact-shelf` (what it produced, by kind)                                                                                                                                                              |
+| Nothing              | `focus-timer` (a 25 minute timer; it asks for no permissions)                                                                                                                                             |
+
+A mod has no storage, so `quota-trend` and `checks-watch` keep what they have seen in memory and start over when the app restarts. `node scripts/studio-mods/verify-examples.mjs <report-dir>` validates every example, runs it headless in the sandbox with empty data, with a small fixture and with every list at its cap, and saves a picture of each main pane.
 
 ## Write a mod
 
@@ -101,7 +113,7 @@ Open panes redraw after every event and after a button press.
 
 ### Stats
 
-Report counts as a list instead of text. Each stat is a glyph and a count in the sidebar: its label and detail are the tooltip, and pressing it runs `onPress`. An icon exists only while its count is above zero. A count must open exactly what it counts and match something the user can see. The SpecWeave examples count ledger tasks and increments, which the sidebar never lists, so they open from the palette and report no count.
+Report counts as a list instead of text. Each stat is a glyph and a count in the sidebar: its label and detail are the tooltip, and pressing it runs `onPress`. An icon exists only while its count is above zero. A count must open exactly what it counts and match something the user can see. `needs-me` counts sessions waiting on you, which the sidebar lists, and pressing its count opens exactly those. The SpecWeave and Git examples count tasks, increments, branches and pull requests, which the sidebar never lists, so they open from the palette and report no count.
 
 ```js
 $.ui.status([

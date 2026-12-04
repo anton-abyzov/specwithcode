@@ -1,26 +1,23 @@
-// A standup written from the SpecWeave ledger instead of chat history: per
-// increment, what got done in the window you pick, what is claimed and what is
-// blocked (with the reason). An expired claim is not listed: nobody is working
-// that task and the next agent can take it, so there is nothing to act on.
-// It reports no sidebar count: a count of ledger tasks matches nothing the
-// sidebar lists, so the standup opens from the palette.
+// A standup written from the SpecWeave ledger instead of chat history: the
+// tasks done in the window you pick, the tasks claimed now and the blocked
+// ones with their reason, one table row each. An expired claim is not listed:
+// nobody is working that task and the next agent can take it, so there is
+// nothing to act on. It reports no sidebar count: a count of ledger tasks
+// matches nothing the sidebar lists, so the standup opens from the palette.
 export function register(on) {
   const CLOSED = new Set(["completed", "abandoned", "archived", "cancelled", "closed"]);
   const FINISHED = new Set(["done", "skipped"]);
+  const MAX_ROWS = 36;
   let increments = [];
   let windowHours = 24;
 
+  const clip = (text, max) => {
+    const value = String(text ?? "");
+    return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+  };
   const since = (iso, from) => {
     const at = iso ? Date.parse(iso) : NaN;
     return Number.isFinite(at) && at >= from;
-  };
-
-  const acProgress = (increment) => {
-    const met = increment.criteria.filter((criterion) => {
-      const covering = increment.tasks.filter((task) => task.criteria.includes(criterion.id));
-      return covering.length > 0 && covering.every((task) => FINISHED.has(task.status));
-    }).length;
-    return `${met}/${increment.criteria.length} ACs met`;
   };
 
   const report = () => {
@@ -55,7 +52,7 @@ export function register(on) {
   });
 
   on("specweave.changed", ($, e, next) => {
-    increments = e.increments;
+    increments = Array.isArray(e.increments) ? e.increments : [];
     return next(e);
   });
 
@@ -74,18 +71,36 @@ export function register(on) {
         },
         label,
       );
-    const titles = (tasks) =>
-      tasks
-        .slice(0, 6)
-        .map(
-          (task) =>
-            `${task.id} ${task.title.length > 80 ? `${task.title.slice(0, 79)}…` : task.title}`,
-        )
-        .join("; ") + (tasks.length > 6 ? `; and ${tasks.length - 6} more` : "");
-    const line = (tone, label, text) =>
-      h("Box", { direction: "row", gap: 2 }, h("Text", { tone }, label), h("Text", {}, text));
     const total = (key) => rows.reduce((sum, row) => sum + row[key].length, 0);
     const doneCount = total("done");
+    // Blocked first: it is what a standup is for.
+    const lines = [];
+    for (const row of rows) {
+      const name = clip(row.increment.id, 28);
+      const task = (entry) => `${clip(entry.id, 12)} ${clip(entry.title, 60)}`;
+      for (const entry of row.blocked)
+        lines.push({
+          rank: 0,
+          cells: [
+            h("Badge", { tone: "danger" }, "Blocked"),
+            name,
+            `${task(entry)}${entry.note ? ` (${clip(entry.note, 60)})` : ""}`,
+          ],
+        });
+      for (const entry of row.doing)
+        lines.push({ rank: 1, cells: [h("Badge", {}, "Doing"), name, task(entry)] });
+      for (const entry of row.done)
+        lines.push({
+          rank: 2,
+          cells: [h("Badge", { tone: "success" }, "Done"), name, task(entry)],
+        });
+      if (row.closed)
+        lines.push({
+          rank: 3,
+          cells: [h("Badge", { tone: "muted" }, "Closed"), name, "The increment was closed"],
+        });
+    }
+    lines.sort((a, b) => a.rank - b.rank);
 
     return h(
       "Box",
@@ -102,37 +117,14 @@ export function register(on) {
         { tone: "strong" },
         `${doneCount} ${doneCount === 1 ? "task" : "tasks"} done · ${total("doing")} in progress · ${total("blocked")} blocked`,
       ),
-      rows.length === 0
+      lines.length === 0
         ? h("Text", { tone: "muted" }, "Nothing moved in the ledger in this window.")
-        : rows.slice(0, 8).map((row) =>
-            h(
-              "Box",
-              { gap: 1 },
-              h(
-                "Text",
-                { tone: "strong" },
-                `${row.increment.id} · ${row.increment.project}${row.closed ? " · closed" : ""}`,
-              ),
-              h(
-                "Text",
-                { tone: "muted" },
-                `${row.increment.title ?? "Untitled"} · ${acProgress(row.increment)}`,
-              ),
-              row.done.length > 0 ? line("success", "Done", titles(row.done)) : null,
-              row.doing.length > 0 ? line("default", "Doing", titles(row.doing)) : null,
-              row.blocked
-                .slice(0, 3)
-                .map((task) =>
-                  line(
-                    "danger",
-                    "Blocked",
-                    `${task.id} ${task.title.slice(0, 80)}${task.note ? ` (${task.note.slice(0, 120)})` : ""}`,
-                  ),
-                ),
-            ),
-          ),
-      rows.length > 8
-        ? h("Text", { tone: "muted" }, `${rows.length - 8} more increments moved.`)
+        : h("Table", {
+            columns: ["State", "Increment", "Task"],
+            rows: lines.slice(0, MAX_ROWS).map((line) => line.cells),
+          }),
+      lines.length > MAX_ROWS
+        ? h("Text", { tone: "muted" }, `${lines.length - MAX_ROWS} more rows not shown.`)
         : null,
     );
   });

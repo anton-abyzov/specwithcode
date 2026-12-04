@@ -1,18 +1,24 @@
 // The closure queue: open increments whose tasks are all done or skipped,
-// sorted by what stands between them and `specweave complete`. A ledger
-// "done" is an agent's claim; a green `specweave verify` that ran after the
-// last task finished is what makes an increment closable. It reports no sidebar
-// count: increments match nothing the sidebar lists, so it opens from the palette.
+// with what stands between each and `specweave complete`. A ledger "done" is
+// an agent's claim; a green `specweave verify` that ran after the last task
+// finished is what makes an increment closable. A toast names an increment
+// when it becomes ready. It reports no sidebar count: increments match
+// nothing the sidebar lists, so it opens from the palette.
 export function register(on) {
   const OPEN_ENDED = new Set(["completed", "abandoned", "archived", "cancelled", "closed"]);
   const FINISHED = new Set(["done", "skipped"]);
+  const MAX_ROWS = 20;
   let increments = [];
   let ready = null;
 
+  const clip = (text, max) => {
+    const value = String(text ?? "");
+    return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+  };
   const lastTaskAt = (increment) =>
     Math.max(
       0,
-      ...increment.tasks.map((task) => (task.changedAt ? Date.parse(task.changedAt) : 0)),
+      ...increment.tasks.map((task) => (task.changedAt ? Date.parse(task.changedAt) || 0 : 0)),
     );
 
   const queue = () =>
@@ -30,30 +36,28 @@ export function register(on) {
           return { increment, tone: "warning", state: "Never verified", next: "specweave verify" };
         if (!verify.ok)
           return { increment, tone: "danger", state: "Verify failed", next: "specweave verify" };
-        if (Date.parse(verify.ranAt) < lastTaskAt(increment)) {
-          return {
-            increment,
-            tone: "warning",
-            state: "Verify is older than the last task",
-            next: "specweave verify",
-          };
-        }
+        if (Date.parse(verify.ranAt) < lastTaskAt(increment))
+          return { increment, tone: "warning", state: "Verify is stale", next: "specweave verify" };
         return {
           increment,
           tone: "success",
           state: "Ready",
-          next: `specweave complete ${increment.id.split("-")[0]}`,
+          next: `specweave complete ${clip(increment.id.split("-")[0], 12)}`,
         };
       })
       .sort((a, b) => (a.state === "Ready" ? 0 : 1) - (b.state === "Ready" ? 0 : 1));
 
   const refresh = ($) => {
-    const rows = queue();
-    const closable = rows.filter((row) => row.state === "Ready");
-    const ids = new Set(closable.map((row) => row.increment.id));
+    const ids = new Set(
+      queue()
+        .filter((row) => row.state === "Ready")
+        .map((row) => row.increment.id),
+    );
+    // Toast only for increments that become ready after the first read.
     if (ready !== null) {
       const fresh = [...ids].filter((id) => !ready.has(id));
-      if (fresh.length > 0) $.ui.toast(`Ready to close: ${fresh.join(", ")}`);
+      if (fresh.length === 1) $.ui.toast(`Ready to close: ${clip(fresh[0], 80)}`);
+      else if (fresh.length > 1) $.ui.toast(`${fresh.length} increments are ready to close.`);
     }
     ready = ids;
   };
@@ -67,7 +71,7 @@ export function register(on) {
   });
 
   on("specweave.changed", ($, e, next) => {
-    increments = e.increments;
+    increments = Array.isArray(e.increments) ? e.increments : [];
     refresh($);
     return next(e);
   });
@@ -76,41 +80,33 @@ export function register(on) {
     $.ui.open({ id: "queue", title: "Ready to close" }),
   );
 
-  const drawRows = (rows, empty) => {
-    if (rows.length === 0) return h("Text", { tone: "muted" }, empty);
+  on("ui.render", { component: "Pane", requestId: "queue" }, () => {
+    const rows = queue();
+    if (rows.length === 0)
+      return h("Text", { tone: "muted" }, "No open increment has all its tasks done yet.");
+    const closable = rows.filter((row) => row.state === "Ready").length;
     return h(
       "Box",
-      { gap: 3 },
-      rows.slice(0, 20).map((row) =>
-        h(
-          "Box",
-          { gap: 1 },
-          h(
-            "Box",
-            { direction: "row", gap: 2 },
-            h("Text", { tone: "strong" }, row.increment.id),
-            h("Text", { tone: row.tone }, row.state),
-          ),
-          h(
-            "Text",
-            { tone: "muted" },
-            `${row.increment.project} · ${row.increment.tasks.length} ${row.increment.tasks.length === 1 ? "task" : "tasks"} done${
-              row.increment.verify
-                ? ` · last verify ${new Date(row.increment.verify.ranAt).toLocaleString([], {
-                    dateStyle: "short",
-                    timeStyle: "short",
-                  })}`
-                : ""
-            }`,
-          ),
-          h("Text", { mono: true }, row.next),
-        ),
+      { gap: 2 },
+      h(
+        "Text",
+        { tone: "strong" },
+        `${closable} ready to close · ${rows.length - closable} held back`,
       ),
-      rows.length > 20 ? h("Text", { tone: "muted" }, `${rows.length - 20} more not shown.`) : null,
+      h("Table", {
+        columns: ["Increment", "State", "Next step", "Project"],
+        rows: rows
+          .slice(0, MAX_ROWS)
+          .map((row) => [
+            clip(row.increment.id, 32),
+            h("Badge", { tone: row.tone }, row.state),
+            row.next,
+            clip(row.increment.project, 24),
+          ]),
+      }),
+      rows.length > MAX_ROWS
+        ? h("Text", { tone: "muted" }, `${rows.length - MAX_ROWS} more not shown.`)
+        : null,
     );
-  };
-
-  on("ui.render", { component: "Pane", requestId: "queue" }, () =>
-    drawRows(queue(), "No open increment has all its tasks done yet."),
-  );
+  });
 }

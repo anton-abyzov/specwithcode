@@ -3,7 +3,9 @@ import { ModArtifactsResult } from "@specweave-studio/contracts";
 import * as Schema from "effect/Schema";
 import { assert, describe, it } from "vite-plus/test";
 
-import quotaAndPrs from "../../../../examples/mods/quota-and-prs/register.js?raw";
+import prRadar from "../../../../examples/mods/pr-radar/register.js?raw";
+import quotaGauge from "../../../../examples/mods/quota-gauge/register.js?raw";
+import quotaTrend from "../../../../examples/mods/quota-trend/register.js?raw";
 import { collectThreadArtifacts } from "../threadArtifacts";
 import {
   buildModArtifacts,
@@ -360,20 +362,27 @@ const flatten = (node: ModNode): ModNode[] =>
     ? [node, ...node.children.flatMap(flatten)]
     : [node];
 
-describe("the quota-and-prs example", () => {
-  const usage = {
+describe("the usage and pull request examples", () => {
+  const usage = (claude: number) => ({
     providers: [
       {
         name: "Claude",
         signedIn: true,
-        usedPercent: 82,
+        usedPercent: claude,
         resetsAt: null,
-        windows: [{ kind: "weekly", label: "Weekly", usedPercent: 82, resetsAt: null }],
+        windows: [{ kind: "weekly", label: "Weekly", usedPercent: claude, resetsAt: null }],
       },
       { name: "Codex", signedIn: false, usedPercent: 12, resetsAt: null, windows: [] },
     ],
     truncated: false,
-  };
+  });
+  const pullRequest = (number: number, title: string, checks: string | null) => ({
+    number,
+    title,
+    state: "open",
+    draft: false,
+    checks,
+  });
   const git = {
     projects: [
       {
@@ -383,58 +392,109 @@ describe("the quota-and-prs example", () => {
         behind: 0,
         changedFiles: 2,
         pullRequests: [
-          { number: 41, title: "Add the panel", state: "open", draft: false, checks: "failing" },
+          pullRequest(40, "Tidy the list", "passing"),
+          pullRequest(41, "Add the panel", "failing"),
         ],
+        unreadPullRequests: 2,
       },
     ],
     truncated: false,
   };
 
-  it("draws a Table, Badge, Progress and Sparkline the host accepts, and a row press works", async () => {
-    const { sent, deliver } = startMod(quotaAndPrs);
-    await deliver({
-      type: "init",
-      name: "quota-and-prs",
-      surface: "web",
-      permissions: ["usage:read", "git:read"],
-    });
+  /** Starts an example, opens its pane from the palette and delivers the events. */
+  const open = async (
+    source: string,
+    name: string,
+    permissions: ReadonlyArray<string>,
+    events: ReadonlyArray<readonly [string, unknown]>,
+  ) => {
+    const { sent, deliver } = startMod(source);
+    await deliver({ type: "init", name, surface: "web", permissions });
     assert.deepEqual(
       sent.map(parseFrameMessage).find((message) => message?.type === "error"),
       undefined,
     );
-    await deliver({ type: "event", event: "command.run", e: { name: "quota-and-prs" } });
-    await deliver({ type: "event", event: "usage.changed", e: usage });
-    await deliver({ type: "event", event: "usage.changed", e: usage });
-    await deliver({ type: "event", event: "git.changed", e: git });
+    await deliver({ type: "event", event: "command.run", e: { name } });
+    // Before its first reading a pane already says something.
+    assert.isNotNull(lastTree(sent));
+    for (const [event, e] of events) await deliver({ type: "event", event, e });
     const tree = lastTree(sent);
     assert.isNotNull(tree);
-    const nodes = flatten(tree!);
-    const types = new Set(nodes.map((node) => (typeof node === "object" ? node.type : "text")));
-    // Badges sit in table cells, asserted below.
-    assert.includeMembers([...types], ["Table", "Progress", "Sparkline", "Button"]);
-    const tables = nodes.filter(
+    return { sent, nodes: flatten(tree!) };
+  };
+  const tablesOf = (nodes: ReadonlyArray<ModNode>) =>
+    nodes.filter(
       (node): node is Extract<ModNode, { type: "Table" }> =>
         typeof node === "object" && node.type === "Table",
     );
-    assert.equal(tables.length, 2);
-    assert.deepEqual(tables[0]?.rows[0]?.cells, [
-      "Claude",
-      { type: "Badge", tone: "warning", text: "82%" },
-      "-",
-      { type: "Badge", tone: "muted", text: "Signed in" },
-    ]);
-    assert.deepEqual(tables[1]?.rows[0]?.cells.slice(2), [
-      "#41 Add the panel",
-      { type: "Badge", tone: "success", text: "open" },
-      { type: "Badge", tone: "danger", text: "failing" },
-    ]);
-    const progress = nodes.find((node) => typeof node === "object" && node.type === "Progress");
-    assert.deepInclude(progress as object, { value: 0.82, tone: "warning" });
 
-    // Pressing the second provider's row shows its name below the table.
-    const handler = tables[0]?.rows[1]?.handler;
-    assert.isNumber(handler);
-    await deliver({ type: "press", id: "quota", handler });
-    assert.include(flatten(lastTree(sent)!), "Codex");
+  it("quota-gauge draws a Table, Badges and Progress bars the host accepts", async () => {
+    const { sent, nodes } = await open(
+      quotaGauge,
+      "quota-gauge",
+      ["usage:read"],
+      [["usage.changed", usage(82)]],
+    );
+    const tables = tablesOf(nodes);
+    assert.equal(tables.length, 1);
+    assert.deepEqual(
+      tables[0]?.rows.map((row) => row.cells),
+      [
+        ["Claude", { type: "Badge", tone: "warning", text: "82%" }, "-"],
+        ["Codex", { type: "Badge", tone: "danger", text: "Signed out" }, "-"],
+      ],
+    );
+    const progress = nodes.find((node) => typeof node === "object" && node.type === "Progress");
+    assert.deepInclude(progress as object, { value: 0.82, tone: "warning", label: "Weekly: 82%" });
+    // The sidebar names the fullest provider as text, not as a count.
+    const status = sent.map(parseFrameMessage).findLast((message) => message?.type === "ui.status");
+    assert.deepInclude(status, { text: "Claude 82%", stats: null });
+  });
+
+  it("quota-trend draws a Sparkline from the readings it kept", async () => {
+    const { nodes } = await open(
+      quotaTrend,
+      "quota-trend",
+      ["usage:read"],
+      [
+        ["usage.changed", usage(82)],
+        ["usage.changed", usage(85)],
+      ],
+    );
+    const lines = nodes.filter(
+      (node): node is Extract<ModNode, { type: "Sparkline" }> =>
+        typeof node === "object" && node.type === "Sparkline",
+    );
+    assert.deepEqual(
+      lines.map((line) => line.values),
+      [[82, 85], [12]],
+    );
+    assert.isTrue(nodes.some((node) => typeof node === "string" && node.includes("in memory")));
+  });
+
+  it("pr-radar lists failing checks first and says what the app has not read", async () => {
+    const { sent, nodes } = await open(prRadar, "pr-radar", ["git:read"], [["git.changed", git]]);
+    assert.deepEqual(
+      tablesOf(nodes)[0]?.rows.map((row) => row.cells),
+      [
+        [
+          "#41 Add the panel",
+          "Widgets",
+          { type: "Badge", tone: "success", text: "open" },
+          { type: "Badge", tone: "danger", text: "failing" },
+        ],
+        [
+          "#40 Tidy the list",
+          "Widgets",
+          { type: "Badge", tone: "success", text: "open" },
+          { type: "Badge", tone: "success", text: "passing" },
+        ],
+      ],
+    );
+    assert.include(nodes, "2 linked pull requests have not been read by the app yet.");
+    // Pull requests match nothing the sidebar lists, so no count is reported.
+    assert.isUndefined(
+      sent.map(parseFrameMessage).find((message) => message?.type === "ui.status"),
+    );
   });
 });
