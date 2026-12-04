@@ -218,6 +218,9 @@ export function ProviderAuthenticationSection({
     const id = ++checkId.current;
     setChecking(true);
     setCheckResult(null);
+    // A sign-in state that failed to load is asked for again too, so Check
+    // status is never a click that changes nothing.
+    if (query.error !== null) query.refresh();
     const result = await refreshProviders({
       environmentId,
       input: { instanceId, fresh: true },

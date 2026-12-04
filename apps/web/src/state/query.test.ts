@@ -6,7 +6,12 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
-import { formatEnvironmentQueryError, useEnvironmentQuery } from "./query";
+import {
+  formatEnvironmentQueryError,
+  UNEXPLAINED_FAILURE,
+  UNREADABLE_ANSWER,
+  useEnvironmentQuery,
+} from "./query";
 
 const socketReadError = new RpcClientError.RpcClientError({
   reason: new Socket.SocketReadError({ cause: new Error("ping timeout") }),
@@ -38,12 +43,23 @@ describe("formatEnvironmentQueryError", () => {
     ).toBe("Build box stopped responding.");
   });
 
+  it("says in plain words when an answer could not be decoded", () => {
+    // m1, December 4, 2026: provider.auth.subscribe failed on an undefined refusal.
+    const decode = new Error('Expected JSON value\n  at [0]["refusal"]');
+    expect(formatEnvironmentQueryError(Cause.die(decode))).toBe(UNREADABLE_ANSWER);
+    expect(formatEnvironmentQueryError(Cause.fail(decode))).toBe(UNREADABLE_ANSWER);
+    expect(formatEnvironmentQueryError(Cause.fail(new Error("Expected a GitHub login.")))).toBe(
+      "Expected a GitHub login.",
+    );
+  });
+
   it("keeps genuine failures visible", () => {
     expect(formatEnvironmentQueryError(Cause.fail(new Error("Repository not found.")))).toBe(
       "Repository not found.",
     );
-    expect(formatEnvironmentQueryError(Cause.fail(new Error("  ")))).toBe(
-      "The environment request failed.",
+    expect(formatEnvironmentQueryError(Cause.fail(new Error("  ")))).toBe(UNEXPLAINED_FAILURE);
+    expect(formatEnvironmentQueryError(Cause.fail({ _tag: "X", detail: "Agent missing." }))).toBe(
+      "Agent missing.",
     );
     expect(
       formatEnvironmentQueryError(
