@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 
+import { useFocusedFileHost, useFocusedFileStore } from "~/lib/openInFront";
 import { useViewerOverlayStore } from "~/viewerOverlayStore";
 
 const ViewerOverlayHost = lazy(() =>
@@ -7,17 +8,22 @@ const ViewerOverlayHost = lazy(() =>
 );
 
 /**
- * The viewer overlay, kept out of the startup code: it mounts once the window is
- * idle after the first paint, or at once when something opens in it before then.
- * Until it mounts, a file link opens in the side panel, as in a shell without an
- * overlay. Once mounted it stays.
+ * The viewer overlay, kept out of the startup code. The shell takes file opens
+ * from the start: it registers as the focused file viewer here, so a link sends
+ * its file to the focused viewer rather than the side panel, and the click that
+ * opened it is remembered. The renderer mounts once the window is idle after the
+ * first paint, or at once when an overlay or a focused file is asked for before
+ * then. Once mounted it stays.
  */
 export function DeferredViewerOverlayHost() {
+  useFocusedFileHost();
   const requested = useViewerOverlayStore((state) => state.active !== null);
+  const fileRequested = useFocusedFileStore((state) => state.file !== null);
+  const wanted = requested || fileRequested;
   const [ready, setReady] = useState(false);
   useEffect(() => {
     if (ready) return;
-    if (requested) {
+    if (wanted) {
       setReady(true);
       return;
     }
@@ -28,8 +34,8 @@ export function DeferredViewerOverlayHost() {
     }
     const idle = requestIdleCallback(mount, { timeout: 2_000 });
     return () => cancelIdleCallback(idle);
-  }, [ready, requested]);
-  if (!ready && !requested) return null;
+  }, [ready, wanted]);
+  if (!ready && !wanted) return null;
   return (
     <Suspense fallback={null}>
       <ViewerOverlayHost />

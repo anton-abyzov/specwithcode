@@ -126,14 +126,15 @@ function notify() {
 export type LocaleCatalogLoader = (locale: Locale) => Promise<void> | null;
 
 let loadCatalog: LocaleCatalogLoader = () => null;
+// The newest switch; an older one that finishes later changes nothing.
 let localeRequest = 0;
-let localeReady: Promise<void> = Promise.resolve();
+let switching = false;
+let readyWaiters: Array<() => void> = [];
 
-function settle(pending: Promise<void>, locale: Locale): Promise<void> {
-  return pending.catch((error: unknown) => {
-    // A language that cannot load shows English until the next reload.
-    console.warn(`Could not load the ${locale} interface text.`, error);
-  });
+function releaseReadyWaiters() {
+  const waiters = readyWaiters;
+  readyWaiters = [];
+  for (const resolve of waiters) resolve();
 }
 
 function commitLocale(next: Locale) {
@@ -143,37 +144,70 @@ function commitLocale(next: Locale) {
 }
 
 /**
- * Show `next` once its text is loaded. Until then the screen keeps the
- * previous language, so a switch never paints a half-translated page.
+ * Show `next` once all its text is loaded. Until then the screen keeps the
+ * language it shows, so a switch never paints a half-translated page. A
+ * language that fails to load leaves that language in place.
  */
-function switchLocale(next: Locale) {
+function switchLocale(next: Locale, pending: Promise<void> | null = loadCatalog(next)) {
   const request = ++localeRequest;
-  const pending = loadCatalog(next);
   if (pending === null) {
-    localeReady = Promise.resolve();
+    switching = false;
     commitLocale(next);
+    releaseReadyWaiters();
     return;
   }
+  switching = true;
   // The preference itself changed now; listeners of the language see it on commit.
   notify();
-  localeReady = settle(pending, next).then(() => {
-    if (request === localeRequest) commitLocale(next);
-  });
+  pending.then(
+    () => {
+      if (request !== localeRequest) return;
+      switching = false;
+      commitLocale(next);
+      releaseReadyWaiters();
+    },
+    (error: unknown) => {
+      console.warn(`Could not load the ${next} interface text.`, error);
+      if (request !== localeRequest) return;
+      switching = false;
+      releaseReadyWaiters();
+    },
+  );
 }
 
 /**
  * Called once by the i18n module with the function that loads a language's
- * catalogs. Starts loading the language on screen right away.
+ * catalogs. The language on screen starts as English until its own text has
+ * loaded, so a slow or failed download can only ever show English.
  */
 export function registerLocaleCatalogLoader(loader: LocaleCatalogLoader) {
   loadCatalog = loader;
-  const pending = loader(current);
-  if (pending !== null) localeReady = settle(pending, current);
+  const target = current;
+  const pending = loader(target);
+  if (pending !== null) {
+    current = DEFAULT_LOCALE;
+    applyDocumentLanguage(current);
+  }
+  switchLocale(target, pending);
 }
 
-/** Resolves when the language on screen, or the one being switched to, has its text. */
-export function whenLocaleReady(): Promise<void> {
-  return localeReady;
+/**
+ * Resolves when no language switch is in flight: the newest one has loaded or
+ * failed. A newer choice made meanwhile settles it too. With `limitMs`, it
+ * resolves after that long at the latest; the switch still applies when its
+ * text arrives.
+ */
+export function whenLocaleReady(limitMs?: number): Promise<void> {
+  if (!switching) return Promise.resolve();
+  return new Promise((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const done = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      resolve();
+    };
+    readyWaiters.push(done);
+    if (limitMs !== undefined) timer = setTimeout(done, limitMs);
+  });
 }
 
 export function getLocalePreference(): LocalePreference {

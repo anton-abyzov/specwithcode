@@ -278,10 +278,13 @@ describe("language loading", () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, "fr");
     const i18n = await freshI18n();
     expect(i18n.isLocaleCatalogLoaded("en")).toBe(true);
-    expect(i18n.getLocale()).toBe("fr");
+    // English shows until French has loaded.
+    expect(i18n.getLocalePreference()).toBe("fr");
+    expect(i18n.getLocale()).toBe("en");
     expect(i18n.isLocaleCatalogLoaded("fr")).toBe(false);
     expect(i18n.isLocaleCatalogLoaded("de")).toBe(false);
     await i18n.whenLocaleReady();
+    expect(i18n.getLocale()).toBe("fr");
     expect(i18n.isLocaleCatalogLoaded("fr")).toBe(true);
     expect(i18n.t("wizard.title")).toBe(fr["wizard.title"]);
     expect(i18n.txNow("Settings")).toBe(frPhrases["Settings"]);
