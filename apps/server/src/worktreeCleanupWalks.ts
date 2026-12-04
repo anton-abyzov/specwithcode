@@ -190,6 +190,19 @@ export interface TreeStatEntry {
   readonly mtimeNs: bigint;
   readonly ctimeNs: bigint;
   readonly isDirectory: boolean;
+  readonly entriesDigest?: string;
+}
+
+const READ_VERIFIED_CHUNK_BYTES = 16 * 1024;
+
+function hashDirectoryEntries(names: Array<string>): string {
+  names.sort();
+  const hash = NodeCrypto.createHash("sha256");
+  for (const name of names) {
+    hash.update(name);
+    hash.update("\0");
+  }
+  return hash.digest("hex");
 }
 
 /** Stable directory device/inode identity used before and after moves. */
@@ -216,7 +229,11 @@ export async function isSameDirectoryIdentity(
   return actual !== null && actual.dev === expected.dev && actual.ino === expected.ino;
 }
 
-function toTreeStatEntry(targetPath: string, stat: NodeFS.BigIntStats): TreeStatEntry {
+function toTreeStatEntry(
+  targetPath: string,
+  stat: NodeFS.BigIntStats,
+  entriesDigest?: string,
+): TreeStatEntry {
   return {
     path: targetPath,
     dev: stat.dev,
@@ -225,13 +242,15 @@ function toTreeStatEntry(targetPath: string, stat: NodeFS.BigIntStats): TreeStat
     mtimeNs: stat.mtimeNs,
     ctimeNs: stat.ctimeNs,
     isDirectory: stat.isDirectory(),
+    ...(entriesDigest !== undefined ? { entriesDigest } : {}),
   };
 }
 
 /**
  * Re-stat every recorded directory and fixture file in a snapshot, failing
- * closed if any entry disappeared, changed identity, or had its nanosecond
- * mtime/ctime (or file size) altered after verification.
+ * closed if any entry disappeared, changed identity, had its nanosecond
+ * mtime/ctime (or file size) altered, or had a directory's entry listing
+ * change after verification.
  */
 export async function verifyTreeSnapshotUnchanged(
   entries: ReadonlyArray<TreeStatEntry>,
@@ -246,6 +265,11 @@ export async function verifyTreeSnapshotUnchanged(
       if (stat.dev !== entry.dev || stat.ino !== entry.ino) return false;
       if (stat.mtimeNs !== entry.mtimeNs || stat.ctimeNs !== entry.ctimeNs) return false;
       if (!entry.isDirectory && stat.size !== entry.size) return false;
+      if (entry.isDirectory && entry.entriesDigest !== undefined) {
+        const names = await NodeFSP.readdir(entry.path);
+        if (signal?.aborted) return false;
+        if (hashDirectoryEntries(names) !== entry.entriesDigest) return false;
+      }
     } catch {
       return false;
     }
@@ -253,10 +277,16 @@ export async function verifyTreeSnapshotUnchanged(
   return true;
 }
 
-async function readVerifiedRegularFile(
+/**
+ * Open and read a regular non-symlink file with bounded chunked reads capped
+ * at `maxBytes + 1` bytes, checking cancellation before and after each read
+ * so a growing or continuously appended file cannot allocate past the budget.
+ */
+export async function readVerifiedRegularFile(
   filePath: string,
   maxBytes: number,
   signal?: AbortSignal,
+  openFile: typeof NodeFSP.open = NodeFSP.open,
 ): Promise<{ readonly stat: NodeFS.BigIntStats; readonly content: Buffer } | null> {
   if (signal?.aborted) return null;
   let preStat: NodeFS.BigIntStats;
@@ -275,7 +305,7 @@ async function readVerifiedRegularFile(
       NodeFS.constants.O_RDONLY |
       (NodeFS.constants.O_NOFOLLOW ?? 0) |
       (NodeFS.constants.O_NONBLOCK ?? 0);
-    handle = await NodeFSP.open(filePath, flags);
+    handle = await openFile(filePath, flags);
     if (signal?.aborted) return null;
     const stat = await handle.stat({ bigint: true });
     if (
@@ -286,9 +316,33 @@ async function readVerifiedRegularFile(
     ) {
       return null;
     }
-    const content = await handle.readFile();
-    if (signal?.aborted || content.byteLength > maxBytes) return null;
-    return { stat, content };
+    const readLimit = maxBytes + 1;
+    const chunkSize = Math.min(READ_VERIFIED_CHUNK_BYTES, readLimit);
+    const chunk = Buffer.allocUnsafe(chunkSize);
+    const chunks: Array<Buffer> = [];
+    let totalBytes = 0;
+    while (totalBytes < readLimit) {
+      if (signal?.aborted) return null;
+      const remaining = readLimit - totalBytes;
+      const { bytesRead } = await handle.read(chunk, 0, Math.min(chunkSize, remaining), null);
+      if (signal?.aborted) return null;
+      if (bytesRead === 0) break;
+      totalBytes += bytesRead;
+      if (totalBytes > maxBytes) return null;
+      chunks.push(Buffer.from(chunk.subarray(0, bytesRead)));
+    }
+    const endStat = await handle.stat({ bigint: true });
+    if (
+      signal?.aborted ||
+      !endStat.isFile() ||
+      endStat.dev !== preStat.dev ||
+      endStat.ino !== preStat.ino ||
+      endStat.size !== BigInt(totalBytes)
+    ) {
+      return null;
+    }
+    const content = chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks, totalBytes);
+    return { stat: endStat, content };
   } catch {
     return null;
   } finally {
@@ -472,7 +526,9 @@ export async function verifyRebuildableBuildOutput(
   relativeDir: string,
   budget: { remaining: number } = { remaining: BUILD_OUTPUT_WALK_MAX_ENTRIES },
   snapshot?: Array<TreeStatEntry>,
+  signal?: AbortSignal,
 ): Promise<boolean> {
+  if (signal?.aborted) return false;
   if (!isRebuildableBuildOutputDir(relativeDir)) return false;
   const normalized = relativeDir.replace(/\/$/, "");
   if (normalized === "" || NodePath.isAbsolute(normalized) || normalized.split("/").includes(".."))
@@ -492,12 +548,13 @@ export async function verifyRebuildableBuildOutput(
 
   const pending: Array<string> = [dirReal];
   while (pending.length > 0) {
+    if (signal?.aborted) return false;
     const current = pending.pop()!;
+    let currentStat: NodeFS.BigIntStats | undefined;
     if (snapshot !== undefined) {
       try {
-        const currentStat = await NodeFSP.lstat(current, { bigint: true });
+        currentStat = await NodeFSP.lstat(current, { bigint: true });
         if (!currentStat.isDirectory() || currentStat.isSymbolicLink()) return false;
-        snapshot.push(toTreeStatEntry(current, currentStat));
       } catch {
         return false;
       }
@@ -511,10 +568,13 @@ export async function verifyRebuildableBuildOutput(
     let hasHead = false;
     let hasObjects = false;
     let hasRefs = false;
+    const names: Array<string> | undefined = snapshot !== undefined ? [] : undefined;
     try {
       for await (const dirent of dir) {
+        if (signal?.aborted) return false;
         budget.remaining -= 1;
         if (budget.remaining < 0) return false;
+        names?.push(dirent.name);
         const lowerName = dirent.name.toLowerCase();
         if (lowerName === ".git") return false;
         if (lowerName === "head") hasHead = true;
@@ -574,6 +634,9 @@ export async function verifyRebuildableBuildOutput(
     } finally {
       await dir.close().catch(() => undefined);
     }
+    if (snapshot !== undefined && currentStat !== undefined && names !== undefined) {
+      snapshot.push(toTreeStatEntry(current, currentStat, hashDirectoryEntries(names)));
+    }
   }
   return true;
 }
@@ -616,7 +679,6 @@ export async function verifyPrunableDependencyDirWithSnapshot(
       return null;
     }
     if (!currentStat.isDirectory() || currentStat.isSymbolicLink()) return null;
-    snapshot.push(toTreeStatEntry(current, currentStat));
 
     let dir;
     try {
@@ -627,11 +689,13 @@ export async function verifyPrunableDependencyDirWithSnapshot(
     let hasHead = false;
     let hasObjects = false;
     let hasRefs = false;
+    const names: Array<string> = [];
     try {
       for await (const dirent of dir) {
         if (signal.aborted) return null;
         seen += 1;
         if (seen > NESTED_WALK_MAX_ENTRIES) return null;
+        names.push(dirent.name);
         const lowerName = dirent.name.toLowerCase();
         if (lowerName === ".git") return null;
         if (lowerName === "head") hasHead = true;
@@ -686,6 +750,7 @@ export async function verifyPrunableDependencyDirWithSnapshot(
     } finally {
       await dir.close().catch(() => undefined);
     }
+    snapshot.push(toTreeStatEntry(current, currentStat, hashDirectoryEntries(names)));
   }
   return snapshot;
 }
@@ -698,10 +763,91 @@ export async function verifyPrunableDependencyDir(
 }
 
 /**
+ * Snapshot every real directory in `rootReal` outside already-walked ignored
+ * subtrees (`skipRoots`), recording both bigint stats and an entry-name digest
+ * so any late file created in an existing source directory (e.g. `src/.env`)
+ * during post-Git holder scans invalidates the snapshot before removal.
+ */
+async function snapshotWorktreeDirectories(
+  rootReal: string,
+  skipRoots: ReadonlySet<string>,
+  snapshotByPath: Map<string, TreeStatEntry>,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const pending: Array<string> = [rootReal];
+  let seen = 0;
+  while (pending.length > 0) {
+    if (signal.aborted) return false;
+    const current = pending.pop()!;
+    let currentStat: NodeFS.BigIntStats;
+    try {
+      currentStat = await NodeFSP.lstat(current, { bigint: true });
+    } catch {
+      return false;
+    }
+    if (!currentStat.isDirectory() || currentStat.isSymbolicLink()) return false;
+
+    let dir;
+    try {
+      dir = await NodeFSP.opendir(current);
+    } catch {
+      return false;
+    }
+    const names: Array<string> = [];
+    try {
+      for await (const dirent of dir) {
+        if (signal.aborted) return false;
+        seen += 1;
+        if (seen > NESTED_WALK_MAX_ENTRIES) return false;
+        names.push(dirent.name);
+        const lowerName = dirent.name.toLowerCase();
+        if (lowerName === ".git") {
+          // Top-level `.git` belongs to the worktree itself; nested `.git` fails closed.
+          if (current !== rootReal) return false;
+          continue;
+        }
+        const childPath = NodePath.join(current, dirent.name);
+        if (skipRoots.has(childPath)) continue;
+        let isDir = dirent.isDirectory();
+        let isSymlink = dirent.isSymbolicLink();
+        const isFile = dirent.isFile();
+        if (
+          !isDir &&
+          !isSymlink &&
+          !isFile &&
+          !dirent.isFIFO() &&
+          !dirent.isSocket() &&
+          !dirent.isBlockDevice() &&
+          !dirent.isCharacterDevice()
+        ) {
+          try {
+            const stat = await NodeFSP.lstat(childPath);
+            isDir = stat.isDirectory();
+            isSymlink = stat.isSymbolicLink();
+          } catch {
+            return false;
+          }
+        }
+        if (isDir && !isSymlink) {
+          pending.push(childPath);
+        }
+      }
+    } catch {
+      return false;
+    } finally {
+      await dir.close().catch(() => undefined);
+    }
+    snapshotByPath.set(current, toTreeStatEntry(current, currentStat, hashDirectoryEntries(names)));
+  }
+  return true;
+}
+
+/**
  * Fail-closed check for `git ls-files --others --ignored --exclude-standard --directory -z`
- * output in orphan worktrees, returning a stat snapshot of the worktree root
- * and every verified ignored directory/fixture on success, or `null` when
- * blocked.
+ * output in orphan worktrees, returning a stat + entry-digest snapshot of the
+ * worktree root, every directory in the worktree (including tracked source
+ * directories outside the verified outputs), and every verified ignored
+ * directory/fixture on success, or `null` when blocked.
  */
 export async function onlyRebuildableIgnoresWithSnapshot(
   root: string,
@@ -719,27 +865,10 @@ export async function onlyRebuildableIgnoresWithSnapshot(
   } catch {
     return null;
   }
-  const snapshot: Array<TreeStatEntry> = [toTreeStatEntry(rootReal, rootStat)];
-  const recordedPaths = new Set<string>([rootReal]);
-  const recordAncestors = async (targetPath: string): Promise<boolean> => {
-    let dir = NodePath.dirname(targetPath);
-    while (dir !== rootReal && isInsideRealDir(rootReal, dir)) {
-      if (!recordedPaths.has(dir)) {
-        try {
-          const stat = await NodeFSP.lstat(dir, { bigint: true });
-          if (!stat.isDirectory() || stat.isSymbolicLink()) return false;
-          snapshot.push(toTreeStatEntry(dir, stat));
-          recordedPaths.add(dir);
-        } catch {
-          return false;
-        }
-      }
-      const parent = NodePath.dirname(dir);
-      if (parent === dir) break;
-      dir = parent;
-    }
-    return true;
-  };
+  const snapshotByPath = new Map<string, TreeStatEntry>([
+    [rootReal, toTreeStatEntry(rootReal, rootStat)],
+  ]);
+  const verifiedIgnoredRoots = new Set<string>();
   const buildBudget = { remaining: maxEntries };
   for (const entry of stdout.split("\0")) {
     if (entry === "") continue;
@@ -748,23 +877,16 @@ export async function onlyRebuildableIgnoresWithSnapshot(
       const target = NodePath.join(rootReal, entry.replace(/\/$/, ""));
       const depSnapshot = await verifyPrunableDependencyDirWithSnapshot(target, activeSignal);
       if (depSnapshot === null) return null;
-      if (!(await recordAncestors(target))) return null;
+      verifiedIgnoredRoots.add(target);
       for (const item of depSnapshot) {
-        if (!recordedPaths.has(item.path)) {
-          snapshot.push(item);
-          recordedPaths.add(item.path);
-        }
+        snapshotByPath.set(item.path, item);
       }
       continue;
     }
     if (TSBUILDINFO_FILE.test(entry)) {
       const fileStat = await verifyTsBuildInfoFileSnapshot(rootReal, entry);
       if (fileStat === null) return null;
-      if (!(await recordAncestors(fileStat.path))) return null;
-      if (!recordedPaths.has(fileStat.path)) {
-        snapshot.push(fileStat);
-        recordedPaths.add(fileStat.path);
-      }
+      snapshotByPath.set(fileStat.path, fileStat);
       continue;
     }
     if (onlyDependencyIgnores(entry)) {
@@ -772,11 +894,7 @@ export async function onlyRebuildableIgnoresWithSnapshot(
       try {
         const stat = await NodeFSP.lstat(target, { bigint: true });
         if (stat.isSymbolicLink()) return null;
-        if (!(await recordAncestors(target))) return null;
-        if (!recordedPaths.has(target)) {
-          snapshot.push(toTreeStatEntry(target, stat));
-          recordedPaths.add(target);
-        }
+        snapshotByPath.set(target, toTreeStatEntry(target, stat));
       } catch {
         return null;
       }
@@ -785,20 +903,35 @@ export async function onlyRebuildableIgnoresWithSnapshot(
     if (isRebuildableBuildOutputDir(entry)) {
       const target = NodePath.join(rootReal, entry.replace(/\/$/, ""));
       const buildSnapshot: Array<TreeStatEntry> = [];
-      if (!(await verifyRebuildableBuildOutput(rootReal, entry, buildBudget, buildSnapshot)))
+      if (
+        !(await verifyRebuildableBuildOutput(
+          rootReal,
+          entry,
+          buildBudget,
+          buildSnapshot,
+          activeSignal,
+        ))
+      )
         return null;
-      if (!(await recordAncestors(target))) return null;
+      verifiedIgnoredRoots.add(target);
       for (const item of buildSnapshot) {
-        if (!recordedPaths.has(item.path)) {
-          snapshot.push(item);
-          recordedPaths.add(item.path);
-        }
+        snapshotByPath.set(item.path, item);
       }
       continue;
     }
     return null;
   }
-  return snapshot;
+  if (
+    !(await snapshotWorktreeDirectories(
+      rootReal,
+      verifiedIgnoredRoots,
+      snapshotByPath,
+      activeSignal,
+    ))
+  ) {
+    return null;
+  }
+  return Array.from(snapshotByPath.values());
 }
 
 /**

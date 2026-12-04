@@ -1,5 +1,6 @@
-// @effect-diagnostics nodeBuiltinImport:off - mkfifo creates POSIX FIFO fixtures for non-blocking open regression tests
+// @effect-diagnostics nodeBuiltinImport:off - mkfifo and FileHandle wrappers test non-blocking opens and bounded chunked reads
 import * as NodeChildProcess from "node:child_process";
+import * as NodeFSP from "node:fs/promises";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as EffectVitest from "@effect/vitest";
@@ -14,6 +15,7 @@ import {
   classifyIgnored,
   isRebuildableBuildOutputDir,
   onlyRebuildableIgnores,
+  readVerifiedRegularFile,
   verifyPrunableDependencyDir,
   verifyPrunableDependencyDirWithSnapshot,
   verifyRebuildableBuildOutput,
@@ -606,6 +608,70 @@ describe("verifyPrunableDependencyDir", () => {
               verifyPrunableDependencyDir(path.join(root, "nm-bare"), new AbortController().signal),
             ),
           ).toBe(false);
+        }),
+      ),
+  );
+
+  EffectVitest.it.effect(
+    "readVerifiedRegularFile caps bytes read on a growing file and stops on mid-read abort",
+    () =>
+      withTempRoot(({ path, writeFile }) =>
+        Effect.gen(function* () {
+          const limit = 128 * 1024;
+          const manifestPath = yield* writeFile("growing-package.json", '{"name":"expo-updates"}');
+          const origOpen = NodeFSP.open.bind(NodeFSP);
+
+          // 1) File grows to 8 MiB right after fstat: read stops at limit + 1 bytes instead of allocating 8 MiB.
+          let totalBytesRead = 0;
+          const growingOpen = (async (targetPath, flags) => {
+            const handle = await origOpen(targetPath, flags);
+            if (String(targetPath) !== manifestPath) return handle;
+            const origStat = handle.stat.bind(handle);
+            const origRead = handle.read.bind(handle);
+            let grew = false;
+            handle.stat = (async (...args: Parameters<typeof origStat>) => {
+              const stat = await origStat(...args);
+              if (!grew) {
+                grew = true;
+                await NodeFSP.appendFile(manifestPath, "x".repeat(8 * 1024 * 1024));
+              }
+              return stat;
+            }) as typeof handle.stat;
+            handle.read = (async (...args: Parameters<typeof origRead>) => {
+              const result = await origRead(...args);
+              totalBytesRead += result.bytesRead;
+              return result;
+            }) as typeof handle.read;
+            return handle;
+          }) as typeof NodeFSP.open;
+          const growingResult = yield* Effect.promise(() =>
+            readVerifiedRegularFile(manifestPath, limit, new AbortController().signal, growingOpen),
+          );
+          expect(growingResult).toBeNull();
+          expect(totalBytesRead).toBe(limit + 1);
+
+          // 2) Aborting mid-read stops before reading the rest of the file.
+          const abortPath = path.join(path.dirname(manifestPath), "abort-mid-read.json");
+          yield* Effect.promise(() => NodeFSP.writeFile(abortPath, "y".repeat(64 * 1024)));
+          const controller = new AbortController();
+          let abortReads = 0;
+          const abortOpen = (async (targetPath, flags) => {
+            const handle = await origOpen(targetPath, flags);
+            if (String(targetPath) !== abortPath) return handle;
+            const origRead = handle.read.bind(handle);
+            handle.read = (async (...args: Parameters<typeof origRead>) => {
+              const result = await origRead(...args);
+              abortReads += 1;
+              controller.abort();
+              return result;
+            }) as typeof handle.read;
+            return handle;
+          }) as typeof NodeFSP.open;
+          const abortResult = yield* Effect.promise(() =>
+            readVerifiedRegularFile(abortPath, limit, controller.signal, abortOpen),
+          );
+          expect(abortResult).toBeNull();
+          expect(abortReads).toBe(1);
         }),
       ),
   );

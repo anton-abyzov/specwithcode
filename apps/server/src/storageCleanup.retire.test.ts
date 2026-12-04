@@ -58,6 +58,11 @@ const withGitWorktree = <A, E>(
       });
       yield* fs.writeFileString(path.join(mainCheckout, ".gitignore"), "dist/\n.env\n");
       yield* fs.writeFileString(path.join(mainCheckout, "README.md"), "hello\n");
+      yield* fs.makeDirectory(path.join(mainCheckout, "src"), { recursive: true });
+      yield* fs.writeFileString(
+        path.join(mainCheckout, "src", "index.js"),
+        "export const ok = 1;\n",
+      );
       yield* git.execute({ operation: "test.add", cwd: mainCheckout, args: ["add", "."] });
       yield* git.execute({
         operation: "test.commit",
@@ -308,6 +313,50 @@ describe("retireOrphanWorktree", () => {
           });
           expect(rootRaceRemoved).toBe(false);
           expect(yield* fs.exists(path.join(worktreePath, ".env"))).toBe(true);
+          expect(yield* fs.exists(target)).toBe(false);
+
+          // 6) Late ignored file created in an existing tracked directory (`src/.env`)
+          // during the second holder scan (after recheckGit) invalidates the snapshot
+          // and rolls back instead of being deleted by `git worktree remove`.
+          yield* fs.remove(path.join(worktreePath, ".env"));
+          let secondScanProbeCount = 0;
+          const lateTrackedDirIgnoredRemoved = yield* retireOrphanWorktree({
+            git,
+            fs,
+            mainCheckout,
+            worktreePath,
+            target,
+            platform,
+            stillSafe: Effect.succeed(true),
+            probeOpenFiles: async (dir) => {
+              secondScanProbeCount += 1;
+              if (secondScanProbeCount === 2) {
+                await NodeFSP.writeFile(path.join(dir, "src", ".env"), "SRC_LATE=keep");
+              }
+              return [];
+            },
+            verifyMoved: (movedTarget) =>
+              Effect.promise(async (signal) => {
+                const snapshot = await onlyRebuildableIgnoresWithSnapshot(
+                  movedTarget,
+                  "dist/\0",
+                  undefined,
+                  signal,
+                );
+                return snapshot === null
+                  ? null
+                  : {
+                      snapshot,
+                      requireVerifiedHolders: true,
+                      recheckGit: Effect.succeed(true),
+                    };
+              }),
+          });
+          expect(secondScanProbeCount).toBe(2);
+          expect(lateTrackedDirIgnoredRemoved).toBe(false);
+          expect(yield* fs.readFileString(path.join(worktreePath, "src", ".env"))).toBe(
+            "SRC_LATE=keep",
+          );
           expect(yield* fs.exists(target)).toBe(false);
         }),
       ),
