@@ -386,7 +386,7 @@ export function ScheduledTasksSettings(target: {
           <div className="flex items-center gap-2">
             <Button
               size="xs"
-              variant="ghost"
+              variant="outline"
               disabled={!defaultEnvironment || !canCreate}
               title={tx(
                 "Review your own pull requests with a model from another family and post the findings as a PR comment.",
