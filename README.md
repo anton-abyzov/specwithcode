@@ -120,7 +120,7 @@ The pictures on this page are headless captures of the released 1.1.28 app runni
 
 ### The command line
 
-The `thread`, `worktree`, `routine` and `agent-context` commands in this section are on `main` and ships in the release after 1.1.28. The 1.1.28 CLI does not have these commands yet.
+The `thread`, `worktree`, `routine` and `agent-context` commands in this section are on `main` and ship in the release after 1.1.28. The 1.1.28 CLI does not have these commands yet.
 
 `specwithcode` starts, messages, reads and waits on threads from a shell, creates app-owned worktrees and manages routines. Each command calls the same tool an agent inside the app calls, so a script, a CI job or an outside agent works under the same limits. It is also the operations tool: safe reads of the live database, one gate for heavy checks per machine, machine joins and team rules. The [SpecWeave](https://github.com/anton-abyzov/specweave) CLI covers the spec-to-ship steps.
 
