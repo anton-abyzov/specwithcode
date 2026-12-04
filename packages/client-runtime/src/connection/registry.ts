@@ -449,6 +449,41 @@ export const make = Effect.gen(function* () {
     yield* Scope.close(lease.scope, Exit.void);
   });
 
+  const schedulePlatformReconcileRetryLocked = (generation: number): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      const retryFiber = yield* Effect.sleep(PLATFORM_RECONCILE_RETRY_DELAY).pipe(
+        Effect.andThen(
+          Effect.gen(function* () {
+            const currentGen = yield* Ref.get(platformReconcileGeneration);
+            if (currentGen !== generation) return;
+            yield* Ref.set(platformReconcileRetryFiber, null);
+            const latest = yield* Ref.get(desiredPlatformRegistrations);
+            if (latest !== null) {
+              yield* reconcilePlatform(latest);
+            }
+          }),
+        ),
+        Effect.forkIn(registryScope),
+      );
+      yield* Ref.set(platformReconcileRetryFiber, retryFiber);
+    });
+
+  const schedulePlatformReconcileRetry = Effect.fn(
+    "EnvironmentRegistry.schedulePlatformReconcileRetry",
+  )(function* () {
+    yield* platformReconcileSemaphore.withPermits(1)(
+      Effect.gen(function* () {
+        const latest = yield* Ref.get(desiredPlatformRegistrations);
+        if (latest === null) return;
+        yield* Ref.set(lastReconciledPlatformRegistrations, null);
+        const pendingRetry = yield* Ref.get(platformReconcileRetryFiber);
+        if (pendingRetry !== null) return;
+        const generation = yield* Ref.updateAndGet(platformReconcileGeneration, (n) => n + 1);
+        yield* schedulePlatformReconcileRetryLocked(generation);
+      }),
+    );
+  });
+
   const restoreMissingPlatformBearer = Effect.fn(
     "EnvironmentRegistry.restoreMissingPlatformBearer",
   )(function* (
@@ -458,7 +493,7 @@ export const make = Effect.gen(function* () {
       readonly triggerRetry?: boolean;
     },
   ) {
-    yield* withLeaseLock(
+    const putFailed = yield* withLeaseLock(
       environmentId,
       Effect.gen(function* () {
         let registration = (yield* Ref.get(platformBearerRegistrations)).get(environmentId);
@@ -470,7 +505,7 @@ export const make = Effect.gen(function* () {
               candidate.target.environmentId === environmentId,
           );
         }
-        if (registration === undefined) return;
+        if (registration === undefined) return false;
         const stored = yield* credentials
           .get(registration.target.connectionId)
           .pipe(Effect.orElseSucceed(() => Option.none<ConnectionCredential>()));
@@ -478,7 +513,7 @@ export const make = Effect.gen(function* () {
         // the auth failure came from the server rather than a missing catalog
         // row — do not rewrite or loop retries.
         if (Option.isSome(stored) && Equal.equals(stored.value, registration.credential)) {
-          return;
+          return false;
         }
         const putSucceeded = yield* credentials
           .put(registration.target.connectionId, registration.credential)
@@ -491,7 +526,7 @@ export const make = Effect.gen(function* () {
               }).pipe(Effect.as(false)),
             ),
           );
-        if (!putSucceeded) return;
+        if (!putSucceeded) return true;
         const restoredRegistration = registration;
         yield* Ref.update(platformBearerRegistrations, (current) => {
           const next = new Map(current);
@@ -507,8 +542,12 @@ export const make = Effect.gen(function* () {
             }
           }
         }
+        return false;
       }),
     );
+    if (putFailed) {
+      yield* schedulePlatformReconcileRetry();
+    }
   });
 
   const createServiceScope = Effect.fn("EnvironmentRegistry.createServiceScope")(
@@ -1307,21 +1346,7 @@ export const make = Effect.gen(function* () {
           allSucceeded ? platformRegistrations : null,
         );
         if (!allSucceeded) {
-          const retryFiber = yield* Effect.sleep(PLATFORM_RECONCILE_RETRY_DELAY).pipe(
-            Effect.andThen(
-              Effect.gen(function* () {
-                const currentGen = yield* Ref.get(platformReconcileGeneration);
-                if (currentGen !== generation) return;
-                yield* Ref.set(platformReconcileRetryFiber, null);
-                const latest = yield* Ref.get(desiredPlatformRegistrations);
-                if (latest !== null) {
-                  yield* reconcilePlatform(latest);
-                }
-              }),
-            ),
-            Effect.forkIn(registryScope),
-          );
-          yield* Ref.set(platformReconcileRetryFiber, retryFiber);
+          yield* schedulePlatformReconcileRetryLocked(generation);
         }
       }),
     );

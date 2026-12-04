@@ -154,64 +154,115 @@ it.effect("fails closed with DpopReplayStoreError when closed or unwritable", ()
   }).pipe(Effect.scoped),
 );
 
-it.effect("quarantines a corrupt SQLite file and recreates a clean 0600 store", () =>
-  Effect.gen(function* () {
-    const dir = yield* makeTempDir();
-    const dbPath = NodePath.join(dir, DpopReplayStore.DPOP_REPLAY_DB_FILENAME);
-    const start = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-06-01T12:00:00Z"));
-    yield* TestClock.setTime(start);
+it.effect(
+  "quarantines a corrupt SQLite file, fails closed across restarts for the TTL window, then recovers cleanly",
+  () =>
+    Effect.gen(function* () {
+      const dir = yield* makeTempDir();
+      const dbPath = NodePath.join(dir, DpopReplayStore.DPOP_REPLAY_DB_FILENAME);
+      const start = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-06-01T12:00:00Z"));
+      yield* TestClock.setTime(start);
 
-    NodeFS.writeFileSync(dbPath, "not a sqlite database at all");
+      NodeFS.writeFileSync(dbPath, "not a sqlite database at all");
 
-    const store = yield* DpopReplayStore.makeAtPath(dbPath);
-    expect(yield* store.has("fresh-key")).toBe(false);
-    yield* store.record("fresh-key");
-    expect(yield* store.has("fresh-key")).toBe(true);
+      const firstScope = yield* Scope.make();
+      const firstStore = yield* DpopReplayStore.makeAtPath(dbPath).pipe(Scope.provide(firstScope));
 
-    const replay = yield* store.record("fresh-key").pipe(Effect.exit);
-    assert.isTrue(Exit.isFailure(replay));
+      // Detecting corruption quarantines the corrupt file and fails closed instead of accepting replays.
+      const firstHas = yield* firstStore.has("possibly-replayed-key").pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(firstHas));
+      if (Exit.isFailure(firstHas)) {
+        const reason = firstHas.cause.reasons[0];
+        expect(reason?._tag).toBe("Fail");
+        if (reason?._tag === "Fail") {
+          expect(DpopReplayStore.isDpopReplayStoreError(reason.error)).toBe(true);
+        }
+      }
+      const firstRecord = yield* firstStore.record("possibly-replayed-key").pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(firstRecord));
 
-    const entries = NodeFS.readdirSync(dir);
-    expect(
-      entries.some((name) =>
-        name.startsWith(`${DpopReplayStore.DPOP_REPLAY_DB_FILENAME}.corrupt.`),
-      ),
-    ).toBe(true);
-    if ((yield* HostProcessPlatform) !== "win32") {
-      const mode = NodeFS.statSync(dbPath).mode & 0o777;
-      expect(mode).toBe(0o600);
-    }
-  }).pipe(Effect.scoped),
+      const entries = NodeFS.readdirSync(dir);
+      expect(
+        entries.some((name) =>
+          name.startsWith(`${DpopReplayStore.DPOP_REPLAY_DB_FILENAME}.corrupt.`),
+        ),
+      ).toBe(true);
+      expect(entries.includes(`${DpopReplayStore.DPOP_REPLAY_DB_FILENAME}.recovery-until`)).toBe(
+        true,
+      );
+      if ((yield* HostProcessPlatform) !== "win32") {
+        expect(NodeFS.statSync(dbPath).mode & 0o777).toBe(0o600);
+        expect(NodeFS.statSync(`${dbPath}.recovery-until`).mode & 0o777).toBe(0o600);
+      }
+
+      // Close and reopen before the TTL window expires: restart must remain fail-closed.
+      yield* Scope.close(firstScope, Exit.void);
+      yield* TestClock.adjust(
+        Duration.subtract(DpopReplayStore.DPOP_REPLAY_TTL, Duration.millis(1)),
+      );
+
+      const secondScope = yield* Scope.make();
+      const secondStore = yield* DpopReplayStore.makeAtPath(dbPath).pipe(
+        Scope.provide(secondScope),
+      );
+      const afterRestartBeforeExpiry = yield* secondStore
+        .record("still-in-window")
+        .pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(afterRestartBeforeExpiry));
+      if (Exit.isFailure(afterRestartBeforeExpiry)) {
+        const reason = afterRestartBeforeExpiry.cause.reasons[0];
+        expect(reason?._tag).toBe("Fail");
+        if (reason?._tag === "Fail") {
+          expect(DpopReplayStore.isDpopReplayStoreError(reason.error)).toBe(true);
+        }
+      }
+
+      // Once the full replay TTL window has elapsed, normal operations resume and the sentinel is removed.
+      yield* TestClock.adjust(Duration.millis(1));
+      expect(yield* secondStore.has("fresh-key")).toBe(false);
+      yield* secondStore.record("fresh-key");
+      expect(yield* secondStore.has("fresh-key")).toBe(true);
+      expect(NodeFS.existsSync(`${dbPath}.recovery-until`)).toBe(false);
+
+      const replay = yield* secondStore.record("fresh-key").pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(replay));
+      yield* Scope.close(secondScope, Exit.void);
+    }).pipe(Effect.scoped),
 );
 
-it.effect("honors legacy dpop-proof .bin markers during the 10-minute startup upgrade window", () =>
-  Effect.gen(function* () {
-    const dir = yield* makeTempDir();
-    const dbPath = NodePath.join(dir, DpopReplayStore.DPOP_REPLAY_DB_FILENAME);
-    const start = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-06-01T12:00:00Z"));
-    yield* TestClock.setTime(start);
+it.effect(
+  "honors legacy dpop-proof-<digest>.bin markers for bare digest keys during the startup upgrade window",
+  () =>
+    Effect.gen(function* () {
+      const dir = yield* makeTempDir();
+      const dbPath = NodePath.join(dir, DpopReplayStore.DPOP_REPLAY_DB_FILENAME);
+      const start = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-06-01T12:00:00Z"));
+      yield* TestClock.setTime(start);
 
-    const legacyKey = "dpop-proof-abcdef0123456789";
-    NodeFS.writeFileSync(NodePath.join(dir, `${legacyKey}.bin`), Uint8Array.from([1]));
+      const bareDigest = "abcdef0123456789_-ABCDEF";
+      NodeFS.writeFileSync(
+        NodePath.join(dir, `${DpopReplayStore.LEGACY_DPOP_REPLAY_MARKER_PREFIX}${bareDigest}.bin`),
+        Uint8Array.from([1]),
+      );
 
-    const store = yield* DpopReplayStore.makeAtPath(dbPath);
+      const store = yield* DpopReplayStore.makeAtPath(dbPath);
 
-    // During the first 10 minutes after startup, a pre-upgrade legacy .bin file blocks replay.
-    expect(yield* store.has(legacyKey)).toBe(true);
-    const blocked = yield* store.record(legacyKey).pipe(Effect.exit);
-    assert.isTrue(Exit.isFailure(blocked));
-    if (Exit.isFailure(blocked)) {
-      const reason = blocked.cause.reasons[0];
-      expect(reason?._tag).toBe("Fail");
-      if (reason?._tag === "Fail") {
-        expect(DpopReplayStore.isDpopReplayAlreadyExistsError(reason.error)).toBe(true);
+      // During the first 10 minutes after startup, a pre-upgrade legacy dpop-proof-<digest>.bin file blocks replay.
+      expect(yield* store.has(bareDigest)).toBe(true);
+      const blocked = yield* store.record(bareDigest).pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(blocked));
+      if (Exit.isFailure(blocked)) {
+        const reason = blocked.cause.reasons[0];
+        expect(reason?._tag).toBe("Fail");
+        if (reason?._tag === "Fail") {
+          expect(DpopReplayStore.isDpopReplayAlreadyExistsError(reason.error)).toBe(true);
+        }
       }
-    }
 
-    // After the 10-minute upgrade window elapses, legacy files are no longer consulted.
-    yield* TestClock.adjust(DpopReplayStore.DPOP_REPLAY_TTL);
-    expect(yield* store.has(legacyKey)).toBe(false);
-    yield* store.record(legacyKey);
-    expect(yield* store.has(legacyKey)).toBe(true);
-  }).pipe(Effect.scoped),
+      // After the 10-minute upgrade window elapses, legacy files are no longer consulted.
+      yield* TestClock.adjust(DpopReplayStore.DPOP_REPLAY_TTL);
+      expect(yield* store.has(bareDigest)).toBe(false);
+      yield* store.record(bareDigest);
+      expect(yield* store.has(bareDigest)).toBe(true);
+    }).pipe(Effect.scoped),
 );

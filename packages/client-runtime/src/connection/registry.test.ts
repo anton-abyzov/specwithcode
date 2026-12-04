@@ -1725,4 +1725,102 @@ describe("EnvironmentRegistry", () => {
         }).pipe(Effect.provide(harness.layer), Effect.scoped);
       }),
   );
+
+  it.effect(
+    "schedules a reconciliation retry when auth-blocked bearer restore fails transiently",
+    () =>
+      Effect.gen(function* () {
+        let failCredentialPut = false;
+        let storedCredentialsRef: Ref.Ref<Map<string, ConnectionCredential>> | null = null;
+        const harness = yield* makeHarness([], [], [], {
+          beforeCredentialPut: () =>
+            failCredentialPut
+              ? Effect.fail(
+                  new ConnectionTransientError({
+                    reason: "remote-unavailable",
+                    detail: "Keychain temporarily busy",
+                  }),
+                )
+              : Effect.void,
+          beforePrepareRoute: (target) =>
+            Effect.gen(function* () {
+              if (target.environmentId !== BEARER_TARGET.environmentId) return undefined;
+              const stored =
+                storedCredentialsRef === null
+                  ? undefined
+                  : (yield* Ref.get(storedCredentialsRef)).get(BEARER_TARGET.connectionId);
+              if (stored === undefined) {
+                return new ConnectionBlockedError({
+                  reason: "authentication",
+                  detail: "Stored bearer credential missing",
+                });
+              }
+              return undefined;
+            }),
+        });
+        storedCredentialsRef = harness.storedCredentials;
+
+        yield* Effect.gen(function* () {
+          const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+          const bearerRegistration = new BearerConnectionRegistration({
+            target: BEARER_TARGET,
+            profile: BEARER_PROFILE,
+            credential: BEARER_CREDENTIAL,
+          });
+
+          // Initial reconcile installs the bearer and connects cleanly.
+          yield* registry.reconcilePlatform([bearerRegistration]);
+          yield* awaitConnectionState(
+            registry,
+            BEARER_TARGET.environmentId,
+            (state) => state.phase === "connected",
+          );
+
+          // Later, the stored bearer disappears while credential writes are
+          // transiently failing. Reconnect blocks on authentication and the
+          // auth-blocked watcher's immediate restore attempt fails.
+          yield* Ref.update(harness.storedCredentials, (current) => {
+            const next = new Map(current);
+            next.delete(BEARER_TARGET.connectionId);
+            return next;
+          });
+          failCredentialPut = true;
+          const sessionsBeforeDrop = yield* Ref.get(harness.sessions);
+          yield* Deferred.fail(
+            sessionsBeforeDrop[sessionsBeforeDrop.length - 1]!.closed,
+            new ConnectionTransientError({
+              reason: "network",
+              detail: "Socket closed",
+            }),
+          );
+          yield* awaitConnectionState(
+            registry,
+            BEARER_TARGET.environmentId,
+            (state) => state.phase === "backoff" || state.phase === "connecting",
+          );
+          yield* TestClock.adjust("5 seconds");
+          yield* awaitConnectionState(
+            registry,
+            BEARER_TARGET.environmentId,
+            (state) => state.phase === "blocked" && state.lastFailure?.reason === "authentication",
+          );
+          expect((yield* Ref.get(harness.storedCredentials)).has(BEARER_TARGET.connectionId)).toBe(
+            false,
+          );
+
+          // Once the transient write failure clears, the scheduled retry
+          // restores the bearer and reconnects without another platform event.
+          failCredentialPut = false;
+          yield* TestClock.adjust("3 seconds");
+          yield* awaitConnectionState(
+            registry,
+            BEARER_TARGET.environmentId,
+            (state) => state.phase === "connected" && state.generation > 1,
+          );
+          expect(
+            (yield* Ref.get(harness.storedCredentials)).get(BEARER_TARGET.connectionId),
+          ).toEqual(BEARER_CREDENTIAL);
+        }).pipe(Effect.provide(harness.layer), Effect.scoped);
+      }),
+  );
 });
