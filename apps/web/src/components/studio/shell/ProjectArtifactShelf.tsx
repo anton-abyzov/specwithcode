@@ -32,7 +32,6 @@ import {
 import {
   createContext,
   type CSSProperties,
-  lazy,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -41,7 +40,6 @@ import {
   useMemo,
   useRef,
   useState,
-  Suspense,
   useSyncExternalStore,
 } from "react";
 
@@ -83,11 +81,12 @@ import { type ArtifactNewEntry, ArtifactNewMenu } from "./ArtifactNewMenu";
 import type { LibraryViewerFile } from "./LibraryFileViewer";
 import { type DesignEntryProject, useNewDesignEntries } from "./newDesignEntries";
 import { useNewDocumentEntry } from "./newDocumentEntry";
+import { FeatureSlot, lazyFeature } from "../../LazyFeature";
 import { Tip } from "./Tip";
 
 // Loaded on first open: the viewer brings document renderers the shelf itself never needs.
-const LibraryFileViewer = lazy(() =>
-  import("./LibraryFileViewer").then((module) => ({ default: module.LibraryFileViewer })),
+const LibraryFileViewer = lazyFeature(() =>
+  import("./LibraryFileViewer").then((module) => module.LibraryFileViewer),
 );
 
 const KIND_ICON: Record<ProjectArtifactKind, typeof FileTextIcon> = {
@@ -563,7 +562,7 @@ export function useArtifactOpener(
   const openPath = (path: string, name: string) =>
     setOpened({ file: { path, name }, files: [{ path, name }], environmentId, root: null });
   const viewer = opened ? (
-    <Suspense fallback={null}>
+    <FeatureSlot feature={LibraryFileViewer} placement="overlay" onDismiss={() => setOpened(null)}>
       <LibraryFileViewer
         environmentId={opened.environmentId}
         workspaceRoot={opened.root ?? workspaceRoot}
@@ -582,7 +581,7 @@ export function useArtifactOpener(
         onClose={() => setOpened(null)}
         origin={origin}
       />
-    </Suspense>
+    </FeatureSlot>
   ) : null;
   return { open, openPath, viewer };
 }

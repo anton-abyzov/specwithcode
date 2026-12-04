@@ -1,14 +1,13 @@
 import { useLocation } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 
+import { FeatureSlot, lazyFeature } from "../LazyFeature";
 import { readSettingsOpener, restoreSettingsFocus } from "../settings/settingsReturnFocus";
 import { closeUsageSheet, useUsageSheetRequest } from "./usageSheetStore";
 import type { UsageMetric } from "./usageShortcuts";
 
 // Loaded on first open: the host mounts with every window, the sheet only on request.
-const UsagePage = lazy(() =>
-  import("./UsagePage").then((module) => ({ default: module.UsagePage })),
-);
+const UsagePage = lazyFeature(() => import("./UsagePage").then((module) => module.UsagePage));
 
 function UsageSheet({ metric }: { readonly metric: UsageMetric }) {
   // The opener tracker skips popups, so this is the chip that opened the popover.
@@ -18,9 +17,9 @@ function UsageSheet({ metric }: { readonly metric: UsageMetric }) {
     return () => restoreSettingsFocus(returnTo);
   }, []);
   return (
-    <Suspense fallback={null}>
+    <FeatureSlot feature={UsagePage} placement="overlay" onDismiss={closeUsageSheet}>
       <UsagePage variant="sheet" initialMetric={metric} onClose={closeUsageSheet} />
-    </Suspense>
+    </FeatureSlot>
   );
 }
 
