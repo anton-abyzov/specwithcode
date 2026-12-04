@@ -55,6 +55,7 @@ import {
   type SourceStatus,
   type TrackEntryRefusal,
   trackEntryRefusal,
+  trackEntrySource,
   type TrackRow,
   type TrackSource,
 } from "@specweave-studio/shared/modelTrackRules";
@@ -141,9 +142,9 @@ export const TRACK_ENTRY_REFUSALS: Record<TrackEntryRefusal, string> = {
   "open-model-review":
     "Reviews never run on an open-model route. Add it to Daily or Complex, or pick it for one thread.",
   "per-token":
-    "That source is billed per use, so a track never starts work on it. Pick it for one thread instead.",
+    "Only sources billed per use serve that model here, so a track never starts work on it. Pick it for one thread instead.",
   "unknown-billing":
-    "That source does not say how it bills, so a track never starts work on it. Pick it for one thread instead.",
+    "Only sources that do not say how they bill serve that model here, so a track never starts work on it. Pick it for one thread instead.",
 };
 
 /** What a source billed per use, or with unknown billing, does for a row. */
@@ -564,10 +565,15 @@ function TrackCard(props: {
       existing: current,
       providers,
       instanceId: selection.instanceId,
+      sourceOrder: props.sourceOrder,
     });
     setRefusal(reason);
-    if (reason === null)
-      props.onSave(addTrackEntry({ track, entries: current, providers, entry: selection }));
+    // A pick on a source a track never starts on is saved on a subscription that lists the model.
+    const entry =
+      reason === null
+        ? trackEntrySource({ entry: selection, providers, sourceOrder: props.sourceOrder })
+        : null;
+    if (entry !== null) props.onSave(addTrackEntry({ track, entries: current, providers, entry }));
   };
   const move = (from: number, to: number) => {
     const result = moveTrackEntry({ track, entries: current, providers, from, to });
