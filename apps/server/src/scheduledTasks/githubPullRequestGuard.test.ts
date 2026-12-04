@@ -44,7 +44,7 @@ describe("evaluateGithubGuard", () => {
     });
   });
 
-  it("reads GitHub's form-encoded payload", () => {
+  it("turns away GitHub's form-encoded payload, whose fields the prompt cannot read", () => {
     const decision = evaluateGithubGuard({
       guard,
       headers: {
@@ -53,7 +53,10 @@ describe("evaluateGithubGuard", () => {
       },
       bodyText: new URLSearchParams({ payload: JSON.stringify(pullRequestPayload()) }).toString(),
     });
-    expect(decision.allow).toBe(true);
+    expect(decision).toEqual({
+      allow: false,
+      reason: "Set the GitHub webhook's content type to application/json.",
+    });
   });
 
   it.each([

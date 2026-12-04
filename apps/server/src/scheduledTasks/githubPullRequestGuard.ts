@@ -89,20 +89,10 @@ export function githubGuardSaveProblem(schedule: {
   return null;
 }
 
-/** Parses a JSON body or GitHub's `application/x-www-form-urlencoded` form (`payload=`). */
-function parsePayload(
-  headers: Readonly<Record<string, string>>,
-  bodyText: string,
-): Readonly<Record<string, unknown>> | null {
-  const contentType = (headers["content-type"] ?? "").toLowerCase();
-  let json = bodyText;
-  if (contentType.startsWith("application/x-www-form-urlencoded")) {
-    const payload = new URLSearchParams(bodyText).get("payload");
-    if (payload === null) return null;
-    json = payload;
-  }
+/** Parses the JSON body; null when it is not a JSON object. */
+function parsePayload(bodyText: string): Readonly<Record<string, unknown>> | null {
   try {
-    return record(JSON.parse(json));
+    return record(JSON.parse(bodyText));
   } catch {
     return null;
   }
@@ -120,7 +110,15 @@ export function evaluateGithubGuard(input: {
   if (event !== "pull_request")
     return deny(`GitHub event ${event.slice(0, 40)} is not a pull request.`);
 
-  const payload = parsePayload(input.headers, input.bodyText);
+  // The prompt's placeholders read JSON fields; GitHub's form encoding would render them empty.
+  if (
+    (input.headers["content-type"] ?? "")
+      .toLowerCase()
+      .includes("application/x-www-form-urlencoded")
+  ) {
+    return deny("Set the GitHub webhook's content type to application/json.");
+  }
+  const payload = parsePayload(input.bodyText);
   if (payload === null) return deny("The GitHub payload could not be read.");
   const action = text(payload.action) ?? "";
   if (!REVIEWED_ACTIONS.has(action)) {
@@ -135,7 +133,12 @@ export function evaluateGithubGuard(input: {
 
   const pullRequest = record(payload.pull_request);
   const number = pullRequest?.number;
-  if (pullRequest === null || typeof number !== "number" || !Number.isInteger(number)) {
+  if (
+    pullRequest === null ||
+    typeof number !== "number" ||
+    !Number.isInteger(number) ||
+    number <= 0
+  ) {
     return deny("The delivery has no pull request number.");
   }
   const allowedAuthors = normalizeGithubGuardEntries(input.guard.authors);

@@ -175,6 +175,8 @@ export function githubPrReviewDraft(
     ownThread: true,
     workspaceMode: "root",
     modelKey: "",
+    // Pinned, so the run keeps the cross-family reviewer instead of the project's track.
+    modelPinned: true,
     pickReviewer: true,
     signatureEnabled: true,
     ...WEBHOOK_SIGNATURE_DEFAULTS,
@@ -206,8 +208,12 @@ export function crossFamilyReviewModel(
   entries: readonly ProviderInstanceEntry[],
 ): ModelSelection | null {
   const resolved = resolveProjectSettings(settings, project?.id ?? null, project).settings;
-  const author = scheduledTaskDefaultModel(settings, project, entries);
-  const authorFamily = author === null ? null : familyOfModelId(author.model);
+  // On Tracks, work starts on the head of the Daily track; otherwise on the default model.
+  const authorModel =
+    resolved.threadModelMode === "tracks"
+      ? (resolved.modelLanes?.routine[0]?.model ?? DEFAULT_MODEL_TRACKS.daily[0]?.model ?? null)
+      : (scheduledTaskDefaultModel(settings, project, entries)?.model ?? null);
+  const authorFamily = authorModel === null ? null : familyOfModelId(authorModel);
   const saved = resolved.adversarialReview?.reviewers ?? [];
   const reviewers: ReadonlyArray<{ readonly instanceId?: string; readonly model: string }> =
     saved.length > 0 ? saved : DEFAULT_MODEL_TRACKS.review;

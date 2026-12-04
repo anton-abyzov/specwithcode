@@ -131,6 +131,9 @@ marked ready; the repository is on the list; both the pull request's author
 and the person who triggered it are listed authors; it is not a draft; and its
 branch is in the same repository, not a fork. Everything else, GitHub's
 `ping` included, is logged as **Filtered** with the reason and starts nothing.
+A webhook left on GitHub's default `application/x-www-form-urlencoded`
+content type is filtered too, with a reason that says to switch it to
+`application/json`.
 Another push to the same pull request within the cooldown (10 minutes unless
 you set **Wait between reviews of one pull request**) is filtered too. The
 guard needs **Require signature**, because an unsigned payload could be

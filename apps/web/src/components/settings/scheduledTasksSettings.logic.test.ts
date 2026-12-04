@@ -574,6 +574,7 @@ describe("GitHub PR review template", () => {
       threadId: "",
       workspaceMode: "root",
       modelKey: "",
+      modelPinned: true,
       pickReviewer: true,
       signatureEnabled: true,
       signatureHeader: "x-hub-signature-256",
@@ -673,6 +674,7 @@ describe("GitHub PR review template", () => {
       providers: ReadonlyArray<unknown>,
       defaultModel: { instanceId: string; model: string },
       reviewers?: ReadonlyArray<{ instanceId: string; model: string }>,
+      extra: Record<string, unknown> = {},
     ) =>
       crossFamilyReviewModel(
         {
@@ -692,6 +694,7 @@ describe("GitHub PR review template", () => {
                 },
               }
             : {}),
+          ...extra,
         } as unknown as ServerConfig["settings"],
         null,
         deriveProviderInstanceEntries(providers as unknown as ServerConfig["providers"]),
@@ -706,6 +709,30 @@ describe("GitHub PR review template", () => {
     it("skips a reviewer of the project's own family", () => {
       expect(
         pick([claude, copilot, codex], { instanceId: "copilot", model: "gemini-4-neon" }),
+      ).toEqual({ instanceId: "codex", model: "gpt-6.2-sol" });
+    });
+
+    it("on Tracks, reads the author from the head of the Daily track, not the catalog", () => {
+      const tracks = (routine: ReadonlyArray<{ instanceId: string; model: string }>) => ({
+        threadModelMode: "tracks",
+        modelLanes: { complex: [], routine },
+      });
+      // The default model says Gemini, but Tracks work starts on the Daily head.
+      expect(
+        pick(
+          [claude, copilot, codex],
+          { instanceId: "copilot", model: "gemini-4-neon" },
+          undefined,
+          tracks([]),
+        ),
+      ).toEqual({ instanceId: "copilot", model: "gemini-4-neon" });
+      expect(
+        pick(
+          [claude, copilot, codex],
+          { instanceId: "claudeAgent", model: "claude-opus-5-5" },
+          undefined,
+          tracks([{ instanceId: "copilot", model: "gemini-4-neon" }]),
+        ),
       ).toEqual({ instanceId: "codex", model: "gpt-6.2-sol" });
     });
 
