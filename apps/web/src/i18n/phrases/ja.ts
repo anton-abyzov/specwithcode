@@ -478,8 +478,6 @@ export const ja: PhraseCatalog = {
   "Include text and controls when the app makes them available.":
     "アプリが提供している場合、テキストとコントロールを含めます。",
   "Install and manage Antigravity.": "Antigravity をインストールして管理します。",
-  "Install or update the official registry agent on this environment. Your provider settings and sign-in are kept.":
-    "この環境に公式レジストリのエージェントをインストールまたは更新します。プロバイダーの設定とサインインは保持されます。",
   "Keep branch and worktree controls below the composer after a thread starts.":
     "スレッドの開始後も、入力欄の下にブランチとワークツリーの操作を表示します。",
   "Keep every chat's raw event log (replay detail) this many days. Older activity folds into the chat itself: messages, steps, titles and pull request links stay readable. Chats linked to another machine or still working are never folded. 7 days by default.":

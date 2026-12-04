@@ -480,8 +480,6 @@ export const es: PhraseCatalog = {
   "Include text and controls when the app makes them available.":
     "Incluir texto y controles cuando la app los pone a disposición.",
   "Install and manage Antigravity.": "Instala y gestiona Antigravity.",
-  "Install or update the official registry agent on this environment. Your provider settings and sign-in are kept.":
-    "Instala o actualiza el agente oficial del registro en este entorno. Se conservan los ajustes del proveedor y el inicio de sesión.",
   "Keep branch and worktree controls below the composer after a thread starts.":
     "Mantener los controles de rama y worktree bajo el editor cuando empieza un hilo.",
   "Keep every chat's raw event log (replay detail) this many days. Older activity folds into the chat itself: messages, steps, titles and pull request links stay readable. Chats linked to another machine or still working are never folded. 7 days by default.":

@@ -476,8 +476,6 @@ export const ko: PhraseCatalog = {
   "Include text and controls when the app makes them available.":
     "앱이 제공하는 경우 텍스트와 컨트롤을 포함합니다.",
   "Install and manage Antigravity.": "Antigravity를 설치하고 관리합니다.",
-  "Install or update the official registry agent on this environment. Your provider settings and sign-in are kept.":
-    "이 환경에 공식 레지스트리 에이전트를 설치하거나 업데이트합니다. 제공업체 설정과 로그인은 유지됩니다.",
   "Keep branch and worktree controls below the composer after a thread starts.":
     "스레드가 시작된 후에도 입력창 아래에 브랜치와 워크트리 컨트롤을 유지합니다.",
   "Keep every chat's raw event log (replay detail) this many days. Older activity folds into the chat itself: messages, steps, titles and pull request links stay readable. Chats linked to another machine or still working are never folded. 7 days by default.":
