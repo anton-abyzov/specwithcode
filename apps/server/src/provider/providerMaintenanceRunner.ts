@@ -240,7 +240,10 @@ export function updatedMessage(verifiedProviders: ReadonlyArray<ServerProvider>)
  * the bundled Node that runs a staged update.
  */
 export function checkedProviderBinary(
-  action: Pick<ProviderMaintenanceCommandAction, "staged" | "idlePaths" | "executable"> | null | undefined,
+  action:
+    | Pick<ProviderMaintenanceCommandAction, "staged" | "idlePaths" | "executable">
+    | null
+    | undefined,
 ): string | undefined {
   if (!action) return undefined;
   return action.staged?.wrapperPath ?? action.idlePaths?.[0] ?? action.executable;
