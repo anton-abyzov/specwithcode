@@ -725,8 +725,8 @@ export const es: PhraseCatalog = {
   Unavailable: "No disponible",
   "Waiting for the server to report installation and authentication details.":
     "Esperando a que el servidor informe de la instalación y la autenticación.",
-  "Cursor is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.":
-    "Cursor está desactivado en este equipo, así que no se buscan los modelos de la cuenta. Actívalo y completa la configuración para ver los modelos disponibles.",
+  "Grok Build (Cursor account) is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.":
+    "Grok Build (Cursor account) está desactivado en este equipo, así que no se buscan los modelos de la cuenta. Actívalo y completa la configuración para ver los modelos disponibles.",
   "{reach}: favorites, visibility and order. These preferences follow the provider instance ID, including matching default slots on other machines.":
     "{reach}: favoritos, visibilidad y orden. Estas preferencias siguen al ID de la instancia del proveedor, incluidas las ranuras predeterminadas equivalentes en otras máquinas.",
   "{name} cleared because the server address changed. Enter it again to use it there.":
@@ -1023,8 +1023,15 @@ export const es: PhraseCatalog = {
   "Add an account or configure a provider on {environmentLabel}.":
     "Añade una cuenta o configura un proveedor en {environmentLabel}.",
   "Built-in providers": "Proveedores integrados",
-  "Grok runs the grok CLI already on {environmentLabel}. No CLI there? Add Grok Build below instead; it installs Grok as its own registry agent.":
-    "Grok ejecuta la CLI de grok que ya está en {environmentLabel}. ¿No hay CLI allí? Añade Grok Build abajo; instala Grok como su propio agente del registro.",
+  "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.":
+    "Grok Build CLI ejecuta la CLI de grok que ya está en {environmentLabel}. ¿No hay CLI allí? Añade abajo el agente del registro Grok Build; instala su propia copia.",
+  "How to connect": "Cómo conectar",
+  "Grok Build CLI": "Grok Build CLI",
+  "Cursor account (SDK)": "Cuenta de Cursor (SDK)",
+  "Runs the grok command on this machine, with its own sign-in or an xAI API key.":
+    "Ejecuta el comando grok en este equipo, con su propio inicio de sesión o una clave de API de xAI.",
+  "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.":
+    "Para un plan de Cursor o una clave de API de Cursor. Usa el SDK de Cursor; no hace falta CLI.",
   "Enter an official registry ID and any local executable or auth override.":
     "Introduce un ID oficial del registro y, si hace falta, un ejecutable local o una anulación de autenticación.",
   "Search registry": "Buscar en el registro",
@@ -1077,8 +1084,8 @@ export const es: PhraseCatalog = {
     "Añade convenciones del proyecto, objetivos y reglas de verificación.",
   "Add your working preferences and shared rules.":
     "Añade tus preferencias de trabajo y reglas compartidas.",
-  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Cursor, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
-    "SpecWithCode añade sus propias reglas (estilo de respuesta, seguridad y orquestación) después de estas; editar o borrar este texto nunca las elimina. Las instrucciones nativas del proyecto siguen incluidas. Llegan a cada coordinador y worker en Claude Code, Codex, Cursor, OpenCode y agentes ACP, y a los workers de flujos de trabajo de Claude. Las sesiones nuevas y los turnos reanudados usan las reglas guardadas; los workers en marcha conservan su contexto de inicio.",
+  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Grok Build, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
+    "SpecWithCode añade sus propias reglas (estilo de respuesta, seguridad y orquestación) después de estas; editar o borrar este texto nunca las elimina. Las instrucciones nativas del proyecto siguen incluidas. Llegan a cada coordinador y worker en Claude Code, Codex, Grok Build, OpenCode y agentes ACP, y a los workers de flujos de trabajo de Claude. Las sesiones nuevas y los turnos reanudados usan las reglas guardadas; los workers en marcha conservan su contexto de inicio.",
   "Effective instructions preview": "Vista previa de las instrucciones efectivas",
   "Global instructions": "Instrucciones globales",
   "Global instructions + project additions": "Instrucciones globales + añadidos del proyecto",
@@ -2282,8 +2289,8 @@ export const es: PhraseCatalog = {
   "Reading connected execution environments.": "Leyendo los entornos de ejecución conectados.",
   "Refresh provider status": "Actualizar estado de proveedores",
   "Refreshing providers": "Actualizando proveedores",
-  "Configure agents on {environmentLabel}. Add Copilot, Grok, Gemini or another agent, complete setup, then choose its models in chat.":
-    "Configura agentes en {environmentLabel}. Añade Copilot, Grok, Gemini u otro agente, completa la configuración y luego elige sus modelos en el chat.",
+  "Configure agents on {environmentLabel}. Add Copilot, Grok Build, Gemini or another agent, complete setup, then choose its models in chat.":
+    "Configura agentes en {environmentLabel}. Añade Copilot, Grok Build, Gemini u otro agente, completa la configuración y luego elige sus modelos en el chat.",
   "This provider instance is no longer available on this device.":
     "Esta instancia de proveedor ya no está disponible en este dispositivo.",
   "No providers configured.": "No hay proveedores configurados.",

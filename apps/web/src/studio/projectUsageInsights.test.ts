@@ -160,7 +160,7 @@ describe("usage facts", () => {
     expect(harnesses.map((row) => [row.label, row.share])).toEqual([
       ["Claude", 0.5],
       ["Codex", 0.4],
-      ["Grok", 0.1],
+      ["Grok Build", 0.1],
     ]);
     expect(harnesses.find((row) => row.key === "grok")?.totals.cachedInputTokens).toBe(null);
   });
@@ -182,7 +182,7 @@ describe("usage facts", () => {
       harnesses: [
         { value: "claude", label: "Claude" },
         { value: "codex", label: "Codex" },
-        { value: "grok", label: "Grok" },
+        { value: "grok", label: "Grok Build" },
       ],
       families: ["Claude Opus", "GPT-5", "Model not reported"],
     });

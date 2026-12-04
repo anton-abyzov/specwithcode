@@ -56,7 +56,7 @@ data class ThreadIdentity(
 
         private val names = mapOf(
             "claudeAgent" to "Claude Code", "codex" to "Codex", "githubCopilot" to "GitHub Copilot", "copilot" to "GitHub Copilot",
-            "gemini" to "Gemini CLI", "grok" to "Grok", "opencode" to "OpenCode", "pi" to "Pi", "muse" to "Muse",
+            "gemini" to "Gemini CLI", "grok" to "Grok Build", "cursor" to "Grok Build", "opencode" to "OpenCode", "pi" to "Pi", "muse" to "Muse",
         )
 
         fun from(selection: ModelSelection, providers: List<ServerProviderSummary>): ThreadIdentity {
@@ -70,7 +70,9 @@ data class ThreadIdentity(
             val provider = catalog?.displayName?.trim()?.ifEmpty { null } ?: names[id] ?: selection.instanceId
             val model = catalog?.models?.firstOrNull { it.slug == selection.model || (it.aliases ?: emptyList()).contains(selection.model) }?.name
                 ?: modelName(selection.model)
-            return ThreadIdentity(provider, model, brand, modelBrand(selection.model))
+            // A model named exactly like its provider ("Grok Build" on Grok Build) reads "Default".
+            val shown = if (model.trim().equals(provider.trim(), ignoreCase = true)) "Default" else model
+            return ThreadIdentity(provider, shown, brand, modelBrand(selection.model))
         }
 
         internal fun registryBrand(icon: String?): String? {
@@ -106,11 +108,12 @@ data class ThreadIdentity(
             "codex", "openai" -> "openai"
             "githubcopilot", "githubcopilotacp", "copilot", "acpregistry_github-copilot" -> "copilot"
             "gemini", "acpregistry_gemini" -> "gemini"
-            "grok", "acpregistry_grok" -> "grok"
+            // Cursor became Grok Build, which the vendor draws with the Grok mark.
+            "grok", "acpregistry_grok", "cursor" -> "grok"
             "opencode", "acpregistry_opencode" -> "opencode"
             "pi" -> "pi"
             "muse" -> "meta"
-            "cursor", "antigravity", "ollama" -> lower
+            "antigravity", "ollama" -> lower
             else -> null
         }
 

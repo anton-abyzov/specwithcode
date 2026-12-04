@@ -6,15 +6,15 @@ For example, Claude through Copilot uses the Copilot harness and account. Claude
 
 ## Implemented integration paths
 
-| Harness                | Adapter path                                                | What must be verified on the destination machine                                            |
-| ---------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Codex                  | Native app-server                                           | Configured executable, account, model and session access                                    |
-| Claude Code            | Agent SDK                                                   | Configured CLI/SDK environment and account or API billing                                   |
-| Copilot and Gemini CLI | ACP registry instances                                      | Exact agent command/registry identity, sign-in and advertised capabilities                  |
-| Grok                   | ACP                                                         | Compatible executable and account                                                           |
-| Cursor                 | Cursor SDK                                                  | Executable, account and compatible SDK                                                      |
-| OpenCode               | Native HTTP API and event stream, separate 1.x/2.x adapters | Local CLI or configured external server, detected API generation, connected model endpoints |
-| Pi                     | Native JSONL RPC plus the app's extension bridge            | Compatible CLI, successful RPC discovery, model endpoint access and extension support       |
+| Harness                     | Adapter path                                                | What must be verified on the destination machine                                            |
+| --------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Codex                       | Native app-server                                           | Configured executable, account, model and session access                                    |
+| Claude Code                 | Agent SDK                                                   | Configured CLI/SDK environment and account or API billing                                   |
+| Copilot and Gemini CLI      | ACP registry instances                                      | Exact agent command/registry identity, sign-in and advertised capabilities                  |
+| Grok Build (CLI)            | ACP                                                         | Compatible executable and account                                                           |
+| Grok Build (Cursor account) | Cursor SDK                                                  | Executable, account and compatible SDK                                                      |
+| OpenCode                    | Native HTTP API and event stream, separate 1.x/2.x adapters | Local CLI or configured external server, detected API generation, connected model endpoints |
+| Pi                          | Native JSONL RPC plus the app's extension bridge            | Compatible CLI, successful RPC discovery, model endpoint access and extension support       |
 
 An ACP registry entry advertises an integration candidate. It does not prove installation, authentication or support for every native feature. The app does not add DeepAgents or another Pi ACP entry merely because another product lists them.
 

@@ -54,8 +54,8 @@ const MAX_CACHED_FOLDERS = 16;
 const DRIVER_LABELS: Readonly<Record<string, string>> = {
   claudeAgent: "Claude",
   codex: "Codex",
-  grok: "Grok",
-  cursor: "Cursor",
+  grok: "Grok Build",
+  cursor: "Grok Build (Cursor account)",
   antigravity: "Antigravity",
   opencode: "OpenCode",
   pi: "Pi",

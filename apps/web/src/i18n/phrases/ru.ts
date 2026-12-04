@@ -716,8 +716,8 @@ export const ru: PhraseCatalog = {
   Unavailable: "Недоступен",
   "Waiting for the server to report installation and authentication details.":
     "Ждём, пока сервер сообщит об установке и входе.",
-  "Cursor is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.":
-    "Cursor выключен на этой машине, поэтому поиск моделей аккаунта не запущен. Включите его и завершите настройку, чтобы проверить доступные модели.",
+  "Grok Build (Cursor account) is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.":
+    "Grok Build (Cursor account) выключен на этой машине, поэтому поиск моделей аккаунта не запущен. Включите его и завершите настройку, чтобы проверить доступные модели.",
   "{reach}: favorites, visibility and order. These preferences follow the provider instance ID, including matching default slots on other machines.":
     "{reach}: избранное, видимость и порядок. Эти настройки привязаны к ID экземпляра провайдера, включая совпадающие слоты по умолчанию на других машинах.",
   "{name} cleared because the server address changed. Enter it again to use it there.":
@@ -1013,8 +1013,15 @@ export const ru: PhraseCatalog = {
   "Add an account or configure a provider on {environmentLabel}.":
     "Добавьте аккаунт или настройте провайдера на {environmentLabel}.",
   "Built-in providers": "Встроенные провайдеры",
-  "Grok runs the grok CLI already on {environmentLabel}. No CLI there? Add Grok Build below instead; it installs Grok as its own registry agent.":
-    "Grok запускает grok CLI, уже установленный на {environmentLabel}. Там нет CLI? Добавьте ниже Grok Build — он устанавливает Grok как отдельного агента из реестра.",
+  "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.":
+    "Grok Build CLI запускает grok CLI, уже установленный на {environmentLabel}. Там нет CLI? Добавьте ниже агента Grok Build из реестра: он установит собственную копию.",
+  "How to connect": "Способ подключения",
+  "Grok Build CLI": "Grok Build CLI",
+  "Cursor account (SDK)": "Аккаунт Cursor (SDK)",
+  "Runs the grok command on this machine, with its own sign-in or an xAI API key.":
+    "Запускает команду grok на этой машине с её собственным входом или API-ключом xAI.",
+  "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.":
+    "Для тарифа Cursor или API-ключа Cursor. Использует Cursor SDK; CLI не нужен.",
   "Enter an official registry ID and any local executable or auth override.":
     "Введите официальный ID из реестра и, при необходимости, локальный исполняемый файл или переопределение авторизации.",
   "Search registry": "Искать в реестре",
@@ -1067,8 +1074,8 @@ export const ru: PhraseCatalog = {
     "Добавьте соглашения проекта, цели и правила проверки.",
   "Add your working preferences and shared rules.":
     "Добавьте свои рабочие предпочтения и общие правила.",
-  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Cursor, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
-    "SpecWithCode добавляет после них собственные правила (стиль ответов, безопасность и оркестрация); редактирование или очистка этого текста их никогда не удаляет. Нативные инструкции проекта по-прежнему включаются. Они доходят до каждого координатора и исполнителя в Claude Code, Codex, Cursor, OpenCode и агентах ACP, а также до исполнителей воркфлоу Claude. Новые сессии и возобновлённые ходы используют сохранённые правила; запущенные исполнители сохраняют контекст запуска.",
+  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Grok Build, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
+    "SpecWithCode добавляет после них собственные правила (стиль ответов, безопасность и оркестрация); редактирование или очистка этого текста их никогда не удаляет. Нативные инструкции проекта по-прежнему включаются. Они доходят до каждого координатора и исполнителя в Claude Code, Codex, Grok Build, OpenCode и агентах ACP, а также до исполнителей воркфлоу Claude. Новые сессии и возобновлённые ходы используют сохранённые правила; запущенные исполнители сохраняют контекст запуска.",
   "Effective instructions preview": "Предпросмотр действующих инструкций",
   "Global instructions": "Глобальные инструкции",
   "Global instructions + project additions": "Глобальные инструкции + дополнения проекта",
@@ -2267,8 +2274,8 @@ export const ru: PhraseCatalog = {
   "Reading connected execution environments.": "Чтение подключённых сред выполнения.",
   "Refresh provider status": "Обновить состояние провайдеров",
   "Refreshing providers": "Обновление провайдеров",
-  "Configure agents on {environmentLabel}. Add Copilot, Grok, Gemini or another agent, complete setup, then choose its models in chat.":
-    "Настройте агентов на {environmentLabel}. Добавьте Copilot, Grok, Gemini или другого агента, завершите настройку, затем выберите его модели в чате.",
+  "Configure agents on {environmentLabel}. Add Copilot, Grok Build, Gemini or another agent, complete setup, then choose its models in chat.":
+    "Настройте агентов на {environmentLabel}. Добавьте Copilot, Grok Build, Gemini или другого агента, завершите настройку, затем выберите его модели в чате.",
   "This provider instance is no longer available on this device.":
     "Этот экземпляр провайдера больше недоступен на этом устройстве.",
   "No providers configured.": "Провайдеры не настроены.",

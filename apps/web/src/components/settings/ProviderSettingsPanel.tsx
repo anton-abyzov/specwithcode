@@ -24,6 +24,7 @@ import {
   type ProviderInstanceId,
   resolveEnvironmentMachineKind,
   resolveProviderInstanceEnabled,
+  savedProviderDisplayName,
   type ServerProvider,
 } from "@specweave-studio/contracts";
 import { DEFAULT_UNIFIED_SETTINGS } from "@specweave-studio/contracts/settings";
@@ -1192,7 +1193,10 @@ export function EnvironmentProviderSettings({
           provider={liveProvider}
           enabled={enabled}
           readOnly={readOnly}
-          name={row.instance.displayName?.trim() || resetLabel}
+          name={
+            savedProviderDisplayName(String(row.instance.driver), row.instance.displayName) ||
+            resetLabel
+          }
           registryAgentId={
             row.driver === "acpRegistry"
               ? (acpAgentIdForInstanceConfig(row.instance.config) ?? undefined)
@@ -1282,7 +1286,7 @@ export function EnvironmentProviderSettings({
         <p className="px-3 pb-3 text-xs leading-relaxed text-muted-foreground sm:px-4">
           {renderRich(
             tx(
-              "Configure agents on {environmentLabel}. Add Copilot, Grok, Gemini or another agent, complete setup, then choose its models in chat.",
+              "Configure agents on {environmentLabel}. Add Copilot, Grok Build, Gemini or another agent, complete setup, then choose its models in chat.",
             ),
             { environmentLabel: environmentLabel },
           )}

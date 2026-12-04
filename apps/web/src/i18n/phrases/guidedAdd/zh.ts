@@ -22,8 +22,8 @@ export const guidedAddZh: PhraseCatalog = {
     "这是一个程序。它会在你勾选的每台电脑上以你账户的权限运行。",
   "Which AI tools get it": "哪些 AI 工具会获得它",
   "SpecWithCode cannot add web addresses to {tool}": "SpecWithCode 无法向 {tool} 添加网址",
-  "Each tool keeps its own list. A thread sees this server when the tool it runs on is ticked. Grok threads read Claude Code's list.":
-    "每个工具各有自己的列表。会话所运行的工具被勾选时，该会话才能看到此服务器。Grok 会话读取 Claude Code 的列表。",
+  "Each tool keeps its own list. A thread sees this server when the tool it runs on is ticked. Grok Build threads read Claude Code's list.":
+    "每个工具各有自己的列表。会话所运行的工具被勾选时，该会话才能看到此服务器。Grok Build 会话读取 Claude Code 的列表。",
   "Other AI tools, such as Cursor or Gemini CLI, appear here once they are installed on {machine}.":
     "其他 AI 工具（如 Cursor 或 Gemini CLI）在 {machine} 上安装后会显示在这里。",
   Where: "位置",

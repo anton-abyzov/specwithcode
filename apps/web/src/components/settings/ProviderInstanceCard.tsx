@@ -22,6 +22,7 @@ import {
   localAcpAgentIdForCommand,
   isProviderDriverKind,
   resolveProviderInstanceEnabled,
+  savedProviderDisplayName,
   type ProviderInstanceConfig,
   type ProviderInstanceEnvironmentVariable,
   type ProviderInstanceId,
@@ -613,7 +614,9 @@ export function ProviderInstanceCard({
       ? onInstallRecommended
       : onRunUpdate;
   const displayName =
-    instance.displayName?.trim() || driverOption?.label || String(instance.driver);
+    savedProviderDisplayName(String(instance.driver), instance.displayName) ||
+    driverOption?.label ||
+    String(instance.driver);
   const accentColor = normalizeProviderAccentColor(instance.accentColor);
   const { copyToClipboard } = useCopyToClipboard<{ providerName: string }>({
     onCopy: ({ providerName }) => {
@@ -1107,7 +1110,7 @@ export function ProviderInstanceCard({
               {instance.driver === "cursor" && !enabled ? (
                 <p className="mt-2">
                   {tx(
-                    "Cursor is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.",
+                    "Grok Build (Cursor account) is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.",
                   )}
                 </p>
               ) : null}

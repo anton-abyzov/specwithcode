@@ -50,7 +50,7 @@ describe("userFacingDispatchErrorMessage", () => {
           detail: "provider conversation rollback is unavailable",
         },
       }),
-      "Grok cannot rewind its conversation, so this checkpoint cannot be restored on this thread.",
+      "Grok Build cannot rewind its conversation, so this checkpoint cannot be restored on this thread.",
     );
   });
 

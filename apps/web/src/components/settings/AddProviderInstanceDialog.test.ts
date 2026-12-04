@@ -183,7 +183,7 @@ describe("partitionAcpRegistryResults", () => {
   it("treats Grok Build as the installer for the built-in Grok provider", () => {
     expect(partitionAcpRegistryResults([{ id: "grok-build" }], [])).toEqual({
       listed: [],
-      builtInMatches: ["Grok"],
+      builtInMatches: ["Grok Build"],
     });
   });
 });

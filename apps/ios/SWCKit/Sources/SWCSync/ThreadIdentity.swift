@@ -56,7 +56,7 @@ public struct ThreadIdentity: Hashable, Sendable {
   /// "Claude" alone reads as the model's maker, and a second Claude Code
   /// instance someone named "Claude Max" is still Claude Code in a row.
   static let harnessNames = [
-    "claudeAgent": "Claude Code", "codex": "Codex", "cursor": "Cursor", "grok": "Grok", "muse": "Muse Code",
+    "claudeAgent": "Claude Code", "codex": "Codex", "cursor": "Grok Build", "grok": "Grok Build", "muse": "Muse Code",
     "pi": "Pi", "opencode": "OpenCode", "antigravity": "Antigravity",
   ]
 
@@ -72,8 +72,14 @@ public struct ThreadIdentity: Hashable, Sendable {
   /// "Claude Code · Claude Opus 5.5" says Claude twice: the model drops the
   /// maker its harness already names. "Grok 5" stays whole, since a bare "5"
   /// is a version and not a model.
+  /// A model named exactly like its harness ("Grok Build" on Grok Build) reads
+  /// "Default", so the row never says the same words twice.
   static func withoutMaker(_ model: String, harness: String) -> String {
     let maker = Self.maker(of: harness)
+    let bare = model.trimmingCharacters(in: .whitespaces)
+    if !bare.isEmpty, [maker, harness].contains(where: { bare.caseInsensitiveCompare($0) == .orderedSame }) {
+      return "Default"
+    }
     guard !maker.isEmpty, model.count > maker.count + 1,
           model.prefix(maker.count).caseInsensitiveCompare(maker) == .orderedSame,
           model[model.index(model.startIndex, offsetBy: maker.count)] == " " else { return model }
@@ -106,11 +112,12 @@ public struct ThreadIdentity: Hashable, Sendable {
     case "codex", "openai": "openai"
     case "githubcopilot", "githubcopilotacp", "copilot", "acpregistry_github-copilot": "copilot"
     case "gemini", "acpregistry_gemini": "gemini"
-    case "grok", "acpregistry_grok": "grok"
+    // Cursor became Grok Build, which the vendor draws with the Grok mark.
+    case "grok", "acpregistry_grok", "cursor": "grok"
     case "opencode", "acpregistry_opencode": "opencode"
     case "pi": "pi"
     case "muse": "meta"
-    case "cursor", "antigravity", "ollama": id.lowercased()
+    case "antigravity", "ollama": id.lowercased()
     default: nil
     }
   }

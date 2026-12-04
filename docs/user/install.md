@@ -333,15 +333,14 @@ and enable the provider you want. Installation, login, and configuration belong
 to that environment's machine, even when you connect from a phone or another
 computer.
 
-| Provider    | Install and authenticate                                                                                                                                  |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Codex       | [Connect with ChatGPT](./providers-codex.md#connect-with-chatgpt), or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`. |
-| Claude      | Install [Claude Code](https://claude.com/product/claude-code), then run `claude auth login`.                                                              |
-| Cursor      | Sign in from **Settings → Providers → Cursor**, or set `CURSOR_API_KEY`. No CLI needed.                                                                   |
-| Grok Build  | Install [Grok Build CLI](https://x.ai/cli), then run `grok login`.                                                                                        |
-| OpenCode    | Install [OpenCode](https://opencode.ai), then run `opencode auth login`.                                                                                  |
-| Antigravity | Install and sign in with Google from SpecWithCode's provider settings.                                                                                    |
-| Pi          | Install [Pi](https://pi.dev), then run `pi` once to finish its login or API-key setup.                                                                    |
+| Provider    | Install and authenticate                                                                                                                                                                                       |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Codex       | [Connect with ChatGPT](./providers-codex.md#connect-with-chatgpt), or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`.                                                      |
+| Claude      | Install [Claude Code](https://claude.com/product/claude-code), then run `claude auth login`.                                                                                                                   |
+| Grok Build  | Install [Grok Build CLI](https://x.ai/cli), then run `grok login`. With a Cursor account instead: sign in from **Settings → Providers → Grok Build (Cursor account)**, or set `CURSOR_API_KEY`; no CLI needed. |
+| OpenCode    | Install [OpenCode](https://opencode.ai), then run `opencode auth login`.                                                                                                                                       |
+| Antigravity | Install and sign in with Google from SpecWithCode's provider settings.                                                                                                                                         |
+| Pi          | Install [Pi](https://pi.dev), then run `pi` once to finish its login or API-key setup.                                                                                                                         |
 
 ### Signing in to an agent on macOS, Windows and Linux
 
@@ -375,7 +374,7 @@ the app window is in front, with no restart. For a provider that is not installe
 which runs it on that provider's machine. **Check again** also reads your login shell's
 `PATH` again, for an installer that added a new folder to it.
 
-Cursor runs through its SDK as a local agent, so it needs no CLI. Install the
+Grok Build with a Cursor account runs through the Cursor SDK as a local agent, so it needs no CLI. Install the
 [Cursor CLI](https://cursor.com/cli) and run `agent login` with the same account only if you
 want Cursor history and limits on **Usage**. Codex connected through ChatGPT and Antigravity can use their
 managed runtimes without a `PATH` entry.
