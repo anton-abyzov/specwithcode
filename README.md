@@ -122,6 +122,18 @@ The composer’s access selector also controls a provider’s **Allow All** sett
 
 - **Start a thread**: pick a folder, a provider and a model, and talk to the agent. Plans, approvals, steering, queued turns and git checkpoints work as in the agent's own app.
 - **Start a project** when the work is bigger than one thread: give it a goal and let the coordinator hand tasks to workers. See [project orchestration](docs/studio/project-orchestration.md).
+- **Drive it from a terminal**: scripts, CI jobs and outside agents start, message and read threads with the same tools agents inside the app use.
+
+  ```sh
+  specwithcode thread start -m "Add a /health route with a test" --worktree add-health-route --follow
+  specwithcode thread send <thread> "Also cover the empty-cart case"
+  specwithcode thread wait <thread> && specwithcode thread show <thread>
+  specwithcode routine create -m "Check the nightly build" --at 08:00 --weekdays mon,tue,wed,thu,fri
+  specwithcode agent-context --json   # every command and tool, for an agent to read
+  ```
+
+  See [threads, worktrees and routines from the command line](docs/user/command-line.md#threads-worktrees-and-routines).
+
 - **Add a machine**: run SpecWithCode on it, then pair it. Being reachable is not permission; every machine and browser is paired separately. To pair a browser:
 
   ```sh
