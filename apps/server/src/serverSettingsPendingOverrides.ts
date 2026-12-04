@@ -3,10 +3,10 @@
  *
  * Creating a project seeds a few overrides for it. Rewriting the whole
  * settings file on that path cost most of the request, so the seed is
- * appended as one synced line to a journal next to the settings file and the
+ * appended as one line to a journal next to the settings file and the
  * full file is saved a moment later, in one write for every seed that arrived
- * meanwhile. The journal is the durable record until that save lands: a
- * server that dies first replays it on its next start.
+ * meanwhile. The journal is the record until that save lands: a server that
+ * is killed first replays it on its next start.
  *
  * The settings service owns the ordering. It admits a seed and runs every
  * ordinary write under the same lock, keeps its cached settings as the file
@@ -20,10 +20,8 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
-import { syncFolder } from "./atomicWrite.ts";
 
 export type ProjectOverrideChanges = NonNullable<
   ServerSettingsPatch["projectSettingsOverrideChanges"]
@@ -49,9 +47,7 @@ export const pendingProjectOverridesJournalPath = (settingsPath: string) =>
 export const makePendingProjectOverrides = (settingsPath: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
     const journalPath = pendingProjectOverridesJournalPath(settingsPath);
-    const journalDirectory = path.dirname(journalPath);
 
     // Accepted in this order and not yet in a saved settings file.
     let patches: ReadonlyArray<ServerSettingsPatch> = [];
@@ -76,9 +72,7 @@ export const makePendingProjectOverrides = (settingsPath: string) =>
     );
 
     /**
-     * Records the changes durably, then adds them to the pending patches.
-     * Returns once the line is synced, as a settings save returns once its
-     * file and folder are.
+     * Writes the changes to the journal, then adds them to the pending patches.
      */
     const append = (changes: ProjectOverrideChanges) =>
       Effect.gen(function* () {
@@ -87,16 +81,15 @@ export const makePendingProjectOverrides = (settingsPath: string) =>
           journalStale = false;
         }
         const line = `${yield* encodeJournalLine({ changes })}\n`;
-        const created = !(yield* fs.exists(journalPath));
+        // Written, not synced: the line survives a killed server, as the
+        // project row it belongs to does (SQLite WAL, synchronous NORMAL). A
+        // sync here would cost about 4 ms on every project creation.
         yield* Effect.scoped(
           Effect.gen(function* () {
             const file = yield* fs.open(journalPath, { flag: "a", mode: 0o600 });
             yield* file.writeAll(new TextEncoder().encode(line));
-            yield* file.sync;
           }),
         );
-        // A new file's name is durable only once its folder is synced.
-        if (created) yield* syncFolder(fs, journalDirectory);
         journalMayExist = true;
         patches = [...patches, { projectSettingsOverrideChanges: changes }];
       });
