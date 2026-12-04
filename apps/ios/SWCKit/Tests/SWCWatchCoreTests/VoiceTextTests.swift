@@ -85,5 +85,6 @@ import Testing
     #expect(SpokenText.forListening("Готово.\n| Project | State |\n|---|---|\n| SpecWeave | green |") == "Готово. Остальное на iPhone.")
     #expect(SpokenText.listeningNote(for: "Спроси Percy про SpecWithCode").hasPrefix("(Сказано"))
     #expect(SpokenText.listeningNote(for: "Ask Percy about the word привет") == SpokenText.listeningNote)
+    #expect(SpokenText.forListening("Done. The label says Привет мир.\n(code block)") == "Done. The label says Привет мир. The rest is on your iPhone.")
   }
 }

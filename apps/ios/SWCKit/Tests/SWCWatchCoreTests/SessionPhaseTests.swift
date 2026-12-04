@@ -241,9 +241,13 @@ import Testing
     // The same picture read again changes nothing.
     running.revision = 6
     _ = state.apply(running, speaks: true)
-    #expect(state.phase == .ready)
+    #expect(state.phase == .ready && state.problem == "Still no reply.")
+    // Nor does the computer going offline with the same old run.
+    running.revision = 7; running.machineOnline = false
+    _ = state.apply(running, speaks: true)
+    #expect(state.phase == .ready && state.problem == "Still no reply.")
     // A new one does.
-    var moved = chat(running: true, replyId: "a1", reply: "Wor"); moved.revision = 7
+    var moved = chat(running: true, replyId: "a1", reply: "Wor"); moved.revision = 8
     _ = state.apply(moved, speaks: true)
     #expect(state.phase == .thinking)
   }

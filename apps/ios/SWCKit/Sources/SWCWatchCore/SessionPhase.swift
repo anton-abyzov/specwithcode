@@ -73,10 +73,12 @@ public struct SessionState: Hashable, Sendable {
     }
     let before = conversation
     conversation = update
-    // Anything new from the phone is news again.
-    var same = update
-    same.revision = before?.revision
-    if same != before { stoppedLooking = false }
+    // Only the chat moving on is news again: a new reply, a request, or a
+    // run that starts or ends. The same old "running" read once more is not.
+    if update.replyId != before?.replyId || update.reply != before?.reply || update.approval != before?.approval
+        || update.isRunning != before?.isRunning {
+      stoppedLooking = false
+    }
     if !seenFirst, update.isLoaded {
       seenFirst = true
       // What was already there when the chat opened is never read out.
@@ -91,7 +93,7 @@ public struct SessionState: Hashable, Sendable {
     }
     if let trouble = update.problem {
       problem = trouble
-    } else if update.isRunning || newReply {
+    } else if (update.isRunning && !stoppedLooking) || newReply {
       // The chat moved on: what went wrong before is no longer the news.
       problem = nil
     }
