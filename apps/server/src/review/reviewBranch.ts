@@ -201,17 +201,26 @@ export async function readBranchReviewRounds(input: {
       : null;
 
   const changed: string[] = [];
+  // A repository under review whose change could not be read: what it holds is unknown.
+  let unread = named.length > 0 && underReview.length < named.length;
   for (const repo of named.length > 0 ? underReview : [...heads.keys()]) {
     const tip = heads.get(repo)!;
     const base = await branchBase(git, dirOf(repo), tip);
-    if (base === null) continue;
-    const diff = await git(dirOf(repo), ["diff", "--name-only", `${base}..${tip}`]);
-    if (diff.code === 0) changed.push(...diff.stdout.split("\n"));
+    const diff =
+      base === null ? null : await git(dirOf(repo), ["diff", "--name-only", `${base}..${tip}`]);
+    if (diff === null || diff.code !== 0) {
+      unread ||= named.length > 0;
+      continue;
+    }
+    changed.push(...diff.stdout.split("\n"));
   }
+  // Documentation in the repositories that could be read says nothing about the rest.
+  const read = reviewRiskTier(changed);
+  const tier = unread && read === "docs" ? "standard" : read;
 
   return {
     ...reviewRoundsOf(counted),
-    tier: reviewRiskTier(changed),
+    tier,
     latestHasHighFinding: counted[0]?.highFinding ?? false,
     headReviewed:
       newest === null

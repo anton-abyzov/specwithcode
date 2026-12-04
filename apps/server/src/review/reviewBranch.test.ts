@@ -203,6 +203,17 @@ describe("readBranchReviewRounds", () => {
     expect((await rounds()).headReviewed).toBeNull();
   });
 
+  it("is not documentation while a repository under review cannot be read", async () => {
+    NodeFS.appendFileSync(
+      NodePath.join(increment, "spec.md"),
+      "\n### T-02 Two\n- AC: AC-01 | Files: repositories/acme/api/src/index.ts | Test: true\n",
+    );
+    git(app, "checkout", "-q", "-b", "feature", "main");
+    commit("docs/guide.md");
+    // The app changed only documentation; the api's change is unknown.
+    expect((await rounds()).tier).toBe("standard");
+  });
+
   it("still counts a record whose commit git cannot place", async () => {
     git(app, "checkout", "-q", "-b", "feature", "main");
     commit("apps/web/src/List.tsx");

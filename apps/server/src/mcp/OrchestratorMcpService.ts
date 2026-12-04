@@ -3,6 +3,7 @@ import { mcpCallerProvenance } from "../orchestration-v2/CardAnswerGate.ts";
 import {
   type ReviewDelegationDecision,
   reviewDelegationBrief,
+  reviewDelegationOrder,
   reviewDelegationTarget,
   reviewerLabel,
 } from "../review/reviewDelegation.ts";
@@ -20,7 +21,6 @@ import {
   reviewDeltaLines,
   reviewRoundRefusal,
 } from "../review/reviewRounds.ts";
-import { reviewerChain } from "@specweave-studio/shared/adversarialReview";
 import { MODEL_FAMILY_LABELS } from "@specweave-studio/shared/fallbackOptions";
 import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
 import { type IncrementReviewPolicy, sameReviewModel } from "@specweave-studio/shared/reviewPolicy";
@@ -2309,12 +2309,14 @@ const make = Effect.gen(function* () {
           : yield* refreshReviewerUsage({
               registry: providerRegistry,
               providers: input.providers,
-              candidates: reviewerChain({
+              // The same order the pick walks, the increment's policy applied.
+              candidates: reviewDelegationOrder({
                 providers: input.providers,
                 reviewers: settings.adversarialReview.reviewers,
                 tier: settings.adversarialReview.tier,
                 tiers: settings.modelTiers,
                 sourceOrder: settings.defaultModelProviders,
+                policy: input.policy,
               }),
               author: input.parent.thread.modelSelection,
               nowMs: DateTime.toEpochMillis(yield* DateTime.now),
@@ -3851,10 +3853,16 @@ const make = Effect.gen(function* () {
                 providers,
                 policy: reviewPolicy,
                 named: null,
-                // A round the limit refuses for an agent reads no usage; the
-                // gate below decides, once it knows who started the run.
+                // A round the limit will refuse reads no usage. A run a
+                // person's message started may be let through by the gate
+                // below, so it reads usage like any round that runs.
                 refreshUsage:
                   reviewRounds === null ||
+                  (parentRun.workStartedAt === undefined &&
+                    parent.messages?.some(
+                      (message) =>
+                        message.id === parentRun.userMessageId && messageFromPerson(message),
+                    ) === true) ||
                   reviewRoundRefusal({
                     rounds: reviewRounds,
                     tier: reviewRounds.tier,

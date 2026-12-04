@@ -179,6 +179,17 @@ const make = Effect.gen(function* () {
     const cachedProviders = yield* providerRegistry.getProviders;
     // A reviewer whose usage nobody read lately is read again first, within a
     // bound, so the order's first entry is not passed over as "usage unknown".
+    const runs = {
+      project,
+      cwd: source.worktreePath ?? project.workspaceRoot,
+      runtimePolicy: { runtimeMode: source.runtimeMode, interactionMode: source.interactionMode },
+    };
+    // Only accounts this project can run on are candidates, as in the pick below.
+    const usable = new Set<string>(
+      projectCompatibleProviders({ ...runs, providers: cachedProviders }).map(
+        (provider) => provider.instanceId,
+      ),
+    );
     const allProviders = yield* refreshReviewerUsage({
       registry: providerRegistry,
       providers: cachedProviders,
@@ -188,18 +199,13 @@ const make = Effect.gen(function* () {
         tier,
         tiers: settings.modelTiers,
         sourceOrder: settings.defaultModelProviders,
-      }),
+      }).filter((entry) => usable.has(entry.instanceId)),
       author,
       nowMs: DateTime.toEpochMillis(yield* DateTime.now),
     });
     // Read after the refresh: a reading newer than the clock counts as unknown.
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-    const providers = projectCompatibleProviders({
-      project,
-      providers: allProviders,
-      cwd: source.worktreePath ?? project.workspaceRoot,
-      runtimePolicy: { runtimeMode: source.runtimeMode, interactionMode: source.interactionMode },
-    });
+    const providers = projectCompatibleProviders({ ...runs, providers: allProviders });
     const authorFamily = selectionFamily(allProviders, author);
     // A picked reviewer of the author's family is refused outright, so the
     // chain never quietly moves the review to some other model.
