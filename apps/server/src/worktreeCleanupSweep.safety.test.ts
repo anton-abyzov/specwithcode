@@ -1,3 +1,5 @@
+// @effect-diagnostics nodeBuiltinImport:off - tests simulate concurrent OS-level mutations inside async probeOpenFiles callbacks.
+import * as NodeFSP from "node:fs/promises";
 import { describe, expect } from "@effect/vitest";
 import {
   ThreadId,
@@ -5,11 +7,13 @@ import {
   type TerminalSummary,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
 
 import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import { createWorktreeSet, resolveWorktreeSetRepositories } from "./git/worktreeSetGit.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
+import { pruneStagedDependencyInstalls } from "./worktreeCleanupRemoval.ts";
 import { reflogOnlyCommits } from "./worktreeCleanupSweep.ts";
 import { at, HOUR_MS, NOW_MS, sweepFixture, sweepTest } from "./worktreeCleanupSweep.testkit.ts";
 import { worktreeSetManifestPath } from "./worktreeSet.ts";
@@ -654,6 +658,120 @@ describe("the worktree sweep keeps what it cannot prove safe", () => {
         expect(yield* f.fs.exists(f.path.join(winFolder, "node_modules", "dep", "index.js"))).toBe(
           true,
         );
+      }),
+  );
+
+  sweepTest(
+    "restores staged node_modules on late holder, late .env mutation, or fiber interruption",
+    () =>
+      Effect.gen(function* () {
+        const f = yield* sweepFixture;
+        const platform = yield* HostProcessPlatform;
+        const inside = (root: string, target: string) => {
+          const rel = f.path.relative(root, target);
+          return rel !== "" && !rel.startsWith("..") && !f.path.isAbsolute(rel);
+        };
+
+        // 1) Late holder discovered on the post-walk final probe restores node_modules cleanly.
+        const holderFolder = yield* f.addWorktree("staged-late-holder");
+        const holderNm = f.path.join(holderFolder, "node_modules", "dep", "index.js");
+        yield* f.fs.makeDirectory(f.path.dirname(holderNm), { recursive: true });
+        yield* f.fs.writeFileString(holderNm, "module.exports = 1;");
+        let probeCount = 0;
+        const holderPruned = yield* pruneStagedDependencyInstalls({
+          realMember: yield* f.fs.realPath(holderFolder),
+          installs: ["node_modules"],
+          fs: f.fs,
+          path: f.path,
+          platform,
+          inside,
+          stillSafe: Effect.succeed(true),
+          probeOpenFiles: async () => {
+            probeCount += 1;
+            return probeCount < 3 ? [] : ["node"];
+          },
+        });
+        expect(probeCount).toBe(3);
+        expect(holderPruned).toBe(0);
+        expect(yield* f.fs.exists(holderNm)).toBe(true);
+        const holderEntries = yield* f.fs.readDirectory(holderFolder);
+        expect(holderEntries.some((name) => name.startsWith(".specwithcode-prune-"))).toBe(false);
+
+        // 2) Late .env written inside staged node_modules during the post-walk probe invalidates the snapshot and rolls back.
+        const raceFolder = yield* f.addWorktree("staged-late-env");
+        const raceReal = yield* f.fs.realPath(raceFolder);
+        const raceNm = f.path.join(raceFolder, "node_modules", "dep", "index.js");
+        yield* f.fs.makeDirectory(f.path.dirname(raceNm), { recursive: true });
+        yield* f.fs.writeFileString(raceNm, "module.exports = 1;");
+        let raceProbeCount = 0;
+        const racePruned = yield* pruneStagedDependencyInstalls({
+          realMember: raceReal,
+          installs: ["node_modules"],
+          fs: f.fs,
+          path: f.path,
+          platform,
+          inside,
+          stillSafe: Effect.succeed(true),
+          probeOpenFiles: async () => {
+            raceProbeCount += 1;
+            if (raceProbeCount === 3) {
+              const entries = await NodeFSP.readdir(raceReal);
+              const stagedName = entries.find((name) => name.startsWith(".specwithcode-prune-"));
+              if (stagedName !== undefined) {
+                await NodeFSP.writeFile(
+                  f.path.join(raceReal, stagedName, "dep", ".env"),
+                  "TOKEN=preserve-me",
+                );
+              }
+            }
+            return [];
+          },
+        });
+        expect(raceProbeCount).toBe(3);
+        expect(racePruned).toBe(0);
+        expect(yield* f.fs.exists(f.path.join(raceFolder, "node_modules", "dep", ".env"))).toBe(
+          true,
+        );
+
+        // 3) Interrupting the fiber while staged restores node_modules via Effect.ensuring.
+        const interruptFolder = yield* f.addWorktree("staged-interrupt");
+        const interruptReal = yield* f.fs.realPath(interruptFolder);
+        const interruptNm = f.path.join(interruptFolder, "node_modules", "dep", "index.js");
+        yield* f.fs.makeDirectory(f.path.dirname(interruptNm), { recursive: true });
+        yield* f.fs.writeFileString(interruptNm, "module.exports = 1;");
+        let interruptProbeCount = 0;
+        let wasStagedBeforeInterrupt = false;
+        let releaseEntered!: () => void;
+        const enteredProbe = new Promise<void>((resolve) => {
+          releaseEntered = resolve;
+        });
+        const fiber = yield* Effect.forkChild(
+          pruneStagedDependencyInstalls({
+            realMember: interruptReal,
+            installs: ["node_modules"],
+            fs: f.fs,
+            path: f.path,
+            platform,
+            inside,
+            stillSafe: Effect.succeed(true),
+            probeOpenFiles: async () => {
+              interruptProbeCount += 1;
+              if (interruptProbeCount === 1) return [];
+              const entries = await NodeFSP.readdir(interruptReal);
+              wasStagedBeforeInterrupt = entries.some((name) =>
+                name.startsWith(".specwithcode-prune-"),
+              );
+              releaseEntered();
+              return await new Promise<ReadonlyArray<string>>(() => undefined);
+            },
+          }),
+        );
+        yield* Effect.promise(() => enteredProbe);
+        expect(wasStagedBeforeInterrupt).toBe(true);
+        yield* Fiber.interrupt(fiber);
+        expect(yield* f.fs.exists(interruptNm)).toBe(true);
+        const afterInterrupt = yield* f.fs.readDirectory(interruptFolder);
+        expect(afterInterrupt.some((name) => name.startsWith(".specwithcode-prune-"))).toBe(false);
       }),
   );
 });

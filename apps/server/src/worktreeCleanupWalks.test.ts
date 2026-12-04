@@ -12,7 +12,9 @@ import {
   isRebuildableBuildOutputDir,
   onlyRebuildableIgnores,
   verifyPrunableDependencyDir,
+  verifyPrunableDependencyDirWithSnapshot,
   verifyRebuildableBuildOutput,
+  verifyTreeSnapshotUnchanged,
 } from "./worktreeCleanupWalks.ts";
 
 const withTempRoot = <A, E>(
@@ -386,21 +388,63 @@ describe("verifyRebuildableBuildOutput & classifyIgnored", () => {
   );
 });
 
+const EXPO_ROOT_CERT_PEM =
+  "-----BEGIN CERTIFICATE-----\n" +
+  "MIIDmTCCAoGgAwIBAgIJHWx235MgyLC8MA0GCSqGSIb3DQEBCwUAMHsxHjAcBgNV\n" +
+  "BAMTFUV4cG8gUm9vdCBDZXJ0aWZpY2F0ZTELMAkGA1UEBhMCVVMxEzARBgNVBAgT\n" +
+  "CkNhbGlmb3JuaWExEjAQBgNVBAcTCVBhbG8gQWx0bzENMAsGA1UEChMERXhwbzEU\n" +
+  "MBIGA1UECxMLRW5naW5lZXJpbmcwHhcNMjIwMzAxMDEzODU5WhcNNDIwMzAxMDEz\n" +
+  "ODU5WjB7MR4wHAYDVQQDExVFeHBvIFJvb3QgQ2VydGlmaWNhdGUxCzAJBgNVBAYT\n" +
+  "AlVTMRMwEQYDVQQIEwpDYWxpZm9ybmlhMRIwEAYDVQQHEwlQYWxvIEFsdG8xDTAL\n" +
+  "BgNVBAoTBEV4cG8xFDASBgNVBAsTC0VuZ2luZWVyaW5nMIIBIjANBgkqhkiG9w0B\n" +
+  "AQEFAAOCAQ8AMIIBCgKCAQEAvqB9ve0b8EVnwSMKlwrkI+DAJiI5eNFYzV+ho8vl\n" +
+  "3JAtSDJGlOatFq7HE0MRev7JO/u/wsECNwQb6NvtE5qmkb1wXwHszlfID0jn2lZT\n" +
+  "KfMOgMTD20VWJ5v4EQeMy5ei8A2+giCrDrOGzpiRQ5+Abg6HrYtMoJhehOpeKB83\n" +
+  "GsK9QhzHI3U45Bl9+JDAyqQ+Clgm+wdVkoEobq45quR5RnbtffGhAVIOPfXf0O1t\n" +
+  "+GqNI4gFFHTHiIIBHqSVNu2QycE1mvssQdHfqSkWS+8CpvgelxYdXX4CKby4+BTB\n" +
+  "2kTVR9014okIUvnccRvbYJ8oUMojJ1mEyAG3UKs1NDvy0wIDAQABoyAwHjAMBgNV\n" +
+  "HRMEBTADAQH/MA4GA1UdDwEB/wQEAwIBBjANBgkqhkiG9w0BAQsFAAOCAQEAbpvM\n" +
+  "5M6lMdkoaDMamOIRU7SMWFRRYspGIgNmyHNl7kgiIvKQwuOCpMnIYowIb1F+PDdO\n" +
+  "Z3kM93c5Aj/gHGPuVe6Nt1K/o/+8D8AQkN2KOfkTaksG9ElNNIUU/7fQ9FzW0xrn\n" +
+  "9v6+s5RYThJGQYRU2HrEmPE3uUCfXYwSa7d2FousmxznNsMrU7YPVkL+aCMjtku2\n" +
+  "Zs77nzsMNS99uPmy6418yjx4YnoZy4mSMpdI1/2WYMT+6EomLKCiDs/hRLO9cBTr\n" +
+  "KCvMkzreu82yIEzqFMPwtzV/cVzw015zDZsB/PecOFLtYxIVW4+X69hVLKrYMoeQ\n" +
+  "VSNm7MGC1VmveZSjuw==\n" +
+  "-----END CERTIFICATE-----\n";
+
 describe("verifyPrunableDependencyDir", () => {
   EffectVitest.it.effect(
-    "accepts clean node_modules and fails closed on nested repos, secrets, and aborts",
+    "accepts clean node_modules with exact allowlisted fixtures and fails closed on arbitrary secrets, tampering, and aborts",
     () =>
       withTempRoot(({ root, fs, path, writeFile }) =>
         Effect.gen(function* () {
           const clean = path.join(root, "clean-nm");
           yield* writeFile("clean-nm/pkg/index.js", "module.exports = 1;");
-          // Published SDKs ship `credentials/` directories and test-fixture `.pem` files.
+          // Published SDKs ship `credentials/` directories and exact allowlisted fixtures.
           yield* writeFile("clean-nm/sdk/lib/credentials/index.js", "module.exports = {};");
-          yield* writeFile("clean-nm/expo/test-fixture.pem", "fixture");
+          yield* writeFile(
+            "clean-nm/expo-updates/package.json",
+            JSON.stringify({ name: "expo-updates" }),
+          );
+          yield* writeFile(
+            "clean-nm/expo-updates/android/src/main/certificates/expo-root.pem",
+            EXPO_ROOT_CERT_PEM,
+          );
           yield* fs.symlink("../pkg/index.js", path.join(clean, ".bin-link"));
+          const snapshot = yield* Effect.promise((signal) =>
+            verifyPrunableDependencyDirWithSnapshot(clean, signal),
+          );
+          expect(snapshot).not.toBeNull();
           expect(
-            yield* Effect.promise((signal) => verifyPrunableDependencyDir(clean, signal)),
+            yield* Effect.promise((signal) => verifyTreeSnapshotUnchanged(snapshot!, signal)),
           ).toBe(true);
+
+          // Mutating the tree (adding a file or altering an allowlisted fixture) invalidates the snapshot.
+          yield* writeFile("clean-nm/pkg/.env", "SECRET=1");
+          expect(
+            yield* Effect.promise((signal) => verifyTreeSnapshotUnchanged(snapshot!, signal)),
+          ).toBe(false);
+          yield* fs.remove(path.join(clean, "pkg", ".env"));
 
           // Non-directory / symlinked root fails closed.
           yield* fs.symlink(clean, path.join(root, "symlink-nm"));
@@ -414,16 +458,74 @@ describe("verifyPrunableDependencyDir", () => {
             yield* Effect.promise(() => verifyPrunableDependencyDir(clean, AbortSignal.abort())),
           ).toBe(false);
 
+          // Tampered allowlisted fixture or wrong package manifest fails closed.
+          yield* writeFile(
+            "nm-tampered/expo-updates/package.json",
+            JSON.stringify({ name: "expo-updates" }),
+          );
+          yield* writeFile(
+            "nm-tampered/expo-updates/android/src/main/certificates/expo-root.pem",
+            `${EXPO_ROOT_CERT_PEM}\n`,
+          );
+          expect(
+            yield* Effect.promise((signal) =>
+              verifyPrunableDependencyDir(path.join(root, "nm-tampered"), signal),
+            ),
+          ).toBe(false);
+
+          yield* writeFile(
+            "nm-wrong-pkg/expo-updates/package.json",
+            JSON.stringify({ name: "other-pkg" }),
+          );
+          yield* writeFile(
+            "nm-wrong-pkg/expo-updates/android/src/main/certificates/expo-root.pem",
+            EXPO_ROOT_CERT_PEM,
+          );
+          expect(
+            yield* Effect.promise((signal) =>
+              verifyPrunableDependencyDir(path.join(root, "nm-wrong-pkg"), signal),
+            ),
+          ).toBe(false);
+
+          // Symlinked fixture at an allowlisted path fails closed.
+          yield* writeFile("outside-cert.pem", EXPO_ROOT_CERT_PEM);
+          yield* writeFile(
+            "nm-sym-fixture/expo-updates/package.json",
+            JSON.stringify({ name: "expo-updates" }),
+          );
+          yield* fs.makeDirectory(
+            path.join(root, "nm-sym-fixture/expo-updates/android/src/main/certificates"),
+            { recursive: true },
+          );
+          yield* fs.symlink(
+            path.join(root, "outside-cert.pem"),
+            path.join(
+              root,
+              "nm-sym-fixture/expo-updates/android/src/main/certificates/expo-root.pem",
+            ),
+          );
+          expect(
+            yield* Effect.promise((signal) =>
+              verifyPrunableDependencyDir(path.join(root, "nm-sym-fixture"), signal),
+            ),
+          ).toBe(false);
+
           const blockedFiles = [
+            "nm-arbitrary-pem/expo/test-fixture.pem",
             "nm-env/pkg/.env",
             "nm-env-local/pkg/.env.local",
             "nm-key/pkg/private.key",
             "nm-npmrc/pkg/.npmrc",
             "nm-git-creds/pkg/.git-credentials",
             "nm-id-rsa/pkg/id_rsa",
+            "nm-creds-bare/pkg/credentials",
             "nm-creds-json/pkg/credentials.json",
             "nm-secrets-yaml/pkg/secrets.yaml",
+            "nm-secret-txt/pkg/secret.txt",
             "nm-token-json/pkg/token.json",
+            "nm-token-txt/pkg/token.txt",
+            "nm-password-txt/pkg/password.txt",
+            "nm-passwords-json/pkg/passwords.json",
             "nm-client-secret/pkg/client_secret_app.json",
             "nm-service-account/pkg/service-account.json",
             "nm-git/pkg/.git/HEAD",

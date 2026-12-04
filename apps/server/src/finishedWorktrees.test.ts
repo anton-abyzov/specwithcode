@@ -184,7 +184,7 @@ describe("finished worktree decision", () => {
     ["open", folder({ chats: openChat(2 * DAY, false) }), rules()],
     ["open", folder({ openNearby: "Another chat works in a folder inside it." }), rules()],
     [
-      "open",
+      "recent",
       folder({ chats: openChat(47 * HOUR), members: [member({ pullRequest: merged })] }),
       rules(),
     ],
@@ -630,7 +630,7 @@ describe("a chat that finished though nobody resolved it", () => {
     expect("needs" in decision).toBe(false);
   });
 
-  it("does not finish a folder another chat still has open", () => {
+  it("keeps a folder another chat still has open as recent when PR is verified merged and open otherwise", () => {
     expect(
       decideFinishedWorktree(
         folder({
@@ -642,6 +642,22 @@ describe("a chat that finished though nobody resolved it", () => {
             ],
           },
           members: [member({ pullRequest: merged })],
+        }),
+        rules(),
+        NOW,
+      ),
+    ).toMatchObject({ action: "keep", reason: "recent" });
+    expect(
+      decideFinishedWorktree(
+        folder({
+          chats: {
+            ...finishedChat(60_000, true),
+            heads: [
+              { title: "Worker", state: "finished" },
+              { title: "Second", state: "open" },
+            ],
+          },
+          members: [member({ pullRequest: { state: "open", contentIntegrated: false } })],
         }),
         rules(),
         NOW,
@@ -680,9 +696,8 @@ describe("a chat that finished though nobody resolved it", () => {
     });
   });
 
-  it("keeps quiet open chats as open during the 48h window and never returns recent past 48 hours", () => {
-    // Inside the 48h window an open chat always keeps as "open" regardless of stale
-    // snapshot flags or verified merged PRs (no live PR query needed inside 48h).
+  it("uses verified pull-request facts inside the 48h window and never returns recent past 48 hours", () => {
+    // Verified merged PR inside the 48h reopen window reports "recent" (even if snapshot is false).
     expect(
       decideFinishedWorktree(
         folder({
@@ -692,7 +707,7 @@ describe("a chat that finished though nobody resolved it", () => {
         rules(),
         NOW,
       ),
-    ).toMatchObject({ action: "keep", reason: "open" });
+    ).toMatchObject({ action: "keep", reason: "recent" });
     expect(
       decideFinishedWorktree(
         folder({
@@ -702,11 +717,57 @@ describe("a chat that finished though nobody resolved it", () => {
         rules(),
         NOW,
       ),
+    ).toMatchObject({ action: "keep", reason: "recent" });
+    // Unloaded git/PR facts never trust a stale pullRequestFinished=true snapshot.
+    expect(
+      decideFinishedWorktree(
+        folder({
+          chats: openChat(DAY, true),
+          members: [member({}, "", { git: undefined })],
+        }),
+        rules(),
+        NOW,
+      ),
+    ).toMatchObject({ action: "keep", reason: "open" });
+    // Verified open PR or mixed merged+open set keeps as "open" even if snapshot is true.
+    expect(
+      decideFinishedWorktree(
+        folder({
+          chats: openChat(DAY, true),
+          members: [member({ pullRequest: { state: "open", contentIntegrated: false } })],
+        }),
+        rules(),
+        NOW,
+      ),
     ).toMatchObject({ action: "keep", reason: "open" });
     expect(
       decideFinishedWorktree(
         folder({
+          chats: openChat(DAY, true),
+          members: [
+            member({ pullRequest: merged }),
+            member({ pullRequest: { state: "open", contentIntegrated: false } }, "repos/b"),
+          ],
+        }),
+        rules(),
+        NOW,
+      ),
+    ).toMatchObject({ action: "keep", reason: "open" });
+    // Missing or future activity stays "unknown".
+    expect(
+      decideFinishedWorktree(
+        folder({
           chats: openChat(null, false),
+          members: [member({ pullRequest: merged })],
+        }),
+        rules(),
+        NOW,
+      ),
+    ).toMatchObject({ action: "keep", reason: "unknown" });
+    expect(
+      decideFinishedWorktree(
+        folder({
+          chats: { ...openChat(DAY, true), newestActivityAt: NOW + HOUR },
           members: [member({ pullRequest: merged })],
         }),
         rules(),
