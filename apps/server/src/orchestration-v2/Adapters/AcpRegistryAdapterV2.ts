@@ -5,6 +5,11 @@ import {
   devinAnswerablePermissionOptions,
 } from "./DevinAcp.ts";
 import {
+  geminiInvalidKeyMessage,
+  isGeminiInvalidKeyMessage,
+  readGeminiAuthSource,
+} from "../../provider/acp/GeminiAuthSource.ts";
+import {
   AcpRegistrySettings,
   defaultInstanceIdForDriver,
   GITHUB_COPILOT_AGENT_ID,
@@ -136,12 +141,22 @@ export function registerMistralVibeAcpExtensions(context: AcpAdapterV2ExtensionC
 }
 // ─── End per-agent exceptions (Devin's gates are marked in makeAcpRegistryAdapterV2) ───
 
-export function acpRegistryPromptFailure(agentId: string, cause: unknown) {
+export function acpRegistryPromptFailure(
+  agentId: string,
+  cause: unknown,
+  environment?: Readonly<Record<string, string | undefined>>,
+) {
   return makeProviderFailure({
     cause,
     ...(isAcpRequestError(cause)
       ? {
-          message: cause.errorMessage,
+          // Gemini's bare "API key not valid" names neither the key nor the fix.
+          message:
+            agentId === "gemini" &&
+            environment !== undefined &&
+            isGeminiInvalidKeyMessage(cause.errorMessage)
+              ? geminiInvalidKeyMessage(readGeminiAuthSource(environment))
+              : cause.errorMessage,
           code: String(cause.code),
           class:
             // Per-agent exception: see the note above registerMistralVibeAcpExtensions.
@@ -337,7 +352,7 @@ export function makeAcpRegistryAdapterV2(options: AcpRegistryAdapterV2Options) {
           turns: { ...AcpProviderCapabilitiesV2.turns, supportsSteeringByInterruptRestart: false },
         }
       : AcpProviderCapabilitiesV2,
-    promptFailure: (cause) => acpRegistryPromptFailure(registryAgentId, cause),
+    promptFailure: (cause) => acpRegistryPromptFailure(registryAgentId, cause, options.environment),
     // Per-agent exceptions (Mistral Vibe, Devin): see the note above
     // registerMistralVibeAcpExtensions before adding any more.
     ...(registryAgentId === "mistral-vibe"

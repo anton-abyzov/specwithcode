@@ -228,8 +228,58 @@ function failureMessage(result: ProviderMaintenanceCommandResult): string {
   return "Update command failed.";
 }
 
+/** "Provider updated to 1.0.100." when the checked version is known. */
+export function updatedMessage(verifiedProviders: ReadonlyArray<ServerProvider>): string {
+  const version = verifiedProviders.find((provider) => provider.version)?.version;
+  return version ? `Provider updated to ${version}.` : "Provider updated.";
+}
+
+/**
+ * The provider binary an update result names: a staged install's wrapper,
+ * else the binary the installer manages, never the installer (npm, brew) or
+ * the bundled Node that runs a staged update.
+ */
+export function checkedProviderBinary(
+  action:
+    | Pick<ProviderMaintenanceCommandAction, "staged" | "idlePaths" | "executable">
+    | null
+    | undefined,
+): string | undefined {
+  if (!action) return undefined;
+  return action.staged?.wrapperPath ?? action.idlePaths?.[0] ?? action.executable;
+}
+
+/** Who ran the update, in a still-outdated message. */
+function updaterLabel(
+  action: Pick<ProviderMaintenanceCommandAction, "staged" | "executable">,
+): string {
+  return action.staged ? "The staged update" : action.executable;
+}
+
+/** Every update result names the binary SpecWithCode checked afterwards. */
+export function withCheckedBinary(message: string, binaryPath: string): string {
+  return binaryPath.trim() ? `${message} Checked ${binaryPath}.` : message;
+}
+
 function isOutdatedProvider(provider: ServerProvider | undefined): boolean {
   return provider?.versionAdvisory?.status === "behind_latest";
+}
+
+/**
+ * After the updater exited 0, the provider was checked again from its binary
+ * and still reads behind. Say which version it read, the latest, and that the
+ * updater may have written another copy than the one this machine runs.
+ */
+export function stillOutdatedMessage(
+  verifiedProviders: ReadonlyArray<ServerProvider>,
+  updater: string,
+): string {
+  const outdated = verifiedProviders.find((provider) => isOutdatedProvider(provider));
+  const current = outdated?.version ?? outdated?.versionAdvisory?.currentVersion ?? null;
+  const latest = outdated?.versionAdvisory?.latestVersion ?? null;
+  const versions =
+    current && latest ? ` The provider still runs ${current}; the latest is ${latest}.` : "";
+  return `The update command finished, but nothing changed.${versions} ${updater} may have updated a different copy than the one SpecWithCode runs. If it did, restart SpecWithCode to switch to it, or set the binary path in this provider's Runtime settings.`;
 }
 
 function isStillInstalled(provider: ServerProvider): boolean {
@@ -525,11 +575,14 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                 status: couldNotVerify || stillOutdated ? "unchanged" : "succeeded",
                 startedAt,
                 finishedAt,
-                message: couldNotVerify
-                  ? "Update command completed, but SpecWithCode could not verify the provider version."
-                  : stillOutdated
-                    ? "Update command completed, but SpecWithCode still detects an outdated provider version."
-                    : "Provider updated.",
+                message: withCheckedBinary(
+                  couldNotVerify
+                    ? "Update command completed, but SpecWithCode could not verify the provider version."
+                    : stillOutdated
+                      ? stillOutdatedMessage(verifiedProviders, updaterLabel(command))
+                      : updatedMessage(verifiedProviders),
+                  checkedProviderBinary(verified.update) ?? checkedProviderBinary(command) ?? "",
+                ),
                 output: commandOutput(result),
               }),
             );
