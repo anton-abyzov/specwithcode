@@ -242,11 +242,11 @@ export const ProjectBoardIncrementResult = Schema.Struct({
 export type ProjectBoardIncrementResult = typeof ProjectBoardIncrementResult.Type;
 
 /**
- * Guarded status transitions allowed directly from the board. Moving to Done
- * always requires `specweave complete`; moving to Ready to close is derived
- * from task completion.
+ * Guarded status transitions allowed from the board. Every transition delegates
+ * to the guarded `specweave` CLI (`plan`, `start`, `resume`, `pause`, or
+ * `complete --yes` for `done`). Ready to close is derived from task completion.
  */
-export const PROJECT_BOARD_MOVE_TARGETS = ["planned", "active", "paused"] as const;
+export const PROJECT_BOARD_MOVE_TARGETS = ["planned", "active", "paused", "done"] as const;
 export const ProjectBoardMoveTarget = Schema.Literals(PROJECT_BOARD_MOVE_TARGETS);
 export type ProjectBoardMoveTarget = typeof ProjectBoardMoveTarget.Type;
 

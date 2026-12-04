@@ -66,6 +66,7 @@ const addThread = Effect.fn("addThread")(function* (
     readonly deleted?: boolean;
     readonly providerChild?: boolean;
     readonly parent?: string;
+    readonly worktreePath?: string | null;
   } = {},
 ) {
   const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -82,7 +83,7 @@ const addThread = Effect.fn("addThread")(function* (
     runtimeMode: "full-access" as const,
     interactionMode: "default" as const,
     branch: `inc/${id}`,
-    worktreePath: `/work/${id}`,
+    worktreePath: options.worktreePath !== undefined ? options.worktreePath : `/work/${id}`,
     activeProviderThreadId: null,
     lineage: options.providerChild
       ? {
@@ -847,4 +848,47 @@ it.layer(layerTest)("ThreadIncrementProgressService", (it) => {
     assert.isFalse(inside("/etc/hosts", ["/"]));
     assert.isFalse(inside("C:/Windows/system.ini", ["C:/"]));
   });
+
+  it.effect(
+    "blocks board card moves when a running thread shares the project root (worktreePath null)",
+    () =>
+      Effect.gen(function* () {
+        const root = specweaveRoot();
+        try {
+          const incDir = NodePath.join(root, ".specweave", "increments", "0001-shared-root");
+          NodeFS.mkdirSync(incDir, { recursive: true });
+          NodeFS.writeFileSync(
+            NodePath.join(incDir, "metadata.json"),
+            JSON.stringify({
+              id: "0001-shared-root",
+              status: "planned",
+              created: "2026-12-01T00:00:00Z",
+            }),
+          );
+          NodeFS.writeFileSync(
+            NodePath.join(incDir, "spec.md"),
+            "# 0001-shared-root\n\n## Tasks\n\n### T-001: One\n",
+          );
+
+          const sharedRootThread = yield* addThread("thread:shared-root-running", {
+            worktreePath: null,
+          });
+          yield* addRun(sharedRootThread, { status: "running", changed: false });
+          const { service } = yield* makeService(root);
+
+          const failure = yield* Effect.flip(
+            service.boardMove({
+              projectId: PROJECT,
+              incrementId: "0001-shared-root",
+              target: "active",
+            }),
+          );
+
+          assert.strictEqual(failure.code, "invalid");
+          assert.match(failure.detail ?? "", /active thread/i);
+        } finally {
+          NodeFS.rmSync(root, { recursive: true, force: true });
+        }
+      }),
+  );
 });

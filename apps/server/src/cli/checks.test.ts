@@ -13,7 +13,13 @@ import * as TestConsole from "effect/testing/TestConsole";
 import { Command } from "effect/cli";
 
 import { cli } from "../binCli.ts";
-import { CHECKS_COPY_EXIT_BUSY, CHECKS_COPY_EXIT_DIRTY, CHECKS_EXIT_USAGE } from "./checks.ts";
+import {
+  CHECKS_COPY_EXIT_BUSY,
+  CHECKS_COPY_EXIT_DIRTY,
+  CHECKS_EXIT_USAGE,
+  CHECKS_RECEIPT_DIR_ENV,
+  recordChecksRunReceipt,
+} from "./checks.ts";
 import {
   HEAVY_CHECK_DIR_ENV,
   HEAVY_CHECK_EXIT_WAIT_TIMEOUT,
@@ -319,5 +325,61 @@ describe("specweave-studio checks", () => {
         assert.strictEqual(NodeFS.readFileSync(stray, "utf8"), "keep me");
       }),
     ),
+  );
+
+  it.effect(
+    "recordChecksRunReceipt writes and merges clean-HEAD receipts and skips dirty trees",
+    () =>
+      withRoot((root) =>
+        Effect.sync(() => {
+          const fixture = fixtureRepository(root);
+          const receiptDir = NodePath.join(root, "receipts");
+          const env = { [CHECKS_RECEIPT_DIR_ENV]: receiptDir };
+          const head = git(fixture.source, "rev-parse", "HEAD");
+
+          // Untracked .specweave metadata is allowed for receipts.
+          NodeFS.mkdirSync(NodePath.join(fixture.source, ".specweave"), { recursive: true });
+          NodeFS.writeFileSync(NodePath.join(fixture.source, ".specweave", "note.txt"), "ok");
+
+          const firstPath = recordChecksRunReceipt({
+            cwd: fixture.source,
+            command: ["pnpm", "test:unit"],
+            exitCode: 0,
+            env,
+          });
+          assert.strictEqual(firstPath, NodePath.join(receiptDir, `${head}.json`));
+          const secondPath = recordChecksRunReceipt({
+            cwd: fixture.source,
+            command: ["pnpm", "typecheck"],
+            exitCode: 0,
+            env,
+          });
+          assert.strictEqual(secondPath, firstPath);
+
+          const parsed = JSON.parse(NodeFS.readFileSync(firstPath!, "utf8")) as {
+            sha: string;
+            ok: boolean;
+            exitCode: number;
+            commands: ReadonlyArray<{ command: string; ok: boolean; exitCode: number }>;
+          };
+          assert.strictEqual(parsed.sha, head);
+          assert.strictEqual(parsed.ok, true);
+          assert.strictEqual(parsed.exitCode, 0);
+          assert.deepStrictEqual(
+            parsed.commands.map((c) => c.command),
+            ["pnpm test:unit", "pnpm typecheck"],
+          );
+
+          // Any dirty file outside .specweave skips receipt emission.
+          NodeFS.writeFileSync(NodePath.join(fixture.source, "dirty.txt"), "uncommitted");
+          const skipped = recordChecksRunReceipt({
+            cwd: fixture.source,
+            command: ["pnpm", "lint"],
+            exitCode: 0,
+            env,
+          });
+          assert.isNull(skipped);
+        }),
+      ),
   );
 });

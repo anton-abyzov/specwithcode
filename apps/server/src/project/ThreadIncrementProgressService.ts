@@ -1041,7 +1041,7 @@ export const make = Effect.gen(function* () {
       return { projectId: input.projectId, incrementId: input.incrementId, increment };
     }).pipe(asWorkspaceError(input.projectId));
 
-  /** Guarded board move (`planned`, `active`, `paused`) on a local increment copy. */
+  /** Guarded board move (`planned`, `active`, `paused`, `done`) on a local increment copy. */
   const boardMove = (input: ProjectBoardMoveInput) =>
     Effect.gen(function* () {
       const project = yield* projectOf(input.projectId);
@@ -1070,9 +1070,11 @@ export const make = Effect.gen(function* () {
       }
       const busyRoots = new Set<string>();
       for (const row of runningRows) {
-        if (typeof row.worktreePath === "string" && row.worktreePath.trim()) {
-          busyRoots.add(NodePath.resolve(row.worktreePath));
-        }
+        const effectiveRoot =
+          typeof row.worktreePath === "string" && row.worktreePath.trim()
+            ? row.worktreePath
+            : project.workspaceRoot;
+        busyRoots.add(NodePath.resolve(effectiveRoot));
       }
       const now = yield* Clock.currentTimeMillis;
       const moved = yield* Effect.promise(() =>

@@ -452,6 +452,16 @@ describe("board move and drag guards", () => {
     expect(boardCardMoveOptions(paused).map((o) => o.target)).toEqual(["active", "planned"]);
     expect(boardDropTargetAllowed(paused, "active")).toBe("active");
 
+    const ready = blockedCard({
+      column: "review",
+      status: "active",
+      tasks: { total: 2, done: 2 },
+      hasTaskEvents: true,
+    });
+    expect(boardCardMoveOptions(ready).map((o) => o.target)).toEqual(["done", "paused"]);
+    expect(boardDropTargetAllowed(ready, "done")).toBe("done");
+    expect(boardDropRefusalReason(ready, "done")).toBeNull();
+
     const done = blockedCard({ column: "done", status: "completed" });
     expect(boardCardMoveOptions(done)).toEqual([]);
     expect(boardDropTargetAllowed(done, "active")).toBeNull();

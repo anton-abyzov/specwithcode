@@ -524,6 +524,9 @@ export function boardCardMoveOptions(
     if (card.column === "planned") {
       options.push({ target: "active", label: "Move to Active" });
     }
+    if (card.column === "review") {
+      options.push({ target: "done", label: "Close (run gate)" });
+    }
     if (boardCardCanDemoteToPlanned(card)) {
       options.push({ target: "planned", label: "Move to Planned" });
     }
@@ -547,6 +550,9 @@ export function boardDropTargetAllowed(
   if (group === "planned" && card.column !== "planned" && boardCardCanDemoteToPlanned(card)) {
     return "planned";
   }
+  if (group === "done" && card.column === "review" && !boardCardPaused(card)) {
+    return "done";
+  }
   return null;
 }
 
@@ -567,7 +573,7 @@ export function boardDropRefusalReason(
     return "Ready to close is set automatically once all tasks are done or skipped.";
   }
   if (group === "done") {
-    return "Done is set by closing the increment with specweave complete.";
+    return "Finish all tasks before dropping into Done to run the specweave complete closure gate.";
   }
   if (group === "planned") {
     return "Cannot move back to Planned after task work has started.";

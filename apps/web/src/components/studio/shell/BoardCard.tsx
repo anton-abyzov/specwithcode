@@ -115,7 +115,10 @@ export function BoardCard({
   const moveOptions = onMove ? boardCardMoveOptions(card) : [];
   const canDrag =
     Boolean(onDragStart) &&
-    moveOptions.some((option) => option.target === "active" || option.target === "planned");
+    moveOptions.some(
+      (option) =>
+        option.target === "active" || option.target === "planned" || option.target === "done",
+    );
   const hasStatus =
     progress !== null ||
     pulls !== null ||

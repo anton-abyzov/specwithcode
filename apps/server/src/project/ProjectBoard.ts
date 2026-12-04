@@ -19,7 +19,7 @@
  * an increment without `reports/`, two for one whose review folders hold none,
  * and the review files read again only when one of them changes.
  */
-import * as NodeCrypto from "node:crypto";
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 
 import {
@@ -512,10 +512,64 @@ export type MoveProjectBoardCardResult =
       readonly detail: string;
     };
 
+export type SpecweaveCliResult = {
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
+};
+
+export type SpecweaveCliRunner = (
+  args: ReadonlyArray<string>,
+  cwd: string,
+) => Promise<SpecweaveCliResult>;
+
+// eslint-disable-next-line no-control-regex
+const ANSI_ESCAPE = /\u001b\[[0-9;]*[A-Za-z]/g;
+
+function cleanCliMessage(result: SpecweaveCliResult): string {
+  const combined = `${result.stderr}\n${result.stdout}`
+    .replace(ANSI_ESCAPE, "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  const picked =
+    combined.find((line) => /error|cannot|failed|refused|blocked/i.test(line)) ?? combined[0];
+  if (!picked) return `specweave exited with code ${result.exitCode}.`;
+  return picked.length > 400 ? `${picked.slice(0, 397)}...` : picked;
+}
+
+const defaultRunSpecweaveCli: SpecweaveCliRunner = (args, cwd) =>
+  new Promise((resolve) => {
+    NodeChildProcess.execFile(
+      "specweave",
+      [...args],
+      {
+        cwd,
+        timeout: 120_000,
+        maxBuffer: 4 * 1024 * 1024,
+      },
+      (error, stdout, stderr) => {
+        if (!error) {
+          resolve({ exitCode: 0, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") });
+          return;
+        }
+        const err = error as NodeJS.ErrnoException & { code?: number | string };
+        const numericCode = typeof err.code === "number" ? err.code : 1;
+        const stderrText = String(stderr ?? "").trim();
+        resolve({
+          exitCode: numericCode,
+          stdout: String(stdout ?? ""),
+          stderr: stderrText || err.message || "specweave command failed",
+        });
+      },
+    );
+  });
+
 /**
- * Guarded status move from the board (`planned`, `active`, `paused`).
- * Never marks an increment done (requires `specweave complete`) and refuses
- * moving back to `planned` once the ledger records any task work event.
+ * Guarded status move from the board (`planned`, `active`, `paused`, `done`).
+ * Every transition delegates to the guarded `specweave` CLI (`plan`, `start`,
+ * `resume`, `pause`, or `complete --yes`) instead of mutating increment files
+ * directly, so SpecWeave's lifecycle locks, validation, and closure gates run.
  */
 export async function moveProjectBoardCard(
   workspaceRoot: string,
@@ -525,6 +579,7 @@ export async function moveProjectBoardCard(
     readonly reason?: string;
     readonly now: number;
     readonly busyRoots?: ReadonlySet<string>;
+    readonly runSpecweaveCli?: SpecweaveCliRunner;
   } & BoardCopyOptions,
 ): Promise<MoveProjectBoardCardResult> {
   if (!INCREMENT_FOLDER.test(input.incrementId)) {
@@ -587,7 +642,7 @@ export async function moveProjectBoardCard(
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     return { ok: false, code: "invalid", detail: "Increment metadata.json is not a JSON object." };
   }
-  const meta = { ...(parsed as Record<string, unknown>) };
+  const meta = parsed as Record<string, unknown>;
   const currentStatus = typeof meta.status === "string" ? meta.status : "";
   const meaning = boardStatus(currentStatus);
   if (meaning === "completed" || meaning === "dropped") {
@@ -598,9 +653,14 @@ export async function moveProjectBoardCard(
     };
   }
   const detail = await readDetail(root, folder, input.now);
-  const nowIso = new Date(input.now).toISOString();
+  const currentPlacement = boardPlacement(
+    currentStatus,
+    { total: detail.total, done: detail.done },
+    { finished: detail.finished, blocked: detail.blockedTasks, active: detail.active },
+  );
   const trimmedReason = input.reason?.trim();
 
+  let cliArgs: string[];
   if (input.target === "planned") {
     if (
       detail.hasTaskEvents ||
@@ -616,8 +676,6 @@ export async function moveProjectBoardCard(
           "Cannot move to Planned once task work has been recorded in the ledger. Pause it instead.",
       };
     }
-    // Re-read ledger directly right before mutating metadata.json to avoid a
-    // race with a concurrent `specweave task claim`.
     const freshLedger =
       ledgerStat === null ? "" : await readBounded(root, ledgerPath, LEDGER_BYTES);
     if (freshLedger === null || ledgerHasTaskEvents(freshLedger)) {
@@ -628,61 +686,74 @@ export async function moveProjectBoardCard(
           "Cannot move to Planned once task work has been recorded in the ledger. Pause it instead.",
       };
     }
-    meta.status = "planned";
-    delete meta.pausedReason;
-    delete meta.pausedAt;
+    cliArgs = ["plan", input.incrementId, ...(trimmedReason ? ["--reason", trimmedReason] : [])];
   } else if (input.target === "active") {
-    if (meaning === "review") {
+    if (currentPlacement.column === "review") {
       return {
         ok: false,
         code: "invalid",
-        detail: "This increment is ready to close. Finish review and run specweave complete.",
+        detail: "This increment is ready to close. Finish review and close it into Done.",
       };
     }
-    meta.status = "active";
-    delete meta.pausedReason;
-    delete meta.pausedAt;
+    cliArgs = meaning === "paused" ? ["resume", input.incrementId] : ["start", input.incrementId];
+  } else if (input.target === "paused") {
+    cliArgs = [
+      "pause",
+      input.incrementId,
+      ...(trimmedReason ? ["--reason", trimmedReason] : []),
+      ...(meaning === "paused" ? ["--force"] : []),
+    ];
   } else {
-    meta.status = "paused";
-    meta.pausedAt = nowIso;
-    if (trimmedReason) {
-      meta.pausedReason = trimmedReason;
-    } else {
-      delete meta.pausedReason;
+    // target === "done": only ready-to-close increments may invoke `specweave complete`.
+    if (currentPlacement.column !== "review" || meaning === "paused") {
+      return {
+        ok: false,
+        code: "invalid",
+        detail: "Only Ready to close increments with all tasks finished can be moved to Done.",
+      };
     }
+    cliArgs = ["complete", input.incrementId, "--yes"];
   }
 
-  meta.lastActivity = nowIso;
-  meta.updated = nowIso;
-  const nextStatus = String(meta.status);
-  const statusEvent = `${JSON.stringify({
-    t: "*",
-    e: "status",
-    status: nextStatus,
-    by: "board@specwithcode",
-    at: nowIso,
-    ...(input.target === "paused" && trimmedReason ? { note: trimmedReason } : {}),
-  })}\n`;
-  const tmpPath = NodePath.join(
-    folder,
-    `metadata.json.tmp.${process.pid}.${NodeCrypto.randomUUID()}`,
-  );
-  try {
-    await NodeFSP.writeFile(tmpPath, `${JSON.stringify(meta, null, 2)}\n`, "utf8");
-    await NodeFSP.rename(tmpPath, metaPath);
-    // Append a monotonic increment-level status event so `rankCopies` prefers
-    // this updated copy over any stale worktree/remote copy.
-    await NodeFSP.appendFile(ledgerPath, statusEvent, "utf8");
-    detailCache.delete(folder);
-  } catch {
-    await NodeFSP.unlink(tmpPath).catch(() => undefined);
-    return { ok: false, code: "invalid", detail: "Failed to write increment state." };
+  const runCli = input.runSpecweaveCli ?? defaultRunSpecweaveCli;
+  const cliResult = await runCli(cliArgs, root);
+  if (cliResult.exitCode !== 0) {
+    return {
+      ok: false,
+      code: "invalid",
+      detail: cleanCliMessage(cliResult),
+    };
   }
 
+  detailCache.delete(folder);
+  const updatedRawMeta = await readBounded(root, metaPath, METADATA_BYTES);
+  let nextStatus = currentStatus;
+  if (updatedRawMeta !== null) {
+    try {
+      const updatedParsed = JSON.parse(updatedRawMeta) as unknown;
+      if (
+        typeof updatedParsed === "object" &&
+        updatedParsed !== null &&
+        !Array.isArray(updatedParsed) &&
+        typeof (updatedParsed as Record<string, unknown>).status === "string"
+      ) {
+        nextStatus = String((updatedParsed as Record<string, unknown>).status);
+      }
+    } catch {
+      // Keep fallback status if metadata disappeared or was moved to archive.
+    }
+  } else if (input.target === "done") {
+    nextStatus = "completed";
+  }
+  const updatedDetail = await readDetail(root, folder, input.now);
   const { column } = boardPlacement(
     nextStatus,
-    { total: detail.total, done: detail.done },
-    { finished: detail.finished, blocked: detail.blockedTasks, active: detail.active },
+    { total: updatedDetail.total, done: updatedDetail.done },
+    {
+      finished: updatedDetail.finished,
+      blocked: updatedDetail.blockedTasks,
+      active: updatedDetail.active,
+    },
   );
   return { ok: true, status: nextStatus, column };
 }

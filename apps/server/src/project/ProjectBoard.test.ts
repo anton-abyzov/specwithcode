@@ -766,14 +766,58 @@ describe("ledgerHasTaskEvents and board health fields", () => {
 });
 
 describe("moveProjectBoardCard", () => {
-  it("moves planned -> active -> paused -> active -> planned when no task events exist", async () => {
+  /** Simulates the guarded `specweave` CLI mutating metadata.json on disk. */
+  function fakeSpecweaveCli(
+    calls: Array<{ args: ReadonlyArray<string>; cwd: string }>,
+    overrides: {
+      failWith?: { exitCode: number; stderr: string };
+    } = {},
+  ) {
+    return async (args: ReadonlyArray<string>, cwd: string) => {
+      calls.push({ args, cwd });
+      if (overrides.failWith) {
+        return {
+          exitCode: overrides.failWith.exitCode,
+          stdout: "",
+          stderr: overrides.failWith.stderr,
+        };
+      }
+      const [subcommand, id] = args;
+      const metaPath = NodePath.join(cwd, ".specweave/increments", id!, "metadata.json");
+      const meta = JSON.parse(await NodeFSP.readFile(metaPath, "utf8")) as Record<string, unknown>;
+      if (subcommand === "start" || subcommand === "resume") {
+        meta.status = "active";
+        delete meta.pausedReason;
+        delete meta.pausedAt;
+      } else if (subcommand === "pause") {
+        meta.status = "paused";
+        const reasonIdx = args.indexOf("--reason");
+        if (reasonIdx !== -1 && args[reasonIdx + 1]) {
+          meta.pausedReason = args[reasonIdx + 1];
+        }
+      } else if (subcommand === "plan") {
+        meta.status = "planned";
+        delete meta.pausedReason;
+        delete meta.pausedAt;
+      } else if (subcommand === "complete") {
+        meta.status = "completed";
+      }
+      await NodeFSP.writeFile(metaPath, `${JSON.stringify(meta, null, 2)}\n`, "utf8");
+      return { exitCode: 0, stdout: "ok\n", stderr: "" };
+    };
+  }
+
+  it("delegates planned -> active -> paused -> active -> planned to the guarded specweave CLI", async () => {
     const root = await project();
     await increment(root, "0001-zero", { status: "planned", tasks: 2 });
+    const calls: Array<{ args: ReadonlyArray<string>; cwd: string }> = [];
+    const runSpecweaveCli = fakeSpecweaveCli(calls);
 
     const started = await moveProjectBoardCard(root, {
       incrementId: "0001-zero",
       target: "active",
       now: NOW,
+      runSpecweaveCli,
     });
     expect(started).toEqual({ ok: true, status: "active", column: "active" });
 
@@ -782,50 +826,33 @@ describe("moveProjectBoardCard", () => {
       target: "paused",
       reason: "Waiting on design",
       now: NOW,
+      runSpecweaveCli,
     });
     expect(paused).toEqual({ ok: true, status: "paused", column: "planned" });
-    const metaPaused = JSON.parse(
-      await NodeFSP.readFile(
-        NodePath.join(root, ".specweave/increments/0001-zero/metadata.json"),
-        "utf8",
-      ),
-    );
-    expect(metaPaused.pausedReason).toBe("Waiting on design");
+
+    const resumed = await moveProjectBoardCard(root, {
+      incrementId: "0001-zero",
+      target: "active",
+      now: NOW,
+      runSpecweaveCli,
+    });
+    expect(resumed).toEqual({ ok: true, status: "active", column: "active" });
 
     const demoted = await moveProjectBoardCard(root, {
       incrementId: "0001-zero",
       target: "planned",
       now: NOW,
+      runSpecweaveCli,
     });
     expect(demoted).toEqual({ ok: true, status: "planned", column: "planned" });
-    const metaPlanned = JSON.parse(
-      await NodeFSP.readFile(
-        NodePath.join(root, ".specweave/increments/0001-zero/metadata.json"),
-        "utf8",
-      ),
-    );
-    expect(metaPlanned.status).toBe("planned");
-    expect(metaPlanned.pausedReason).toBeUndefined();
-    expect(metaPlanned.pausedAt).toBeUndefined();
 
-    // Every move appends an increment-level status event to ledger.jsonl so
-    // `rankCopies` prefers the updated copy without marking hasTaskEvents.
-    const ledgerLines = (
-      await NodeFSP.readFile(
-        NodePath.join(root, ".specweave/increments/0001-zero/ledger.jsonl"),
-        "utf8",
-      )
-    )
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line) as { t: string; e: string; status?: string; note?: string });
-    expect(ledgerLines.map((entry) => ({ t: entry.t, e: entry.e, status: entry.status }))).toEqual([
-      { t: "*", e: "status", status: "active" },
-      { t: "*", e: "status", status: "paused" },
-      { t: "*", e: "status", status: "planned" },
+    expect(calls.map((c) => c.args)).toEqual([
+      ["start", "0001-zero"],
+      ["pause", "0001-zero", "--reason", "Waiting on design"],
+      ["resume", "0001-zero"],
+      ["plan", "0001-zero"],
     ]);
-    expect(ledgerLines[1]?.note).toBe("Waiting on design");
-    expect(ledgerHasTaskEvents(ledgerLines.map((l) => JSON.stringify(l)).join("\n"))).toBe(false);
+    expect(calls.every((c) => c.cwd === root)).toBe(true);
 
     // Refuses moving when the chosen copy's checkout is owned by a running thread.
     const busyRes = await moveProjectBoardCard(root, {
@@ -833,11 +860,65 @@ describe("moveProjectBoardCard", () => {
       target: "active",
       now: NOW,
       busyRoots: new Set([NodePath.resolve(root)]),
+      runSpecweaveCli,
     });
     expect(busyRes.ok).toBe(false);
     if (!busyRes.ok) {
       expect(busyRes.detail).toContain("active thread");
     }
+    expect(calls).toHaveLength(4);
+  });
+
+  it("closes Ready to close increments into Done via specweave complete --yes and refuses incomplete cards", async () => {
+    const root = await project();
+    await increment(root, "0005-incomplete", { status: "active", tasks: 2 });
+    await increment(root, "0006-ready", {
+      status: "active",
+      tasks: 1,
+      ledger: [event("T-01", "done", { evidence: "abc1234" })],
+    });
+    const calls: Array<{ args: ReadonlyArray<string>; cwd: string }> = [];
+
+    const refusedIncomplete = await moveProjectBoardCard(root, {
+      incrementId: "0005-incomplete",
+      target: "done",
+      now: NOW,
+      runSpecweaveCli: fakeSpecweaveCli(calls),
+    });
+    expect(refusedIncomplete.ok).toBe(false);
+    expect(calls).toHaveLength(0);
+
+    // When the closure gate fails, metadata.json stays unchanged and the gate error is surfaced.
+    const gateFailed = await moveProjectBoardCard(root, {
+      incrementId: "0006-ready",
+      target: "done",
+      now: NOW,
+      runSpecweaveCli: fakeSpecweaveCli(calls, {
+        failWith: { exitCode: 1, stderr: "Error: Closure gate blocked: verify failed\n" },
+      }),
+    });
+    expect(gateFailed).toEqual({
+      ok: false,
+      code: "invalid",
+      detail: "Error: Closure gate blocked: verify failed",
+    });
+    const stillActive = JSON.parse(
+      await NodeFSP.readFile(
+        NodePath.join(root, ".specweave/increments/0006-ready/metadata.json"),
+        "utf8",
+      ),
+    );
+    expect(stillActive.status).toBe("active");
+
+    // When the closure gate succeeds, the card lands in Done.
+    const closed = await moveProjectBoardCard(root, {
+      incrementId: "0006-ready",
+      target: "done",
+      now: NOW,
+      runSpecweaveCli: fakeSpecweaveCli(calls),
+    });
+    expect(closed).toEqual({ ok: true, status: "completed", column: "done" });
+    expect(calls.at(-1)?.args).toEqual(["complete", "0006-ready", "--yes"]);
   });
 
   it("refuses demoting to planned once any task event exists, even after release", async () => {
@@ -850,12 +931,15 @@ describe("moveProjectBoardCard", () => {
         event("T-01", "release", { at: "2026-11-14T10:05:00.000Z" }),
       ],
     });
+    const calls: Array<{ args: ReadonlyArray<string>; cwd: string }> = [];
     const res = await moveProjectBoardCard(root, {
       incrementId: "0002-claimed",
       target: "planned",
       now: NOW,
+      runSpecweaveCli: fakeSpecweaveCli(calls),
     });
     expect(res.ok).toBe(false);
+    expect(calls).toHaveLength(0);
     if (!res.ok) {
       expect(res.code).toBe("invalid");
       expect(res.detail).toContain("recorded in the ledger");
@@ -866,11 +950,14 @@ describe("moveProjectBoardCard", () => {
     const root = await project();
     await increment(root, "0003-done", { status: "completed", tasks: 1 });
     await increment(root, "0004-review", { status: "ready_for_review", tasks: 1 });
+    const calls: Array<{ args: ReadonlyArray<string>; cwd: string }> = [];
+    const runSpecweaveCli = fakeSpecweaveCli(calls);
 
     const doneRes = await moveProjectBoardCard(root, {
       incrementId: "0003-done",
       target: "active",
       now: NOW,
+      runSpecweaveCli,
     });
     expect(doneRes.ok).toBe(false);
 
@@ -878,6 +965,7 @@ describe("moveProjectBoardCard", () => {
       incrementId: "0004-review",
       target: "active",
       now: NOW,
+      runSpecweaveCli,
     });
     expect(reviewRes.ok).toBe(false);
 
@@ -885,6 +973,7 @@ describe("moveProjectBoardCard", () => {
       incrementId: "9999-missing",
       target: "active",
       now: NOW,
+      runSpecweaveCli,
     });
     expect(missingRes).toMatchObject({ ok: false, code: "not_found" });
 
@@ -892,7 +981,9 @@ describe("moveProjectBoardCard", () => {
       incrementId: "../0003-done",
       target: "active",
       now: NOW,
+      runSpecweaveCli,
     });
     expect(traversalRes).toMatchObject({ ok: false, code: "invalid" });
+    expect(calls).toHaveLength(0);
   });
 });

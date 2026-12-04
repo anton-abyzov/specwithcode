@@ -21,6 +21,9 @@
  * `~/.specwithcode/locks` (the default home's folder, whatever STUDIO_HOME or
  * --base-dir says), so every app instance on the machine shares it.
  */
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
@@ -35,6 +38,7 @@ import { resolveHome } from "./db.ts";
 import {
   describeHolder,
   HEAVY_CHECK_DIR_ENV,
+  HEAVY_CHECK_EXIT_WAIT_TIMEOUT,
   heavyCheckPaths,
   type HeavyCheckRecord,
   insideHeavyCheckGate,
@@ -51,6 +55,7 @@ import { ensureVerificationCopy, VerificationCopyError } from "./verificationCop
 export const CHECKS_EXIT_USAGE = 2;
 export const CHECKS_COPY_EXIT_DIRTY = 2;
 export const CHECKS_COPY_EXIT_BUSY = 3;
+export const CHECKS_RECEIPT_DIR_ENV = "SPECWITHCODE_CHECKS_RECEIPT_DIR";
 
 /** The lock folder every instance on this machine shares. */
 export function machineHeavyCheckPaths(env: NodeJS.ProcessEnv = process.env) {
@@ -60,6 +65,167 @@ export function machineHeavyCheckPaths(env: NodeJS.ProcessEnv = process.env) {
       ? NodePath.resolve(override)
       : NodePath.join(studioDefaultHome(NodeOS.homedir()), "locks"),
   );
+}
+
+/** Shared folder where `checks run` writes per-SHA verification receipts. */
+export function machineChecksReceiptDir(env: NodeJS.ProcessEnv = process.env): string {
+  const override = env[CHECKS_RECEIPT_DIR_ENV]?.trim();
+  return override
+    ? NodePath.resolve(override)
+    : NodePath.join(studioDefaultHome(NodeOS.homedir()), "checks-receipts");
+}
+
+function parseGithubRepoUrl(remoteUrl: string): string | undefined {
+  const trimmed = remoteUrl.trim();
+  const ssh = /^git@github\.com:([^/]+\/[^/\s]+?)(?:\.git)?$/i.exec(trimmed);
+  if (ssh?.[1]) return ssh[1];
+  const https = /^https?:\/\/(?:[^@\s]+@)?github\.com\/([^/]+\/[^/\s]+?)(?:\.git)?\/?$/i.exec(
+    trimmed,
+  );
+  if (https?.[1]) return https[1];
+  return undefined;
+}
+
+function isCleanForReceipt(porcelain: string): boolean {
+  for (const rawLine of porcelain.split(/\r?\n/)) {
+    if (!rawLine.trim()) continue;
+    const entry = rawLine.slice(3).trim();
+    const paths = entry.includes(" -> ") ? entry.split(" -> ") : [entry];
+    for (const p of paths) {
+      const normalized = p.replace(/^"|"$/g, "").replace(/\\/g, "/");
+      if (normalized !== ".specweave" && !normalized.startsWith(".specweave/")) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+export interface ChecksReceiptCommandEntry {
+  readonly command: string;
+  readonly argv: ReadonlyArray<string>;
+  readonly ok: boolean;
+  readonly exitCode: number;
+  readonly finishedAt: string;
+}
+
+export interface ChecksRunReceipt {
+  readonly sha: string;
+  readonly cwd: string;
+  readonly repo?: string;
+  readonly ok: boolean;
+  readonly exitCode: number;
+  readonly commands: ReadonlyArray<ChecksReceiptCommandEntry>;
+  readonly updatedAt: string;
+}
+
+/**
+ * Record a machine-local checks-run receipt bound to a clean Git HEAD SHA so
+ * `specweave verify` can reuse verified runs without re-running heavy suites.
+ * Never throws; returns the written receipt path or null when skipped.
+ */
+export function recordChecksRunReceipt(input: {
+  readonly cwd: string;
+  readonly command: ReadonlyArray<string>;
+  readonly exitCode: number;
+  readonly env?: NodeJS.ProcessEnv;
+}): string | null {
+  try {
+    const git = (args: ReadonlyArray<string>): string =>
+      NodeChildProcess.execFileSync("git", [...args], {
+        cwd: input.cwd,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 5_000,
+      });
+
+    const repoRoot = git(["rev-parse", "--show-toplevel"]).trim();
+    const headSha = git(["rev-parse", "HEAD"]).trim();
+    if (!repoRoot || !/^[0-9a-f]{40}$/i.test(headSha)) return null;
+
+    const porcelain = git(["status", "--porcelain=v1"]);
+    if (!isCleanForReceipt(porcelain)) return null;
+
+    let repo: string | undefined;
+    try {
+      repo = parseGithubRepoUrl(git(["remote", "get-url", "origin"]));
+    } catch {
+      repo = undefined;
+    }
+
+    const receiptDir = machineChecksReceiptDir(input.env ?? process.env);
+    NodeFS.mkdirSync(receiptDir, { recursive: true });
+    const receiptPath = NodePath.join(receiptDir, `${headSha}.json`);
+    const resolvedRoot = (() => {
+      try {
+        return NodeFS.realpathSync(repoRoot);
+      } catch {
+        return NodePath.resolve(repoRoot);
+      }
+    })();
+
+    const commandText = input.command.join(" ").trim();
+    const nowIso = new Date().toISOString();
+    const nextEntry: ChecksReceiptCommandEntry = {
+      command: commandText,
+      argv: [...input.command],
+      ok: input.exitCode === 0,
+      exitCode: input.exitCode,
+      finishedAt: nowIso,
+    };
+
+    let priorCommands: ChecksReceiptCommandEntry[] = [];
+    if (NodeFS.existsSync(receiptPath)) {
+      try {
+        const existing = JSON.parse(NodeFS.readFileSync(receiptPath, "utf8")) as unknown;
+        if (
+          existing &&
+          typeof existing === "object" &&
+          !Array.isArray(existing) &&
+          (existing as { sha?: unknown }).sha === headSha &&
+          ((existing as { cwd?: unknown }).cwd === resolvedRoot ||
+            (repo !== undefined && (existing as { repo?: unknown }).repo === repo)) &&
+          Array.isArray((existing as { commands?: unknown }).commands)
+        ) {
+          priorCommands = (existing as { commands: unknown[] }).commands.filter(
+            (entry): entry is ChecksReceiptCommandEntry =>
+              Boolean(entry) &&
+              typeof entry === "object" &&
+              typeof (entry as { command?: unknown }).command === "string" &&
+              typeof (entry as { ok?: unknown }).ok === "boolean" &&
+              typeof (entry as { exitCode?: unknown }).exitCode === "number",
+          );
+        }
+      } catch {
+        priorCommands = [];
+      }
+    }
+
+    const mergedCommands = [
+      ...priorCommands.filter((entry) => entry.command !== commandText),
+      nextEntry,
+    ];
+    const firstFailure = mergedCommands.find((entry) => !entry.ok || entry.exitCode !== 0);
+    const receipt: ChecksRunReceipt = {
+      sha: headSha,
+      cwd: resolvedRoot,
+      ...(repo ? { repo } : {}),
+      ok: firstFailure === undefined,
+      exitCode: firstFailure === undefined ? 0 : firstFailure.exitCode,
+      commands: mergedCommands,
+      updatedAt: nowIso,
+    };
+
+    const tmpPath = NodePath.join(
+      receiptDir,
+      `${headSha}.json.tmp.${process.pid}.${NodeCrypto.randomUUID()}`,
+    );
+    NodeFS.writeFileSync(tmpPath, `${JSON.stringify(receipt, null, 2)}\n`, "utf8");
+    NodeFS.renameSync(tmpPath, receiptPath);
+    return receiptPath;
+  } catch {
+    return null;
+  }
 }
 
 const fail = (code: number, message: string) =>
@@ -107,18 +273,26 @@ const runCommand = Command.make("run", {
           );
         waitTimeoutMs = parsed;
       }
+      const argv = flags.command.map(String);
       // Uninterruptible: on Ctrl-C the signal goes to the command, and the gate is released when it exits.
       const result = yield* Effect.uninterruptible(
         Effect.promise(() =>
           runUnderHeavyCheckGate({
             paths: machineHeavyCheckPaths(),
-            command: flags.command.map(String),
+            command: argv,
             label: Option.getOrNull(flags.label),
             waitTimeoutMs,
             log: (line) => process.stderr.write(`${line}\n`),
           }),
         ),
       );
+      if (result.exitCode !== HEAVY_CHECK_EXIT_WAIT_TIMEOUT) {
+        recordChecksRunReceipt({
+          cwd: process.cwd(),
+          command: argv,
+          exitCode: result.exitCode,
+        });
+      }
       process.exitCode = result.exitCode;
     }),
   ),

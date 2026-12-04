@@ -14176,47 +14176,61 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           if (nonPrClosureWokenKeys.has(wakeKey)) {
             return;
           }
-          // Avoid waking a second sibling thread bound to the same increment across restarts.
-          const shellSnapshot = yield* projectionStore.getShellSnapshot();
-          for (const sibling of shellSnapshot.threads) {
-            if (
-              sibling.id === threadId ||
-              sibling.projectId !== thread.projectId ||
-              sibling.archivedAt !== null
-            ) {
-              continue;
-            }
-            const siblingRuns = yield* projectionStore.getThreadRecords(sibling.id, ["runs"]).pipe(
-              Effect.map((rec) => rec.runs),
-              Effect.orElseSucceed(() => []),
-            );
-            if (nonPrClosureWakeAlreadySent(siblingRuns, increment.incrementId)) {
-              nonPrClosureWokenKeys.add(wakeKey);
-              return;
-            }
-          }
+          // Reserve synchronously before any async lookup so concurrent sibling
+          // completions cannot race past the guard and double-wake.
           nonPrClosureWokenKeys.add(wakeKey);
-          yield* dispatchWithReceiptEffect({
-            type: "message.dispatch",
-            commandId: CommandId.make(
-              `server:increment-closure:${threadId}:${increment.incrementId}:${completedRunId}`,
-            ),
-            threadId,
-            messageId: MessageId.make(
-              `${nonPrClosureMessagePrefixFor(increment.incrementId)}${completedRunId}`,
-            ),
-            text: nonPrClosureWakePrompt(increment.incrementId),
-            notification: {
-              source: { kind: "monitor" },
-              replySources: [],
-              outcome: "completed",
-              summary: `${increment.incrementId}: all tasks done — finish increment closure`,
-            },
-            attachments: [],
-            dispatchMode: { type: "queue_after_active" },
-            createdBy: "agent",
-            creationSource: "server",
-          });
+          yield* Effect.gen(function* () {
+            // Avoid waking a second sibling thread bound to the same increment across restarts.
+            const shellSnapshot = yield* projectionStore.getShellSnapshot();
+            for (const sibling of shellSnapshot.threads) {
+              if (
+                sibling.id === threadId ||
+                sibling.projectId !== thread.projectId ||
+                sibling.archivedAt !== null
+              ) {
+                continue;
+              }
+              const siblingRuns = yield* projectionStore
+                .getThreadRecords(sibling.id, ["runs"])
+                .pipe(
+                  Effect.map((rec) => rec.runs),
+                  Effect.orElseSucceed(() => []),
+                );
+              if (nonPrClosureWakeAlreadySent(siblingRuns, increment.incrementId)) {
+                return;
+              }
+            }
+            yield* dispatchWithReceiptEffect({
+              type: "message.dispatch",
+              commandId: CommandId.make(
+                `server:increment-closure:${threadId}:${increment.incrementId}:${completedRunId}`,
+              ),
+              threadId,
+              messageId: MessageId.make(
+                `${nonPrClosureMessagePrefixFor(increment.incrementId)}${completedRunId}`,
+              ),
+              text: nonPrClosureWakePrompt(increment.incrementId),
+              notification: {
+                source: { kind: "monitor" },
+                replySources: [],
+                outcome: "completed",
+                summary: `${increment.incrementId}: all tasks done — finish increment closure`,
+              },
+              attachments: [],
+              dispatchMode: { type: "queue_after_active" },
+              createdBy: "agent",
+              creationSource: "server",
+            });
+          }).pipe(
+            Effect.catchCause((cause) => {
+              nonPrClosureWokenKeys.delete(wakeKey);
+              return Effect.logDebug("Non-PR increment closure wake dispatch failed", {
+                threadId,
+                runId: completedRunId,
+                cause,
+              });
+            }),
+          );
         }).pipe(
           Effect.catchCause((cause) =>
             Effect.logDebug("Non-PR increment closure wake skipped", {
