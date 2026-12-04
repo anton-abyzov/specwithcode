@@ -3,7 +3,7 @@ import { isScratchProject } from "@specweave-studio/client-runtime/state/project
 import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/shell";
 import { AuthOrchestrationOperateScope } from "@specweave-studio/contracts";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo } from "react";
+import { lazy, Suspense, useEffect, useMemo } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import { useProjects, useServerConfigs, useThreadShell } from "../../state/entities";
@@ -19,9 +19,15 @@ import {
 import { projectWorkspace } from "../../studio/projectWorkspace";
 import { useUnreachableHosts } from "../../studio/unreachableHosts";
 import { useSettingsProjectGroups } from "../settings/useSettingsProjectGroups";
-import { findProjectGroup } from "./ProjectWorkspace";
-import { ProjectWorkspaceSettings } from "./ProjectWorkspaceSettings";
+import { findProjectGroup } from "../../studio/findProjectGroup";
 import { isProjectSettingsTab } from "./projectSettingsSearch.logic";
+
+// Loaded on first open: the host mounts with every window, the settings dialog rarely.
+const ProjectWorkspaceSettings = lazy(() =>
+  import("./ProjectWorkspaceSettings").then((module) => ({
+    default: module.ProjectWorkspaceSettings,
+  })),
+);
 
 /**
  * Project settings opened from the shortcut or search on a page that is not the
@@ -107,36 +113,38 @@ function InPlaceProjectSettingsDialog({
   const target = request.target;
   const tab = target && isProjectSettingsTab(target.tab) ? target.tab : "general";
   return (
-    <ProjectWorkspaceSettings
-      project={project}
-      coordinatorThreadModel={coordinator?.modelSelection ?? null}
-      iconCheckouts={members}
-      projectKey={projectKey}
-      snapshot={snapshot}
-      initialTab={tab}
-      initialRow={target?.row ?? null}
-      focusName={target === null}
-      onClose={closeInPlaceProjectSettings}
-      onSaved={query.refresh}
-      onOpenThread={(threadId, environmentId) => {
-        closeInPlaceProjectSettings();
-        void navigate({
-          to: "/$environmentId/$threadId",
-          params: { environmentId: environmentId ?? project.environmentId, threadId },
-        });
-      }}
-      canOperate={canOperate && connected}
-      accessNotice={
-        !connected
-          ? "This machine is not connected. Changes can be made once it reconnects."
-          : operateAccess === "unknown"
-            ? "Checking this connection's access…"
-            : undefined
-      }
-      onDeleted={() => {
-        closeInPlaceProjectSettings();
-        void navigate({ to: "/" });
-      }}
-    />
+    <Suspense fallback={null}>
+      <ProjectWorkspaceSettings
+        project={project}
+        coordinatorThreadModel={coordinator?.modelSelection ?? null}
+        iconCheckouts={members}
+        projectKey={projectKey}
+        snapshot={snapshot}
+        initialTab={tab}
+        initialRow={target?.row ?? null}
+        focusName={target === null}
+        onClose={closeInPlaceProjectSettings}
+        onSaved={query.refresh}
+        onOpenThread={(threadId, environmentId) => {
+          closeInPlaceProjectSettings();
+          void navigate({
+            to: "/$environmentId/$threadId",
+            params: { environmentId: environmentId ?? project.environmentId, threadId },
+          });
+        }}
+        canOperate={canOperate && connected}
+        accessNotice={
+          !connected
+            ? "This machine is not connected. Changes can be made once it reconnects."
+            : operateAccess === "unknown"
+              ? "Checking this connection's access…"
+              : undefined
+        }
+        onDeleted={() => {
+          closeInPlaceProjectSettings();
+          void navigate({ to: "/" });
+        }}
+      />
+    </Suspense>
   );
 }

@@ -129,3 +129,12 @@ it.each(["pointer", "keyboard"])(
     expect(onOpenChange).not.toHaveBeenCalled();
   },
 );
+
+it("starts from the text typed before it loaded", async () => {
+  await act(() => {
+    renderer = create(
+      <ProjectContentSearchDialog onOpenChange={onOpenChange} initialQuery="match" />,
+    );
+  });
+  expect(renderer!.root.findByType("section").props.value).toBe("match");
+});

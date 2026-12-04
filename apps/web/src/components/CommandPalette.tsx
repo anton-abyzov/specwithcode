@@ -314,7 +314,6 @@ import { ProjectFilePicker } from "./files/ProjectFilePicker";
 import { openLinkPullRequestDialog } from "./pullRequest/LinkPullRequestDialog";
 import { openLinkIncrementDialog } from "./chat/LinkIncrementDialog";
 import { requestChatSettings } from "../studio/chatSettingsRequest";
-import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
 import { toggleThemeEditorForTheme } from "./settings/themeEditorStore";
 import { searchSettingsBySection, SETTINGS_SECTION_LABELS } from "./settings/settingsSearch";
 import { txNow, useTx } from "../i18n";
@@ -326,6 +325,7 @@ import {
 import { openProjectSettings } from "../studio/projectSettingsRequests";
 import { ProjectSettingsShortcut } from "./ProjectSettingsShortcut";
 import { InPlaceProjectSettingsHost } from "./studio/InPlaceProjectSettings";
+import { ProjectContentSearchMode } from "./search/ProjectContentSearchMode";
 import { useProjectFolderCheckCommand } from "../studio/useProjectFolderHealth";
 import { announceWorkspaceGuidance } from "../studio/workspaceGuidanceToast";
 import {
@@ -884,7 +884,7 @@ function CommandPaletteDialog(props: {
       {props.mode === "files" ? (
         <ProjectFilePicker setOpen={props.setOpen} />
       ) : props.mode === "content" ? (
-        <ProjectContentSearchDialog onOpenChange={props.setOpen} />
+        <ProjectContentSearchMode onOpenChange={props.setOpen} />
       ) : (
         <OpenCommandPaletteDialog
           openIntent={props.openIntent}
