@@ -410,6 +410,21 @@ export function decideFinishedWorktree(
       if (newestActivityAt === null || newestActivityAt > now) {
         return keepRecentOrUnknown(newestActivityAt, now);
       }
+      if (chats?.pullRequestFinished === true && facts.members.length > 0) {
+        if (facts.members.some((member) => member.git === undefined)) {
+          return notChecked("git");
+        }
+        if (facts.members.some((member) => member.git!.headInDefault === undefined)) {
+          return notChecked("default-branch");
+        }
+        if (
+          facts.members.some(
+            (member) => member.git!.branch !== null && member.git!.pullRequest === undefined,
+          )
+        ) {
+          return notChecked("pull-request");
+        }
+      }
       const hasVerifiedPrFacts =
         facts.members.length > 0 &&
         facts.members.every(

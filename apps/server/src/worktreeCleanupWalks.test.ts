@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off - mkfifo creates POSIX FIFO fixtures for non-blocking open regression tests
+import * as NodeChildProcess from "node:child_process";
+
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as EffectVitest from "@effect/vitest";
 import { describe, expect, it } from "@effect/vitest";
@@ -558,6 +561,42 @@ describe("verifyPrunableDependencyDir", () => {
             other: ["node_modules"],
             media: [],
           });
+
+          // A POSIX FIFO at an allowlisted package's package.json or fixture path must fail
+          // closed immediately without blocking past an abort deadline.
+          if (HostProcessPlatform.defaultValue() !== "win32") {
+            const fifoManifestRoot = path.join(root, "nm-fifo-manifest");
+            const fifoManifestPkg = path.join(fifoManifestRoot, "expo-updates");
+            yield* writeFile(
+              "nm-fifo-manifest/expo-updates/android/src/main/certificates/expo-root.pem",
+              EXPO_ROOT_CERT_PEM,
+            );
+            NodeChildProcess.execFileSync("mkfifo", [path.join(fifoManifestPkg, "package.json")]);
+            const fifoManifestResult = yield* Effect.promise(() =>
+              verifyPrunableDependencyDirWithSnapshot(fifoManifestRoot, AbortSignal.timeout(2_000)),
+            );
+            expect(fifoManifestResult).toBeNull();
+
+            const fifoFixtureRoot = path.join(root, "nm-fifo-fixture");
+            const fifoFixtureDir = path.join(
+              fifoFixtureRoot,
+              "expo-updates",
+              "android",
+              "src",
+              "main",
+              "certificates",
+            );
+            yield* writeFile(
+              "nm-fifo-fixture/expo-updates/package.json",
+              JSON.stringify({ name: "expo-updates" }),
+            );
+            yield* fs.makeDirectory(fifoFixtureDir, { recursive: true });
+            NodeChildProcess.execFileSync("mkfifo", [path.join(fifoFixtureDir, "expo-root.pem")]);
+            const fifoFixtureResult = yield* Effect.promise(() =>
+              verifyPrunableDependencyDirWithSnapshot(fifoFixtureRoot, AbortSignal.timeout(2_000)),
+            );
+            expect(fifoFixtureResult).toBeNull();
+          }
 
           yield* writeFile("nm-bare/repo/HEAD", "ref: refs/heads/main");
           yield* fs.makeDirectory(path.join(root, "nm-bare/repo/objects"), { recursive: true });

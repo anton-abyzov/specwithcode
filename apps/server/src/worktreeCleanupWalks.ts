@@ -253,33 +253,72 @@ export async function verifyTreeSnapshotUnchanged(
   return true;
 }
 
+async function readVerifiedRegularFile(
+  filePath: string,
+  maxBytes: number,
+  signal?: AbortSignal,
+): Promise<{ readonly stat: NodeFS.BigIntStats; readonly content: Buffer } | null> {
+  if (signal?.aborted) return null;
+  let preStat: NodeFS.BigIntStats;
+  try {
+    preStat = await NodeFSP.lstat(filePath, { bigint: true });
+    if (!preStat.isFile() || preStat.isSymbolicLink() || preStat.size > BigInt(maxBytes)) {
+      return null;
+    }
+  } catch {
+    return null;
+  }
+  if (signal?.aborted) return null;
+  let handle: NodeFSP.FileHandle | null = null;
+  try {
+    const flags =
+      NodeFS.constants.O_RDONLY |
+      (NodeFS.constants.O_NOFOLLOW ?? 0) |
+      (NodeFS.constants.O_NONBLOCK ?? 0);
+    handle = await NodeFSP.open(filePath, flags);
+    if (signal?.aborted) return null;
+    const stat = await handle.stat({ bigint: true });
+    if (
+      !stat.isFile() ||
+      stat.dev !== preStat.dev ||
+      stat.ino !== preStat.ino ||
+      stat.size > BigInt(maxBytes)
+    ) {
+      return null;
+    }
+    const content = await handle.readFile();
+    if (signal?.aborted || content.byteLength > maxBytes) return null;
+    return { stat, content };
+  } catch {
+    return null;
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
+}
+
 async function isVerifiedDependencyPackage(
   packageDir: string,
   expectedPackageName: string,
   cache: Map<string, boolean>,
+  signal?: AbortSignal,
 ): Promise<boolean> {
   const cacheKey = `${expectedPackageName}\0${packageDir}`;
   const cached = cache.get(cacheKey);
   if (cached !== undefined) return cached;
   let ok = false;
   const manifestPath = NodePath.join(packageDir, "package.json");
-  let handle: NodeFSP.FileHandle | null = null;
-  try {
-    const flags = NodeFS.constants.O_RDONLY | (NodeFS.constants.O_NOFOLLOW ?? 0);
-    handle = await NodeFSP.open(manifestPath, flags);
-    const stat = await handle.stat({ bigint: true });
-    if (stat.isFile() && stat.size <= BigInt(MAX_PACKAGE_MANIFEST_BYTES)) {
-      const parsed: unknown = JSON.parse(await handle.readFile("utf8"));
+  const read = await readVerifiedRegularFile(manifestPath, MAX_PACKAGE_MANIFEST_BYTES, signal);
+  if (read !== null) {
+    try {
+      const parsed: unknown = JSON.parse(read.content.toString("utf8"));
       ok =
         typeof parsed === "object" &&
         parsed !== null &&
         "name" in parsed &&
         parsed.name === expectedPackageName;
+    } catch {
+      ok = false;
     }
-  } catch {
-    ok = false;
-  } finally {
-    await handle?.close().catch(() => undefined);
   }
   cache.set(cacheKey, ok);
   return ok;
@@ -289,7 +328,9 @@ async function verifyKnownDependencyFixture(
   rootDir: string,
   childPath: string,
   packageCache: Map<string, boolean>,
+  signal?: AbortSignal,
 ): Promise<TreeStatEntry | null> {
+  if (signal?.aborted) return null;
   const relPath = NodePath.relative(rootDir, childPath).replaceAll("\\", "/");
   const match = KNOWN_DEPENDENCY_FIXTURE_SUFFIX.exec(relPath);
   if (match === null) return null;
@@ -300,25 +341,15 @@ async function verifyKnownDependencyFixture(
   const packagePrefixLen = relPath.length - fixtureKey.length + expectedPackageName.length;
   const packageRel = relPath.slice(0, packagePrefixLen);
   const packageDir = NodePath.join(rootDir, packageRel);
-  if (!(await isVerifiedDependencyPackage(packageDir, expectedPackageName, packageCache))) {
+  if (!(await isVerifiedDependencyPackage(packageDir, expectedPackageName, packageCache, signal))) {
     return null;
   }
 
-  let handle: NodeFSP.FileHandle | null = null;
-  try {
-    const flags = NodeFS.constants.O_RDONLY | (NodeFS.constants.O_NOFOLLOW ?? 0);
-    handle = await NodeFSP.open(childPath, flags);
-    const stat = await handle.stat({ bigint: true });
-    if (!stat.isFile() || stat.size > BigInt(MAX_KNOWN_DEPENDENCY_FIXTURE_BYTES)) return null;
-    const content = await handle.readFile();
-    const digest = NodeCrypto.createHash("sha256").update(content).digest("hex");
-    if (digest !== expectedSha) return null;
-    return toTreeStatEntry(childPath, stat);
-  } catch {
-    return null;
-  } finally {
-    await handle?.close().catch(() => undefined);
-  }
+  const read = await readVerifiedRegularFile(childPath, MAX_KNOWN_DEPENDENCY_FIXTURE_BYTES, signal);
+  if (read === null) return null;
+  const digest = NodeCrypto.createHash("sha256").update(read.content).digest("hex");
+  if (digest !== expectedSha) return null;
+  return toTreeStatEntry(childPath, read.stat);
 }
 
 /** Maximum time for bounded dependency walks when no caller AbortSignal is supplied. */
@@ -632,7 +663,12 @@ export async function verifyPrunableDependencyDirWithSnapshot(
         }
         if (isDependencySecretEntry(dirent.name, isDir)) {
           if (!isDir && !isSymlink && isFile) {
-            const fixture = await verifyKnownDependencyFixture(rootDir, childPath, packageCache);
+            const fixture = await verifyKnownDependencyFixture(
+              rootDir,
+              childPath,
+              packageCache,
+              signal,
+            );
             if (fixture !== null) {
               snapshot.push(fixture);
               continue;

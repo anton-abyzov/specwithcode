@@ -187,7 +187,10 @@ describe("the worktree sweep", () => {
             },
           });
         const result = yield* f.sweep("apply");
-        expect(f.reasons(result.items, [recent, expired])).toEqual(["keep:open", "remove:merged"]);
+        expect(f.reasons(result.items, [recent, expired])).toEqual([
+          "keep:recent",
+          "remove:merged",
+        ]);
         expect(f.removed).toEqual([expired]);
 
         // An hour later the other one has been quiet for two days too.
@@ -195,6 +198,74 @@ describe("the worktree sweep", () => {
         yield* f.sweep("apply");
         expect(f.removed).toEqual([expired, recent]);
       }),
+    );
+
+    sweepTest(
+      "reports verified merged or closed open-chat PRs as recent inside 48 hours and keeps unverified/open ones as open",
+      () =>
+        Effect.gen(function* () {
+          const f = yield* sweepFixture;
+          yield* TestClock.setTime(NOW_MS);
+          const mergedFolder = yield* f.addWorktree("open-recent-merged");
+          const closedFolder = yield* f.addWorktree("open-recent-closed");
+          const staleOpenFolder = yield* f.addWorktree("open-recent-stale");
+          const activeFolder = yield* f.addWorktree("open-recent-active");
+
+          const askedBranches: Array<string> = [];
+          f.hooks.pullRequest = (branch) => {
+            askedBranches.push(branch);
+            if (branch === "open-recent-merged") return "merged";
+            if (branch === "open-recent-closed") return "closed";
+            return "open";
+          };
+
+          for (const [id, folder, branch, pullRequests] of [
+            [
+              "open-recent-merged",
+              mergedFolder,
+              "open-recent-merged",
+              [{ snapshot: { state: "merged" } }],
+            ],
+            [
+              "open-recent-closed",
+              closedFolder,
+              "open-recent-closed",
+              [{ snapshot: { state: "closed" } }],
+            ],
+            [
+              "open-recent-stale",
+              staleOpenFolder,
+              "open-recent-stale",
+              [{ snapshot: { state: "merged" } }],
+            ],
+            ["open-recent-active", activeFolder, "open-recent-active", []],
+          ] as const) {
+            yield* f.addChat({
+              id,
+              folder,
+              branch,
+              state: "open",
+              shell: {
+                latestRunCompletedAt: at(-24 * HOUR_MS),
+                pullRequests: pullRequests as unknown as OrchestrationV2ThreadShell["pullRequests"],
+              },
+            });
+          }
+
+          const plan = yield* f.sweep("plan");
+          expect(
+            f.reasons(plan.items, [mergedFolder, closedFolder, staleOpenFolder, activeFolder]),
+          ).toEqual(["keep:recent", "keep:recent", "keep:open", "keep:open"]);
+          // Active open chat without a finished PR snapshot must not query the host.
+          expect(askedBranches).not.toContain("open-recent-active");
+          expect(askedBranches).toEqual(
+            expect.arrayContaining([
+              "open-recent-merged",
+              "open-recent-closed",
+              "open-recent-stale",
+            ]),
+          );
+        }),
     );
 
     sweepTest("asks the host once per branch head, however often sweeps and plans run", () =>

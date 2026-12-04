@@ -208,7 +208,83 @@ describe("retireOrphanWorktree", () => {
           expect(yield* fs.exists(path.join(worktreePath, "dist", ".env"))).toBe(true);
           expect(yield* fs.exists(target)).toBe(false);
 
-          // 3) Late .env at the worktree root (when snapshot is empty) triggers recheckAfterProbe rollback.
+          // 3) Late .env written inside dist/ during recheckGit (where `--directory`
+          // would still emit `dist/\0`) is caught by the post-Git snapshot check and rolled back.
+          yield* fs.remove(path.join(worktreePath, "dist", ".env"));
+          const duringGitRemoved = yield* retireOrphanWorktree({
+            git,
+            fs,
+            mainCheckout,
+            worktreePath,
+            target,
+            platform,
+            stillSafe: Effect.succeed(true),
+            probeOpenFiles: async () => [],
+            verifyMoved: (movedTarget) =>
+              Effect.promise(async (signal) => {
+                const snapshot = await onlyRebuildableIgnoresWithSnapshot(
+                  movedTarget,
+                  "dist/\0",
+                  undefined,
+                  signal,
+                );
+                return snapshot === null
+                  ? null
+                  : {
+                      snapshot,
+                      requireVerifiedHolders: true,
+                      recheckGit: Effect.promise(async () => {
+                        await NodeFSP.writeFile(
+                          path.join(movedTarget, "dist", ".env"),
+                          "GIT_WINDOW=keep",
+                        );
+                        return true;
+                      }),
+                    };
+              }),
+          });
+          expect(duringGitRemoved).toBe(false);
+          expect(yield* fs.exists(path.join(worktreePath, "dist", ".env"))).toBe(true);
+          expect(yield* fs.exists(target)).toBe(false);
+
+          // 4) A holder appearing during recheckGit is caught by the final holder scan after recheckGit.
+          yield* fs.remove(path.join(worktreePath, "dist", ".env"));
+          let orphanProbeCount = 0;
+          const lateHolderAfterGitRemoved = yield* retireOrphanWorktree({
+            git,
+            fs,
+            mainCheckout,
+            worktreePath,
+            target,
+            platform,
+            stillSafe: Effect.succeed(true),
+            probeOpenFiles: async () => {
+              orphanProbeCount += 1;
+              return orphanProbeCount === 1 ? [] : ["node"];
+            },
+            verifyMoved: (movedTarget) =>
+              Effect.promise(async (signal) => {
+                const snapshot = await onlyRebuildableIgnoresWithSnapshot(
+                  movedTarget,
+                  "dist/\0",
+                  undefined,
+                  signal,
+                );
+                return snapshot === null
+                  ? null
+                  : {
+                      snapshot,
+                      requireVerifiedHolders: true,
+                      recheckGit: Effect.succeed(true),
+                    };
+              }),
+          });
+          expect(orphanProbeCount).toBe(2);
+          expect(lateHolderAfterGitRemoved).toBe(false);
+          expect(yield* fs.exists(path.join(worktreePath, "dist", "bundle.js"))).toBe(true);
+          expect(yield* fs.exists(target)).toBe(false);
+
+          // 5) Late .env at the worktree root (when snapshot is empty) triggers recheckGit rollback.
           const rootRaceRemoved = yield* retireOrphanWorktree({
             git,
             fs,
@@ -225,7 +301,7 @@ describe("retireOrphanWorktree", () => {
               Effect.succeed({
                 snapshot: [],
                 requireVerifiedHolders: false,
-                recheckAfterProbe: fs
+                recheckGit: fs
                   .exists(path.join(movedTarget, ".env"))
                   .pipe(Effect.map((exists) => !exists)),
               }),

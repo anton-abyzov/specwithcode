@@ -822,7 +822,7 @@ export const make = Effect.gen(function* () {
                 snapshot: postMoveIgnores.snapshot,
                 requireVerifiedHolders:
                   ignoreResult.state === "rebuildable" || postMoveIgnores.state === "rebuildable",
-                recheckAfterProbe: Effect.gen(function* () {
+                recheckGit: Effect.gen(function* () {
                   const recheckStatus = yield* git.statusDetailsLocal(movedTarget);
                   if (
                     !recheckStatus.isRepo ||

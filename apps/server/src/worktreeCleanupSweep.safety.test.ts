@@ -8,6 +8,7 @@ import {
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import type * as FileSystem from "effect/FileSystem";
 import * as TestClock from "effect/testing/TestClock";
 
 import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
@@ -772,6 +773,61 @@ describe("the worktree sweep keeps what it cannot prove safe", () => {
         expect(yield* f.fs.exists(interruptNm)).toBe(true);
         const afterInterrupt = yield* f.fs.readDirectory(interruptFolder);
         expect(afterInterrupt.some((name) => name.startsWith(".specwithcode-prune-"))).toBe(false);
+
+        // 4) Writing `.env` into a second staged install while the first is being recursively
+        // removed must be caught at the second install's own removal boundary and restored.
+        const multiFolder = yield* f.addWorktree("staged-multi-race");
+        const multiReal = yield* f.fs.realPath(multiFolder);
+        const pkgANm = f.path.join(multiFolder, "packages", "a", "node_modules", "dep", "index.js");
+        const pkgBNm = f.path.join(multiFolder, "packages", "b", "node_modules", "dep", "index.js");
+        yield* f.fs.makeDirectory(f.path.dirname(pkgANm), { recursive: true });
+        yield* f.fs.makeDirectory(f.path.dirname(pkgBNm), { recursive: true });
+        yield* f.fs.writeFileString(pkgANm, "module.exports = 'a';");
+        yield* f.fs.writeFileString(pkgBNm, "module.exports = 'b';");
+        let removeCalls = 0;
+        const racingFs: FileSystem.FileSystem = {
+          ...f.fs,
+          remove: (targetPath, options) =>
+            Effect.gen(function* () {
+              removeCalls += 1;
+              if (removeCalls === 1) {
+                const pkgBParent = f.path.join(multiReal, "packages", "b");
+                const entries = yield* Effect.promise(() => NodeFSP.readdir(pkgBParent));
+                const stagedB = entries.find((name) => name.startsWith(".specwithcode-prune-"));
+                if (stagedB !== undefined) {
+                  yield* Effect.promise(() =>
+                    NodeFSP.writeFile(
+                      f.path.join(pkgBParent, stagedB, "dep", ".env"),
+                      "LATE_SECRET=keep-me",
+                    ),
+                  );
+                }
+              }
+              return yield* f.fs.remove(targetPath, options);
+            }),
+        };
+        const multiPruned = yield* pruneStagedDependencyInstalls({
+          realMember: multiReal,
+          installs: ["packages/a/node_modules", "packages/b/node_modules"],
+          fs: racingFs,
+          path: f.path,
+          platform,
+          inside,
+          stillSafe: Effect.succeed(true),
+          probeOpenFiles: async () => [],
+        });
+        expect(removeCalls).toBe(1);
+        expect(multiPruned).toBe(1);
+        expect(yield* f.fs.exists(f.path.join(multiFolder, "packages", "a", "node_modules"))).toBe(
+          false,
+        );
+        expect(
+          yield* f.fs.exists(
+            f.path.join(multiFolder, "packages", "b", "node_modules", "dep", ".env"),
+          ),
+        ).toBe(true);
+        const pkgBEntries = yield* f.fs.readDirectory(f.path.join(multiFolder, "packages", "b"));
+        expect(pkgBEntries.some((name) => name.startsWith(".specwithcode-prune-"))).toBe(false);
       }),
   );
 });

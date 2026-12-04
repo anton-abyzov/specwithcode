@@ -272,27 +272,29 @@ export const pruneStagedDependencyInstalls = <E = never, R = never>(input: {
         entry.snapshot = snapshot;
       }
 
-      // Final open-file probe AFTER the full content walk, followed immediately
-      // by fast invariants and stat-snapshot verification to catch any late
-      // writes or ownership changes while `lsof` ran.
-      const finalHolders = yield* Effect.promise(() =>
-        probeOpenFiles(realMember, platform, { requireVerified: true }),
-      );
-      if (finalHolders === null || finalHolders.length > 0) return 0;
-      if (!(yield* stillSafe)) return 0;
+      // Before removing EACH staged install, re-verify open-file holders, live
+      // eligibility, directory identity, and the full stat snapshot right at
+      // its own removal boundary so an earlier recursive removal cannot mask a
+      // concurrent write into a subsequent staged install. Any failed check
+      // stops the loop and `restoreStaged` restores every remaining install.
+      let removedCount = 0;
       for (const entry of staged) {
+        const finalHolders = yield* Effect.promise(() =>
+          probeOpenFiles(realMember, platform, { requireVerified: true }),
+        );
+        if (finalHolders === null || finalHolders.length > 0) break;
+        if (!(yield* stillSafe)) break;
         const sameStaged = yield* Effect.promise(() =>
           isSameDirectoryIdentity(entry.stagedPath, { dev: entry.dev, ino: entry.ino }),
         );
-        if (!sameStaged || entry.snapshot === null) return 0;
+        if (!sameStaged || entry.snapshot === null) break;
         const unchanged = yield* Effect.promise((signal) =>
           verifyTreeSnapshotUnchanged(entry.snapshot!, signal).catch(() => false),
+        ).pipe(
+          Effect.timeoutOption(DEP_NESTED_WALK_TIMEOUT),
+          Effect.map((result) => Option.isSome(result) && result.value),
         );
-        if (!unchanged) return 0;
-      }
-
-      let removedCount = 0;
-      for (const entry of staged) {
+        if (!unchanged) break;
         const removed = yield* Effect.uninterruptible(
           Effect.gen(function* () {
             entry.removalStarted = true;
@@ -310,9 +312,9 @@ export const pruneStagedDependencyInstalls = <E = never, R = never>(input: {
 
 /**
  * Sets an orphan worktree aside with `git worktree move`, runs caller
- * verification (returning a stat snapshot and whether verified open-file
- * probing is required), checks open-file holders after the content walk,
- * immediately re-checks invariants + stat snapshot, and removes it with
+ * verification (returning a stat snapshot, whether verified open-file probing
+ * is required, and an optional Git recheck), runs any Git recheck BEFORE the
+ * final holder scan and stat-snapshot verification, and removes it with
  * `git worktree remove` (never forced). Any interruption, aborted check, or
  * Git refusal restores the worktree back to its original path when the
  * recorded directory identity still matches and the original path is vacant.
@@ -329,7 +331,7 @@ export const retireOrphanWorktree = <ESafe = never, EVerify = never, R = never>(
     {
       readonly snapshot: ReadonlyArray<TreeStatEntry>;
       readonly requireVerifiedHolders: boolean;
-      readonly recheckAfterProbe?: Effect.Effect<boolean, EVerify, R>;
+      readonly recheckGit?: Effect.Effect<boolean, EVerify, R>;
     } | null,
     EVerify,
     R
@@ -423,16 +425,26 @@ export const retireOrphanWorktree = <ESafe = never, EVerify = never, R = never>(
       const verified = yield* verifyMoved(target);
       if (verified === null) return false;
 
-      // Probe open-file holders AFTER the slow content/ignore walk, then
-      // immediately re-check fast invariants and stat snapshots so any late
-      // write or ownership change during `lsof` fails closed and rolls back.
+      // Probe open-file holders after the initial walk, run any Git recheck
+      // BEFORE the final holder scan, and immediately re-verify fast invariants
+      // and the stat snapshot right before `git worktree remove` so no slow Git
+      // command runs after the final holder and snapshot boundary.
       const realTarget = yield* fs.realPath(target).pipe(Effect.orElseSucceed(() => target));
-      const holders = yield* Effect.promise(() =>
+      const initialHolders = yield* Effect.promise(() =>
         probeOpenFiles(realTarget, platform, {
           requireVerified: verified.requireVerifiedHolders,
         }),
       );
-      if (holders === null || holders.length > 0) return false;
+      if (initialHolders === null || initialHolders.length > 0) return false;
+      if (verified.recheckGit !== undefined) {
+        if (!(yield* verified.recheckGit)) return false;
+        const finalHolders = yield* Effect.promise(() =>
+          probeOpenFiles(realTarget, platform, {
+            requireVerified: verified.requireVerifiedHolders,
+          }),
+        );
+        if (finalHolders === null || finalHolders.length > 0) return false;
+      }
       if (!(yield* stillSafe)) return false;
       const sameTarget = yield* Effect.promise(() =>
         isSameDirectoryIdentity(target, originalIdentity),
@@ -440,11 +452,11 @@ export const retireOrphanWorktree = <ESafe = never, EVerify = never, R = never>(
       if (!sameTarget) return false;
       const unchanged = yield* Effect.promise((signal) =>
         verifyTreeSnapshotUnchanged(verified.snapshot, signal).catch(() => false),
+      ).pipe(
+        Effect.timeoutOption(DEP_NESTED_WALK_TIMEOUT),
+        Effect.map((result) => Option.isSome(result) && result.value),
       );
       if (!unchanged) return false;
-      if (verified.recheckAfterProbe !== undefined && !(yield* verified.recheckAfterProbe)) {
-        return false;
-      }
 
       // Mark committed only AFTER `git worktree remove` succeeds so a Git
       // refusal leaves `committed = false` and `moveBack` restores the folder.

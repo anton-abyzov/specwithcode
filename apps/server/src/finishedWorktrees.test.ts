@@ -347,10 +347,10 @@ describe("finished worktree decision", () => {
         NOW,
       ),
     ).toMatchObject({ needs: "nested-repositories" });
-    // An open chat at work needs no Git command and no host lookup at all.
+    // An open chat at work (no finished PR snapshot) needs no Git command and no host lookup at all.
     expect(
       decideFinishedWorktree(
-        folder({ chats: openChat(HOUR), members: [member({}, "", { git: undefined })] }),
+        folder({ chats: openChat(HOUR, false), members: [member({}, "", { git: undefined })] }),
         rules(),
         NOW,
       ),
@@ -718,7 +718,8 @@ describe("a chat that finished though nobody resolved it", () => {
         NOW,
       ),
     ).toMatchObject({ action: "keep", reason: "recent" });
-    // Unloaded git/PR facts never trust a stale pullRequestFinished=true snapshot.
+    // Unloaded git/PR facts with pullRequestFinished=true request verification instead of
+    // trusting a stale snapshot as "recent" or prematurely reporting "open".
     expect(
       decideFinishedWorktree(
         folder({
@@ -728,7 +729,27 @@ describe("a chat that finished though nobody resolved it", () => {
         rules(),
         NOW,
       ),
-    ).toMatchObject({ action: "keep", reason: "open" });
+    ).toMatchObject({ action: "keep", needs: "git" });
+    expect(
+      decideFinishedWorktree(
+        folder({
+          chats: openChat(DAY, true),
+          members: [member({ headInDefault: undefined, pullRequest: undefined })],
+        }),
+        rules(),
+        NOW,
+      ),
+    ).toMatchObject({ action: "keep", needs: "default-branch" });
+    expect(
+      decideFinishedWorktree(
+        folder({
+          chats: openChat(DAY, true),
+          members: [member({ headInDefault: false, pullRequest: undefined })],
+        }),
+        rules(),
+        NOW,
+      ),
+    ).toMatchObject({ action: "keep", needs: "pull-request" });
     // Verified open PR or mixed merged+open set keeps as "open" even if snapshot is true.
     expect(
       decideFinishedWorktree(
