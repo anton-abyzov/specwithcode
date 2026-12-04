@@ -8,6 +8,7 @@
 import {
   defaultInstanceIdForDriver,
   PROVIDER_DISPLAY_NAMES,
+  savedProviderDisplayName,
   type ProviderDriverKind,
   type ServerProvider,
 } from "@specweave-studio/contracts";
@@ -38,7 +39,8 @@ function humanizeSlug(slug: string): string {
 export function resolveProviderInstanceDisplayName(
   snapshot: Pick<ServerProvider, "instanceId" | "driver" | "displayName">,
 ): string {
-  const trimmedSnapshotName = snapshot.displayName?.trim();
+  // A machine on an older version still sends a renamed driver's former name ("Cursor").
+  const trimmedSnapshotName = savedProviderDisplayName(snapshot.driver, snapshot.displayName);
   const kindLabel = PROVIDER_DISPLAY_NAMES[snapshot.driver] ?? humanizeSlug(snapshot.driver);
   if (trimmedSnapshotName && trimmedSnapshotName !== kindLabel) return trimmedSnapshotName;
   if (snapshot.instanceId !== defaultInstanceIdForDriver(snapshot.driver)) {

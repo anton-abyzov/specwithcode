@@ -63,11 +63,25 @@ const VERSION_PROBE_TIMEOUT_MS = 4_000;
 const GROK_ACP_INITIALIZE_TIMEOUT_MS = 8_000;
 const GROK_API_KEY_ENV = "XAI_API_KEY";
 
+/**
+ * What people read for a Grok model. The CLI's own default model carries the
+ * provider's name (`grok-build`, "Grok Build"), and beside a provider that is
+ * now called Grok Build a thread would read "Grok Build · Grok Build". It is
+ * shown as "Default" wherever the list comes from; the slug never changes.
+ */
+export function grokModelDisplayName(slug: string, reported: string): string {
+  const sameAsProvider = (value: string) =>
+    value
+      .trim()
+      .replace(/[-_\s]+/g, " ")
+      .toLowerCase() === GROK_BUILD_PROVIDER_NAME.toLowerCase();
+  return slug === GROK_DEFAULT_MODEL_SLUG || sameAsProvider(reported) ? "Default" : reported;
+}
+
 const GROK_BUILT_IN_MODELS: ReadonlyArray<ServerProviderModel> = [
   {
     slug: GROK_DEFAULT_MODEL_SLUG,
-    // Not the provider's own name: a thread would read "Grok Build · Grok Build".
-    name: "Default",
+    name: grokModelDisplayName(GROK_DEFAULT_MODEL_SLUG, GROK_DEFAULT_MODEL_SLUG),
     isCustom: false,
     capabilities: EMPTY_CAPABILITIES,
   },
@@ -235,7 +249,7 @@ export function buildGrokModelsFromSessionModelState(
     return [
       {
         slug,
-        name: model.name.trim() || slug,
+        name: grokModelDisplayName(slug, model.name.trim() || slug),
         isCustom: false,
         ...(model.modelId.trim() === currentModelId ? { isDefault: true } : {}),
         capabilities: buildGrokModelCapabilities(model),
@@ -281,7 +295,7 @@ export function parseGrokModelsCliOutput(output: string): GrokModelsCliOutput {
     seen.add(slug);
     models.push({
       slug,
-      name: displayNameFromGrokModelSlug(slug),
+      name: grokModelDisplayName(slug, displayNameFromGrokModelSlug(slug)),
       isCustom: false,
       ...(/\(default\)/i.test(bullet[2] ?? "") ? { isDefault: true } : {}),
       capabilities: EMPTY_CAPABILITIES,

@@ -2,6 +2,7 @@ import {
   GROK_BUILD_PROVIDER_NAME,
   GrokSettings,
   ProviderDriverKind,
+  savedProviderDisplayName,
 } from "@specweave-studio/contracts";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
@@ -99,8 +100,17 @@ export const GrokDriver: ProviderDriver<GrokSettings, GrokDriverEnv> = {
   },
   configSchema: GrokSettings,
   defaultConfig: (): GrokSettings => decodeGrokSettings({}),
-  create: ({ instanceId, displayName, accentColor, environment, enabled, config: configured }) =>
+  create: ({
+    instanceId,
+    displayName: savedName,
+    accentColor,
+    environment,
+    enabled,
+    config: configured,
+  }) =>
     Effect.gen(function* () {
+      // "Grok" saved by an older Add provider dialog is the former default, not a chosen name.
+      const displayName = savedProviderDisplayName(DRIVER_KIND, savedName);
       const crypto = yield* Crypto.Crypto;
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const httpClient = yield* HttpClient.HttpClient;

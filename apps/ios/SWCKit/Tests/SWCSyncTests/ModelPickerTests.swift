@@ -173,7 +173,7 @@ import SWCWire
       ]),
     ]
     let choices = ModelChoice.available(providers: providers, current: ModelSelection(instanceId: "gemini", model: "gemini-4-carbon"))
-    #expect(choices.map(\.name) == ["4 Carbon", "Gemini 3 Carbon", "Gemini 4 Carbon", "Grok 4.7 Fast", "4.7 Fast"])
+    #expect(choices.map(\.name) == ["4 Carbon", "Gemini 3 Carbon", "Gemini 4 Carbon", "Grok 4.7 Fast", "Grok 4.7 Fast"])
     let layout = ModelPicker.layout(choices, selectedId: "gemini/gemini-4-carbon")
     #expect(layout.family.map(\.id) == ["gemini/gemini-4-carbon", "copilot/gemini-4-carbon", "copilot/gemini-3-carbon"])
     #expect(layout.familyTitle == "Carbon")

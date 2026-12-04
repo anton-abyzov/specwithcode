@@ -12,6 +12,7 @@ vi.mock("../studio/shell/ModelBadge", () => ({
         { instanceId: "copilot-work", driverKind: "githubCopilot", displayName: "GitHub Copilot" },
       ],
       ["cursor", { instanceId: "cursor", driverKind: "cursor", displayName: "Cursor" }],
+      ["grok", { instanceId: "grok", driverKind: "grok", displayName: "Grok Build" }],
     ]),
 }));
 
@@ -46,7 +47,9 @@ it("names each provider once and toggles the group (1460 AC-06)", () => {
   });
   const button = renderer.root.findByType("button");
   const text = button.props["aria-label"] as string;
-  expect(text).toBe("Usage limits · switched 14 times between Copilot and Grok Build");
+  expect(text).toBe(
+    "Usage limits · switched 14 times between Copilot and Grok Build (Cursor account)",
+  );
   expect(button.props["aria-expanded"]).toBe(false);
   act(() => button.props.onClick());
   expect(onToggle).toHaveBeenCalledOnce();
@@ -64,6 +67,19 @@ it("names sources from the runs when no switch row does", () => {
     timestamp: null,
   });
   const button = renderer.root.findByType("button");
-  expect(button.props["aria-label"]).toBe("Usage limits · 3 stops on Grok Build");
+  expect(button.props["aria-label"]).toBe("Usage limits · 3 stops on Grok Build (Cursor account)");
   expect(button.props["aria-expanded"]).toBe(true);
+});
+
+it("keeps Grok Build's two connections apart in a hop between them (1639)", () => {
+  const renderer = render({
+    row: row({ sourceInstanceIds: ["grok", "cursor"], hopCount: 2 }),
+    runs: [],
+    environmentId: "local",
+    onToggle: () => undefined,
+    timestamp: null,
+  });
+  expect(renderer.root.findByType("button").props["aria-label"]).toBe(
+    "Usage limits · switched 2 times between Grok Build and Grok Build (Cursor account)",
+  );
 });

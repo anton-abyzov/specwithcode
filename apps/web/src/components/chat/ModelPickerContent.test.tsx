@@ -858,7 +858,7 @@ describe("calm picker search", () => {
     await type("carbon");
     const offer = container.querySelector("[data-model-search-sign-in]")!;
     expect(offer.textContent).toContain(
-      "Cursor also offers Gemini 4 Carbon. It's signed out here.",
+      "Grok Build (Cursor account) also offers Gemini 4 Carbon. It's signed out here.",
     );
     await act(async () =>
       offer.querySelector<HTMLButtonElement>("[data-model-search-sign-in-action]")!.click(),

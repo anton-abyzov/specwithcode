@@ -185,7 +185,7 @@ class ModelPickerTest {
             ServerProviderSummary("grok", "grok", models = listOf(ServerProviderModel("grok-4.7-fast", "Grok 4.7 Fast"))),
         )
         val choices = ModelChoice.available(providers, ModelSelection("gemini", "gemini-4-carbon"))
-        assertEquals(listOf("4 Carbon", "Gemini 3 Carbon", "Gemini 4 Carbon", "Grok 4.7 Fast", "4.7 Fast"), choices.map { it.name })
+        assertEquals(listOf("4 Carbon", "Gemini 3 Carbon", "Gemini 4 Carbon", "Grok 4.7 Fast", "Grok 4.7 Fast"), choices.map { it.name })
         val layout = ModelPicker.layout(choices, "gemini/gemini-4-carbon")
         assertEquals(listOf("gemini/gemini-4-carbon", "copilot/gemini-4-carbon", "copilot/gemini-3-carbon"), layout.family.map { it.id })
         assertEquals("Carbon", layout.familyTitle)

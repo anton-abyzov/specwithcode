@@ -7,7 +7,11 @@ import type { ProjectAttention } from "@specweave-studio/client-runtime/state/pr
  */
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 import { threadRuntimeIsActive } from "@specweave-studio/client-runtime/state/shell";
-import { GROK_BUILD_PROVIDER_NAME, PROVIDER_DISPLAY_NAMES } from "@specweave-studio/contracts";
+import {
+  GROK_BUILD_CURSOR_ACCOUNT_NAME,
+  GROK_BUILD_PROVIDER_NAME,
+  PROVIDER_DISPLAY_NAMES,
+} from "@specweave-studio/contracts";
 import { isSidebarSubagentThread, resolveSidebarThreadStatus } from "../components/Sidebar.logic";
 import { isOrchestratorThreadId } from "./projectCoordinatorThreads";
 import {
@@ -75,6 +79,16 @@ const HARNESS_BY_BRAND: Readonly<Record<string, string>> = { Claude: "Claude Cod
 export function providerShortLabel(entry: ProviderNameSource | null, instanceId: string): string {
   const brand = providerBrand(entry, instanceId);
   return HARNESS_BY_BRAND[brand] ?? brand;
+}
+
+/**
+ * The harness where several can be named together (a list, a "switched between"
+ * summary): Grok Build's Cursor-account connection keeps its qualifier there, so
+ * its two connections never merge into one name.
+ */
+export function providerListLabel(entry: ProviderNameSource | null, instanceId: string): string {
+  const cursor = entry ? entry.driverKind === "cursor" : instanceId === "cursor";
+  return cursor ? GROK_BUILD_CURSOR_ACCOUNT_NAME : providerShortLabel(entry, instanceId);
 }
 
 const UPPERCASE_WORDS = new Set(["gpt", "xl", "ai", "oss"]);

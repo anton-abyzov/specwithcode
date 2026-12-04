@@ -10,6 +10,7 @@ import {
   CursorSettings,
   GROK_BUILD_CURSOR_ACCOUNT_NAME,
   ProviderDriverKind,
+  savedProviderDisplayName,
   ProviderSetupError,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
@@ -94,8 +95,10 @@ export const CursorDriver: ProviderDriver<CursorSettings, CursorDriverEnv> = {
   },
   configSchema: CursorSettings,
   defaultConfig: (): CursorSettings => decodeCursorSettings({}),
-  create: ({ instanceId, displayName, accentColor, environment, enabled, config }) =>
+  create: ({ instanceId, displayName: savedName, accentColor, environment, enabled, config }) =>
     Effect.gen(function* () {
+      // "Cursor" saved by an older Add provider dialog is the former default, not a chosen name.
+      const displayName = savedProviderDisplayName(DRIVER_KIND, savedName);
       const serverSettings = yield* ServerSettings.ServerSettingsService;
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;

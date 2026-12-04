@@ -302,7 +302,7 @@ describe("provider update launch notification logic", () => {
     });
 
     expect(view.description).toBe(
-      "Update Codex and Cursor with the owning installer, then refresh Providers. One-click updates are unavailable for these installations.",
+      "Update Codex and Grok Build (Cursor account) with the owning installer, then refresh Providers. One-click updates are unavailable for these installations.",
     );
   });
 
@@ -398,7 +398,7 @@ describe("provider update launch notification logic", () => {
     });
     expect(
       getProviderUpdateSidebarPillView([failedUpdate("codex", true), failedUpdate("cursor", true)]),
-    ).toMatchObject({ title: "Codex and Cursor are running" });
+    ).toMatchObject({ title: "Codex and Grok Build (Cursor account) are running" });
   });
 
   it("uses server failure state for failed progress", () => {
@@ -447,7 +447,8 @@ describe("provider update launch notification logic", () => {
       phase: "unchanged",
       type: "warning",
       title: "Provider still needs an update",
-      description: "Cursor still appears outdated. Check provider settings for details.",
+      description:
+        "Grok Build (Cursor account) still appears outdated. Check provider settings for details.",
     });
   });
 
@@ -531,7 +532,7 @@ describe("provider update launch notification logic", () => {
     expect(view).toMatchObject({
       tone: "loading",
       title: "Updating 2 providers",
-      description: "Codex and Cursor updates are in progress.",
+      description: "Codex and Grok Build (Cursor account) updates are in progress.",
     });
   });
 
@@ -632,7 +633,7 @@ describe("provider update launch notification logic", () => {
     expect(view).toMatchObject({
       key: "unchanged:cursor:2026-04-23T10:00:00.000Z:still old",
       tone: "warning",
-      title: "Cursor still needs an update",
+      title: "Grok Build (Cursor account) still needs an update",
       dismissible: true,
     });
   });

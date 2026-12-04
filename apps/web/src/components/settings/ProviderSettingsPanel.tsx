@@ -24,6 +24,7 @@ import {
   type ProviderInstanceId,
   resolveEnvironmentMachineKind,
   resolveProviderInstanceEnabled,
+  savedProviderDisplayName,
   type ServerProvider,
 } from "@specweave-studio/contracts";
 import { DEFAULT_UNIFIED_SETTINGS } from "@specweave-studio/contracts/settings";
@@ -1192,7 +1193,10 @@ export function EnvironmentProviderSettings({
           provider={liveProvider}
           enabled={enabled}
           readOnly={readOnly}
-          name={row.instance.displayName?.trim() || resetLabel}
+          name={
+            savedProviderDisplayName(String(row.instance.driver), row.instance.displayName) ||
+            resetLabel
+          }
           registryAgentId={
             row.driver === "acpRegistry"
               ? (acpAgentIdForInstanceConfig(row.instance.config) ?? undefined)

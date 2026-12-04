@@ -22,6 +22,7 @@ import {
   localAcpAgentIdForCommand,
   isProviderDriverKind,
   resolveProviderInstanceEnabled,
+  savedProviderDisplayName,
   type ProviderInstanceConfig,
   type ProviderInstanceEnvironmentVariable,
   type ProviderInstanceId,
@@ -613,7 +614,9 @@ export function ProviderInstanceCard({
       ? onInstallRecommended
       : onRunUpdate;
   const displayName =
-    instance.displayName?.trim() || driverOption?.label || String(instance.driver);
+    savedProviderDisplayName(String(instance.driver), instance.displayName) ||
+    driverOption?.label ||
+    String(instance.driver);
   const accentColor = normalizeProviderAccentColor(instance.accentColor);
   const { copyToClipboard } = useCopyToClipboard<{ providerName: string }>({
     onCopy: ({ providerName }) => {

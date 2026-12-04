@@ -248,6 +248,30 @@ export const GROK_BUILD_PROVIDER_NAME = "Grok Build";
 export const CURSOR_ACCOUNT_CONNECTION_NAME = "Cursor account";
 export const GROK_BUILD_CURSOR_ACCOUNT_NAME = `${GROK_BUILD_PROVIDER_NAME} (${CURSOR_ACCOUNT_CONNECTION_NAME})`;
 
+/**
+ * The names these drivers had before the rename. Adding an instance saved the
+ * driver's name of the day as its display name, so one of these is not a name
+ * a person chose: it reads as unset and takes the current name. Nothing stored
+ * is rewritten.
+ */
+const FORMER_PROVIDER_DISPLAY_NAMES: Readonly<Record<string, ReadonlyArray<string>>> = {
+  cursor: ["Cursor"],
+  grok: ["Grok"],
+};
+
+/** A saved instance name, or undefined when it is only the driver's former default. */
+export function savedProviderDisplayName(
+  driver: string,
+  displayName: string | null | undefined,
+): string | undefined {
+  const trimmed = displayName?.trim();
+  if (!trimmed) return undefined;
+  const former = Object.hasOwn(FORMER_PROVIDER_DISPLAY_NAMES, driver)
+    ? FORMER_PROVIDER_DISPLAY_NAMES[driver]!
+    : [];
+  return former.includes(trimmed) ? undefined : trimmed;
+}
+
 export const PROVIDER_DISPLAY_NAMES: Partial<Record<ProviderDriverKind, string>> = {
   [ProviderDriverKind.make("antigravity")]: "Antigravity",
   [CODEX_DRIVER_KIND]: "Codex",
