@@ -36,7 +36,10 @@ import {
   type ProjectBoardMoveTarget,
   type ProjectBoardResult,
 } from "@specweave-studio/contracts";
-import { isParkedIncrementStatus } from "@specweave-studio/shared/specweaveIncrement";
+import {
+  incrementShelf,
+  isParkedIncrementStatus,
+} from "@specweave-studio/shared/specweaveIncrement";
 
 import {
   foldSpecweaveLedger,
@@ -253,7 +256,7 @@ async function readDetail(root: string, folder: string, now: number): Promise<De
 
 export { boardStatus, type BoardStatus } from "./IncrementCopies.ts";
 
-/** What the ledger shows for an increment: tasks done (not skipped), blocked, and claimed inside the lease. */
+/** What the ledger shows for an increment: tasks done (not skipped, and no longer read for placement), blocked, and claimed inside the lease. */
 export interface BoardEvidence {
   readonly finished: number;
   readonly blocked: number;
@@ -262,9 +265,11 @@ export interface BoardEvidence {
 
 /**
  * The column an increment sits in and why. The status file wins when it says
- * where the work is; when it still says planned, the ledger does, because
- * agents can start tasks before a status is recorded. Explicit parking
- * keeps an increment out of Active and In review.
+ * where the work is; when it still says planned, the ledger does while work
+ * is live (a claim inside its lease, a blocked task), because agents can
+ * start tasks before a status is recorded. Explicit parking keeps an
+ * increment out of Active and In review; `incrementShelf` then says whether
+ * it is listed under Planned, Parked or Needs fix.
  */
 export function boardPlacement(
   status: string,
@@ -278,10 +283,9 @@ export function boardPlacement(
   if (meaning === "review") return { column: "review", reason: "status" };
   if (tasks.total > 0 && tasks.done === tasks.total) return { column: "review", reason: "tasks" };
   if (meaning === "active") return { column: "active", reason: "status" };
-  if (
-    evidence !== undefined &&
-    (evidence.finished > 0 || evidence.blocked > 0 || evidence.active > 0)
-  ) {
+  // Live work only: finished tasks alone are history, and must not bring an
+  // increment nobody holds back into Active.
+  if (evidence !== undefined && (evidence.blocked > 0 || evidence.active > 0)) {
     return { column: "active", reason: "ledger" };
   }
   return { column: "planned", reason: "status" };
@@ -369,6 +373,9 @@ async function buildCard(
     { finished: detail.finished, blocked: detail.blockedTasks, active: detail.active },
   );
   const blockedTasks = closed ? 0 : detail.blockedTasks;
+  const shelf = closed
+    ? null
+    : incrementShelf(meta.status, { pauseKind: meta.pauseKind, pausedReason: meta.pausedReason });
   const updatedAt =
     !closed && detail.ledgerAt !== null && detail.ledgerAt > (meta.updatedAt ?? "")
       ? detail.ledgerAt
@@ -384,11 +391,13 @@ async function buildCard(
       active: closed ? 0 : detail.active,
       finished: detail.finished,
     },
-    blocked: paused || (!isParkedIncrementStatus(meta.status) && blockedTasks > 0),
+    // A pause is not a block: a paused card says so in `paused` and `shelf`.
+    blocked: !isParkedIncrementStatus(meta.status) && blockedTasks > 0,
     paused,
     pausedReason: paused ? meta.pausedReason : null,
     blockedTasks,
     blockers: closed ? [] : [...detail.blockers],
+    ...(shelf === null ? {} : { shelf }),
     columnReason: reason,
     updatedAt,
     ledgerAt: detail.ledgerAt,
@@ -491,8 +500,12 @@ export async function readProjectBoard(
   const cards = (
     await inBatches(shown, ({ id, copy }) => buildCard(copies, id, copy, input.now))
   ).map((built) => built.card);
-  const counts = { planned: 0, active: 0, review: 0, done: closed.length };
-  for (const card of cards) if (card.column !== "done") counts[card.column] += 1;
+  const counts = { planned: 0, active: 0, review: 0, done: closed.length, parked: 0, needsFix: 0 };
+  for (const card of cards) {
+    if (card.column === "done") continue;
+    counts[card.column] += 1;
+    if (card.shelf !== undefined) counts[card.shelf] += 1;
+  }
   return {
     cards: cards.toSorted(newestFirst),
     counts,

@@ -44,6 +44,8 @@ import {
   BOARD_DONE_STEP,
   BOARD_GROUPS,
   BOARD_GROUPS_WIDE,
+  BOARD_SHELF_NOTES,
+  BOARD_SHELVES,
   BOARD_GROUP_LABELS,
   NO_BOARD_PROMOTIONS,
   boardCardGroup,
@@ -53,6 +55,7 @@ import {
   boardDropRefusalReason,
   boardDropTargetAllowed,
   boardGroupCounts,
+  boardGroupIsShelf,
   boardGroups,
   boardHealthOptions,
   boardBehindLine,
@@ -96,6 +99,8 @@ export type BoardViewLayout = "split" | "full";
 const FOLDED_STORAGE_KEY = "studio:project-board-folded:v1";
 const FoldedSchema = Schema.Record(Schema.String, Schema.Array(Schema.String));
 const NO_FOLDS: ReadonlyArray<string> = [];
+/** What the store holds for a group away from its default: a folded column, an opened drawer. */
+const foldName = (group: BoardGroupId) => (boardGroupIsShelf(group) ? `${group}:open` : group);
 
 interface BoardLayout {
   /** Where the increment view goes; null until the panel has been measured. */
@@ -226,12 +231,19 @@ function BoardCards({
   >(FOLDED_STORAGE_KEY, {}, FoldedSchema);
   const foldKey = `${environmentId}:${projectId}`;
   const folds = foldedByProject[foldKey] ?? NO_FOLDS;
+  // A column is open until it is folded; a drawer is folded until it is
+  // opened. Each is remembered by the one name that says it left its default.
+  const storedFolded = useCallback(
+    (group: BoardGroupId) => folds.includes(foldName(group)) !== boardGroupIsShelf(group),
+    [folds],
+  );
   const setGroupFolded = useCallback(
     (group: BoardGroupId, fold: boolean) =>
       setFoldedByProject((current) => {
         const { [foldKey]: held = NO_FOLDS, ...rest } = current;
-        const next = held.filter((name) => name !== group);
-        if (fold) next.push(group);
+        const name = foldName(group);
+        const next = held.filter((entry) => entry !== name);
+        if (fold !== boardGroupIsShelf(group)) next.push(name);
         return next.length === 0 ? rest : { ...rest, [foldKey]: next };
       }),
     [foldKey, setFoldedByProject],
@@ -316,7 +328,10 @@ function BoardCards({
     [data, promotions.ids],
   );
   const groups = useMemo(() => boardGroups(board?.cards ?? []), [board]);
-  const counts = useMemo(() => (board ? boardGroupCounts(board.counts) : null), [board]);
+  const counts = useMemo(
+    () => (board ? boardGroupCounts(board.counts, board.cards) : null),
+    [board],
+  );
   const healthOptions = useMemo(
     () => (board ? boardHealthOptions(board.cards, working.byIncrement, now) : []),
     [board, now, working.byIncrement],
@@ -443,9 +458,16 @@ function BoardCards({
           });
     return result;
   }, [filtered, groups, healthChoice, machine, now, working.byIncrement]);
+  // A health filter opens a drawer that holds a match, as a search opens every
+  // group: "Needs fix 20" over a folded drawer would show nothing.
+  const forcedOpen = useCallback(
+    (group: BoardGroupId) =>
+      boardGroupIsShelf(group) && healthChoice !== null && held[group].length > 0,
+    [healthChoice, held],
+  );
   const isFolded = useCallback(
-    (group: BoardGroupId) => !searching && folds.includes(group),
-    [folds, searching],
+    (group: BoardGroupId) => !searching && !forcedOpen(group) && storedFolded(group),
+    [forcedOpen, searching, storedFolded],
   );
   const listed = useMemo(() => {
     const result = {} as Record<BoardGroupId, ProjectBoardCard[]>;
@@ -474,7 +496,6 @@ function BoardCards({
   const viewOpen = openId !== null && board !== null;
   // Beside the open view the board is a stacked list, whatever the panel's width.
   const sideBySide = measured.columns && !viewOpen;
-  const order = sideBySide ? BOARD_GROUPS_WIDE : BOARD_GROUPS;
   const viewId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const openedCard = openId === null ? null : board?.cards.find((c) => c.incrementId === openId);
@@ -512,20 +533,28 @@ function BoardCards({
     const state = revealed.current;
     if (state.settled || openedGroup === null) return;
     if (state.group === null) {
-      state.opened = folds.includes(openedGroup);
+      state.opened = storedFolded(openedGroup);
       if (state.opened) setGroupFolded(openedGroup, false);
       state.group = openedGroup;
     } else if (state.group !== openedGroup) {
       // The board moved the card. Only the threads' promotion is followed.
       if (openedPromoted && openedColumn === "planned") {
         if (state.opened) setGroupFolded(state.group, true);
-        if (folds.includes(openedGroup)) setGroupFolded(openedGroup, false);
+        if (storedFolded(openedGroup)) setGroupFolded(openedGroup, false);
       }
       state.settled = true;
       return;
     }
     if (groupSettled) state.settled = true;
-  }, [folds, groupSettled, openId, openedColumn, openedGroup, openedPromoted, setGroupFolded]);
+  }, [
+    groupSettled,
+    openId,
+    openedColumn,
+    openedGroup,
+    openedPromoted,
+    setGroupFolded,
+    storedFolded,
+  ]);
   const toggleGroup = (group: BoardGroupId, folded: boolean) => {
     // The card's group, or the one the threads would move a planned card to.
     const follow = revealed.current;
@@ -620,6 +649,106 @@ function BoardCards({
     if (viewOpen && id) openCard(id, { replace: true });
   };
 
+  // A drawer with nothing in it is not drawn: an empty bar would only add noise.
+  // Under a machine or health filter that is what the filter keeps: "Parked 0"
+  // over a filtered board says nothing.
+  const shelfShown = (group: BoardGroupId) =>
+    filtered ? held[group].length > 0 : (counts?.[group] ?? 0) > 0;
+  const renderGroup = (group: BoardGroupId) => {
+    if (board === null) return null;
+    const shelf = boardGroupIsShelf(group);
+    if (shelf && !shelfShown(group)) return null;
+
+    const total = counts?.[group] ?? 0;
+    const folded = isFolded(group);
+    const limit = shown[group] ?? BOARD_COLUMN_PAGE;
+    // Finished work is not narrowed by open-work filters (machine or health).
+    // Its count stays the whole count.
+    const unsorted = group === "done" && filtered;
+    const more = unsorted
+      ? null
+      : boardColumnMore({
+          column: group,
+          held: held[group].length,
+          shown: limit,
+          loaded: groups[group].length,
+          total: board.counts.done,
+        });
+    const dropState =
+      draggedCard && dragOverGroup === group
+        ? boardDropTargetAllowed(draggedCard, group) !== null
+          ? "allowed"
+          : group !== boardCardGroup(draggedCard)
+            ? "refused"
+            : undefined
+        : undefined;
+    return (
+      <BoardGroupSection
+        key={group}
+        group={group}
+        label={BOARD_GROUP_LABELS[group]}
+        count={!filtered || unsorted ? total : held[group].length}
+        folded={folded}
+        locked={searching || forcedOpen(group)}
+        note={shelf ? BOARD_SHELF_NOTES[group] : undefined}
+        dropState={dropState}
+        onDragOver={(event) => onGroupDragOver(group, event)}
+        onDragLeave={(event) => onGroupDragLeave(group, event)}
+        onDrop={(event) => onGroupDrop(group, event)}
+        onToggle={() => toggleGroup(group, !folded)}
+      >
+        <div className="sws-board-cards">
+          {listed[group].map((card) => (
+            <BoardCard
+              key={card.incrementId}
+              card={card}
+              open={openId === card.incrementId}
+              threads={working.byIncrement.get(card.incrementId) ?? NO_THREADS}
+              threadsAnswered={working.answered}
+              multiMachine={working.multiMachine}
+              now={now}
+              viewId={viewId}
+              pullRequestStates={pullRequestStates}
+              moving={movingId === card.incrementId}
+              dragging={draggedId === card.incrementId}
+              onOpen={openCard}
+              onOpenThread={onOpenThread}
+              onOpenLink={onOpenLink}
+              onAsk={onAsk}
+              onMove={(incrementId, target) => void moveCard(incrementId, target)}
+              onDragStart={onCardDragStart}
+              onDragEnd={onCardDragEnd}
+            />
+          ))}
+        </div>
+        {unsorted ? (
+          <p className="sws-board-group-note">
+            {machine !== null
+              ? "Finished work is not sorted by machine. Choose All to see it."
+              : "Finished work is hidden while an open-work filter is active. Choose All to see it."}
+          </p>
+        ) : null}
+        {more ? (
+          <button
+            type="button"
+            className="sws-board-more"
+            disabled={more.kind === "older" && query.isPending}
+            onClick={() => {
+              if (more.kind === "older") {
+                setDoneLimit((value) => Math.min(PROJECT_BOARD_DONE_MAX, value + BOARD_DONE_STEP));
+                setShown((value) => ({ ...value, done: limit + BOARD_DONE_STEP }));
+              } else {
+                setShown((value) => ({ ...value, [group]: limit + BOARD_COLUMN_PAGE }));
+              }
+            }}
+          >
+            {more.label}
+          </button>
+        ) : null}
+      </BoardGroupSection>
+    );
+  };
+
   return (
     <>
       <ProjectPaneBar {...bar} />
@@ -709,99 +838,18 @@ function BoardCards({
                 {`No increment matches "${searched}".`}
               </p>
             )
+          ) : sideBySide ? (
+            <>
+              {BOARD_SHELVES.some((group) => shelfShown(group)) ? (
+                <div className="sws-board-shelves">{BOARD_SHELVES.map(renderGroup)}</div>
+              ) : null}
+              <div className="sws-board-columns" data-layout="columns">
+                {BOARD_GROUPS_WIDE.map(renderGroup)}
+              </div>
+            </>
           ) : (
-            <div className="sws-board-columns" data-layout={sideBySide ? "columns" : "stack"}>
-              {order.map((group) => {
-                const total = counts?.[group] ?? 0;
-                const folded = isFolded(group);
-                const limit = shown[group] ?? BOARD_COLUMN_PAGE;
-                // Finished work is not narrowed by open-work filters (machine or health).
-                // Its count stays the whole count.
-                const unsorted = group === "done" && filtered;
-                const more = unsorted
-                  ? null
-                  : boardColumnMore({
-                      column: group,
-                      held: held[group].length,
-                      shown: limit,
-                      loaded: groups[group].length,
-                      total: board.counts.done,
-                    });
-                const dropState =
-                  draggedCard && dragOverGroup === group
-                    ? boardDropTargetAllowed(draggedCard, group) !== null
-                      ? "allowed"
-                      : group !== draggedCard.column
-                        ? "refused"
-                        : undefined
-                    : undefined;
-                return (
-                  <BoardGroupSection
-                    key={group}
-                    group={group}
-                    label={BOARD_GROUP_LABELS[group]}
-                    count={!filtered || unsorted ? total : held[group].length}
-                    folded={folded}
-                    locked={searching}
-                    dropState={dropState}
-                    onDragOver={(event) => onGroupDragOver(group, event)}
-                    onDragLeave={(event) => onGroupDragLeave(group, event)}
-                    onDrop={(event) => onGroupDrop(group, event)}
-                    onToggle={() => toggleGroup(group, !folded)}
-                  >
-                    <div className="sws-board-cards">
-                      {listed[group].map((card) => (
-                        <BoardCard
-                          key={card.incrementId}
-                          card={card}
-                          open={openId === card.incrementId}
-                          threads={working.byIncrement.get(card.incrementId) ?? NO_THREADS}
-                          threadsAnswered={working.answered}
-                          multiMachine={working.multiMachine}
-                          now={now}
-                          viewId={viewId}
-                          pullRequestStates={pullRequestStates}
-                          moving={movingId === card.incrementId}
-                          dragging={draggedId === card.incrementId}
-                          onOpen={openCard}
-                          onOpenThread={onOpenThread}
-                          onOpenLink={onOpenLink}
-                          onAsk={onAsk}
-                          onMove={(incrementId, target) => void moveCard(incrementId, target)}
-                          onDragStart={onCardDragStart}
-                          onDragEnd={onCardDragEnd}
-                        />
-                      ))}
-                    </div>
-                    {unsorted ? (
-                      <p className="sws-board-group-note">
-                        {machine !== null
-                          ? "Finished work is not sorted by machine. Choose All to see it."
-                          : "Finished work is hidden while an open-work filter is active. Choose All to see it."}
-                      </p>
-                    ) : null}
-                    {more ? (
-                      <button
-                        type="button"
-                        className="sws-board-more"
-                        disabled={more.kind === "older" && query.isPending}
-                        onClick={() => {
-                          if (more.kind === "older") {
-                            setDoneLimit((value) =>
-                              Math.min(PROJECT_BOARD_DONE_MAX, value + BOARD_DONE_STEP),
-                            );
-                            setShown((value) => ({ ...value, done: limit + BOARD_DONE_STEP }));
-                          } else {
-                            setShown((value) => ({ ...value, [group]: limit + BOARD_COLUMN_PAGE }));
-                          }
-                        }}
-                      >
-                        {more.label}
-                      </button>
-                    ) : null}
-                  </BoardGroupSection>
-                );
-              })}
+            <div className="sws-board-columns" data-layout="stack">
+              {BOARD_GROUPS.map(renderGroup)}
             </div>
           )}
         </div>

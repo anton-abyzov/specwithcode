@@ -65,6 +65,9 @@
 .sws-board-health-pill[data-health="blocked"] .sws-board-health-count {
   color: var(--shell-waiting);
 }
+.sws-board-health-pill[data-health="needsFix"] .sws-board-health-count {
+  color: var(--shell-waiting);
+}
 .sws-board-health-pill[data-health="ready"] .sws-board-health-count {
   color: var(--shell-done);
 }
@@ -401,6 +404,14 @@ button.sws-board-legend-entry:hover {
   font-size: var(--text-xs);
   color: var(--foreground);
 }
+/* A pause is a deliberate stop, not an alarm: its lines are quiet. */
+.sws-board-reasons[data-kind="paused"] {
+  background: color-mix(in srgb, var(--muted) 70%, transparent);
+}
+.sws-board-reasons[data-kind="paused"] .sws-board-stuck svg,
+.sws-board-chip-blocked[data-chip="paused"] {
+  color: var(--muted-foreground);
+}
 /* The first line: what is stuck, and whether the rest can go on. */
 .sws-board-stuck {
   display: flex;
@@ -662,4 +673,62 @@ button.sws-board-legend-entry:hover {
   padding: 10px 0;
   justify-content: flex-start;
   writing-mode: vertical-rl;
+}
+/* The two drawers beside the columns (BoardGroupSection `note`): Needs fix and
+   Parked. Folded until opened, so Planned shows only what is next. Stacked,
+   they are groups of the list like any other; side by side they sit above the
+   columns as one row of bars, and an open one spreads its cards across. */
+.sws-board-shelves {
+  margin: 0 0 10px;
+  display: flex;
+  flex-flow: row wrap;
+  align-items: flex-start;
+  gap: 10px;
+}
+.sws-board-shelves > .sws-board-group {
+  flex: 1 1 240px;
+  padding: 2px 8px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-lg);
+}
+.sws-board-shelves > .sws-board-group:not([data-folded]) {
+  flex-basis: 100%;
+  padding-bottom: 8px;
+}
+.sws-board-shelves .sws-board-group-bar {
+  padding: 0 4px;
+  background: transparent;
+}
+.sws-board-shelves .sws-board-group-bar:hover {
+  background: var(--accent);
+}
+.sws-board-shelves .sws-board-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 6px;
+  align-items: start;
+}
+.sws-board-group[data-shelf] .sws-board-group-bar {
+  color: var(--muted-foreground);
+}
+.sws-board-group[data-shelf][data-group="needsFix"] .sws-board-group-bar {
+  color: var(--foreground);
+}
+.sws-board-group[data-shelf][data-group="needsFix"] .sws-group-count {
+  color: var(--shell-waiting);
+  font-weight: 600;
+}
+.sws-board-group[data-shelf][data-group="needsFix"] {
+  border-color: color-mix(in srgb, var(--shell-waiting) 45%, var(--border));
+}
+.sws-board-shelf-note {
+  margin: 0 4px 6px;
+  font-size: var(--text-xs);
+  color: var(--muted-foreground);
+}
+.sws-board-card[data-shelf="needsFix"] {
+  border-color: color-mix(in srgb, var(--shell-waiting) 45%, var(--border));
+}
+.sws-board-reasons[data-kind="paused"] .sws-board-reason-text strong {
+  color: var(--muted-foreground);
 }
