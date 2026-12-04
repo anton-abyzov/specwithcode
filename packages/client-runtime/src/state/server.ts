@@ -47,6 +47,7 @@ import {
   type EnvironmentRpcInput,
 } from "../rpc/client.ts";
 import type { RpcSession } from "../rpc/session.ts";
+import { createModsEnvironmentAtoms } from "./mods.ts";
 import { followStreamInEnvironment } from "./runtime.ts";
 import {
   applyServerConfigProjection,
@@ -1215,38 +1216,7 @@ export function createServerEnvironmentAtoms<R, E>(
         key: ({ environmentId, input }) => `${environmentId}:${input.id}`,
       },
     }),
-    /** Studio Mods on this host; only approved mods carry their source. */
-    modsList: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:mods:list",
-      tag: WS_METHODS.modsList,
-    }),
-    /** Read-only SpecWeave increments for mods with `specweave:read`. */
-    modsSpecweave: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:mods:specweave",
-      tag: WS_METHODS.modsSpecweave,
-      staleTimeMs: 0,
-      idleTtlMs: 30_000,
-    }),
-    modsUsage: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:mods:usage",
-      tag: WS_METHODS.modsUsage,
-      staleTimeMs: 0,
-      idleTtlMs: 30_000,
-    }),
-    modsGit: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:mods:git",
-      tag: WS_METHODS.modsGit,
-      staleTimeMs: 0,
-      idleTtlMs: 30_000,
-    }),
-    approveMod: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:mods:approve",
-      tag: WS_METHODS.modsApprove,
-    }),
-    disableMod: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:mods:disable",
-      tag: WS_METHODS.modsDisable,
-    }),
+    ...createModsEnvironmentAtoms(runtime),
     /** The Telegram channel on this host; the bot token never comes back. */
     telegramChannelStatus: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:telegram-channel:status",

@@ -3,9 +3,9 @@
  *
  * Built from the provider snapshots this server already publishes to its
  * clients. Every field is picked by name and bounded here: a provider
- * snapshot also carries the account's email and login, plan, credits, opaque
- * account and credential identifiers and home paths, and none of those may
- * reach a mod.
+ * snapshot also carries the label the person gave the instance, the account's
+ * email and login, plan, credits, opaque account and credential identifiers
+ * and home paths, and none of those may reach a mod.
  *
  * @module ModUsageSummary
  */
@@ -14,6 +14,7 @@ import {
   MOD_USAGE_MAX_PROVIDERS,
   MOD_USAGE_MAX_WINDOWS,
   MOD_USAGE_NAME_LENGTH,
+  PROVIDER_DISPLAY_NAMES,
   type ModUsageProvider,
   type ModUsageResult,
   type ModUsageWindow,
@@ -23,7 +24,6 @@ import * as DateTime from "effect/DateTime";
 /** The parts of a provider snapshot the summary reads; nothing else is touched. */
 export interface ModUsageProviderInput {
   readonly driver: string;
-  readonly displayName?: string | undefined;
   readonly enabled: boolean;
   readonly availability?: string | undefined;
   readonly auth: { readonly status: string };
@@ -44,7 +44,7 @@ const WINDOW_KINDS = ["session", "weekly", "monthly", "other"] as const;
 /** An address, or anything shaped like a folder: a name a person typed may hold either. */
 const IDENTIFYING = /@|[\\/]/u;
 
-/** A name safe to show a mod, or null when it could name an account or a place. */
+/** A window label safe to show a mod, or null when it could name an account or a place. */
 const safeName = (value: string | undefined): string | null => {
   // Checked before the cut, so a clipped address cannot pass as a plain word.
   if (value === undefined || IDENTIFYING.test(value)) return null;
@@ -82,6 +82,25 @@ function usageWindows(input: ModUsageProviderInput): ReadonlyArray<ModUsageWindo
   return windows;
 }
 
+const UNKNOWN_PROVIDER = "Provider";
+
+/**
+ * A name per provider from its kind alone: "Claude", then "Claude 2" for a
+ * second sign-in of the same kind. The label a person gave an instance
+ * ("Claude - Work", "Codex (Acme)") names an account, so it is never read.
+ */
+function providerNames(providers: ReadonlyArray<ModUsageProviderInput>): ReadonlyArray<string> {
+  const seen = new Map<string, number>();
+  return providers.map((provider) => {
+    const base =
+      (PROVIDER_DISPLAY_NAMES as Readonly<Record<string, string | undefined>>)[provider.driver] ??
+      UNKNOWN_PROVIDER;
+    const nth = (seen.get(base) ?? 0) + 1;
+    seen.set(base, nth);
+    return nth === 1 ? base : `${base} ${nth}`;
+  });
+}
+
 /** Usage of every provider that is on, in the order the server lists them. */
 export function buildModUsageSummary(
   providers: ReadonlyArray<ModUsageProviderInput>,
@@ -90,14 +109,16 @@ export function buildModUsageSummary(
     (provider) => provider.enabled && provider.availability !== "unavailable",
   );
   const rows: ModUsageProvider[] = [];
-  for (const provider of live.slice(0, MOD_USAGE_MAX_PROVIDERS)) {
+  const shown = live.slice(0, MOD_USAGE_MAX_PROVIDERS);
+  const names = providerNames(shown);
+  for (const [index, provider] of shown.entries()) {
     const windows = usageWindows(provider);
     const fullest = windows.reduce<ModUsageWindow | null>(
       (top, window) => (top === null || window.usedPercent > top.usedPercent ? window : top),
       null,
     );
     rows.push({
-      name: safeName(provider.displayName) ?? safeName(provider.driver) ?? "Provider",
+      name: names[index] ?? UNKNOWN_PROVIDER,
       signedIn: signedIn(provider.auth.status),
       usedPercent: fullest?.usedPercent ?? null,
       resetsAt: fullest?.resetsAt ?? null,

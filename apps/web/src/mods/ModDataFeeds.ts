@@ -20,7 +20,12 @@ import { htmlRenderFromToolItem } from "@specweave-studio/shared/toolOutput";
 import { useParams } from "@tanstack/react-router";
 import { type RefObject, useEffect, useMemo, useState } from "react";
 
-import { useServerConfigs, useThreadProjection, useThreadShell } from "../state/entities";
+import {
+  useProject,
+  useServerConfigs,
+  useThreadProjection,
+  useThreadShell,
+} from "../state/entities";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
 import { collectThreadArtifacts, type ThreadArtifact } from "../threadArtifacts";
@@ -87,28 +92,63 @@ export class ModFeed<T> {
   }
 }
 
-/** A name without anything in front of its last slash: a title is never a path or an address. */
+/** A name without anything in front of its last slash: a file is shown by name, never by place. */
 const baseName = (name: string): string =>
   name.split(/[\\/]/u).findLast((part) => part.trim().length > 0) ?? "";
 
+/** An address, a query or fragment, a host or file name, an account, or the start of a folder. */
+const NOT_A_LABEL =
+  /:\/\/|[?#\\@]|%[0-9a-f]{2}|www\.|[a-z0-9-]\.[a-z]{2,}|^\s*(?:~|\.{0,2}\/)|[^\s/]\/[^\s/]+\/[^\s/]/iu;
+
 /**
- * What a mod may see of one artifact. A link the reply gave no label is named
- * after its address (its host, or the end of its path), which a mod must not
- * see, so it is called "Link"; a labelled link keeps the label the reply wrote.
+ * A label a reply wrote, when it is only words. One that holds an address, a
+ * host, `?`, `#` or a folder is refused whole: a part of it would still carry
+ * a part of the address.
+ */
+export function safeModLabel(label: string): string | null {
+  const text = label.replace(/\s+/gu, " ").trim();
+  return text.length === 0 || NOT_A_LABEL.test(text) ? null : text;
+}
+
+const decoded = (text: string): string => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
+
+/**
+ * What a mod may see of one artifact.
+ *
+ * A file is shown by its name. A link the reply gave no label is named after
+ * its address (its host, or the end of its path), so it is called "Link". A
+ * labelled link keeps its label only when the label is plain words and is not
+ * a piece of the address itself.
  */
 export function modArtifactSource(artifact: ThreadArtifact): ModArtifactSource {
-  if (artifact.kind !== "link") return { name: artifact.name, kind: artifact.kind };
-  const address = artifact.url.toLowerCase();
-  const name = artifact.name.trim();
-  const fromAddress =
-    name.length === 0 || name === artifact.host || address.includes(name.toLowerCase());
-  return { name: fromAddress ? "Link" : name, kind: "link" };
+  if (artifact.kind === "link") {
+    const label = artifact.labelled === true ? safeModLabel(artifact.name) : null;
+    const address = [artifact.url, decoded(artifact.url)].join(" ").toLowerCase();
+    const fromAddress =
+      label === null || (!label.includes(" ") && address.includes(label.toLowerCase()));
+    return { name: fromAddress ? "Link" : label, kind: "link", titled: true };
+  }
+  if (artifact.kind === "native") {
+    return { name: safeModLabel(artifact.name) ?? "Untitled", kind: "native", titled: true };
+  }
+  return { name: artifact.name, kind: artifact.kind };
 }
 
 /** The fields of an artifact a mod may see; its key, path, URL and message stay here. */
 interface ModArtifactSource {
   readonly name: string;
   readonly kind: string;
+  /**
+   * True when `name` is a checked title and not a file's name. Anything else
+   * is cut to what follows its last slash, so a path never passes.
+   */
+  readonly titled?: boolean;
 }
 
 /** Bounded titles and kinds of each thread's artifacts. Nothing else is copied. */
@@ -124,12 +164,58 @@ export function buildModArtifacts(
     return {
       thread: clipModText(thread.title, MOD_ARTIFACT_TITLE_LENGTH) || "Untitled session",
       artifacts: thread.artifacts.slice(0, MOD_ARTIFACTS_MAX_PER_THREAD).map((artifact) => ({
-        title: clipModText(baseName(artifact.name), MOD_ARTIFACT_TITLE_LENGTH) || "Untitled",
+        title:
+          clipModText(
+            artifact.titled === true ? artifact.name : baseName(artifact.name),
+            MOD_ARTIFACT_TITLE_LENGTH,
+          ) || "Untitled",
         kind: clipModText(artifact.kind, 24),
       })),
     };
   });
   return { threads: rows, truncated };
+}
+
+/** What a mod without `threads:read` is told the open session is called. */
+export const MOD_OPEN_SESSION_LABEL = "Open session";
+
+/** The session open in this window, as far as its artifacts go. */
+export interface ModOpenThread {
+  readonly title: string;
+  /** The session's own working copy, when it has one. */
+  readonly worktreePath: string | null | undefined;
+  /** The folder of the session's project: where its files are when it has no working copy. */
+  readonly workspaceRoot: string | null | undefined;
+  /** True for a session of the personal assistant, whose artifacts are private. */
+  readonly personal: boolean;
+  readonly replies: ReadonlyArray<{ readonly id: string; readonly text: string }>;
+  /** Titles of the pages the session rendered, oldest first. */
+  readonly pages: ReadonlyArray<string>;
+}
+
+/**
+ * The artifacts of the open session for a mod. The session's title is a
+ * person's words about their work, so it goes only to a mod that may already
+ * read session titles (`threads:read`); the personal assistant's sessions are
+ * never listed.
+ */
+export function buildOpenThreadArtifacts(
+  thread: ModOpenThread | null,
+  canReadThreads: boolean,
+): ModArtifactsResult {
+  if (thread === null || thread.personal) return buildModArtifacts([]);
+  const cwd = thread.worktreePath ?? thread.workspaceRoot ?? undefined;
+  return buildModArtifacts([
+    {
+      title: canReadThreads ? thread.title : MOD_OPEN_SESSION_LABEL,
+      artifacts: [
+        ...thread.pages
+          .map((title): ModArtifactSource => ({ name: htmlRenderFileName(title), kind: "html" }))
+          .toReversed(),
+        ...collectThreadArtifacts(thread.replies, cwd).map(modArtifactSource),
+      ],
+    },
+  ]);
 }
 
 /**
@@ -140,38 +226,58 @@ export function buildModArtifacts(
 function useOpenThreadArtifacts(
   environmentId: EnvironmentId,
   enabled: boolean,
+  canReadThreads: boolean,
 ): ModArtifactsResult | null {
   const routeRef = useParams({ strict: false, select: resolveThreadRouteRef });
   const ref =
     enabled && routeRef !== null && routeRef.environmentId === environmentId ? routeRef : null;
   const shell = useThreadShell(ref);
+  const project = useProject(
+    ref === null || shell === null
+      ? null
+      : { environmentId: ref.environmentId, projectId: shell.projectId },
+  );
   const thread = useThreadProjection(ref);
   const messages = thread?.projection.messages;
   const turnItems = thread?.projection.turnItems;
   const title = shell?.title ?? "";
-  const cwd = shell?.worktreePath ?? undefined;
+  const worktreePath = shell?.worktreePath;
+  const workspaceRoot = project?.workspaceRoot;
+  // Until the project is known the session is treated as private.
+  const personal = project === null || project.workspaceSettings?.kind === "personal";
   return useMemo(() => {
     if (!enabled) return null;
-    if (ref === null) return buildModArtifacts([]);
-    const replies = (messages ?? [])
-      .filter((message) => message.role === "assistant")
-      .map((message) => ({ id: message.id, text: message.text }));
-    const pages: ModArtifactSource[] = [];
+    if (ref === null) return buildOpenThreadArtifacts(null, canReadThreads);
+    const pages: string[] = [];
     for (const item of turnItems ?? []) {
       if (item.type !== "dynamic_tool" || item.status !== "completed") continue;
       const render = htmlRenderFromToolItem(item);
-      if (render) pages.push({ name: htmlRenderFileName(render.title), kind: "html" });
+      if (render) pages.push(render.title);
     }
-    return buildModArtifacts([
+    return buildOpenThreadArtifacts(
       {
         title,
-        artifacts: [
-          ...pages.toReversed(),
-          ...collectThreadArtifacts(replies, cwd).map(modArtifactSource),
-        ],
+        worktreePath,
+        workspaceRoot,
+        personal,
+        replies: (messages ?? [])
+          .filter((message) => message.role === "assistant")
+          .map((message) => ({ id: message.id, text: message.text })),
+        pages,
       },
-    ]);
-  }, [cwd, enabled, messages, ref, title, turnItems]);
+      canReadThreads,
+    );
+  }, [
+    canReadThreads,
+    enabled,
+    messages,
+    personal,
+    ref,
+    title,
+    turnItems,
+    workspaceRoot,
+    worktreePath,
+  ]);
 }
 
 const PREDATES = "This SpecWithCode service predates this access for mods. Update it first.";
@@ -234,7 +340,11 @@ export function useModDataFeeds(
     canGit && supported,
     GIT_REFRESH_MS,
   );
-  const artifacts = useOpenThreadArtifacts(environmentId, canArtifacts);
+  const artifacts = useOpenThreadArtifacts(
+    environmentId,
+    canArtifacts,
+    permissions.includes("threads:read"),
+  );
 
   useEffect(() => {
     if (!canUsage) return;

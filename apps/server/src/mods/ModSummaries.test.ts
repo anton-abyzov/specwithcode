@@ -3,10 +3,10 @@ import { assert, describe, it as plainIt } from "@effect/vitest";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import * as TestClock from "effect/testing/TestClock";
 
 import {
   buildModGitSummary,
+  MAX_SCANNED_PROJECTS,
   readModGitSummary,
   type ModGitProjectInput,
   type ModGitStatusInput,
@@ -114,13 +114,16 @@ describe("buildModUsageSummary", () => {
     assertNoSecrets(summary);
   });
 
-  plainIt("never lets a name that holds an address or a folder through", () => {
+  plainIt("names a provider after its kind and never after the label a person typed", () => {
     const summary = buildModUsageSummary([
+      provider({ displayName: "Claude - Work" }),
+      provider({ displayName: "Codex (Acme Corp)", driver: "codex" }),
       provider({ displayName: `Claude (${SECRETS.email})` }),
-      provider({ displayName: SECRETS.home, driver: "codex" }),
+      provider({ displayName: SECRETS.home, driver: "made-up-driver" }),
+      provider({ displayName: "Personal", driver: "claudeAgent" }),
       provider({
         displayName: undefined,
-        driver: "openCode",
+        driver: "opencode",
         usageLimits: {
           windows: [
             { kind: "weekly", label: SECRETS.email, usedPercent: 5, resetsAt: SECRETS.url },
@@ -130,9 +133,10 @@ describe("buildModUsageSummary", () => {
     ]);
     assert.deepEqual(
       summary.providers.map((row) => row.name),
-      ["claudeAgent", "codex", "openCode"],
+      ["Claude", "Codex", "Claude 2", "Provider", "Claude 3", "OpenCode"],
     );
-    assert.deepEqual(summary.providers[2]?.windows, [
+    assert.notMatch(JSON.stringify(summary), /Work|Acme|Personal|made-up/u);
+    assert.deepEqual(summary.providers[5]?.windows, [
       { kind: "weekly", label: "weekly", usedPercent: 5, resetsAt: null },
     ]);
     assertNoSecrets(summary);
@@ -152,7 +156,8 @@ describe("buildModUsageSummary", () => {
     assert.equal(summary.providers.length, 24);
     assert.isTrue(summary.truncated);
     const first = summary.providers[0]!;
-    assert.equal(first.name.length, 60);
+    assert.equal(first.name, "Claude");
+    assert.equal(summary.providers[23]?.name, "Claude 24");
     assert.equal(first.windows.length, 8);
     assert.deepEqual(first.windows[0], {
       kind: "other",
@@ -202,15 +207,6 @@ const status = (overrides: Record<string, unknown> = {}) =>
     hasUpstream: true,
     aheadCount: 3,
     behindCount: 1,
-    pr: {
-      number: 41,
-      title: "Add the usage panel",
-      url: SECRETS.url,
-      baseRef: "main",
-      headRef: SECRETS.headBranch,
-      state: "open",
-      isDraft: true,
-    },
     ...overrides,
   }) as unknown as ModGitStatusInput;
 
@@ -237,9 +233,14 @@ describe("buildModGitSummary", () => {
         title: "Widgets",
         status: status(),
         pullRequests: [
-          { ...snapshot(), number: 41 },
-          { ...snapshot({ state: "merged", title: "Older work", checksState: null }), number: 12 },
+          { ...snapshot(), key: "h/r#41", number: 41 },
+          {
+            ...snapshot({ state: "merged", title: "Older work", checksState: null }),
+            key: "h/r#12",
+            number: 12,
+          },
         ],
+        unreadPullRequests: 2,
       } as ModGitProjectInput,
     ]);
     assert.deepEqual(decodeGit(summary), summary);
@@ -261,6 +262,7 @@ describe("buildModGitSummary", () => {
             },
             { number: 12, title: "Older work", state: "merged", draft: false, checks: null },
           ],
+          unreadPullRequests: 2,
         },
       ],
       truncated: false,
@@ -272,12 +274,13 @@ describe("buildModGitSummary", () => {
     const pullRequests = [
       ...Array.from({ length: 500 }, (_, index) => ({
         ...snapshot({ title: LONG, checksState: "exploded" }),
+        key: `h/r#${index + 1}`,
         number: index + 1,
       })),
-      { ...snapshot({ state: "exploded" }), number: 900 },
-      { ...snapshot({ title: "   " }), number: 901 },
-      { ...snapshot(), number: -4 },
-      { ...snapshot(), number: 1.5 },
+      { ...snapshot({ state: "exploded" }), key: "a", number: 900 },
+      { ...snapshot({ title: "   " }), key: "b", number: 901 },
+      { ...snapshot(), key: "c", number: -4 },
+      { ...snapshot(), key: "d", number: 1.5 },
     ];
     const projects = Array.from({ length: 70 }, (_, index) => ({
       title: LONG,
@@ -286,9 +289,9 @@ describe("buildModGitSummary", () => {
         aheadCount: Number.POSITIVE_INFINITY,
         behindCount: -8,
         workingTree: { files: { length: 4_000_000 } },
-        pr: null,
       }),
       pullRequests,
+      unreadPullRequests: Number.POSITIVE_INFINITY,
     })) as ReadonlyArray<ModGitProjectInput>;
     const summary = buildModGitSummary(projects);
     assert.deepEqual(decodeGit(summary), summary);
@@ -306,6 +309,7 @@ describe("buildModGitSummary", () => {
     );
     assert.equal(first.pullRequests[0]?.title.length, 160);
     assert.isNull(first.pullRequests[0]?.checks);
+    assert.equal(first.unreadPullRequests, 0);
     assert.isBelow(JSON.stringify(summary).length, 80_000);
   });
 
@@ -313,12 +317,67 @@ describe("buildModGitSummary", () => {
     const summary = buildModGitSummary([
       { title: "Notes", status: status({ isRepo: false }), pullRequests: [] },
       { title: "Gone", status: null, pullRequests: [] },
-      { title: "Code", status: status({ pr: null }), pullRequests: [] },
+      { title: "Code", status: status(), pullRequests: [] },
     ]);
     assert.deepEqual(
       summary.projects.map((row) => row.project),
       ["Code"],
     );
+    assert.isFalse(summary.truncated);
+  });
+
+  plainIt("keeps the same number from two repositories, and one link once", () => {
+    const summary = buildModGitSummary([
+      {
+        title: "Two repositories",
+        status: status(),
+        pullRequests: [
+          { ...snapshot({ title: "App change" }), key: "github.com/acme/app#7", number: 7 },
+          { ...snapshot({ title: "Docs change" }), key: "github.com/acme/docs#7", number: 7 },
+          { ...snapshot({ title: "App change" }), key: "github.com/acme/app#7", number: 7 },
+        ],
+      },
+    ]);
+    assert.deepEqual(summary.projects[0]?.pullRequests.map((row) => row.title).toSorted(), [
+      "App change",
+      "Docs change",
+    ]);
+  });
+
+  plainIt("says so when pull requests were cut, and not when they all fit", () => {
+    const many = (length: number): ModGitProjectInput => ({
+      title: "Busy",
+      status: status(),
+      pullRequests: Array.from({ length }, (_, index) => ({
+        ...snapshot(),
+        key: `h/r#${index + 1}`,
+        number: index + 1,
+      })),
+    });
+    assert.isFalse(buildModGitSummary([many(12)]).truncated);
+    const cut = buildModGitSummary([many(13)]);
+    assert.equal(cut.projects[0]?.pullRequests.length, 12);
+    assert.isTrue(cut.truncated);
+  });
+
+  plainIt("fills the list past folders that are not repositories", () => {
+    const projects: ModGitProjectInput[] = [
+      ...Array.from({ length: 30 }, (_, index) => ({
+        title: `Notes ${index}`,
+        status: status({ isRepo: false }),
+        pullRequests: [],
+      })),
+      ...Array.from({ length: 20 }, (_, index) => ({
+        title: `Code ${index}`,
+        status: status(),
+        pullRequests: [],
+      })),
+    ];
+    const summary = buildModGitSummary(projects);
+    assert.equal(summary.projects.length, 20);
+    assert.equal(summary.projects[19]?.project, "Code 19");
+    assert.isFalse(summary.truncated);
+    assert.isTrue(buildModGitSummary([...projects, projects[49]!]).truncated);
   });
 });
 
@@ -348,41 +407,22 @@ describe("readModGitSummary", () => {
   it.effect("reads live projects only and survives a project that fails", () =>
     Effect.gen(function* () {
       const asked: string[] = [];
-      const lookedUp: number[] = [];
       const summary = yield* readModGitSummary({
         projects: Effect.succeed(projects),
         threads: Effect.succeed([
           {
             projectId: "p-1",
-            pullRequests: [
-              link(7),
-              link(8, { source: "stack-dismissed" }),
-              link(9, { snapshot: null }),
-              link(10, { snapshot: null }),
-            ],
+            pullRequests: [link(7), link(8, { source: "stack-dismissed" })],
           },
           { projectId: "p-3", pullRequests: [link(99)] },
           { projectId: "p-1" },
         ]),
         status: (cwd) => {
           asked.push(cwd);
-          return cwd === SECRETS.root
-            ? Effect.succeed(status({ pr: null }))
-            : Effect.fail("git exploded");
-        },
-        pullRequest: (ref) => {
-          lookedUp.push(ref.number);
-          return ref.number === 9
-            ? Effect.succeed({
-                ...snapshot({ title: "From the host", checksState: "failing" }),
-                url: SECRETS.url,
-                repository: SECRETS.repository,
-              })
-            : Effect.fail("host said no");
+          return cwd === SECRETS.root ? Effect.succeed(status()) : Effect.fail("git exploded");
         },
       });
       assert.deepEqual(asked.toSorted(), ["/Users/someone/work/broken", SECRETS.root].toSorted());
-      assert.deepEqual(lookedUp, [9, 10]);
       assert.deepEqual(decodeGit(summary), summary);
       assert.deepEqual(summary.projects, [
         {
@@ -392,9 +432,9 @@ describe("readModGitSummary", () => {
           behind: 1,
           changedFiles: 2,
           pullRequests: [
-            { number: 9, title: "From the host", state: "open", draft: false, checks: "failing" },
             { number: 7, title: "Linked 7", state: "open", draft: false, checks: "passing" },
           ],
+          unreadPullRequests: 0,
         },
       ]);
       assert.isFalse(summary.truncated);
@@ -402,54 +442,125 @@ describe("readModGitSummary", () => {
     }),
   );
 
-  it.effect("leaves a link the host could not describe alone for a while", () =>
+  it.effect("counts a link the app has not read yet and has no way to ask a host", () =>
     Effect.gen(function* () {
-      let lookups = 0;
-      const retryAt = new Map<string, number>();
-      const read = readModGitSummary(
-        {
-          projects: Effect.succeed(projects.slice(0, 1)),
-          threads: Effect.succeed([
-            { projectId: "p-1", pullRequests: [link(9, { snapshot: null })] },
-          ]),
-          status: () => Effect.succeed(status({ pr: null })),
-          pullRequest: () => {
-            lookups += 1;
-            return Effect.fail("host said no");
-          },
-        },
-        retryAt,
-      );
-      yield* read;
-      yield* read;
-      assert.equal(lookups, 1);
-      yield* TestClock.adjust("11 minutes");
-      yield* read;
-      assert.equal(lookups, 2);
-    }),
-  );
-
-  it.effect("asks the host about a few unsynced links at most", () =>
-    Effect.gen(function* () {
-      let lookups = 0;
-      const summary = yield* readModGitSummary({
+      const sources = {
         projects: Effect.succeed(projects.slice(0, 1)),
         threads: Effect.succeed([
           {
             projectId: "p-1",
-            pullRequests: Array.from({ length: 30 }, (_, index) =>
-              link(index + 1, { snapshot: null }),
-            ),
+            pullRequests: [
+              link(7),
+              link(9, { snapshot: null }),
+              link(9, { snapshot: null }),
+              link(10, { snapshot: null }),
+              // Read in one thread and not in another: it is known.
+              link(7, { snapshot: null }),
+              link(11, { snapshot: null, source: "stack-dismissed" }),
+            ],
           },
         ]),
-        status: () => Effect.succeed(status({ pr: null })),
-        pullRequest: () => {
-          lookups += 1;
-          return Effect.succeed(snapshot());
+        status: () => Effect.succeed(status()),
+      };
+      // Local Git, the projects and the threads are everything a read is given.
+      assert.deepEqual(Object.keys(sources).toSorted(), ["projects", "status", "threads"]);
+      const summary = yield* readModGitSummary(sources);
+      assert.deepEqual(
+        summary.projects[0]?.pullRequests.map((row) => row.number),
+        [7],
+      );
+      assert.equal(summary.projects[0]?.unreadPullRequests, 2);
+      assertNoSecrets(summary);
+    }),
+  );
+
+  it.effect("tells two repositories' pull requests with one number apart", () =>
+    Effect.gen(function* () {
+      const summary = yield* readModGitSummary({
+        projects: Effect.succeed(projects.slice(0, 1)),
+        threads: Effect.succeed([
+          { projectId: "p-1", pullRequests: [link(7), link(7, { repository: "acme/docs" })] },
+          { projectId: "p-1", pullRequests: [link(7)] },
+        ]),
+        status: () => Effect.succeed(status()),
+      });
+      assert.deepEqual(
+        summary.projects[0]?.pullRequests.map((row) => row.number),
+        [7, 7],
+      );
+    }),
+  );
+
+  it.effect("leaves out the personal assistant and projects a check made", () =>
+    Effect.gen(function* () {
+      const asked: string[] = [];
+      const summary = yield* readModGitSummary({
+        projects: Effect.succeed([
+          { ...projects[0]!, workspaceSettings: { kind: "code" } },
+          {
+            projectId: "p-4",
+            title: "Assistant",
+            workspaceRoot: "/Users/someone/assistant",
+            workspaceSettings: { kind: "personal" },
+          },
+          {
+            projectId: "p-5",
+            title: "Check",
+            workspaceRoot: "/Users/someone/check",
+            workspaceSettings: { origin: "automated" },
+          },
+        ]),
+        threads: Effect.succeed([]),
+        status: (cwd) => {
+          asked.push(cwd);
+          return Effect.succeed(status());
         },
       });
-      assert.equal(lookups, 4);
-      assert.equal(summary.projects[0]?.pullRequests.length, 4);
+      assert.deepEqual(asked, [SECRETS.root]);
+      assert.deepEqual(
+        summary.projects.map((row) => row.project),
+        ["Widgets"],
+      );
+    }),
+  );
+
+  it.effect("fills the list from past folders that are not repositories", () =>
+    Effect.gen(function* () {
+      const many = (count: number, repositoriesFrom: number) =>
+        Array.from({ length: count }, (_, index) => ({
+          projectId: `m-${index}`,
+          title: `Project ${index}`,
+          workspaceRoot: index < repositoriesFrom ? `/notes/${index}` : `/code/${index}`,
+        }));
+      const read = (count: number, repositoriesFrom: number) => {
+        let asked = 0;
+        return readModGitSummary({
+          projects: Effect.succeed(many(count, repositoriesFrom)),
+          threads: Effect.succeed([]),
+          status: (cwd) => {
+            asked += 1;
+            return Effect.succeed(status({ isRepo: cwd.startsWith("/code/") }));
+          },
+        }).pipe(Effect.map((summary) => ({ summary, asked: () => asked })));
+      };
+
+      // 30 folders of notes come first: the 20 repositories behind them are all listed.
+      const filled = yield* read(50, 30);
+      assert.equal(filled.summary.projects.length, 20);
+      assert.equal(filled.summary.projects[0]?.project, "Project 30");
+      assert.isFalse(filled.summary.truncated);
+
+      // More repositories than fit: the scan stops early and says so.
+      const over = yield* read(200, 0);
+      assert.equal(over.summary.projects.length, 20);
+      assert.isTrue(over.summary.truncated);
+      assert.isAtMost(over.asked(), 24);
+
+      // Nothing but notes: the scan is bounded, and what it never read is reported.
+      const notes = yield* read(200, 200);
+      assert.equal(notes.summary.projects.length, 0);
+      assert.equal(notes.asked(), MAX_SCANNED_PROJECTS);
+      assert.isTrue(notes.summary.truncated);
     }),
   );
 });

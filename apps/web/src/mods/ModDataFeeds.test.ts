@@ -5,7 +5,14 @@ import { assert, describe, it } from "vite-plus/test";
 
 import quotaAndPrs from "../../../../examples/mods/quota-and-prs/register.js?raw";
 import { collectThreadArtifacts } from "../threadArtifacts";
-import { buildModArtifacts, modArtifactSource, ModFeed } from "./ModDataFeeds";
+import {
+  buildModArtifacts,
+  buildOpenThreadArtifacts,
+  MOD_OPEN_SESSION_LABEL,
+  modArtifactSource,
+  ModFeed,
+  safeModLabel,
+} from "./ModDataFeeds";
 import { sparklinePoints } from "./ModPanes";
 import { type ModNode, parseFrameMessage } from "./protocol";
 import { buildModScript } from "./sandbox";
@@ -125,6 +132,62 @@ describe("buildModArtifacts", () => {
     }
   });
 
+  const titlesOf = (text: string) =>
+    buildModArtifacts([
+      {
+        title: "t",
+        artifacts: collectThreadArtifacts([{ id: "m", text }], undefined).map(modArtifactSource),
+      },
+    ]).threads[0]!.artifacts.map((artifact) => artifact.title);
+
+  it("never names a link after a piece of its address", () => {
+    const text = [
+      "Menu: https://example.test/caf\u00e9 and https://example.test/docs/caf%C3%A9.",
+      "[caf%C3%A9](https://example.test/caf%C3%A9) [caf\u00e9](https://example.test/caf\u00e9)",
+      "[see api?token=secret123](https://example.test/api?token=secret123)",
+      "[the page at example.test/hidden](https://example.test/hidden)",
+      "[jump to #section-private](https://example.test/a#section-private)",
+      "[widgets](https://example.test/acme/widgets)",
+      "[/Users/someone/secret/notes](https://example.test/b)",
+      "[owner@example.test](https://example.test/c)",
+      "[acme/widgets/pull/41](https://example.test/d)",
+    ].join("\n");
+    const titles = titlesOf(text);
+    assert.isAbove(titles.length, 8);
+    assert.deepEqual([...new Set(titles)], ["Link"]);
+    assert.notMatch(
+      JSON.stringify(titles),
+      /caf|token|secret|example|hidden|section|widgets|Users/u,
+    );
+  });
+
+  it("keeps a label that is only words, slash and all", () => {
+    assert.sameMembers(
+      titlesOf(
+        "[Q1/Q2 Revenue](https://example.test/r/1) and [50% faster builds](https://example.test/r/2)",
+      ),
+      ["Q1/Q2 Revenue", "50% faster builds"],
+    );
+    assert.equal(safeModLabel("  The   release notes "), "The release notes");
+    for (const refused of [
+      "https://example.test",
+      "example.test",
+      "www.example",
+      "a?b",
+      "a#b",
+      "~/notes",
+      "../up",
+      "/abs",
+      "C:\\Users",
+      "a/b/c",
+      "me@host",
+      "caf%C3%A9",
+      "   ",
+    ]) {
+      assert.isNull(safeModLabel(refused), refused);
+    }
+  });
+
   it("cuts a name that is itself a path down to its last part", () => {
     const result = buildModArtifacts([
       {
@@ -175,7 +238,69 @@ describe("buildModArtifacts", () => {
   });
 });
 
+describe("buildOpenThreadArtifacts", () => {
+  const thread = (overrides: Record<string, unknown> = {}) => ({
+    title: "Rotate the billing keys for Acme",
+    worktreePath: null,
+    workspaceRoot: "/Users/someone/work/widgets",
+    personal: false,
+    replies: [{ id: "m-1", text: "Wrote `reports/summary.md` and `./out/chart.png`." }],
+    pages: ["Cost report"],
+    ...overrides,
+  });
+
+  it("gives the session's title only to a mod that may read sessions", () => {
+    const withTitles = buildOpenThreadArtifacts(thread(), true);
+    assert.equal(withTitles.threads[0]?.thread, "Rotate the billing keys for Acme");
+    const without = buildOpenThreadArtifacts(thread(), false);
+    assert.equal(without.threads[0]?.thread, MOD_OPEN_SESSION_LABEL);
+    assert.notInclude(JSON.stringify(without), "Acme");
+    assert.deepEqual(without.threads[0]?.artifacts, withTitles.threads[0]?.artifacts);
+  });
+
+  it("lists nothing of the personal assistant's sessions", () => {
+    for (const canReadThreads of [true, false]) {
+      assert.deepEqual(buildOpenThreadArtifacts(thread({ personal: true }), canReadThreads), {
+        threads: [],
+        truncated: false,
+      });
+    }
+    assert.deepEqual(buildOpenThreadArtifacts(null, true), { threads: [], truncated: false });
+  });
+
+  it("finds a session's files from its project folder when it has no working copy", () => {
+    const titles = (overrides: Record<string, unknown>) =>
+      buildOpenThreadArtifacts(thread(overrides), true).threads[0]!.artifacts.map(
+        (artifact) => artifact.title,
+      );
+    const fromProject = titles({});
+    assert.includeMembers(fromProject, ["Cost report.html", "summary.md", "chart.png"]);
+    // The working copy wins when there is one, and the list is the same.
+    assert.deepEqual(titles({ worktreePath: "/Users/someone/trees/w-1" }), fromProject);
+    // Without either folder the relative files cannot be placed.
+    assert.notDeepEqual(titles({ workspaceRoot: null }), fromProject);
+    assert.notInclude(JSON.stringify(fromProject), "/Users/");
+  });
+});
+
 describe("sparklinePoints", () => {
+  it("stays inside the box for the largest numbers there are", () => {
+    for (const values of [
+      [-1e308, 1e308],
+      [-Number.MAX_VALUE, 0, Number.MAX_VALUE],
+      [1e308, 1e308],
+      [-1e15, 1e15, 3],
+    ]) {
+      const points = sparklinePoints(values);
+      assert.match(points, /^[\d., ]+$/u, points);
+      for (const point of points.split(" ")) {
+        const y = Number(point.split(",")[1]);
+        assert.isTrue(y >= 1 && y <= 23, points);
+      }
+    }
+    assert.equal(sparklinePoints([-1e308, 1e308]), "0.0,23.0 120.0,1.0");
+  });
+
   it("draws only numbers inside the box", () => {
     assert.equal(sparklinePoints([]), "");
     assert.equal(sparklinePoints([5]), "0,12.0 120,12.0");

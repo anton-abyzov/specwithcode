@@ -20,6 +20,8 @@ export const MOD_STAT_LABEL_LENGTH = 40;
 export const MOD_STAT_DETAIL_LENGTH = 160;
 export const MAX_TABLE_COLUMNS = 12;
 export const MAX_SPARKLINE_VALUES = 120;
+/** The largest point a Sparkline keeps, either side of zero. */
+export const MAX_SPARKLINE_VALUE = 1e15;
 export const MOD_BADGE_LENGTH = 80;
 export const MOD_LABEL_LENGTH = 120;
 
@@ -185,11 +187,21 @@ export function parseModTree(value: unknown): ModNode | null {
     const value = text(raw, MOD_LABEL_LENGTH);
     return value === null ? false : value;
   };
-  /** A badge from its element shape. Its text is its string children, joined. */
+  /**
+   * A badge from its element shape. Its text is its string children, joined.
+   * Each child is counted as a node, as it would be under any other element,
+   * and the joining stops at the badge's length, so a long list of children
+   * costs the mod its budget and never builds a long string here.
+   */
   const badge = (raw: Record<string, unknown>): ModBadgeNode | null => {
     const props = isRecord(raw.props) ? raw.props : {};
-    const parts = (Array.isArray(raw.children) ? raw.children : []).filter(isText);
-    const value = text(parts.join(""), MOD_BADGE_LENGTH);
+    let joined = "";
+    for (const child of Array.isArray(raw.children) ? raw.children : []) {
+      if (++nodes > MAX_TREE_NODES) return null;
+      if (!isText(child) || joined.length >= MOD_BADGE_LENGTH) continue;
+      joined += String(child).slice(0, MOD_BADGE_LENGTH - joined.length);
+    }
+    const value = text(joined, MOD_BADGE_LENGTH);
     return value === null ? null : { type: "Badge", tone: toneOf(props.tone), text: value };
   };
   /** Columns and rows live in props, so each row and cell is counted as a node here. */
@@ -255,9 +267,9 @@ export function parseModTree(value: unknown): ModNode | null {
           // a huge list is never walked.
           values: (Array.isArray(props.values) ? props.values : [])
             .slice(-MAX_SPARKLINE_VALUES)
-            .filter(
-              (point): point is number => typeof point === "number" && Number.isFinite(point),
-            ),
+            .filter((point): point is number => typeof point === "number" && Number.isFinite(point))
+            // Kept where the distance between any two points is still a number.
+            .map((point) => Math.min(MAX_SPARKLINE_VALUE, Math.max(-MAX_SPARKLINE_VALUE, point))),
           label: caption,
           tone: toneOf(props.tone),
         };

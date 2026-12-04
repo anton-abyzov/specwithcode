@@ -210,10 +210,12 @@ export const ModGitProject = Schema.Struct({
   ahead: ModCount,
   behind: ModCount,
   changedFiles: ModCount,
-  /** Pull requests linked to the project's threads, and the branch's own. */
+  /** Pull requests linked to the project's threads, as the app last read them. */
   pullRequests: Schema.Array(ModGitPullRequest).check(
     Schema.isMaxLength(MOD_GIT_MAX_PULL_REQUESTS),
   ),
+  /** Linked pull requests the app has not read yet; nothing is fetched for a mod. */
+  unreadPullRequests: ModCount,
 });
 export type ModGitProject = typeof ModGitProject.Type;
 

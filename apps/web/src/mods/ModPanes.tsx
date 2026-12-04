@@ -81,12 +81,16 @@ const SPARKLINE_HEIGHT = 24;
 /** The points of a line through `values`, scaled to the box; drawn only from numbers. */
 export function sparklinePoints(values: ReadonlyArray<number>): string {
   if (values.length === 0) return "";
-  const low = Math.min(...values);
-  const span = Math.max(...values) - low;
+  // Halved before they are subtracted: the distance between two very large
+  // points is past what a number holds, and between their halves it is not.
+  const low = Math.min(...values) / 2;
+  const span = Math.max(...values) / 2 - low;
   const step = values.length > 1 ? SPARKLINE_WIDTH / (values.length - 1) : 0;
   const points = values.map((value, index) => {
-    const y =
-      span === 0 ? SPARKLINE_HEIGHT / 2 : 1 + (1 - (value - low) / span) * (SPARKLINE_HEIGHT - 2);
+    const share = span > 0 ? (value / 2 - low) / span : 0.5;
+    const y = Number.isFinite(share)
+      ? 1 + (1 - Math.min(1, Math.max(0, share))) * (SPARKLINE_HEIGHT - 2)
+      : SPARKLINE_HEIGHT / 2;
     return `${(index * step).toFixed(1)},${y.toFixed(1)}`;
   });
   // One point is a flat line across the box, so it is still visible.

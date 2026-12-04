@@ -263,6 +263,37 @@ describe("parseModTree: Table, Badge, Progress and Sparkline", () => {
     );
   });
 
+  it("keeps Sparkline points where their distance is still a number", () => {
+    const tree = parseModTree(
+      el("Sparkline", { values: [-1e308, 1e308, Number.MAX_VALUE, -Number.MAX_VALUE, 3] }),
+    );
+    const values = typeof tree === "object" && tree?.type === "Sparkline" ? tree.values : [];
+    assert.deepEqual(values, [-1e15, 1e15, 1e15, -1e15, 3]);
+    assert.isTrue(Number.isFinite(Math.max(...values) - Math.min(...values)));
+  });
+
+  it("counts a Badge's children as nodes and joins no more than the badge holds", () => {
+    // One node for the badge, then one per child, as under any other element.
+    const parts = (count: number) => Array.from({ length: count }, () => "ab");
+    assert.isNotNull(parseModTree(el("Badge", {}, ...parts(399))));
+    assert.isNull(parseModTree(el("Badge", {}, ...parts(400))));
+    assert.isNull(parseModTree(el("Badge", {}, ...Array.from({ length: 50_000 }, () => 7))));
+    // Junk children are counted too, so they cannot be walked for free.
+    assert.isNull(parseModTree(el("Badge", {}, ...Array.from({ length: 400 }, () => ({})))));
+    // In a table cell as well.
+    assert.isNull(parseModTree(el("Table", { rows: [[el("Badge", {}, ...parts(398))]] })));
+    const long = parseModTree(el("Badge", {}, ...parts(300)));
+    assert.equal(
+      typeof long === "object" && long?.type === "Badge" ? long.text : null,
+      "ab".repeat(MOD_BADGE_LENGTH / 2),
+    );
+    // Many long children spend the badge's length, not the tree's text budget.
+    const big = "x".repeat(MAX_TEXT_LENGTH);
+    assert.isNotNull(
+      parseModTree(el("Box", {}, el("Badge", {}, big, big, big, big, big), "after")),
+    );
+  });
+
   it("counts every row and cell toward the node limit", () => {
     const rows = (count: number) => Array.from({ length: count }, () => ["a", "b", "c"]);
     // One table node, then four nodes per row.

@@ -35,11 +35,11 @@ const PERMISSION_COPY: Record<ModPermission, string> = {
   "specweave:read":
     "See SpecWeave increment titles, acceptance criteria, task titles and progress in this host's projects (never files, paths or who claimed a task)",
   "usage:read":
-    "See each provider's name, used percent, reset time and whether it is signed in (never the account, plan or tokens)",
+    "See each provider's kind (Claude, Codex), used percent, reset time and whether it is signed in (never the name you gave it, the account, plan or tokens)",
   "git:read":
-    "See each project's branch, ahead and behind counts, number of changed files and pull request titles and state on this host (never files, paths or diffs)",
+    "See the branch names and pull request titles of every project on this machine, with ahead and behind counts, number of changed files and pull request state (never files, paths or diffs)",
   "artifacts:read":
-    "See the names and kinds of what the open session produced (never paths, contents or messages)",
+    "See the names and kinds of what the open session produced (never paths, addresses, contents or messages; the session's title only with access to session titles)",
 };
 
 const STATUS_COPY: Record<
