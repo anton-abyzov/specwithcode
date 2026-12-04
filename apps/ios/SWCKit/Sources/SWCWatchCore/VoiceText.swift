@@ -53,10 +53,17 @@ public enum SpokenText {
 
   /// The closing sentence in the reply's own script, so one voice reads it all.
   static func more(for text: String) -> String {
-    // Link addresses are not words: they never decide the language.
-    let letters = text.replacing(/https?:\/\/\S+/, with: "").unicodeScalars.filter { CharacterSet.letters.contains($0) }
+    // Link addresses, code and table rows are not words: they never decide
+    // the language. Product and project names stay Latin in a Russian
+    // sentence, so a quarter of the letters in Cyrillic is Russian.
+    let prose = text.split(whereSeparator: \.isNewline)
+      .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("|") }
+      .joined(separator: "\n")
+      .replacing("(code block)", with: "")
+      .replacing(/https?:\/\/\S+/, with: "")
+    let letters = prose.unicodeScalars.filter { CharacterSet.letters.contains($0) }
     let cyrillic = letters.filter { (0x0400...0x04FF).contains($0.value) }.count
-    return cyrillic * 2 > letters.count ? moreInRussian : more
+    return cyrillic > 0 && cyrillic * 4 >= letters.count ? moreInRussian : more
   }
 
   /// What a spoken message carries so the answer suits the ear, in the language of the message.

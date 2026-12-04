@@ -79,4 +79,11 @@ import Testing
   @Test func aLinkInARussianReplyIsNamedInRussian() {
     #expect(SpokenText.forListening("Готово, смотри https://example.com/x") == "Готово, смотри ссылка.")
   }
+
+  @Test func codeTablesAndNamesDoNotMakeARussianReplyEnglish() {
+    #expect(SpokenText.forListening("Готово: https://example.com/a\n(code block)") == "Готово: ссылка. Остальное на iPhone.")
+    #expect(SpokenText.forListening("Готово.\n| Project | State |\n|---|---|\n| SpecWeave | green |") == "Готово. Остальное на iPhone.")
+    #expect(SpokenText.listeningNote(for: "Спроси Percy про SpecWithCode").hasPrefix("(Сказано"))
+    #expect(SpokenText.listeningNote(for: "Ask Percy about the word привет") == SpokenText.listeningNote)
+  }
 }

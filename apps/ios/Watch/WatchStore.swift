@@ -301,7 +301,8 @@ final class WatchStore {
         let look = await self.link.send(.open(session.target))
         guard !Task.isCancelled, self.session === session else { return }
         if let chat = look.conversation { self.apply(chat, to: session) }
-        if round == 0, session.state.awaitingRun { session.state.failed(PhoneLinkCopy.noReplySeen) }
+        // An offline computer is its own state: it will pick the message up, and that stays on screen.
+        if round == 0, session.state.awaitingRun, !session.state.isOffline { session.state.failed(PhoneLinkCopy.noReplySeen) }
       }
       // Ten minutes on: say that the watch stopped looking, instead of thinking for ever.
       guard !Task.isCancelled, let self, let session, self.session === session, session.state.phase == .thinking else { return }
@@ -354,7 +355,10 @@ final class WatchStore {
     if session.state.phase == .listening {
       Task { await finishListening() }
     } else {
+      // Speaking again replaces the words on screen: with them still there the
+      // microphone would open behind them, with no way to close it.
       holdHeard()
+      session.state.discardDraft()
       Task { await startListening(session) }
     }
   }

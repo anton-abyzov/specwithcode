@@ -29,7 +29,8 @@ enum WatchTranscriber {
   private nonisolated static func recognize(_ file: URL, language: String?, hints: [String]) async -> WatchReply {
     let locale = language.map(Locale.init(identifier:)) ?? Locale.current
     guard let recognizer = SFSpeechRecognizer(locale: locale) ?? SFSpeechRecognizer(), recognizer.isAvailable else {
-      return .refused("Speech recognition is not available on your iPhone right now.")
+      // The watch dictates by itself instead.
+      return .refused(WatchBridge.noListeningMessage)
     }
     // The recording never leaves the iPhone. A language this iPhone cannot
     // recognize by itself is dictated on the watch instead.
