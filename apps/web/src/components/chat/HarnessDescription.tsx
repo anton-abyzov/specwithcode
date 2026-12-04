@@ -1,4 +1,5 @@
 import { maskEmail } from "@specweave-studio/shared/maskEmail";
+import { noModelsReason } from "./unlistedCustomModel";
 import { renderRich } from "../../i18n/rich";
 import { useTx } from "../../i18n";
 import type { ProviderInstanceEntry } from "../../providerInstances";
@@ -88,7 +89,8 @@ export function describeHarness(entry: ProviderInstanceEntry) {
         ? "Runtime unavailable. Open provider setup to check its executable or server."
         : entry.status !== "ready" || !entry.isAvailable
           ? (entry.snapshot.message ?? "Runtime is not ready. Open provider setup.")
-          : "Runtime ready. Model access and billing follow this instance's configuration.",
+          : (noModelsReason(entry.snapshot) ??
+            "Runtime ready. Model access and billing follow this instance's configuration."),
   };
 }
 

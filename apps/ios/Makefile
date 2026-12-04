@@ -5,12 +5,13 @@ SCHEME := SpecWithCode
 DESTINATION ?= generic/platform=iOS Simulator
 DERIVED_DATA ?= build/DerivedData
 
-.PHONY: project build test-core test-app shots fault-shots sim sim-build sim-test sim-smoke sim-run sim-stop testflight
+.PHONY: watch-build watch-shots watch-roundtrip project build test-core test-app shots fault-shots sim sim-build sim-test sim-smoke sim-run sim-stop testflight
 
 # The device viewer's stream script is bundled from the shared transport first.
+# WATCH=1 adds the Apple Watch app and its complication (project-watch.yml).
 project:
 	node Tools/generate-device-stream.mjs
-	xcodegen generate
+	xcodegen generate $(if $(filter 1,$(WATCH)),--spec project-watch.yml)
 
 build: project
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -destination '$(DESTINATION)' -derivedDataPath $(DERIVED_DATA) build
@@ -71,3 +72,13 @@ testflight:
 	  echo "usage: make testflight V=<version> B=<build> [NOTES=\"What to Test\"]" >&2; exit 2; \
 	fi
 	bash Tools/release.sh '$(V)' '$(B)' '$(subst ','\'',$(NOTES))'
+
+# The Apple Watch app in simulators; see Tools/watch.sh.
+watch-build:
+	bash Tools/watch.sh build
+
+watch-shots:
+	bash Tools/watch.sh shots
+
+watch-roundtrip:
+	bash Tools/watch.sh roundtrip

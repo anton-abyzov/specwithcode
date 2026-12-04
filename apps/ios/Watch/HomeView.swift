@@ -1,0 +1,112 @@
+import SwiftUI
+import SWCWatchCore
+
+struct HomeView: View {
+  let store: WatchStore
+
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 8) {
+        talkButton
+        if !store.isReachable {
+          Label(PhoneLinkCopy.looking, systemImage: "iphone.slash")
+            .font(.footnote)
+            .foregroundStyle(WatchTheme.warn)
+            .padding(.horizontal, 4)
+            .accessibilityIdentifier("looking-for-iphone")
+        }
+        if let reason = store.snapshot.emptyReason {
+          Text(reason)
+            .font(.footnote)
+            .foregroundStyle(WatchTheme.muted)
+            .padding(.horizontal, 4)
+            .accessibilityIdentifier("home-empty-reason")
+        }
+        list("Needs you", rows: store.snapshot.needsYou)
+        list("Recent", rows: store.snapshot.recent)
+      }
+      .padding(.horizontal, 2)
+    }
+    .toolbar {
+      ToolbarItem(placement: .topBarLeading) {
+        StateMark(phase: .ready, size: 26)
+          .accessibilityLabel("SpecWithCode")
+          .accessibilityHidden(false)
+      }
+      ToolbarItem(placement: .topBarTrailing) {
+        Button { store.showsSettings = true } label: { Image(systemName: "gearshape").foregroundStyle(WatchTheme.ink) }
+          .tint(WatchTheme.control)
+          .accessibilityLabel("Settings")
+          .accessibilityIdentifier("open-settings")
+      }
+    }
+  }
+
+  private var talkButton: some View {
+    Button { store.talk() } label: {
+      HStack(spacing: 6) {
+        Image(systemName: "waveform")
+        Text(store.coordinator.map { "Talk to \($0.title)" } ?? "Talk")
+          .lineLimit(1)
+          .minimumScaleFactor(0.75)
+      }
+      .font(.headline)
+      .foregroundStyle(.white)
+      .frame(maxWidth: .infinity, minHeight: 46)
+      .background(WatchTheme.tile, in: Capsule())
+    }
+    .buttonStyle(.plain)
+    .disabled(store.coordinator == nil)
+    .opacity(store.coordinator == nil ? 0.45 : 1)
+    .accessibilityIdentifier("talk")
+  }
+
+  @ViewBuilder
+  private func list(_ title: String, rows: [WatchThread]) -> some View {
+    if !rows.isEmpty {
+      Text(title)
+        .font(.footnote.weight(.semibold))
+        .foregroundStyle(WatchTheme.ink)
+        .padding(.top, 6)
+        .padding(.horizontal, 4)
+      ForEach(rows) { row in
+        Button { store.open(row) } label: { ThreadRow(row: row) }
+          .buttonStyle(.plain)
+      }
+    }
+  }
+}
+
+private struct ThreadRow: View {
+  let row: WatchThread
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      HStack(spacing: 5) {
+        if row.needsYou {
+          Circle().fill(WatchTheme.warn).frame(width: 7, height: 7)
+        } else if row.working {
+          Circle().fill(WatchTheme.iris).frame(width: 7, height: 7)
+        }
+        Text(row.title)
+          .font(.body)
+          .foregroundStyle(WatchTheme.ink)
+          .lineLimit(2)
+      }
+      Text(detail)
+        .font(.caption2)
+        .foregroundStyle(WatchTheme.muted)
+        .lineLimit(2)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.horizontal, 10)
+    .padding(.vertical, 8)
+    .background(WatchTheme.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    .accessibilityElement(children: .combine)
+  }
+
+  private var detail: String {
+    let when = row.updatedAt.formatted(.relative(presentation: .named))
+    return row.subtitle.isEmpty ? when : "\(when) · \(row.subtitle)"
+  }
+}

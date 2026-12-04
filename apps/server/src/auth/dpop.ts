@@ -19,7 +19,7 @@ import {
 import * as DpopReplayStore from "./DpopReplayStore.ts";
 
 /** Legacy secret store name prefix of DPoP replay markers drained by `replayMarkers`. */
-export const DPOP_REPLAY_MARKER_PREFIX = "dpop-proof-";
+export const DPOP_REPLAY_MARKER_PREFIX = DpopReplayStore.LEGACY_DPOP_REPLAY_MARKER_PREFIX;
 
 export const mapDpopFailureReason = (code: DpopVerificationFailureCodeType): DpopFailureReason => {
   switch (code) {

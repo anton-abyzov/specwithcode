@@ -1,0 +1,132 @@
+import Foundation
+
+/// Fixes what dictation commonly gets wrong before the person sees it: the
+/// product's own words and the names of their projects. The same terms as the
+/// desktop's product vocabulary (`apps/desktop/src/voice/productVocabulary.ts`).
+public enum HeardText {
+  /// Spoken forms and how they are written. Only forms that are not ordinary
+  /// English by themselves, so nothing a person meant is rewritten.
+  static let vocabulary: [(heard: String, written: String)] = [
+    ("spec with code", "SpecWithCode"), ("specwithcode", "SpecWithCode"),
+    ("spec weave", "SpecWeave"), ("spec wave", "SpecWeave"), ("specweave", "SpecWeave"),
+    ("work trees", "worktrees"), ("work tree", "worktree"),
+    ("v skill", "vskill"), ("ultra code", "Ultracode"),
+    ("claude code", "Claude Code"), ("codex", "Codex"), ("github", "GitHub"), ("git hub", "GitHub"),
+    ("mcp", "MCP"), ("percy", "Percy"),
+    // The same names as Russian dictation writes them.
+    ("перси", "Percy"), ("спеквив", "SpecWeave"), ("спек вив", "SpecWeave"), ("спек уив", "SpecWeave"),
+    ("спеквизкод", "SpecWithCode"), ("спек виз код", "SpecWithCode"), ("спек визкод", "SpecWithCode"),
+    ("клод код", "Claude Code"), ("кодекс", "Codex"), ("гитхаб", "GitHub"), ("гит хаб", "GitHub"),
+  ]
+
+  /// The product's words as a recognizer should hear them.
+  public static let hints = ["SpecWithCode", "SpecWeave", "Percy", "coordinator", "increment", "worktree", "vskill", "Claude Code", "Codex", "Ultracode", "MCP", "GitHub", "pull request", "handoff", "TestFlight"]
+
+  /// `names` are the person's own coordinators and projects, spelled as the app spells them.
+  public static func corrected(_ text: String, names: [String] = []) -> String {
+    var out = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    // Longer phrases first, so "work trees" is not caught by "work tree".
+    let own = names.map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.count >= 3 }.map { (heard: $0.lowercased(), written: $0) }
+    for term in (own + vocabulary).sorted(by: { $0.heard.count > $1.heard.count }) {
+      out = replacingWholeWords(term.heard, with: term.written, in: out)
+    }
+    return out
+  }
+
+  private static func replacingWholeWords(_ heard: String, with written: String, in text: String) -> String {
+    let words = heard.split(separator: " ").map { NSRegularExpression.escapedPattern(for: String($0)) }
+    // Spaces only between the words, and no hyphen, dot, slash or underscore
+    // beside them: "work-tree" or "git-hub.key" is something the person spelled.
+    let pattern = "(?<![\\p{L}\\p{N}._/-])" + words.joined(separator: "\\s+") + "(?![\\p{L}\\p{N}_/-]|\\.[\\p{L}\\p{N}])"
+    guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return text }
+    let range = NSRange(text.startIndex..., in: text)
+    return regex.stringByReplacingMatches(in: text, range: range, withTemplate: NSRegularExpression.escapedTemplate(for: written))
+  }
+}
+
+/// A reply as it is read aloud: the opening sentences, without what does not
+/// work by ear.
+public enum SpokenText {
+  public static let limit = 320
+  public static let more = "The rest is on your iPhone."
+  public static let moreInRussian = "Остальное на iPhone."
+
+  /// The closing sentence in the reply's own script, so one voice reads it all.
+  static func more(for text: String) -> String {
+    // Link addresses, code and table rows are not words: they never decide
+    // the language. Product and project names stay Latin in a Russian sentence.
+    let prose = text.split(whereSeparator: \.isNewline)
+      .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("|") }
+      .joined(separator: "\n")
+      .replacing("(code block)", with: "")
+      .replacing(/https?:\/\/\S+/, with: "")
+    let letters = prose.unicodeScalars.filter { CharacterSet.letters.contains($0) }
+    let cyrillic = letters.filter { (0x0400...0x04FF).contains($0.value) }.count
+    // Mostly Cyrillic, or opening in Cyrillic with a quarter of it: an English
+    // reply that quotes a Russian label stays English.
+    let opensInCyrillic = letters.first.map { (0x0400...0x04FF).contains($0.value) } ?? false
+    return cyrillic * 2 > letters.count || (opensInCyrillic && cyrillic * 4 >= letters.count) ? moreInRussian : more
+  }
+
+  /// What a spoken message carries so the answer suits the ear, in the language of the message.
+  public static func listeningNote(for text: String) -> String {
+    more(for: text) == moreInRussian
+      ? "(Сказано голосом с Apple Watch. Ответь двумя-тремя короткими фразами, которые удобно слушать.)"
+      : listeningNote
+  }
+
+  /// Whole sentences up to `limit` characters. Code blocks and link addresses
+  /// are left out; when something was cut, the last sentence says where it is.
+  public static func forListening(_ reply: String, limit: Int = limit) -> String {
+    var cut = false
+    var lines: [String] = []
+    // Words this adds are in the reply's language, so one voice reads it all.
+    let russian = more(for: reply) == moreInRussian
+    for raw in reply.split(whereSeparator: \.isNewline) {
+      var line = raw.trimmingCharacters(in: .whitespaces)
+      if line == "(code block)" { cut = true; continue }
+      // A table row does not work by ear.
+      if line.hasPrefix("|") { cut = true; continue }
+      if line.hasPrefix("• ") { line = String(line.dropFirst(2)) }
+      line = line.replacing(/https?:\/\/\S+/, with: russian ? "ссылка" : "a link")
+      guard !line.isEmpty else { continue }
+      if let last = line.last, !".!?:;…".contains(last) { line += "." }
+      lines.append(line)
+    }
+    let whole = lines.joined(separator: " ")
+    let more = more(for: whole)
+    guard whole.count > limit else { return cut && !whole.isEmpty ? "\(whole) \(more)" : whole }
+    var spoken = ""
+    for sentence in sentences(whole) {
+      if spoken.count + sentence.count + 1 > limit { break }
+      spoken += spoken.isEmpty ? sentence : " " + sentence
+    }
+    // One sentence longer than the limit is cut at a word.
+    if spoken.isEmpty {
+      let head = whole.prefix(limit)
+      spoken = String(head[..<(head.lastIndex(of: " ") ?? head.endIndex)]) + "…"
+    }
+    return "\(spoken) \(more)"
+  }
+
+  static func sentences(_ text: String) -> [String] {
+    var out: [String] = []
+    var current = ""
+    let characters = Array(text)
+    for (index, character) in characters.enumerated() {
+      current.append(character)
+      let next = index + 1 < characters.count ? characters[index + 1] : " "
+      if ".!?…".contains(character), next == " " {
+        out.append(current.trimmingCharacters(in: .whitespaces))
+        current = ""
+      }
+    }
+    let rest = current.trimmingCharacters(in: .whitespaces)
+    if !rest.isEmpty { out.append(rest) }
+    return out
+  }
+
+  /// A note for the assistant, added to a message sent by voice, so the answer
+  /// itself is short enough to listen to.
+  public static let listeningNote = "(Sent by voice from Apple Watch. Answer in two or three short sentences that work read aloud.)"
+}

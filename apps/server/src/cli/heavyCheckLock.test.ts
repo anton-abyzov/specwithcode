@@ -211,6 +211,7 @@ describe("heavy-check gate", () => {
     git("commit", "--quiet", "--allow-empty", "-m", "first");
     const expectedRef = git("rev-parse", "HEAD");
     const command = work("guarded", 0);
+    const receiptEvents: string[] = [];
     const messages: Array<string> = [];
     const options = {
       paths,
@@ -218,11 +219,20 @@ describe("heavy-check gate", () => {
       command,
       expectedRef,
       log: (line: string) => messages.push(line),
+      beforeSpawn: () => {
+        assert.isNotNull(readHolder(paths));
+        receiptEvents.push("beforeSpawn");
+      },
+      afterExit: () => {
+        assert.isNotNull(readHolder(paths));
+        receiptEvents.push("afterExit");
+      },
     };
     git("commit", "--quiet", "--allow-empty", "-m", "second");
 
     const refused = await runUnderHeavyCheckGate(options);
     assert.strictEqual(refused.exitCode, HEAVY_CHECK_EXIT_REF_MISMATCH);
+    assert.deepStrictEqual(receiptEvents, []);
     assert.strictEqual(NodeFS.readFileSync(log, "utf8"), "");
     assert.include(messages[0], git("rev-parse", "HEAD"));
     assert.isNull(readHolder(paths));
@@ -231,6 +241,7 @@ describe("heavy-check gate", () => {
     const ran = await runUnderHeavyCheckGate(options);
     assert.strictEqual(ran.exitCode, 0);
     assert.include(NodeFS.readFileSync(log, "utf8"), "start guarded");
+    assert.deepStrictEqual(receiptEvents, ["beforeSpawn", "afterExit"]);
   });
 
   it("starts the second command only after the first has exited, and says who it waits for", async () => {

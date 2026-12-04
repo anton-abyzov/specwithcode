@@ -48,6 +48,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
+import { projectBoardLeaseKey, withWorkspaceLease } from "../workspace/workspaceLease.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
@@ -737,6 +738,19 @@ export const layer: Layer.Layer<
         thread: projection.thread,
         modelSelection: run.modelSelection,
       });
+      // Synchronize with any in-flight board move on this project or checkout
+      // before opening the provider session or reading SpecWeave state. Because
+      // this run is already persisted as `starting` in SQLite, any board move
+      // acquiring the lease afterwards will observe the active run and reject.
+      const turnCwd = resolvedRuntimePolicy.cwd?.trim();
+      yield* withWorkspaceLease(
+        projectBoardLeaseKey(projection.thread.projectId),
+        turnCwd
+          ? withWorktreeFolderLease(turnCwd, Effect.void).pipe(
+              Effect.provide(worktreeRestoreContext),
+            )
+          : Effect.void,
+      );
       const existingSessionProjection = projection.providerSessions.find(
         (candidate) => candidate.id === providerSessionId,
       );

@@ -428,6 +428,9 @@ function baseSnapshot(
       : input.settings.agentId === "gemini" && (input.probe?.probe.models.length ?? 0) > 0
         ? { message: GEMINI_CATALOG_ACCESS_NOTE }
         : {}),
+    ...(readsCopilotUsage(input.settings) && input.probe?.probe.models.length === 0
+      ? { noModelsReason: COPILOT_NO_MODELS_MESSAGE }
+      : {}),
     models: withProviderListedFacts(
       modelsFromDiscovery(
         input.probe?.probe,
@@ -469,12 +472,15 @@ export function applyAcpRegistryLiveConfiguration(
   settings: Pick<AcpRegistrySettings, "customModels" | "agentId">,
   providerListed: ReadonlyArray<GeminiApiListedModel> = [],
 ): ServerProvider {
-  const { message: _staleProbeMessage, ...snapshot } = provider;
+  const { message: _staleProbeMessage, noModelsReason: _staleReason, ...snapshot } = provider;
   return {
     ...snapshot,
     status: provider.enabled ? "ready" : provider.status,
     ...(settings.agentId === "gemini" && configuration.models.length > 0
       ? { message: GEMINI_CATALOG_ACCESS_NOTE }
+      : {}),
+    ...(readsCopilotUsage(settings) && configuration.models.length === 0
+      ? { noModelsReason: COPILOT_NO_MODELS_MESSAGE }
       : {}),
     models: withProviderListedFacts(
       modelsFromDiscovery(configuration, settings.customModels, settings.agentId, providerListed),
@@ -513,6 +519,10 @@ const buildInitialAcpRegistrySnapshot = Effect.fn("AcpRegistryDriver.buildInitia
     });
   },
 );
+
+/** Copilot opened a session without naming a model: the picker can offer only "Default". */
+export const COPILOT_NO_MODELS_MESSAGE =
+  "Copilot opened a session but sent no list of models, so only Default can be picked. Check that this profile uses the GitHub account you expect and that its plan or company allows models, then sign in again or check the status.";
 
 /** Gemini CLI's Google sign-in, which Google closed to free personal accounts in November 2026. */
 const GEMINI_GOOGLE_SIGN_IN = "oauth-personal";
@@ -787,6 +797,17 @@ export const invalidateAcpRegistryCaches = (input: {
   readonly enrichment: Effect.Effect<void>;
 }): Effect.Effect<void> => input.copilotUsage.pipe(Effect.andThen(input.enrichment));
 
+/** A probe skipped because the agent was starting for a person runs once it is free. */
+export const probeWhenFree = <A, E, R>(
+  probe: Effect.Effect<Option.Option<A>, E, R>,
+  attempts = 50,
+): Effect.Effect<Option.Option<A>, E, R> =>
+  Effect.flatMap(probe, (answer) =>
+    Option.isSome(answer) || attempts <= 1
+      ? Effect.succeed(answer)
+      : Effect.sleep("500 millis").pipe(Effect.andThen(probeWhenFree(probe, attempts - 1))),
+  );
+
 /** Publishes local executable readiness without starting an ACP process. */
 export const checkAcpRegistryProviderReadiness = Effect.fn(
   "AcpRegistryDriver.checkProviderReadiness",
@@ -816,6 +837,7 @@ export const checkAcpRegistryProviderReadiness = Effect.fn(
     ? {
         ...snapshot,
         message: "Checking ACP authentication, models, and commands in the background...",
+        probing: true,
       }
     : snapshot;
 });
@@ -1103,42 +1125,54 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         ...(installedCommand
           ? { installProbe: { command: installedCommand, environment: processEnvironment } }
           : {}),
+        waitForEnrichment: true,
         enrichSnapshot: (input) =>
           Effect.flatMap(currentTeamRules, (rules) => {
             // The probe starts the agent, and a hold must not revive one the rules blocked.
             if (teamRulesDriverRefusal(rules, "acpRegistry") !== null) return Effect.void;
             const { snapshot, getSnapshot, publishSnapshot } = input;
             if (!snapshot.installed) return Effect.void;
+            const coordinator = Option.getOrUndefined(runtimeCoordinator);
             const publishEnrichment = (
-              Option.isSome(runtimeCoordinator)
-                ? runtimeCoordinator.value.runBackgroundProbe(
-                    effectiveConfig.source === "local"
-                      ? `local:${instanceId}`
-                      : effectiveConfig.agentId,
-                    enrichProviderCached(snapshot),
+              coordinator
+                ? probeWhenFree(
+                    coordinator.runBackgroundProbe(
+                      effectiveConfig.source === "local"
+                        ? `local:${instanceId}`
+                        : effectiveConfig.agentId,
+                      // Asked again here: a hold that landed while the probe waited must stop it.
+                      Effect.flatMap(currentTeamRules, (now) =>
+                        teamRulesDriverRefusal(now, "acpRegistry") !== null
+                          ? Effect.succeed(null)
+                          : enrichProviderCached(snapshot),
+                      ),
+                    ),
                   )
                 : enrichProviderCached(snapshot).pipe(Effect.map(Option.some))
             ).pipe(
               Effect.flatMap(
                 Option.match({
                   onNone: () => Effect.void,
-                  onSome: ({ provider, generation }) =>
-                    liveSnapshotSemaphore.withPermit(
-                      Ref.get(enrichmentCache).pipe(
-                        Effect.flatMap((current) =>
-                          current.generation === generation
-                            ? Ref.set(lastProbedAuth, provider.auth.status).pipe(
-                                Effect.andThen(withLiveRuntimeState(provider)),
-                                Effect.flatMap(publishSnapshot),
-                              )
-                            : Effect.void,
+                  onSome: (answer) =>
+                    answer === null
+                      ? Effect.void
+                      : liveSnapshotSemaphore.withPermit(
+                          Ref.get(enrichmentCache).pipe(
+                            Effect.flatMap((current) =>
+                              current.generation === answer.generation
+                                ? Ref.set(lastProbedAuth, answer.provider.auth.status).pipe(
+                                    Effect.andThen(withLiveRuntimeState(answer.provider)),
+                                    Effect.flatMap(publishSnapshot),
+                                  )
+                                : Effect.void,
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
                 }),
               ),
             );
             if (Option.isNone(runtimeCoordinator)) return publishEnrichment;
+            const checked = publishEnrichment.pipe(Effect.tap(() => input.settled));
 
             const publishLiveCommands = runtimeCoordinator.value.watchAvailableCommands(
               instanceId,
@@ -1187,12 +1221,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
                 ),
             );
             return Effect.all(
-              [
-                publishEnrichment,
-                publishLiveCommands,
-                publishLiveConfiguration,
-                publishUrlAuthAction,
-              ],
+              [checked, publishLiveCommands, publishLiveConfiguration, publishUrlAuthAction],
               {
                 concurrency: "unbounded",
                 discard: true,

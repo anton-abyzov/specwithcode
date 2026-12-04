@@ -5,10 +5,11 @@ import {
   type ProviderAuthState,
   type ServerProvider,
 } from "@specweave-studio/contracts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { visitElements } from "../../test/reactElementTree";
 import { reactHookHarness as hooks } from "../../test/reactHookHarness";
 
+const effects = vi.hoisted(() => [] as Array<() => void>);
 const state = vi.hoisted(() => ({
   auth: null as ProviderAuthState | null,
   queryError: null as string | null,
@@ -24,6 +25,7 @@ vi.mock("react", async (original) => {
     useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot(),
     useState: reactHookHarness.useState,
     useRef: reactHookHarness.useRef,
+    useEffect: (effect: () => void) => void effects.push(effect),
   };
 });
 vi.mock("react/compiler-runtime", async () => {
@@ -41,6 +43,7 @@ vi.mock("../../state/server", () => ({
     completeProviderAuth: "complete",
     cancelProviderAuth: "cancel",
     logoutProviderAuth: "logout",
+    refreshProviders: "refresh",
   },
 }));
 vi.mock("../../state/use-atom-command", () => ({
@@ -77,6 +80,7 @@ const provider = {
 } as ServerProvider;
 function render(overrides: Partial<Parameters<typeof ProviderAuthenticationSection>[0]> = {}) {
   hooks.beginRender();
+  effects.length = 0;
   return ProviderAuthenticationSection({
     environmentId: "m1" as never,
     environmentLabel: "M1",
@@ -88,7 +92,7 @@ function render(overrides: Partial<Parameters<typeof ProviderAuthenticationSecti
 }
 function text(value: unknown): string {
   if (typeof value === "string") return value;
-  if (Array.isArray(value)) return value.map(text).join(" ");
+  if (Array.isArray(value)) return value.map(text).filter(Boolean).join(" ");
   if (value && typeof value === "object" && "props" in value)
     return text((value as ReactElement<{ children: unknown }>).props.children);
   return "";
@@ -132,6 +136,114 @@ beforeEach(() => {
       deviceCode: { url: "https://github.com/login/device", userCode: "MONE-1111" },
     } as ProviderAuthState["interaction"],
   };
+});
+
+const runEffects = () => {
+  for (const effect of effects.splice(0)) effect();
+};
+
+describe("after and during sign-in", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("opens the page once, only in the desktop window that started the sign-in", async () => {
+    vi.stubGlobal("window", { desktopBridge: {} });
+    const waiting = state.auth!;
+    render();
+    runEffects();
+    expect(state.open).not.toHaveBeenCalled();
+
+    state.auth = { ...waiting, phase: "idle", flowId: null, interaction: null };
+    state.command.mockResolvedValue({ _tag: "Success", value: { flowId: "flow-m1" } });
+    click(render(), "Sign in");
+    for (let i = 0; i < 4; i += 1) await flush();
+    state.auth = waiting;
+    render();
+    runEffects();
+    render();
+    runEffects();
+    expect(state.open.mock.calls).toEqual([["https://github.com/login/device"]]);
+  });
+
+  it("never opens the page by itself in a browser", () => {
+    vi.stubGlobal("window", {});
+    render();
+    runEffects();
+    expect(state.open).not.toHaveBeenCalled();
+  });
+
+  it("opens the page for a sign-in this window started from outside the section", () => {
+    vi.stubGlobal("window", { desktopBridge: {} });
+    render({ autoStartedFlowId: "flow-m1" });
+    runEffects();
+    expect(state.open).toHaveBeenCalledTimes(1);
+  });
+
+  it("says why a check during a sign-in could not verify it", async () => {
+    const message = "Copilot did not start.";
+    const checked = { ...provider, auth: { status: "unknown" }, status: "warning", message };
+    state.command.mockResolvedValue({ _tag: "Success", value: { providers: [checked] } });
+    click(render(), "Check status");
+    for (let i = 0; i < 4; i += 1) await flush();
+    const tree = render() as ReactElement<{ status: unknown }>;
+    expect(text(tree.props.status)).toContain("Checked: sign-in could not be verified.");
+    expect(text(tree.props.status)).toContain(message);
+    // A finished sign-in page is not a verified sign-in.
+    state.auth = { ...state.auth!, phase: "succeeded", interaction: null };
+    const later = render() as ReactElement<{ status: unknown }>;
+    expect(text(later.props.status)).toContain("Checked: sign-in could not be verified.");
+    expect(text(later.props.status)).not.toContain("Checked: signed in.");
+  });
+
+  it("says an agent that is not installed is not installed", async () => {
+    state.auth = { ...state.auth!, phase: "idle", flowId: null, interaction: null };
+    state.command.mockResolvedValue({
+      _tag: "Success",
+      value: { providers: [{ ...provider, installed: false }] },
+    });
+    const props = { provider: { ...provider, installed: false } as ServerProvider };
+    click(render(props), "Check status");
+    for (let i = 0; i < 4; i += 1) await flush();
+    const tree = render(props) as ReactElement<{ status: unknown }>;
+    expect(text(tree.props.status)).toContain("Not installed on M1 yet.");
+  });
+
+  it("reads the status again when a sign-in ends", async () => {
+    vi.stubGlobal("window", {});
+    render();
+    runEffects();
+    state.command.mockResolvedValue({ _tag: "Success", value: { providers: [] } });
+    state.auth = { ...state.auth!, phase: "failed", interaction: null, message: "Expired" };
+    render();
+    runEffects();
+    await flush();
+    expect(state.command).toHaveBeenCalledWith("refresh", {
+      environmentId: "m1",
+      input: { instanceId: "copilot-m1", fresh: true },
+    });
+  });
+
+  it.each([
+    [{ status: "authenticated" }, "Success", "Checked: signed in."],
+    [{ status: "unauthenticated" }, "Success", "Checked: not signed in yet."],
+    [{ status: "unknown" }, "Success", "Checked: sign-in could not be verified."],
+    [{ status: "unknown" }, "Success", "The check did not finish. Try again in a moment.", true],
+    [{ status: "unknown" }, "Failure", "Could not check the sign-in. Try again."],
+  ])(
+    "always offers a check with a clear result: %j %s %s",
+    async (auth, tag, message, probing = false) => {
+      state.auth = { ...state.auth!, phase: "idle", flowId: null, interaction: null };
+      state.command.mockResolvedValue({
+        _tag: tag,
+        value: { providers: [{ ...provider, auth, probing }] },
+      });
+      // The row itself still shows the older state; the answer is what the check returned.
+      const props = { readOnly: true };
+      click(render(props), "Check status");
+      for (let i = 0; i < 4; i += 1) await flush();
+      const tree = render(props) as ReactElement<{ status: unknown }>;
+      expect(text(tree.props.status)).toContain(message);
+    },
+  );
 });
 
 describe("provider device consent", () => {

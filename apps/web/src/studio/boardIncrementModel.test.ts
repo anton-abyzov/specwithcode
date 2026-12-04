@@ -250,14 +250,18 @@ describe("columnWhy", () => {
     ).toBeNull();
   });
 
-  it("explains In review by the tasks", () => {
+  it("explains Ready to close by the tasks", () => {
     expect(
       columnWhy({
         card: card({ column: "review", status: "active", columnReason: "tasks" }),
         movedByThreads: false,
         threadsAtWork: 0,
       }),
-    ).toEqual({ column: "In review", because: "every task is done or skipped", status: "active" });
+    ).toEqual({
+      column: "Ready to close",
+      because: "every task is done or skipped",
+      status: "active",
+    });
   });
 
   it("explains Active by the ledger in one sentence", () => {

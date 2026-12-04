@@ -528,6 +528,10 @@ export interface RunOptions extends Omit<AcquireOptions, "onWait"> {
   readonly log?: (line: string) => void;
   readonly stdio?: NodeChildProcess.StdioOptions;
   readonly expectedRef?: string;
+  /** Runs right before spawning the command, once the gate is held. */
+  readonly beforeSpawn?: () => void;
+  /** Runs right after the command exits, while the gate is still held. */
+  readonly afterExit?: (result: Pick<RunResult, "exitCode" | "signal">) => void;
 }
 
 export interface RunResult {
@@ -540,7 +544,7 @@ export interface RunResult {
 
 const FORWARDED_SIGNALS: ReadonlyArray<NodeJS.Signals> = ["SIGINT", "SIGTERM", "SIGHUP"];
 
-function spawnAndWait(
+async function spawnAndWait(
   options: RunOptions,
   env: NodeJS.ProcessEnv,
   onSpawn: (child: NodeChildProcess.ChildProcess) => void,
@@ -557,10 +561,11 @@ function spawnAndWait(
       options.log?.(
         `checks: expected commit ${options.expectedRef}, found ${actual ?? "no readable HEAD"}. The command did not run.`,
       );
-      return Promise.resolve({ exitCode: HEAVY_CHECK_EXIT_REF_MISMATCH, signal: null });
+      return { exitCode: HEAVY_CHECK_EXIT_REF_MISMATCH, signal: null };
     }
   }
-  return new Promise((resolve) => {
+  options.beforeSpawn?.();
+  const result = await new Promise<Pick<RunResult, "exitCode" | "signal">>((resolve) => {
     const [file, ...args] = options.command;
     const child = NodeChildProcess.spawn(file!, args, {
       cwd: options.cwd ?? process.cwd(),
@@ -587,6 +592,8 @@ function spawnAndWait(
       });
     });
   });
+  options.afterExit?.(result);
+  return result;
 }
 
 /**

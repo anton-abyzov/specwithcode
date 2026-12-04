@@ -208,6 +208,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.projectsIncrementsList]: "projects",
   [WS_METHODS.projectsBoard]: "projects",
   [WS_METHODS.projectsBoardIncrement]: "projects",
+  [WS_METHODS.projectsBoardMove]: "projects",
   [WS_METHODS.projectsThreadIncrementLink]: "projects",
   [WS_METHODS.projectsCoordinatorMessages]: "projects",
   [WS_METHODS.projectsThreadReportSave]: "projects",

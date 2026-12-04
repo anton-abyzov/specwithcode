@@ -334,6 +334,10 @@ export function createProjectWorkspaceAtoms<R, E>(
       staleTimeMs: 5_000,
       idleTtlMs: 30_000,
     }),
+    boardMove: createEnvironmentRpcCommand(runtime, {
+      label: "project-workspace:board-move",
+      tag: WS_METHODS.projectsBoardMove,
+    }),
     threadIncrementLink: createEnvironmentRpcCommand(runtime, {
       label: "project-workspace:thread-increment-link",
       tag: WS_METHODS.projectsThreadIncrementLink,

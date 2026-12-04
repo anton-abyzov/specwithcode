@@ -13,7 +13,14 @@ import * as TestConsole from "effect/testing/TestConsole";
 import { Command } from "effect/cli";
 
 import { cli } from "../binCli.ts";
-import { CHECKS_COPY_EXIT_BUSY, CHECKS_COPY_EXIT_DIRTY, CHECKS_EXIT_USAGE } from "./checks.ts";
+import {
+  CHECKS_COPY_EXIT_BUSY,
+  CHECKS_COPY_EXIT_DIRTY,
+  CHECKS_EXIT_USAGE,
+  CHECKS_RECEIPT_DIR_ENV,
+  recordChecksRunReceipt,
+  snapshotGitStateForReceipt,
+} from "./checks.ts";
 import {
   HEAVY_CHECK_DIR_ENV,
   HEAVY_CHECK_EXIT_WAIT_TIMEOUT,
@@ -319,5 +326,153 @@ describe("specweave-studio checks", () => {
         assert.strictEqual(NodeFS.readFileSync(stray, "utf8"), "keep me");
       }),
     ),
+  );
+
+  it.effect(
+    "recordChecksRunReceipt writes and merges clean-HEAD receipts and skips dirty trees",
+    () =>
+      withRoot((root) =>
+        Effect.sync(() => {
+          const fixture = fixtureRepository(root);
+          const receiptDir = NodePath.join(root, "receipts");
+          const env = { [CHECKS_RECEIPT_DIR_ENV]: receiptDir };
+          const head = git(fixture.source, "rev-parse", "HEAD");
+
+          // Untracked .specweave metadata is allowed for receipts.
+          NodeFS.mkdirSync(NodePath.join(fixture.source, ".specweave"), { recursive: true });
+          NodeFS.writeFileSync(NodePath.join(fixture.source, ".specweave", "note.txt"), "ok");
+
+          const firstPath = recordChecksRunReceipt({
+            cwd: fixture.source,
+            command: ["pnpm", "test:unit"],
+            exitCode: 0,
+            env,
+          });
+          assert.strictEqual(firstPath, NodePath.join(receiptDir, `${head}.json`));
+          const secondPath = recordChecksRunReceipt({
+            cwd: fixture.source,
+            command: ["pnpm", "typecheck"],
+            exitCode: 0,
+            env,
+          });
+          assert.strictEqual(secondPath, firstPath);
+
+          const parsed = JSON.parse(NodeFS.readFileSync(firstPath!, "utf8")) as {
+            sha: string;
+            ok: boolean;
+            exitCode: number;
+            commands: ReadonlyArray<{
+              command: string;
+              argv: ReadonlyArray<string>;
+              runCwd: string;
+              ok: boolean;
+              exitCode: number;
+            }>;
+          };
+          assert.strictEqual(parsed.sha, head);
+          assert.strictEqual(parsed.ok, true);
+          assert.strictEqual(parsed.exitCode, 0);
+          assert.deepStrictEqual(
+            parsed.commands.map((c) => ({ argv: c.argv, runCwd: c.runCwd })),
+            [
+              { argv: ["pnpm", "test:unit"], runCwd: "." },
+              { argv: ["pnpm", "typecheck"], runCwd: "." },
+            ],
+          );
+
+          // Same command run from a subdirectory is stored separately by {runCwd, argv}.
+          const subDir = NodePath.join(fixture.source, "apps", "web");
+          NodeFS.mkdirSync(subDir, { recursive: true });
+          const subPath = recordChecksRunReceipt({
+            cwd: subDir,
+            command: ["pnpm", "test:unit"],
+            exitCode: 0,
+            env,
+          });
+          assert.strictEqual(subPath, firstPath);
+          const withSub = JSON.parse(NodeFS.readFileSync(firstPath!, "utf8")) as {
+            commands: ReadonlyArray<{ argv: ReadonlyArray<string>; runCwd: string }>;
+          };
+          assert.deepStrictEqual(
+            withSub.commands.map((c) => ({ argv: c.argv, runCwd: c.runCwd })),
+            [
+              { argv: ["pnpm", "test:unit"], runCwd: "." },
+              { argv: ["pnpm", "typecheck"], runCwd: "." },
+              { argv: ["pnpm", "test:unit"], runCwd: "apps/web" },
+            ],
+          );
+
+          // Mismatched beforeSnapshot (e.g. dirty before run or HEAD moved) skips receipt emission.
+          const cleanBefore = snapshotGitStateForReceipt(fixture.source);
+          assert.isNotNull(cleanBefore);
+          assert.isNull(
+            recordChecksRunReceipt({
+              cwd: fixture.source,
+              command: ["pnpm", "lint"],
+              exitCode: 0,
+              env,
+              beforeSnapshot: null,
+            }),
+          );
+          const nextHead = fixture.commit("second.txt", "v2");
+          assert.notStrictEqual(nextHead, head);
+          assert.isNull(
+            recordChecksRunReceipt({
+              cwd: fixture.source,
+              command: ["pnpm", "lint"],
+              exitCode: 0,
+              env,
+              beforeSnapshot: cleanBefore,
+            }),
+          );
+
+          // Any dirty file outside .specweave skips receipt emission even if showUntrackedFiles=no.
+          git(fixture.source, "config", "status.showUntrackedFiles", "no");
+          NodeFS.writeFileSync(NodePath.join(fixture.source, "dirty.txt"), "uncommitted");
+          const skipped = recordChecksRunReceipt({
+            cwd: fixture.source,
+            command: ["pnpm", "lint"],
+            exitCode: 0,
+            env,
+          });
+          assert.isNull(skipped);
+        }),
+      ),
+  );
+
+  it.effect(
+    "run records receipt for a command that legitimately exits 75, and skips on wait-timeout",
+    () =>
+      withRoot((root) =>
+        Effect.gen(function* () {
+          const fixture = fixtureRepository(root);
+          const receiptDir = NodePath.join(root, "receipts");
+          const head = git(fixture.source, "rev-parse", "HEAD");
+          const prevCwd = process.cwd();
+          process.chdir(fixture.source);
+          try {
+            const code = yield* runCli(
+              root,
+              ["checks", "run", "--", process.execPath, "-e", "process.exit(75)"],
+              { [CHECKS_RECEIPT_DIR_ENV]: receiptDir },
+            );
+            assert.strictEqual(code, HEAVY_CHECK_EXIT_WAIT_TIMEOUT);
+            const receiptPath = NodePath.join(receiptDir, `${head}.json`);
+            assert.isTrue(NodeFS.existsSync(receiptPath));
+            const parsed = JSON.parse(NodeFS.readFileSync(receiptPath, "utf8")) as {
+              ok: boolean;
+              exitCode: number;
+              commands: ReadonlyArray<{ exitCode: number; ok: boolean; runCwd: string }>;
+            };
+            assert.strictEqual(parsed.ok, false);
+            assert.strictEqual(parsed.exitCode, HEAVY_CHECK_EXIT_WAIT_TIMEOUT);
+            assert.strictEqual(parsed.commands[0]?.exitCode, HEAVY_CHECK_EXIT_WAIT_TIMEOUT);
+            assert.strictEqual(parsed.commands[0]?.ok, false);
+            assert.strictEqual(parsed.commands[0]?.runCwd, ".");
+          } finally {
+            process.chdir(prevCwd);
+          }
+        }),
+      ),
   );
 });

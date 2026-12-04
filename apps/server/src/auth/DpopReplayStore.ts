@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- node:sqlite holds the dedicated DPoP replay TTL store.
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
@@ -15,6 +16,9 @@ import * as ServerConfig from "../config.ts";
 /** SQLite database file inside `secretsDir` that stores active DPoP proof replay markers. */
 export const DPOP_REPLAY_DB_FILENAME = "dpop-replay.sqlite";
 
+/** Filename prefix used by pre-SQLite per-proof DPoP replay marker `.bin` files. */
+export const LEGACY_DPOP_REPLAY_MARKER_PREFIX = "dpop-proof-";
+
 /**
  * How long a consumed DPoP proof key stays recorded. Proofs are verified with
  * up to 5 seconds of future clock skew (`iat <= now + 5`) and 300 seconds of
@@ -24,6 +28,7 @@ export const DPOP_REPLAY_DB_FILENAME = "dpop-replay.sqlite";
 export const DPOP_REPLAY_TTL = Duration.minutes(10);
 
 const DPOP_REPLAY_TTL_MS = Duration.toMillis(DPOP_REPLAY_TTL);
+const RECOVERY_SENTINEL_SUFFIX = ".recovery-until";
 const DEFAULT_PRUNE_BATCH_SIZE = 1_000;
 const SQLITE_BUSY_TIMEOUT_MS = 250;
 const SQLITE_WAL_SIZE_LIMIT_BYTES = 8 * 1024 * 1024;
@@ -168,11 +173,107 @@ const quarantineCorruptDatabase = (dbPath: string, nowMs: number): string | null
   return quarantinePath;
 };
 
+const recoverySentinelPath = (dbPath: string): string => `${dbPath}${RECOVERY_SENTINEL_SUFFIX}`;
+
+const fsyncDirQuiet = (dirPath: string): void => {
+  let dirFd: number | null = null;
+  try {
+    dirFd = NodeFS.openSync(dirPath, "r");
+    NodeFS.fsyncSync(dirFd);
+  } catch {
+    // Directory fsync is unsupported on some platforms/filesystems (e.g. Windows).
+  } finally {
+    if (dirFd !== null) {
+      try {
+        NodeFS.closeSync(dirFd);
+      } catch {
+        // Ignore close errors.
+      }
+    }
+  }
+};
+
+const writeRecoverySentinel = (dbPath: string, failClosedUntilMs: number): void => {
+  if (dbPath === ":memory:") {
+    return;
+  }
+  const sentinelPath = recoverySentinelPath(dbPath);
+  const sentinelDir = NodePath.dirname(sentinelPath);
+  NodeFS.mkdirSync(sentinelDir, { recursive: true, mode: 0o700 });
+  const tempPath = `${sentinelPath}.${NodeCrypto.randomUUID()}.tmp`;
+  let fd: number | null = null;
+  try {
+    fd = NodeFS.openSync(tempPath, "wx", 0o600);
+    NodeFS.writeFileSync(fd, `${Math.trunc(failClosedUntilMs)}\n`, "utf8");
+    NodeFS.fsyncSync(fd);
+    NodeFS.closeSync(fd);
+    fd = null;
+    NodeFS.renameSync(tempPath, sentinelPath);
+    chmodQuiet(sentinelPath, 0o600);
+    fsyncDirQuiet(sentinelDir);
+  } catch (error) {
+    if (fd !== null) {
+      try {
+        NodeFS.closeSync(fd);
+      } catch {
+        // Ignore close errors while cleaning up temp sentinel.
+      }
+    }
+    try {
+      unlinkQuiet(tempPath);
+    } catch {
+      // Ignore cleanup errors.
+    }
+    throw error;
+  }
+};
+
+const readRecoverySentinel = (dbPath: string, nowMs: number): number => {
+  if (dbPath === ":memory:") {
+    return 0;
+  }
+  const sentinelPath = recoverySentinelPath(dbPath);
+  let raw: string;
+  try {
+    raw = NodeFS.readFileSync(sentinelPath, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+      return 0;
+    }
+    throw error;
+  }
+  const trimmed = raw.trim();
+  if (/^\d+$/.test(trimmed)) {
+    const parsed = Number(trimmed);
+    if (Number.isSafeInteger(parsed) && parsed > 0) {
+      if (parsed <= nowMs) {
+        try {
+          unlinkQuiet(sentinelPath);
+        } catch {
+          // Best-effort cleanup of expired recovery sentinel.
+        }
+        return 0;
+      }
+      return parsed;
+    }
+  }
+  // Corrupt sentinel file: fail closed for a fresh TTL window rather than failing open.
+  const fallbackUntilMs = nowMs + DPOP_REPLAY_TTL_MS;
+  try {
+    writeRecoverySentinel(dbPath, fallbackUntilMs);
+  } catch {
+    // Keep the in-memory fail-closed deadline even if rewriting fails.
+  }
+  return fallbackUntilMs;
+};
+
 const hasLegacyMarkerFile = (secretsDir: string, replayKey: string): boolean => {
   if (!SAFE_LEGACY_REPLAY_KEY.test(replayKey) || replayKey.includes("..")) {
     return false;
   }
-  return NodeFS.existsSync(NodePath.join(secretsDir, `${replayKey}.bin`));
+  return NodeFS.existsSync(
+    NodePath.join(secretsDir, `${LEGACY_DPOP_REPLAY_MARKER_PREFIX}${replayKey}.bin`),
+  );
 };
 
 const openDatabaseAt = (dbPath: string): OpenedDatabase => {
@@ -230,6 +331,7 @@ export const makeAtPath = (dbPath: string) =>
     const startedAtMs = yield* Clock.currentTimeMillis;
     let opened: OpenedDatabase | null = null;
     let closed = false;
+    let failClosedUntilMs: number | null = isMemory ? 0 : null;
 
     const closeOpenedQuiet = () => {
       if (opened !== null) {
@@ -243,16 +345,85 @@ export const makeAtPath = (dbPath: string) =>
       }
     };
 
-    const recoverFromCorruption = (operation: string, cause: unknown, nowMs: number) =>
+    const readActiveFailClosedUntilMs = (
+      operation: "open" | "has" | "record" | "prune",
+      nowMs: number,
+    ): Effect.Effect<number, DpopReplayStoreError> =>
+      Effect.try({
+        try: () => {
+          if (failClosedUntilMs === null) {
+            failClosedUntilMs = readRecoverySentinel(dbPath, nowMs);
+          }
+          if (failClosedUntilMs > 0 && nowMs >= failClosedUntilMs) {
+            failClosedUntilMs = 0;
+            try {
+              unlinkQuiet(recoverySentinelPath(dbPath));
+            } catch {
+              // Best-effort cleanup of expired recovery sentinel.
+            }
+          }
+          return failClosedUntilMs;
+        },
+        catch: (cause) => new DpopReplayStoreError({ operation, cause }),
+      });
+
+    const ensureNotInRecoveryWindow = (
+      operation: "has" | "record",
+      nowMs: number,
+    ): Effect.Effect<void, DpopReplayStoreError> =>
+      Effect.gen(function* () {
+        const activeUntilMs = yield* readActiveFailClosedUntilMs(operation, nowMs);
+        if (activeUntilMs > nowMs) {
+          return yield* new DpopReplayStoreError({
+            operation,
+            cause: new Error(
+              `DPoP replay store is in fail-closed corruption recovery window until ${activeUntilMs}.`,
+            ),
+          });
+        }
+      });
+
+    const recoverFromCorruption = (
+      operation: "open" | "has" | "record" | "prune",
+      cause: unknown,
+      nowMs: number,
+    ): Effect.Effect<void, DpopReplayStoreError> =>
       Effect.gen(function* () {
         closeOpenedQuiet();
+        const untilMs = Math.max(failClosedUntilMs ?? 0, nowMs + DPOP_REPLAY_TTL_MS);
+        failClosedUntilMs = untilMs;
+        // Persist the fail-closed deadline before moving or deleting the corrupt DB so a crash
+        // or persistence failure cannot leave a restart opening an empty replay store.
+        yield* Effect.try({
+          try: () => writeRecoverySentinel(dbPath, untilMs),
+          catch: (writeError) =>
+            new DpopReplayStoreError({
+              operation,
+              cause: writeError,
+            }),
+        }).pipe(
+          Effect.tapError((error) =>
+            Effect.logError(
+              "Failed to persist DPoP replay fail-closed recovery deadline; keeping corrupt database in place",
+              {
+                operation,
+                dbPath,
+                failClosedUntilMs: untilMs,
+                maxLostWindowMs: DPOP_REPLAY_TTL_MS,
+                sentinelWriteError: error.cause,
+                cause,
+              },
+            ),
+          ),
+        );
         const quarantinePath = quarantineCorruptDatabase(dbPath, nowMs);
         yield* Effect.logError(
-          "Quarantined corrupt DPoP replay SQLite database; recreating fresh store",
+          "Quarantined corrupt DPoP replay SQLite database; enforcing fail-closed recovery window",
           {
             operation,
             dbPath,
             quarantinePath,
+            failClosedUntilMs: untilMs,
             maxLostWindowMs: DPOP_REPLAY_TTL_MS,
             cause,
           },
@@ -334,8 +505,16 @@ export const makeAtPath = (dbPath: string) =>
 
     const has: DpopReplayStoreService["has"] = (replayKey) =>
       Effect.gen(function* () {
-        const handle = yield* ensureOpen();
+        if (closed) {
+          return yield* new DpopReplayStoreError({
+            operation: "has",
+            cause: new Error("DPoP replay store is closed."),
+          });
+        }
         const nowMs = yield* Clock.currentTimeMillis;
+        yield* ensureNotInRecoveryWindow("has", nowMs);
+        const handle = yield* ensureOpen();
+        yield* ensureNotInRecoveryWindow("has", nowMs);
         if (yield* checkLegacyWindow(replayKey, nowMs)) {
           return true;
         }
@@ -348,8 +527,16 @@ export const makeAtPath = (dbPath: string) =>
 
     const record: DpopReplayStoreService["record"] = (replayKey, options) =>
       Effect.gen(function* () {
-        const handle = yield* ensureOpen();
+        if (closed) {
+          return yield* new DpopReplayStoreError({
+            operation: "record",
+            cause: new Error("DPoP replay store is closed."),
+          });
+        }
         const nowMs = yield* Clock.currentTimeMillis;
+        yield* ensureNotInRecoveryWindow("record", nowMs);
+        const handle = yield* ensureOpen();
+        yield* ensureNotInRecoveryWindow("record", nowMs);
         if (yield* checkLegacyWindow(replayKey, nowMs)) {
           return yield* new DpopReplayAlreadyExistsError({ replayKey });
         }
@@ -371,6 +558,11 @@ export const makeAtPath = (dbPath: string) =>
             cause: new Error("DPoP replay store is closed."),
           });
         }
+        const nowMs = yield* Clock.currentTimeMillis;
+        const activeUntilMs = yield* readActiveFailClosedUntilMs("prune", nowMs);
+        if (activeUntilMs > nowMs) {
+          return 0;
+        }
         if (opened === null) {
           if (isMemory) {
             return 0;
@@ -384,7 +576,9 @@ export const makeAtPath = (dbPath: string) =>
           }
         }
         const handle = yield* ensureOpen();
-        const nowMs = yield* Clock.currentTimeMillis;
+        if ((yield* readActiveFailClosedUntilMs("prune", nowMs)) > nowMs) {
+          return 0;
+        }
         const batchSize = Math.max(1, Math.floor(options?.batchSize ?? DEFAULT_PRUNE_BATCH_SIZE));
         let totalRemoved = 0;
         while (true) {
