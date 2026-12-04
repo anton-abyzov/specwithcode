@@ -40,7 +40,15 @@ export const emptyState = (environmentId: string): WorkspaceState => ({
 });
 
 export const projectKey = (folder: string) => `project:${folder}`;
-export const routineKey = (folder: string, name: string) => `routine:${folder}::${name}`;
+/**
+ * A routine's key: by its id when the manifest gives one, so two routines may
+ * share a name and a rename keeps its record; by its name otherwise.
+ */
+export const routineKey = (folder: string, name: string, id?: string) =>
+  id === undefined ? `routine:${folder}::${name}` : `routine-id:${folder}::${id}`;
+/** The keys of the routines recorded under one project folder, in either form. */
+export const isRoutineKey = (key: string, folder: string) =>
+  key.startsWith(`routine:${folder}::`) || key.startsWith(`routine-id:${folder}::`);
 export const connectionKey = (folder: string, id: string) => `connection:${folder}::${id}`;
 export const tracksKey = (scope: string, track: TrackName) => `tracks:${scope}:${track}`;
 /** The scope word for the machine's own tracks; a project's scope is its folder. */
@@ -56,7 +64,7 @@ export const managedFolders = (state: WorkspaceState): ReadonlyArray<string> =>
 export const childKeys = (state: WorkspaceState, folder: string): ReadonlyArray<string> =>
   Object.keys(state.resources).filter(
     (key) =>
-      key.startsWith(`routine:${folder}::`) ||
+      isRoutineKey(key, folder) ||
       key.startsWith(`connection:${folder}::`) ||
       key.startsWith(`tracks:${folder}:`),
   );

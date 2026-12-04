@@ -34,7 +34,12 @@ export const applyPlan = (input: {
     if (planBlocked(plan)) {
       return { state: input.state, applied: [], failed: null, remaining: plan.changes };
     }
-    let state = withoutKeys(withEntries(input.state, plan.adopt), plan.forget);
+    // What the plan only notes (an entry already as asked, a flag such as
+    // `deletionProtection: false`, a record to drop) is written once every change has
+    // run. A run that stops part way records the changes it made and nothing else, so
+    // it can never arm a deletion or claim a resource its own change did not reach.
+    let state = input.state;
+    const recorded = new Set<string>();
     const applied: Array<Change> = [];
     for (const [index, change] of plan.changes.entries()) {
       const outcome = yield* input.live.run(change.operation, input.context).pipe(Effect.result);
@@ -54,10 +59,15 @@ export const applyPlan = (input: {
             ...(id === undefined ? {} : { id }),
           },
         });
+        recorded.add(change.record.key);
       }
       if (change.forget !== undefined) state = withoutKeys(state, change.forget);
       applied.push(change);
       if (input.onProgress !== undefined) yield* input.onProgress(change, state);
     }
+    const adopted = Object.fromEntries(
+      Object.entries(plan.adopt).filter(([key]) => !recorded.has(key)),
+    );
+    state = withoutKeys(withEntries(state, adopted), plan.forget);
     return { state, applied, failed: null, remaining: [] };
   });

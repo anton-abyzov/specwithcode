@@ -167,8 +167,8 @@ export interface LiveWorkspaceSnapshot {
   readonly providers: ReadonlyArray<string>;
   /** The driver behind each provider instance, which is what team rules name. */
   readonly providerDrivers: Readonly<Record<string, string>>;
-  /** Whether the machine has a public address for webhook routines. */
-  readonly webhooksReachable: boolean;
+  /** Whether the machine has a public address for webhook routines; null when nothing shows it yet. */
+  readonly webhooksReachable: boolean | null;
 }
 
 /** `<provider>/<model>` split at the first `/`; null when it is not that. */
@@ -197,4 +197,10 @@ export const sameValue = (left: unknown, right: unknown): boolean =>
 export const trackRow = (
   model: string,
   options: Readonly<Record<string, string | boolean>> = {},
-): TrackRow => ({ model, options: sortedRecord(options) });
+): TrackRow => ({
+  model,
+  // Off is an option's absence in the app, so `false` and left out are one row.
+  options: sortedRecord(
+    Object.fromEntries(Object.entries(options).filter(([, value]) => value !== false)),
+  ),
+});

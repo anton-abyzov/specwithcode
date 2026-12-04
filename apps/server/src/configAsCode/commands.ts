@@ -97,29 +97,24 @@ const readSecret = (env: CommandEnv, root: string, secretRef: string) =>
     return text === undefined || text.trim().length === 0 ? null : trimmed(text).trim();
   });
 
-const secretRefsOf = (desired: DesiredWorkspace): ReadonlyArray<string> => [
-  ...new Set(
-    desired.projects.flatMap((project) => [
-      ...project.routines.flatMap((routine) =>
-        routine.signatureSecret === null ? [] : [routine.signatureSecret.secretRef],
-      ),
-      ...project.connections.flatMap((connection) =>
-        Object.values(connection.env).flatMap((reference) =>
-          reference === null ? [] : [reference.secretRef],
-        ),
-      ),
-    ]),
-  ),
-];
-
 interface Prepared {
   readonly desired: DesiredWorkspace;
   readonly plan: Plan;
   readonly state: WorkspaceState;
 }
 
-/** Reads the manifest, passes the target guard, then reads the app and plans. */
-const prepare = (env: CommandEnv, input: ManifestInput) =>
+/** What the manifest check needs: files and this machine's id, and nothing of the app. */
+export type ManifestEnv = Pick<CommandEnv, "environmentId" | "readFile" | "resolve">;
+
+/**
+ * Reads the manifest and passes the target guard. It asks the app for nothing,
+ * so the command line runs it before it opens any connection: a file for
+ * another machine, or one holding a secret value, is refused with the app untouched.
+ */
+export const checkManifest = (
+  env: ManifestEnv,
+  input: ManifestInput,
+): Effect.Effect<DesiredWorkspace | CommandResult> =>
   Effect.gen(function* () {
     const text = yield* env.readFile(input.file);
     if (text === undefined) {
@@ -141,10 +136,17 @@ const prepare = (env: CommandEnv, input: ManifestInput) =>
         input.json,
       );
     }
-    const desired = parsed.workspace;
-    // The guard: nothing else is read from the app, and nothing written, for another machine's file.
-    const guard = targetRefusal(desired.target, env.environmentId);
+    // The guard: nothing is read from the app, and nothing written, for another machine's file.
+    const guard = targetRefusal(parsed.workspace.target, env.environmentId);
     if (guard !== null) return refused(guard, input.json);
+    return parsed.workspace;
+  });
+
+/** Checks the manifest, then reads the app and plans. */
+const prepare = (env: CommandEnv, input: ManifestInput) =>
+  Effect.gen(function* () {
+    const desired = yield* checkManifest(env, input);
+    if (isResult(desired)) return desired;
 
     const state = readState(yield* env.readFile(env.statePath), env.environmentId);
     const live = yield* env.live.snapshot({
@@ -158,10 +160,6 @@ const prepare = (env: CommandEnv, input: ManifestInput) =>
         ]),
       ],
     });
-    const available = new Set<string>();
-    for (const secretRef of secretRefsOf(desired)) {
-      if ((yield* readSecret(env, input.root, secretRef)) !== null) available.add(secretRef);
-    }
     const existing = new Set<string>();
     for (const project of desired.projects) {
       if (yield* env.folderExists(project.folder)) existing.add(project.folder);
@@ -170,21 +168,34 @@ const prepare = (env: CommandEnv, input: ManifestInput) =>
       desired.teamRules === undefined
         ? undefined
         : yield* env.rules({ root: input.root, file: desired.teamRules, live });
-    const plan = buildPlan({
-      desired,
-      live,
-      state,
-      checks: {
-        secretAvailable: (secretRef) => available.has(secretRef),
-        folderExists: (folder) => existing.has(folder),
-        now: env.now,
-        ...(rules === undefined ? {} : { rules }),
-      },
+    const planWith = (secretAvailable: (secretRef: string) => boolean) =>
+      buildPlan({
+        desired,
+        live,
+        state,
+        checks: {
+          secretAvailable,
+          folderExists: (folder) => existing.has(folder),
+          now: env.now,
+          ...(rules === undefined ? {} : { rules }),
+        },
+      });
+    // Only the references a change would write are looked at: a first pass finds which
+    // those are, and a file that changes no secret reads none.
+    const needed = new Set<string>();
+    planWith((secretRef) => {
+      needed.add(secretRef);
+      return true;
     });
+    const available = new Set<string>();
+    for (const secretRef of needed) {
+      if ((yield* readSecret(env, input.root, secretRef)) !== null) available.add(secretRef);
+    }
+    const plan = planWith((secretRef) => available.has(secretRef));
     return { desired, plan, state } satisfies Prepared;
   });
 
-const isResult = (value: Prepared | CommandResult): value is CommandResult => "exitCode" in value;
+const isResult = (value: object): value is CommandResult => "exitCode" in value;
 
 export const runPlan = (
   env: CommandEnv,
@@ -210,7 +221,10 @@ export const runPlan = (
 
 export const runApply = (
   env: CommandEnv,
-  input: ManifestInput,
+  input: ManifestInput & {
+    /** Let a project's deletion delete the threads it still has. */
+    readonly deleteThreads?: boolean;
+  },
 ): Effect.Effect<CommandResult, LiveWorkspaceError> =>
   Effect.gen(function* () {
     const prepared = yield* prepare(env, input);
@@ -226,16 +240,25 @@ export const runApply = (
         err: "Nothing was changed.",
       };
     }
+    // A state file that cannot be written loses only the memory of this run: deletions
+    // stay refused. The run says so instead of failing changes it already made.
+    let stateWarning = "";
     const saveState = (next: WorkspaceState) =>
-      // A state file that cannot be written loses only the memory of this run; deletions stay refused.
       printState(next) === printState(state)
         ? Effect.void
-        : env.writeFile(env.statePath, printState(next)).pipe(Effect.ignore);
+        : env.writeFile(env.statePath, printState(next)).pipe(
+            Effect.catch((error) =>
+              Effect.sync(() => {
+                stateWarning = `The record of this apply was not saved (${error.message}). Until it is, apply deletes nothing it made here.`;
+              }),
+            ),
+          );
     const result = yield* applyPlan({
       plan,
       state,
       live: env.live,
       context: {
+        deleteThreads: input.deleteThreads === true,
         secret: (secretRef) =>
           Effect.gen(function* () {
             const value = yield* readSecret(env, input.root, secretRef);
@@ -273,12 +296,20 @@ export const runApply = (
           null,
           2,
         ),
-        err: result.failed === null ? "" : summary,
+        err: [result.failed === null ? "" : summary, stateWarning].filter(Boolean).join("\n"),
       };
     }
     return result.failed === null
-      ? { exitCode: EXIT_OK, out: [planText, summary].filter(Boolean).join("\n"), err: "" }
-      : { exitCode: EXIT_REFUSED, out: planText, err: summary };
+      ? {
+          exitCode: EXIT_OK,
+          out: [planText, summary].filter(Boolean).join("\n"),
+          err: stateWarning,
+        }
+      : {
+          exitCode: EXIT_REFUSED,
+          out: planText,
+          err: [summary, stateWarning].filter(Boolean).join("\n"),
+        };
   });
 
 export interface ExportInput {

@@ -47,6 +47,8 @@ import {
   runApply,
   runExport,
   runPlan,
+  checkManifest,
+  type ManifestInput,
 } from "../configAsCode/commands.ts";
 import {
   type LiveTransports,
@@ -160,9 +162,40 @@ interface LocationFlags {
   readonly state: Option.Option<string>;
 }
 
+/**
+ * The manifest checked with nothing but this machine's files: its shape, the
+ * ban on secret values, and the target against the id this home holds. It runs
+ * before any connection to the app is opened, so a refused file leaves the app
+ * untouched. Undefined means the file may go on to the app.
+ */
+const refusedBeforeTheApp = (flags: LocationFlags, input: ManifestInput) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const config = yield* resolveCliAuthConfig(
+      { baseDir: flags.baseDir },
+      yield* GlobalFlag.LogLevel,
+    );
+    const environmentId = (yield* fs
+      .readFileString(config.environmentIdPath)
+      .pipe(Effect.orElseSucceed(() => ""))).trim();
+    // A home with no id yet has no app to protect; the running-app check says so next.
+    if (environmentId.length === 0) return undefined;
+    const checked = yield* checkManifest(
+      {
+        environmentId,
+        readFile: (path) => fs.readFileString(path).pipe(Effect.orElseSucceed(() => undefined)),
+        resolve: (root, folder) => real(NodePath.resolve(root, folder)),
+      },
+      input,
+    );
+    return "exitCode" in checked ? checked : undefined;
+  });
+
 /** Runs `use` against the app running from this home, with every call it needs opened once. */
 const withRunningApp = <A>(
   flags: LocationFlags,
+  /** What the routine tools are opened for: reading for `plan` and `export`. */
+  mcpAccess: "read-only" | "full-access",
   use: (env: CommandEnv) => Effect.Effect<A, LiveWorkspaceError>,
 ) =>
   Effect.gen(function* () {
@@ -180,7 +213,7 @@ const withRunningApp = <A>(
     if (Option.isNone(access)) {
       return yield* new LiveWorkspaceError({
         reason:
-          "SpecWithCode is not running on this machine. Open the app or run `specweave-studio start`, then try again. A manifest is applied by the machine it names.",
+          "SpecWithCode is not running on this machine. Open the app or run `specwithcode start`, then try again. A manifest is applied by the machine it names.",
       });
     }
     // `liveServiceAccess` confirmed the service answering is this home's, by this id.
@@ -211,7 +244,12 @@ const withRunningApp = <A>(
     );
 
     return yield* withStudioMcp(
-      { baseDir: flags.baseDir, url: Option.none(), token: Option.none(), access: Option.none() },
+      {
+        baseDir: flags.baseDir,
+        url: Option.none(),
+        token: Option.none(),
+        access: Option.some(mcpAccess),
+      },
       (session) =>
         Effect.gen(function* () {
           const client = yield* RpcClient.make(WsRpcGroup);
@@ -425,15 +463,24 @@ export const planCommand = Command.make("plan", workspaceFlags).pipe(
     Effect.fn("cli.workspace.plan")(function* (flags) {
       const cwd = yield* HostProcessWorkingDirectory;
       const manifest = locateManifest(cwd, Option.getOrUndefined(flags.file));
-      const result = yield* withRunningApp(flags, (env) =>
-        runPlan(env, { ...manifest, json: flags.json, display: shown(cwd, manifest.file) }),
-      );
+      const input = { ...manifest, json: flags.json, display: shown(cwd, manifest.file) };
+      const result =
+        (yield* refusedBeforeTheApp(flags, input)) ??
+        (yield* withRunningApp(flags, "read-only", (env) => runPlan(env, input)));
       return yield* report(result);
     }, reportFailures),
   ),
 );
 
-export const applyCommand = Command.make("apply", workspaceFlags).pipe(
+export const applyCommand = Command.make("apply", {
+  ...workspaceFlags,
+  deleteThreads: Flag.Boolean("delete-threads").pipe(
+    Flag.withDescription(
+      "Let the deletion of a project delete the threads it still has. Without it, such a project is left as it is and the run stops there.",
+    ),
+    Flag.withDefault(false),
+  ),
+}).pipe(
   Command.withDescription(
     `Make this machine match ${MANIFEST_PATH}: its projects, model tracks, routines, connections and skills. Refuses a file for another machine, a secret value in the file, and the deletion of anything still protected.`,
   ),
@@ -441,9 +488,15 @@ export const applyCommand = Command.make("apply", workspaceFlags).pipe(
     Effect.fn("cli.workspace.apply")(function* (flags) {
       const cwd = yield* HostProcessWorkingDirectory;
       const manifest = locateManifest(cwd, Option.getOrUndefined(flags.file));
-      const result = yield* withRunningApp(flags, (env) =>
-        runApply(env, { ...manifest, json: flags.json, display: shown(cwd, manifest.file) }),
-      );
+      const input = {
+        ...manifest,
+        json: flags.json,
+        display: shown(cwd, manifest.file),
+        deleteThreads: flags.deleteThreads,
+      };
+      const result =
+        (yield* refusedBeforeTheApp(flags, input)) ??
+        (yield* withRunningApp(flags, "full-access", (env) => runApply(env, input)));
       return yield* report(result);
     }, reportFailures),
   ),
@@ -489,6 +542,7 @@ export const exportCommand = Command.make("export", {
       const root = out === "-" || Option.isNone(flags.out) ? located.root : rootOfManifest(out);
       const result = yield* withRunningApp(
         { baseDir: flags.baseDir, state: Option.none() },
+        "read-only",
         (env) =>
           runExport(env, {
             out,

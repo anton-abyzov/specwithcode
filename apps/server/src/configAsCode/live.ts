@@ -137,6 +137,8 @@ export const tracksOfSettings = (scope: unknown): Tracks => {
 export const tracksPatch = (
   operation: Extract<Operation, { type: "tracks" }>,
   project: { readonly id: string; readonly current: unknown } | null,
+  /** The machine's settings as they are, for a machine-scope operation. */
+  machine?: unknown,
 ): Json => {
   const lanes: Record<string, unknown> = {};
   for (const name of ["daily", "complex"] as const) {
@@ -145,8 +147,11 @@ export const tracksPatch = (
   }
   const reviewers = operation.set.review?.map(selectionOfRow);
   if (project === null) {
+    // The app replaces `modelLanes` whole and reads a lane left out as empty, so the
+    // lane this operation does not set is sent back as it is.
+    const kept = isRecord(machine) && isRecord(machine.modelLanes) ? machine.modelLanes : {};
     return {
-      ...(Object.keys(lanes).length === 0 ? {} : { modelLanes: lanes }),
+      ...(Object.keys(lanes).length === 0 ? {} : { modelLanes: { ...kept, ...lanes } }),
       ...(reviewers === undefined ? {} : { adversarialReview: { reviewers } }),
     };
   }
@@ -313,6 +318,8 @@ const connectionOf = (row: Json): LiveConnection => ({
 export interface ApplyContext {
   /** The value a reference names, read on this machine. Called only for a write. */
   readonly secret: (secretRef: string) => Call<string>;
+  /** Whether deleting a project may delete the threads it still has. */
+  readonly deleteThreads?: boolean;
 }
 
 export interface LiveWorkspace {
@@ -403,8 +410,11 @@ export const makeLiveWorkspace = (transports: LiveTransports): LiveWorkspace => 
           providers.map((provider) => [provider.instanceId, provider.driver]),
         ),
         // A webhook routine the app gave no public URL means the machine has none to give.
+        // With no webhook routine yet there is nothing to tell by.
         webhooksReachable:
-          webhooks.length === 0 || webhooks.some((task) => typeof task.webhookUrl === "string"),
+          webhooks.length === 0
+            ? null
+            : webhooks.some((task) => typeof task.webhookUrl === "string"),
       } satisfies LiveWorkspaceSnapshot;
     });
 
@@ -423,22 +433,28 @@ export const makeLiveWorkspace = (transports: LiveTransports): LiveWorkspace => 
     Effect.gen(function* () {
       const projectId = yield* projectIdOf(operation.folder);
       const { connection } = operation;
+      const existing = (yield* transports.connections(projectId))
+        .map(connectionOf)
+        .find((candidate) => candidate.id === connection.id);
+      const sameKeys =
+        existing !== undefined &&
+        JSON.stringify([...existing.envKeys].toSorted()) ===
+          JSON.stringify([...connection.envKeys].toSorted());
       const config = {
         name: connection.name,
         command: connection.command,
         args: connection.args,
-        envKeys: connection.envKeys,
+        // The app tells a changed command by the order of these too, and drops the stored
+        // values of a changed one, so the same names go back in the order it has them.
+        envKeys: sameKeys && existing !== undefined ? existing.envKeys : connection.envKeys,
       };
-      const existing = (yield* transports.connections(projectId))
-        .map(connectionOf)
-        .find((candidate) => candidate.id === connection.id);
       const sameConfig =
         existing !== undefined &&
         existing.status !== "revoked" &&
         existing.command === config.command &&
         existing.name === config.name &&
         JSON.stringify(existing.args) === JSON.stringify(config.args) &&
-        JSON.stringify([...existing.envKeys].toSorted()) === JSON.stringify(config.envKeys);
+        sameKeys;
       let revision = operation.expectedRevision;
       let stored = existing;
       if (!sameConfig) {
@@ -504,12 +520,12 @@ export const makeLiveWorkspace = (transports: LiveTransports): LiveWorkspace => 
     Effect.gen(function* () {
       switch (operation.type) {
         case "tracks": {
+          const settings = yield* transports.settings;
           if (operation.scope === MACHINE_SCOPE) {
-            yield* transports.updateSettings(tracksPatch(operation, null));
+            yield* transports.updateSettings(tracksPatch(operation, null, settings));
             return {};
           }
           const projectId = yield* projectIdOf(operation.scope);
-          const settings = yield* transports.settings;
           yield* transports.updateSettings(
             tracksPatch(operation, { id: projectId, current: overridesOf(settings, projectId) }),
           );
@@ -547,12 +563,24 @@ export const makeLiveWorkspace = (transports: LiveTransports): LiveWorkspace => 
           });
           return {};
         case "project.delete":
-          yield* transports.mutateProject({
-            type: "project.delete",
-            projectId: operation.id,
-            // The manifest's two applies are the confirmation the app asks a person to type.
-            confirmationTitle: operation.name,
-          });
+          yield* transports
+            .mutateProject({
+              type: "project.delete",
+              projectId: operation.id,
+              // The app deletes a project that has threads only when told to, with its
+              // title typed back. `apply --delete-threads` is that instruction.
+              ...(context.deleteThreads ? { force: true, confirmationTitle: operation.name } : {}),
+            })
+            .pipe(
+              Effect.mapError((error) =>
+                context.deleteThreads === true
+                  ? error
+                  : // The app answers a project that still has threads with a bare refusal.
+                    new LiveWorkspaceError({
+                      reason: `${error.message} A project that still has threads is deleted only together with them: run apply again with --delete-threads to do that, or delete the project in the app.`,
+                    }),
+              ),
+            );
           return {};
         case "routine.create": {
           const projectId = yield* projectIdOf(operation.folder);

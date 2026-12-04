@@ -136,7 +136,7 @@ specwithcode plan || echo "this machine has drifted from the file"
 
 ### The target guard
 
-The file names the machine it is for. `export` writes this machine's id. `plan` and `apply` compare it with the running app before they read or write anything else, and refuse a file for another machine:
+The file names the machine it is for. `export` writes this machine's id. `plan` and `apply` compare it with this machine's own id before they open any connection to the app, and refuse a file for another machine:
 
 ```text
 This file is for the machine 56faba07-…, and this machine is 9c1e44d2-…. Nothing was read or changed.
@@ -155,7 +155,7 @@ secretRef: file:.secrets/webhook # a file, relative to the repository root
 
 A manifest with a secret value in it (a `secret:`, `token:` or `value:` key, or a connection variable set to anything but a reference) is refused when it is read, with the place of the field and without printing the value.
 
-`apply` reads a referenced secret only when a change needs it: when the routine or connection is created, when the reference changes, or when you raise `secretVersion` to rotate it. The value goes to the app's own secret store. It never appears in plan output, `--json`, the state file or an error. The app never returns a stored secret, so `export` writes a reference name for you to point at your own source, and an export applied as it is reads no secret at all.
+`apply` reads a referenced secret only when a change needs it: when the routine or connection is created, when the reference changes, or when you raise `secretVersion` to rotate it. `plan` looks at the same references, and only those, to tell you when one cannot be read. The value goes to the app's own secret store. It never appears in plan output, `--json`, the state file or an error. The app never returns a stored secret, so `export` writes a reference name for you to point at your own source, and an export applied as it is reads no secret at all.
 
 When a connection's command, arguments or variables change, the app drops the values stored for it, so that a token given to one command never reaches another. The plan shows those values being written again.
 
@@ -167,7 +167,11 @@ A project and a routine are protected unless the file says `deletionProtection: 
 Refused: projects[0].routines: routine "Disk watch" is protected, so removing it from the file does not delete it. Put it back with deletionProtection: false, apply, then remove it.
 ```
 
-A refusal stops the whole run: nothing else in that plan is applied. To delete, set `deletionProtection: false` on the entry and apply; then remove the entry and apply again. Deleting a project removes its threads, routines and connections from the app. The folder and its files stay.
+A refusal stops the whole run: nothing else in that plan is applied. To delete, set `deletionProtection: false` on the entry and apply; then remove the entry and apply again. Deleting a project removes its routines and connections from the app. The folder and its files stay.
+
+A project that still has threads is a third step. Deleting it deletes those threads, so `apply` stops there and says so until you run `specwithcode apply --delete-threads`. The app still refuses while one of those threads is working.
+
+A run that stops part way records only the changes it made. Lowering `deletionProtection` in a run that fails does not count as the first apply.
 
 Only what an earlier `apply` managed can ever be deleted. A routine or project that was never in the file is left alone, and the plan says how many there are.
 
@@ -185,7 +189,7 @@ A connection removed from the file is turned off (revoked) and its stored values
 - a secret reference that cannot be read, when a change needs it;
 - a GitHub guard on a webhook with no signature check.
 
-These are errors, and `apply` changes nothing while one stands. Warnings do not stop it: a webhook routine on a machine with no public address, a `once` time already past, an allowed tool the connection did not offer when the app last checked it.
+These are errors, and `apply` changes nothing while one stands. Warnings do not stop it: a webhook routine on a machine with no public address (before the machine has any webhook routine the plan cannot tell, and says that instead), a `once` time already past, an allowed tool the connection did not offer when the app last checked it.
 
 ## What `apply` remembers
 

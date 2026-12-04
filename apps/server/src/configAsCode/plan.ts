@@ -44,6 +44,7 @@ import {
   childKeys,
   connectionKey,
   projectKey,
+  isRoutineKey,
   routineKey,
   tracksKey,
 } from "./state.ts";
@@ -370,14 +371,24 @@ export const buildPlan = (input: {
   ) => {
     const claimed = new Set<string>();
     const candidates = liveProject?.routines ?? [];
+    const recordedHere = Object.entries(state.resources).filter(([key]) =>
+      isRoutineKey(key, project.folder),
+    );
+    // State keys an entry of the file answers for, so they are not read as dropped.
+    const answered = new Set<string>();
     for (const [index, routine] of project.routines.entries()) {
       const at = `${path}.routines[${index}]`;
-      const key = routineKey(project.folder, routine.name);
-      const recorded = state.resources[key];
+      const key = routineKey(project.folder, routine.name, routine.id);
+      answered.add(key);
+      const direct = state.resources[key];
       const label = `routine "${routine.name}" in ${project.name}`;
       let match: LiveRoutine | undefined;
-      const boundId = routine.id ?? recorded?.id;
-      if (boundId !== undefined) match = candidates.find((candidate) => candidate.id === boundId);
+      const boundId = routine.id ?? direct?.id;
+      if (boundId !== undefined) {
+        match = candidates.find(
+          (candidate) => candidate.id === boundId && !claimed.has(candidate.id),
+        );
+      }
       if (match === undefined && routine.id !== undefined && liveProject !== undefined) {
         errors.push({
           path: `${at}.id`,
@@ -420,6 +431,18 @@ export const buildPlan = (input: {
         continue;
       }
       claimed.add(match.id);
+      // The same routine may be on record under another key: before the entry was
+      // given an id, or under the name it had. That record moves to this key.
+      const matchedId = match.id;
+      const earlier =
+        direct === undefined
+          ? recordedHere.find(([otherKey, entry]) => otherKey !== key && entry.id === matchedId)
+          : undefined;
+      const recorded = direct ?? earlier?.[1];
+      if (earlier !== undefined) {
+        answered.add(earlier[0]);
+        forget.push(earlier[0]);
+      }
       const details = [...routineDiff(routine, match)];
       const known = recorded?.secrets?.signature;
       // With nothing recorded and a secret already in the app, the entry is adopted as it is.
@@ -463,12 +486,10 @@ export const buildPlan = (input: {
       });
     }
     // Recorded routines the manifest dropped.
-    const prefix = `routine:${project.folder}::`;
-    for (const [key, recorded] of Object.entries(state.resources)) {
-      if (!key.startsWith(prefix)) continue;
-      const name = key.slice(prefix.length);
-      if (project.routines.some((routine) => routine.name === name)) continue;
+    for (const [key, recorded] of recordedHere) {
+      if (answered.has(key)) continue;
       const existing = candidates.find((candidate) => candidate.id === recorded.id);
+      const name = existing?.name ?? key.slice(key.indexOf("::") + 2);
       if (existing === undefined || claimed.has(existing.id)) {
         forget.push(key);
         continue;

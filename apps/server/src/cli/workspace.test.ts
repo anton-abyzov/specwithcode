@@ -11,6 +11,7 @@ import {
   EXIT_CHANGES,
   EXIT_OK,
   EXIT_REFUSED,
+  checkManifest,
   runApply,
   runExport,
   runPlan,
@@ -403,6 +404,279 @@ describe("the commands in the CLI", () => {
           const run = yield* runCliAgainst(null, [verb, "--base-dir", home]);
           assert.strictEqual(run.exitCode, 1, `${verb}: ${run.out}${run.err}${run.failure}`);
           assert.include(run.err, "SpecWithCode is not running on this machine");
+        }
+      } finally {
+        NodeFS.rmSync(home, { recursive: true, force: true });
+      }
+    }),
+  );
+});
+
+describe("what a review found", () => {
+  const BASE = `version: 1
+target:
+  environmentId: env-1
+`;
+  const project = (app: FakeApp) => String(app.projects[0]?.id);
+
+  it.effect("leaves the machine's other track alone when the file sets one", () =>
+    Effect.gen(function* () {
+      const complex = [{ instanceId: "claudeAgent", model: "claude-opus-5-5" }];
+      const { app, files, env } = harness({
+        app: makeFakeApp({ settings: { modelLanes: { routine: [], complex } } }),
+      });
+      files.set(FILE, `${BASE}tracks:\n  daily: [codex/gpt-6.2]\n`);
+      assert.strictEqual((yield* runApply(env, input)).exitCode, EXIT_OK);
+      assert.deepStrictEqual(app.settings.modelLanes, {
+        routine: [{ instanceId: "codex", model: "gpt-6.2" }],
+        complex,
+      });
+    }),
+  );
+
+  it.effect("deletes a project that has threads only with --delete-threads", () =>
+    Effect.gen(function* () {
+      const { app, files, env } = harness();
+      const open = `${BASE}projects:\n  - name: Shop\n    folder: .\n    deletionProtection: false\n`;
+      files.set(FILE, open);
+      assert.strictEqual((yield* runApply(env, input)).exitCode, EXIT_OK);
+      app.projectsWithThreads.add(project(app));
+      files.set(FILE, BASE);
+      const stopped = yield* runApply(env, input);
+      assert.strictEqual(stopped.exitCode, EXIT_REFUSED);
+      assert.include(stopped.err, "still has threads");
+      assert.include(stopped.err, "--delete-threads");
+      assert.strictEqual(app.projects[0]?.deletedAt, null);
+      const deleted = yield* runApply(env, { ...input, deleteThreads: true });
+      assert.strictEqual(deleted.exitCode, EXIT_OK, deleted.err);
+      assert.notStrictEqual(app.projects[0]?.deletedAt, null);
+    }),
+  );
+
+  it.effect("records nothing a failed apply did not do, so it arms no deletion", () =>
+    Effect.gen(function* () {
+      const { app, files, env } = harness();
+      const routine = (extra: string) =>
+        `${BASE}projects:\n  - name: Shop\n    folder: .\n    routines:\n      - name: Disk watch\n        prompt: Check the disk\n        every: 30m\n${extra}`;
+      files.set(FILE, routine(""));
+      assert.strictEqual((yield* runApply(env, input)).exitCode, EXIT_OK);
+      const before = files.get(STATE);
+      // The flag is lowered in the same run as a change the app refuses.
+      app.failNext.set("schedule_task", "the app is busy");
+      files.set(
+        FILE,
+        routine(
+          "        deletionProtection: false\n      - name: Second\n        prompt: Go\n        manual: true\n",
+        ),
+      );
+      assert.strictEqual((yield* runApply(env, input)).exitCode, EXIT_REFUSED);
+      assert.strictEqual(files.get(STATE), before, "the failed run recorded nothing");
+      // So dropping the routine now is still refused.
+      files.set(FILE, `${BASE}projects:\n  - name: Shop\n    folder: .\n`);
+      const refused = yield* runApply(env, input);
+      assert.strictEqual(refused.exitCode, EXIT_REFUSED);
+      assert.include(refused.out, 'routine "Disk watch" is protected');
+      assert.strictEqual(app.tasks.length, 1);
+    }),
+  );
+
+  it.effect("keeps two routines of one name apart by id, and protects each", () =>
+    Effect.gen(function* () {
+      const task = (id: string, prompt: string) => ({
+        scheduledTaskId: id,
+        projectId: "project-1",
+        boundThreadId: null,
+        title: "Watch",
+        prompt,
+        enabled: true,
+        ownThread: true,
+        schedule: { type: "manual" },
+      });
+      const { app, files, env } = harness({
+        app: makeFakeApp({
+          projects: [{ id: "project-1", title: "Shop", workspaceRoot: ROOT, deletedAt: null }],
+          tasks: [task("r-1", "One"), task("r-2", "Two")],
+        }),
+      });
+      const entry = (id: string, prompt: string) =>
+        `      - name: Watch\n        id: ${id}\n        prompt: ${prompt}\n        manual: true\n`;
+      const head = `${BASE}projects:\n  - name: Shop\n    folder: .\n    routines:\n`;
+      files.set(FILE, head + entry("r-1", "One") + entry("r-2", "Two"));
+      assert.strictEqual((yield* runApply(env, input)).exitCode, EXIT_OK);
+      const state = JSON.parse(files.get(STATE) ?? "{}") as {
+        resources: Record<string, { id?: string }>;
+      };
+      assert.deepStrictEqual(
+        Object.values(state.resources)
+          .flatMap((recorded) => (recorded.id?.startsWith("r-") === true ? [recorded.id] : []))
+          .toSorted(),
+        ["r-1", "r-2"],
+      );
+      // Dropping one of the pair is seen, and refused while it is protected.
+      files.set(FILE, head + entry("r-1", "One"));
+      const refused = yield* runApply(env, input);
+      assert.strictEqual(refused.exitCode, EXIT_REFUSED);
+      assert.include(refused.out, 'routine "Watch" is protected');
+      assert.strictEqual(app.tasks.length, 2);
+      // One id on two entries is one routine named twice.
+      files.set(FILE, head + entry("r-1", "One") + entry("r-1", "Two"));
+      const twice = yield* runPlan(env, input);
+      assert.strictEqual(twice.exitCode, EXIT_REFUSED);
+      assert.include(twice.out, "two routines with id r-1");
+    }),
+  );
+
+  it.effect("keeps a routine's record through a rename by id, so its secret still rotates", () =>
+    Effect.gen(function* () {
+      const { app, files, env } = harness({
+        variables: { HOOK_SECRET: SECRET, HOOK_NEXT: "second-signing-value" },
+      });
+      files.set(FILE, MANIFEST);
+      assert.strictEqual((yield* runApply(env, input)).exitCode, EXIT_OK);
+      const hook = app.tasks.find((task) => task.title === "Hook");
+      const id = String(hook?.scheduledTaskId);
+      files.set(
+        FILE,
+        MANIFEST.replace("      - name: Hook\n", `      - name: Gate\n        id: ${id}\n`).replace(
+          "env:HOOK_SECRET",
+          "env:HOOK_NEXT",
+        ),
+      );
+      const renamed = yield* runApply(env, input);
+      assert.strictEqual(renamed.exitCode, EXIT_OK, renamed.err + renamed.out);
+      assert.strictEqual(hook?.title, "Gate");
+      assert.strictEqual(hook?.secret, "second-signing-value");
+      assert.strictEqual(app.tasks.length, 2);
+      assert.strictEqual((yield* runPlan(env, input)).exitCode, EXIT_OK);
+    }),
+  );
+
+  it.effect("reads no secret for a file that changes none, and only on a write otherwise", () =>
+    Effect.gen(function* () {
+      const { app, files, env } = harness();
+      const read: Array<string> = [];
+      const watched: CommandEnv = {
+        ...env,
+        readFile: (path) => {
+          read.push(path);
+          return env.readFile(path);
+        },
+      };
+      const manifest = MANIFEST.replace("env:HOOK_SECRET", "file:secrets/hook");
+      files.set(FILE, manifest);
+      files.set(`${ROOT}/secrets/hook`, SECRET);
+      assert.strictEqual((yield* runApply(watched, input)).exitCode, EXIT_OK);
+      assert.include(read, `${ROOT}/secrets/hook`);
+      read.length = 0;
+      // The app holds the secret now: neither plan nor apply opens the file again.
+      assert.strictEqual((yield* runPlan(watched, input)).exitCode, EXIT_OK);
+      assert.strictEqual((yield* runApply(watched, input)).exitCode, EXIT_OK);
+      assert.notInclude(read, `${ROOT}/secrets/hook`);
+      assert.strictEqual(app.tasks.length, 2);
+    }),
+  );
+
+  it.effect("says a first webhook routine's URL depends on a public address", () =>
+    Effect.gen(function* () {
+      const { files, env } = harness({ variables: { HOOK_SECRET: SECRET } });
+      files.set(FILE, MANIFEST);
+      const first = yield* runPlan(env, input);
+      assert.include(first.out, "Nothing here shows yet whether it has one");
+      yield* runApply(env, input);
+      // The fake gives no URL, as a machine with no public address does.
+      const second = yield* runPlan(env, input);
+      assert.include(second.out, "this machine has no public address");
+    }),
+  );
+
+  it.effect("keeps a connection's stored values when only its allowed tools change", () =>
+    Effect.gen(function* () {
+      const app = makeFakeApp({
+        projects: [{ id: "project-1", title: "Shop", workspaceRoot: ROOT, deletedAt: null }],
+      });
+      app.connections.set("project-1", [
+        {
+          id: "github",
+          name: "github",
+          command: "npx",
+          args: ["server"],
+          // Stored in an order the manifest does not write them in.
+          envKeys: ["TOKEN", "ORG"],
+          revision: 4,
+          status: "ready",
+          tools: [{ name: "search" }],
+          allowedTools: [],
+          credentials: { TOKEN: "kept", ORG: "kept" },
+        },
+      ]);
+      const { files, env } = harness({ app });
+      files.set(
+        FILE,
+        `${BASE}projects:\n  - name: Shop\n    folder: .\n    connections:\n      - id: github\n        command: npx\n        args: [server]\n        env:\n          ORG: env:ORG\n          TOKEN: env:TOKEN\n        allowedTools: [search]\n`,
+      );
+      const applied = yield* runApply(env, input);
+      assert.strictEqual(applied.exitCode, EXIT_OK, applied.err + applied.out);
+      const row = app.connections.get("project-1")?.[0];
+      assert.deepStrictEqual(row?.allowedTools, ["search"]);
+      assert.deepStrictEqual(row?.credentials, { TOKEN: "kept", ORG: "kept" });
+    }),
+  );
+
+  it.effect("reads an option written as false as the option left out", () =>
+    Effect.gen(function* () {
+      const { files, env } = harness({
+        app: makeFakeApp({
+          settings: {
+            modelLanes: { routine: [{ instanceId: "codex", model: "gpt-6.2" }], complex: [] },
+          },
+        }),
+      });
+      files.set(
+        FILE,
+        `${BASE}tracks:\n  daily:\n    - model: codex/gpt-6.2\n      options:\n        fast: false\n`,
+      );
+      assert.strictEqual((yield* runPlan(env, input)).exitCode, EXIT_OK);
+    }),
+  );
+
+  it.effect("says so when the record of an apply cannot be saved", () =>
+    Effect.gen(function* () {
+      const { files, env } = harness();
+      files.set(FILE, `${BASE}projects:\n  - name: Shop\n    folder: .\n`);
+      const result = yield* runApply({ ...env, statePath: "/readonly/state.json" }, input);
+      assert.strictEqual(result.exitCode, EXIT_OK);
+      assert.include(result.err, "The record of this apply was not saved");
+    }),
+  );
+
+  it.effect("refuses another machine's file with nothing but the file and this machine's id", () =>
+    Effect.gen(function* () {
+      const files = new Map([[FILE, MANIFEST.replace("env-1", "env-other")]]);
+      const checked = yield* checkManifest(
+        {
+          environmentId: "env-1",
+          readFile: (path) => Effect.sync(() => files.get(path)),
+          resolve: (root, folder) => (folder === "." ? root : `${root}/${folder}`),
+        },
+        input,
+      );
+      assert.include("err" in checked ? checked.err : "", "This file is for the machine env-other");
+    }),
+  );
+
+  it.effect("refuses before it looks for a running app", () =>
+    Effect.gen(function* () {
+      const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "workspace-guard-"));
+      try {
+        NodeFS.mkdirSync(NodePath.join(home, "userdata"), { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(home, "userdata", "environment-id"), "env-here\n");
+        const file = NodePath.join(home, "workspace.yaml");
+        NodeFS.writeFileSync(file, "version: 1\ntarget:\n  environmentId: env-elsewhere\n");
+        for (const verb of ["plan", "apply"]) {
+          const run = yield* runCliAgainst(null, [verb, "--base-dir", home, "--file", file]);
+          assert.strictEqual(run.exitCode, 1, `${verb}: ${run.out}${run.err}${run.failure}`);
+          assert.include(run.err, "This file is for the machine env-elsewhere");
+          assert.notInclude(run.err, "not running");
         }
       } finally {
         NodeFS.rmSync(home, { recursive: true, force: true });

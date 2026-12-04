@@ -20,6 +20,8 @@ export interface FakeApp {
   readonly failNext: Map<string, string>;
   /** Tools a connection offers once checked, by connection id. */
   readonly offeredTools: Map<string, ReadonlyArray<string>>;
+  /** Ids of the projects that have threads, which the app deletes only when forced. */
+  readonly projectsWithThreads: Set<string>;
 }
 
 const refuse = (reason: string) => Effect.fail(new LiveWorkspaceError({ reason }));
@@ -48,6 +50,7 @@ export const makeFakeApp = (
     writes: [],
     failNext: new Map(),
     offeredTools: new Map(),
+    projectsWithThreads: new Set(),
     transports: undefined as unknown as LiveTransports,
   };
   const guarded = <A>(call: string, input: unknown, run: () => A) =>
@@ -114,36 +117,48 @@ export const makeFakeApp = (
       })),
     ),
     mutateProject: (command) =>
-      guarded("mutateProject", command, () => {
-        if (command.type === "project.create") {
-          app.projects.push({
-            id: command.projectId,
-            title: command.title,
-            workspaceRoot: command.workspaceRoot,
-            deletedAt: null,
-          });
-          return;
-        }
-        const project = app.projects.find((entry) => entry.id === command.projectId);
-        if (project === undefined) return;
-        if (command.type === "project.delete") {
-          project.deletedAt = "2026-12-04T00:00:00.000Z";
-          for (const task of app.tasks.filter((entry) => entry.projectId === project.id)) {
-            app.tasks.splice(app.tasks.indexOf(task), 1);
-          }
-          return;
-        }
-        if (command.title !== undefined) project.title = command.title;
-        if (command.defaultThreadEnvMode !== undefined) {
-          project.defaultThreadEnvMode = command.defaultThreadEnvMode;
-        }
-      }),
+      command.type === "project.delete" &&
+      app.projectsWithThreads.has(String(command.projectId)) &&
+      (command.force !== true ||
+        command.confirmationTitle !==
+          app.projects.find((entry) => entry.id === command.projectId)?.title)
+        ? refuse("The app did not change the project: invalid_command")
+        : guarded("mutateProject", command, () => {
+            if (command.type === "project.create") {
+              app.projects.push({
+                id: command.projectId,
+                title: command.title,
+                workspaceRoot: command.workspaceRoot,
+                deletedAt: null,
+              });
+              return;
+            }
+            const project = app.projects.find((entry) => entry.id === command.projectId);
+            if (project === undefined) return;
+            if (command.type === "project.delete") {
+              project.deletedAt = "2026-12-04T00:00:00.000Z";
+              for (const task of app.tasks.filter((entry) => entry.projectId === project.id)) {
+                app.tasks.splice(app.tasks.indexOf(task), 1);
+              }
+              return;
+            }
+            if (command.title !== undefined) project.title = command.title;
+            if (command.defaultThreadEnvMode !== undefined) {
+              project.defaultThreadEnvMode = command.defaultThreadEnvMode;
+            }
+          }),
     updateSettings: (patch) =>
       guarded("updateSettings", patch, () => {
         const { projectSettingsOverrideChanges: changes, ...rest } = patch;
         const next: Row = { ...app.settings };
         for (const [key, value] of Object.entries(rest)) {
           const current = next[key];
+          if (key === "modelLanes") {
+            // As the app does: the lanes are replaced whole, and one left out reads as empty.
+            const lanes = value as Row;
+            next[key] = { routine: lanes.routine ?? [], complex: lanes.complex ?? [] };
+            continue;
+          }
           next[key] =
             typeof value === "object" && value !== null && !Array.isArray(value)
               ? { ...(current as Row | undefined), ...(value as Row) }

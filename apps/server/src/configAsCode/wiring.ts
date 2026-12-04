@@ -122,6 +122,15 @@ export const checkWiring = (input: {
         message: `has two routines named "${repeat.key}". Give each its own name.`,
       });
     }
+    for (const repeat of duplicates(
+      project.routines.flatMap((routine) => (routine.id === undefined ? [] : [routine.id])),
+      (id) => id,
+    )) {
+      errors.push({
+        path: `${path}.routines`,
+        message: `has two routines with id ${repeat.key}. One entry is one routine.`,
+      });
+    }
     for (const repeat of duplicates(project.connections, (connection) => connection.id)) {
       errors.push({
         path: `${path}.connections[${repeat.index}].id`,
@@ -145,11 +154,17 @@ export const checkWiring = (input: {
             message: "needs webhook.signature: the GitHub guard only runs on signed requests.",
           });
         }
-        if (!live.webhooksReachable) {
+        if (live.webhooksReachable === false) {
           warnings.push({
             path: `${at}.webhook`,
             message:
               "this machine has no public address, so the routine gets no URL to give a sender until SpecWithCode Connect remote access is on.",
+          });
+        } else if (live.webhooksReachable === null) {
+          warnings.push({
+            path: `${at}.webhook`,
+            message:
+              "the routine gets a URL to give a sender only when this machine has a public address (SpecWithCode Connect remote access). Nothing here shows yet whether it has one; plan says once the routine exists.",
           });
         }
       }
