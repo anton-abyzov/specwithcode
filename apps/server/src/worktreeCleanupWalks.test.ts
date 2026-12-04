@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as EffectVitest from "@effect/vitest";
 import { describe, expect, it } from "@effect/vitest";
+import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -353,6 +354,36 @@ describe("verifyRebuildableBuildOutput & classifyIgnored", () => {
         }),
       ),
   );
+  EffectVitest.it.effect(
+    "rejects backslash-bearing paths in build-output, tsbuildinfo, and dependency checks",
+    () =>
+      withTempRoot(({ root, writeFile }) =>
+        Effect.gen(function* () {
+          expect(isRebuildableBuildOutputDir("notes\\dist/")).toBe(false);
+          expect(isRebuildableBuildOutputDir("apps\\web\\dist/")).toBe(false);
+          expect(isRebuildableBuildOutputDir("foo\\dist/")).toBe(false);
+          if (HostProcessPlatform.defaultValue() !== "win32") {
+            yield* writeFile("notes\\dist/notes.txt", "keep");
+            yield* writeFile("apps\\web\\node_modules/pkg/index.js", "module.exports = 1;");
+            expect(
+              yield* Effect.promise(() =>
+                onlyRebuildableIgnores(root, "notes\\dist/\0apps\\web\\node_modules/\0"),
+              ),
+            ).toBe(false);
+            const classified = yield* Effect.promise(() =>
+              classifyIgnored(root, ["notes\\dist/", "apps\\web\\node_modules/"]),
+            );
+            expect(classified.other).toEqual(["notes.txt", "index.js"]);
+          }
+          expect(
+            yield* Effect.promise(() => onlyRebuildableIgnores(root, "a\\b.tsbuildinfo\0")),
+          ).toBe(false);
+          expect(
+            yield* Effect.promise(() => onlyRebuildableIgnores(root, "apps\\web\\node_modules/\0")),
+          ).toBe(false);
+        }),
+      ),
+  );
 });
 
 describe("verifyPrunableDependencyDir", () => {
@@ -363,10 +394,21 @@ describe("verifyPrunableDependencyDir", () => {
         Effect.gen(function* () {
           const clean = path.join(root, "clean-nm");
           yield* writeFile("clean-nm/pkg/index.js", "module.exports = 1;");
+          // Published SDKs ship `credentials/` directories and test-fixture `.pem` files.
+          yield* writeFile("clean-nm/sdk/lib/credentials/index.js", "module.exports = {};");
+          yield* writeFile("clean-nm/expo/test-fixture.pem", "fixture");
           yield* fs.symlink("../pkg/index.js", path.join(clean, ".bin-link"));
           expect(
             yield* Effect.promise((signal) => verifyPrunableDependencyDir(clean, signal)),
           ).toBe(true);
+
+          // Non-directory / symlinked root fails closed.
+          yield* fs.symlink(clean, path.join(root, "symlink-nm"));
+          expect(
+            yield* Effect.promise((signal) =>
+              verifyPrunableDependencyDir(path.join(root, "symlink-nm"), signal),
+            ),
+          ).toBe(false);
 
           expect(
             yield* Effect.promise(() => verifyPrunableDependencyDir(clean, AbortSignal.abort())),
@@ -375,8 +417,15 @@ describe("verifyPrunableDependencyDir", () => {
           const blockedFiles = [
             "nm-env/pkg/.env",
             "nm-env-local/pkg/.env.local",
-            "nm-key/pkg/private.pem",
+            "nm-key/pkg/private.key",
             "nm-npmrc/pkg/.npmrc",
+            "nm-git-creds/pkg/.git-credentials",
+            "nm-id-rsa/pkg/id_rsa",
+            "nm-creds-json/pkg/credentials.json",
+            "nm-secrets-yaml/pkg/secrets.yaml",
+            "nm-token-json/pkg/token.json",
+            "nm-client-secret/pkg/client_secret_app.json",
+            "nm-service-account/pkg/service-account.json",
             "nm-git/pkg/.git/HEAD",
             "nm-env-dir/pkg/.env.d/val.txt",
           ];
@@ -390,6 +439,23 @@ describe("verifyPrunableDependencyDir", () => {
               rel,
             ).toBe(false);
           }
+
+          // Top-level and nested node_modules holding secrets or nested repos fail closed in
+          // both whole-worktree classification (`classifyIgnored`) and orphan checks (`onlyRebuildableIgnores`).
+          yield* writeFile("node_modules/pkg/.env", "TOKEN=keep");
+          expect(yield* Effect.promise(() => classifyIgnored(root, ["node_modules/"]))).toEqual({
+            other: ["node_modules"],
+            media: [],
+          });
+          expect(yield* Effect.promise(() => onlyRebuildableIgnores(root, "node_modules/\0"))).toBe(
+            false,
+          );
+
+          yield* writeFile("scratch-ignored/node_modules/pkg/credentials.json", "{}");
+          expect(yield* Effect.promise(() => classifyIgnored(root, ["scratch-ignored/"]))).toEqual({
+            other: ["node_modules"],
+            media: [],
+          });
 
           yield* writeFile("nm-bare/repo/HEAD", "ref: refs/heads/main");
           yield* fs.makeDirectory(path.join(root, "nm-bare/repo/objects"), { recursive: true });

@@ -11,11 +11,17 @@ import * as NodePath from "node:path";
 
 import {
   isBuildOutputSecretFile,
+  isDependencySecretEntry,
   isEvidenceFile,
-  isHardSecretFile,
   mayHoldSecret,
 } from "./finishedWorktrees.ts";
 import { onlyDependencyIgnores } from "./orphanWorktrees.ts";
+
+/** Maximum time for bounded dependency walks when no caller AbortSignal is supplied. */
+const DEFAULT_DEPENDENCY_WALK_TIMEOUT_MS = 30_000;
+
+/** Directory-level `node_modules/` entry emitted by Git `--directory` listings. */
+const DEPENDENCY_DIR_ENTRY = /(^|\/)node_modules\/$/;
 
 /** Ignored media to copy to evidence before its folder goes. */
 export interface MediaFile {
@@ -78,11 +84,11 @@ function isWithinOrEqualRealDir(baseReal: string, candidateReal: string): boolea
  * `.specweave/`, `.git/`, `.env*`), `build/`, and arbitrary `lib/` never match.
  */
 export function isRebuildableBuildOutputDir(entry: string): boolean {
-  const normalized = entry.replaceAll("\\", "/");
-  if (hasProtectedPathSegment(normalized)) return false;
-  return (
-    REBUILDABLE_BUILD_OUTPUT_DIR.test(normalized) || REBUILDABLE_PLUGIN_LIB_DIR.test(normalized)
-  );
+  // Git ls-files emits POSIX '/' separators on every platform; reject literal
+  // backslashes so a POSIX directory named `notes\dist/` is never aliased to `notes/dist/`.
+  if (entry.includes("\\")) return false;
+  if (hasProtectedPathSegment(entry)) return false;
+  return REBUILDABLE_BUILD_OUTPUT_DIR.test(entry) || REBUILDABLE_PLUGIN_LIB_DIR.test(entry);
 }
 
 /**
@@ -90,11 +96,11 @@ export function isRebuildableBuildOutputDir(entry: string): boolean {
  * regular file inside `root`.
  */
 async function isVerifiedTsBuildInfoFile(root: string, relative: string): Promise<boolean> {
-  const normalized = relative.replaceAll("\\", "/");
-  if (!TSBUILDINFO_FILE.test(normalized) || NodePath.isAbsolute(normalized)) return false;
-  if (normalized.split("/").includes("..")) return false;
-  if (hasProtectedPathSegment(normalized)) return false;
-  if (mayHoldSecret(NodePath.posix.basename(normalized))) return false;
+  if (relative.includes("\\")) return false;
+  if (!TSBUILDINFO_FILE.test(relative) || NodePath.isAbsolute(relative)) return false;
+  if (relative.split("/").includes("..")) return false;
+  if (hasProtectedPathSegment(relative)) return false;
+  if (mayHoldSecret(NodePath.posix.basename(relative))) return false;
   try {
     const rootReal = await NodeFSP.realpath(root);
     const target = NodePath.join(root, relative);
@@ -230,6 +236,15 @@ export async function verifyPrunableDependencyDir(
   rootDir: string,
   signal: AbortSignal,
 ): Promise<boolean> {
+  if (signal.aborted) return false;
+  let rootStat;
+  try {
+    rootStat = await NodeFSP.lstat(rootDir);
+  } catch {
+    return false;
+  }
+  if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) return false;
+
   const pending: Array<string> = [rootDir];
   let seen = 0;
   while (pending.length > 0) {
@@ -255,7 +270,6 @@ export async function verifyPrunableDependencyDir(
         else if (lowerName === "objects") hasObjects = true;
         else if (lowerName === "refs") hasRefs = true;
         if (hasHead && hasObjects && hasRefs) return false;
-        if (isHardSecretFile(dirent.name)) return false;
 
         const childPath = NodePath.join(current, dirent.name);
         let isDir = dirent.isDirectory();
@@ -277,6 +291,7 @@ export async function verifyPrunableDependencyDir(
             return false;
           }
         }
+        if (isDependencySecretEntry(dirent.name, isDir)) return false;
         if (isDir) {
           if (lowerName.startsWith(".env")) return false;
           pending.push(childPath);
@@ -293,18 +308,32 @@ export async function verifyPrunableDependencyDir(
 
 /**
  * Fail-closed check for `git ls-files --others --ignored --exclude-standard --directory -z`
- * output in orphan worktrees: accepts dependency/cache ignores (verifying `*.tsbuildinfo`
- * is a real regular file) plus allowlisted build-output directories verified by
- * `verifyRebuildableBuildOutput`.
+ * output in orphan worktrees: verifies `node_modules/` directories with
+ * `verifyPrunableDependencyDir`, verifies `*.tsbuildinfo` is a real regular file,
+ * accepts other dependency/cache ignores, and accepts allowlisted build-output
+ * directories verified by `verifyRebuildableBuildOutput`.
  */
 export async function onlyRebuildableIgnores(
   root: string,
   stdout: string,
   maxEntries: number = BUILD_OUTPUT_WALK_MAX_ENTRIES,
+  signal?: AbortSignal,
 ): Promise<boolean> {
+  const activeSignal = signal ?? AbortSignal.timeout(DEFAULT_DEPENDENCY_WALK_TIMEOUT_MS);
   const buildBudget = { remaining: maxEntries };
   for (const entry of stdout.split("\0")) {
     if (entry === "") continue;
+    if (activeSignal.aborted || entry.includes("\\")) return false;
+    if (DEPENDENCY_DIR_ENTRY.test(entry)) {
+      if (
+        !(await verifyPrunableDependencyDir(
+          NodePath.join(root, entry.replace(/\/$/, "")),
+          activeSignal,
+        ))
+      )
+        return false;
+      continue;
+    }
     if (TSBUILDINFO_FILE.test(entry)) {
       if (!(await isVerifiedTsBuildInfoFile(root, entry))) return false;
       continue;
@@ -358,7 +387,9 @@ export async function classifyIgnored(
   root: string,
   entries: ReadonlyArray<string>,
   buildMaxEntries: number = BUILD_OUTPUT_WALK_MAX_ENTRIES,
+  signal?: AbortSignal,
 ): Promise<{ readonly other: ReadonlyArray<string>; readonly media: ReadonlyArray<MediaFile> }> {
+  const activeSignal = signal ?? AbortSignal.timeout(DEFAULT_DEPENDENCY_WALK_TIMEOUT_MS);
   const other: Array<string> = [];
   const media: Array<MediaFile> = [];
   const buildBudget = { remaining: buildMaxEntries };
@@ -385,15 +416,25 @@ export async function classifyIgnored(
       other.push(base);
       return;
     }
-    if (onlyDependencyIgnores(normalized)) return;
+    if (!normalized.includes("\\") && onlyDependencyIgnores(normalized)) return;
     other.push(base);
   };
   for (const entry of entries) {
+    if (activeSignal.aborted) {
+      other.push(NodePath.basename(entry.replace(/\/$/, "")) || "ignored");
+      return { other, media };
+    }
     if (!entry.endsWith("/")) {
       await file(entry);
       continue;
     }
-    if (onlyDependencyIgnores(entry)) continue;
+    if (!entry.includes("\\") && DEPENDENCY_DIR_ENTRY.test(entry)) {
+      const dirPath = NodePath.join(root, entry.replace(/\/$/, ""));
+      if (await verifyPrunableDependencyDir(dirPath, activeSignal)) continue;
+      other.push("node_modules");
+      continue;
+    }
+    if (!entry.includes("\\") && onlyDependencyIgnores(entry)) continue;
     if (isRebuildableBuildOutputDir(entry)) {
       if (await verifyRebuildableBuildOutput(root, entry, buildBudget)) continue;
       other.push(NodePath.basename(entry.replace(/\/$/, "")));
@@ -401,6 +442,10 @@ export async function classifyIgnored(
     }
     const pending = [entry.replace(/\/$/, "")];
     while (pending.length > 0) {
+      if (activeSignal.aborted) {
+        other.push(NodePath.basename(entry.replace(/\/$/, "")));
+        return { other, media };
+      }
       const folder = pending.pop()!;
       const dirents = await NodeFSP.readdir(NodePath.join(root, folder), { withFileTypes: true });
       seen += dirents.length;
@@ -411,7 +456,13 @@ export async function classifyIgnored(
       for (const dirent of dirents) {
         const relative = `${folder}/${dirent.name}`;
         if (dirent.isDirectory()) {
-          if (dirent.name !== "node_modules") pending.push(relative);
+          if (dirent.name === "node_modules") {
+            if (!(await verifyPrunableDependencyDir(NodePath.join(root, relative), activeSignal))) {
+              other.push("node_modules");
+            }
+          } else {
+            pending.push(relative);
+          }
         } else await file(relative);
       }
     }

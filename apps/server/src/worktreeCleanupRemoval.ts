@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import type * as Path from "effect/Path";
+import * as Random from "effect/Random";
 
 import type * as GitManager from "./git/GitManager.ts";
 import { checkWorktreeRegistration } from "./git/worktreeRegistration.ts";
@@ -30,7 +31,7 @@ import {
 } from "./worktreeRemovalFailures.ts";
 import { type Assessment, encodeJson, type MemberState } from "./worktreeCleanupMemberFacts.ts";
 
-const DEP_NESTED_WALK_TIMEOUT = Duration.seconds(10);
+const DEP_NESTED_WALK_TIMEOUT = Duration.seconds(30);
 
 /** True when both files hold the same bytes, read in 1 MB chunks. */
 export async function sameBytes(left: string, right: string): Promise<boolean> {
@@ -72,9 +73,207 @@ export async function sameBytes(left: string, right: string): Promise<boolean> {
   }
 }
 
-/** `yyyyMMdd-HHmmss` in UTC, for an evidence folder name. */
-const evidenceStamp = (now: number) =>
+/** `yyyyMMdd-HHmmss` in UTC, for an evidence or retiring worktree folder name. */
+export const evidenceStamp = (now: number) =>
   DateTime.formatIso(DateTime.makeUnsafe(now)).slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
+
+async function verifyPrunableInstall(
+  realMember: string,
+  memberDev: number,
+  install: string,
+  path: Path.Path,
+  inside: (root: string, target: string) => boolean,
+): Promise<{
+  readonly realInstall: string;
+  readonly dev: number;
+  readonly ino: number;
+} | null> {
+  if (install === "" || path.isAbsolute(install)) return null;
+  const segments = install.split("/");
+  if (segments.some((segment) => segment === "" || segment === "." || segment === ".."))
+    return null;
+  if (segments[segments.length - 1] !== "node_modules") return null;
+  const expected = path.join(realMember, ...segments);
+  try {
+    const stat = await NodeFSP.lstat(expected);
+    if (!stat.isDirectory() || stat.isSymbolicLink() || stat.dev !== memberDev) return null;
+    const realInstall = await NodeFSP.realpath(expected);
+    if (realInstall !== expected || !inside(realMember, realInstall)) return null;
+    return { realInstall, dev: stat.dev, ino: stat.ino };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Atomically stages every candidate `node_modules` directory in one worktree
+ * member to hidden sibling paths, verifies open-file holders (`requireVerified: true`),
+ * `lstat` inode/device identity, bounded secret/nested-repo scans, and caller
+ * safety invariants, and only then removes the staged directories. Any failure
+ * or interruption restores every staged directory back to its original path.
+ */
+export const pruneStagedDependencyInstalls = <E = never, R = never>(input: {
+  readonly realMember: string;
+  readonly installs: ReadonlyArray<string>;
+  readonly fs: FileSystem.FileSystem;
+  readonly path: Path.Path;
+  readonly platform: NodeJS.Platform;
+  readonly inside: (root: string, target: string) => boolean;
+  readonly stillSafe: Effect.Effect<boolean, E, R>;
+}): Effect.Effect<number, never, R> =>
+  Effect.gen(function* () {
+    const { realMember, installs, fs, path, platform, inside } = input;
+    const stillSafe = input.stillSafe.pipe(Effect.orElseSucceed(() => false));
+    if (installs.length === 0) return 0;
+    const memberStat = yield* Effect.tryPromise(() => NodeFSP.lstat(realMember)).pipe(
+      Effect.orElseSucceed(() => null),
+    );
+    if (memberStat === null || !memberStat.isDirectory() || memberStat.isSymbolicLink()) return 0;
+
+    // Fail closed before staging anything when open-file probing is unavailable
+    // (e.g. Windows) or any process already holds a file open in the member.
+    const initialHolders = yield* Effect.promise(() =>
+      openFilesUnder(realMember, platform, { requireVerified: true }),
+    );
+    if (initialHolders === null || initialHolders.length > 0) return 0;
+
+    const candidates: Array<{
+      readonly install: string;
+      readonly realInstall: string;
+      readonly dev: number;
+      readonly ino: number;
+    }> = [];
+    const seen = new Set<string>();
+    for (const install of installs.toSorted(
+      (left, right) => right.split("/").length - left.split("/").length,
+    )) {
+      const identity = yield* Effect.promise(() =>
+        verifyPrunableInstall(realMember, memberStat.dev, install, path, inside),
+      );
+      if (identity === null) return 0;
+      if (seen.has(identity.realInstall)) continue;
+      seen.add(identity.realInstall);
+      candidates.push({ install, ...identity });
+    }
+    if (candidates.length === 0) return 0;
+
+    const staged: Array<{
+      readonly realInstall: string;
+      readonly stagedPath: string;
+      readonly dev: number;
+      readonly ino: number;
+    }> = [];
+    let committed = false;
+    const restoreStaged = Effect.promise(async () => {
+      for (let index = staged.length - 1; index >= 0; index -= 1) {
+        const entry = staged[index]!;
+        const targetExists = await NodeFSP.lstat(entry.realInstall)
+          .then(() => true)
+          .catch(() => false);
+        if (targetExists) continue;
+        await NodeFSP.rename(entry.stagedPath, entry.realInstall).catch(() => undefined);
+      }
+      staged.length = 0;
+    });
+
+    return yield* Effect.gen(function* () {
+      // Stage every install in the member atomically before verifying contents
+      // or deleting any, so no partial pnpm graph is left behind and no new
+      // process can open files via the `node_modules` path while we verify.
+      for (const candidate of candidates) {
+        if (!(yield* stillSafe)) return 0;
+        const confirmed = yield* Effect.promise(() =>
+          verifyPrunableInstall(realMember, memberStat.dev, candidate.install, path, inside),
+        );
+        if (
+          confirmed === null ||
+          confirmed.realInstall !== candidate.realInstall ||
+          confirmed.dev !== candidate.dev ||
+          confirmed.ino !== candidate.ino
+        )
+          return 0;
+        const hi = yield* Random.nextIntBetween(0, 0x1_0000_0000);
+        const lo = yield* Random.nextIntBetween(0, 0x1_0000_0000);
+        const token = `${hi.toString(16).padStart(8, "0")}${lo.toString(16).padStart(8, "0")}`;
+        const stagedPath = path.join(
+          path.dirname(candidate.realInstall),
+          `.specwithcode-prune-${token}`,
+        );
+        const renamed = yield* Effect.tryPromise(() =>
+          NodeFSP.rename(candidate.realInstall, stagedPath),
+        ).pipe(
+          Effect.as(true),
+          Effect.orElseSucceed(() => false),
+        );
+        if (!renamed) return 0;
+        staged.push({
+          realInstall: candidate.realInstall,
+          stagedPath,
+          dev: candidate.dev,
+          ino: candidate.ino,
+        });
+      }
+
+      // With `node_modules` moved aside, verify no process holds an open handle
+      // anywhere in the member (including under the renamed staging paths).
+      const postStageHolders = yield* Effect.promise(() =>
+        openFilesUnder(realMember, platform, { requireVerified: true }),
+      );
+      if (postStageHolders === null || postStageHolders.length > 0) return 0;
+
+      for (const entry of staged) {
+        const stat = yield* Effect.tryPromise(() => NodeFSP.lstat(entry.stagedPath)).pipe(
+          Effect.orElseSucceed(() => null),
+        );
+        if (
+          stat === null ||
+          !stat.isDirectory() ||
+          stat.isSymbolicLink() ||
+          stat.dev !== entry.dev ||
+          stat.ino !== entry.ino
+        )
+          return 0;
+        const dirSafe = yield* Effect.promise((signal) =>
+          verifyPrunableDependencyDir(entry.stagedPath, signal).catch(() => false),
+        ).pipe(
+          Effect.timeoutOption(DEP_NESTED_WALK_TIMEOUT),
+          Effect.map((result) => Option.isSome(result) && result.value === true),
+        );
+        if (!dirSafe) return 0;
+      }
+
+      // Final check right before deleting the isolated staging directories.
+      if (!(yield* stillSafe)) return 0;
+      const finalHolders = yield* Effect.promise(() =>
+        openFilesUnder(realMember, platform, { requireVerified: true }),
+      );
+      if (finalHolders === null || finalHolders.length > 0) return 0;
+      for (const entry of staged) {
+        const stat = yield* Effect.tryPromise(() => NodeFSP.lstat(entry.stagedPath)).pipe(
+          Effect.orElseSucceed(() => null),
+        );
+        if (
+          stat === null ||
+          !stat.isDirectory() ||
+          stat.isSymbolicLink() ||
+          stat.dev !== entry.dev ||
+          stat.ino !== entry.ino
+        )
+          return 0;
+      }
+
+      committed = true;
+      let removedCount = 0;
+      for (const entry of staged) {
+        const removed = yield* fs.remove(entry.stagedPath, { recursive: true }).pipe(
+          Effect.as(true),
+          Effect.orElseSucceed(() => false),
+        );
+        if (removed) removedCount += 1;
+      }
+      return removedCount;
+    }).pipe(Effect.ensuring(Effect.suspend(() => (committed ? Effect.void : restoreStaged))));
+  }).pipe(Effect.withSpan("WorktreeCleanupRemoval.pruneStagedDependencyInstalls"));
 
 export function makeRemoval(deps: {
   readonly git: GitVcsDriver.GitVcsDriver["Service"];
@@ -617,32 +816,6 @@ export function makeRemoval(deps: {
     Effect.orElseSucceed(() => null),
   );
 
-  const verifyPrunableInstall = async (
-    realMember: string,
-    memberDev: number,
-    install: string,
-  ): Promise<{
-    readonly realInstall: string;
-    readonly dev: number;
-    readonly ino: number;
-  } | null> => {
-    if (install === "" || path.isAbsolute(install)) return null;
-    const segments = install.split("/");
-    if (segments.some((segment) => segment === "" || segment === "." || segment === ".."))
-      return null;
-    if (segments[segments.length - 1] !== "node_modules") return null;
-    const expected = path.join(realMember, ...segments);
-    try {
-      const stat = await NodeFSP.lstat(expected);
-      if (!stat.isDirectory() || stat.isSymbolicLink() || stat.dev !== memberDev) return null;
-      const realInstall = await NodeFSP.realpath(expected);
-      if (realInstall !== expected || !inside(realMember, realInstall)) return null;
-      return { realInstall, dev: stat.dev, ino: stat.ino };
-    } catch {
-      return null;
-    }
-  };
-
   /** Fast check before acquiring the workspace lease: any gitignored `node_modules` candidate. */
   const hasPrunableDependencies = Effect.fn("WorktreeCleanupSweep.hasPrunableDependencies")(
     function* (assessment: Assessment) {
@@ -659,10 +832,7 @@ export function makeRemoval(deps: {
   /**
    * Prunes strictly gitignored, non-symlink, nested-repo-free and secret-free
    * `node_modules` directories inside a kept finished chat worktree, leaving
-   * the worktree registration and every other file untouched. Pre-verifies all
-   * installs in a member before deleting any (avoiding half-broken pnpm graphs),
-   * and revalidates live state, registration/lock, gitignore membership, inode
-   * identity, and verified open-file holders immediately before each removal.
+   * the worktree registration and every other file untouched.
    */
   const pruneIdleDependencies = Effect.fn("WorktreeCleanupSweep.pruneIdleDependencies")(function* (
     assessment: Assessment,
@@ -676,74 +846,20 @@ export function makeRemoval(deps: {
       if (!(yield* memberRegistrationVerified(assessment, state))) continue;
       const realMember = yield* realOrNull(state.path);
       if (realMember === null) continue;
-      const memberStat = yield* Effect.tryPromise(() => NodeFSP.lstat(realMember)).pipe(
-        Effect.orElseSucceed(() => null),
-      );
-      if (memberStat === null || !memberStat.isDirectory() || memberStat.isSymbolicLink()) continue;
       const installs = yield* listMemberDependencyInstalls(state);
       if (installs === null || installs.length === 0) continue;
-      // Pre-verify every candidate install in this member before deleting any, so
-      // a blocked install does not leave a workspace with a partial pnpm symlink graph.
-      const verified: Array<{
-        readonly install: string;
-        readonly realInstall: string;
-        readonly dev: number;
-        readonly ino: number;
-      }> = [];
-      const seen = new Set<string>();
-      let memberSafe = true;
-      for (const install of installs.toSorted(
-        (left, right) => right.split("/").length - left.split("/").length,
-      )) {
-        const identity = yield* Effect.promise(() =>
-          verifyPrunableInstall(realMember, memberStat.dev, install),
-        );
-        if (identity === null) {
-          memberSafe = false;
-          break;
-        }
-        if (seen.has(identity.realInstall)) continue;
-        const dirSafe = yield* Effect.promise((signal) =>
-          verifyPrunableDependencyDir(identity.realInstall, signal).catch(() => false),
-        ).pipe(
-          Effect.timeoutOption(DEP_NESTED_WALK_TIMEOUT),
-          Effect.map((result) => Option.isSome(result) && result.value === true),
-        );
-        if (!dirSafe) {
-          memberSafe = false;
-          break;
-        }
-        seen.add(identity.realInstall);
-        verified.push({ install, ...identity });
-      }
-      if (!memberSafe || verified.length === 0) continue;
-      for (const { install, realInstall, dev, ino } of verified) {
-        if (!(yield* stillFree)) return pruned;
-        if (!(yield* memberRegistrationVerified(assessment, state))) break;
-        const latestInstalls = yield* listMemberDependencyInstalls(state);
-        if (latestInstalls === null || !latestInstalls.includes(install)) continue;
-        const confirmed = yield* Effect.promise(() =>
-          verifyPrunableInstall(realMember, memberStat.dev, install),
-        );
-        if (
-          confirmed === null ||
-          confirmed.realInstall !== realInstall ||
-          confirmed.dev !== dev ||
-          confirmed.ino !== ino
-        )
-          continue;
-        // Fail closed when open files cannot be verified (including on platforms
-        // without a verified holder probe) or any process holds a file open here.
-        const holders = yield* Effect.promise(() =>
-          openFilesUnder(realMember, deps.platform, { requireVerified: true }),
-        );
-        if (holders === null || holders.length > 0) break;
-        const removed = yield* fs.remove(realInstall, { recursive: true }).pipe(
-          Effect.as(true),
-          Effect.orElseSucceed(() => false),
-        );
-        if (removed) pruned += 1;
-      }
+      pruned += yield* pruneStagedDependencyInstalls({
+        realMember,
+        installs,
+        fs,
+        path,
+        platform: deps.platform,
+        inside,
+        stillSafe: Effect.gen(function* () {
+          if (!(yield* stillFree)) return false;
+          return yield* memberRegistrationVerified(assessment, state);
+        }),
+      });
     }
     return pruned;
   });

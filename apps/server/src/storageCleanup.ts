@@ -91,7 +91,8 @@ import {
   orphanDependenciesPrunable,
   orphanWorktreeRemovable,
 } from "./orphanWorktrees.ts";
-import { onlyRebuildableIgnores, verifyPrunableDependencyDir } from "./worktreeCleanupWalks.ts";
+import { onlyRebuildableIgnores } from "./worktreeCleanupWalks.ts";
+import { evidenceStamp, pruneStagedDependencyInstalls } from "./worktreeCleanupRemoval.ts";
 import { openFilesUnder } from "./worktreeRemovalFailures.ts";
 import {
   isFilesystemRoot,
@@ -300,10 +301,13 @@ export const make = Effect.gen(function* () {
             ? Effect.succeed("blocked")
             : result.stdout === ""
               ? Effect.succeed("none")
-              : Effect.promise(() =>
-                  onlyRebuildableIgnores(cwd, result.stdout)
+              : Effect.promise((signal) =>
+                  onlyRebuildableIgnores(cwd, result.stdout, undefined, signal)
                     .then((ok) => (ok ? ("rebuildable" as const) : ("blocked" as const)))
                     .catch(() => "blocked" as const),
+                ).pipe(
+                  Effect.timeoutOption(Duration.seconds(30)),
+                  Effect.map((option) => Option.getOrElse(option, () => "blocked" as const)),
                 ),
         ),
       );
@@ -455,6 +459,8 @@ export const make = Effect.gen(function* () {
       depth: number,
     ): Effect.fn.Return<void, PlatformError> {
       for (const name of yield* fs.readDirectory(directory)) {
+        // Leave retiring set-aside folders alone so another sweep never touches them.
+        if (/^\..+\.retiring-\d{8}-\d{6}$/.test(name)) continue;
         const target = path.join(directory, name);
         const stat = yield* fs.stat(target).pipe(Effect.option);
         if (Option.isNone(stat) || stat.value.type !== "Directory") continue;
@@ -606,7 +612,7 @@ export const make = Effect.gen(function* () {
         if (yield* fs.exists(path.join(gitDir, "locked"))) return;
         // A folder that stays and has nothing left to prune needs no PR lookup.
         if (
-          (!(yield* ignoredOnlyDependencies(worktreePath)) ||
+          ((yield* ignoredOnlyDependencies(worktreePath)) === "blocked" ||
             (yield* reflogOnlyCommits(worktreePath)) > 0) &&
           ((yield* dependencyInstalls(worktreePath))?.length ?? 0) === 0
         )
@@ -720,22 +726,25 @@ export const make = Effect.gen(function* () {
         if (yield* fs.exists(path.join(gitDir, "locked"))) return;
         if (keepFolder) {
           if (!orphanDependenciesPrunable(facts)) return;
-          const holders = yield* Effect.promise(() => openFilesUnder(worktreePath, platform));
-          if (holders === null || holders.length > 0) return;
+          const realWorktree = yield* fs
+            .realPath(worktreePath)
+            .pipe(Effect.orElseSucceed(() => null));
+          if (realWorktree === null) return;
           const installs = (yield* dependencyInstalls(worktreePath)) ?? [];
-          let pruned = 0;
-          for (const install of installs) {
-            const installPath = path.join(worktreePath, install);
-            const safeDir = yield* Effect.promise((signal) =>
-              verifyPrunableDependencyDir(installPath, signal).catch(() => false),
-            ).pipe(
-              Effect.timeoutOption(Duration.seconds(10)),
-              Effect.map((result) => Option.isSome(result) && result.value === true),
-            );
-            if (!safeDir) continue;
-            yield* fs.remove(installPath, { recursive: true, force: true });
-            pruned += 1;
-          }
+          const pruned = yield* pruneStagedDependencyInstalls({
+            realMember: realWorktree,
+            installs,
+            fs,
+            path,
+            platform,
+            inside: (root, target) => pathWithin(path, root, target),
+            stillSafe: Effect.gen(function* () {
+              if (!allowed(yield* settingsService.getSettings)) return false;
+              if (yield* orphanOwned(worktreePath)) return false;
+              if (yield* fs.exists(path.join(gitDir, "locked"))) return false;
+              return !(yield* keptForHiddenWork(worktreePath, { nestedRepositories: false }));
+            }),
+          });
           if (pruned > 0)
             yield* Effect.logInfo("storage cleanup removed a finished worktree's dependencies", {
               worktreePath,
@@ -743,28 +752,115 @@ export const make = Effect.gen(function* () {
             });
           return;
         }
-        // Check open files and re-verify ignored build outputs right before removal
-        // so a detached build writing into `dist/` or dropping a secret cannot race.
-        const holders = yield* Effect.promise(() =>
-          openFilesUnder(worktreePath, platform, {
-            requireVerified: ignoreState === "rebuildable",
-          }),
+        // Set aside with `git worktree move` before final holder and content checks
+        // so no process can race into the original path between verification and removal.
+        const stamp = evidenceStamp(DateTime.toEpochMillis(yield* DateTime.now));
+        const target = path.join(
+          path.dirname(worktreePath),
+          `.${path.basename(worktreePath)}.retiring-${stamp}`,
         );
-        if (holders === null || holders.length > 0) return;
-        if ((yield* ignoredOnlyDependencies(worktreePath)) === "blocked") return;
-        yield* git.removeWorktree({
-          cwd: mainCheckout,
-          path: worktreePath,
-          force: false,
-          keepLeftBehind: true,
+        if (yield* fs.exists(target)) return;
+        const moved = yield* git
+          .execute({
+            operation: "StorageCleanup.setAsideOrphanWorktree",
+            cwd: mainCheckout,
+            args: ["worktree", "move", worktreePath, target],
+            allowNonZeroExit: true,
+            timeoutMs: 60_000,
+          })
+          .pipe(
+            Effect.map((result) => result.exitCode === 0),
+            Effect.orElseSucceed(() => false),
+          );
+        const targetExists = yield* fs.exists(target).pipe(Effect.orElseSucceed(() => false));
+        const originalExists = yield* fs
+          .exists(worktreePath)
+          .pipe(Effect.orElseSucceed(() => true));
+        if (!moved || !targetExists || originalExists) {
+          if (targetExists || !originalExists) {
+            yield* Effect.logWarning("storage cleanup could not set aside orphan worktree", {
+              worktreePath,
+              target,
+              moved,
+              targetExists,
+              originalExists,
+            });
+          }
+          return;
+        }
+
+        let committed = false;
+        const moveBack = Effect.gen(function* () {
+          const restored = yield* git
+            .execute({
+              operation: "StorageCleanup.restoreOrphanWorktree",
+              cwd: mainCheckout,
+              args: ["worktree", "move", target, worktreePath],
+              allowNonZeroExit: true,
+              timeoutMs: 60_000,
+            })
+            .pipe(
+              Effect.map((result) => result.exitCode === 0),
+              Effect.orElseSucceed(() => false),
+            );
+          if (!restored) {
+            yield* Effect.logWarning(
+              "storage cleanup left an orphan worktree at its retiring path after an abort",
+              { worktreePath, target },
+            );
+          }
         });
-        yield* gitManager.invalidateStatus(mainCheckout);
-        // The branch ref stays, so the work can be checked out again.
-        yield* Effect.logInfo("storage cleanup removed orphan worktree", {
-          worktreePath,
-          branch: status.branch,
-          pullRequest: pullRequest?.state ?? null,
-        });
+
+        yield* Effect.gen(function* () {
+          if (!allowed(yield* settingsService.getSettings)) return;
+          if (yield* orphanOwned(worktreePath)) return;
+          if (yield* fs.exists(path.join(gitDir, "locked"))) return;
+          const postMoveStatus = yield* git.statusDetailsLocal(target);
+          if (
+            !postMoveStatus.isRepo ||
+            postMoveStatus.hasWorkingTreeChanges ||
+            postMoveStatus.branch !== status.branch
+          )
+            return;
+          if (
+            (yield* git.resolveCommit({ cwd: target, revision: "HEAD" })).commitSha !==
+            head.commitSha
+          )
+            return;
+          if (!(yield* untrackedNone(target))) return;
+          if (yield* keptForHiddenWork(target, { nestedRepositories: true })) return;
+          if ((yield* reflogOnlyCommits(target)) > 0) return;
+          const postMoveIgnoreState = yield* ignoredOnlyDependencies(target);
+          if (postMoveIgnoreState === "blocked") return;
+          const needsVerifiedHolders =
+            ignoreState === "rebuildable" || postMoveIgnoreState === "rebuildable";
+          const realTarget = yield* fs.realPath(target).pipe(Effect.orElseSucceed(() => target));
+          const holders = yield* Effect.promise(() =>
+            openFilesUnder(realTarget, platform, {
+              requireVerified: needsVerifiedHolders,
+            }),
+          );
+          if (holders === null || holders.length > 0) return;
+          const finalIgnoreState = yield* ignoredOnlyDependencies(target);
+          if (finalIgnoreState === "blocked" || finalIgnoreState !== postMoveIgnoreState) return;
+          if (!allowed(yield* settingsService.getSettings)) return;
+          if (yield* orphanOwned(worktreePath)) return;
+          if (yield* fs.exists(path.join(gitDir, "locked"))) return;
+          committed = true;
+          yield* git.removeWorktree({
+            cwd: mainCheckout,
+            path: target,
+            force: false,
+            keepLeftBehind: true,
+          });
+          yield* gitManager.invalidateStatus(mainCheckout);
+          // The branch ref stays, so the work can be checked out again.
+          yield* Effect.logInfo("storage cleanup removed orphan worktree", {
+            worktreePath,
+            branch: status.branch,
+            pullRequest: pullRequest?.state ?? null,
+          });
+        }).pipe(Effect.ensuring(Effect.suspend(() => (committed ? Effect.void : moveBack))));
       }).pipe(
         (effect) => withWorkspaceLease(worktreePath, effect),
         Effect.catch((error) =>

@@ -95,7 +95,24 @@ export function isEvidenceFile(relative: string): boolean {
 
 /** Hard secret and key filenames that always fail closed, even inside verified build outputs. */
 const HARD_SECRET_NAME =
-  /^(\.env.*|.*\.(pem|key|p12|pfx|keystore|jks|kdbx)|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|\.netrc|\.npmrc|\.pypirc)$/i;
+  /^(\.env.*|.*\.(pem|key|p12|pfx|keystore|jks|kdbx)|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials)$/i;
+
+/**
+ * Hard secret and key filenames that always fail closed inside `node_modules`.
+ * `*.pem` is intentionally handled outside `node_modules` only because published
+ * packages (for example `expo-updates`) bundle unit-test RSA private-key `.pem`
+ * fixtures inside pnpm's store.
+ */
+const DEPENDENCY_HARD_SECRET_NAME =
+  /^(\.env.*|.*\.(key|p12|pfx|keystore|jks|kdbx)|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials)$/i;
+
+/**
+ * Exact credential/secret/token data and config file names that fail closed
+ * inside `node_modules` (files and symlinks only — never directories, because
+ * SDK packages ship source folders named `credentials/`).
+ */
+const DEPENDENCY_CREDENTIAL_FILE_NAME =
+  /^(credentials(\.(json|ya?ml|toml|ini|txt))?|secrets?\.(json|ya?ml|toml|ini)|tokens?\.(json|ya?ml)|client_secret[^/]*\.json|service[-_]account[^/]*\.json)$/i;
 
 /** Broad keyword match for credential/token/password files outside compiled artifacts. */
 const SECRET_KEYWORD_NAME = /(credential|secret|token|password)/i;
@@ -105,12 +122,15 @@ const COMPILED_BUILD_ARTIFACT_EXTENSION =
   /\.(?:[cm]?js|d\.[cm]?ts|map|css|o|d|swiftmodule|swiftdoc|swiftsourceinfo)$/i;
 
 /**
- * Hard credential/secret filename check (`.env*`, private keys, keystores,
- * `.netrc`, `.npmrc`, `.pypirc`) used where package/code names may contain
- * words like `token` or `secret`, such as inside `node_modules`.
+ * Secret/credential check for entries inside `node_modules`: blocks `.env*`,
+ * private keys/keystores, rc/credential files, and exact credential/secret/token
+ * data files (files/symlinks only) while allowing ordinary package source and
+ * compiled code names.
  */
-export function isHardSecretFile(name: string): boolean {
-  return HARD_SECRET_NAME.test(name);
+export function isDependencySecretEntry(name: string, isDirectory: boolean): boolean {
+  if (DEPENDENCY_HARD_SECRET_NAME.test(name)) return true;
+  if (isDirectory) return false;
+  return DEPENDENCY_CREDENTIAL_FILE_NAME.test(name);
 }
 
 export function mayHoldSecret(name: string): boolean {
@@ -395,25 +415,15 @@ export function decideFinishedWorktree(
   if (facts.deleted !== null && !rules.worktreeOnDelete)
     return keep("no-rule", "Its chat was deleted, and deleting those worktrees is off.");
   if (openHead !== undefined && !(rules.worktreeOnMerge && quietLongEnough)) {
-    if (rules.worktreeOnMerge) {
-      const verifiedPullRequests =
-        facts.members.length > 0 &&
-        facts.members.every(
-          (member) =>
-            member.git !== undefined &&
-            (member.git.branch === null || member.git.pullRequest !== undefined),
-        );
-      const prFinished = verifiedPullRequests
-        ? facts.members.some(
-            (member) =>
-              member.git?.branch !== null &&
-              (member.git?.pullRequest?.state === "merged" ||
-                member.git?.pullRequest?.state === "closed"),
-          )
-        : chats?.pullRequestFinished === true;
-      if (prFinished) return keepRecentOrUnknown(newestActivityAt, now);
+    if (rules.worktreeOnMerge && (newestActivityAt === null || newestActivityAt > now)) {
+      return keepRecentOrUnknown(newestActivityAt, now);
     }
-    return keep("open", `${openHead.title} is open.`);
+    return keep(
+      "open",
+      rules.worktreeOnMerge
+        ? `${openHead.title} is open; checked again after ${WORKTREE_REOPEN_WINDOW_DAYS} quiet days.`
+        : `${openHead.title} is open.`,
+    );
   }
   // A finished chat that is not resolved goes only under the merged rule.
   if (unclosedHead !== undefined && !rules.worktreeOnMerge)

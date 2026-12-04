@@ -184,7 +184,7 @@ describe("finished worktree decision", () => {
     ["open", folder({ chats: openChat(2 * DAY, false) }), rules()],
     ["open", folder({ openNearby: "Another chat works in a folder inside it." }), rules()],
     [
-      "recent",
+      "open",
       folder({ chats: openChat(47 * HOUR), members: [member({ pullRequest: merged })] }),
       rules(),
     ],
@@ -356,8 +356,8 @@ describe("finished worktree decision", () => {
       ),
     ).toEqual({
       action: "keep",
-      reason: "recent",
-      detail: "Quiet for 1 hour; it goes after 2 days.",
+      reason: "open",
+      detail: "Worker is open; checked again after 2 quiet days.",
     });
     // A resolved chat inside the two-day reopen window needs no Git command either.
     expect(
@@ -646,7 +646,7 @@ describe("a chat that finished though nobody resolved it", () => {
         rules(),
         NOW,
       ),
-    ).toMatchObject({ action: "keep", reason: "recent" });
+    ).toMatchObject({ action: "keep", reason: "open" });
   });
 
   it("needs every repository of a set merged or untouched once past the two-day window", () => {
@@ -680,8 +680,9 @@ describe("a chat that finished though nobody resolved it", () => {
     });
   });
 
-  it("uses verified PR state for open-chat keep reasons and never returns recent past 48 hours", () => {
-    // Quiet open chat with stale pullRequestFinished=false but verified merged PR.
+  it("keeps quiet open chats as open during the 48h window and never returns recent past 48 hours", () => {
+    // Inside the 48h window an open chat always keeps as "open" regardless of stale
+    // snapshot flags or verified merged PRs (no live PR query needed inside 48h).
     expect(
       decideFinishedWorktree(
         folder({
@@ -691,7 +692,17 @@ describe("a chat that finished though nobody resolved it", () => {
         rules(),
         NOW,
       ),
-    ).toMatchObject({ action: "keep", reason: "recent" });
+    ).toMatchObject({ action: "keep", reason: "open" });
+    expect(
+      decideFinishedWorktree(
+        folder({
+          chats: openChat(DAY, true),
+          members: [member({ pullRequest: merged })],
+        }),
+        rules(),
+        NOW,
+      ),
+    ).toMatchObject({ action: "keep", reason: "open" });
     expect(
       decideFinishedWorktree(
         folder({

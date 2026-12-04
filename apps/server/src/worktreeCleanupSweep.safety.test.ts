@@ -599,8 +599,41 @@ describe("the worktree sweep keeps what it cannot prove safe", () => {
         expect(
           yield* f.fs.exists(f.path.join(withSecret, "apps", "web", "node_modules", "pkg", ".env")),
         ).toBe(true);
+        // Atomic staging rollback must leave no `.specwithcode-prune-*` sibling directories behind.
+        expect(
+          (yield* f.fs.readDirectory(withSecret)).filter((name) =>
+            name.startsWith(".specwithcode-prune-"),
+          ),
+        ).toEqual([]);
+        expect(
+          (yield* f.fs.readDirectory(f.path.join(withSecret, "apps", "web"))).filter((name) =>
+            name.startsWith(".specwithcode-prune-"),
+          ),
+        ).toEqual([]);
         expect(
           yield* f.fs.exists(f.path.join(withOpenSub, "node_modules", "dep", "index.js")),
+        ).toBe(true);
+
+        // Whole-worktree removal also keeps a finished chat worktree when node_modules holds a secret or nested repo.
+        const removeBlocked = yield* f.addWorktree("remove-nm-secret");
+        yield* f.fs.makeDirectory(f.path.join(removeBlocked, "node_modules", "pkg"), {
+          recursive: true,
+        });
+        yield* f.fs.writeFileString(
+          f.path.join(removeBlocked, "node_modules", "pkg", "credentials.json"),
+          "{}\n",
+        );
+        yield* f.addChat({
+          id: "remove-nm-secret",
+          folder: removeBlocked,
+          branch: "remove-nm-secret",
+          state: "settled",
+          shell: { latestRunCompletedAt: at(-72 * HOUR_MS) },
+        });
+        const blockedResult = yield* f.sweep("apply");
+        expect(f.reasons(blockedResult.items, [removeBlocked])).toEqual(["keep:ignored-files"]);
+        expect(
+          yield* f.fs.exists(f.path.join(removeBlocked, "node_modules", "pkg", "credentials.json")),
         ).toBe(true);
 
         // On Windows (where verified open-file probing is unavailable), dependency pruning fails closed.

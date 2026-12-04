@@ -187,10 +187,7 @@ describe("the worktree sweep", () => {
             },
           });
         const result = yield* f.sweep("apply");
-        expect(f.reasons(result.items, [recent, expired])).toEqual([
-          "keep:recent",
-          "remove:merged",
-        ]);
+        expect(f.reasons(result.items, [recent, expired])).toEqual(["keep:open", "remove:merged"]);
         expect(f.removed).toEqual([expired]);
 
         // An hour later the other one has been quiet for two days too.
@@ -913,11 +910,14 @@ describe("the worktree sweep", () => {
             "keep:no-rule",
           ]);
           expect(f.removed).toEqual([]);
-          // Only oldKept's node_modules were pruned; its worktree, .env, and untracked files stay.
+          // Only oldKept's node_modules were pruned (on hosts that can verify open files);
+          // its worktree, .env, and untracked files stay.
           expect(yield* f.fs.exists(oldKept)).toBe(true);
-          expect(yield* f.fs.exists(f.path.join(oldKept, "node_modules"))).toBe(false);
+          expect(yield* f.fs.exists(f.path.join(oldKept, "node_modules"))).toBe(
+            HostProcessPlatform.defaultValue() === "win32",
+          );
           expect(yield* f.fs.exists(f.path.join(oldKept, "packages", "app", "node_modules"))).toBe(
-            false,
+            HostProcessPlatform.defaultValue() === "win32",
           );
           expect(yield* f.fs.readFileString(f.path.join(oldKept, ".env"))).toBe("SECRET=keep\n");
           expect(yield* f.fs.readFileString(f.path.join(oldKept, "notes.txt"))).toBe("untracked\n");

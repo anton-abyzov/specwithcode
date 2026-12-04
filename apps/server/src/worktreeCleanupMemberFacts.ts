@@ -13,6 +13,7 @@ import type {
   ProjectId,
   ServerSettings,
 } from "@specweave-studio/contracts";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -224,7 +225,11 @@ export function makeMemberFacts(deps: {
     const classified =
       ignored === null
         ? null
-        : yield* Effect.tryPromise(() => classifyIgnored(state.path, ignored.entries)).pipe(
+        : yield* Effect.tryPromise((signal) =>
+            classifyIgnored(state.path, ignored.entries, undefined, signal),
+          ).pipe(
+            Effect.timeoutOption(Duration.seconds(30)),
+            Effect.map((option) => Option.getOrNull(option)),
             Effect.orElseSucceed(() => null),
           );
     state.media = classified?.media ?? [];
