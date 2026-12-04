@@ -68,7 +68,7 @@ curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/latest/download
 <tr>
 <td width="42%" valign="top">
 <h3>Keep going when a plan runs out</h3>
-<p>Models sit on Daily, Complex and Review tracks. When a plan hits its limit, the project's rule can continue the thread on another signed-in provider that has room, offer that and wait for you, or wait for the reset. <a href="#the-conditions">Conditions</a>.</p>
+<p>Models sit on Daily, Complex and Review tracks. When a plan hits its limit, the project's rule can continue the thread on another eligible signed-in provider that has room, offer that and wait for you, or wait for the reset. <a href="#the-conditions">Conditions</a>.</p>
 <p><a href="docs/user/usage.md#when-a-provider-runs-out">Docs</a></p>
 </td>
 <td width="58%">
@@ -88,14 +88,10 @@ curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/latest/download
 </td>
 </tr>
 <tr>
-<td width="42%" valign="top">
+<td colspan="2">
 <h3>The plan and the proof live in git</h3>
-<p>With <a href="https://github.com/anton-abyzov/specweave">SpecWeave</a> set up in the project, the spec, acceptance criteria and task record are files you commit, shown on a Board. Any tool can pick the work up from them.</p>
+<p>With <a href="https://github.com/anton-abyzov/specweave">SpecWeave</a> set up in the project, the spec, acceptance criteria and task record are files you commit, shown on a Board. Any tool can pick the work up from them. No picture here: the demonstration run did not use a Board.</p>
 <p><a href="docs/user/plans-and-board.md">Docs</a></p>
-</td>
-<td width="58%">
-<img src="assets/readme/report.webp" alt="An HTML report written by the coordinator: implement, tests, review 1, fixes and review 2 as five status cards, then what changed." />
-<br/><sub>The HTML report the coordinator wrote for the run, opened in a browser.</sub>
 </td>
 </tr>
 <tr>
@@ -107,7 +103,7 @@ curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/latest/download
 </tr>
 </table>
 
-The pictures on this page are headless captures of the released app running a demonstration project, cropped and scaled and not otherwise edited. The report picture is the HTML file the coordinator wrote, opened in a browser.
+The pictures on this page are headless captures of the released app running a demonstration project, cropped and scaled and not otherwise edited.
 
 ### More artifacts from the same run
 
@@ -140,7 +136,7 @@ $ specwithcode db query "select title, default_provider from orchestration_v2_pr
 
 ### The conditions
 
-- **Continuing on another provider** is a project rule ("Switch automatically" is the default; the others are "Offer the fallback" and "Wait for the reset"). It continues on the fallback model you chose, or without one on another signed-in provider that is not full; a Claude sign-in billed per token is never picked that way. A limit that resets within the project's wait window, 30 minutes by default, is waited out on the same provider. The new provider starts a new turn with the recent conversation, not the old turn's reasoning or tool state. [All the rules](docs/user/usage.md#when-a-provider-runs-out).
+- **Continuing on another provider** is a project rule ("Switch automatically" is the default; the others are "Offer the fallback" and "Wait for the reset"). It continues on the fallback model you chose, or without one on another eligible signed-in provider that is not full. A Claude sign-in billed per token is never picked that way, and an ACP agent whose billing is unknown takes over only when you named it. A limit that resets within the project's wait window, 30 minutes by default, is waited out on the same provider. The new provider starts a new turn with the recent conversation, not the old turn's reasoning or tool state. [All the rules](docs/user/usage.md#when-a-provider-runs-out).
 - **Review** is started by hand or turned on per project. It needs a signed-in reviewer from another family.
 - **The record in git** needs SpecWeave set up in the project, and you commit the files.
 - **Other machines** are each paired separately. Being reachable is not permission.
@@ -151,7 +147,7 @@ Checked December 4, 2026, by reading each project's source and docs: [T3 Code](h
 
 |  | SpecWithCode | T3 Code | Orca | bb |
 | --- | --- | --- | --- | --- |
-| When a plan hits its limit | The thread can continue on another provider by itself, under [the conditions](#the-conditions) | The thread is marked limited and you [resume it, at once or at the reset](https://github.com/pingdotgg/t3code/blob/v0.1.13/apps/web/src/components/chat/UsageLimitRecoveryBanner.tsx); a [fallback model](https://github.com/pingdotgg/t3code/blob/v0.1.13/packages/shared/src/usageLimits.ts) covers new threads and workflow steps | A setting [continues the chat when the limit resets](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/src/renderer/src/components/settings/chat/chat-behavior-search.ts) | A plugin [retries after the reported reset](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/provider-retry/PLUGIN_OVERVIEW.md); another [pools your accounts](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/account-pool/PLUGIN_OVERVIEW.md) of one provider |
+| When a plan hits its limit | The thread can continue on another provider by itself, under [the conditions](#the-conditions) | The thread is marked limited. You [resume it once the reported reset has passed, or opt in to "Resume at reset"](https://github.com/pingdotgg/t3code/blob/v0.1.13/apps/web/src/components/chat/UsageLimitRecoveryBanner.tsx). A configured [fallback model](https://github.com/pingdotgg/t3code/blob/v0.1.13/packages/shared/src/usageLimits.ts) is used for new threads when the default model is out of usage | An optional setting [sends "continue" when the limit resets](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/src/renderer/src/components/settings/chat/chat-behavior-search.ts), when the reset time is known | A plugin [retries after the reported reset](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/provider-retry/PLUGIN_OVERVIEW.md), within its configured wait. An [Experimental](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/docs/configuration.md) [Account Pooler](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/account-pool/PLUGIN_OVERVIEW.md) switches between your accounts of one provider |
 | Review of a change | By a different model family, by hand or by itself when an increment finishes (off by default) | [Review guides](https://github.com/pingdotgg/t3code/blob/v0.1.13/docs/user/source-control.md), on request | [Line notes sent to an agent you pick](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/docs/site/content/docs/review/annotate-ai-diff.mdx) | ["Review with agent"](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/github/PLUGIN_OVERVIEW.md) on a pull request |
 | The plan for a piece of work | Spec, acceptance criteria and task record as files in the repository, with SpecWeave | [Plan mode](https://github.com/pingdotgg/t3code/blob/v0.1.13/packages/contracts/src/providerPolicy.ts) | [Orchestration tasks carry a spec](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/docs/site/content/docs/cli/orchestration.mdx) | A [Tasks plugin](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/tasks/README.md) |
 | Handing a task to another vendor's agent | From a standing project coordinator | [From an agent running in T3 Code](https://github.com/pingdotgg/t3code/blob/v0.1.13/docs/user/outside-agents.md) | [Orchestration workers](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/docs/site/content/docs/cli/orchestration.mdx), Experimental | |

@@ -8,7 +8,7 @@
 
 <p align="center"><sub>本页内容落后于<a href="README.md">英文版</a>（2026 年 12 月 4 日更新），以英文版为准。</sub></p>
 
-<p align="center"><b>把你已经在付费的 Claude Code、Codex 和 Copilot 订阅用得更充分。</b><br/>一个桌面应用，让多个编程智能体在你自己的电脑上并行工作。协调者把一个目标拆成多个并行任务；某个订阅到达上限时，线程可以切换到你已登录的另一个服务继续。</p>
+<p align="center"><b>把你已经在付费的 Claude Code、Codex 和 Copilot 订阅用得更充分。</b><br/>一个桌面应用，让多个编程智能体在你自己的电脑上并行工作。协调者把一个目标拆成多个并行任务；某个订阅到达上限时，线程可以按项目规则切换到另一个符合条件、已登录且仍有额度的服务继续（<a href="docs/user/usage.md#when-a-provider-runs-out">条件</a>）。</p>
 
 <p align="center">MIT 开源，无需注册账号。使用你自己的订阅或 API Key，SpecWithCode 不出售任何模型额度。</p>
 
@@ -25,7 +25,7 @@
 2. 安装并登录至少一个编程智能体，例如 Claude Code 或 Codex。还需要 git。
 3. 打开一个项目文件夹，选择服务和模型，先交给它一个便于检查的小改动。
 
-在 Apple 芯片 Mac 或 Linux 上，也可以只安装本地服务（不含桌面应用）：
+在 Apple 芯片 Mac 或 Linux（x64 或 arm64，需要 glibc 和 systemd）上，也可以只安装本地服务（不含桌面应用）：
 
 ```sh
 curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/latest/download/install.sh | bash
@@ -38,7 +38,7 @@ curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/latest/download
 ## 主要功能
 
 - **一个对话，多个智能体。** 把目标交给协调者，它会拆成多个工作线程，每个线程有自己的服务、模型和 git worktree，完成后汇报。你审阅的是 PR，而不是聊天记录。
-- **到达上限后继续工作。** 所有账号的用量显示在同一个页面。某个服务用完时，按项目规则带着近期对话切换到另一个已登录的服务、等待重置，或者先询问你。
+- **到达上限后继续工作。** 所有账号的用量显示在同一个页面。某个服务用完时，按项目规则带着近期对话切换到另一个符合条件、已登录且仍有额度的服务、等待重置，或者先询问你；如果上限会在项目设定的等待时间内（默认 30 分钟）重置，线程会等待重置。详见[规则说明](docs/user/usage.md#when-a-provider-runs-out)。
 - **使用你的所有电脑。** 通过局域网、SSH 或 Tailscale 连接 Linux 或 Windows 电脑，任务在代码和登录信息所在的机器上运行。
 - **计划保存在 git 里。** 需求、完成标准和验证证据都是仓库中的文件（[SpecWeave](https://github.com/anton-abyzov/specweave)，MIT），换任何智能体都能接着做。
 
