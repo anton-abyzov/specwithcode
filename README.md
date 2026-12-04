@@ -103,7 +103,7 @@ curl -fsSL https://specwithcode.com/install.sh | bash
 </tr>
 </table>
 
-The pictures on this page are headless captures of the released 1.1.28 app running a demonstration project, cropped and scaled and not otherwise edited. The one exception is the command-line recording, which was made on `main`.
+The pictures on this page are headless captures of the released 1.1.28 app running a demonstration project, cropped and scaled and not otherwise edited. The command line has no picture yet; a recording waits for the release that has these commands.
 
 ### More artifacts from the same run
 
@@ -120,11 +120,9 @@ The pictures on this page are headless captures of the released 1.1.28 app runni
 
 ### The command line
 
-Everything in this section, the recording and the `thread`, `worktree`, `routine` and `agent-context` commands, is on `main` and ships in the release after 1.1.28. The 1.1.28 CLI does not have these commands yet.
+The `thread`, `worktree`, `routine` and `agent-context` commands in this section are on `main` and ship in the release after 1.1.28. The 1.1.28 CLI does not have these commands yet.
 
 `specwithcode` starts, messages, reads and waits on threads from a shell, creates app-owned worktrees and manages routines. Each command calls the same tool an agent inside the app calls, so a script, a CI job or an outside agent works under the same limits. It is also the operations tool: safe reads of the live database, one gate for heavy checks per machine, machine joins and team rules. The [SpecWeave](https://github.com/anton-abyzov/specweave) CLI covers the spec-to-ship steps.
-
-<img src="assets/readme/cli.gif" width="800" alt="A real terminal session. One command starts a thread and prints the agent's reply, a second sends a follow-up and waits, then the thread list, a weekday routine and the count of tools the app offers." />
 
 ```sh
 specwithcode thread start -m "Add a /health route with a test" --worktree add-health-route --follow
