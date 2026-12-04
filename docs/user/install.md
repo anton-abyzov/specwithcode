@@ -25,6 +25,18 @@ silicon Macs with macOS 13 or later. Releases are signed with an Apple Developer
 so the app opens without a security override. The desktop app starts the local service for you.
 There is no Intel Mac build.
 
+Or get it from a terminal with one line:
+
+```bash
+curl -fsSL https://specwithcode.com/install.sh | bash
+```
+
+It downloads the same `SpecWithCode-arm64.dmg`, checks it against the release's `SHA256SUMS`, the
+Apple Developer ID signature and notarization, and opens the app, which then installs itself into
+Applications. On a Mac that already has SpecWithCode it only opens it. Add `-s -- --dry-run` after
+`bash` to see what it would do. On Linux the same line runs the [command-line installer](#command-line)
+below, which sets up the server and not the desktop app.
+
 ### Windows
 
 Download [SpecWithCode-x64.exe](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-x64.exe)

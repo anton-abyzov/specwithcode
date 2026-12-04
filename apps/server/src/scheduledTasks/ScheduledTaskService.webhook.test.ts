@@ -980,3 +980,147 @@ it.effect("counts each handled request by what happened to it", () =>
     }),
   ),
 );
+
+const guardedPullRequest = (overrides: Record<string, unknown> = {}) =>
+  new TextEncoder().encode(
+    JSON.stringify({
+      action: "synchronize",
+      repository: { full_name: "anton-abyzov/specwithcode" },
+      sender: { login: "anton-abyzov" },
+      pull_request: {
+        number: 7,
+        draft: false,
+        url: "https://github.com/anton-abyzov/specwithcode/pull/7",
+        user: { login: "anton-abyzov" },
+        head: { repo: { full_name: "anton-abyzov/specwithcode" } },
+      },
+      ...overrides,
+    }),
+  );
+
+const signedGithubRequest = (
+  task: { readonly id: string; readonly webhook?: { readonly path: string } | undefined },
+  body: Uint8Array,
+  event = "pull_request",
+) =>
+  requestFor(task, {
+    body,
+    bodyText: new TextDecoder().decode(body),
+    headers: {
+      "content-type": "application/json",
+      "x-github-event": event,
+      "x-hub-signature-256": `sha256=${NodeCrypto.createHmac("sha256", "s3cret").update(body).digest("hex")}`,
+    },
+  });
+
+const guardSignature = {
+  header: "x-hub-signature-256",
+  encoding: "hex",
+  prefix: "sha256=",
+  secret: "s3cret",
+} as const;
+
+it.effect("refuses a GitHub guard without a signature check or with a malformed repository", () =>
+  withService(({ service }) =>
+    Effect.gen(function* () {
+      const unsigned = yield* service
+        .upsert(
+          yield* webhookTaskInput({
+            schedule: {
+              type: "webhook",
+              github: { repositories: ["anton-abyzov/specwithcode"], authors: ["anton-abyzov"] },
+            },
+          }),
+        )
+        .pipe(Effect.flip);
+      assert.include(unsigned.message, "A GitHub guard needs a signature check");
+      const malformed = yield* service
+        .upsert(
+          yield* webhookTaskInput({
+            schedule: {
+              type: "webhook",
+              signature: guardSignature,
+              github: { repositories: ["specwithcode"], authors: ["anton-abyzov"] },
+            },
+          }),
+        )
+        .pipe(Effect.flip);
+      assert.include(malformed.message, "owner/name");
+      const empty = yield* webhookTaskInput({
+        schedule: {
+          type: "webhook",
+          signature: guardSignature,
+          github: { repositories: [], authors: ["anton-abyzov"] },
+        },
+      }).pipe(Effect.flip);
+      assert.isDefined(empty);
+    }),
+  ),
+);
+
+it.effect("runs a guarded routine only for allowed pull requests and rests a reviewed one", () =>
+  withService(({ service, launches }) =>
+    Effect.gen(function* () {
+      const { task } = yield* service.upsert(
+        yield* webhookTaskInput({
+          schedule: {
+            type: "webhook",
+            signature: guardSignature,
+            github: {
+              repositories: [" Anton-Abyzov/SpecWithCode "],
+              authors: ["@Anton-Abyzov"],
+            },
+          },
+        }),
+      );
+      assert.deepEqual(task.schedule, {
+        type: "webhook",
+        signature: { header: "x-hub-signature-256", encoding: "hex", prefix: "sha256=" },
+        maxDeliveryAgeMinutes: null,
+        github: {
+          repositories: ["anton-abyzov/specwithcode"],
+          authors: ["anton-abyzov"],
+          cooldownMinutes: null,
+        },
+      });
+
+      const ping = yield* service.triggerWebhook(
+        signedGithubRequest(task, new TextEncoder().encode('{"zen":"hi"}'), "ping"),
+      );
+      assert.deepInclude(ping, { _tag: "accepted", outcome: "filtered" });
+      const stranger = yield* service.triggerWebhook(
+        signedGithubRequest(task, guardedPullRequest({ sender: { login: "stranger" } })),
+      );
+      assert.deepInclude(stranger, { _tag: "accepted", outcome: "filtered" });
+
+      const allowed = yield* service.triggerWebhook(
+        signedGithubRequest(task, guardedPullRequest()),
+      );
+      assert.deepInclude(allowed, { _tag: "accepted", outcome: "accepted" });
+      const launch = yield* Queue.take(launches);
+      assert.include(launch.initialMessage?.text ?? "", "/pull/7");
+
+      // The same pull request pushed again inside the cooldown does not run.
+      const again = yield* service.triggerWebhook(signedGithubRequest(task, guardedPullRequest()));
+      assert.deepInclude(again, { _tag: "accepted", outcome: "filtered" });
+      assert.equal(yield* Queue.size(launches), 0);
+
+      const deliveries = (yield* service.listWebhookDeliveries({ id: task.id })).deliveries;
+      const filtered = deliveries.filter((delivery) => delivery.outcome === "filtered");
+      assert.equal(filtered.length, 3);
+      assert.sameMembers(
+        filtered.map((delivery) => delivery.error ?? ""),
+        [
+          "GitHub ping: the webhook is connected.",
+          "Sender stranger is not an allowed author.",
+          "Pull request anton-abyzov/specwithcode#7 was reviewed less than 10 minutes ago.",
+        ],
+      );
+      // A filtered delivery never renders the prompt, so stranger text is never stored as one.
+      for (const delivery of filtered) {
+        const detail = yield* service.getWebhookDelivery({ id: task.id, deliveryId: delivery.id });
+        assert.isNull(detail.delivery.renderedPrompt);
+      }
+    }),
+  ),
+);
