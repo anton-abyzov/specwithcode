@@ -29,9 +29,11 @@ import {
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../components/ui/collapsible";
+import { useTx } from "../i18n";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
+import { useEnvironmentCardAnswerPresence } from "../state/session";
 import { threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import {
@@ -43,6 +45,7 @@ import {
   modLiveState,
   type QuestionItem,
 } from "./modApproval";
+import { modApproveBlocked } from "./ModApproveAction";
 import { revealModPane, useModPanePlacement } from "./ModPaneTab";
 import { useModsList, useModsSupport } from "./ModsHost";
 import { useModsStore } from "./modsStore";
@@ -129,6 +132,9 @@ export function ModApprovalCard(props: {
     readAtRef.current = listedSha256;
   }, [listedSha256, refresh, waiting]);
   const blockedOn = usePersonOnlyAcceptBlockFor(environmentId);
+  // Who the mod's machine says this window's session is: only a person's may approve.
+  const notAPerson = modApproveBlocked(useEnvironmentCardAnswerPresence(environmentId));
+  const tx = useTx();
   const [sending, setSending] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   if (card === null) return null;
@@ -263,7 +269,7 @@ export function ModApprovalCard(props: {
             <Button
               size="compact"
               // Offered only for contents this card has read and shown.
-              disabled={sending !== null || state !== "matches" || blockedOn !== null}
+              disabled={sending !== null || state !== "matches" || blockedOn !== null || notAPerson}
               onClick={() => void answer(MOD_APPROVE_LABEL)}
             >
               {MOD_APPROVE_LABEL}
@@ -280,7 +286,15 @@ export function ModApprovalCard(props: {
               Approve runs exactly these contents, sandboxed, in every window of this machine.
             </span>
           </div>
-          {blockedOn !== null ? <PersonOnlyTailnetNote machine={blockedOn} /> : null}
+          {blockedOn !== null ? (
+            <PersonOnlyTailnetNote machine={blockedOn} />
+          ) : notAPerson ? (
+            <span role="note" data-mod-approve-blocked="" className="text-muted-foreground text-xs">
+              {tx(
+                "Only a person can approve a mod, and this window does not count as one. Approve it in the SpecWithCode desktop app on this machine, or pair this window or a phone with it first.",
+              )}
+            </span>
+          ) : null}
           {problem !== null ? (
             <p role="alert" className="text-destructive-foreground text-xs">
               {problem}

@@ -17,7 +17,9 @@
 //   2. the module is edited on disk: the waiting card says the contents
 //      changed and Approve is off. The proposed bytes are put back and it is
 //      offered again;
-//   3. a session that is not a person's (the startup link) is refused Approve;
+//   3. a session that is not a person's (the startup link) is told where to
+//      approve and has no working Approve (`verify.mjs` proves the server's
+//      own refusal of that session's call);
 //   4. the person presses Approve on the card. The mod's toast shows it
 //      running and its pane opens as a tab beside the thread:
 //      `approveToRunningMs`, target 2,000;
@@ -567,18 +569,16 @@ async function run(out) {
       .locator(`#mod-${MOD}`)
       .getByRole("button", { name: "Review and approve" })
       .click();
-    await codeWindow
-      .getByRole("alertdialog")
-      .getByRole("button", { name: "Approve", exact: true })
-      .click();
-    await codeWindow
-      .getByText(/Only a person using SpecWithCode can approve a mod/)
-      .first()
-      .waitFor({ timeout: 15000 });
+    const refusedDialog = codeWindow.getByRole("alertdialog");
+    await refusedDialog.locator("[data-mod-approve-blocked]").waitFor({ timeout: 15000 });
+    check(
+      "the startup link's window is told where to approve and has no working Approve",
+      await refusedDialog.getByRole("button", { name: "Approve", exact: true }).isDisabled(),
+    );
     await codeWindow.screenshot({ path: NodePath.join(out, "live-refused.png") });
     const approvalsPath = NodePath.join(state, "userdata/mod-approvals.json");
     check(
-      "the startup link's Approve is refused and nothing is approved",
+      "nothing was approved from the startup link's window",
       !NodeFS.existsSync(approvalsPath) ||
         JSON.parse(NodeFS.readFileSync(approvalsPath, "utf8"))[MOD] === undefined,
     );
