@@ -1179,3 +1179,31 @@ it("maintenanceCommandError marks only ProviderInUseError as in use", () => {
     undefined,
   );
 });
+
+describe("the binary an update result names", () => {
+  it("names the provider, never the installer or a staged update's Node", () => {
+    const { checkedProviderBinary, withCheckedBinary } = ProviderMaintenanceRunner;
+    // A staged Codex or Claude update runs through bundled Node; its wrapper is the provider.
+    assert.strictEqual(
+      checkedProviderBinary({
+        executable: "/Users/me/.specwithcode/tools/node/bin/node",
+        staged: { wrapperPath: "/Users/me/.local/bin/codex" } as never,
+      }),
+      "/Users/me/.local/bin/codex",
+    );
+    // npm or brew updates name the binary they manage.
+    assert.strictEqual(
+      checkedProviderBinary({ executable: "npm", idlePaths: ["/opt/homebrew/bin/cursor-agent"] }),
+      "/opt/homebrew/bin/cursor-agent",
+    );
+    // A provider that is its own updater (grok update) names itself.
+    assert.strictEqual(
+      checkedProviderBinary({ executable: "/Users/me/.grok/bin/grok" }),
+      "/Users/me/.grok/bin/grok",
+    );
+    assert.strictEqual(
+      withCheckedBinary("Provider updated to 1.0.100.", "/Users/me/.grok/bin/grok"),
+      "Provider updated to 1.0.100. Checked /Users/me/.grok/bin/grok.",
+    );
+  });
+});

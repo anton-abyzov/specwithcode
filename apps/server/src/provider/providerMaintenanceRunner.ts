@@ -234,6 +234,25 @@ export function updatedMessage(verifiedProviders: ReadonlyArray<ServerProvider>)
   return version ? `Provider updated to ${version}.` : "Provider updated.";
 }
 
+/**
+ * The provider binary an update result names: a staged install's wrapper,
+ * else the binary the installer manages, never the installer (npm, brew) or
+ * the bundled Node that runs a staged update.
+ */
+export function checkedProviderBinary(
+  action: Pick<ProviderMaintenanceCommandAction, "staged" | "idlePaths" | "executable"> | null | undefined,
+): string | undefined {
+  if (!action) return undefined;
+  return action.staged?.wrapperPath ?? action.idlePaths?.[0] ?? action.executable;
+}
+
+/** Who ran the update, in a still-outdated message. */
+function updaterLabel(
+  action: Pick<ProviderMaintenanceCommandAction, "staged" | "executable">,
+): string {
+  return action.staged ? "The staged update" : action.executable;
+}
+
 /** Every update result names the binary SpecWithCode checked afterwards. */
 export function withCheckedBinary(message: string, binaryPath: string): string {
   return binaryPath.trim() ? `${message} Checked ${binaryPath}.` : message;
@@ -557,10 +576,9 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                   couldNotVerify
                     ? "Update command completed, but SpecWithCode could not verify the provider version."
                     : stillOutdated
-                      ? stillOutdatedMessage(verifiedProviders, command.executable)
+                      ? stillOutdatedMessage(verifiedProviders, updaterLabel(command))
                       : updatedMessage(verifiedProviders),
-                  // The provider binary that was checked, not the installer (npm, brew) that ran.
-                  verified.update?.idlePaths?.[0] ?? command.idlePaths?.[0] ?? command.executable,
+                  checkedProviderBinary(verified.update) ?? checkedProviderBinary(command) ?? "",
                 ),
                 output: commandOutput(result),
               }),

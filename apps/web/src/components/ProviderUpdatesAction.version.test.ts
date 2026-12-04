@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { ProviderInstanceId } from "@specweave-studio/contracts";
+
 import {
+  describeProviderUpdateResult,
   describeProviderVersionChange,
   summarizeProviderUpdateBatch,
 } from "./ProviderUpdatesAction.logic";
@@ -67,5 +70,33 @@ describe("provider update rows", () => {
     expect(describeQuietProviderRows(quiet)).toBe(
       "2 other machines (1 ahead of stable, 1 not installed or turned off)",
     );
+  });
+});
+
+describe("provider update result line", () => {
+  it("shows the server's success line, which names the version and the binary checked", () => {
+    const instanceId = ProviderInstanceId.make("grok");
+    const row = describeProviderUpdateResult(
+      {
+        _tag: "Success",
+        value: {
+          providers: [
+            {
+              instanceId,
+              version: "1.0.100",
+              updateState: {
+                status: "succeeded",
+                message: "Provider updated to 1.0.100. Checked /Users/me/.grok/bin/grok.",
+              },
+            },
+          ],
+        },
+      } as never,
+      instanceId,
+    );
+    expect(row).toMatchObject({
+      text: "Provider updated to 1.0.100. Checked /Users/me/.grok/bin/grok.",
+      tone: "success",
+    });
   });
 });

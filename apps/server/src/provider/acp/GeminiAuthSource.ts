@@ -92,7 +92,10 @@ export function geminiInvalidKeyMessage(source: GeminiAuthSource): string {
 export function readGeminiCliSettings(
   environment: Readonly<Record<string, string | undefined>>,
 ): unknown {
-  const home = environment.GEMINI_CLI_HOME?.trim() || environment.HOME?.trim() || NodeOs.homedir();
+  const home = environment.GEMINI_CLI_HOME?.trim() ||
+    environment.HOME?.trim() ||
+    environment.USERPROFILE?.trim() ||
+    NodeOs.homedir();
   try {
     return JSON.parse(NodeFs.readFileSync(NodePath.join(home, ".gemini", "settings.json"), "utf8"));
   } catch {
