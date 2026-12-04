@@ -46,7 +46,7 @@ it("names each provider once and toggles the group (1460 AC-06)", () => {
   });
   const button = renderer.root.findByType("button");
   const text = button.props["aria-label"] as string;
-  expect(text).toBe("Usage limits · switched 14 times between Copilot and Cursor");
+  expect(text).toBe("Usage limits · switched 14 times between Copilot and Grok Build");
   expect(button.props["aria-expanded"]).toBe(false);
   act(() => button.props.onClick());
   expect(onToggle).toHaveBeenCalledOnce();
@@ -64,6 +64,6 @@ it("names sources from the runs when no switch row does", () => {
     timestamp: null,
   });
   const button = renderer.root.findByType("button");
-  expect(button.props["aria-label"]).toBe("Usage limits · 3 stops on Cursor");
+  expect(button.props["aria-label"]).toBe("Usage limits · 3 stops on Grok Build");
   expect(button.props["aria-expanded"]).toBe(true);
 });

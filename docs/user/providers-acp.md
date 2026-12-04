@@ -13,8 +13,8 @@ configuration, compaction, and agent-terminal updates when the agent supports th
 negotiates ACP v1 for Registry agents that have not migrated yet, so agents such as Pi continue to
 work through the same generic integration.
 
-For Copilot models, native versus registry Grok, and authentication details, see
-[GitHub Copilot and Grok](../studio/copilot-and-grok.md).
+For Copilot models, native versus registry Grok Build, and authentication details, see
+[GitHub Copilot and Grok Build](../studio/copilot-and-grok.md).
 
 ## Add an agent
 

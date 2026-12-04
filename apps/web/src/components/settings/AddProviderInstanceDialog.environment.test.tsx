@@ -162,7 +162,52 @@ describe("AddProviderInstanceDialog environment routing", () => {
     expect(settingsHooks.mutate).toHaveBeenCalledWith({
       operation: "create",
       instanceId: "grok",
-      instance: { driver: "grok", enabled: true, displayName: "Grok" },
+      instance: { driver: "grok", enabled: true, displayName: "Grok Build" },
+    });
+  });
+
+  it("offers Grok Build once and asks how to connect (1639 AC-01)", async () => {
+    let tree = render();
+    const tiles = visitElements(
+      tree,
+      (element) => element.props["aria-labelledby"] === "add-instance-driver-label",
+    );
+    // One tile: no separate Cursor entry, and no connection question until it is picked.
+    expect(JSON.stringify(tiles)).not.toContain('"value":"cursor"');
+    expect(JSON.stringify(tiles)).toContain('"value":"grok"');
+    expect(
+      visitElements(
+        tree,
+        (element) => element.props["aria-labelledby"] === "add-instance-connection-label",
+      ),
+    ).toBeFalsy();
+    (tiles!.props.onValueChange as (value: string) => void)("grok");
+    tree = render();
+    const connections = visitElements(
+      tree,
+      (element) => element.props["aria-labelledby"] === "add-instance-connection-label",
+    );
+    expect(connections!.props.value).toBe("grok");
+    expect(JSON.stringify(connections)).toContain("Grok Build CLI");
+    expect(JSON.stringify(connections)).toContain("Cursor account (SDK)");
+    // The Cursor account choice still creates an instance of the cursor driver.
+    (connections!.props.onValueChange as (value: string) => void)("cursor");
+    tree = render();
+    const picked = visitElements(
+      tree,
+      (element) => element.props["aria-labelledby"] === "add-instance-driver-label",
+    );
+    expect(picked!.props.value).toBe("grok");
+    (findByChildren(tree, "Next").props.onClick as () => void)();
+    tree = render();
+    (findByChildren(tree, "Next").props.onClick as () => void)();
+    tree = render();
+    (findByChildren(tree, "Add instance").props.onClick as () => void)();
+    await Promise.resolve();
+    expect(settingsHooks.mutate).toHaveBeenCalledWith({
+      operation: "create",
+      instanceId: "cursor",
+      instance: { driver: "cursor", enabled: true, displayName: "Grok Build (Cursor account)" },
     });
   });
 

@@ -39,8 +39,9 @@ const AGENT_NAMES: Partial<Record<ProviderBrand, string>> = {
   gemini: "Gemini CLI",
   claude: "Claude Agent",
   openai: "Codex",
-  grok: "Grok",
-  cursor: "Cursor",
+  grok: "Grok Build",
+  // Told apart from the grok agent: the two can sit in one list.
+  cursor: "Grok Build (Cursor account)",
   opencode: "OpenCode",
   qwen: "Qwen Code",
   kimi: "Kimi",

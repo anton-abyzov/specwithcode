@@ -391,6 +391,19 @@ describe("buildInitialGrokProviderSnapshot", () => {
     }),
   );
 
+  it.effect("names the provider Grok Build and its built-in model apart from it (1639)", () =>
+    Effect.gen(function* () {
+      const snapshot = yield* buildInitialGrokProviderSnapshot(
+        decodeGrokSettings({ enabled: true }),
+      );
+      expect(snapshot.displayName).toBe("Grok Build");
+      // The slug is what threads store; only the name people read changed.
+      expect(snapshot.models.map((model) => [model.slug, model.name])).toEqual([
+        ["grok-build", "Default"],
+      ]);
+    }),
+  );
+
   it.effect("returns a pending snapshot when enabled", () =>
     Effect.gen(function* () {
       const snapshot = yield* buildInitialGrokProviderSnapshot(

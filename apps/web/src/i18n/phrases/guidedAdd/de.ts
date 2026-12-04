@@ -23,8 +23,8 @@ export const guidedAddDe: PhraseCatalog = {
   "Which AI tools get it": "Welche KI-Tools ihn bekommen",
   "SpecWithCode cannot add web addresses to {tool}":
     "SpecWithCode kann {tool} keine Webadressen hinzufügen",
-  "Each tool keeps its own list. A thread sees this server when the tool it runs on is ticked. Grok threads read Claude Code's list.":
-    "Jedes Tool führt seine eigene Liste. Ein Thread sieht diesen Server, wenn das Tool, auf dem er läuft, angehakt ist. Grok-Threads lesen die Liste von Claude Code.",
+  "Each tool keeps its own list. A thread sees this server when the tool it runs on is ticked. Grok Build threads read Claude Code's list.":
+    "Jedes Tool führt seine eigene Liste. Ein Thread sieht diesen Server, wenn das Tool, auf dem er läuft, angehakt ist. Grok Build-Threads lesen die Liste von Claude Code.",
   "Other AI tools, such as Cursor or Gemini CLI, appear here once they are installed on {machine}.":
     "Andere KI-Tools wie Cursor oder Gemini CLI erscheinen hier, sobald sie auf {machine} installiert sind.",
   Where: "Wo",

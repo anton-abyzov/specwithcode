@@ -1282,7 +1282,7 @@ export function EnvironmentProviderSettings({
         <p className="px-3 pb-3 text-xs leading-relaxed text-muted-foreground sm:px-4">
           {renderRich(
             tx(
-              "Configure agents on {environmentLabel}. Add Copilot, Grok, Gemini or another agent, complete setup, then choose its models in chat.",
+              "Configure agents on {environmentLabel}. Add Copilot, Grok Build, Gemini or another agent, complete setup, then choose its models in chat.",
             ),
             { environmentLabel: environmentLabel },
           )}

@@ -201,7 +201,7 @@ For app-only work, `pnpm run install:lane` skips the relay's deploy toolchain. C
 
 ## Status
 
-Early access, in daily use. Live project runs are recorded with Codex and Claude Code; Cursor and Antigravity workers have no recorded project run yet. SpecWithCode is not a cloud service: work runs on the machine you choose and stops when it sleeps. See the [changelog](CHANGELOG.md).
+Early access, in daily use. Live project runs are recorded with Codex and Claude Code; Grok Build (Cursor account) and Antigravity workers have no recorded project run yet. SpecWithCode is not a cloud service: work runs on the machine you choose and stops when it sleeps. See the [changelog](CHANGELOG.md).
 
 ## Contributing
 

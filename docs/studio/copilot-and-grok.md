@@ -1,4 +1,4 @@
-# GitHub Copilot, Grok and Gemini in SpecWithCode
+# GitHub Copilot, Grok Build and Gemini in SpecWithCode
 
 SpecWithCode uses the providers' official coding agents through the Agent Client Protocol (ACP). The agents own authentication, model access and billing. SpecWithCode supplies the conversation, tool display, approvals, cancellation and retained native session identity.
 
@@ -24,11 +24,13 @@ Copilot CLI 1.0.95 does not advertise a model catalog over ACP ([copilot-cli#488
 
 Copilot accepts any non-empty ID, including a mistyped one. On the Copilot Free account tested, an ID the account could not use was served through `auto` routing with nothing reported over ACP; behaviour on paid plans is untested. The model that served a turn is recorded in `~/.copilot/session-state/<session id>/events.jsonl`. GitHub's documentation checked on October 10, 2026 lists Claude Opus 5.5 and Grok 4.7 for Copilot CLI. Opus 5.5 requires an eligible Pro+, Max, Business or Enterprise plan; organization policy and account budget can further restrict access. A model name in documentation or a custom entry does not establish entitlement. Copilot usage consumes the account's AI credits; SpecWithCode does not invent a remaining balance.
 
-## Add Grok
+## Add Grok Build
 
-Use the native **Grok** option for an existing CLI. This retains SpecWithCode's Grok-specific skills, reasoning controls, usage reporting and text-generation support. Authenticate with `grok login --device-auth` on that environment, or configure an `XAI_API_KEY` in its provider environment. Updating an existing CLI remains a separate action.
+Cursor was renamed Grok Build on November 30, 2026, so **Add provider** offers one **Grok Build** entry and asks how to connect: **Grok Build CLI** (this section) or **Cursor account (SDK)** (see [Grok Build with a Cursor account](../user/cursor.md)). The two keep separate sign-ins and separate usage rows.
 
-For a SpecWithCode-managed install, choose **Grok Build** in the featured registry agents. This uses the official `grok-build` distribution and the shared ACP runtime. Registry agents support chat but do not offer SpecWithCode's automatic commit, PR, branch-name or title generation. Adding another instance does not create a second isolated provider account; the native credential store remains authoritative. Managed Grok installation keeps its executable and installer configuration inside SpecWithCode’s tools directory; normal runtime authentication still uses the environment’s native credential store. Both managed agents disable CLI self-updates. Use **Install / update agent** to upgrade or repair a missing managed executable.
+Use **Grok Build CLI** for an existing CLI. This retains SpecWithCode's Grok-specific skills, reasoning controls, usage reporting and text-generation support. Authenticate with `grok login --device-auth` on that environment, or configure an `XAI_API_KEY` in its provider environment. Updating an existing CLI remains a separate action.
+
+For a SpecWithCode-managed install, choose the **Grok Build** registry agent, offered under the same entry. This uses the official `grok-build` distribution and the shared ACP runtime. Registry agents support chat but do not offer SpecWithCode's automatic commit, PR, branch-name or title generation. Adding another instance does not create a second isolated provider account; the native credential store remains authoritative. Managed Grok installation keeps its executable and installer configuration inside SpecWithCode’s tools directory; normal runtime authentication still uses the environment’s native credential store. Both managed agents disable CLI self-updates. Use **Install / update agent** to upgrade or repair a missing managed executable.
 
 Grok models and reasoning choices are discovered from the CLI. A CLI that reports `grok-4.7` makes it selectable without a SpecWithCode update. The clean, signed-out Grok 1.0.50 probe used for this change advertised Grok 4.6 and 4.5; it did **not** establish native Grok 4.7 access. The xAI API separately documents `grok-4.7`. Use the CLI's supported custom-model configuration when routing to an API model; adding a display-only model name in SpecWithCode cannot grant API access.
 

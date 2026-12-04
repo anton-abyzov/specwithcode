@@ -1,4 +1,8 @@
-import { GrokSettings, ProviderDriverKind } from "@specweave-studio/contracts";
+import {
+  GROK_BUILD_PROVIDER_NAME,
+  GrokSettings,
+  ProviderDriverKind,
+} from "@specweave-studio/contracts";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -90,7 +94,7 @@ export type GrokDriverEnv =
 export const GrokDriver: ProviderDriver<GrokSettings, GrokDriverEnv> = {
   driverKind: DRIVER_KIND,
   metadata: {
-    displayName: "Grok",
+    displayName: GROK_BUILD_PROVIDER_NAME,
     supportsMultipleInstances: true,
   },
   configSchema: GrokSettings,

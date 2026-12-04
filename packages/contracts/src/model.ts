@@ -238,12 +238,22 @@ export const MODEL_SLUG_ALIASES_BY_PROVIDER: Partial<
 
 // ── Provider display names ────────────────────────────────────────────
 
+/**
+ * Cursor became Grok Build on November 30, 2026. It is one product with two
+ * ways to connect, and each keeps its own driver: the `grok` CLI (`grok`) and
+ * a Cursor account through the SDK (`cursor`). The driver ids never changed.
+ */
+export const GROK_BUILD_PROVIDER_NAME = "Grok Build";
+/** What tells the Cursor-account connection apart where both can be listed. */
+export const CURSOR_ACCOUNT_CONNECTION_NAME = "Cursor account";
+export const GROK_BUILD_CURSOR_ACCOUNT_NAME = `${GROK_BUILD_PROVIDER_NAME} (${CURSOR_ACCOUNT_CONNECTION_NAME})`;
+
 export const PROVIDER_DISPLAY_NAMES: Partial<Record<ProviderDriverKind, string>> = {
   [ProviderDriverKind.make("antigravity")]: "Antigravity",
   [CODEX_DRIVER_KIND]: "Codex",
   [CLAUDE_DRIVER_KIND]: "Claude",
-  [CURSOR_DRIVER_KIND]: "Cursor",
-  [GROK_DRIVER_KIND]: "Grok",
+  [CURSOR_DRIVER_KIND]: GROK_BUILD_CURSOR_ACCOUNT_NAME,
+  [GROK_DRIVER_KIND]: GROK_BUILD_PROVIDER_NAME,
   [MUSE_DRIVER_KIND]: "Muse Code",
   [ACP_REGISTRY_DRIVER_KIND]: "ACP Registry",
   [PI_DRIVER_KIND]: "Pi",

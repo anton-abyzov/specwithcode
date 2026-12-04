@@ -27,7 +27,7 @@ import { parse as parseToml } from "smol-toml";
 export type NativeSkillHarness = "grok" | "gemini" | "copilot" | "opencode" | "pi";
 
 export const NATIVE_SKILL_HARNESS_LABELS: Readonly<Record<NativeSkillHarness, string>> = {
-  grok: "Grok",
+  grok: "Grok Build",
   gemini: "Gemini CLI",
   copilot: "Copilot CLI",
   opencode: "OpenCode",

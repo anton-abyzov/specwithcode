@@ -1,6 +1,7 @@
 import { teamRulesHoldRefusal } from "@specweave-studio/shared/teamRules";
 import { currentTeamRules } from "../teamRules/TeamRules.ts";
 import {
+  GROK_BUILD_PROVIDER_NAME,
   type CustomModelSetting,
   type GrokSettings,
   type ModelCapabilities,
@@ -48,7 +49,7 @@ import { sessionModelStateFromInitialize } from "./acp/AcpRuntimeModel.ts";
 import { discoverGrokSkills } from "./Drivers/GrokSkills.ts";
 
 const GROK_PRESENTATION = {
-  displayName: "Grok",
+  displayName: GROK_BUILD_PROVIDER_NAME,
   supportsConversationRollback: false,
   showInteractionModeToggle: false,
   supportedRuntimeModes: GROK_SUPPORTED_RUNTIME_MODES,
@@ -65,7 +66,8 @@ const GROK_API_KEY_ENV = "XAI_API_KEY";
 const GROK_BUILT_IN_MODELS: ReadonlyArray<ServerProviderModel> = [
   {
     slug: GROK_DEFAULT_MODEL_SLUG,
-    name: "Grok Build",
+    // Not the provider's own name: a thread would read "Grok Build · Grok Build".
+    name: "Default",
     isCustom: false,
     capabilities: EMPTY_CAPABILITIES,
   },

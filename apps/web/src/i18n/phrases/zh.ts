@@ -696,8 +696,8 @@ export const zh: PhraseCatalog = {
   Unavailable: "不可用",
   "Waiting for the server to report installation and authentication details.":
     "正在等待服务器报告安装和登录信息。",
-  "Cursor is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.":
-    "Cursor 在这台电脑上已关闭，因此不会查找账号模型。启用它并完成设置即可查看可用模型。",
+  "Grok Build (Cursor account) is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.":
+    "Grok Build (Cursor account) 在这台电脑上已关闭，因此不会查找账号模型。启用它并完成设置即可查看可用模型。",
   "{reach}: favorites, visibility and order. These preferences follow the provider instance ID, including matching default slots on other machines.":
     "{reach}：收藏、可见性和顺序。这些偏好跟随提供方实例 ID，包括其他电脑上对应的默认槽位。",
   "{name} cleared because the server address changed. Enter it again to use it there.":
@@ -985,8 +985,15 @@ export const zh: PhraseCatalog = {
   "Add an account or configure a provider on {environmentLabel}.":
     "在 {environmentLabel} 上添加账户或配置提供方。",
   "Built-in providers": "内置提供方",
-  "Grok runs the grok CLI already on {environmentLabel}. No CLI there? Add Grok Build below instead; it installs Grok as its own registry agent.":
-    "Grok 运行 {environmentLabel} 上已安装的 grok CLI。那里没有 CLI？请在下方添加 Grok Build，它会把 Grok 安装为独立的注册表智能体。",
+  "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.":
+    "Grok Build CLI 运行 {environmentLabel} 上已安装的 grok CLI。那里没有 CLI？请在下方添加注册表智能体 Grok Build，它会安装自己的副本。",
+  "How to connect": "连接方式",
+  "Grok Build CLI": "Grok Build CLI",
+  "Cursor account (SDK)": "Cursor 账号 (SDK)",
+  "Runs the grok command on this machine, with its own sign-in or an xAI API key.":
+    "在这台电脑上运行 grok 命令，使用它自己的登录或 xAI API 密钥。",
+  "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.":
+    "适用于 Cursor 套餐或 Cursor API 密钥。使用 Cursor SDK，无需 CLI。",
   "Enter an official registry ID and any local executable or auth override.":
     "输入官方注册表 ID，以及任何本地可执行文件或认证覆盖设置。",
   "Search registry": "搜索注册表",
@@ -1036,8 +1043,8 @@ export const zh: PhraseCatalog = {
     "混合。输入指令以应用到所有选中的目标。",
   "Add project conventions, goals, and verification rules.": "添加项目约定、目标和验证规则。",
   "Add your working preferences and shared rules.": "添加你的工作偏好和共享规则。",
-  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Cursor, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
-    "SpecWithCode 会在这些指令之后加入自己的规则（回复风格、安全和编排）；编辑或清空此文本永远不会移除它们。原生项目指令仍会包含在内。这些指令会传达给 Claude Code、Codex、Cursor、OpenCode 和 ACP 智能体中的每个协调者和工作者，以及 Claude 工作流工作者。新会话和恢复的轮次使用已保存的规则；正在运行的工作者保持其启动上下文。",
+  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Grok Build, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
+    "SpecWithCode 会在这些指令之后加入自己的规则（回复风格、安全和编排）；编辑或清空此文本永远不会移除它们。原生项目指令仍会包含在内。这些指令会传达给 Claude Code、Codex、Grok Build、OpenCode 和 ACP 智能体中的每个协调者和工作者，以及 Claude 工作流工作者。新会话和恢复的轮次使用已保存的规则；正在运行的工作者保持其启动上下文。",
   "Effective instructions preview": "生效指令预览",
   "Global instructions": "全局指令",
   "Global instructions + project additions": "全局指令 + 项目补充",
@@ -2192,8 +2199,8 @@ export const zh: PhraseCatalog = {
   "Reading connected execution environments.": "正在读取已连接的执行环境。",
   "Refresh provider status": "刷新提供方状态",
   "Refreshing providers": "正在刷新提供方",
-  "Configure agents on {environmentLabel}. Add Copilot, Grok, Gemini or another agent, complete setup, then choose its models in chat.":
-    "在 {environmentLabel} 上配置智能体。添加 Copilot、Grok、Gemini 或其他智能体，完成设置，然后在对话中选择其模型。",
+  "Configure agents on {environmentLabel}. Add Copilot, Grok Build, Gemini or another agent, complete setup, then choose its models in chat.":
+    "在 {environmentLabel} 上配置智能体。添加 Copilot、Grok Build、Gemini 或其他智能体，完成设置，然后在对话中选择其模型。",
   "This provider instance is no longer available on this device.":
     "此提供方实例在此设备上已不可用。",
   "No providers configured.": "未配置提供方。",

@@ -111,7 +111,7 @@ it("lists found agents that still need a step, and counts the rest", () => {
   expect(view.foundCount).toBe(6);
   expect(view.checkedCount).toBe(8);
   expect(view.notFound).toEqual(["Codex"]);
-  expect(view.noAnswer).toEqual(["Cursor"]);
+  expect(view.noAnswer).toEqual(["Grok Build (Cursor account)"]);
 });
 
 it("counts an agent its provider check found installed, even when the search predates it", () => {
@@ -225,7 +225,7 @@ it("shows each found agent with its state and one button", async () => {
   // What was not found, and where the search looked.
   const details = container.querySelector("details");
   expect(details?.querySelector("summary")?.textContent).toBe(
-    "Not found: Codex. No answer from: Cursor.",
+    "Not found: Codex. No answer from: Grok Build (Cursor account).",
   );
   expect([...(details?.querySelectorAll("li") ?? [])].map((li) => li.textContent)).toEqual([
     "/opt/tools/bin",
@@ -240,7 +240,7 @@ it("says what it is still looking for, and offers no second search meanwhile", a
   };
   await act(async () => root.render(list({ searching: true }, searching)));
   expect(container.querySelector('[role="status"]')?.textContent).toBe(
-    "Looking for Cursor, Grok, Muse Code and 2 more…",
+    "Looking for Grok Build (Cursor account), Grok Build, Muse Code and 2 more…",
   );
   expect(button("Find agents")?.disabled).toBe(true);
 });
@@ -282,13 +282,13 @@ it("searches when the page opens and reads progress until every agent answered",
 
   await mount();
   expect(state.refresh).toHaveBeenCalledWith({ environmentId, input: { discover: true } });
-  expect(text()).toContain("Looking for Pi, Grok…");
+  expect(text()).toContain("Looking for Pi, Grok Build…");
   expect(rowOf("Pi")).toBeUndefined();
 
   // Rows appear as agents answer, before the search is done.
   await act(async () => vi.advanceTimersByTimeAsync(700));
   expect(rowOf("Pi")).toBeDefined();
-  expect(text()).toContain("Looking for Grok…");
+  expect(text()).toContain("Looking for Grok Build…");
 
   await act(async () => vi.advanceTimersByTimeAsync(700));
   expect(text()).toContain("6 of 8 agents found on Mac mini.");

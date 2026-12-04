@@ -717,8 +717,8 @@ export const ja: PhraseCatalog = {
   Unavailable: "利用不可",
   "Waiting for the server to report installation and authentication details.":
     "サーバーからインストールと認証の情報が届くのを待っています。",
-  "Cursor is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.":
-    "このマシンでは Cursor がオフのため、アカウントのモデル検出は行われていません。有効にしてセットアップを完了すると、利用可能なモデルを確認できます。",
+  "Grok Build (Cursor account) is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.":
+    "このマシンでは Grok Build (Cursor account) がオフのため、アカウントのモデル検出は行われていません。有効にしてセットアップを完了すると、利用可能なモデルを確認できます。",
   "{reach}: favorites, visibility and order. These preferences follow the provider instance ID, including matching default slots on other machines.":
     "{reach}：お気に入り、表示、並び順。これらの設定はプロバイダーのインスタンス ID に従い、ほかのマシンの対応する既定スロットにも適用されます。",
   "{name} cleared because the server address changed. Enter it again to use it there.":
@@ -1015,8 +1015,15 @@ export const ja: PhraseCatalog = {
   "Add an account or configure a provider on {environmentLabel}.":
     "{environmentLabel} にアカウントを追加するか、プロバイダーを設定します。",
   "Built-in providers": "組み込みプロバイダー",
-  "Grok runs the grok CLI already on {environmentLabel}. No CLI there? Add Grok Build below instead; it installs Grok as its own registry agent.":
-    "Grok は {environmentLabel} にすでにある grok CLI を実行します。CLI がない場合は、下の Grok Build を追加してください。Grok を独立したレジストリ エージェントとしてインストールします。",
+  "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.":
+    "Grok Build CLI は {environmentLabel} にすでにある grok CLI を実行します。CLI がない場合は、下のレジストリ エージェント Grok Build を追加してください。専用のコピーをインストールします。",
+  "How to connect": "接続方法",
+  "Grok Build CLI": "Grok Build CLI",
+  "Cursor account (SDK)": "Cursor アカウント (SDK)",
+  "Runs the grok command on this machine, with its own sign-in or an xAI API key.":
+    "このマシンで grok コマンドを実行します。独自のサインインまたは xAI の API キーを使います。",
+  "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.":
+    "Cursor のプランまたは Cursor の API キー向け。Cursor SDK を使うため、CLI は不要です。",
   "Enter an official registry ID and any local executable or auth override.":
     "公式のレジストリ ID と、必要ならローカルの実行ファイルや認証の上書きを入力してください。",
   "Search registry": "レジストリを検索",
@@ -1068,8 +1075,8 @@ export const ja: PhraseCatalog = {
   "Add project conventions, goals, and verification rules.":
     "プロジェクトの規約、目標、検証ルールを追加します。",
   "Add your working preferences and shared rules.": "作業の好みと共通のルールを追加します。",
-  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Cursor, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
-    "SpecWithCode はこれらの後に独自のルール（応答スタイル、安全性、オーケストレーション）を追加します。このテキストを編集・消去しても、それらは削除されません。ネイティブのプロジェクト指示も引き続き含まれます。これらは Claude Code、Codex、Cursor、OpenCode、ACP エージェントのすべてのコーディネーターとワーカー、そして Claude のワークフロー ワーカーに届きます。新しいセッションと再開したターンは保存したルールを使い、実行中のワーカーは起動時のコンテキストを保ちます。",
+  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Grok Build, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
+    "SpecWithCode はこれらの後に独自のルール（応答スタイル、安全性、オーケストレーション）を追加します。このテキストを編集・消去しても、それらは削除されません。ネイティブのプロジェクト指示も引き続き含まれます。これらは Claude Code、Codex、Grok Build、OpenCode、ACP エージェントのすべてのコーディネーターとワーカー、そして Claude のワークフロー ワーカーに届きます。新しいセッションと再開したターンは保存したルールを使い、実行中のワーカーは起動時のコンテキストを保ちます。",
   "Effective instructions preview": "有効な指示のプレビュー",
   "Global instructions": "グローバルな指示",
   "Global instructions + project additions": "グローバルな指示 + プロジェクトの追加分",
@@ -2275,8 +2282,8 @@ export const ja: PhraseCatalog = {
   "Reading connected execution environments.": "接続済みの実行環境を読み込んでいます。",
   "Refresh provider status": "プロバイダーの状態を更新",
   "Refreshing providers": "プロバイダーを更新中",
-  "Configure agents on {environmentLabel}. Add Copilot, Grok, Gemini or another agent, complete setup, then choose its models in chat.":
-    "{environmentLabel} のエージェントを設定します。Copilot、Grok、Gemini などのエージェントを追加し、設定を完了してから、チャットでモデルを選んでください。",
+  "Configure agents on {environmentLabel}. Add Copilot, Grok Build, Gemini or another agent, complete setup, then choose its models in chat.":
+    "{environmentLabel} のエージェントを設定します。Copilot、Grok Build、Gemini などのエージェントを追加し、設定を完了してから、チャットでモデルを選んでください。",
   "This provider instance is no longer available on this device.":
     "このプロバイダーのインスタンスはこのデバイスではもう利用できません。",
   "No providers configured.": "プロバイダーは設定されていません。",

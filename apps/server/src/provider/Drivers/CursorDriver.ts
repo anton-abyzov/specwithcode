@@ -8,6 +8,7 @@
  */
 import {
   CursorSettings,
+  GROK_BUILD_CURSOR_ACCOUNT_NAME,
   ProviderDriverKind,
   ProviderSetupError,
 } from "@specweave-studio/contracts";
@@ -88,7 +89,7 @@ export type CursorDriverEnv =
 export const CursorDriver: ProviderDriver<CursorSettings, CursorDriverEnv> = {
   driverKind: DRIVER_KIND,
   metadata: {
-    displayName: "Cursor",
+    displayName: GROK_BUILD_CURSOR_ACCOUNT_NAME,
     supportsMultipleInstances: true,
   },
   configSchema: CursorSettings,
@@ -108,7 +109,7 @@ export const CursorDriver: ProviderDriver<CursorSettings, CursorDriverEnv> = {
       const stampIdentity = withInstanceIdentity({
         instanceId,
         driverKind: DRIVER_KIND,
-        displayName: displayName ?? "Cursor",
+        displayName: displayName ?? GROK_BUILD_CURSOR_ACCOUNT_NAME,
         accentColor,
         continuationGroupKey: continuationIdentity.continuationKey,
       });
@@ -134,7 +135,7 @@ export const CursorDriver: ProviderDriver<CursorSettings, CursorDriverEnv> = {
       );
       const auth = yield* makeCursorAuth({
         instanceId,
-        displayName: displayName ?? "Cursor",
+        displayName: displayName ?? GROK_BUILD_CURSOR_ACCOUNT_NAME,
         enabled,
         ...(processEnv.CURSOR_API_KEY ? { apiKey: processEnv.CURSOR_API_KEY } : {}),
         store: credentials.store,

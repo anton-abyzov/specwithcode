@@ -36,7 +36,14 @@ import { Badge } from "../ui/badge";
 import { Input } from "../ui/input";
 import { RadioGroup } from "../ui/radio-group";
 import { toastManager } from "../ui/toast";
-import { DRIVER_OPTION_BY_VALUE, DRIVER_OPTIONS } from "./providerDriverMeta";
+import {
+  DRIVER_OPTION_BY_VALUE,
+  DRIVER_OPTIONS,
+  GROK_BUILD_CONNECTIONS,
+  isGrokBuildDriver,
+  providerTileDriver,
+  providerTileOptions,
+} from "./providerDriverMeta";
 import { ProviderAccentColorPicker } from "./ProviderAccentColorPicker";
 import { SettingsGroup } from "./SettingsGroup";
 import { SettingsRow } from "./settingsLayout";
@@ -491,17 +498,21 @@ export function AddProviderInstanceDialog({
                 </div>
                 <RadioGroup
                   disabled={isPreparingRegistryAgent}
-                  value={driver}
+                  value={providerTileDriver(driver)}
                   onValueChange={(value) => {
-                    setDriver(ProviderDriverKind.make(value));
+                    const picked = ProviderDriverKind.make(value);
+                    // Re-picking the Grok Build tile keeps the connection already chosen.
+                    if (providerTileDriver(driver) === picked) return;
+                    setDriver(picked);
                     setIsManualAcpConfiguration(false);
                     setHasAttemptedSubmit(false);
                   }}
                   aria-labelledby="add-instance-driver-label"
                   className="grid grid-cols-1 sm:grid-cols-2"
                 >
-                  {DRIVER_OPTIONS.filter((option) => option.value !== ACP_REGISTRY_DRIVER_KIND).map(
-                    (option) => {
+                  {providerTileOptions()
+                    .filter((option) => option.value !== ACP_REGISTRY_DRIVER_KIND)
+                    .map((option) => {
                       return (
                         <RadioPrimitive.Root
                           key={option.value}
@@ -529,18 +540,54 @@ export function AddProviderInstanceDialog({
                           ) : null}
                         </RadioPrimitive.Root>
                       );
-                    },
-                  )}
+                    })}
                 </RadioGroup>
-                {driver === "grok" ? (
-                  <p className="text-xs text-muted-foreground">
-                    {renderRich(
-                      tx(
-                        "Grok runs the grok CLI already on {environmentLabel}. No CLI there? Add Grok Build below instead; it installs Grok as its own registry agent.",
-                      ),
-                      { environmentLabel: environmentLabel },
-                    )}
-                  </p>
+                {isGrokBuildDriver(driver) ? (
+                  <div className="grid gap-2 rounded-lg px-3 py-3 ring-1 ring-black/5 dark:ring-white/5">
+                    <div
+                      id="add-instance-connection-label"
+                      className="text-xs font-medium text-foreground"
+                    >
+                      {tx("How to connect")}
+                    </div>
+                    <RadioGroup
+                      disabled={isPreparingRegistryAgent}
+                      value={driver}
+                      onValueChange={(value) => {
+                        setDriver(ProviderDriverKind.make(value));
+                        setIsManualAcpConfiguration(false);
+                        setHasAttemptedSubmit(false);
+                      }}
+                      aria-labelledby="add-instance-connection-label"
+                      className="grid grid-cols-1 sm:grid-cols-2"
+                    >
+                      {GROK_BUILD_CONNECTIONS.map((connection) => (
+                        <RadioPrimitive.Root
+                          key={connection.driver}
+                          value={connection.driver}
+                          data-grok-build-connection={connection.driver}
+                          className="flex cursor-pointer flex-col gap-0.5 rounded-lg bg-card px-3 py-2 text-left outline-none ring-1 ring-black/5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring data-checked:bg-primary/8 data-checked:ring-2 data-checked:ring-primary data-checked:hover:bg-primary/8 dark:bg-white/3 dark:ring-white/5 dark:hover:bg-white/5 dark:data-checked:bg-primary/15 dark:data-checked:ring-primary dark:data-checked:hover:bg-primary/15"
+                        >
+                          <span className="text-sm font-medium text-foreground">
+                            {tx(connection.label)}
+                          </span>
+                          <span className="text-xs text-muted-foreground">
+                            {tx(connection.description)}
+                          </span>
+                        </RadioPrimitive.Root>
+                      ))}
+                    </RadioGroup>
+                    {driver === "grok" ? (
+                      <p className="text-xs text-muted-foreground">
+                        {renderRich(
+                          tx(
+                            "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.",
+                          ),
+                          { environmentLabel: environmentLabel },
+                        )}
+                      </p>
+                    ) : null}
+                  </div>
                 ) : null}
                 <div className="flex items-center justify-between gap-3 rounded-lg px-3 py-2 ring-1 ring-black/5 dark:ring-white/5">
                   <p className="min-w-0 text-xs text-muted-foreground">

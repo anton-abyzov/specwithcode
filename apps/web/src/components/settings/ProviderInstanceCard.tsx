@@ -1107,7 +1107,7 @@ export function ProviderInstanceCard({
               {instance.driver === "cursor" && !enabled ? (
                 <p className="mt-2">
                   {tx(
-                    "Cursor is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.",
+                    "Grok Build (Cursor account) is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.",
                   )}
                 </p>
               ) : null}
