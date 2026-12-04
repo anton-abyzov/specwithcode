@@ -27,13 +27,38 @@ export interface PageSurface {
 }
 
 /**
- * Attachment ids are `<thread segment>-<uuid>[-<ext>]` (`attachmentStore.ts`): letters, digits,
- * `_` and `-`. The server refuses any id with a dot or a slash, so a tab never holds one.
+ * The thread part of an attachment id, as the server makes it
+ * (`toSafeThreadAttachmentSegment` in `apps/server/src/attachmentStore.ts`).
  */
-const ATTACHMENT_ID_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,255}$/;
+export function threadAttachmentSegment(threadId: string): string | null {
+  const segment = threadId
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/gi, "-")
+    .replace(/-+/g, "-")
+    .replace(/^[-_]+|[-_]+$/g, "")
+    .slice(0, 80)
+    .replace(/[-_]+$/g, "");
+  if (segment.length === 0) return null;
+  return segment === "pending" ? "_pending" : segment;
+}
 
-const isAttachmentId = (value: unknown): value is string =>
-  typeof value === "string" && ATTACHMENT_ID_PATTERN.test(value);
+const HTML_PAGE_ID_SUFFIX = /^-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-html$/;
+
+/**
+ * An `html_render` page of this thread: `<thread segment>-<uuid>-html`, the only shape the server
+ * stores a page under (`HtmlRender.ts`). Other attachments (images, files) and another thread's
+ * pages are refused, so a saved tab cannot load them.
+ */
+export function isThreadPageId(threadId: unknown, attachmentId: unknown): attachmentId is string {
+  if (typeof threadId !== "string" || typeof attachmentId !== "string") return false;
+  const segment = threadAttachmentSegment(threadId);
+  return (
+    segment !== null &&
+    attachmentId.startsWith(segment) &&
+    HTML_PAGE_ID_SUFFIX.test(attachmentId.slice(segment.length))
+  );
+}
 
 const clampHeight = (value: unknown): number =>
   typeof value === "number" && Number.isFinite(value)
@@ -56,8 +81,8 @@ export function pageSurface(
   threadId: string,
   reference: Pick<HtmlRenderReference, "attachmentId" | "title"> & { height?: number },
 ): PageSurface | null {
-  if (typeof threadId !== "string" || threadId.length === 0) return null;
-  if (!isAttachmentId(reference.attachmentId)) return null;
+  if (!reference || typeof reference !== "object") return null;
+  if (!isThreadPageId(threadId, reference.attachmentId)) return null;
   return {
     id: pageSurfaceId(reference.attachmentId),
     kind: "page",
@@ -80,7 +105,7 @@ export function restorePageSurface(saved: unknown): PageSurface | null {
   if (entry.kind !== "page" || typeof entry.threadId !== "string") return null;
   const reference = entry.reference as Partial<Record<keyof PinnedPageReference, unknown>> | null;
   if (!reference || typeof reference !== "object") return null;
-  if (!isAttachmentId(reference.attachmentId)) return null;
+  if (!isThreadPageId(entry.threadId, reference.attachmentId)) return null;
   const surface = pageSurface(entry.threadId, {
     attachmentId: reference.attachmentId,
     title: typeof reference.title === "string" ? reference.title : "",
@@ -100,22 +125,29 @@ export function isMissingPageError(error: unknown): boolean {
   );
 }
 
+/** The mount check's answer: a fresh link, or the server's error. */
+type PageCheck = { readonly url: string | null } | { readonly error: unknown };
+
 /**
- * What the tab shows. A failed link is asked for once more to learn why: only
- * the server's "attachment not found" means the page is gone. Any other
- * failure (no connection yet, no file access) leaves the tab in place with a
- * retry, so a good page is never offered for closing as missing.
+ * What the tab shows. Every pinned tab asks the server once when it opens,
+ * because a cached link outlives a deleted attachment. Only the server's
+ * "attachment not found" means the page is gone, and that wins over a cached
+ * link. Any other failure (no connection yet, no file access) leaves the tab in
+ * place with a retry, so a good page is never offered for closing as missing.
  */
 export function pinnedPageState(input: {
   readonly src: string | null;
   readonly failed: boolean;
-  /** The second ask's error, or undefined while it has not answered. */
-  readonly failure?: { readonly error: unknown } | undefined;
+  /** The mount check, or undefined while it has not answered. */
+  readonly check?: PageCheck | undefined;
 }): PinnedPageState {
+  const { check } = input;
+  if (check !== undefined && "error" in check && isMissingPageError(check.error)) return "missing";
   if (input.src !== null) return "ready";
+  if (check !== undefined && "url" in check && check.url !== null) return "ready";
   if (!input.failed) return "loading";
-  if (input.failure === undefined) return "checking";
-  return isMissingPageError(input.failure.error) ? "missing" : "unavailable";
+  if (check === undefined) return "checking";
+  return "unavailable";
 }
 
 export const PINNED_PAGE_MISSING_TEXT = "This page is no longer available";

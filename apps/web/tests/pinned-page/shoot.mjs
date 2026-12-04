@@ -23,8 +23,10 @@ const expect = (ok, message) => {
   if (!ok) failures.push(message);
 };
 const REPORT = "fixture-thread-3f6a1c2e-9b7d-4e21-8a55-0c4d2e7f9a10-html";
-const GONE = "fixture-thread-gone-5b2e-html";
-const OFFLINE = "fixture-thread-offline-7c1d-html";
+const GONE = "fixture-thread-0a0e0000-0000-4000-8000-00000000901e-html";
+const OFFLINE = "fixture-thread-0ff11000-0000-4000-8000-0000000000ff-html";
+const DELETED = "fixture-thread-de1e7ed0-0000-4000-8000-000000000de1-html";
+const STAGE = "fixture-thread-57a9e000-0000-4000-8000-0000000057a9-html";
 
 for (const theme of ["light", "dark"]) {
   const context = await browser.newContext({
@@ -128,10 +130,46 @@ for (const theme of ["light", "dark"]) {
   await unavailable.getByRole("button", { name: "Try again" }).waitFor();
   await unavailable.getByRole("button", { name: "Close" }).click();
 
+  // Deleted while its link is still cached: the open-time check says missing, no raw 404.
+  await page.locator(`[data-pin-page="${DELETED}"]`).click();
+  const deleted = page.locator(`[data-pinned-page-missing="${DELETED}"]`);
+  await deleted.waitFor();
+  expect(
+    (await deleted.innerText()).includes("This page is no longer available"),
+    `${theme}: cached link to a deleted page`,
+  );
+  await deleted.getByRole("button", { name: "Close" }).click();
+
+  // A stage page runs only after Play, so it offers no Pin.
+  await page.locator('[data-html-render-stage="true"]').waitFor();
+  expect(
+    (await page.locator(`[data-pin-page="${STAGE}"]`).count()) === 0,
+    `${theme}: stage page offers Pin`,
+  );
+
   // Unpin is the tab's close button.
   await page.locator("[data-right-panel-tab-list] [data-active-tab=true]").hover();
   await page.getByRole("button", { name: "Close Season setup and registration" }).click();
   expect((await page.evaluate(() => window.panelState().surfaces.length)) === 0, `${theme}: unpin`);
+  await context.close();
+}
+// Damaged saved entries are dropped on load; the page works and nothing throws.
+{
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(String(error)));
+  await page.goto(`${origin}/?damaged=1`);
+  await page.locator(`[data-pin-page="${REPORT}"]`).waitFor();
+  const state = await page.evaluate(() => ({
+    surfaces: window.panelState().surfaces.length,
+    closed: window.closedViews().length,
+  }));
+  expect(state.surfaces === 0, `damaged: page tab kept (${state.surfaces})`);
+  expect(state.closed === 0, `damaged: closed tab kept (${state.closed})`);
+  await page.locator(`[data-pin-page="${REPORT}"]`).click();
+  await page.locator(`[data-pinned-page="${REPORT}"] iframe`).waitFor();
+  expect(errors.length === 0, `damaged: page errors ${errors.join("; ")}`);
   await context.close();
 }
 await browser.close();

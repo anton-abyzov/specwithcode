@@ -13,6 +13,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "re
 import { cn } from "~/lib/utils";
 
 import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
+import { isThreadPageId } from "~/pinnedPages";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import { useViewerOverlay, useViewerOverlayStore } from "~/viewerOverlayStore";
@@ -83,14 +84,19 @@ export function useHtmlRenderSrc(
     }
     minting.current = true;
     const asked = generation.current;
+    // A failed mint lets go of the lock, so a fresh link that reaches the cache later is taken.
     void refresh().then(
       (url) => {
         if (asked !== generation.current) return;
-        if (url === null) setFailed(true);
-        else setSrc(url);
+        if (url === null) {
+          minting.current = false;
+          setFailed(true);
+        } else setSrc(url);
       },
       () => {
-        if (asked === generation.current) setFailed(true);
+        if (asked !== generation.current) return;
+        minting.current = false;
+        setFailed(true);
       },
     );
   }, [cacheFailed, cachedExpiresAt, cachedUrl, enabled, refresh, src]);
@@ -100,11 +106,14 @@ export function useHtmlRenderSrc(
 
 /**
  * "Pin to side panel": opens the page as a tab in this thread's right panel,
- * or focuses its tab when it is already pinned (1626 AC-07).
+ * or focuses its tab when it is already pinned (1626 AC-07). Report pages only:
+ * a stage page runs only after Play, and a pinned copy would have no such gate.
+ * Hidden for a page that is not this thread's own html attachment.
  */
 function PinPageButton(props: { threadRef: ScopedThreadRef; htmlRender: HtmlRenderReference }) {
   const tx = useTx();
   const { attachmentId, title, height } = props.htmlRender;
+  if (!isThreadPageId(props.threadRef.threadId, attachmentId)) return null;
   return (
     <Button
       variant="outline"
@@ -185,9 +194,6 @@ function HtmlStageFrame(props: HtmlRenderFrameProps) {
               attachmentId={attachmentId}
               title={title}
             />
-          ) : null}
-          {threadRef && !props.replaced ? (
-            <PinPageButton threadRef={threadRef} htmlRender={props.htmlRender} />
           ) : null}
           <Button ref={triggerRef} size="sm" onClick={open} disabled={src === null}>
             <PlayIcon aria-hidden className="size-4" /> {tx("Play")}

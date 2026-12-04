@@ -182,8 +182,9 @@ describe("pinned pages", () => {
     expect(pageSurface("thread-A", { attachmentId: "report.html", title: "x" })).toBeNull();
     expect(pageSurface("", report)).toBeNull();
     expect(
-      pageSurface("thread-A", { attachmentId: "ok-html", title: "   ", height: 99_999 })?.reference,
-    ).toEqual({ attachmentId: "ok-html", title: "Page", height: HTML_RENDER_MAX_HEIGHT });
+      pageSurface("thread-A", { attachmentId: report.attachmentId, title: "   ", height: 99_999 })
+        ?.reference,
+    ).toEqual({ attachmentId: report.attachmentId, title: "Page", height: HTML_RENDER_MAX_HEIGHT });
 
     useRightPanelStore.getState().openPage(ref, { attachmentId: "../secret", title: "x" });
     expect(panel().surfaces).toEqual([]);
@@ -207,12 +208,12 @@ describe("pinned pages", () => {
       pinnedPageState({
         src: null,
         failed: true,
-        failure: { error: { _tag: "AssetAttachmentNotFoundError" } },
+        check: { error: { _tag: "AssetAttachmentNotFoundError" } },
       }),
     ).toBe("missing");
     // No connection yet, no file access, or anything else: the page stays, with a retry.
     for (const error of [{ _tag: "EnvironmentConnectionError" }, new Error("offline"), "no link"]) {
-      expect(pinnedPageState({ src: null, failed: true, failure: { error } })).toBe("unavailable");
+      expect(pinnedPageState({ src: null, failed: true, check: { error } })).toBe("unavailable");
     }
     expect(isMissingPageError({ _tag: "AssetAttachmentNotFoundError" })).toBe(true);
     expect(isMissingPageError(null)).toBe(false);

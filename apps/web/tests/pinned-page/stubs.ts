@@ -1,9 +1,15 @@
 // Fixture-only inputs for the pinned page check: the page's asset link and file access.
-// An attachment id containing "gone" stands for a page whose attachment was deleted: the
-// server answers AssetAttachmentNotFoundError. "offline" stands for any other failure.
+// GONE: the attachment was deleted and nothing is cached; the server answers
+// AssetAttachmentNotFoundError. OFFLINE: any other failure. DELETED: deleted while its signed
+// link is still cached, so the cache hands out a link but a fresh ask is refused.
+const GONE = "fixture-thread-0a0e0000-0000-4000-8000-00000000901e-html";
+const OFFLINE = "fixture-thread-0ff11000-0000-4000-8000-0000000000ff-html";
+const DELETED = "fixture-thread-de1e7ed0-0000-4000-8000-000000000de1-html";
+const idOf = (resource: unknown) =>
+  (resource as { attachmentId?: string } | null)?.attachmentId ?? "";
 const linkFor = (resource: unknown) => {
-  const id = (resource as { attachmentId?: string } | null)?.attachmentId ?? "";
-  return id.includes("gone") || id.includes("offline")
+  const id = idOf(resource);
+  return id === GONE || id === OFFLINE
     ? null
     : `/page.html?id=${encodeURIComponent(id)}${location.search.replace("?", "&")}`;
 };
@@ -18,9 +24,9 @@ export function useAssetUrlState(_environmentId?: string, resource?: unknown) {
 
 export function useAssetUrlRefresh(_environmentId?: string, resource?: unknown) {
   return async () => {
-    const id = (resource as { attachmentId?: string } | null)?.attachmentId ?? "";
-    if (id.includes("gone")) throw { _tag: "AssetAttachmentNotFoundError" };
-    if (id.includes("offline")) throw { _tag: "EnvironmentConnectionError" };
+    const id = idOf(resource);
+    if (id === GONE || id === DELETED) throw { _tag: "AssetAttachmentNotFoundError" };
+    if (id === OFFLINE) throw { _tag: "EnvironmentConnectionError" };
     return linkFor(resource);
   };
 }

@@ -1,9 +1,10 @@
 import type { EnvironmentId, ProjectId } from "@specweave-studio/contracts";
 
 import type { OpenPreviewMutation } from "./browser/openFileInPreview";
-import type { ClosedView, ClosedViewEntry } from "./closedViewStore";
+import { type ClosedView, type ClosedViewEntry, useClosedViewStore } from "./closedViewStore";
 import type { PullRequestListPreferences } from "./components/pullRequest/pullRequestListPreferences";
 import { openPreviewSession } from "./components/preview/openPreviewSession";
+import { restorePageSurface } from "./pinnedPages";
 import {
   type RightPanelSurface,
   type ThreadRightPanelState,
@@ -143,9 +144,17 @@ export async function reopenClosedView(
     case "pull-request":
       panels.openPullRequest(ref, surface);
       break;
-    case "page":
-      panels.openPage(ref, surface.reference, surface.threadId);
+    case "page": {
+      // A damaged entry is dropped here, so it cannot stay first in line and block every reopen.
+      const page = restorePageSurface(surface);
+      if (page === null) {
+        if ("id" in view && typeof view.id === "string")
+          useClosedViewStore.getState().remove(view.id);
+        return false;
+      }
+      panels.openPage(ref, page.reference, page.threadId);
       break;
+    }
     default:
       panels.open(ref, surface.kind);
   }

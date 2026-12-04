@@ -10,6 +10,7 @@ import { PinnedPageTab } from "../../src/components/chat/PinnedPageTab";
 import { RightPanelTabs } from "../../src/components/RightPanelTabs";
 import { ViewerOverlayHost } from "../../src/components/ViewerOverlayHost";
 import { AnchoredToastProvider, ToastProvider } from "../../src/components/ui/toast";
+import { useClosedViewStore } from "../../src/closedViewStore";
 import { selectThreadRightPanelState, useRightPanelStore } from "../../src/rightPanelStore";
 import "./fixture.css";
 
@@ -17,6 +18,39 @@ import "./fixture.css";
 // `?theme=dark` for the dark theme. The panel store saves to this page's
 // localStorage, so a reload stands in for an app restart.
 const search = new URLSearchParams(location.search);
+// `?damaged=1`: before the stores load, save a damaged page tab and a damaged closed tab, as a
+// hand-edited or older profile might hold. Both must be dropped on load, never thrown on.
+if (search.has("damaged")) {
+  const bad = { id: "page:x", kind: "page", threadId: "fixture-thread", reference: "x" };
+  localStorage.setItem(
+    "studio:right-panel-state:v2",
+    JSON.stringify({
+      version: 15,
+      state: {
+        byThreadKey: {
+          "fixture:fixture-thread": { isOpen: false, activeSurfaceId: "page:x", surfaces: [bad] },
+        },
+        threadPanelVisibilityByThreadKey: {},
+      },
+    }),
+  );
+  localStorage.setItem(
+    "studio:closed-views:v2",
+    JSON.stringify({
+      version: 2,
+      state: {
+        entries: [
+          {
+            id: "bad",
+            kind: "panel-tab",
+            threadRef: { environmentId: "fixture", threadId: "fixture-thread" },
+            surface: { id: "page:x", kind: "page", threadId: "fixture-thread" },
+          },
+        ],
+      },
+    }),
+  );
+}
 document.documentElement.classList.toggle("dark", search.get("theme") === "dark");
 const threadRef = { environmentId: "fixture", threadId: "fixture-thread" } as never;
 const PAGES = [
@@ -25,8 +59,27 @@ const PAGES = [
     title: "Season setup and registration",
     height: 1500,
   },
-  { attachmentId: "fixture-thread-gone-5b2e-html", title: "Old draft", height: 600 },
-  { attachmentId: "fixture-thread-offline-7c1d-html", title: "Weekly numbers", height: 600 },
+  {
+    attachmentId: "fixture-thread-0a0e0000-0000-4000-8000-00000000901e-html",
+    title: "Old draft",
+    height: 600,
+  },
+  {
+    attachmentId: "fixture-thread-0ff11000-0000-4000-8000-0000000000ff-html",
+    title: "Weekly numbers",
+    height: 600,
+  },
+  {
+    attachmentId: "fixture-thread-de1e7ed0-0000-4000-8000-000000000de1-html",
+    title: "Deleted notes",
+    height: 600,
+  },
+  {
+    attachmentId: "fixture-thread-57a9e000-0000-4000-8000-0000000057a9-html",
+    title: "Launch deck",
+    height: 600,
+    stage: true as const,
+  },
 ];
 
 function Panel() {
@@ -124,5 +177,6 @@ Object.assign(window, {
   showPanel: () => useRightPanelStore.getState().show(threadRef),
   panelState: () =>
     selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, threadRef),
+  closedViews: () => useClosedViewStore.getState().entries,
 });
 createRoot(document.getElementById("root")!).render(<RouterProvider router={router} />);

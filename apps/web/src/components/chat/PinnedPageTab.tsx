@@ -21,15 +21,12 @@ export function PinnedPageTabIcon() {
 const MAX_DOCUMENT_HEIGHT = 50_000;
 
 /**
- * A failed link asked for once more, for the server's reason: only "attachment
- * not found" means the page is gone (see `pinnedPageState`).
+ * Asks the server for a fresh link once, when the tab opens. A cached link can
+ * outlive a deleted attachment, and the frame would then show the server's raw
+ * "404 Not Found"; the answer here is what tells a missing page from a good one
+ * (see `pinnedPageState`).
  */
-function useFailureReason(
-  environmentId: EnvironmentId,
-  attachmentId: string,
-  title: string,
-  failed: boolean,
-) {
+function usePageCheck(environmentId: EnvironmentId, attachmentId: string, title: string) {
   const fileName = htmlRenderFileName(title);
   const resource = useMemo(
     () => ({
@@ -42,23 +39,23 @@ function useFailureReason(
     [attachmentId, fileName],
   );
   const ask = useAssetUrlRefresh(environmentId, resource);
-  const [failure, setFailure] = useState<{ readonly error: unknown }>();
+  const [check, setCheck] = useState<{ url: string | null } | { error: unknown }>();
   useEffect(() => {
-    if (!failed) return;
+    if (check !== undefined) return;
     let current = true;
     ask().then(
       (url) => {
-        if (current) setFailure({ error: url === null ? "no link" : "link on retry" });
+        if (current) setCheck({ url });
       },
       (error: unknown) => {
-        if (current) setFailure({ error });
+        if (current) setCheck({ error });
       },
     );
     return () => {
       current = false;
     };
-  }, [ask, failed]);
-  return failed ? failure : undefined;
+  }, [ask, check]);
+  return check;
 }
 
 /**
@@ -86,7 +83,7 @@ function PinnedPageBody(
   const tx = useTx();
   const { attachmentId, title, height } = props.surface.reference;
   const { src, failed } = useHtmlRenderSrc(props.environmentId, attachmentId, title);
-  const failure = useFailureReason(props.environmentId, attachmentId, title, failed);
+  const check = usePageCheck(props.environmentId, attachmentId, title);
   const { canReadFiles } = useFilesystemReadAccess(props.environmentId);
   const ownThread = props.surface.threadId === props.threadRef.threadId;
   const fileTarget = useMemo<HtmlRenderFileTarget | undefined>(
@@ -97,7 +94,8 @@ function PinnedPageBody(
     [ownThread, props.threadRef, props.cwd, canReadFiles],
   );
   const [contentHeight, setContentHeight] = useState<number>();
-  const state = pinnedPageState({ src, failed, failure });
+  const state = pinnedPageState({ src, failed, check });
+  const pageSrc = src ?? (check !== undefined && "url" in check ? check.url : null);
   if (state === "missing" || state === "unavailable") {
     return (
       <div
@@ -126,15 +124,19 @@ function PinnedPageBody(
       className="h-full w-full min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain px-4 pt-4 pb-16"
       data-pinned-page={attachmentId}
     >
-      {src !== null ? (
+      {state === "ready" && pageSrc !== null ? (
+        // At least the panel's height: an unmeasured page fills the tab, a long one scrolls.
         <div
           className="html-report-document"
-          style={{ height: Math.min(MAX_DOCUMENT_HEIGHT, contentHeight ?? height) }}
+          style={{
+            height: Math.min(MAX_DOCUMENT_HEIGHT, contentHeight ?? height),
+            minHeight: "100%",
+          }}
         >
           {/* Keyed by attachment: a different page is a new frame, never a navigation of this one. */}
           <HtmlRenderDocument
             key={attachmentId}
-            src={src}
+            src={pageSrc}
             title={title}
             className="block size-full"
             onContentHeight={setContentHeight}
