@@ -12,7 +12,7 @@ A mod belongs to a SpecWithCode host. Every client of that host (browser, deskto
 
 A mod runs only after you approve its exact contents. Editing `mod.json` or the module afterwards pauses the mod ("Changed, paused") until you approve again. **Turn off** stops a mod without deleting it. Approvals are stored in `<studio home>/userdata/mod-approvals.json`, outside the mods folder, so a mod cannot approve itself.
 
-Examples ship in [`examples/mods`](../../examples/mods): `review-queue` (sessions that need you), `focus-timer` (needs no permissions), and three that read SpecWeave progress: `ac-trace-lint`, `increment-standup` and `ready-to-close`.
+Examples ship in [`examples/mods`](../../examples/mods): `review-queue` (sessions that need you), `focus-timer` (needs no permissions), `quota-and-prs` (provider quota and pull requests, drawn with a Table, Badges, Progress bars and a Sparkline), and three that read SpecWeave progress: `ac-trace-lint`, `increment-standup` and `ready-to-close`.
 
 ## Write a mod
 
@@ -76,6 +76,9 @@ export function register(on) {
 | `ui.render`         | `component: "Pane"`, `requestId`              | Return a tree for an open pane                     |
 | `threads.changed`   | `threads`                                     | Needs `threads:read`; sent when sessions change    |
 | `specweave.changed` | `increments`, `truncated`                     | Needs `specweave:read`; sent when progress changes |
+| `usage.changed`     | `providers`, `truncated`                      | Needs `usage:read`; sent when a reading changes    |
+| `git.changed`       | `projects`, `truncated`                       | Needs `git:read`; sent when a project changes      |
+| `artifacts.changed` | `threads`, `truncated`                        | Needs `artifacts:read`; sent when the list changes |
 
 Open panes redraw after every event and after a button press.
 
@@ -91,6 +94,9 @@ Open panes redraw after every event and after a button press.
 | `$.threads.list()`                                               | Needs `threads:read`                                                     |
 | `$.threads.open(id)`                                             | Needs `threads:open`; only within five seconds of the user using the mod |
 | `$.specweave.list()`                                             | Needs `specweave:read`; the same summary `specweave.changed` carries     |
+| `$.usage.summary()`                                              | Needs `usage:read`; the same summary `usage.changed` carries             |
+| `$.git.summary()`                                                | Needs `git:read`; the same summary `git.changed` carries                 |
+| `$.artifacts.list()`                                             | Needs `artifacts:read`; the same summary `artifacts.changed` carries     |
 | `$.mod()`                                                        | The mod's name, surface and permissions                                  |
 
 ### Stats
@@ -115,13 +121,41 @@ A mod names a glyph and never ships artwork; the host picks its color and order.
 
 `h(type, props, ...children)` builds a tree. The workbench draws it with its own components, so a mod's UI follows the theme. Elements: `Box` (`direction: "row" | "column"`, `gap: 0-6`), `Text` (`tone: default | muted | strong | success | warning | danger`, `mono`), `Button` (`onPress`, `variant: default | outline | ghost`, `disabled`). Strings and numbers are text. Other elements and props are dropped; text is never rendered as HTML. A tree holds at most 400 nodes, 12 levels deep, 2000 characters per text and 8000 characters of text in total; a tree over a limit is not drawn, so keep long lists short.
 
+Four elements show data. They take their content from props, and any children other than a Badge's text are ignored.
+
+| Element     | Props                                                                | Notes                                                                         |
+| ----------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `Badge`     | `tone`                                                               | Its text children are the label, up to 80 characters; each child is one node  |
+| `Progress`  | `value` (0 to 1), `label`, `tone`                                    | A value outside the range is clamped; anything that is not a number is 0      |
+| `Sparkline` | `values` (numbers), `label`, `tone`                                  | The newest 120 finite numbers are drawn; the label is read by screen readers  |
+| `Table`     | `columns` (texts), `rows` (arrays of cells, or `{ cells, onPress }`) | Up to 12 columns; a cell is text or a `Badge`, anything else is an empty cell |
+
+```js
+h("Table", {
+  columns: ["Provider", "Used"],
+  rows: providers.map((provider) => ({
+    cells: [provider.name, h("Badge", { tone: "warning" }, `${provider.usedPercent}%`)],
+    onPress: () => {
+      picked = provider.name; // optional; the whole row becomes pressable
+    },
+  })),
+});
+h("Progress", { value: 0.82, label: "Weekly: 82%", tone: "warning" });
+h("Sparkline", { values: history, label: "Usage over time", tone: "success" });
+```
+
+A table counts toward the tree's limits like any other part of it: one node for the table, one per column, one per row and one per cell, so a table of five columns holds about 65 rows. A Badge is one node plus one per child. A Sparkline keeps each point between -1e15 and 1e15. A table row with `onPress` can be reached with Tab and pressed with Enter or Space. Header, cell, badge and label text all count toward the 8000 characters. The host draws the line of a Sparkline and the bar of a Progress from the numbers alone; a mod never supplies a color, a size, a style or a link.
+
 ### Permissions
 
-| Permission       | Grants                                                                                                                                                                                                          |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `threads:read`   | Session titles, project names, state and attention on this host. Never messages, files or paths                                                                                                                 |
-| `threads:open`   | Opening one of those sessions, right after the user used the mod                                                                                                                                                |
-| `specweave:read` | SpecWeave increments of this host's projects: titles, status, acceptance criteria, task titles, task state and the last verify result. Never files, paths, spec prose, who claimed a task, evidence or commands |
+| Permission       | Grants                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `threads:read`   | Session titles, project names, state and attention on this host. Never messages, files or paths                                                                                                                                                                                                                                                                                                                                                                     |
+| `threads:open`   | Opening one of those sessions, right after the user used the mod                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `specweave:read` | SpecWeave increments of this host's projects: titles, status, acceptance criteria, task titles, task state and the last verify result. Never files, paths, spec prose, who claimed a task, evidence or commands                                                                                                                                                                                                                                                     |
+| `usage:read`     | Each provider that is on: its kind ("Claude", "Codex", and "Claude 2" for a second sign-in), whether it is signed in, how full its quota windows are and when they reset. Never the name you gave the provider, the account, its email or login, the plan, credits, tokens or any account identifier                                                                                                                                                                |
+| `git:read`       | The branch names and pull request titles of every project on this machine: each project's title, its branch, how far it is ahead and behind, how many files changed, and the number, title, state and checks of the pull requests linked to its sessions. Branch names and pull request titles are your words about your work, in every project, not only the one that is open. Never file names, paths, diffs, remotes, URLs, repository names, commits or authors |
+| `artifacts:read` | The titles and kinds of what the session open in this window produced. The session's own title only when the mod also has `threads:read`. Never paths, URLs or parts of one, contents, the messages that named them, or anything of a personal assistant session                                                                                                                                                                                                    |
 
 ### SpecWeave progress
 
@@ -151,6 +185,69 @@ With `specweave:read` a mod sees the increments under `<project>/.specweave/incr
   truncated: boolean;
 }
 ```
+
+### Usage, Git and artifacts
+
+Each summary is built and bounded by the host, and a mod never chooses what is read: none of the three calls takes input. Every text is cut to a fixed length and every list to a fixed size; `truncated` says that more existed.
+
+```ts
+// $.usage.summary() and usage.changed, re-read every 60 seconds
+{
+  providers: Array<{
+    // up to 24, those that are on
+    name: string; // the provider's kind, numbered when there are several: "Claude", "Claude 2"
+    signedIn: boolean | null; // null when the last check could not tell
+    usedPercent: number | null; // the fullest window, 0 to 100
+    resetsAt: string | null; // ISO time that window resets
+    windows: Array<{
+      // up to 8
+      kind: "session" | "weekly" | "monthly" | "other";
+      label: string;
+      usedPercent: number;
+      resetsAt: string | null;
+    }>;
+  }>;
+  truncated: boolean;
+}
+
+// $.git.summary() and git.changed, re-read every 30 seconds
+{
+  projects: Array<{
+    // up to 20: your projects on this host that are Git repositories
+    project: string; // the SpecWithCode project's title
+    branch: string | null; // null on a detached head
+    ahead: number;
+    behind: number;
+    changedFiles: number; // a count; the files are never named
+    pullRequests: Array<{
+      // up to 12, open ones first
+      number: number;
+      title: string;
+      state: "open" | "closed" | "merged";
+      draft: boolean;
+      checks: "passing" | "failing" | "pending" | null;
+    }>;
+    unreadPullRequests: number; // linked pull requests the app has not read yet
+  }>;
+  truncated: boolean;
+}
+
+// $.artifacts.list() and artifacts.changed
+{
+  threads: Array<{
+    // the session open in this window, when it is on this host
+    thread: string; // its title, or "Open session" without `threads:read`
+    artifacts: Array<{ title: string; kind: string }>; // up to 40, newest first
+  }>;
+  truncated: boolean;
+}
+```
+
+Usage comes from the readings the host already shows in its own usage bars; nothing is fetched for a mod. A provider is named after its kind from a fixed list, and a second one of the same kind gets a number; the name you typed for it ("Claude - Work") is never read. An agent from the ACP registry is "ACP Registry", whichever agent it is.
+
+A Git read never leaves the machine, never asks a pull request host anything and changes nothing in the app. It covers each project's own folder, not the worktrees of its threads, and leaves out archived projects, the personal assistant and projects a check or an agent made for itself. Each folder is asked one thing, `git status`, with Git's own fetching of missing objects turned off: the branch, a count of changed files, and ahead and behind against the upstream ref as it was last fetched. Nothing is fetched, so those two numbers are as old as the last fetch, and a branch with no upstream has neither. It is not the app's own status read, so no cache is dropped and no window is told anything. Pull requests are those linked to the project's threads, as the app last read them for its own use; one it has not read yet is counted in `unreadPullRequests` and not looked up. The same number in two repositories is two pull requests. `truncated` is true when a project or a pull request was left out. Folders that are not repositories take no place among the 20, and at most 60 folders are looked at in one read.
+
+Artifacts are files, pages, documents and links the open session's replies name: `kind` is one of `image`, `video`, `audio`, `html`, `markdown`, `pdf`, `sheet`, `whiteboard`, `form`, `code`, `file`, `link` or `native`. A file's title is its name without its folders. A link's title is the label the reply gave it when that label is plain words; a link with no label, or with a label that holds an address, a host or file name, a numbered or local host with or without a port, `?`, `#`, `@` or a folder, is titled "Link". Relative files are found from the session's working copy, or from its project's folder when it has none. A host from before these summaries answers each call with an error that says to update it.
 
 ## Security
 

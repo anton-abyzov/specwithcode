@@ -86,16 +86,26 @@ const RUNTIME = String.raw`(() => {
     });
 
   // Functions in props (onPress) stay here; the host gets a number to press.
+  // A Table keeps its rows in props, so a row's onPress and a Badge cell sit
+  // below the top level: props are walked, a few levels deep.
+  const serializeProp = (paneHandlers, value, depth) => {
+    if (typeof value === "function") {
+      const id = paneHandlers.size + 1;
+      paneHandlers.set(id, value);
+      return id;
+    }
+    if (value === null || typeof value !== "object") return value;
+    if (depth > 6) return undefined;
+    if (Array.isArray(value)) return value.map((item) => serializeProp(paneHandlers, item, depth + 1));
+    if (Array.isArray(value.children) && value.props) return serialize(paneHandlers, value);
+    const copy = {};
+    for (const [key, item] of Object.entries(value)) copy[key] = serializeProp(paneHandlers, item, depth + 1);
+    return copy;
+  };
   const serialize = (paneHandlers, node) => {
     if (node === null || node === undefined || typeof node !== "object") return node;
     const props = {};
-    for (const [key, value] of Object.entries(node.props || {})) {
-      if (typeof value === "function") {
-        const id = paneHandlers.size + 1;
-        paneHandlers.set(id, value);
-        props[key] = id;
-      } else props[key] = value;
-    }
+    for (const [key, value] of Object.entries(node.props || {})) props[key] = serializeProp(paneHandlers, value, 0);
     return { type: node.type, props, children: (node.children || []).map((c) => serialize(paneHandlers, c)) };
   };
 
@@ -148,6 +158,15 @@ const RUNTIME = String.raw`(() => {
     }),
     specweave: Object.freeze({
       list: () => request("specweave.list"),
+    }),
+    usage: Object.freeze({
+      summary: () => request("usage.summary"),
+    }),
+    git: Object.freeze({
+      summary: () => request("git.summary"),
+    }),
+    artifacts: Object.freeze({
+      list: () => request("artifacts.list"),
     }),
   });
 

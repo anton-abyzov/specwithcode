@@ -364,6 +364,9 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Server answers `mods.specweave`, the summary behind the `specweave:read`
       mod permission. Absent on older servers. */
   studioModsSpecweave: Schema.optionalKey(Schema.Boolean),
+  /** Server answers `mods.usage` and `mods.git`, the summaries behind the
+      `usage:read` and `git:read` mod permissions. Absent on older servers. */
+  studioModsSummaries: Schema.optionalKey(Schema.Boolean),
   /** Server runs the Telegram channel (`telegramChannel.*`). Absent on older
       servers, where clients say the service predates it. */
   telegramChannel: Schema.optionalKey(Schema.Boolean),
