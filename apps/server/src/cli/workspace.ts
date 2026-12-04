@@ -95,6 +95,18 @@ export const rootOfManifest = (file: string): string => {
   return NodePath.basename(folder) === ".specwithcode" ? NodePath.dirname(folder) : folder;
 };
 
+/**
+ * A folder with its symlinks resolved when it exists, as the app stores project
+ * folders (`/tmp/shop` is `/private/tmp/shop` on macOS).
+ */
+const real = (path: string): string => {
+  try {
+    return NodeFS.realpathSync(path);
+  } catch {
+    return path;
+  }
+};
+
 /** The nearest folder at or above `from` that holds `marker`, or null. */
 const nearest = (from: string, marker: string): string | null => {
   let folder = from;
@@ -120,6 +132,10 @@ const isInside = (root: string, folder: string) => {
   const relative = NodePath.relative(root, folder);
   return relative === "" || (!relative.startsWith("..") && !NodePath.isAbsolute(relative));
 };
+
+/** A path as a message shows it: relative to the working directory when inside it. */
+const shown = (cwd: string, path: string) =>
+  isInside(cwd, path) ? NodePath.relative(cwd, path) || "." : path;
 
 const workspaceFlags = {
   baseDir: baseDirFlag,
@@ -338,10 +354,10 @@ const withRunningApp = <A>(
               ),
             folderExists: (path) => fs.exists(path).pipe(Effect.orElseSucceed(() => false)),
             variables: process.env,
-            resolve: (root, folder) => NodePath.resolve(root, folder),
+            resolve: (root, folder) => real(NodePath.resolve(root, folder)),
             relative: (root, folder) =>
-              isInside(root, folder) ? NodePath.relative(root, folder) || "." : folder,
-            isInside,
+              isInside(real(root), folder) ? NodePath.relative(real(root), folder) || "." : folder,
+            isInside: (root, folder) => isInside(real(root), folder),
             statePath: Option.match(flags.state, {
               onNone: () =>
                 NodePath.join(config.baseDir, STATE_FOLDER, `${environmentId || "machine"}.json`),
@@ -410,7 +426,7 @@ export const planCommand = Command.make("plan", workspaceFlags).pipe(
       const cwd = yield* HostProcessWorkingDirectory;
       const manifest = locateManifest(cwd, Option.getOrUndefined(flags.file));
       const result = yield* withRunningApp(flags, (env) =>
-        runPlan(env, { ...manifest, json: flags.json }),
+        runPlan(env, { ...manifest, json: flags.json, display: shown(cwd, manifest.file) }),
       );
       return yield* report(result);
     }, reportFailures),
@@ -426,7 +442,7 @@ export const applyCommand = Command.make("apply", workspaceFlags).pipe(
       const cwd = yield* HostProcessWorkingDirectory;
       const manifest = locateManifest(cwd, Option.getOrUndefined(flags.file));
       const result = yield* withRunningApp(flags, (env) =>
-        runApply(env, { ...manifest, json: flags.json }),
+        runApply(env, { ...manifest, json: flags.json, display: shown(cwd, manifest.file) }),
       );
       return yield* report(result);
     }, reportFailures),
@@ -476,6 +492,7 @@ export const exportCommand = Command.make("export", {
         (env) =>
           runExport(env, {
             out,
+            ...(out === "-" ? {} : { display: shown(cwd, out) }),
             root,
             all: flags.all,
             force: flags.force,

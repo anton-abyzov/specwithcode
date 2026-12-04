@@ -74,6 +74,8 @@ export interface ManifestInput {
   /** The repository root its relative folders are resolved against. */
   readonly root: string;
   readonly json: boolean;
+  /** The path as messages show it, such as one relative to the working directory. */
+  readonly display?: string;
 }
 
 const refused = (err: string, json: boolean): CommandResult => ({
@@ -122,7 +124,7 @@ const prepare = (env: CommandEnv, input: ManifestInput) =>
     const text = yield* env.readFile(input.file);
     if (text === undefined) {
       return refused(
-        `No manifest at ${input.file}. \`export\` writes one from this machine, or pass --file.`,
+        `No manifest at ${input.display ?? input.file}. \`export\` writes one from this machine, or pass --file.`,
         input.json,
       );
     }
@@ -132,9 +134,10 @@ const prepare = (env: CommandEnv, input: ManifestInput) =>
         (issue) => `  ${issue.path.length === 0 ? "the file" : issue.path}: ${issue.message}`,
       );
       return refused(
-        [`${input.file} has ${lines.length === 1 ? "a problem" : "problems"}:`, ...lines].join(
-          "\n",
-        ),
+        [
+          `${input.display ?? input.file} has ${lines.length === 1 ? "a problem" : "problems"}:`,
+          ...lines,
+        ].join("\n"),
         input.json,
       );
     }
@@ -200,7 +203,7 @@ export const runPlan = (
       exitCode,
       out: input.json
         ? JSON.stringify(planJson(plan), null, 2)
-        : formatPlan(plan, { file: input.file }),
+        : formatPlan(plan, { file: input.display ?? input.file }),
       err: "",
     };
   });
@@ -213,7 +216,7 @@ export const runApply = (
     const prepared = yield* prepare(env, input);
     if (isResult(prepared)) return prepared;
     const { plan, state } = prepared;
-    const planText = formatPlan(plan, { file: input.file });
+    const planText = formatPlan(plan, { file: input.display ?? input.file });
     if (planBlocked(plan)) {
       return {
         exitCode: EXIT_REFUSED,
@@ -289,6 +292,8 @@ export interface ExportInput {
   readonly unchecked: boolean;
   /** Repository-relative team rules path, when the repository has that file. */
   readonly teamRules?: string;
+  /** `out` as messages show it. */
+  readonly display?: string;
 }
 
 export const runExport = (
@@ -298,7 +303,7 @@ export const runExport = (
   Effect.gen(function* () {
     if (input.out !== "-" && !input.force && (yield* env.readFile(input.out)) !== undefined) {
       return refused(
-        `${input.out} is already there. Pass --force to replace it, or --out <file> to write elsewhere. \`plan\` shows how it differs from this machine.`,
+        `${input.display ?? input.out} is already there. Pass --force to replace it, or --out <file> to write elsewhere. \`plan\` shows how it differs from this machine.`,
         false,
       );
     }
@@ -321,7 +326,7 @@ export const runExport = (
     return {
       exitCode: EXIT_OK,
       out: [
-        `Wrote ${input.out}: ${projects.length} ${projects.length === 1 ? "project" : "projects"}, ${routines} ${routines === 1 ? "routine" : "routines"}, ${connections} ${connections === 1 ? "connection" : "connections"} and this machine's model tracks.`,
+        `Wrote ${input.display ?? input.out}: ${projects.length} ${projects.length === 1 ? "project" : "projects"}, ${routines} ${routines === 1 ? "routine" : "routines"}, ${connections} ${connections === 1 ? "connection" : "connections"} and this machine's model tracks.`,
         ...exported.notes.map((note) => `Note: ${note}`),
         "It holds no secret values. Secrets are named as env:NAME; nothing reads them until a change needs one.",
       ].join("\n"),

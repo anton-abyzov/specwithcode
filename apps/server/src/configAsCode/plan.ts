@@ -646,7 +646,9 @@ export const buildPlan = (input: {
         action: "create",
         label: `project "${project.name}"`,
         details: [
-          project.folder,
+          project.folderText === project.folder
+            ? project.folder
+            : `${project.folderText} (${project.folder})`,
           ...(project.worktrees === undefined
             ? []
             : [`worktrees ${project.worktrees ? "on" : "off"}`]),
