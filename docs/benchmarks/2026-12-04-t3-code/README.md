@@ -40,8 +40,20 @@ Measured on December 4, 2026. This folder holds the harness, the raw samples and
 Notes on the three results we quote elsewhere:
 
 - **B2b and B8, 500 threads.** One project with 500 threads. In B2b the page counts as ready when the last seeded thread appears. In B8 each of 20 clicks is checked: the address changes, the thread's title renders and two animation frames pass. T3 Code 0.1.13 renders every thread in the sidebar (15,947 page elements); SpecWithCode shows a page of them (774).
-- **B4b, large repository.** A worktree of a 34,467-file repository through each app's own request. Plain `git worktree add` took 5,489 ms on the same repository.
+- **B4b, large repository.** A worktree of a 34,467-file repository through each app's own request. Plain `git worktree add` took 5,489 ms on the same repository. This result did not repeat: see the second run below.
 - **B11, app size.** The `.app` bundle on disk. The `app.asar` inside is 177 MiB against 255 MiB.
+
+## Second run
+
+The scripts were run again the same day on a fresh setup built from the steps below, with the machine less busy (load average about 12). Samples are in `raw-rerun/`. The large repository had 35,695 files this time.
+
+| Test | SpecWithCode 1.1.28 | T3 Code 0.1.13 | Same result as the first run? |
+|---|---:|---:|---|
+| B2b Web client load, 500 threads | 650 ms | 1,073 ms | Yes |
+| B8 Switch thread, 500 threads | 111 ms | 190 ms | Yes |
+| B4a Create a worktree, 100 files | 175 ms | 180 ms | Yes, close |
+| B4b Create a worktree, large repository | 4,303 ms | 4,336 ms | No: equal this time, with samples from 2.9 to 8.9 seconds. Treat it as a tie |
+| B7a Sync 500 threads to a client | 97 ms | 47 ms | Yes, T3 Code ahead |
 
 Not run: a long transcript scroll, typing latency and several threads working at once.
 
