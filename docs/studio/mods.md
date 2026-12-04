@@ -181,3 +181,5 @@ A mod can never answer approvals, grant folder access, choose accounts, change s
 An agent can write a pending mod with `mod_propose`, and nothing more. The approval card it shows is answered only by a person, from the machine's own app or a device approved there: the machine refuses Approve from an agent, a routine, another machine's credential and Full access, and `studio_pending_request_respond` refuses the card outright. The approval is for the hash in the card's id, checked against the files again at the moment of approval.
 
 `node scripts/studio-mods/verify.mjs <report-dir>` checks all of this headless against a freshly built server in a private home, including a probe mod that tries to reach the network and to navigate.
+
+`node scripts/studio-mods/verify-live.mjs <report-dir>` checks, in one window that is never reloaded, that a new mod is listed for review, that a session which is not a person's is refused Approve, that the mod runs once a person approves it, and that an edit pauses it. It records how long the last two take.
