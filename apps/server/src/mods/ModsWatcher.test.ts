@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -13,13 +14,16 @@ import * as ModsWatcher from "./ModsWatcher.ts";
 /**
  * The next change count after `act` started. `act` is repeated until the
  * watcher reports it: attaching a watch is not instant, so one write could
- * land before the watch exists. The pause between writes is longer than the
- * debounce, which reports only once a burst has ended.
+ * land before the watch exists.
  */
-const nextChange = (watcher: ModsWatcher.ModsWatcher["Service"], act: Effect.Effect<void>) =>
+const nextChange = (
+  watcher: ModsWatcher.ModsWatcher["Service"],
+  act: Effect.Effect<void>,
+  every: Duration.Input = "500 millis",
+) =>
   Effect.gen(function* () {
     const next = yield* watcher.changes.pipe(Stream.drop(1), Stream.runHead, Effect.forkChild);
-    const acting = yield* act.pipe(Effect.repeat(Schedule.spaced("500 millis")), Effect.forkChild);
+    const acting = yield* act.pipe(Effect.repeat(Schedule.spaced(every)), Effect.forkChild);
     const count = yield* Fiber.join(next);
     yield* Fiber.interrupt(acting);
     return count;
@@ -48,6 +52,31 @@ describe("ModsWatcher", () => {
         ).pipe(Effect.orDie),
       );
       assert.isTrue(count._tag === "Some" && count.value > 0);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("reports writes that never pause, within the 5 seconds an edit may take", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const modsDir = path.join(
+        yield* fs.makeTempDirectoryScoped({ prefix: "mods-watcher-" }),
+        "mods",
+      );
+      const watcher = yield* ModsWatcher.make([modsDir]);
+      let edit = 0;
+      // Writes arrive faster than the reporting window, so no quiet gap ever comes.
+      const count = yield* nextChange(
+        watcher,
+        Effect.suspend(() =>
+          fs.writeFileString(path.join(modsDir, "mod.json"), `{"edit":${edit++}}`),
+        ).pipe(Effect.orDie),
+        "20 millis",
+      ).pipe(Effect.timeoutOption("5 seconds"));
+      assert.isTrue(
+        count._tag === "Some" && count.value._tag === "Some" && count.value.value > 0,
+        "continuous writes are reported",
+      );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

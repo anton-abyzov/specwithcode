@@ -4,7 +4,7 @@
  *
  * It watches only the folders it is given (the machine's mods folder to start
  * with), never a project tree. Two kinds of change reach it: files in a
- * watched folder, debounced because one save is several events, and `notify`
+ * watched folder, grouped because one save is several events, and `notify`
  * for changes no watched folder holds, such as an approval.
  *
  * @module ModsWatcher
@@ -23,8 +23,14 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ServerConfig from "../config.ts";
 
-/** One save writes several events; clients re-list once per burst. */
-export const MODS_WATCH_DEBOUNCE = Duration.millis(150);
+/**
+ * One save writes several events; clients re-list once per window. The window
+ * opens at the first event and always closes, so writes that never pause are
+ * still reported.
+ */
+export const MODS_WATCH_WINDOW = Duration.millis(150);
+/** Events one window holds before it is reported early. */
+const MODS_WATCH_WINDOW_EVENTS = 4096;
 /** How long before a folder that could not be watched is tried again. */
 const REATTACH_AFTER = Duration.seconds(5);
 
@@ -60,7 +66,9 @@ export const make = Effect.fn("ModsWatcher.make")(function* (
     Effect.gen(function* () {
       yield* fs.makeDirectory(folder, { recursive: true, mode: 0o700 }).pipe(Effect.ignore);
       yield* Stream.runForEach(
-        fs.watch(folder, { recursive: true }).pipe(Stream.debounce(MODS_WATCH_DEBOUNCE)),
+        fs
+          .watch(folder, { recursive: true })
+          .pipe(Stream.groupedWithin(MODS_WATCH_WINDOW_EVENTS, MODS_WATCH_WINDOW)),
         () => notify,
       );
     }).pipe(
