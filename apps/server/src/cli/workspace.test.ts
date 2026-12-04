@@ -526,6 +526,77 @@ target:
     }),
   );
 
+  const watch = (id: string, prompt: string) => ({
+    scheduledTaskId: id,
+    projectId: "project-1",
+    boundThreadId: null,
+    title: "Watch",
+    prompt,
+    enabled: true,
+    ownThread: true,
+    schedule: { type: "manual" },
+  });
+  const shop = { id: "project-1", title: "Shop", workspaceRoot: ROOT, deletedAt: null };
+  const routinesHead = `${BASE}projects:\n  - name: Shop\n    folder: .\n    routines:\n`;
+  const recordsOf = (files: Map<string, string>) =>
+    (JSON.parse(files.get(STATE) ?? "{}") as { resources: Record<string, { id?: string }> })
+      .resources;
+
+  it.effect("keeps the record of a routine created under a key another one moved from", () =>
+    Effect.gen(function* () {
+      const { app, files, env } = harness({
+        app: makeFakeApp({ projects: [shop], tasks: [watch("r-1", "One")] }),
+      });
+      const plain = "      - name: Watch\n        prompt: One\n        manual: true\n";
+      files.set(FILE, routinesHead + plain);
+      assert.strictEqual((yield* runApply(env, input)).exitCode, EXIT_OK);
+      // The first is pinned by id; a second of the same name is new.
+      for (const order of [0, 1]) {
+        const pinnedEntry =
+          "      - name: Watch\n        id: r-1\n        prompt: One\n        manual: true\n";
+        const added = "      - name: Watch\n        prompt: Two\n        manual: true\n";
+        files.set(FILE, routinesHead + (order === 0 ? pinnedEntry + added : added + pinnedEntry));
+        const applied = yield* runApply(env, input);
+        assert.strictEqual(applied.exitCode, EXIT_OK, applied.err + applied.out);
+        assert.strictEqual(app.tasks.length, 2, "one created, once");
+        const created = String(app.tasks[1]?.scheduledTaskId);
+        const records = recordsOf(files);
+        assert.strictEqual(records[`routine-id:${ROOT}::r-1`]?.id, "r-1");
+        assert.strictEqual(records[`routine:${ROOT}::Watch`]?.id, created);
+        assert.strictEqual(app.tasks[0]?.prompt, "One", "the pinned routine was not taken by name");
+      }
+    }),
+  );
+
+  it.effect("drops a moved record with the change that moved it, so no stale flag survives", () =>
+    Effect.gen(function* () {
+      const { app, files, env } = harness({
+        app: makeFakeApp({ projects: [shop], tasks: [watch("r-1", "One")] }),
+      });
+      files.set(
+        FILE,
+        `${routinesHead}      - name: Watch\n        id: r-1\n        prompt: One\n        manual: true\n        deletionProtection: false\n`,
+      );
+      assert.strictEqual((yield* runApply(env, input)).exitCode, EXIT_OK);
+      // The id goes, protection comes back, and a later change in the same run fails.
+      app.failNext.set("schedule_task", "the app is busy");
+      files.set(
+        FILE,
+        `${routinesHead}      - name: Watch\n        prompt: Changed\n        manual: true\n      - name: Other\n        prompt: Go\n        manual: true\n`,
+      );
+      assert.strictEqual((yield* runApply(env, input)).exitCode, EXIT_REFUSED);
+      assert.deepStrictEqual(
+        Object.keys(recordsOf(files)).filter((key) => key.startsWith("routine")),
+        [`routine:${ROOT}::Watch`],
+      );
+      files.set(FILE, `${BASE}projects:\n  - name: Shop\n    folder: .\n`);
+      const refused = yield* runApply(env, input);
+      assert.strictEqual(refused.exitCode, EXIT_REFUSED);
+      assert.include(refused.out, 'routine "Watch" is protected');
+      assert.strictEqual(app.tasks.length, 1);
+    }),
+  );
+
   it.effect("keeps a routine's record through a rename by id, so its secret still rotates", () =>
     Effect.gen(function* () {
       const { app, files, env } = harness({

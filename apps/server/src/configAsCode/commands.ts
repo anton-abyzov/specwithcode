@@ -247,6 +247,11 @@ export const runApply = (
       printState(next) === printState(state)
         ? Effect.void
         : env.writeFile(env.statePath, printState(next)).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                stateWarning = "";
+              }),
+            ),
             Effect.catch((error) =>
               Effect.sync(() => {
                 stateWarning = `The record of this apply was not saved (${error.message}). Until it is, apply deletes nothing it made here.`;

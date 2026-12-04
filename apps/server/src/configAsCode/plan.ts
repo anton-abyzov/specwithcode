@@ -375,18 +375,27 @@ export const buildPlan = (input: {
       isRoutineKey(key, project.folder),
     );
     // State keys an entry of the file answers for, so they are not read as dropped.
-    const answered = new Set<string>();
+    const answered = new Set<string>(
+      project.routines.map((routine) => routineKey(project.folder, routine.name, routine.id)),
+    );
+    // A routine an entry names by id is that entry's, wherever it stands in the list:
+    // no entry without an id may take it by name or by an old record.
+    const pinned = new Set(
+      project.routines.flatMap((routine) => (routine.id === undefined ? [] : [routine.id])),
+    );
     for (const [index, routine] of project.routines.entries()) {
       const at = `${path}.routines[${index}]`;
       const key = routineKey(project.folder, routine.name, routine.id);
-      answered.add(key);
       const direct = state.resources[key];
       const label = `routine "${routine.name}" in ${project.name}`;
       let match: LiveRoutine | undefined;
       const boundId = routine.id ?? direct?.id;
       if (boundId !== undefined) {
         match = candidates.find(
-          (candidate) => candidate.id === boundId && !claimed.has(candidate.id),
+          (candidate) =>
+            candidate.id === boundId &&
+            !claimed.has(candidate.id) &&
+            (routine.id !== undefined || !pinned.has(candidate.id)),
         );
       }
       if (match === undefined && routine.id !== undefined && liveProject !== undefined) {
@@ -399,7 +408,10 @@ export const buildPlan = (input: {
       if (match === undefined) {
         const named = candidates.filter(
           (candidate) =>
-            candidate.name === routine.name && candidate.ownThread && !claimed.has(candidate.id),
+            candidate.name === routine.name &&
+            candidate.ownThread &&
+            !claimed.has(candidate.id) &&
+            !pinned.has(candidate.id),
         );
         if (named.length > 1) {
           errors.push({
@@ -439,10 +451,10 @@ export const buildPlan = (input: {
           ? recordedHere.find(([otherKey, entry]) => otherKey !== key && entry.id === matchedId)
           : undefined;
       const recorded = direct ?? earlier?.[1];
-      if (earlier !== undefined) {
-        answered.add(earlier[0]);
-        forget.push(earlier[0]);
-      }
+      // The old key is dropped with this entry's own change, unless another entry of
+      // the file is recorded under it.
+      const moved = earlier !== undefined && !answered.has(earlier[0]) ? [earlier[0]] : [];
+      for (const old of moved) answered.add(old);
       const details = [...routineDiff(routine, match)];
       const known = recorded?.secrets?.signature;
       // With nothing recorded and a secret already in the app, the entry is adopted as it is.
@@ -463,11 +475,15 @@ export const buildPlan = (input: {
             : { secrets: { signature: known } }),
       };
       adopt[key] = kept;
-      if (details.length === 0) continue;
+      if (details.length === 0) {
+        forget.push(...moved);
+        continue;
+      }
       creates.push({
         action: "update",
         label,
         details,
+        forget: moved,
         operation: {
           type: "routine.update",
           id: match.id,

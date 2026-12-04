@@ -68,6 +68,12 @@ export const applyPlan = (input: {
     const adopted = Object.fromEntries(
       Object.entries(plan.adopt).filter(([key]) => !recorded.has(key)),
     );
-    state = withoutKeys(withEntries(state, adopted), plan.forget);
+    state = withEntries(
+      withoutKeys(
+        state,
+        plan.forget.filter((key) => !recorded.has(key)),
+      ),
+      adopted,
+    );
     return { state, applied, failed: null, remaining: [] };
   });
