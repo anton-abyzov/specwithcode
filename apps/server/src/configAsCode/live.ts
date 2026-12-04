@@ -56,8 +56,8 @@ export interface LiveTransports {
   readonly newId: Call<string>;
   readonly settings: Call<Json>;
   readonly updateSettings: (patch: Json) => Call<void>;
-  /** Provider instances the machine can run. */
-  readonly providers: Call<ReadonlyArray<string>>;
+  /** Provider instances the machine can run, each with the driver behind it. */
+  readonly providers: Call<ReadonlyArray<{ readonly instanceId: string; readonly driver: string }>>;
   readonly connections: (projectId: string) => Call<ReadonlyArray<Json>>;
   /** Saves a connection and answers with it as stored. */
   readonly saveConnection: (input: Json) => Call<Json>;
@@ -398,7 +398,10 @@ export const makeLiveWorkspace = (transports: LiveTransports): LiveWorkspace => 
         },
         skillInstallScope: settings.skillInstallScope === "user" ? "user" : "project",
         projects,
-        providers,
+        providers: providers.map((provider) => provider.instanceId),
+        providerDrivers: Object.fromEntries(
+          providers.map((provider) => [provider.instanceId, provider.driver]),
+        ),
         // A webhook routine the app gave no public URL means the machine has none to give.
         webhooksReachable:
           webhooks.length === 0 || webhooks.some((task) => typeof task.webhookUrl === "string"),

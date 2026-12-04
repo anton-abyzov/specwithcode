@@ -165,6 +165,8 @@ export interface LiveWorkspaceSnapshot {
   readonly projects: ReadonlyArray<LiveProject>;
   /** Provider instances this machine can run, as they appear before the `/` in a model. */
   readonly providers: ReadonlyArray<string>;
+  /** The driver behind each provider instance, which is what team rules name. */
+  readonly providerDrivers: Readonly<Record<string, string>>;
   /** Whether the machine has a public address for webhook routines. */
   readonly webhooksReachable: boolean;
 }

@@ -30,7 +30,7 @@ export interface RulesCheck {
   /** Why the rules forbid this connection, or null. */
   readonly connectionRefusal: (connection: {
     readonly id: string;
-    readonly command: string;
+    readonly name: string;
   }) => string | null;
 }
 

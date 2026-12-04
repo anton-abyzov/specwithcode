@@ -68,6 +68,7 @@ export const liveOf = (overrides: Partial<LiveWorkspaceSnapshot> = {}): LiveWork
   skillInstallScope: "project",
   projects: [],
   providers: ["codex", "claudeAgent", "gemini"],
+  providerDrivers: { codex: "codex", claudeAgent: "claudeAgent", gemini: "gemini" },
   webhooksReachable: true,
   ...overrides,
 });

@@ -107,7 +107,12 @@ export const makeFakeApp = (
     projects: Effect.sync(() => app.projects),
     newId: Effect.sync(() => `project-new-${nextId++}`),
     settings: Effect.sync(() => app.settings),
-    providers: Effect.succeed(seed.providers ?? ["codex", "claudeAgent", "gemini"]),
+    providers: Effect.succeed(
+      (seed.providers ?? ["codex", "claudeAgent", "gemini"]).map((instanceId) => ({
+        instanceId,
+        driver: instanceId,
+      })),
+    ),
     mutateProject: (command) =>
       guarded("mutateProject", command, () => {
         if (command.type === "project.create") {
