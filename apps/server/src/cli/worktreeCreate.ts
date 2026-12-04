@@ -26,7 +26,8 @@ import {
   setExitCode,
   table,
   text,
-  threadIdFromRef,
+  localThreadIdFromRef,
+  TOOL_EXIT_TIMED_OUT,
   toolFlags,
   usageError,
   reportToolErrors,
@@ -170,7 +171,9 @@ export const worktreeCreateCommand = Command.make("create", {
             );
             if (notice.length > 0) yield* Console.error(notice);
           }
-          if (worktreePath.length === 0) yield* setExitCode(1);
+          // No folder and no notice: preparation outlasted the budget and is still going.
+          if (worktreePath.length === 0)
+            yield* setExitCode(notice.length > 0 ? 1 : TOOL_EXIT_TIMED_OUT);
         }),
       );
     }, reportToolErrors),
@@ -198,10 +201,15 @@ export const worktreeListCommand = Command.make("list", {
   ),
   Command.withHandler(
     Effect.fn("cli.worktree.list")(function* (flags) {
+      const threadId = localThreadIdFromRef(flags.thread);
+      if (threadId === null)
+        return yield* usageError(
+          "That thread is on another machine. `worktree list` reads this machine's threads; run it there.",
+        );
       return yield* withStudioMcp(flags, (session) =>
         Effect.gen(function* () {
           const result = yield* session.callTool("studio_worktree_list", {
-            threadId: threadIdFromRef(flags.thread),
+            threadId,
             refKind: "local",
             limit: Math.min(200, Math.max(1, flags.limit)),
             ...Option.match(flags.query, { onNone: () => ({}), onSome: (query) => ({ query }) }),

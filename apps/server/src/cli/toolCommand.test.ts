@@ -6,6 +6,7 @@ import {
   parseDurationMs,
   parseToolArguments,
   table,
+  localThreadIdFromRef,
   threadIdFromRef,
 } from "./toolCommand.ts";
 
@@ -103,6 +104,9 @@ describe("toolCommand", () => {
       "studio://thread/abc%3A1",
     );
     assert.strictEqual(threadIdFromRef("studio://thread/abc"), "studio://thread/abc");
+    assert.strictEqual(localThreadIdFromRef("thread-3"), "thread-3");
+    assert.strictEqual(localThreadIdFromRef("[Fix](studio://thread/abc%3A1)"), "abc:1");
+    assert.strictEqual(localThreadIdFromRef("studio://thread/env-2/abc"), null);
   });
 
   it("prints aligned tables and one-line text", () => {

@@ -112,7 +112,7 @@ describe("worktree verbs against a running app", () => {
           const run = yield* runCliAgainst(studio, [
             "worktree",
             "list",
-            "thread-3",
+            "[Spike](studio://thread/thread-3)",
             "--query",
             "s",
           ]);
@@ -131,6 +131,14 @@ describe("worktree verbs against a running app", () => {
             limit: 50,
             query: "s",
           });
+          assert.strictEqual(studio.calls[0]?.args.threadId, "thread-3");
+          const remote = yield* runCliAgainst(studio, [
+            "worktree",
+            "list",
+            "studio://thread/env-2/thread-3",
+          ]);
+          assert.strictEqual(remote.exitCode, 1);
+          assert.include(remote.err, "on another machine");
         }),
     ),
   );

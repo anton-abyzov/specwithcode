@@ -156,6 +156,23 @@ export const threadIdFromRef = (ref: string): string => {
   return link === null ? ref.trim() : link[0];
 };
 
+/**
+ * The id of a thread on this machine, for a tool that takes only an id: the id
+ * as given, or the one in a `studio://thread/<id>` address. Null for the
+ * address of a thread on another machine.
+ */
+export const localThreadIdFromRef = (ref: string): string | null => {
+  const named = threadIdFromRef(ref);
+  if (!named.startsWith("studio://thread/")) return named;
+  const parts = named.slice("studio://thread/".length).split("/");
+  if (parts.length !== 1 || parts[0]!.length === 0) return null;
+  try {
+    return decodeURIComponent(parts[0]!);
+  } catch {
+    return null;
+  }
+};
+
 export interface ProjectRow {
   readonly id: string;
   readonly title: string;

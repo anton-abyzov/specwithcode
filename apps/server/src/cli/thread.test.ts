@@ -335,6 +335,65 @@ describe("thread verbs against a running app", () => {
     ),
   );
 
+  it.effect("sets the exit code from the wait under --json too", () => {
+    let outcome: Record<string, unknown> = {};
+    return withFakeStudio(
+      {
+        studio_project_list: () => PROJECTS,
+        studio_thread_launch: () => launched,
+        studio_thread_send: () => ({ threadId: "t-1", delivery: "started" }),
+        studio_threads_wait: () => outcome,
+      },
+      (studio) =>
+        Effect.gen(function* () {
+          const start = ["thread", "start", "--project", "project-1", "-m", "Go", "--wait"];
+          outcome = { timedOut: true, threads: [{ threadId: "thread-9", status: "running" }] };
+          const late = yield* runCliAgainst(studio, [...start, "--json"]);
+          assert.strictEqual(late.exitCode, 2);
+          assert.strictEqual(
+            (JSON.parse(late.out) as { waited: { timedOut: boolean } }).waited.timedOut,
+            true,
+          );
+          outcome = { timedOut: false, threads: [{ threadId: "t-1", status: "failed" }] };
+          const failed = yield* runCliAgainst(studio, [
+            "thread",
+            "send",
+            "t-1",
+            "Go",
+            "--wait",
+            "--json",
+          ]);
+          assert.strictEqual(failed.exitCode, 1);
+          assert.strictEqual((JSON.parse(failed.out) as { delivery: string }).delivery, "started");
+        }),
+    );
+  });
+
+  it.effect("follows from now: a reply still streaming at attach is printed when it ends", () => {
+    const timeline = [
+      item(1, "user_message", "Go"),
+      item(2, "assistant_message", "Work", "running"),
+    ];
+    return withFakeStudio(
+      {
+        studio_thread_wait: () => {
+          timeline[1] = item(2, "assistant_message", "Work is done.");
+          return { threadId: "t-1", status: "completed", timedOut: false };
+        },
+        studio_thread_read: (args) => {
+          const after = typeof args.afterPosition === "number" ? args.afterPosition : -1;
+          return { items: timeline.filter((entry) => entry.position > after), hasMore: false };
+        },
+      },
+      (studio) =>
+        Effect.gen(function* () {
+          const run = yield* runCliAgainst(studio, ["thread", "follow", "t-1"]);
+          assert.strictEqual(run.exitCode, 0);
+          assert.strictEqual(run.out, "assistant:\nWork is done.\n");
+        }),
+    );
+  });
+
   it.effect("send --follow prints a reply that lands as the message is sent", () => {
     const timeline = [item(1, "user_message", "Go"), item(2, "assistant_message", "Done.")];
     return withFakeStudio(
@@ -354,7 +413,7 @@ describe("thread verbs against a running app", () => {
         studio_thread_read: (args) => {
           const after = typeof args.afterPosition === "number" ? args.afterPosition : -1;
           const items = timeline.filter((entry) => entry.position > after);
-          return { items: args.limit === 1 ? items.slice(-1) : items, hasMore: false };
+          return { items, hasMore: false };
         },
       },
       (studio) =>

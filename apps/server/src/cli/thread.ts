@@ -239,7 +239,13 @@ export const threadRefOf = (result: unknown, fallback: string): string => {
   return ref.startsWith("studio://thread/") ? ref : fallback;
 };
 
-/** The position of a thread's newest item, or -1 when it has none. */
+const UNFINISHED_ITEM_STATUSES: ReadonlySet<string> = new Set(["running", "pending", "waiting"]);
+
+/**
+ * The position to follow a thread from so that only what comes next is
+ * printed: its newest finished item, or -1 when it has none. An item still
+ * streaming stays ahead of that position, so it is printed once it finishes.
+ */
 const newestPosition = (
   session: StudioMcpSession,
   input: { readonly threadId: string; readonly machine: string | undefined; readonly view: string },
@@ -249,13 +255,20 @@ const newestPosition = (
       threadId: input.threadId,
       ...(input.machine === undefined ? {} : { machine: input.machine }),
       view: input.view,
-      limit: 1,
+      limit: 50,
+      acknowledgeResult: false,
     })
     .pipe(
       Effect.map((newest) => {
-        const items = isRecord(newest) && Array.isArray(newest.items) ? newest.items : [];
-        const last = items.at(-1);
-        return isRecord(last) && typeof last.position === "number" ? last.position : -1;
+        const items = (isRecord(newest) && Array.isArray(newest.items) ? newest.items : []).filter(
+          (item): item is Record<string, unknown> & { position: number } =>
+            isRecord(item) && typeof item.position === "number",
+        );
+        const firstUnfinished = items.find((item) =>
+          UNFINISHED_ITEM_STATUSES.has(text(item.status)),
+        );
+        if (firstUnfinished !== undefined) return firstUnfinished.position - 1;
+        return items.reduce((newestSoFar, item) => Math.max(newestSoFar, item.position), -1);
       }),
     );
 
@@ -293,13 +306,14 @@ const followThread = (
           view,
           afterPosition: position,
           limit: 50,
+          acknowledgeResult: false,
         });
         const items = isRecord(result) && Array.isArray(result.items) ? result.items : [];
         let stalled = false;
         for (const item of items) {
           if (!isRecord(item) || typeof item.position !== "number") continue;
           const status = text(item.status);
-          if (status === "running" || status === "pending" || status === "waiting") {
+          if (UNFINISHED_ITEM_STATUSES.has(status)) {
             stalled = true;
             break;
           }
@@ -345,9 +359,14 @@ const waitThreads = (
     timeoutMs: input.timeoutMs,
   });
 
-const printWaited = (result: unknown, json: boolean) =>
+/**
+ * Prints a `studio_threads_wait` result and sets the exit code from it. With
+ * `--json`, `printed` is what goes out: the wait result, or a launch or send
+ * result that carries it.
+ */
+const printWaited = (result: unknown, json: boolean, printed: unknown = result) =>
   Effect.gen(function* () {
-    if (json) yield* printJson(result);
+    if (json) yield* printJson(printed);
     const entries =
       isRecord(result) && Array.isArray(result.threads) ? result.threads.filter(isRecord) : [];
     if (!json) {
@@ -530,10 +549,10 @@ const startCommand = Command.make("start", {
               any: false,
               timeoutMs,
             });
-            return yield* printWaited(
-              flags.json ? { ...(isRecord(launched) ? launched : {}), waited } : waited,
-              flags.json,
-            );
+            return yield* printWaited(waited, flags.json, {
+              ...(isRecord(launched) ? launched : {}),
+              waited,
+            });
           }
         }),
       );
@@ -615,10 +634,10 @@ const runSend = (flags: Command.Command.Config.Infer<typeof sendFlags>, mode: st
             any: false,
             timeoutMs,
           });
-          return yield* printWaited(
-            flags.json ? { ...(isRecord(sent) ? sent : {}), waited } : waited,
-            flags.json,
-          );
+          return yield* printWaited(waited, flags.json, {
+            ...(isRecord(sent) ? sent : {}),
+            waited,
+          });
         }
       }),
     );
