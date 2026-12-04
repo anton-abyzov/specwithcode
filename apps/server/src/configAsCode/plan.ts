@@ -517,6 +517,17 @@ export const buildPlan = (input: {
         (candidate) => candidate.id === connection.id,
       );
       const details = match === undefined ? [] : [...connectionDiff(connection, match)];
+      const revoked = match?.status === "revoked";
+      if (revoked) details.unshift("turned back on");
+      // The app drops a connection's stored values when its command or variables change,
+      // so that a token given to one command never reaches another.
+      const valuesDropped =
+        match !== undefined &&
+        (revoked ||
+          connection.name !== match.name ||
+          connection.command !== match.command ||
+          !sameValue(connection.args, match.args) ||
+          !sameValue(connection.envKeys, [...match.envKeys].toSorted()));
       const writeEnv: Array<string> = [];
       const secrets: Record<string, SecretReference> = { ...recorded?.secrets };
       for (const envKey of connection.envKeys) {
@@ -524,12 +535,15 @@ export const buildPlan = (input: {
         if (reference === null || reference === undefined) continue;
         const known = recorded?.secrets?.[envKey];
         const adopted =
-          match !== undefined && known === undefined && match.envKeys.includes(envKey);
+          match !== undefined &&
+          !valuesDropped &&
+          known === undefined &&
+          match.envKeys.includes(envKey);
         if (adopted) {
           secrets[envKey] = reference;
           continue;
         }
-        if (match !== undefined && sameReference(known, reference)) continue;
+        if (match !== undefined && !valuesDropped && sameReference(known, reference)) continue;
         writeEnv.push(envKey);
         needSecret(reference, `${at}.env.${envKey}`);
         details.push(secretLine(envKey, reference));
@@ -586,14 +600,14 @@ export const buildPlan = (input: {
       const id = key.slice(prefix.length);
       if (project.connections.some((connection) => connection.id === id)) continue;
       const existing = candidates.find((candidate) => candidate.id === id);
-      if (existing === undefined) {
+      if (existing === undefined || existing.status === "revoked") {
         forget.push(key);
         continue;
       }
       deletes.push({
         action: "delete",
         label: `connection "${id}" in ${project.name}`,
-        details: [],
+        details: ["turned off and its stored values removed; the app keeps the entry as revoked"],
         operation: {
           type: "connection.delete",
           folder: project.folder,
@@ -605,6 +619,7 @@ export const buildPlan = (input: {
     }
     const unmanaged = candidates.filter(
       (candidate) =>
+        candidate.status !== "revoked" &&
         !project.connections.some((connection) => connection.id === candidate.id) &&
         state.resources[connectionKey(project.folder, candidate.id)] === undefined,
     );

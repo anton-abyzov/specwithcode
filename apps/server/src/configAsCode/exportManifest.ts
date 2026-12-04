@@ -77,18 +77,20 @@ const exportProject = (
     deletionProtection: true,
     tracks: project.tracks,
     routines,
-    connections: project.connections.map((connection) => ({
-      id: connection.id,
-      name: connection.name,
-      command: connection.command,
-      args: connection.args,
-      envKeys: [...connection.envKeys].toSorted(),
-      // The value stays in the app's store; the reference names where a rewrite would read it.
-      env: Object.fromEntries(
-        connection.envKeys.map((key) => [key, { secretRef: `env:${key}`, secretVersion: 1 }]),
-      ),
-      allowedTools: [...connection.allowedTools].toSorted(),
-    })),
+    connections: project.connections
+      .filter((connection) => connection.status !== "revoked")
+      .map((connection) => ({
+        id: connection.id,
+        name: connection.name,
+        command: connection.command,
+        args: connection.args,
+        envKeys: [...connection.envKeys].toSorted(),
+        // The value stays in the app's store; the reference names where a rewrite would read it.
+        env: Object.fromEntries(
+          connection.envKeys.map((key) => [key, { secretRef: `env:${key}`, secretVersion: 1 }]),
+        ),
+        allowedTools: [...connection.allowedTools].toSorted(),
+      })),
     // Skills are requirements a person adds; an export would list every skill on the machine.
     skills: [],
   };
