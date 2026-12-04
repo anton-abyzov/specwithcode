@@ -66,6 +66,7 @@ Before it replaces or deletes its own command, the app checks the file is still 
 | Pair a phone                                     | `specwithcode pair`                                                       |
 | Check the background service                     | `specwithcode service status`                                             |
 | Start a thread and wait for its answer           | `specwithcode thread start -m "Fix the failing test" --wait`              |
+| See what differs from the checked-in setup file  | `specwithcode plan`                                                       |
 | Full reference                                   | `specwithcode --help`                                                     |
 
 ## Threads, worktrees and routines
@@ -120,6 +121,10 @@ specwithcode thread wait "$thread" --timeout 20m && specwithcode thread show "$t
 `worktree create` needs the project's **Use worktrees** setting on. The app owns the worktree: it belongs to the thread the command prints, and the app's cleanup follows that thread. A worktree made with `git worktree add` has no owner the app knows.
 
 Tools that act on the calling thread (the preview browser, desktop control and devices) answer a caller outside a thread with a refusal, which `mcp call` prints as it is. Give that work to a thread: `thread start -m "Open the preview and check the checkout page"`.
+
+### The whole setup as one file
+
+`specwithcode export`, `plan` and `apply` keep a machine's projects, model tracks, routines, connections and skills in a checked-in `.specwithcode/workspace.yaml`. See [config as code](config-as-code.md).
 
 ### How it signs in
 

@@ -131,6 +131,16 @@ specwithcode routine create -m "Check the nightly build" --at 08:00 --weekdays m
 specwithcode agent-context --json   # every command and tool, for an agent to read
 ```
 
+A machine's setup can also live in the repository. `export` writes `.specwithcode/workspace.yaml` from a machine as it is; `plan` shows what differs and `apply` makes the machine match. The file names models as `<provider>/<model>`, so it holds any mix of providers, and it never holds a secret: it names where `apply` finds one. [Config as code](docs/user/config-as-code.md).
+
+<img src="assets/readme/config-as-code.gif" width="800" alt="A real terminal session. export writes the setup file, an edit adds model tracks and a signed webhook routine, plan lists three changes, apply makes them, a second plan reports no changes, and removing a protected routine from the file is refused." />
+
+```sh
+specwithcode export          # this machine's projects, tracks, routines and connections as a file
+specwithcode plan            # what apply would create, change and delete; exit 2 on drift
+specwithcode apply           # make the machine match the file
+```
+
 [Docs](docs/user/command-line.md)
 
 ### The conditions
