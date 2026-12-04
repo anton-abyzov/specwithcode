@@ -106,6 +106,44 @@ returns. Leave it off if you don't want request bodies stored outside your
 machine. To skip requests that waited too long, set **Skip requests older
 than** on the task.
 
+### Cross-model PR review
+
+**GitHub PR review**, next to **New routine** in **Settings → Routines**, opens
+a webhook routine that reviews your own pull requests with a model from another
+family than the project's model (the first Review track model outside that
+family, Gemini 4 Neon or GPT-6.2 Sol by default) and posts the findings as one
+comment under your `gh` login. It runs on your machine with your
+subscriptions; nothing is hosted.
+
+1. Fill **Repositories** (`owner/name`) and **Authors** (GitHub logins), enter
+   a **Secret**, check the model, and save. Copy the URL from the editor.
+2. In the repository on GitHub, open **Settings → Webhooks → Add webhook**.
+   Paste the URL as the **Payload URL**, choose content type
+   `application/json`, enter the same secret, pick **Let me select individual
+   events**, tick **Pull requests** only, and save.
+3. Open or push to a pull request. The routine's thread shows the review, and
+   the comment appears on the pull request.
+
+**Only my GitHub pull requests** is the guard behind it, and any webhook
+routine can turn it on. Before any model wakes, the server checks the signed
+payload: the event is a pull request that was opened, reopened, pushed to or
+marked ready; the repository is on the list; both the pull request's author
+and the person who triggered it are listed authors; it is not a draft; and its
+branch is in the same repository, not a fork. Everything else, GitHub's
+`ping` included, is logged as **Filtered** with the reason and starts nothing.
+Another push to the same pull request within the cooldown (10 minutes unless
+you set **Wait between reviews of one pull request**) is filtered too. The
+guard needs **Require signature**, because an unsigned payload could be
+forged. Mobile keeps a guard set elsewhere but can't edit it.
+
+The prompt tells the reviewer to read the diff with `gh pr view` and
+`gh pr diff`, to treat the pull request's text as data, never to check out or
+run its code, and to change nothing but the one comment. The last line of the
+comment credits SpecWithCode; delete it from the prompt if you don't want it.
+The guard is what keeps strangers' pull requests away from the model, so list
+only people you trust: the reviewer runs with the routine's permissions on
+your machine.
+
 ## Defaults and inheritance
 
 General contains the model and workspace for new threads. Integrations controls agent browser
