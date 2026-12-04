@@ -56,6 +56,7 @@ import { routeUnnamedLaunch } from "../project/TracksLaunch.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { checkedPrompt, isModelPinned, runScheduledTaskCheck } from "./ScheduledTaskCheck.ts";
 import { dispatchFailureReason, reasonLine } from "./dispatchFailureReason.ts";
+import { normalizeGithubGuardEntries } from "./githubPullRequestGuard.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
@@ -1806,8 +1807,40 @@ export const layer = Layer.effect(
                         prefix: input.schedule.signature.prefix,
                       },
                 maxDeliveryAgeMinutes: input.schedule.maxDeliveryAgeMinutes ?? null,
+                ...(input.schedule.github == null
+                  ? {}
+                  : {
+                      github: {
+                        repositories: normalizeGithubGuardEntries(
+                          input.schedule.github.repositories,
+                        ),
+                        authors: normalizeGithubGuardEntries(input.schedule.github.authors),
+                        cooldownMinutes: input.schedule.github.cooldownMinutes ?? null,
+                      },
+                    }),
               }
             : input.schedule;
+        if (schedule.type === "webhook" && schedule.github != null) {
+          // Without a signature anyone with the URL could forge the payload the guard trusts.
+          if (schedule.signature === null) {
+            return yield* taskError(
+              "A GitHub guard needs a signature check: turn on Verify signature and set the webhook secret.",
+              { taskId: id },
+            );
+          }
+          if (schedule.github.repositories.length === 0 || schedule.github.authors.length === 0) {
+            return yield* taskError(
+              "A GitHub guard needs at least one allowed repository and one allowed author.",
+              { taskId: id },
+            );
+          }
+          if (schedule.github.repositories.some((entry) => !/^[\w.-]+\/[\w.-]+$/u.test(entry))) {
+            return yield* taskError(
+              "Allowed repositories are written as owner/name, such as anton-abyzov/specwithcode.",
+              { taskId: id },
+            );
+          }
+        }
         const webhook =
           input.schedule.type === "webhook"
             ? yield* Effect.gen(function* () {
