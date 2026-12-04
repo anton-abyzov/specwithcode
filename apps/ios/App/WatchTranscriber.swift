@@ -46,8 +46,12 @@ enum WatchTranscriber {
         if let result, result.isFinal {
           let text = result.bestTranscription.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
           if once.take() { continuation.resume(returning: text.isEmpty ? .refused("No words were heard. Try again.") : WatchReply(ok: true, heard: text)) }
-        } else if error != nil {
-          if once.take() { continuation.resume(returning: .refused("No words were heard. Try again.")) }
+        } else if let error {
+          // This iPhone's own recognizer is missing or not ready (1101, 1107):
+          // the watch dictates by itself instead of asking again in vain.
+          let failure = error as NSError
+          let unavailable = failure.domain == "kAFAssistantErrorDomain" && [1101, 1107].contains(failure.code)
+          if once.take() { continuation.resume(returning: .refused(unavailable ? WatchBridge.noListeningMessage : "No words were heard. Try again.")) }
         }
       })
       Task.detached {
