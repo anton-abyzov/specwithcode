@@ -22,6 +22,7 @@ import {
   ADVERSARIAL_REVIEW_TITLE_PREFIX,
   isAdversarialReviewThreadTitle,
   resolveReviewer,
+  reviewerChain,
   selectionFamily,
 } from "@specweave-studio/shared/adversarialReview";
 import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
@@ -43,7 +44,8 @@ import * as ThreadIncrementProgressService from "../project/ThreadIncrementProgr
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { adversarialReviewPrompt } from "./adversarialReviewPrompt.ts";
-import { readIncrementReviewRounds } from "./incrementReview.ts";
+import { readBranchReviewRounds } from "./reviewBranch.ts";
+import { refreshReviewerUsage } from "./reviewerUsageRefresh.ts";
 import { reviewDeltaLines } from "./reviewRounds.ts";
 
 /**
@@ -170,15 +172,40 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => DEFAULT_SERVER_SETTINGS),
     );
     const settings = resolveProjectSettings(preferences, project.id, project).settings;
-    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-    const allProviders = yield* providerRegistry.getProviders;
-    const providers = projectCompatibleProviders({
+    const reviewers =
+      input.reviewer === undefined ? settings.adversarialReview.reviewers : [input.reviewer];
+    const tier = input.tier ?? settings.adversarialReview.tier;
+    const author = source.modelSelection;
+    const cachedProviders = yield* providerRegistry.getProviders;
+    // A reviewer whose usage nobody read lately is read again first, within a
+    // bound, so the order's first entry is not passed over as "usage unknown".
+    const runs = {
       project,
-      providers: allProviders,
       cwd: source.worktreePath ?? project.workspaceRoot,
       runtimePolicy: { runtimeMode: source.runtimeMode, interactionMode: source.interactionMode },
+    };
+    // Only accounts this project can run on are candidates, as in the pick below.
+    const usable = new Set<string>(
+      projectCompatibleProviders({ ...runs, providers: cachedProviders }).map(
+        (provider) => provider.instanceId,
+      ),
+    );
+    const allProviders = yield* refreshReviewerUsage({
+      registry: providerRegistry,
+      providers: cachedProviders,
+      candidates: reviewerChain({
+        providers: cachedProviders,
+        reviewers,
+        tier,
+        tiers: settings.modelTiers,
+        sourceOrder: settings.defaultModelProviders,
+      }).filter((entry) => usable.has(entry.instanceId)),
+      author,
+      nowMs: DateTime.toEpochMillis(yield* DateTime.now),
     });
-    const author = source.modelSelection;
+    // Read after the refresh: a reading newer than the clock counts as unknown.
+    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+    const providers = projectCompatibleProviders({ ...runs, providers: allProviders });
     const authorFamily = selectionFamily(allProviders, author);
     // A picked reviewer of the author's family is refused outright, so the
     // chain never quietly moves the review to some other model.
@@ -195,9 +222,8 @@ const make = Effect.gen(function* () {
     const resolution = resolveReviewer({
       providers,
       author,
-      reviewers:
-        input.reviewer === undefined ? settings.adversarialReview.reviewers : [input.reviewer],
-      tier: input.tier ?? settings.adversarialReview.tier,
+      reviewers,
+      tier,
       tiers: settings.modelTiers,
       excludedModels: settings.providerLimitExcludedModels,
       sourceOrder: settings.defaultModelProviders,
@@ -218,8 +244,16 @@ const make = Effect.gen(function* () {
     const recordedRounds =
       increment?.specPath == null
         ? null
-        : yield* Effect.promise(() => readIncrementReviewRounds(increment.specPath!));
-    const earlierRounds = recordedRounds === null ? [] : reviewDeltaLines(recordedRounds);
+        : yield* Effect.promise(() =>
+            // The rounds of this branch only: a sibling pull request's are its own.
+            readBranchReviewRounds({
+              specPath: increment.specPath!,
+              root: source.worktreePath ?? project.workspaceRoot,
+              branch: source.branch,
+            }),
+          );
+    const earlierRounds =
+      recordedRounds === null ? [] : reviewDeltaLines(recordedRounds, recordedRounds.tier);
     const pullRequestUrl = source.linkedPullRequest?.url ?? source.branchPullRequest?.url ?? null;
     const launched = yield* launches
       .launch({

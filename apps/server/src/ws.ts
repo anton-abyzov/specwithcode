@@ -136,6 +136,7 @@ import { RpcSerialization, RpcServer } from "effect/rpc";
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
+import * as ModApprovalGate from "./mods/ModApprovalGate.ts";
 import * as StudioMods from "./mods/StudioMods.ts";
 import * as ComposerDrafts from "./composerDrafts/ComposerDrafts.ts";
 import * as StatusMonitor from "./statusPage/StatusMonitor.ts";
@@ -2757,7 +2758,13 @@ const layerWsRpc = (
               (cause) => new ModsError({ detail: "Could not read SpecWeave progress.", cause }),
             ),
           ),
-        [WS_METHODS.modsApprove]: (input) => studioMods.approve(input),
+        // Only a person's session approves a mod; its name and hash are no secret.
+        [WS_METHODS.modsApprove]: (input) =>
+          answeredBy.pipe(
+            Effect.flatMap((provenance) =>
+              ModApprovalGate.approveModAsPerson(studioMods, input, provenance),
+            ),
+          ),
         [WS_METHODS.modsDisable]: (input) => studioMods.disable(input),
         [WS_METHODS.telegramChannelStatus]: (_input) => telegramChannel.status,
         [WS_METHODS.telegramChannelConfigure]: (input) => telegramChannel.configure(input),

@@ -103,7 +103,7 @@ curl -fsSL https://specwithcode.com/install.sh | bash
 </tr>
 </table>
 
-The pictures on this page are headless captures of the released app running a demonstration project, cropped and scaled and not otherwise edited.
+The pictures on this page are headless captures of the released 1.1.28 app running a demonstration project, cropped and scaled and not otherwise edited. The command line has no picture yet; a recording waits for the release that has these commands.
 
 ### More artifacts from the same run
 
@@ -120,17 +120,25 @@ The pictures on this page are headless captures of the released app running a de
 
 ### The command line
 
+The `thread`, `worktree`, `routine` and `agent-context` commands in this section are on `main` and ship in the release after 1.1.28. The 1.1.28 CLI does not have these commands yet.
+
 `specwithcode` starts, messages, reads and waits on threads from a shell, creates app-owned worktrees and manages routines. Each command calls the same tool an agent inside the app calls, so a script, a CI job or an outside agent works under the same limits. It is also the operations tool: safe reads of the live database, one gate for heavy checks per machine, machine joins and team rules. The [SpecWeave](https://github.com/anton-abyzov/specweave) CLI covers the spec-to-ship steps.
-
-The thread, worktree and routine commands below are on `main` and ship in the release after 1.1.28; the 1.1.28 CLI does not have them yet.
-
-<img src="assets/readme/cli.gif" width="800" alt="A real terminal session. One command starts a thread and prints the agent's reply, a second sends a follow-up and waits, then the thread list, a weekday routine and the count of tools the app offers." />
 
 ```sh
 specwithcode thread start -m "Add a /health route with a test" --worktree add-health-route --follow
 specwithcode thread send <thread> "Also cover the empty-cart case" --wait
 specwithcode routine create -m "Check the nightly build" --at 08:00 --weekdays mon,tue,wed,thu,fri
 specwithcode agent-context --json   # every command and tool, for an agent to read
+```
+
+A machine's setup can also live in the repository. `export` writes `.specwithcode/workspace.yaml` from a machine as it is; `plan` shows what differs and `apply` makes the machine match. The file names models as `<provider>/<model>`, so it holds any mix of providers, and it never holds a secret: it names where `apply` finds one. [Config as code](docs/user/config-as-code.md).
+
+<img src="assets/readme/config-as-code.gif" width="800" alt="A real terminal session. export writes the setup file, an edit adds model tracks and a signed webhook routine, plan lists three changes, apply makes them, a second plan reports no changes, and removing a protected routine from the file is refused." />
+
+```sh
+specwithcode export          # this machine's projects, tracks, routines and connections as a file
+specwithcode plan            # what apply would create, change and delete; exit 2 on drift
+specwithcode apply           # make the machine match the file
 ```
 
 [Docs](docs/user/command-line.md)
