@@ -66,7 +66,8 @@ function stats(arr) {
   };
 }
 
-let portCounter = 49600;
+// BENCH_PORT_BASE moves the local ports when another run already holds them.
+let portCounter = Number(process.env.BENCH_PORT_BASE || 49200) + 400;
 async function startServer(key, baseDir, { reset = false } = {}) {
   const t = TARGETS[key];
   if (reset) fs.rmSync(baseDir, { recursive: true, force: true });

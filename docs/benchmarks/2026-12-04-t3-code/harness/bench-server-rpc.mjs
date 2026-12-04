@@ -85,7 +85,8 @@ function stats(arr) {
   };
 }
 
-let portCounter = 49200;
+// BENCH_PORT_BASE moves the local ports when another run already holds them.
+let portCounter = Number(process.env.BENCH_PORT_BASE || 49200) + 0;
 function nextPort() {
   return portCounter++;
 }

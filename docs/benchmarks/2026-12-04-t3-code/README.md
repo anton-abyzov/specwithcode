@@ -47,7 +47,7 @@ Not run: a long transcript scroll, typing latency and several threads working at
 
 ## Repeat it
 
-You need an Apple silicon Mac, Node 22, git, both apps installed, the `t3` command, a SpecWithCode checkout with dependencies installed (for `ws` and `playwright-core`), Playwright's headless Chromium, and a signed-in `claude` for B9.
+You need an Apple silicon Mac, Node 22, git, SpecWithCode installed, the T3 Code 0.1.13 release archive and its `t3` command archive, a SpecWithCode checkout with dependencies installed (for `ws` and `playwright-core`), Playwright's headless Chromium, and a signed-in `claude` for B9.
 
 ```bash
 export BENCH_SCRATCH="$(mktemp -d)"
@@ -56,7 +56,9 @@ mkdir -p "$BENCH_SCRATCH/fixtures" "$BENCH_SCRATCH/t3code/desktop" "$BENCH_SCRAT
 
 # Copies of the released apps; the installed apps and their data are not touched.
 cp -R /Applications/SpecWithCode.app "$BENCH_SCRATCH/SpecWithCode-isolated.app"
-cp -R "/Applications/T3 Code.app" "$BENCH_SCRATCH/t3code/desktop/T3 Code (Beta).app"
+# Unpack T3 Code from its release archive. A copy of an already installed T3 Code bundle was
+# stopped by macOS on launch when we tried it.
+ditto -xk T3-Code-0.1.13-arm64.zip "$BENCH_SCRATCH/t3code/desktop/"
 # Unpack the t3 0.1.13 darwin-arm64 CLI into $BENCH_SCRATCH/t3code/cli/t3-0.1.13-darwin-arm64/
 
 # Small repository: 100 files.
@@ -72,6 +74,6 @@ node docs/benchmarks/2026-12-04-t3-code/harness/bench-ui-chromium.mjs
 node docs/benchmarks/2026-12-04-t3-code/harness/bench-provider-overhead.mjs
 ```
 
-Each script writes its results into `$BENCH_SCRATCH`. The samples behind the table are in `raw/` and, merged, in `raw-results.json`.
+Each script writes its results into `$BENCH_SCRATCH`. The scripts use local ports from 49200; set `BENCH_PORT_BASE` if those are taken. The samples behind the table are in `raw/` and, merged, in `raw-results.json`.
 
 Found a mistake in the method? Open an issue.
