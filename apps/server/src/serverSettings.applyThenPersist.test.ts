@@ -32,11 +32,14 @@ interface FileProbe {
   settingsReplacements: number;
   refuseReplacements: boolean;
   refused: Deferred.Deferred<void> | undefined;
+  /** Removing the journal fails, as a lost permission or a kill right before it leaves it. */
+  keepJournal: boolean;
 }
 const makeProbe = (): FileProbe => ({
   settingsReplacements: 0,
   refuseReplacements: false,
   refused: undefined,
+  keepJournal: false,
 });
 
 const layerProbedFileSystem = (probe: FileProbe) =>
@@ -69,7 +72,18 @@ const layerProbedFileSystem = (probe: FileProbe) =>
           ),
         );
       };
-      return { ...fs, rename };
+      const remove: FileSystem.FileSystem["remove"] = (path, options) =>
+        probe.keepJournal && path.endsWith(".pending-overrides.jsonl")
+          ? Effect.fail(
+              PlatformError.systemError({
+                _tag: "PermissionDenied",
+                module: "FileSystem",
+                method: "remove",
+                pathOrDescriptor: path,
+              }),
+            )
+          : fs.remove(path, options);
+      return { ...fs, rename, remove };
     }),
   );
 
@@ -336,7 +350,7 @@ it.layer(NodeServices.layer)("project overrides applied before they are saved", 
     }).pipe(Effect.provide(layerSettingsHome())),
   );
 
-  it.effect("skip a journal line cut short by a crash and replay the rest", () =>
+  it.effect("replay a journal from an older app, skipping a line cut short by a crash", () =>
     Effect.gen(function* () {
       const serverConfig = yield* ServerConfig.ServerConfig;
       const fileSystem = yield* FileSystem.FileSystem;
@@ -353,6 +367,122 @@ it.layer(NodeServices.layer)("project overrides applied before they are saved", 
         assert.equal(shown[first]?.threadModelMode, "tracks");
         assert.isUndefined(shown[second]);
         assert.equal((yield* savedOverrides)[first]?.threadModelMode, "tracks");
+        assert.isFalse(yield* journalExists);
+      }).pipe(Effect.scoped, Effect.provide(layerSettingsService(makeProbe())));
+    }).pipe(Effect.provide(layerSettingsHome())),
+  );
+
+  /**
+   * Seeds and saves with the journal left behind, then runs `after` on the
+   * same server; `close` says whether it stops gracefully or is abandoned
+   * like a killed process. Then a new server starts over the same folder.
+   */
+  const saveLeavingJournal = (
+    after: (serverSettings: Service) => Effect.Effect<unknown, unknown>,
+    close: boolean,
+  ) =>
+    Effect.gen(function* () {
+      const probe = makeProbe();
+      probe.keepJournal = true;
+      const scope = yield* Scope.make();
+      const context = yield* Layer.buildWithScope(layerSettingsService(probe), scope);
+      yield* Effect.gen(function* () {
+        const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+        const changes = yield* serverSettings.subscribeChanges;
+        yield* applyThenPersist(serverSettings, {
+          [first]: { set: { threadModelMode: "tracks", defaultThreadEnvMode: "worktree" } },
+        });
+        yield* TestClock.adjust("1 second");
+        yield* awaitSaved(changes, (saved) => saved[first] !== undefined);
+        assert.isTrue(yield* journalExists);
+        yield* after(serverSettings);
+      }).pipe(Effect.provide(context));
+      if (close) yield* Scope.close(scope, Exit.void);
+      assert.isTrue(yield* journalExists);
+
+      return yield* Effect.gen(function* () {
+        const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+        yield* serverSettings.start;
+        // Already saved: removed without replay.
+        assert.isFalse(yield* journalExists);
+        return {
+          shown: (yield* shownOverrides(serverSettings))[first],
+          saved: (yield* savedOverrides)[first],
+        };
+      }).pipe(Effect.scoped, Effect.provide(layerSettingsService(makeProbe())));
+    });
+
+  it.effect("are not replayed over a later change when their saved journal stays", () =>
+    Effect.gen(function* () {
+      const { shown, saved } = yield* saveLeavingJournal(
+        (serverSettings) =>
+          serverSettings.updateSettings({
+            projectSettingsOverrideChanges: { [first]: { set: { threadModelMode: "model" } } },
+          }),
+        true,
+      );
+      assert.equal(shown?.threadModelMode, "model");
+      assert.equal(saved?.threadModelMode, "model");
+      assert.equal(saved?.defaultThreadEnvMode, "worktree");
+    }).pipe(Effect.provide(layerSettingsHome())),
+  );
+
+  it.effect("are not replayed over a later clear when their saved journal stays", () =>
+    Effect.gen(function* () {
+      const { shown, saved } = yield* saveLeavingJournal(
+        (serverSettings) =>
+          serverSettings.updateSettings({
+            projectSettingsOverrideChanges: { [first]: { clear: ["threadModelMode"] } },
+          }),
+        true,
+      );
+      assert.isUndefined(shown?.threadModelMode);
+      assert.isUndefined(saved?.threadModelMode);
+      assert.equal(saved?.defaultThreadEnvMode, "worktree");
+    }).pipe(Effect.provide(layerSettingsHome())),
+  );
+
+  it.effect("are not replayed after a kill between the settings save and the journal removal", () =>
+    Effect.gen(function* () {
+      const { shown, saved } = yield* saveLeavingJournal(
+        (serverSettings) =>
+          serverSettings.updateSettings({
+            projectSettingsOverrideChanges: { [first]: { set: { threadModelMode: "model" } } },
+          }),
+        false,
+      );
+      assert.equal(shown?.threadModelMode, "model");
+      assert.equal(saved?.threadModelMode, "model");
+    }).pipe(Effect.provide(layerSettingsHome())),
+  );
+
+  it.effect("replay a newer journal that was not saved yet", () =>
+    Effect.gen(function* () {
+      // The first server saves one seed, then journals another and is killed.
+      const killed = yield* Layer.buildWithScope(
+        layerSettingsService(makeProbe()),
+        yield* Scope.make(),
+      );
+      yield* Effect.gen(function* () {
+        const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+        const changes = yield* serverSettings.subscribeChanges;
+        yield* seedTracks(serverSettings);
+        yield* TestClock.adjust("1 second");
+        yield* awaitSaved(changes, (saved) => saved[first] !== undefined);
+        assert.isFalse(yield* journalExists);
+        yield* applyThenPersist(serverSettings, {
+          [second]: { set: { defaultThreadEnvMode: "worktree" } },
+        });
+        assert.isTrue(yield* journalExists);
+      }).pipe(Effect.provide(killed));
+
+      yield* Effect.gen(function* () {
+        const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+        yield* serverSettings.start;
+        const shown = yield* shownOverrides(serverSettings);
+        assert.equal(shown[first]?.threadModelMode, "tracks");
+        assert.equal(shown[second]?.defaultThreadEnvMode, "worktree");
+        assert.equal((yield* savedOverrides)[second]?.defaultThreadEnvMode, "worktree");
         assert.isFalse(yield* journalExists);
       }).pipe(Effect.scoped, Effect.provide(layerSettingsService(makeProbe())));
     }).pipe(Effect.provide(layerSettingsHome())),
@@ -395,18 +525,16 @@ it.layer(NodeServices.layer)("project overrides applied before they are saved", 
       probe.refused = yield* Deferred.make<void>();
 
       yield* seedTracks(serverSettings);
-      yield* TestClock.adjust("1 second");
-      yield* Deferred.await(probe.refused);
+      yield* Deferred.await(probe.refused).pipe(Effect.timeout("5 seconds"));
       probe.refuseReplacements = false;
 
-      // The retry waits longer than the first save did; move the clock until it runs.
-      yield* Effect.raceFirst(
-        awaitSaved(changes, (saved) => saved[first] !== undefined),
-        Effect.forever(TestClock.adjust("1 second").pipe(Effect.andThen(Effect.yieldNow))),
+      // On the real clock: the first save runs after 100 ms, the retry 200 ms later.
+      yield* awaitSaved(changes, (saved) => saved[first] !== undefined).pipe(
+        Effect.timeout("5 seconds"),
       );
       assert.equal((yield* savedOverrides)[first]?.threadModelMode, "tracks");
       assert.isFalse(yield* journalExists);
-    }).pipe(Effect.scoped, Effect.provide(layerServerSettings(probe)));
+    }).pipe(Effect.scoped, TestClock.withLive, Effect.provide(layerServerSettings(probe)));
   });
 
   it.effect("are saved before returning once too many are waiting", () => {
