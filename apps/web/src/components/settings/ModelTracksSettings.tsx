@@ -144,7 +144,7 @@ export const TRACK_ENTRY_REFUSALS: Record<TrackEntryRefusal, string> = {
   "per-token":
     "Only sources billed per use serve that model here, so a track never starts work on it. Pick it for one thread instead.",
   "unknown-billing":
-    "Only sources that do not say how they bill serve that model here, so a track never starts work on it. Pick it for one thread instead.",
+    "Every source that serves that model here is billed per use or does not say how it bills, so a track never starts work on it. Pick it for one thread instead.",
 };
 
 /** What a source billed per use, or with unknown billing, does for a row. */

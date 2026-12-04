@@ -104,6 +104,24 @@ export function sourceHold(
   return isUnknownBillingAgent(provider, slug) ? "unknown-billing" : null;
 }
 
+/**
+ * Why a source cannot take `slug` on a track by itself, or null when it can.
+ * A source whose models report their billing one by one mixes billing kinds
+ * (Pi lists subscription models beside OpenRouter ones), so a model there
+ * that reports none, or one the person added, is not proven free of
+ * per-token cost.
+ */
+export function unprovenBillingHold(provider: ServerProvider, slug: string): SourceHold | null {
+  const hold = sourceHold(provider, slug);
+  if (hold !== null) return hold;
+  if (providerModelBilling(provider, slug) !== undefined) return null;
+  // A model the person added (Pi's OpenRouter routes) proves nothing about its
+  // cost, and Pi can list them before its catalog reports any billing.
+  const custom = provider.models.find((model) => model.slug === slug)?.isCustom === true;
+  const reportsBilling = provider.models.some((model) => model.billing !== undefined);
+  return custom || reportsBilling || provider.driver === "pi" ? "unknown-billing" : null;
+}
+
 export interface SourceRow {
   readonly provider: ServerProvider;
   readonly status: SourceStatus;
@@ -414,17 +432,39 @@ export function trackEntrySource(input: {
   const picked = input.providers.find((entry) => entry.instanceId === input.entry.instanceId);
   if (picked === undefined || isOpenModelRoute(picked)) return input.entry;
   if (sourceHold(picked, input.entry.model) === null) return input.entry;
-  const automatic = providersForModel({
-    providers: input.providers,
-    model: describeModel(picked, input.entry.model),
-    order: input.sourceOrder ?? undefined,
-  }).find(
-    ({ provider, slug }) => sourceHold(provider, slug) === null && !isOpenModelRoute(provider),
+  const automatic = otherSources(input, picked).find(
+    // Nobody named this source, so its billing must be proven, as for a replaced model.
+    ({ provider, slug }) =>
+      unprovenBillingHold(provider, slug) === null && !isOpenModelRoute(provider),
   );
   // Options are saved under the picked harness's own ids, so they do not move.
   return automatic === undefined
     ? null
     : { instanceId: automatic.provider.instanceId, model: automatic.slug };
+}
+
+/**
+ * The other sources that list the picked model. A spelling without a digit
+ * ("auto") names a different selector on each source, so it has none.
+ */
+function otherSources(
+  input: {
+    readonly entry: ModelSelection;
+    readonly providers: ReadonlyArray<ServerProvider>;
+    readonly sourceOrder?: ReadonlyArray<ProviderInstanceId> | null | undefined;
+  },
+  picked: ServerProvider,
+) {
+  const names = describeModel(picked, input.entry.model);
+  return providersForModel({
+    providers: input.providers,
+    model: names,
+    order: input.sourceOrder ?? undefined,
+  }).filter(
+    ({ provider, slug }) =>
+      provider.instanceId !== picked.instanceId &&
+      isSameModel(describeModel(provider, slug), names),
+  );
 }
 
 /** Why `model` cannot join `track`, or null when it can. */
@@ -456,11 +496,18 @@ export function trackEntryRefusal(input: {
   if (isOpenModelRoute(source)) return input.track === "review" ? "open-model-review" : null;
   const hold = sourceHold(source, input.model.slug);
   if (hold === null) return null;
-  const entry = { instanceId: source.instanceId, model: input.model.slug };
-  return trackEntrySource({ entry, providers: input.providers, sourceOrder: input.sourceOrder }) ===
-    null
+  const pick = {
+    entry: { instanceId: source.instanceId, model: input.model.slug },
+    providers: input.providers,
+    sourceOrder: input.sourceOrder,
+  };
+  if (trackEntrySource(pick) !== null) return null;
+  // "Billed per use" only when that is true of every source that lists the model.
+  return otherSources(pick, source).every(
+    ({ provider, slug }) => unprovenBillingHold(provider, slug) === "per-token",
+  )
     ? hold
-    : null;
+    : "unknown-billing";
 }
 
 /**

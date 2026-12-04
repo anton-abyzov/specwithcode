@@ -498,6 +498,7 @@ describe("adding a model picked on a source a track never starts on (1629)", () 
   });
   const here = [geminiCli, antigravity, enterprise, personal, claude, codex];
   const picked = sel("acpRegistry_gemini", neon);
+  const codexAuto = provider("codex", "codex", ["auto"], 10);
 
   it.each(["daily", "complex", "review"] as const)(
     "adds it to %s on the subscription that lists it, per-use sources kept as never automatic",
@@ -592,5 +593,42 @@ describe("adding a model picked on a source a track never starts on (1629)", () 
     expect(
       trackEntrySource({ entry: picked, providers: [google("oauth-personal"), enterprise] }),
     ).toEqual(sel("copilot-enterprise", neon));
+  });
+
+  it("never moves the pick onto a route whose billing is not proven", () => {
+    const pi = provider("pi", "pi", [], null, {
+      models: [
+        {
+          slug: "openrouter/google/gemini-4-neon",
+          name: "Gemini 4 Neon",
+          isCustom: true,
+          capabilities: null,
+        },
+      ],
+    });
+    expect(trackEntrySource({ entry: picked, providers: [geminiCli, pi] })).toBeNull();
+    expect(trackEntrySource({ entry: picked, providers: [geminiCli, pi, personal] })).toEqual(
+      sel("copilot", neon),
+    );
+    // Not every source is billed per use, so the refusal does not say so.
+    expect(
+      trackEntryRefusal({
+        track: "daily",
+        model: { slug: neon },
+        existing: [],
+        providers: [geminiCli, pi],
+        instanceId: geminiCli.instanceId,
+      }),
+    ).toBe("unknown-billing");
+  });
+
+  it("never moves a selector without a version onto another source's selector", () => {
+    const geminiAuto = { ...geminiCli, models: [...geminiCli.models, ...codexAuto.models] };
+    expect(
+      trackEntrySource({
+        entry: sel("acpRegistry_gemini", "auto"),
+        providers: [geminiAuto, codexAuto],
+      }),
+    ).toBeNull();
   });
 });
