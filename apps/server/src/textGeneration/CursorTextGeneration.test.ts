@@ -30,12 +30,13 @@ const cursorSdkMock = vi.hoisted(() => ({
 
 vi.mock("../provider/cursorSdk.ts", async () => {
   const sdk = await vi.importActual<typeof import("@cursor/sdk")>("@cursor/sdk");
-  return {
+  const mocked = {
     Agent: { create: cursorSdkMock.create },
     ConfigurationError: sdk.ConfigurationError,
     CursorSdkError: sdk.CursorSdkError,
     RateLimitError: sdk.RateLimitError,
   };
+  return { cursorSdk: () => mocked };
 });
 
 let hasCustomPolicy = false;

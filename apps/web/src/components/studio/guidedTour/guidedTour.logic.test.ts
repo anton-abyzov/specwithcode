@@ -1,5 +1,6 @@
 import { MODEL_TRACK_LABELS } from "@specweave-studio/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { beforeAll, describe, expect, it } from "vite-plus/test";
+import { loadLocaleCatalogs, SUPPORTED_LOCALES } from "../../../i18n";
 
 import { translatePhrase } from "../../../i18n/phrases";
 import {
@@ -17,6 +18,9 @@ import {
 } from "./guidedTour.logic";
 
 const LOCALES = ["de", "es", "fr", "ja", "ko", "pt-BR", "ru", "zh-CN"] as const;
+
+// Languages other than English load on demand; have them all ready for these checks.
+beforeAll(() => Promise.all(SUPPORTED_LOCALES.map(loadLocaleCatalogs)));
 
 describe("guided tour steps (1486 AC-01)", () => {
   it("has at least ten steps, fourteen in the agreed order", () => {

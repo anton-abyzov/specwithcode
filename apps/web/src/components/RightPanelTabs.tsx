@@ -82,6 +82,7 @@ import { PreviewPanelShell, type PreviewPanelMode } from "./preview/PreviewPanel
 import { FaviconImage } from "./preview/PreviewFaviconIcon";
 import { previewBridge } from "./preview/previewBridge";
 import { PierreEntryIcon } from "./chat/PierreEntryIcon";
+import { PinnedPageTabIcon } from "./chat/PinnedPageTab";
 import { resolvePullRequestState } from "./pullRequest/pullRequestPresentation";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { ModPaneSurfaceIcon, modPaneSurfaceTitle } from "../mods/ModPaneTab";
@@ -636,6 +637,8 @@ function surfaceTitle(
       return `#${surface.number}`;
     case "pull-requests":
       return "Pull requests";
+    case "page":
+      return surface.reference.title;
     case "device":
       return surface.title ?? surface.target?.name ?? "Device";
     case "mod-pane":
@@ -723,6 +726,8 @@ function SurfaceIcon({
       return <PullRequestGlyph.link className="size-3 shrink-0" />;
     case "mod-pane":
       return <ModPaneSurfaceIcon />;
+    case "page":
+      return <PinnedPageTabIcon />;
     case "device":
       return surface.target?.platform === "ios" ? (
         <AppleIcon className="size-3 shrink-0" />

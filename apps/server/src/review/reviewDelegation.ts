@@ -97,6 +97,34 @@ function policyModelSelections(
   });
 }
 
+/**
+ * The reviewers a pick may choose from, in order: the reviewer order, or the
+ * policy's model on every provider that serves it, narrowed to the policy's
+ * family. Also the accounts whose usage matters to the pick.
+ */
+export function reviewDelegationOrder(
+  input: Pick<
+    ReviewDelegationInput,
+    "providers" | "reviewers" | "tier" | "tiers" | "sourceOrder" | "policy"
+  >,
+): ReadonlyArray<ModelSelection> {
+  const policy = input.policy;
+  const policyFamily = policy !== null && policy.family !== "cross-family" ? policy.family : null;
+  let order: ReadonlyArray<ModelSelection> = reviewerChain({
+    providers: input.providers,
+    reviewers: input.reviewers,
+    tier: input.tier,
+    tiers: input.tiers,
+    sourceOrder: input.sourceOrder,
+  });
+  if (policy?.model !== undefined) order = policyModelSelections(input.providers, policy.model);
+  if (policyFamily !== null)
+    order = order.filter(
+      (selection) => selectionFamily(input.providers, selection) === policyFamily,
+    );
+  return order;
+}
+
 export function reviewDelegationTarget(input: ReviewDelegationInput): ReviewDelegationDecision {
   const authorFamily = selectionFamily(input.providers, input.author);
   const policy = input.policy;
@@ -131,21 +159,7 @@ export function reviewDelegationTarget(input: ReviewDelegationInput): ReviewDele
     };
   }
 
-  let order: ReadonlyArray<ModelSelection> = reviewerChain({
-    providers: input.providers,
-    reviewers: input.reviewers,
-    tier: input.tier,
-    tiers: input.tiers,
-    sourceOrder: input.sourceOrder,
-  });
-  if (policy?.model !== undefined) {
-    const pinned = policyModelSelections(input.providers, policy.model);
-    order = pinned.length > 0 ? pinned : [];
-  }
-  if (policyFamily !== null)
-    order = order.filter(
-      (selection) => selectionFamily(input.providers, selection) === policyFamily,
-    );
+  const order = reviewDelegationOrder(input);
 
   const wanted =
     policy?.model !== undefined

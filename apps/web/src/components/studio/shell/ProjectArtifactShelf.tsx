@@ -32,6 +32,7 @@ import {
 import {
   createContext,
   type CSSProperties,
+  lazy,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -40,6 +41,7 @@ import {
   useMemo,
   useRef,
   useState,
+  Suspense,
   useSyncExternalStore,
 } from "react";
 
@@ -78,10 +80,15 @@ import { useNewSheetEntry } from "../../office/newSheetEntry";
 import { useNewFormEntry } from "../../office/form/newFormEntry";
 import { useNewWhiteboardEntry } from "../../office/whiteboard/newWhiteboardEntry";
 import { type ArtifactNewEntry, ArtifactNewMenu } from "./ArtifactNewMenu";
-import { LibraryFileViewer, type LibraryViewerFile } from "./LibraryFileViewer";
+import type { LibraryViewerFile } from "./LibraryFileViewer";
 import { type DesignEntryProject, useNewDesignEntries } from "./newDesignEntries";
 import { useNewDocumentEntry } from "./newDocumentEntry";
 import { Tip } from "./Tip";
+
+// Loaded on first open: the viewer brings document renderers the shelf itself never needs.
+const LibraryFileViewer = lazy(() =>
+  import("./LibraryFileViewer").then((module) => ({ default: module.LibraryFileViewer })),
+);
 
 const KIND_ICON: Record<ProjectArtifactKind, typeof FileTextIcon> = {
   design: PaletteIcon,
@@ -556,24 +563,26 @@ export function useArtifactOpener(
   const openPath = (path: string, name: string) =>
     setOpened({ file: { path, name }, files: [{ path, name }], environmentId, root: null });
   const viewer = opened ? (
-    <LibraryFileViewer
-      environmentId={opened.environmentId}
-      workspaceRoot={opened.root ?? workspaceRoot}
-      files={opened.files}
-      path={opened.file.path}
-      onPath={(path) =>
-        setOpened((current) =>
-          current
-            ? {
-                ...current,
-                file: current.files.find((item) => item.path === path) ?? { path, name: path },
-              }
-            : current,
-        )
-      }
-      onClose={() => setOpened(null)}
-      origin={origin}
-    />
+    <Suspense fallback={null}>
+      <LibraryFileViewer
+        environmentId={opened.environmentId}
+        workspaceRoot={opened.root ?? workspaceRoot}
+        files={opened.files}
+        path={opened.file.path}
+        onPath={(path) =>
+          setOpened((current) =>
+            current
+              ? {
+                  ...current,
+                  file: current.files.find((item) => item.path === path) ?? { path, name: path },
+                }
+              : current,
+          )
+        }
+        onClose={() => setOpened(null)}
+        origin={origin}
+      />
+    </Suspense>
   ) : null;
   return { open, openPath, viewer };
 }

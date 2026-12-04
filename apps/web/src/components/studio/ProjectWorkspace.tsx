@@ -11,8 +11,6 @@ import { isRestoredStart } from "../../lib/lastSessionLocation";
 import { type ThreadId } from "@specweave-studio/contracts";
 import { useSettingsProjectGroups } from "../settings/useSettingsProjectGroups";
 import {
-  derivePhysicalProjectKey,
-  deriveLogicalProjectKey,
   deriveUnlinkedProjectKey,
   LOGICAL_PROJECT_KEY_PREFIX,
   selectProjectGroupingSettings,
@@ -60,30 +58,7 @@ import type { WhiteboardRequest } from "../office/whiteboard/quickWhiteboard";
 import { KeptProjectPages } from "./KeptProjectPages";
 import { MoveDialogHold } from "../../studio/moveDialogHold";
 import { useRetiredMachineRecords } from "../settings/useReplacedMachineRecords";
-
-export function findProjectGroup<
-  G extends {
-    projectKey: string;
-    memberProjects: ReadonlyArray<Parameters<typeof derivePhysicalProjectKey>[0]>;
-  },
->(groups: ReadonlyArray<G>, projectKey: string): G | undefined {
-  return (
-    groups.find((g) => g.projectKey === projectKey) ??
-    groups.find((g) => g.memberProjects.some((m) => derivePhysicalProjectKey(m) === projectKey)) ??
-    groups
-      .filter((g) =>
-        g.memberProjects.some(
-          (m) =>
-            "repositoryIdentity" in m &&
-            deriveLogicalProjectKey({
-              ...m,
-              workspaceSettings: undefined,
-            } as EnvironmentProject) === projectKey,
-        ),
-      )
-      .filter((_g, _index, matches) => matches.length === 1)[0]
-  );
-}
+import { findProjectGroup } from "../../studio/findProjectGroup";
 
 type LinkedOfferMember = Parameters<typeof deriveUnlinkedProjectKey>[0];
 type GroupingSettings = Parameters<typeof deriveUnlinkedProjectKey>[1];

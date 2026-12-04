@@ -32,10 +32,21 @@ curl -fsSL https://specwithcode.com/install.sh | bash
 ```
 
 It downloads the same `SpecWithCode-arm64.dmg`, checks it against the release's `SHA256SUMS`, the
-Apple Developer ID signature and notarization, and opens the app, which then installs itself into
+Apple Developer ID signature and notarization, and opens the app, which offers to install itself into
 Applications. On a Mac that already has SpecWithCode it only opens it. Add `-s -- --dry-run` after
 `bash` to see what it would do. On Linux the same line runs the [command-line installer](#command-line)
 below, which sets up the server and not the desktop app.
+
+With [Homebrew](https://brew.sh):
+
+```bash
+brew install --cask anton-abyzov/tap/specwithcode
+```
+
+The cask in [anton-abyzov/homebrew-tap](https://github.com/anton-abyzov/homebrew-tap) installs the same
+signed DMG, checked against the SHA-256 published with the release, and follows the latest Stable
+release within about an hour. The app updates itself after that, so `brew upgrade` leaves it alone
+unless you pass `--greedy`. Remove it with `brew uninstall --cask specwithcode`.
 
 ### Windows
 

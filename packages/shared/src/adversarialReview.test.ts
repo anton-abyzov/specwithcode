@@ -8,12 +8,15 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  REVIEW_STALE_USAGE_MAX_AGE_MS,
+  REVIEW_STALE_USAGE_ROOM_PERCENT,
   defaultReviewerChain,
   describeReviewRule,
   resolveReviewer,
   reviewerChain,
   reviewerOrderGroups,
   isAdversarialReviewThreadTitle,
+  staleUsageHadRoom,
   threadReviewState,
 } from "./adversarialReview.ts";
 import { newestOfFamily, tierModelFor } from "./modelTiers.ts";
@@ -208,30 +211,95 @@ describe("resolveReviewer", () => {
     expect(result.skipped).toEqual([]);
   });
 
-  it("lets a stale or denied reading yield to a later reviewer with room", () => {
-    const stale: ServerProvider = {
-      ...muse,
+  describe("a stale usage reading", () => {
+    const minutes = (n: number) => DateTime.formatIso(DateTime.makeUnsafe(now - n * 60_000));
+    const reading = (used: number, ageMinutes: number, over: object = {}): ServerProvider => ({
+      ...copilot,
       usageLimits: {
-        checkedAt: DateTime.formatIso(DateTime.makeUnsafe(now - 10 * 60_000)),
+        checkedAt: minutes(ageMinutes),
         windows: [
           {
             id: "seven_day",
             kind: "weekly",
             label: "Weekly",
-            usedPercent: 10,
-            resetsAt: "2026-11-06T00:00:00.000Z",
+            usedPercent: used,
+            resetsAt: "2026-12-01T00:00:00.000Z",
           },
         ],
+        ...over,
       },
-    };
-    const result = resolveReviewer({
-      providers: [claude, codex, stale],
-      author,
-      reviewers: [sel("muse", "muse-wonder-1.0"), sel("codex", "gpt-6.1-sol")],
-      tier: "regular",
-      nowMs: now,
     });
-    expect(result.reviewer).toEqual(sel("codex", "gpt-6.1-sol"));
+    const pick = (neon: ServerProvider) =>
+      resolveReviewer({
+        providers: [claude, codex, neon],
+        author,
+        reviewers: [sel("copilot", "gemini-4-neon"), sel("codex", "gpt-6.1-sol")],
+        tier: "regular",
+        nowMs: now,
+      });
+
+    it("keeps the first reviewer when the reading showed room", () => {
+      // Six minutes old: past the five-minute line, with most of the allowance left.
+      const result = pick(reading(42, 6));
+      expect(result.reviewer).toEqual(sel("copilot", "gemini-4-neon"));
+      expect(result.skipped).toEqual([]);
+      expect(staleUsageHadRoom(reading(42, 6), "gemini-4-neon", now)).toBe(true);
+    });
+
+    it("keeps it after a failed check that left the last bars", () => {
+      const failed = reading(42, 6, { unavailable: { reason: "probeFailed" } });
+      expect(pick(failed).reviewer).toEqual(sel("copilot", "gemini-4-neon"));
+    });
+
+    it("yields to a later reviewer when the reading was near full, old or overtaken by a refusal", () => {
+      for (const neon of [
+        reading(REVIEW_STALE_USAGE_ROOM_PERCENT, 6),
+        reading(10, REVIEW_STALE_USAGE_MAX_AGE_MS / 60_000 + 1),
+        reading(10, 6, { nativeDenialObservedAt: minutes(2) }),
+      ]) {
+        const result = pick(neon);
+        expect(result.reviewer).toEqual(sel("codex", "gpt-6.1-sol"));
+        expect(result.skipped).toEqual([
+          { selection: sel("copilot", "gemini-4-neon"), reason: "unverified" },
+        ]);
+        expect(staleUsageHadRoom(neon, "gemini-4-neon", now)).toBe(false);
+      }
+    });
+
+    it("does not take a spent window whose reset passed unread for room", () => {
+      // The session bar hit 100% and its reset passed with no reading since;
+      // the weekly bar alone would look like room.
+      const spent: ServerProvider = {
+        ...reading(30, 6),
+        usageLimits: {
+          checkedAt: minutes(6),
+          windows: [
+            {
+              id: "five_hour",
+              kind: "session",
+              label: "Session",
+              usedPercent: 100,
+              resetsAt: minutes(1),
+            },
+            {
+              id: "seven_day",
+              kind: "weekly",
+              label: "Weekly",
+              usedPercent: 30,
+              resetsAt: "2026-11-06T00:00:00.000Z",
+            },
+          ],
+        },
+      };
+      expect(staleUsageHadRoom(spent, "gemini-4-neon", now)).toBe(false);
+      expect(pick(spent).reviewer).toEqual(sel("codex", "gpt-6.1-sol"));
+    });
+
+    it("says nothing about a fresh reading or one with no bars", () => {
+      expect(staleUsageHadRoom(reading(10, 1), "gemini-4-neon", now)).toBe(false);
+      expect(staleUsageHadRoom(copilot, "gemini-4-neon", now)).toBe(false);
+      expect(staleUsageHadRoom(undefined, "gemini-4-neon", now)).toBe(false);
+    });
   });
 
   it("gives a reviewer's alternate on the same driver the entry's effort", () => {

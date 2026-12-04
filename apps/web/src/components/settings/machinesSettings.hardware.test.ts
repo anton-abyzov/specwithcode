@@ -2,8 +2,8 @@ import type {
   OrchestratorMcpMachineHardware,
   OrchestratorMcpMachineLoad,
 } from "@specweave-studio/contracts/studioFleet";
-import { describe, expect, it } from "vite-plus/test";
-import { englishPhrase } from "../../i18n";
+import { beforeAll, describe, expect, it } from "vite-plus/test";
+import { englishPhrase, loadLocaleCatalogs, SUPPORTED_LOCALES } from "../../i18n";
 import { translatePhrase } from "../../i18n/phrases";
 import {
   formatMachineHardware,
@@ -25,6 +25,9 @@ const formatLocaleTemplate = (
 const enTx: MachineTextTranslator = (text, values) => englishPhrase(text, values);
 const deTx: MachineTextTranslator = (text, values) => formatLocaleTemplate("de", text, values);
 const frTx: MachineTextTranslator = (text, values) => formatLocaleTemplate("fr", text, values);
+
+// Languages other than English load on demand; have them all ready for these checks.
+beforeAll(() => Promise.all(SUPPORTED_LOCALES.map(loadLocaleCatalogs)));
 
 describe("formatMachineHardware", () => {
   it("formats cpuModel, cores, and rounded memory for a workstation", () => {

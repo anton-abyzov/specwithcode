@@ -41,7 +41,8 @@ import {
 import LegacyThreadSidebar from "./LegacySidebar";
 import { useThreadVisitedMigration } from "../hooks/useThreadVisitedMigration";
 import ThreadSidebar from "./Sidebar";
-import { ViewerOverlayHost, ViewerOverlayRouteGuard } from "./ViewerOverlayHost";
+import { DeferredViewerOverlayHost } from "./DeferredViewerOverlayHost";
+import { ViewerOverlayRouteGuard } from "./ViewerOverlayRouteGuard";
 import { LowDiskSpaceBanner } from "./LowDiskSpaceBanner";
 import StudioSidebar from "./studio/shell/StudioSidebar";
 import { UnreachableHostsProvider } from "../studio/unreachableHosts";
@@ -361,7 +362,7 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
           <SidebarControl />
           <LowDiskSpaceBanner />
           <FolderCopyWatchers />
-          <ViewerOverlayHost />
+          <DeferredViewerOverlayHost />
           <ViewerOverlayRouteGuard />
           <NavigationHistoryShortcuts />
           <MainAppLocationTracker />

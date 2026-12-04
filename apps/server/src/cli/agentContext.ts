@@ -146,6 +146,31 @@ export const AGENT_CONTEXT_VERBS: ReadonlyArray<AgentContextVerb> = [
     tools: [],
   },
   {
+    command: "plan",
+    usage: "plan [--file <manifest>] [--json]",
+    summary:
+      "Show how this machine differs from .specwithcode/workspace.yaml. Changes nothing. Exit 2 when changes are pending.",
+    tools: ["list_scheduled_tasks"],
+  },
+  {
+    command: "apply",
+    usage: "apply [--file <manifest>] [--json]",
+    summary:
+      "Make this machine's projects, model tracks, routines, connections and skills match the manifest.",
+    tools: [
+      "list_scheduled_tasks",
+      "schedule_task",
+      "update_scheduled_task",
+      "delete_scheduled_task",
+    ],
+  },
+  {
+    command: "export",
+    usage: "export [--out <file>|-] [--all] [--force] [--unchecked]",
+    summary: "Write the manifest from this machine as it is now, with no secret values.",
+    tools: ["list_scheduled_tasks"],
+  },
+  {
     command: "db query",
     usage: 'db query "SELECT ..."',
     summary: "Read the live database safely, one JSON line per row.",

@@ -702,9 +702,12 @@ export const make = Effect.gen(function* () {
           : {}),
       };
       if (Object.keys(set).length === 0) return;
-      yield* serverSettings.value.updateSettings({
-        projectSettingsOverrideChanges: { [projectId]: { set } },
-      });
+      // Readers see the values before the project is returned; the settings
+      // file is saved right after, off the create path.
+      const changes = { [projectId]: { set } };
+      yield* serverSettings.value.applyProjectOverridesThenPersist === undefined
+        ? serverSettings.value.updateSettings({ projectSettingsOverrideChanges: changes })
+        : serverSettings.value.applyProjectOverridesThenPersist(changes);
     }).pipe(
       // Best effort: a settings store that cannot write (or a test double without
       // updateSettings) must never fail project creation.
