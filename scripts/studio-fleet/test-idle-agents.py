@@ -185,6 +185,11 @@ class KernelProcess(unittest.TestCase):
         birth, terminal = quiescence.kernel_process(plain.pid)
         self.assertFalse(terminal)
         self.assertLess(abs(birth - started), 5)
+        # pty.fork returns before the child has taken the terminal as its own,
+        # so on a loaded machine the first read can come too early.
+        deadline = time.time() + 3
+        while not quiescence.kernel_process(child)[1] and time.time() < deadline:
+            time.sleep(0.02)
         self.assertTrue(quiescence.kernel_process(child)[1])
         self.assertIsNone(quiescence.kernel_process(2 ** 22 + 7))
 
