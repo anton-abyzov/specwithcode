@@ -74,19 +74,52 @@ export function sourceStatus(
 /** Why a source is never picked on its own, or null when it may be. */
 export type SourceHold = "per-token" | "unknown-billing";
 
+/** Gemini CLI's Google sign-ins: a licensed seat, not a Cloud project billed per token. */
+const GOOGLE_LOGIN_AUTH_TYPES: ReadonlySet<string> = new Set(["oauth-personal", "oauth-business"]);
+
+/**
+ * A Gemini CLI signed in with Google is held by its name alone
+ * (`isGeminiSpendProvider`), yet nothing says it bills per use. Read from the
+ * sign-in the snapshot carries (`auth.type`), never from its label.
+ */
+function isGoogleLoginHeldByName(provider: ServerProvider, paidModel: boolean): boolean {
+  return (
+    !paidModel &&
+    provider.auth.apiKeyBilling !== true &&
+    GOOGLE_LOGIN_AUTH_TYPES.has(provider.auth.type ?? "") &&
+    isGeminiSpendProvider(provider)
+  );
+}
+
 export function sourceHold(
   provider: ServerProvider,
   /** The model as this source spells it: its own billing can hold a plan source. */
   slug?: string | undefined,
 ): SourceHold | null {
-  const billing = providerModelBilling(provider, slug);
-  if (
-    isPerTokenProvider(provider) ||
-    isGeminiSpendProvider(provider) ||
-    isPaidModelBilling(billing)
-  )
+  const paidModel = isPaidModelBilling(providerModelBilling(provider, slug));
+  // Still never picked on its own, but not called per use.
+  if (isGoogleLoginHeldByName(provider, paidModel)) return "unknown-billing";
+  if (isPerTokenProvider(provider) || isGeminiSpendProvider(provider) || paidModel)
     return "per-token";
   return isUnknownBillingAgent(provider, slug) ? "unknown-billing" : null;
+}
+
+/**
+ * Why a source cannot take `slug` on a track by itself, or null when it can.
+ * A source whose models report their billing one by one mixes billing kinds
+ * (Pi lists subscription models beside OpenRouter ones), so a model there
+ * that reports none, or one the person added, is not proven free of
+ * per-token cost.
+ */
+export function unprovenBillingHold(provider: ServerProvider, slug: string): SourceHold | null {
+  const hold = sourceHold(provider, slug);
+  if (hold !== null) return hold;
+  if (providerModelBilling(provider, slug) !== undefined) return null;
+  // A model the person added (Pi's OpenRouter routes) proves nothing about its
+  // cost, and Pi can list them before its catalog reports any billing.
+  const custom = provider.models.find((model) => model.slug === slug)?.isCustom === true;
+  const reportsBilling = provider.models.some((model) => model.billing !== undefined);
+  return custom || reportsBilling || provider.driver === "pi" ? "unknown-billing" : null;
 }
 
 export interface SourceRow {
@@ -383,6 +416,59 @@ export type TrackEntryRefusal =
   | "open-model-review"
   | SourceHold;
 
+/**
+ * The entry a track saves for a picked model. The picker hands over one
+ * source per model, and it may be one a track never starts on (billed per
+ * use, or billing unknown) while a subscription here lists the same model:
+ * the entry then goes on the first such source in the Sources order, and the
+ * held ones stay in its row as never automatic. Null when only held sources
+ * list the model. An open-model route is the person's own pick and is kept.
+ */
+export function trackEntrySource(input: {
+  readonly entry: ModelSelection;
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly sourceOrder?: ReadonlyArray<ProviderInstanceId> | null | undefined;
+}): ModelSelection | null {
+  const picked = input.providers.find((entry) => entry.instanceId === input.entry.instanceId);
+  if (picked === undefined || isOpenModelRoute(picked)) return input.entry;
+  if (sourceHold(picked, input.entry.model) === null) return input.entry;
+  const automatic = otherSources(input, picked).find(
+    // Nobody named this source, so its billing must be proven, as for a replaced model.
+    ({ provider, slug }) =>
+      unprovenBillingHold(provider, slug) === null && !isOpenModelRoute(provider),
+  );
+  // Options are saved under the picked harness's own ids, so they do not move.
+  return automatic === undefined
+    ? null
+    : { instanceId: automatic.provider.instanceId, model: automatic.slug };
+}
+
+/**
+ * The other sources that list the picked model. A spelling without a digit
+ * ("auto") names a different selector on each source, so it has none.
+ */
+function otherSources(
+  input: {
+    readonly entry: ModelSelection;
+    readonly providers: ReadonlyArray<ServerProvider>;
+    readonly sourceOrder?: ReadonlyArray<ProviderInstanceId> | null | undefined;
+  },
+  picked: ServerProvider,
+) {
+  const names = describeModel(picked, input.entry.model);
+  return providersForModel({
+    providers: input.providers,
+    model: names,
+    order: input.sourceOrder ?? undefined,
+    // A free model only joins Daily, where a free plan is tried before a paid one.
+    preferFree: isFreeTrackModel(names),
+  }).filter(
+    ({ provider, slug }) =>
+      provider.instanceId !== picked.instanceId &&
+      isSameModel(describeModel(provider, slug), names),
+  );
+}
+
 /** Why `model` cannot join `track`, or null when it can. */
 export function trackEntryRefusal(input: {
   readonly track: ModelTrack;
@@ -390,12 +476,14 @@ export function trackEntryRefusal(input: {
   readonly existing: ReadonlyArray<ModelSelection>;
   readonly providers: ReadonlyArray<ServerProvider>;
   /**
-   * The source picked for the new entry: one billed per token is never added
-   * to a track, except an open-model route (1513), which the person adds by
-   * hand to Daily or Complex and which runs only where they put it. Review
+   * The source picked for the new entry. One billed per token, or with
+   * unknown billing, refuses the entry only when no other source here lists
+   * the model (`trackEntrySource`). An open-model route (1513) is added by
+   * hand to Daily or Complex and runs only where the person put it; Review
    * refuses every open-model route, keyed or local (D-08).
    */
   readonly instanceId?: ProviderInstanceId | undefined;
+  readonly sourceOrder?: ReadonlyArray<ProviderInstanceId> | null | undefined;
 }): TrackEntryRefusal | null {
   const names = (selection: ModelSelection) =>
     describeModel(
@@ -407,9 +495,21 @@ export function trackEntryRefusal(input: {
   if (input.track !== "daily" && isFreeTrackModel(input.model)) return "free-in-hard-track";
   const source = input.providers.find((entry) => entry.instanceId === input.instanceId);
   if (source === undefined) return null;
+  if (isOpenModelRoute(source)) return input.track === "review" ? "open-model-review" : null;
   const hold = sourceHold(source, input.model.slug);
-  if (!isOpenModelRoute(source)) return hold;
-  return input.track === "review" ? "open-model-review" : null;
+  if (hold === null) return null;
+  const pick = {
+    entry: { instanceId: source.instanceId, model: input.model.slug },
+    providers: input.providers,
+    sourceOrder: input.sourceOrder,
+  };
+  if (trackEntrySource(pick) !== null) return null;
+  // "Billed per use" only when that is true of every source that lists the model.
+  return otherSources(pick, source).every(
+    ({ provider, slug }) => unprovenBillingHold(provider, slug) === "per-token",
+  )
+    ? hold
+    : "unknown-billing";
 }
 
 /**
