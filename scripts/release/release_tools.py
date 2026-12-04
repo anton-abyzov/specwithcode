@@ -264,6 +264,10 @@ def notes(repo, to, release, base=None):
     for subject in subjects:
         if subject.startswith('Prepare SpecWithCode ') or not subject.strip():
             continue
+        # A subject the public notes check would refuse stays out of the draft: a release cut by a
+        # workflow has nobody to edit notes.md, and the commit keeps its own subject in the log.
+        if PUBLIC_UPSTREAM_NAME.search(subject):
+            continue
         lines.append('- ' + re.sub(r'\s*\(#\d+\)$', '', subject.strip()))
     return '\n'.join(lines + [''] + VERIFY_NOTES) + '\n'
 

@@ -385,6 +385,8 @@ check 'publication invokes locked, evidence-aware staging retention' staging_pru
 # Actual removal and refusal behavior is tested with real temporary folders, not stubbed rm.
 check 'staging retention preserves locked, unfinished and foreign stages' \
   python3 -B "$HERE/test-staging-retention.py"
+check 'a stuck release frees only the dead holder the caller named' \
+  python3 -B "$HERE/test-release-unstick.py"
 candidates_pruned() {
   local sha12 name
   sha12="$(printf '%s' "$SHA_B" | cut -c1-12)"
