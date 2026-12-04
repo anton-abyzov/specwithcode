@@ -965,7 +965,8 @@ export function EnvironmentProviderSettings({
 
   const acpRepair = (row: InstanceRow, liveProvider: ServerProvider | undefined) => (
     <AcpRegistryRepair
-      key={`${environmentId}:${row.instanceId}`}
+      // Its own key: when the install lands it moves below Account and must keep its result.
+      key={`${environmentId}:${row.instanceId}:repair`}
       environmentId={environmentId}
       instanceId={row.instanceId}
       instance={row.instance}
@@ -1041,7 +1042,7 @@ export function EnvironmentProviderSettings({
           liveProvider &&
           (liveProvider.setup?.canAuthenticate || liveProvider.installed) ? (
             <ProviderAuthenticationSection
-              key={`${environmentId}:${row.instanceId}`}
+              key={`${environmentId}:${row.instanceId}:auth`}
               environmentId={environmentId}
               environmentLabel={environmentLabel}
               instanceId={row.instanceId}

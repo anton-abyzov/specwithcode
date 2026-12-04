@@ -91,18 +91,31 @@ describe("an existing thread's session and the provider's live catalog", () => {
     expect(limited.noModelsReason).toBeUndefined();
   });
 
-  it("keeps a session-only model, applied again over its own published snapshot", () => {
-    const once = applyAcpRegistryLiveConfiguration(
-      probedCopilot(["auto"]),
-      session(["auto", "preview-model"]),
+  it("drops a model the provider removed at the next probe, even with an old session open", () => {
+    const oldSession = session(["auto", "retired-model"], "retired-model");
+    const before = applyAcpRegistryLiveConfiguration(
+      probedCopilot(["auto", "retired-model"]),
+      oldSession,
       settings,
     );
-    const twice = applyAcpRegistryLiveConfiguration(
-      once,
-      session(["auto", "preview-model"]),
+    expect(slugs(before)).toEqual(["auto", "retired-model"]);
+    // The fresh probe no longer lists it; the old session must not bring it back.
+    const after = applyAcpRegistryLiveConfiguration(probedCopilot(["auto"]), oldSession, settings);
+    expect(slugs(after)).toEqual(["auto"]);
+    expect(after.models.filter((model) => model.isDefault).map((model) => model.slug)).toEqual([
+      "auto",
+    ]);
+  });
+
+  it("keeps the catalog's default when the session names no current model", () => {
+    const merged = applyAcpRegistryLiveConfiguration(
+      probedCopilot(["auto", "gemini-4-neon"]),
+      session(["auto", "gemini-4-neon"], null),
       settings,
     );
-    expect(slugs(twice)).toEqual(["auto", "preview-model"]);
+    expect(merged.models.filter((model) => model.isDefault).map((model) => model.slug)).toEqual([
+      "auto",
+    ]);
   });
 
   it("still says why when neither the probe nor the session lists a model", () => {

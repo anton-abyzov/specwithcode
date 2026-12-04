@@ -46,7 +46,9 @@ export const preferredGrokBinaryPath = Effect.fn("preferredGrokBinaryPath")(func
   if (!resolved) return binaryPath ?? "";
   const real = yield* fileSystem.realPath(resolved).pipe(Effect.orElseSucceed(() => resolved));
   if (!isAppPinnedGrokCopy(real)) return binaryPath ?? "";
-  const official = officialGrokBinaryPath(environment, path);
+  // The instance's own HOME (or USERPROFILE on Windows) decides where Grok lives.
+  const home = environment.HOME?.trim() || environment.USERPROFILE?.trim() || NodeOS.homedir();
+  const official = officialGrokBinaryPath(environment, path, home);
   const exists = yield* fileSystem.exists(official).pipe(Effect.orElseSucceed(() => false));
   return exists ? official : (binaryPath ?? "");
 });

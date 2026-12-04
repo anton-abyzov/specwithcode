@@ -350,8 +350,8 @@ describe("acpRegistrySnapshotReadiness", () => {
     ).toMatchObject({
       auth: { status: "unknown", canLogout: true },
       nativeSessions: { canList: true, canLoad: true, canResume: true },
-      // The session's model joins the probed catalog; it never replaces it.
-      models: [{ slug: "probe-model" }, { slug: "live-model", isDefault: true }],
+      // The probed catalog stays the list; a session cannot replace it.
+      models: [{ slug: "probe-model", isDefault: true }],
     });
   });
 

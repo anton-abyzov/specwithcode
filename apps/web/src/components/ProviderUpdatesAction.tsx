@@ -111,7 +111,11 @@ export function ProviderUpdatePlan({
         },
         () => cancelled.current,
       );
-      if (cancelled.current)
+      if (cancelled.current) {
+        // A machine cancelled before it started counts in the outcome, so the
+        // footer never reads "Updated" while it was left behind.
+        for (const row of snapshot)
+          outcomes[row.key] ??= { text: "Cancelled before starting", tone: "warning" };
         setResults((old) =>
           Object.fromEntries(
             Object.entries(old).map(([key, value]) => [
@@ -122,6 +126,7 @@ export function ProviderUpdatePlan({
             ]),
           ),
         );
+      }
     } finally {
       setSummary(summarizeProviderUpdateBatch(Object.values(outcomes)));
       pending.current = false;
@@ -148,17 +153,19 @@ export function ProviderUpdatePlan({
             const result = results[row.key];
             const command = row.provider.versionAdvisory?.updateCommand;
             return (
-              <label
+              <div
                 key={row.key}
                 data-provider-update-row=""
                 data-tone={result?.tone ?? "idle"}
                 className={cn(
-                  "flex items-start gap-3 rounded-lg border bg-background/40 p-3 has-data-disabled:opacity-80",
+                  "rounded-lg border bg-background/40 p-3 has-data-disabled:opacity-80",
                   result?.tone === "error" && "border-destructive/50",
                   result?.tone === "warning" && "border-warning/50",
                   result?.tone === "success" && "border-success/40",
                 )}
               >
+                {/* Only the summary toggles the checkbox; output and commands below can be selected. */}
+                <label className="flex items-start gap-3">
                 <span className="flex h-5 shrink-0 items-center">
                   <Checkbox
                     aria-label={`${row.machineLabel}: ${PROVIDER_DISPLAY_NAMES[row.driver] ?? row.driver} (${row.instanceId})`}
@@ -211,8 +218,11 @@ export function ProviderUpdatePlan({
                       {result?.text ?? row.reason ?? "Ready to update"}
                     </span>
                   </div>
+                </div>
+                </label>
+                <div className="space-y-0.5 ps-8 text-sm leading-5">
                   {result?.output && result.tone !== "progress" && result.tone !== "success" && (
-                    <details className="pt-1 text-xs" onClick={(event) => event.stopPropagation()}>
+                    <details className="pt-1 text-xs">
                       <summary className="cursor-pointer text-muted-foreground">
                         Installer output
                       </summary>
@@ -222,7 +232,7 @@ export function ProviderUpdatePlan({
                     </details>
                   )}
                   {command && (
-                    <details className="pt-1 text-xs" onClick={(event) => event.stopPropagation()}>
+                    <details className="pt-1 text-xs">
                       <summary className="cursor-pointer text-muted-foreground">
                         Manual command
                       </summary>
@@ -246,7 +256,7 @@ export function ProviderUpdatePlan({
                     </Button>
                   )}
                 </div>
-              </label>
+              </div>
             );
           })}
           {quietLabel && (

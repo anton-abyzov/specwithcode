@@ -228,6 +228,17 @@ function failureMessage(result: ProviderMaintenanceCommandResult): string {
   return "Update command failed.";
 }
 
+/** "Provider updated to 1.0.100." when the checked version is known. */
+export function updatedMessage(verifiedProviders: ReadonlyArray<ServerProvider>): string {
+  const version = verifiedProviders.find((provider) => provider.version)?.version;
+  return version ? `Provider updated to ${version}.` : "Provider updated.";
+}
+
+/** Every update result names the binary SpecWithCode checked afterwards. */
+export function withCheckedBinary(message: string, binaryPath: string): string {
+  return binaryPath.trim() ? `${message} Checked ${binaryPath}.` : message;
+}
+
 function isOutdatedProvider(provider: ServerProvider | undefined): boolean {
   return provider?.versionAdvisory?.status === "behind_latest";
 }
@@ -542,11 +553,14 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                 status: couldNotVerify || stillOutdated ? "unchanged" : "succeeded",
                 startedAt,
                 finishedAt,
-                message: couldNotVerify
-                  ? "Update command completed, but SpecWithCode could not verify the provider version."
-                  : stillOutdated
-                    ? stillOutdatedMessage(verifiedProviders, command.executable)
-                    : "Provider updated.",
+                message: withCheckedBinary(
+                  couldNotVerify
+                    ? "Update command completed, but SpecWithCode could not verify the provider version."
+                    : stillOutdated
+                      ? stillOutdatedMessage(verifiedProviders, command.executable)
+                      : updatedMessage(verifiedProviders),
+                  verified.update?.executable ?? command.executable,
+                ),
                 output: commandOutput(result),
               }),
             );
