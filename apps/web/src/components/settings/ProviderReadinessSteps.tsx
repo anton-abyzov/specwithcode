@@ -5,7 +5,11 @@ import { cn } from "~/lib/utils";
 import { providerReadinessSteps } from "./ProviderReadinessSteps.logic";
 
 /** 1. Installed → 2. Sign in → 3. Models ready, at the top of an agent's setup. */
-export function ProviderReadinessSteps({ provider }: { readonly provider?: ServerProvider }) {
+export function ProviderReadinessSteps({
+  provider,
+}: {
+  readonly provider?: ServerProvider | undefined;
+}) {
   const steps = providerReadinessSteps(provider);
   return (
     <ol
