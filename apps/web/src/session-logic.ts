@@ -57,6 +57,8 @@ import * as DateTime from "effect/DateTime";
 import * as Equal from "effect/Equal";
 import { shallow } from "zustand/vanilla/shallow";
 
+import { isModApprovalItem } from "./mods/modApproval";
+
 export { formatDuration } from "@specweave-studio/shared/orchestrationTiming";
 export {
   workEntryDisplayIndicatesToolFailure,
@@ -798,7 +800,12 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       continue;
     }
 
-    if (STANDALONE_V2_ITEM_TYPES.has(item.type) || isAnsweredQuestionItem(item)) {
+    if (
+      STANDALONE_V2_ITEM_TYPES.has(item.type) ||
+      isAnsweredQuestionItem(item) ||
+      // A mod approval card stands alone while it waits too: it is where the mod is reviewed.
+      isModApprovalItem(item)
+    ) {
       entries.push({
         id: item.id,
         kind: "event",

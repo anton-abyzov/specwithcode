@@ -143,6 +143,9 @@ export async function reopenClosedView(
     case "pull-request":
       panels.openPullRequest(ref, surface);
       break;
+    case "mod-pane":
+      // A mod's pane ends with its tab; only the mod can open it again.
+      return false;
     default:
       panels.open(ref, surface.kind);
   }

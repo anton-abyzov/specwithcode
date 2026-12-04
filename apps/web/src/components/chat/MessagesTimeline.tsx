@@ -395,6 +395,8 @@ import { ThinkingMark } from "./ThinkingMark";
 import { SecretRequestCard } from "./SecretRequestCard";
 import { AccessRequestCard, accessAgentLabel } from "./AccessRequestCard";
 import { ThreadDecisionCard } from "./ThreadDecisionCard";
+import { ModApprovalCard } from "../../mods/ModApprovalCard";
+import { isModApprovalItem } from "../../mods/modApproval";
 import { CardAnswerLineText } from "./CardAnswerNote";
 import { resolvedCardAnswer } from "./cardAnswerLine";
 import { linkifyQuestionPaths } from "./questionCard.logic";
@@ -3745,6 +3747,17 @@ function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "event"
   const diffLink = useItemDiffLink(row.projectedItem);
   if (item.type === "subagent" && (row.subagents?.length ?? 1) > 1) {
     return <V2SubagentGroup key={row.id} row={row} />;
+  }
+  if (isModApprovalItem(item)) {
+    return (
+      <ModApprovalCard
+        item={item}
+        environmentId={ctx.activeThreadEnvironmentId}
+        renderText={(text) => (
+          <ChatMarkdown text={text} cwd={ctx.markdownCwd} className="text-sm leading-snug" />
+        )}
+      />
+    );
   }
   if (isAnsweredQuestionItem(item)) {
     return (

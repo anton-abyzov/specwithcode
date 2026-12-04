@@ -69,12 +69,17 @@ export const ModsReadInput = Schema.Struct({ name: ModName });
 export type ModsReadInput = typeof ModsReadInput.Type;
 
 /**
- * A mod's files for review before approval. `sha256` and `source` belong
- * together: a reviewer shows the source only under the hash it was read at.
+ * A mod's files for review before approval, all read at one moment. The hash
+ * says which contents the rest describes: a reviewer shows the description,
+ * permissions and source only under the hash they were read at.
  */
 export const ModsReadResult = Schema.Struct({
   name: Schema.String,
   sha256: Schema.NullOr(Schema.String),
+  version: Schema.NullOr(Schema.String),
+  description: Schema.NullOr(Schema.String),
+  /** As the manifest lists them; a client shows each one, known to it or not. */
+  permissions: Schema.Array(Schema.String),
   source: Schema.NullOr(Schema.String),
   problems: Schema.Array(Schema.String),
 });

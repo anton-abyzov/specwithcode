@@ -292,7 +292,15 @@ const make = Effect.gen(function* () {
   const read = (input: ModsReadInput) =>
     Effect.sync((): ModsReadResult => {
       const mod = inspectModFolder(path.join(modsDir, input.name), input.name);
-      return { name: mod.name, sha256: mod.sha256, source: mod.source, problems: mod.problems };
+      return {
+        name: mod.name,
+        sha256: mod.sha256,
+        version: mod.manifest?.version ?? null,
+        description: mod.manifest?.description ?? null,
+        permissions: dedupePermissions(mod.manifest?.permissions),
+        source: mod.source,
+        problems: mod.problems,
+      };
     });
 
   const proposalFailure = (cause: unknown) =>
