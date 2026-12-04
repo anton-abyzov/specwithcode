@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import { setLocalePreference } from "../../i18n";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
+import { setLocalePreference, loadLocaleCatalogs, SUPPORTED_LOCALES } from "../../i18n";
 import { ProjectMachinesSettings } from "./ProjectMachinesSettings";
 
 const state = vi.hoisted(() => ({
@@ -153,6 +153,9 @@ const button = (label: string) => {
 const click = (element: HTMLElement) => act(async () => element.click());
 const render = (members: Array<Record<string, unknown>>) =>
   act(async () => root.render(<ProjectMachinesSettings members={members as never} />));
+
+// Languages other than English load on demand; have them all ready for these checks.
+beforeAll(() => Promise.all(SUPPORTED_LOCALES.map(loadLocaleCatalogs)));
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

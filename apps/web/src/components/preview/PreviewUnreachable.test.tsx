@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { setLocalePreference } from "~/i18n";
+import { setLocalePreference, loadLocaleCatalogs, SUPPORTED_LOCALES } from "~/i18n";
 
 import { PreviewUnreachable } from "./PreviewUnreachable";
 
@@ -33,6 +33,9 @@ const button = (text: string) => {
   if (found === undefined) throw new Error(`no button "${text}"`);
   return found;
 };
+
+// Languages other than English load on demand; have them all ready for these checks.
+beforeAll(() => Promise.all(SUPPORTED_LOCALES.map(loadLocaleCatalogs)));
 
 beforeEach(() => {
   container = document.createElement("div");

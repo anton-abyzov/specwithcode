@@ -122,6 +122,60 @@ function notify() {
   for (const listener of listeners) listener();
 }
 
+/** Starts fetching a language's text, or returns null when it is already loaded. */
+export type LocaleCatalogLoader = (locale: Locale) => Promise<void> | null;
+
+let loadCatalog: LocaleCatalogLoader = () => null;
+let localeRequest = 0;
+let localeReady: Promise<void> = Promise.resolve();
+
+function settle(pending: Promise<void>, locale: Locale): Promise<void> {
+  return pending.catch((error: unknown) => {
+    // A language that cannot load shows English until the next reload.
+    console.warn(`Could not load the ${locale} interface text.`, error);
+  });
+}
+
+function commitLocale(next: Locale) {
+  current = next;
+  applyDocumentLanguage(current);
+  notify();
+}
+
+/**
+ * Show `next` once its text is loaded. Until then the screen keeps the
+ * previous language, so a switch never paints a half-translated page.
+ */
+function switchLocale(next: Locale) {
+  const request = ++localeRequest;
+  const pending = loadCatalog(next);
+  if (pending === null) {
+    localeReady = Promise.resolve();
+    commitLocale(next);
+    return;
+  }
+  // The preference itself changed now; listeners of the language see it on commit.
+  notify();
+  localeReady = settle(pending, next).then(() => {
+    if (request === localeRequest) commitLocale(next);
+  });
+}
+
+/**
+ * Called once by the i18n module with the function that loads a language's
+ * catalogs. Starts loading the language on screen right away.
+ */
+export function registerLocaleCatalogLoader(loader: LocaleCatalogLoader) {
+  loadCatalog = loader;
+  const pending = loader(current);
+  if (pending !== null) localeReady = settle(pending, current);
+}
+
+/** Resolves when the language on screen, or the one being switched to, has its text. */
+export function whenLocaleReady(): Promise<void> {
+  return localeReady;
+}
+
 export function getLocalePreference(): LocalePreference {
   return preference;
 }
@@ -138,9 +192,7 @@ export function setLocalePreference(next: LocalePreference) {
   } catch {
     // Private windows can refuse storage; the choice still applies until reload.
   }
-  current = resolveLocale(next, browserLanguages());
-  applyDocumentLanguage(current);
-  notify();
+  switchLocale(resolveLocale(next, browserLanguages()));
 }
 
 export function subscribeLocale(listener: () => void): () => void {
@@ -153,14 +205,10 @@ if (typeof window !== "undefined") {
   window.addEventListener("storage", (event) => {
     if (event.key !== LOCALE_STORAGE_KEY) return;
     preference = readStoredPreference();
-    current = resolveLocale(preference, browserLanguages());
-    applyDocumentLanguage(current);
-    notify();
+    switchLocale(resolveLocale(preference, browserLanguages()));
   });
   window.addEventListener("languagechange", () => {
     if (preference !== "system") return;
-    current = resolveLocale(preference, browserLanguages());
-    applyDocumentLanguage(current);
-    notify();
+    switchLocale(resolveLocale(preference, browserLanguages()));
   });
 }

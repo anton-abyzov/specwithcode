@@ -13,6 +13,7 @@ import {
   syncDocumentWindowControlsOverlayClass,
 } from "./lib/windowControlsOverlay";
 import { AppRoot } from "./AppRoot";
+import { whenLocaleReady } from "./i18n";
 import { applyPlatform, platformOf } from "./lib/platformConventions";
 import { reloadOnceForChunkLoadError } from "./lib/chunkReloadGuard";
 import { restoreLastLocation, trackLastLocation } from "./lib/lastSessionLocation";
@@ -84,11 +85,13 @@ const connectAccountMenuModule = managedAuthShellModule
 // clears it. Resolve everything that first commit needs, the selected
 // managed-auth runtime and the initial route's split chunks, before
 // rendering, so the splash holds until real UI paints instead of dropping to
-// a blank window while chunks download.
+// a blank window while chunks download. A language other than English loads
+// its text as a split chunk too, so the first paint is already translated.
 export const startup = Promise.all([
   managedAuthShellModule?.then((module) => module.default) ?? null,
   router.load(),
   connectAccountMenuModule,
+  whenLocaleReady(),
 ])
   .then(([ManagedAuthShell]) => {
     // A route chunk failure still resolves router.load(): the error is parked in

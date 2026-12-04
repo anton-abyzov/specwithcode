@@ -97,6 +97,8 @@ import { requestAway } from "../studio/awayRequest";
 import { requestHandOffMachine } from "./handoff/HandOffMachineDialog";
 import { useModsStore } from "../mods/modsStore";
 import {
+  lazy,
+  Suspense,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -314,7 +316,6 @@ import { ProjectFilePicker } from "./files/ProjectFilePicker";
 import { openLinkPullRequestDialog } from "./pullRequest/LinkPullRequestDialog";
 import { openLinkIncrementDialog } from "./chat/LinkIncrementDialog";
 import { requestChatSettings } from "../studio/chatSettingsRequest";
-import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
 import { toggleThemeEditorForTheme } from "./settings/themeEditorStore";
 import { searchSettingsBySection, SETTINGS_SECTION_LABELS } from "./settings/settingsSearch";
 import { txNow, useTx } from "../i18n";
@@ -357,6 +358,13 @@ import {
 import type { Project } from "../types";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { readPullRequestListPreferences } from "~/components/pullRequest/pullRequestListPreferences";
+
+// Loaded when the palette first switches to content search.
+const ProjectContentSearchDialog = lazy(() =>
+  import("./search/ProjectContentSearchDialog").then((module) => ({
+    default: module.ProjectContentSearchDialog,
+  })),
+);
 
 /** Why a folder was not added as a project. */
 interface AddProjectFailure {
@@ -884,7 +892,9 @@ function CommandPaletteDialog(props: {
       {props.mode === "files" ? (
         <ProjectFilePicker setOpen={props.setOpen} />
       ) : props.mode === "content" ? (
-        <ProjectContentSearchDialog onOpenChange={props.setOpen} />
+        <Suspense fallback={null}>
+          <ProjectContentSearchDialog onOpenChange={props.setOpen} />
+        </Suspense>
       ) : (
         <OpenCommandPaletteDialog
           openIntent={props.openIntent}

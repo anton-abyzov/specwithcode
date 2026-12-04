@@ -4,36 +4,68 @@ import {
   DEFAULT_LOCALE,
   getLocale,
   getLocalePreference,
+  registerLocaleCatalogLoader,
   setLocalePreference,
   subscribeLocale,
   type Locale,
   type LocalePreference,
 } from "./locale";
 import { en, type MessageKey, type Messages, type PluralMessage } from "./messages/en";
-import { es } from "./messages/es";
-import { ru } from "./messages/ru";
-import { zh } from "./messages/zh";
-import { ja } from "./messages/ja";
-import { pt } from "./messages/pt";
-import { ko } from "./messages/ko";
-import { de } from "./messages/de";
-import { fr } from "./messages/fr";
-import { translatePhrase } from "./phrases";
+import { hasPhraseCatalog, loadPhraseCatalog, translatePhrase } from "./phrases";
 
 export * from "./locale";
 export type { MessageKey } from "./messages/en";
 
-const CATALOGS: Readonly<Record<Locale, Messages>> = {
-  en,
-  ru,
-  es,
-  "zh-CN": zh,
-  ja,
-  "pt-BR": pt,
-  ko,
-  de,
-  fr,
+type TranslatedLocale = Exclude<Locale, "en">;
+
+// English ships with the app. Every other language loads as its own chunk the
+// first time it is needed: at startup for the language on screen, and before a
+// language switch takes effect, so no screen shows half-translated text.
+const MESSAGE_LOADERS: Readonly<Record<TranslatedLocale, () => Promise<Messages>>> = {
+  ru: () => import("./messages/ru").then((module) => module.ru),
+  es: () => import("./messages/es").then((module) => module.es),
+  "zh-CN": () => import("./messages/zh").then((module) => module.zh),
+  ja: () => import("./messages/ja").then((module) => module.ja),
+  "pt-BR": () => import("./messages/pt").then((module) => module.pt),
+  ko: () => import("./messages/ko").then((module) => module.ko),
+  de: () => import("./messages/de").then((module) => module.de),
+  fr: () => import("./messages/fr").then((module) => module.fr),
 };
+
+const CATALOGS: Partial<Record<Locale, Messages>> = { en };
+const pendingMessages = new Map<Locale, Promise<void>>();
+
+function loadMessageCatalog(locale: Locale): Promise<void> {
+  if (CATALOGS[locale] !== undefined || locale === "en") return Promise.resolve();
+  let pending = pendingMessages.get(locale);
+  if (pending === undefined) {
+    pending = MESSAGE_LOADERS[locale]().then(
+      (catalog) => {
+        CATALOGS[locale] = catalog;
+      },
+      (error: unknown) => {
+        pendingMessages.delete(locale);
+        throw error;
+      },
+    );
+    pendingMessages.set(locale, pending);
+  }
+  return pending;
+}
+
+/** True once `locale`'s messages and phrases are in memory. English always is. */
+export function isLocaleCatalogLoaded(locale: Locale): boolean {
+  return CATALOGS[locale] !== undefined && hasPhraseCatalog(locale);
+}
+
+/** Fetch `locale`'s messages and phrases. Resolves at once when they are loaded. */
+export function loadLocaleCatalogs(locale: Locale): Promise<void> {
+  return Promise.all([loadMessageCatalog(locale), loadPhraseCatalog(locale)]).then(() => undefined);
+}
+
+registerLocaleCatalogLoader((locale) =>
+  isLocaleCatalogLoaded(locale) ? null : loadLocaleCatalogs(locale),
+);
 
 export type MessageValues = Readonly<Record<string, string | number>>;
 
@@ -67,9 +99,9 @@ function pickPlural(message: PluralMessage, count: number, locale: Locale): stri
  * partly translated language never shows raw keys.
  */
 export function translate(locale: Locale, key: MessageKey, values?: MessageValues): string {
-  const catalog = CATALOGS[locale];
-  const message = catalog[key] ?? en[key];
-  const effectiveLocale = catalog[key] === undefined ? DEFAULT_LOCALE : locale;
+  const localized = CATALOGS[locale]?.[key];
+  const message = localized ?? en[key];
+  const effectiveLocale = localized === undefined ? DEFAULT_LOCALE : locale;
   if (typeof message === "string") return interpolate(message, values, effectiveLocale);
   const count = typeof values?.count === "number" ? values.count : 0;
   return interpolate(pickPlural(message, count, effectiveLocale), values, effectiveLocale);
