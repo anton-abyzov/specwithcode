@@ -37,6 +37,7 @@ export * from "./checkpointDiff.ts";
 export * from "./model.ts";
 export * from "./keybindings.ts";
 export * from "./mods.ts";
+export * from "./modProposals.ts";
 export * from "./composerDraft.ts";
 export * from "./browserBridge.ts";
 export * from "./browserExtension.ts";

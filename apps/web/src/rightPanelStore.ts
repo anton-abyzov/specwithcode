@@ -31,6 +31,7 @@ const RIGHT_PANEL_KINDS = [
   "terminal",
   "pull-request",
   "pull-requests",
+  "mod-pane",
   "page",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
@@ -89,7 +90,77 @@ export type RightPanelSurface =
   /** The thread's linked pull requests, one singleton tab beside any number of `pull-request` tabs. */
   | { id: "pull-requests"; kind: "pull-requests" }
   /** A pinned `html_render` page (1626 AC-07); see `pinnedPages.ts`. */
-  | PageSurface;
+  | PageSurface
+  /**
+   * A pane a running mod opened. The pane itself lives in the mods store and
+   * ends when its mod stops, so this surface is session state: never saved,
+   * never offered for reopening.
+   */
+  | {
+      id: `mod-pane:${string}:${string}`;
+      kind: "mod-pane";
+      mod: string;
+      paneId: string;
+      title: string;
+    };
+
+export type ModPaneSurface = Extract<RightPanelSurface, { kind: "mod-pane" }>;
+
+/** What a mod pane surface is made from: the mod, its pane id and the pane's title. */
+export interface ModPaneTarget {
+  readonly mod: string;
+  readonly id: string;
+  readonly title: string;
+}
+
+export const modPaneSurfaceId = (target: Pick<ModPaneTarget, "mod" | "id">) =>
+  `mod-pane:${encodeURIComponent(target.mod)}:${encodeURIComponent(target.id)}` as const;
+
+/**
+ * This thread's tabs with its mod panes made equal to `panes`: tabs of panes
+ * that are gone are dropped, missing ones are added after the others, and
+ * titles follow the mod. `revealId` opens the panel on that pane; without it
+ * the panel's open state and selected tab stay as they are.
+ */
+export function withModPanes(
+  current: ThreadRightPanelState,
+  panes: ReadonlyArray<ModPaneTarget>,
+  revealId: string | null,
+): ThreadRightPanelState {
+  const wanted = new Map<string, ModPaneTarget>(
+    panes.map((pane) => [modPaneSurfaceId(pane), pane]),
+  );
+  const kept = current.surfaces.flatMap<RightPanelSurface>((surface) => {
+    if (surface.kind !== "mod-pane") return [surface];
+    const pane = wanted.get(surface.id);
+    if (pane === undefined) return [];
+    return [surface.title === pane.title ? surface : { ...surface, title: pane.title }];
+  });
+  const added = panes.flatMap<RightPanelSurface>((pane) => {
+    const id = modPaneSurfaceId(pane);
+    return kept.some((surface) => surface.id === id)
+      ? []
+      : [{ id, kind: "mod-pane", mod: pane.mod, paneId: pane.id, title: pane.title }];
+  });
+  const surfaces = [...kept, ...added];
+  const reveal = revealId !== null && surfaces.some((surface) => surface.id === revealId);
+  const unchanged =
+    added.length === 0 &&
+    kept.length === current.surfaces.length &&
+    kept.every((surface, index) => surface === current.surfaces[index]);
+  if (unchanged && !reveal) return current;
+  const activeSurfaceId = reveal
+    ? revealId
+    : surfaces.some((surface) => surface.id === current.activeSurfaceId)
+      ? current.activeSurfaceId
+      : (surfaces[0]?.id ?? null);
+  return {
+    ...current,
+    surfaces,
+    activeSurfaceId,
+    isOpen: reveal ? true : current.isOpen && surfaces.length > 0,
+  };
+}
 
 const RIGHT_PANEL_STORAGE_KEY = "studio:right-panel-state:v2";
 // v9 removed the "plan" surface kind (plans render inline in the transcript).
@@ -142,9 +213,20 @@ interface RightPanelStoreState {
   ) => boolean;
   open: (
     ref: ScopedThreadRef,
-    kind: Exclude<RightPanelKind, "file" | "terminal" | "pull-request" | "page">,
+    kind: Exclude<RightPanelKind, "file" | "terminal" | "pull-request" | "mod-pane" | "page">,
   ) => void;
   openDevice: (ref: ScopedThreadRef, target: DeviceTabTarget, automatic?: boolean) => void;
+  /** The person asked to see this mod pane: its tab is added if missing, selected and shown. */
+  revealModPane: (ref: ScopedThreadRef, pane: ModPaneTarget) => void;
+  /**
+   * Makes the thread's mod pane tabs equal to the running mods' panes. A mod
+   * decides this, not the user, so it never counts as a panel choice.
+   */
+  syncModPanes: (
+    ref: ScopedThreadRef,
+    panes: ReadonlyArray<ModPaneTarget>,
+    revealId?: string | null,
+  ) => void;
   renameDevice: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
   openBrowser: (ref: ScopedThreadRef, tabId: string | null) => void;
   openFile: (ref: ScopedThreadRef, relativePath: string, line?: number) => void;
@@ -196,7 +278,7 @@ interface RightPanelStoreState {
   toggleVisibility: (ref: ScopedThreadRef) => void;
   toggle: (
     ref: ScopedThreadRef,
-    kind: Exclude<RightPanelKind, "file" | "terminal" | "pull-request" | "page">,
+    kind: Exclude<RightPanelKind, "file" | "terminal" | "pull-request" | "mod-pane" | "page">,
   ) => void;
   /** `inlineOpenByDefault` is the inline state of a thread nobody chose for: true for a draft. */
   setThreadPanelOpen: (
@@ -233,7 +315,10 @@ const threadPanelDefault = (inlineOpenByDefault = false): ThreadPanelVisibility 
   inlineOpenByDefault ? DRAFT_THREAD_PANEL_VISIBILITY : DEFAULT_THREAD_PANEL_VISIBILITY;
 
 const singletonSurface = (
-  kind: Exclude<RightPanelKind, "file" | "preview" | "terminal" | "pull-request" | "page">,
+  kind: Exclude<
+    RightPanelKind,
+    "file" | "preview" | "terminal" | "pull-request" | "mod-pane" | "page"
+  >,
 ): RightPanelSurface => {
   switch (kind) {
     case "diff":
@@ -493,13 +578,15 @@ export function closeRestoredPanels(
     Object.entries(byThreadKey).flatMap(([threadKey, threadState]) => {
       if (isPullRequestsPanelKey(threadKey)) return [];
       if (!threadState || typeof threadState !== "object") return [];
+      // A mod's panes end with the session, so their tabs are never saved.
       // Saved page tabs are rebuilt field by field; a damaged one is dropped.
-      const surfaces = (Array.isArray(threadState.surfaces) ? threadState.surfaces : []).flatMap(
-        (surface): RightPanelSurface[] =>
+      const surfaces = (Array.isArray(threadState.surfaces) ? threadState.surfaces : [])
+        .filter((surface) => surface?.kind !== "mod-pane")
+        .flatMap((surface): RightPanelSurface[] =>
           (surface as { kind?: unknown })?.kind === "page"
             ? [restorePageSurface(surface)].filter((page) => page !== null)
             : [surface],
-      );
+        );
       const dismissed = Array.isArray(threadState.dismissedDeviceSurfaceIds)
         ? threadState.dismissedDeviceSurfaceIds
         : [];
@@ -723,6 +810,26 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             return upsertSurface(current, singletonSurface(kind));
           }),
         ),
+      revealModPane: (ref, pane) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) =>
+            upsertSurface(current, {
+              id: modPaneSurfaceId(pane),
+              kind: "mod-pane",
+              mod: pane.mod,
+              paneId: pane.id,
+              title: pane.title,
+            }),
+          ),
+        ),
+      syncModPanes: (ref, panes, revealId = null) =>
+        set((state) => {
+          const threadKey = scopedThreadKey(ref);
+          const current = state.byThreadKey[threadKey] ?? EMPTY_THREAD_STATE;
+          return withModPanes(current, panes, revealId) === current
+            ? state
+            : automaticUpdate(state, threadKey, (entry) => withModPanes(entry, panes, revealId));
+        }),
       openDevice: (ref, target, automatic = false) =>
         set((state) =>
           (automatic ? automaticUpdate : userAction)(state, scopedThreadKey(ref), (current) => {
@@ -1182,6 +1289,7 @@ useRightPanelStore.subscribe((next, previous) => {
     for (const surface of closedInOrder) {
       if (
         surface.kind === "terminal" ||
+        surface.kind === "mod-pane" ||
         (surface.kind === "preview" && surface.resourceId !== null)
       )
         continue;

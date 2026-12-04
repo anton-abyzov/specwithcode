@@ -17,6 +17,7 @@ import { serverEnvironment } from "../state/server";
 import { useEnvironmentScope } from "../state/session";
 import { deriveSessions } from "../studio/overviewModel";
 import { ModPanes } from "./ModPanes";
+import { ModPaneTabsSync, useModPanePlacement } from "./ModPaneTab";
 import { useModsStore } from "./modsStore";
 import { decideModRequest, parseFrameMessage, ToastBudget } from "./protocol";
 import { buildModSrcdoc, MOD_FRAME_SANDBOX } from "./sandbox";
@@ -52,14 +53,37 @@ export function useModsSupport(environmentId: EnvironmentId | null): {
   };
 }
 
+/**
+ * The environment's mods, listed again whenever its service says they
+ * changed: a proposal, an approval, a mod turned off, or an edit to a mod's
+ * files. A service from before that push is listed once, as before.
+ */
 export function useModsList(environmentId: EnvironmentId | null) {
   const canRead = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const { support } = useModsSupport(environmentId);
-  return useEnvironmentQuery(
-    environmentId === null || !canRead || support !== "supported"
-      ? null
-      : serverEnvironment.modsList({ environmentId, input: {} }),
+  const configs = useServerConfigs();
+  const target =
+    environmentId === null || !canRead || support !== "supported" ? null : environmentId;
+  const live =
+    target !== null && configs.get(target)?.environment.capabilities.studioModsLive === true;
+  const list = useEnvironmentQuery(
+    target === null ? null : serverEnvironment.modsList({ environmentId: target, input: {} }),
   );
+  const changes = useEnvironmentQuery(
+    live && target !== null
+      ? serverEnvironment.modsChanges({ environmentId: target, input: {} })
+      : null,
+  );
+  const changeCount = changes.data;
+  const listedAtRef = useRef<number | null>(null);
+  const { refresh } = list;
+  useEffect(() => {
+    if (changeCount === null) return;
+    // The first count only says where the service stands; later ones are changes.
+    if (listedAtRef.current !== null && listedAtRef.current !== changeCount) refresh();
+    listedAtRef.current = changeCount;
+  }, [changeCount, refresh]);
+  return list;
 }
 
 function useThreadSummaries(environmentId: EnvironmentId, enabled: boolean) {
@@ -339,19 +363,39 @@ function ModFrame({ environmentId, mod }: { environmentId: EnvironmentId; mod: M
   );
 }
 
+/** Mod panes in the one place they show now: tabs beside the chat, or the dialog. */
+function ModPaneSurfaces() {
+  const placement = useModPanePlacement();
+  return placement.kind === "tab" ? (
+    <ModPaneTabsSync threadRef={placement.threadRef} />
+  ) : (
+    <ModPanes />
+  );
+}
+
+/** The mods to run: approved at contents the service sent, in a stable order. */
+export function runnableMods(mods: ReadonlyArray<ModEntry>): ReadonlyArray<ModEntry> {
+  return mods.filter((mod) => mod.status === "approved" && mod.source !== undefined);
+}
+
+/**
+ * A frame's identity is the mod's name and approved hash. So a list that
+ * arrives after a change starts a newly approved mod, stops one no longer
+ * approved (its frame unmounts and `detach` drops what it contributed) and
+ * restarts one approved at new contents, while every other mod keeps running.
+ */
+export const modFrameKey = (mod: Pick<ModEntry, "name" | "sha256">) => `${mod.name}:${mod.sha256}`;
+
 export function ModsHost() {
   const environmentId = usePrimaryEnvironmentId();
   const { data } = useModsList(environmentId);
-  const approved = (data?.mods ?? []).filter(
-    (mod) => mod.status === "approved" && mod.source !== undefined,
-  );
   if (environmentId === null) return null;
   return (
     <>
-      {approved.map((mod) => (
-        <ModFrame key={`${mod.name}:${mod.sha256}`} environmentId={environmentId} mod={mod} />
+      {runnableMods(data?.mods ?? []).map((mod) => (
+        <ModFrame key={modFrameKey(mod)} environmentId={environmentId} mod={mod} />
       ))}
-      <ModPanes />
+      <ModPaneSurfaces />
     </>
   );
 }

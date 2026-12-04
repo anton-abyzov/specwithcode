@@ -144,6 +144,9 @@ export async function reopenClosedView(
     case "pull-request":
       panels.openPullRequest(ref, surface);
       break;
+    case "mod-pane":
+      // A mod's pane ends with its tab; only the mod can open it again.
+      return false;
     case "page": {
       // A damaged entry is dropped here, so it cannot stay first in line and block every reopen.
       const page = restorePageSurface(surface);

@@ -24,6 +24,8 @@ import { settleAfter, settleCaught } from "../../lib/settle";
 import { CoordinatorComposer } from "./CoordinatorComposer";
 import { CoordinatorQuestionCard, focusCoordinatorPrompt } from "./CoordinatorQuestionCard";
 import { useCoordinatorQuestion } from "./useCoordinatorQuestion";
+import { ModApprovalCard } from "../../mods/ModApprovalCard";
+import { waitingModApprovalItems } from "../../mods/modApproval";
 import {
   durableCoordinatorDraftSentElsewhere,
   useDurableCoordinatorDraft,
@@ -1310,6 +1312,11 @@ export function ProjectWorkspaceSurface({
     ],
   );
   const coordinatorMessages = coordinatorThread?.projection.messages;
+  const coordinatorTurnItems = coordinatorThread?.projection.turnItems;
+  const waitingModApprovals = useMemo(
+    () => waitingModApprovalItems(coordinatorTurnItems ?? []),
+    [coordinatorTurnItems],
+  );
   const coordinatorRuns = coordinatorThread?.projection.runs;
   const failedMessage = coordinatorFailure?.message ?? "";
   const coordinatorLoaded = coordinatorRef === null || coordinatorThread !== null;
@@ -2127,6 +2134,17 @@ export function ProjectWorkspaceSurface({
                       cwd={project.workspaceRoot}
                       onAnswerElsewhere={openCoordinatorPage}
                     />
+                  ) : waitingModApprovals.length > 0 ? (
+                    // A mod the coordinator proposed is approved only on its own card.
+                    <div className="flex flex-col gap-2">
+                      {waitingModApprovals.map((item) => (
+                        <ModApprovalCard
+                          key={item.requestId}
+                          item={item}
+                          environmentId={project.environmentId}
+                        />
+                      ))}
+                    </div>
                   ) : null
                 }
                 keybindings={keybindings}

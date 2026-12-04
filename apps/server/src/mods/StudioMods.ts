@@ -14,6 +14,7 @@ import * as DateTime from "effect/DateTime";
  */
 
 import {
+  MOD_NAME_PATTERN,
   ModManifest,
   ModsError,
   type ModEntry,
@@ -21,18 +22,22 @@ import {
   type ModsApproveInput,
   type ModsDisableInput,
   type ModsListResult,
+  type ModsReadInput,
+  type ModsReadResult,
 } from "@specweave-studio/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
 import { isSymbolicLink, readThemeFileGuarded } from "../environmentTheme.ts";
+import * as ModsWatcher from "./ModsWatcher.ts";
 
 /** Bounds on what a mods folder can make every client download and run. */
 export const MAX_MODS = 32;
@@ -66,21 +71,20 @@ export interface InspectedMod {
   readonly problems: ReadonlyArray<string>;
 }
 
+const byteLength = (text: string) => Buffer.byteLength(text, "utf8");
+
 /**
- * Reads one mod folder. The one place that decides whether a folder is a
- * loadable mod, shared by the server and `specweave-studio mods validate`.
+ * Checks a mod's two files. The one place that decides whether contents are a
+ * loadable mod, shared by the server, `specweave-studio mods validate` and an
+ * agent's proposal. `null` means the file could not be read as a mod file.
  */
-export const inspectModFolder = (folderPath: string, folderName: string): InspectedMod => {
+export const inspectModContents = (
+  folderName: string,
+  manifestText: string | null,
+  readSource: (mainFile: string) => string | null,
+): InspectedMod => {
   const problems: string[] = [];
-  // A linked folder is never read: the bytes that are checked, hashed and
-  // approved are always the bytes inside the mods folder. The two files refuse
-  // links themselves (`readThemeFileGuarded`).
-  if (isSymbolicLink(folderPath)) {
-    problems.push(`${folderName} in the mods folder is a link, not a mod folder`);
-    return { name: folderName, manifest: null, source: null, sha256: null, problems };
-  }
-  const manifestText = readThemeFileGuarded(`${folderPath}/mod.json`, MAX_MANIFEST_BYTES);
-  if (manifestText === null) {
+  if (manifestText === null || byteLength(manifestText) > MAX_MANIFEST_BYTES) {
     problems.push(
       `mod.json is missing, not a regular file, or larger than ${MAX_MANIFEST_BYTES} bytes`,
     );
@@ -98,7 +102,8 @@ export const inspectModFolder = (folderPath: string, folderName: string): Inspec
     problems.push(`mod.json names "${manifest.name}" but the folder is "${folderName}"`);
   }
   const mainFile = manifest.main.replace(/^\.\//u, "");
-  const source = readThemeFileGuarded(`${folderPath}/${mainFile}`, MAX_MODULE_BYTES);
+  const read = readSource(mainFile);
+  const source = read === null || byteLength(read) > MAX_MODULE_BYTES ? null : read;
   if (source === null) {
     problems.push(
       `${mainFile} is missing, not a regular file, or larger than ${MAX_MODULE_BYTES} bytes`,
@@ -109,6 +114,28 @@ export const inspectModFolder = (folderPath: string, folderName: string): Inspec
   const sha256 = source === null ? null : hashSha256([manifestText, "\0", source], "hex");
   return { name: folderName, manifest, source, sha256, problems };
 };
+
+/** Reads one mod folder and checks it with `inspectModContents`. */
+export const inspectModFolder = (folderPath: string, folderName: string): InspectedMod =>
+  // A linked folder is never read: the bytes that are checked, hashed and
+  // approved are always the bytes inside the mods folder. The two files refuse
+  // links themselves (`readThemeFileGuarded`).
+  isSymbolicLink(folderPath)
+    ? {
+        name: folderName,
+        manifest: null,
+        source: null,
+        sha256: null,
+        problems: [`${folderName} in the mods folder is a link, not a mod folder`],
+      }
+    : inspectModFolderContents(folderPath, folderName);
+
+const inspectModFolderContents = (folderPath: string, folderName: string): InspectedMod =>
+  inspectModContents(
+    folderName,
+    readThemeFileGuarded(`${folderPath}/mod.json`, MAX_MANIFEST_BYTES),
+    (mainFile) => readThemeFileGuarded(`${folderPath}/${mainFile}`, MAX_MODULE_BYTES),
+  );
 
 const dedupePermissions = (permissions: ReadonlyArray<ModPermission> | undefined) => [
   ...new Set(permissions ?? []),
@@ -134,14 +161,34 @@ export const toModEntry = (mod: InspectedMod, approvals: ModApprovals): ModEntry
   return { ...base, status: "approved", source: mod.source };
 };
 
+/** A mod as an agent proposed it: the manifest text and the one module. */
+export interface ModProposal {
+  readonly name: string;
+  readonly manifestText: string;
+  readonly source: string;
+}
+
+/** What a proposal came to: the folder as written, or why nothing was written. */
+export type ModProposalResult =
+  | { readonly written: false; readonly problems: ReadonlyArray<string> }
+  | { readonly written: true; readonly mod: ModEntry & { readonly sha256: string } };
+
 export class StudioMods extends Context.Service<
   StudioMods,
   {
     /** Every mod folder, with the source of approved mods only. */
     readonly list: Effect.Effect<ModsListResult, ModsError>;
+    /** One mod's files for review, whatever its status. */
+    readonly read: (input: ModsReadInput) => Effect.Effect<ModsReadResult, ModsError>;
     /** Approves a mod at the exact contents the user saw. */
     readonly approve: (input: ModsApproveInput) => Effect.Effect<ModsListResult, ModsError>;
     readonly disable: (input: ModsDisableInput) => Effect.Effect<ModsListResult, ModsError>;
+    /**
+     * Writes a checked proposal as `<modsDir>/<name>/`, replacing what was
+     * there. It approves nothing: a new mod is pending, and an approved one
+     * whose contents differ becomes changed and stops.
+     */
+    readonly propose: (input: ModProposal) => Effect.Effect<ModProposalResult, ModsError>;
   }
 >()("specweave-studio/mods/StudioMods") {}
 
@@ -178,6 +225,7 @@ const make = Effect.gen(function* () {
   const { modsDir, modApprovalsPath } = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const watcher = yield* ModsWatcher.ModsWatcher;
   const writes = yield* Semaphore.make(1);
 
   yield* fs
@@ -223,6 +271,8 @@ const make = Effect.gen(function* () {
         const mod = inspectModFolder(path.join(modsDir, name), name);
         const approvals = yield* readApprovals;
         yield* writeApprovals(yield* update(mod, approvals));
+        // Approvals live outside the mods folder, so the watcher never sees this.
+        yield* watcher.notify;
         return yield* list;
       }),
     );
@@ -257,7 +307,87 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  return StudioMods.of({ list, approve, disable });
+  const read = (input: ModsReadInput) =>
+    Effect.sync((): ModsReadResult => {
+      const mod = inspectModFolder(path.join(modsDir, input.name), input.name);
+      return {
+        name: mod.name,
+        sha256: mod.sha256,
+        version: mod.manifest?.version ?? null,
+        description: mod.manifest?.description ?? null,
+        permissions: dedupePermissions(mod.manifest?.permissions),
+        source: mod.source,
+        problems: mod.problems,
+      };
+    });
+
+  const proposalFailure = (cause: unknown) =>
+    new ModsError({ detail: "Could not write the mod's files.", cause });
+
+  const propose = (input: ModProposal) =>
+    writes.withPermits(1)(
+      Effect.gen(function* () {
+        const refused = (...problems: ReadonlyArray<string>): ModProposalResult => ({
+          written: false,
+          problems,
+        });
+        if (!MOD_NAME_PATTERN.test(input.name)) {
+          return refused(
+            "The name must be lowercase letters, digits and dashes, starting with a letter (at most 64 characters).",
+          );
+        }
+        // Checked before anything is written: `main` is only then a plain file name.
+        const checked = inspectModContents(input.name, input.manifestText, () => input.source);
+        if (checked.problems.length > 0 || checked.manifest === null) {
+          return refused(...checked.problems);
+        }
+        const target = path.join(modsDir, input.name);
+        // A link here could point the write outside the mods folder.
+        if (Option.isSome(yield* fs.readLink(target).pipe(Effect.option))) {
+          return refused(`${input.name} in the mods folder is a link, not a mod folder.`);
+        }
+        const existing = yield* fs.stat(target).pipe(Effect.option);
+        if (Option.isSome(existing) && existing.value.type !== "Directory") {
+          return refused(`${input.name} in the mods folder is not a folder.`);
+        }
+        if (Option.isNone(existing) && (yield* readModsDirectory(modsDir)).length >= MAX_MODS) {
+          return refused(`This machine already holds ${MAX_MODS} mods, the most it loads.`);
+        }
+        // Written beside the target and moved into place, so a reader never
+        // sees half a mod. Dot folders are skipped by the list.
+        const staging = path.join(
+          modsDir,
+          `.proposal-${input.name}-${process.pid}-${DateTime.toEpochMillis(DateTime.nowUnsafe())}`,
+        );
+        const mainFile = checked.manifest.main.replace(/^\.\//u, "");
+        const write = Effect.gen(function* () {
+          yield* fs.makeDirectory(staging, { recursive: true, mode: 0o700 });
+          yield* fs.writeFileString(path.join(staging, "mod.json"), input.manifestText);
+          yield* fs.writeFileString(path.join(staging, mainFile), input.source);
+          const staged = inspectModFolder(staging, input.name);
+          if (staged.problems.length > 0 || staged.sha256 === null) return staged;
+          yield* fs.remove(target, { recursive: true, force: true });
+          yield* fs.rename(staging, target);
+          // The hash a card names is the hash of what is on disk now.
+          return inspectModFolder(target, input.name);
+        }).pipe(
+          Effect.ensuring(fs.remove(staging, { recursive: true, force: true }).pipe(Effect.ignore)),
+          Effect.mapError(proposalFailure),
+        );
+        const written = yield* write;
+        if (written.problems.length > 0 || written.sha256 === null) {
+          return refused(...written.problems);
+        }
+        yield* watcher.notify;
+        const entry = toModEntry(written, yield* readApprovals);
+        return { written: true, mod: { ...entry, sha256: written.sha256 } } as const;
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+      ),
+    );
+
+  return StudioMods.of({ list, read, approve, disable, propose });
 });
 
 export const layer = Layer.effect(StudioMods, make);

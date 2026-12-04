@@ -7,6 +7,7 @@ import * as Path from "effect/Path";
 import * as Scope from "effect/Scope";
 
 import * as ServerConfig from "../config.ts";
+import * as ModsWatcher from "./ModsWatcher.ts";
 import * as StudioMods from "./StudioMods.ts";
 
 const MANIFEST = {
@@ -49,7 +50,10 @@ const withMods = <A, E>(
     }
     return yield* body(modsDir).pipe(
       Effect.provide(
-        StudioMods.layer.pipe(Layer.provideMerge(ServerConfig.layerTest(process.cwd(), baseDir))),
+        StudioMods.layer.pipe(
+          Layer.provide(ModsWatcher.layerSilent),
+          Layer.provideMerge(ServerConfig.layerTest(process.cwd(), baseDir)),
+        ),
       ),
     );
   }).pipe(Effect.scoped);
@@ -172,6 +176,9 @@ it.layer(NodeServices.layer)("StudioMods", (it) => {
         const after = (yield* mods.list).mods.find((mod) => mod.name === "linked-folder");
         assert.equal(after?.status, "invalid");
         assert.isUndefined(after?.source);
+        const read = yield* mods.read({ name: "linked-folder" });
+        assert.isNull(read.source);
+        assert.isNull(read.sha256);
       }),
     ),
   );

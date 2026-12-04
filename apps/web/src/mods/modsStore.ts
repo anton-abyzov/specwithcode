@@ -42,6 +42,8 @@ interface ModsState {
   readonly openPane: (mod: string, id: string, title: string) => void;
   readonly setPaneTree: (mod: string, id: string, tree: ModNode | null) => void;
   readonly closePane: (mod: string, id: string) => void;
+  /** Puts a pane last, which is the one the dialog shows. */
+  readonly raisePane: (mod: string, id: string) => void;
   readonly setError: (mod: string, message: string | null) => void;
 }
 
@@ -107,6 +109,12 @@ export const useModsStore = create<ModsState>()((set) => ({
     set((state) => ({
       panes: state.panes.filter((pane) => pane.mod !== mod || pane.id !== id),
     })),
+  raisePane: (mod, id) =>
+    set((state) => {
+      const pane = state.panes.find((entry) => entry.mod === mod && entry.id === id);
+      if (pane === undefined || state.panes.at(-1) === pane) return state;
+      return { panes: [...state.panes.filter((entry) => entry !== pane), pane] };
+    }),
   setError: (mod, message) =>
     set((state) => ({
       errors: message === null ? without(state.errors, mod) : { ...state.errors, [mod]: message },
