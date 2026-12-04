@@ -94,7 +94,7 @@ make watch-shots       # every screen on sample data, into build/watch/shots
 make watch-roundtrip   # a message from the watch through the iPhone app and back, in a paired simulator pair
 ```
 
-`Tools/watch.sh` creates and pairs its own simulators (`WATCH_SIM_NAME`, `PHONE_SIM_NAME`) and never opens the Simulator app. The watch app takes `-SWCWatchFixture home|empty|looking|ready|heard|thinking|talking|reply|approval|details|phone-only|settings|demo` for sample data and `-SWCWatchSay <words>` to send one message by itself.
+`Tools/watch.sh` creates and pairs its own simulators (`WATCH_SIM_NAME`, `PHONE_SIM_NAME`) and never opens the Simulator app. The watch app takes `-SWCWatchFixture home|empty|looking|ready|listening|heard|thinking|talking|reply|approval|details|phone-only|settings|demo` for sample data and `-SWCWatchSay <words>` to send one message by itself.
 
 A simulator cannot prove the microphone and dictation, the spoken reply, haptics, the complication on a real face, or how long iOS keeps the iPhone app running for a watch message while it is in the background. Those need a real watch.
 
