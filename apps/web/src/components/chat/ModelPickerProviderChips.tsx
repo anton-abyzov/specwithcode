@@ -249,18 +249,7 @@ export const ModelPickerProviderChips = memo(function ModelPickerProviderChips(p
                   aria-hidden
                 />
               ) : null}
-              {offersSignIn && !counts && column ? (
-                // A signed-out provider's "1" is only its placeholder; say what it needs.
-                <span
-                  className="ms-auto shrink-0 text-2xs text-warning-foreground"
-                  data-model-picker-provider-sign-in=""
-                  aria-hidden
-                >
-                  {tx("Sign in")}
-                </span>
-              ) : (
-                countBadge(entry.instanceId, entry.models.length)
-              )}
+              {countBadge(entry.instanceId, entry.models.length)}
             </Toolbar.Button>
           );
           return (
