@@ -203,7 +203,7 @@ describe("thread verbs against a running app", () => {
             },
           });
           assert.deepStrictEqual(studio.calls[2]?.args, {
-            threads: ["thread-9"],
+            threads: ["studio://thread/thread-9"],
             mode: "all",
             timeoutMs: 30_000,
           });
@@ -236,7 +236,7 @@ describe("thread verbs against a running app", () => {
           const run = yield* runCliAgainst(studio, [
             "thread",
             "wait",
-            "t-1",
+            "[One](studio://thread/t-1)",
             "t-2",
             "--any",
             "--json",
@@ -244,7 +244,7 @@ describe("thread verbs against a running app", () => {
           assert.strictEqual(run.exitCode, 2);
           assert.strictEqual((JSON.parse(run.out) as { timedOut: boolean }).timedOut, true);
           assert.deepStrictEqual(studio.calls[0]?.args, {
-            threads: ["t-1", "t-2"],
+            threads: ["studio://thread/t-1", "t-2"],
             mode: "any",
             timeoutMs: 600_000,
           });
@@ -283,9 +283,95 @@ describe("thread verbs against a running app", () => {
           ]);
           assert.strictEqual(held.exitCode, 1);
           assert.include(held.out, "its queue is held");
+          const heldJson = yield* runCliAgainst(studio, [
+            "thread",
+            "send",
+            "t-1",
+            "Later",
+            "--mode",
+            "queue",
+            "--wait",
+            "--json",
+          ]);
+          assert.strictEqual(heldJson.exitCode, 1);
+          assert.strictEqual((JSON.parse(heldJson.out) as { queueHeld: boolean }).queueHeld, true);
+          const both = yield* runCliAgainst(studio, [
+            "thread",
+            "send",
+            "t-1",
+            "Now",
+            "--follow",
+            "--json",
+          ]);
+          assert.strictEqual(both.exitCode, 1);
+          assert.include(both.err, "--follow prints the thread as text");
         }),
     ),
   );
+
+  it.effect("keeps --json whole: a launch that starts nothing exits 1 with the result", () =>
+    withFakeStudio(
+      {
+        studio_project_list: () => PROJECTS,
+        studio_thread_launch: (args) =>
+          args.message === undefined
+            ? { threadId: "thread-5", projectId: "project-1", runId: null, status: null }
+            : { launched: false, message: "This project needs SpecWeave first." },
+      },
+      (studio) =>
+        Effect.gen(function* () {
+          const start = ["thread", "start", "--project", "project-1", "--wait", "--json"];
+          const refused = yield* runCliAgainst(studio, [...start, "-m", "Plan it"]);
+          assert.strictEqual(refused.exitCode, 1);
+          assert.strictEqual(
+            (JSON.parse(refused.out) as { message: string }).message,
+            "This project needs SpecWeave first.",
+          );
+          // An idle thread has no run to wait for; the launch result is still printed.
+          const idle = yield* runCliAgainst(studio, start);
+          assert.strictEqual(idle.exitCode, 0);
+          assert.strictEqual((JSON.parse(idle.out) as { threadId: string }).threadId, "thread-5");
+        }),
+    ),
+  );
+
+  it.effect("send --follow prints a reply that lands as the message is sent", () => {
+    const timeline = [item(1, "user_message", "Go"), item(2, "assistant_message", "Done.")];
+    return withFakeStudio(
+      {
+        studio_thread_send: () => {
+          timeline.push(
+            item(3, "user_message", "More"),
+            item(4, "assistant_message", "More done."),
+          );
+          return {
+            threadId: "t-1",
+            threadLink: "[T](studio://thread/env-2/t-1)",
+            delivery: "started",
+          };
+        },
+        studio_thread_wait: () => ({ threadId: "t-1", status: "completed", timedOut: false }),
+        studio_thread_read: (args) => {
+          const after = typeof args.afterPosition === "number" ? args.afterPosition : -1;
+          const items = timeline.filter((entry) => entry.position > after);
+          return { items: args.limit === 1 ? items.slice(-1) : items, hasMore: false };
+        },
+      },
+      (studio) =>
+        Effect.gen(function* () {
+          const run = yield* runCliAgainst(studio, ["thread", "send", "t-1", "More", "--follow"]);
+          assert.strictEqual(run.exitCode, 0);
+          assert.include(run.out, "user:\nMore\n");
+          assert.include(run.out, "assistant:\nMore done.\n");
+          assert.notInclude(run.out, "assistant:\nDone.\n");
+          // After the send the thread is addressed by its link, which also reaches another machine.
+          assert.strictEqual(
+            studio.calls.find((call) => call.name === "studio_thread_wait")?.args.threadId,
+            "studio://thread/env-2/t-1",
+          );
+        }),
+    );
+  });
 
   it.effect("lists a project's threads and shows one", () =>
     withFakeStudio(

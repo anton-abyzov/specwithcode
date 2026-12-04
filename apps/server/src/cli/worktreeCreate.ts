@@ -34,6 +34,7 @@ import {
 
 /** How long `create` waits for the app to prepare the folder before printing what it has. */
 const PREPARATION_BUDGET_MS = 60_000;
+const PREPARATION_POLL_MS = 500;
 
 export const formatRefList = (result: unknown): string => {
   const refs = isRecord(result) && Array.isArray(result.refs) ? result.refs.filter(isRecord) : [];
@@ -135,9 +136,12 @@ export const worktreeCreateCommand = Command.make("create", {
             return yield* setExitCode(1);
           }
           // Preparation runs after the launch answers; the folder is known once it ends.
+          // A workspace notice means the thread started in the project folder: no
+          // worktree is coming, so there is nothing to wait for.
+          const notice = isRecord(launched) ? text(launched.workspaceNotice) : "";
           const started = yield* Effect.clockWith((clock) => clock.currentTimeMillis);
           let thread: Record<string, unknown> = {};
-          while (true) {
+          while (notice.length === 0) {
             const read = yield* session.callTool("studio_thread_read", {
               threadId,
               limit: 1,
@@ -147,11 +151,9 @@ export const worktreeCreateCommand = Command.make("create", {
             if (text(thread.worktreePath).length > 0) break;
             const now = yield* Effect.clockWith((clock) => clock.currentTimeMillis);
             if (now - started >= PREPARATION_BUDGET_MS) break;
-            // The app holds this call for up to a second, so the loop needs no sleep of its own.
-            yield* session.callTool("studio_thread_wait", { threadId, timeoutMs: 1_000 });
+            yield* Effect.sleep(PREPARATION_POLL_MS);
           }
           const worktreePath = text(thread.worktreePath);
-          const notice = isRecord(launched) ? text(launched.workspaceNotice) : "";
           if (flags.json) {
             yield* printJson({
               threadId,

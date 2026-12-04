@@ -229,6 +229,40 @@ const threadArgument = Argument.String("thread").pipe(
 );
 
 /**
+ * What names a thread to the tools after a launch or a send: the address in
+ * the result's link when it has one, since that also reaches a thread on
+ * another machine, else the id.
+ */
+export const threadRefOf = (result: unknown, fallback: string): string => {
+  const link = isRecord(result) ? text(result.threadLink) : "";
+  const ref = threadIdFromRef(link);
+  return ref.startsWith("studio://thread/") ? ref : fallback;
+};
+
+/** The position of a thread's newest item, or -1 when it has none. */
+const newestPosition = (
+  session: StudioMcpSession,
+  input: { readonly threadId: string; readonly machine: string | undefined; readonly view: string },
+) =>
+  session
+    .callTool("studio_thread_read", {
+      threadId: input.threadId,
+      ...(input.machine === undefined ? {} : { machine: input.machine }),
+      view: input.view,
+      limit: 1,
+    })
+    .pipe(
+      Effect.map((newest) => {
+        const items = isRecord(newest) && Array.isArray(newest.items) ? newest.items : [];
+        const last = items.at(-1);
+        return isRecord(last) && typeof last.position === "number" ? last.position : -1;
+      }),
+    );
+
+const JSON_WITH_FOLLOW =
+  "--follow prints the thread as text. For JSON use --wait, or `thread show --json` afterwards.";
+
+/**
  * Prints what a thread says as it arrives, until its run settles or the
  * budget passes. Only finished items are printed, so no line is ever
  * rewritten; an item still streaming is printed once it completes.
@@ -240,8 +274,8 @@ const followThread = (
     readonly machine: string | undefined;
     readonly timeoutMs: number;
     readonly activity: boolean;
-    /** Skip what the thread already holds and print only what comes next. */
-    readonly fromNow: boolean;
+    /** Print only items after this position; -1 prints the whole thread. */
+    readonly afterPosition: number;
   },
 ) =>
   Effect.gen(function* () {
@@ -251,13 +285,7 @@ const followThread = (
     };
     const view = input.activity ? "activity" : "messages";
     const started = yield* Effect.clockWith((clock) => clock.currentTimeMillis);
-    let position = -1;
-    if (input.fromNow) {
-      const newest = yield* session.callTool("studio_thread_read", { ...target, view, limit: 1 });
-      const items = isRecord(newest) && Array.isArray(newest.items) ? newest.items : [];
-      const last = items.at(-1);
-      if (isRecord(last) && typeof last.position === "number") position = last.position;
-    }
+    let position = input.afterPosition;
     const drain = Effect.gen(function* () {
       for (let page = 0; page < 200; page += 1) {
         const result = yield* session.callTool("studio_thread_read", {
@@ -371,7 +399,7 @@ const startCommand = Command.make("start", {
     Flag.optional,
   ),
   provider: Flag.String("provider").pipe(
-    Flag.withDescription("A provider id; alone it starts that provider's strongest model."),
+    Flag.withDescription("A provider id; alone it starts that provider's everyday model."),
     Flag.optional,
   ),
   effort: Flag.String("effort").pipe(
@@ -428,6 +456,7 @@ const startCommand = Command.make("start", {
     Effect.fn("cli.thread.start")(function* (flags) {
       const message = yield* messageFrom(optional(flags.message));
       const timeoutMs = yield* timeoutMsOf(flags.timeout, 10 * 60_000);
+      if (flags.json && flags.follow) return yield* usageError(JSON_WITH_FOLLOW);
       const cwd = yield* HostProcessWorkingDirectory;
       const path = yield* Path.Path;
       return yield* withStudioMcp(flags, (session) =>
@@ -455,11 +484,17 @@ const startCommand = Command.make("start", {
           if (!built.ok) return yield* usageError(built.reason);
           const launched = yield* session.callTool("studio_thread_launch", built.value);
           const threadId = isRecord(launched) ? text(launched.threadId) : "";
-          if (flags.json && !flags.follow) {
-            if (!flags.wait || threadId.length === 0) return yield* printJson(launched);
+          const ref = threadRefOf(launched, threadId);
+          if (flags.json) {
+            // Nothing to wait for: the launch result is the whole answer.
+            if (!flags.wait || threadId.length === 0 || message === undefined) {
+              yield* printJson(launched);
+              if (threadId.length === 0) yield* setExitCode(1);
+              return;
+            }
           } else if (isRecord(launched)) {
             if (threadId.length === 0) {
-              yield* Console.log(text(launched.message, "No thread was started."));
+              yield* Console.error(text(launched.message, "No thread was started."));
               return yield* setExitCode(1);
             }
             const selection = isRecord(launched.modelSelection) ? launched.modelSelection : {};
@@ -481,17 +516,17 @@ const startCommand = Command.make("start", {
           if (flags.follow) {
             return yield* finishWaiting(
               yield* followThread(session, {
-                threadId,
+                threadId: ref,
                 machine,
                 timeoutMs,
                 activity: false,
-                fromNow: false,
+                afterPosition: -1,
               }),
             );
           }
           if (flags.wait) {
             const waited = yield* waitThreads(session, {
-              threads: [threadId],
+              threads: [ref],
               any: false,
               timeoutMs,
             });
@@ -530,15 +565,29 @@ const runSend = (flags: Command.Command.Config.Infer<typeof sendFlags>, mode: st
     if (message === undefined) return yield* usageError("The message is empty.");
     const timeoutMs = yield* timeoutMsOf(flags.timeout, 10 * 60_000);
     const machine = optional(flags.machine);
+    if (flags.json && flags.follow) return yield* usageError(JSON_WITH_FOLLOW);
     return yield* withStudioMcp(flags, (session) =>
       Effect.gen(function* () {
+        // Read before sending, so a reply that lands at once is still printed.
+        const before = flags.follow
+          ? yield* newestPosition(session, {
+              threadId: threadIdFromRef(flags.thread),
+              machine,
+              view: "messages",
+            })
+          : -1;
         const sent = yield* session.callTool(
           "studio_thread_send",
           buildThreadSendArguments({ thread: flags.thread, message, mode, machine }),
         );
         const threadId = isRecord(sent) ? text(sent.threadId, threadIdFromRef(flags.thread)) : "";
+        const ref = threadRefOf(sent, threadIdFromRef(flags.thread));
         const held = isRecord(sent) && sent.queueHeld === true;
-        if (flags.json && !flags.follow && !flags.wait) return yield* printJson(sent);
+        if (flags.json && (!flags.wait || held)) {
+          yield* printJson(sent);
+          if (held) yield* setExitCode(1);
+          return;
+        }
         if (!flags.json && isRecord(sent)) {
           yield* Console.log(
             held
@@ -552,17 +601,17 @@ const runSend = (flags: Command.Command.Config.Infer<typeof sendFlags>, mode: st
         if (flags.follow) {
           return yield* finishWaiting(
             yield* followThread(session, {
-              threadId,
+              threadId: ref,
               machine,
               timeoutMs,
               activity: false,
-              fromNow: true,
+              afterPosition: before,
             }),
           );
         }
         if (flags.wait) {
           const waited = yield* waitThreads(session, {
-            threads: [threadId],
+            threads: [ref],
             any: false,
             timeoutMs,
           });
@@ -775,7 +824,7 @@ const waitCommand = Command.make("wait", {
       const timeoutMs = yield* timeoutMsOf(flags.timeout, 10 * 60_000);
       return yield* withStudioMcp(flags, (session) =>
         waitThreads(session, {
-          threads: flags.threads.map(String),
+          threads: flags.threads.map((thread) => threadIdFromRef(String(thread))),
           any: flags.any,
           timeoutMs,
         }).pipe(Effect.flatMap((result) => printWaited(result, flags.json))),
@@ -804,14 +853,27 @@ const followCommand = Command.make("follow", {
   Command.withHandler(
     Effect.fn("cli.thread.follow")(function* (flags) {
       const timeoutMs = yield* timeoutMsOf(flags.timeout, 60 * 60_000);
+      const target = {
+        threadId: threadIdFromRef(flags.thread),
+        machine: optional(flags.machine),
+      };
       return yield* withStudioMcp(flags, (session) =>
-        followThread(session, {
-          threadId: threadIdFromRef(flags.thread),
-          machine: optional(flags.machine),
-          timeoutMs,
-          activity: flags.activity,
-          fromNow: !flags.history,
-        }).pipe(Effect.flatMap(finishWaiting)),
+        Effect.gen(function* () {
+          const afterPosition = flags.history
+            ? -1
+            : yield* newestPosition(session, {
+                ...target,
+                view: flags.activity ? "activity" : "messages",
+              });
+          return yield* finishWaiting(
+            yield* followThread(session, {
+              ...target,
+              timeoutMs,
+              activity: flags.activity,
+              afterPosition,
+            }),
+          );
+        }),
       );
     }, reportToolErrors),
   ),

@@ -110,7 +110,7 @@ specwithcode thread stop <thread>
 
 A thread is named by its id or by the `studio://thread/...` link a command printed. A project is named by its id, its title or its folder; left out, it is the project that holds the current directory.
 
-Add `--json` to any of these for the tool's own result. Exit codes: 0 done, 1 refused or failed, 2 timed out while waiting. A timeout stops the waiting, never the thread.
+Add `--json` to any of these for the tool's own result. `--follow` prints text, so it is refused together with `--json`; use `--wait`. Exit codes: 0 done, 1 refused or failed, 2 timed out while waiting. A timeout stops the waiting, never the thread.
 
 ```bash
 thread=$(specwithcode thread start -m "Bump the patch version" --json | jq -r .threadId)

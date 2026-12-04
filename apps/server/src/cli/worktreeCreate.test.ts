@@ -4,70 +4,62 @@ import * as Effect from "effect/Effect";
 import { PROJECTS, runCliAgainst, withFakeStudio } from "./studioMcp.testkit.ts";
 
 describe("worktree verbs against a running app", () => {
-  it.effect(
-    "creates an app-owned worktree bound to a new idle thread and prints its folder",
-    () => {
-      let reads = 0;
-      return withFakeStudio(
-        {
-          studio_project_list: () => PROJECTS,
-          studio_thread_launch: () => ({
-            threadId: "thread-3",
-            projectId: "project-1",
-            runId: null,
-            status: null,
-          }),
-          studio_thread_wait: () => ({
-            threadId: "thread-3",
-            runId: null,
-            status: "preparing",
-            timedOut: true,
-          }),
-          // The folder is known only once preparation ends.
-          studio_thread_read: () => {
-            reads += 1;
-            return {
-              thread:
-                reads < 2
-                  ? { worktreePath: null, branch: null }
-                  : { worktreePath: "/wt/spike", branch: "spike" },
-              items: [],
-            };
-          },
+  // On the real clock: the command sleeps between its reads of the thread.
+  it.live("creates an app-owned worktree bound to a new idle thread and prints its folder", () => {
+    let reads = 0;
+    return withFakeStudio(
+      {
+        studio_project_list: () => PROJECTS,
+        studio_thread_launch: () => ({
+          threadId: "thread-3",
+          projectId: "project-1",
+          runId: null,
+          status: null,
+        }),
+        // The folder is known only once preparation ends.
+        studio_thread_read: () => {
+          reads += 1;
+          return {
+            thread:
+              reads < 2
+                ? { worktreePath: null, branch: null }
+                : { worktreePath: "/wt/spike", branch: "spike" },
+            items: [],
+          };
         },
-        (studio) =>
-          Effect.gen(function* () {
-            const run = yield* runCliAgainst(studio, [
-              "worktree",
-              "create",
-              "--project",
-              "/work/shop",
-              "--branch",
-              "spike",
-              "--base",
-              "develop",
-              "--json",
-            ]);
-            assert.strictEqual(run.failure, null);
-            assert.strictEqual(run.exitCode, 0);
-            assert.deepStrictEqual(JSON.parse(run.out), {
-              threadId: "thread-3",
-              worktreePath: "/wt/spike",
-              branch: "spike",
+      },
+      (studio) =>
+        Effect.gen(function* () {
+          const run = yield* runCliAgainst(studio, [
+            "worktree",
+            "create",
+            "--project",
+            "/work/shop",
+            "--branch",
+            "spike",
+            "--base",
+            "develop",
+            "--json",
+          ]);
+          assert.strictEqual(run.failure, null);
+          assert.strictEqual(run.exitCode, 0);
+          assert.deepStrictEqual(JSON.parse(run.out), {
+            threadId: "thread-3",
+            worktreePath: "/wt/spike",
+            branch: "spike",
+            projectId: "project-1",
+          });
+          assert.deepStrictEqual(studio.calls[1], {
+            name: "studio_thread_launch",
+            args: {
               projectId: "project-1",
-            });
-            assert.deepStrictEqual(studio.calls[1], {
-              name: "studio_thread_launch",
-              args: {
-                projectId: "project-1",
-                title: "spike",
-                workspaceStrategy: { type: "worktree", baseRef: "develop", branch: "spike" },
-              },
-            });
-          }),
-      );
-    },
-  );
+              title: "spike",
+              workspaceStrategy: { type: "worktree", baseRef: "develop", branch: "spike" },
+            },
+          });
+        }),
+    );
+  });
 
   it.effect("exits 1 and passes on the app's note when the thread got no worktree", () =>
     withFakeStudio(
@@ -77,11 +69,6 @@ describe("worktree verbs against a running app", () => {
           threadId: "thread-4",
           projectId: "project-1",
           workspaceNotice: "Use worktrees is off for this project.",
-        }),
-        studio_thread_wait: () => ({ timedOut: true }),
-        studio_thread_read: () => ({
-          thread: { worktreePath: "/work/shop", branch: "main" },
-          items: [],
         }),
       },
       (studio) =>
@@ -95,6 +82,12 @@ describe("worktree verbs against a running app", () => {
             "spike",
           ]);
           assert.include(run.err, "Use worktrees is off for this project.");
+          assert.strictEqual(run.exitCode, 1);
+          // No worktree is coming, so the command never polls for one.
+          assert.deepStrictEqual(
+            studio.calls.map((call) => call.name),
+            ["studio_project_list", "studio_thread_launch"],
+          );
         }),
     ),
   );
