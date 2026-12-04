@@ -6,6 +6,9 @@ import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import {
   describeProviderUpdateResult,
+  describeProviderVersionChange,
+  isNotApplicableRow,
+  summarizeProviderUpdateBatch,
   providerUpdateCommandInput,
   providerUpdateSkipReason,
   runProviderUpdateBatch,
@@ -15,6 +18,8 @@ import {
 } from "./ProviderUpdatesAction.logic";
 import { ProviderInstanceIcon } from "./chat/ProviderInstanceIcon";
 import { Button } from "./ui/button";
+import { Spinner } from "./ui/spinner";
+import { cn } from "~/lib/utils";
 import { Checkbox } from "./ui/checkbox";
 import {
   Dialog,
@@ -40,36 +45,48 @@ export function ProviderUpdatePlan({
   const [selected, setSelected] = useState(() => new Set(initialSelection));
   const [results, setResults] = useState<Record<string, ProviderUpdateRowResult>>({});
   const [busy, setBusy] = useState(false);
+  const [summary, setSummary] = useState<string | null>(null);
   const pending = useRef(false);
   const cancelled = useRef(false);
   const eligible = rows.filter((row) => !row.reason);
+  const listed = rows.filter((row) => !isNotApplicableRow(row));
+  const notApplicable = rows.filter(isNotApplicableRow);
   const chosen = eligible.filter((row) => selected.has(row.key));
   // `force` is only sent from a row's "Update anyway" after an in-use refusal.
   const start = async (snapshot: readonly ProviderUpdatePlanRow[] = chosen, force = false) => {
-    if (pending.current || snapshot.length === 0) return;
+    if (pending.current) return;
+    if (snapshot.length === 0) {
+      setSummary("Nothing selected. Tick a machine that can be updated.");
+      return;
+    }
     pending.current = true;
+    setSummary(null);
+    const outcomes: Record<string, ProviderUpdateRowResult> = {};
     cancelled.current = false;
     setBusy(true);
     onBusyChange?.(true);
     setResults((old) => ({
       ...old,
-      ...Object.fromEntries(snapshot.map((row) => [row.key, { text: "Queued" }])),
+      ...Object.fromEntries(
+        snapshot.map((row) => [row.key, { text: "Queued", tone: "progress" as const }]),
+      ),
     }));
     try {
       await runProviderUpdateBatch(
         snapshot,
         async (row) => {
-          setResults((old) => ({ ...old, [row.key]: { text: "Updating…" } }));
+          setResults((old) => ({ ...old, [row.key]: { text: "Updating…", tone: "progress" } }));
           try {
             const outcome = await run(row, force);
+            outcomes[row.key] = outcome;
             setResults((old) => ({ ...old, [row.key]: outcome }));
           } catch (error) {
-            setResults((old) => ({
-              ...old,
-              [row.key]: {
-                text: `Failed: ${error instanceof Error ? error.message : String(error)}`,
-              },
-            }));
+            const failed: ProviderUpdateRowResult = {
+              text: `Failed: ${error instanceof Error ? error.message : String(error)}`,
+              tone: "error",
+            };
+            outcomes[row.key] = failed;
+            setResults((old) => ({ ...old, [row.key]: failed }));
           }
         },
         () => cancelled.current,
@@ -79,11 +96,14 @@ export function ProviderUpdatePlan({
           Object.fromEntries(
             Object.entries(old).map(([key, value]) => [
               key,
-              value.text === "Queued" ? { text: "Cancelled before starting" } : value,
+              value.text === "Queued"
+                ? { text: "Cancelled before starting", tone: "warning" as const }
+                : value,
             ]),
           ),
         );
     } finally {
+      setSummary(summarizeProviderUpdateBatch(Object.values(outcomes)));
       pending.current = false;
       setBusy(false);
       onBusyChange?.(false);
@@ -106,7 +126,7 @@ export function ProviderUpdatePlan({
           Select eligible connected machines
         </Button>
         <div className="space-y-2">
-          {rows.map((row) => (
+          {listed.map((row) => (
             <label
               key={row.key}
               data-provider-update-row=""
@@ -147,13 +167,26 @@ export function ProviderUpdatePlan({
                   </span>
                 </div>
                 <div className="text-muted-foreground">
-                  {row.provider.version ?? "Unknown"} →{" "}
-                  {row.provider.versionAdvisory?.latestVersion ?? "Unknown"} · {row.instanceId}
+                  {describeProviderVersionChange(
+                    row.provider.version,
+                    row.provider.versionAdvisory?.latestVersion,
+                  )}{" "}
+                  · {row.instanceId}
                 </div>
                 <div className="break-words font-mono text-xs leading-4 text-muted-foreground">
                   {row.provider.versionAdvisory?.updateCommand ?? "External installer"}
                 </div>
-                <div role="status" className="pt-1 text-xs">
+                <div
+                  role="status"
+                  data-tone={results[row.key]?.tone ?? "idle"}
+                  className={cn(
+                    "flex items-center gap-1.5 pt-1 text-xs",
+                    results[row.key]?.tone === "success" && "text-success-foreground",
+                    results[row.key]?.tone === "warning" && "text-warning-foreground",
+                    results[row.key]?.tone === "error" && "text-destructive-foreground",
+                  )}
+                >
+                  {results[row.key]?.tone === "progress" && <Spinner className="size-3" />}
                   {results[row.key]?.text ?? row.reason ?? "Ready"}
                 </div>
                 {results[row.key]?.inUse && !busy && (
@@ -173,6 +206,12 @@ export function ProviderUpdatePlan({
               </div>
             </label>
           ))}
+          {notApplicable.length > 0 && (
+            <p className="text-xs text-muted-foreground" data-provider-update-not-applicable="">
+              Not installed or turned off on{" "}
+              {notApplicable.map((row) => row.machineLabel).join(", ")}. Nothing to update there.
+            </p>
+          )}
           {rows.length === 0 && (
             <p className="text-sm">
               No matching provider snapshots. Connect the machine and refresh Providers.
@@ -186,6 +225,11 @@ export function ProviderUpdatePlan({
         </p>
       </DialogPanel>
       <DialogFooter>
+        {summary && !busy && (
+          <p role="status" className="mr-auto self-center text-sm" data-provider-update-summary="">
+            {summary}
+          </p>
+        )}
         {busy && (
           <Button
             variant="outline"

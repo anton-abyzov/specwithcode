@@ -1026,6 +1026,7 @@ export function EnvironmentProviderSettings({
             environmentId={environmentId}
             instanceId={row.instanceId}
             instance={row.instance}
+            provider={liveProvider}
             readOnly={readOnly}
           />
           {!readOnly &&

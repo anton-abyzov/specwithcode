@@ -597,6 +597,7 @@ export function ProviderInstanceCard({
     enabled,
   );
   const updateCommand = versionAdvisory?.updateCommand ?? null;
+  const [advisoryOpen, setAdvisoryOpen] = useState(false);
   const hasCompatibilityWarning =
     compatibility !== undefined &&
     compatibility.status !== "supported" &&
@@ -770,7 +771,7 @@ export function ProviderInstanceCard({
         : "Limited support"
     : summary.detail;
   const versionAdvisoryNode = versionAdvisory ? (
-    <Popover>
+    <Popover open={advisoryOpen} onOpenChange={setAdvisoryOpen}>
       <Tooltip>
         <TooltipTrigger
           render={
@@ -820,7 +821,11 @@ export function ProviderInstanceCard({
               variant="outline"
               className="w-full"
               disabled={isUpdating}
-              onClick={onRunVersionAction}
+              onClick={() => {
+                // The update dialog opens next; this popover must not sit over it.
+                setAdvisoryOpen(false);
+                onRunVersionAction();
+              }}
             >
               {isUpdating ? <Spinner /> : <DownloadIcon />}
               {isUpdating
