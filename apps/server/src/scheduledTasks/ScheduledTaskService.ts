@@ -56,6 +56,7 @@ import { routeUnnamedLaunch } from "../project/TracksLaunch.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { checkedPrompt, isModelPinned, runScheduledTaskCheck } from "./ScheduledTaskCheck.ts";
 import { dispatchFailureReason, reasonLine } from "./dispatchFailureReason.ts";
+import { githubGuardSaveProblem, normalizeGithubGuard } from "./githubPullRequestGuard.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
@@ -1806,8 +1807,13 @@ export const layer = Layer.effect(
                         prefix: input.schedule.signature.prefix,
                       },
                 maxDeliveryAgeMinutes: input.schedule.maxDeliveryAgeMinutes ?? null,
+                ...(input.schedule.github == null
+                  ? {}
+                  : { github: normalizeGithubGuard(input.schedule.github) }),
               }
             : input.schedule;
+        const guardProblem = schedule.type === "webhook" ? githubGuardSaveProblem(schedule) : null;
+        if (guardProblem !== null) return yield* taskError(guardProblem, { taskId: id });
         const webhook =
           input.schedule.type === "webhook"
             ? yield* Effect.gen(function* () {

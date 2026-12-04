@@ -645,7 +645,11 @@ function TaskForm({
     const liveTask = tasks.data?.tasks.find((task) => task.id === draft.task?.id);
     const schedule = scheduleFromDraft(
       draft.schedule.mode === "webhook" && liveTask?.schedule.type === "webhook"
-        ? { ...draft.schedule, signature: liveTask.schedule.signature }
+        ? {
+            ...draft.schedule,
+            signature: liveTask.schedule.signature,
+            github: liveTask.schedule.github ?? null,
+          }
         : draft.schedule,
     );
     if (

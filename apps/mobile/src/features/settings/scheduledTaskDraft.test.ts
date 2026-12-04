@@ -59,6 +59,23 @@ describe("scheduleDraftForTask", () => {
     });
   });
 
+  it("keeps a GitHub guard configured elsewhere on save", () => {
+    const signature = {
+      header: "x-hub-signature-256",
+      encoding: "hex",
+      prefix: "sha256=",
+    } as const;
+    const github = {
+      repositories: ["anton-abyzov/specwithcode"],
+      authors: ["anton-abyzov"],
+      cooldownMinutes: null,
+    };
+    const saved = scheduleFromDraft(
+      scheduleDraftForTask({ schedule: { type: "webhook", signature, github } }),
+    );
+    expect(saved).toEqual({ type: "webhook", signature, maxDeliveryAgeMinutes: null, github });
+  });
+
   it("keeps a webhook signature on save without sending a secret", () => {
     const signature = {
       header: "x-hub-signature-256",
