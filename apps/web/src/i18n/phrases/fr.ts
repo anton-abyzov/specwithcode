@@ -17,6 +17,7 @@ import { deviceStepsFr } from "./deviceSteps/fr";
 import { previewUnreachableFr } from "./previewUnreachable/fr";
 import { guidedAddFr } from "./guidedAdd/fr";
 import { starNoticeFr } from "./starNotice/fr";
+import { featureLoadFr } from "./featureLoad/fr";
 
 /** French Settings titles and labels. "fil" for thread, as in the message catalog. */
 export const fr: PhraseCatalog = {
@@ -28,6 +29,7 @@ export const fr: PhraseCatalog = {
   ...previewUnreachableFr,
   ...guidedAddFr,
   ...starNoticeFr,
+  ...featureLoadFr,
   ...handoffFr,
   ...iphoneFr,
   ...machineLabelsFr,

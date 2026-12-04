@@ -1326,9 +1326,7 @@ const make = Effect.gen(function* () {
   const emitChange = (settings: ServerSettings) =>
     PubSub.publish(changesPubSub, settings).pipe(Effect.asVoid);
 
-  // Seeds recorded in the journal but not yet in the settings file. The cache
-  // below holds the file plus these, so every read, snapshot and change event
-  // shows one view, and every write saves them.
+  // Journaled seeds not yet in the settings file; the cache below holds both.
   const pendingOverrides = yield* makePendingProjectOverrides(settingsPath);
 
   const readConfigExists = fs.exists(settingsPath).pipe(
@@ -1378,7 +1376,8 @@ const make = Effect.gen(function* () {
     );
 
   const writeSettingsAtomically = Effect.fnUntraced(
-    function* (settings: ServerSettings) {
+    // `holdsPending`: written from the cached settings, so it saves every pending seed.
+    function* (settings: ServerSettings, holdsPending: boolean) {
       yield* Ref.set(
         lastWrittenDiscoverableFlagsRef,
         Object.fromEntries(
@@ -1402,7 +1401,7 @@ const make = Effect.gen(function* () {
 
       return yield* writeFileStringAtomically({
         filePath: settingsPath,
-        contents: `${sparseSettingsJson}\n`,
+        contents: `${pendingOverrides.recordIn(sparseSettingsJson, holdsPending)}\n`,
       }).pipe(
         Effect.provideService(FileSystem.FileSystem, fs),
         Effect.provideService(Path.Path, pathService),
@@ -1644,7 +1643,7 @@ const make = Effect.gen(function* () {
       ? yield* moveInlineBitbucketTokens(simplified)
       : simplified;
     if (migrated !== loaded) {
-      yield* writeSettingsAtomically(migrated);
+      yield* writeSettingsAtomically(migrated, false);
     }
     return migrated;
   });
@@ -2354,7 +2353,7 @@ const make = Effect.gen(function* () {
               yield* dropUnusedTombstone;
               return yield* Effect.failCause(materializedExit.cause);
             }
-            const writeExit = yield* Effect.exit(writeSettingsAtomically(next));
+            const writeExit = yield* Effect.exit(writeSettingsAtomically(next, true));
             if (Exit.isFailure(writeExit)) {
               yield* rollbackSecretChanges;
               yield* dropUnusedTombstone;
@@ -2363,7 +2362,6 @@ const make = Effect.gen(function* () {
             return materializedExit.value;
           }),
         );
-        // The file now holds every pending seed: `current` came from the cache.
         yield* pendingOverrides.saved;
         yield* Cache.set(settingsCache, cacheKey, next);
         yield* emitChange(next);

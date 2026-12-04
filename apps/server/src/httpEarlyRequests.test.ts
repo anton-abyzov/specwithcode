@@ -123,6 +123,40 @@ describe("holdEarlyHttpRequests", () => {
     expect(await response.text()).toBe("handled /kept");
   });
 
+  it("frees every place of a client that went away with several requests waiting", async () => {
+    const { server, url } = await listen();
+    const { port } = server.address() as NodeNet.AddressInfo;
+    // A second request that kept its place after its client left would, over
+    // this many connections, leave a single place for everyone who comes next.
+    for (let index = 0; index < MAX_EARLY_HTTP_REQUESTS; index += 1) {
+      // Two requests on one connection: the second waits behind the first.
+      const serverSide = new Promise<NodeNet.Socket>((resolve) =>
+        server.once("connection", (socket) => socket.once("data", () => resolve(socket))),
+      );
+      const client = NodeNetRuntime.connect(port, "127.0.0.1");
+      client.on("error", () => undefined);
+      const one = `GET /gone-${index} HTTP/1.1\r\nHost: early\r\n\r\n`;
+      client.write(one + one);
+      const socket = await serverSide;
+      // Both requests came in one write; let the server take them in.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const closed = new Promise<void>((resolve) => socket.once("close", () => resolve()));
+      client.destroy();
+      await closed;
+    }
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    const arrived = requestsSeen(server, 2);
+    const kept = [fetch(`${url}/kept-1`), fetch(`${url}/kept-2`)];
+    await arrived;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    server.on("request", (request, response) => {
+      response.end(`handled ${request.url}`);
+    });
+    const responses = await Promise.all(kept);
+    expect(responses.map((response) => response.status)).toEqual([200, 200]);
+  });
+
   it("answers 503 once too many requests are waiting", async () => {
     const { server, url } = await listen();
     const arrived = requestsSeen(server, MAX_EARLY_HTTP_REQUESTS);

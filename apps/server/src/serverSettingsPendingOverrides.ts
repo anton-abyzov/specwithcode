@@ -11,14 +11,22 @@
  * The settings service owns the ordering. It admits a seed and runs every
  * ordinary write under the same lock, keeps its cached settings as the file
  * plus these patches, and calls `saved` once a full write holds them.
+ *
+ * Replay is exact. Each journal starts with a header naming a random id, and
+ * a settings write that holds the journal's patches records that id inside
+ * the same atomic file replacement (`recordIn`). A journal that outlives its
+ * save, because removing it failed or the server was killed first, carries
+ * the id the settings file records and is removed at start without replay.
  */
 import { ProjectId, ProjectSettingsOverrideChange } from "@specweave-studio/contracts";
 import type { ServerSettings, ServerSettingsPatch } from "@specweave-studio/contracts";
 import { applyServerSettingsPatch } from "@specweave-studio/shared/serverSettings";
 import * as Cause from "effect/Cause";
+import * as Crypto from "effect/Crypto";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Option from "effect/Option";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
@@ -41,12 +49,41 @@ const JournalLine = Schema.Struct({
 const encodeJournalLine = Schema.encodeEffect(Schema.fromJsonString(JournalLine));
 const decodeJournalLineExit = Schema.decodeUnknownExit(Schema.fromJsonString(JournalLine));
 
+/** The first line of a journal: the id a settings file records once it holds the patches. */
+const JournalHeader = Schema.Struct({ journal: Schema.String });
+const encodeJournalHeader = Schema.encodeEffect(Schema.fromJsonString(JournalHeader));
+const decodeJournalHeader = Schema.decodeUnknownOption(Schema.fromJsonString(JournalHeader));
+
+/**
+ * The key a settings file records the last saved journal under. Only this
+ * module reads and writes it; the settings schema ignores it.
+ */
+const SAVED_JOURNAL_KEY = "savedProjectSettingsJournal";
+const SavedJournalRecord = Schema.Struct({
+  [SAVED_JOURNAL_KEY]: Schema.optionalKey(Schema.String),
+});
+const decodeSavedJournalRecord = Schema.decodeUnknownOption(
+  Schema.fromJsonString(SavedJournalRecord),
+);
+
 export const pendingProjectOverridesJournalPath = (settingsPath: string) =>
   `${settingsPath}.pending-overrides.jsonl`;
+
+/** The journal id a settings file records as saved, if any. */
+const readRecordedJournalId = (fs: FileSystem.FileSystem, settingsPath: string) =>
+  fs.readFileString(settingsPath).pipe(
+    Effect.map((raw) =>
+      Option.getOrUndefined(
+        decodeSavedJournalRecord(raw).pipe(Option.map((r) => r[SAVED_JOURNAL_KEY])),
+      ),
+    ),
+    Effect.catch(() => Effect.succeed(undefined)),
+  );
 
 export const makePendingProjectOverrides = (settingsPath: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
+    const crypto = yield* Crypto.Crypto;
     const journalPath = pendingProjectOverridesJournalPath(settingsPath);
 
     // Accepted in this order and not yet in a saved settings file.
@@ -55,9 +92,21 @@ export const makePendingProjectOverrides = (settingsPath: string) =>
     // remove call when there is nothing to remove.
     let journalMayExist = true;
     // A journal whose patches are already in the settings file but that could
-    // not be removed. Nothing is appended to it: a later replay would lay those
-    // old patches over newer settings.
+    // not be removed. Nothing is appended to it: its id is recorded as saved,
+    // so a restart would skip anything added.
     let journalStale = false;
+    // The id of the journal this server appends to, from its header. Undefined
+    // when the next seed starts a new journal, or for a journal left by an
+    // older app, which has no header.
+    let journalId: string | undefined;
+    // The journal id the settings file records as saved. Every later write
+    // keeps it, so a journal that outlives its save stays recognisable. Read
+    // before anything can write the file, and only when a journal is there.
+    let recordedJournalId: string | undefined = (yield* fs
+      .exists(journalPath)
+      .pipe(Effect.orElseSucceed(() => true)))
+      ? yield* readRecordedJournalId(fs, settingsPath)
+      : undefined;
     let failedSaves = 0;
     let saveScheduled = false;
 
@@ -80,17 +129,26 @@ export const makePendingProjectOverrides = (settingsPath: string) =>
           yield* removeJournal;
           journalStale = false;
         }
-        const line = `${yield* encodeJournalLine({ changes })}\n`;
+        // A new journal is created with its header in the same write, and
+        // never over a file already there.
+        const newId = journalId === undefined ? yield* crypto.randomUUIDv4 : undefined;
+        const header =
+          newId === undefined ? "" : `${yield* encodeJournalHeader({ journal: newId })}\n`;
+        const line = `${header}${yield* encodeJournalLine({ changes })}\n`;
         // Written, not synced: the line survives a killed server, as the
         // project row it belongs to does (SQLite WAL, synchronous NORMAL). A
         // sync here would cost about 4 ms on every project creation.
         yield* Effect.scoped(
           Effect.gen(function* () {
-            const file = yield* fs.open(journalPath, { flag: "a", mode: 0o600 });
+            const file = yield* fs.open(journalPath, {
+              flag: newId === undefined ? "a" : "wx",
+              mode: 0o600,
+            });
             yield* file.writeAll(new TextEncoder().encode(line));
           }),
         );
         journalMayExist = true;
+        if (newId !== undefined) journalId = newId;
         patches = [...patches, { projectSettingsOverrideChanges: changes }];
       });
 
@@ -127,10 +185,26 @@ export const makePendingProjectOverrides = (settingsPath: string) =>
         return { before: current, after: next };
       });
 
-    /** A full settings write holding every pending patch has landed. */
+    /**
+     * Adds the saved-journal record to a settings file's JSON. `holdsPending`
+     * says whether the write holds every pending patch (a write from the
+     * cached settings) or only what the file held (a migration on load).
+     */
+    const recordIn = (settingsJson: string, holdsPending: boolean) => {
+      const id = holdsPending ? (journalId ?? recordedJournalId) : recordedJournalId;
+      if (id === undefined) return settingsJson;
+      const entry = `${JSON.stringify(SAVED_JOURNAL_KEY)}: ${JSON.stringify(id)}`;
+      return settingsJson.trim() === "{}"
+        ? `{\n  ${entry}\n}`
+        : settingsJson.replace(/^\{\n/, `{\n  ${entry},\n`);
+    };
+
+    /** A full settings write holding every pending patch, recorded by `recordIn`, has landed. */
     const saved = Effect.suspend(() => {
       patches = [];
       failedSaves = 0;
+      recordedJournalId = journalId ?? recordedJournalId;
+      journalId = undefined;
       if (!journalMayExist) return Effect.void;
       return removeJournal.pipe(
         Effect.tap(() =>
@@ -155,8 +229,10 @@ export const makePendingProjectOverrides = (settingsPath: string) =>
 
     /**
      * Loads the journal a server that stopped before its save left behind.
-     * A line that does not decode, such as one cut short by a crash, is
-     * skipped with a warning. Returns how many patches it loaded.
+     * A journal whose id the settings file records is already saved and is
+     * removed without replay. A line that does not decode, such as one cut
+     * short by a crash, is skipped with a warning. Returns how many patches
+     * it loaded.
      */
     const recover = Effect.gen(function* () {
       const raw = yield* fs.readFileString(journalPath).pipe(
@@ -175,10 +251,17 @@ export const makePendingProjectOverrides = (settingsPath: string) =>
         journalMayExist = false;
         return 0;
       }
-      const recovered: Array<ServerSettingsPatch> = [];
       const lines = raw.split("\n");
+      const header = Option.getOrUndefined(decodeJournalHeader(lines[0] ?? ""));
+      if (header !== undefined && header.journal === recordedJournalId) {
+        yield* saved;
+        return 0;
+      }
+      // A journal from an older app has no header and is replayed as it is.
+      journalId = header?.journal;
+      const recovered: Array<ServerSettingsPatch> = [];
       for (const [index, line] of lines.entries()) {
-        if (line.trim().length === 0) continue;
+        if (line.trim().length === 0 || (index === 0 && header !== undefined)) continue;
         const decoded = decodeJournalLineExit(line);
         if (Exit.isSuccess(decoded)) {
           recovered.push({ projectSettingsOverrideChanges: decoded.value.changes });
@@ -249,6 +332,7 @@ export const makePendingProjectOverrides = (settingsPath: string) =>
     return {
       overlay,
       admit,
+      recordIn,
       saved,
       recover,
       scheduleSave,
