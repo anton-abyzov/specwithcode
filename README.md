@@ -132,6 +132,8 @@ The composer’s access selector also controls a provider’s **Allow All** sett
   specwithcode agent-context --json   # every command and tool, for an agent to read
   ```
 
+  <img src="assets/readme/cli.gif" width="800" alt="A real terminal session. One command starts a thread and prints the agent's reply, a second sends a follow-up and waits, then the thread list, a weekday routine and the count of tools the app offers." />
+
   See [threads, worktrees and routines from the command line](docs/user/command-line.md#threads-worktrees-and-routines).
 
 - **Add a machine**: run SpecWithCode on it, then pair it. Being reachable is not permission; every machine and browser is paired separately. To pair a browser:
