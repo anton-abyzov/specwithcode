@@ -377,8 +377,8 @@ it.layer(NodeServices.layer)("project overrides applied before they are saved", 
    * same server; `close` says whether it stops gracefully or is abandoned
    * like a killed process. Then a new server starts over the same folder.
    */
-  const saveLeavingJournal = (
-    after: (serverSettings: Service) => Effect.Effect<unknown, unknown>,
+  const saveLeavingJournal = <E>(
+    after: (serverSettings: Service) => Effect.Effect<unknown, E>,
     close: boolean,
   ) =>
     Effect.gen(function* () {

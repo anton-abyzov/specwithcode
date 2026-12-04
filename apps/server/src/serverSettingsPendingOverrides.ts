@@ -51,6 +51,7 @@ const decodeJournalLineExit = Schema.decodeUnknownExit(Schema.fromJsonString(Jou
 
 /** The first line of a journal: the id a settings file records once it holds the patches. */
 const JournalHeader = Schema.Struct({ journal: Schema.String });
+const encodeJournalHeader = Schema.encodeEffect(Schema.fromJsonString(JournalHeader));
 const decodeJournalHeader = Schema.decodeUnknownOption(Schema.fromJsonString(JournalHeader));
 
 /**
@@ -131,7 +132,8 @@ export const makePendingProjectOverrides = (settingsPath: string) =>
         // A new journal is created with its header in the same write, and
         // never over a file already there.
         const newId = journalId === undefined ? yield* crypto.randomUUIDv4 : undefined;
-        const header = newId === undefined ? "" : `${JSON.stringify({ journal: newId })}\n`;
+        const header =
+          newId === undefined ? "" : `${yield* encodeJournalHeader({ journal: newId })}\n`;
         const line = `${header}${yield* encodeJournalLine({ changes })}\n`;
         // Written, not synced: the line survives a killed server, as the
         // project row it belongs to does (SQLite WAL, synchronous NORMAL). A

@@ -34,6 +34,7 @@ const file = {
   threadRef,
   cwd: "/repo",
   path: "/repo/notes.md",
+  line: undefined,
 };
 
 let renderer: ReactTestRenderer | undefined;
