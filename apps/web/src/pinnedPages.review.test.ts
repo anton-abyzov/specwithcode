@@ -1,12 +1,16 @@
 // Review fixes for 1626 T-04 (Gemini 4 Neon, PR #1247 at 5c6a1fc5f): findings 2, 3 and 5.
-import { scopeThreadRef } from "@specweave-studio/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@specweave-studio/client-runtime/environment";
 import { type EnvironmentId, ThreadId } from "@specweave-studio/contracts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { type ClosedViewEntry, useClosedViewStore } from "./closedViewStore";
 import { pageSurface, pageSurfaceId, pinnedPageState, restorePageSurface } from "./pinnedPages";
 import { reopenClosedView } from "./reopenClosedView";
-import { selectThreadRightPanelState, useRightPanelStore } from "./rightPanelStore";
+import {
+  closeRestoredPanels,
+  selectThreadRightPanelState,
+  useRightPanelStore,
+} from "./rightPanelStore";
 
 const ref = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-A"));
 const PAGE_ID = "thread-a-1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d-html";
@@ -82,12 +86,15 @@ describe("finding 5: only this thread's html attachments", () => {
     const threadB = "thread-b-1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d-html";
     expect(pageSurface("thread-A", { ...report, attachmentId: threadB })).toBeNull();
     expect(
-      restorePageSurface({
-        id: pageSurfaceId(threadB),
-        kind: "page",
-        threadId: "thread-A",
-        reference: { ...report, attachmentId: threadB },
-      }),
+      restorePageSurface(
+        {
+          id: pageSurfaceId(threadB),
+          kind: "page",
+          threadId: "thread-A",
+          reference: { ...report, attachmentId: threadB },
+        },
+        "thread-A",
+      ),
     ).toBeNull();
   });
 
@@ -180,5 +187,53 @@ describe("finding 3: a cached link to a deleted page", () => {
       }),
     ).toBe("unavailable");
     expect(pinnedPageState({ src: null, failed: true })).toBe("checking");
+  });
+});
+
+// Review 6 finding 2: a page tab comes back only into the thread it was saved for.
+describe("restored page tabs belong to the owning thread", () => {
+  const savedForA = () => pageSurface("thread-A", report)!;
+
+  it("restorePageSurface refuses a page saved for another thread", () => {
+    expect(restorePageSurface(savedForA(), "thread-A")).toEqual(savedForA());
+    expect(restorePageSurface(savedForA(), "thread-B")).toBeNull();
+  });
+
+  it("the right panel drops a page tab saved under another thread's panel", () => {
+    const refB = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-B"));
+    const restored = closeRestoredPanels({
+      [scopedThreadKey(refB)]: {
+        isOpen: true,
+        activeSurfaceId: savedForA().id,
+        surfaces: [savedForA(), { id: "diff", kind: "diff" }],
+      },
+      [scopedThreadKey(ref)]: { isOpen: true, activeSurfaceId: null, surfaces: [savedForA()] },
+    });
+    expect(restored[scopedThreadKey(refB)]?.surfaces).toEqual([{ id: "diff", kind: "diff" }]);
+    expect(restored[scopedThreadKey(ref)]?.surfaces).toEqual([savedForA()]);
+  });
+
+  it("closed-tab history drops a page entry whose thread is not the page's", async () => {
+    const refB = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-B"));
+    await reloadClosedViews([
+      { id: "foreign", kind: "panel-tab", threadRef: refB, surface: savedForA() },
+      pageEntry("own", savedForA()),
+    ]);
+    expect(useClosedViewStore.getState().entries.map((entry) => entry.id)).toEqual(["own"]);
+  });
+
+  it("reopen refuses a page entry whose thread is not the page's", async () => {
+    const refB = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-B"));
+    useClosedViewStore.setState({
+      entries: [{ id: "foreign", kind: "panel-tab", threadRef: refB, surface: savedForA() }],
+    });
+    const [entry] = useClosedViewStore.getState().entries;
+    await expect(
+      reopenClosedView(entry!, { workspaceAvailable: true, openPreview: (() => {}) as never }),
+    ).resolves.toBe(false);
+    expect(useClosedViewStore.getState().entries).toEqual([]);
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refB).surfaces,
+    ).toEqual([]);
   });
 });

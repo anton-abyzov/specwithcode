@@ -191,11 +191,14 @@ describe("pinned pages", () => {
   });
 
   it("rebuilds a restored surface field by field, without extra fields", () => {
-    const restored = restorePageSurface({
-      ...pageSurface("thread-A", report),
-      sandbox: "allow-same-origin",
-      reference: { ...report, stage: true, url: "https://example.com" },
-    });
+    const restored = restorePageSurface(
+      {
+        ...pageSurface("thread-A", report),
+        sandbox: "allow-same-origin",
+        reference: { ...report, stage: true, url: "https://example.com" },
+      },
+      "thread-A",
+    );
     expect(restored).toEqual(pageSurface("thread-A", report));
   });
 

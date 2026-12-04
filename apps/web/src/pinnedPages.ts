@@ -98,11 +98,15 @@ export function pageSurface(
 /**
  * A saved `page` surface read back from storage, rebuilt field by field so a
  * damaged or hand-edited entry cannot carry anything else into the panel.
+ * `ownerThreadId` is the thread whose panel or history holds the entry.
  */
-export function restorePageSurface(saved: unknown): PageSurface | null {
+export function restorePageSurface(saved: unknown, ownerThreadId: string): PageSurface | null {
   if (!saved || typeof saved !== "object") return null;
   const entry = saved as Partial<Record<keyof PageSurface, unknown>>;
   if (entry.kind !== "page" || typeof entry.threadId !== "string") return null;
+  // Only into the thread it was saved for: the owner comes from the panel or history entry
+  // that holds it, never from the saved page itself.
+  if (entry.threadId !== ownerThreadId) return null;
   const reference = entry.reference as Partial<Record<keyof PinnedPageReference, unknown>> | null;
   if (!reference || typeof reference !== "object") return null;
   if (!isThreadPageId(entry.threadId, reference.attachmentId)) return null;

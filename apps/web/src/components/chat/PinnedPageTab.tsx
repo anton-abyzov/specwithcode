@@ -7,6 +7,7 @@ import { useTx } from "../../i18n";
 import { PINNED_PAGE_MISSING_TEXT, pinnedPageState, type PageSurface } from "../../pinnedPages";
 import { useAssetUrlRefresh } from "~/assets/assetUrls";
 import { useFilesystemReadAccess } from "~/state/filesystem";
+import { usePreparedConnection } from "~/state/session";
 
 import { HtmlRenderDocument, type HtmlRenderFileTarget } from "../files/BrowserDocumentFrame";
 import { Button } from "../ui/button";
@@ -39,9 +40,12 @@ function usePageCheck(environmentId: EnvironmentId, attachmentId: string, title:
     [attachmentId, fileName],
   );
   const ask = useAssetUrlRefresh(environmentId, resource);
+  // Right after a restart the tab can open before its server is connected; asking then gets no
+  // answer at all, so the check waits for the connection instead of recording that non-answer.
+  const connected = usePreparedConnection(environmentId)._tag === "Some";
   const [check, setCheck] = useState<{ url: string | null } | { error: unknown }>();
   useEffect(() => {
-    if (check !== undefined) return;
+    if (!connected || check !== undefined) return;
     let current = true;
     ask().then(
       (url) => {
@@ -54,7 +58,7 @@ function usePageCheck(environmentId: EnvironmentId, attachmentId: string, title:
     return () => {
       current = false;
     };
-  }, [ask, check]);
+  }, [ask, check, connected]);
   return check;
 }
 

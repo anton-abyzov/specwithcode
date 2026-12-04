@@ -150,11 +150,8 @@ interface RightPanelStoreState {
   openFile: (ref: ScopedThreadRef, relativePath: string, line?: number) => void;
   openAttachment: (ref: ScopedThreadRef, attachment: ChatFileAttachment) => void;
   /** Pins a page as a tab, or focuses its tab when it is already pinned. */
-  openPage: (
-    ref: ScopedThreadRef,
-    reference: Parameters<typeof pageSurface>[1],
-    threadId?: string,
-  ) => void;
+  /** The page belongs to `ref`'s own thread; another thread's page is refused. */
+  openPage: (ref: ScopedThreadRef, reference: Parameters<typeof pageSurface>[1]) => void;
   openPullRequest: (
     ref: ScopedThreadRef,
     target: {
@@ -493,11 +490,15 @@ export function closeRestoredPanels(
     Object.entries(byThreadKey).flatMap(([threadKey, threadState]) => {
       if (isPullRequestsPanelKey(threadKey)) return [];
       if (!threadState || typeof threadState !== "object") return [];
-      // Saved page tabs are rebuilt field by field; a damaged one is dropped.
+      // Saved page tabs are rebuilt field by field; a damaged one, or one saved for another
+      // thread, is dropped.
+      const ownerThreadId = parseScopedThreadKey(threadKey)?.threadId ?? null;
       const surfaces = (Array.isArray(threadState.surfaces) ? threadState.surfaces : []).flatMap(
         (surface): RightPanelSurface[] =>
           (surface as { kind?: unknown })?.kind === "page"
-            ? [restorePageSurface(surface)].filter((page) => page !== null)
+            ? [ownerThreadId === null ? null : restorePageSurface(surface, ownerThreadId)].filter(
+                (page) => page !== null,
+              )
             : [surface],
       );
       const dismissed = Array.isArray(threadState.dismissedDeviceSurfaceIds)
@@ -829,9 +830,9 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             );
           }),
         ),
-      openPage: (ref, reference, threadId = ref.threadId) =>
+      openPage: (ref, reference) =>
         set((state) => {
-          const surface = pageSurface(threadId, reference);
+          const surface = pageSurface(ref.threadId, reference);
           if (surface === null) return state;
           return userAction(state, scopedThreadKey(ref), (current) =>
             upsertSurface(current, surface),

@@ -95,7 +95,7 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
         (surface.url === undefined || typeof surface.url === "string")
       );
     case "page":
-      return restorePageSurface(surface) !== null;
+      return restorePageSurface(surface, view.threadRef.threadId) !== null;
     default:
       return false;
   }
@@ -112,7 +112,7 @@ export function sanitizeClosedViewEntries(entries: unknown): ClosedViewEntry[] {
     .filter(isPersistentView)
     .map((entry) => {
       if (entry.kind !== "panel-tab" || entry.surface.kind !== "page") return entry;
-      return { ...entry, surface: restorePageSurface(entry.surface)! };
+      return { ...entry, surface: restorePageSurface(entry.surface, entry.threadRef.threadId)! };
     });
 }
 

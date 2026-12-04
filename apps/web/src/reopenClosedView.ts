@@ -146,13 +146,13 @@ export async function reopenClosedView(
       break;
     case "page": {
       // A damaged entry is dropped here, so it cannot stay first in line and block every reopen.
-      const page = restorePageSurface(surface);
+      const page = restorePageSurface(surface, ref.threadId);
       if (page === null) {
         if ("id" in view && typeof view.id === "string")
           useClosedViewStore.getState().remove(view.id);
         return false;
       }
-      panels.openPage(ref, page.reference, page.threadId);
+      panels.openPage(ref, page.reference);
       break;
     }
     default:
