@@ -22,8 +22,9 @@ const failures = [];
 const expect = (ok, message) => {
   if (!ok) failures.push(message);
 };
-const REPORT = "fixture-thread-report.html";
-const GONE = "fixture-thread-gone.html";
+const REPORT = "fixture-thread-3f6a1c2e-9b7d-4e21-8a55-0c4d2e7f9a10-html";
+const GONE = "fixture-thread-gone-5b2e-html";
+const OFFLINE = "fixture-thread-offline-7c1d-html";
 
 for (const theme of ["light", "dark"]) {
   const context = await browser.newContext({
@@ -59,6 +60,25 @@ for (const theme of ["light", "dark"]) {
   expect(pinned.sandbox === transcript.sandbox, `${theme}: sandbox differs from transcript`);
   expect(pinned.allow === null, `${theme}: pinned frame has extra powers: ${pinned.allow}`);
   expect(pinned.path === transcript.path, `${theme}: frame address differs`);
+
+  // The tab scrolls the whole page: its frame takes the page's measured height.
+  const scroller = page.locator(`[data-pinned-page="${REPORT}"]`);
+  await page.waitForFunction((id) => {
+    const frame = document.querySelector(`[data-pinned-page="${id}"] iframe`);
+    return frame && frame.getBoundingClientRect().height > 1000;
+  }, REPORT);
+  const reach = await scroller.evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+    const frame = node.querySelector("iframe").getBoundingClientRect();
+    const box = node.getBoundingClientRect();
+    return { frameBottom: frame.bottom, boxBottom: box.bottom, left: frame.left - box.left };
+  });
+  expect(reach.frameBottom <= reach.boxBottom, `${theme}: page end not reachable`);
+  expect(reach.left >= 12, `${theme}: no gutter (${reach.left}px)`);
+  await page.screenshot({ path: NodePath.join(output, `pinned-page-end-${theme}.png`) });
+  await scroller.evaluate((node) => {
+    node.scrollTop = 0;
+  });
 
   // Pinning again focuses the existing tab.
   await pin.click();
@@ -96,6 +116,17 @@ for (const theme of ["light", "dark"]) {
     window.panelState().surfaces.map((surface) => surface.id),
   );
   expect(JSON.stringify(after) === JSON.stringify([`page:${REPORT}`]), `${theme}: close ${after}`);
+
+  // Any other failure keeps the page: "Unable to load" with a retry, never "no longer available".
+  await page.locator(`[data-pin-page="${OFFLINE}"]`).click();
+  const unavailable = page.locator(`[data-pinned-page-unavailable="${OFFLINE}"]`);
+  await unavailable.waitFor();
+  expect(
+    !(await unavailable.innerText()).includes("no longer available"),
+    `${theme}: an unreachable page is called missing`,
+  );
+  await unavailable.getByRole("button", { name: "Try again" }).waitFor();
+  await unavailable.getByRole("button", { name: "Close" }).click();
 
   // Unpin is the tab's close button.
   await page.locator("[data-right-panel-tab-list] [data-active-tab=true]").hover();

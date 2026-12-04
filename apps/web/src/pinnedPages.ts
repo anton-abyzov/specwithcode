@@ -16,7 +16,7 @@ import {
 } from "@specweave-studio/shared/htmlRender";
 
 /** The reference fields a pinned page keeps; measured heights and stage flags are not needed. */
-export type PinnedPageReference = Pick<HtmlRenderReference, "attachmentId" | "title" | "height">;
+type PinnedPageReference = Pick<HtmlRenderReference, "attachmentId" | "title" | "height">;
 
 export interface PageSurface {
   readonly id: `page:${string}`;
@@ -26,11 +26,14 @@ export interface PageSurface {
   readonly reference: PinnedPageReference;
 }
 
-/** Attachment ids are `<thread segment>-<uuid>[.<ext>]`: no separators, no traversal. */
-const ATTACHMENT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,255}$/;
+/**
+ * Attachment ids are `<thread segment>-<uuid>[-<ext>]` (`attachmentStore.ts`): letters, digits,
+ * `_` and `-`. The server refuses any id with a dot or a slash, so a tab never holds one.
+ */
+const ATTACHMENT_ID_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,255}$/;
 
 const isAttachmentId = (value: unknown): value is string =>
-  typeof value === "string" && ATTACHMENT_ID_PATTERN.test(value) && !value.includes("..");
+  typeof value === "string" && ATTACHMENT_ID_PATTERN.test(value);
 
 const clampHeight = (value: unknown): number =>
   typeof value === "number" && Number.isFinite(value)
@@ -86,18 +89,33 @@ export function restorePageSurface(saved: unknown): PageSurface | null {
   return surface !== null && entry.id === surface.id ? surface : null;
 }
 
-export type PinnedPageState = "loading" | "ready" | "missing";
+type PinnedPageState = "loading" | "ready" | "checking" | "missing" | "unavailable";
+
+/** The server's answer for an attachment that is no longer on disk. */
+export function isMissingPageError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { _tag?: unknown })._tag === "AssetAttachmentNotFoundError"
+  );
+}
 
 /**
- * What the tab shows. The server refuses a link for an attachment that is gone,
- * so a failed link means the page no longer exists.
+ * What the tab shows. A failed link is asked for once more to learn why: only
+ * the server's "attachment not found" means the page is gone. Any other
+ * failure (no connection yet, no file access) leaves the tab in place with a
+ * retry, so a good page is never offered for closing as missing.
  */
 export function pinnedPageState(input: {
   readonly src: string | null;
   readonly failed: boolean;
+  /** The second ask's error, or undefined while it has not answered. */
+  readonly failure?: { readonly error: unknown } | undefined;
 }): PinnedPageState {
   if (input.src !== null) return "ready";
-  return input.failed ? "missing" : "loading";
+  if (!input.failed) return "loading";
+  if (input.failure === undefined) return "checking";
+  return isMissingPageError(input.failure.error) ? "missing" : "unavailable";
 }
 
 export const PINNED_PAGE_MISSING_TEXT = "This page is no longer available";

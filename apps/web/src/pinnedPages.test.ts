@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { useClosedViewStore } from "./closedViewStore";
 import {
+  isMissingPageError,
   PINNED_PAGE_MISSING_TEXT,
   pageSurface,
   pageSurfaceId,
@@ -16,8 +17,16 @@ import { selectThreadRightPanelState, useRightPanelStore } from "./rightPanelSto
 
 const ref = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-A"));
 const key = scopedThreadKey(ref);
-const report = { attachmentId: "thread-A-1b2c3d4e.html", title: "Release report", height: 640 };
-const other = { attachmentId: "thread-A-9f8e7d6c.html", title: "Speed comparison", height: 400 };
+const report = {
+  attachmentId: "thread-a-1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d-html",
+  title: "Release report",
+  height: 640,
+};
+const other = {
+  attachmentId: "thread-a-9f8e7d6c-5b4a-4392-8170-6f5e4d3c2b1a-html",
+  title: "Speed comparison",
+  height: 400,
+};
 
 const panel = () => selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, ref);
 
@@ -152,9 +161,9 @@ describe("pinned pages", () => {
                 reference: { attachmentId: "mismatch.html", title: "x" },
               },
               {
-                id: "page:x.html",
+                id: "page:x-html",
                 kind: "page",
-                reference: { attachmentId: "x.html", title: "x" },
+                reference: { attachmentId: "x-html", title: "x" },
               },
               { id: "diff", kind: "diff" },
             ],
@@ -169,11 +178,12 @@ describe("pinned pages", () => {
 
   it("refuses references that cannot name an attachment and bounds the rest", () => {
     expect(pageSurface("thread-A", { attachmentId: "../secret", title: "x" })).toBeNull();
-    expect(pageSurface("thread-A", { attachmentId: "a/b.html", title: "x" })).toBeNull();
+    expect(pageSurface("thread-A", { attachmentId: "a/b-html", title: "x" })).toBeNull();
+    expect(pageSurface("thread-A", { attachmentId: "report.html", title: "x" })).toBeNull();
     expect(pageSurface("", report)).toBeNull();
     expect(
-      pageSurface("thread-A", { attachmentId: "ok.html", title: "   ", height: 99_999 })?.reference,
-    ).toEqual({ attachmentId: "ok.html", title: "Page", height: HTML_RENDER_MAX_HEIGHT });
+      pageSurface("thread-A", { attachmentId: "ok-html", title: "   ", height: 99_999 })?.reference,
+    ).toEqual({ attachmentId: "ok-html", title: "Page", height: HTML_RENDER_MAX_HEIGHT });
 
     useRightPanelStore.getState().openPage(ref, { attachmentId: "../secret", title: "x" });
     expect(panel().surfaces).toEqual([]);
@@ -188,10 +198,24 @@ describe("pinned pages", () => {
     expect(restored).toEqual(pageSurface("thread-A", report));
   });
 
-  it("shows the missing state when the attachment no longer exists", () => {
+  it("calls a page missing only when the server says its attachment is gone", () => {
     expect(pinnedPageState({ src: null, failed: false })).toBe("loading");
     expect(pinnedPageState({ src: "https://host/asset", failed: false })).toBe("ready");
-    expect(pinnedPageState({ src: null, failed: true })).toBe("missing");
+    // A failed link is asked for once more before anything is said.
+    expect(pinnedPageState({ src: null, failed: true })).toBe("checking");
+    expect(
+      pinnedPageState({
+        src: null,
+        failed: true,
+        failure: { error: { _tag: "AssetAttachmentNotFoundError" } },
+      }),
+    ).toBe("missing");
+    // No connection yet, no file access, or anything else: the page stays, with a retry.
+    for (const error of [{ _tag: "EnvironmentConnectionError" }, new Error("offline"), "no link"]) {
+      expect(pinnedPageState({ src: null, failed: true, failure: { error } })).toBe("unavailable");
+    }
+    expect(isMissingPageError({ _tag: "AssetAttachmentNotFoundError" })).toBe(true);
+    expect(isMissingPageError(null)).toBe(false);
     expect(PINNED_PAGE_MISSING_TEXT).toBe("This page is no longer available");
   });
 });

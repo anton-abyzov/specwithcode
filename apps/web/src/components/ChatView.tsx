@@ -15499,7 +15499,7 @@ export default function ChatView(props: ChatViewProps) {
           environmentId={activeThread.environmentId}
           surface={renderedRightPanelSurface}
           threadRef={activeThreadTarget}
-          cwd={activeWorkspaceRoot}
+          cwd={gitCwd}
           onClose={() => closeRightPanelSurface(renderedRightPanelSurface)}
         />
       </Suspense>

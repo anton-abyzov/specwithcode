@@ -121,7 +121,8 @@ A report or presentation page in a chat also has **Pin to side panel**, beside *
 - The tab's close button unpins it. A closed tab can be reopened like any other panel tab.
 - The tab is saved with the panel's other tabs (`studio:right-panel-state:v2`), so it is still there after the app restarts. As with every panel, the panel itself comes back closed; opening it shows the tab.
 - The tab draws the page with the transcript's own frame (`HtmlRenderDocument`): the same `sandbox="allow-scripts allow-forms"`, the same content policy from the server, and no sound or fullscreen, even for a presentation page. The frame's address is fixed to the page's attachment, so a pinned page cannot move to another version. Evidence links open only for a page pinned in its own thread, as in the transcript.
-- If the page's attachment is gone, the tab says "This page is no longer available" and offers Close.
+- If the server answers that the page's attachment is gone, the tab says "This page is no longer available" and offers Close. Any other failure to load (no connection yet, no file access) shows "Unable to load" with Try again, so a good page is never offered for closing as missing.
+- The tab scrolls the whole page: as in the focused reader, the frame takes the page's measured height.
 
 Code: `apps/web/src/pinnedPages.ts` (the `page` surface, its validation when read back from storage), `apps/web/src/components/chat/PinnedPageTab.tsx` (the tab body), the button in `apps/web/src/components/chat/HtmlRenderFrame.tsx`. Headless check: start `node node_modules/vite-plus/bin/vp dev --config apps/web/tests/pinned-page/vite.config.ts`, then run `node apps/web/tests/pinned-page/shoot.mjs <new output folder>`.
 

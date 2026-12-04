@@ -1,9 +1,11 @@
 import type { EnvironmentId, ScopedThreadRef } from "@specweave-studio/contracts";
+import { htmlRenderFileName } from "@specweave-studio/shared/htmlRender";
 import { FileTextIcon } from "lucide-react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { useTx } from "../../i18n";
 import { PINNED_PAGE_MISSING_TEXT, pinnedPageState, type PageSurface } from "../../pinnedPages";
+import { useAssetUrlRefresh } from "~/assets/assetUrls";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 
 import { HtmlRenderDocument, type HtmlRenderFileTarget } from "../files/BrowserDocumentFrame";
@@ -13,6 +15,50 @@ import { useHtmlRenderSrc } from "./HtmlRenderFrame";
 /** The tab-strip icon of a pinned page. */
 export function PinnedPageTabIcon() {
   return <FileTextIcon className="size-3 shrink-0" />;
+}
+
+/** As the focused reader does: the frame takes the page's height, up to this. */
+const MAX_DOCUMENT_HEIGHT = 50_000;
+
+/**
+ * A failed link asked for once more, for the server's reason: only "attachment
+ * not found" means the page is gone (see `pinnedPageState`).
+ */
+function useFailureReason(
+  environmentId: EnvironmentId,
+  attachmentId: string,
+  title: string,
+  failed: boolean,
+) {
+  const fileName = htmlRenderFileName(title);
+  const resource = useMemo(
+    () => ({
+      _tag: "attachment" as const,
+      attachmentId,
+      fileName,
+      mimeType: "text/html",
+      disposition: "inline" as const,
+    }),
+    [attachmentId, fileName],
+  );
+  const ask = useAssetUrlRefresh(environmentId, resource);
+  const [failure, setFailure] = useState<{ readonly error: unknown }>();
+  useEffect(() => {
+    if (!failed) return;
+    let current = true;
+    ask().then(
+      (url) => {
+        if (current) setFailure({ error: url === null ? "no link" : "link on retry" });
+      },
+      (error: unknown) => {
+        if (current) setFailure({ error });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [ask, failed]);
+  return failed ? failure : undefined;
 }
 
 /**
@@ -29,9 +75,18 @@ export function PinnedPageTab(props: {
   readonly cwd?: string | null | undefined;
   readonly onClose: () => void;
 }) {
+  const [attempt, setAttempt] = useState(0);
+  // A retry starts the page afresh: a new link, a new reason.
+  return <PinnedPageBody key={attempt} {...props} onRetry={() => setAttempt((n) => n + 1)} />;
+}
+
+function PinnedPageBody(
+  props: Parameters<typeof PinnedPageTab>[0] & { readonly onRetry: () => void },
+) {
   const tx = useTx();
-  const { attachmentId, title } = props.surface.reference;
+  const { attachmentId, title, height } = props.surface.reference;
   const { src, failed } = useHtmlRenderSrc(props.environmentId, attachmentId, title);
+  const failure = useFailureReason(props.environmentId, attachmentId, title, failed);
   const { canReadFiles } = useFilesystemReadAccess(props.environmentId);
   const ownThread = props.surface.threadId === props.threadRef.threadId;
   const fileTarget = useMemo<HtmlRenderFileTarget | undefined>(
@@ -41,36 +96,53 @@ export function PinnedPageTab(props: {
         : undefined,
     [ownThread, props.threadRef, props.cwd, canReadFiles],
   );
-  const state = pinnedPageState({ src, failed });
-  if (state === "missing") {
+  const [contentHeight, setContentHeight] = useState<number>();
+  const state = pinnedPageState({ src, failed, failure });
+  if (state === "missing" || state === "unavailable") {
     return (
       <div
         className="flex h-full w-full min-w-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
-        data-pinned-page-missing={attachmentId}
+        data-pinned-page-missing={state === "missing" ? attachmentId : undefined}
+        data-pinned-page-unavailable={state === "unavailable" ? attachmentId : undefined}
       >
-        <p className="text-sm text-muted-foreground">{tx(PINNED_PAGE_MISSING_TEXT)}</p>
-        <Button variant="outline" size="sm" onClick={props.onClose}>
-          {tx("Close")}
-        </Button>
+        <p className="text-sm text-muted-foreground">
+          {state === "missing" ? tx(PINNED_PAGE_MISSING_TEXT) : `Unable to load ${title}`}
+        </p>
+        <div className="flex gap-2">
+          {state === "unavailable" ? (
+            <Button variant="outline" size="sm" onClick={props.onRetry}>
+              {tx("Try again")}
+            </Button>
+          ) : null}
+          <Button variant="outline" size="sm" onClick={props.onClose}>
+            {tx("Close")}
+          </Button>
+        </div>
       </div>
     );
   }
   return (
     <div
-      className="flex h-full w-full min-h-0 min-w-0 flex-1 flex-col"
+      className="h-full w-full min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain px-4 pt-4 pb-16"
       data-pinned-page={attachmentId}
     >
       {src !== null ? (
-        // Keyed by attachment: a different page is a new frame, never a navigation of this one.
-        <HtmlRenderDocument
-          key={attachmentId}
-          src={src}
-          title={title}
-          className="block min-h-0 w-full flex-1"
-          fileTarget={fileTarget}
-        />
+        <div
+          className="html-report-document"
+          style={{ height: Math.min(MAX_DOCUMENT_HEIGHT, contentHeight ?? height) }}
+        >
+          {/* Keyed by attachment: a different page is a new frame, never a navigation of this one. */}
+          <HtmlRenderDocument
+            key={attachmentId}
+            src={src}
+            title={title}
+            className="block size-full"
+            onContentHeight={setContentHeight}
+            fileTarget={fileTarget}
+          />
+        </div>
       ) : (
-        <p className="p-6 text-sm text-muted-foreground" role="status">
+        <p className="text-sm text-muted-foreground" role="status">
           {tx("Loading page…")}
         </p>
       )}

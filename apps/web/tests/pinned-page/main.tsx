@@ -21,11 +21,12 @@ document.documentElement.classList.toggle("dark", search.get("theme") === "dark"
 const threadRef = { environmentId: "fixture", threadId: "fixture-thread" } as never;
 const PAGES = [
   {
-    attachmentId: "fixture-thread-report.html",
+    attachmentId: "fixture-thread-3f6a1c2e-9b7d-4e21-8a55-0c4d2e7f9a10-html",
     title: "Season setup and registration",
     height: 1500,
   },
-  { attachmentId: "fixture-thread-gone.html", title: "Old draft", height: 600 },
+  { attachmentId: "fixture-thread-gone-5b2e-html", title: "Old draft", height: 600 },
+  { attachmentId: "fixture-thread-offline-7c1d-html", title: "Weekly numbers", height: 600 },
 ];
 
 function Panel() {
