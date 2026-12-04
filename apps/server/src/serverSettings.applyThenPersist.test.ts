@@ -231,7 +231,9 @@ it.layer(NodeServices.layer)("project overrides applied before they are saved", 
         projectSettingsOverrideChanges: { [second]: { set: { defaultAutoPull: true } } },
       });
       const published = yield* changes.pipe(
-        Stream.filter((snapshot) => snapshot.projectSettingsOverrides[second]?.defaultAutoPull),
+        Stream.filter(
+          (snapshot) => snapshot.projectSettingsOverrides[second]?.defaultAutoPull === true,
+        ),
         Stream.runHead,
       );
       assert.equal(

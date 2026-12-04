@@ -200,7 +200,7 @@ export const makePendingProjectOverrides = (settingsPath: string) =>
      * calls `saved` once it lands. A failure keeps the patches and the
      * journal; the next write or timer retries.
      */
-    const saveWith = (persist: Effect.Effect<unknown, unknown>): Effect.Effect<void> =>
+    const saveWith = <E>(persist: Effect.Effect<unknown, E>): Effect.Effect<void> =>
       Effect.suspend(() =>
         patches.length === 0
           ? Effect.void
