@@ -21,14 +21,13 @@
 // commands, panes, stats or toasts. The receipt lists each mod's result.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
-import * as NodeModule from "node:module";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import * as NodeURL from "node:url";
 
-import { buildFixtures, PERMISSION_EVENTS } from "./example-fixtures.mjs";
+import { runExampleCases } from "./example-cases.mjs";
+import { buildFixtures, PERMISSION_EVENTS, SIGNED_OUT_WITH_READINGS } from "./example-fixtures.mjs";
 import {
   approveListedMods,
+  loadAppModule,
   reportDir,
   root,
   serverBin,
@@ -38,24 +37,10 @@ import {
 
 const out = reportDir(process.argv[2], "studio-mod-examples");
 
-// The host's own message and tree checks, so a tree is judged by the code
-// that decides whether the app draws it. The file is TypeScript with no
-// runtime imports; Node turns it into JavaScript here.
-const protocol = await (async () => {
-  const source = NodeFS.readFileSync(NodePath.join(root, "apps/web/src/mods/protocol.ts"), "utf8");
-  const emitWarning = process.emitWarning;
-  process.emitWarning = () => {};
-  const code = NodeModule.stripTypeScriptTypes(source, { mode: "transform" });
-  process.emitWarning = emitWarning;
-  const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "studio-mod-protocol-"));
-  const file = NodePath.join(directory, "protocol.mjs");
-  NodeFS.writeFileSync(file, code);
-  try {
-    return await import(NodeURL.pathToFileURL(file).href);
-  } finally {
-    NodeFS.rmSync(directory, { recursive: true, force: true });
-  }
-})();
+// The host's own message and tree checks and its worker script, so a mod is
+// judged by the code that decides whether the app runs and draws it.
+const protocol = await loadAppModule("apps/web/src/mods/protocol.ts");
+const { buildModScript } = await loadAppModule("apps/web/src/mods/sandbox.ts");
 
 const examplesDir = NodePath.join(root, "examples/mods");
 const names = NodeFS.readdirSync(examplesDir, { withFileTypes: true })
@@ -97,6 +82,25 @@ for (const name of names) {
     fail(name, `the module is ${Buffer.byteLength(source)} bytes, not well under 256 KB`);
 }
 
+// 2. Cases the browser pass cannot reach: readings in a combination the
+// fixtures do not hold, and behaviour over hours, on a clock the case moves.
+const sources = new Map(
+  names
+    .filter((name) => results.get(name).problems.length === 0)
+    .map((name) => [
+      name,
+      NodeFS.readFileSync(NodePath.join(examplesDir, name, "register.js"), "utf8"),
+    ]),
+);
+const cases = await runExampleCases({ buildModScript, protocol, sources });
+for (const { mod, title, problem } of cases) {
+  if (problem !== null) fail(mod, `case "${title}": ${problem}`);
+}
+for (const name of new Set(cases.map((entry) => entry.mod))) {
+  const own = cases.filter((entry) => entry.mod === name);
+  pass(name, `${own.filter((entry) => entry.problem === null).length} of ${own.length} cases hold`);
+}
+
 // Every message a mod's frame posts to the app, recorded beside the app's own listener.
 const recordModMessages = () => {
   if (window !== window.top) return;
@@ -119,7 +123,7 @@ const recordModMessages = () => {
   };
 };
 
-const runnable = names.filter((name) => results.get(name).problems.length === 0);
+const runnable = names.filter((name) => sources.has(name));
 const app = await startPrivateApp({
   initScript: recordModMessages,
   prepare: ({ modsDir }) => {
@@ -214,19 +218,23 @@ const receipt = {
   mods: [],
 };
 let crashed = null;
+const stopped = new Set();
 try {
   await waitForPendingMods(page, origin, runnable);
   await approveListedMods(page, runnable);
   await page.goto(origin + "/");
   for (const name of runnable) {
     const started = await waitForMessage(name, 0, (data) => data?.type === "started", 30000);
-    if (started === null) fail(name, "the mod never started");
-    else pass(name, "started in the sandbox");
+    if (started === null) {
+      fail(name, "the mod never started");
+      stopped.add(name);
+    } else pass(name, "started in the sandbox");
   }
 
   for (const name of runnable) {
     const result = results.get(name);
-    if (result.problems.length > 0) continue;
+    // A failed case does not spare a mod the browser pass.
+    if (stopped.has(name)) continue;
     const commands = (await logSince(name, 0))
       .map((entry) => protocol.parseFrameMessage(entry.data))
       .filter((message) => message?.type === "command.register");
@@ -279,6 +287,9 @@ try {
         }
         if (hasData && pane.text === panes.get(command.name).emptyText)
           fail(name, `${set} fixtures: pane "${pane.id}" shows none of the data`);
+        // The signed-out provider's old readings are the fullest in the small set.
+        if (set === "small" && pane.text.includes(`${SIGNED_OUT_WITH_READINGS.percent}%`))
+          fail(name, `pane "${pane.id}" shows a signed-out provider's old reading as live`);
         // The largest data must replace the small data, or this pass proves nothing.
         if (set === "small") panes.get(command.name).smallText = pane.text;
         else if (hasData && pane.text === panes.get(command.name).smallText)
@@ -316,6 +327,11 @@ try {
         const meant = data.stats.filter((stat) => stat?.count > 0).length;
         if (kept !== meant) fail(name, "the app dropped a stat the mod reported");
       }
+    }
+    for (const { data } of log) {
+      const said = data?.type === "ui.status" || data?.type === "ui.toast" ? data.text : null;
+      if (typeof said === "string" && said.includes(SIGNED_OUT_WITH_READINGS.name))
+        fail(name, `a signed-out provider's old reading was announced: "${said}"`);
     }
     const toasts = log.filter(({ data }) => data?.type === "ui.toast").map(({ at }) => at);
     if (toasts.some((at, index) => index >= 3 && at - toasts[index - 3] < 10_000))

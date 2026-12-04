@@ -1,6 +1,7 @@
-// Counts the sessions on this machine that wait for you (an approval, an
-// answer, a plan review) as one sidebar icon, and lists them newest first in
-// a table where pressing a row opens that session.
+// Counts the sessions on this machine that need you (an approval, an answer,
+// a plan review, a failed run, a sign-in, a usage limit) as one sidebar icon,
+// and lists them newest first with what each waits for. Pressing a row opens
+// that session.
 export function register(on) {
   const MAX_ROWS = 40;
   let threads = [];
@@ -32,7 +33,8 @@ export function register(on) {
         glyph: "waiting",
         count: waiting().length,
         label: "Needs you",
-        detail: "Sessions waiting for an approval, an answer or a plan review. Press to see them.",
+        detail:
+          "Sessions that need you: an approval, an answer, a plan review or a run that stopped. Press to see them.",
         onPress: () => show($),
       },
     ]);

@@ -1,7 +1,7 @@
 {
   "name": "needs-me",
   "version": "1.0.0",
-  "description": "Counts the sessions waiting on you in the sidebar and opens any of them with one press",
+  "description": "Counts the sessions that need you in the sidebar, says what each waits for and opens any of them with one press",
   "main": "./register.js",
   "permissions": ["threads:read", "threads:open"]
 }

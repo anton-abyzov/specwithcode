@@ -42,14 +42,14 @@ export function register(on) {
         ? h(
             "Text",
             { tone: "muted" },
-            `${clean} other ${clean === 1 ? "project is" : "projects are"} clean and level with upstream.`,
+            `${clean} other ${clean === 1 ? "project is" : "projects are"} clean, with nothing ahead or behind.`,
           )
         : null;
     if (rows.length === 0)
       return h(
         "Text",
         { tone: "success" },
-        `All ${git.projects.length} projects are clean and level with their upstream.`,
+        `All ${git.projects.length} projects are clean, with nothing ahead or behind.`,
       );
     const count = (value, tone) => (value > 0 ? h("Badge", { tone }, String(value)) : "-");
     return h(
@@ -66,7 +66,11 @@ export function register(on) {
         ]),
       }),
       cleanLine,
-      h("Text", { tone: "muted" }, "Behind and ahead are as of each project's last fetch."),
+      h(
+        "Text",
+        { tone: "muted" },
+        "Behind and ahead are as of each project's last fetch. A branch with no upstream has neither.",
+      ),
       git.truncated ? h("Text", { tone: "muted" }, "More projects exist than fit here.") : null,
     );
   });

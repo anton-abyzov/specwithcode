@@ -51,6 +51,9 @@ const USAGE_SERIES = [
   [93, 41],
 ];
 
+/** The signed-out provider of the small set; no other reading is at its percent. */
+export const SIGNED_OUT_WITH_READINGS = { name: "Gemini", percent: 97 };
+
 const usage = (codexWeekly, claudeSession) => ({
   providers: [
     {
@@ -88,6 +91,24 @@ const usage = (codexWeekly, claudeSession) => ({
       ],
     },
     { name: "Claude 2", signedIn: false, usedPercent: null, resetsAt: null, windows: [] },
+    // Signed out, with the readings the host last had for it: the host sends
+    // both. It is the fullest of all, and no mod may show it as a live reading.
+    {
+      name: SIGNED_OUT_WITH_READINGS.name,
+      signedIn: false,
+      usedPercent: SIGNED_OUT_WITH_READINGS.percent,
+      resetsAt: hoursAhead(2),
+      windows: [
+        {
+          kind: "weekly",
+          label: "Weekly",
+          usedPercent: SIGNED_OUT_WITH_READINGS.percent,
+          resetsAt: hoursAhead(2),
+        },
+        // Passes 90% between the readings, which must raise no toast.
+        { kind: "session", label: "Session", usedPercent: codexWeekly, resetsAt: hoursAhead(2) },
+      ],
+    },
   ],
   truncated: false,
 });

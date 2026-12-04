@@ -30,7 +30,8 @@ export function register(on) {
         provider,
         usable: provider.signedIn !== false && provider.usedPercent !== null,
         room: provider.usedPercent === null ? null : Math.round(100 - provider.usedPercent),
-        limit: fullest === undefined ? "-" : clip(fullest.label, 30),
+        // A signed-out provider's last readings are old; only its state is shown.
+        limit: fullest === undefined || provider.signedIn === false ? "-" : clip(fullest.label, 30),
       };
     });
     return [
@@ -88,7 +89,7 @@ export function register(on) {
               ? h("Badge", { tone: "muted" }, "No reading")
               : h("Badge", { tone: roomTone(row.room) }, `${row.room}% free`),
           row.limit,
-          resetIn(row.provider.resetsAt),
+          row.provider.signedIn === false ? "-" : resetIn(row.provider.resetsAt),
         ]),
       }),
       usage.truncated ? h("Text", { tone: "muted" }, "More providers are on than fit here.") : null,

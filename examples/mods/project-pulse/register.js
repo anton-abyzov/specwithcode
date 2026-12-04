@@ -21,6 +21,7 @@ export function register(on) {
       if (!rows.has(name))
         rows.set(name, {
           name,
+          folders: 0,
           branch: null,
           changed: null,
           open: 0,
@@ -33,8 +34,12 @@ export function register(on) {
     };
     for (const project of git) {
       const entry = row(project.project);
-      entry.branch = project.branch ?? "detached head";
-      entry.changed = project.changedFiles;
+      // Two projects can share a title; their rows cannot be told apart, so
+      // they are one row that says so and sums both.
+      entry.folders += 1;
+      entry.branch =
+        entry.folders > 1 ? `${entry.folders} projects` : (project.branch ?? "detached head");
+      entry.changed = (entry.changed ?? 0) + project.changedFiles;
       for (const pullRequest of project.pullRequests) {
         if (pullRequest.state !== "open") continue;
         entry.open += 1;

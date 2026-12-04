@@ -1,10 +1,14 @@
 // Shows how full each provider's usage limits are and when each one resets:
 // a table of providers, a bar per limit window, and the fullest provider as
-// a short text in the sidebar. It reads percent and reset time only.
+// a short text in the sidebar. It reads percent and reset time only. A
+// provider that is signed out is listed as signed out: the readings the app
+// last had for it are old, so they are not shown.
 export function register(on) {
   const MAX_DETAILS = 8;
   const MAX_WINDOWS = 4;
   let usage = { providers: [], truncated: false };
+  // A reading counts while the provider is signed in, or the app cannot tell.
+  const live = (provider) => provider.signedIn !== false && provider.usedPercent !== null;
 
   const clip = (text, max) => {
     const value = String(text ?? "");
@@ -26,9 +30,7 @@ export function register(on) {
 
   // The sidebar names the fullest provider, the one to watch.
   const publish = ($) => {
-    const fullest = usage.providers
-      .filter((provider) => provider.usedPercent !== null)
-      .sort((a, b) => b.usedPercent - a.usedPercent)[0];
+    const fullest = usage.providers.filter(live).sort((a, b) => b.usedPercent - a.usedPercent)[0];
     if (fullest === undefined) return $.ui.status(undefined);
     const reset = resetIn(fullest.resetsAt, true);
     $.ui.status(
@@ -64,7 +66,7 @@ export function register(on) {
         { tone: "muted" },
         "No provider is on. Turn one on in Settings and its usage limits show here.",
       );
-    const detailed = providers.filter((provider) => provider.windows.length > 0);
+    const detailed = providers.filter((provider) => live(provider) && provider.windows.length > 0);
     return h(
       "Box",
       { gap: 3 },
@@ -81,7 +83,7 @@ export function register(on) {
                   { tone: toneOf(provider.usedPercent) },
                   `${Math.round(provider.usedPercent)}%`,
                 ),
-          resetIn(provider.resetsAt, false) ?? "-",
+          live(provider) ? (resetIn(provider.resetsAt, false) ?? "-") : "-",
         ]),
       }),
       detailed.slice(0, MAX_DETAILS).map((provider) =>

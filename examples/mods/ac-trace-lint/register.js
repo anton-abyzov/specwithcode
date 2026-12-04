@@ -7,6 +7,7 @@
 export function register(on) {
   const CLOSED = new Set(["completed", "abandoned", "archived", "cancelled", "closed"]);
   const MAX_ROWS = 12;
+  const COMMAND = "Show trace gaps between ACs and tasks";
   let increments = [];
   let known = null;
 
@@ -22,12 +23,14 @@ export function register(on) {
     for (const increment of increments) {
       if (!increment.readable || CLOSED.has(increment.status)) continue;
       const name = clip(increment.id, 28);
+      // Increments are numbered per project, so a gap is keyed by project and id.
+      const scope = `${increment.project}\u0000${increment.id}`;
       const ids = new Set(increment.criteria.map((criterion) => criterion.id));
       // A criteria list the reader cannot see would flag every citation; say so once.
       if (ids.size === 0) {
         if (increment.tasks.some((task) => task.criteria.length > 0))
           citations.push({
-            key: `${increment.id} unreadable`,
+            key: `${scope} unreadable`,
             cells: [
               "All tasks",
               h("Badge", { tone: "warning" }, "Criteria list could not be read"),
@@ -40,21 +43,21 @@ export function register(on) {
         const covering = increment.tasks.filter((task) => task.criteria.includes(criterion.id));
         const cells = [name, `${clip(criterion.id, 16)} ${clip(criterion.text, 80)}`];
         if (covering.length === 0)
-          uncovered.push({ key: `${increment.id} ${criterion.id} uncovered`, cells });
+          uncovered.push({ key: `${scope} ${criterion.id} uncovered`, cells });
         else if (covering.every((task) => task.status === "skipped"))
-          skippedOnly.push({ key: `${increment.id} ${criterion.id} skipped`, cells });
+          skippedOnly.push({ key: `${scope} ${criterion.id} skipped`, cells });
       }
       for (const task of increment.tasks) {
         const label = `${clip(task.id, 12)} ${clip(task.title, 40)}`;
         if (task.criteria.length === 0)
           citations.push({
-            key: `${increment.id} ${task.id} none`,
+            key: `${scope} ${task.id} none`,
             cells: [label, h("Badge", { tone: "warning" }, "Cites no criterion"), name],
           });
         const unknown = task.criteria.filter((id) => !ids.has(id));
         if (unknown.length > 0)
           citations.push({
-            key: `${increment.id} ${task.id} ${unknown.join(",")}`,
+            key: `${scope} ${task.id} ${unknown.join(",")}`,
             cells: [
               label,
               h("Badge", { tone: "danger" }, `Cites ${clip(unknown.join(", "), 40)}, not in spec`),
@@ -76,7 +79,7 @@ export function register(on) {
       const fresh = [...keys].filter((key) => !known.has(key)).length;
       if (fresh > 0)
         $.ui.toast(
-          `${fresh} new trace ${fresh === 1 ? "gap" : "gaps"}. Run "Show trace gaps" to see ${fresh === 1 ? "it" : "them"}.`,
+          `${fresh} new trace ${fresh === 1 ? "gap" : "gaps"}. Run "${COMMAND}" to see ${fresh === 1 ? "it" : "them"}.`,
         );
     }
     known = keys;
@@ -85,7 +88,7 @@ export function register(on) {
   on("app.start", ($, e, next) => {
     $.command.register({
       name: "trace-gaps",
-      description: "Show trace gaps between ACs and tasks",
+      description: COMMAND,
     });
     return next(e);
   });

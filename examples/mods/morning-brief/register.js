@@ -71,10 +71,13 @@ export function register(on) {
           .filter((task) => task.status === "blocked")
           .map((task) => ({ increment, task })),
       );
+    // A signed-out provider's last readings are old, so they are left out.
     const limits = usage.providers
-      .filter((provider) => provider.usedPercent !== null)
+      .filter((provider) => provider.signedIn !== false && provider.usedPercent !== null)
       .sort((a, b) => b.usedPercent - a.usedPercent);
-    const high = limits.filter((provider) => provider.usedPercent >= 70).length;
+    // Like the other sections, the count is what the section lists; it turns
+    // amber once a limit is at 70% or more.
+    const high = limits.some((provider) => provider.usedPercent >= 70);
 
     return h(
       "Box",
@@ -152,10 +155,10 @@ export function register(on) {
       ),
       section(
         "Usage limits",
-        high,
-        "warning",
+        limits.length,
+        high ? "warning" : "default",
         limits.length === 0
-          ? h("Text", { tone: "muted" }, "No provider has a usage reading yet.")
+          ? h("Text", { tone: "muted" }, "No signed-in provider has a usage reading yet.")
           : [
               limits.slice(0, TOP).map((provider) =>
                 h("Progress", {

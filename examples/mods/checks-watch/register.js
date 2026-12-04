@@ -25,10 +25,17 @@ export function register(on) {
   const compare = ($, projects) => {
     const now = new Map();
     const turned = [];
+    // Two projects can share a title, and one project can link the same number
+    // in two repositories. Each stays its own pull request: a repeat of a key
+    // gets its place in the list added.
+    const seen = new Map();
     for (const project of projects) {
       for (const pullRequest of project.pullRequests) {
         if (pullRequest.state !== "open") continue;
-        const key = `${project.project} #${pullRequest.number}`;
+        const base = `${project.project}\u0000${pullRequest.number}\u0000${pullRequest.title}`;
+        const nth = (seen.get(base) ?? 0) + 1;
+        seen.set(base, nth);
+        const key = `${base}\u0000${nth}`;
         now.set(key, pullRequest.checks);
         const before = known === null ? undefined : known.get(key);
         const settled = pullRequest.checks === "failing" || pullRequest.checks === "passing";

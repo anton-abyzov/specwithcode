@@ -467,7 +467,8 @@ describe("the usage and pull request examples", () => {
     );
     assert.deepEqual(
       lines.map((line) => line.values),
-      [[82, 85], [12]],
+      // Codex is signed out: the reading the host last had for it is not drawn.
+      [[82, 85]],
     );
     assert.isTrue(nodes.some((node) => typeof node === "string" && node.includes("in memory")));
   });

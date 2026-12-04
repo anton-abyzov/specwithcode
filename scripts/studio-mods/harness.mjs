@@ -21,6 +21,26 @@ export const root = NodePath.resolve(
 );
 export const serverBin = NodePath.join(root, "apps/server/dist/bin.mjs");
 
+/**
+ * Loads one of the app's own TypeScript modules that has no runtime imports,
+ * so a check here judges a mod by the code the app runs.
+ */
+export async function loadAppModule(relativePath) {
+  const source = NodeFS.readFileSync(NodePath.join(root, relativePath), "utf8");
+  const emitWarning = process.emitWarning;
+  process.emitWarning = () => {};
+  const code = NodeModule.stripTypeScriptTypes(source, { mode: "transform" });
+  process.emitWarning = emitWarning;
+  const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "studio-mod-module-"));
+  const file = NodePath.join(directory, "module.mjs");
+  NodeFS.writeFileSync(file, code);
+  try {
+    return await import(NodeURL.pathToFileURL(file).href);
+  } finally {
+    NodeFS.rmSync(directory, { recursive: true, force: true });
+  }
+}
+
 /** Where evidence goes: the folder named on the command line, or a new temporary one. */
 export const reportDir = (argument, name) => {
   const out =

@@ -89,6 +89,13 @@ export function register(on) {
       rows.length > MAX_ROWS
         ? h("Text", { tone: "muted" }, `${rows.length - MAX_ROWS} more not shown.`)
         : null,
+      shelf.threads.length > 1
+        ? h(
+            "Text",
+            { tone: "muted" },
+            `${shelf.threads.length - 1} more open ${shelf.threads.length === 2 ? "session is" : "sessions are"} not shown.`,
+          )
+        : null,
       shelf.truncated
         ? h("Text", { tone: "muted" }, "The session produced more than fits here.")
         : null,

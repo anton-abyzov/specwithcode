@@ -24,7 +24,7 @@ Twenty starter mods ship in [`examples/mods`](../../examples/mods). Each is one 
 | The open session     | `artifact-shelf` (what it produced, by kind)                                                                                                                                                              |
 | Nothing              | `focus-timer` (a 25 minute timer; it asks for no permissions)                                                                                                                                             |
 
-A mod has no storage, so `quota-trend` and `checks-watch` keep what they have seen in memory and start over when the app restarts. `node scripts/studio-mods/verify-examples.mjs <report-dir>` validates every example, runs it headless in the sandbox with empty data, with a small fixture and with every list at its cap, and saves a picture of each main pane.
+A mod has no storage, so `quota-trend` and `checks-watch` keep what they have seen in memory and start over when the app restarts. `node scripts/studio-mods/verify-examples.mjs <report-dir>` validates every example, runs it headless in the sandbox with empty data, with a small fixture and with every list at its cap, saves a picture of each main pane, and runs the cases in `example-cases.mjs`: readings the host can send that a fixture does not hold (a signed-out provider that still carries its last readings, the same increment id in two projects) and behaviour over hours.
 
 ## Write a mod
 

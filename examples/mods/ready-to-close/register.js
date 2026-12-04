@@ -36,7 +36,9 @@ export function register(on) {
           return { increment, tone: "warning", state: "Never verified", next: "specweave verify" };
         if (!verify.ok)
           return { increment, tone: "danger", state: "Verify failed", next: "specweave verify" };
-        if (Date.parse(verify.ranAt) < lastTaskAt(increment))
+        // A verify time that cannot be read proves nothing about the last task.
+        const ranAt = Date.parse(verify.ranAt);
+        if (!Number.isFinite(ranAt) || ranAt < lastTaskAt(increment))
           return { increment, tone: "warning", state: "Verify is stale", next: "specweave verify" };
         return {
           increment,
@@ -48,18 +50,23 @@ export function register(on) {
       .sort((a, b) => (a.state === "Ready" ? 0 : 1) - (b.state === "Ready" ? 0 : 1));
 
   const refresh = ($) => {
-    const ids = new Set(
+    // Increments are numbered per project, so the same id in two projects is
+    // two increments: the key is the project and the id.
+    const closable = new Map(
       queue()
         .filter((row) => row.state === "Ready")
-        .map((row) => row.increment.id),
+        .map((row) => [`${row.increment.project}\u0000${row.increment.id}`, row.increment]),
     );
     // Toast only for increments that become ready after the first read.
     if (ready !== null) {
-      const fresh = [...ids].filter((id) => !ready.has(id));
-      if (fresh.length === 1) $.ui.toast(`Ready to close: ${clip(fresh[0], 80)}`);
+      const fresh = [...closable].filter(([key]) => !ready.has(key));
+      if (fresh.length === 1)
+        $.ui.toast(
+          `Ready to close: ${clip(fresh[0][1].id, 80)} in ${clip(fresh[0][1].project, 60)}`,
+        );
       else if (fresh.length > 1) $.ui.toast(`${fresh.length} increments are ready to close.`);
     }
-    ready = ids;
+    ready = new Set(closable.keys());
   };
 
   on("app.start", ($, e, next) => {

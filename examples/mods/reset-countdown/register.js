@@ -27,14 +27,26 @@ export function register(on) {
     if (hours > 0) return `resets in ${hours} h ${minutes % 60} min`;
     return `resets in ${minutes} min`;
   };
-  const windows = () =>
-    providers.flatMap((provider) =>
-      provider.windows.map((window) => ({
-        name: `${clip(provider.name, 30)} · ${clip(window.label, 30)}`,
-        percent: window.usedPercent,
-        resetsAt: timeOf(window.resetsAt),
-      })),
-    );
+  // The limits of providers that are signed in, or whose sign-in the app
+  // cannot tell. A signed-out provider's last readings are old: no row, no toast.
+  const windows = () => {
+    const seen = new Map();
+    return providers
+      .filter((provider) => provider.signedIn !== false)
+      .flatMap((provider) =>
+        provider.windows.map((window) => {
+          // Two limits of one provider can carry the same label; they stay two.
+          const base = `${clip(provider.name, 30)} · ${clip(window.label, 30)}`;
+          const nth = (seen.get(base) ?? 0) + 1;
+          seen.set(base, nth);
+          return {
+            name: nth === 1 ? base : `${base} (${nth})`,
+            percent: window.usedPercent,
+            resetsAt: timeOf(window.resetsAt),
+          };
+        }),
+      );
+  };
 
   // The first reading is the baseline; later ones are compared with the last.
   const compare = ($) => {
@@ -95,7 +107,7 @@ export function register(on) {
       return h(
         "Box",
         { gap: 2 },
-        h("Text", { tone: "muted" }, "No provider reports a usage limit yet."),
+        h("Text", { tone: "muted" }, "No signed-in provider reports a usage limit yet."),
         note,
       );
     return h(

@@ -8,8 +8,14 @@ export function register(on) {
   const SAMPLE_MS = 60_000;
   const MIN_TRACKED_MINUTES = 5;
   let providers = [];
-  // name -> [{ at, percent }], at most 120 from the first reading to the latest.
+  // name -> { points: [{ at, percent }], since: { at, percent } }. `points` is
+  // the line, at most 120 from the first reading to the latest. `since` is
+  // where the pace is measured from: the first reading, or the reading after
+  // the latest reset.
   const history = new Map();
+  // A reading counts while the provider is signed in, or the app cannot tell;
+  // a signed-out provider's last readings are old.
+  const live = (provider) => provider.signedIn !== false && provider.usedPercent !== null;
 
   const clip = (text, max) => {
     const value = String(text ?? "");
@@ -29,41 +35,44 @@ export function register(on) {
     providers = list;
     const now = Date.now();
     for (const provider of list) {
-      if (provider.usedPercent === null) continue;
-      const points = history.get(provider.name) ?? [];
-      const last = points.at(-1);
-      if (
-        last !== undefined &&
-        last.percent === provider.usedPercent &&
-        now - last.at < SAMPLE_MS - 5_000
-      )
+      if (!live(provider)) continue;
+      const point = { at: now, percent: provider.usedPercent };
+      const entry = history.get(provider.name) ?? { points: [], since: point };
+      history.set(provider.name, entry);
+      const last = entry.points.at(-1);
+      if (last !== undefined && last.percent === point.percent && now - last.at < SAMPLE_MS - 5_000)
         continue;
-      points.push({ at: now, percent: provider.usedPercent });
-      // When the line is full, every second older point goes, so it still
-      // starts where the readings started and only gets coarser.
-      history.set(
-        provider.name,
-        points.length > MAX_POINTS
-          ? points.filter((_, index) => index % 2 === 1 || index >= MAX_POINTS / 2)
-          : points,
-      );
+      // Usage only falls when the limit resets; the pace starts over there.
+      if (last !== undefined && point.percent < last.percent) entry.since = point;
+      entry.points.push(point);
+      // When the line is full, every second point of its older half goes: the
+      // first reading stays, and the line only gets coarser.
+      if (entry.points.length > MAX_POINTS)
+        entry.points = entry.points.filter(
+          (_, index) => index % 2 === 0 || index >= MAX_POINTS / 2,
+        );
     }
   };
 
-  const estimate = (provider, points) => {
-    const first = points[0];
-    const last = points.at(-1);
-    if (first === undefined) return "No reading yet.";
-    const minutes = (Date.now() - first.at) / 60_000;
+  const estimate = (provider, entry) => {
+    const last = entry.points.at(-1);
+    if (last === undefined) return "No reading yet.";
+    const wasReset = entry.since !== entry.points[0];
+    const minutes = (Date.now() - entry.since.at) / 60_000;
     if (minutes < MIN_TRACKED_MINUTES)
-      return `Tracked for under ${MIN_TRACKED_MINUTES} minutes. An estimate needs longer.`;
-    const tracked = `Tracked for ${span(Math.round(minutes))}.`;
+      return wasReset
+        ? `The limit reset under ${MIN_TRACKED_MINUTES} minutes ago. An estimate needs longer.`
+        : `Tracked for under ${MIN_TRACKED_MINUTES} minutes. An estimate needs longer.`;
+    const tracked = wasReset
+      ? `The limit reset ${span(Math.round(minutes))} ago.`
+      : `Tracked for ${span(Math.round(minutes))}.`;
     if (last.percent >= 100) return `${tracked} The limit is full.`;
-    const rise = last.percent - first.percent;
+    const rise = last.percent - entry.since.percent;
     if (!(rise > 0)) return `${tracked} No rise in that time.`;
     const toFull = Math.round((100 - last.percent) / (rise / minutes));
+    // A reset time that has passed is an old reading, not a coming reset.
     const resetAt = provider.resetsAt ? Date.parse(provider.resetsAt) : NaN;
-    if (Number.isFinite(resetAt) && resetAt - Date.now() < toFull * 60_000)
+    if (Number.isFinite(resetAt) && resetAt > Date.now() && resetAt - Date.now() < toFull * 60_000)
       return `${tracked} At this pace it resets before it fills.`;
     return `${tracked} At this pace it fills in about ${span(toFull)}.`;
   };
@@ -96,19 +105,19 @@ export function register(on) {
       { tone: "muted" },
       "Readings are kept in memory since the app started. The line starts over when the app restarts.",
     );
-    const read = providers.filter((provider) => provider.usedPercent !== null);
+    const read = providers.filter(live);
     if (read.length === 0)
       return h(
         "Box",
         { gap: 2 },
-        h("Text", { tone: "muted" }, "No provider has a usage reading yet."),
+        h("Text", { tone: "muted" }, "No signed-in provider has a usage reading yet."),
         note,
       );
     return h(
       "Box",
       { gap: 3 },
       read.slice(0, MAX_PROVIDERS).map((provider) => {
-        const points = history.get(provider.name) ?? [];
+        const entry = history.get(provider.name) ?? { points: [], since: null };
         return h(
           "Box",
           { gap: 1 },
@@ -117,7 +126,7 @@ export function register(on) {
             { direction: "row", gap: 2 },
             h("Text", { tone: "strong" }, clip(provider.name, 40)),
             h("Sparkline", {
-              values: points.map((point) => point.percent),
+              values: entry.points.map((point) => point.percent),
               label: `${clip(provider.name, 40)} usage since the app started`,
               tone: toneOf(provider.usedPercent),
             }),
@@ -127,7 +136,7 @@ export function register(on) {
             label: `Fullest limit: ${Math.round(provider.usedPercent)}%`,
             tone: toneOf(provider.usedPercent),
           }),
-          h("Text", { tone: "muted" }, estimate(provider, points)),
+          h("Text", { tone: "muted" }, estimate(provider, entry)),
         );
       }),
       read.length > MAX_PROVIDERS
