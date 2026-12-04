@@ -1,0 +1,420 @@
+import { assert, describe, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+
+import {
+  buildThreadLaunchArguments,
+  buildThreadSendArguments,
+  formatThreadList,
+  formatTimelineItem,
+  modelSelectionOf,
+  type ThreadStartInput,
+} from "./thread.ts";
+import { PROJECTS, refuse, runCliAgainst, withFakeStudio } from "./studioMcp.testkit.ts";
+
+const start = (overrides: Partial<ThreadStartInput>): ThreadStartInput => ({
+  projectId: "project-1",
+  message: "Fix the login bug\nDetails follow.",
+  title: undefined,
+  model: undefined,
+  provider: undefined,
+  effort: undefined,
+  runtimeMode: undefined,
+  plan: false,
+  machine: undefined,
+  worktree: undefined,
+  base: undefined,
+  fromOrigin: false,
+  repository: undefined,
+  root: false,
+  ...overrides,
+});
+
+const item = (position: number, type: string, text: string, status = "completed") => ({
+  position,
+  type,
+  text,
+  title: null,
+  status,
+  textTruncated: false,
+});
+
+describe("thread arguments", () => {
+  it("maps start flags onto studio_thread_launch", () => {
+    assert.deepStrictEqual(buildThreadLaunchArguments(start({})), {
+      ok: true,
+      value: {
+        projectId: "project-1",
+        title: "Fix the login bug",
+        message: "Fix the login bug\nDetails follow.",
+      },
+    });
+    assert.deepStrictEqual(
+      buildThreadLaunchArguments(
+        start({
+          title: "Login",
+          model: "claude/claude-opus-5-5",
+          effort: "high",
+          runtimeMode: "auto",
+          plan: true,
+          machine: "m4",
+          worktree: "fix-login",
+          base: "develop",
+          fromOrigin: true,
+          repository: "apps/web",
+        }),
+      ),
+      {
+        ok: true,
+        value: {
+          projectId: "project-1",
+          title: "Login",
+          message: "Fix the login bug\nDetails follow.",
+          modelSelection: { instanceId: "claude", model: "claude-opus-5-5" },
+          effort: "high",
+          runtimeMode: "auto",
+          interactionMode: "plan",
+          machine: "m4",
+          workspaceStrategy: {
+            type: "worktree",
+            baseRef: "develop",
+            branch: "fix-login",
+            startFromOrigin: true,
+            repository: "apps/web",
+          },
+        },
+      },
+    );
+    const idle = buildThreadLaunchArguments(start({ message: undefined, worktree: "spike" }));
+    assert.deepStrictEqual(idle, {
+      ok: true,
+      value: {
+        projectId: "project-1",
+        title: "spike",
+        workspaceStrategy: { type: "worktree", baseRef: "main", branch: "spike" },
+      },
+    });
+    assert.deepStrictEqual(buildThreadLaunchArguments(start({ root: true })).ok && true, true);
+  });
+
+  it("refuses flag sets that name no single folder or model", () => {
+    assert.strictEqual(buildThreadLaunchArguments(start({ root: true, worktree: "x" })).ok, false);
+    assert.strictEqual(buildThreadLaunchArguments(start({ base: "main" })).ok, false);
+    assert.strictEqual(buildThreadLaunchArguments(start({ model: "opus" })).ok, false);
+    assert.deepStrictEqual(modelSelectionOf("gpt-6", "codex"), {
+      ok: true,
+      value: { modelSelection: { instanceId: "codex", model: "gpt-6" } },
+    });
+    assert.deepStrictEqual(modelSelectionOf(undefined, "codex"), {
+      ok: true,
+      value: { provider: "codex" },
+    });
+  });
+
+  it("maps send flags onto studio_thread_send", () => {
+    assert.deepStrictEqual(
+      buildThreadSendArguments({
+        thread: "[T](studio://thread/t-1)",
+        message: "Also add a test",
+        mode: "steer",
+        machine: undefined,
+      }),
+      { threadId: "t-1", message: "Also add a test", mode: "steer" },
+    );
+  });
+
+  it("prints messages as a transcript and activity as one line", () => {
+    assert.strictEqual(formatTimelineItem(item(1, "user_message", "Hi")), "user:\nHi\n");
+    assert.strictEqual(formatTimelineItem(item(2, "assistant_message", "  ")), null);
+    assert.strictEqual(
+      formatTimelineItem({ ...item(3, "tool_call", ""), title: "Read file" }),
+      "· tool call: Read file",
+    );
+    assert.strictEqual(formatThreadList({ threads: [] }), "No threads match.");
+  });
+});
+
+const launched = {
+  threadId: "thread-9",
+  threadLink: "[Fix](studio://thread/thread-9)",
+  projectId: "project-1",
+  modelSelection: { instanceId: "claude", model: "claude-opus-5-5" },
+  runId: "run-1",
+  status: "running",
+};
+
+describe("thread verbs against a running app", () => {
+  it.effect("starts a thread in the project named by title, in a worktree, and waits", () =>
+    withFakeStudio(
+      {
+        studio_project_list: () => PROJECTS,
+        studio_thread_launch: () => launched,
+        studio_threads_wait: () => ({
+          mode: "all",
+          timedOut: false,
+          threads: [
+            {
+              ref: "thread-9",
+              machine: "local",
+              threadId: "thread-9",
+              runId: "run-1",
+              status: "completed",
+              done: true,
+              lastReply: "Fixed in login.ts.",
+              lastReplyTruncated: false,
+            },
+          ],
+        }),
+      },
+      (studio) =>
+        Effect.gen(function* () {
+          const run = yield* runCliAgainst(studio, [
+            "thread",
+            "start",
+            "--project",
+            "Shop API",
+            "-m",
+            "Fix the login bug",
+            "--model",
+            "claude/claude-opus-5-5",
+            "--worktree",
+            "fix-login",
+            "--from-origin",
+            "--wait",
+            "--timeout",
+            "30s",
+          ]);
+          assert.strictEqual(run.failure, null);
+          assert.strictEqual(run.exitCode, 0);
+          assert.include(run.out, "Started thread thread-9 in Shop API on claude-opus-5-5.");
+          assert.include(run.out, "Fixed in login.ts.");
+          assert.deepStrictEqual(studio.calls[1], {
+            name: "studio_thread_launch",
+            args: {
+              projectId: "project-2",
+              title: "Fix the login bug",
+              message: "Fix the login bug",
+              modelSelection: { instanceId: "claude", model: "claude-opus-5-5" },
+              workspaceStrategy: {
+                type: "worktree",
+                baseRef: "main",
+                branch: "fix-login",
+                startFromOrigin: true,
+              },
+            },
+          });
+          assert.deepStrictEqual(studio.calls[2]?.args, {
+            threads: ["thread-9"],
+            mode: "all",
+            timeoutMs: 30_000,
+          });
+        }),
+    ),
+  );
+
+  it.effect("prints the tool's JSON with --json and exits 2 when a wait times out", () =>
+    withFakeStudio(
+      {
+        studio_threads_wait: () => ({
+          mode: "any",
+          timedOut: true,
+          threads: [
+            {
+              ref: "t-1",
+              machine: "local",
+              threadId: "t-1",
+              runId: "r",
+              status: "running",
+              done: false,
+              lastReply: null,
+              lastReplyTruncated: false,
+            },
+          ],
+        }),
+      },
+      (studio) =>
+        Effect.gen(function* () {
+          const run = yield* runCliAgainst(studio, [
+            "thread",
+            "wait",
+            "t-1",
+            "t-2",
+            "--any",
+            "--json",
+          ]);
+          assert.strictEqual(run.exitCode, 2);
+          assert.strictEqual((JSON.parse(run.out) as { timedOut: boolean }).timedOut, true);
+          assert.deepStrictEqual(studio.calls[0]?.args, {
+            threads: ["t-1", "t-2"],
+            mode: "any",
+            timeoutMs: 600_000,
+          });
+        }),
+    ),
+  );
+
+  it.effect("sends, steers and reports a held queue", () =>
+    withFakeStudio(
+      {
+        studio_thread_send: (args) => ({
+          threadId: args.threadId,
+          messageId: "m",
+          runId: "r",
+          status: "running",
+          delivery: args.mode === "steer" ? "steered" : "queued",
+          ...(args.mode === "queue" ? { queueHeld: true } : {}),
+        }),
+      },
+      (studio) =>
+        Effect.gen(function* () {
+          const steered = yield* runCliAgainst(studio, ["thread", "steer", "t-1", "Use pnpm"]);
+          assert.include(steered.out, "Message steered in t-1.");
+          assert.deepStrictEqual(studio.calls[0]?.args, {
+            threadId: "t-1",
+            message: "Use pnpm",
+            mode: "steer",
+          });
+          const held = yield* runCliAgainst(studio, [
+            "thread",
+            "send",
+            "t-1",
+            "Later",
+            "--mode",
+            "queue",
+          ]);
+          assert.strictEqual(held.exitCode, 1);
+          assert.include(held.out, "its queue is held");
+        }),
+    ),
+  );
+
+  it.effect("lists a project's threads and shows one", () =>
+    withFakeStudio(
+      {
+        studio_project_list: () => PROJECTS,
+        studio_thread_list: () => ({
+          projectId: "project-1",
+          currentThreadId: null,
+          total: 1,
+          nextCursor: null,
+          threads: [
+            {
+              threadId: "t-1",
+              title: "Fix login",
+              status: "idle",
+              model: "claude-opus-5-5",
+              updatedAt: "2026-12-04T10:15:00.000Z",
+            },
+          ],
+        }),
+        studio_thread_read: () => ({
+          thread: {
+            threadId: "t-1",
+            title: "Fix login",
+            status: "idle",
+            model: "claude-opus-5-5",
+            runtimeMode: "auto",
+            branch: "fix-login",
+            worktreePath: "/wt/fix-login",
+          },
+          items: [item(1, "user_message", "Fix it"), item(2, "assistant_message", "Done.")],
+          hasMore: false,
+          nextPosition: null,
+        }),
+      },
+      (studio) =>
+        Effect.gen(function* () {
+          const listed = yield* runCliAgainst(studio, [
+            "thread",
+            "list",
+            "--project",
+            "project-1",
+            "--status",
+            "idle,running",
+            "--open",
+          ]);
+          assert.include(
+            listed.out,
+            "t-1     idle    claude-opus-5-5  2026-12-04 10:15  Fix login",
+          );
+          assert.deepStrictEqual(studio.calls[1]?.args, {
+            projectId: "project-1",
+            limit: 30,
+            statuses: ["idle", "running"],
+            settled: false,
+          });
+          const shown = yield* runCliAgainst(studio, ["thread", "show", "t-1"]);
+          assert.include(shown.out, "Fix login (t-1)");
+          assert.include(shown.out, "folder /wt/fix-login");
+          assert.include(shown.out, "assistant:\nDone.");
+          assert.strictEqual(studio.calls[2]?.args.acknowledgeResult, false);
+        }),
+    ),
+  );
+
+  it.effect(
+    "follows a thread: prints each finished message once, in order, until the run settles",
+    () => {
+      const timeline = [
+        item(1, "user_message", "Go"),
+        item(2, "assistant_message", "Working", "running"),
+      ];
+      let waits = 0;
+      return withFakeStudio(
+        {
+          studio_thread_wait: () => {
+            waits += 1;
+            if (waits === 2) {
+              timeline[1] = item(2, "assistant_message", "Working on it.");
+              timeline.push(item(3, "assistant_message", "All done."));
+            }
+            return {
+              threadId: "t-1",
+              runId: "r",
+              status: waits >= 2 ? "completed" : "running",
+              timedOut: waits < 2,
+            };
+          },
+          studio_thread_read: (args) => {
+            const after = typeof args.afterPosition === "number" ? args.afterPosition : -1;
+            return { items: timeline.filter((entry) => entry.position > after), hasMore: false };
+          },
+        },
+        (studio) =>
+          Effect.gen(function* () {
+            const run = yield* runCliAgainst(studio, ["thread", "follow", "t-1", "--history"]);
+            assert.strictEqual(run.exitCode, 0);
+            assert.strictEqual(
+              run.out,
+              ["user:\nGo\n", "assistant:\nWorking on it.\n", "assistant:\nAll done.\n"].join("\n"),
+            );
+          }),
+      );
+    },
+  );
+
+  it.effect("exits 1 with the tool's words when the app refuses", () =>
+    withFakeStudio(
+      { studio_thread_interrupt: () => refuse("thread_not_found", "No thread t-9 here.") },
+      (studio) =>
+        Effect.gen(function* () {
+          const run = yield* runCliAgainst(studio, ["thread", "stop", "t-9"]);
+          assert.strictEqual(run.exitCode, 1);
+          assert.strictEqual(run.failure, "No thread t-9 here. (thread_not_found)");
+        }),
+    ),
+  );
+
+  it.effect("asks for a token when only --url is given", () =>
+    Effect.gen(function* () {
+      const run = yield* runCliAgainst(null, [
+        "thread",
+        "show",
+        "t-1",
+        "--url",
+        "http://127.0.0.1:9",
+      ]);
+      assert.strictEqual(run.exitCode, 1);
+      assert.include(run.failure ?? "", "--url needs a token");
+    }),
+  );
+});
