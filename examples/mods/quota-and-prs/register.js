@@ -52,6 +52,7 @@ export function register(on) {
     const providers = usage.providers.slice(0, 8);
     if (providers.length === 0) return [h("Text", { tone: "muted" }, "No provider is on.")];
     const shown = providers.find((provider) => provider.name === picked) ?? providers[0];
+    const trend = history.get(shown.name) ?? [];
     return [
       h("Table", {
         columns: ["Provider", "Used", "Resets", "Sign-in"],
@@ -85,16 +86,21 @@ export function register(on) {
           tone: toneOf(window.usedPercent),
         }),
       ),
-      h(
-        "Box",
-        { direction: "row", gap: 2 },
-        h("Sparkline", {
-          values: history.get(shown.name) ?? [],
-          label: `${shown.name} usage over time`,
-          tone: shown.usedPercent === null ? "muted" : toneOf(shown.usedPercent),
-        }),
-        h("Text", { tone: "muted" }, "Fullest window since this mod started"),
-      ),
+      // A trend needs two readings; the first arrives when the mod starts.
+      ...(trend.length < 2
+        ? []
+        : [
+            h(
+              "Box",
+              { direction: "row", gap: 2 },
+              h("Sparkline", {
+                values: trend,
+                label: `${shown.name} usage over time`,
+                tone: shown.usedPercent === null ? "muted" : toneOf(shown.usedPercent),
+              }),
+              h("Text", { tone: "muted" }, "Fullest window since this mod started"),
+            ),
+          ]),
     ];
   };
 

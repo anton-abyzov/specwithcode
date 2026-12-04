@@ -244,6 +244,7 @@ describe("the quota-and-prs example", () => {
     );
     await deliver({ type: "event", event: "command.run", e: { name: "quota-and-prs" } });
     await deliver({ type: "event", event: "usage.changed", e: usage });
+    await deliver({ type: "event", event: "usage.changed", e: usage });
     await deliver({ type: "event", event: "git.changed", e: git });
     const tree = lastTree(sent);
     assert.isNotNull(tree);
