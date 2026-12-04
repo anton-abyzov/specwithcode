@@ -85,13 +85,13 @@ import {
   dependencyInstallPaths,
   linkedWorktreeGitDir,
   newestReflogEntryMs,
-  onlyDependencyIgnores,
   onlyRebuildableUntracked,
   ORPHAN_SWEEP_INTERVAL_MS,
   ORPHAN_MERGED_IDLE_MS,
   orphanDependenciesPrunable,
   orphanWorktreeRemovable,
 } from "./orphanWorktrees.ts";
+import { onlyRebuildableIgnores } from "./worktreeCleanupWalks.ts";
 import {
   isFilesystemRoot,
   legacyStudioPathAlias,
@@ -294,7 +294,14 @@ export const make = Effect.gen(function* () {
         maxOutputBytes: 64 * 1024,
       })
       .pipe(
-        Effect.map((result) => !result.stdoutTruncated && onlyDependencyIgnores(result.stdout)),
+        Effect.flatMap((result) =>
+          result.stdoutTruncated
+            ? Effect.succeed(false)
+            : Effect.tryPromise({
+                try: () => onlyRebuildableIgnores(cwd, result.stdout),
+                catch: () => new Error("failed to verify ignored files"),
+              }).pipe(Effect.orElseSucceed(() => false)),
+        ),
       );
 
   // Null when the listing is too long to trust.
