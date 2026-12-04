@@ -5005,8 +5005,8 @@ export const zh: PhraseCatalog = {
   "The check could not finish.": "检查未能完成。",
   "This connection cannot change this machine's storage.": "此连接无法更改这台机器的存储。",
   "Delete worktrees of resolved chats": "删除已解决聊天的工作树",
-  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed. Kept finished worktrees still prune idle node_modules after 2 quiet days. The branch stays, so a reopened chat gets its folder back.":
-    "在 2 天无活动后，当已解决或已归档聊天的工作树中的所有内容都已提交并推送时，将其删除。保留的已完成工作树在 2 天无活动后仍会清理闲置的 node_modules。分支会保留，因此重新打开的聊天会找回其文件夹。",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.":
+    "在 2 天无活动后，当已解决或已归档聊天的工作树中的所有内容都已提交并推送时，将其删除，包括经验证的 Git 忽略构建产物（dist、dist-electron、.astro、.build、.generated、plugins/*/lib、*.tsbuildinfo）。当项目启用自动工作树清理时，保留的已完成工作树在 2 天无活动后仍会清理闲置的 Git 忽略 node_modules（重新打开时请重新安装依赖）。分支会保留，因此重新打开的聊天会找回其文件夹。",
   "Its pull request merged.": "其拉取请求已合并。",
   "Its pull request closed and every commit is on the remote.":
     "其拉取请求已关闭，且所有提交都在远程。",
@@ -5024,7 +5024,8 @@ export const zh: PhraseCatalog = {
   "It has files Git does not track.": "有 Git 未跟踪的文件。",
   "It has commits that exist only on this machine.": "有只存在于这台机器上的提交。",
   "A stash was made on its branch.": "其分支上有 stash。",
-  "It has ignored files that may hold data.": "有可能包含数据的被忽略文件。",
+  "It has ignored files outside verified build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo) that may hold data.":
+    "存在经验证的构建产物（dist、dist-electron、.astro、.build、.generated、plugins/*/lib、*.tsbuildinfo）之外、可能包含数据的被忽略文件。",
   "It holds more media than is copied automatically.": "其中的媒体超过了自动复制的上限。",
   "Something is working in it, or it is locked.": "有东西正在其中工作，或它已被锁定。",
   "Its Git registration is broken. Check it by hand.": "其 Git 注册已损坏。请手动检查。",

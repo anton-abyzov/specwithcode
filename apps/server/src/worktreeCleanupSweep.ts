@@ -574,6 +574,7 @@ export const makeWorktreeCleanupSweep = Effect.fn("WorktreeCleanupSweep.make")(f
         ? null
         : {
             heads: heads.map((chat) => ({ title: chat.title, state: stateOf(chat) })),
+            anyOpen: group.chats.some((chat) => stateOf(chat) === "open"),
             notQuiet:
               group.chats.find((chat) => !storageCleanupThreadIdle(chat, ctx.now))?.title ?? null,
             newestActivityAt: activity.includes(null) ? null : newestFinite(activity),
@@ -849,19 +850,34 @@ export const makeWorktreeCleanupSweep = Effect.fn("WorktreeCleanupSweep.make")(f
         (yield* options.sharedWithAnotherInstance)
       )
         return false;
+      const latestSettings = yield* settingsService.getSettings;
       const latestSnapshot = yield* readThreads();
-      const latestGroups = yield* readGroups(
-        latestSnapshot.threads,
-        yield* settingsService.getSettings,
-      );
+      const latestGroups = yield* readGroups(latestSnapshot.threads, latestSettings);
       const latestGroup = latestGroups.find((entry) => entry.key === first.group.key);
-      if (latestGroup === undefined) return false;
+      if (
+        latestGroup === undefined ||
+        latestGroup.chats.length === 0 ||
+        latestGroup.deleted.length > 0
+      )
+        return false;
+      const latestProjectIds = new Set<ProjectId>(latestGroup.chats.map((chat) => chat.projectId));
+      const latestRules = folderRules(latestSettings, latestProjectIds);
+      if (
+        !latestRules.worktreeOnMerge &&
+        !latestRules.removeResolvedWorktrees &&
+        !latestRules.worktreeOnDelete &&
+        !latestRules.worktreeUnchanged &&
+        latestRules.worktreeAfterDays === null
+      )
+        return false;
       const live = yield* readLive(latestGroup, {
         ...freshCtx,
+        settings: latestSettings,
         bindings: yield* readBindings,
         projects: latestSnapshot.projects,
         processCwds: yield* readProcessCwds,
       });
+      if (latestGroup.chats.some((chat) => live.stateOf(chat) === "open")) return false;
       return live.key === again.liveness;
     }).pipe(Effect.orElseSucceed(() => false));
     const pruned = yield* pruneIdleDependencies(again, stillFree);

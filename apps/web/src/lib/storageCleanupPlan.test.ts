@@ -30,7 +30,8 @@ const SENTENCES = {
   untracked: "It has files Git does not track.",
   unpushed: "It has commits that exist only on this machine.",
   stash: "A stash was made on its branch.",
-  "ignored-files": "It has ignored files that may hold data.",
+  "ignored-files":
+    "It has ignored files outside verified build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo) that may hold data.",
   media: "It holds more media than is copied automatically.",
   "in-use": "Something is working in it, or it is locked.",
   "broken-registration": "Its Git registration is broken. Check it by hand.",

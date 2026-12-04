@@ -5209,8 +5209,8 @@ export const pt: PhraseCatalog = {
   "This connection cannot change this machine's storage.":
     "Esta conexão não pode alterar o armazenamento desta máquina.",
   "Delete worktrees of resolved chats": "Excluir worktrees de chats resolvidos",
-  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed. Kept finished worktrees still prune idle node_modules after 2 quiet days. The branch stays, so a reopened chat gets its folder back.":
-    "Remove a worktree de um chat resolvido ou arquivado após 2 dias sem atividade quando tudo nela estiver commitado e enviado. Worktrees concluídas que permanecem ainda limpam node_modules ociosos após 2 dias sem atividade. A branch fica, então um chat reaberto recebe a pasta de volta.",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.":
+    "Remove a worktree de um chat resolvido ou arquivado após 2 dias sem atividade quando tudo nela estiver commitado e enviado, incluindo saídas de build verificadas ignoradas pelo Git (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). Quando um projeto tem a limpeza automática de worktrees ativada, worktrees concluídas que permanecem ainda limpam node_modules ociosos ignorados pelo Git após 2 dias sem atividade (reinstale as dependências se reabrir). A branch fica, então um chat reaberto recebe a pasta de volta.",
   "Its pull request merged.": "O pull request foi mesclado.",
   "Its pull request closed and every commit is on the remote.":
     "O pull request foi fechado e todos os commits estão no remoto.",
@@ -5229,7 +5229,8 @@ export const pt: PhraseCatalog = {
   "It has files Git does not track.": "Tem arquivos que o Git não rastreia.",
   "It has commits that exist only on this machine.": "Tem commits que existem só nesta máquina.",
   "A stash was made on its branch.": "Um stash foi feito na branch.",
-  "It has ignored files that may hold data.": "Tem arquivos ignorados que podem conter dados.",
+  "It has ignored files outside verified build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo) that may hold data.":
+    "Tem arquivos ignorados fora das saídas de build verificadas (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo) que podem conter dados.",
   "It holds more media than is copied automatically.":
     "Contém mais mídia do que é copiado automaticamente.",
   "Something is working in it, or it is locked.":

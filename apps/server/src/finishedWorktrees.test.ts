@@ -183,7 +183,11 @@ describe("finished worktree decision", () => {
     ],
     ["open", folder({ chats: openChat(2 * DAY, false) }), rules()],
     ["open", folder({ openNearby: "Another chat works in a folder inside it." }), rules()],
-    ["recent", folder({ chats: openChat(47 * HOUR) }), rules()],
+    [
+      "recent",
+      folder({ chats: openChat(47 * HOUR), members: [member({ pullRequest: merged })] }),
+      rules(),
+    ],
     ["recent", folder({ chats: { ...folder().chats!, newestActivityAt: NOW - DAY } }), rules()],
     [
       "recent",
@@ -199,7 +203,11 @@ describe("finished worktree decision", () => {
       rules(),
     ],
     // When it was last used could not be read or is in the future.
-    ["unknown", folder({ chats: openChat(null) }), rules()],
+    [
+      "unknown",
+      folder({ chats: openChat(null), members: [member({ pullRequest: merged })] }),
+      rules(),
+    ],
     ["unknown", folder({ chats: { ...folder().chats!, newestActivityAt: null } }), rules()],
     ["unknown", folder({ chats: { ...folder().chats!, newestActivityAt: NOW + HOUR } }), rules()],
     ["changes", folder({ members: [member({ changes: true })] }), rules()],
@@ -671,6 +679,58 @@ describe("a chat that finished though nobody resolved it", () => {
       reason: "open",
     });
   });
+
+  it("uses verified PR state for open-chat keep reasons and never returns recent past 48 hours", () => {
+    // Quiet open chat with stale pullRequestFinished=false but verified merged PR.
+    expect(
+      decideFinishedWorktree(
+        folder({
+          chats: openChat(DAY, false),
+          members: [member({ pullRequest: merged })],
+        }),
+        rules(),
+        NOW,
+      ),
+    ).toMatchObject({ action: "keep", reason: "recent" });
+    expect(
+      decideFinishedWorktree(
+        folder({
+          chats: openChat(null, false),
+          members: [member({ pullRequest: merged })],
+        }),
+        rules(),
+        NOW,
+      ),
+    ).toMatchObject({ action: "keep", reason: "unknown" });
+    expect(
+      decideFinishedWorktree(
+        folder({
+          chats: openChat(WORKTREE_REOPEN_WINDOW_MS, false),
+          members: [member({ pullRequest: merged })],
+        }),
+        rules(),
+        NOW,
+      ),
+    ).toMatchObject({ action: "remove", reason: "merged" });
+
+    // Finished chat at 60h with stale closed snapshot, reopened PR, and headInDefault=true
+    // must keep as "open" (never contradict its age with "recent").
+    expect(
+      decideFinishedWorktree(
+        folder({
+          chats: finishedChat(60 * HOUR, true),
+          members: [
+            member({
+              headInDefault: true,
+              pullRequest: { state: "open", contentIntegrated: false },
+            }),
+          ],
+        }),
+        rules(),
+        NOW,
+      ),
+    ).toMatchObject({ action: "keep", reason: "open" });
+  });
 });
 
 describe("build-output secret classification", () => {
@@ -678,6 +738,7 @@ describe("build-output secret classification", () => {
     for (const name of [
       "useSecretsGate-D8a91c.js",
       "useSecretsGate-D8a91c.js.map",
+      "token.map",
       "credentials-manager.d.ts",
       "credentials-manager.d.ts.map",
       "password-reset.css",
@@ -758,6 +819,20 @@ describe("idle dependency pruning eligibility for kept chat worktrees", () => {
       isChatWorktreeDependenciesPrunable(
         folder({ chats: { ...folder().chats!, notQuiet: "Sub-chat" } }),
         rules(),
+        NOW,
+      ),
+    ).toBe(false);
+    expect(
+      isChatWorktreeDependenciesPrunable(
+        folder({ chats: { ...folder().chats!, anyOpen: true } }),
+        rules(),
+        NOW,
+      ),
+    ).toBe(false);
+    expect(
+      isChatWorktreeDependenciesPrunable(
+        folder({ chats: null, deleted: { cleanupPending: false } }),
+        rules({ worktreeOnDelete: true }),
         NOW,
       ),
     ).toBe(false);

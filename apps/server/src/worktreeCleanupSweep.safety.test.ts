@@ -1,7 +1,9 @@
-import * as NodeFSP from "node:fs/promises";
-
 import { describe, expect } from "@effect/vitest";
-import type { OrchestrationV2ThreadShell, TerminalSummary } from "@specweave-studio/contracts";
+import {
+  ThreadId,
+  type OrchestrationV2ThreadShell,
+  type TerminalSummary,
+} from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -508,18 +510,117 @@ describe("the worktree sweep keeps what it cannot prove safe", () => {
         shell: { latestRunCompletedAt: at(-72 * HOUR_MS) },
       });
 
-      const handle = yield* Effect.promise(() => NodeFSP.open(openTarget, "r"));
-      try {
-        yield* f.sweep("apply");
-        expect(yield* f.fs.exists(openTarget)).toBe(true);
-      } finally {
-        yield* Effect.promise(() => handle.close());
-      }
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* f.fs.open(openTarget, { flag: "r" });
+          yield* f.sweep("apply");
+          expect(yield* f.fs.exists(openTarget)).toBe(true);
+        }),
+      );
 
       // Once the file handle is released, the next sweep prunes node_modules cleanly.
       yield* f.sweep("apply");
       expect(yield* f.fs.exists(f.path.join(folder, "node_modules"))).toBe(false);
       expect(yield* f.fs.exists(folder)).toBe(true);
     }),
+  );
+
+  sweepTest(
+    "keeps every node_modules in a member when any install holds a secret, an open sub-chat exists, or the platform cannot verify open files",
+    () =>
+      Effect.gen(function* () {
+        const f = yield* sweepFixture;
+        yield* f.fs.writeFileString(
+          f.path.join(f.repo, ".git", "info", "exclude"),
+          "node_modules/\n",
+        );
+
+        // Secret inside one workspace package's node_modules must abort pruning for the whole member.
+        const withSecret = yield* f.addWorktree("dep-nested-secret");
+        yield* f.commit(withSecret, "local.txt");
+        yield* f.fs.makeDirectory(f.path.join(withSecret, "node_modules", "dep"), {
+          recursive: true,
+        });
+        yield* f.fs.writeFileString(
+          f.path.join(withSecret, "node_modules", "dep", "index.js"),
+          "1",
+        );
+        yield* f.fs.makeDirectory(f.path.join(withSecret, "apps", "web", "node_modules", "pkg"), {
+          recursive: true,
+        });
+        yield* f.fs.writeFileString(
+          f.path.join(withSecret, "apps", "web", "node_modules", "pkg", ".env"),
+          "TOKEN=secret\n",
+        );
+        yield* f.addChat({
+          id: "dep-nested-secret",
+          folder: withSecret,
+          branch: "dep-nested-secret",
+          state: "settled",
+          shell: { latestRunCompletedAt: at(-72 * HOUR_MS) },
+        });
+
+        // A settled parent with a still-open sub-chat on the same folder vetoes dependency pruning.
+        const withOpenSub = yield* f.addWorktree("dep-open-subchat");
+        yield* f.commit(withOpenSub, "local.txt");
+        yield* f.fs.makeDirectory(f.path.join(withOpenSub, "node_modules", "dep"), {
+          recursive: true,
+        });
+        yield* f.fs.writeFileString(
+          f.path.join(withOpenSub, "node_modules", "dep", "index.js"),
+          "1",
+        );
+        yield* f.addChat({
+          id: "dep-parent",
+          folder: withOpenSub,
+          branch: "dep-open-subchat",
+          state: "settled",
+          shell: { latestRunCompletedAt: at(-72 * HOUR_MS) },
+        });
+        yield* f.addChat({
+          id: "dep-sub",
+          folder: withOpenSub,
+          branch: "dep-open-subchat",
+          state: "open",
+          shell: {
+            latestRunCompletedAt: at(-72 * HOUR_MS),
+            lineage: {
+              rootThreadId: ThreadId.make("dep-parent"),
+              parentThreadId: ThreadId.make("dep-parent"),
+              relationshipToParent: "subagent",
+            },
+          },
+        });
+
+        yield* f.sweep("apply");
+        expect(yield* f.fs.exists(f.path.join(withSecret, "node_modules", "dep", "index.js"))).toBe(
+          true,
+        );
+        expect(
+          yield* f.fs.exists(f.path.join(withSecret, "apps", "web", "node_modules", "pkg", ".env")),
+        ).toBe(true);
+        expect(
+          yield* f.fs.exists(f.path.join(withOpenSub, "node_modules", "dep", "index.js")),
+        ).toBe(true);
+
+        // On Windows (where verified open-file probing is unavailable), dependency pruning fails closed.
+        const winFolder = yield* f.addWorktree("dep-win-fail-closed");
+        yield* f.commit(winFolder, "local.txt");
+        yield* f.fs.makeDirectory(f.path.join(winFolder, "node_modules", "dep"), {
+          recursive: true,
+        });
+        yield* f.fs.writeFileString(f.path.join(winFolder, "node_modules", "dep", "index.js"), "1");
+        yield* f.addChat({
+          id: "dep-win-fail-closed",
+          folder: winFolder,
+          branch: "dep-win-fail-closed",
+          state: "settled",
+          shell: { latestRunCompletedAt: at(-72 * HOUR_MS) },
+        });
+        yield* f.sweep("apply").pipe(Effect.provideService(HostProcessPlatform, "win32"));
+        expect(yield* f.fs.exists(f.path.join(winFolder, "node_modules", "dep", "index.js"))).toBe(
+          true,
+        );
+      }),
   );
 });

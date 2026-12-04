@@ -514,7 +514,7 @@ export function StorageSettingsPanel() {
             title={tx("Delete worktrees of resolved chats")}
             status={ruleStatus("removeResolvedWorktrees")}
             mixed={ruleMixed("removeResolvedWorktrees")}
-            description="Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed. Kept finished worktrees still prune idle node_modules after 2 quiet days. The branch stays, so a reopened chat gets its folder back."
+            description="Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back."
             serverScoped
             control={
               <Switch

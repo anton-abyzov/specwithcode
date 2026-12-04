@@ -5248,8 +5248,8 @@ export const fr: PhraseCatalog = {
   "This connection cannot change this machine's storage.":
     "Cette connexion ne peut pas modifier le stockage de cette machine.",
   "Delete worktrees of resolved chats": "Supprimer les worktrees des discussions résolues",
-  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed. Kept finished worktrees still prune idle node_modules after 2 quiet days. The branch stays, so a reopened chat gets its folder back.":
-    "Supprime le worktree d’une discussion résolue ou archivée après 2 jours sans activité dès que tout y est commité et poussé. Les worktrees terminés conservés nettoient quand même leurs node_modules inactifs après 2 jours sans activité. La branche reste, donc une discussion rouverte retrouve son dossier.",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.":
+    "Supprime le worktree d’une discussion résolue ou archivée après 2 jours sans activité dès que tout y est commité et poussé, y compris les sorties de compilation vérifiées ignorées par Git (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). Quand un projet active le nettoyage automatique des worktrees, les worktrees terminés conservés nettoient quand même leurs node_modules inactifs ignorés par Git après 2 jours sans activité (réinstallez les dépendances en cas de réouverture). La branche reste, donc une discussion rouverte retrouve son dossier.",
   "Its pull request merged.": "Sa pull request a été fusionnée.",
   "Its pull request closed and every commit is on the remote.":
     "Sa pull request a été fermée et chaque commit est sur le dépôt distant.",
@@ -5269,8 +5269,8 @@ export const fr: PhraseCatalog = {
   "It has commits that exist only on this machine.":
     "Il contient des commits qui n’existent que sur cette machine.",
   "A stash was made on its branch.": "Un stash a été créé sur sa branche.",
-  "It has ignored files that may hold data.":
-    "Il contient des fichiers ignorés qui peuvent contenir des données.",
+  "It has ignored files outside verified build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo) that may hold data.":
+    "Il contient des fichiers ignorés en dehors des sorties de compilation vérifiées (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo) qui peuvent contenir des données.",
   "It holds more media than is copied automatically.":
     "Il contient plus de médias que ce qui est copié automatiquement.",
   "Something is working in it, or it is locked.":

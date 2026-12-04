@@ -91,7 +91,8 @@ import {
   orphanDependenciesPrunable,
   orphanWorktreeRemovable,
 } from "./orphanWorktrees.ts";
-import { onlyRebuildableIgnores } from "./worktreeCleanupWalks.ts";
+import { onlyRebuildableIgnores, verifyPrunableDependencyDir } from "./worktreeCleanupWalks.ts";
+import { openFilesUnder } from "./worktreeRemovalFailures.ts";
 import {
   isFilesystemRoot,
   legacyStudioPathAlias,
@@ -294,13 +295,16 @@ export const make = Effect.gen(function* () {
         maxOutputBytes: 64 * 1024,
       })
       .pipe(
-        Effect.flatMap((result) =>
+        Effect.flatMap((result): Effect.Effect<"none" | "rebuildable" | "blocked"> =>
           result.stdoutTruncated
-            ? Effect.succeed(false)
-            : Effect.tryPromise({
-                try: () => onlyRebuildableIgnores(cwd, result.stdout),
-                catch: () => new Error("failed to verify ignored files"),
-              }).pipe(Effect.orElseSucceed(() => false)),
+            ? Effect.succeed("blocked")
+            : result.stdout === ""
+              ? Effect.succeed("none")
+              : Effect.promise(() =>
+                  onlyRebuildableIgnores(cwd, result.stdout)
+                    .then((ok) => (ok ? ("rebuildable" as const) : ("blocked" as const)))
+                    .catch(() => "blocked" as const),
+                ),
         ),
       );
 
@@ -706,9 +710,9 @@ export const make = Effect.gen(function* () {
           return;
         if (!(yield* untrackedNone(worktreePath))) return;
         if (yield* keptForHiddenWork(worktreePath, { nestedRepositories: false })) return;
+        const ignoreState = yield* ignoredOnlyDependencies(worktreePath);
         const keepFolder =
-          !(yield* ignoredOnlyDependencies(worktreePath)) ||
-          (yield* reflogOnlyCommits(worktreePath)) > 0;
+          ignoreState === "blocked" || (yield* reflogOnlyCommits(worktreePath)) > 0;
         if (!allowed(yield* settingsService.getSettings)) return;
         // Owners last, right before removal: a thread, project, terminal or session
         // that moved in meanwhile keeps the folder.
@@ -716,16 +720,38 @@ export const make = Effect.gen(function* () {
         if (yield* fs.exists(path.join(gitDir, "locked"))) return;
         if (keepFolder) {
           if (!orphanDependenciesPrunable(facts)) return;
+          const holders = yield* Effect.promise(() => openFilesUnder(worktreePath, platform));
+          if (holders === null || holders.length > 0) return;
           const installs = (yield* dependencyInstalls(worktreePath)) ?? [];
-          for (const install of installs)
-            yield* fs.remove(path.join(worktreePath, install), { recursive: true, force: true });
-          if (installs.length > 0)
+          let pruned = 0;
+          for (const install of installs) {
+            const installPath = path.join(worktreePath, install);
+            const safeDir = yield* Effect.promise((signal) =>
+              verifyPrunableDependencyDir(installPath, signal).catch(() => false),
+            ).pipe(
+              Effect.timeoutOption(Duration.seconds(10)),
+              Effect.map((result) => Option.isSome(result) && result.value === true),
+            );
+            if (!safeDir) continue;
+            yield* fs.remove(installPath, { recursive: true, force: true });
+            pruned += 1;
+          }
+          if (pruned > 0)
             yield* Effect.logInfo("storage cleanup removed a finished worktree's dependencies", {
               worktreePath,
               branch: status.branch,
             });
           return;
         }
+        // Check open files and re-verify ignored build outputs right before removal
+        // so a detached build writing into `dist/` or dropping a secret cannot race.
+        const holders = yield* Effect.promise(() =>
+          openFilesUnder(worktreePath, platform, {
+            requireVerified: ignoreState === "rebuildable",
+          }),
+        );
+        if (holders === null || holders.length > 0) return;
+        if ((yield* ignoredOnlyDependencies(worktreePath)) === "blocked") return;
         yield* git.removeWorktree({
           cwd: mainCheckout,
           path: worktreePath,

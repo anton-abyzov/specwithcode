@@ -5206,8 +5206,8 @@ export const ja: PhraseCatalog = {
   "This connection cannot change this machine's storage.":
     "この接続では、このマシンのストレージを変更できません。",
   "Delete worktrees of resolved chats": "解決済みチャットのワークツリーを削除",
-  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed. Kept finished worktrees still prune idle node_modules after 2 quiet days. The branch stays, so a reopened chat gets its folder back.":
-    "解決済みまたはアーカイブ済みのチャットのワークツリーを、中身がすべてコミットされプッシュされていて 2 日間動きがなければ削除します。残された完了済みワークツリーでも、2 日間動きがなければ未使用の node_modules は整理されます。ブランチは残るので、再開したチャットはフォルダーを取り戻せます。",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.":
+    "解決済みまたはアーカイブ済みのチャットのワークツリーを、検証済みの Git 無視ビルド出力（dist、dist-electron、.astro、.build、.generated、plugins/*/lib、*.tsbuildinfo）を含め、中身がすべてコミットされプッシュされていて 2 日間動きがなければ削除します。プロジェクトでワークツリーの自動整理が有効な場合、残された完了済みワークツリーでも 2 日間動きがなければ未使用の Git 無視 node_modules は整理されます（再開時は依存関係を再インストールしてください）。ブランチは残るので、再開したチャットはフォルダーを取り戻せます。",
   "Its pull request merged.": "プルリクエストがマージされました。",
   "Its pull request closed and every commit is on the remote.":
     "プルリクエストがクローズされ、すべてのコミットがリモートにあります。",
@@ -5226,7 +5226,8 @@ export const ja: PhraseCatalog = {
   "It has files Git does not track.": "Git が追跡していないファイルがあります。",
   "It has commits that exist only on this machine.": "このマシンにしかないコミットがあります。",
   "A stash was made on its branch.": "ブランチで stash が作成されています。",
-  "It has ignored files that may hold data.": "データを含む可能性のある無視ファイルがあります。",
+  "It has ignored files outside verified build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo) that may hold data.":
+    "検証済みのビルド出力（dist、dist-electron、.astro、.build、.generated、plugins/*/lib、*.tsbuildinfo）以外の、データを含む可能性のある無視ファイルがあります。",
   "It holds more media than is copied automatically.":
     "自動でコピーされる量を超えるメディアがあります。",
   "Something is working in it, or it is locked.":

@@ -5201,8 +5201,8 @@ export const ru: PhraseCatalog = {
   "This connection cannot change this machine's storage.":
     "Это подключение не может менять хранилище этой машины.",
   "Delete worktrees of resolved chats": "Удалять worktree решённых чатов",
-  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed. Kept finished worktrees still prune idle node_modules after 2 quiet days. The branch stays, so a reopened chat gets its folder back.":
-    "Удаляет worktree решённого или архивного чата после 2 дней без активности, когда всё в нём закоммичено и отправлено. В сохранённых завершённых worktree неактивные node_modules всё равно очищаются после 2 дней без активности. Ветка остаётся, поэтому открытый заново чат получает папку обратно.",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.":
+    "Удаляет worktree решённого или архивного чата после 2 дней без активности, когда всё в нём закоммичено и отправлено, включая проверенные игнорируемые Git артефакты сборки (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). Если в проекте включена автоматическая очистка worktree, в сохранённых завершённых worktree неактивные игнорируемые Git каталоги node_modules всё равно очищаются после 2 дней без активности (при повторном открытии переустановите зависимости). Ветка остаётся, поэтому открытый заново чат получает папку обратно.",
   "Its pull request merged.": "Его пул-реквест смержен.",
   "Its pull request closed and every commit is on the remote.":
     "Его пул-реквест закрыт, и все коммиты есть на удалённом репозитории.",
@@ -5222,8 +5222,8 @@ export const ru: PhraseCatalog = {
   "It has commits that exist only on this machine.":
     "В нём есть коммиты, которые есть только на этой машине.",
   "A stash was made on its branch.": "В его ветке есть stash.",
-  "It has ignored files that may hold data.":
-    "В нём есть игнорируемые файлы, в которых могут быть данные.",
+  "It has ignored files outside verified build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo) that may hold data.":
+    "В нём есть игнорируемые файлы вне проверенных артефактов сборки (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo), в которых могут быть данные.",
   "It holds more media than is copied automatically.":
     "В нём больше медиафайлов, чем копируется автоматически.",
   "Something is working in it, or it is locked.": "В нём что-то работает, или он заблокирован.",

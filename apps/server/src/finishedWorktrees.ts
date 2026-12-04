@@ -102,7 +102,16 @@ const SECRET_KEYWORD_NAME = /(credential|secret|token|password)/i;
 
 /** Compiled code, declaration, sourcemap, stylesheet, and native object extensions emitted by builds. */
 const COMPILED_BUILD_ARTIFACT_EXTENSION =
-  /\.(?:[cm]?js|d\.[cm]?ts|[cm]?js\.map|d\.[cm]?ts\.map|css|css\.map|o|d|swiftmodule|swiftdoc|swiftsourceinfo)$/i;
+  /\.(?:[cm]?js|d\.[cm]?ts|map|css|o|d|swiftmodule|swiftdoc|swiftsourceinfo)$/i;
+
+/**
+ * Hard credential/secret filename check (`.env*`, private keys, keystores,
+ * `.netrc`, `.npmrc`, `.pypirc`) used where package/code names may contain
+ * words like `token` or `secret`, such as inside `node_modules`.
+ */
+export function isHardSecretFile(name: string): boolean {
+  return HARD_SECRET_NAME.test(name);
+}
 
 export function mayHoldSecret(name: string): boolean {
   return HARD_SECRET_NAME.test(name) || SECRET_KEYWORD_NAME.test(name);
@@ -127,6 +136,8 @@ export type FinishedChatState = "open" | "finished" | "resolved" | "archived";
 export interface FinishedFolderChats {
   /** Chats whose parent does not use this folder. */
   readonly heads: ReadonlyArray<{ readonly title: string; readonly state: FinishedChatState }>;
+  /** True when any chat in the folder, sub-chats included, is still open. */
+  readonly anyOpen?: boolean;
   /** The title of the first chat using it, sub-chats included, that is not quiet. */
   readonly notQuiet: string | null;
   /** The newest activity of any chat using it; null when any is unknown. */
@@ -248,19 +259,21 @@ function keepRecentOrUnknown(
   now: number,
 ): FinishedWorktreeDecision {
   const quiet = elapsedMs(newestActivityAt, now);
-  return quiet === null
-    ? keep("unknown", "When it was last used is unknown, so it is kept.")
-    : keep(
-        "recent",
-        `Quiet for ${plural(Math.floor(quiet / HOUR_MS), "hour")}; it goes after ${plural(WORKTREE_REOPEN_WINDOW_DAYS, "day")}.`,
-      );
+  if (quiet === null) return keep("unknown", "When it was last used is unknown, so it is kept.");
+  if (quiet >= WORKTREE_REOPEN_WINDOW_MS)
+    return keep("unknown", "Its wait window has passed, so it is kept until rechecked.");
+  return keep(
+    "recent",
+    `Quiet for ${plural(Math.floor(quiet / HOUR_MS), "hour")}; it goes after ${plural(WORKTREE_REOPEN_WINDOW_DAYS, "day")}.`,
+  );
 }
 
 /**
  * Whether a kept chat worktree is safe to prune idle gitignored dependencies
  * (`node_modules`) from: project cleanup must be enabled, no liveness or
- * registration blocker may hold, every head chat must be finished/resolved/
- * archived (never open), and the folder must have been quiet for two days.
+ * registration blocker may hold, every chat on the folder (sub-chats included)
+ * must be finished/resolved/archived (never open), and the folder must have
+ * been quiet for two days.
  */
 export function isChatWorktreeDependenciesPrunable(
   facts: FinishedFolderFacts,
@@ -284,9 +297,10 @@ export function isChatWorktreeDependenciesPrunable(
   )
     return false;
   if (facts.members.some((member) => member.registration !== null || member.locked)) return false;
+  if (facts.deleted !== null) return false;
   const chats = facts.chats;
   if (chats === null || chats.notQuiet !== null || chats.heads.length === 0) return false;
-  if (chats.heads.some((head) => head.state === "open")) return false;
+  if (chats.anyOpen === true || chats.heads.some((head) => head.state === "open")) return false;
   return olderThan(chats.newestActivityAt, WORKTREE_REOPEN_WINDOW_MS, now);
 }
 
@@ -381,8 +395,24 @@ export function decideFinishedWorktree(
   if (facts.deleted !== null && !rules.worktreeOnDelete)
     return keep("no-rule", "Its chat was deleted, and deleting those worktrees is off.");
   if (openHead !== undefined && !(rules.worktreeOnMerge && quietLongEnough)) {
-    if (rules.worktreeOnMerge && chats?.pullRequestFinished === true)
-      return keepRecentOrUnknown(newestActivityAt, now);
+    if (rules.worktreeOnMerge) {
+      const verifiedPullRequests =
+        facts.members.length > 0 &&
+        facts.members.every(
+          (member) =>
+            member.git !== undefined &&
+            (member.git.branch === null || member.git.pullRequest !== undefined),
+        );
+      const prFinished = verifiedPullRequests
+        ? facts.members.some(
+            (member) =>
+              member.git?.branch !== null &&
+              (member.git?.pullRequest?.state === "merged" ||
+                member.git?.pullRequest?.state === "closed"),
+          )
+        : chats?.pullRequestFinished === true;
+      if (prFinished) return keepRecentOrUnknown(newestActivityAt, now);
+    }
     return keep("open", `${openHead.title} is open.`);
   }
   // A finished chat that is not resolved goes only under the merged rule.
@@ -604,10 +634,7 @@ export function decideFinishedWorktree(
   if (openHead !== undefined) return keep("open", `${openHead.title} is open.`);
   if (unpushedBlocker !== null) return keep("unpushed", unpushedBlocker);
   if (unknownHistory !== null) return keep("unknown", unknownHistory);
-  if (unclosedHead !== undefined && rules.worktreeOnMerge) {
-    if (gits.every(({ git }) => git.headInDefault === true))
-      return keepRecentOrUnknown(newestActivityAt, now);
+  if (unclosedHead !== undefined && rules.worktreeOnMerge)
     return keep("open", `${unclosedHead.title} is finished, but its work is not merged.`);
-  }
   return keep("no-rule", "No cleanup rule that is switched on covers it.");
 }

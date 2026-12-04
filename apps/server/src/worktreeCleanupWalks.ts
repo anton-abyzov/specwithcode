@@ -9,7 +9,12 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
-import { isBuildOutputSecretFile, isEvidenceFile } from "./finishedWorktrees.ts";
+import {
+  isBuildOutputSecretFile,
+  isEvidenceFile,
+  isHardSecretFile,
+  mayHoldSecret,
+} from "./finishedWorktrees.ts";
 import { onlyDependencyIgnores } from "./orphanWorktrees.ts";
 
 /** Ignored media to copy to evidence before its folder goes. */
@@ -44,7 +49,19 @@ export const NESTED_WALK_TIMEOUT = "30 seconds";
 const REBUILDABLE_BUILD_OUTPUT_DIR = /(^|\/)(dist|dist-electron|\.astro|\.build|\.generated)\/$/;
 const REBUILDABLE_PLUGIN_LIB_DIR = /(^|\/)plugins\/[^/]+\/lib\/$/;
 const TSBUILDINFO_FILE = /(^|\/)[^/]+\.tsbuildinfo$/;
-const FORBIDDEN_BUILD_SUBDIR_NAMES = new Set([".git", ".specweave", "reports"]);
+const PROTECTED_PATH_SEGMENTS = new Set([".artifacts", "reports", ".specweave", ".git"]);
+
+function isProtectedSegment(segment: string): boolean {
+  const lower = segment.toLowerCase();
+  return PROTECTED_PATH_SEGMENTS.has(lower) || lower.startsWith(".env");
+}
+
+function hasProtectedPathSegment(relative: string): boolean {
+  return relative
+    .replaceAll("\\", "/")
+    .split("/")
+    .some((segment) => segment !== "" && isProtectedSegment(segment));
+}
 
 function isInsideRealDir(baseReal: string, candidateReal: string): boolean {
   const rel = NodePath.relative(baseReal, candidateReal);
@@ -57,16 +74,27 @@ function isWithinOrEqualRealDir(baseReal: string, candidateReal: string): boolea
 
 /**
  * Strictly gitignored build-output directory names eligible for fail-closed
- * content verification. `.artifacts/`, `build/`, and arbitrary `lib/` never match.
+ * content verification. Protected subtrees (`.artifacts/`, `reports/`,
+ * `.specweave/`, `.git/`, `.env*`), `build/`, and arbitrary `lib/` never match.
  */
 export function isRebuildableBuildOutputDir(entry: string): boolean {
-  return REBUILDABLE_BUILD_OUTPUT_DIR.test(entry) || REBUILDABLE_PLUGIN_LIB_DIR.test(entry);
+  const normalized = entry.replaceAll("\\", "/");
+  if (hasProtectedPathSegment(normalized)) return false;
+  return (
+    REBUILDABLE_BUILD_OUTPUT_DIR.test(normalized) || REBUILDABLE_PLUGIN_LIB_DIR.test(normalized)
+  );
 }
 
-/** Verify a gitignored `*.tsbuildinfo` entry is a real regular file inside `root`. */
+/**
+ * Verify a gitignored `*.tsbuildinfo` entry is a non-secret, non-protected real
+ * regular file inside `root`.
+ */
 async function isVerifiedTsBuildInfoFile(root: string, relative: string): Promise<boolean> {
-  if (!TSBUILDINFO_FILE.test(relative) || NodePath.isAbsolute(relative)) return false;
-  if (relative.split("/").includes("..")) return false;
+  const normalized = relative.replaceAll("\\", "/");
+  if (!TSBUILDINFO_FILE.test(normalized) || NodePath.isAbsolute(normalized)) return false;
+  if (normalized.split("/").includes("..")) return false;
+  if (hasProtectedPathSegment(normalized)) return false;
+  if (mayHoldSecret(NodePath.posix.basename(normalized))) return false;
   try {
     const rootReal = await NodeFSP.realpath(root);
     const target = NodePath.join(root, relative);
@@ -82,9 +110,12 @@ async function isVerifiedTsBuildInfoFile(root: string, relative: string): Promis
 /**
  * Bounded, fail-closed verification of a strictly gitignored build-output
  * directory (`dist/`, `dist-electron/`, `.astro/`, `.build/`, `.generated/`,
- * `plugins/<name>/lib/`). Returns false on any secret/env/key file, nested
- * repository, `reports`/`.specweave`/`.git` directory, absolute/escaping/broken
- * symlink, special file, budget exhaustion, or filesystem error.
+ * `plugins/<name>/lib/`). Streams directory entries with `opendir` so a huge
+ * flat directory stops immediately when the shared budget runs out. Returns
+ * false on any secret/env/key file, nested repository, protected directory
+ * (`.artifacts`, `reports`, `.specweave`, `.git`, `.env*`), absolute/escaping/
+ * self-pointing/broken symlink, special file, budget exhaustion, or filesystem
+ * error.
  */
 export async function verifyRebuildableBuildOutput(
   root: string,
@@ -111,64 +142,150 @@ export async function verifyRebuildableBuildOutput(
   const pending: Array<string> = [dirReal];
   while (pending.length > 0) {
     const current = pending.pop()!;
-    let dirents;
+    let dir;
     try {
-      dirents = await NodeFSP.readdir(current, { withFileTypes: true });
+      dir = await NodeFSP.opendir(current);
     } catch {
       return false;
     }
-    budget.remaining -= dirents.length;
-    if (budget.remaining < 0) return false;
-    if (holdsRepository(dirents.map((dirent) => dirent.name))) return false;
-    for (const dirent of dirents) {
-      const lowerName = dirent.name.toLowerCase();
-      const childPath = NodePath.join(current, dirent.name);
-      let isDir = dirent.isDirectory();
-      let isSymlink = dirent.isSymbolicLink();
-      let isFile = dirent.isFile();
-      if (
-        !isDir &&
-        !isSymlink &&
-        !isFile &&
-        !dirent.isFIFO() &&
-        !dirent.isSocket() &&
-        !dirent.isBlockDevice() &&
-        !dirent.isCharacterDevice()
-      ) {
-        try {
-          const stat = await NodeFSP.lstat(childPath);
-          isDir = stat.isDirectory();
-          isSymlink = stat.isSymbolicLink();
-          isFile = stat.isFile();
-        } catch {
-          return false;
+    let hasHead = false;
+    let hasObjects = false;
+    let hasRefs = false;
+    try {
+      for await (const dirent of dir) {
+        budget.remaining -= 1;
+        if (budget.remaining < 0) return false;
+        const lowerName = dirent.name.toLowerCase();
+        if (lowerName === ".git") return false;
+        if (lowerName === "head") hasHead = true;
+        else if (lowerName === "objects") hasObjects = true;
+        else if (lowerName === "refs") hasRefs = true;
+        if (hasHead && hasObjects && hasRefs) return false;
+
+        const childPath = NodePath.join(current, dirent.name);
+        let isDir = dirent.isDirectory();
+        let isSymlink = dirent.isSymbolicLink();
+        let isFile = dirent.isFile();
+        if (
+          !isDir &&
+          !isSymlink &&
+          !isFile &&
+          !dirent.isFIFO() &&
+          !dirent.isSocket() &&
+          !dirent.isBlockDevice() &&
+          !dirent.isCharacterDevice()
+        ) {
+          try {
+            const stat = await NodeFSP.lstat(childPath);
+            isDir = stat.isDirectory();
+            isSymlink = stat.isSymbolicLink();
+            isFile = stat.isFile();
+          } catch {
+            return false;
+          }
         }
-      }
-      if (isDir) {
-        if (FORBIDDEN_BUILD_SUBDIR_NAMES.has(lowerName)) return false;
-        pending.push(childPath);
-        continue;
-      }
-      if (isSymlink) {
-        if (FORBIDDEN_BUILD_SUBDIR_NAMES.has(lowerName) || isBuildOutputSecretFile(dirent.name))
-          return false;
-        try {
-          const linkTarget = await NodeFSP.readlink(childPath);
-          if (NodePath.isAbsolute(linkTarget)) return false;
-          const resolved = await NodeFSP.realpath(childPath);
-          if (!isWithinOrEqualRealDir(dirReal, resolved)) return false;
-        } catch {
-          return false;
+        if (isDir) {
+          if (isProtectedSegment(dirent.name)) return false;
+          pending.push(childPath);
+          continue;
         }
-        // Valid relative symlink staying inside `dirReal` (e.g. SwiftPM `.build/debug`).
-        // Do not descend into it; its target is visited directly by real path.
-        continue;
+        if (isSymlink) {
+          if (isProtectedSegment(dirent.name) || isBuildOutputSecretFile(dirent.name)) return false;
+          try {
+            const linkTarget = await NodeFSP.readlink(childPath);
+            if (NodePath.isAbsolute(linkTarget)) return false;
+            const resolved = await NodeFSP.realpath(childPath);
+            if (!isInsideRealDir(dirReal, resolved)) return false;
+          } catch {
+            return false;
+          }
+          // Valid relative symlink staying strictly inside `dirReal` (e.g. SwiftPM `.build/debug`).
+          // Do not descend into it; its target is visited directly by real path.
+          continue;
+        }
+        if (isFile) {
+          if (isBuildOutputSecretFile(dirent.name)) return false;
+          continue;
+        }
+        return false;
       }
-      if (isFile) {
-        if (isBuildOutputSecretFile(dirent.name)) return false;
-        continue;
-      }
+    } catch {
       return false;
+    } finally {
+      await dir.close().catch(() => undefined);
+    }
+  }
+  return true;
+}
+
+/**
+ * Bounded, fail-closed verification of a gitignored dependency directory
+ * (`node_modules`) before pruning it from a kept worktree. Walks with
+ * `opendir` without following symlinks and returns `false` on any nested
+ * repository (`.git` or bare repo), hard secret/credential file or symlink
+ * (`.env*`, private keys, keystores, `.npmrc`, `.netrc`, `.pypirc`),
+ * unreadable directory, entry limit, or abort.
+ */
+export async function verifyPrunableDependencyDir(
+  rootDir: string,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const pending: Array<string> = [rootDir];
+  let seen = 0;
+  while (pending.length > 0) {
+    if (signal.aborted) return false;
+    const current = pending.pop()!;
+    let dir;
+    try {
+      dir = await NodeFSP.opendir(current);
+    } catch {
+      return false;
+    }
+    let hasHead = false;
+    let hasObjects = false;
+    let hasRefs = false;
+    try {
+      for await (const dirent of dir) {
+        if (signal.aborted) return false;
+        seen += 1;
+        if (seen > NESTED_WALK_MAX_ENTRIES) return false;
+        const lowerName = dirent.name.toLowerCase();
+        if (lowerName === ".git") return false;
+        if (lowerName === "head") hasHead = true;
+        else if (lowerName === "objects") hasObjects = true;
+        else if (lowerName === "refs") hasRefs = true;
+        if (hasHead && hasObjects && hasRefs) return false;
+        if (isHardSecretFile(dirent.name)) return false;
+
+        const childPath = NodePath.join(current, dirent.name);
+        let isDir = dirent.isDirectory();
+        let isSymlink = dirent.isSymbolicLink();
+        let isFile = dirent.isFile();
+        if (
+          !isDir &&
+          !isSymlink &&
+          !isFile &&
+          !dirent.isFIFO() &&
+          !dirent.isSocket() &&
+          !dirent.isBlockDevice() &&
+          !dirent.isCharacterDevice()
+        ) {
+          try {
+            const stat = await NodeFSP.lstat(childPath);
+            isDir = stat.isDirectory();
+          } catch {
+            return false;
+          }
+        }
+        if (isDir) {
+          if (lowerName.startsWith(".env")) return false;
+          pending.push(childPath);
+        }
+      }
+    } catch {
+      return false;
+    } finally {
+      await dir.close().catch(() => undefined);
     }
   }
   return true;
@@ -247,36 +364,39 @@ export async function classifyIgnored(
   const buildBudget = { remaining: buildMaxEntries };
   let seen = 0;
   const file = async (relative: string) => {
-    if (TSBUILDINFO_FILE.test(relative)) {
-      if (await isVerifiedTsBuildInfoFile(root, relative)) return;
-      other.push(NodePath.basename(relative));
+    const normalized = relative.split(NodePath.sep).join("/");
+    const base = NodePath.basename(relative);
+    if (mayHoldSecret(base)) {
+      other.push(base);
       return;
     }
-    if (onlyDependencyIgnores(relative)) return;
     const target = NodePath.join(root, relative);
     const stat = await NodeFSP.lstat(target);
-    if (stat.isFile() && isEvidenceFile(relative.split(NodePath.sep).join("/")))
+    if (stat.isFile() && isEvidenceFile(normalized)) {
       media.push({
         relative: NodePath.normalize(relative),
         bytes: stat.size,
         modifiedMs: stat.mtimeMs,
       });
-    else other.push(NodePath.basename(target));
+      return;
+    }
+    if (TSBUILDINFO_FILE.test(normalized)) {
+      if (await isVerifiedTsBuildInfoFile(root, normalized)) return;
+      other.push(base);
+      return;
+    }
+    if (onlyDependencyIgnores(normalized)) return;
+    other.push(base);
   };
   for (const entry of entries) {
-    if (TSBUILDINFO_FILE.test(entry)) {
-      if (await isVerifiedTsBuildInfoFile(root, entry)) continue;
-      other.push(NodePath.basename(entry));
+    if (!entry.endsWith("/")) {
+      await file(entry);
       continue;
     }
     if (onlyDependencyIgnores(entry)) continue;
     if (isRebuildableBuildOutputDir(entry)) {
       if (await verifyRebuildableBuildOutput(root, entry, buildBudget)) continue;
       other.push(NodePath.basename(entry.replace(/\/$/, "")));
-      continue;
-    }
-    if (!entry.endsWith("/")) {
-      await file(entry);
       continue;
     }
     const pending = [entry.replace(/\/$/, "")];

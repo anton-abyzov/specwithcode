@@ -20,7 +20,7 @@ import type * as GitManager from "./git/GitManager.ts";
 import { checkWorktreeRegistration } from "./git/worktreeRegistration.ts";
 import { dependencyInstallPaths } from "./orphanWorktrees.ts";
 import type * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
-import { entriesOutsideMembers, findRepository } from "./worktreeCleanupWalks.ts";
+import { entriesOutsideMembers, verifyPrunableDependencyDir } from "./worktreeCleanupWalks.ts";
 import {
   describeRemovalFailure,
   leftBehind,
@@ -621,7 +621,11 @@ export function makeRemoval(deps: {
     realMember: string,
     memberDev: number,
     install: string,
-  ): Promise<string | null> => {
+  ): Promise<{
+    readonly realInstall: string;
+    readonly dev: number;
+    readonly ino: number;
+  } | null> => {
     if (install === "" || path.isAbsolute(install)) return null;
     const segments = install.split("/");
     if (segments.some((segment) => segment === "" || segment === "." || segment === ".."))
@@ -633,7 +637,7 @@ export function makeRemoval(deps: {
       if (!stat.isDirectory() || stat.isSymbolicLink() || stat.dev !== memberDev) return null;
       const realInstall = await NodeFSP.realpath(expected);
       if (realInstall !== expected || !inside(realMember, realInstall)) return null;
-      return realInstall;
+      return { realInstall, dev: stat.dev, ino: stat.ino };
     } catch {
       return null;
     }
@@ -653,9 +657,12 @@ export function makeRemoval(deps: {
   );
 
   /**
-   * Prunes strictly gitignored, non-symlink, nested-repo-free `node_modules`
-   * directories inside a kept finished chat worktree, leaving the worktree
-   * registration and every other file untouched.
+   * Prunes strictly gitignored, non-symlink, nested-repo-free and secret-free
+   * `node_modules` directories inside a kept finished chat worktree, leaving
+   * the worktree registration and every other file untouched. Pre-verifies all
+   * installs in a member before deleting any (avoiding half-broken pnpm graphs),
+   * and revalidates live state, registration/lock, gitignore membership, inode
+   * identity, and verified open-file holders immediately before each removal.
    */
   const pruneIdleDependencies = Effect.fn("WorktreeCleanupSweep.pruneIdleDependencies")(function* (
     assessment: Assessment,
@@ -675,37 +682,62 @@ export function makeRemoval(deps: {
       if (memberStat === null || !memberStat.isDirectory() || memberStat.isSymbolicLink()) continue;
       const installs = yield* listMemberDependencyInstalls(state);
       if (installs === null || installs.length === 0) continue;
-      const verified: Array<{ readonly install: string; readonly realInstall: string }> = [];
+      // Pre-verify every candidate install in this member before deleting any, so
+      // a blocked install does not leave a workspace with a partial pnpm symlink graph.
+      const verified: Array<{
+        readonly install: string;
+        readonly realInstall: string;
+        readonly dev: number;
+        readonly ino: number;
+      }> = [];
       const seen = new Set<string>();
+      let memberSafe = true;
       for (const install of installs.toSorted(
         (left, right) => right.split("/").length - left.split("/").length,
       )) {
-        const realInstall = yield* Effect.promise(() =>
+        const identity = yield* Effect.promise(() =>
           verifyPrunableInstall(realMember, memberStat.dev, install),
         );
-        if (realInstall === null || seen.has(realInstall)) continue;
-        seen.add(realInstall);
-        verified.push({ install, realInstall });
-      }
-      if (verified.length === 0) continue;
-      // Fail closed when open files cannot be checked or any process holds one in the member.
-      const holders = yield* Effect.promise(() => openFilesUnder(realMember, deps.platform));
-      if (holders === null || holders.length > 0) continue;
-      for (const { install, realInstall } of verified) {
-        const nested = yield* Effect.tryPromise({
-          try: (signal) => findRepository(realMember, [`${install}/`], signal),
-          catch: () => null,
-        }).pipe(
+        if (identity === null) {
+          memberSafe = false;
+          break;
+        }
+        if (seen.has(identity.realInstall)) continue;
+        const dirSafe = yield* Effect.promise((signal) =>
+          verifyPrunableDependencyDir(identity.realInstall, signal).catch(() => false),
+        ).pipe(
           Effect.timeoutOption(DEP_NESTED_WALK_TIMEOUT),
-          Effect.map((result) => (Option.isSome(result) ? result.value : null)),
-          Effect.orElseSucceed(() => null),
+          Effect.map((result) => Option.isSome(result) && result.value === true),
         );
-        if (nested !== false) continue;
+        if (!dirSafe) {
+          memberSafe = false;
+          break;
+        }
+        seen.add(identity.realInstall);
+        verified.push({ install, ...identity });
+      }
+      if (!memberSafe || verified.length === 0) continue;
+      for (const { install, realInstall, dev, ino } of verified) {
         if (!(yield* stillFree)) return pruned;
+        if (!(yield* memberRegistrationVerified(assessment, state))) break;
+        const latestInstalls = yield* listMemberDependencyInstalls(state);
+        if (latestInstalls === null || !latestInstalls.includes(install)) continue;
         const confirmed = yield* Effect.promise(() =>
           verifyPrunableInstall(realMember, memberStat.dev, install),
         );
-        if (confirmed !== realInstall) continue;
+        if (
+          confirmed === null ||
+          confirmed.realInstall !== realInstall ||
+          confirmed.dev !== dev ||
+          confirmed.ino !== ino
+        )
+          continue;
+        // Fail closed when open files cannot be verified (including on platforms
+        // without a verified holder probe) or any process holds a file open here.
+        const holders = yield* Effect.promise(() =>
+          openFilesUnder(realMember, deps.platform, { requireVerified: true }),
+        );
+        if (holders === null || holders.length > 0) break;
         const removed = yield* fs.remove(realInstall, { recursive: true }).pipe(
           Effect.as(true),
           Effect.orElseSucceed(() => false),
