@@ -23,6 +23,12 @@ import { vi } from "vite-plus/test";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import {
+  projectBoardLeaseKey,
+  withWorkspaceLease,
+  withWorkspaceLeases,
+} from "../workspace/workspaceLease.ts";
+import { canonicalRootPath } from "./ProjectBoard.ts";
 import { SpecweaveSetup } from "./SpecweaveSetup.ts";
 import type { ThreadIncrementSource } from "./ThreadIncrementProgress.ts";
 import * as ThreadIncrementProgressService from "./ThreadIncrementProgressService.ts";
@@ -950,7 +956,6 @@ it.layer(layerTest)("ThreadIncrementProgressService", (it) => {
             Effect.provideService(
               SpecweaveSetup,
               SpecweaveSetup.of({
-                inspect: () => Effect.die("unused"),
                 setUp: () => Effect.die("unused"),
                 runCli: (cwd, args) =>
                   Effect.sync(() => {
@@ -995,6 +1000,106 @@ it.layer(layerTest)("ThreadIncrementProgressService", (it) => {
           assert.deepStrictEqual(cliCalls[0]?.args, ["start", "0002-cross-proj"]);
         } finally {
           NodeFS.rmSync(alias, { force: true });
+          NodeFS.rmSync(root, { recursive: true, force: true });
+        }
+      }),
+  );
+
+  it.effect(
+    "boardMove serializes with provider turn start via shared project-board and checkout leases",
+    () =>
+      Effect.gen(function* () {
+        const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "swc-board-lease-"));
+        const incDir = NodePath.join(root, ".specweave", "increments", "0003-lease");
+        const metaPath = NodePath.join(incDir, "metadata.json");
+        try {
+          NodeFS.mkdirSync(incDir, { recursive: true });
+          NodeFS.writeFileSync(
+            metaPath,
+            JSON.stringify({ id: "0003-lease", status: "planned" }, null, 2),
+          );
+          NodeFS.writeFileSync(
+            NodePath.join(incDir, "spec.md"),
+            "# 0003\n\n## Tasks\n\n### T-01 Work\n- AC: AC-01\n",
+          );
+
+          const events: string[] = [];
+          let releaseCli!: () => void;
+          let cliStarted!: () => void;
+          const cliEntered = new Promise<void>((resolve) => {
+            cliStarted = resolve;
+          });
+          const cliGate = new Promise<void>((resolve) => {
+            releaseCli = resolve;
+          });
+
+          const store = yield* ProjectionStore.ProjectionStoreV2;
+          const service = yield* ThreadIncrementProgressService.make.pipe(
+            Effect.provideService(ProjectionStore.ProjectionStoreV2, store),
+            Effect.provideService(
+              ProjectStore.ProjectStoreV2,
+              ProjectStore.ProjectStoreV2.of({
+                get: () => Effect.succeedSome({ workspaceRoot: root }),
+              } as never),
+            ),
+            Effect.provideService(
+              SpecweaveSetup,
+              SpecweaveSetup.of({
+                setUp: () => Effect.die("unused"),
+                runCli: () =>
+                  Effect.promise(async () => {
+                    events.push("cli:start");
+                    cliStarted();
+                    await cliGate;
+                    const meta = JSON.parse(NodeFS.readFileSync(metaPath, "utf8")) as Record<
+                      string,
+                      unknown
+                    >;
+                    meta.status = "active";
+                    NodeFS.writeFileSync(metaPath, JSON.stringify(meta, null, 2));
+                    events.push("cli:end");
+                    return { exitCode: 0, stdout: "ok\n", stderr: "" };
+                  }),
+              }),
+            ),
+          );
+
+          // Start a boardMove whose CLI stays in-flight.
+          const moveFiber = yield* Effect.forkChild(
+            service.boardMove({
+              projectId: PROJECT,
+              incrementId: "0003-lease",
+              target: "active",
+            }),
+          );
+          yield* Effect.promise(() => cliEntered);
+
+          // A concurrent provider turn start barrier on the same project/checkout
+          // MUST block until boardMove finishes `specweave` and releases the lease.
+          const turnBarrierFiber = yield* Effect.forkChild(
+            withWorkspaceLease(
+              projectBoardLeaseKey(PROJECT),
+              withWorkspaceLeases(
+                [NodePath.resolve(root), canonicalRootPath(root)],
+                Effect.sync(() => {
+                  events.push("turn:entered");
+                }),
+              ),
+            ),
+          );
+
+          // Give the turn barrier fiber multiple scheduler turns; it must still be blocked.
+          for (let i = 0; i < 5; i += 1) {
+            yield* Effect.yieldNow;
+          }
+          assert.deepStrictEqual(events, ["cli:start"]);
+
+          releaseCli();
+          const moved = yield* Fiber.join(moveFiber);
+          yield* Fiber.join(turnBarrierFiber);
+          assert.strictEqual(moved.status, "active");
+          assert.deepStrictEqual(events, ["cli:start", "cli:end", "turn:entered"]);
+        } finally {
           NodeFS.rmSync(root, { recursive: true, force: true });
         }
       }),

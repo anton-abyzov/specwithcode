@@ -966,7 +966,7 @@ describe("moveProjectBoardCard", () => {
     });
     expect(upgradeHint.ok).toBe(false);
     if (!upgradeHint.ok) {
-      expect(upgradeHint.detail).toContain("Upgrade SpecWeave");
+      expect(upgradeHint.detail).toContain("Update SpecWeave in Settings");
     }
 
     // Concurrent moves against the same canonical root run strictly serially.

@@ -563,7 +563,7 @@ function cleanCliMessage(result: SpecweaveCliResult): string {
     /unknown (?:command|option)/i.test(plain) &&
     /(?:'plan'|"plan"|`plan`|\bplan\b|--skip-sync)/i.test(plain)
   ) {
-    return "Your installed specweave CLI does not support this board action yet. Upgrade SpecWeave (`npm i -g specweave@latest`) and try again.";
+    return "Your installed specweave CLI does not support this board action yet. Update SpecWeave in Settings (or run `npm i -g specweave@latest`) and try again.";
   }
   const combined = plain
     .split(/\r?\n/)
@@ -619,6 +619,7 @@ export async function moveProjectBoardCard(
     readonly now: number;
     readonly busyRoots?: ReadonlySet<string>;
     readonly assertNotBusy?: (canonicalRoot: string) => Promise<string | null>;
+    readonly withCheckoutLock?: <T>(checkoutRoot: string, fn: () => Promise<T>) => Promise<T>;
     readonly runSpecweaveCli?: SpecweaveCliRunner;
   } & BoardCopyOptions,
 ): Promise<MoveProjectBoardCardResult> {
@@ -648,7 +649,12 @@ export async function moveProjectBoardCard(
       ? undefined
       : new Set(Array.from(input.busyRoots, (entry) => canonicalRootPath(entry)));
 
-  return withBoardRootLock(canonicalRoot, async () => {
+  const runLocked = <T>(fn: () => Promise<T>): Promise<T> =>
+    input.withCheckoutLock === undefined
+      ? withBoardRootLock(canonicalRoot, fn)
+      : input.withCheckoutLock(root, () => withBoardRootLock(canonicalRoot, fn));
+
+  return runLocked(async () => {
     if (normalizedBusyRoots?.has(canonicalRoot)) {
       return {
         ok: false,

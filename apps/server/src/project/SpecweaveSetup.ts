@@ -428,59 +428,115 @@ const make = Effect.gen(function* () {
     const { pathExt, managerDirs, usualDirs } = yield* searchNow;
     const managedCommands = studioHome ? [terminalCommandsDir(studioHome)] : [];
     const searchDirs = [...new Set([...managedCommands, ...usualDirs, ...managerDirs])];
-    let specweave = yield* findIn(searchDirs, "specweave", pathExt);
-    if (specweave === null) {
-      const npmBin = yield* npmGlobalBin(searchDirs, pathExt);
-      if (npmBin !== null) specweave = yield* findIn([npmBin], "specweave", pathExt);
+
+    const seenReal = new Set<string>();
+    const collectCandidates = (dirs: ReadonlyArray<string>) =>
+      Effect.gen(function* () {
+        const foundList: string[] = [];
+        for (const dir of dirs) {
+          const found = yield* findIn([dir], "specweave", pathExt);
+          if (found === null) continue;
+          const real = yield* fs
+            .realPath(found)
+            .pipe(Effect.orElseSucceed(() => path.resolve(found)));
+          if (seenReal.has(real)) continue;
+          seenReal.add(real);
+          foundList.push(found);
+        }
+        return foundList;
+      });
+
+    const invokeCandidate = (specweave: string) =>
+      runner
+        .run({
+          command: specweave,
+          args,
+          cwd,
+          timeout: CLI_TIMEOUT,
+          timeoutBehavior: "timedOutResult",
+          maxOutputBytes: 4 * 1024 * 1024,
+          outputMode: "truncate",
+          env: {
+            PATH: [
+              ...new Set([
+                path.dirname(specweave),
+                ...managedCommands,
+                ...managerDirs,
+                ...usualDirs,
+              ]),
+            ]
+              .filter(Boolean)
+              .join(delimiter),
+            NO_COLOR: "1",
+            FORCE_COLOR: "0",
+            CI: "1",
+            NoDefaultCurrentDirectoryInExePath: "1",
+          },
+        })
+        .pipe(Effect.option);
+
+    let firstUnsupported: { exitCode: number; stdout: string; stderr: string } | null = null;
+    let triedAny = false;
+
+    const tryBatch = (candidates: ReadonlyArray<string>) =>
+      Effect.gen(function* () {
+        for (const specweave of candidates) {
+          triedAny = true;
+          const output = yield* invokeCandidate(specweave);
+          if (Option.isNone(output)) continue;
+          const result = output.value;
+          if (result.timedOut) {
+            return {
+              exitCode: 124,
+              stdout: result.stdout,
+              stderr: "specweave command timed out.",
+            };
+          }
+          const formatted = {
+            exitCode: result.code ?? 1,
+            stdout: result.stdout,
+            stderr: result.stderr,
+          };
+          if (formatted.exitCode === 0) {
+            return formatted;
+          }
+          // Commander exits before running any handler on unknown command/option,
+          // so trying a newer distinct candidate binary has zero side effects.
+          const combined = `${formatted.stderr}\n${formatted.stdout}`;
+          if (/unknown (?:command|option)/i.test(combined)) {
+            firstUnsupported ??= formatted;
+            continue;
+          }
+          return formatted;
+        }
+        return null;
+      });
+
+    // Try candidates in search order first; only probe `npm prefix -g` lazily
+    // when nothing in searchDirs exists or every candidate rejected the command.
+    const primaryCandidates = yield* collectCandidates(searchDirs);
+    const primaryResult = yield* tryBatch(primaryCandidates);
+    if (primaryResult !== null) return primaryResult;
+
+    const npmBin = yield* npmGlobalBin(searchDirs, pathExt);
+    if (npmBin !== null && !searchDirs.includes(npmBin)) {
+      const extraCandidates = yield* collectCandidates([npmBin]);
+      const extraResult = yield* tryBatch(extraCandidates);
+      if (extraResult !== null) return extraResult;
     }
-    if (specweave === null) {
+
+    if (firstUnsupported !== null) return firstUnsupported;
+    if (!triedAny) {
       return {
         exitCode: 127,
         stdout: "",
         stderr: specweaveUnavailableDetail(platform),
       };
     }
-    const output = yield* runner
-      .run({
-        command: specweave,
-        args,
-        cwd,
-        timeout: CLI_TIMEOUT,
-        timeoutBehavior: "timedOutResult",
-        maxOutputBytes: 4 * 1024 * 1024,
-        outputMode: "truncate",
-        env: {
-          PATH: [
-            ...new Set([path.dirname(specweave), ...managedCommands, ...managerDirs, ...usualDirs]),
-          ]
-            .filter(Boolean)
-            .join(delimiter),
-          NO_COLOR: "1",
-          FORCE_COLOR: "0",
-          CI: "1",
-          NoDefaultCurrentDirectoryInExePath: "1",
-        },
-      })
-      .pipe(Effect.option);
-    if (Option.isNone(output)) {
-      return {
-        exitCode: 127,
-        stdout: "",
-        stderr: "specweave command could not be started.",
-      };
-    }
-    const result = output.value;
-    if (result.timedOut) {
-      return {
-        exitCode: 124,
-        stdout: result.stdout,
-        stderr: "specweave command timed out.",
-      };
-    }
     return {
-      exitCode: result.code ?? 1,
-      stdout: result.stdout,
-      stderr: result.stderr,
+      exitCode: 127,
+      stdout: "",
+      stderr: "specweave command could not be started.",
     };
   });
 

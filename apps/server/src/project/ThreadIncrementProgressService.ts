@@ -50,6 +50,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../config.ts";
 import { nodePath as NodePath } from "../nodePath.ts";
+import {
+  projectBoardLeaseKey,
+  withWorkspaceLease,
+  withWorkspaceLeases,
+} from "../workspace/workspaceLease.ts";
 import { canonicalRootPath, moveProjectBoardCard, readProjectBoard } from "./ProjectBoard.ts";
 import { readProjectBoardIncrement } from "./ProjectBoardIncrement.ts";
 import * as SpecweaveSetup from "./SpecweaveSetup.ts";
@@ -1119,6 +1124,16 @@ export const make = Effect.gen(function* () {
           now,
           cacheDir: boardCopiesDir,
           busyRoots: initialBusy.busyRoots,
+          withCheckoutLock: (checkoutRoot, fn) => {
+            const resolved = NodePath.resolve(checkoutRoot);
+            const real = canonicalRootPath(checkoutRoot);
+            return runEvidence(
+              withWorkspaceLease(
+                projectBoardLeaseKey(input.projectId),
+                withWorkspaceLeases([resolved, real], Effect.promise(fn)),
+              ),
+            );
+          },
           assertNotBusy: async (canonicalRoot) => {
             const latest = await runEvidence(
               loadActiveBusyState(input.projectId, project.workspaceRoot, input.incrementId),
