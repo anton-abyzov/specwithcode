@@ -631,4 +631,18 @@ describe("adding a model picked on a source a track never starts on (1629)", () 
       }),
     ).toBeNull();
   });
+
+  it("moves a free model onto a free plan before a paid one", () => {
+    const luna = "gpt-6-luna";
+    const plan = (id: string, auth: ServerProvider["auth"]) =>
+      provider(id, "codex", [luna], null, { auth });
+    const here = [
+      plan("codex-paid", { status: "authenticated", label: "Plus" }),
+      plan("codex-free", { status: "authenticated", label: "Free" }),
+      plan("codex-api", { status: "authenticated", type: "apiKey" }),
+    ];
+    expect(trackEntrySource({ entry: sel("codex-api", luna), providers: here })).toEqual(
+      sel("codex-free", luna),
+    );
+  });
 });

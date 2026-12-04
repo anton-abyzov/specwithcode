@@ -460,6 +460,8 @@ function otherSources(
     providers: input.providers,
     model: names,
     order: input.sourceOrder ?? undefined,
+    // A free model only joins Daily, where a free plan is tried before a paid one.
+    preferFree: isFreeTrackModel(names),
   }).filter(
     ({ provider, slug }) =>
       provider.instanceId !== picked.instanceId &&
