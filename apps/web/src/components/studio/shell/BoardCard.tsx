@@ -7,15 +7,15 @@
  */
 import type { ProjectBoardCard, ProjectBoardMoveTarget } from "@specweave-studio/contracts";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
-import { ChevronDownIcon, MoreHorizontalIcon, TriangleAlertIcon } from "lucide-react";
+import { ChevronDownIcon, MoreHorizontalIcon, PauseIcon, TriangleAlertIcon } from "lucide-react";
 import { useId, type DragEvent } from "react";
 
 import { viewPrimaryAction } from "../../../studio/boardIncrementModel";
 import {
   BOARD_CARD_REASONS,
   BOARD_EDGE_MACHINES,
-  boardBlockedChip,
   boardCardBlocked,
+  boardCardShelf,
   boardCardMachines,
   boardCardMoveOptions,
   boardCardTitle,
@@ -27,6 +27,7 @@ import {
   boardRestCanContinue,
   boardSourceLine,
   boardSourceTitle,
+  boardStuckChip,
   incrementNumber,
   threadIsLive,
 } from "../../../studio/projectBoardModel";
@@ -106,12 +107,15 @@ export function BoardCard({
       ? { ...primary, prompt: primary.prompt + boardOutOfReachNote(threads) }
       : null;
   const pulls = boardPullRequestChip(card.pullRequests);
-  const chip = boardBlockedChip(card);
+  const chip = boardStuckChip(card);
   const reasons = boardReasons(card);
   const shownReasons = reasons.slice(0, BOARD_CARD_REASONS);
   const moreReasons = reasons.length - shownReasons.length;
-  // "Paused" over a line that starts "Paused:" would say it twice.
-  const stuck = chip !== null && !(chip === "Paused" && reasons.length > 0) ? chip : null;
+  // "Paused" over a line that starts "Paused:" would say it twice. A fix a
+  // review asked for always says so: that chip is what the card is found by.
+  const stuck =
+    chip !== null && !(chip.label === "Paused" && reasons.length > 0) ? chip.label : null;
+  const shelf = boardCardShelf(card);
   const moveOptions = onMove ? boardCardMoveOptions(card) : [];
   const canDrag =
     Boolean(onDragStart) &&
@@ -130,6 +134,7 @@ export function BoardCard({
       className="sws-board-card"
       data-increment={card.incrementId}
       data-blocked={boardCardBlocked(card) ? "" : undefined}
+      data-shelf={shelf ?? undefined}
       data-open={open ? "" : undefined}
       data-edge={edge.length > 0 ? "" : undefined}
       data-dragging={dragging ? "" : undefined}
@@ -285,12 +290,28 @@ export function BoardCard({
         </Tooltip>
       ) : null}
       {stuck !== null || shownReasons.length > 0 ? (
-        <ul className="sws-board-reasons" aria-label="Why it is blocked">
+        <ul
+          className="sws-board-reasons"
+          data-kind={chip?.kind}
+          aria-label={
+            chip?.kind === "needsFix"
+              ? "What needs a fix"
+              : chip?.kind === "paused"
+                ? "Why it is paused"
+                : "Why it is blocked"
+          }
+        >
           {stuck !== null ? (
             <li className="sws-board-stuck">
-              <TriangleAlertIcon aria-hidden />
+              {chip?.kind === "paused" ? (
+                <PauseIcon aria-hidden />
+              ) : (
+                <TriangleAlertIcon aria-hidden />
+              )}
               <span>
-                <span className="sws-board-chip-blocked">{stuck}</span>
+                <span className="sws-board-chip-blocked" data-chip={chip?.kind}>
+                  {stuck}
+                </span>
                 {boardRestCanContinue(card) ? (
                   <span className="sws-board-rest"> · rest can continue</span>
                 ) : null}
@@ -300,7 +321,7 @@ export function BoardCard({
           {shownReasons.map((reason) => (
             <li key={reason.taskId ?? "paused"} className="sws-board-reason">
               <span className="sws-board-reason-text">
-                <strong>{reason.taskId ?? "Paused:"}</strong> {reason.text}
+                <strong>{reason.label}</strong> {reason.text}
               </span>
             </li>
           ))}

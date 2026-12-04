@@ -99,6 +99,7 @@ vi.mock("./LibraryFileViewer", () => ({
 const { BoardPane } = await import("./BoardPane");
 
 const projectId = ProjectId.make("atlas");
+const FOLDED_KEY = "studio:project-board-folded:v1";
 const card = (
   incrementId: string,
   column: ProjectBoardCard["column"],
@@ -700,7 +701,9 @@ describe("BoardPane", () => {
         ["0008-h", [working("t8", "working")]],
       ]);
       await render();
-      expect(cardIds("planned")).toEqual(["0005-e", "0007-g", "0008-h"]);
+      // Backlog and paused work is in the Parked drawer, folded, and a thread never moves it.
+      expect(cardIds("planned")).toEqual(["0005-e"]);
+      expect(cardIds("parked")).toEqual([]);
       expect(cardIds("active").toSorted()).toEqual([
         "0001-a",
         "0002-b",
@@ -708,8 +711,9 @@ describe("BoardPane", () => {
         "0004-d",
         "0006-f",
       ]);
-      expect([heading("planned"), heading("active")]).toEqual([
-        "Planned3 increments",
+      expect([heading("planned"), heading("parked"), heading("active")]).toEqual([
+        "Planned1 increment",
+        "Parked2 increments",
         "Active5 increments",
       ]);
     });
@@ -863,7 +867,7 @@ describe("BoardPane", () => {
         [...container.querySelectorAll<HTMLElement>("article[data-blocked]")].map(
           (entry) => entry.dataset.increment,
         ),
-      ).toEqual(["0011-both", "0012-paused", "0013-one", "0014-many", "0015-old"]);
+      ).toEqual(["0011-both", "0013-one", "0014-many", "0015-old"]);
     });
 
     it("shows a blocked task's missing reason and offers Resume for a paused card", async () => {
@@ -888,13 +892,21 @@ describe("BoardPane", () => {
   describe("health strip and guarded moves", () => {
     const mixedBoard = () =>
       board([
+        // As an older server sends a pause: `blocked`, and no `shelf`.
         card("0001-plan", "planned", {
-          status: "planned",
+          status: "paused",
           tasks: { total: 3, done: 0 },
           blocked: true,
           paused: true,
           pausedReason: "Later",
         }),
+        card("0007-review", "planned", {
+          status: "paused",
+          blocked: true,
+          paused: true,
+          pausedReason: "Fix first: review high at a.ts:12",
+        }),
+        card("0008-old", "planned", { status: "backlog" }),
         card("0002-plan", "planned", { status: "planned", tasks: { total: 2, done: 0 } }),
         card("0003-build", "active", { blocked: true, blockedTasks: 1 }),
         card("0004-zero", "active", {
@@ -905,39 +917,103 @@ describe("BoardPane", () => {
         card("0005-check", "review", { tasks: { total: 2, done: 2 } }),
         card("0006-shipped", "done"),
       ]);
-    const allIds = () => ["active", "review", "planned", "done"].flatMap(cardIds);
+    const allIds = () =>
+      ["active", "review", "needsFix", "planned", "parked", "done"].flatMap(cardIds);
     const pill = (id: string) =>
       container.querySelector<HTMLButtonElement>(`.sws-board-health-pill[data-health="${id}"]`)!;
 
-    it("keeps blocked cards in their lifecycle column and filters them from the health strip", async () => {
+    it("keeps Planned for what is next, with paused and backlog work in two folded drawers", async () => {
       runtime.reply = mixedBoard();
       await render();
-      expect(groupOrder()).toEqual(["active", "review", "planned", "done"]);
-      expect(cardIds("planned")).toEqual(["0001-plan", "0002-plan"]);
+      expect(groupOrder()).toEqual(["active", "review", "needsFix", "planned", "parked", "done"]);
+      expect(cardIds("planned")).toEqual(["0002-plan"]);
       expect(cardIds("active")).toEqual(["0003-build", "0004-zero"]);
+      // Folded until opened: the count is on the bar, the cards are not in the document.
       expect(headings()).toEqual([
         "Active2 increments",
         "Ready to close1 increment",
-        "Planned2 increments",
+        "Needs fix1 increment",
+        "Planned1 increment",
+        "Parked2 increments",
         "Done1 increment",
       ]);
-      expect(new Set(allIds()).size).toBe(6);
+      expect([bar("needsFix"), bar("parked")].map((node) => node.ariaExpanded)).toEqual([
+        "false",
+        "false",
+      ]);
+      expect(allIds()).toHaveLength(5);
 
-      // Health strip shows non-zero buckets and toggles filtering.
-      expect(pill("blocked").textContent).toContain("Blocked");
-      expect(pill("blocked").textContent).toContain("2");
+      // Blocked is a blocked task, never a pause; Not started is the Planned queue.
+      expect(pill("blocked").textContent).toBe("Blocked1");
+      expect(pill("needsFix").textContent).toBe("Needs fix1");
+      expect(pill("unstarted").textContent).toBe("Not started2");
       expect(pill("ready").textContent).toContain("Ready to close");
       expect(pill("stalled").textContent).toContain("Stalled");
-      expect(pill("unstarted").textContent).toContain("Not started");
 
       await act(async () => pill("blocked").click());
       expect(pill("blocked").getAttribute("aria-pressed")).toBe("true");
-      expect(allIds()).toEqual(["0003-build", "0001-plan"]);
-
+      expect(allIds()).toEqual(["0003-build"]);
       // Clicking the active pill again clears the filter.
       await act(async () => pill("blocked").click());
       expect(pill("blocked").getAttribute("aria-pressed")).toBe("false");
-      expect(allIds()).toHaveLength(6);
+
+      // The Needs fix filter opens its drawer and shows only those cards.
+      await act(async () => pill("needsFix").click());
+      expect(allIds()).toEqual(["0007-review"]);
+      const fix = container.querySelector<HTMLElement>('[data-increment="0007-review"]')!;
+      expect(fix.dataset.shelf).toBe("needsFix");
+      expect(fix.querySelector(".sws-board-stuck")?.textContent).toBe("Needs fix");
+      expect(fix.querySelector(".sws-board-reason")?.textContent).toBe(
+        "Fix first: review high at a.ts:12",
+      );
+      expect(button("Fix it 0007 Title 0007-review with the coordinator")).not.toBeNull();
+      await act(async () => pill("needsFix").click());
+      expect(cardIds("needsFix")).toEqual([]);
+
+      // Opening Parked is remembered for the project; folding it again forgets.
+      await act(async () => bar("parked").click());
+      expect(cardIds("parked")).toEqual(["0001-plan", "0008-old"]);
+      expect(group("parked").querySelector(".sws-board-shelf-note")?.textContent).toContain(
+        "Backlog and paused work",
+      );
+      expect(
+        container.querySelector('[data-increment="0001-plan"] .sws-board-reasons')?.textContent,
+      ).toBe("Paused: Later");
+      expect(Object.values(JSON.parse(localStorage.getItem(FOLDED_KEY)!))).toEqual([
+        ["parked:open"],
+      ]);
+      await act(async () => bar("parked").click());
+      expect(JSON.parse(localStorage.getItem(FOLDED_KEY)!)).toEqual({});
+    });
+
+    it("draws no drawer for a board with nothing shelved, and both above the columns side by side", async () => {
+      runtime.reply = board([card("0001-a", "planned"), card("0002-b", "active")]);
+      await render({ columns: true });
+      expect(groupOrder()).toEqual(["planned", "active", "review", "done"]);
+      expect(container.querySelector(".sws-board-shelves")).toBeNull();
+      await act(async () => root.unmount());
+      root = createRoot(container);
+      // The server's own word and counts, as a current one sends them.
+      runtime.reply = board(
+        [
+          card("0001-a", "planned"),
+          card("0003-fix", "planned", { status: "paused", paused: true, shelf: "needsFix" }),
+          card("0004-old", "planned", { status: "backlog", shelf: "parked" }),
+        ],
+        { parked: 1, needsFix: 1 },
+      );
+      await render({ columns: true });
+      expect(groupOrder()).toEqual(["needsFix", "parked", "planned", "active", "review", "done"]);
+      expect(
+        [...container.querySelectorAll<HTMLElement>(".sws-board-shelves > [data-group]")].map(
+          (node) => node.dataset.group,
+        ),
+      ).toEqual(["needsFix", "parked"]);
+      expect([heading("needsFix"), heading("planned"), heading("parked")]).toEqual([
+        "Needs fix1 increment",
+        "Planned1 increment",
+        "Parked1 increment",
+      ]);
     });
 
     it("moves a card through its Move menu and refreshes the board", async () => {
