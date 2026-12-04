@@ -9,7 +9,9 @@ import {
 import { simulatedUsageLimitInstances } from "../orchestration-v2/ProviderFailure.ts";
 import { ProviderFallbackEnv } from "../orchestration-v2/ProviderFallbackWorker.ts";
 import { usageLimitHeldInstances } from "../orchestration-v2/UnopenableHolds.ts";
-import { readIncrementReviewPolicy, readIncrementReviewRounds } from "../review/incrementReview.ts";
+import { readIncrementReviewPolicy } from "../review/incrementReview.ts";
+import { readBranchReviewRounds } from "../review/reviewBranch.ts";
+import { refreshReviewerUsage } from "../review/reviewerUsageRefresh.ts";
 import {
   effectiveReviewRounds,
   isReviewDelegation,
@@ -18,6 +20,7 @@ import {
   reviewDeltaLines,
   reviewRoundRefusal,
 } from "../review/reviewRounds.ts";
+import { reviewerChain } from "@specweave-studio/shared/adversarialReview";
 import { MODEL_FAMILY_LABELS } from "@specweave-studio/shared/fallbackOptions";
 import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
 import { type IncrementReviewPolicy, sameReviewModel } from "@specweave-studio/shared/reviewPolicy";
@@ -2299,8 +2302,25 @@ const make = Effect.gen(function* () {
       const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
       const limited = new Set<string>(simulatedUsageLimitInstances(yield* ProviderFallbackEnv));
       for (const instanceId of yield* usageLimitHeldInstances(nowMs)) limited.add(instanceId);
+      // A named reviewer runs as asked; a pick first reads stale reviewer usage
+      // again, within a bound (reviewerUsageRefresh.ts).
+      const providers =
+        input.named !== null
+          ? input.providers
+          : yield* refreshReviewerUsage({
+              registry: providerRegistry,
+              providers: input.providers,
+              candidates: reviewerChain({
+                providers: input.providers,
+                reviewers: settings.adversarialReview.reviewers,
+                tier: settings.adversarialReview.tier,
+                tiers: settings.modelTiers,
+                sourceOrder: settings.defaultModelProviders,
+              }),
+              nowMs,
+            });
       return reviewDelegationTarget({
-        providers: input.providers,
+        providers,
         author: input.parent.thread.modelSelection,
         named: input.named,
         reviewers: settings.adversarialReview.reviewers,
@@ -3806,13 +3826,17 @@ const make = Effect.gen(function* () {
             : yield* Effect.promise(() =>
                 readIncrementReviewPolicy(reviewIncrement.increment!.specPath),
               );
-        // A re-review reads only the change since the last recorded round,
-        // and a round past the limit is the owner's call (reviewRounds.ts).
+        // A re-review reads only the change since the last recorded round of
+        // this branch, and a round past the limit is the owner's call
+        // (reviewBranch.ts, reviewRounds.ts).
         const reviewRounds =
           reviewIncrement?.increment === undefined
             ? null
             : yield* Effect.promise(() =>
-                readIncrementReviewRounds(reviewIncrement.increment!.specPath),
+                readBranchReviewRounds({
+                  specPath: reviewIncrement.increment!.specPath,
+                  root: parent.thread.worktreePath ?? project.workspaceRoot,
+                }),
               );
         const reviewPick =
           reviewTask && !targetPinsModel(input.target)
@@ -3994,7 +4018,10 @@ const make = Effect.gen(function* () {
                 decision: review,
                 authorLabel: reviewerLabel(providers, parent.thread.modelSelection),
                 policy: reviewPolicy,
-                earlierRounds: reviewRounds === null ? undefined : reviewDeltaLines(reviewRounds),
+                earlierRounds:
+                  reviewRounds === null
+                    ? undefined
+                    : reviewDeltaLines(reviewRounds, reviewRounds.tier),
               }),
         );
         // A round past the limit is the owner's call (reviewRounds.ts). Checked
@@ -4032,6 +4059,9 @@ const make = Effect.gen(function* () {
               reviewRounds,
               priorReviewRoundsByTitle(subagents, input.title),
             ),
+            tier: reviewRounds?.tier,
+            latestHasHighFinding: reviewRounds?.latestHasHighFinding,
+            headReviewed: reviewRounds?.headReviewed,
             startedByPerson,
             reviewsThisRun: subagents.filter(
               (task) => task.runId === parentRun.id && isReviewDelegation(task),

@@ -100,8 +100,11 @@ const services = (
   providers: ReadonlyArray<ServerProvider>,
   launches: Array<ThreadLaunchInput>,
   thread: Partial<typeof sourceThread>,
-) =>
-  Layer.mergeAll(
+  /** The list a usage refresh leaves, and the accounts it was asked for. */
+  refresh: { after?: ReadonlyArray<ServerProvider>; readonly asked: string[] } = { asked: [] },
+) => {
+  let current = providers;
+  return Layer.mergeAll(
     Layer.succeed(ThreadManagementService.ThreadManagementService, {
       getThreadRecords: (threadId: ThreadId) =>
         Effect.succeed({ thread: { ...sourceThread, ...thread, id: threadId } }),
@@ -135,17 +138,25 @@ const services = (
         ),
     } as never),
     Layer.succeed(ProviderRegistry.ProviderRegistry, {
-      getProviders: Effect.succeed(providers),
+      getProviders: Effect.sync(() => current),
+      refreshInstance: (instanceId: string) =>
+        Effect.sync(() => {
+          refresh.asked.push(instanceId);
+          current = refresh.after ?? current;
+          return current;
+        }),
     } as never),
     Layer.succeed(ServerSettings.ServerSettingsService, {
       getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
     } as never),
   );
+};
 
 const start = (
   providers: ReadonlyArray<ServerProvider>,
   input: Partial<AdversarialReviewService.AdversarialReviewStartInput> = {},
   thread: Partial<typeof sourceThread> = {},
+  refresh: { after?: ReadonlyArray<ServerProvider>; readonly asked: string[] } = { asked: [] },
 ) => {
   const launches: Array<ThreadLaunchInput> = [];
   return Effect.gen(function* () {
@@ -160,7 +171,9 @@ const start = (
     return { result, launches };
   }).pipe(
     Effect.provide(
-      AdversarialReviewService.layer.pipe(Layer.provide(services(providers, launches, thread))),
+      AdversarialReviewService.layer.pipe(
+        Layer.provide(services(providers, launches, thread, refresh)),
+      ),
     ),
   );
 };
@@ -253,6 +266,40 @@ describe("AdversarialReviewService", () => {
       const text = launches[0]?.initialMessage?.text ?? "";
       expect(text).toContain("git diff origin/main...feat/login");
       expect(text).toContain("Do not check out the branch");
+    }),
+  );
+
+  it.effect("reads a reviewer's stale usage again before picking", () =>
+    Effect.gen(function* () {
+      const old = DateTime.formatIso(DateTime.makeUnsafe(now - 6 * 60_000));
+      const full = (checkedAt: string, usedPercent: number) => ({
+        usageLimits: {
+          checkedAt,
+          windows: [
+            {
+              id: "seven_day",
+              kind: "weekly" as const,
+              label: "Weekly",
+              usedPercent,
+              resetsAt: "2026-11-06T00:00:00.000Z",
+            },
+          ],
+        },
+      });
+      const sol = [{ slug: "gpt-6.1-sol", name: "GPT-6.1 Sol" }];
+      // Six minutes ago Codex was near full; a fresh reading shows room.
+      const staleCodex = provider("codex", "codex", "Codex", sol, full(old, 95));
+      const freshCodex = provider("codex", "codex", "Codex", sol, full(fresh, 30));
+      const refresh = { after: [claude, freshCodex], asked: [] as string[] };
+      const { result, launches } = yield* start([claude, staleCodex], {}, {}, refresh);
+      expect(refresh.asked).toEqual(["codex"]);
+      expect(result.status).toBe("started");
+      expect(launches[0]?.modelSelection.instanceId).toBe("codex");
+
+      // With every reading fresh nothing is read again.
+      const quiet = { asked: [] as string[] };
+      yield* start([claude, codex], {}, {}, quiet);
+      expect(quiet.asked).toEqual([]);
     }),
   );
 });

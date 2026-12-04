@@ -22,6 +22,7 @@ import {
   ADVERSARIAL_REVIEW_TITLE_PREFIX,
   isAdversarialReviewThreadTitle,
   resolveReviewer,
+  reviewerChain,
   selectionFamily,
 } from "@specweave-studio/shared/adversarialReview";
 import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
@@ -43,7 +44,8 @@ import * as ThreadIncrementProgressService from "../project/ThreadIncrementProgr
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { adversarialReviewPrompt } from "./adversarialReviewPrompt.ts";
-import { readIncrementReviewRounds } from "./incrementReview.ts";
+import { readBranchReviewRounds } from "./reviewBranch.ts";
+import { refreshReviewerUsage } from "./reviewerUsageRefresh.ts";
 import { reviewDeltaLines } from "./reviewRounds.ts";
 
 /**
@@ -171,7 +173,24 @@ const make = Effect.gen(function* () {
     );
     const settings = resolveProjectSettings(preferences, project.id, project).settings;
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-    const allProviders = yield* providerRegistry.getProviders;
+    const reviewers =
+      input.reviewer === undefined ? settings.adversarialReview.reviewers : [input.reviewer];
+    const tier = input.tier ?? settings.adversarialReview.tier;
+    const cachedProviders = yield* providerRegistry.getProviders;
+    // A reviewer whose usage nobody read lately is read again first, within a
+    // bound, so the order's first entry is not passed over as "usage unknown".
+    const allProviders = yield* refreshReviewerUsage({
+      registry: providerRegistry,
+      providers: cachedProviders,
+      candidates: reviewerChain({
+        providers: cachedProviders,
+        reviewers,
+        tier,
+        tiers: settings.modelTiers,
+        sourceOrder: settings.defaultModelProviders,
+      }),
+      nowMs,
+    });
     const providers = projectCompatibleProviders({
       project,
       providers: allProviders,
@@ -195,9 +214,8 @@ const make = Effect.gen(function* () {
     const resolution = resolveReviewer({
       providers,
       author,
-      reviewers:
-        input.reviewer === undefined ? settings.adversarialReview.reviewers : [input.reviewer],
-      tier: input.tier ?? settings.adversarialReview.tier,
+      reviewers,
+      tier,
       tiers: settings.modelTiers,
       excludedModels: settings.providerLimitExcludedModels,
       sourceOrder: settings.defaultModelProviders,
@@ -218,8 +236,15 @@ const make = Effect.gen(function* () {
     const recordedRounds =
       increment?.specPath == null
         ? null
-        : yield* Effect.promise(() => readIncrementReviewRounds(increment.specPath!));
-    const earlierRounds = recordedRounds === null ? [] : reviewDeltaLines(recordedRounds);
+        : yield* Effect.promise(() =>
+            // The rounds of this branch only: a sibling pull request's are its own.
+            readBranchReviewRounds({
+              specPath: increment.specPath!,
+              root: source.worktreePath ?? project.workspaceRoot,
+            }),
+          );
+    const earlierRounds =
+      recordedRounds === null ? [] : reviewDeltaLines(recordedRounds, recordedRounds.tier);
     const pullRequestUrl = source.linkedPullRequest?.url ?? source.branchPullRequest?.url ?? null;
     const launched = yield* launches
       .launch({

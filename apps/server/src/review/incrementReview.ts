@@ -36,6 +36,8 @@ const MAX_REPORTS = 200;
 const REVIEW_FILE = /^review(-[A-Za-z0-9._-]+)?\.md$/u;
 const RUN_FILE = /^review-[A-Za-z0-9._-]+\.md$/u;
 const VERDICT = /^[\s>*_#-]*verdict[*_]*\s*:[*_\s]*(ship|fix[ -]first)\b/imu;
+/** A finding the sw-review shape marks critical or high: `## [high] path:line title`. */
+const HIGH_FINDING = /\[\s*(critical|high)\s*\]/iu;
 
 async function readSmall(path: string, maximum: number): Promise<string | null> {
   try {
@@ -154,12 +156,14 @@ export function ledgerAuthorFamily(ledger: string | null): string | null {
   return sorted[0]?.[0] ?? null;
 }
 
-type ReviewRecord = ReviewRecordForPolicy & {
+export type ReviewRecord = ReviewRecordForPolicy & {
   readonly head: string | null;
   readonly at: string;
   readonly path: string;
   readonly atMs: number;
   readonly numbered: boolean;
+  /** Whether the report holds a finding marked critical or high. */
+  readonly highFinding: boolean;
 };
 
 /** Every review record of an increment, newest first; `author` stands in for records that name none. */
@@ -194,6 +198,7 @@ async function readReviewRecords(
       atMs,
       numbered: file.numbered,
       path: file.path,
+      highFinding: HIGH_FINDING.test(text),
     });
   }
   records.sort(
@@ -405,26 +410,58 @@ export interface IncrementReviewRounds {
 }
 
 /**
- * The review rounds recorded for an increment, by its spec.md (`specweave review
- * --record` writes the reviewed commit into each record), for a re-review's
- * brief and its round limit.
+ * The repositories an increment's tasks touch, relative to the project root
+ * (a legacy tasks.md holds the tasks when present, as in SpecWeave).
  */
-export async function readIncrementReviewRounds(specPath: string): Promise<IncrementReviewRounds> {
+export async function readIncrementRepos(specPath: string): Promise<ReadonlyArray<string>> {
+  const incrementPath = NodePath.dirname(specPath);
+  const [spec, tasks, config] = await Promise.all([
+    readSmall(specPath, SPEC_BYTES),
+    readSmall(NodePath.join(incrementPath, "tasks.md"), SPEC_BYTES),
+    readProjectConfig(incrementPath),
+  ]);
+  const projectRoot = NodePath.resolve(incrementPath, "..", "..", "..");
+  return incrementReviewRepos(tasks ?? spec, registeredReviewRepos(config, projectRoot));
+}
+
+/** Every review record of an increment that names its reviewed commit, newest first. */
+export async function readIncrementReviewRecords(
+  specPath: string,
+): Promise<ReadonlyArray<ReviewRecord & { readonly head: string }>> {
   const records = await readReviewRecords(
     await listReviewFilesOf(NodePath.dirname(specPath), []),
     null,
   );
-  const heads = new Set<string>();
-  let latest: IncrementReviewRounds["latest"] = null;
-  for (const record of records) {
-    if (record.head === null) continue;
-    heads.add(record.head.toLowerCase());
-    latest ??= {
-      head: record.head,
-      repo: record.repo,
-      verdict: record.verdict,
-      reportPath: record.path,
-    };
-  }
-  return { rounds: heads.size, latest };
+  return records.filter(
+    (record): record is ReviewRecord & { readonly head: string } => record.head !== null,
+  );
+}
+
+/** Rounds of a list of records, newest first: distinct reviewed commits and the newest record. */
+export function reviewRoundsOf(
+  records: ReadonlyArray<ReviewRecord & { readonly head: string }>,
+): IncrementReviewRounds {
+  const heads = new Set(records.map((record) => record.head.toLowerCase()));
+  const newest = records[0];
+  return {
+    rounds: heads.size,
+    latest:
+      newest === undefined
+        ? null
+        : {
+            head: newest.head,
+            repo: newest.repo,
+            verdict: newest.verdict,
+            reportPath: newest.path,
+          },
+  };
+}
+
+/**
+ * The review rounds recorded for an increment, by its spec.md (`specweave review
+ * --record` writes the reviewed commit into each record), whatever branch they
+ * read. `readBranchReviewRounds` (reviewBranch.ts) keeps those of one branch.
+ */
+export async function readIncrementReviewRounds(specPath: string): Promise<IncrementReviewRounds> {
+  return reviewRoundsOf(await readIncrementReviewRecords(specPath));
 }
