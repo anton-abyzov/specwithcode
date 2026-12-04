@@ -19,6 +19,7 @@
  * an increment without `reports/`, two for one whose review folders hold none,
  * and the review files read again only when one of them changes.
  */
+import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 
 import {
@@ -30,6 +31,7 @@ import {
   type ProjectBoardCard,
   type ProjectBoardColumn,
   type ProjectBoardColumnReason,
+  type ProjectBoardMoveTarget,
   type ProjectBoardResult,
 } from "@specweave-studio/contracts";
 import { isParkedIncrementStatus } from "@specweave-studio/shared/specweaveIncrement";
@@ -60,8 +62,10 @@ import { INCREMENTS_DIR } from "./ThreadReports.ts";
 
 const SPEC_BYTES = 262_144;
 const LEDGER_BYTES = 1_048_576;
+const METADATA_BYTES = 524_288;
 const CACHE_ENTRIES = 20_000;
 const CLOSED_TASK_STATES = new Set(["done", "skipped"]);
+const TASK_WORK_EVENTS = new Set(["claim", "done", "skip", "block", "release"]);
 /** The folder names incrementIds lists, so a single read answers for the same set. */
 const INCREMENT_FOLDER = /^\d{4,}[A-Z]?-[a-z0-9]+(?:-[a-z0-9]+)*$/i;
 const PULL_REQUEST = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/gu;
@@ -84,6 +88,8 @@ interface Detail {
    * runs. Not the file's time: a checkout stamps every file as new.
    */
   readonly ledgerAt: string | null;
+  /** True when the ledger has any task work event (or could not be read). */
+  readonly hasTaskEvents: boolean;
   /** The family that did most of the work by the ledger, for reviews that name no author. */
   readonly authorFamily: string | null;
   /**
@@ -136,6 +142,29 @@ export function ledgerLastAt(ledger: string): string | null {
     }
   }
   return null;
+}
+
+/** True when a ledger records any task work event (claim, done, skip, block, release). */
+export function ledgerHasTaskEvents(ledger: string): boolean {
+  for (const raw of ledger.split("\n")) {
+    const line = raw.trim();
+    if (line === "") continue;
+    try {
+      const parsed = JSON.parse(line) as { t?: unknown; e?: unknown } | null;
+      if (
+        parsed !== null &&
+        typeof parsed.t === "string" &&
+        parsed.t !== "*" &&
+        typeof parsed.e === "string" &&
+        TASK_WORK_EVENTS.has(parsed.e)
+      ) {
+        return true;
+      }
+    } catch {
+      // Ignore malformed lines, matching ledgerLastAt.
+    }
+  }
+  return false;
 }
 
 /** GitHub pull requests a ledger names, the last mentioned first, each once. */
@@ -214,6 +243,7 @@ async function readDetail(root: string, folder: string, now: number): Promise<De
     pullRequests: ledgerText === null ? [] : ledgerPullRequests(ledgerText),
     hasSpec: specText !== null,
     ledgerAt: ledgerText === null ? null : ledgerLastAt(ledgerText),
+    hasTaskEvents: ledgerText === null ? true : ledgerHasTaskEvents(ledgerText),
     authorFamily: ledgerAuthorFamily(ledgerText),
     leaseEndsAt,
   });
@@ -275,6 +305,7 @@ const NO_DETAIL: Detail = {
   pullRequests: [],
   hasSpec: false,
   ledgerAt: null,
+  hasTaskEvents: true,
   authorFamily: null,
   leaseEndsAt: null,
 };
@@ -358,6 +389,8 @@ async function buildCard(
     blockers: closed ? [] : [...detail.blockers],
     columnReason: reason,
     updatedAt,
+    ledgerAt: detail.ledgerAt,
+    hasTaskEvents: detail.hasTaskEvents,
     pullRequests: [...detail.pullRequests],
     specPath: detail.hasSpec && folder !== null ? NodePath.join(folder, "spec.md") : null,
     ...(reviews.length === 0 ? {} : { reviews: [...reviews] }),
@@ -465,4 +498,191 @@ export async function readProjectBoard(
     notDone,
     ...(copies.behind === null ? {} : { behind: copies.behind }),
   };
+}
+
+export type MoveProjectBoardCardResult =
+  | {
+      readonly ok: true;
+      readonly status: string;
+      readonly column: ProjectBoardColumn;
+    }
+  | {
+      readonly ok: false;
+      readonly code: "invalid" | "not_found";
+      readonly detail: string;
+    };
+
+/**
+ * Guarded status move from the board (`planned`, `active`, `paused`).
+ * Never marks an increment done (requires `specweave complete`) and refuses
+ * moving back to `planned` once the ledger records any task work event.
+ */
+export async function moveProjectBoardCard(
+  workspaceRoot: string,
+  input: {
+    readonly incrementId: string;
+    readonly target: ProjectBoardMoveTarget;
+    readonly reason?: string;
+    readonly now: number;
+    readonly busyRoots?: ReadonlySet<string>;
+  } & BoardCopyOptions,
+): Promise<MoveProjectBoardCardResult> {
+  if (!INCREMENT_FOLDER.test(input.incrementId)) {
+    return { ok: false, code: "invalid", detail: "Invalid increment name." };
+  }
+  const copies = await boardCopiesFor(workspaceRoot, input);
+  const copy = await chooseCopy(copies, input.incrementId);
+  if (copy === null) {
+    return { ok: false, code: "not_found", detail: "Increment was not found on disk." };
+  }
+  if (copy.kind === "remote") {
+    return {
+      ok: false,
+      code: "invalid",
+      detail:
+        "This increment only exists on the remote branch. Check it out locally before changing its status.",
+    };
+  }
+  const root = await copyRoot(copies, input.incrementId, copy);
+  if (root === null) {
+    return { ok: false, code: "not_found", detail: "Increment folder is not available locally." };
+  }
+  if (input.busyRoots?.has(NodePath.resolve(root))) {
+    return {
+      ok: false,
+      code: "invalid",
+      detail:
+        "An active thread is currently running in this increment's checkout. Wait for it to finish or stop it before moving the card.",
+    };
+  }
+  const folder = NodePath.join(root, INCREMENTS_DIR, input.incrementId);
+  const metaPath = NodePath.join(folder, "metadata.json");
+  const ledgerPath = NodePath.join(folder, "ledger.jsonl");
+  const [folderStat, metaStat, ledgerStat] = await Promise.all([
+    NodeFSP.lstat(folder).catch(() => null),
+    NodeFSP.lstat(metaPath).catch(() => null),
+    NodeFSP.lstat(ledgerPath).catch(() => null),
+  ]);
+  if (
+    folderStat === null ||
+    folderStat.isSymbolicLink() ||
+    !folderStat.isDirectory() ||
+    metaStat === null ||
+    metaStat.isSymbolicLink() ||
+    !metaStat.isFile() ||
+    (ledgerStat !== null && (ledgerStat.isSymbolicLink() || !ledgerStat.isFile()))
+  ) {
+    return { ok: false, code: "not_found", detail: "Increment metadata.json was not found." };
+  }
+  const rawMeta = await readBounded(root, metaPath, METADATA_BYTES);
+  if (rawMeta === null) {
+    return { ok: false, code: "invalid", detail: "Could not read increment metadata.json." };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawMeta);
+  } catch {
+    return { ok: false, code: "invalid", detail: "Increment metadata.json is not valid JSON." };
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return { ok: false, code: "invalid", detail: "Increment metadata.json is not a JSON object." };
+  }
+  const meta = { ...(parsed as Record<string, unknown>) };
+  const currentStatus = typeof meta.status === "string" ? meta.status : "";
+  const meaning = boardStatus(currentStatus);
+  if (meaning === "completed" || meaning === "dropped") {
+    return {
+      ok: false,
+      code: "invalid",
+      detail: "Completed or abandoned increments cannot be moved on the board.",
+    };
+  }
+  const detail = await readDetail(root, folder, input.now);
+  const nowIso = new Date(input.now).toISOString();
+  const trimmedReason = input.reason?.trim();
+
+  if (input.target === "planned") {
+    if (
+      detail.hasTaskEvents ||
+      detail.done > 0 ||
+      detail.finished > 0 ||
+      detail.active > 0 ||
+      detail.blockedTasks > 0
+    ) {
+      return {
+        ok: false,
+        code: "invalid",
+        detail:
+          "Cannot move to Planned once task work has been recorded in the ledger. Pause it instead.",
+      };
+    }
+    // Re-read ledger directly right before mutating metadata.json to avoid a
+    // race with a concurrent `specweave task claim`.
+    const freshLedger =
+      ledgerStat === null ? "" : await readBounded(root, ledgerPath, LEDGER_BYTES);
+    if (freshLedger === null || ledgerHasTaskEvents(freshLedger)) {
+      return {
+        ok: false,
+        code: "invalid",
+        detail:
+          "Cannot move to Planned once task work has been recorded in the ledger. Pause it instead.",
+      };
+    }
+    meta.status = "planned";
+    delete meta.pausedReason;
+    delete meta.pausedAt;
+  } else if (input.target === "active") {
+    if (meaning === "review") {
+      return {
+        ok: false,
+        code: "invalid",
+        detail: "This increment is ready to close. Finish review and run specweave complete.",
+      };
+    }
+    meta.status = "active";
+    delete meta.pausedReason;
+    delete meta.pausedAt;
+  } else {
+    meta.status = "paused";
+    meta.pausedAt = nowIso;
+    if (trimmedReason) {
+      meta.pausedReason = trimmedReason;
+    } else {
+      delete meta.pausedReason;
+    }
+  }
+
+  meta.lastActivity = nowIso;
+  meta.updated = nowIso;
+  const nextStatus = String(meta.status);
+  const statusEvent = `${JSON.stringify({
+    t: "*",
+    e: "status",
+    status: nextStatus,
+    by: "board@specwithcode",
+    at: nowIso,
+    ...(input.target === "paused" && trimmedReason ? { note: trimmedReason } : {}),
+  })}\n`;
+  const tmpPath = NodePath.join(
+    folder,
+    `metadata.json.tmp.${process.pid}.${NodeCrypto.randomUUID()}`,
+  );
+  try {
+    await NodeFSP.writeFile(tmpPath, `${JSON.stringify(meta, null, 2)}\n`, "utf8");
+    await NodeFSP.rename(tmpPath, metaPath);
+    // Append a monotonic increment-level status event so `rankCopies` prefers
+    // this updated copy over any stale worktree/remote copy.
+    await NodeFSP.appendFile(ledgerPath, statusEvent, "utf8");
+    detailCache.delete(folder);
+  } catch {
+    await NodeFSP.unlink(tmpPath).catch(() => undefined);
+    return { ok: false, code: "invalid", detail: "Failed to write increment state." };
+  }
+
+  const { column } = boardPlacement(
+    nextStatus,
+    { total: detail.total, done: detail.done },
+    { finished: detail.finished, blocked: detail.blockedTasks, active: detail.active },
+  );
+  return { ok: true, status: nextStatus, column };
 }

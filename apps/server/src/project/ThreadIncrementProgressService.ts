@@ -27,6 +27,8 @@ import {
   type ProjectBoardIncrementInput,
   type ProjectBoardIncrementResult,
   type ProjectBoardInput,
+  type ProjectBoardMoveInput,
+  type ProjectBoardMoveResult,
   type ProjectBoardResult,
   type ProjectIncrementsListInput,
   type ProjectIncrementsListResult,
@@ -48,7 +50,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../config.ts";
 import { nodePath as NodePath } from "../nodePath.ts";
-import { readProjectBoard } from "./ProjectBoard.ts";
+import { moveProjectBoardCard, readProjectBoard } from "./ProjectBoard.ts";
 import { readProjectBoardIncrement } from "./ProjectBoardIncrement.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -78,6 +80,9 @@ export class ThreadIncrementProgressService extends Context.Service<
     readonly boardIncrement: (
       input: ProjectBoardIncrementInput,
     ) => Effect.Effect<ProjectBoardIncrementResult, ProjectWorkspaceError>;
+    readonly boardMove: (
+      input: ProjectBoardMoveInput,
+    ) => Effect.Effect<ProjectBoardMoveResult, ProjectWorkspaceError>;
     readonly link: (
       input: ThreadIncrementLinkInput,
     ) => Effect.Effect<ThreadIncrementLinkResult, ProjectWorkspaceError>;
@@ -1036,6 +1041,65 @@ export const make = Effect.gen(function* () {
       return { projectId: input.projectId, incrementId: input.incrementId, increment };
     }).pipe(asWorkspaceError(input.projectId));
 
+  /** Guarded board move (`planned`, `active`, `paused`) on a local increment copy. */
+  const boardMove = (input: ProjectBoardMoveInput) =>
+    Effect.gen(function* () {
+      const project = yield* projectOf(input.projectId);
+      const runningRows = yield* sql<{
+        readonly threadId: string;
+        readonly worktreePath: string | null;
+        readonly linkedIncrementId: string | null;
+      }>`
+        SELECT DISTINCT
+          t.thread_id AS "threadId",
+          json_extract(t.payload_json, '$.worktreePath') AS "worktreePath",
+          l.increment_id AS "linkedIncrementId"
+        FROM orchestration_v2_projection_runs r
+        JOIN orchestration_v2_projection_threads t ON t.thread_id = r.thread_id
+        LEFT JOIN thread_increment_links l ON l.thread_id = t.thread_id
+        WHERE t.project_id = ${input.projectId}
+          AND r.status IN ('preparing', 'starting', 'running', 'waiting')
+      `;
+      if (runningRows.some((row) => row.linkedIncrementId === input.incrementId)) {
+        return yield* new ProjectWorkspaceError({
+          code: "invalid",
+          projectId: input.projectId,
+          detail:
+            "An active thread is currently running on this increment. Wait for it to finish or stop it before moving the card.",
+        });
+      }
+      const busyRoots = new Set<string>();
+      for (const row of runningRows) {
+        if (typeof row.worktreePath === "string" && row.worktreePath.trim()) {
+          busyRoots.add(NodePath.resolve(row.worktreePath));
+        }
+      }
+      const now = yield* Clock.currentTimeMillis;
+      const moved = yield* Effect.promise(() =>
+        moveProjectBoardCard(project.workspaceRoot, {
+          incrementId: input.incrementId,
+          target: input.target,
+          ...(input.reason === undefined ? {} : { reason: input.reason }),
+          now,
+          cacheDir: boardCopiesDir,
+          busyRoots,
+        }),
+      );
+      if (!moved.ok) {
+        return yield* new ProjectWorkspaceError({
+          code: moved.code,
+          projectId: input.projectId,
+          detail: moved.detail,
+        });
+      }
+      return {
+        projectId: input.projectId,
+        incrementId: input.incrementId,
+        status: moved.status,
+        column: moved.column,
+      };
+    }).pipe(asWorkspaceError(input.projectId));
+
   const link = (input: ThreadIncrementLinkInput) =>
     Effect.gen(function* () {
       const project = yield* projectOf(input.projectId);
@@ -1069,6 +1133,7 @@ export const make = Effect.gen(function* () {
     listIncrements,
     board,
     boardIncrement,
+    boardMove,
     link,
   });
 });

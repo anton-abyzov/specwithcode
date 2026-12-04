@@ -335,6 +335,8 @@ const layerOrchestratorProvided = Orchestrator.layer.pipe(
       CoordinatorWakeGate.layer,
       // One reference where steers run (the effect executor) and the queue starts.
       SteersInFlight.layer,
+      // Wakes non-PR threads once their linked increment's tasks are all done/skipped.
+      layerThreadIncrementProgressProvided,
     ),
   ),
 );

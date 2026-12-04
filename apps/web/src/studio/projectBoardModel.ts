@@ -1,6 +1,7 @@
 /**
- * The project panel's Board tab: SpecWeave increments as cards in Blocked,
- * Active, In review, Planned and Done. Pure rules only; the pane is
+ * The project panel's Board tab: SpecWeave increments as cards in Planned,
+ * Active, Ready to close and Done, with a health strip for Live, Ready to
+ * close, Blocked, Stalled and Not started. Pure rules only; the pane is
  * components/studio/shell/BoardPane.tsx and the cards come from `projects.board`.
  */
 import {
@@ -8,6 +9,7 @@ import {
   PROJECT_BOARD_DONE_MAX,
   type ProjectBoardCard,
   type ProjectBoardColumn,
+  type ProjectBoardMoveTarget,
   type ProjectBoardResult,
 } from "@specweave-studio/contracts";
 import { isParkedIncrementStatus } from "@specweave-studio/shared/specweaveIncrement";
@@ -15,7 +17,7 @@ import { isParkedIncrementStatus } from "@specweave-studio/shared/specweaveIncre
 export const BOARD_COLUMN_LABELS: Record<ProjectBoardColumn, string> = {
   planned: "Planned",
   active: "Active",
-  review: "In review",
+  review: "Ready to close",
   done: "Done",
 };
 
@@ -345,56 +347,232 @@ export function boardAsk(
 
 /**
  * What the board lists cards under, in the order a stacked list shows them:
- * the stuck work first, then the work in motion. Blocked is not a column of
- * the server's; it is every open card that is paused or has a blocked task.
+ * work in motion first, then Planned and Done. Blocked and paused cards stay
+ * in their true lifecycle column with visual warning chips, and are filterable
+ * from the health strip.
  */
-export const BOARD_GROUPS = ["blocked", "active", "review", "planned", "done"] as const;
+export const BOARD_GROUPS = ["active", "review", "planned", "done"] as const;
 export type BoardGroupId = (typeof BOARD_GROUPS)[number];
 
-/** Side by side, Blocked is a band on top and the columns read in the order work moves. */
-export const BOARD_GROUPS_WIDE: ReadonlyArray<BoardGroupId> = ["blocked", ...PROJECT_BOARD_COLUMNS];
+/** Side by side, the four lifecycle columns read in the order work moves. */
+export const BOARD_GROUPS_WIDE: ReadonlyArray<BoardGroupId> = [...PROJECT_BOARD_COLUMNS];
 
 export const BOARD_GROUP_LABELS: Record<BoardGroupId, string> = {
-  blocked: "Blocked",
   ...BOARD_COLUMN_LABELS,
 };
 
-/** The one group a card is listed under. */
-export function boardCardGroup(card: BlockedFields): BoardGroupId {
-  return boardCardBlocked(card) ? "blocked" : card.column;
+/** The one column a card is listed under. */
+export function boardCardGroup(card: Pick<ProjectBoardCard, "column">): BoardGroupId {
+  return card.column;
 }
 
-export function boardGroups<C extends BlockedFields>(
+export function boardGroups<C extends Pick<ProjectBoardCard, "column">>(
   cards: ReadonlyArray<C>,
 ): Record<BoardGroupId, C[]> {
   const groups: Record<BoardGroupId, C[]> = {
-    blocked: [],
     active: [],
     review: [],
     planned: [],
     done: [],
   };
-  for (const card of cards) groups[boardCardGroup(card)].push(card);
+  for (const card of cards) groups[card.column].push(card);
   return groups;
 }
 
-/**
- * What each heading counts. The server cuts only Done, and a Done card is
- * never blocked, so every blocked card is held: a column's count is the
- * server's less the cards that moved to Blocked, and the five add up.
- */
+/** What each column heading counts. */
 export function boardGroupCounts(
   counts: ProjectBoardResult["counts"],
-  blocked: ReadonlyArray<Pick<ProjectBoardCard, "column">>,
 ): Record<BoardGroupId, number> {
-  const result: Record<BoardGroupId, number> = { blocked: blocked.length, ...counts };
-  for (const card of blocked) result[card.column] = Math.max(0, result[card.column] - 1);
-  return result;
+  return { ...counts };
 }
 
-/** The label a card under Blocked carries, so it still says where the work stands. */
-export function boardStateLabel(card: BlockedFields): string | undefined {
-  return boardCardGroup(card) === "blocked" ? BOARD_COLUMN_LABELS[card.column] : undefined;
+/* Health strip -------------------------------------------------------------- */
+
+/** Open non-planned increments idle for at least 14 days count as stalled. */
+export const BOARD_STALLED_DAYS = 14;
+export const BOARD_STALLED_MS = BOARD_STALLED_DAYS * 24 * 60 * 60 * 1000;
+
+export const BOARD_HEALTH_FILTERS = ["live", "ready", "blocked", "stalled", "unstarted"] as const;
+export type BoardHealthFilterId = (typeof BOARD_HEALTH_FILTERS)[number];
+
+export const BOARD_HEALTH_LABELS: Record<BoardHealthFilterId, string> = {
+  live: "Live",
+  ready: "Ready to close",
+  blocked: "Blocked",
+  stalled: "Stalled",
+  unstarted: "Not started",
+};
+
+export interface BoardHealthOption {
+  readonly id: BoardHealthFilterId;
+  readonly label: string;
+  readonly count: number;
+}
+
+type HealthCard = Pick<
+  ProjectBoardCard,
+  | "incrementId"
+  | "column"
+  | "status"
+  | "tasks"
+  | "blocked"
+  | "paused"
+  | "blockedTasks"
+  | "updatedAt"
+> &
+  Partial<Pick<ProjectBoardCard, "ledgerAt" | "hasTaskEvents">>;
+
+export function boardCardMatchesHealth(
+  card: HealthCard,
+  threads: ReadonlyArray<{ readonly tone: string }>,
+  filter: BoardHealthFilterId | null,
+  now: number,
+): boolean {
+  if (filter === null) return true;
+  if (card.column === "done") return false;
+  const live = threads.some((entry) => threadShowsWork(entry.tone));
+  switch (filter) {
+    case "live":
+      return live;
+    case "ready":
+      return card.column === "review";
+    case "blocked":
+      return boardCardBlocked(card);
+    case "stalled": {
+      if (card.column === "planned" || live) return false;
+      const stamp = card.ledgerAt ?? card.updatedAt;
+      if (!stamp) return false;
+      const parsed = Date.parse(stamp);
+      return Number.isFinite(parsed) && now - parsed >= BOARD_STALLED_MS;
+    }
+    case "unstarted":
+      return (
+        card.column === "planned" ||
+        (card.column === "active" &&
+          !live &&
+          card.tasks.done === 0 &&
+          (card.tasks.active ?? 0) === 0 &&
+          card.hasTaskEvents !== true)
+      );
+  }
+}
+
+export function boardHealthOptions(
+  cards: ReadonlyArray<HealthCard>,
+  threadsByIncrement: ReadonlyMap<string, ReadonlyArray<{ readonly tone: string }>>,
+  now: number,
+): BoardHealthOption[] {
+  const counts: Record<BoardHealthFilterId, number> = {
+    live: 0,
+    ready: 0,
+    blocked: 0,
+    stalled: 0,
+    unstarted: 0,
+  };
+  for (const card of cards) {
+    if (card.column === "done") continue;
+    const threads = threadsByIncrement.get(card.incrementId) ?? [];
+    for (const id of BOARD_HEALTH_FILTERS) {
+      if (boardCardMatchesHealth(card, threads, id, now)) counts[id] += 1;
+    }
+  }
+  return BOARD_HEALTH_FILTERS.map((id) => ({
+    id,
+    label: BOARD_HEALTH_LABELS[id],
+    count: counts[id],
+  }));
+}
+
+/* Guarded card moves & drag-and-drop ---------------------------------------- */
+
+export interface BoardMoveOption {
+  readonly target: ProjectBoardMoveTarget;
+  readonly label: string;
+}
+
+/** True only when a local open increment (not already plain planned) has zero task work recorded yet. */
+export function boardCardCanDemoteToPlanned(
+  card: Pick<
+    ProjectBoardCard,
+    "column" | "status" | "paused" | "tasks" | "blockedTasks" | "source" | "hasTaskEvents"
+  >,
+): boolean {
+  if (card.column === "done") return false;
+  if (card.column === "planned" && !boardCardPaused(card) && card.status === "planned") {
+    return false;
+  }
+  if (card.source?.kind === "remote") return false;
+  if (card.hasTaskEvents) return false;
+  return card.tasks.done === 0 && (card.tasks.active ?? 0) === 0 && (card.blockedTasks ?? 0) === 0;
+}
+
+/** Allowed guarded status moves for a card's menu. */
+export function boardCardMoveOptions(
+  card: Pick<
+    ProjectBoardCard,
+    "column" | "status" | "paused" | "tasks" | "blockedTasks" | "source" | "hasTaskEvents"
+  >,
+): BoardMoveOption[] {
+  if (card.column === "done" || card.source?.kind === "remote") return [];
+  const options: BoardMoveOption[] = [];
+  if (boardCardPaused(card)) {
+    options.push({ target: "active", label: "Resume" });
+    if (boardCardCanDemoteToPlanned(card)) {
+      options.push({ target: "planned", label: "Move to Planned" });
+    }
+  } else {
+    if (card.column === "planned") {
+      options.push({ target: "active", label: "Move to Active" });
+    }
+    if (boardCardCanDemoteToPlanned(card)) {
+      options.push({ target: "planned", label: "Move to Planned" });
+    }
+    options.push({ target: "paused", label: "Pause" });
+  }
+  return options;
+}
+
+/** Returns the target status if dropping `card` onto `group` is allowed, else null. */
+export function boardDropTargetAllowed(
+  card: Pick<
+    ProjectBoardCard,
+    "column" | "status" | "paused" | "tasks" | "blockedTasks" | "source" | "hasTaskEvents"
+  >,
+  group: BoardGroupId,
+): ProjectBoardMoveTarget | null {
+  if (card.column === "done" || card.source?.kind === "remote") return null;
+  if (group === "active" && (card.column === "planned" || boardCardPaused(card))) {
+    return "active";
+  }
+  if (group === "planned" && card.column !== "planned" && boardCardCanDemoteToPlanned(card)) {
+    return "planned";
+  }
+  return null;
+}
+
+/** Explains why dropping `card` onto `group` is refused. */
+export function boardDropRefusalReason(
+  card: Pick<
+    ProjectBoardCard,
+    "column" | "status" | "paused" | "tasks" | "blockedTasks" | "source" | "hasTaskEvents"
+  >,
+  group: BoardGroupId,
+): string | null {
+  if (boardDropTargetAllowed(card, group) !== null) return null;
+  if (group === card.column && !boardCardPaused(card)) return null;
+  if (card.source?.kind === "remote") {
+    return "This increment only exists on a remote branch and cannot be moved here.";
+  }
+  if (group === "review") {
+    return "Ready to close is set automatically once all tasks are done or skipped.";
+  }
+  if (group === "done") {
+    return "Done is set by closing the increment with specweave complete.";
+  }
+  if (group === "planned") {
+    return "Cannot move back to Planned after task work has started.";
+  }
+  return "This move is not allowed.";
 }
 
 /* Machines ------------------------------------------------------------------ */

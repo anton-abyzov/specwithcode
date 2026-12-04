@@ -256,6 +256,7 @@ import {
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import * as HandoffTurnGate from "../handoff/HandoffTurnGate.ts";
 import * as CoordinatorWakeGate from "../project/CoordinatorWakeGate.ts";
+import { ThreadIncrementProgressService } from "../project/ThreadIncrementProgressService.ts";
 import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
 import { cardsClosedByStop } from "./stopClosesCards.ts";
 import { isPersonStopRequest } from "./systemInterruptReasons.ts";
@@ -267,7 +268,14 @@ import {
   stopIntent,
   stopSettlement,
 } from "./SubagentSettlement.ts";
-import { mergedWatchDisposition } from "./pullRequestClosure.ts";
+import {
+  incrementReadyForClosurePass,
+  mergedWatchDisposition,
+  nonPrClosureMessagePrefixFor,
+  nonPrClosureThreadEligible,
+  nonPrClosureWakeAlreadySent,
+  nonPrClosureWakePrompt,
+} from "./pullRequestClosure.ts";
 import { defersPullRequestWatchToParent } from "./pullRequestWatchPolicy.ts";
 
 export class OrchestratorDispatchError extends Schema.TaggedError<OrchestratorDispatchError>()(
@@ -1285,6 +1293,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const coordinatorGate = yield* CoordinatorWakeGate.CoordinatorWakeGate;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const serverSettings = yield* Effect.serviceOption(ServerSettingsService);
+  const incrementProgress = yield* Effect.serviceOption(ThreadIncrementProgressService);
   const inactiveArchiveGuard = yield* InactiveThreadArchiveGuard.InactiveThreadArchiveGuard;
   const projectPermissionUpdates = yield* Semaphore.make(1);
   const projectionStore = yield* ProjectionStoreV2;
@@ -14045,6 +14054,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     });
 
+  const nonPrClosureWokenKeys = new Set<string>();
+
   const handleTerminalRun = (stored: OrchestrationV2StoredEvent) =>
     Effect.gen(function* () {
       const threadId = stored.event.threadId;
@@ -14116,6 +14127,106 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ),
         ),
       );
+      if (
+        stored.event.type === "run.updated" &&
+        stored.event.payload.status === "completed" &&
+        Option.isSome(incrementProgress)
+      ) {
+        const completedRunId = stored.event.payload.id;
+        yield* Effect.gen(function* () {
+          const thread = yield* projectionStore.getThread(threadId);
+          const projectOption = yield* projects.get(thread.projectId);
+          if (Option.isNone(projectOption)) {
+            return;
+          }
+          const projectSettings = projectOption.value.workspaceSettings;
+          const coordinatorThreadId = projectSettings?.coordinatorThreadId ?? null;
+          const [{ runs }, heldQueued] = yield* Effect.all([
+            projectionStore.getThreadRecords(threadId, ["runs"]),
+            projectionStore.getHeldQueuedRuns(threadId),
+          ]);
+          if (
+            !nonPrClosureThreadEligible(
+              thread,
+              runs,
+              defersPullRequestWatchToParent(thread),
+              coordinatorThreadId,
+              {
+                projectPaused: projectSettings?.paused === true,
+                projectArchived: projectSettings?.archived === true,
+                hasHeldQueuedRuns: heldQueued.length > 0,
+              },
+            )
+          ) {
+            return;
+          }
+          const snapshot = yield* incrementProgress.value.read({
+            projectId: thread.projectId,
+            threadIds: [threadId],
+          });
+          const increment = snapshot.threads.find((entry) => entry.threadId === threadId);
+          if (
+            increment === undefined ||
+            !incrementReadyForClosurePass(increment) ||
+            nonPrClosureWakeAlreadySent(runs, increment.incrementId)
+          ) {
+            return;
+          }
+          const wakeKey = `${thread.projectId}\u0000${increment.incrementId}`;
+          if (nonPrClosureWokenKeys.has(wakeKey)) {
+            return;
+          }
+          // Avoid waking a second sibling thread bound to the same increment across restarts.
+          const shellSnapshot = yield* projectionStore.getShellSnapshot();
+          for (const sibling of shellSnapshot.threads) {
+            if (
+              sibling.id === threadId ||
+              sibling.projectId !== thread.projectId ||
+              sibling.archivedAt !== null
+            ) {
+              continue;
+            }
+            const siblingRuns = yield* projectionStore.getThreadRecords(sibling.id, ["runs"]).pipe(
+              Effect.map((rec) => rec.runs),
+              Effect.orElseSucceed(() => []),
+            );
+            if (nonPrClosureWakeAlreadySent(siblingRuns, increment.incrementId)) {
+              nonPrClosureWokenKeys.add(wakeKey);
+              return;
+            }
+          }
+          nonPrClosureWokenKeys.add(wakeKey);
+          yield* dispatchWithReceiptEffect({
+            type: "message.dispatch",
+            commandId: CommandId.make(
+              `server:increment-closure:${threadId}:${increment.incrementId}:${completedRunId}`,
+            ),
+            threadId,
+            messageId: MessageId.make(
+              `${nonPrClosureMessagePrefixFor(increment.incrementId)}${completedRunId}`,
+            ),
+            text: nonPrClosureWakePrompt(increment.incrementId),
+            notification: {
+              source: { kind: "monitor" },
+              replySources: [],
+              outcome: "completed",
+              summary: `${increment.incrementId}: all tasks done — finish increment closure`,
+            },
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            createdBy: "agent",
+            creationSource: "server",
+          });
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logDebug("Non-PR increment closure wake skipped", {
+              threadId,
+              runId: completedRunId,
+              cause,
+            }),
+          ),
+        );
+      }
     }).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Failed to react to terminal V2 run", {

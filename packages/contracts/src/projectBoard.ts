@@ -140,6 +140,10 @@ export const ProjectBoardCard = Schema.Struct({
   columnReason: Schema.optional(ProjectBoardColumnReason),
   /** The last change SpecWeave recorded, as an ISO time. */
   updatedAt: Schema.NullOr(Schema.String),
+  /** The last ledger event time, as an ISO time; null when the ledger has none. Absent from older servers. */
+  ledgerAt: Schema.optional(Schema.NullOr(Schema.String)),
+  /** True when the ledger records any task work event (claim, done, skip, block, release). Absent from older servers. */
+  hasTaskEvents: Schema.optional(Schema.Boolean),
   /** GitHub pull requests the ledger links, newest first. */
   pullRequests: Schema.Array(Schema.String).check(Schema.isMaxLength(PROJECT_BOARD_PULL_REQUESTS)),
   /** `spec.md` as an absolute path on the machine that answered; null when it has none. */
@@ -236,3 +240,29 @@ export const ProjectBoardIncrementResult = Schema.Struct({
   increment: Schema.NullOr(ProjectBoardIncrement),
 });
 export type ProjectBoardIncrementResult = typeof ProjectBoardIncrementResult.Type;
+
+/**
+ * Guarded status transitions allowed directly from the board. Moving to Done
+ * always requires `specweave complete`; moving to Ready to close is derived
+ * from task completion.
+ */
+export const PROJECT_BOARD_MOVE_TARGETS = ["planned", "active", "paused"] as const;
+export const ProjectBoardMoveTarget = Schema.Literals(PROJECT_BOARD_MOVE_TARGETS);
+export type ProjectBoardMoveTarget = typeof ProjectBoardMoveTarget.Type;
+
+export const ProjectBoardMoveInput = Schema.Struct({
+  projectId: ProjectId,
+  incrementId: TrimmedNonEmptyString.check(Schema.isMaxLength(160)),
+  target: ProjectBoardMoveTarget,
+  /** Optional reason when pausing an increment. */
+  reason: Schema.optional(Schema.String.check(Schema.isMaxLength(300))),
+});
+export type ProjectBoardMoveInput = typeof ProjectBoardMoveInput.Type;
+
+export const ProjectBoardMoveResult = Schema.Struct({
+  projectId: ProjectId,
+  incrementId: TrimmedNonEmptyString,
+  status: Schema.String,
+  column: ProjectBoardColumn,
+});
+export type ProjectBoardMoveResult = typeof ProjectBoardMoveResult.Type;

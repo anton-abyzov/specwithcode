@@ -130,8 +130,6 @@ export function BoardExample(props: {
       <div className="sws-board-columns" data-layout={columns ? "columns" : "stack"}>
         {order.map((group) => {
           const cards = groups[group];
-          // No sample card is blocked, so no Blocked group shows.
-          if (group === "blocked" && cards.length === 0) return null;
           return (
             <BoardGroupSection
               key={group}

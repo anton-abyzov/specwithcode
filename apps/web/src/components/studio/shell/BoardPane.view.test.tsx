@@ -280,12 +280,12 @@ describe("BoardPane increment view", () => {
       expect(calls).toEqual([]);
       expect(view()).toBeNull();
 
-      const bar = groupBar("blocked");
+      const bar = groupBar("planned");
       for (const name of ["Enter", " "]) await key(bar, name);
       await act(async () => bar.click());
-      expect(groupBar("blocked").getAttribute("aria-expanded")).toBe("false");
+      expect(groupBar("planned").getAttribute("aria-expanded")).toBe("false");
       expect(calls).toEqual([]);
-      await act(async () => groupBar("blocked").click());
+      await act(async () => groupBar("planned").click());
 
       await act(async () => opener("0002-build").click());
       calls.length = 0;
@@ -403,18 +403,19 @@ describe("BoardPane increment view", () => {
   describe("folded groups", () => {
     const stuck = () => card("0005-stuck", "active", { blocked: true, blockedTasks: 1 });
 
-    it("walks only the cards on screen, Blocked first, and never into a folded group", async () => {
+    it("walks only the cards on screen, Active first, and never into a folded group", async () => {
       runtime.reply = board([...fourCards(), stuck()]);
       await render();
       await act(async () => groupBar("review").click());
-      opener("0005-stuck").focus();
-      await key(opener("0005-stuck"), "ArrowDown");
-      expect(document.activeElement).toBe(opener("0002-build"));
+      opener("0002-build").focus();
       await key(opener("0002-build"), "ArrowDown");
+      expect(document.activeElement).toBe(opener("0003-build"));
       await key(opener("0003-build"), "ArrowDown");
-      // In review is folded: the next card on screen is the planned one.
+      expect(document.activeElement).toBe(opener("0005-stuck"));
+      await key(opener("0005-stuck"), "ArrowDown");
+      // Ready to close is folded: the next card on screen is the planned one.
       expect(document.activeElement).toBe(opener("0001-plan"));
-      await act(async () => opener("0003-build").click());
+      await act(async () => opener("0005-stuck").click());
       await act(async () => labelled("Next card").click());
       expect(calls.at(-1)).toEqual({ id: "0001-plan", options: { replace: true } });
     });
@@ -435,18 +436,18 @@ describe("BoardPane increment view", () => {
     });
 
     it("unfolds nothing when the open card changes group", async () => {
-      runtime.reply = board([card("0002-build", "active"), stuck()]);
+      runtime.reply = board([card("0002-build", "active"), card("0004-check", "review")]);
       await render();
-      await act(async () => groupBar("blocked").click());
+      await act(async () => groupBar("review").click());
       await act(async () => opener("0002-build").click());
-      // A refresh finds the open card blocked: it moves under Blocked, which stays folded.
+      // A refresh moves the open card into Ready to close, which stays folded.
       runtime.reply = board([
-        card("0002-build", "active", { blocked: true, blockedTasks: 1 }),
-        stuck(),
+        card("0002-build", "review", { tasks: { total: 4, done: 4 } }),
+        card("0004-check", "review"),
       ]);
       await render();
       expect(viewTitle()?.textContent).toBe("Title 0002-build");
-      expect(groupBar("blocked").getAttribute("aria-expanded")).toBe("false");
+      expect(groupBar("review").getAttribute("aria-expanded")).toBe("false");
       expect(container.querySelector('[data-board-card="0002-build"]')).toBeNull();
     });
 
@@ -508,7 +509,7 @@ describe("BoardPane increment view", () => {
         (JSON.parse(localStorage.getItem(key)!) as Record<string, string[]>)[
           "host:atlas"
         ]!.toSorted();
-      localStorage.setItem(key, JSON.stringify({ "host:atlas": ["planned", "blocked"] }));
+      localStorage.setItem(key, JSON.stringify({ "host:atlas": ["planned", "review"] }));
       const others = () => [...fourCards().slice(1), stuck()];
       runtime.reply = board([card("0001-plan", "planned"), ...others()]);
       // A machine that is off never answers, so the planned card never settles by itself.
@@ -520,20 +521,17 @@ describe("BoardPane increment view", () => {
         loaders: null,
       };
       await render({ initial: "0001-plan" });
-      expect(stored()).toEqual(["blocked"]);
+      expect(stored()).toEqual(["review"]);
       // The person folds Planned again, by hand.
       await act(async () => groupBar("planned").click());
-      expect(stored()).toEqual(["blocked", "planned"]);
-      // A refresh finds the open card blocked, and a later one finds it planned again.
-      runtime.reply = board([
-        card("0001-plan", "planned", { blocked: true, blockedTasks: 1 }),
-        ...others(),
-      ]);
+      expect(stored()).toEqual(["planned", "review"]);
+      // A refresh moves the open card to Ready to close, and a later one moves it back to planned.
+      runtime.reply = board([card("0001-plan", "review"), ...others()]);
       await render({ initial: "0001-plan" });
-      expect(stored()).toEqual(["blocked", "planned"]);
+      expect(stored()).toEqual(["planned", "review"]);
       runtime.reply = board([card("0001-plan", "planned"), ...others()]);
       await render({ initial: "0001-plan" });
-      expect(stored()).toEqual(["blocked", "planned"]);
+      expect(stored()).toEqual(["planned", "review"]);
       expect(viewTitle()?.textContent).toBe("Title 0001-plan");
     });
 
@@ -586,7 +584,7 @@ describe("BoardPane increment view", () => {
 
     it("does not follow a card the board moves, only one the threads promote", async () => {
       const key = "studio:project-board-folded:v1";
-      localStorage.setItem(key, JSON.stringify({ "host:atlas": ["planned", "blocked"] }));
+      localStorage.setItem(key, JSON.stringify({ "host:atlas": ["planned", "review"] }));
       const others = () => [...fourCards().slice(1), stuck()];
       runtime.reply = board([card("0001-plan", "planned"), ...others()]);
       runtime.working = {
@@ -597,13 +595,10 @@ describe("BoardPane increment view", () => {
         loaders: null,
       };
       await render({ initial: "0001-plan" });
-      runtime.reply = board([
-        card("0001-plan", "planned", { blocked: true, blockedTasks: 1 }),
-        ...others(),
-      ]);
+      runtime.reply = board([card("0001-plan", "review"), ...others()]);
       await render({ initial: "0001-plan" });
-      // Blocked stays folded and Planned keeps the fold the link opened: nothing is given back.
-      expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ "host:atlas": ["blocked"] });
+      // Ready to close stays folded and Planned keeps the fold the link opened: nothing is given back.
+      expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ "host:atlas": ["review"] });
     });
 
     it("never waits on the threads for a card that cannot move", async () => {
@@ -636,13 +631,13 @@ describe("BoardPane increment view", () => {
       opener("0002-build").focus();
       runtime.reply = board([
         card("0001-plan", "planned"),
-        card("0002-build", "active", { blocked: true, blockedTasks: 1 }),
+        card("0002-build", "review", { tasks: { total: 4, done: 4 } }),
         card("0003-build", "active"),
         card("0004-check", "review"),
       ]);
       await render();
       expect(opener("0002-build").closest("[data-group]")!.getAttribute("data-group")).toBe(
-        "blocked",
+        "review",
       );
       expect(document.activeElement).toBe(opener("0002-build"));
     });
@@ -657,18 +652,16 @@ describe("BoardPane increment view", () => {
     });
 
     it("moves focus to the heading when the card lands in a folded group", async () => {
-      const stuck = card("0005-stuck", "active", { blocked: true, blockedTasks: 1 });
-      runtime.reply = board([...fourCards(), stuck]);
+      runtime.reply = board(fourCards());
       await render();
-      await act(async () => groupBar("blocked").click());
+      await act(async () => groupBar("review").click());
       opener("0002-build").focus();
       runtime.reply = board([
         ...fourCards().filter((entry) => entry.incrementId !== "0002-build"),
-        card("0002-build", "active", { blocked: true, blockedTasks: 1 }),
-        stuck,
+        card("0002-build", "review", { tasks: { total: 4, done: 4 } }),
       ]);
       await render();
-      // The card is under Blocked now, which is folded: the place it left gets the keyboard.
+      // The card is under Ready to close now, which is folded: the place it left gets the keyboard.
       expect(document.activeElement).toBe(groupBar("active"));
     });
 

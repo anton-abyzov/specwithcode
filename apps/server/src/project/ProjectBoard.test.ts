@@ -11,8 +11,10 @@ import {
   boardCopiesFor,
   boardPlacement,
   boardStatus,
+  ledgerHasTaskEvents,
   ledgerPullRequests,
   ledgerLastAt,
+  moveProjectBoardCard,
   readBoardCard,
   readProjectBoard,
 } from "./ProjectBoard.ts";
@@ -724,5 +726,173 @@ describe("recorded reviews on a card", () => {
         at: "2026-11-14T11:00:00Z",
       },
     ]);
+  });
+});
+
+describe("ledgerHasTaskEvents and board health fields", () => {
+  it("distinguishes real task work events from non-work lines", () => {
+    expect(ledgerHasTaskEvents("")).toBe(false);
+    expect(ledgerHasTaskEvents('{"e":"note","at":"2026-11-14T10:00:00Z"}\n')).toBe(false);
+    expect(
+      ledgerHasTaskEvents('{"t":"T-01","e":"claim","by":"a@m","at":"2026-11-14T10:00:00Z"}\n'),
+    ).toBe(true);
+    expect(
+      ledgerHasTaskEvents('{"t":"T-01","e":"done","by":"a@m","at":"2026-11-14T10:00:00Z"}\n'),
+    ).toBe(true);
+    expect(
+      ledgerHasTaskEvents('{"t":"T-01","e":"block","by":"a@m","at":"2026-11-14T10:00:00Z"}\n'),
+    ).toBe(true);
+  });
+
+  it("populates ledgerAt and hasTaskEvents on readProjectBoard cards", async () => {
+    const root = await project();
+    await increment(root, "0001-zero", { status: "active", tasks: 2 });
+    await increment(root, "0002-started", {
+      status: "active",
+      tasks: 2,
+      ledger: [
+        event("T-01", "claim", { at: "2026-11-14T11:00:00.000Z" }),
+        event("T-01", "release", { at: "2026-11-14T11:05:00.000Z" }),
+      ],
+    });
+    const board = await readProjectBoard(root, { now: NOW });
+    const zero = board.cards.find((entry) => entry.incrementId === "0001-zero")!;
+    const started = board.cards.find((entry) => entry.incrementId === "0002-started")!;
+    expect(zero.hasTaskEvents).toBe(false);
+    expect(zero.ledgerAt).toBeNull();
+    expect(started.hasTaskEvents).toBe(true);
+    expect(started.ledgerAt).toBe("2026-11-14T11:05:00.000Z");
+  });
+});
+
+describe("moveProjectBoardCard", () => {
+  it("moves planned -> active -> paused -> active -> planned when no task events exist", async () => {
+    const root = await project();
+    await increment(root, "0001-zero", { status: "planned", tasks: 2 });
+
+    const started = await moveProjectBoardCard(root, {
+      incrementId: "0001-zero",
+      target: "active",
+      now: NOW,
+    });
+    expect(started).toEqual({ ok: true, status: "active", column: "active" });
+
+    const paused = await moveProjectBoardCard(root, {
+      incrementId: "0001-zero",
+      target: "paused",
+      reason: "Waiting on design",
+      now: NOW,
+    });
+    expect(paused).toEqual({ ok: true, status: "paused", column: "planned" });
+    const metaPaused = JSON.parse(
+      await NodeFSP.readFile(
+        NodePath.join(root, ".specweave/increments/0001-zero/metadata.json"),
+        "utf8",
+      ),
+    );
+    expect(metaPaused.pausedReason).toBe("Waiting on design");
+
+    const demoted = await moveProjectBoardCard(root, {
+      incrementId: "0001-zero",
+      target: "planned",
+      now: NOW,
+    });
+    expect(demoted).toEqual({ ok: true, status: "planned", column: "planned" });
+    const metaPlanned = JSON.parse(
+      await NodeFSP.readFile(
+        NodePath.join(root, ".specweave/increments/0001-zero/metadata.json"),
+        "utf8",
+      ),
+    );
+    expect(metaPlanned.status).toBe("planned");
+    expect(metaPlanned.pausedReason).toBeUndefined();
+    expect(metaPlanned.pausedAt).toBeUndefined();
+
+    // Every move appends an increment-level status event to ledger.jsonl so
+    // `rankCopies` prefers the updated copy without marking hasTaskEvents.
+    const ledgerLines = (
+      await NodeFSP.readFile(
+        NodePath.join(root, ".specweave/increments/0001-zero/ledger.jsonl"),
+        "utf8",
+      )
+    )
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { t: string; e: string; status?: string; note?: string });
+    expect(ledgerLines.map((entry) => ({ t: entry.t, e: entry.e, status: entry.status }))).toEqual([
+      { t: "*", e: "status", status: "active" },
+      { t: "*", e: "status", status: "paused" },
+      { t: "*", e: "status", status: "planned" },
+    ]);
+    expect(ledgerLines[1]?.note).toBe("Waiting on design");
+    expect(ledgerHasTaskEvents(ledgerLines.map((l) => JSON.stringify(l)).join("\n"))).toBe(false);
+
+    // Refuses moving when the chosen copy's checkout is owned by a running thread.
+    const busyRes = await moveProjectBoardCard(root, {
+      incrementId: "0001-zero",
+      target: "active",
+      now: NOW,
+      busyRoots: new Set([NodePath.resolve(root)]),
+    });
+    expect(busyRes.ok).toBe(false);
+    if (!busyRes.ok) {
+      expect(busyRes.detail).toContain("active thread");
+    }
+  });
+
+  it("refuses demoting to planned once any task event exists, even after release", async () => {
+    const root = await project();
+    await increment(root, "0002-claimed", {
+      status: "active",
+      tasks: 2,
+      ledger: [
+        event("T-01", "claim"),
+        event("T-01", "release", { at: "2026-11-14T10:05:00.000Z" }),
+      ],
+    });
+    const res = await moveProjectBoardCard(root, {
+      incrementId: "0002-claimed",
+      target: "planned",
+      now: NOW,
+    });
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.code).toBe("invalid");
+      expect(res.detail).toContain("recorded in the ledger");
+    }
+  });
+
+  it("refuses moving completed increments, review-to-active, or missing/traversal ids", async () => {
+    const root = await project();
+    await increment(root, "0003-done", { status: "completed", tasks: 1 });
+    await increment(root, "0004-review", { status: "ready_for_review", tasks: 1 });
+
+    const doneRes = await moveProjectBoardCard(root, {
+      incrementId: "0003-done",
+      target: "active",
+      now: NOW,
+    });
+    expect(doneRes.ok).toBe(false);
+
+    const reviewRes = await moveProjectBoardCard(root, {
+      incrementId: "0004-review",
+      target: "active",
+      now: NOW,
+    });
+    expect(reviewRes.ok).toBe(false);
+
+    const missingRes = await moveProjectBoardCard(root, {
+      incrementId: "9999-missing",
+      target: "active",
+      now: NOW,
+    });
+    expect(missingRes).toMatchObject({ ok: false, code: "not_found" });
+
+    const traversalRes = await moveProjectBoardCard(root, {
+      incrementId: "../0003-done",
+      target: "active",
+      now: NOW,
+    });
+    expect(traversalRes).toMatchObject({ ok: false, code: "invalid" });
   });
 });
