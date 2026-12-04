@@ -72,7 +72,7 @@ export interface ModBadgeNode {
 /** A table cell is text or a badge, never a tree. */
 export type ModTableCell = string | ModBadgeNode;
 
-export interface ModTableRow {
+interface ModTableRow {
   readonly cells: ReadonlyArray<ModTableCell>;
   readonly handler: number | null;
 }
@@ -206,9 +206,10 @@ export function parseModTree(value: unknown): ModNode | null {
     }
     const rows: ModTableRow[] = [];
     for (const raw of Array.isArray(props.rows) ? props.rows : []) {
+      // Counted before it is looked at, so a long list of junk rows ends here too.
+      if (++nodes > MAX_TREE_NODES) return null;
       const rawCells = Array.isArray(raw) ? raw : isRecord(raw) ? raw.cells : null;
       if (!Array.isArray(rawCells)) continue;
-      if (++nodes > MAX_TREE_NODES) return null;
       const cells: ModTableCell[] = [];
       for (const rawCell of rawCells.slice(0, MAX_TABLE_COLUMNS)) {
         if (++nodes > MAX_TREE_NODES) return null;
@@ -250,10 +251,13 @@ export function parseModTree(value: unknown): ModNode | null {
         if (caption === false) return null;
         return {
           type: "Sparkline",
-          // The newest points are the ones a trend is read from.
+          // The newest points are the ones a trend is read from. Cut first, so
+          // a huge list is never walked.
           values: (Array.isArray(props.values) ? props.values : [])
-            .filter((point): point is number => typeof point === "number" && Number.isFinite(point))
-            .slice(-MAX_SPARKLINE_VALUES),
+            .slice(-MAX_SPARKLINE_VALUES)
+            .filter(
+              (point): point is number => typeof point === "number" && Number.isFinite(point),
+            ),
           label: caption,
           tone: toneOf(props.tone),
         };

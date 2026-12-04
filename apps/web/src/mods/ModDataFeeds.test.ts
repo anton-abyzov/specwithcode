@@ -5,7 +5,7 @@ import { assert, describe, it } from "vite-plus/test";
 
 import quotaAndPrs from "../../../../examples/mods/quota-and-prs/register.js?raw";
 import { collectThreadArtifacts } from "../threadArtifacts";
-import { buildModArtifacts, ModFeed } from "./ModDataFeeds";
+import { buildModArtifacts, modArtifactSource, ModFeed } from "./ModDataFeeds";
 import { sparklinePoints } from "./ModPanes";
 import { type ModNode, parseFrameMessage } from "./protocol";
 import { buildModScript } from "./sandbox";
@@ -70,6 +70,8 @@ describe("buildModArtifacts", () => {
             "The report is [here](reports/private-dir/summary.md).",
             "See [the pull request](https://github.example.test/acme/widgets/pull/41?token=abc).",
             "And https://docs.example.test/private/path/page for more.",
+            "Also https://bare-host.example.test and [docs.example.test](https://docs.example.test/x).",
+            "Or [https://labelled.example.test/as/url](https://labelled.example.test/as/url).",
           ].join("\n"),
         },
       ],
@@ -77,7 +79,9 @@ describe("buildModArtifacts", () => {
       [{ path: "/Users/someone/Desktop/hidden/listing.pdf", itemId: "item-secret-id" }],
     );
     assert.isAbove(artifacts.length, 3);
-    const result = buildModArtifacts([{ title: "Ship the widgets", artifacts }]);
+    const result = buildModArtifacts([
+      { title: "Ship the widgets", artifacts: artifacts.map(modArtifactSource) },
+    ]);
     assert.deepEqual(decode(result), result);
     assert.equal(result.threads[0]?.thread, "Ship the widgets");
     assert.sameMembers(
@@ -86,7 +90,12 @@ describe("buildModArtifacts", () => {
         "image:chart.png",
         "markdown:summary.md",
         "link:the pull request",
-        "link:path/page",
+        // Links the reply gave no label, or labelled with their own address.
+        "link:Link",
+        "link:Link",
+        "link:Link",
+        "link:Link",
+        "link:Link",
         "pdf:listing.pdf",
       ],
     );
@@ -100,6 +109,10 @@ describe("buildModArtifacts", () => {
       "https://",
       "example.test",
       "token=",
+      "bare-host",
+      "labelled",
+      "path/page",
+      "/",
       "message-secret-id",
       "item-secret-id",
       "Saved the chart",
@@ -121,6 +134,8 @@ describe("buildModArtifacts", () => {
           { name: "C:\\Users\\someone\\secret\\sheet.xlsx", kind: "sheet" },
           { name: "~/secret/notes.md", kind: "markdown" },
           { name: "../secret/up.txt", kind: "code" },
+          { name: "secret-dir/inner/plain.txt", kind: "code" },
+          { name: "trailing/slash/", kind: "file" },
           { name: "   ", kind: "file" },
         ],
       },
@@ -133,6 +148,8 @@ describe("buildModArtifacts", () => {
           { title: "sheet.xlsx", kind: "sheet" },
           { title: "notes.md", kind: "markdown" },
           { title: "up.txt", kind: "code" },
+          { title: "plain.txt", kind: "code" },
+          { title: "slash", kind: "file" },
           { title: "Untitled", kind: "file" },
         ],
       },

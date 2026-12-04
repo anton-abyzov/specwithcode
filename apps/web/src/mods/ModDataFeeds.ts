@@ -23,7 +23,7 @@ import { type RefObject, useEffect, useMemo, useState } from "react";
 import { useServerConfigs, useThreadProjection, useThreadShell } from "../state/entities";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
-import { collectThreadArtifacts } from "../threadArtifacts";
+import { collectThreadArtifacts, type ThreadArtifact } from "../threadArtifacts";
 import { resolveThreadRouteRef } from "../threadRoutes";
 import type { ModDataEvent, ModRequestMethod } from "./protocol";
 
@@ -87,10 +87,23 @@ export class ModFeed<T> {
   }
 }
 
-/** A name without the folders in front of it: an artifact's title is never a path. */
-const PATH_LIKE = /^(?:[A-Za-z]:[\\/]|[\\/~.])/u;
+/** A name without anything in front of its last slash: a title is never a path or an address. */
 const baseName = (name: string): string =>
-  PATH_LIKE.test(name) ? (name.split(/[\\/]/u).findLast((part) => part.length > 0) ?? "") : name;
+  name.split(/[\\/]/u).findLast((part) => part.trim().length > 0) ?? "";
+
+/**
+ * What a mod may see of one artifact. A link the reply gave no label is named
+ * after its address (its host, or the end of its path), which a mod must not
+ * see, so it is called "Link"; a labelled link keeps the label the reply wrote.
+ */
+export function modArtifactSource(artifact: ThreadArtifact): ModArtifactSource {
+  if (artifact.kind !== "link") return { name: artifact.name, kind: artifact.kind };
+  const address = artifact.url.toLowerCase();
+  const name = artifact.name.trim();
+  const fromAddress =
+    name.length === 0 || name === artifact.host || address.includes(name.toLowerCase());
+  return { name: fromAddress ? "Link" : name, kind: "link" };
+}
 
 /** The fields of an artifact a mod may see; its key, path, URL and message stay here. */
 interface ModArtifactSource {
@@ -150,7 +163,13 @@ function useOpenThreadArtifacts(
       if (render) pages.push({ name: htmlRenderFileName(render.title), kind: "html" });
     }
     return buildModArtifacts([
-      { title, artifacts: [...pages.toReversed(), ...collectThreadArtifacts(replies, cwd)] },
+      {
+        title,
+        artifacts: [
+          ...pages.toReversed(),
+          ...collectThreadArtifacts(replies, cwd).map(modArtifactSource),
+        ],
+      },
     ]);
   }, [cwd, enabled, messages, ref, title, turnItems]);
 }

@@ -22,6 +22,7 @@ import {
   WS_METHODS,
   WsModSummariesRpcGroup,
 } from "@specweave-studio/contracts";
+import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -186,12 +187,17 @@ const PULL_REQUEST_TIMEOUT = Duration.seconds(5);
 /** Links without a snapshot looked up on the host per read; the rest wait for the sync. */
 const MAX_HOST_LOOKUPS = 4;
 const SHARED_GIT_TTL_MS = 20_000;
+/** How long a link the host could not describe is left alone before it is asked about again. */
+const LOOKUP_RETRY_MS = 10 * 60_000;
 
 /** Reads the summary. Never fails on one project: what cannot be read is left out. */
 export const readModGitSummary = <P extends string, E1, E2, E3, E4>(
   sources: ModGitSources<P, E1, E2, E3, E4>,
+  /** When each link that could not be described may be asked about again. */
+  retryAt: Map<string, number> = new Map(),
 ) =>
   Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
     const live = (yield* sources.projects).filter(
       (project) => project.workspaceSettings?.archived !== true,
     );
@@ -218,7 +224,8 @@ export const readModGitSummary = <P extends string, E1, E2, E3, E4>(
                 pullRequests.push(pick(link.number, link.snapshot));
                 continue;
               }
-              if (lookups >= MAX_HOST_LOOKUPS) continue;
+              const key = `${link.host}/${link.repository}#${link.number}`;
+              if (lookups >= MAX_HOST_LOOKUPS || (retryAt.get(key) ?? 0) > now) continue;
               lookups += 1;
               const read = yield* sources
                 .pullRequest({
@@ -232,7 +239,8 @@ export const readModGitSummary = <P extends string, E1, E2, E3, E4>(
                   Effect.map(Option.getOrNull),
                   Effect.orElseSucceed(() => null),
                 );
-              if (read !== null) pullRequests.push(pick(link.number, read));
+              if (read === null) retryAt.set(key, now + LOOKUP_RETRY_MS);
+              else pullRequests.push(pick(link.number, read));
             }
           }
           return { title: project.title, status, pullRequests };
@@ -243,6 +251,7 @@ export const readModGitSummary = <P extends string, E1, E2, E3, E4>(
   });
 
 const sharedGit = makeSharedRead<ModGitResult, ModsError>(SHARED_GIT_TTL_MS);
+const sharedRetryAt = new Map<string, number>();
 
 /** `readModGitSummary` for the app's poll: every client of this server shares one read. */
 const readSharedModGitSummary = <P extends string, E1, E2, E3, E4>(
@@ -250,7 +259,7 @@ const readSharedModGitSummary = <P extends string, E1, E2, E3, E4>(
 ): Effect.Effect<ModGitResult, ModsError> =>
   sharedGit(
     "git",
-    readModGitSummary(sources).pipe(
+    readModGitSummary(sources, sharedRetryAt).pipe(
       Effect.mapError((cause) => new ModsError({ detail: "Could not read Git.", cause })),
     ),
   );

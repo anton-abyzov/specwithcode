@@ -3,6 +3,7 @@ import { assert, describe, it as plainIt } from "@effect/vitest";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 
 import {
   buildModGitSummary,
@@ -398,6 +399,33 @@ describe("readModGitSummary", () => {
       ]);
       assert.isFalse(summary.truncated);
       assertNoSecrets(summary);
+    }),
+  );
+
+  it.effect("leaves a link the host could not describe alone for a while", () =>
+    Effect.gen(function* () {
+      let lookups = 0;
+      const retryAt = new Map<string, number>();
+      const read = readModGitSummary(
+        {
+          projects: Effect.succeed(projects.slice(0, 1)),
+          threads: Effect.succeed([
+            { projectId: "p-1", pullRequests: [link(9, { snapshot: null })] },
+          ]),
+          status: () => Effect.succeed(status({ pr: null })),
+          pullRequest: () => {
+            lookups += 1;
+            return Effect.fail("host said no");
+          },
+        },
+        retryAt,
+      );
+      yield* read;
+      yield* read;
+      assert.equal(lookups, 1);
+      yield* TestClock.adjust("11 minutes");
+      yield* read;
+      assert.equal(lookups, 2);
     }),
   );
 

@@ -10,7 +10,9 @@ import {
   MAX_TEXT_LENGTH,
   MAX_TREE_DEPTH,
   MAX_TREE_NODES,
+  MOD_BADGE_LENGTH,
   MOD_EVENT_PERMISSIONS,
+  MOD_LABEL_LENGTH,
   MOD_REQUEST_PERMISSIONS,
   MOD_STAT_DETAIL_LENGTH,
   MOD_STAT_LABEL_LENGTH,
@@ -251,6 +253,14 @@ describe("parseModTree: Table, Badge, Progress and Sparkline", () => {
     assert.equal(lines[1]?.length, MAX_SPARKLINE_VALUES);
     assert.equal(lines[1]?.at(-1), 299);
     assert.deepEqual(lines[2], []);
+    // Only the newest 120 entries are looked at, whatever they are.
+    const mixed = parseModTree(
+      el("Sparkline", { values: [...values, ...Array.from({ length: 119 }, () => "x"), 5] }),
+    );
+    assert.deepEqual(
+      typeof mixed === "object" && mixed?.type === "Sparkline" ? mixed.values : null,
+      [5],
+    );
   });
 
   it("counts every row and cell toward the node limit", () => {
@@ -261,6 +271,13 @@ describe("parseModTree: Table, Badge, Progress and Sparkline", () => {
     assert.isNull(
       parseModTree(el("Table", { columns: Array.from({ length: 12 }, () => "c"), rows: rows(97) })),
     );
+    // Rows that are not rows are dropped, and still counted: junk cannot be walked for free.
+    const junk = Array.from({ length: 5_000 }, () => 7);
+    assert.isNull(parseModTree(el("Table", { rows: junk })));
+    const some = parseModTree(el("Table", { rows: [7, null, "x", { cells: "no" }, ["kept"]] }));
+    assert.deepEqual(typeof some === "object" && some?.type === "Table" ? some.rows : null, [
+      { cells: ["kept"], handler: null },
+    ]);
     // Columns past the twelfth are cut, not counted.
     const wide = parseModTree(
       el("Table", {
@@ -293,7 +310,7 @@ describe("parseModTree: Table, Badge, Progress and Sparkline", () => {
             ? node.label?.length
             : null,
       ),
-      [80, 120],
+      [MOD_BADGE_LENGTH, MOD_LABEL_LENGTH],
     );
   });
 
