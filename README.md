@@ -103,7 +103,7 @@ curl -fsSL https://specwithcode.com/install.sh | bash
 </tr>
 </table>
 
-The pictures on this page are headless captures of the released app running a demonstration project, cropped and scaled and not otherwise edited.
+The pictures on this page are headless captures of the released 1.1.28 app running a demonstration project, cropped and scaled and not otherwise edited. The one exception is the command-line recording, which was made on `main`.
 
 ### More artifacts from the same run
 
@@ -120,9 +120,9 @@ The pictures on this page are headless captures of the released app running a de
 
 ### The command line
 
-`specwithcode` starts, messages, reads and waits on threads from a shell, creates app-owned worktrees and manages routines. Each command calls the same tool an agent inside the app calls, so a script, a CI job or an outside agent works under the same limits. It is also the operations tool: safe reads of the live database, one gate for heavy checks per machine, machine joins and team rules. The [SpecWeave](https://github.com/anton-abyzov/specweave) CLI covers the spec-to-ship steps.
+Everything in this section, the recording and the `thread`, `worktree`, `routine` and `agent-context` commands, is on `main` and ships in the release after 1.1.28. The 1.1.28 CLI does not have these commands yet.
 
-The thread, worktree and routine commands below are on `main` and ship in the release after 1.1.28; the 1.1.28 CLI does not have them yet.
+`specwithcode` starts, messages, reads and waits on threads from a shell, creates app-owned worktrees and manages routines. Each command calls the same tool an agent inside the app calls, so a script, a CI job or an outside agent works under the same limits. It is also the operations tool: safe reads of the live database, one gate for heavy checks per machine, machine joins and team rules. The [SpecWeave](https://github.com/anton-abyzov/specweave) CLI covers the spec-to-ship steps.
 
 <img src="assets/readme/cli.gif" width="800" alt="A real terminal session. One command starts a thread and prints the agent's reply, a second sends a follow-up and waits, then the thread list, a weekday routine and the count of tools the app offers." />
 
