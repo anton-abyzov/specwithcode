@@ -14055,6 +14055,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
 
   const nonPrClosureWokenKeys = new Set<string>();
+  const nonPrClosureWakeInFlight = new Map<string, Promise<boolean>>();
 
   const handleTerminalRun = (stored: OrchestrationV2StoredEvent) =>
     Effect.gen(function* () {
@@ -14173,12 +14174,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             return;
           }
           const wakeKey = `${thread.projectId}\u0000${increment.incrementId}`;
-          if (nonPrClosureWokenKeys.has(wakeKey)) {
-            return;
+          while (true) {
+            if (nonPrClosureWokenKeys.has(wakeKey)) {
+              return;
+            }
+            const existing = nonPrClosureWakeInFlight.get(wakeKey);
+            if (existing === undefined) break;
+            const succeeded = yield* Effect.promise(() => existing);
+            if (succeeded) {
+              return;
+            }
           }
-          // Reserve synchronously before any async lookup so concurrent sibling
-          // completions cannot race past the guard and double-wake.
-          nonPrClosureWokenKeys.add(wakeKey);
+          // Coordinate concurrent sibling completions with an in-flight promise
+          // so another sibling awaits this attempt and can retry only if it fails.
+          let resolveInFlight!: (succeeded: boolean) => void;
+          const inFlightPromise = new Promise<boolean>((resolve) => {
+            resolveInFlight = resolve;
+          });
+          nonPrClosureWakeInFlight.set(wakeKey, inFlightPromise);
+          let wakeSucceeded = false;
           yield* Effect.gen(function* () {
             // Avoid waking a second sibling thread bound to the same increment across restarts.
             const shellSnapshot = yield* projectionStore.getShellSnapshot();
@@ -14192,11 +14206,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               }
               const siblingRuns = yield* projectionStore
                 .getThreadRecords(sibling.id, ["runs"])
-                .pipe(
-                  Effect.map((rec) => rec.runs),
-                  Effect.orElseSucceed(() => []),
-                );
+                .pipe(Effect.map((rec) => rec.runs));
               if (nonPrClosureWakeAlreadySent(siblingRuns, increment.incrementId)) {
+                nonPrClosureWokenKeys.add(wakeKey);
+                wakeSucceeded = true;
                 return;
               }
             }
@@ -14221,15 +14234,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               createdBy: "agent",
               creationSource: "server",
             });
+            nonPrClosureWokenKeys.add(wakeKey);
+            wakeSucceeded = true;
           }).pipe(
-            Effect.catchCause((cause) => {
-              nonPrClosureWokenKeys.delete(wakeKey);
-              return Effect.logDebug("Non-PR increment closure wake dispatch failed", {
+            Effect.catchCause((cause) =>
+              Effect.logDebug("Non-PR increment closure wake dispatch failed", {
                 threadId,
                 runId: completedRunId,
                 cause,
-              });
-            }),
+              }),
+            ),
+            Effect.ensuring(
+              Effect.sync(() => {
+                if (nonPrClosureWakeInFlight.get(wakeKey) === inFlightPromise) {
+                  nonPrClosureWakeInFlight.delete(wakeKey);
+                }
+                resolveInFlight(wakeSucceeded);
+              }),
+            ),
           );
         }).pipe(
           Effect.catchCause((cause) =>

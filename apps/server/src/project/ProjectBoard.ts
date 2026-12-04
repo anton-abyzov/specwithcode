@@ -20,8 +20,10 @@
  * and the review files read again only when one of them changes.
  */
 import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 
+import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import {
   PROJECT_BOARD_CARD_BLOCKERS,
   PROJECT_BOARD_DONE_DEFAULT,
@@ -523,12 +525,47 @@ export type SpecweaveCliRunner = (
   cwd: string,
 ) => Promise<SpecweaveCliResult>;
 
-// eslint-disable-next-line no-control-regex
+// eslint-disable-next-line no-control-regex -- strip ANSI CSI color codes from specweave CLI output
 const ANSI_ESCAPE = /\u001b\[[0-9;]*[A-Za-z]/g;
 
+export function canonicalRootPath(targetPath: string): string {
+  try {
+    return NodeFS.realpathSync(targetPath);
+  } catch {
+    return NodePath.resolve(targetPath);
+  }
+}
+
+const boardMoveRootLocks = new Map<string, Promise<unknown>>();
+
+async function withBoardRootLock<T>(canonicalRoot: string, fn: () => Promise<T>): Promise<T> {
+  const prev = boardMoveRootLocks.get(canonicalRoot) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = prev.catch(() => undefined).then(() => current);
+  boardMoveRootLocks.set(canonicalRoot, tail);
+  await prev.catch(() => undefined);
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (boardMoveRootLocks.get(canonicalRoot) === tail) {
+      boardMoveRootLocks.delete(canonicalRoot);
+    }
+  }
+}
+
 function cleanCliMessage(result: SpecweaveCliResult): string {
-  const combined = `${result.stderr}\n${result.stdout}`
-    .replace(ANSI_ESCAPE, "")
+  const plain = `${result.stderr}\n${result.stdout}`.replace(ANSI_ESCAPE, "");
+  if (
+    /unknown (?:command|option)/i.test(plain) &&
+    /(?:'plan'|"plan"|`plan`|\bplan\b|--skip-sync)/i.test(plain)
+  ) {
+    return "Your installed specweave CLI does not support this board action yet. Upgrade SpecWeave (`npm i -g specweave@latest`) and try again.";
+  }
+  const combined = plain
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
@@ -547,6 +584,7 @@ const defaultRunSpecweaveCli: SpecweaveCliRunner = (args, cwd) =>
         cwd,
         timeout: 120_000,
         maxBuffer: 4 * 1024 * 1024,
+        ...(HostProcessPlatform.defaultValue() === "win32" ? { shell: true } : {}),
       },
       (error, stdout, stderr) => {
         if (!error) {
@@ -568,8 +606,9 @@ const defaultRunSpecweaveCli: SpecweaveCliRunner = (args, cwd) =>
 /**
  * Guarded status move from the board (`planned`, `active`, `paused`, `done`).
  * Every transition delegates to the guarded `specweave` CLI (`plan`, `start`,
- * `resume`, `pause`, or `complete --yes`) instead of mutating increment files
- * directly, so SpecWeave's lifecycle locks, validation, and closure gates run.
+ * `resume`, `pause`, or `complete --yes --skip-sync`) instead of mutating
+ * increment files directly, so SpecWeave's lifecycle locks, validation, and
+ * closure gates run while keeping board writes local-only.
  */
 export async function moveProjectBoardCard(
   workspaceRoot: string,
@@ -579,6 +618,7 @@ export async function moveProjectBoardCard(
     readonly reason?: string;
     readonly now: number;
     readonly busyRoots?: ReadonlySet<string>;
+    readonly assertNotBusy?: (canonicalRoot: string) => Promise<string | null>;
     readonly runSpecweaveCli?: SpecweaveCliRunner;
   } & BoardCopyOptions,
 ): Promise<MoveProjectBoardCardResult> {
@@ -602,158 +642,178 @@ export async function moveProjectBoardCard(
   if (root === null) {
     return { ok: false, code: "not_found", detail: "Increment folder is not available locally." };
   }
-  if (input.busyRoots?.has(NodePath.resolve(root))) {
-    return {
-      ok: false,
-      code: "invalid",
-      detail:
-        "An active thread is currently running in this increment's checkout. Wait for it to finish or stop it before moving the card.",
-    };
-  }
-  const folder = NodePath.join(root, INCREMENTS_DIR, input.incrementId);
-  const metaPath = NodePath.join(folder, "metadata.json");
-  const ledgerPath = NodePath.join(folder, "ledger.jsonl");
-  const [folderStat, metaStat, ledgerStat] = await Promise.all([
-    NodeFSP.lstat(folder).catch(() => null),
-    NodeFSP.lstat(metaPath).catch(() => null),
-    NodeFSP.lstat(ledgerPath).catch(() => null),
-  ]);
-  if (
-    folderStat === null ||
-    folderStat.isSymbolicLink() ||
-    !folderStat.isDirectory() ||
-    metaStat === null ||
-    metaStat.isSymbolicLink() ||
-    !metaStat.isFile() ||
-    (ledgerStat !== null && (ledgerStat.isSymbolicLink() || !ledgerStat.isFile()))
-  ) {
-    return { ok: false, code: "not_found", detail: "Increment metadata.json was not found." };
-  }
-  const rawMeta = await readBounded(root, metaPath, METADATA_BYTES);
-  if (rawMeta === null) {
-    return { ok: false, code: "invalid", detail: "Could not read increment metadata.json." };
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawMeta);
-  } catch {
-    return { ok: false, code: "invalid", detail: "Increment metadata.json is not valid JSON." };
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    return { ok: false, code: "invalid", detail: "Increment metadata.json is not a JSON object." };
-  }
-  const meta = parsed as Record<string, unknown>;
-  const currentStatus = typeof meta.status === "string" ? meta.status : "";
-  const meaning = boardStatus(currentStatus);
-  if (meaning === "completed" || meaning === "dropped") {
-    return {
-      ok: false,
-      code: "invalid",
-      detail: "Completed or abandoned increments cannot be moved on the board.",
-    };
-  }
-  const detail = await readDetail(root, folder, input.now);
-  const currentPlacement = boardPlacement(
-    currentStatus,
-    { total: detail.total, done: detail.done },
-    { finished: detail.finished, blocked: detail.blockedTasks, active: detail.active },
-  );
-  const trimmedReason = input.reason?.trim();
+  const canonicalRoot = canonicalRootPath(root);
+  const normalizedBusyRoots =
+    input.busyRoots === undefined
+      ? undefined
+      : new Set(Array.from(input.busyRoots, (entry) => canonicalRootPath(entry)));
 
-  let cliArgs: string[];
-  if (input.target === "planned") {
+  return withBoardRootLock(canonicalRoot, async () => {
+    if (normalizedBusyRoots?.has(canonicalRoot)) {
+      return {
+        ok: false,
+        code: "invalid",
+        detail:
+          "An active thread is currently running in this increment's checkout. Wait for it to finish or stop it before moving the card.",
+      };
+    }
+    const folder = NodePath.join(root, INCREMENTS_DIR, input.incrementId);
+    const metaPath = NodePath.join(folder, "metadata.json");
+    const ledgerPath = NodePath.join(folder, "ledger.jsonl");
+    const [folderStat, metaStat, ledgerStat] = await Promise.all([
+      NodeFSP.lstat(folder).catch(() => null),
+      NodeFSP.lstat(metaPath).catch(() => null),
+      NodeFSP.lstat(ledgerPath).catch(() => null),
+    ]);
     if (
-      detail.hasTaskEvents ||
-      detail.done > 0 ||
-      detail.finished > 0 ||
-      detail.active > 0 ||
-      detail.blockedTasks > 0
+      folderStat === null ||
+      folderStat.isSymbolicLink() ||
+      !folderStat.isDirectory() ||
+      metaStat === null ||
+      metaStat.isSymbolicLink() ||
+      !metaStat.isFile() ||
+      (ledgerStat !== null && (ledgerStat.isSymbolicLink() || !ledgerStat.isFile()))
     ) {
-      return {
-        ok: false,
-        code: "invalid",
-        detail:
-          "Cannot move to Planned once task work has been recorded in the ledger. Pause it instead.",
-      };
+      return { ok: false, code: "not_found", detail: "Increment metadata.json was not found." };
     }
-    const freshLedger =
-      ledgerStat === null ? "" : await readBounded(root, ledgerPath, LEDGER_BYTES);
-    if (freshLedger === null || ledgerHasTaskEvents(freshLedger)) {
-      return {
-        ok: false,
-        code: "invalid",
-        detail:
-          "Cannot move to Planned once task work has been recorded in the ledger. Pause it instead.",
-      };
+    const rawMeta = await readBounded(root, metaPath, METADATA_BYTES);
+    if (rawMeta === null) {
+      return { ok: false, code: "invalid", detail: "Could not read increment metadata.json." };
     }
-    cliArgs = ["plan", input.incrementId, ...(trimmedReason ? ["--reason", trimmedReason] : [])];
-  } else if (input.target === "active") {
-    if (currentPlacement.column === "review") {
-      return {
-        ok: false,
-        code: "invalid",
-        detail: "This increment is ready to close. Finish review and close it into Done.",
-      };
-    }
-    cliArgs = meaning === "paused" ? ["resume", input.incrementId] : ["start", input.incrementId];
-  } else if (input.target === "paused") {
-    cliArgs = [
-      "pause",
-      input.incrementId,
-      ...(trimmedReason ? ["--reason", trimmedReason] : []),
-      ...(meaning === "paused" ? ["--force"] : []),
-    ];
-  } else {
-    // target === "done": only ready-to-close increments may invoke `specweave complete`.
-    if (currentPlacement.column !== "review" || meaning === "paused") {
-      return {
-        ok: false,
-        code: "invalid",
-        detail: "Only Ready to close increments with all tasks finished can be moved to Done.",
-      };
-    }
-    cliArgs = ["complete", input.incrementId, "--yes"];
-  }
-
-  const runCli = input.runSpecweaveCli ?? defaultRunSpecweaveCli;
-  const cliResult = await runCli(cliArgs, root);
-  if (cliResult.exitCode !== 0) {
-    return {
-      ok: false,
-      code: "invalid",
-      detail: cleanCliMessage(cliResult),
-    };
-  }
-
-  detailCache.delete(folder);
-  const updatedRawMeta = await readBounded(root, metaPath, METADATA_BYTES);
-  let nextStatus = currentStatus;
-  if (updatedRawMeta !== null) {
+    let parsed: unknown;
     try {
-      const updatedParsed = JSON.parse(updatedRawMeta) as unknown;
-      if (
-        typeof updatedParsed === "object" &&
-        updatedParsed !== null &&
-        !Array.isArray(updatedParsed) &&
-        typeof (updatedParsed as Record<string, unknown>).status === "string"
-      ) {
-        nextStatus = String((updatedParsed as Record<string, unknown>).status);
-      }
+      parsed = JSON.parse(rawMeta);
     } catch {
-      // Keep fallback status if metadata disappeared or was moved to archive.
+      return { ok: false, code: "invalid", detail: "Increment metadata.json is not valid JSON." };
     }
-  } else if (input.target === "done") {
-    nextStatus = "completed";
-  }
-  const updatedDetail = await readDetail(root, folder, input.now);
-  const { column } = boardPlacement(
-    nextStatus,
-    { total: updatedDetail.total, done: updatedDetail.done },
-    {
-      finished: updatedDetail.finished,
-      blocked: updatedDetail.blockedTasks,
-      active: updatedDetail.active,
-    },
-  );
-  return { ok: true, status: nextStatus, column };
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return {
+        ok: false,
+        code: "invalid",
+        detail: "Increment metadata.json is not a JSON object.",
+      };
+    }
+    const meta = parsed as Record<string, unknown>;
+    const currentStatus = typeof meta.status === "string" ? meta.status : "";
+    const meaning = boardStatus(currentStatus);
+    if (meaning === "completed" || meaning === "dropped") {
+      return {
+        ok: false,
+        code: "invalid",
+        detail: "Completed or abandoned increments cannot be moved on the board.",
+      };
+    }
+    const detail = await readDetail(root, folder, input.now);
+    const currentPlacement = boardPlacement(
+      currentStatus,
+      { total: detail.total, done: detail.done },
+      { finished: detail.finished, blocked: detail.blockedTasks, active: detail.active },
+    );
+    const trimmedReason = input.reason?.trim();
+
+    let cliArgs: string[];
+    if (input.target === "planned") {
+      if (
+        detail.hasTaskEvents ||
+        detail.done > 0 ||
+        detail.finished > 0 ||
+        detail.active > 0 ||
+        detail.blockedTasks > 0
+      ) {
+        return {
+          ok: false,
+          code: "invalid",
+          detail:
+            "Cannot move to Planned once task work has been recorded in the ledger. Pause it instead.",
+        };
+      }
+      const freshLedger =
+        ledgerStat === null ? "" : await readBounded(root, ledgerPath, LEDGER_BYTES);
+      if (freshLedger === null || ledgerHasTaskEvents(freshLedger)) {
+        return {
+          ok: false,
+          code: "invalid",
+          detail:
+            "Cannot move to Planned once task work has been recorded in the ledger. Pause it instead.",
+        };
+      }
+      cliArgs = ["plan", input.incrementId, ...(trimmedReason ? ["--reason", trimmedReason] : [])];
+    } else if (input.target === "active") {
+      if (currentPlacement.column === "review") {
+        return {
+          ok: false,
+          code: "invalid",
+          detail: "This increment is ready to close. Finish review and close it into Done.",
+        };
+      }
+      cliArgs = meaning === "paused" ? ["resume", input.incrementId] : ["start", input.incrementId];
+    } else if (input.target === "paused") {
+      cliArgs = [
+        "pause",
+        input.incrementId,
+        ...(trimmedReason ? ["--reason", trimmedReason] : []),
+        ...(meaning === "paused" ? ["--force"] : []),
+      ];
+    } else {
+      // target === "done": only ready-to-close increments may invoke `specweave complete`.
+      // `--skip-sync` keeps board closure strictly local under AuthFilesystemWriteScope.
+      if (currentPlacement.column !== "review" || meaning === "paused") {
+        return {
+          ok: false,
+          code: "invalid",
+          detail: "Only Ready to close increments with all tasks finished can be moved to Done.",
+        };
+      }
+      cliArgs = ["complete", input.incrementId, "--yes", "--skip-sync"];
+    }
+
+    if (input.assertNotBusy !== undefined) {
+      const busyMessage = await input.assertNotBusy(canonicalRoot);
+      if (busyMessage !== null) {
+        return { ok: false, code: "invalid", detail: busyMessage };
+      }
+    }
+
+    const runCli = input.runSpecweaveCli ?? defaultRunSpecweaveCli;
+    const cliResult = await runCli(cliArgs, root);
+    if (cliResult.exitCode !== 0) {
+      return {
+        ok: false,
+        code: "invalid",
+        detail: cleanCliMessage(cliResult),
+      };
+    }
+
+    detailCache.delete(folder);
+    const updatedRawMeta = await readBounded(root, metaPath, METADATA_BYTES);
+    let nextStatus = currentStatus;
+    if (updatedRawMeta !== null) {
+      try {
+        const updatedParsed = JSON.parse(updatedRawMeta) as unknown;
+        if (
+          typeof updatedParsed === "object" &&
+          updatedParsed !== null &&
+          !Array.isArray(updatedParsed) &&
+          typeof (updatedParsed as Record<string, unknown>).status === "string"
+        ) {
+          nextStatus = String((updatedParsed as Record<string, unknown>).status);
+        }
+      } catch {
+        // Keep fallback status if metadata disappeared or was moved to archive.
+      }
+    } else if (input.target === "done") {
+      nextStatus = "completed";
+    }
+    const updatedDetail = await readDetail(root, folder, input.now);
+    const { column } = boardPlacement(
+      nextStatus,
+      { total: updatedDetail.total, done: updatedDetail.done },
+      {
+        finished: updatedDetail.finished,
+        blocked: updatedDetail.blockedTasks,
+        active: updatedDetail.active,
+      },
+    );
+    return { ok: true, status: nextStatus, column };
+  });
 }

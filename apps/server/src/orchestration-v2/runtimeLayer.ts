@@ -246,7 +246,9 @@ const layerOfficeArtifactsProvided = OfficeArtifactService.layer.pipe(
   Layer.provide(Layer.merge(ProjectStore.layer, ProjectionStore.layer)),
 );
 const layerThreadIncrementProgressProvided = ThreadIncrementProgressService.layer.pipe(
-  Layer.provide(Layer.merge(ProjectStore.layer, ProjectionStore.layer)),
+  Layer.provide(
+    Layer.mergeAll(ProjectStore.layer, ProjectionStore.layer, layerSpecweaveSetupProvided),
+  ),
 );
 const layerProjectStarterSuggestionsProvided = ProjectStarterSuggestions.layer.pipe(
   Layer.provide(Layer.mergeAll(ProjectStore.layer, ProcessRunner.layer)),

@@ -910,7 +910,7 @@ describe("moveProjectBoardCard", () => {
     );
     expect(stillActive.status).toBe("active");
 
-    // When the closure gate succeeds, the card lands in Done.
+    // When the closure gate succeeds, the card lands in Done using local-only `--skip-sync`.
     const closed = await moveProjectBoardCard(root, {
       incrementId: "0006-ready",
       target: "done",
@@ -918,7 +918,109 @@ describe("moveProjectBoardCard", () => {
       runSpecweaveCli: fakeSpecweaveCli(calls),
     });
     expect(closed).toEqual({ ok: true, status: "completed", column: "done" });
-    expect(calls.at(-1)?.args).toEqual(["complete", "0006-ready", "--yes"]);
+    expect(calls.at(-1)?.args).toEqual(["complete", "0006-ready", "--yes", "--skip-sync"]);
+  });
+
+  it("canonicalizes symlinked busyRoots, re-checks assertNotBusy, serializes moves per root, and hints CLI upgrades", async () => {
+    const root = await project();
+    await increment(root, "0007-guarded", { status: "planned", tasks: 1 });
+    await increment(root, "0008-second", { status: "planned", tasks: 1 });
+    const symlinkAlias = `${root}-alias`;
+    await NodeFSP.symlink(root, symlinkAlias);
+
+    const calls: Array<{ args: ReadonlyArray<string>; cwd: string }> = [];
+    // Symlinked busy root matches the real checkout path.
+    const symlinkBusy = await moveProjectBoardCard(root, {
+      incrementId: "0007-guarded",
+      target: "active",
+      now: NOW,
+      busyRoots: new Set([symlinkAlias]),
+      runSpecweaveCli: fakeSpecweaveCli(calls),
+    });
+    expect(symlinkBusy.ok).toBe(false);
+    expect(calls).toHaveLength(0);
+
+    // Pre-exec assertNotBusy catches a run that started after initial check.
+    const lateBusy = await moveProjectBoardCard(root, {
+      incrementId: "0007-guarded",
+      target: "active",
+      now: NOW,
+      assertNotBusy: async () => "An active thread just started on this checkout.",
+      runSpecweaveCli: fakeSpecweaveCli(calls),
+    });
+    expect(lateBusy).toEqual({
+      ok: false,
+      code: "invalid",
+      detail: "An active thread just started on this checkout.",
+    });
+    expect(calls).toHaveLength(0);
+
+    // Older specweave CLI rejecting `plan` or `--skip-sync` yields an upgrade hint.
+    const upgradeHint = await moveProjectBoardCard(root, {
+      incrementId: "0007-guarded",
+      target: "planned",
+      now: NOW,
+      runSpecweaveCli: fakeSpecweaveCli(calls, {
+        failWith: { exitCode: 1, stderr: "error: unknown command 'plan'\n" },
+      }),
+    });
+    expect(upgradeHint.ok).toBe(false);
+    if (!upgradeHint.ok) {
+      expect(upgradeHint.detail).toContain("Upgrade SpecWeave");
+    }
+
+    // Concurrent moves against the same canonical root run strictly serially.
+    const order: string[] = [];
+    let markFirstStarted!: () => void;
+    const firstStarted = new Promise<void>((resolve) => {
+      markFirstStarted = resolve;
+    });
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let activeCount = 0;
+    let maxConcurrent = 0;
+    const serialRunner = async (args: ReadonlyArray<string>, cwd: string) => {
+      activeCount += 1;
+      maxConcurrent = Math.max(maxConcurrent, activeCount);
+      order.push(`start:${args[1]}`);
+      if (args[1] === "0007-guarded") {
+        markFirstStarted();
+        await firstGate;
+      }
+      const result = await fakeSpecweaveCli(calls)(args, cwd);
+      order.push(`end:${args[1]}`);
+      activeCount -= 1;
+      return result;
+    };
+
+    const p1 = moveProjectBoardCard(root, {
+      incrementId: "0007-guarded",
+      target: "active",
+      now: NOW,
+      runSpecweaveCli: serialRunner,
+    });
+    await firstStarted;
+    const p2 = moveProjectBoardCard(symlinkAlias, {
+      incrementId: "0008-second",
+      target: "active",
+      now: NOW,
+      runSpecweaveCli: serialRunner,
+    });
+    await Promise.resolve();
+    releaseFirst();
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1.ok).toBe(true);
+    expect(r2.ok).toBe(true);
+    expect(maxConcurrent).toBe(1);
+    expect(order).toEqual([
+      "start:0007-guarded",
+      "end:0007-guarded",
+      "start:0008-second",
+      "end:0008-second",
+    ]);
+    await NodeFSP.unlink(symlinkAlias);
   });
 
   it("refuses demoting to planned once any task event exists, even after release", async () => {

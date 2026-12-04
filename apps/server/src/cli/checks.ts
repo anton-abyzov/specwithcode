@@ -38,7 +38,6 @@ import { resolveHome } from "./db.ts";
 import {
   describeHolder,
   HEAVY_CHECK_DIR_ENV,
-  HEAVY_CHECK_EXIT_WAIT_TIMEOUT,
   heavyCheckPaths,
   type HeavyCheckRecord,
   insideHeavyCheckGate,
@@ -101,9 +100,17 @@ function isCleanForReceipt(porcelain: string): boolean {
   return true;
 }
 
+export interface GitReceiptSnapshot {
+  readonly headSha: string;
+  readonly resolvedRoot: string;
+  readonly runCwd: string;
+  readonly repo?: string;
+}
+
 export interface ChecksReceiptCommandEntry {
   readonly command: string;
   readonly argv: ReadonlyArray<string>;
+  readonly runCwd: string;
   readonly ok: boolean;
   readonly exitCode: number;
   readonly finishedAt: string;
@@ -119,6 +126,152 @@ export interface ChecksRunReceipt {
   readonly updatedAt: string;
 }
 
+function canonicalPath(targetPath: string): string {
+  try {
+    return NodeFS.realpathSync(targetPath);
+  } catch {
+    return NodePath.resolve(targetPath);
+  }
+}
+
+/**
+ * Capture a clean Git HEAD snapshot (including relative `runCwd` inside the
+ * repository root). Returns null if `cwd` is not inside a clean Git worktree.
+ */
+export function snapshotGitStateForReceipt(cwd: string): GitReceiptSnapshot | null {
+  try {
+    const git = (args: ReadonlyArray<string>): string =>
+      NodeChildProcess.execFileSync("git", [...args], {
+        cwd,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 5_000,
+      });
+
+    const repoRoot = git(["rev-parse", "--show-toplevel"]).trim();
+    const headSha = git(["rev-parse", "HEAD"]).trim();
+    if (!repoRoot || !/^[0-9a-f]{40}$/i.test(headSha)) return null;
+
+    const porcelain = git(["status", "--porcelain=v1", "--untracked-files=all"]);
+    if (!isCleanForReceipt(porcelain)) return null;
+
+    const resolvedRoot = canonicalPath(repoRoot);
+    const resolvedCwd = canonicalPath(cwd);
+    const rel = NodePath.relative(resolvedRoot, resolvedCwd).replace(/\\/g, "/");
+    if (rel === ".." || rel.startsWith("../") || NodePath.isAbsolute(rel)) return null;
+    const runCwd = rel === "" ? "." : rel;
+
+    let repo: string | undefined;
+    try {
+      repo = parseGithubRepoUrl(git(["remote", "get-url", "origin"]));
+    } catch {
+      repo = undefined;
+    }
+
+    return {
+      headSha,
+      resolvedRoot,
+      runCwd,
+      ...(repo ? { repo } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function isPidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    return code === "EPERM";
+  }
+}
+
+const SLEEP_ARRAY = new Int32Array(new SharedArrayBuffer(4));
+
+function sleepMsSync(ms: number): void {
+  try {
+    Atomics.wait(SLEEP_ARRAY, 0, 0, ms);
+  } catch {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      // fallback busy wait if Atomics.wait is disallowed on this thread
+    }
+  }
+}
+
+function withReceiptFileLock<T>(lockPath: string, fn: () => T): T | null {
+  const token = `${process.pid}-${NodeCrypto.randomUUID()}`;
+  const deadline = Date.now() + 2_000;
+  let acquired = false;
+
+  while (Date.now() <= deadline) {
+    try {
+      const fd = NodeFS.openSync(lockPath, "wx");
+      try {
+        NodeFS.writeFileSync(
+          fd,
+          JSON.stringify({ pid: process.pid, token, acquiredAt: new Date().toISOString() }),
+          "utf8",
+        );
+      } finally {
+        NodeFS.closeSync(fd);
+      }
+      acquired = true;
+      break;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") return null;
+      try {
+        const raw = NodeFS.readFileSync(lockPath, "utf8");
+        const parsed = JSON.parse(raw) as { pid?: unknown };
+        if (typeof parsed.pid === "number" && !isPidAlive(parsed.pid)) {
+          const reclaimPath = `${lockPath}.reclaim`;
+          try {
+            const rfd = NodeFS.openSync(reclaimPath, "wx");
+            NodeFS.closeSync(rfd);
+            try {
+              const latest = JSON.parse(NodeFS.readFileSync(lockPath, "utf8")) as {
+                pid?: unknown;
+              };
+              if (typeof latest.pid === "number" && !isPidAlive(latest.pid)) {
+                NodeFS.rmSync(lockPath, { force: true });
+              }
+            } finally {
+              NodeFS.rmSync(reclaimPath, { force: true });
+            }
+          } catch {
+            // Another process is reclaiming or lock already released.
+          }
+        }
+      } catch {
+        // Lock was just released or partially written; retry.
+      }
+      sleepMsSync(15);
+    }
+  }
+
+  if (!acquired) return null;
+  try {
+    return fn();
+  } finally {
+    try {
+      const current = JSON.parse(NodeFS.readFileSync(lockPath, "utf8")) as { token?: unknown };
+      if (current.token === token) {
+        NodeFS.rmSync(lockPath, { force: true });
+      }
+    } catch {
+      // Already removed or unreadable.
+    }
+  }
+}
+
+function receiptCommandKey(runCwd: string, argv: ReadonlyArray<string>): string {
+  return JSON.stringify([runCwd, argv]);
+}
+
 /**
  * Record a machine-local checks-run receipt bound to a clean Git HEAD SHA so
  * `specweave verify` can reuse verified runs without re-running heavy suites.
@@ -129,100 +282,94 @@ export function recordChecksRunReceipt(input: {
   readonly command: ReadonlyArray<string>;
   readonly exitCode: number;
   readonly env?: NodeJS.ProcessEnv;
+  readonly beforeSnapshot?: GitReceiptSnapshot | null;
 }): string | null {
   try {
-    const git = (args: ReadonlyArray<string>): string =>
-      NodeChildProcess.execFileSync("git", [...args], {
-        cwd: input.cwd,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-        timeout: 5_000,
-      });
-
-    const repoRoot = git(["rev-parse", "--show-toplevel"]).trim();
-    const headSha = git(["rev-parse", "HEAD"]).trim();
-    if (!repoRoot || !/^[0-9a-f]{40}$/i.test(headSha)) return null;
-
-    const porcelain = git(["status", "--porcelain=v1"]);
-    if (!isCleanForReceipt(porcelain)) return null;
-
-    let repo: string | undefined;
-    try {
-      repo = parseGithubRepoUrl(git(["remote", "get-url", "origin"]));
-    } catch {
-      repo = undefined;
+    const afterSnapshot = snapshotGitStateForReceipt(input.cwd);
+    if (afterSnapshot === null) return null;
+    if (input.beforeSnapshot !== undefined) {
+      if (
+        input.beforeSnapshot === null ||
+        input.beforeSnapshot.headSha !== afterSnapshot.headSha ||
+        input.beforeSnapshot.resolvedRoot !== afterSnapshot.resolvedRoot ||
+        input.beforeSnapshot.runCwd !== afterSnapshot.runCwd
+      ) {
+        return null;
+      }
     }
 
+    const { headSha, resolvedRoot, runCwd, repo } = afterSnapshot;
     const receiptDir = machineChecksReceiptDir(input.env ?? process.env);
     NodeFS.mkdirSync(receiptDir, { recursive: true });
     const receiptPath = NodePath.join(receiptDir, `${headSha}.json`);
-    const resolvedRoot = (() => {
-      try {
-        return NodeFS.realpathSync(repoRoot);
-      } catch {
-        return NodePath.resolve(repoRoot);
-      }
-    })();
+    const lockPath = `${receiptPath}.lock`;
 
-    const commandText = input.command.join(" ").trim();
-    const nowIso = new Date().toISOString();
-    const nextEntry: ChecksReceiptCommandEntry = {
-      command: commandText,
-      argv: [...input.command],
-      ok: input.exitCode === 0,
-      exitCode: input.exitCode,
-      finishedAt: nowIso,
-    };
+    return withReceiptFileLock(lockPath, () => {
+      const commandText = input.command.join(" ").trim();
+      const nowIso = new Date().toISOString();
+      const nextEntry: ChecksReceiptCommandEntry = {
+        command: commandText,
+        argv: [...input.command],
+        runCwd,
+        ok: input.exitCode === 0,
+        exitCode: input.exitCode,
+        finishedAt: nowIso,
+      };
+      const nextKey = receiptCommandKey(nextEntry.runCwd, nextEntry.argv);
 
-    let priorCommands: ChecksReceiptCommandEntry[] = [];
-    if (NodeFS.existsSync(receiptPath)) {
-      try {
-        const existing = JSON.parse(NodeFS.readFileSync(receiptPath, "utf8")) as unknown;
-        if (
-          existing &&
-          typeof existing === "object" &&
-          !Array.isArray(existing) &&
-          (existing as { sha?: unknown }).sha === headSha &&
-          ((existing as { cwd?: unknown }).cwd === resolvedRoot ||
-            (repo !== undefined && (existing as { repo?: unknown }).repo === repo)) &&
-          Array.isArray((existing as { commands?: unknown }).commands)
-        ) {
-          priorCommands = (existing as { commands: unknown[] }).commands.filter(
-            (entry): entry is ChecksReceiptCommandEntry =>
-              Boolean(entry) &&
-              typeof entry === "object" &&
-              typeof (entry as { command?: unknown }).command === "string" &&
-              typeof (entry as { ok?: unknown }).ok === "boolean" &&
-              typeof (entry as { exitCode?: unknown }).exitCode === "number",
-          );
+      let priorCommands: ChecksReceiptCommandEntry[] = [];
+      if (NodeFS.existsSync(receiptPath)) {
+        try {
+          const existing = JSON.parse(NodeFS.readFileSync(receiptPath, "utf8")) as unknown;
+          if (
+            existing &&
+            typeof existing === "object" &&
+            !Array.isArray(existing) &&
+            (existing as { sha?: unknown }).sha === headSha &&
+            ((existing as { cwd?: unknown }).cwd === resolvedRoot ||
+              (repo !== undefined && (existing as { repo?: unknown }).repo === repo)) &&
+            Array.isArray((existing as { commands?: unknown }).commands)
+          ) {
+            priorCommands = (existing as { commands: unknown[] }).commands.filter(
+              (entry): entry is ChecksReceiptCommandEntry =>
+                Boolean(entry) &&
+                typeof entry === "object" &&
+                typeof (entry as { command?: unknown }).command === "string" &&
+                Array.isArray((entry as { argv?: unknown }).argv) &&
+                (entry as { argv: unknown[] }).argv.every((part) => typeof part === "string") &&
+                typeof (entry as { runCwd?: unknown }).runCwd === "string" &&
+                typeof (entry as { ok?: unknown }).ok === "boolean" &&
+                typeof (entry as { exitCode?: unknown }).exitCode === "number",
+            );
+          }
+        } catch {
+          priorCommands = [];
         }
-      } catch {
-        priorCommands = [];
       }
-    }
 
-    const mergedCommands = [
-      ...priorCommands.filter((entry) => entry.command !== commandText),
-      nextEntry,
-    ];
-    const firstFailure = mergedCommands.find((entry) => !entry.ok || entry.exitCode !== 0);
-    const receipt: ChecksRunReceipt = {
-      sha: headSha,
-      cwd: resolvedRoot,
-      ...(repo ? { repo } : {}),
-      ok: firstFailure === undefined,
-      exitCode: firstFailure === undefined ? 0 : firstFailure.exitCode,
-      commands: mergedCommands,
-      updatedAt: nowIso,
-    };
+      const mergedCommands = [
+        ...priorCommands.filter((entry) => receiptCommandKey(entry.runCwd, entry.argv) !== nextKey),
+        nextEntry,
+      ];
+      const firstFailure = mergedCommands.find((entry) => !entry.ok || entry.exitCode !== 0);
+      const receipt: ChecksRunReceipt = {
+        sha: headSha,
+        cwd: resolvedRoot,
+        ...(repo ? { repo } : {}),
+        ok: firstFailure === undefined,
+        exitCode: firstFailure === undefined ? 0 : firstFailure.exitCode,
+        commands: mergedCommands,
+        updatedAt: nowIso,
+      };
 
-    const tmpPath = NodePath.join(
-      receiptDir,
-      `${headSha}.json.tmp.${process.pid}.${NodeCrypto.randomUUID()}`,
-    );
-    NodeFS.writeFileSync(tmpPath, `${JSON.stringify(receipt, null, 2)}\n`, "utf8");
-    NodeFS.renameSync(tmpPath, receiptPath);
-    return receiptPath;
+      const tmpPath = NodePath.join(
+        receiptDir,
+        `${headSha}.json.tmp.${process.pid}.${NodeCrypto.randomUUID()}`,
+      );
+      NodeFS.writeFileSync(tmpPath, `${JSON.stringify(receipt, null, 2)}\n`, "utf8");
+      NodeFS.renameSync(tmpPath, receiptPath);
+      return receiptPath;
+    });
   } catch {
     return null;
   }
@@ -274,25 +421,32 @@ const runCommand = Command.make("run", {
         waitTimeoutMs = parsed;
       }
       const argv = flags.command.map(String);
+      const runCwd = process.cwd();
+      let beforeSnapshot: GitReceiptSnapshot | null = null;
       // Uninterruptible: on Ctrl-C the signal goes to the command, and the gate is released when it exits.
       const result = yield* Effect.uninterruptible(
         Effect.promise(() =>
           runUnderHeavyCheckGate({
             paths: machineHeavyCheckPaths(),
             command: argv,
+            cwd: runCwd,
             label: Option.getOrNull(flags.label),
             waitTimeoutMs,
             log: (line) => process.stderr.write(`${line}\n`),
+            beforeSpawn: () => {
+              beforeSnapshot = snapshotGitStateForReceipt(runCwd);
+            },
+            afterExit: (runResult) => {
+              recordChecksRunReceipt({
+                cwd: runCwd,
+                command: argv,
+                exitCode: runResult.exitCode,
+                beforeSnapshot,
+              });
+            },
           }),
         ),
       );
-      if (result.exitCode !== HEAVY_CHECK_EXIT_WAIT_TIMEOUT) {
-        recordChecksRunReceipt({
-          cwd: process.cwd(),
-          command: argv,
-          exitCode: result.exitCode,
-        });
-      }
       process.exitCode = result.exitCode;
     }),
   ),

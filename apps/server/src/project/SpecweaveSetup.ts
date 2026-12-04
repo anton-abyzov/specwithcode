@@ -31,6 +31,7 @@ import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
 import { vskillSearchDirs } from "../fleet/fleetSkills.ts";
+import { terminalCommandsDir } from "../machineTools/terminalPath.ts";
 import { expandHomePath } from "../pathExpansion.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { refreshServerPath } from "../serverPath.ts";
@@ -82,6 +83,18 @@ export class SpecweaveSetup extends Context.Service<
       cwd: string,
       options?: SpecweaveSetupOptions,
     ) => Effect.Effect<SpecweaveSetupResult>;
+    /**
+     * Runs an arbitrary `specweave` subcommand using the managed and login-shell
+     * search paths (including Windows `.cmd` shims via `ProcessRunner`).
+     */
+    readonly runCli?: (
+      cwd: string,
+      args: ReadonlyArray<string>,
+    ) => Effect.Effect<{
+      readonly exitCode: number;
+      readonly stdout: string;
+      readonly stderr: string;
+    }>;
   }
 >()("specweave-studio/project/SpecweaveSetup") {}
 
@@ -408,6 +421,69 @@ const make = Effect.gen(function* () {
     return { ok: true, alreadySetUp: false } as const;
   });
 
+  const CLI_TIMEOUT = Duration.minutes(2);
+  const runCli: NonNullable<SpecweaveSetup["Service"]["runCli"]> = Effect.fn(
+    "specweaveSetup.runCli",
+  )(function* (cwd, args) {
+    const { pathExt, managerDirs, usualDirs } = yield* searchNow;
+    const managedCommands = studioHome ? [terminalCommandsDir(studioHome)] : [];
+    const searchDirs = [...new Set([...managedCommands, ...usualDirs, ...managerDirs])];
+    let specweave = yield* findIn(searchDirs, "specweave", pathExt);
+    if (specweave === null) {
+      const npmBin = yield* npmGlobalBin(searchDirs, pathExt);
+      if (npmBin !== null) specweave = yield* findIn([npmBin], "specweave", pathExt);
+    }
+    if (specweave === null) {
+      return {
+        exitCode: 127,
+        stdout: "",
+        stderr: specweaveUnavailableDetail(platform),
+      };
+    }
+    const output = yield* runner
+      .run({
+        command: specweave,
+        args,
+        cwd,
+        timeout: CLI_TIMEOUT,
+        timeoutBehavior: "timedOutResult",
+        maxOutputBytes: 4 * 1024 * 1024,
+        outputMode: "truncate",
+        env: {
+          PATH: [
+            ...new Set([path.dirname(specweave), ...managedCommands, ...managerDirs, ...usualDirs]),
+          ]
+            .filter(Boolean)
+            .join(delimiter),
+          NO_COLOR: "1",
+          FORCE_COLOR: "0",
+          CI: "1",
+          NoDefaultCurrentDirectoryInExePath: "1",
+        },
+      })
+      .pipe(Effect.option);
+    if (Option.isNone(output)) {
+      return {
+        exitCode: 127,
+        stdout: "",
+        stderr: "specweave command could not be started.",
+      };
+    }
+    const result = output.value;
+    if (result.timedOut) {
+      return {
+        exitCode: 124,
+        stdout: result.stdout,
+        stderr: "specweave command timed out.",
+      };
+    }
+    return {
+      exitCode: result.code ?? 1,
+      stdout: result.stdout,
+      stderr: result.stderr,
+    };
+  });
+
   // The reason reaches the person once, in the app; the log keeps it for later.
   const setUp: SpecweaveSetup["Service"]["setUp"] = (cwd, options) =>
     run(cwd, options).pipe(
@@ -422,7 +498,7 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  return SpecweaveSetup.of({ setUp });
+  return SpecweaveSetup.of({ setUp, runCli });
 });
 
 export const layer = Layer.effect(SpecweaveSetup, make);
