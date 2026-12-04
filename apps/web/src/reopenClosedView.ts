@@ -143,6 +143,9 @@ export async function reopenClosedView(
     case "pull-request":
       panels.openPullRequest(ref, surface);
       break;
+    case "page":
+      panels.openPage(ref, surface.reference, surface.threadId);
+      break;
     default:
       panels.open(ref, surface.kind);
   }

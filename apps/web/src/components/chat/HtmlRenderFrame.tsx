@@ -6,13 +6,14 @@ import {
   htmlRenderFrameHeight,
   type HtmlRenderReference,
 } from "@specweave-studio/shared/htmlRender";
-import { ArrowUpRightIcon, FileTextIcon, PlayIcon } from "lucide-react";
+import { ArrowUpRightIcon, FileTextIcon, PinIcon, PlayIcon } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { cn } from "~/lib/utils";
 
 import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
+import { useRightPanelStore } from "~/rightPanelStore";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import { useViewerOverlay, useViewerOverlayStore } from "~/viewerOverlayStore";
 
@@ -97,6 +98,27 @@ export function useHtmlRenderSrc(
   return { src, failed };
 }
 
+/**
+ * "Pin to side panel": opens the page as a tab in this thread's right panel,
+ * or focuses its tab when it is already pinned (1626 AC-07).
+ */
+function PinPageButton(props: { threadRef: ScopedThreadRef; htmlRender: HtmlRenderReference }) {
+  const tx = useTx();
+  const { attachmentId, title, height } = props.htmlRender;
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      data-pin-page={attachmentId}
+      onClick={() =>
+        useRightPanelStore.getState().openPage(props.threadRef, { attachmentId, title, height })
+      }
+    >
+      <PinIcon aria-hidden className="size-4" /> {tx("Pin to side panel")}
+    </Button>
+  );
+}
+
 interface HtmlRenderFrameProps {
   readonly environmentId: EnvironmentId;
   readonly htmlRender: HtmlRenderReference;
@@ -163,6 +185,9 @@ function HtmlStageFrame(props: HtmlRenderFrameProps) {
               attachmentId={attachmentId}
               title={title}
             />
+          ) : null}
+          {threadRef && !props.replaced ? (
+            <PinPageButton threadRef={threadRef} htmlRender={props.htmlRender} />
           ) : null}
           <Button ref={triggerRef} size="sm" onClick={open} disabled={src === null}>
             <PlayIcon aria-hidden className="size-4" /> {tx("Play")}
@@ -371,6 +396,9 @@ function HtmlReportFrame(props: HtmlRenderFrameProps) {
               attachmentId={attachmentId}
               title={title}
             />
+          ) : null}
+          {threadRef && !props.replaced ? (
+            <PinPageButton threadRef={threadRef} htmlRender={props.htmlRender} />
           ) : null}
           <Button
             ref={triggerRef}

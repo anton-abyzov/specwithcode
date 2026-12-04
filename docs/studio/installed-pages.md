@@ -113,6 +113,18 @@ The page's window reports `specwithcode-app-<id>` as its Wayland app id and its 
 
 The window takes the page's identity only while the entry is on disk. Without it, the dock would show an unknown app, so the window stays SpecWithCode's. Entries written before this change have no `StartupWMClass` line; they still match by file name, and uninstall still recognizes them, because the comparison leaves out the `Icon` and `StartupWMClass` lines.
 
+## Pin a page to the side panel
+
+A report or presentation page in a chat also has **Pin to side panel**, beside **Install as app**. It opens the page as a tab in the thread's right panel, titled with the page's title, so it stays in sight beside the chat while the chat scrolls.
+
+- Pinning the same page again selects its existing tab; there is one tab per page.
+- The tab's close button unpins it. A closed tab can be reopened like any other panel tab.
+- The tab is saved with the panel's other tabs (`studio:right-panel-state:v2`), so it is still there after the app restarts. As with every panel, the panel itself comes back closed; opening it shows the tab.
+- The tab draws the page with the transcript's own frame (`HtmlRenderDocument`): the same `sandbox="allow-scripts allow-forms"`, the same content policy from the server, and no sound or fullscreen, even for a presentation page. The frame's address is fixed to the page's attachment, so a pinned page cannot move to another version. Evidence links open only for a page pinned in its own thread, as in the transcript.
+- If the page's attachment is gone, the tab says "This page is no longer available" and offers Close.
+
+Code: `apps/web/src/pinnedPages.ts` (the `page` surface, its validation when read back from storage), `apps/web/src/components/chat/PinnedPageTab.tsx` (the tab body), the button in `apps/web/src/components/chat/HtmlRenderFrame.tsx`. Headless check: start `node node_modules/vite-plus/bin/vp dev --config apps/web/tests/pinned-page/vite.config.ts`, then run `node apps/web/tests/pinned-page/shoot.mjs <new output folder>`.
+
 ## Code
 
 - `apps/desktop/src/artifactApps/ArtifactAppLaunchers.ts`: launcher file generators.

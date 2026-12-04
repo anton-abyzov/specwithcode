@@ -11,6 +11,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 
 import { resolveStorage } from "./lib/storage";
 import { randomUUID } from "./lib/utils";
+import { restorePageSurface } from "./pinnedPages";
 import { type RightPanelSurface } from "./rightPanelStore";
 
 export type ClosedView =
@@ -93,6 +94,8 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
         (surface.host === undefined || typeof surface.host === "string") &&
         (surface.url === undefined || typeof surface.url === "string")
       );
+    case "page":
+      return restorePageSurface(surface) !== null;
     default:
       return false;
   }

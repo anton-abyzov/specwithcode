@@ -973,6 +973,9 @@ const DevicePanel = lazy(() =>
   import("./device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
 );
 const FilePreviewPanel = lazy(() => import("./files/FilePreviewPanel"));
+const PinnedPageTab = lazy(() =>
+  import("./chat/PinnedPageTab").then((module) => ({ default: module.PinnedPageTab })),
+);
 const EMPTY_PENDING_FILE_SURFACE_IDS: ReadonlySet<string> = new Set();
 const TYPE_TO_FOCUS_EDITABLE_SELECTOR = [
   "input",
@@ -15489,6 +15492,17 @@ export default function ChatView(props: ChatViewProps) {
       />
     ) : renderedRightPanelSurface?.kind === "pull-requests" && activeThreadTarget ? (
       <ThreadPullRequestsPanel threadRef={activeThreadTarget} />
+    ) : renderedRightPanelSurface?.kind === "page" ? (
+      <Suspense fallback={null}>
+        <PinnedPageTab
+          key={renderedRightPanelSurface.id}
+          environmentId={activeThread.environmentId}
+          surface={renderedRightPanelSurface}
+          threadRef={activeThreadTarget}
+          cwd={activeWorkspaceRoot}
+          onClose={() => closeRightPanelSurface(renderedRightPanelSurface)}
+        />
+      </Suspense>
     ) : renderedRightPanelSurface?.kind === "device" ? (
       <Suspense fallback={null}>
         <DevicePanel
