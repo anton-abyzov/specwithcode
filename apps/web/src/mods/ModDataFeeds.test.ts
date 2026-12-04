@@ -151,13 +151,15 @@ describe("buildModArtifacts", () => {
       "[/Users/someone/secret/notes](https://example.test/b)",
       "[owner@example.test](https://example.test/c)",
       "[acme/widgets/pull/41](https://example.test/d)",
+      "[admin on 10.0.0.5:8080](https://example.test/e)",
+      "[localhost:3000](https://example.test/f)",
     ].join("\n");
     const titles = titlesOf(text);
     assert.isAbove(titles.length, 8);
     assert.deepEqual([...new Set(titles)], ["Link"]);
     assert.notMatch(
       JSON.stringify(titles),
-      /caf|token|secret|example|hidden|section|widgets|Users/u,
+      /caf|token|secret|example|hidden|section|widgets|Users|10\.0|localhost/u,
     );
   });
 
@@ -169,6 +171,15 @@ describe("buildModArtifacts", () => {
       ["Q1/Q2 Revenue", "50% faster builds"],
     );
     assert.equal(safeModLabel("  The   release notes "), "The release notes");
+    // Numbers and a colon that are no address stay.
+    for (const kept of [
+      "Version 1.2.3 notes",
+      "Ratio 16:9",
+      "Standup at 10:30",
+      "Part 2: results",
+    ]) {
+      assert.equal(safeModLabel(kept), kept);
+    }
     for (const refused of [
       "https://example.test",
       "example.test",
@@ -183,6 +194,13 @@ describe("buildModArtifacts", () => {
       "me@host",
       "caf%C3%A9",
       "   ",
+      "the box at 10.0.0.5",
+      "10.0.0.5:8080 admin",
+      "192.168.1.20",
+      "localhost:3000",
+      "dev on localhost",
+      "intranet:8443 dashboard",
+      "[::1]:9000",
     ]) {
       assert.isNull(safeModLabel(refused), refused);
     }

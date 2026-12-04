@@ -96,9 +96,22 @@ export class ModFeed<T> {
 const baseName = (name: string): string =>
   name.split(/[\\/]/u).findLast((part) => part.trim().length > 0) ?? "";
 
-/** An address, a query or fragment, a host or file name, an account, or the start of a folder. */
-const NOT_A_LABEL =
-  /:\/\/|[?#\\@]|%[0-9a-f]{2}|www\.|[a-z0-9-]\.[a-z]{2,}|^\s*(?:~|\.{0,2}\/)|[^\s/]\/[^\s/]+\/[^\s/]/iu;
+/**
+ * An address, a query or fragment, a host or file name, a numbered or local
+ * host with or without a port, an account, or the start of a folder.
+ */
+const NOT_A_LABEL = new RegExp(
+  [
+    String.raw`:\/\/|[?#\\@]|%[0-9a-f]{2}|www\.`,
+    // example.test, report.pdf
+    String.raw`[a-z0-9-]\.[a-z]{2,}`,
+    // 10.0.0.5, 10.0.0.5:8080, [::1], localhost, intranet:8080
+    String.raw`(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])|\[[0-9a-f:.]+\]|\blocalhost\b|[a-z][a-z0-9-]*:\d{1,5}\b`,
+    // ~/notes, ./a, ../a, /abs, a/b/c
+    String.raw`^\s*(?:~|\.{0,2}\/)|[^\s/]\/[^\s/]+\/[^\s/]`,
+  ].join("|"),
+  "iu",
+);
 
 /**
  * A label a reply wrote, when it is only words. One that holds an address, a

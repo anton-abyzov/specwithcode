@@ -7,14 +7,18 @@
  * links also carry file paths, remotes, URLs, repository names, authors and
  * branch names of pull requests, and none of those may reach a mod.
  *
- * A read never leaves this machine: Git is asked local questions only, and a
- * linked pull request is described from the snapshot the app's own sync
- * saved. One the sync has not read yet is counted, not looked up.
+ * A read never leaves this machine and changes nothing in the app. Git is
+ * asked one question per folder, `git status`, which reads the working tree
+ * and the refs already on disk; it is not the app's own status service, which
+ * fetches, drops caches and tells every window. A linked pull request is
+ * described from the snapshot the app's own sync saved. One the sync has not
+ * read yet is counted, not looked up.
  *
  * @module ModGitSummary
  */
 import {
   clipModText,
+  GitCommandError,
   MOD_GIT_BRANCH_LENGTH,
   MOD_GIT_MAX_PROJECTS,
   MOD_GIT_MAX_PULL_REQUESTS,
@@ -35,7 +39,6 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
-import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import { buildModUsageSummary } from "./ModUsageSummary.ts";
 import { makeSharedRead } from "./SpecweaveProgress.ts";
 
@@ -271,18 +274,89 @@ export const readModGitSummary = <E1, E2, E3>(sources: ModGitSources<E1, E2, E3>
     return buildModGitSummary(inputs, scanned < candidates.length);
   });
 
-const sharedGit = makeSharedRead<ModGitResult, ModsError>(SHARED_GIT_TTL_MS);
+/** The one thing Git is asked: the branch, its distance from its upstream ref, and what changed. */
+export const MOD_GIT_STATUS_ARGS = ["status", "--porcelain=2", "--branch"] as const;
 
-/** `readModGitSummary` for the app's poll: every client of this server shares one read. */
-const readSharedModGitSummary = <E1, E2, E3>(
-  sources: ModGitSources<E1, E2, E3>,
-): Effect.Effect<ModGitResult, ModsError> =>
-  sharedGit(
-    "git",
-    readModGitSummary(sources).pipe(
-      Effect.mapError((cause) => new ModsError({ detail: "Could not read Git.", cause })),
-    ),
-  );
+/**
+ * Keeps that question on this machine. `git status` talks to no remote, but
+ * in a partial clone Git itself may fetch an object it is missing, and a
+ * credential helper may ask for a password; both are turned off.
+ */
+const MOD_GIT_STATUS_ENV = Object.freeze({
+  GIT_NO_LAZY_FETCH: "1",
+  GIT_TERMINAL_PROMPT: "0",
+  GIT_ASKPASS: "",
+  SSH_ASKPASS: "",
+  GCM_INTERACTIVE: "never",
+} satisfies NodeJS.ProcessEnv);
+
+const NOT_A_REPOSITORY: ModGitStatusInput = Object.freeze({
+  isRepo: false,
+  refName: null,
+  aheadCount: 0,
+  behindCount: 0,
+  workingTree: { files: { length: 0 } },
+});
+
+/** Reads `git status --porcelain=2 --branch`. Changed files are counted and never kept. */
+export function parseModGitStatus(stdout: string): ModGitStatusInput {
+  let refName: string | null = null;
+  let aheadCount = 0;
+  let behindCount = 0;
+  let changed = 0;
+  for (const line of stdout.split(/\r?\n/gu)) {
+    if (line.startsWith("# branch.head ")) {
+      const head = line.slice("# branch.head ".length).trim();
+      // "(detached)" on a detached head.
+      refName = head.length === 0 || head.startsWith("(") ? null : head;
+    } else if (line.startsWith("# branch.ab ")) {
+      const match = /^\+(\d+)\s+-(\d+)$/u.exec(line.slice("# branch.ab ".length).trim());
+      aheadCount = Number(match?.[1] ?? 0);
+      behindCount = Number(match?.[2] ?? 0);
+    } else if (line.length > 0 && !line.startsWith("#")) {
+      changed += 1;
+    }
+  }
+  return {
+    isRepo: true,
+    refName,
+    aheadCount,
+    behindCount,
+    workingTree: { files: { length: changed } },
+  };
+}
+
+/**
+ * The status of one folder from a single local `git status`. Ahead and behind
+ * are against the upstream ref as it was last fetched; a branch with no
+ * upstream has neither.
+ */
+export const readLocalModGitStatus =
+  (execute: GitVcsDriver.GitVcsDriver["Service"]["execute"]) =>
+  (cwd: string): Effect.Effect<ModGitStatusInput, GitCommandError> =>
+    execute({
+      operation: "ModGitSummary.status",
+      cwd,
+      args: MOD_GIT_STATUS_ARGS,
+      env: MOD_GIT_STATUS_ENV,
+      allowNonZeroExit: true,
+      timeoutMs: 8_000,
+    }).pipe(
+      Effect.flatMap((result) =>
+        result.exitCode === 0
+          ? Effect.succeed(parseModGitStatus(result.stdout))
+          : /not a git repository/iu.test(result.stderr)
+            ? Effect.succeed(NOT_A_REPOSITORY)
+            : Effect.fail(
+                new GitCommandError({
+                  operation: "ModGitSummary.status",
+                  command: "git",
+                  cwd,
+                  detail: "Git status failed.",
+                }),
+              ),
+      ),
+    );
 
 /** `mods.usage` and `mods.git`, from what this machine already holds. */
 export const layerRpcHandlers = WsModSummariesRpcGroup.middleware(RpcInstrumentation).toLayer(
@@ -290,33 +364,26 @@ export const layerRpcHandlers = WsModSummariesRpcGroup.middleware(RpcInstrumenta
     const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
     const projectStore = yield* ProjectStore.ProjectStoreV2;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
-    const vcsStatus = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
     const git = yield* GitVcsDriver.GitVcsDriver;
+    // Every client of this server shares one read for the app's poll.
+    const sharedGit = makeSharedRead<ModGitResult, ModsError>(SHARED_GIT_TTL_MS);
+    const status = readLocalModGitStatus(git.execute);
     return {
       [WS_METHODS.modsUsage]: () =>
         providerRegistry.getProviders.pipe(Effect.map(buildModUsageSummary)),
       [WS_METHODS.modsGit]: () =>
-        readSharedModGitSummary({
-          projects: projectStore.list(),
-          threads: threadManagement
-            .getShellSnapshot({ location: "active" })
-            .pipe(Effect.map((snapshot) => snapshot.threads)),
-          // Both are local Git: the working tree, and the branch against the
-          // upstream ref as it was last fetched. Neither fetches, and neither
-          // asks a host about a pull request, which the app's full status does.
-          status: (cwd) =>
-            Effect.all([vcsStatus.refreshLocalStatus(cwd), git.statusDetailsRemote(cwd)], {
-              concurrency: 2,
-            }).pipe(
-              Effect.map(([local, remote]) => ({
-                isRepo: local.isRepo,
-                refName: local.refName,
-                workingTree: local.workingTree,
-                aheadCount: remote.aheadCount,
-                behindCount: remote.behindCount,
-              })),
-            ),
-        }),
+        sharedGit(
+          "git",
+          readModGitSummary({
+            projects: projectStore.list(),
+            threads: threadManagement
+              .getShellSnapshot({ location: "active" })
+              .pipe(Effect.map((snapshot) => snapshot.threads)),
+            status,
+          }).pipe(
+            Effect.mapError((cause) => new ModsError({ detail: "Could not read Git.", cause })),
+          ),
+        ),
     };
   }),
 );
