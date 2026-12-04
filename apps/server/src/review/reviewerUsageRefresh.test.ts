@@ -59,10 +59,39 @@ describe("staleReviewerInstances", () => {
     expect(
       staleReviewerInstances({
         providers,
-        candidates: [pick("failed"), pick("fresh"), pick("stale"), pick("stale"), pick("gone")],
+        candidates: [pick("failed"), pick("gone"), pick("stale"), pick("stale"), pick("fresh")],
         nowMs: now,
       }),
     ).toEqual(["failed", "stale"]);
+  });
+
+  it("reads nothing that cannot change the pick", () => {
+    const claude = {
+      ...provider("claude", 9),
+      models: [{ slug: "claude-opus-5-5", name: "Opus 5.5", isCustom: false, capabilities: null }],
+    } as ServerProvider;
+    const author = { instanceId: ProviderInstanceId.make("claude"), model: "claude-opus-5-5" };
+    const neverRead = provider("muse", 0, { windows: [], unavailable: { reason: "probeFailed" } });
+    const providers = [claude, neverRead, provider("stale", 6), provider("fresh", 1)];
+    expect(
+      staleReviewerInstances({
+        providers: [...providers, provider("behind", 9)],
+        // The author's own family, an account that reports no usage, a stale
+        // reviewer, one with known room, and one behind it.
+        candidates: [author, pick("muse"), pick("stale"), pick("fresh"), pick("behind")],
+        author,
+        nowMs: now,
+      }),
+    ).toEqual(["stale"]);
+    // With room already known at the head of the order nothing is read.
+    expect(
+      staleReviewerInstances({
+        providers,
+        candidates: [pick("fresh"), pick("stale")],
+        author,
+        nowMs: now,
+      }),
+    ).toEqual([]);
   });
 
   it("reads at most a few accounts for one pick", () => {

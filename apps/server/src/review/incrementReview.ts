@@ -36,8 +36,13 @@ const MAX_REPORTS = 200;
 const REVIEW_FILE = /^review(-[A-Za-z0-9._-]+)?\.md$/u;
 const RUN_FILE = /^review-[A-Za-z0-9._-]+\.md$/u;
 const VERDICT = /^[\s>*_#-]*verdict[*_]*\s*:[*_\s]*(ship|fix[ -]first)\b/imu;
-/** A finding the sw-review shape marks critical or high: `## [high] path:line title`. */
-const HIGH_FINDING = /\[\s*(critical|high)\s*\]/iu;
+/**
+ * A finding marked critical or high, at the start of its line: `## [high]
+ * path:line title` in the sw-review shape, `[critical] Title` in the review
+ * thread's. A mention in a sentence ("no [high] findings") is not one.
+ */
+const HIGH_FINDING =
+  /^[ \t>]*(?:#{1,6}[ \t]+|[-*+][ \t]+|\d+\.[ \t]+)?(?:\*\*|__)?\[\s*(?:critical|high)\s*\]/imu;
 
 async function readSmall(path: string, maximum: number): Promise<string | null> {
   try {
@@ -441,10 +446,17 @@ export async function readIncrementReviewRecords(
 export function reviewRoundsOf(
   records: ReadonlyArray<ReviewRecord & { readonly head: string }>,
 ): IncrementReviewRounds {
-  const heads = new Set(records.map((record) => record.head.toLowerCase()));
+  // A record may hold a short commit id: it names the same commit as the full one.
+  const heads: string[] = [];
+  for (const record of records) {
+    const head = record.head.toLowerCase();
+    const same = heads.findIndex((known) => known.startsWith(head) || head.startsWith(known));
+    if (same < 0) heads.push(head);
+    else if (head.length > heads[same]!.length) heads[same] = head;
+  }
   const newest = records[0];
   return {
-    rounds: heads.size,
+    rounds: heads.length,
     latest:
       newest === undefined
         ? null

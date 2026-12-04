@@ -96,12 +96,20 @@ const sourceThread = {
   },
 };
 
+interface RefreshSpy {
+  /** The list a usage refresh leaves; a function reads the clock when the refresh ends. */
+  after?: ReadonlyArray<ServerProvider> | ((nowMs: number) => ReadonlyArray<ServerProvider>);
+  /** How long the refresh takes. */
+  takes?: string;
+  readonly asked: string[];
+}
+
 const services = (
   providers: ReadonlyArray<ServerProvider>,
   launches: Array<ThreadLaunchInput>,
   thread: Partial<typeof sourceThread>,
   /** The list a usage refresh leaves, and the accounts it was asked for. */
-  refresh: { after?: ReadonlyArray<ServerProvider>; readonly asked: string[] } = { asked: [] },
+  refresh: RefreshSpy = { asked: [] },
 ) => {
   let current = providers;
   return Layer.mergeAll(
@@ -140,9 +148,12 @@ const services = (
     Layer.succeed(ProviderRegistry.ProviderRegistry, {
       getProviders: Effect.sync(() => current),
       refreshInstance: (instanceId: string) =>
-        Effect.sync(() => {
+        Effect.gen(function* () {
           refresh.asked.push(instanceId);
-          current = refresh.after ?? current;
+          if (refresh.takes !== undefined) yield* TestClock.adjust(refresh.takes as never);
+          const at = DateTime.toEpochMillis(yield* DateTime.now);
+          const after = refresh.after;
+          current = typeof after === "function" ? after(at) : (after ?? current);
           return current;
         }),
     } as never),
@@ -156,7 +167,7 @@ const start = (
   providers: ReadonlyArray<ServerProvider>,
   input: Partial<AdversarialReviewService.AdversarialReviewStartInput> = {},
   thread: Partial<typeof sourceThread> = {},
-  refresh: { after?: ReadonlyArray<ServerProvider>; readonly asked: string[] } = { asked: [] },
+  refresh: RefreshSpy = { asked: [] },
 ) => {
   const launches: Array<ThreadLaunchInput> = [];
   return Effect.gen(function* () {
@@ -300,6 +311,37 @@ describe("AdversarialReviewService", () => {
       const quiet = { asked: [] as string[] };
       yield* start([claude, codex], {}, {}, quiet);
       expect(quiet.asked).toEqual([]);
+    }),
+  );
+
+  it.effect("counts a reading the refresh took as fresh, though it is newer than the start", () =>
+    Effect.gen(function* () {
+      const sol = [{ slug: "gpt-6.1-sol", name: "GPT-6.1 Sol" }];
+      const reading = (atMs: number, usedPercent: number) => ({
+        usageLimits: {
+          checkedAt: DateTime.formatIso(DateTime.makeUnsafe(atMs)),
+          windows: [
+            {
+              id: "seven_day",
+              kind: "weekly" as const,
+              label: "Weekly",
+              usedPercent,
+              resetsAt: "2026-11-06T00:00:00.000Z",
+            },
+          ],
+        },
+      });
+      // A real read takes time, so its reading is stamped after the review began.
+      const refresh: RefreshSpy = {
+        takes: "2 seconds",
+        after: (at) => [claude, provider("codex", "codex", "Codex", sol, reading(at, 30))],
+        asked: [],
+      };
+      const stale = provider("codex", "codex", "Codex", sol, reading(now - 6 * 60_000, 95));
+      const { result } = yield* start([claude, stale], {}, {}, refresh);
+      expect(refresh.asked).toEqual(["codex"]);
+      expect(result.status).toBe("started");
+      expect(result.skipped).toEqual([]);
     }),
   );
 });

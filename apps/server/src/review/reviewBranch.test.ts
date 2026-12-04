@@ -50,8 +50,8 @@ function record(name: string, head: string, verdict = "fix first", body = "", re
   return path;
 }
 
-const rounds = () =>
-  readBranchReviewRounds({ specPath: NodePath.join(increment, "spec.md"), root });
+const rounds = (branch?: string) =>
+  readBranchReviewRounds({ specPath: NodePath.join(increment, "spec.md"), root, branch });
 
 beforeEach(() => {
   clock = 0;
@@ -142,6 +142,65 @@ describe("readBranchReviewRounds", () => {
     expect((await rounds()).tier).toBe("docs");
     commit("apps/server/src/auth/session.ts");
     expect((await rounds()).tier).toBe("high");
+  });
+
+  it("reads the thread's branch where the shared checkout is on another", async () => {
+    git(app, "checkout", "-q", "-b", "feature", "main");
+    const first = commit("apps/server/src/auth/session.ts");
+    record("review-1.md", first);
+    const head = commit("apps/server/src/auth/session.ts", "fixed");
+    // Another thread's branch is checked out in the shared project folder.
+    git(app, "checkout", "-q", "-b", "other", "main");
+    const other = commit("docs/guide.md");
+    record("review-other.md", other);
+
+    const result = await rounds("feature");
+    expect(result.rounds).toBe(1);
+    expect(result.latest?.head).toBe(first);
+    expect(result.tier).toBe("high");
+    expect(result.headReviewed).toBeNull();
+    // Without the branch the checked-out one is read: its own round, its own files.
+    const checkedOut = await rounds();
+    expect(checkedOut.latest?.head).toBe(other);
+    expect(checkedOut.tier).toBe("docs");
+    expect(checkedOut.headReviewed?.head).toBe(other);
+    // A branch a repository does not have falls back to what is checked out.
+    expect((await rounds("no-such-branch")).latest?.head).toBe(other);
+    expect(head).not.toBe(first);
+  });
+
+  it("never reads the folder around a repository this checkout does not hold", async () => {
+    // The umbrella is a repository; the app's folder is not a checkout of its own.
+    NodeFS.rmSync(NodePath.join(app, ".git"), { recursive: true, force: true });
+    git(root, "init", "-q", "-b", "main");
+    NodeFS.writeFileSync(NodePath.join(root, "notes.md"), "notes\n");
+    git(root, "add", "notes.md");
+    git(root, "commit", "-q", "-m", "notes");
+    git(root, "update-ref", "refs/remotes/origin/main", "HEAD");
+    git(root, "checkout", "-q", "-b", "feature");
+    NodeFS.writeFileSync(NodePath.join(root, "plan.md"), "plan\n");
+    git(root, "add", "plan.md");
+    git(root, "commit", "-q", "-m", "plan");
+    record("review-1.md", git(root, "rev-parse", "HEAD"), "fix first", "", ".");
+
+    const result = await rounds();
+    // The umbrella's documentation-only diff says nothing about the app's code,
+    // and its reviewed commit is not a review of the app.
+    expect(result.tier).toBe("standard");
+    expect(result.headReviewed).toBeNull();
+  });
+
+  it("needs every repository under review at a reviewed commit", async () => {
+    const api = NodePath.join(root, "repositories/acme/api");
+    NodeFS.mkdirSync(api, { recursive: true });
+    NodeFS.appendFileSync(
+      NodePath.join(increment, "spec.md"),
+      "\n### T-02 Two\n- AC: AC-01 | Files: repositories/acme/api/src/index.ts | Test: true\n",
+    );
+    git(app, "checkout", "-q", "-b", "feature", "main");
+    record("review-1.md", commit("apps/web/src/List.tsx"));
+    // The second repository is named by the tasks and is no checkout here.
+    expect((await rounds()).headReviewed).toBeNull();
   });
 
   it("still counts a record whose commit git cannot place", async () => {

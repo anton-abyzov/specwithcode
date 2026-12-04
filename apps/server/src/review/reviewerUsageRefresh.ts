@@ -12,7 +12,11 @@ import type {
   ProviderInstanceId,
   ServerProvider,
 } from "@specweave-studio/contracts";
-import { usageUnknownReason } from "@specweave-studio/shared/providerFallback";
+import { selectionFamily, usageNeverRead } from "@specweave-studio/shared/adversarialReview";
+import {
+  hasUsableFallbackCapacity,
+  usageUnknownReason,
+} from "@specweave-studio/shared/providerFallback";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -24,27 +28,45 @@ export const REVIEWER_USAGE_REFRESH_LIMIT = Duration.seconds(4);
 /** Accounts read again for one pick; the order's first entries matter most. */
 export const MAX_REVIEWER_USAGE_REFRESHES = 4;
 
-/** The accounts of `candidates`, in order, whose usage reading is stale or failed. */
+/**
+ * The accounts of `candidates`, in order, whose usage reading is stale or
+ * failed and could change the pick. Left out: an account of the author's
+ * family (never a reviewer), one whose usage was never read (it keeps its
+ * place as it is, and reading it again changes nothing), and every entry
+ * after the first that already has known room, since the pick stops there.
+ */
 export function staleReviewerInstances(input: {
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly candidates: ReadonlyArray<Pick<ModelSelection, "instanceId" | "model">>;
+  /** The model whose work is reviewed. */
+  readonly author?: Pick<ModelSelection, "instanceId" | "model"> | undefined;
   readonly nowMs: number;
 }): ReadonlyArray<ProviderInstanceId> {
+  const authorFamily =
+    input.author === undefined ? "other" : selectionFamily(input.providers, input.author);
   const stale: ProviderInstanceId[] = [];
   for (const candidate of input.candidates) {
-    if (stale.includes(candidate.instanceId)) continue;
+    if (stale.length >= MAX_REVIEWER_USAGE_REFRESHES) break;
     const provider = input.providers.find((entry) => entry.instanceId === candidate.instanceId);
     if (provider === undefined) continue;
+    if (authorFamily !== "other" && selectionFamily(input.providers, candidate) === authorFamily)
+      continue;
+    if (usageNeverRead(provider)) continue;
+    // The pick ends at the first reviewer with known room.
+    if (hasUsableFallbackCapacity(provider, input.nowMs, candidate.model)) break;
+    if (stale.includes(candidate.instanceId)) continue;
     const reason = usageUnknownReason(provider, input.nowMs, candidate.model);
     if (reason?.kind === "stale" || reason?.kind === "check-failed")
       stale.push(candidate.instanceId);
   }
-  return stale.slice(0, MAX_REVIEWER_USAGE_REFRESHES);
+  return stale;
 }
 
 /**
  * The provider list after reading stale reviewer usage again, waiting at most
- * `limit`. With nothing stale it is `providers` as given.
+ * `limit`. With nothing stale it is `providers` as given. The caller reads the
+ * time again afterwards: a new reading is later than `nowMs`, and a reading
+ * from the future counts as unknown.
  */
 export const refreshReviewerUsage = (input: {
   readonly registry: Pick<
@@ -53,6 +75,7 @@ export const refreshReviewerUsage = (input: {
   >;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly candidates: ReadonlyArray<Pick<ModelSelection, "instanceId" | "model">>;
+  readonly author?: Pick<ModelSelection, "instanceId" | "model"> | undefined;
   readonly nowMs: number;
   readonly limit?: Duration.Input | undefined;
 }): Effect.Effect<ReadonlyArray<ServerProvider>> =>

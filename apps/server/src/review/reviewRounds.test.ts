@@ -6,7 +6,11 @@ import { ThreadId } from "@specweave-studio/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { adversarialReviewPrompt } from "./adversarialReviewPrompt.ts";
-import { type IncrementReviewRounds, readIncrementReviewRounds } from "./incrementReview.ts";
+import {
+  type IncrementReviewRounds,
+  readIncrementReviewRecords,
+  readIncrementReviewRounds,
+} from "./incrementReview.ts";
 import {
   effectiveReviewRounds,
   isReviewDelegation,
@@ -65,6 +69,31 @@ describe("readIncrementReviewRounds", () => {
       verdict: "ship",
       reportPath: newest,
     });
+  });
+});
+
+describe("review records", () => {
+  it("counts a short commit id and the full one as one round", async () => {
+    record("reviews/review-1.md", HEAD(1), "2026-11-20T10:00:00Z");
+    record("reviews/review-2.md", HEAD(1).slice(0, 9), "2026-11-20T11:00:00Z");
+    record("reviews/review-3.md", HEAD(2), "2026-11-20T12:00:00Z");
+    expect((await readIncrementReviewRounds(spec())).rounds).toBe(2);
+  });
+
+  it("reads a critical or high finding from its heading, not from a sentence", async () => {
+    const write = (name: string, body: string) => {
+      const path = record(name, HEAD(1), "2026-11-20T10:00:00Z");
+      NodeFS.appendFileSync(path, `\n${body}\n`);
+    };
+    const high = async () => (await readIncrementReviewRecords(spec()))[0]?.highFinding;
+    write("reviews/review-1.md", "No [critical] or [high] findings; one [medium] below.");
+    expect(await high()).toBe(false);
+    NodeFS.rmSync(NodePath.join(folder, "reports"), { recursive: true });
+    write("reviews/review-1.md", "## [High] apps/web/src/List.tsx:4 loses a row");
+    expect(await high()).toBe(true);
+    NodeFS.rmSync(NodePath.join(folder, "reports"), { recursive: true });
+    write("reviews/review-1.md", "[critical] Lost claim\nWhere: src/ledger.ts:142");
+    expect(await high()).toBe(true);
   });
 });
 

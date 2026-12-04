@@ -31,8 +31,15 @@ export const REVIEW_RISK_LABELS: Record<ReviewRiskTier, string> = {
 
 const DOC_EXTENSIONS =
   /\.(md|mdx|markdown|txt|rst|adoc|png|jpe?g|gif|webp|svg|avif|mp4|webm|mov|pdf)$/iu;
-const DOC_NAMES = /(^|\/)(readme|changelog|license|notice|contributing|authors)(\.[a-z0-9]+)?$/iu;
+/** A `.txt` that is a dependency or build list, not prose. */
+const MANIFEST_TXT = /(^|\/)(requirements[^/]*|constraints[^/]*|cmakelists)\.txt$/iu;
+/** A project's standing documents, with no extension or a prose one. */
+const DOC_NAMES =
+  /(^|\/)(readme|changelog|license|notice|contributing|authors)(\.(md|mdx|markdown|txt|rst|adoc))?$/iu;
 const DOC_FOLDERS = /(^|\/)(docs?|\.specweave)\//iu;
+/** Code and scripts: never documentation, wherever they are kept. */
+const CODE_EXTENSIONS =
+  /\.(m?[jt]sx?|c[jt]s|py|rb|go|rs|swift|kt|kts|java|c|cc|cpp|h|hpp|cs|php|sh|bash|zsh|ps1|sql|lua|pl|vue|svelte)$/iu;
 
 /**
  * Path words of code where a missed defect is costly. A word must be a whole
@@ -82,6 +89,7 @@ function pathWords(path: string): ReadonlyArray<string> {
 /** Whether a changed file is documentation, copy or increment bookkeeping. */
 export function isDocsPath(path: string): boolean {
   const file = path.replace(/\\/gu, "/");
+  if (CODE_EXTENSIONS.test(file) || MANIFEST_TXT.test(file)) return false;
   return DOC_EXTENSIONS.test(file) || DOC_NAMES.test(file) || DOC_FOLDERS.test(file);
 }
 

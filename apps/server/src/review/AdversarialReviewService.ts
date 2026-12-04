@@ -172,10 +172,10 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => DEFAULT_SERVER_SETTINGS),
     );
     const settings = resolveProjectSettings(preferences, project.id, project).settings;
-    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
     const reviewers =
       input.reviewer === undefined ? settings.adversarialReview.reviewers : [input.reviewer];
     const tier = input.tier ?? settings.adversarialReview.tier;
+    const author = source.modelSelection;
     const cachedProviders = yield* providerRegistry.getProviders;
     // A reviewer whose usage nobody read lately is read again first, within a
     // bound, so the order's first entry is not passed over as "usage unknown".
@@ -189,15 +189,17 @@ const make = Effect.gen(function* () {
         tiers: settings.modelTiers,
         sourceOrder: settings.defaultModelProviders,
       }),
-      nowMs,
+      author,
+      nowMs: DateTime.toEpochMillis(yield* DateTime.now),
     });
+    // Read after the refresh: a reading newer than the clock counts as unknown.
+    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
     const providers = projectCompatibleProviders({
       project,
       providers: allProviders,
       cwd: source.worktreePath ?? project.workspaceRoot,
       runtimePolicy: { runtimeMode: source.runtimeMode, interactionMode: source.interactionMode },
     });
-    const author = source.modelSelection;
     const authorFamily = selectionFamily(allProviders, author);
     // A picked reviewer of the author's family is refused outright, so the
     // chain never quietly moves the review to some other model.
@@ -241,6 +243,7 @@ const make = Effect.gen(function* () {
             readBranchReviewRounds({
               specPath: increment.specPath!,
               root: source.worktreePath ?? project.workspaceRoot,
+              branch: source.branch,
             }),
           );
     const earlierRounds =

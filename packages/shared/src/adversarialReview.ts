@@ -36,9 +36,9 @@ import {
   type FallbackOrderUnavailable,
   isGeminiSpendProvider,
   isUnknownBillingAgent,
-  providerUsedPercent,
   usageUnknownReason,
 } from "./providerFallback.ts";
+import { windowAppliesToModel } from "./usageWindows.ts";
 
 /** Families a default reviewer chain tries first; the author's own family is always skipped. */
 const REVIEWER_FAMILY_ORDER: ReadonlyArray<ModelFamily> = [
@@ -350,7 +350,7 @@ export const REVIEW_STALE_USAGE_ROOM_PERCENT = 80;
 /**
  * Whether an account's last usage reading, though too old to count as known
  * (or followed by a failed check that kept its bars), showed room for a
- * review: under REVIEW_STALE_USAGE_ROOM_PERCENT used on this model, taken
+ * review: every bar of this model under REVIEW_STALE_USAGE_ROOM_PERCENT, taken
  * within REVIEW_STALE_USAGE_MAX_AGE_MS, and no turn refused since. One review
  * does not use a fifth of an allowance within the hour.
  */
@@ -368,9 +368,17 @@ export function staleUsageHadRoom(
     return false;
   const deniedAt = Date.parse(limits.nativeDenialObservedAt ?? "");
   if (Number.isFinite(deniedAt) && deniedAt >= readAt) return false;
-  const used = providerUsedPercent(provider, nowMs, model);
+  // Every bar of this model, a window whose reset has passed included: a
+  // spent window nobody read since may still be spent.
+  const bars = limits.windows.filter((window) => windowAppliesToModel(window, model));
   return (
-    used !== null && Number.isFinite(used) && used >= 0 && used < REVIEW_STALE_USAGE_ROOM_PERCENT
+    bars.length > 0 &&
+    bars.every(
+      (window) =>
+        Number.isFinite(window.usedPercent) &&
+        window.usedPercent >= 0 &&
+        window.usedPercent < REVIEW_STALE_USAGE_ROOM_PERCENT,
+    )
   );
 }
 

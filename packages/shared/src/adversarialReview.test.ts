@@ -266,6 +266,35 @@ describe("resolveReviewer", () => {
       }
     });
 
+    it("does not take a spent window whose reset passed unread for room", () => {
+      // The session bar hit 100% and its reset passed with no reading since;
+      // the weekly bar alone would look like room.
+      const spent: ServerProvider = {
+        ...reading(30, 6),
+        usageLimits: {
+          checkedAt: minutes(6),
+          windows: [
+            {
+              id: "five_hour",
+              kind: "session",
+              label: "Session",
+              usedPercent: 100,
+              resetsAt: minutes(1),
+            },
+            {
+              id: "seven_day",
+              kind: "weekly",
+              label: "Weekly",
+              usedPercent: 30,
+              resetsAt: "2026-11-06T00:00:00.000Z",
+            },
+          ],
+        },
+      };
+      expect(staleUsageHadRoom(spent, "gemini-4-neon", now)).toBe(false);
+      expect(pick(spent).reviewer).toEqual(sel("codex", "gpt-6.1-sol"));
+    });
+
     it("says nothing about a fresh reading or one with no bars", () => {
       expect(staleUsageHadRoom(reading(10, 1), "gemini-4-neon", now)).toBe(false);
       expect(staleUsageHadRoom(copilot, "gemini-4-neon", now)).toBe(false);

@@ -2287,6 +2287,8 @@ const make = Effect.gen(function* () {
     readonly providers: ReadonlyArray<ServerProvider>;
     readonly policy: IncrementReviewPolicy | null;
     readonly named: ModelSelection | null;
+    /** False when the round will be refused anyway: nothing is read for it. */
+    readonly refreshUsage?: boolean | undefined;
   }) =>
     Effect.gen(function* () {
       const preferences = Option.isNone(serverSettings)
@@ -2299,13 +2301,10 @@ const make = Effect.gen(function* () {
         input.project.id,
         input.project,
       ).settings;
-      const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-      const limited = new Set<string>(simulatedUsageLimitInstances(yield* ProviderFallbackEnv));
-      for (const instanceId of yield* usageLimitHeldInstances(nowMs)) limited.add(instanceId);
       // A named reviewer runs as asked; a pick first reads stale reviewer usage
       // again, within a bound (reviewerUsageRefresh.ts).
       const providers =
-        input.named !== null
+        input.named !== null || input.refreshUsage === false
           ? input.providers
           : yield* refreshReviewerUsage({
               registry: providerRegistry,
@@ -2317,8 +2316,13 @@ const make = Effect.gen(function* () {
                 tiers: settings.modelTiers,
                 sourceOrder: settings.defaultModelProviders,
               }),
-              nowMs,
+              author: input.parent.thread.modelSelection,
+              nowMs: DateTime.toEpochMillis(yield* DateTime.now),
             });
+      // Read after the refresh: a reading newer than the clock counts as unknown.
+      const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+      const limited = new Set<string>(simulatedUsageLimitInstances(yield* ProviderFallbackEnv));
+      for (const instanceId of yield* usageLimitHeldInstances(nowMs)) limited.add(instanceId);
       return reviewDelegationTarget({
         providers,
         author: input.parent.thread.modelSelection,
@@ -3836,6 +3840,7 @@ const make = Effect.gen(function* () {
                 readBranchReviewRounds({
                   specPath: reviewIncrement.increment!.specPath,
                   root: parent.thread.worktreePath ?? project.workspaceRoot,
+                  branch: parent.thread.branch,
                 }),
               );
         const reviewPick =
@@ -3846,6 +3851,18 @@ const make = Effect.gen(function* () {
                 providers,
                 policy: reviewPolicy,
                 named: null,
+                // A round the limit refuses for an agent reads no usage; the
+                // gate below decides, once it knows who started the run.
+                refreshUsage:
+                  reviewRounds === null ||
+                  reviewRoundRefusal({
+                    rounds: reviewRounds,
+                    tier: reviewRounds.tier,
+                    latestHasHighFinding: reviewRounds.latestHasHighFinding,
+                    headReviewed: reviewRounds.headReviewed,
+                    startedByPerson: false,
+                    reviewsThisRun: 0,
+                  }) === null,
               })
             : null;
         if (reviewPick?.kind === "none")

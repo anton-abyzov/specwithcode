@@ -11,6 +11,7 @@
  * @module reviewBranch
  */
 import * as NodeChildProcess from "node:child_process";
+import * as NodeFSP from "node:fs/promises";
 
 import { reviewRepoKey } from "@specweave-studio/shared/reviewPolicy";
 
@@ -81,8 +82,22 @@ function sameCommit(a: string, b: string): boolean {
   return x.length >= 7 && y.length >= 7 && (x.startsWith(y) || y.startsWith(x));
 }
 
+const realpath = (path: string) => NodeFSP.realpath(path).catch(() => null);
+
+/**
+ * Whether `dir` is the top of its own checkout. A folder inside another
+ * checkout (a nested repository this worktree does not hold) answers git with
+ * the parent's commits, which are not the repository asked about.
+ */
+async function isCheckoutRoot(git: ReviewGit, dir: string): Promise<boolean> {
+  const top = await git(dir, ["rev-parse", "--show-toplevel"]);
+  if (top.code !== 0 || top.stdout === "") return false;
+  const [asked, found] = await Promise.all([realpath(dir), realpath(top.stdout)]);
+  return asked !== null && asked === found;
+}
+
 /** The commit a branch left the default branch at, or null. */
-async function branchBase(git: ReviewGit, cwd: string): Promise<string | null> {
+async function branchBase(git: ReviewGit, cwd: string, tip: string): Promise<string | null> {
   const origin = await git(cwd, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
   const candidates = [
     ...(origin.code === 0 && origin.stdout !== "" ? [origin.stdout] : []),
@@ -91,7 +106,7 @@ async function branchBase(git: ReviewGit, cwd: string): Promise<string | null> {
     "origin/develop",
   ];
   for (const ref of new Set(candidates)) {
-    const base = await git(cwd, ["merge-base", ref, "HEAD"]);
+    const base = await git(cwd, ["merge-base", ref, tip]);
     if (base.code === 0 && base.stdout !== "") return base.stdout;
   }
   return null;
@@ -101,6 +116,12 @@ export async function readBranchReviewRounds(input: {
   readonly specPath: string;
   /** The checkout the work is in: the thread's worktree, else the project folder. */
   readonly root: string;
+  /**
+   * The branch the work is on. A project folder shared by several threads may
+   * have another branch checked out, so the thread's branch is read where a
+   * repository has it; elsewhere, and when unset, the checked-out commit is.
+   */
+  readonly branch?: string | null | undefined;
   /** The increment's repositories, relative to `root`; read from its tasks when left out. */
   readonly repos?: ReadonlyArray<string> | undefined;
   readonly git?: ReviewGit | undefined;
@@ -113,11 +134,19 @@ export async function readBranchReviewRounds(input: {
   const known = [...new Set([...named, ...recorded, "."])];
   const dirOf = (repo: string) => NodePath.resolve(input.root, repo);
 
-  /** Each repository's checked-out commit; a folder that is no checkout is left out. */
+  /** Each repository's commit under review; a folder that is no checkout of its own is left out. */
   const heads = new Map<string, string>();
+  const branch = input.branch?.trim() ?? "";
   for (const repo of known) {
-    const head = await git(dirOf(repo), ["rev-parse", "--verify", "HEAD^{commit}"]);
-    if (head.code === 0 && head.stdout !== "") heads.set(repo, head.stdout);
+    const dir = dirOf(repo);
+    if (!(await isCheckoutRoot(git, dir))) continue;
+    const refs = [...(branch === "" ? [] : [`refs/heads/${branch}`]), "HEAD"];
+    for (const ref of refs) {
+      const head = await git(dir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+      if (head.code !== 0 || head.stdout === "") continue;
+      heads.set(repo, head.stdout);
+      break;
+    }
   }
 
   /** Where a reviewed commit sits: on this branch of a repository, off it, or nowhere known. */
@@ -126,8 +155,9 @@ export async function readBranchReviewRounds(input: {
   const place = async (head: string, recordedRepo: string): Promise<Place> => {
     const order = [recordedRepo, ...[...heads.keys()].filter((repo) => repo !== recordedRepo)];
     for (const repo of order) {
-      if (!heads.has(repo)) continue;
-      const result = await git(dirOf(repo), ["merge-base", "--is-ancestor", head, "HEAD"]);
+      const tip = heads.get(repo);
+      if (tip === undefined) continue;
+      const result = await git(dirOf(repo), ["merge-base", "--is-ancestor", head, tip]);
       if (result.code === 0) return { on: true, repo };
       if (result.code === 1) return { on: false, repo };
     }
@@ -154,23 +184,28 @@ export async function readBranchReviewRounds(input: {
     }
   }
 
-  const underReview = (
-    named.length > 0 ? named : [...new Set(onBranch.map(({ repo }) => repo))]
-  ).filter((repo) => heads.has(repo));
+  // The increment's own repositories when its tasks name any; a repository
+  // this checkout does not hold is never replaced by the folder around it.
+  const wanted = named.length > 0 ? named : [...new Set(onBranch.map(({ repo }) => repo))];
+  const underReview = wanted.filter((repo) => heads.has(repo));
   const reviewedAt = (repo: string) =>
     onBranch.find((entry) => entry.repo === repo && sameCommit(entry.record.head, heads.get(repo)!))
       ?.record;
   const matches = underReview.map(reviewedAt);
+  // Every repository under review must be readable and at a reviewed commit.
   const newest =
-    matches.length > 0 && matches.every((record) => record !== undefined)
+    matches.length > 0 &&
+    underReview.length === wanted.length &&
+    matches.every((record) => record !== undefined)
       ? matches.reduce((a, b) => (b!.atMs > a!.atMs ? b : a))!
       : null;
 
   const changed: string[] = [];
-  for (const repo of underReview.length > 0 ? underReview : [...heads.keys()]) {
-    const base = await branchBase(git, dirOf(repo));
+  for (const repo of named.length > 0 ? underReview : [...heads.keys()]) {
+    const tip = heads.get(repo)!;
+    const base = await branchBase(git, dirOf(repo), tip);
     if (base === null) continue;
-    const diff = await git(dirOf(repo), ["diff", "--name-only", `${base}..HEAD`]);
+    const diff = await git(dirOf(repo), ["diff", "--name-only", `${base}..${tip}`]);
     if (diff.code === 0) changed.push(...diff.stdout.split("\n"));
   }
 

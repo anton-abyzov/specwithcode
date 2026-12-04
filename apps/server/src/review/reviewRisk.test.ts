@@ -35,6 +35,27 @@ describe("reviewRiskTier", () => {
     expect(reviewRiskTier(["docs/operations/auth.md"])).toBe("docs");
   });
 
+  it("never takes code, scripts or dependency lists for documentation", () => {
+    for (const path of [
+      "apps/web/src/components/Notice.tsx",
+      "docs/benchmarks/harness/bench.mjs",
+      ".specweave/scripts/sync.sh",
+      "requirements.txt",
+      "native/CMakeLists.txt",
+    ])
+      expect(isDocsPath(path), path).toBe(false);
+    // A file named like a standing document is still code, and risky code is high.
+    expect(reviewRiskTier(["apps/server/src/auth/License.ts"])).toBe("high");
+    expect(reviewRiskTier(["README.md", "docs/benchmarks/harness/bench.mjs"])).toBe("standard");
+    for (const path of [
+      "LICENSE",
+      "NOTICE.md",
+      "docs/guide.md",
+      ".specweave/increments/1/ledger.jsonl",
+    ])
+      expect(isDocsPath(path), path).toBe(true);
+  });
+
   it("treats a change it could not read as standard, never as docs", () => {
     expect(reviewRiskTier([])).toBe("standard");
     expect(reviewRiskTier(["", "  "])).toBe("standard");
