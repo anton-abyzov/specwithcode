@@ -264,6 +264,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.modsSpecweave]: "mods",
   [WS_METHODS.modsApprove]: "mods",
   [WS_METHODS.modsDisable]: "mods",
+  [WS_METHODS.modsRead]: "mods",
+  [WS_METHODS.modsSubscribeChanges]: "mods",
   [WS_METHODS.composerDraftsGet]: "composerDrafts",
   [WS_METHODS.composerDraftsPut]: "composerDrafts",
   [WS_METHODS.composerDraftsDelete]: "composerDrafts",

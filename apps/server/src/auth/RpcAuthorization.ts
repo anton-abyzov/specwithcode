@@ -169,6 +169,9 @@ export const RPC_REQUIRED_SCOPES = {
   // Approved mods run in every client, so every reader of this host loads them.
   [WS_METHODS.modsList]: AuthOrchestrationReadScope,
   [WS_METHODS.modsSpecweave]: AuthOrchestrationReadScope,
+  // A mod's files, for reviewing one before approval; approved sources already reach every reader.
+  [WS_METHODS.modsRead]: AuthOrchestrationReadScope,
+  [WS_METHODS.modsSubscribeChanges]: AuthOrchestrationReadScope,
   [WS_METHODS.composerDraftsGet]: AuthOrchestrationReadScope,
   // Refresh reads public status feeds and this host's checks; it changes nothing.
   [WS_METHODS.statusPageSnapshot]: AuthOrchestrationReadScope,

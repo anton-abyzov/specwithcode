@@ -14,6 +14,7 @@ import {
   OrchestratorMcpFailure,
   type OrchestrationV2Command,
   type OrchestrationV2ServerCommand,
+  isModApprovalCard,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -428,6 +429,8 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       if (
         isProjectActionRequestId(input.requestId) ||
         isGmailSendRequestId(input.requestId) ||
+        // A mod approval card: an agent must never approve the mod it proposed.
+        isModApprovalCard(input.requestId) ||
         target.runtimeRequests.some(
           (request) => request.id === input.requestId && request.kind === "mcp-elicitation",
         )

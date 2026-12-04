@@ -122,6 +122,7 @@ import {
   WsCoreRpcGroup,
   ModsError,
   firstFeatureGuideFinishedIn,
+  isModApprovalCard,
 } from "@specweave-studio/contracts";
 import { resolveServerBackgroundActivitySettings } from "@specweave-studio/shared/backgroundActivitySettings";
 import {
@@ -136,6 +137,9 @@ import { RpcSerialization, RpcServer } from "effect/rpc";
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
+import * as CardAnswerGate from "./orchestration-v2/CardAnswerGate.ts";
+import * as ModApprovalRequests from "./mods/ModApprovalRequests.ts";
+import * as ModsRpc from "./mods/ModsRpc.ts";
 import * as StudioMods from "./mods/StudioMods.ts";
 import * as ComposerDrafts from "./composerDrafts/ComposerDrafts.ts";
 import * as StatusMonitor from "./statusPage/StatusMonitor.ts";
@@ -1414,6 +1418,7 @@ const layerWsRpc = (
       const keybindings = yield* Keybindings.Keybindings;
       const environmentTheme = yield* EnvironmentTheme.EnvironmentThemeService;
       const studioMods = yield* StudioMods.StudioMods;
+      const modApprovalRefusalText = yield* CardAnswerGate.makeCardAnswerRefusalText;
       const telegramChannel = yield* TelegramChannel.TelegramChannel;
       const googleAccount = yield* GoogleAccountService.GoogleAccountService;
       const externalLauncher = yield* ExternalLauncher.ExternalLauncher;
@@ -2113,14 +2118,30 @@ const layerWsRpc = (
                               ),
                             ),
                           )
-                        : ThreadMessageIntake.dispatchCommand(
-                            ThreadManagementService.withCreationProvenance(command, {
-                              createdBy: "user",
-                              creationSource:
-                                "creationSource" in command ? command.creationSource : "web",
-                            }),
-                            answeredBy,
-                          )
+                        : // A mod approval card: the server approves the mod at the card's
+                          // hash, then resolves the card. A card is never the approval itself.
+                          command.type === "runtime-request.respond" &&
+                            isModApprovalCard(command.requestId)
+                          ? answeredBy.pipe(
+                              Effect.flatMap((provenance) =>
+                                ModApprovalRequests.answerModApproval(
+                                  {
+                                    threads: threadManagement,
+                                    mods: studioMods,
+                                    refusalText: modApprovalRefusalText,
+                                  },
+                                  CardAnswerIntake.withAnswerProvenance(command, provenance),
+                                ),
+                              ),
+                            )
+                          : ThreadMessageIntake.dispatchCommand(
+                              ThreadManagementService.withCreationProvenance(command, {
+                                createdBy: "user",
+                                creationSource:
+                                  "creationSource" in command ? command.creationSource : "web",
+                              }),
+                              answeredBy,
+                            )
                   ).pipe(Effect.provide(intakeContext)),
                 )
                 .pipe(
@@ -3723,7 +3744,7 @@ const inferredWebSocketLayer = Layer.unwrap(
               answerProvenanceOf(session, client.arrivedFromThisMachine),
             ).pipe(
               Layer.merge(ComposerDrafts.layerRpcHandlers),
-              Layer.merge(StatusMonitor.layerRpcHandlers),
+              Layer.merge(Layer.merge(StatusMonitor.layerRpcHandlers, ModsRpc.layerRpcHandlers)),
               Layer.merge(VoiceSpeech.layerRpcHandlers),
               Layer.merge(ProjectConnectionRpc.layerNativeApplyHandlers),
               Layer.merge(ChromeBridge.layerRpcHandlers),

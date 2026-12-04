@@ -1227,6 +1227,18 @@ export function createServerEnvironmentAtoms<R, E>(
       staleTimeMs: 0,
       idleTtlMs: 30_000,
     }),
+    /** One mod's files for review; the source belongs to the hash beside it. */
+    modsRead: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:mods:read",
+      tag: WS_METHODS.modsRead,
+      staleTimeMs: 0,
+      idleTtlMs: 30_000,
+    }),
+    /** Counts this machine's mod changes; each new value means "list again". */
+    modsChanges: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:mods:changes",
+      tag: WS_METHODS.modsSubscribeChanges,
+    }),
     approveMod: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:mods:approve",
       tag: WS_METHODS.modsApprove,

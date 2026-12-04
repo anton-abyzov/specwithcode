@@ -80,8 +80,15 @@ export const GMAIL_SEND_DECLINE = "Don't send";
  * resolves with "Decline. Nothing changed.", so the label is a prefix.
  */
 export const PROJECT_ACTION_DECLINE = "Decline";
+/** Mod approval card ids (`mods/ModApprovalRequests.ts` on the server). */
+export const MOD_APPROVE_REQUEST_PREFIX = "mod-approve:";
+/**
+ * The mod approval card's decline. The card resolves with "Decline. The mod
+ * stays pending.", so the label is a prefix.
+ */
+export const MOD_APPROVE_DECLINE = "Decline";
 
-const baseCardRequestId = (id: string): string => {
+export const baseCardRequestId = (id: string): string => {
   let base = id;
   while (base.startsWith(REOPEN_PREFIX)) base = base.slice(REOPEN_PREFIX.length);
   return base;
@@ -95,16 +102,22 @@ export const isGmailSendCard = (requestId: string): boolean =>
 export const isProjectActionCard = (requestId: string): boolean =>
   baseCardRequestId(requestId).startsWith(PROJECT_ACTION_PREFIX);
 
+/** A mod approval card (`mod_propose`), also as an update reopened it. */
+export const isModApprovalCard = (requestId: string): boolean =>
+  baseCardRequestId(requestId).startsWith(MOD_APPROVE_REQUEST_PREFIX);
+
 /**
  * A question card only a person may accept (1550 AC-03): any answer other
  * than its decline needs the person. The server's gate and the web card use
  * this same rule.
  */
 export const isPersonOnlyQuestionCard = (requestId: string): boolean =>
-  isProjectActionCard(requestId) || isGmailSendCard(requestId);
+  isProjectActionCard(requestId) || isGmailSendCard(requestId) || isModApprovalCard(requestId);
 
 /** Whether one answer value is a person-only question card's decline. */
-export const isPersonOnlyQuestionDecline = (requestId: string, value: unknown): boolean =>
-  isGmailSendCard(requestId)
-    ? value === GMAIL_SEND_DECLINE
-    : typeof value === "string" && value.startsWith(PROJECT_ACTION_DECLINE);
+export const isPersonOnlyQuestionDecline = (requestId: string, value: unknown): boolean => {
+  if (isGmailSendCard(requestId)) return value === GMAIL_SEND_DECLINE;
+  if (isModApprovalCard(requestId))
+    return typeof value === "string" && value.startsWith(MOD_APPROVE_DECLINE);
+  return typeof value === "string" && value.startsWith(PROJECT_ACTION_DECLINE);
+};

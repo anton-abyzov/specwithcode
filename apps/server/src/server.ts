@@ -107,6 +107,7 @@ import * as ProcessRunner from "./processRunner.ts";
 import { startDeveloperToolChecks } from "./device/xcodeBuildSupport.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
+import * as ModsWatcher from "./mods/ModsWatcher.ts";
 import * as StudioMods from "./mods/StudioMods.ts";
 import * as ComposerDrafts from "./composerDrafts/ComposerDrafts.ts";
 import * as TelegramBotApi from "./channels/TelegramBotApi.ts";
@@ -1036,7 +1037,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.mergeAll(
       Keybindings.layer,
       EnvironmentTheme.layer,
-      StudioMods.layer,
+      StudioMods.layer.pipe(Layer.provideMerge(ModsWatcher.layer)),
       UsageLimitSources.layer,
     ),
   ),

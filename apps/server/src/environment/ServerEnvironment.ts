@@ -394,6 +394,7 @@ export const make = Effect.gen(function* () {
       machineNicknames: true,
       studioMods: true,
       studioModsSpecweave: true,
+      studioModsLive: true,
       telegramChannel: true,
       googleAccount: true,
       linkedMemorySync: true,
