@@ -5210,10 +5210,10 @@ export const de: PhraseCatalog = {
     "Lässt ein Modell einer anderen Familie die Arbeit dieses Threads prüfen, sobald sein Feature fertig ist.",
   "Remove worktrees whose chats are resolved or archived and have been inactive for this many days. Branches and chat history are kept.":
     "Worktrees entfernen, deren Chats erledigt oder archiviert und so viele Tage inaktiv sind. Branches und Chatverlauf bleiben erhalten.",
-  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed. A chat that is still open loses its folder after 6 quiet hours; a chat that is running or waiting always keeps it. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
-    "Worktrees entfernen, deren Pull Request gemergt ist und deren Commits im Standardbranch enthalten sind, oder die ohne Merge geschlossen wurden und alle Commits gepusht haben. Ein noch offener Chat verliert seinen Ordner nach 6 ruhigen Stunden; ein Chat, der läuft oder wartet, behält ihn immer. Der Branch bleibt, sodass ein wieder geöffneter Chat seinen Ordner zurückbekommt. Entfernt auch saubere, gepushte Worktrees, die Agenten ohne Chat erstellt haben, sobald ihr Pull Request gemergt oder geschlossen ist und sie einen Tag inaktiv waren.",
-  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch.":
-    "Worktrees erledigter oder archivierter Chats entfernen, deren Branch keine Commits über den Standardbranch hinaus hat.",
+  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed, after 2 quiet days. A chat that is running or waiting always keeps its folder. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
+    "Worktrees entfernen, deren Pull Request gemergt ist und deren Commits im Standardbranch enthalten sind, oder die ohne Merge geschlossen wurden und alle Commits gepusht haben, nach 2 ruhigen Tagen. Ein Chat, der läuft oder wartet, behält seinen Ordner immer. Der Branch bleibt, sodass ein wieder geöffneter Chat seinen Ordner zurückbekommt. Entfernt auch saubere, gepushte Worktrees, die Agenten ohne Chat erstellt haben, sobald ihr Pull Request gemergt oder geschlossen ist und sie einen Tag inaktiv waren.",
+  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch, after 2 quiet days.":
+    "Worktrees erledigter oder archivierter Chats entfernen, deren Branch keine Commits über den Standardbranch hinaus hat, nach 2 ruhigen Tagen.",
   "What cleanup would remove": "Was die Bereinigung entfernen würde",
   "Chat worktrees and leftover downloads": "Worktrees von Chats und Download-Reste",
   "Shows what the cleanup would remove and what it keeps, and why. The check asks the Git host about each finished folder, so it runs only when you press Check.":
@@ -5238,8 +5238,8 @@ export const de: PhraseCatalog = {
   "This connection cannot change this machine's storage.":
     "Diese Verbindung darf den Speicher dieses Rechners nicht ändern.",
   "Delete worktrees of resolved chats": "Worktrees erledigter Chats löschen",
-  "Removes the worktree of a resolved or archived chat once everything in it is committed and pushed. The branch stays, so a reopened chat gets its folder back.":
-    "Entfernt den Worktree eines erledigten oder archivierten Chats, sobald darin alles committet und gepusht ist. Der Branch bleibt, sodass ein wieder geöffneter Chat seinen Ordner zurückbekommt.",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed. Kept finished worktrees still prune idle node_modules after 2 quiet days. The branch stays, so a reopened chat gets its folder back.":
+    "Entfernt den Worktree eines erledigten oder archivierten Chats nach 2 ruhigen Tagen, sobald darin alles committet und gepusht ist. Behaltene fertige Worktrees entfernen nach 2 ruhigen Tagen dennoch ungenutzte node_modules. Der Branch bleibt, sodass ein wieder geöffneter Chat seinen Ordner zurückbekommt.",
   "Its pull request merged.": "Sein Pull Request wurde gemergt.",
   "Its pull request closed and every commit is on the remote.":
     "Sein Pull Request wurde geschlossen und jeder Commit ist auf dem Remote.",
@@ -5253,7 +5253,7 @@ export const de: PhraseCatalog = {
   "Work in it has not finished.": "Die Arbeit darin ist nicht abgeschlossen.",
   "A chat that is still open works in it or near it.":
     "Ein noch offener Chat arbeitet darin oder daneben.",
-  "It was used less than 6 hours ago.": "Er wurde vor weniger als 6 Stunden benutzt.",
+  "It was used less than 2 days ago.": "Er wurde vor weniger als 2 Tagen benutzt.",
   "It has uncommitted changes.": "Er hat nicht committete Änderungen.",
   "It has files Git does not track.": "Er hat Dateien, die Git nicht verfolgt.",
   "It has commits that exist only on this machine.":

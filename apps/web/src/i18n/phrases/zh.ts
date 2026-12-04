@@ -4979,10 +4979,10 @@ export const zh: PhraseCatalog = {
     "此会话的功能完成后，由另一家族的模型审查其工作。",
   "Remove worktrees whose chats are resolved or archived and have been inactive for this many days. Branches and chat history are kept.":
     "删除其聊天已解决或已归档且已闲置这么多天的工作树。分支和聊天记录会保留。",
-  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed. A chat that is still open loses its folder after 6 quiet hours; a chat that is running or waiting always keeps it. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
-    "删除拉取请求已合并且提交已包含在默认分支中，或未合并即关闭且所有提交都已推送的工作树。仍打开的聊天在 6 小时无活动后会失去其文件夹；正在运行或等待的聊天始终保留。分支会保留，因此重新打开的聊天会找回其文件夹。也会删除代理在没有聊天时创建的、干净且已推送的工作树，前提是其拉取请求已合并或关闭且已闲置一天。",
-  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch.":
-    "删除已解决或已归档聊天中分支没有超出默认分支的提交的工作树。",
+  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed, after 2 quiet days. A chat that is running or waiting always keeps its folder. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
+    "在 2 天无活动后，删除拉取请求已合并且提交已包含在默认分支中，或未合并即关闭且所有提交都已推送的工作树。正在运行或等待的聊天始终保留其文件夹。分支会保留，因此重新打开的聊天会找回其文件夹。也会删除代理在没有聊天时创建的、干净且已推送的工作树，前提是其拉取请求已合并或关闭且已闲置一天。",
+  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch, after 2 quiet days.":
+    "在 2 天无活动后，删除已解决或已归档聊天中分支没有超出默认分支的提交的工作树。",
   "What cleanup would remove": "清理会删除的内容",
   "Chat worktrees and leftover downloads": "聊天工作树和下载残留",
   "Shows what the cleanup would remove and what it keeps, and why. The check asks the Git host about each finished folder, so it runs only when you press Check.":
@@ -5005,8 +5005,8 @@ export const zh: PhraseCatalog = {
   "The check could not finish.": "检查未能完成。",
   "This connection cannot change this machine's storage.": "此连接无法更改这台机器的存储。",
   "Delete worktrees of resolved chats": "删除已解决聊天的工作树",
-  "Removes the worktree of a resolved or archived chat once everything in it is committed and pushed. The branch stays, so a reopened chat gets its folder back.":
-    "当已解决或已归档聊天的工作树中的所有内容都已提交并推送后，将其删除。分支会保留，因此重新打开的聊天会找回其文件夹。",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed. Kept finished worktrees still prune idle node_modules after 2 quiet days. The branch stays, so a reopened chat gets its folder back.":
+    "在 2 天无活动后，当已解决或已归档聊天的工作树中的所有内容都已提交并推送时，将其删除。保留的已完成工作树在 2 天无活动后仍会清理闲置的 node_modules。分支会保留，因此重新打开的聊天会找回其文件夹。",
   "Its pull request merged.": "其拉取请求已合并。",
   "Its pull request closed and every commit is on the remote.":
     "其拉取请求已关闭，且所有提交都在远程。",
@@ -5019,7 +5019,7 @@ export const zh: PhraseCatalog = {
   "Leftover files of stopped downloads.": "中断下载的残留文件。",
   "Work in it has not finished.": "其中的工作尚未完成。",
   "A chat that is still open works in it or near it.": "仍在打开的聊天正在其中或其附近工作。",
-  "It was used less than 6 hours ago.": "它在不到 6 小时前被使用过。",
+  "It was used less than 2 days ago.": "它在不到 2 天前被使用过。",
   "It has uncommitted changes.": "有未提交的更改。",
   "It has files Git does not track.": "有 Git 未跟踪的文件。",
   "It has commits that exist only on this machine.": "有只存在于这台机器上的提交。",

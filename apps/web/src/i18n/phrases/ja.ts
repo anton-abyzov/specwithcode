@@ -5178,10 +5178,10 @@ export const ja: PhraseCatalog = {
     "このスレッドの機能が完成したら、別系統のモデルに作業をレビューさせます。",
   "Remove worktrees whose chats are resolved or archived and have been inactive for this many days. Branches and chat history are kept.":
     "チャットが解決済みまたはアーカイブ済みで、この日数のあいだ非アクティブなワークツリーを削除します。ブランチとチャットの履歴は残ります。",
-  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed. A chat that is still open loses its folder after 6 quiet hours; a chat that is running or waiting always keeps it. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
-    "プルリクエストがマージされ、コミットが既定のブランチに含まれているか、マージせずにクローズされすべてのコミットがプッシュ済みのワークツリーを削除します。開いたままのチャットは、6 時間動きがなければフォルダーを失います。実行中または待機中のチャットは常にフォルダーを残します。ブランチは残るので、再開したチャットはフォルダーを取り戻せます。エージェントがチャットなしで作った、変更がなくプッシュ済みのワークツリーも、プルリクエストがマージまたはクローズされ 1 日アイドルなら削除します。",
-  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch.":
-    "解決済みまたはアーカイブ済みのチャットのうち、ブランチに既定のブランチより先のコミットがないワークツリーを削除します。",
+  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed, after 2 quiet days. A chat that is running or waiting always keeps its folder. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
+    "プルリクエストがマージされ、コミットが既定のブランチに含まれているか、マージせずにクローズされすべてのコミットがプッシュ済みのワークツリーを、2 日間動きがなければ削除します。実行中または待機中のチャットは常にフォルダーを残します。ブランチは残るので、再開したチャットはフォルダーを取り戻せます。エージェントがチャットなしで作った、変更がなくプッシュ済みのワークツリーも、プルリクエストがマージまたはクローズされ 1 日アイドルなら削除します。",
+  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch, after 2 quiet days.":
+    "解決済みまたはアーカイブ済みのチャットのうち、ブランチに既定のブランチより先のコミットがないワークツリーを、2 日間動きがなければ削除します。",
   "What cleanup would remove": "クリーンアップで削除されるもの",
   "Chat worktrees and leftover downloads": "チャットのワークツリーとダウンロードの残り",
   "Shows what the cleanup would remove and what it keeps, and why. The check asks the Git host about each finished folder, so it runs only when you press Check.":
@@ -5206,8 +5206,8 @@ export const ja: PhraseCatalog = {
   "This connection cannot change this machine's storage.":
     "この接続では、このマシンのストレージを変更できません。",
   "Delete worktrees of resolved chats": "解決済みチャットのワークツリーを削除",
-  "Removes the worktree of a resolved or archived chat once everything in it is committed and pushed. The branch stays, so a reopened chat gets its folder back.":
-    "解決済みまたはアーカイブ済みのチャットのワークツリーを、中身がすべてコミットされプッシュされたら削除します。ブランチは残るので、再開したチャットはフォルダーを取り戻せます。",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed. Kept finished worktrees still prune idle node_modules after 2 quiet days. The branch stays, so a reopened chat gets its folder back.":
+    "解決済みまたはアーカイブ済みのチャットのワークツリーを、中身がすべてコミットされプッシュされていて 2 日間動きがなければ削除します。残された完了済みワークツリーでも、2 日間動きがなければ未使用の node_modules は整理されます。ブランチは残るので、再開したチャットはフォルダーを取り戻せます。",
   "Its pull request merged.": "プルリクエストがマージされました。",
   "Its pull request closed and every commit is on the remote.":
     "プルリクエストがクローズされ、すべてのコミットがリモートにあります。",
@@ -5221,7 +5221,7 @@ export const ja: PhraseCatalog = {
   "Work in it has not finished.": "その中の作業がまだ終わっていません。",
   "A chat that is still open works in it or near it.":
     "まだ開いているチャットが、その中か近くで作業しています。",
-  "It was used less than 6 hours ago.": "最後に使われてから 6 時間たっていません。",
+  "It was used less than 2 days ago.": "最後に使われてから 2 日たっていません。",
   "It has uncommitted changes.": "コミットされていない変更があります。",
   "It has files Git does not track.": "Git が追跡していないファイルがあります。",
   "It has commits that exist only on this machine.": "このマシンにしかないコミットがあります。",

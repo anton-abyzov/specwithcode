@@ -5174,10 +5174,10 @@ export const ru: PhraseCatalog = {
     "Когда функция в этом треде готова, работу треда проверяет модель другого семейства.",
   "Remove worktrees whose chats are resolved or archived and have been inactive for this many days. Branches and chat history are kept.":
     "Удалять worktree, чаты которых решены или в архиве и неактивны столько дней. Ветки и история чатов сохраняются.",
-  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed. A chat that is still open loses its folder after 6 quiet hours; a chat that is running or waiting always keeps it. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
-    "Удалять worktree, пул-реквест которых смержен, а коммиты вошли в основную ветку, или закрыт без слияния, а все коммиты отправлены. Открытый чат теряет папку после 6 часов без активности; чат, который работает или ждёт ответа, всегда её сохраняет. Ветка остаётся, поэтому открытый заново чат получает папку обратно. Также удаляет чистые отправленные worktree, которые агенты создали без чата, когда их пул-реквест смержен или закрыт и они простаивают сутки.",
-  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch.":
-    "Удалять worktree решённых или архивных чатов, в ветке которых нет коммитов сверх основной ветки.",
+  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed, after 2 quiet days. A chat that is running or waiting always keeps its folder. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
+    "Удалять worktree, пул-реквест которых смержен, а коммиты вошли в основную ветку, или закрыт без слияния, а все коммиты отправлены, после 2 дней без активности. Чат, который работает или ждёт ответа, всегда сохраняет папку. Ветка остаётся, поэтому открытый заново чат получает папку обратно. Также удаляет чистые отправленные worktree, которые агенты создали без чата, когда их пул-реквест смержен или закрыт и они простаивают сутки.",
+  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch, after 2 quiet days.":
+    "Удалять worktree решённых или архивных чатов, в ветке которых нет коммитов сверх основной ветки, после 2 дней без активности.",
   "What cleanup would remove": "Что удалит очистка",
   "Chat worktrees and leftover downloads": "Worktree чатов и остатки загрузок",
   "Shows what the cleanup would remove and what it keeps, and why. The check asks the Git host about each finished folder, so it runs only when you press Check.":
@@ -5201,8 +5201,8 @@ export const ru: PhraseCatalog = {
   "This connection cannot change this machine's storage.":
     "Это подключение не может менять хранилище этой машины.",
   "Delete worktrees of resolved chats": "Удалять worktree решённых чатов",
-  "Removes the worktree of a resolved or archived chat once everything in it is committed and pushed. The branch stays, so a reopened chat gets its folder back.":
-    "Удаляет worktree решённого или архивного чата, когда всё в нём закоммичено и отправлено. Ветка остаётся, поэтому открытый заново чат получает папку обратно.",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed. Kept finished worktrees still prune idle node_modules after 2 quiet days. The branch stays, so a reopened chat gets its folder back.":
+    "Удаляет worktree решённого или архивного чата после 2 дней без активности, когда всё в нём закоммичено и отправлено. В сохранённых завершённых worktree неактивные node_modules всё равно очищаются после 2 дней без активности. Ветка остаётся, поэтому открытый заново чат получает папку обратно.",
   "Its pull request merged.": "Его пул-реквест смержен.",
   "Its pull request closed and every commit is on the remote.":
     "Его пул-реквест закрыт, и все коммиты есть на удалённом репозитории.",
@@ -5216,7 +5216,7 @@ export const ru: PhraseCatalog = {
   "Work in it has not finished.": "Работа в нём не закончена.",
   "A chat that is still open works in it or near it.":
     "Ещё открытый чат работает в нём или рядом с ним.",
-  "It was used less than 6 hours ago.": "Им пользовались меньше 6 часов назад.",
+  "It was used less than 2 days ago.": "Им пользовались меньше 2 дней назад.",
   "It has uncommitted changes.": "В нём есть незакоммиченные изменения.",
   "It has files Git does not track.": "В нём есть файлы, которые Git не отслеживает.",
   "It has commits that exist only on this machine.":

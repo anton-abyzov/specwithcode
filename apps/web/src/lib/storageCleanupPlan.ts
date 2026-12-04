@@ -33,7 +33,7 @@ const REASON_SENTENCES: Readonly<Record<StorageCleanupReason, string>> = {
   "interrupted-downloads": "Leftover files of stopped downloads.",
   running: "Work in it has not finished.",
   open: "A chat that is still open works in it or near it.",
-  recent: "It was used less than 6 hours ago.",
+  recent: "It was used less than 2 days ago.",
   changes: "It has uncommitted changes.",
   untracked: "It has files Git does not track.",
   unpushed: "It has commits that exist only on this machine.",

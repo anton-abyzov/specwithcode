@@ -479,7 +479,7 @@ export function StorageSettingsPanel() {
               title={tx("Delete merged worktrees")}
               status={ruleStatus("worktreeOnMerge")}
               mixed={ruleMixed("worktreeOnMerge")}
-              description="Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed. A chat that is still open loses its folder after 6 quiet hours; a chat that is running or waiting always keeps it. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day."
+              description="Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed, after 2 quiet days. A chat that is running or waiting always keeps its folder. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day."
               serverScoped={!isProjectScope}
               control={
                 <Switch
@@ -494,7 +494,7 @@ export function StorageSettingsPanel() {
               title={tx("Delete unchanged worktrees")}
               status={ruleStatus("worktreeUnchanged")}
               mixed={ruleMixed("worktreeUnchanged")}
-              description="Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch."
+              description="Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch, after 2 quiet days."
               serverScoped={!isProjectScope}
               control={
                 <Switch
@@ -514,7 +514,7 @@ export function StorageSettingsPanel() {
             title={tx("Delete worktrees of resolved chats")}
             status={ruleStatus("removeResolvedWorktrees")}
             mixed={ruleMixed("removeResolvedWorktrees")}
-            description="Removes the worktree of a resolved or archived chat once everything in it is committed and pushed. The branch stays, so a reopened chat gets its folder back."
+            description="Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed. Kept finished worktrees still prune idle node_modules after 2 quiet days. The branch stays, so a reopened chat gets its folder back."
             serverScoped
             control={
               <Switch
