@@ -172,7 +172,7 @@ export const answerModApproval: (
         answeredBy,
       });
     // Stop, dismiss or another message closing the card: closed, never "declined".
-    if (command.decision === "cancel" && command.answers === undefined) {
+    if (command.decision === "cancel" && Object.keys(command.answers ?? {}).length === 0) {
       return yield* deps.threads.dispatch({ ...command, answeredBy });
     }
     if (!choseApprove(command.answers?.[MOD_APPROVE_QUESTION_ID])) {
@@ -220,6 +220,7 @@ export const cancelSupersededModCards = (input: {
           decision: "cancel",
           answeredBy: systemAnswerProvenance(),
         })
-        .pipe(Effect.ignore),
+        // A card that would not close stays open and can still approve nothing.
+        .pipe(Effect.ignoreCause({ log: true })),
     { discard: true },
   );

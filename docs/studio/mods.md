@@ -182,4 +182,4 @@ An agent can write a pending mod with `mod_propose`, and nothing more. The appro
 
 `node scripts/studio-mods/verify.mjs <report-dir>` checks all of this headless against a freshly built server in a private home, including a probe mod that tries to reach the network and to navigate.
 
-`node scripts/studio-mods/verify-live.mjs <report-dir>` checks, in one window that is never reloaded, that a new mod is listed for review, that a session which is not a person's is refused Approve, that the mod runs once a person approves it, and that an edit pauses it. It records how long the last two take.
+`node scripts/studio-mods/verify-live.mjs <report-dir>` walks a mod made from chat, headless, with a scripted stand-in agent and one window that loads once: the agent calls `mod_propose`, a proposal that replaces another closes the earlier card, an edit under a waiting card turns Approve off, a session that is not a person's is refused, the person approves on the card, the mod runs and its pane opens as a tab, and an edit pauses it. It records how long the last two take (targets: 2 s and 5 s).

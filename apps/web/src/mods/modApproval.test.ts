@@ -8,6 +8,7 @@ import {
   modFirstAction,
   modLiveState,
   type QuestionItem,
+  waitingModApprovalItems,
 } from "./modApproval";
 import { derivePendingUserInputs, type PendingUserInput } from "../session-logic";
 import { modFrameKey, runnableMods } from "./ModsHost";
@@ -108,16 +109,44 @@ describe("a waiting mod approval card", () => {
     assert.equal(modApprovalReview({ card, readSha256: null, listed: null }), "changed");
   });
 
-  it("says the contents changed as soon as the live list shows another hash or no mod", () => {
+  it("stops offering Approve as soon as the live list moves on from what was read", () => {
     // The source on the card was read before the edit; the list already follows it.
     assert.equal(
       modApprovalReview({ card, readSha256: SHA, listed: [{ name: "usage-pane", sha256: OTHER }] }),
+      "loading",
+    );
+    assert.equal(modApprovalReview({ card, readSha256: SHA, listed: [] }), "loading");
+    // Read again: the files are not the card's any more, or the mod is gone.
+    assert.equal(
+      modApprovalReview({
+        card,
+        readSha256: OTHER,
+        listed: [{ name: "usage-pane", sha256: OTHER }],
+      }),
       "changed",
     );
-    assert.equal(modApprovalReview({ card, readSha256: SHA, listed: [] }), "changed");
+    assert.equal(modApprovalReview({ card, readSha256: null, listed: [] }), "changed");
+  });
+
+  it("does not call a new proposal changed because the list is older than it", () => {
+    // The card mounted before the list heard of the mod: it waits, it does not warn.
+    assert.equal(modApprovalReview({ card, readSha256: SHA, listed: [] }), "loading");
     assert.equal(
-      modApprovalReview({ card, readSha256: SHA, listed: [{ name: "usage-pane" }] }),
-      "changed",
+      modApprovalReview({ card, readSha256: SHA, listed: [{ name: "usage-pane", sha256: SHA }] }),
+      "matches",
+    );
+  });
+
+  it("is found among a thread's items while it waits, for a page without the conversation", () => {
+    const waiting = item({ requestId: `mod-approve:usage-pane:${SHA}:n2` });
+    assert.deepEqual(
+      waitingModApprovalItems([
+        item({ status: "cancelled" }),
+        answered("Decline. The usage-pane mod stays pending; nothing runs."),
+        { type: "user_input_request", requestId: "question-1", status: "waiting" } as never,
+        waiting,
+      ]),
+      [waiting],
     );
   });
 

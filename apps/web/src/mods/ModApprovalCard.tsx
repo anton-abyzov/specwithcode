@@ -100,7 +100,7 @@ export function ModApprovalCard(props: {
   const outcome = modApprovalOutcome(item);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { support } = useModsSupport(environmentId);
-  const { data: list } = useModsList(environmentId);
+  const { data: list, refresh: refreshList } = useModsList(environmentId);
   // Read only while there is something to decide; an answered card needs no source.
   const review = useEnvironmentQuery(
     card !== null && outcome === "waiting" && support === "supported"
@@ -116,6 +116,10 @@ export function ModApprovalCard(props: {
   const listedSha256 = card === null ? null : listedModSha256(listed ?? null, card.name);
   const { refresh } = review;
   const waiting = outcome === "waiting";
+  // A card can appear before this window's list heard of the mod.
+  useEffect(() => {
+    if (waiting) refreshList();
+  }, [refreshList, waiting]);
   const readAtRef = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     // The first value is where the list stands; the read is already under way.
@@ -258,7 +262,8 @@ export function ModApprovalCard(props: {
           <div className="flex flex-wrap items-center gap-2">
             <Button
               size="compact"
-              disabled={sending !== null || changed || blockedOn !== null}
+              // Offered only for contents this card has read and shown.
+              disabled={sending !== null || state !== "matches" || blockedOn !== null}
               onClick={() => void answer(MOD_APPROVE_LABEL)}
             >
               {MOD_APPROVE_LABEL}

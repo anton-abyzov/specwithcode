@@ -97,10 +97,11 @@ export function modFirstAction(
 /**
  * What a waiting card may show and whether Approve is offered.
  *
- * - `loading`: the files are not read yet.
- * - `matches`: the files read are exactly the card's hash, and the live list agrees.
- * - `changed`: the files, or the mod as the machine lists it now, differ from
- *   the card's hash, or the mod is gone. Nothing can be approved from the card.
+ * - `loading`: the files are not read yet, or the machine's list has moved on
+ *   from what was read and the files are being read again. Approve is off.
+ * - `matches`: the files read are exactly the card's hash, and the list agrees.
+ * - `changed`: the files differ from the card's hash, or the mod is gone.
+ *   Nothing can be approved from the card.
  */
 export type ModApprovalReview = "loading" | "matches" | "changed";
 
@@ -112,8 +113,9 @@ export function modApprovalReview(input: {
   readonly listed: ReadonlyArray<Pick<ModEntry, "name" | "sha256">> | null;
 }): ModApprovalReview {
   const { card, readSha256, listed } = input;
-  if (listed !== null && listedModSha256(listed, card.name) !== card.sha256) return "changed";
   if (readSha256 === undefined) return "loading";
+  // The list and the read disagree: one of them is older. The card reads again.
+  if (listed !== null && listedModSha256(listed, card.name) !== readSha256) return "loading";
   return readSha256 === card.sha256 ? "matches" : "changed";
 }
 
@@ -123,4 +125,17 @@ export function listedModSha256(
   name: string,
 ): string | null {
   return listed?.find((entry) => entry.name === name)?.sha256 ?? null;
+}
+
+/**
+ * The mod approval cards of a thread that still wait for the person, oldest
+ * first. A page that does not draw the conversation's cards shows these.
+ */
+export function waitingModApprovalItems(
+  turnItems: ReadonlyArray<OrchestrationV2TurnItem>,
+): ReadonlyArray<QuestionItem> {
+  return turnItems.filter(
+    (item): item is QuestionItem =>
+      isModApprovalItem(item) && modApprovalOutcome(item) === "waiting",
+  );
 }
