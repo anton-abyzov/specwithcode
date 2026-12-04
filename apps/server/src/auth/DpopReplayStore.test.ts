@@ -266,3 +266,68 @@ it.effect(
       expect(yield* store.has(bareDigest)).toBe(true);
     }).pipe(Effect.scoped),
 );
+
+it.effect(
+  "preserves the corrupt database and stays fail-closed on restart when persisting the recovery sentinel fails",
+  () =>
+    Effect.gen(function* () {
+      const dir = yield* makeTempDir();
+      const dbPath = NodePath.join(dir, DpopReplayStore.DPOP_REPLAY_DB_FILENAME);
+      const sentinelPath = `${dbPath}.recovery-until`;
+      const start = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-06-01T12:00:00Z"));
+      yield* TestClock.setTime(start);
+
+      const firstScope = yield* Scope.make();
+      const firstStore = yield* DpopReplayStore.makeAtPath(dbPath).pipe(Scope.provide(firstScope));
+      // Initialize failClosedUntilMs=0 while neither DB nor sentinel exists so the subsequent
+      // has() reaches openDatabaseAt() -> recoverFromCorruption() -> writeRecoverySentinel().
+      expect(yield* firstStore.pruneExpired()).toBe(0);
+
+      const corruptBytes = "not a sqlite database at all";
+      NodeFS.writeFileSync(dbPath, corruptBytes);
+      // Block sentinel creation by placing a directory at the recovery sentinel path while
+      // keeping the parent directory writable so quarantineCorruptDatabase would succeed if
+      // called before persisting the recovery sentinel.
+      NodeFS.mkdirSync(sentinelPath);
+
+      const firstHas = yield* firstStore.has("possibly-replayed-key").pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(firstHas));
+      if (Exit.isFailure(firstHas)) {
+        const reason = firstHas.cause.reasons[0];
+        expect(reason?._tag).toBe("Fail");
+        if (reason?._tag === "Fail") {
+          expect(DpopReplayStore.isDpopReplayStoreError(reason.error)).toBe(true);
+        }
+      }
+
+      // Corrupt database must remain untouched in place, with no quarantine or empty replacement DB.
+      expect(NodeFS.readFileSync(dbPath, "utf8")).toBe(corruptBytes);
+      const entriesAfterFailure = NodeFS.readdirSync(dir);
+      expect(
+        entriesAfterFailure.some((name) =>
+          name.startsWith(`${DpopReplayStore.DPOP_REPLAY_DB_FILENAME}.corrupt.`),
+        ),
+      ).toBe(false);
+      yield* Scope.close(firstScope, Exit.void);
+
+      // Even if the sentinel write blocker disappears before restart, restarting must still fail closed
+      // on the preserved corrupt database rather than opening an empty replay store.
+      NodeFS.rmSync(sentinelPath, { recursive: true, force: true });
+
+      const secondScope = yield* Scope.make();
+      const secondStore = yield* DpopReplayStore.makeAtPath(dbPath).pipe(
+        Scope.provide(secondScope),
+      );
+      const afterRestart = yield* secondStore.record("possibly-replayed-key").pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(afterRestart));
+      if (Exit.isFailure(afterRestart)) {
+        const reason = afterRestart.cause.reasons[0];
+        expect(reason?._tag).toBe("Fail");
+        if (reason?._tag === "Fail") {
+          expect(DpopReplayStore.isDpopReplayStoreError(reason.error)).toBe(true);
+        }
+      }
+      expect(NodeFS.statSync(sentinelPath).isFile()).toBe(true);
+      yield* Scope.close(secondScope, Exit.void);
+    }).pipe(Effect.scoped),
+);
