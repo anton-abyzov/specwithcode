@@ -146,7 +146,10 @@ export function ProviderAuthenticationSection({
               ? "Enter your credentials below."
               : "Finish signing in in your browser."
     : signedIn
-      ? "Signed in."
+      ? // Which credential runs it (Vertex AI, a saved API key) is said, never left to guess.
+        provider.auth.label?.trim()
+        ? `Signed in with ${provider.auth.label.trim()}.`
+        : "Signed in."
       : // What could not be read, or is not there, is said before anything about sign-in methods.
         signIn.kind === "unknown"
         ? tx("Could not read the sign-in state on {environmentLabel}.", { environmentLabel })
@@ -486,7 +489,11 @@ export function ProviderAuthenticationSection({
                   </Button>
                 ) : null}
               </>
-            ) : !active && !needsExternalSetup && provider.setup?.canAuthenticate !== false ? (
+            ) : !active &&
+              !needsExternalSetup &&
+              // An unreadable sign-in state shows its error and Check status, not a dead Sign in.
+              query.error === null &&
+              provider.setup?.canAuthenticate !== false ? (
               <Button
                 size="sm"
                 variant="outline"
