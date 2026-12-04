@@ -70,7 +70,7 @@ describe("mcp and project list against a running app", () => {
           ]);
           assert.strictEqual(run.exitCode, 1);
           assert.strictEqual(
-            run.failure,
+            run.err,
             "preview_open acts as the calling SpecWithCode thread. (thread_credential_required)",
           );
         }),
@@ -82,7 +82,7 @@ describe("mcp and project list against a running app", () => {
       Effect.gen(function* () {
         const run = yield* runCliAgainst(studio, ["mcp", "call", "studio_thread_list", "oops"]);
         assert.strictEqual(run.exitCode, 1);
-        assert.include(run.failure ?? "", "is not key=value");
+        assert.include(run.err, "is not key=value");
         assert.strictEqual(studio.calls.length, 0);
       }),
     ),

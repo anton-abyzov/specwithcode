@@ -82,12 +82,27 @@ describe("toolCommand", () => {
     // A sibling whose name only starts the same is not inside it.
     assert.strictEqual(match(undefined, "/work/shop-old").ok, false);
     assert.strictEqual(match("missing").ok, false);
+    // A symlinked folder matches in either spelling.
+    const linked = [
+      { id: "p", title: "Demo", workspaceRoot: "/tmp/demo", realRoot: "/private/tmp/demo" },
+    ];
+    assert.strictEqual(
+      matchProject({ projects: linked, ref: undefined, cwd: ["/private/tmp/demo/src"] }).ok,
+      true,
+    );
+    assert.strictEqual(
+      matchProject({ projects: linked, ref: ".", cwd: "/x", refPath: ["/private/tmp/demo"] }).ok,
+      true,
+    );
   });
 
   it("takes a thread id from an id or a studio link", () => {
     assert.strictEqual(threadIdFromRef(" thread-1 "), "thread-1");
-    assert.strictEqual(threadIdFromRef("[Fix](studio://thread/abc%3A1)"), "abc:1");
-    assert.strictEqual(threadIdFromRef("studio://thread/abc"), "abc");
+    assert.strictEqual(
+      threadIdFromRef("[Fix](studio://thread/abc%3A1)"),
+      "studio://thread/abc%3A1",
+    );
+    assert.strictEqual(threadIdFromRef("studio://thread/abc"), "studio://thread/abc");
   });
 
   it("prints aligned tables and one-line text", () => {

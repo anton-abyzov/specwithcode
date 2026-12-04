@@ -133,7 +133,7 @@ describe("routine verbs against a running app", () => {
       Effect.gen(function* () {
         const run = yield* runCliAgainst(studio, ["routine", "create", "-m", "Do it"]);
         assert.strictEqual(run.exitCode, 1);
-        assert.include(run.failure ?? "", "Give the routine a trigger");
+        assert.include(run.err, "Give the routine a trigger");
         assert.strictEqual(studio.calls.length, 0);
       }),
     ),

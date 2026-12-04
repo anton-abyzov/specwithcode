@@ -27,6 +27,7 @@ import {
   text,
   toolFlags,
   usageError,
+  reportToolErrors,
 } from "./toolCommand.ts";
 
 const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
@@ -286,7 +287,7 @@ const listCommand = Command.make("list", {
           return yield* flags.json ? printJson(result) : Console.log(formatRoutineList(result));
         }),
       );
-    }),
+    }, reportToolErrors),
   ),
 );
 
@@ -346,7 +347,7 @@ const createCommand = Command.make("create", {
             : Console.log(formatRoutine(result, "Created"));
         }),
       );
-    }),
+    }, reportToolErrors),
   ),
 );
 
@@ -409,7 +410,7 @@ const updateCommand = Command.make("update", {
             : Console.log(formatRoutine(result, "Updated"));
         }),
       );
-    }),
+    }, reportToolErrors),
   ),
 );
 
@@ -431,7 +432,7 @@ const runCommand = Command.make("run", { ...toolFlags, routine: routineArgument 
           );
         }),
       );
-    }),
+    }, reportToolErrors),
   ),
 );
 
@@ -459,7 +460,7 @@ const deleteCommand = Command.make("delete", { ...toolFlags, routine: routineArg
           );
         }),
       );
-    }),
+    }, reportToolErrors),
   ),
 );
 

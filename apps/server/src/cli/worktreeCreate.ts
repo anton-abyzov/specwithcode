@@ -29,6 +29,7 @@ import {
   threadIdFromRef,
   toolFlags,
   usageError,
+  reportToolErrors,
 } from "./toolCommand.ts";
 
 /** How long `create` waits for the app to prepare the folder before printing what it has. */
@@ -83,6 +84,12 @@ export const worktreeCreateCommand = Command.make("create", {
     Flag.withDescription("A first task for the owning thread. Without it the thread stays idle."),
     Flag.optional,
   ),
+  model: Flag.String("model").pipe(
+    Flag.withDescription(
+      "The owning thread's model, as <provider>/<model>. Default: the project's model; needed when the project has none.",
+    ),
+    Flag.optional,
+  ),
 }).pipe(
   Command.withDescription(
     "Create a worktree the app owns: a new branch in its own folder, bound to a new thread. Prints the thread and the folder. The project's Use worktrees setting must be on.",
@@ -102,7 +109,7 @@ export const worktreeCreateCommand = Command.make("create", {
             projectId: project.id,
             message,
             title: optional(flags.title),
-            model: undefined,
+            model: optional(flags.model),
             provider: undefined,
             effort: undefined,
             runtimeMode: undefined,
@@ -164,7 +171,7 @@ export const worktreeCreateCommand = Command.make("create", {
           if (worktreePath.length === 0) yield* setExitCode(1);
         }),
       );
-    }),
+    }, reportToolErrors),
   ),
 );
 
@@ -200,6 +207,6 @@ export const worktreeListCommand = Command.make("list", {
           return yield* flags.json ? printJson(result) : Console.log(formatRefList(result));
         }),
       );
-    }),
+    }, reportToolErrors),
   ),
 );

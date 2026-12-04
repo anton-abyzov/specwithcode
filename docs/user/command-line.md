@@ -77,7 +77,7 @@ A shell script, a CI job or an agent outside the app can do what an agent inside
 specwithcode thread start -m "Add a /health route with a test" --worktree add-health-route --follow
 
 # Pick the project and the model.
-specwithcode thread start --project "Shop API" --model claude/claude-opus-5-5 --effort high -m "Review the open migrations"
+specwithcode thread start --project "Shop API" --model claudeAgent/claude-opus-5-5 --effort high -m "Review the open migrations"
 
 # Message a thread. A running thread is steered; an idle one starts a turn.
 specwithcode thread send <thread> "Also cover the empty-cart case"

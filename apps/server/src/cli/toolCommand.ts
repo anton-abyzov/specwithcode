@@ -11,6 +11,7 @@
  */
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import { Flag } from "effect/cli";
 
 import { type StudioMcpSession, StudioMcpError, studioMcpFlags } from "./studioMcpClient.ts";
@@ -32,6 +33,19 @@ export const setExitCode = (code: number) =>
   Effect.sync(() => {
     process.exitCode = code;
   });
+
+/**
+ * Ends a tool-backed verb on a refusal or a failure with one plain line on
+ * standard error and exit 1, in place of a logged stack trace.
+ */
+export const reportToolErrors = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.catchIf(
+      (error): error is Extract<E, StudioMcpError> =>
+        isRecord(error) && error._tag === "StudioMcpError",
+      (error) => Console.error(error.message).pipe(Effect.andThen(setExitCode(1))),
+    ),
+  );
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -131,21 +145,23 @@ export const oneLine = (value: string, max: number): string => {
   return flat.length <= max ? flat : `${flat.slice(0, Math.max(0, max - 1))}…`;
 };
 
-/** A thread id from an id, a `threadRef` or a `studio://thread/<id>` link. */
+/**
+ * What names a thread to the app's tools: its id as given, or the
+ * `studio://thread/...` address out of a link a command printed. The address
+ * is passed on whole and unchanged: the tools read it, and its escapes are
+ * part of it.
+ */
 export const threadIdFromRef = (ref: string): string => {
-  const link = /studio:\/\/thread\/([^)\s]+)/u.exec(ref);
-  if (link === null) return ref.trim();
-  try {
-    return decodeURIComponent(link[1]!);
-  } catch {
-    return link[1]!;
-  }
+  const link = /studio:\/\/thread\/[^)\s]+/u.exec(ref);
+  return link === null ? ref.trim() : link[0];
 };
 
 export interface ProjectRow {
   readonly id: string;
   readonly title: string;
   readonly workspaceRoot: string;
+  /** The folder with its symlinks resolved, when it is on this machine and differs. */
+  readonly realRoot?: string;
 }
 
 const withinFolder = (folder: string, child: string) => {
@@ -153,37 +169,53 @@ const withinFolder = (folder: string, child: string) => {
   return child === base || child.startsWith(`${base}/`) || child.startsWith(`${base}\\`);
 };
 
+const rootsOf = (project: ProjectRow) =>
+  project.realRoot === undefined
+    ? [project.workspaceRoot]
+    : [project.workspaceRoot, project.realRoot];
+
 /**
  * The project a `--project` value names: its id, its title (any case) or its
  * folder. With none given, the project whose folder holds the working
- * directory, the innermost when projects nest.
+ * directory, the innermost when projects nest. Folders match in either
+ * spelling, as stored or with symlinks resolved (`/tmp` and `/private/tmp`).
  */
 export const matchProject = (input: {
   readonly projects: ReadonlyArray<ProjectRow>;
   readonly ref: string | undefined;
-  readonly cwd: string;
-  /** `ref` as an absolute path, when it could be one. */
-  readonly refPath?: string;
+  /** The working directory, in each spelling it has. */
+  readonly cwd: string | ReadonlyArray<string>;
+  /** `ref` as an absolute path, in each spelling, when it could be one. */
+  readonly refPath?: string | ReadonlyArray<string>;
 }):
   | { readonly ok: true; readonly project: ProjectRow }
   | { readonly ok: false; readonly reason: string } => {
   const { projects } = input;
+  const cwds = typeof input.cwd === "string" ? [input.cwd] : input.cwd;
+  const refPaths =
+    input.refPath === undefined
+      ? []
+      : typeof input.refPath === "string"
+        ? [input.refPath]
+        : input.refPath;
   const ref = input.ref?.trim();
   if (ref === undefined || ref.length === 0) {
     const holding = projects
-      .filter((project) => withinFolder(project.workspaceRoot, input.cwd))
+      .filter((project) =>
+        rootsOf(project).some((root) => cwds.some((cwd) => withinFolder(root, cwd))),
+      )
       .toSorted((left, right) => right.workspaceRoot.length - left.workspaceRoot.length);
     return holding[0] === undefined
       ? {
           ok: false,
-          reason: `No project holds ${input.cwd}. Name one with --project <id, title or folder>; \`project list\` shows them.`,
+          reason: `No project holds ${cwds[0] ?? "this folder"}. Name one with --project <id, title or folder>; \`project list\` shows them.`,
         }
       : { ok: true, project: holding[0] };
   }
   const byId = projects.find((project) => project.id === ref);
   if (byId !== undefined) return { ok: true, project: byId };
-  const byPath = projects.find(
-    (project) => project.workspaceRoot === ref || project.workspaceRoot === input.refPath,
+  const byPath = projects.find((project) =>
+    rootsOf(project).some((root) => root === ref || refPaths.includes(root)),
   );
   if (byPath !== undefined) return { ok: true, project: byPath };
   const byTitle = projects.filter((project) => project.title.toLowerCase() === ref.toLowerCase());
@@ -224,18 +256,33 @@ export const listProjects = (session: StudioMcpSession) =>
     return projects;
   });
 
+/** A path as given and with its symlinks resolved, when that differs and it exists here. */
+const spellings = (fs: FileSystem.FileSystem, path: string) =>
+  fs.realPath(path).pipe(
+    Effect.map((real) => (real === path ? [path] : [path, real])),
+    Effect.orElseSucceed(() => [path]),
+  );
+
 export const resolveProject = (
   session: StudioMcpSession,
   ref: string | undefined,
   location: { readonly cwd: string; readonly resolve: (path: string) => string },
 ) =>
   Effect.gen(function* () {
-    const projects = yield* listProjects(session);
+    const fs = yield* FileSystem.FileSystem;
+    const listed = yield* listProjects(session);
+    const projects = yield* Effect.forEach(listed, (project) =>
+      spellings(fs, project.workspaceRoot).pipe(
+        Effect.map((roots) =>
+          roots[1] === undefined ? project : { ...project, realRoot: roots[1] },
+        ),
+      ),
+    );
     const matched = matchProject({
       projects,
       ref,
-      cwd: location.cwd,
-      ...(ref === undefined ? {} : { refPath: location.resolve(ref) }),
+      cwd: yield* spellings(fs, location.cwd),
+      ...(ref === undefined ? {} : { refPath: yield* spellings(fs, location.resolve(ref)) }),
     });
     return matched.ok ? matched.project : yield* usageError(matched.reason);
   });

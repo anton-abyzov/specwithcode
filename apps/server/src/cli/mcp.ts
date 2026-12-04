@@ -24,6 +24,7 @@ import {
   table,
   toolFlags,
   usageError,
+  reportToolErrors,
 } from "./toolCommand.ts";
 
 const toolsCommand = Command.make("tools", {
@@ -59,7 +60,7 @@ const toolsCommand = Command.make("tools", {
           );
         }),
       );
-    }),
+    }, reportToolErrors),
   ),
 );
 
@@ -93,7 +94,7 @@ const callCommand = Command.make("call", {
       return yield* withStudioMcp(flags, (session) =>
         session.callTool(flags.tool, parsed.value).pipe(Effect.flatMap(printJson)),
       );
-    }),
+    }, reportToolErrors),
   ),
 );
 

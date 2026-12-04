@@ -38,7 +38,7 @@ import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { type CliAuthLocationFlags, projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import { type LiveServiceAccess, liveServiceAccess } from "./liveService.ts";
 import { withStudioMcp } from "./studioMcpClient.ts";
-import { listProjects, printJson, table, toolFlags } from "./toolCommand.ts";
+import { listProjects, printJson, reportToolErrors, table, toolFlags } from "./toolCommand.ts";
 
 type ProjectMutationTarget = {
   readonly id: ProjectId;
@@ -895,7 +895,7 @@ const projectListCommand = Command.make("list", toolFlags).pipe(
           );
         }),
       );
-    }),
+    }, reportToolErrors),
   ),
 );
 

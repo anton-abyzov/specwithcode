@@ -32,6 +32,7 @@ import {
   threadIdFromRef,
   toolFlags,
   usageError,
+  reportToolErrors,
 } from "./toolCommand.ts";
 
 const SETTLED_RUN_STATUSES: ReadonlySet<string> = new Set([
@@ -365,7 +366,7 @@ const startCommand = Command.make("start", {
   ),
   model: Flag.String("model").pipe(
     Flag.withDescription(
-      "The model, as <provider>/<model> (for example claude/claude-opus-5-5). Default: the project's model.",
+      "The model, as <provider>/<model> (for example claudeAgent/claude-opus-5-5). Default: the project's model.",
     ),
     Flag.optional,
   ),
@@ -501,7 +502,7 @@ const startCommand = Command.make("start", {
           }
         }),
       );
-    }),
+    }, reportToolErrors),
   ),
 );
 
@@ -589,7 +590,7 @@ const sendCommand = Command.make("send", {
   Command.withHandler(
     Effect.fn("cli.thread.send")(function* (flags) {
       return yield* runSend(flags, optional(flags.mode));
-    }),
+    }, reportToolErrors),
   ),
 );
 
@@ -598,7 +599,7 @@ const steerCommand = Command.make("steer", sendFlags).pipe(
   Command.withHandler(
     Effect.fn("cli.thread.steer")(function* (flags) {
       return yield* runSend(flags, "steer");
-    }),
+    }, reportToolErrors),
   ),
 );
 
@@ -681,7 +682,7 @@ const listCommand = Command.make("list", {
           return yield* flags.json ? printJson(result) : Console.log(formatThreadList(result));
         }),
       );
-    }),
+    }, reportToolErrors),
   ),
 );
 
@@ -748,7 +749,7 @@ const showCommand = Command.make("show", {
           }
         }),
       );
-    }),
+    }, reportToolErrors),
   ),
 );
 
@@ -779,7 +780,7 @@ const waitCommand = Command.make("wait", {
           timeoutMs,
         }).pipe(Effect.flatMap((result) => printWaited(result, flags.json))),
       );
-    }),
+    }, reportToolErrors),
   ),
 );
 
@@ -812,7 +813,7 @@ const followCommand = Command.make("follow", {
           fromNow: !flags.history,
         }).pipe(Effect.flatMap(finishWaiting)),
       );
-    }),
+    }, reportToolErrors),
   ),
 );
 
@@ -850,7 +851,7 @@ const stopCommand = Command.make("stop", {
               );
         }),
       );
-    }),
+    }, reportToolErrors),
   ),
 );
 

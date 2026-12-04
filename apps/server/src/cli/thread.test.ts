@@ -52,7 +52,7 @@ describe("thread arguments", () => {
       buildThreadLaunchArguments(
         start({
           title: "Login",
-          model: "claude/claude-opus-5-5",
+          model: "claudeAgent/claude-opus-5-5",
           effort: "high",
           runtimeMode: "auto",
           plan: true,
@@ -69,7 +69,7 @@ describe("thread arguments", () => {
           projectId: "project-1",
           title: "Login",
           message: "Fix the login bug\nDetails follow.",
-          modelSelection: { instanceId: "claude", model: "claude-opus-5-5" },
+          modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
           effort: "high",
           runtimeMode: "auto",
           interactionMode: "plan",
@@ -118,7 +118,7 @@ describe("thread arguments", () => {
         mode: "steer",
         machine: undefined,
       }),
-      { threadId: "t-1", message: "Also add a test", mode: "steer" },
+      { threadId: "studio://thread/t-1", message: "Also add a test", mode: "steer" },
     );
   });
 
@@ -137,7 +137,7 @@ const launched = {
   threadId: "thread-9",
   threadLink: "[Fix](studio://thread/thread-9)",
   projectId: "project-1",
-  modelSelection: { instanceId: "claude", model: "claude-opus-5-5" },
+  modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
   runId: "run-1",
   status: "running",
 };
@@ -175,7 +175,7 @@ describe("thread verbs against a running app", () => {
             "-m",
             "Fix the login bug",
             "--model",
-            "claude/claude-opus-5-5",
+            "claudeAgent/claude-opus-5-5",
             "--worktree",
             "fix-login",
             "--from-origin",
@@ -193,7 +193,7 @@ describe("thread verbs against a running app", () => {
               projectId: "project-2",
               title: "Fix the login bug",
               message: "Fix the login bug",
-              modelSelection: { instanceId: "claude", model: "claude-opus-5-5" },
+              modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
               workspaceStrategy: {
                 type: "worktree",
                 baseRef: "main",
@@ -399,7 +399,7 @@ describe("thread verbs against a running app", () => {
         Effect.gen(function* () {
           const run = yield* runCliAgainst(studio, ["thread", "stop", "t-9"]);
           assert.strictEqual(run.exitCode, 1);
-          assert.strictEqual(run.failure, "No thread t-9 here. (thread_not_found)");
+          assert.strictEqual(run.err, "No thread t-9 here. (thread_not_found)");
         }),
     ),
   );
@@ -414,7 +414,7 @@ describe("thread verbs against a running app", () => {
         "http://127.0.0.1:9",
       ]);
       assert.strictEqual(run.exitCode, 1);
-      assert.include(run.failure ?? "", "--url needs a token");
+      assert.include(run.err, "--url needs a token");
     }),
   );
 });

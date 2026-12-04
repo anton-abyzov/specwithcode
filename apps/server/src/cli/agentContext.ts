@@ -14,7 +14,7 @@ import * as Effect from "effect/Effect";
 import { Command, Flag } from "effect/cli";
 
 import { type StudioMcpToolInfo, withStudioMcp } from "./studioMcpClient.ts";
-import { printJson, table, toolFlags } from "./toolCommand.ts";
+import { printJson, reportToolErrors, toolFlags } from "./toolCommand.ts";
 
 export interface AgentContextVerb {
   /** The words after the CLI's name. */
@@ -86,7 +86,7 @@ export const AGENT_CONTEXT_VERBS: ReadonlyArray<AgentContextVerb> = [
   {
     command: "worktree create",
     usage:
-      "worktree create [--project <p>] --branch <name> [--base <ref>] [--from-origin] [--repository <path>] [--json]",
+      "worktree create [--project <p>] --branch <name> [--base <ref>] [--from-origin] [--repository <path>] [--model <provider>/<model>] [--json]",
     summary: "Create an app-owned worktree bound to a new thread.",
     tools: ["studio_project_list", "studio_thread_launch", "studio_thread_read"],
   },
@@ -206,10 +206,7 @@ export const makeAgentContextCommand = (input: {
         const context = buildAgentContext({ ...input, tools });
         if (flags.json) return yield* printJson(context);
         yield* Console.log(
-          table(
-            ["COMMAND", "WHAT IT DOES"],
-            context.verbs.map((verb) => [`${input.cli} ${verb.usage}`, verb.summary]),
-          ),
+          context.verbs.map((verb) => `${input.cli} ${verb.usage}\n    ${verb.summary}`).join("\n"),
         );
         yield* Console.log(`\n${context.notes.join("\n")}`);
         if (tools !== null) {
@@ -217,6 +214,6 @@ export const makeAgentContextCommand = (input: {
             `\n${tools.length} tools are offered; \`${input.cli} mcp tools\` lists them and \`${input.cli} agent-context --json\` adds their arguments.`,
           );
         }
-      }),
+      }, reportToolErrors),
     ),
   );
