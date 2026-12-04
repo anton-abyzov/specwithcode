@@ -16,11 +16,11 @@
   <a href="https://github.com/anton-abyzov/specwithcode/releases/latest"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-FCC624?logo=linux&logoColor=black&style=for-the-badge" /></a>
 </p>
 
-<p align="center"><sub>Or install the local server and its background service with one line, on an Apple silicon Mac or on Linux (x64 or arm64, with glibc and systemd). It does not install the desktop app. <a href="docs/user/install.md#command-line">What the installer does</a>.</sub></p>
-
 ```sh
-curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/latest/download/install.sh | bash
+curl -fsSL https://specwithcode.com/install.sh | bash
 ```
+
+<p align="center"><sub>On an Apple silicon Mac this downloads the desktop app from the latest release, checks it against the release's SHA256SUMS and the Apple Developer ID signature, and opens it; the app installs itself into Applications. On Linux it runs the release's server installer (x64 or arm64, with glibc and systemd), not the desktop app. Add <code>-s -- --dry-run</code> after <code>bash</code> to see the plan. <a href="docs/user/install.md">Install details</a>.</sub></p>
 
 <p align="center">
   <img src="assets/readme/hero.webp" width="880" alt="A real SpecWithCode run. A goal is typed to the project coordinator, it starts a Claude Code worker and a Codex worker, both finish, a Codex review starts and its findings come back." />
