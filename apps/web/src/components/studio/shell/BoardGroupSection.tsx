@@ -4,7 +4,7 @@
  * the card walk never land in them; side by side a folded column is a rail.
  */
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import type { DragEvent, ReactNode } from "react";
 
 import type { BoardGroupId } from "../../../studio/projectBoardModel";
 
@@ -17,10 +17,15 @@ export function BoardGroupSection(props: {
   /** A search opens every group on purpose; folding one then would change nothing. */
   locked: boolean;
   onToggle: () => void;
+  /** Visual drop feedback while a board card is being dragged over this column. */
+  dropState?: "allowed" | "refused" | undefined;
+  onDragOver?: ((event: DragEvent<HTMLElement>) => void) | undefined;
+  onDragLeave?: ((event: DragEvent<HTMLElement>) => void) | undefined;
+  onDrop?: ((event: DragEvent<HTMLElement>) => void) | undefined;
   /** Cards and, under them, "Show more" and notes. */
   children: ReactNode;
 }) {
-  const { group, label, count, folded, locked } = props;
+  const { group, label, count, folded, locked, dropState, onDragOver, onDragLeave, onDrop } = props;
   const headingId = `sws-board-${group}`;
   const listId = `sws-board-${group}-cards`;
   return (
@@ -28,7 +33,11 @@ export function BoardGroupSection(props: {
       className="sws-board-group"
       data-group={group}
       data-folded={folded ? "" : undefined}
+      data-drop={dropState}
       aria-labelledby={headingId}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
     >
       <h3 id={headingId}>
         <button

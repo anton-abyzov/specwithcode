@@ -960,7 +960,7 @@ describe("BoardIncrementView", () => {
       );
     });
 
-    it("explains In review reached by tasks", async () => {
+    it("explains Ready to close reached by tasks", async () => {
       const card = makeCard({
         column: "review",
         columnReason: "tasks",
@@ -969,7 +969,7 @@ describe("BoardIncrementView", () => {
       runtime.reply = detail(card, { doneTasks: 6 });
       await render({ card });
       expect(container.querySelector(".sws-board-view-why")?.textContent).toBe(
-        "In In review because every task is done or skipped. Its status file still says active.",
+        "In Ready to close because every task is done or skipped. Its status file still says active.",
       );
     });
 

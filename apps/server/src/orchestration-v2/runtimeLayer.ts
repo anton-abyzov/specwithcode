@@ -246,7 +246,9 @@ const layerOfficeArtifactsProvided = OfficeArtifactService.layer.pipe(
   Layer.provide(Layer.merge(ProjectStore.layer, ProjectionStore.layer)),
 );
 const layerThreadIncrementProgressProvided = ThreadIncrementProgressService.layer.pipe(
-  Layer.provide(Layer.merge(ProjectStore.layer, ProjectionStore.layer)),
+  Layer.provide(
+    Layer.mergeAll(ProjectStore.layer, ProjectionStore.layer, layerSpecweaveSetupProvided),
+  ),
 );
 const layerProjectStarterSuggestionsProvided = ProjectStarterSuggestions.layer.pipe(
   Layer.provide(Layer.mergeAll(ProjectStore.layer, ProcessRunner.layer)),
@@ -335,6 +337,8 @@ const layerOrchestratorProvided = Orchestrator.layer.pipe(
       CoordinatorWakeGate.layer,
       // One reference where steers run (the effect executor) and the queue starts.
       SteersInFlight.layer,
+      // Wakes non-PR threads once their linked increment's tasks are all done/skipped.
+      layerThreadIncrementProgressProvided,
     ),
   ),
 );

@@ -96,6 +96,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverRunStorageCleanup]: AuthSettingsWriteScope,
   // Reading a folder's repositories and a copy's notes before linking.
   [WS_METHODS.projectsFingerprint]: AuthFilesystemReadScope,
+  [WS_METHODS.projectsBoardMove]: AuthFilesystemWriteScope,
   [WS_METHODS.projectLinkPreview]: AuthOrchestrationReadScope,
   // Linking rewrites who coordinates a project, like a handoff.
   [WS_METHODS.projectLinkPrepare]: AuthSettingsWriteScope,
